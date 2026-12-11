@@ -1,4 +1,10 @@
 * text=auto eol=lf
+*.cmd text eol=crlf
+
+*.pdf binary
 *.png binary
 *.jpg binary
+*.jpeg binary
 *.gif binary
+
+pnpm-lock.yaml linguist-generated=true

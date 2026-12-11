@@ -1,0 +1,9 @@
+{
+  "products": {
+    "@demo/app": "default",
+    "@demo/client-demo": "internal",
+    "@demo/core": "default",
+    "@demo/experimental": "experimental",
+    "@demo/plugin": "internal"
+  }
+}

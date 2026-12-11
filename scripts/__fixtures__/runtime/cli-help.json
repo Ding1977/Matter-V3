@@ -1,0 +1,12 @@
+{
+  "commands": [
+    {
+      "usage": "demo run <task>",
+      "summary": "Run one task and print its result."
+    },
+    {
+      "usage": "demo doctor",
+      "summary": "Check the local environment."
+    }
+  ]
+}

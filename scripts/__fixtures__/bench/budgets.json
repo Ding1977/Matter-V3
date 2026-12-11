@@ -1,0 +1,6 @@
+{
+  "sum-loop": {
+    "maxMs": 5000,
+    "minIterations": 100000
+  }
+}

@@ -1,0 +1,104 @@
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it } from "vitest"
+import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
+import type { ModelsSectionSource } from "../src/client/contract/index.ts"
+import { enablePatch, ensureSelection, initialPageState, modelEnabled, selectTab, toggleProvider, visibleModels } from "../src/client/domain/index.ts"
+import { apply, type SettingsSectionRegistration } from "../src/client/apply/index.ts"
+import { ModelsSection } from "../src/client/apply/ModelsSection.ts"
+import { createTranslator } from "../src/client/apply/locales.ts"
+
+const provider: ProviderCard = {
+  provider: "deepseek",
+  displayName: "DeepSeek",
+  enabled: true,
+  inCatalog: true,
+  servingMode: "all",
+  modelCount: 1,
+  selectableCount: 1,
+  billingMode: "payg",
+  currency: "CNY",
+  balances: [],
+  month: { bucket: "total", input: 1, output: 1, cacheRead: 0, cacheWrite: 0, requests: 1, currency: "CNY" },
+}
+
+const model: ModelCard = {
+  provider: "deepseek",
+  model: "deepseek-v4-pro",
+  name: "DeepSeek V4 Pro",
+  displayName: "DeepSeek V4 Pro",
+  type: "chat",
+  status: "known",
+  source: "pi-ai",
+  factsHash: "x",
+  providerEnabled: true,
+  providerInCatalog: true,
+  inCatalog: true,
+  served: true,
+  selectable: true,
+  hidden: false,
+  blocked: false,
+  pinned: false,
+}
+
+const source: ModelsSectionSource = {
+  load: async () => ({ providers: [provider], models: [model] }),
+}
+
+describe("models client domain", () => {
+  it("selects the first provider when none is chosen", () => {
+    const state = ensureSelection({ providers: [provider], models: [model] }, initialPageState({ providers: [provider], models: [model] }))
+    expect(state.selectedProvider).toBe("deepseek")
+  })
+
+  it("filters models by query", () => {
+    expect(visibleModels({ providers: [provider], models: [model] }, "deepseek", "v4")).toHaveLength(1)
+    expect(visibleModels({ providers: [provider], models: [model] }, "deepseek", "zzz")).toHaveLength(0)
+  })
+
+  it("toggles one provider open and closed", () => {
+    const open = toggleProvider({ tab: "models", query: "" }, "deepseek")
+    expect(open.selectedProvider).toBe("deepseek")
+    expect(toggleProvider(open, "deepseek").selectedProvider).toBeUndefined()
+  })
+
+  it("keeps the selected provider when switching tabs", () => {
+    const state = selectTab({ selectedProvider: "deepseek", tab: "models", query: "v4" }, "account")
+    expect(state).toEqual({ selectedProvider: "deepseek", tab: "account", query: "v4" })
+  })
+
+  it("maps the single switch to blocked and visible state", () => {
+    expect(modelEnabled(model)).toBe(true)
+    expect(modelEnabled({ ...model, blocked: true })).toBe(false)
+    expect(modelEnabled({ ...model, hidden: true })).toBe(false)
+    expect(enablePatch(true)).toEqual({ blocked: false, hidden: false })
+    expect(enablePatch(false)).toEqual({ blocked: true, hidden: false })
+  })
+})
+
+describe("models client apply", () => {
+  it("registers settings.section#models and injects the source", () => {
+    let definition: SettingsSectionRegistration | undefined
+    const ctx = {
+      slots: {
+        inject: (_name: "settings.section", callback: () => unknown) => callback(),
+        register: (next: SettingsSectionRegistration) => {
+          definition = next
+          return next
+        },
+      },
+      locale: { bind: () => createTranslator() },
+    }
+    apply(ctx, { source, initialProvider: "deepseek" })
+    expect(definition?.id).toBe("models")
+    expect(definition?.order).toBe(10)
+    expect(definition?.label()).toBe("模型")
+    expect(definition?.inject().source).toBe(source)
+    expect(definition?.inject().initialProvider).toBe("deepseek")
+  })
+
+  it("renders the loading state server-side", () => {
+    const html = renderToStaticMarkup(createElement(ModelsSection, { source, t: createTranslator() }))
+    expect(html).toContain("正在加载")
+  })
+})

@@ -1,0 +1,16 @@
+{
+  "inputs": {
+    "pnpm-lock.yaml": "4c56c222f1069b0451fe7b09f726ae3bcf146fc3b2cdd28f89925287daaceace",
+    "docs/module-graph.md": "552a0863166b9471a9b68d348f8312d0a4311e1a686a5f5995ba42b4e4dea58c",
+    "docs/config-catalog.md": "47b99f0def3279de28ad108f4de8f6fffeaee601047ffe6ac550f3994e2f50a4"
+  },
+  "outputs": {
+    "dsh-deps-summary.json": "cc9aa7a706ca4c1e69900b04514b2fee2f2f6a74a9db582c51932b0dd4bf4178",
+    "dsh-deps-edges.json": "1995a30b80609da2faf14538a053f8f3ff3c8d618ecc4ba645e64bad86f581da",
+    "dsh-peer-groups.mmd": "bcfb61c75fc16d258e49a1decae192dad8059e3442753cbcf82900f5dd46fe66",
+    "dsh-runtime-groups.mmd": "fa1f01c8d914632ed4ac524f15ad902cbead290dd89a29b70cbe25cb5643dbb6",
+    "dsh-dev-groups.mmd": "b64e0e85ed3272388f256837ba0a229405c7afeb2fa43b7d03ecca0ffb7c2206",
+    "dsh-deps-gallery.html": "0c3dbf73588ae3245a0146b042a0eece234665848ee8230806e5154a6d89334b",
+    "dsh-deps-gallery.md": "211eb37732fdf9aabc52845022b7d2dfff1295bc4e75d3b3f5c726db01f7325a"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "staleAfterDays": 14,
+  "closeAfterDays": 30,
+  "exemptLabels": ["pinned", "security"]
+}

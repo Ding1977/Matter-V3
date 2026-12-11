@@ -1,0 +1,7 @@
+{
+  "nodes": ["docs/AGENTS.md", "docs/architecture.md", "docs/development.md"],
+  "edges": [
+    { "from": "docs/AGENTS.md", "to": "docs/architecture.md" },
+    { "from": "docs/AGENTS.md", "to": "docs/development.md" }
+  ]
+}

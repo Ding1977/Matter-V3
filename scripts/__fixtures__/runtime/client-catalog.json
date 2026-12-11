@@ -1,0 +1,6 @@
+{
+  "components": [
+    { "name": "Button", "module": "@demo/client-demo", "props": ["label", "onClick"] },
+    { "name": "Panel", "module": "@demo/client-demo", "props": ["title"] }
+  ]
+}

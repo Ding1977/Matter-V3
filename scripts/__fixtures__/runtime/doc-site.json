@@ -1,0 +1,11 @@
+{
+  "pages": {
+    "/guide": ["intro", "install"],
+    "/reference": ["api"]
+  },
+  "links": [
+    { "from": "/guide", "to": "/reference#api" },
+    { "from": "/reference", "to": "/guide#install" },
+    { "from": "/guide", "to": "https://example.com" }
+  ]
+}

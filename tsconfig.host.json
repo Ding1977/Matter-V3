@@ -1,0 +1,75 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": true,
+    "paths": {
+      "@dsh/llm-catalog-kit": [
+        "./packages/llm/llm-catalog-kit/src/index.ts"
+      ],
+      "@dsh/llm-pricing": [
+        "./packages/llm/llm-pricing/src/index.ts"
+      ],
+      "@dsh/llm-catalog": [
+        "./packages/llm/llm-catalog/src/index.ts"
+      ],
+      "@dsh/llm-serving": [
+        "./packages/llm/llm-serving/src/index.ts"
+      ],
+      "@dsh/llm-pi-ai": [
+        "./packages/llm/llm-pi-ai/src/index.ts"
+      ],
+      "@dsh/llm-ledger": [
+        "./packages/llm/llm-ledger/src/index.ts"
+      ],
+      "@dsh/llm-balance": [
+        "./packages/llm/llm-balance/src/index.ts"
+      ],
+      "@dsh/llm-accounting": [
+        "./packages/llm/llm-accounting/src/index.ts"
+      ],
+      "@dsh/llm-controller": [
+        "./packages/api/llm-controller/src/index.ts"
+      ],
+      "@dsh/llm-accounting-controller": [
+        "./packages/api/llm-accounting-controller/src/index.ts"
+      ],
+      "@deepseek-ai/dsh-typert-protocol": [
+        "./packages/api/llm-controller/typert-protocol-shim.d.ts"
+      ]
+    }
+  },
+  "include": [],
+  "references": [
+    {
+      "path": "./packages/llm/llm-catalog-kit"
+    },
+    {
+      "path": "./packages/llm/llm-pricing"
+    },
+    {
+      "path": "./packages/llm/llm-catalog"
+    },
+    {
+      "path": "./packages/llm/llm-serving"
+    },
+    {
+      "path": "./packages/llm/llm-pi-ai"
+    },
+    {
+      "path": "./packages/llm/llm-ledger"
+    },
+    {
+      "path": "./packages/llm/llm-balance"
+    },
+    {
+      "path": "./packages/llm/llm-accounting"
+    },
+    {
+      "path": "./packages/api/llm-controller"
+    },
+    {
+      "path": "./packages/api/llm-accounting-controller"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "fields": [
+    { "name": "id", "type": "string", "required": true },
+    { "name": "parent", "type": "string", "required": false }
+  ]
+}

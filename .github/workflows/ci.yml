@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: gates (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check:docs
+      - run: pnpm run doc-sync
+      - run: pnpm run test:gates
+      - run: pnpm run hygiene
+      - run: pnpm run packages
+      - run: pnpm run packages:fixtures
+      - run: pnpm run catalogs
+      - run: pnpm run catalogs:fixtures
+      - run: pnpm run gate:tests
+      - run: pnpm run governance
+      - run: pnpm run governance:fixtures
+      - run: pnpm run check-all

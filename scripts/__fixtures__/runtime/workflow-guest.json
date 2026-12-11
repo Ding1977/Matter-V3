@@ -1,0 +1,8 @@
+{
+  "guest": "workflow",
+  "version": 1,
+  "handlers": [
+    { "name": "run", "input": "TaskInput", "output": "TaskResult" },
+    { "name": "status", "input": "StatusInput", "output": "StatusResult" }
+  ]
+}

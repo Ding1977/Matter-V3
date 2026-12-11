@@ -1,0 +1,1789 @@
+{
+  "packages": 435,
+  "counts": {
+    "peer": 1236,
+    "runtime": 814,
+    "dev": 4577,
+    "optional": 4,
+    "external": 623,
+    "outside": 883,
+    "both": 1,
+    "runtimeOnly": 813,
+    "peerOnly": 1235
+  },
+  "runtimeTopIn": [
+    {
+      "p": "packages/util/brand",
+      "short": "util/brand",
+      "group": "util",
+      "dir": "brand",
+      "n": 101
+    },
+    {
+      "p": "packages/util/values",
+      "short": "util/values",
+      "group": "util",
+      "dir": "values",
+      "n": 74
+    },
+    {
+      "p": "packages/typert/protocol",
+      "short": "typert/protocol",
+      "group": "typert",
+      "dir": "protocol",
+      "n": 30
+    },
+    {
+      "p": "packages/util/timeout",
+      "short": "util/timeout",
+      "group": "util",
+      "dir": "timeout",
+      "n": 22
+    },
+    {
+      "p": "packages/llm/llm",
+      "short": "llm/llm",
+      "group": "llm",
+      "dir": "llm",
+      "n": 12
+    },
+    {
+      "p": "packages/session/session-format",
+      "short": "session/session-format",
+      "group": "session",
+      "dir": "session-format",
+      "n": 10
+    },
+    {
+      "p": "packages/util/crypto",
+      "short": "util/crypto",
+      "group": "util",
+      "dir": "crypto",
+      "n": 8
+    },
+    {
+      "p": "packages/util/deque",
+      "short": "util/deque",
+      "group": "util",
+      "dir": "deque",
+      "n": 8
+    },
+    {
+      "p": "packages/util/atomic-write",
+      "short": "util/atomic-write",
+      "group": "util",
+      "dir": "atomic-write",
+      "n": 7
+    },
+    {
+      "p": "packages/util/lazy-require",
+      "short": "util/lazy-require",
+      "group": "util",
+      "dir": "lazy-require",
+      "n": 7
+    },
+    {
+      "p": "packages/boot/app-boot",
+      "short": "boot/app-boot",
+      "group": "boot",
+      "dir": "app-boot",
+      "n": 6
+    },
+    {
+      "p": "packages/util/official-bundles",
+      "short": "util/official-bundles",
+      "group": "util",
+      "dir": "official-bundles",
+      "n": 6
+    },
+    {
+      "p": "packages/util/package-manifest",
+      "short": "util/package-manifest",
+      "group": "util",
+      "dir": "package-manifest",
+      "n": 6
+    },
+    {
+      "p": "packages/boot/cmdline",
+      "short": "boot/cmdline",
+      "group": "boot",
+      "dir": "cmdline",
+      "n": 5
+    },
+    {
+      "p": "packages/core/tool-registry-native",
+      "short": "core/tool-registry-native",
+      "group": "core",
+      "dir": "tool-registry-native",
+      "n": 5
+    },
+    {
+      "p": "packages/storage/storage-domain",
+      "short": "storage/storage-domain",
+      "group": "storage",
+      "dir": "storage-domain",
+      "n": 5
+    },
+    {
+      "p": "packages/subprocess/subprocess",
+      "short": "subprocess/subprocess",
+      "group": "subprocess",
+      "dir": "subprocess",
+      "n": 5
+    },
+    {
+      "p": "packages/util/home-paths",
+      "short": "util/home-paths",
+      "group": "util",
+      "dir": "home-paths",
+      "n": 5
+    },
+    {
+      "p": "packages/util/native-command",
+      "short": "util/native-command",
+      "group": "util",
+      "dir": "native-command",
+      "n": 5
+    },
+    {
+      "p": "packages/core/agent",
+      "short": "core/agent",
+      "group": "core",
+      "dir": "agent",
+      "n": 4
+    },
+    {
+      "p": "packages/core/session-store",
+      "short": "core/session-store",
+      "group": "core",
+      "dir": "session-store",
+      "n": 4
+    },
+    {
+      "p": "packages/core/system-prompt",
+      "short": "core/system-prompt",
+      "group": "core",
+      "dir": "system-prompt",
+      "n": 4
+    },
+    {
+      "p": "packages/core/tool-registry-ptc",
+      "short": "core/tool-registry-ptc",
+      "group": "core",
+      "dir": "tool-registry-ptc",
+      "n": 4
+    },
+    {
+      "p": "packages/experimental/cua",
+      "short": "experimental/cua",
+      "group": "experimental",
+      "dir": "cua",
+      "n": 4
+    },
+    {
+      "p": "packages/fs/fs-env",
+      "short": "fs/fs-env",
+      "group": "fs",
+      "dir": "fs-env",
+      "n": 4
+    }
+  ],
+  "runtimeTopOut": [
+    {
+      "p": "packages/bundle/web-app",
+      "short": "bundle/web-app",
+      "group": "bundle",
+      "dir": "web-app",
+      "n": 160
+    },
+    {
+      "p": "packages/bundle/base",
+      "short": "bundle/base",
+      "group": "bundle",
+      "dir": "base",
+      "n": 102
+    },
+    {
+      "p": "packages/bundle/sdk-minimal",
+      "short": "bundle/sdk-minimal",
+      "group": "bundle",
+      "dir": "sdk-minimal",
+      "n": 36
+    },
+    {
+      "p": "packages/experimental/cua-mcp",
+      "short": "experimental/cua-mcp",
+      "group": "experimental",
+      "dir": "cua-mcp",
+      "n": 28
+    },
+    {
+      "p": "packages/ssh/ssh-helper-runtime",
+      "short": "ssh/ssh-helper-runtime",
+      "group": "ssh",
+      "dir": "ssh-helper-runtime",
+      "n": 27
+    },
+    {
+      "p": "packages/bundle/sdk-app",
+      "short": "bundle/sdk-app",
+      "group": "bundle",
+      "dir": "sdk-app",
+      "n": 24
+    },
+    {
+      "p": "packages/boot/plugin-market",
+      "short": "boot/plugin-market",
+      "group": "boot",
+      "dir": "plugin-market",
+      "n": 8
+    },
+    {
+      "p": "packages/experimental/forge-bundle",
+      "short": "experimental/forge-bundle",
+      "group": "experimental",
+      "dir": "forge-bundle",
+      "n": 7
+    },
+    {
+      "p": "packages/experimental/liveshare",
+      "short": "experimental/liveshare",
+      "group": "experimental",
+      "dir": "liveshare",
+      "n": 7
+    },
+    {
+      "p": "packages/session/session-format-catalog",
+      "short": "session/session-format-catalog",
+      "group": "session",
+      "dir": "session-format-catalog",
+      "n": 7
+    },
+    {
+      "p": "packages/boot/plugin-manager",
+      "short": "boot/plugin-manager",
+      "group": "boot",
+      "dir": "plugin-manager",
+      "n": 6
+    },
+    {
+      "p": "packages/experimental/client-ui-environment",
+      "short": "experimental/client-ui-environment",
+      "group": "experimental",
+      "dir": "client-ui-environment",
+      "n": 6
+    },
+    {
+      "p": "packages/experimental/im-bundle",
+      "short": "experimental/im-bundle",
+      "group": "experimental",
+      "dir": "im-bundle",
+      "n": 6
+    },
+    {
+      "p": "packages/experimental/webworker-packer",
+      "short": "experimental/webworker-packer",
+      "group": "experimental",
+      "dir": "webworker-packer",
+      "n": 6
+    },
+    {
+      "p": "packages/session/session-persistence-sqlite",
+      "short": "session/session-persistence-sqlite",
+      "group": "session",
+      "dir": "session-persistence-sqlite",
+      "n": 6
+    },
+    {
+      "p": "packages/experimental/browser-use-stagehand-native",
+      "short": "experimental/browser-use-stagehand-native",
+      "group": "experimental",
+      "dir": "browser-use-stagehand-native",
+      "n": 5
+    },
+    {
+      "p": "packages/experimental/cua",
+      "short": "experimental/cua",
+      "group": "experimental",
+      "dir": "cua",
+      "n": 5
+    },
+    {
+      "p": "packages/experimental/voice-input-bundle",
+      "short": "experimental/voice-input-bundle",
+      "group": "experimental",
+      "dir": "voice-input-bundle",
+      "n": 5
+    },
+    {
+      "p": "packages/extensions/creation-recommendations",
+      "short": "extensions/creation-recommendations",
+      "group": "extensions",
+      "dir": "creation-recommendations",
+      "n": 5
+    },
+    {
+      "p": "packages/extensions/plugin-recommendations",
+      "short": "extensions/plugin-recommendations",
+      "group": "extensions",
+      "dir": "plugin-recommendations",
+      "n": 5
+    }
+  ],
+  "peerTopIn": [
+    {
+      "p": "packages/core/session",
+      "short": "core/session",
+      "group": "core",
+      "dir": "session",
+      "n": 120
+    },
+    {
+      "p": "packages/llm/llm",
+      "short": "llm/llm",
+      "group": "llm",
+      "dir": "llm",
+      "n": 110
+    },
+    {
+      "p": "packages/core/agent",
+      "short": "core/agent",
+      "group": "core",
+      "dir": "agent",
+      "n": 91
+    },
+    {
+      "p": "packages/core/tools",
+      "short": "core/tools",
+      "group": "core",
+      "dir": "tools",
+      "n": 73
+    },
+    {
+      "p": "packages/util/error",
+      "short": "util/error",
+      "group": "util",
+      "dir": "error",
+      "n": 47
+    },
+    {
+      "p": "packages/core/system-prompt",
+      "short": "core/system-prompt",
+      "group": "core",
+      "dir": "system-prompt",
+      "n": 42
+    },
+    {
+      "p": "packages/session/session-projection",
+      "short": "session/session-projection",
+      "group": "session",
+      "dir": "session-projection",
+      "n": 36
+    },
+    {
+      "p": "packages/subprocess/subprocess",
+      "short": "subprocess/subprocess",
+      "group": "subprocess",
+      "dir": "subprocess",
+      "n": 35
+    },
+    {
+      "p": "packages/session/working-directory",
+      "short": "session/working-directory",
+      "group": "session",
+      "dir": "working-directory",
+      "n": 32
+    },
+    {
+      "p": "packages/typert/protocol",
+      "short": "typert/protocol",
+      "group": "typert",
+      "dir": "protocol",
+      "n": 30
+    },
+    {
+      "p": "packages/fs/fs",
+      "short": "fs/fs",
+      "group": "fs",
+      "dir": "fs",
+      "n": 28
+    },
+    {
+      "p": "packages/core/scope",
+      "short": "core/scope",
+      "group": "core",
+      "dir": "scope",
+      "n": 27
+    },
+    {
+      "p": "packages/subagent/subagent",
+      "short": "subagent/subagent",
+      "group": "subagent",
+      "dir": "subagent",
+      "n": 26
+    },
+    {
+      "p": "packages/sandbox/sandbox",
+      "short": "sandbox/sandbox",
+      "group": "sandbox",
+      "dir": "sandbox",
+      "n": 25
+    },
+    {
+      "p": "packages/util/timeout",
+      "short": "util/timeout",
+      "group": "util",
+      "dir": "timeout",
+      "n": 24
+    },
+    {
+      "p": "packages/sandbox/sandbox-policy",
+      "short": "sandbox/sandbox-policy",
+      "group": "sandbox",
+      "dir": "sandbox-policy",
+      "n": 21
+    },
+    {
+      "p": "packages/credentials/credentials",
+      "short": "credentials/credentials",
+      "group": "credentials",
+      "dir": "credentials",
+      "n": 19
+    },
+    {
+      "p": "packages/session/session-persistence",
+      "short": "session/session-persistence",
+      "group": "session",
+      "dir": "session-persistence",
+      "n": 18
+    },
+    {
+      "p": "packages/attachment/attachment",
+      "short": "attachment/attachment",
+      "group": "attachment",
+      "dir": "attachment",
+      "n": 17
+    },
+    {
+      "p": "packages/core/session-store",
+      "short": "core/session-store",
+      "group": "core",
+      "dir": "session-store",
+      "n": 17
+    },
+    {
+      "p": "packages/interaction/commands",
+      "short": "interaction/commands",
+      "group": "interaction",
+      "dir": "commands",
+      "n": 12
+    },
+    {
+      "p": "packages/skill/skill",
+      "short": "skill/skill",
+      "group": "skill",
+      "dir": "skill",
+      "n": 12
+    },
+    {
+      "p": "packages/interaction/user-approval",
+      "short": "interaction/user-approval",
+      "group": "interaction",
+      "dir": "user-approval",
+      "n": 11
+    },
+    {
+      "p": "packages/shell/shell",
+      "short": "shell/shell",
+      "group": "shell",
+      "dir": "shell",
+      "n": 11
+    },
+    {
+      "p": "packages/storage/storage-domain",
+      "short": "storage/storage-domain",
+      "group": "storage",
+      "dir": "storage-domain",
+      "n": 10
+    }
+  ],
+  "bundles": [
+    {
+      "path": "packages/bundle/acp-app",
+      "short": "bundle/acp-app",
+      "runtimeDeps": 2,
+      "targets": [
+        "acp/acp",
+        "boot/cmdline"
+      ]
+    },
+    {
+      "path": "packages/bundle/base",
+      "short": "bundle/base",
+      "runtimeDeps": 102,
+      "targets": [
+        "account/deepseek-account",
+        "account/deepseek-auth",
+        "api/gateway",
+        "api/remote-access",
+        "attachment/attachment-local",
+        "boot/config-editor",
+        "boot/hmr",
+        "boot/plugin-manager",
+        "compaction/command-compact",
+        "compaction/compaction-basic",
+        "compaction/compaction-image-offload",
+        "compaction/compaction-tool-result-pruner",
+        "connector/cli-account",
+        "connector/upstream-skills",
+        "context/agent-instructions",
+        "core/agent",
+        "core/agent-default-model",
+        "core/agent-loop",
+        "core/session-store",
+        "core/system-prompt",
+        "core/tool-registry-native",
+        "core/tool-registry-ptc",
+        "core/tools",
+        "credentials/authorization",
+        "credentials/credentials-local",
+        "deliverables/tool-present",
+        "feedback/command-feedback",
+        "fs/fs-local",
+        "fs/fs-observation-policy",
+        "fs/fs-sandbox",
+        "fs/tool-fs",
+        "fs/tool-fs-search",
+        "goal/command-goal",
+        "goal/goal",
+        "goal/goal-round-driver",
+        "goal/tool-goal",
+        "guard/repeat-tool-reminder",
+        "guard/timeout-policy",
+        "interaction/commands",
+        "interaction/permission-presets",
+        "interaction/user-approval",
+        "interaction/user-questions",
+        "jobs/jobs-local",
+        "jobs/tool-jobs",
+        "llm/deepseek-llm-api-extensions",
+        "llm/llm",
+        "llm/llm-deepseek-account",
+        "llm/llm-deepseek-api-key",
+        "llm/llm-pi-ai",
+        "llm/llm-retry",
+        "llm/plugin-package-inventory-deepseek",
+        "llm/token-meter",
+        "mcp/mcp-resources",
+        "plan/plan-mode",
+        "preset/agent-preset-registry",
+        "ptc-runtime/ptc-runtime-node",
+        "sandbox/sandbox-local",
+        "sandbox/sandbox-policy",
+        "session-query/session-query-sqlite",
+        "session/session-checkpoint-policy",
+        "session/session-data-persisted",
+        "session/session-log-deepseek",
+        "session/session-persistence-jsonl",
+        "session/session-projection",
+        "session/session-projection-cache",
+        "session/session-telemetry-otel",
+        "session/session-title",
+        "session/session-title-first-prompt-llm",
+        "session/working-directory",
+        "settings/settings",
+        "shell/bash-sandbox",
+        "shell/pwsh-sandbox",
+        "shell/shell-env",
+        "shell/tool-bash",
+        "shell/tool-pwsh",
+        "skill/skill",
+        "skill/skill-filesystem",
+        "skill/tool-skill",
+        "spill/spill-local",
+        "spill/spill-policy",
+        "storage/storage",
+        "storage/storage-domain",
+        "storage/storage-json",
+        "subagent/subagent",
+        "subagent/subagent-fork-in-process",
+        "subagent/subagent-spawn-in-process",
+        "subagent/tool-subagent",
+        "subagent/tool-subagent-control",
+        "subprocess/subprocess-local",
+        "team/agent-team",
+        "team/tool-agent-team",
+        "telemetry/otel",
+        "todo/tool-todo",
+        "typert/loader",
+        "typert/registry",
+        "web/tool-web",
+        "web/web",
+        "web/web-deepseek-api",
+        "web/web-fetch-http",
+        "web/web-search-deepseek",
+        "workflow/tool-workflow",
+        "workflow/workflow-ptc"
+      ]
+    },
+    {
+      "path": "packages/bundle/headless",
+      "short": "bundle/headless",
+      "runtimeDeps": 4,
+      "targets": [
+        "boot/cmdline",
+        "preset/agent-preset-registry",
+        "util/brand",
+        "util/values"
+      ]
+    },
+    {
+      "path": "packages/bundle/sdk-app",
+      "short": "bundle/sdk-app",
+      "runtimeDeps": 24,
+      "targets": [
+        "boot/cmdline",
+        "client/connection",
+        "client/file-upload",
+        "context/file-reference",
+        "context/file-reference-local",
+        "context/time-context",
+        "deliverables/deliverable-file-references",
+        "deliverables/tool-present",
+        "document/office-kit",
+        "document/tool-document",
+        "extensions/cordis-host-runner",
+        "extensions/creation-recommendations",
+        "extensions/plugin-recommendations",
+        "extensions/tool-cordis",
+        "interaction/action-cards",
+        "interaction/tool-ask-user",
+        "mcp/mcp-manager",
+        "preset/agent-preset",
+        "schedule/schedule",
+        "schedule/tool-schedule",
+        "sdk/server",
+        "skill/skill-office",
+        "skill/tool-workspace-dependencies",
+        "workspace/workspace"
+      ]
+    },
+    {
+      "path": "packages/bundle/sdk-minimal",
+      "short": "bundle/sdk-minimal",
+      "runtimeDeps": 36,
+      "targets": [
+        "account/deepseek-auth",
+        "attachment/attachment-local",
+        "bundle/sdk-app",
+        "compaction/compaction-basic",
+        "compaction/compaction-image-offload",
+        "core/agent",
+        "core/agent-loop",
+        "core/session-store",
+        "core/system-prompt",
+        "core/tool-registry-native",
+        "core/tools",
+        "fs/fs-local",
+        "fs/tool-fs",
+        "jobs/jobs-local",
+        "llm/deepseek-llm-api-extensions",
+        "llm/llm",
+        "llm/llm-deepseek-api-key",
+        "llm/llm-retry",
+        "llm/plugin-package-inventory-deepseek",
+        "llm/token-meter",
+        "mcp/mcp-resources",
+        "sandbox/sandbox-local",
+        "sandbox/sandbox-policy",
+        "sdk/server",
+        "session/session-checkpoint-policy",
+        "session/session-data-persisted",
+        "session/session-log-deepseek",
+        "session/session-persistence-jsonl",
+        "session/session-projection",
+        "session/session-title",
+        "session/working-directory",
+        "shell/tool-bash-persistent",
+        "shell/tool-pwsh-persistent",
+        "subprocess/subprocess-local",
+        "terminal/terminal",
+        "terminal/terminal-bash"
+      ]
+    },
+    {
+      "path": "packages/bundle/web-app",
+      "short": "bundle/web-app",
+      "runtimeDeps": 160,
+      "targets": [
+        "api/job-controller",
+        "api/remotes",
+        "api/session-controller",
+        "api/settings-controller",
+        "api/terminal-controller",
+        "api/workspace-controller",
+        "api/workspace-files",
+        "boot/app-boot",
+        "boot/cmdline",
+        "boot/plugin-manager",
+        "boot/plugin-market",
+        "client/connection",
+        "client/file-upload",
+        "client/hmr",
+        "client/locale",
+        "client/modules",
+        "client/product-analytics",
+        "client/remote-connection",
+        "client/resources",
+        "client/script-realm",
+        "client/script-realm-iframe",
+        "client/shortcuts",
+        "client/ui-account-notifications",
+        "client/ui-action-cards",
+        "client/ui-agent-preset",
+        "client/ui-agent-team",
+        "client/ui-approval",
+        "client/ui-attachment",
+        "client/ui-brand-official",
+        "client/ui-chat",
+        "client/ui-commands",
+        "client/ui-connector-account",
+        "client/ui-context-menu",
+        "client/ui-conversation",
+        "client/ui-creation-recommendations",
+        "client/ui-deliverables",
+        "client/ui-directory-picker-browse",
+        "client/ui-directory-picker-native",
+        "client/ui-dockkit",
+        "client/ui-entry-customization",
+        "client/ui-file-actions",
+        "client/ui-file-drag",
+        "client/ui-goal",
+        "client/ui-input-trigger",
+        "client/ui-jobs",
+        "client/ui-layout",
+        "client/ui-message-feedback",
+        "client/ui-model-selection",
+        "client/ui-open-in-app",
+        "client/ui-permission-presets",
+        "client/ui-plan",
+        "client/ui-plugin-manager",
+        "client/ui-plugin-recommendations",
+        "client/ui-primitives",
+        "client/ui-react",
+        "client/ui-reference",
+        "client/ui-renderer",
+        "client/ui-responsive",
+        "client/ui-schedule",
+        "client/ui-secret-mask",
+        "client/ui-session",
+        "client/ui-session-panel",
+        "client/ui-session-status",
+        "client/ui-settings",
+        "client/ui-settings-account",
+        "client/ui-settings-agent-loop",
+        "client/ui-settings-general",
+        "client/ui-settings-models",
+        "client/ui-settings-session-log",
+        "client/ui-settings-shell",
+        "client/ui-settings-subagent",
+        "client/ui-settings-web-search",
+        "client/ui-shortcuts",
+        "client/ui-sidebar",
+        "client/ui-sidebar-browser",
+        "client/ui-sidebar-documentpreview",
+        "client/ui-sidebar-files",
+        "client/ui-sidebar-right",
+        "client/ui-sidebar-terminal",
+        "client/ui-skill",
+        "client/ui-slots",
+        "client/ui-subagent",
+        "client/ui-theme",
+        "client/ui-tool",
+        "client/ui-trajectory",
+        "client/ui-user-questions",
+        "client/ui-workflow-run",
+        "client/ui-workspace",
+        "compaction/command-compact",
+        "compaction/compaction-basic",
+        "compaction/compaction-tool-result-pruner",
+        "context/agent-instructions",
+        "context/file-reference",
+        "context/file-reference-local",
+        "context/harness-dev-context",
+        "context/session-reference",
+        "context/time-context",
+        "core/agent-tool-presentation",
+        "core/tool-registry-ptc",
+        "deliverables/deliverable-file-references",
+        "deliverables/tool-present",
+        "deliverables/workspace-changes",
+        "document/office-kit",
+        "document/tool-document",
+        "extensions/cordis-client-runner",
+        "extensions/cordis-host-runner",
+        "extensions/creation-recommendations",
+        "extensions/plugin-recommendations",
+        "extensions/tool-cordis",
+        "extensions/ui-cordis",
+        "feedback/message-feedback",
+        "fs/tool-fs",
+        "fs/tool-fs-search",
+        "goal/command-goal",
+        "goal/tool-goal",
+        "host/authentication-token",
+        "host/directory-picker-auto",
+        "host/directory-picker-browse",
+        "host/directory-picker-native",
+        "host/frontend-static",
+        "host/open-in-app",
+        "host/plugin-inventory",
+        "host/product-telemetry-otel",
+        "host/webserver",
+        "interaction/action-cards",
+        "interaction/tool-ask-user",
+        "jobs/tool-jobs",
+        "mcp/mcp-account",
+        "mcp/mcp-manager",
+        "plan/plan-mode",
+        "preset/agent-preset",
+        "preset/agent-preset-registry",
+        "preset/persona",
+        "schedule/schedule",
+        "schedule/tool-schedule",
+        "session-query/session-log-export",
+        "session/message-quotes",
+        "session/session-stats",
+        "session/session-turn-outline",
+        "session/tool-session-control",
+        "shared-texture/shared-texture",
+        "shell/tool-bash",
+        "shell/tool-bash-persistent",
+        "shell/tool-pwsh",
+        "shell/tool-pwsh-persistent",
+        "skill/skill-filesystem",
+        "skill/skill-office",
+        "skill/tool-skill",
+        "skill/tool-workspace-dependencies",
+        "subagent/tool-subagent",
+        "subagent/tool-subagent-control",
+        "subprocess/subprocess",
+        "terminal/terminal",
+        "terminal/terminal-bash",
+        "todo/tool-todo",
+        "util/launch-environment",
+        "web/tool-web",
+        "workflow/tool-workflow",
+        "workflow/workflow-ptc",
+        "workspace/workspace"
+      ]
+    }
+  ],
+  "runtimeGroupEdges": [
+    [
+      "bundle -> client",
+      79
+    ],
+    [
+      "experimental -> util",
+      70
+    ],
+    [
+      "experimental -> experimental",
+      50
+    ],
+    [
+      "bundle -> session",
+      21
+    ],
+    [
+      "session -> session",
+      19
+    ],
+    [
+      "boot -> util",
+      18
+    ],
+    [
+      "api -> util",
+      17
+    ],
+    [
+      "bundle -> core",
+      16
+    ],
+    [
+      "session -> util",
+      16
+    ],
+    [
+      "bundle -> llm",
+      14
+    ],
+    [
+      "core -> util",
+      12
+    ],
+    [
+      "experimental -> typert",
+      12
+    ],
+    [
+      "bundle -> shell",
+      11
+    ],
+    [
+      "connector -> util",
+      11
+    ],
+    [
+      "llm -> util",
+      11
+    ],
+    [
+      "bundle -> boot",
+      10
+    ],
+    [
+      "bundle -> context",
+      10
+    ],
+    [
+      "bundle -> extensions",
+      10
+    ],
+    [
+      "bundle -> api",
+      9
+    ],
+    [
+      "bundle -> compaction",
+      9
+    ],
+    [
+      "bundle -> fs",
+      9
+    ],
+    [
+      "bundle -> host",
+      9
+    ],
+    [
+      "bundle -> skill",
+      9
+    ],
+    [
+      "client -> typert",
+      9
+    ],
+    [
+      "subagent -> util",
+      9
+    ],
+    [
+      "bundle -> interaction",
+      8
+    ],
+    [
+      "client -> util",
+      8
+    ],
+    [
+      "experimental -> core",
+      8
+    ],
+    [
+      "bundle -> subagent",
+      7
+    ],
+    [
+      "experimental -> session",
+      7
+    ]
+  ],
+  "peerGroupEdges": [
+    [
+      "experimental -> core",
+      90
+    ],
+    [
+      "session -> core",
+      32
+    ],
+    [
+      "core -> core",
+      28
+    ],
+    [
+      "experimental -> experimental",
+      27
+    ],
+    [
+      "experimental -> session",
+      23
+    ],
+    [
+      "subagent -> core",
+      21
+    ],
+    [
+      "experimental -> llm",
+      20
+    ],
+    [
+      "experimental -> util",
+      18
+    ],
+    [
+      "context -> core",
+      16
+    ],
+    [
+      "interaction -> core",
+      16
+    ],
+    [
+      "session -> session",
+      13
+    ],
+    [
+      "test-support -> client",
+      13
+    ],
+    [
+      "test-support -> core",
+      13
+    ],
+    [
+      "llm -> llm",
+      11
+    ],
+    [
+      "shell -> core",
+      11
+    ],
+    [
+      "shell -> shell",
+      11
+    ],
+    [
+      "experimental -> subprocess",
+      10
+    ],
+    [
+      "llm -> util",
+      10
+    ],
+    [
+      "session -> llm",
+      10
+    ],
+    [
+      "goal -> core",
+      9
+    ],
+    [
+      "session-query -> session",
+      9
+    ],
+    [
+      "shell -> sandbox",
+      9
+    ],
+    [
+      "workflow -> core",
+      9
+    ],
+    [
+      "api -> core",
+      8
+    ],
+    [
+      "context -> session",
+      8
+    ],
+    [
+      "experimental -> credentials",
+      8
+    ],
+    [
+      "experimental -> interaction",
+      8
+    ],
+    [
+      "extensions -> core",
+      8
+    ],
+    [
+      "fs -> core",
+      8
+    ],
+    [
+      "mcp -> core",
+      8
+    ]
+  ],
+  "sccs": {
+    "runtime": [],
+    "dev": [
+      [
+        "api/gateway",
+        "api/job-controller",
+        "api/remote-access",
+        "api/remotes",
+        "api/session-controller",
+        "api/settings-controller",
+        "api/terminal-controller",
+        "api/workspace-controller",
+        "api/workspace-files",
+        "boot/app-boot",
+        "boot/config-editor",
+        "boot/hmr",
+        "boot/plugin-manager",
+        "boot/plugin-market",
+        "bundle/web-app",
+        "client/file-upload",
+        "client/hmr",
+        "client/locale",
+        "client/product-analytics",
+        "client/resources",
+        "client/shortcuts",
+        "client/ui-approval",
+        "client/ui-chat",
+        "client/ui-connector-account",
+        "client/ui-context-menu",
+        "client/ui-conversation",
+        "client/ui-file-drag",
+        "client/ui-input-trigger",
+        "client/ui-layout",
+        "client/ui-plugin-manager",
+        "client/ui-renderer",
+        "client/ui-responsive",
+        "client/ui-session",
+        "client/ui-session-status",
+        "client/ui-settings",
+        "client/ui-sidebar",
+        "client/ui-sidebar-browser",
+        "client/ui-sidebar-documentpreview",
+        "client/ui-sidebar-files",
+        "client/ui-sidebar-right",
+        "client/ui-theme",
+        "client/ui-trajectory",
+        "client/ui-workspace",
+        "client/web",
+        "compaction/compaction",
+        "compaction/compaction-basic",
+        "compaction/compaction-image-offload",
+        "compaction/compaction-tool-result-pruner",
+        "context/file-reference",
+        "context/session-reference",
+        "core/agent",
+        "core/agent-default-model",
+        "core/agent-loop",
+        "core/session-data",
+        "core/session-store",
+        "core/system-prompt",
+        "core/tool-registry-native",
+        "core/tool-registry-ptc",
+        "core/tools",
+        "document/office-kit",
+        "experimental/environment",
+        "experimental/environment-local",
+        "extensions/cordis-host-runner",
+        "extensions/plugin-recommendations",
+        "feedback/command-feedback",
+        "feedback/message-feedback",
+        "fs/fs-sandbox",
+        "fs/tool-fs",
+        "goal/goal",
+        "goal/goal-round-driver",
+        "host/plugin-inventory",
+        "host/product-telemetry-otel",
+        "interaction/action-cards",
+        "interaction/commands",
+        "interaction/permission-presets",
+        "interaction/user-approval",
+        "interaction/user-questions",
+        "jobs/jobs",
+        "jobs/jobs-local",
+        "jobs/tool-jobs",
+        "llm/llm-deepseek",
+        "llm/llm-deepseek-account",
+        "llm/llm-deepseek-api-key",
+        "llm/llm-pi-ai",
+        "llm/llm-retry",
+        "llm/plugin-package-inventory-deepseek",
+        "llm/token-meter",
+        "mcp/mcp-client",
+        "mcp/mcp-manager",
+        "mcp/mcp-resources",
+        "plan/plan-mode",
+        "preset/agent-preset",
+        "preset/agent-preset-registry",
+        "preset/persona",
+        "sandbox/sandbox-policy",
+        "schedule/schedule",
+        "session-query/session-query",
+        "session-query/session-query-sqlite",
+        "session/message-quotes",
+        "session/session-checkpoint-policy",
+        "session/session-data-persisted",
+        "session/session-log-deepseek",
+        "session/session-persistence",
+        "session/session-persistence-jsonl",
+        "session/session-projection",
+        "session/session-projection-cache",
+        "session/session-stats",
+        "session/session-title",
+        "session/session-turn-outline",
+        "session/working-directory",
+        "settings/settings",
+        "shell/bash-local",
+        "shell/shell-env",
+        "shell/tool-bash",
+        "skill/skill-filesystem",
+        "subagent/subagent",
+        "subagent/subagent-fork-in-process",
+        "subagent/subagent-spawn-in-process",
+        "subagent/tool-subagent",
+        "subprocess/subprocess-local",
+        "team/agent-team",
+        "test-support/agent-loop-testkit",
+        "test-support/client-runtime",
+        "test-support/llm-replay",
+        "test-support/loader-smoke",
+        "test-support/remote-mock",
+        "test-support/session-snapshot",
+        "test-support/tool-testkit",
+        "todo/tool-todo",
+        "workspace/workspace"
+      ],
+      [
+        "ssh/fs-ssh",
+        "ssh/sandbox-ssh",
+        "ssh/ssh",
+        "ssh/subprocess-ssh"
+      ],
+      [
+        "client/connection",
+        "host/authentication-token",
+        "host/frontend-static"
+      ],
+      [
+        "experimental/forge-github",
+        "experimental/forge-gitlab",
+        "experimental/forge-session"
+      ]
+    ],
+    "peer": []
+  },
+  "bothSample": [
+    "experimental/tool-worktree -> experimental/worktree"
+  ],
+  "groups": [
+    [
+      "experimental",
+      {
+        "packages": 87,
+        "peerIn": 27,
+        "runtimeIn": 50,
+        "devIn": 60
+      }
+    ],
+    [
+      "client",
+      {
+        "packages": 81,
+        "peerIn": 21,
+        "runtimeIn": 85,
+        "devIn": 899
+      }
+    ],
+    [
+      "util",
+      {
+        "packages": 26,
+        "peerIn": 124,
+        "runtimeIn": 270,
+        "devIn": 375
+      }
+    ],
+    [
+      "session",
+      {
+        "packages": 24,
+        "peerIn": 103,
+        "runtimeIn": 53,
+        "devIn": 427
+      }
+    ],
+    [
+      "core",
+      {
+        "packages": 12,
+        "peerIn": 384,
+        "runtimeIn": 32,
+        "devIn": 886
+      }
+    ],
+    [
+      "host",
+      {
+        "packages": 11,
+        "peerIn": 10,
+        "runtimeIn": 11,
+        "devIn": 34
+      }
+    ],
+    [
+      "shell",
+      {
+        "packages": 10,
+        "peerIn": 17,
+        "runtimeIn": 12,
+        "devIn": 41
+      }
+    ],
+    [
+      "api",
+      {
+        "packages": 9,
+        "peerIn": 8,
+        "runtimeIn": 9,
+        "devIn": 191
+      }
+    ],
+    [
+      "connector",
+      {
+        "packages": 9,
+        "peerIn": 6,
+        "runtimeIn": 2,
+        "devIn": 6
+      }
+    ],
+    [
+      "fs",
+      {
+        "packages": 9,
+        "peerIn": 32,
+        "runtimeIn": 21,
+        "devIn": 112
+      }
+    ],
+    [
+      "llm",
+      {
+        "packages": 9,
+        "peerIn": 123,
+        "runtimeIn": 24,
+        "devIn": 231
+      }
+    ],
+    [
+      "subagent",
+      {
+        "packages": 9,
+        "peerIn": 26,
+        "runtimeIn": 9,
+        "devIn": 53
+      }
+    ],
+    [
+      "test-support",
+      {
+        "packages": 8,
+        "peerIn": 1,
+        "runtimeIn": 2,
+        "devIn": 335
+      }
+    ],
+    [
+      "boot",
+      {
+        "packages": 7,
+        "peerIn": 12,
+        "runtimeIn": 19,
+        "devIn": 67
+      }
+    ],
+    [
+      "context",
+      {
+        "packages": 7,
+        "peerIn": 2,
+        "runtimeIn": 10,
+        "devIn": 9
+      }
+    ],
+    [
+      "bundle",
+      {
+        "packages": 6,
+        "peerIn": 0,
+        "runtimeIn": 1,
+        "devIn": 4
+      }
+    ],
+    [
+      "extensions",
+      {
+        "packages": 6,
+        "peerIn": 1,
+        "runtimeIn": 10,
+        "devIn": 7
+      }
+    ],
+    [
+      "interaction",
+      {
+        "packages": 6,
+        "peerIn": 36,
+        "runtimeIn": 12,
+        "devIn": 65
+      }
+    ],
+    [
+      "compaction",
+      {
+        "packages": 5,
+        "peerIn": 9,
+        "runtimeIn": 10,
+        "devIn": 23
+      }
+    ],
+    [
+      "skill",
+      {
+        "packages": 5,
+        "peerIn": 12,
+        "runtimeIn": 11,
+        "devIn": 21
+      }
+    ],
+    [
+      "ssh",
+      {
+        "packages": 5,
+        "peerIn": 3,
+        "runtimeIn": 1,
+        "devIn": 9
+      }
+    ],
+    [
+      "web",
+      {
+        "packages": 5,
+        "peerIn": 5,
+        "runtimeIn": 6,
+        "devIn": 10
+      }
+    ],
+    [
+      "goal",
+      {
+        "packages": 4,
+        "peerIn": 4,
+        "runtimeIn": 6,
+        "devIn": 12
+      }
+    ],
+    [
+      "mcp",
+      {
+        "packages": 4,
+        "peerIn": 6,
+        "runtimeIn": 8,
+        "devIn": 21
+      }
+    ],
+    [
+      "sandbox",
+      {
+        "packages": 4,
+        "peerIn": 47,
+        "runtimeIn": 12,
+        "devIn": 112
+      }
+    ],
+    [
+      "session-query",
+      {
+        "packages": 4,
+        "peerIn": 9,
+        "runtimeIn": 3,
+        "devIn": 20
+      }
+    ],
+    [
+      "storage",
+      {
+        "packages": 4,
+        "peerIn": 14,
+        "runtimeIn": 9,
+        "devIn": 49
+      }
+    ],
+    [
+      "typert",
+      {
+        "packages": 4,
+        "peerIn": 32,
+        "runtimeIn": 32,
+        "devIn": 71
+      }
+    ],
+    [
+      "credentials",
+      {
+        "packages": 3,
+        "peerIn": 23,
+        "runtimeIn": 3,
+        "devIn": 44
+      }
+    ],
+    [
+      "deliverables",
+      {
+        "packages": 3,
+        "peerIn": 0,
+        "runtimeIn": 6,
+        "devIn": 2
+      }
+    ],
+    [
+      "jobs",
+      {
+        "packages": 3,
+        "peerIn": 6,
+        "runtimeIn": 4,
+        "devIn": 25
+      }
+    ],
+    [
+      "lsp",
+      {
+        "packages": 3,
+        "peerIn": 2,
+        "runtimeIn": 0,
+        "devIn": 5
+      }
+    ],
+    [
+      "preset",
+      {
+        "packages": 3,
+        "peerIn": 9,
+        "runtimeIn": 8,
+        "devIn": 23
+      }
+    ],
+    [
+      "sdk",
+      {
+        "packages": 3,
+        "peerIn": 3,
+        "runtimeIn": 3,
+        "devIn": 4
+      }
+    ],
+    [
+      "spill",
+      {
+        "packages": 3,
+        "peerIn": 4,
+        "runtimeIn": 2,
+        "devIn": 10
+      }
+    ],
+    [
+      "subprocess",
+      {
+        "packages": 3,
+        "peerIn": 37,
+        "runtimeIn": 12,
+        "devIn": 96
+      }
+    ],
+    [
+      "workflow",
+      {
+        "packages": 3,
+        "peerIn": 3,
+        "runtimeIn": 5,
+        "devIn": 7
+      }
+    ],
+    [
+      "account",
+      {
+        "packages": 2,
+        "peerIn": 9,
+        "runtimeIn": 3,
+        "devIn": 33
+      }
+    ],
+    [
+      "attachment",
+      {
+        "packages": 2,
+        "peerIn": 17,
+        "runtimeIn": 3,
+        "devIn": 51
+      }
+    ],
+    [
+      "document",
+      {
+        "packages": 2,
+        "peerIn": 1,
+        "runtimeIn": 4,
+        "devIn": 4
+      }
+    ],
+    [
+      "feedback",
+      {
+        "packages": 2,
+        "peerIn": 3,
+        "runtimeIn": 2,
+        "devIn": 9
+      }
+    ],
+    [
+      "guard",
+      {
+        "packages": 2,
+        "peerIn": 0,
+        "runtimeIn": 2,
+        "devIn": 3
+      }
+    ],
+    [
+      "ptc-runtime",
+      {
+        "packages": 2,
+        "peerIn": 4,
+        "runtimeIn": 3,
+        "devIn": 28
+      }
+    ],
+    [
+      "schedule",
+      {
+        "packages": 2,
+        "peerIn": 2,
+        "runtimeIn": 4,
+        "devIn": 5
+      }
+    ],
+    [
+      "team",
+      {
+        "packages": 2,
+        "peerIn": 2,
+        "runtimeIn": 2,
+        "devIn": 5
+      }
+    ],
+    [
+      "terminal",
+      {
+        "packages": 2,
+        "peerIn": 5,
+        "runtimeIn": 5,
+        "devIn": 8
+      }
+    ],
+    [
+      "acp",
+      {
+        "packages": 1,
+        "peerIn": 0,
+        "runtimeIn": 1,
+        "devIn": 0
+      }
+    ],
+    [
+      "browser-use",
+      {
+        "packages": 1,
+        "peerIn": 4,
+        "runtimeIn": 0,
+        "devIn": 4
+      }
+    ],
+    [
+      "computer-use",
+      {
+        "packages": 1,
+        "peerIn": 4,
+        "runtimeIn": 2,
+        "devIn": 5
+      }
+    ],
+    [
+      "identity",
+      {
+        "packages": 1,
+        "peerIn": 3,
+        "runtimeIn": 1,
+        "devIn": 3
+      }
+    ],
+    [
+      "plan",
+      {
+        "packages": 1,
+        "peerIn": 0,
+        "runtimeIn": 2,
+        "devIn": 3
+      }
+    ],
+    [
+      "settings",
+      {
+        "packages": 1,
+        "peerIn": 8,
+        "runtimeIn": 1,
+        "devIn": 28
+      }
+    ],
+    [
+      "shared-texture",
+      {
+        "packages": 1,
+        "peerIn": 0,
+        "runtimeIn": 1,
+        "devIn": 1
+      }
+    ],
+    [
+      "telemetry",
+      {
+        "packages": 1,
+        "peerIn": 2,
+        "runtimeIn": 1,
+        "devIn": 4
+      }
+    ],
+    [
+      "todo",
+      {
+        "packages": 1,
+        "peerIn": 1,
+        "runtimeIn": 2,
+        "devIn": 2
+      }
+    ],
+    [
+      "workspace",
+      {
+        "packages": 1,
+        "peerIn": 10,
+        "runtimeIn": 2,
+        "devIn": 15
+      }
+    ]
+  ]
+}

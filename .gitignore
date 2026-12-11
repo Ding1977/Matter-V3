@@ -1,0 +1,36 @@
+node_modules/
+dist/
+coverage/
+.playwright-mcp/
+*.log
+.DS_Store
+
+# Linked worktrees; see docs/cookbook/worktree-workflow.md.
+.worktrees/
+worktrees/
+.agents/worktrees/
+
+# Local tooling state.
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.doc-typecheck-*/
+.dsh-*/
+
+# Dependency-graph scratch that is not part of the lookup tool.
+default-workspace/mermaid.min.js
+default-workspace/audit-revisions/
+default-workspace/probe-console.mjs
+default-workspace/scan-turns.mjs
+default-workspace/dsh-generated-artifacts-system-2026-12-10.md
+default-workspace/dsh-official-package-dependency-map-2026-12-10.md
+default-workspace/llm-domain-pi-ai-redesign-2026-12-10.md
+default-workspace/model-admin-design-audit-2026-10-07.md
+default-workspace/worktree-reclaim-plan-2026-10-07.md
+
+scripts/__fixtures__/tests/.coverage/
+# Contract build output
+contracts/dist/
+contracts/*.tsbuildinfo
+packages/*/*/lib/

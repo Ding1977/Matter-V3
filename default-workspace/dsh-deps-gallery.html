@@ -1,0 +1,872 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DSH dependency graphs</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; margin: 24px; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  h2 { font-size: 18px; margin: 32px 0 4px; }
+  p { margin: 4px 0 12px; color: #666; }
+  .card { border: 1px solid #ddd; border-radius: 10px; padding: 16px; margin: 20px 0; overflow: auto; }
+  .diagram { min-width: 900px; }
+  code { background: #f4f4f4; padding: 1px 4px; border-radius: 4px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #111; color: #eee; }
+    p { color: #aaa; }
+    .card { border-color: #333; }
+    code { background: #222; }
+  }
+</style>
+</head>
+<body>
+<h1>DSH 官方包依赖图</h1>
+<p>数据源：<code>pnpm-lock.yaml</code> importers + <code>docs/module-graph.md</code> + <code>docs/config-catalog.md</code>。图为组级（<code>packages/&lt;group&gt;</code>），边上的数字是包级边数。</p>
+<section class="card">
+  <h2>Peer dependency graph（共享服务契约）</h2>
+  <p><code>dsh-peer-groups.mmd</code></p>
+  <div class="diagram">
+  <pre class="mermaid">flowchart LR
+  g_account["account"]
+  g_acp["acp"]
+  g_api["api"]
+  g_attachment["attachment"]
+  g_boot["boot"]
+  g_browser_use["browser-use"]
+  g_bundle["bundle"]
+  g_client["client"]
+  g_compaction["compaction"]
+  g_computer_use["computer-use"]
+  g_connector["connector"]
+  g_context["context"]
+  g_core["core"]
+  g_credentials["credentials"]
+  g_deliverables["deliverables"]
+  g_document["document"]
+  g_experimental["experimental"]
+  g_extensions["extensions"]
+  g_feedback["feedback"]
+  g_fs["fs"]
+  g_goal["goal"]
+  g_guard["guard"]
+  g_host["host"]
+  g_identity["identity"]
+  g_interaction["interaction"]
+  g_jobs["jobs"]
+  g_llm["llm"]
+  g_lsp["lsp"]
+  g_mcp["mcp"]
+  g_plan["plan"]
+  g_preset["preset"]
+  g_ptc_runtime["ptc-runtime"]
+  g_sandbox["sandbox"]
+  g_schedule["schedule"]
+  g_sdk["sdk"]
+  g_session["session"]
+  g_session_query["session-query"]
+  g_settings["settings"]
+  g_shell["shell"]
+  g_skill["skill"]
+  g_spill["spill"]
+  g_ssh["ssh"]
+  g_storage["storage"]
+  g_subagent["subagent"]
+  g_subprocess["subprocess"]
+  g_team["team"]
+  g_telemetry["telemetry"]
+  g_terminal["terminal"]
+  g_test_support["test-support"]
+  g_todo["todo"]
+  g_typert["typert"]
+  g_util["util"]
+  g_web["web"]
+  g_workflow["workflow"]
+  g_workspace["workspace"]
+  g_experimental --&gt;|90| g_core
+  g_session --&gt;|32| g_core
+  g_experimental --&gt;|23| g_session
+  g_subagent --&gt;|21| g_core
+  g_experimental --&gt;|20| g_llm
+  g_experimental --&gt;|18| g_util
+  g_context --&gt;|16| g_core
+  g_interaction --&gt;|16| g_core
+  g_test_support --&gt;|13| g_client
+  g_test_support --&gt;|13| g_core
+  g_shell --&gt;|11| g_core
+  g_experimental --&gt;|10| g_subprocess
+  g_llm --&gt;|10| g_util
+  g_session --&gt;|10| g_llm
+  g_goal --&gt;|9| g_core
+  g_session_query --&gt;|9| g_session
+  g_shell --&gt;|9| g_sandbox
+  g_workflow --&gt;|9| g_core
+  g_api --&gt;|8| g_core
+  g_context --&gt;|8| g_session
+  g_experimental --&gt;|8| g_credentials
+  g_experimental --&gt;|8| g_interaction
+  g_extensions --&gt;|8| g_core
+  g_fs --&gt;|8| g_core
+  g_mcp --&gt;|8| g_core
+  g_shell --&gt;|8| g_util
+  g_core --&gt;|7| g_llm
+  g_deliverables --&gt;|7| g_core
+  g_fs --&gt;|7| g_sandbox
+  g_jobs --&gt;|7| g_core
+  g_llm --&gt;|7| g_core
+  g_session_query --&gt;|7| g_core
+  g_subagent --&gt;|7| g_llm
+  g_web --&gt;|7| g_core
+  g_api --&gt;|6| g_util
+  g_compaction --&gt;|6| g_core
+  g_compaction --&gt;|6| g_llm
+  g_experimental --&gt;|6| g_fs
+  g_experimental --&gt;|6| g_sandbox
+  g_preset --&gt;|6| g_core
+  g_sdk --&gt;|6| g_interaction
+  g_session --&gt;|6| g_util
+  g_ssh --&gt;|6| g_sandbox
+  g_team --&gt;|6| g_core
+  g_api --&gt;|5| g_session
+  g_core --&gt;|5| g_session
+  g_credentials --&gt;|5| g_util
+  g_experimental --&gt;|5| g_settings
+  g_experimental --&gt;|5| g_storage
+  g_sandbox --&gt;|5| g_core
+  g_schedule --&gt;|5| g_core
+  g_sdk --&gt;|5| g_core
+  g_shell --&gt;|5| g_subprocess
+  g_subagent --&gt;|5| g_util
+  g_test_support --&gt;|5| g_llm
+  g_account --&gt;|4| g_util
+  g_api --&gt;|4| g_typert
+  g_boot --&gt;|4| g_util
+  g_experimental --&gt;|4| g_browser_use
+  g_experimental --&gt;|4| g_computer_use
+  g_experimental --&gt;|4| g_subagent
+  g_extensions --&gt;|4| g_boot
+  g_fs --&gt;|4| g_util
+  g_goal --&gt;|4| g_llm
+  g_interaction --&gt;|4| g_llm
+  g_interaction --&gt;|4| g_typert
+  g_mcp --&gt;|4| g_util
+  g_plan --&gt;|4| g_core
+  g_sdk --&gt;|4| g_llm
+  g_shell --&gt;|4| g_session
+  g_skill --&gt;|4| g_core
+  g_skill --&gt;|4| g_util
+  g_ssh --&gt;|4| g_fs
+  g_ssh --&gt;|4| g_subprocess
+  g_subagent --&gt;|4| g_subprocess
+  g_subprocess --&gt;|4| g_util
+  g_web --&gt;|4| g_util
+  g_account --&gt;|3| g_credentials
+  g_api --&gt;|3| g_client
+  g_bundle --&gt;|3| g_core
+  g_compaction --&gt;|3| g_interaction
+  g_connector --&gt;|3| g_skill
+  g_context --&gt;|3| g_llm
+  g_context --&gt;|3| g_util
+  g_core --&gt;|3| g_util
+  g_experimental --&gt;|3| g_attachment
+  g_experimental --&gt;|3| g_session_query
+  g_experimental --&gt;|3| g_shell
+  g_experimental --&gt;|3| g_typert
+  g_extensions --&gt;|3| g_llm
+  g_fs --&gt;|3| g_llm
+  g_guard --&gt;|3| g_core
+  g_host --&gt;|3| g_client
+  g_interaction --&gt;|3| g_session
+  g_jobs --&gt;|3| g_util
+  g_llm --&gt;|3| g_account
+  g_llm --&gt;|3| g_credentials
+  g_lsp --&gt;|3| g_llm
+  g_lsp --&gt;|3| g_util
+  g_mcp --&gt;|3| g_credentials
+  g_ptc_runtime --&gt;|3| g_sandbox
+  g_spill --&gt;|3| g_core
+  g_spill --&gt;|3| g_llm
+  g_subagent --&gt;|3| g_session
+  g_terminal --&gt;|3| g_core
+  g_test_support --&gt;|3| g_api
+  g_test_support --&gt;|3| g_session
+  g_todo --&gt;|3| g_core
+  g_workflow --&gt;|3| g_llm
+  g_acp --&gt;|2| g_core
+  g_acp --&gt;|2| g_llm
+  g_api --&gt;|2| g_llm
+  g_api --&gt;|2| g_preset
+  g_api --&gt;|2| g_workspace
+  g_attachment --&gt;|2| g_util
+  g_boot --&gt;|2| g_core
+  g_boot --&gt;|2| g_sandbox
+  g_boot --&gt;|2| g_subprocess
+  g_boot --&gt;|2| g_typert
+  g_bundle --&gt;|2| g_interaction
+  g_connector --&gt;|2| g_subprocess
+  g_context --&gt;|2| g_typert
+  g_core --&gt;|2| g_interaction
+  g_core --&gt;|2| g_sandbox
+  g_deliverables --&gt;|2| g_fs
+  g_deliverables --&gt;|2| g_session
+  g_document --&gt;|2| g_core
+  g_experimental --&gt;|2| g_account
+  g_experimental --&gt;|2| g_client
+  g_experimental --&gt;|2| g_host
+  g_experimental --&gt;|2| g_mcp
+  g_experimental --&gt;|2| g_preset
+  g_experimental --&gt;|2| g_terminal
+  g_experimental --&gt;|2| g_workspace
+  g_extensions --&gt;|2| g_skill
+  g_extensions --&gt;|2| g_typert
+  g_feedback --&gt;|2| g_core
+  g_feedback --&gt;|2| g_typert
+  g_fs --&gt;|2| g_session
+  g_goal --&gt;|2| g_session
+  g_identity --&gt;|2| g_util
+  g_interaction --&gt;|2| g_sandbox
+  g_llm --&gt;|2| g_attachment
+  g_llm --&gt;|2| g_compaction
+  g_llm --&gt;|2| g_fs
+  g_llm --&gt;|2| g_session
+  g_lsp --&gt;|2| g_core
+  g_mcp --&gt;|2| g_llm
+  g_plan --&gt;|2| g_interaction
+  g_ptc_runtime --&gt;|2| g_util
+  g_sandbox --&gt;|2| g_llm
+  g_schedule --&gt;|2| g_llm
+  g_schedule --&gt;|2| g_session
+  g_schedule --&gt;|2| g_subagent
+  g_schedule --&gt;|2| g_util
+  g_sdk --&gt;|2| g_subagent
+  g_sdk --&gt;|2| g_util
+  g_session --&gt;|2| g_feedback
+  g_shell --&gt;|2| g_interaction
+  g_shell --&gt;|2| g_jobs
+  g_shell --&gt;|2| g_llm
+  g_shell --&gt;|2| g_terminal
+  g_skill --&gt;|2| g_llm
+  g_ssh --&gt;|2| g_util
+  g_subagent --&gt;|2| g_interaction
+  g_subagent --&gt;|2| g_preset
+  g_subagent --&gt;|2| g_sandbox
+  g_team --&gt;|2| g_session
+  g_team --&gt;|2| g_subagent
+  g_terminal --&gt;|2| g_sandbox
+  g_test_support --&gt;|2| g_typert
+  g_test_support --&gt;|2| g_util
+  g_web --&gt;|2| g_account
+  g_web --&gt;|2| g_credentials
+  g_web --&gt;|2| g_llm
+  g_workflow --&gt;|2| g_sandbox
+  g_workspace --&gt;|2| g_storage
+  g_account --&gt;|1| g_host
+  g_account --&gt;|1| g_typert
+  g_acp --&gt;|1| g_attachment
+  g_acp --&gt;|1| g_interaction
+  g_acp --&gt;|1| g_mcp
+  g_acp --&gt;|1| g_session
+  g_api --&gt;|1| g_attachment
+  g_api --&gt;|1| g_credentials
+  g_api --&gt;|1| g_fs
+  g_api --&gt;|1| g_host
+  g_api --&gt;|1| g_interaction
+  g_api --&gt;|1| g_session_query
+  g_api --&gt;|1| g_settings
+  g_api --&gt;|1| g_skill
+  g_api --&gt;|1| g_storage
+  g_api --&gt;|1| g_subagent
+  g_api --&gt;|1| g_subprocess
+  g_boot --&gt;|1| g_host
+  g_boot --&gt;|1| g_interaction
+  g_boot --&gt;|1| g_llm
+  g_boot --&gt;|1| g_settings
+  g_boot --&gt;|1| g_storage
+  g_bundle --&gt;|1| g_fs
+  g_bundle --&gt;|1| g_llm
+  g_bundle --&gt;|1| g_sandbox
+  g_bundle --&gt;|1| g_session_query
+  g_bundle --&gt;|1| g_shell
+  g_bundle --&gt;|1| g_subagent
+  g_client --&gt;|1| g_core
+  g_client --&gt;|1| g_credentials
+  g_client --&gt;|1| g_host
+  g_client --&gt;|1| g_util
+  g_compaction --&gt;|1| g_session
+  g_connector --&gt;|1| g_core
+  g_context --&gt;|1| g_compaction
+  g_context --&gt;|1| g_fs
+  g_context --&gt;|1| g_session_query
+  g_context --&gt;|1| g_shell
+  g_context --&gt;|1| g_spill
+  g_context --&gt;|1| g_subagent
+  g_core --&gt;|1| g_ptc_runtime
+  g_core --&gt;|1| g_typert
+  g_core --&gt;|1| g_workspace
+  g_deliverables --&gt;|1| g_llm
+  g_deliverables --&gt;|1| g_subprocess
+  g_document --&gt;|1| g_attachment
+  g_document --&gt;|1| g_fs
+  g_document --&gt;|1| g_llm
+  g_document --&gt;|1| g_session
+  g_document --&gt;|1| g_skill
+  g_document --&gt;|1| g_subagent
+  g_document --&gt;|1| g_util
+  g_experimental --&gt;|1| g_api
+  g_experimental --&gt;|1| g_boot
+  g_experimental --&gt;|1| g_context
+  g_experimental --&gt;|1| g_jobs
+  g_experimental --&gt;|1| g_ptc_runtime
+  g_experimental --&gt;|1| g_skill
+  g_experimental --&gt;|1| g_web
+  g_experimental --&gt;|1| g_workflow
+  g_extensions --&gt;|1| g_util
+  g_feedback --&gt;|1| g_identity
+  g_feedback --&gt;|1| g_interaction
+  g_feedback --&gt;|1| g_llm
+  g_feedback --&gt;|1| g_session
+  g_fs --&gt;|1| g_attachment
+  g_fs --&gt;|1| g_interaction
+  g_fs --&gt;|1| g_spill
+  g_fs --&gt;|1| g_subprocess
+  g_goal --&gt;|1| g_interaction
+  g_goal --&gt;|1| g_subagent
+  g_goal --&gt;|1| g_typert
+  g_guard --&gt;|1| g_llm
+  g_guard --&gt;|1| g_util
+  g_host --&gt;|1| g_preset
+  g_host --&gt;|1| g_telemetry
+  g_host --&gt;|1| g_typert
+  g_host --&gt;|1| g_util
+  g_interaction --&gt;|1| g_attachment
+  g_interaction --&gt;|1| g_shell
+  g_jobs --&gt;|1| g_llm
+  g_jobs --&gt;|1| g_workspace
+  g_llm --&gt;|1| g_identity
+  g_llm --&gt;|1| g_preset
+  g_lsp --&gt;|1| g_fs
+  g_lsp --&gt;|1| g_session
+  g_lsp --&gt;|1| g_subprocess
+  g_mcp --&gt;|1| g_attachment
+  g_mcp --&gt;|1| g_host
+  g_mcp --&gt;|1| g_subprocess
+  g_mcp --&gt;|1| g_typert
+  g_plan --&gt;|1| g_llm
+  g_plan --&gt;|1| g_session
+  g_plan --&gt;|1| g_util
+  g_preset --&gt;|1| g_session
+  g_preset --&gt;|1| g_settings
+  g_preset --&gt;|1| g_typert
+  g_ptc_runtime --&gt;|1| g_attachment
+  g_ptc_runtime --&gt;|1| g_core
+  g_ptc_runtime --&gt;|1| g_fs
+  g_ptc_runtime --&gt;|1| g_subprocess
+  g_sandbox --&gt;|1| g_session
+  g_sandbox --&gt;|1| g_skill
+  g_sandbox --&gt;|1| g_subprocess
+  g_sandbox --&gt;|1| g_util
+  g_schedule --&gt;|1| g_api
+  g_schedule --&gt;|1| g_storage
+  g_schedule --&gt;|1| g_typert
+  g_schedule --&gt;|1| g_workspace
+  g_sdk --&gt;|1| g_account
+  g_sdk --&gt;|1| g_attachment
+  g_sdk --&gt;|1| g_goal
+  g_sdk --&gt;|1| g_mcp
+  g_sdk --&gt;|1| g_schedule
+  g_sdk --&gt;|1| g_session
+  g_session_query --&gt;|1| g_llm
+  g_session_query --&gt;|1| g_todo
+  g_session_query --&gt;|1| g_workspace
+  g_session --&gt;|1| g_api
+  g_session --&gt;|1| g_fs
+  g_session --&gt;|1| g_identity
+  g_session --&gt;|1| g_storage
+  g_session --&gt;|1| g_subagent
+  g_session --&gt;|1| g_telemetry
+  g_session --&gt;|1| g_workspace
+  g_settings --&gt;|1| g_core
+  g_settings --&gt;|1| g_util
+  g_shell --&gt;|1| g_boot
+  g_skill --&gt;|1| g_fs
+  g_skill --&gt;|1| g_session
+  g_spill --&gt;|1| g_attachment
+  g_spill --&gt;|1| g_fs
+  g_spill --&gt;|1| g_util
+  g_ssh --&gt;|1| g_session
+  g_subagent --&gt;|1| g_attachment
+  g_subagent --&gt;|1| g_sdk
+  g_subagent --&gt;|1| g_session_query
+  g_subagent --&gt;|1| g_team
+  g_subagent --&gt;|1| g_typert
+  g_subagent --&gt;|1| g_workspace
+  g_team --&gt;|1| g_llm
+  g_team --&gt;|1| g_typert
+  g_telemetry --&gt;|1| g_core
+  g_terminal --&gt;|1| g_session
+  g_terminal --&gt;|1| g_subprocess
+  g_terminal --&gt;|1| g_util
+  g_test_support --&gt;|1| g_attachment
+  g_test_support --&gt;|1| g_compaction
+  g_test_support --&gt;|1| g_fs
+  g_test_support --&gt;|1| g_subagent
+  g_todo --&gt;|1| g_llm
+  g_todo --&gt;|1| g_session
+  g_typert --&gt;|1| g_util
+  g_util --&gt;|1| g_fs
+  g_util --&gt;|1| g_sandbox
+  g_util --&gt;|1| g_subprocess
+  g_workflow --&gt;|1| g_jobs
+  g_workflow --&gt;|1| g_ptc_runtime
+  g_workflow --&gt;|1| g_session
+  g_workflow --&gt;|1| g_subagent
+  g_workspace --&gt;|1| g_core
+  g_workspace --&gt;|1| g_session
+  g_workspace --&gt;|1| g_typert</pre>
+  </div>
+</section>
+<section class="card">
+  <h2>Runtime dependency graph（实现组合）</h2>
+  <p><code>dsh-runtime-groups.mmd</code></p>
+  <div class="diagram">
+  <pre class="mermaid">flowchart LR
+  g_account["account"]
+  g_acp["acp"]
+  g_api["api"]
+  g_attachment["attachment"]
+  g_boot["boot"]
+  g_bundle["bundle"]
+  g_client["client"]
+  g_compaction["compaction"]
+  g_computer_use["computer-use"]
+  g_connector["connector"]
+  g_context["context"]
+  g_core["core"]
+  g_credentials["credentials"]
+  g_deliverables["deliverables"]
+  g_document["document"]
+  g_experimental["experimental"]
+  g_extensions["extensions"]
+  g_feedback["feedback"]
+  g_fs["fs"]
+  g_goal["goal"]
+  g_guard["guard"]
+  g_host["host"]
+  g_identity["identity"]
+  g_interaction["interaction"]
+  g_jobs["jobs"]
+  g_llm["llm"]
+  g_lsp["lsp"]
+  g_mcp["mcp"]
+  g_plan["plan"]
+  g_preset["preset"]
+  g_ptc_runtime["ptc-runtime"]
+  g_sandbox["sandbox"]
+  g_schedule["schedule"]
+  g_sdk["sdk"]
+  g_session["session"]
+  g_session_query["session-query"]
+  g_settings["settings"]
+  g_shared_texture["shared-texture"]
+  g_shell["shell"]
+  g_skill["skill"]
+  g_spill["spill"]
+  g_ssh["ssh"]
+  g_storage["storage"]
+  g_subagent["subagent"]
+  g_subprocess["subprocess"]
+  g_team["team"]
+  g_telemetry["telemetry"]
+  g_terminal["terminal"]
+  g_test_support["test-support"]
+  g_todo["todo"]
+  g_typert["typert"]
+  g_util["util"]
+  g_web["web"]
+  g_workflow["workflow"]
+  g_workspace["workspace"]
+  g_bundle --&gt;|79| g_client
+  g_experimental --&gt;|70| g_util
+  g_bundle --&gt;|21| g_session
+  g_boot --&gt;|18| g_util
+  g_api --&gt;|17| g_util
+  g_bundle --&gt;|16| g_core
+  g_session --&gt;|16| g_util
+  g_bundle --&gt;|14| g_llm
+  g_core --&gt;|12| g_util
+  g_experimental --&gt;|12| g_typert
+  g_bundle --&gt;|11| g_shell
+  g_connector --&gt;|11| g_util
+  g_llm --&gt;|11| g_util
+  g_bundle --&gt;|10| g_boot
+  g_bundle --&gt;|10| g_context
+  g_bundle --&gt;|10| g_extensions
+  g_bundle --&gt;|9| g_api
+  g_bundle --&gt;|9| g_compaction
+  g_bundle --&gt;|9| g_fs
+  g_bundle --&gt;|9| g_host
+  g_bundle --&gt;|9| g_skill
+  g_client --&gt;|9| g_typert
+  g_subagent --&gt;|9| g_util
+  g_bundle --&gt;|8| g_interaction
+  g_client --&gt;|8| g_util
+  g_experimental --&gt;|8| g_core
+  g_bundle --&gt;|7| g_subagent
+  g_experimental --&gt;|7| g_session
+  g_bundle --&gt;|6| g_deliverables
+  g_bundle --&gt;|6| g_goal
+  g_bundle --&gt;|6| g_preset
+  g_bundle --&gt;|6| g_web
+  g_experimental --&gt;|6| g_storage
+  g_extensions --&gt;|6| g_util
+  g_fs --&gt;|6| g_util
+  g_interaction --&gt;|6| g_util
+  g_mcp --&gt;|6| g_util
+  g_ssh --&gt;|6| g_util
+  g_api --&gt;|5| g_typert
+  g_bundle --&gt;|5| g_mcp
+  g_compaction --&gt;|5| g_util
+  g_context --&gt;|5| g_util
+  g_bundle --&gt;|4| g_document
+  g_bundle --&gt;|4| g_jobs
+  g_bundle --&gt;|4| g_sandbox
+  g_bundle --&gt;|4| g_schedule
+  g_bundle --&gt;|4| g_terminal
+  g_bundle --&gt;|4| g_workflow
+  g_experimental --&gt;|4| g_boot
+  g_experimental --&gt;|4| g_llm
+  g_extensions --&gt;|4| g_client
+  g_host --&gt;|4| g_util
+  g_sandbox --&gt;|4| g_util
+  g_session --&gt;|4| g_llm
+  g_ssh --&gt;|4| g_core
+  g_ssh --&gt;|4| g_sandbox
+  g_bundle --&gt;|3| g_account
+  g_bundle --&gt;|3| g_storage
+  g_bundle --&gt;|3| g_subprocess
+  g_bundle --&gt;|3| g_util
+  g_document --&gt;|3| g_util
+  g_experimental --&gt;|3| g_mcp
+  g_experimental --&gt;|3| g_sandbox
+  g_goal --&gt;|3| g_util
+  g_lsp --&gt;|3| g_util
+  g_sdk --&gt;|3| g_util
+  g_ssh --&gt;|3| g_fs
+  g_ssh --&gt;|3| g_subprocess
+  g_test_support --&gt;|3| g_session
+  g_web --&gt;|3| g_util
+  g_attachment --&gt;|2| g_util
+  g_bundle --&gt;|2| g_attachment
+  g_bundle --&gt;|2| g_connector
+  g_bundle --&gt;|2| g_credentials
+  g_bundle --&gt;|2| g_feedback
+  g_bundle --&gt;|2| g_guard
+  g_bundle --&gt;|2| g_plan
+  g_bundle --&gt;|2| g_sdk
+  g_bundle --&gt;|2| g_session_query
+  g_bundle --&gt;|2| g_spill
+  g_bundle --&gt;|2| g_team
+  g_bundle --&gt;|2| g_todo
+  g_bundle --&gt;|2| g_typert
+  g_bundle --&gt;|2| g_workspace
+  g_experimental --&gt;|2| g_client
+  g_experimental --&gt;|2| g_computer_use
+  g_experimental --&gt;|2| g_fs
+  g_experimental --&gt;|2| g_interaction
+  g_experimental --&gt;|2| g_preset
+  g_experimental --&gt;|2| g_subprocess
+  g_extensions --&gt;|2| g_interaction
+  g_jobs --&gt;|2| g_util
+  g_schedule --&gt;|2| g_util
+  g_session_query --&gt;|2| g_session
+  g_session_query --&gt;|2| g_util
+  g_ssh --&gt;|2| g_ptc_runtime
+  g_subprocess --&gt;|2| g_util
+  g_team --&gt;|2| g_util
+  g_terminal --&gt;|2| g_util
+  g_test_support --&gt;|2| g_core
+  g_test_support --&gt;|2| g_util
+  g_typert --&gt;|2| g_util
+  g_workflow --&gt;|2| g_util
+  g_acp --&gt;|1| g_util
+  g_boot --&gt;|1| g_identity
+  g_bundle --&gt;|1| g_acp
+  g_bundle --&gt;|1| g_ptc_runtime
+  g_bundle --&gt;|1| g_settings
+  g_bundle --&gt;|1| g_shared_texture
+  g_bundle --&gt;|1| g_telemetry
+  g_connector --&gt;|1| g_skill
+  g_context --&gt;|1| g_fs
+  g_core --&gt;|1| g_boot
+  g_core --&gt;|1| g_llm
+  g_credentials --&gt;|1| g_util
+  g_document --&gt;|1| g_subprocess
+  g_document --&gt;|1| g_typert
+  g_experimental --&gt;|1| g_attachment
+  g_experimental --&gt;|1| g_session_query
+  g_experimental --&gt;|1| g_terminal
+  g_experimental --&gt;|1| g_workflow
+  g_feedback --&gt;|1| g_util
+  g_host --&gt;|1| g_credentials
+  g_host --&gt;|1| g_subprocess
+  g_llm --&gt;|1| g_typert
+  g_plan --&gt;|1| g_util
+  g_preset --&gt;|1| g_boot
+  g_ptc_runtime --&gt;|1| g_util
+  g_sandbox --&gt;|1| g_subprocess
+  g_session --&gt;|1| g_compaction
+  g_settings --&gt;|1| g_boot
+  g_settings --&gt;|1| g_util
+  g_skill --&gt;|1| g_fs
+  g_skill --&gt;|1| g_util
+  g_spill --&gt;|1| g_util
+  g_ssh --&gt;|1| g_llm
+  g_ssh --&gt;|1| g_session
+  g_ssh --&gt;|1| g_skill
+  g_ssh --&gt;|1| g_typert
+  g_subagent --&gt;|1| g_sdk
+  g_terminal --&gt;|1| g_shell
+  g_util --&gt;|1| g_fs
+  g_web --&gt;|1| g_typert
+  g_workspace --&gt;|1| g_util</pre>
+  </div>
+</section>
+<section class="card">
+  <h2>Dev dependency graph（测试/类型）</h2>
+  <p><code>dsh-dev-groups.mmd</code></p>
+  <div class="diagram">
+  <pre class="mermaid">flowchart LR
+  g_account["account"]
+  g_acp["acp"]
+  g_api["api"]
+  g_attachment["attachment"]
+  g_boot["boot"]
+  g_browser_use["browser-use"]
+  g_bundle["bundle"]
+  g_client["client"]
+  g_compaction["compaction"]
+  g_computer_use["computer-use"]
+  g_connector["connector"]
+  g_context["context"]
+  g_core["core"]
+  g_credentials["credentials"]
+  g_deliverables["deliverables"]
+  g_document["document"]
+  g_experimental["experimental"]
+  g_extensions["extensions"]
+  g_feedback["feedback"]
+  g_fs["fs"]
+  g_goal["goal"]
+  g_guard["guard"]
+  g_host["host"]
+  g_identity["identity"]
+  g_interaction["interaction"]
+  g_jobs["jobs"]
+  g_llm["llm"]
+  g_lsp["lsp"]
+  g_mcp["mcp"]
+  g_plan["plan"]
+  g_preset["preset"]
+  g_ptc_runtime["ptc-runtime"]
+  g_sandbox["sandbox"]
+  g_schedule["schedule"]
+  g_sdk["sdk"]
+  g_session["session"]
+  g_session_query["session-query"]
+  g_settings["settings"]
+  g_shared_texture["shared-texture"]
+  g_shell["shell"]
+  g_skill["skill"]
+  g_spill["spill"]
+  g_ssh["ssh"]
+  g_storage["storage"]
+  g_subagent["subagent"]
+  g_subprocess["subprocess"]
+  g_team["team"]
+  g_telemetry["telemetry"]
+  g_terminal["terminal"]
+  g_test_support["test-support"]
+  g_todo["todo"]
+  g_typert["typert"]
+  g_util["util"]
+  g_web["web"]
+  g_workflow["workflow"]
+  g_workspace["workspace"]
+  g_experimental --&gt;|217| g_core
+  g_experimental --&gt;|203| g_client
+  g_experimental --&gt;|120| g_session
+  g_client --&gt;|109| g_api
+  g_client --&gt;|98| g_util
+  g_client --&gt;|74| g_test_support
+  g_experimental --&gt;|72| g_test_support
+  g_client --&gt;|65| g_core
+  g_session --&gt;|55| g_core
+  g_experimental --&gt;|49| g_llm
+  g_experimental --&gt;|48| g_util
+  g_experimental --&gt;|47| g_sandbox
+  g_experimental --&gt;|44| g_api
+  g_experimental --&gt;|39| g_fs
+  g_experimental --&gt;|37| g_subprocess
+  g_subagent --&gt;|35| g_core
+  g_subagent --&gt;|33| g_session
+  g_context --&gt;|32| g_core
+  g_experimental --&gt;|28| g_storage
+  g_shell --&gt;|28| g_core
+  g_interaction --&gt;|26| g_core
+  g_session --&gt;|25| g_test_support
+  g_api --&gt;|23| g_client
+  g_fs --&gt;|23| g_core
+  g_llm --&gt;|22| g_core
+  g_api --&gt;|21| g_core
+  g_goal --&gt;|21| g_core
+  g_session --&gt;|21| g_util
+  g_experimental --&gt;|20| g_attachment
+  g_experimental --&gt;|20| g_boot
+  g_test_support --&gt;|20| g_client
+  g_context --&gt;|18| g_session
+  g_test_support --&gt;|18| g_core
+  g_experimental --&gt;|17| g_shell
+  g_session_query --&gt;|17| g_session
+  g_shell --&gt;|17| g_session
+  g_client --&gt;|16| g_llm
+  g_compaction --&gt;|16| g_core
+  g_extensions --&gt;|16| g_core
+  g_llm --&gt;|16| g_util
+  g_client --&gt;|15| g_typert
+  g_core --&gt;|15| g_session
+  g_deliverables --&gt;|15| g_core
+  g_mcp --&gt;|15| g_core
+  g_session --&gt;|15| g_llm
+  g_shell --&gt;|15| g_sandbox
+  g_api --&gt;|14| g_util
+  g_connector --&gt;|14| g_core
+  g_experimental --&gt;|14| g_credentials
+  g_schedule --&gt;|14| g_core
+  g_session_query --&gt;|14| g_core
+  g_shell --&gt;|14| g_util
+  g_skill --&gt;|14| g_core
+  g_workflow --&gt;|14| g_core
+  g_api --&gt;|13| g_session
+  g_client --&gt;|13| g_host
+  g_shell --&gt;|13| g_subprocess
+  g_subagent --&gt;|13| g_llm
+  g_subagent --&gt;|13| g_test_support
+  g_client --&gt;|12| g_interaction
+  g_experimental --&gt;|12| g_interaction
+  g_jobs --&gt;|12| g_core
+  g_web --&gt;|12| g_core
+  g_web --&gt;|12| g_util
+  g_api --&gt;|11| g_test_support
+  g_bundle --&gt;|11| g_core
+  g_client --&gt;|11| g_session
+  g_context --&gt;|11| g_test_support
+  g_experimental --&gt;|11| g_ptc_runtime
+  g_extensions --&gt;|11| g_client
+  g_preset --&gt;|11| g_core
+  g_session_query --&gt;|11| g_client
+  g_boot --&gt;|10| g_core
+  g_compaction --&gt;|10| g_llm
+  g_connector --&gt;|10| g_session
+  g_core --&gt;|10| g_test_support
+  g_experimental --&gt;|10| g_settings
+  g_experimental --&gt;|10| g_typert
+  g_fs --&gt;|10| g_session
+  g_fs --&gt;|10| g_util
+  g_llm --&gt;|10| g_session
+  g_team --&gt;|10| g_core
+  g_connector --&gt;|9| g_mcp
+  g_core --&gt;|9| g_llm
+  g_document --&gt;|9| g_core
+  g_goal --&gt;|9| g_session
+  g_host --&gt;|9| g_client
+  g_sdk --&gt;|9| g_core
+  g_shell --&gt;|9| g_test_support
+  g_subagent --&gt;|9| g_util
+  g_api --&gt;|8| g_typert
+  g_boot --&gt;|8| g_util
+  g_client --&gt;|8| g_settings
+  g_connector --&gt;|8| g_client
+  g_context --&gt;|8| g_util
+  g_deliverables --&gt;|8| g_session
+  g_experimental --&gt;|8| g_subagent
+  g_fs --&gt;|8| g_llm
+  g_fs --&gt;|8| g_sandbox
+  g_interaction --&gt;|8| g_session
+  g_llm --&gt;|8| g_test_support
+  g_plan --&gt;|8| g_core
+  g_skill --&gt;|8| g_util
+  g_spill --&gt;|8| g_core
+  g_subagent --&gt;|8| g_subprocess
+  g_api --&gt;|7| g_interaction
+  g_client --&gt;|7| g_attachment
+  g_context --&gt;|7| g_llm
+  g_core --&gt;|7| g_util
+  g_deliverables --&gt;|7| g_fs
+  g_experimental --&gt;|7| g_account
+  g_experimental --&gt;|7| g_session_query
+  g_extensions --&gt;|7| g_util
+  g_fs --&gt;|7| g_test_support
+  g_interaction --&gt;|7| g_test_support
+  g_llm --&gt;|7| g_account
+  g_mcp --&gt;|7| g_util
+  g_team --&gt;|7| g_subagent
+  g_test_support --&gt;|7| g_util
+  g_todo --&gt;|7| g_core
+  g_web --&gt;|7| g_llm
+  g_compaction --&gt;|6| g_test_support
+  g_context --&gt;|6| g_fs
+  g_experimental --&gt;|6| g_jobs
+  g_experimental --&gt;|6| g_preset
+  g_extensions --&gt;|6| g_api
+  g_extensions --&gt;|6| g_session
+  g_goal --&gt;|6| g_test_support
+  g_guard --&gt;|6| g_core
+  g_llm --&gt;|6| g_credentials
+  g_mcp --&gt;|6| g_session
+  g_sandbox --&gt;|6| g_core
+  g_sdk --&gt;|6| g_interaction
+  g_session --&gt;|6| g_client
+  g_shell --&gt;|6| g_jobs
+  g_ssh --&gt;|6| g_sandbox
+  g_team --&gt;|6| g_session
+  g_terminal --&gt;|6| g_core
+  g_test_support --&gt;|6| g_api
+  g_test_support --&gt;|6| g_llm
+  g_workflow --&gt;|6| g_session
+  g_acp --&gt;|5| g_core
+  g_api --&gt;|5| g_fs
+  g_client --&gt;|5| g_boot
+  g_compaction --&gt;|5| g_session
+  g_connector --&gt;|5| g_skill
+  g_connector --&gt;|5| g_subprocess
+  g_credentials --&gt;|5| g_util
+  g_experimental --&gt;|5| g_computer_use
+  g_experimental --&gt;|5| g_host
+  g_experimental --&gt;|5| g_workspace
+  g_extensions --&gt;|5| g_boot
+  g_feedback --&gt;|5| g_core
+  g_host --&gt;|5| g_typert
+  g_interaction --&gt;|5| g_llm
+  g_lsp --&gt;|5| g_core
+  g_lsp --&gt;|5| g_util
+  g_preset --&gt;|5| g_session
+  g_schedule --&gt;|5| g_session
+  g_schedule --&gt;|5| g_test_support
+  g_sdk --&gt;|5| g_llm
+  g_session_query --&gt;|5| g_test_support
+  g_shell --&gt;|5| g_llm
+  g_spill --&gt;|5| g_llm
+  g_subprocess --&gt;|5| g_util
+  g_test_support --&gt;|5| g_session
+  g_web --&gt;|5| g_account
+  g_web --&gt;|5| g_credentials
+  g_web --&gt;|5| g_session</pre>
+  </div>
+</section>
+<script src="../node_modules/mermaid/dist/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({ startOnLoad: true, theme: 'default', securityLevel: 'loose', flowchart: { htmlLabels: true, curve: 'basis' } });
+</script>
+</body>
+</html>

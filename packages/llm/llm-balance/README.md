@@ -1,0 +1,26 @@
+# @dsh/llm-balance
+
+## Summary
+
+Balance adapters for DeepSeek, OpenCode/OpenCode Go, CommandCode, Z.ai, and MiniMax, plus a two-tier refresh plan. Each adapter owns one provider's endpoint, credential reference, header shape, and payload parser; failures are graded as `auth`, `quota`, `upstream-changed`, or `network`, and one failing provider never blocks the rest. The caller keeps the last good rows and marks them stale. `pnpm run smoke:live-opencode` exercises the OpenCode Go balance and a real DeepSeek stream through pi-ai.
+
+## Model Experience
+
+#### What the model sees
+
+Nothing. Balances are host-side accounting facts.
+
+#### Token effect
+
+None. The adapters only read quota and money windows.
+
+#### KV Cache effect
+
+None.
+
+## Known Limitations and Deferred Work
+
+- Default endpoints are placeholders configurable at assembly; provider pages and payloads can change.
+- Adapters normalize only the fields they can name; unknown payload shapes fail as `upstream-changed`.
+- The package does not persist rows; the ledger owns storage and stale marking.
+- Credentials come from the injected resolver; no OAuth flow is implemented.

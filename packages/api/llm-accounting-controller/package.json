@@ -1,0 +1,33 @@
+{
+  "name": "@dsh/llm-accounting-controller",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Write facade for accounts, overlays, serving, price books, FX, and balances.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@dsh/llm-pricing": "workspace:*",
+    "@dsh/llm-catalog": "workspace:*",
+    "@dsh/llm-accounting": "workspace:*",
+    "@dsh/llm-ledger": "workspace:*",
+    "@dsh/llm-balance": "workspace:*",
+    "@dsh/llm-serving": "workspace:*",
+    "@dsh/llm-catalog-kit": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@dsh/llm-catalog-kit": "workspace:*"
+  }
+}

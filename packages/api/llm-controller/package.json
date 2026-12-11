@@ -1,0 +1,68 @@
+{
+  "name": "@dsh/llm-controller",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Read facade for provider cards, model rows, quotes, usage, and balances.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./typert": {
+      "types": "./lib/typert.host.d.ts",
+      "default": "./lib/typert.host.js"
+    },
+    "./remote": {
+      "types": "./lib/typert.remote-client.d.ts",
+      "default": "./lib/typert.remote-client.js"
+    },
+    "./host": {
+      "types": "./lib/host.d.ts",
+      "default": "./lib/host.js"
+    },
+    "./types": {
+      "types": "./src/types.ts",
+      "default": "./src/types.ts"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/generate-typert.mjs && tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "generate:typert": "node scripts/generate-typert.mjs"
+  },
+  "dependencies": {
+    "zod": "4.6.6",
+    "@dsh/llm-accounting": "workspace:*",
+    "@dsh/llm-accounting-controller": "workspace:*",
+    "@dsh/llm-balance": "workspace:*",
+    "@dsh/llm-catalog": "workspace:*",
+    "@dsh/llm-ledger": "workspace:*",
+    "@dsh/llm-pricing": "workspace:*",
+    "@dsh/llm-catalog-kit": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.2.0-alpha.3",
+    "@deepseek-ai/dsh-typert-generator": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
+    "@dsh/llm-catalog-kit": "workspace:*"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/types/**/*.d.ts",
+    "lib/typert.host.js",
+    "lib/typert.host.d.ts",
+    "lib/typert.remote-client.js",
+    "lib/typert.remote-client.d.ts",
+    "src",
+    "lib/typert.remote-client.d.ts.map"
+  ]
+}

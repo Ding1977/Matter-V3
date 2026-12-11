@@ -1,0 +1,11 @@
+{
+  "contexts": [
+    {
+      "name": "Context",
+      "methods": [
+        { "name": "on", "signature": "on(event: string, listener: () => void): Disposable" },
+        { "name": "effect", "signature": "effect(run: () => void): Disposable" }
+      ]
+    }
+  ]
+}

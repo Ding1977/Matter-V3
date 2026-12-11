@@ -1,0 +1,23 @@
+{
+  "version": "1",
+  "providers": [
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "models": [
+        {
+          "id": "deepseek-chat",
+          "label": "DeepSeek Chat",
+          "contextWindow": 131072,
+          "maxOutput": 8192
+        },
+        {
+          "id": "deepseek-reasoner",
+          "label": "DeepSeek Reasoner",
+          "contextWindow": 131072,
+          "maxOutput": 65536
+        }
+      ]
+    }
+  ]
+}

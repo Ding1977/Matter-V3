@@ -1,0 +1,8 @@
+{
+  "requiredApprovals": 2,
+  "codeowners": ["@alice", "@bob"],
+  "paths": [
+    { "glob": "packages/**", "requiredApprovals": 2 },
+    { "glob": "docs/**", "requiredApprovals": 1 }
+  ]
+}

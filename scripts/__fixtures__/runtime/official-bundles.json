@@ -1,0 +1,6 @@
+{
+  "bundles": [
+    { "name": "base", "packages": ["@demo/core", "@demo/plugin"] },
+    { "name": "web-app", "packages": ["@demo/app"] }
+  ]
+}

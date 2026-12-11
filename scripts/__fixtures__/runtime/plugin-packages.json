@@ -1,0 +1,6 @@
+{
+  "packages": [
+    { "name": "@demo/plugin", "kind": "plugin", "entry": "src/index.ts" },
+    { "name": "@demo/client-demo", "kind": "client", "entry": "src/client/apply/index.ts" }
+  ]
+}

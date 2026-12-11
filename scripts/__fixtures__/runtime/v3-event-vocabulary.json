@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "name": "session.start", "version": 3, "payload": ["id", "parent"] },
+    { "name": "session.end", "version": 3, "payload": ["id"] },
+    { "name": "tool.result", "version": 3, "payload": ["id", "status"] }
+  ]
+}

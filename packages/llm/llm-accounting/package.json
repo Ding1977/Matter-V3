@@ -1,0 +1,27 @@
+{
+  "name": "@dsh/llm-accounting",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Accounting facade joining accounts, price books, FX, usage, and balances.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@dsh/llm-catalog-kit": "workspace:*",
+    "@dsh/llm-pricing": "workspace:*",
+    "@dsh/llm-ledger": "workspace:*",
+    "@dsh/llm-balance": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

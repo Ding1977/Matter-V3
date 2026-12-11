@@ -1,0 +1,6 @@
+{
+  "keys": {
+    "session.store": "session-store",
+    "ui.theme": "ui-theme"
+  }
+}

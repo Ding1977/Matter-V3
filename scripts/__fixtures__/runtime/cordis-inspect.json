@@ -1,0 +1,6 @@
+{
+  "inspections": [
+    { "name": "services", "description": "List registered services" },
+    { "name": "fibers", "description": "List active fibers" }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "stores": [
+    { "name": "sessions", "format": "jsonl" },
+    { "name": "settings", "format": "yaml" }
+  ]
+}

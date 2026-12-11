@@ -1,0 +1,21 @@
+{
+  "name": "@dsh/llm-catalog-kit",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Pure model-catalog contracts, key normalization, and display/hash helpers for the DSH LLM domain.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

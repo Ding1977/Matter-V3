@@ -1,0 +1,7 @@
+.demo-view {
+  color: var(--color-ink);
+}
+
+.demo-view__label {
+  font-weight: 500;
+}

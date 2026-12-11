@@ -1,0 +1,24 @@
+{
+  "name": "@dsh/llm-price-modelsdev",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "models.dev fallback price source.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@dsh/llm-pricing": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "version": "0.1.0",
+  "packages": ["@demo/app", "@demo/core", "@demo/experimental"],
+  "checks": ["tag-matches-version", "packages-published"]
+}

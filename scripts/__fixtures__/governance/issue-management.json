@@ -1,0 +1,4 @@
+{
+  "priorities": ["P0", "P1", "P2", "P3"],
+  "labels": ["bug", "feature", "docs"]
+}

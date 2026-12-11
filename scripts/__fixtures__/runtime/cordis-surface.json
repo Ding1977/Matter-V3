@@ -1,0 +1,7 @@
+{
+  "package": "@demo/client-demo",
+  "surfaces": [
+    { "name": "ctx.ui", "kind": "service", "description": "Access UI services" },
+    { "name": "ctx.ui.slots", "kind": "slot", "description": "Named UI slots" }
+  ]
+}

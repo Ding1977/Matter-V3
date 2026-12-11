@@ -1,0 +1,25 @@
+{
+  "heavyLines": 110,
+  "exemptions": [
+    {
+      "file": "scripts/lib/packages.ts",
+      "reason": "Package discovery and export resolution are exercised end-to-end by every packages:fixtures gate.",
+      "lane": "packages:fixtures"
+    },
+    {
+      "file": "scripts/lib/package-gates.ts",
+      "reason": "Corpus loading and the exit-2 skip path are exercised by every package gate in the fixture aggregate.",
+      "lane": "packages:fixtures"
+    },
+    {
+      "file": "scripts/lib/catalog-specs.ts",
+      "reason": "Catalog rendering and --write comparison run through each generated-catalog gate in catalogs:fixtures.",
+      "lane": "catalogs:fixtures"
+    },
+    {
+      "file": "scripts/llm-admin-server.ts",
+      "reason": "The local admin server is exercised by the desktop run; its data path is covered by the LLM e2e suite.",
+      "lane": "desktop:live"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "keys": [
+    { "key": "session.store", "type": "string", "default": "~/.dsh" },
+    { "key": "ui.theme", "type": "enum", "default": "system" }
+  ]
+}

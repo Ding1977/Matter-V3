@@ -1,0 +1,7 @@
+{
+  "installer": {
+    "title": "Demo installer",
+    "next": "Next",
+    "finish": "Finish"
+  }
+}

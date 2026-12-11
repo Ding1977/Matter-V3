@@ -1,0 +1,6 @@
+{
+  "keys": [
+    { "key": "ui.theme", "type": "enum", "values": ["light", "dark", "system"] },
+    { "key": "ui.density", "type": "enum", "values": ["compact", "comfortable"] }
+  ]
+}

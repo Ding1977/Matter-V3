@@ -1,0 +1,6 @@
+{
+  "services": [
+    { "name": "llmCatalog", "owner": "llm-catalog" },
+    { "name": "session", "owner": "session" }
+  ]
+}

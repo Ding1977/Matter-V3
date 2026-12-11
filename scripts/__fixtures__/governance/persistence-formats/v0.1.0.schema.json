@@ -1,0 +1,7 @@
+{
+  "version": "0.1.0",
+  "fields": [
+    { "name": "id", "type": "string" },
+    { "name": "parent", "type": "string" }
+  ]
+}

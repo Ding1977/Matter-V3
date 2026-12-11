@@ -1,0 +1,20 @@
+{
+  "products": {
+    "@dsh/llm-catalog-kit": "internal",
+    "@dsh/llm-pricing": "internal",
+    "@dsh/llm-catalog": "internal",
+    "@dsh/llm-source-pi-ai": "internal",
+    "@dsh/llm-serving": "internal",
+    "@dsh/llm-pi-ai": "internal",
+    "@dsh/llm-ledger": "internal",
+    "@dsh/llm-balance": "internal",
+    "@dsh/llm-price-upstream": "internal",
+    "@dsh/llm-price-modelsdev": "internal",
+    "@dsh/llm-accounting": "internal",
+    "@dsh/llm-controller": "internal",
+    "@dsh/llm-accounting-controller": "internal",
+    "@dsh/ui-settings-models": "internal",
+    "@dsh/ui-accounting": "internal",
+    "@dsh/llm-e2e": "internal"
+  }
+}

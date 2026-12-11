@@ -1,0 +1,72 @@
+# 架构地图
+
+> 定位：本项目的**有序地图**。读它了解组成、核心包、主循环、seam 与扩展点；改代码前先读。 不写：类型定义（→ `subsystems/`）、单包细节（→ 包 README）、决策理由（→ Agent Notes）。
+
+## 1. 组成
+
+| 目录 | 作用 |
+|---|---|
+| `packages/llm/` | LLM 域的契约、目录、价格、账目与适配器 |
+| `packages/api/` | 设置面读/写 facade |
+| `packages/client/` | 设置页与账目页的纯视图模型 |
+| `apps/web/` | 演示页：供应商卡、模型行、用量热力图 |
+| `contracts/`、`compat/` | 既有 provider 契约与兼容快照 |
+| `default-workspace/` | DSH 上游依赖图查询入口，不是运行时 |
+
+## 2. 核心包
+
+按依赖方向：
+
+1. `@dsh/llm-catalog-kit`：类型、键归一、显示名、事实指纹、事件总线。
+2. `@dsh/llm-pricing`：价格册、峰谷/活动解析、CNY/FX、价格册警告。
+3. `@dsh/llm-catalog`：目录总线、状态存储、merge/diff、目录接缝。
+4. `@dsh/llm-source-pi-ai`：pi-ai 生成目录，零网络。
+5. `@dsh/llm-serving`：catalog → served → selectable 的纯投影。
+6. `@dsh/llm-pi-ai`：目录 + 路由意图 → 可执行模型描述。
+7. `@dsh/llm-ledger`：小时账目、日 rollup、GC、余额/套餐、dashboard。
+8. `@dsh/llm-balance`：五家上游余额适配器与两档刷新。
+9. `@dsh/llm-price-upstream`、`@dsh/llm-price-modelsdev`：价格来源。
+10. `@dsh/llm-accounting`：账户、价格册、FX、使用写入、余额刷新。
+11. `@dsh/llm-controller`、`@dsh/llm-accounting-controller`：读/写 facade。
+12. `@dsh/ui-settings-models`：`settings.section#models` 客户端区与视图模型；数据/写入经 `ModelsSectionSource`。
+13. `@dsh/ui-accounting`：用量与价格的纯视图模型。
+
+每个包的配置、语义与限制见其 README。
+
+## 3. 主循环
+
+**目录链**：`CatalogSource.snapshot()` → `LlmCatalogBus.sync()` → merge/diff → `CatalogStore` → `listModels()` / `directory()` → `llm-pi-ai.materializeRoute()`。
+
+**账目链**：`PriceSource.fetch()` → `LlmAccounting.refreshPrices()` → `PriceBook` → `LlmAccounting.getQuote()` → `recordUsage()` 固化 `cost/pricingRef` → `LedgerRepository` → `LlmController` → 视图模型。`LlmAccountingController.watchCatalogPrices()` 在目录升级时重拉价格。
+
+两条链共享 `providerKeyOf/modelKeyOf` 与 `LlmEventBus`；目录变更与价格变更分别触发 `llm/catalog-*` 与 `llm/price-changed`。
+
+## 4. Seam
+
+| 能力 | Service Definition | Provider | Consumer |
+|---|---|---|---|
+| 上游目录 | `CatalogSource` | `llm-source-pi-ai` 等 | `LlmCatalogBus` |
+| 目录读取 | `LlmModelDirectory` | `LlmCatalogBus.directory()` | `llm-pi-ai` |
+| 价格来源 | `PriceSource` | `llm-price-upstream`、`llm-price-modelsdev` | `LlmAccounting` |
+| 目录存储 | `CatalogStore` | `MemoryCatalogStore` | `LlmCatalogBus` |
+| 账目存储 | `AccountingStore` + `LedgerRepository` | 内存实现 | `LlmAccounting` |
+| 余额 | `BalanceAdapter` | 五家适配器 | `LlmAccounting` |
+| 服务装配 | `apply(ctx, options)` | 各包 `plugin.ts` | 真实 Cordis `Context.provide` |
+
+## 5. 扩展点
+
+- 新增上游目录：实现 `CatalogSource`，注册到 `LlmCatalogBus`。
+- 新增价格源：实现 `PriceSource` 或 `UpstreamPriceAdapter`。
+- 新增余额来源：实现 `BalanceAdapter`，加入刷新计划。
+- 新增设置面：读 `LlmController`，写 `LlmAccountingController`，不要自己算价。
+- 新增账目报表：扩展 `LedgerRepository` 的聚合读模型。
+
+## 6. 包地图
+
+包清单与 1-hop 依赖用 `node default-workspace/dsh-deps.mjs impact <group/dir>` 查询；本仓新包尚未进入 DSH 上游图，不要手写第二份清单。生成物：[依赖目录](dependency-catalog.md)、[模块图](module-graph.md)。
+
+## 维护规则
+
+- 改 `packages/` 前先读本页与目标包 README。
+- 类型进 `docs/subsystems/llm.md`，理由进 Agent Notes。
+- 不写实现状态标注；仓库布局与包 manifest 是权威。

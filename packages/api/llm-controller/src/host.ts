@@ -422,6 +422,21 @@ async function writeOfficialModels(
 
 /** Publish the Remote service and build the domain behind it. */
 export function apply(ctx: Context): void {
+  // The upstream chat-completions route needs its per-conversation routing
+  // header; the generic route built from explicit settings does not add it.
+  const fallbackSession = crypto.randomUUID()
+  const headersEvent = ctx as unknown as {
+    on(event: string, listener: (request: { readonly provider?: string; readonly sessionId?: unknown }, headers: Headers, next: () => Headers) => Headers): unknown
+  }
+  headersEvent.on("llm-pi-ai/request-headers", (request, headers, next) => {
+    if (request.provider === PROVIDER && !headers.has("x-opencode-session")) {
+      const sessionId = typeof request.sessionId === "string" && request.sessionId.length > 0
+        ? request.sessionId
+        : fallbackSession
+      headers.set("x-opencode-session", sessionId)
+    }
+    return next()
+  })
   const fetchUsageDays = async (): Promise<readonly UsageDay[]> => {
     const token = resolveOpenCodeSessionToken()
     if (token === undefined) return usageDays

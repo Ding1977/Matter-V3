@@ -1,6 +1,10 @@
 name: 任务
 description: 已确认范围、可直接实现的改动
 title: "[任务] "
+labels:
+  - task
+assignees:
+  - Ding1977
 body:
   - type: textarea
     id: goal
@@ -25,6 +29,7 @@ body:
     id: priority
     attributes:
       label: 优先级
+      description: 选中的值写入正文；维护者据此添加 priority/p0–priority/p3 标签。
       options:
         - p0 阻断
         - p1 高
@@ -36,6 +41,7 @@ body:
     id: area
     attributes:
       label: 领域
+      description: 选中的值写入正文；维护者据此添加 area/* 标签。
       options:
         - architecture
         - llm

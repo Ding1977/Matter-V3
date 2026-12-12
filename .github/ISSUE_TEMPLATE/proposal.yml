@@ -3,6 +3,8 @@ description: 需要评审的架构或产品变更提案
 title: "[提案] "
 labels:
   - enhancement
+assignees:
+  - Ding1977
 body:
   - type: textarea
     id: problem
@@ -30,6 +32,7 @@ body:
     id: priority
     attributes:
       label: 优先级
+      description: 选中的值写入正文；维护者据此添加 priority/p0–priority/p3 标签。
       options:
         - p0 阻断
         - p1 高
@@ -41,6 +44,7 @@ body:
     id: area
     attributes:
       label: 领域
+      description: 选中的值写入正文；维护者据此添加 area/* 标签。
       options:
         - architecture
         - llm

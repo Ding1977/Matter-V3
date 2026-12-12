@@ -56,7 +56,7 @@ describe('verify-runtime-closure', () => {
 
   it('rejects a missing relative import', () => {
     const files = [{ path: '/p/app/src/index.ts', text: "import './missing'\n" }]
-    const exists = (path: string): boolean => path.endsWith('/src/index.ts')
+    const exists = (path: string): boolean => path.replaceAll('\\', '/').endsWith('/src/index.ts')
     expect(checkRuntimeClosure(app, [core, app], files, exists)[0]).toContain('does not resolve')
   })
 })

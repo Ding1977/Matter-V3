@@ -26,6 +26,10 @@ describe("balance adapters", () => {
     expect(windows).toEqual([{ id: "CNY", label: "Balance CNY", unit: "money", quotaRemaining: 12.5, currency: "CNY", raw: expect.anything() }])
   })
 
+  it("rejects a DeepSeek payload with no usable entries", () => {
+    expect(() => deepseekBalance().parse({ balance_infos: [{ currency: "CNY" }] })).toThrow(/no usable/)
+  })
+
   it("parses OpenCode percentage windows", () => {
     const windows = opencodeBalance().parse({
       usage: {

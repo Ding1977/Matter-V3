@@ -132,7 +132,7 @@ export class LlmAccountingController {
   public watchCatalogPrices(sources: readonly PriceSource[]): () => void {
     return this.catalog.eventBus().on(LLM_EVENTS.catalogUpgraded, (payload) => {
       const provider = providerOf(payload)
-      if (provider !== undefined) void this.accounting.refreshPrices(sources, provider)
+      if (provider !== undefined) void this.accounting.refreshPrices(sources, provider).catch(() => undefined)
     })
   }
 }

@@ -37,7 +37,7 @@
 
 **目录链**：`CatalogSource.snapshot()` → `LlmCatalogBus.sync()` → merge/diff → `CatalogStore` → `listModels()` / `directory()` → `llm-pi-ai.materializeRoute()`。
 
-**账目链**：`PriceSource.fetch()` → `LlmAccounting.refreshPrices()` → `PriceBook` → `LlmAccounting.getQuote()` → `recordUsage()` 固化 `cost/pricingRef` → `LedgerRepository` → `LlmController` → 视图模型。`LlmAccountingController.watchCatalogPrices()` 在目录升级时重拉价格。
+**账目链**：`PriceSource.fetch()` → `LlmAccounting.refreshPrices()` → `PriceBook` → `LlmAccounting.getQuote()` → `recordUsage()` 固化 `cost/pricingRef` → `LedgerRepository` → `LlmController` → 视图模型。`LlmAccountingController.watchCatalogPrices()` 提供目录升级后重拉价格的接线点，当前 host 尚未接线。
 
 两条链共享 `providerKeyOf/modelKeyOf` 与 `LlmEventBus`；目录变更与价格变更分别触发 `llm/catalog-*` 与 `llm/price-changed`。
 
@@ -56,6 +56,7 @@
 ## 5. 扩展点
 
 - 新增上游目录：实现 `CatalogSource`，注册到 `LlmCatalogBus`。
+- 新增订阅型 provider：实现 `ProviderDescriptor`（route/source/account/balance/凭据策略）并加入 `providers.ts` registry，host 只遍历 registry。
 - 新增价格源：实现 `PriceSource` 或 `UpstreamPriceAdapter`。
 - 新增余额来源：实现 `BalanceAdapter`，加入刷新计划。
 - 新增设置面：读 `LlmController`，写 `LlmAccountingController`，不要自己算价。

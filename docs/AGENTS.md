@@ -66,7 +66,7 @@
 
 ## 字数预算
 
-清单：`scripts/doc-budgets.manifest.json`（门禁待建，当前按目标值自律）。超限处置顺序：
+清单：`scripts/doc-budgets.manifest.json`（`verify-doc-budgets` 已建，按目标值执行）。超限处置顺序：
 
 1. **Relocate**：搬到真正归属的层，必要时留一行链接。
 2. **Condense**：该留在这里但可以更短。

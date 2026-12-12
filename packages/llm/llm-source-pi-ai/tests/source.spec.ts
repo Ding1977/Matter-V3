@@ -78,6 +78,16 @@ describe("pi-ai source", () => {
     expect(model.cost).toBeUndefined()
   })
 
+  it("keeps a declared non-chat model type", () => {
+    const model = normalizePiAiModel("zai", {
+      id: "image-1",
+      name: "Image 1",
+      api: "openai-completions",
+      type: "image",
+    })
+    expect(model.type).toBe("image")
+  })
+
   it("adapts the real providers module", async () => {
     const reader = readerFromPiAiModule({
       builtinProviders: () => [{ id: "deepseek", name: "DeepSeek" }],

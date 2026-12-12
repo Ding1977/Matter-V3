@@ -54,4 +54,18 @@ describe("json catalog store", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it("writes a model batch in one store operation", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dsh-catalog-"))
+    try {
+      const path = join(dir, "catalog.json")
+      const store = new JsonCatalogStore(path)
+      const first = modelState()
+      const second = { ...first, model: "deepseek-v4-flash", facts: { ...first.facts, id: "deepseek-v4-flash" } }
+      store.putModels([first, second])
+      expect(new JsonCatalogStore(path).listModels("deepseek")).toHaveLength(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

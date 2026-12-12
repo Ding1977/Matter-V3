@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
+import { balanceView } from "../src/client/domain/index.ts"
 import { modelRowViews, providerCardView } from "../src/view.ts"
 
 const provider: ProviderCard = {
@@ -75,5 +76,27 @@ describe("settings view models", () => {
     expect(view?.effectivePrice).toContain("¥")
     expect(view?.priceState).toBe("off-peak")
     expect(view?.modalities).toBe("text")
+  })
+
+  it("does not render credits as percentages", () => {
+    expect(balanceView({
+      provider: "commandcode",
+      scope: "window",
+      windowId: "5h",
+      unit: "credit",
+      quotaTotal: 14,
+      quotaRemaining: 13.882,
+      fetchedAt: "2026-12-12T00:00:00.000Z",
+      stale: false,
+    })).toMatchObject({ text: "13.9 / 14" })
+    expect(balanceView({
+      provider: "commandcode",
+      scope: "account",
+      windowId: "month",
+      unit: "credit",
+      quotaRemaining: 45.05,
+      fetchedAt: "2026-12-12T00:00:00.000Z",
+      stale: false,
+    })).toEqual({ text: "45.1 credits" })
   })
 })

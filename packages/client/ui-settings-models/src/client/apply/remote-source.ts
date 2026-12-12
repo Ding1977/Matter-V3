@@ -197,6 +197,7 @@ export function createRemoteModelsSource(
         ...(dashboard === undefined ? {} : { dashboard }),
         usageHistory: snapshot.usageHistory,
         usageDays: snapshot.usageDays,
+        usageProvider: snapshot.usageProvider,
       }
     },
     actions,

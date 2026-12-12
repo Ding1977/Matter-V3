@@ -64,6 +64,7 @@ export class LlmAccounting {
   private readonly ledger: LedgerRepository
   private readonly events: LlmEventBus
   private readonly now: () => Date
+  private readonly balanceRefreshes = new Map<string, Promise<readonly BalanceFetchResult[]>>()
 
   /**
    * @param store - accounting state.
@@ -131,21 +132,46 @@ export class LlmAccounting {
         const result = await source.fetch(provider, options)
         if (!result.ok) {
           results.push({ source: source.id, ok: false, error: result.error })
+          const previous = this.store.getSourceState(provider, source.id)
+          this.store.putSourceState({
+            provider,
+            source: source.id,
+            version: previous?.version ?? "",
+            observedAt: previous?.observedAt ?? this.now().toISOString(),
+            lastError: result.error,
+          })
           continue
         }
+        for (const book of result.books) {
+          try {
+            quotePrice(book, new Date(book.verifiedAt))
+          } catch (error) {
+            throw new Error(`invalid price book ${book.provider}/${book.model}: ${error instanceof Error ? error.message : String(error)}`)
+          }
+        }
+        const sourceBooks: PriceBook[] = []
+        const sourcePlans: PlanRecord[] = []
         for (const book of result.books) {
           const key = `${book.provider}/${book.model}`
           if (writtenBooks.has(key)) continue
           writtenBooks.add(key)
-          this.store.putBook(book)
+          sourceBooks.push(book)
           books += 1
         }
         for (const plan of result.plans ?? []) {
           const key = `${plan.provider}/${plan.planId}`
           if (writtenPlans.has(key)) continue
           writtenPlans.add(key)
-          this.store.putPlan(plan)
+          sourcePlans.push(plan)
           plans += 1
+        }
+        if (sourceBooks.length > 0) {
+          if (this.store.putBooks !== undefined) this.store.putBooks(sourceBooks)
+          else for (const book of sourceBooks) this.store.putBook(book)
+        }
+        if (sourcePlans.length > 0) {
+          if (this.store.putPlans !== undefined) this.store.putPlans(sourcePlans)
+          else for (const plan of sourcePlans) this.store.putPlan(plan)
         }
         this.store.putSourceState({
           provider,
@@ -155,7 +181,16 @@ export class LlmAccounting {
         })
         results.push({ source: source.id, ok: true })
       } catch (error) {
-        results.push({ source: source.id, ok: false, error: error instanceof Error ? error.message : String(error) })
+        const message = error instanceof Error ? error.message : String(error)
+        results.push({ source: source.id, ok: false, error: message })
+        const previous = this.store.getSourceState(provider, source.id)
+        this.store.putSourceState({
+          provider,
+          source: source.id,
+          version: previous?.version ?? "",
+          observedAt: previous?.observedAt ?? this.now().toISOString(),
+          lastError: message,
+        })
       }
     }
     const ok = results.some((result) => result.ok)
@@ -243,9 +278,28 @@ export class LlmAccounting {
     adapters: readonly BalanceAdapter[],
     deps: BalanceDeps,
   ): Promise<readonly BalanceFetchResult[]> {
-    const results = await refreshAllBalances(adapters, deps)
-    for (const result of results) this.applyBalance(result)
-    return results
+    const groups = new Map<string, BalanceAdapter[]>()
+    for (const adapter of adapters) {
+      const group = groups.get(adapter.provider) ?? []
+      group.push(adapter)
+      groups.set(adapter.provider, group)
+    }
+    const results = await Promise.all([...groups.entries()].map(async ([provider, group]) => {
+      const inFlight = this.balanceRefreshes.get(provider)
+      if (inFlight !== undefined) return inFlight
+      const task = (async (): Promise<readonly BalanceFetchResult[]> => {
+        const fetched = await refreshAllBalances(group, deps)
+        for (const result of fetched) this.applyBalance(result)
+        return fetched
+      })()
+      this.balanceRefreshes.set(provider, task)
+      try {
+        return await task
+      } finally {
+        if (this.balanceRefreshes.get(provider) === task) this.balanceRefreshes.delete(provider)
+      }
+    }))
+    return results.flat()
   }
 
   /** Apply one balance result to the ledger. */
@@ -281,6 +335,14 @@ export class LlmAccounting {
         ...(window.raw === undefined ? {} : { raw: window.raw }),
       }
       this.ledger.recordBalance(row)
+    }
+    const seen = new Set(result.windows.map((window) => (
+      `${isAccountWindow(window.id) ? "account" : "window"}/${window.id}/${window.unit}`
+    )))
+    for (const row of this.ledger.listBalances(result.provider)) {
+      const key = `${row.scope}/${row.windowId ?? ""}/${row.unit}`
+      if (seen.has(key) || row.stale) continue
+      this.ledger.recordBalance({ ...row, stale: true })
     }
     this.ledger.recordAudit({
       id: `balance-${result.provider}-${result.fetchedAt}`,

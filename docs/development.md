@@ -24,7 +24,7 @@ hook 按 worktree 隔离：pre-commit 查空白，pre-push 跑 `check:docs` 与 
 
 ## CI 摘要
 
-`.github/workflows/ci.yml` 在 Ubuntu、macOS、Windows 上跑 `pnpm install --frozen-lockfile`，再执行 `check:docs`、`doc-sync`、`test:gates`、`hygiene`、`packages`、`catalogs`、`gate:tests`、`governance` 及 fixture 聚合；PR 必须全部通过。
+`.github/workflows/ci.yml` 在 Ubuntu 与 macOS 上跑 `pnpm install --frozen-lockfile`，再执行 `check:docs`、`doc-sync`、`test:gates`、`hygiene`、`packages`、`catalogs`、`gate:tests`、`governance` 及 fixture 聚合；两条 lane 都是必需检查。Linux 补 macOS 大小写不敏感文件系统发现不了的回归；Windows 不在矩阵内，理由见 [CI 只跑 macOS 与 Linux](../.agents/notes/implemented/process/2026-12-12-ci-macos-linux-only.md)。
 
 ## 文档检查
 

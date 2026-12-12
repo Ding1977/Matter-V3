@@ -37,6 +37,7 @@ describe('run-gates graphs', () => {
       'no-top-level-await',
       'duplication',
       'export-jsdoc',
+      'no-secrets',
       'gate-selfcheck',
     ])
   })

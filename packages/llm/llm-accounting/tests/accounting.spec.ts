@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { priceBookVersion, type FxRate, type PriceBook } from "@dsh/llm-pricing"
+import type { BalanceAdapter } from "@dsh/llm-balance"
 import { LedgerRepository } from "@dsh/llm-ledger"
 import { LlmAccounting } from "../src/accounting.ts"
 import { MemoryAccountingStore } from "../src/store.ts"
@@ -233,6 +234,88 @@ describe("accounting facade", () => {
     }
     const result = await accounting.refreshPrices([source], "deepseek")
     expect(result.ok).toBe(false)
+    expect(accounting.listPriceSources("deepseek")[0]?.lastError).toBe("offline")
     expect(accounting.getQuote("deepseek", "deepseek-v4-pro", new Date("2026-12-10T12:00:00+08:00"))?.rates.input).toBe(4)
+  })
+
+  it("rejects an invalid price book before storing it", async () => {
+    const { accounting } = setup()
+    const invalid = book({
+      windows: [{
+        id: "bad",
+        label: "Bad",
+        timezone: "UTC",
+        startMinute: 2_000,
+        endMinute: 60,
+        rates: { input: 1, output: 1 },
+      }],
+    })
+    const source = {
+      id: "upstream",
+      supports: () => true,
+      fetch: async () => ({
+        ok: true as const,
+        applicable: true as const,
+        books: [invalid],
+        version: "v1",
+        observedAt: verifiedAt,
+      }),
+    }
+    const result = await accounting.refreshPrices([source], "deepseek")
+    expect(result.ok).toBe(false)
+    expect(accounting.listBooks("deepseek")).toHaveLength(0)
+    expect(accounting.listPriceSources("deepseek")[0]?.lastError).toMatch(/invalid price book/)
+  })
+
+  it("marks windows missing from a successful refresh stale", () => {
+    const { accounting } = setup()
+    const at = "2026-12-10T00:00:00.000Z"
+    accounting.applyBalance({
+      ok: true,
+      provider: "deepseek",
+      fetchedAt: at,
+      windows: [
+        { id: "5h", label: "5h", unit: "percent", quotaRemaining: 60 },
+        { id: "week", label: "week", unit: "percent", quotaRemaining: 40 },
+      ],
+    })
+    accounting.applyBalance({
+      ok: true,
+      provider: "deepseek",
+      fetchedAt: at,
+      windows: [{ id: "5h", label: "5h", unit: "percent", quotaRemaining: 70 }],
+    })
+    const rows = accounting.listBalances("deepseek")
+    expect(rows.find((row) => row.windowId === "5h")?.stale).toBe(false)
+    expect(rows.find((row) => row.windowId === "week")?.stale).toBe(true)
+  })
+
+  it("keeps one in-flight balance refresh per provider", async () => {
+    const { accounting } = setup()
+    let calls = 0
+    const adapter: BalanceAdapter = {
+      id: "test-balance",
+      provider: "deepseek",
+      credentialRef: "DEEPSEEK_API_KEY",
+      url: "https://example.test/balance",
+      headers: () => ({}),
+      parse: () => [{ id: "CNY", label: "CNY", unit: "money", quotaRemaining: 10, currency: "CNY" }],
+    }
+    const deps = {
+      fetch: (async () => {
+        calls += 1
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        return new Response("{}", { status: 200 })
+      }) as typeof globalThis.fetch,
+      credential: { resolve: async () => "key" },
+      now: () => new Date(),
+    }
+    const [first, second] = await Promise.all([
+      accounting.refreshBalances([adapter], deps),
+      accounting.refreshBalances([adapter], deps),
+    ])
+    expect(calls).toBe(1)
+    expect(first).toEqual(second)
+    expect(accounting.listBalances("deepseek")).toHaveLength(1)
   })
 })

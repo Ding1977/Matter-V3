@@ -22,5 +22,5 @@ None. Cache counters are only aggregated.
 
 - `JsonAccountingStore` rewrites the whole snapshot on each mutation; it is durable but not a high-write store.
 - Only `per_million_tokens` usage is priced automatically; credit and percent rows need an explicit amount.
-- Balance adapters are injected; this package does not pick endpoints or credentials.
+- Balance adapters are injected; this package does not pick endpoints. `resolveOpenCodeKey` and `resolveCommandCodeKey` resolve local provider credentials for the host assembly.
 - Promotion and FX editing surfaces are outside this package.

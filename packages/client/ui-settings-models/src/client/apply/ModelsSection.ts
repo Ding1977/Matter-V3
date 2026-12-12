@@ -19,6 +19,8 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Line,
+  LineChart,
   PolarAngleAxis,
   RadialBar,
   RadialBarChart,
@@ -31,8 +33,9 @@ import HeatMapModule from "@uiw/react-heat-map"
 import { ChevronIcon, RefreshIcon } from "./icons.ts"
 import type { ModelsSectionData, ModelsSectionProps } from "../contract/index.ts"
 import {
+  balanceView,
   enablePatch,
-  ensureSelection,
+  initialPageState,
   modelEnabled,
   providerOf,
   selectTab,
@@ -43,117 +46,91 @@ import {
   type ModelsTab,
 } from "../domain/index.ts"
 
-/** Section-local CSS: theme-neutral, with container-query layout. */
+/** Section-local CSS: theme-neutral, using the app design tokens. */
 const css = `
-.dsh-models{display:flex;flex-direction:column;gap:16px;color:inherit;container-type:inline-size;font-family:var(--dsw-font-family,inherit);font-size:var(--dsw-font-s-14-font-size,14px);line-height:var(--dsw-font-s-14-line-height,22px)}
+.dsh-models{display:flex;flex-direction:column;gap:16px;color:inherit;font-family:var(--dsw-font-family);font-size:var(--dsw-font-s-14-font-size);line-height:var(--dsw-font-s-14-line-height)}
 .dsh-models *{box-sizing:border-box}
 .dsh-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
-.dsh-eyebrow{font:var(--dsw-font-xxs-strong-12,500 12px/18px sans-serif);letter-spacing:.04em;text-transform:uppercase;opacity:.65}
-.dsh-title{margin:0;font:var(--dsw-font-xl-24,600 24px/32px sans-serif)}
+.dsh-eyebrow{font:var(--dsw-font-xxs-strong-12);letter-spacing:.04em;text-transform:uppercase;opacity:.65}
+.dsh-title{margin:0;font:var(--dsw-font-xl-24)}
 .dsh-actions{display:flex;gap:8px;flex-wrap:wrap}
 .dsh-providers{display:flex;flex-direction:column;gap:12px}
-.dsh-provider,.dsh-panel{border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:10px;background:color-mix(in srgb,currentColor 3%,transparent)}
+.dsh-provider,.dsh-panel{border:1px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-settings-card-fill)}
 .dsh-provider{overflow:hidden}
 .dsh-provider-head{display:flex;align-items:center;gap:10px;padding:12px 14px}
 .dsh-provider-toggle{display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:0;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
 .dsh-provider-body{padding:0 14px 14px}
 .dsh-chevron{flex:none;opacity:.6;transition:transform .15s}
 .dsh-chevron-open{transform:rotate(180deg)}
-.dsh-input{width:100%;padding:8px 10px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:8px;background:color-mix(in srgb,currentColor 4%,transparent);color:inherit;font:inherit}
-.dsh-provider-active{border-color:color-mix(in srgb,#1f6feb 42%,transparent);background:color-mix(in srgb,#1f6feb 6%,transparent)}
-.dsh-provider-toggle strong{font:var(--dsw-font-s-strong-14,500 14px/22px sans-serif);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh-dot{width:8px;height:8px;border-radius:999px;background:#1a7f37}
-.dsh-dot-off{width:8px;height:8px;border-radius:999px;background:color-mix(in srgb,currentColor 35%,transparent)}
+.dsh-input{width:100%;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit}
+.dsh-provider-active{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 6%,var(--dsw-alias-settings-card-fill))}
+.dsh-provider-toggle strong{font:var(--dsw-font-s-strong-14);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-muted{opacity:.65;margin:0}
 .dsh-tabs{display:flex;gap:4px;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);margin:0 0 16px;overflow-x:auto}
-.dsh-tab{border:0;background:transparent;padding:9px 12px;color:inherit;opacity:.65;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap;font:var(--dsw-font-s-14,14px/22px sans-serif)}
-.dsh-tab-active{border:0;background:transparent;padding:9px 12px;color:inherit;border-bottom:2px solid #1f6feb;cursor:pointer;white-space:nowrap;font:var(--dsw-font-s-strong-14,500 14px/22px sans-serif)}
+.dsh-tab{border:0;background:transparent;padding:9px 12px;color:inherit;opacity:.65;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap;font:var(--dsw-font-s-14)}
+.dsh-tab-active{border:0;background:transparent;padding:9px 12px;color:inherit;border-bottom:2px solid var(--dsw-alias-state-business-primary);cursor:pointer;white-space:nowrap;font:var(--dsw-font-s-strong-14)}
+.dsh-tab:focus-visible,.dsh-btn:focus-visible,.dsh-provider-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .dsh-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0 12px;flex-wrap:wrap}
 .dsh-table-wrap{overflow-x:auto}
 .dsh-table{width:100%;border-collapse:collapse;table-layout:fixed}
-.dsh-th{text-align:left;padding:10px 8px;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);font:var(--dsw-font-xxs-strong-12,500 12px/18px sans-serif);white-space:nowrap;opacity:.65}
+.dsh-th{text-align:left;padding:10px 8px;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);font:var(--dsw-font-xxs-strong-12);white-space:nowrap;opacity:.65}
 .dsh-td{text-align:left;padding:10px 8px;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent);vertical-align:top}
-.dsh-model-name{font:var(--dsw-font-s-strong-14,500 14px/22px sans-serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsh-model-id{font:var(--dsw-font-xxs-12,12px/18px sans-serif);font-family:var(--ds-font-family-code,ui-monospace,monospace);opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsh-badge{display:inline-block;border-radius:999px;padding:1px 7px;font:var(--dsw-font-xxxs-strong-11,500 11px/14px sans-serif);background:color-mix(in srgb,currentColor 12%,transparent)}
-.dsh-badge-ok{background:color-mix(in srgb,#1a7f37 22%,transparent);color:#8ce99a}
-.dsh-badge-info{background:color-mix(in srgb,#1f6feb 24%,transparent);color:#a5c8ff}
-.dsh-btn{border-radius:7px;padding:6px 10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);background:transparent;color:inherit;cursor:pointer;font:var(--dsw-font-xs-strong-13,500 13px/20px sans-serif)}
+.dsh-model-name{font:var(--dsw-font-s-strong-14);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-model-id{font:var(--dsw-font-xxs-12);font-family:var(--ds-font-family-code);opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-badge{display:inline-block;border-radius:999px;corner-shape:round;padding:1px 7px;font:var(--dsw-font-xxxs-strong-11);background:color-mix(in srgb,currentColor 12%,transparent)}
+.dsh-btn{border-radius:var(--dsw-radius-sm);padding:6px 10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);background:transparent;color:inherit;cursor:pointer;font:var(--dsw-font-xs-strong-13)}
 .dsh-btn:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
 .dsh-btn:disabled{opacity:.4;cursor:default}
-.dsh-btn-danger{color:#ff8a80}
-.dsh-btn-primary{border-color:#1f6feb;background:#1f6feb;color:#fff}
-.dsh-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.dsh-btn-primary{border-color:var(--dsw-alias-button-primary-fill);background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}
+.dsh-btn-primary:hover{border-color:var(--dsw-alias-button-primary-hover);background:var(--dsw-alias-button-primary-hover)}
 .dsh-kv{display:flex;flex-direction:column}
 .dsh-kv-row{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:10px 0;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
 .dsh-kv-row span{opacity:.65}
-.dsh-kv-row strong{font:var(--dsw-font-s-strong-14,500 14px/22px sans-serif);text-align:right}
+.dsh-kv-row strong{font:var(--dsw-font-s-strong-14);text-align:right}
 .dsh-rings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:4px}
 .dsh-ring{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
 .dsh-ring-chart{position:relative;width:100%}
 .dsh-ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
-.dsh-ring-center strong{font:var(--dsw-font-l-20,500 20px/28px sans-serif)}
-.dsh-ring-center small{font:var(--dsw-font-xxs-12,12px/18px sans-serif);opacity:.65}
+.dsh-ring-center strong{font:var(--dsw-font-l-20)}
+.dsh-ring-center small{font:var(--dsw-font-xxs-12);opacity:.65}
+.dsh-ring small{max-width:100%;text-align:center;overflow-wrap:anywhere}
 .dsh-range{display:flex;gap:2px;margin-bottom:8px}
-.dsh-range-btn,.dsh-range-active{padding:4px 10px;border-radius:6px;border:1px solid transparent;background:transparent;color:inherit;cursor:pointer;font:var(--dsw-font-xxs-strong-12,500 12px/18px sans-serif);opacity:.65}
-.dsh-range-active{background:color-mix(in srgb,#1f6feb 12%,transparent);border-color:color-mix(in srgb,#1f6feb 30%,transparent);opacity:1}
+.dsh-range-btn,.dsh-range-active{padding:4px 10px;border-radius:var(--dsw-radius-xs);border:1px solid transparent;background:transparent;color:inherit;cursor:pointer;font:var(--dsw-font-xxs-strong-12);opacity:.65}
+.dsh-range-active{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,transparent);opacity:1}
 .dsh-chart-wrap{width:100%}
+.dsh-models .recharts-bar-rectangle path{fill:var(--dsw-alias-chart-messages)}
+.dsh-models .recharts-radial-bar-sector{fill:var(--dsw-alias-chart-messages)}
+.dsh-models .recharts-line-curve{stroke:var(--dsw-alias-chart-messages)}
 .dsh-heatmap{width:100%;overflow-x:auto;margin-top:8px;padding-bottom:4px}
 .dsh-heatmap svg.w-heatmap{display:block;min-width:100%}
+.dsh-heatmap svg.w-heatmap rect{fill:var(--dsw-alias-chart-messages)}
 .dsh-heatmap svg.w-heatmap rect:hover{stroke:color-mix(in srgb,currentColor 45%,transparent);stroke-width:1px}
-.dsh-heat-legend{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin-top:6px;font:var(--dsw-font-xxs-12,12px/18px sans-serif);opacity:.7}
+.dsh-heat-legend{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin-top:6px;font:var(--dsw-font-xxs-12);opacity:.7}
 .dsh-heat-legend i{display:inline-block;width:10px;height:10px;border-radius:2px}
-.dsh-section-title{margin:20px 0 6px;font:var(--dsw-font-xs-strong-13,500 13px/20px sans-serif);opacity:.65}
+.dsh-section-title{margin:20px 0 6px;font:var(--dsw-font-xs-strong-13);opacity:.65}
 .dsh-panel{padding:14px;margin-bottom:12px;min-width:0}
-.dsh-panel-title{margin:0 0 8px;font:var(--dsw-font-xs-strong-13,500 13px/20px sans-serif);opacity:.65}
-.dsh-big{margin:2px 0 4px;font:var(--dsw-font-l-20,500 20px/28px sans-serif);overflow-wrap:anywhere}
-.dsh-row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
-.dsh-row:first-child{border-top:0}
-.dsh-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:inherit;cursor:pointer}
+.dsh-panel-title{margin:0 0 8px;font:var(--dsw-font-xs-strong-13);opacity:.65}
+.dsh-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:var(--dsw-radius-sm);background:transparent;color:inherit;cursor:pointer}
 .dsh-icon-btn:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
-.dsh-icon-btn:focus-visible{outline:2px solid #1f6feb;outline-offset:1px}
+.dsh-icon-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
 .dsh-icon-btn:disabled{opacity:.4;cursor:default}
-.dsh-icon-btn-primary{border-color:#1f6feb;background:#1f6feb;color:#fff}
-.dsh-icon-btn-primary:hover{background:color-mix(in srgb,#1f6feb 85%,#000)}
 .dsh-switch{position:relative;display:inline-flex;width:36px;height:20px;flex:none;vertical-align:middle}
 .dsh-switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
-.dsh-switch span{position:absolute;inset:0;border-radius:999px;background:color-mix(in srgb,currentColor 28%,transparent);transition:background .15s}
-.dsh-switch span::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:999px;background:#fff;transition:transform .15s}
-.dsh-switch input:checked + span{background:#1a7f37}
+.dsh-switch span{position:absolute;inset:0;border-radius:999px;corner-shape:round;background:var(--dsw-alias-border-l3);transition:background .12s}
+.dsh-switch span::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:999px;corner-shape:round;background:var(--dsw-alias-switch-thumb);transition:transform .12s}
+.dsh-switch input:checked + span::after{background:var(--dsw-alias-label-primary-foreground)}
+.dsh-switch input:checked + span{background:var(--dsw-alias-brand-primary)}
 .dsh-switch input:checked + span::after{transform:translateX(16px)}
-.dsh-switch input:focus-visible + span{outline:2px solid #1f6feb;outline-offset:2px}
-.dsh-switch input:disabled + span{opacity:.4}
+.dsh-switch input:focus-visible + span{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.dsh-switch input:disabled + span{opacity:.5}
 .dsh-switch input:disabled{cursor:default}
 .dsh-td-toggle{width:72px;text-align:right}
 .dsh-col-model{width:45%}
 .dsh-td-price{white-space:normal}
 .dsh-price-line{white-space:nowrap}
-.dsh-chart{display:flex;align-items:flex-end;gap:16px;height:180px;padding:12px 0 0}
-.dsh-chart-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;min-width:0}
-.dsh-chart-track{width:100%;max-width:72px;flex:1;display:flex;align-items:flex-end;border-radius:8px;overflow:hidden;background:color-mix(in srgb,currentColor 12%,transparent)}
-.dsh-chart-track span{width:100%;min-height:4px;border-radius:8px 8px 0 0;background:linear-gradient(#8ab4ff,#1f6feb)}
-.dsh-chart-value{font:var(--dsw-font-s-strong-14,500 14px/22px sans-serif)}
-.dsh-chart-label{font:var(--dsw-font-xxs-12,12px/18px sans-serif);opacity:.65;text-align:center}
-
-.dsh-meter-card{padding:10px 0;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
-.dsh-meter-card:first-child{border-top:0}
-.dsh-meters{gap:0}
-.dsh-meter-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font:var(--dsw-font-s-strong-14,500 14px/22px sans-serif)}
-.dsh-meter{height:8px;margin:8px 0 6px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,currentColor 14%,transparent)}
-.dsh-meter span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#1f6feb,#8ab4ff)}
-.dsh-price-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;padding:10px 0;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
-.dsh-price-row:first-child{border-top:0}
-.dsh-price-value{font:var(--dsw-font-s-strong-14,500 14px/22px sans-serif);white-space:nowrap}
 .dsh-tags{display:flex;grid-column:1/-1;gap:6px;flex-wrap:wrap}
 .dsh-tags-line{flex-wrap:nowrap;overflow:hidden;margin-top:4px}
-.dsh-tag{display:inline-block;padding:1px 8px;border-radius:999px;font:var(--dsw-font-xxs-12,12px/18px sans-serif);white-space:nowrap;background:color-mix(in srgb,#1f6feb 14%,transparent)}
-@container (max-width:820px){
-  .dsh-grid{grid-template-columns:1fr 1fr}
-}
-@container (max-width:560px){
-  .dsh-grid{grid-template-columns:1fr}
-  .dsh-title{font-size:22px}
-}
+.dsh-tag{display:inline-block;padding:1px 8px;border-radius:999px;corner-shape:round;font:var(--dsw-font-xxs-12);white-space:nowrap;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent)}
 `
 
 /** One labeled card. */
@@ -174,11 +151,11 @@ function windowLabel(windowId: string | undefined, t: ModelsSectionProps["t"]): 
 
 /** Theme-aware Recharts tooltip chrome. */
 const TOOLTIP_STYLE = {
-  background: "var(--dsw-alias-bg-layer-2, #232936)",
-  border: "1px solid var(--dsw-alias-border-l4, rgba(128,128,128,.28))",
+  background: "var(--dsw-alias-tooltip-bg)",
+  border: "1px solid var(--dsw-alias-border-l3)",
   borderRadius: 8,
-  boxShadow: "0 6px 20px rgba(0, 0, 0, .22)",
-  color: "var(--dsw-alias-text-1, currentColor)",
+  boxShadow: "var(--dsw-elevation-panel)",
+  color: "var(--dsw-alias-tooltip-label)",
   fontSize: 12,
   padding: "8px 10px",
 } as const
@@ -264,25 +241,29 @@ function usageBuckets(days: readonly { readonly date: string; readonly costUsd: 
 function quotaRings(provider: ProviderCard, t: ModelsSectionProps["t"]): ReactNode {
   if (provider.balances.length === 0) return h("p", { className: "dsh-muted" }, t("noData"))
   return h("div", { className: "dsh-rings" }, ...provider.balances.map((balance) => {
-    const used = balance.quotaRemaining === undefined ? undefined : Math.max(0, Math.min(100, 100 - balance.quotaRemaining))
-    const remaining = used === undefined ? undefined : Math.round(100 - used)
-    const reset = balance.resetAt === undefined ? undefined : new Date(balance.resetAt).toLocaleString()
+    const view = balanceView(balance)
+    const remaining = view.percent
+    const reset = balance.resetAt === undefined
+      ? undefined
+      : new Date(balance.resetAt).toLocaleString(undefined, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
     return h("div", { key: `${balance.windowId ?? balance.scope}-${balance.unit}`, className: "dsh-ring" },
-      h("div", { className: "dsh-ring-chart" },
-        h(ChartContainer, { width: "100%", height: 112 },
-          h(RadialBarChart, {
-            innerRadius: "76%",
-            outerRadius: "100%",
-            data: [{ value: remaining ?? 0 }],
-            startAngle: 90,
-            endAngle: -270,
-          },
-          h(PolarAngleAxis, { type: "number", domain: [0, 100], tick: false }),
-          h(RadialBar, { dataKey: "value", fill: "#1f6feb", background: { fill: "currentColor", fillOpacity: 0.12 }, cornerRadius: 8 }),
+      h("div", { className: "dsh-ring-chart", style: { minHeight: 112 } },
+        remaining === undefined
+          ? null
+          : h(ChartContainer, { width: "100%", height: 112 },
+            h(RadialBarChart, {
+              innerRadius: "76%",
+              outerRadius: "100%",
+              data: [{ value: remaining }],
+              startAngle: 90,
+              endAngle: -270,
+            },
+            h(PolarAngleAxis, { type: "number", domain: [0, 100], tick: false }),
+            h(RadialBar, { dataKey: "value", background: { fill: "currentColor", fillOpacity: 0.12 }, cornerRadius: 8 }),
+            ),
           ),
-        ),
         h("div", { className: "dsh-ring-center" },
-          h("strong", {}, remaining === undefined ? "—" : `${String(remaining)}%`),
+          h("strong", {}, view.text),
           h("small", {}, windowLabel(balance.windowId, t)),
         ),
       ),
@@ -321,7 +302,7 @@ function usageBars(days: readonly { readonly date: string; readonly costUsd: num
               return bucket === undefined ? "" : `${bucket.label} · ${bucket.tokens.toLocaleString()} tokens · ${String(bucket.requests)} ${t("requests")}`
             },
           } as never),
-          h(Bar, { dataKey: "costUsd", fill: "#1f6feb", radius: [6, 6, 0, 0], maxBarSize: 40 }),
+          h(Bar, { dataKey: "costUsd", radius: [6, 6, 0, 0], maxBarSize: 40 }),
         ),
       ),
     ),
@@ -348,7 +329,7 @@ function UsageHeatmap(props: {
   const start = new Date(end)
   start.setDate(start.getDate() - 230)
   const level = (count: number | undefined): number => {
-    if (count === undefined || !(count > 0)) return 0.04
+    if (count === undefined || !(count > 0)) return 0.1
     const ratio = count / max
     if (ratio < 0.2) return 0.28
     if (ratio < 0.4) return 0.45
@@ -373,18 +354,46 @@ function UsageHeatmap(props: {
         rectRender: (props, item) => h("rect", {
           ...props,
           rx: 2,
-          fill: "#1f6feb",
           fillOpacity: level(item.count),
         }, h("title", {}, item.content ?? "")),
       }),
     ),
     h("div", { className: "dsh-heat-legend" },
       h("span", {}, t("less")),
-      ...[0.04, 0.28, 0.45, 0.62, 0.82, 1].map((opacity) => h("i", {
+      ...[0.1, 0.28, 0.45, 0.62, 0.82, 1].map((opacity) => h("i", {
         key: opacity,
-        style: { background: "#1f6feb", opacity },
+        style: { background: "var(--dsw-alias-chart-messages)", opacity },
       })),
       h("span", {}, t("more")),
+    ),
+  )
+}
+
+/** Locally sampled window-usage line; the series is the global maximum. */
+function LocalUsageChart(props: {
+  readonly history: readonly { readonly at: string; readonly used: number }[]
+  readonly t: ModelsSectionProps["t"]
+}): ReactNode {
+  const { history, t } = props
+  if (history.length === 0) return h("p", { className: "dsh-muted" }, t("noSamples"))
+  const data = history.map((sample) => ({
+    at: new Date(sample.at).toLocaleString(),
+    used: Math.round(sample.used),
+  }))
+  return h("div", {},
+    h("p", { className: "dsh-muted" }, t("sampledHint")),
+    h(ChartContainer, { width: "100%", height: 160 },
+      h(LineChart, { data, margin: { top: 8, right: 8, left: 0, bottom: 0 } },
+        h(XAxis, { dataKey: "at", hide: true }),
+        h(YAxis, { domain: [0, 100], width: 30, tick: { fontSize: 10 }, axisLine: false, tickLine: false }),
+        h(Tooltip, {
+          contentStyle: TOOLTIP_STYLE,
+          itemStyle: { color: "inherit" },
+          labelStyle: { color: "inherit", opacity: 0.75, marginBottom: 4 },
+          formatter: (value: unknown) => [`${String(value)}%`, t("usage")],
+        } as never),
+        h(Line, { type: "monotone", dataKey: "used", dot: false, strokeWidth: 2 }),
+      ),
     ),
   )
 }
@@ -402,7 +411,7 @@ function modelTable(
     h("table", { className: "dsh-table" },
       h("thead", {}, h("tr", {},
         h("th", { className: "dsh-th dsh-col-model" }, t("model")),
-        h("th", { className: "dsh-th dsh-col-price" }, t("priceActivity")),
+        h("th", { className: "dsh-th" }, t("priceActivity")),
         h("th", { className: "dsh-th dsh-td-toggle" }, t("enable")),
       )),
       h("tbody", {}, ...models.map((model) => {
@@ -418,7 +427,7 @@ function modelTable(
             h("div", { className: "dsh-model-name" }, model.displayName),
             h("div", { className: "dsh-model-id" }, model.model),
           ),
-          h("td", { className: "dsh-td dsh-td-price dsh-col-price" },
+          h("td", { className: "dsh-td dsh-td-price" },
             h("div", { className: "dsh-price-line" },
               cost === undefined ? t("notConfigured") : `${cost.currency} ${String(cost.input)} / ${String(cost.output)}`,
             ),
@@ -464,11 +473,7 @@ function modelTable(
 export function ModelsSection(props: ModelsSectionProps): ReactNode {
   const { source, t, initialProvider } = props
   const [data, setData] = useState<ModelsSectionData | null>(null)
-  const [page, setPage] = useState<ModelsPageState>({
-    ...(initialProvider === undefined ? {} : { selectedProvider: initialProvider }),
-    tab: "models",
-    query: "",
-  })
+  const [page, setPage] = useState<ModelsPageState>(initialPageState(initialProvider))
   const [providerQuery, setProviderQuery] = useState("")
   const [range, setRange] = useState<UsageRange>("day")
   const [error, setError] = useState<string | undefined>()
@@ -477,7 +482,6 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
     void source.load()
       .then((next) => {
         setData(next)
-        setPage((current) => ensureSelection(next, current))
         setError(undefined)
       })
       .catch((reason: unknown) => {
@@ -519,7 +523,7 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
       h("input", { className: "dsh-input", placeholder: t("searchModel"), value: page.query, onChange: (event: ChangeEvent<HTMLInputElement>) => setPage(setQuery(page, event.target.value)) }),
       h("div", { className: "dsh-toolbar" },
         h("button", {
-          className: "dsh-icon-btn dsh-icon-btn-primary",
+          className: "dsh-icon-btn",
           type: "button",
           title: t("sync"),
           "aria-label": t("sync"),
@@ -541,10 +545,16 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
       ),
       h("h3", { className: "dsh-section-title" }, t("quota")),
       quotaRings(active, t),
-      h("h3", { className: "dsh-section-title" }, t("usageChart")),
-      usageBars(data.usageDays ?? [], range, setRange, t),
-      h("h3", { className: "dsh-section-title" }, t("usageHeatmap")),
-      h(UsageHeatmap, { days: data.usageDays ?? [], t }),
+      data.usageProvider === undefined || data.usageProvider === active.provider
+        ? h("div", {},
+          h("h3", { className: "dsh-section-title" }, t("usageChart")),
+          usageBars(data.usageDays ?? [], range, setRange, t),
+          h("h3", { className: "dsh-section-title" }, t("usageHeatmap")),
+          h(UsageHeatmap, { days: data.usageDays ?? [], t }),
+        )
+        : h("p", { className: "dsh-muted" }, t("noData")),
+      h("h3", { className: "dsh-section-title" }, t("localSamples")),
+      h(LocalUsageChart, { history: data.usageHistory ?? [], t }),
     )
   }
 
@@ -557,7 +567,7 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
       ),
       h("div", { className: "dsh-actions" },
         h("button", { className: "dsh-btn", disabled: actions === undefined, onClick: () => run(actions === undefined ? undefined : () => actions.refreshBalances()) }, t("refreshBalances")),
-        h("button", { className: "dsh-btn dsh-btn-primary" }, t("addProvider")),
+        h("button", { className: "dsh-btn dsh-btn-primary", disabled: true, title: t("addProvider") }, t("addProvider")),
       ),
     ),
     h("input", { className: "dsh-input", placeholder: t("searchProvider"), value: providerQuery, onChange: (event: ChangeEvent<HTMLInputElement>) => setProviderQuery(event.target.value) }),
@@ -576,10 +586,9 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
           "aria-expanded": expanded,
           onClick: () => setPage(toggleProvider(page, provider.provider)),
         },
-        h("span", { className: provider.enabled ? "dsh-dot" : "dsh-dot-off" }),
+        h("span", { className: expanded ? "dsh-chevron dsh-chevron-open" : "dsh-chevron" }, h(ChevronIcon, {})),
         h("strong", {}, provider.displayName),
         provider.enabled ? null : h("span", { className: "dsh-badge" }, t("disabled")),
-        h("span", { className: expanded ? "dsh-chevron dsh-chevron-open" : "dsh-chevron" }, h(ChevronIcon, {})),
         ),
         h("label", {
           className: "dsh-switch",

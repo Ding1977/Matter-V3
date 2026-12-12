@@ -6,6 +6,7 @@ describe('verify-doc-graphs', () => {
     expect(resolveDocLink('docs/AGENTS.md', 'architecture.md')).toBe('docs/architecture.md')
     expect(resolveDocLink('docs/AGENTS.md', 'subsystems/README.md#x')).toBe('docs/subsystems/README.md')
     expect(resolveDocLink('docs/AGENTS.md', 'https://example.com/x.md')).toBeNull()
+    expect(resolveDocLink('docs/AGENTS.md', '../../outside.md')).toBeNull()
   })
 
   it('walks links transitively and skips missing files', () => {

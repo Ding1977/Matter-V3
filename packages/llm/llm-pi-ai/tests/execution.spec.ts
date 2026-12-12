@@ -61,6 +61,33 @@ describe("pi-ai execution adapter", () => {
     expect(adapter.provider.getModels()).toHaveLength(2)
   })
 
+  it("projects catalog reasoning into the execution model", () => {
+    const reasoning = withFactsHash({
+      ...model("r"),
+      reasoning: {
+        supported: true,
+        efforts: [
+          { id: "off", name: "Off", wire: null },
+          { id: "low", name: "Low", wire: "low" },
+          { id: "high", name: "High", wire: "high" },
+        ],
+      },
+    })
+    const base: PiAiExecutionProvider = {
+      id: "deepseek",
+      name: "DeepSeek",
+      getModels: () => [],
+      stream: async function* () { yield undefined },
+    }
+    const adapter = createPiAiRouteAdapter({ provider: "deepseek" }, {
+      ...directory(),
+      catalog: () => [reasoning],
+      served: () => ["r"],
+    }, moduleWith(base))
+    expect(adapter.models[0]?.reasoning).toBe(true)
+    expect(adapter.models[0]?.thinkingLevelMap).toEqual({ off: null, low: "low", high: "high" })
+  })
+
   it("delegates stream to the installed provider", async () => {
     const calls: string[] = []
     const base = {

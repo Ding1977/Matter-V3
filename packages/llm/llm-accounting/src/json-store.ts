@@ -114,6 +114,11 @@ export class JsonAccountingStore implements AccountingStore {
     this.flush()
   }
 
+  public putBooks(books: readonly PriceBook[]): void {
+    for (const book of books) this.books.set(modelKeyOf(book.provider, book.model), structuredClone(book))
+    this.flush()
+  }
+
   public listBooks(provider?: string): readonly PriceBook[] {
     return [...this.books.values()]
       .filter((row) => provider === undefined || row.provider === provider)
@@ -127,6 +132,11 @@ export class JsonAccountingStore implements AccountingStore {
 
   public putPlan(plan: PlanRecord): void {
     this.plans.set(`${providerKeyOf(plan.provider)}/${plan.planId}`, structuredClone(plan))
+    this.flush()
+  }
+
+  public putPlans(plans: readonly PlanRecord[]): void {
+    for (const plan of plans) this.plans.set(`${providerKeyOf(plan.provider)}/${plan.planId}`, structuredClone(plan))
     this.flush()
   }
 

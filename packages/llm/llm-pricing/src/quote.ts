@@ -208,7 +208,7 @@ export function quotePrice(book: PriceBook, at: Date, fx?: FxRate): PriceQuote {
   if (book.currency === "CNY") return quote
 
   const resolution = resolveFx(fx, at)
-  if (resolution.status === "missing" || resolution.rate === undefined) {
+  if (fx === undefined || fx.from !== book.currency || resolution.status === "missing" || resolution.rate === undefined) {
     return {
       ...quote,
       original: { currency: book.currency, rates },

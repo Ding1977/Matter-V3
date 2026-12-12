@@ -211,6 +211,24 @@ export interface JournalRequest {
   readonly row: UsageRow
 }
 
+/** One day's aggregate for one provider/model/unit/pricing reference. */
+export interface DailyUsageRow {
+  /** Day bucket, `YYYY-MM-DD`. */
+  readonly day: string
+  /** Canonical provider id. */
+  readonly provider: string
+  /** Catalog model id. */
+  readonly model: string
+  /** Billing unit. */
+  readonly unit: LedgerUnit
+  /** Aggregated meter counts. */
+  readonly metered: UsageRow["metered"]
+  /** Frozen cost, when the hourly rows carried one. */
+  readonly cost?: LedgerCost
+  /** Price-book version the cost was frozen against. */
+  readonly pricingRef?: string
+}
+
 /** Serialized ledger state for a durable store. */
 export interface LedgerSnapshot {
   /** Format version. */
@@ -219,6 +237,12 @@ export interface LedgerSnapshot {
   readonly usage: readonly UsageRow[]
   /** Daily rollups. */
   readonly daily: readonly { readonly day: string; readonly point: UsagePoint }[]
+  /**
+   * Dimensional daily rollups. Older snapshots omit this; their `daily` points
+   * remain readable for the global series but cannot answer provider/model
+   * filters after their hourly rows are collected.
+   */
+  readonly dailyRows?: readonly DailyUsageRow[]
   /** Days whose hourly rows were rolled up. */
   readonly rolledUp: readonly string[]
   /** Balance rows. */

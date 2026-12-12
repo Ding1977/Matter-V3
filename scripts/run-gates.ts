@@ -65,6 +65,7 @@ export function gatesForMode(mode: string): Gate[] {
         tsx('no-top-level-await', 'top-level await', 'verify-no-top-level-await.ts'),
         tsx('duplication', 'code duplication', 'verify-duplication.ts'),
         tsx('export-jsdoc', 'export JSDoc', 'verify-export-jsdoc.ts'),
+        tsx('no-secrets', 'committed secrets', 'verify-no-secrets.ts'),
         tsx('gate-selfcheck', 'gate self-tests exist', 'verify-gate-selfcheck.ts'),
       ]
     case 'packages':

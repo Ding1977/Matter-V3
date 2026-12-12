@@ -27,7 +27,7 @@ const CONTENT_RULES: readonly ContentRule[] = [
 const FORBIDDEN_FILES: readonly { readonly id: string; readonly test: (name: string) => boolean }[] = [
   { id: 'environment file', test: name => name === '.env' || /^\.env\.(?!example$|sample$|template$)[a-z0-9._-]+$/.test(name) },
   { id: 'credential file', test: name => name === 'auth.json' || /^\.?credentials\.(?:json|ya?ml)$/.test(name) },
-  { id: 'private key file', test: name => /^(?:id_(?:rsa|dsa|ecdsa|ed25519)|identity)$/.test(name) },
+  { id: 'private key file', test: name => /^(?:id_(?:rsa|dsa|ecdsa|ed\d+)|identity)$/.test(name) },
 ]
 
 /** File name of a repository-relative path. */

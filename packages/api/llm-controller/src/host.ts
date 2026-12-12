@@ -15,20 +15,23 @@ import {
   type CatalogReasoning,
   type ModelModality,
 } from "@dsh/llm-catalog-kit"
-import { LedgerRepository } from "@dsh/llm-ledger"
+import { JsonLedgerRepository } from "@dsh/llm-ledger"
 import { LlmAccounting, MemoryAccountingStore } from "@dsh/llm-accounting"
-import { type PriceBook } from "@dsh/llm-pricing"
+import { priceBookVersion, type PriceBook } from "@dsh/llm-pricing"
 import { fetchBalance } from "@dsh/llm-balance"
 import { JsonCatalogStore, LlmCatalogBus } from "@dsh/llm-catalog"
 import { LlmAccountingController } from "@dsh/llm-accounting-controller"
 import { PROVIDERS } from "./providers.ts"
+import type { StreamChunk } from "./usage.ts"
 import {
   type CredentialsLike,
   type ManagedProvider,
   type OfficialRoute,
   type ProviderCredentialContext,
+  type ProviderUsage,
   type UsageDay,
 } from "./provider-types.ts"
+import { parseUsageDays, tapStreamUsage, usageDaysFromPoints, usageWindowStart } from "./usage.ts"
 import { LlmController } from "./controller.ts"
 import { LlmAdminService } from "./remote.ts"
 
@@ -68,8 +71,7 @@ interface PiAiSettingsValue {
 function readUsageDays(path: string): UsageDay[] {
   if (!existsSync(path)) return []
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown
-    return Array.isArray(parsed) ? parsed as UsageDay[] : []
+    return parseUsageDays(JSON.parse(readFileSync(path, "utf8")) as unknown)
   } catch {
     return []
   }
@@ -321,13 +323,59 @@ export function apply(ctx: Context): void {
     for (const descriptor of PROVIDERS) descriptor.prepareHeaders?.(request, headers, fallbackSession)
     return next()
   })
+  // Every managed request reports token usage on its terminal chunk; record it
+  // so the account page can draw a daily curve without an upstream history feed.
+  const managed = new Set(PROVIDERS.map((descriptor) => descriptor.provider))
+  const streamEvent = ctx as unknown as {
+    on(
+      event: "llm/stream",
+      listener: (
+        request: { readonly provider?: string; readonly model?: string },
+        next: () => AsyncIterable<StreamChunk>,
+      ) => AsyncIterable<StreamChunk>,
+    ): unknown
+  }
+  streamEvent.on("llm/stream", (request, next) => {
+    const stream = next()
+    const accounting = accountingRef
+    const provider = request.provider
+    const model = request.model
+    if (accounting === undefined || provider === undefined || model === undefined) return stream
+    if (!managed.has(provider)) return stream
+    // A wrapper that cannot iterate must never replace a working stream.
+    if (typeof stream[Symbol.asyncIterator] !== "function") return stream
+    return tapStreamUsage(stream, (usage) => {
+      const metered = {
+        input: usage.inputTokens ?? 0,
+        output: usage.outputTokens ?? 0,
+        cacheRead: usage.cacheReadTokens ?? 0,
+        cacheWrite: usage.cacheWriteTokens ?? 0,
+        requests: 1,
+      }
+      if (metered.input === 0 && metered.output === 0 && metered.cacheRead === 0 && metered.cacheWrite === 0) return
+      try {
+        accounting.recordUsage({
+          provider,
+          model,
+          hour: new Date().toISOString().slice(0, 13),
+          attribution: "end",
+          unit: "token",
+          metered,
+          source: "token-meter",
+        })
+      } catch {
+        // A ledger write failure must never fail the model stream it observes.
+      }
+    })
+  })
   let read: LlmController | undefined
   let write: LlmAccountingController | undefined
+  let accountingRef: LlmAccounting | undefined
   let refresh: () => Promise<void> = async () => undefined
   let refreshCatalog: (provider: string) => Promise<void> = async () => undefined
   let usageHistory: readonly UsageSample[] = []
   let usageDays: readonly UsageDay[] = []
-  let usageProvider: string | undefined
+  let usageByProvider: () => Readonly<Record<string, ProviderUsage>> = () => ({})
   let sampleUsage: () => Promise<void> = async () => undefined
   let settingsWrites: Promise<unknown> = Promise.resolve()
   const serializeSettings = <T>(task: () => Promise<T>): Promise<T> => {
@@ -344,7 +392,6 @@ export function apply(ctx: Context): void {
     usageHistory = readUsageHistory(usagePath)
     usageDays = readUsageDays(usageDaysPath)
     const usageRuntime = PROVIDERS.find((descriptor) => descriptor.fetchUsageDays !== undefined)
-    usageProvider = usageRuntime?.provider
     for (let attempt = 0; attempt < 3; attempt += 1) {
       if (Date.now() >= startupDeadline || usageRuntime?.fetchUsageDays === undefined) break
       const fetched = await usageRuntime.fetchUsageDays(requestSignal(startupDeadline))
@@ -387,32 +434,16 @@ export function apply(ctx: Context): void {
       catalog.registerSource(provider.source)
       catalog.manage(provider.provider)
     }
-    // Two successful passes reconcile models the upstream listing dropped;
-    // three attempts per pass absorb a transient network failure.
-    const syncProvider = async (provider: string, deadline?: number): Promise<{ readonly ok: boolean; readonly error?: string }> => {
-      let lastError: string | undefined
-      for (let round = 0; round < 2; round += 1) {
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          if (lifecycle.signal.aborted) return { ok: false, error: "llm-controller disposed" }
-          if (deadline !== undefined && Date.now() >= deadline) {
-            return { ok: false, error: "startup sync deadline exceeded" }
-          }
-          const result = await catalog.sync(provider, { signal: requestSignal(deadline) })
-          if (result.ok) return { ok: true }
-          lastError = result.sources.map((source) => source.error).filter((error): error is string => error !== undefined).join("; ")
-            || "all sources failed"
-          await new Promise<void>((resolve) => setTimeout(resolve, 250))
-        }
-      }
-      return { ok: false, ...(lastError === undefined ? {} : { error: lastError }) }
-    }
-    for (const provider of providers) await syncProvider(provider.provider, startupDeadline)
-    const ledger = new LedgerRepository()
+    const ledger = new JsonLedgerRepository(join(home, "llm-ledger.json"))
     const accounting = new LlmAccounting(new MemoryAccountingStore(), ledger, { now: () => new Date() })
-    for (const provider of providers) {
-      for (const book of provider.books.values()) accounting.upsertBook(book)
-      accounting.upsertAccount(provider.account)
-    }
+    accountingRef = accounting
+    // Roll up and trim hourly rows once per start: the day rollups feed the
+    // account page, and the snapshot file must not grow one hour at a time.
+    const hourlyCutoffDay = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10)
+    const staleDays = new Set(ledger.listUsage().map((row) => row.hour.slice(0, 10)).filter((day) => day < hourlyCutoffDay))
+    for (const day of staleDays) ledger.rollupDay(day)
+    ledger.gc(`${hourlyCutoffDay}T00`)
+    for (const provider of providers) accounting.upsertAccount(provider.account)
     const usedPercentOf = (provider: ManagedProvider): number | undefined => {
       const values = accounting.listBalances(provider.provider).flatMap((row) => {
         if (row.unit === "percent" && row.quotaRemaining !== undefined) return [100 - row.quotaRemaining]
@@ -437,6 +468,77 @@ export function apply(ctx: Context): void {
       mkdirSync(home, { recursive: true })
       writeFileSync(usagePath, `${JSON.stringify(usageHistory, null, 2)}\n`)
     }
+    // Balances come from upstream and do not depend on the catalog, so refresh
+    // them first on their own budget: a slow listing must not starve the rings.
+    const balanceDeadline = Date.now() + 15_000
+    for (const provider of providers) {
+      if (lifecycle.signal.aborted || Date.now() >= balanceDeadline) break
+      const apiKey = await provider.resolveKey()
+      if (apiKey === undefined) continue
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (Date.now() >= balanceDeadline) break
+        const balance = await fetchBalance(provider.balance, {
+          fetch: globalThis.fetch,
+          credential: { resolve: async () => apiKey },
+          now: () => new Date(),
+          signal: requestSignal(balanceDeadline),
+        })
+        if (balance.ok) {
+          accounting.applyBalance(balance)
+          break
+        }
+      }
+    }
+    if (!lifecycle.signal.aborted) recordUsage()
+    // Two successful passes reconcile models the upstream listing dropped;
+    // three attempts per pass absorb a transient network failure.
+    const syncProvider = async (provider: string, deadline?: number): Promise<{ readonly ok: boolean; readonly error?: string }> => {
+      let lastError: string | undefined
+      for (let round = 0; round < 2; round += 1) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (lifecycle.signal.aborted) return { ok: false, error: "llm-controller disposed" }
+          if (deadline !== undefined && Date.now() >= deadline) {
+            return { ok: false, error: "startup sync deadline exceeded" }
+          }
+          const result = await catalog.sync(provider, { signal: requestSignal(deadline) })
+          if (result.ok) return { ok: true }
+          lastError = result.sources.map((source) => source.error).filter((error): error is string => error !== undefined).join("; ")
+            || "all sources failed"
+          await new Promise<void>((resolve) => setTimeout(resolve, 250))
+        }
+      }
+      return { ok: false, ...(lastError === undefined ? {} : { error: lastError }) }
+    }
+    for (const provider of providers) await syncProvider(provider.provider, startupDeadline)
+    for (const provider of providers) {
+      for (const book of provider.books.values()) accounting.upsertBook(book)
+      // A listing that carries reference rates but no price source still needs
+      // a book, otherwise the day curve records tokens with no cost to plot.
+      for (const model of catalog.listModels(provider.provider)) {
+        if (model.referenceCost === undefined) continue
+        if (accounting.listBooks(provider.provider).some((book) => book.model === model.model)) continue
+        const at = new Date().toISOString()
+        const draft: Omit<PriceBook, "version"> = {
+          provider: provider.provider,
+          model: model.model,
+          currency: model.referenceCost.currency,
+          unit: "per_million_tokens",
+          base: {
+            input: model.referenceCost.input,
+            output: model.referenceCost.output,
+            ...(model.referenceCost.cacheRead === undefined ? {} : { cacheRead: model.referenceCost.cacheRead }),
+            ...(model.referenceCost.cacheWrite === undefined ? {} : { cacheWrite: model.referenceCost.cacheWrite }),
+          },
+          windows: [],
+          promotions: [],
+          source: "upstream",
+          sourceId: `${provider.provider}-listing`,
+          fetchedAt: at,
+          verifiedAt: at,
+        }
+        accounting.upsertBook({ ...draft, version: priceBookVersion(draft) })
+      }
+    }
     const refreshBalances = async (): Promise<void> => {
       if (lifecycle.signal.aborted) return
       for (const provider of providers) {
@@ -451,30 +553,31 @@ export function apply(ctx: Context): void {
       }
       if (!lifecycle.signal.aborted) recordUsage()
     }
-    for (const provider of providers) {
-      if (lifecycle.signal.aborted || Date.now() >= startupDeadline) break
-      const apiKey = await provider.resolveKey()
-      if (apiKey === undefined) continue
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        if (Date.now() >= startupDeadline) break
-        const balance = await fetchBalance(provider.balance, {
-          fetch: globalThis.fetch,
-          credential: { resolve: async () => apiKey },
-          now: () => new Date(),
-          signal: requestSignal(startupDeadline),
-        })
-        if (balance.ok) {
-          accounting.applyBalance(balance)
-          break
-        }
-      }
-    }
-    if (!lifecycle.signal.aborted) recordUsage()
     sampleUsage = async (): Promise<void> => {
       await refreshBalances()
     }
     const controller = new LlmController(catalog, accounting, { now: () => new Date() })
     const writer = new LlmAccountingController(catalog, accounting)
+    // Upstream consoles that publish a history feed win; the rest of the page
+    // reads this machine's ledger, which already aggregates per day.
+    usageByProvider = (): Readonly<Record<string, ProviderUsage>> => {
+      const now = new Date()
+      const rows: Record<string, ProviderUsage> = {}
+      for (const provider of providers) {
+        if (provider.descriptor.fetchUsageDays !== undefined) {
+          rows[provider.provider] = { source: "upstream", days: usageDays }
+          continue
+        }
+        const days = usageDaysFromPoints(controller.usageSeries({
+          provider: provider.provider,
+          from: usageWindowStart(now),
+          to: now.toISOString().slice(0, 10),
+          bucket: "day",
+        }).points)
+        rows[provider.provider] = { source: "ledger", days }
+      }
+      return rows
+    }
     // Recompute served/selectable from the persisted overlays after a sync.
     for (const provider of providers) writer.applyServing(provider.provider)
     read = controller
@@ -535,8 +638,7 @@ export function apply(ctx: Context): void {
     },
     (provider: string) => refreshCatalog(provider),
     () => usageHistory,
-    () => usageDays,
-    () => usageProvider,
+    () => usageByProvider(),
   )
   ctx.effect(() => {
     const timer = setInterval(() => { void sampleUsage().catch(() => undefined) }, 15 * 60_000)

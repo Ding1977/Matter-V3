@@ -42,4 +42,43 @@ describe("json ledger repository", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it("keeps dimensional daily rows across a reload", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dsh-ledger-"))
+    try {
+      const path = join(dir, "ledger.json")
+      const ledger = new JsonLedgerRepository(path)
+      ledger.recordUsage({
+        provider: "commandcode",
+        model: "zai-org/GLM-5.4",
+        hour: "2026-11-01T01",
+        attribution: "start",
+        unit: "token",
+        metered: { input: 500, output: 100 },
+        cost: { amount: 0.4, currency: "CNY", precision: "estimated" },
+        pricingRef: "v1",
+        source: "token-meter",
+      })
+      ledger.rollupDay("2026-11-01")
+      ledger.gc("2026-11-02T00")
+      const before = ledger.usageSeries({
+        provider: "commandcode",
+        from: "2026-11-01",
+        to: "2026-11-30",
+        bucket: "day",
+      })
+      expect(before.points).toHaveLength(1)
+
+      const reopened = new JsonLedgerRepository(path)
+      const after = reopened.usageSeries({
+        provider: "commandcode",
+        from: "2026-11-01",
+        to: "2026-11-30",
+        bucket: "day",
+      })
+      expect(after.points).toEqual(before.points)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

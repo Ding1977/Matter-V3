@@ -134,10 +134,16 @@ export interface LlmAdminSnapshot {
   }
   /** Locally recorded upstream usage observations. */
   readonly usageHistory: readonly { readonly at: string; readonly used: number }[]
-  /** Upstream daily usage rows. */
-  readonly usageDays: readonly { readonly date: string; readonly costUsd: number; readonly tokens: number; readonly requests: number }[]
-  /** Provider that supplied {@link usageDays}, when known. */
-  readonly usageProvider?: string
+  /** Daily usage per provider, with the feed it came from. */
+  readonly usage: Readonly<Record<string, AdminProviderUsage>>
+}
+
+/** One provider's daily usage history on the wire. */
+export interface AdminProviderUsage {
+  /** Upstream console history, or this machine's ledger. */
+  readonly source: "upstream" | "ledger"
+  /** Rows in ascending day order. */
+  readonly days: readonly { readonly date: string; readonly cost: number; readonly currency: string; readonly tokens: number; readonly requests: number }[]
 }
 
 /** One overlay edit accepted over the wire. */
@@ -249,8 +255,7 @@ export class LlmAdminService extends TypertRemoteService {
    *   provider's official settings so selectors read the same list.
    * @param refreshCatalogImpl - re-read the upstream model listing.
    * @param usageHistoryImpl - recorded upstream usage observations.
-   * @param usageDaysImpl - upstream daily usage rows.
-   * @param usageProviderImpl - provider that supplied the daily rows.
+   * @param usageImpl - daily usage rows per provider and their source.
    */
   constructor(
     ctx: Context,
@@ -261,8 +266,7 @@ export class LlmAdminService extends TypertRemoteService {
     private readonly persistAvailabilityImpl: (provider: string) => Promise<void>,
     private readonly refreshCatalogImpl: (provider: string) => Promise<void>,
     private readonly usageHistoryImpl: () => readonly { readonly at: string; readonly used: number }[],
-    private readonly usageDaysImpl: () => readonly { readonly date: string; readonly costUsd: number; readonly tokens: number; readonly requests: number }[],
-    private readonly usageProviderImpl: () => string | undefined,
+    private readonly usageImpl: () => Readonly<Record<string, AdminProviderUsage>>,
   ) {
     super(ctx, "llmModelsAdmin")
   }
@@ -271,14 +275,12 @@ export class LlmAdminService extends TypertRemoteService {
   @Remote("snapshot")
   async snapshot(): Promise<LlmAdminSnapshot> {
     await this.ready
-    const usageProvider = this.usageProviderImpl()
     return {
       providers: this.read().listProviders().map(providerOf),
       models: this.read().listModels().map(modelOf),
       dashboard: dashboardOf(this.read().dashboard()),
       usageHistory: this.usageHistoryImpl(),
-      usageDays: this.usageDaysImpl(),
-      ...(usageProvider === undefined ? {} : { usageProvider }),
+      usage: this.usageImpl(),
     }
   }
 

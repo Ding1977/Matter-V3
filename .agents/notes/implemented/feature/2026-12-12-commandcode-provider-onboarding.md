@@ -27,5 +27,5 @@ DSH 的 Models 设置面原先只托管 OpenCode Go。Command Code 的 Provider 
 
 - 12 个仅支持 `/messages` 的模型不在当前路由；需要时另开 Anthropic 路由。
 - 认证 client listing 暂时失败时目录保留上一轮富事实，provider 卡显示 source error；模型页不降级参考价/推理档位。
-- Command Code 的账户页没有日历史曲线；本机 `llm-usage-history.json` 记录 OpenCode 与 Command Code 窗口比例，账户页的本地采样区渲染其全局最高值。
+- Command Code 的上游没有日粒度接口：`/v1/usage/summary` 只返回计费周期聚合，`daily` 恒为空。账户页改用本机账本 `llm-ledger.json` 的日 rollup 画柱状图与热力图，并标注来源；本机 `llm-usage-history.json` 记录窗口比例，本地采样区渲染其全局最高值。
 - host 的 provider 列表由 `providers.ts` 的 `ProviderDescriptor` registry 组装；新增 provider 需要新建 descriptor 并加入 registry，host 本身不再写 provider 特判。

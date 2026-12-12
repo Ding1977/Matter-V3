@@ -20,6 +20,7 @@ function readSnapshot(path: string): LedgerSnapshot {
     version: 1,
     usage: Array.isArray(record.usage) ? record.usage : [],
     daily: Array.isArray(record.daily) ? record.daily : [],
+    dailyRows: Array.isArray(record.dailyRows) ? record.dailyRows : [],
     rolledUp: Array.isArray(record.rolledUp) ? record.rolledUp : [],
     balances: Array.isArray(record.balances) ? record.balances : [],
     plans: Array.isArray(record.plans) ? record.plans : [],

@@ -267,7 +267,8 @@ export async function fetchOpenCodeUsageDays(signal?: AbortSignal): Promise<read
       if (typeof date !== "string") return []
       return [{
         date,
-        costUsd: typeof micro === "string" || typeof micro === "number" ? Number(micro) / 100_000_000 : 0,
+        cost: typeof micro === "string" || typeof micro === "number" ? Number(micro) / 100_000_000 : 0,
+        currency: "USD",
         tokens: typeof tokens === "string" || typeof tokens === "number" ? Number(tokens) : 0,
         requests: typeof requests === "string" || typeof requests === "number" ? Number(requests) : 0,
       }]

@@ -37,14 +37,14 @@ LLM 域负责“模型有什么、服务哪些、用户能选哪些、用了多�
 
 `@dsh/llm-pi-ai` 的 `RouteIntent` 只承载路由意图；host 写入的是 DSH 运行时的 `llm-pi-ai` settings model profile，两者不是同一层。
 
-信息架构为两个标签：`模型` 一页三列展示模型、价格与活动、启用开关，价格和峰谷标签中 OpenCode Go 来自上游 `cost`，Command Code 只显示 client listing 的 USD 参考价、没有峰谷标签；`账户与用量` 中 OpenCode Go 读取 `https://opencode.ai/zen/go/v1/usage` 的 5 小时、周、月窗口，并用上游 `cost-by-day` 的日用量画柱状图与热力图，Command Code 读取 `https://api.commandcode.ai/alpha/billing/credits` 的月度 credits 与 5h/周窗口，只显示余额环、没有历史曲线。本机每 15 分钟记录的窗口比例保存在 `llm-usage-history.json`，账户页的本地采样区渲染该文件的全局最高窗口比例。
+信息架构为两个标签：`模型` 一页三列展示模型、价格与活动、启用开关，价格和峰谷标签中 OpenCode Go 来自上游 `cost`，Command Code 只显示 client listing 的 USD 参考价、没有峰谷标签；`账户与用量` 中 OpenCode Go 读取 `https://opencode.ai/zen/go/v1/usage` 的 5 小时、周、月窗口，并用上游 `cost-by-day` 的日用量画柱状图与热力图；Command Code 读取 `https://api.commandcode.ai/alpha/billing/credits` 的月度 credits 与 5h/周窗口画余额环，再用本机账本 `llm-ledger.json` 的日 rollup 画同一套柱状图与热力图，并在图上方标注数据来源。上游没有日粒度接口（`/v1/usage/summary` 只返回计费周期聚合且 `daily` 恒为空），所以没有上游曲线的 provider 一律回退到账本。本机每 15 分钟记录的窗口比例保存在 `llm-usage-history.json`，账户页的本地采样区渲染该文件的全局最高窗口比例。
 
 客户端 `@dsh/ui-settings-models/client` 的 `apply` 注册 `settings.section#models`（order 10），先 `ctx.remote.$mount` 生成的 `llmModelsAdmin` contribution，再通过 `ModelsSectionSource` 读取 provider/model/dashboard 并执行启用、隐藏、阻断、服务重算与余额刷新。桌面构建产物是 `lib/client.js` 的 `__ModuleLoader__` 模块；HTTP source 在没有 Remote gateway 或显式传入 `baseUrl` 时回退到本地测试桥。供应商是手风琴项：点击标题展开该供应商的模型列表，模型搜索下方的左侧图标按钮优先同步目录并重写该供应商的 settings 投影，缺少该 action 时重算服务范围；组件只做展示与本地搜索，不计算价格或汇率。
 
 ## 已知限制
 
 - 目录、账户与账本提供内存与 JSON 快照两种实现；JSON 实现每次变更重写整份快照，适合小状态，不是高写入存储。
-- 五家价格/余额适配器的默认端点可配置，供应商页面改版会使其失效；Command Code 的计划价格源没有可用的 v1 端点，模型表只显示 client listing 的 USD 参考价，账户只显示余额窗口、没有日历史曲线；`pnpm run smoke:live-price` 用 models.dev 真实端点验证价格链路。
+- 五家价格/余额适配器的默认端点可配置，供应商页面改版会使其失效；Command Code 的计划价格源没有可用的 v1 端点，模型表只显示 client listing 的 USD 参考价；它的日曲线来自本机账本，不含其它设备或 CLI 的用量；`pnpm run smoke:live-price` 用 models.dev 真实端点验证价格链路。
 - 活动编辑只支持整本价格册替换；没有独立的活动 CRUD。
 - 小时账目保留 90 天、日 rollup 24 个月，GC 需要调用方按日触发。
 - `llm-pi-ai` 的 `createPiAiRouteAdapter` 包装已安装的 `@earendil-works/pi-ai@1.8.0` 并委托 `stream`；`loadPiAiExecutionModule()` 已由真实模块测试覆盖。OpenCode Go 需要 `sessionId` 选项（`x-opencode-session`）。

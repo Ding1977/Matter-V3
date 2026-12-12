@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
 import type { ModelsSectionSource } from "../src/client/contract/index.ts"
-import { enablePatch, initialPageState, modelEnabled, selectTab, toggleProvider, visibleModels } from "../src/client/domain/index.ts"
+import { enablePatch, initialPageState, modelEnabled, selectTab, toggleProvider, usageOf, visibleModels } from "../src/client/domain/index.ts"
 import { apply, type SettingsSectionRegistration } from "../src/client/apply/index.ts"
 import { ModelsSection } from "../src/client/apply/ModelsSection.ts"
 import { createTranslator } from "../src/client/apply/locales.ts"
@@ -65,6 +65,18 @@ describe("models client domain", () => {
   it("keeps the selected provider when switching tabs", () => {
     const state = selectTab({ selectedProvider: "deepseek", tab: "models", query: "v4" }, "account")
     expect(state).toEqual({ selectedProvider: "deepseek", tab: "account", query: "v4" })
+  })
+
+  it("reads one provider's usage history and its source", () => {
+    const usage = {
+      deepseek: {
+        source: "ledger" as const,
+        days: [{ date: "2026-12-11", cost: 1.5, currency: "CNY", tokens: 100, requests: 2 }],
+      },
+    }
+    expect(usageOf({ providers: [provider], models: [model], usage }, "deepseek")).toEqual(usage.deepseek)
+    expect(usageOf({ providers: [provider], models: [model], usage }, "other")).toBeUndefined()
+    expect(usageOf({ providers: [provider], models: [model] }, "deepseek")).toBeUndefined()
   })
 
   it("maps the single switch to blocked and visible state", () => {

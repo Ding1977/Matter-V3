@@ -21,16 +21,26 @@ export interface OfficialRoute {
   readonly extras?: Readonly<Record<string, unknown>>
 }
 
-/** One upstream daily usage row. */
+/** One daily usage row for the account page. */
 export interface UsageDay {
   /** Calendar day, `YYYY-MM-DD`. */
   readonly date: string
-  /** Cost in USD. */
-  readonly costUsd: number
-  /** Total tokens. */
+  /** Charged cost in {@link currency}. */
+  readonly cost: number
+  /** Currency of {@link cost}. */
+  readonly currency: string
+  /** Total tokens, including cache traffic. */
   readonly tokens: number
   /** Request count. */
   readonly requests: number
+}
+
+/** One provider's daily usage history and where it came from. */
+export interface ProviderUsage {
+  /** Upstream console history, or this machine's ledger. */
+  readonly source: "upstream" | "ledger"
+  /** Rows in ascending day order. */
+  readonly days: readonly UsageDay[]
 }
 
 /** Credential seam that resolves and can store a reference. */

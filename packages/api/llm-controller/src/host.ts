@@ -342,6 +342,8 @@ export function apply(ctx: Context): void {
     const model = request.model
     if (accounting === undefined || provider === undefined || model === undefined) return stream
     if (!managed.has(provider)) return stream
+    // A wrapper that cannot iterate must never replace a working stream.
+    if (typeof stream[Symbol.asyncIterator] !== "function") return stream
     return tapStreamUsage(stream, (usage) => {
       const metered = {
         input: usage.inputTokens ?? 0,

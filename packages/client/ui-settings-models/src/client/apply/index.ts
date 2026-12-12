@@ -58,21 +58,33 @@ export interface ModelsClientContext {
   get?(name: string): unknown
 }
 
+/** A plugin config value; the client runtime wraps config entries as reactive sources. */
+type ConfigValue<T> = T | { readonly get: () => T }
+
 /** Assembly options. */
 export interface ModelsPluginOptions {
   /** Host-side data and write source; overrides the Remote source. */
-  readonly source?: ModelsSectionSource
+  readonly source?: ConfigValue<ModelsSectionSource>
   /** Local admin base URL; only used when no Remote gateway is present. */
-  readonly baseUrl?: string
+  readonly baseUrl?: ConfigValue<string>
   /** Initial provider selection. */
-  readonly initialProvider?: string
+  readonly initialProvider?: ConfigValue<string>
+}
+
+/** Read a config entry, whether the runtime supplied a reactive source or a plain value. */
+function readConfig<T>(value: ConfigValue<T> | undefined): T | undefined {
+  if (value !== undefined && typeof (value as { readonly get?: unknown }).get === "function") {
+    return (value as { readonly get: () => T }).get()
+  }
+  return value as T | undefined
 }
 
 /** Register the Models section. */
 export async function apply(ctx: ModelsClientContext, options: ModelsPluginOptions = {}): Promise<void> {
   if (ctx.locale?.register !== undefined) ctx.locale.register("settings.models", { zh, en })
   const t = ctx.locale?.bind("settings.models") ?? createTranslator()
-  const source = options.source ?? await createSource(ctx, options.baseUrl)
+  const source = readConfig(options.source) ?? await createSource(ctx, readConfig(options.baseUrl))
+  const initialProvider = readConfig(options.initialProvider)
   ctx.slots.inject("settings.section", () => ctx.slots.register({
     name: "settings.section",
     id: "models",
@@ -81,7 +93,7 @@ export async function apply(ctx: ModelsClientContext, options: ModelsPluginOptio
     inject: () => ({
       source,
       t,
-      ...(options.initialProvider === undefined ? {} : { initialProvider: options.initialProvider }),
+      ...(initialProvider === undefined ? {} : { initialProvider }),
     }),
   }, ModelsSection))
 }

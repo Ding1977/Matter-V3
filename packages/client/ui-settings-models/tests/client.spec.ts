@@ -109,6 +109,24 @@ describe("models client apply", () => {
     expect(definition?.inject().initialProvider).toBe("deepseek")
   })
 
+  it("reads reactive config entries supplied by the client runtime", () => {
+    let definition: SettingsSectionRegistration | undefined
+    const ctx = {
+      slots: {
+        inject: (_name: "settings.section", callback: () => unknown) => callback(),
+        register: (next: SettingsSectionRegistration) => {
+          definition = next
+          return next
+        },
+      },
+      locale: { bind: () => createTranslator() },
+    }
+    const reactive = <T>(value: T) => ({ get: () => value })
+    apply(ctx, { source: reactive(source), initialProvider: reactive("deepseek") })
+    expect(definition?.inject().source).toBe(source)
+    expect(definition?.inject().initialProvider).toBe("deepseek")
+  })
+
   it("renders the loading state server-side", () => {
     const html = renderToStaticMarkup(createElement(ModelsSection, { source, t: createTranslator() }))
     expect(html).toContain("正在加载")

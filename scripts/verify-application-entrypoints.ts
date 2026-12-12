@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { isMain, report } from './lib/cli.ts'
 import { loadCorpus } from './lib/package-gates.ts'
 import type { PackageManifest } from './lib/packages.ts'
@@ -14,8 +14,8 @@ export function checkEntrypoints(
   read: (path: string) => string = path => readFileSync(path, 'utf8'),
 ): string[] {
   const errors: string[] = []
-  const base = file.replace(/[^/]+$/, '')
-  const target = (value: string): string => `${base}${value}`
+  const base = dirname(file)
+  const target = (value: string): string => join(base, value)
 
   if (typeof manifest.main === 'string') {
     if (!manifest.main.startsWith('./') || manifest.main.includes('..')) errors.push(`${file}: main must stay inside the package`)

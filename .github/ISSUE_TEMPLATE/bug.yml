@@ -1,0 +1,30 @@
+name: 缺陷
+description: 可复现的行为错误
+title: "[缺陷] "
+labels:
+  - bug
+body:
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 现象
+      description: 看到什么、期望什么。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现
+      description: 最小步骤或命令；涉及门禁时写门禁名。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 环境
+      description: 平台、Node 版本、分支或 commit。
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据
+      description: 日志、截图或失败的测试名；没有写无。

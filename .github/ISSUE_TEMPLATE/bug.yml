@@ -1,0 +1,61 @@
+name: 缺陷
+description: 可复现的行为错误
+title: "[缺陷] "
+labels:
+  - bug
+assignees:
+  - Ding1977
+body:
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 现象
+      description: 实际看到了什么、期望是什么。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现
+      description: 最小步骤或命令；涉及门禁时写门禁名。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 环境
+      description: 平台、Node 版本、分支或 commit。
+      placeholder: macOS 15 / Node 24 / main@abc1234
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据
+      description: 日志、截图或失败的测试名；没有写无。
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 优先级
+      description: 选中的值写入正文；维护者据此添加 priority/p0–priority/p3 标签。
+      options:
+        - p0 阻断
+        - p1 高
+        - p2 中
+        - p3 低
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 领域
+      description: 选中的值写入正文；维护者据此添加 area/* 标签。
+      options:
+        - architecture
+        - llm
+        - pm
+        - ui
+    validations:
+      required: true

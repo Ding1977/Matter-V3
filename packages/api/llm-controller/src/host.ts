@@ -17,7 +17,7 @@ import {
 } from "@dsh/llm-catalog-kit"
 import { JsonLedgerRepository } from "@dsh/llm-ledger"
 import { LlmAccounting, MemoryAccountingStore } from "@dsh/llm-accounting"
-import { type PriceBook } from "@dsh/llm-pricing"
+import { priceBookVersion, type PriceBook } from "@dsh/llm-pricing"
 import { fetchBalance } from "@dsh/llm-balance"
 import { JsonCatalogStore, LlmCatalogBus } from "@dsh/llm-catalog"
 import { LlmAccountingController } from "@dsh/llm-accounting-controller"
@@ -512,6 +512,32 @@ export function apply(ctx: Context): void {
     for (const provider of providers) await syncProvider(provider.provider, startupDeadline)
     for (const provider of providers) {
       for (const book of provider.books.values()) accounting.upsertBook(book)
+      // A listing that carries reference rates but no price source still needs
+      // a book, otherwise the day curve records tokens with no cost to plot.
+      for (const model of catalog.listModels(provider.provider)) {
+        if (model.referenceCost === undefined) continue
+        if (accounting.listBooks(provider.provider).some((book) => book.model === model.model)) continue
+        const at = new Date().toISOString()
+        const draft: Omit<PriceBook, "version"> = {
+          provider: provider.provider,
+          model: model.model,
+          currency: model.referenceCost.currency,
+          unit: "per_million_tokens",
+          base: {
+            input: model.referenceCost.input,
+            output: model.referenceCost.output,
+            ...(model.referenceCost.cacheRead === undefined ? {} : { cacheRead: model.referenceCost.cacheRead }),
+            ...(model.referenceCost.cacheWrite === undefined ? {} : { cacheWrite: model.referenceCost.cacheWrite }),
+          },
+          windows: [],
+          promotions: [],
+          source: "upstream",
+          sourceId: `${provider.provider}-listing`,
+          fetchedAt: at,
+          verifiedAt: at,
+        }
+        accounting.upsertBook({ ...draft, version: priceBookVersion(draft) })
+      }
     }
     const refreshBalances = async (): Promise<void> => {
       if (lifecycle.signal.aborted) return

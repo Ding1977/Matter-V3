@@ -432,26 +432,6 @@ export function apply(ctx: Context): void {
       catalog.registerSource(provider.source)
       catalog.manage(provider.provider)
     }
-    // Two successful passes reconcile models the upstream listing dropped;
-    // three attempts per pass absorb a transient network failure.
-    const syncProvider = async (provider: string, deadline?: number): Promise<{ readonly ok: boolean; readonly error?: string }> => {
-      let lastError: string | undefined
-      for (let round = 0; round < 2; round += 1) {
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          if (lifecycle.signal.aborted) return { ok: false, error: "llm-controller disposed" }
-          if (deadline !== undefined && Date.now() >= deadline) {
-            return { ok: false, error: "startup sync deadline exceeded" }
-          }
-          const result = await catalog.sync(provider, { signal: requestSignal(deadline) })
-          if (result.ok) return { ok: true }
-          lastError = result.sources.map((source) => source.error).filter((error): error is string => error !== undefined).join("; ")
-            || "all sources failed"
-          await new Promise<void>((resolve) => setTimeout(resolve, 250))
-        }
-      }
-      return { ok: false, ...(lastError === undefined ? {} : { error: lastError }) }
-    }
-    for (const provider of providers) await syncProvider(provider.provider, startupDeadline)
     const ledger = new JsonLedgerRepository(join(home, "llm-ledger.json"))
     const accounting = new LlmAccounting(new MemoryAccountingStore(), ledger, { now: () => new Date() })
     accountingRef = accounting
@@ -461,10 +441,7 @@ export function apply(ctx: Context): void {
     const staleDays = new Set(ledger.listUsage().map((row) => row.hour.slice(0, 10)).filter((day) => day < hourlyCutoffDay))
     for (const day of staleDays) ledger.rollupDay(day)
     ledger.gc(`${hourlyCutoffDay}T00`)
-    for (const provider of providers) {
-      for (const book of provider.books.values()) accounting.upsertBook(book)
-      accounting.upsertAccount(provider.account)
-    }
+    for (const provider of providers) accounting.upsertAccount(provider.account)
     const usedPercentOf = (provider: ManagedProvider): number | undefined => {
       const values = accounting.listBalances(provider.provider).flatMap((row) => {
         if (row.unit === "percent" && row.quotaRemaining !== undefined) return [100 - row.quotaRemaining]
@@ -489,6 +466,51 @@ export function apply(ctx: Context): void {
       mkdirSync(home, { recursive: true })
       writeFileSync(usagePath, `${JSON.stringify(usageHistory, null, 2)}\n`)
     }
+    // Balances come from upstream and do not depend on the catalog, so refresh
+    // them first on their own budget: a slow listing must not starve the rings.
+    const balanceDeadline = Date.now() + 15_000
+    for (const provider of providers) {
+      if (lifecycle.signal.aborted || Date.now() >= balanceDeadline) break
+      const apiKey = await provider.resolveKey()
+      if (apiKey === undefined) continue
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (Date.now() >= balanceDeadline) break
+        const balance = await fetchBalance(provider.balance, {
+          fetch: globalThis.fetch,
+          credential: { resolve: async () => apiKey },
+          now: () => new Date(),
+          signal: requestSignal(balanceDeadline),
+        })
+        if (balance.ok) {
+          accounting.applyBalance(balance)
+          break
+        }
+      }
+    }
+    if (!lifecycle.signal.aborted) recordUsage()
+    // Two successful passes reconcile models the upstream listing dropped;
+    // three attempts per pass absorb a transient network failure.
+    const syncProvider = async (provider: string, deadline?: number): Promise<{ readonly ok: boolean; readonly error?: string }> => {
+      let lastError: string | undefined
+      for (let round = 0; round < 2; round += 1) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (lifecycle.signal.aborted) return { ok: false, error: "llm-controller disposed" }
+          if (deadline !== undefined && Date.now() >= deadline) {
+            return { ok: false, error: "startup sync deadline exceeded" }
+          }
+          const result = await catalog.sync(provider, { signal: requestSignal(deadline) })
+          if (result.ok) return { ok: true }
+          lastError = result.sources.map((source) => source.error).filter((error): error is string => error !== undefined).join("; ")
+            || "all sources failed"
+          await new Promise<void>((resolve) => setTimeout(resolve, 250))
+        }
+      }
+      return { ok: false, ...(lastError === undefined ? {} : { error: lastError }) }
+    }
+    for (const provider of providers) await syncProvider(provider.provider, startupDeadline)
+    for (const provider of providers) {
+      for (const book of provider.books.values()) accounting.upsertBook(book)
+    }
     const refreshBalances = async (): Promise<void> => {
       if (lifecycle.signal.aborted) return
       for (const provider of providers) {
@@ -503,25 +525,6 @@ export function apply(ctx: Context): void {
       }
       if (!lifecycle.signal.aborted) recordUsage()
     }
-    for (const provider of providers) {
-      if (lifecycle.signal.aborted || Date.now() >= startupDeadline) break
-      const apiKey = await provider.resolveKey()
-      if (apiKey === undefined) continue
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        if (Date.now() >= startupDeadline) break
-        const balance = await fetchBalance(provider.balance, {
-          fetch: globalThis.fetch,
-          credential: { resolve: async () => apiKey },
-          now: () => new Date(),
-          signal: requestSignal(startupDeadline),
-        })
-        if (balance.ok) {
-          accounting.applyBalance(balance)
-          break
-        }
-      }
-    }
-    if (!lifecycle.signal.aborted) recordUsage()
     sampleUsage = async (): Promise<void> => {
       await refreshBalances()
     }

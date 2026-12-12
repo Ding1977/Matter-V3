@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { isMain, report } from './lib/cli.ts'
 import { extractLinks } from './verify-md-links.ts'
-import { root, uniqueRepoFiles } from './lib/repo-files.ts'
+import { root, toRepoPath, uniqueRepoFiles } from './lib/repo-files.ts'
 
 const GATE = 'verify-doc-reachability'
 const ROOTS = ['AGENTS.md', 'docs/AGENTS.md']
@@ -14,8 +14,8 @@ export function resolveDocLink(from: string, url: string): string | null {
   const beforeHash = url.split('#')[0].split('?')[0]
   if (beforeHash === '' || !beforeHash.endsWith('.md')) return null
   const target = resolve(root, dirname(from), decodeSafe(beforeHash))
-  const repo = target.startsWith(root) ? target.slice(root.length + 1) : null
-  return repo
+  const repo = toRepoPath(target)
+  return repo.startsWith('..') ? null : repo
 }
 
 function decodeSafe(value: string): string {

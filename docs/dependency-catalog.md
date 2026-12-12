@@ -9,7 +9,7 @@
 | `@dsh/llm-balance` | - |
 | `@dsh/llm-catalog` | `@dsh/llm-catalog-kit` (`workspace:*`) |
 | `@dsh/llm-catalog-kit` | - |
-| `@dsh/llm-controller` | `@deepseek-ai/cordis` (`~4.1.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.2.2-rc.5`)<br>`@dsh/llm-accounting` (`workspace:*`)<br>`@dsh/llm-accounting-controller` (`workspace:*`)<br>`@dsh/llm-balance` (`workspace:*`)<br>`@dsh/llm-catalog` (`workspace:*`)<br>`@dsh/llm-catalog-kit` (`workspace:*`)<br>`@dsh/llm-ledger` (`workspace:*`)<br>`@dsh/llm-pricing` (`workspace:*`)<br>`zod` (`4.6.6`) |
+| `@dsh/llm-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.1`)<br>`@dsh/llm-accounting` (`workspace:*`)<br>`@dsh/llm-accounting-controller` (`workspace:*`)<br>`@dsh/llm-balance` (`workspace:*`)<br>`@dsh/llm-catalog` (`workspace:*`)<br>`@dsh/llm-catalog-kit` (`workspace:*`)<br>`@dsh/llm-ledger` (`workspace:*`)<br>`@dsh/llm-pricing` (`workspace:*`)<br>`zod` (`4.6.6`) |
 | `@dsh/llm-e2e` | - |
 | `@dsh/llm-ledger` | `@dsh/llm-catalog-kit` (`workspace:*`) |
 | `@dsh/llm-pi-ai` | `@dsh/llm-catalog-kit` (`workspace:*`)<br>`@earendil-works/pi-ai` (`1.8.0`) |

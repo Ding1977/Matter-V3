@@ -6,6 +6,7 @@
  */
 
 import type { LlmDashboard, ModelCard, ProviderCard } from "@dsh/llm-controller"
+import type { AdminProviderUsage } from "@dsh/llm-controller/types"
 
 /** One overlay edit the client may send. */
 export interface ModelOverlayEdit {
@@ -43,10 +44,8 @@ export interface ModelsSectionData {
   readonly dashboard?: LlmDashboard
   /** Locally recorded upstream usage observations. */
   readonly usageHistory?: readonly { readonly at: string; readonly used: number }[]
-  /** Upstream daily usage rows. */
-  readonly usageDays?: readonly { readonly date: string; readonly costUsd: number; readonly tokens: number; readonly requests: number }[]
-  /** Provider that supplied {@link usageDays}, when known. */
-  readonly usageProvider?: string
+  /** Daily usage rows per provider, with the feed each came from. */
+  readonly usage?: Readonly<Record<string, AdminProviderUsage>>
 }
 
 /** Data and write seam owned by the assembly. */

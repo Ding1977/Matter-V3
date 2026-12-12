@@ -31,11 +31,13 @@ import {
 } from "recharts"
 import HeatMapModule from "@uiw/react-heat-map"
 import { ChevronIcon, RefreshIcon } from "./icons.ts"
+import type { AdminProviderUsage } from "@dsh/llm-controller/types"
 import type { ModelsSectionData, ModelsSectionProps } from "../contract/index.ts"
 import {
   balanceView,
   enablePatch,
   initialPageState,
+  usageOf,
   modelEnabled,
   providerOf,
   selectTab,
@@ -197,16 +199,28 @@ const ChartContainer = ResponsiveContainer as unknown as ComponentType<{
 /** One aggregated usage bucket for the bar chart. */
 interface UsageBucket {
   readonly label: string
-  readonly costUsd: number
+  readonly cost: number
   readonly tokens: number
   readonly requests: number
+}
+
+/** One daily usage row as the section renders it. */
+type UsageRow = AdminProviderUsage["days"][number]
+
+/** Format one cost in its own currency. */
+function costText(amount: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("zh-CN", { style: "currency", currency }).format(amount)
+  } catch {
+    return `${currency} ${amount.toFixed(2)}`
+  }
 }
 
 /** Usage range for the bar chart. */
 type UsageRange = "day" | "week" | "month"
 
 /** Aggregate upstream daily rows into day, week, or month buckets. */
-function usageBuckets(days: readonly { readonly date: string; readonly costUsd: number; readonly tokens: number; readonly requests: number }[], range: UsageRange): readonly UsageBucket[] {
+function usageBuckets(days: readonly UsageRow[], range: UsageRange): readonly UsageBucket[] {
   const rows = [...days].sort((left, right) => left.date.localeCompare(right.date))
   const buckets = new Map<string, UsageBucket>()
   for (const row of rows) {
@@ -225,10 +239,10 @@ function usageBuckets(days: readonly { readonly date: string; readonly costUsd: 
       key = row.date.slice(0, 7)
       label = key
     }
-    const current = buckets.get(key) ?? { label, costUsd: 0, tokens: 0, requests: 0 }
+    const current = buckets.get(key) ?? { label, cost: 0, tokens: 0, requests: 0 }
     buckets.set(key, {
       label,
-      costUsd: current.costUsd + row.costUsd,
+      cost: current.cost + row.cost,
       tokens: current.tokens + row.tokens,
       requests: current.requests + row.requests,
     })
@@ -273,7 +287,7 @@ function quotaRings(provider: ProviderCard, t: ModelsSectionProps["t"]): ReactNo
 }
 
 /** Daily usage bar chart with period switching. */
-function usageBars(days: readonly { readonly date: string; readonly costUsd: number; readonly tokens: number; readonly requests: number }[], range: UsageRange, onRange: (range: UsageRange) => void, t: ModelsSectionProps["t"]): ReactNode {
+function usageBars(days: readonly UsageRow[], currency: string, range: UsageRange, onRange: (range: UsageRange) => void, t: ModelsSectionProps["t"]): ReactNode {
   const data = usageBuckets(days, range)
   if (data.length === 0) return h("p", { className: "dsh-muted" }, t("noData"))
   return h("div", {},
@@ -296,13 +310,13 @@ function usageBars(days: readonly { readonly date: string; readonly costUsd: num
             itemStyle: { color: "inherit" },
             labelStyle: { color: "inherit", opacity: 0.75, marginBottom: 4 },
             cursor: { fill: "currentColor", fillOpacity: 0.06 },
-            formatter: (value: unknown) => [`$${Number(value).toFixed(2)}`, t("cost")],
+            formatter: (value: unknown) => [costText(Number(value), currency), t("cost")],
             labelFormatter: (_label: unknown, payload: readonly { readonly payload?: UsageBucket }[]) => {
               const bucket = payload[0]?.payload
               return bucket === undefined ? "" : `${bucket.label} · ${bucket.tokens.toLocaleString()} tokens · ${String(bucket.requests)} ${t("requests")}`
             },
           } as never),
-          h(Bar, { dataKey: "costUsd", radius: [6, 6, 0, 0], maxBarSize: 40 }),
+          h(Bar, { dataKey: "cost", radius: [6, 6, 0, 0], maxBarSize: 40 }),
         ),
       ),
     ),
@@ -311,7 +325,7 @@ function usageBars(days: readonly { readonly date: string; readonly costUsd: num
 
 /** Upstream daily usage calendar heatmap. */
 function UsageHeatmap(props: {
-  readonly days: readonly { readonly date: string; readonly costUsd: number; readonly tokens: number; readonly requests: number }[]
+  readonly days: readonly UsageRow[]
   readonly t: ModelsSectionProps["t"]
 }): ReactNode {
   const { days, t } = props
@@ -321,8 +335,8 @@ function UsageHeatmap(props: {
   if (days.length === 0) return h("p", { className: "dsh-muted" }, t("noData"))
   const values = days.map((row) => ({
     date: row.date.replace(/-/g, "/"),
-    count: row.costUsd,
-    content: `${row.date} · $${row.costUsd.toFixed(2)} · ${row.tokens.toLocaleString()} tokens`,
+    count: row.cost,
+    content: `${row.date} · ${costText(row.cost, row.currency)} · ${row.tokens.toLocaleString()} tokens`,
   }))
   const max = Math.max(1, ...values.map((row) => row.count))
   const end = new Date()
@@ -538,6 +552,9 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
       modelTable(models, active.provider, active.enabled, actions, run, t),
     )
   } else if (page.tab === "account") {
+    const usage = usageOf(data, active.provider)
+    const usageDays = usage?.days ?? []
+    const usageSource = usage?.source ?? "ledger"
     content = h("div", {},
       h("div", { className: "dsh-kv" },
         h("div", { className: "dsh-kv-row" }, h("span", {}, t("billing")), h("strong", {}, active.billingMode ?? t("notConfigured"))),
@@ -545,14 +562,15 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
       ),
       h("h3", { className: "dsh-section-title" }, t("quota")),
       quotaRings(active, t),
-      data.usageProvider === undefined || data.usageProvider === active.provider
-        ? h("div", {},
+      usageDays.length === 0
+        ? h("p", { className: "dsh-muted" }, t("noData"))
+        : h("div", {},
           h("h3", { className: "dsh-section-title" }, t("usageChart")),
-          usageBars(data.usageDays ?? [], range, setRange, t),
+          h("p", { className: "dsh-muted" }, usageSource === "ledger" ? t("usageLedger") : t("usageUpstream")),
+          usageBars(usageDays, usageDays.at(-1)?.currency ?? "CNY", range, setRange, t),
           h("h3", { className: "dsh-section-title" }, t("usageHeatmap")),
-          h(UsageHeatmap, { days: data.usageDays ?? [], t }),
-        )
-        : h("p", { className: "dsh-muted" }, t("noData")),
+          h(UsageHeatmap, { days: usageDays, t }),
+        ),
       h("h3", { className: "dsh-section-title" }, t("localSamples")),
       h(LocalUsageChart, { history: data.usageHistory ?? [], t }),
     )

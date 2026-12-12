@@ -5,6 +5,7 @@
  */
 
 import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
+import type { AdminProviderUsage } from "@dsh/llm-controller/types"
 import type { ModelsSectionData } from "../contract/index.ts"
 
 /** Right-hand tabs. */
@@ -67,6 +68,12 @@ export function visibleModels(data: ModelsSectionData, provider: string | undefi
     .filter((model) => trimmed.length === 0
       || model.displayName.toLowerCase().includes(trimmed)
       || model.model.toLowerCase().includes(trimmed))
+}
+
+/** Daily usage rows for one provider, when the host published any. */
+export function usageOf(data: ModelsSectionData, provider: string | undefined): AdminProviderUsage | undefined {
+  if (provider === undefined) return undefined
+  return data.usage?.[provider]
 }
 
 /** Whether the model is fully on: neither hidden from the picker nor blocked. */

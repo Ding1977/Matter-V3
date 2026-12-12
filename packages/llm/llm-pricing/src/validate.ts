@@ -45,10 +45,14 @@ export function priceBookWarnings(book: PriceBook): readonly PriceBookWarning[] 
       message: "stackPolicy \"stack\" is not implemented; the book is rejected at resolve time",
     })
   }
-  const start = Date.parse(book.verifiedAt)
+  // Sample one fixed UTC week at 5-minute granularity. A fixed base keeps the
+  // phase independent of `verifiedAt`, which records human review rather than
+  // a sampling clock, and 5 minutes catches short window overlaps.
+  const base = Date.parse("2026-01-05T00:00:00.000Z")
   const probes: Date[] = []
-  const base = Number.isFinite(start) ? start : Date.now()
-  for (let hour = 0; hour < 24 * 7; hour += 1) probes.push(new Date(base + hour * 3_600_000))
+  for (let minute = 0; minute < 24 * 7 * 60; minute += 5) {
+    probes.push(new Date(base + minute * 60_000))
+  }
   const seen = new Set<string>()
   for (const at of probes) {
     const matches = book.windows.filter((window) => windowMatches(window, at))

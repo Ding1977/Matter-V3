@@ -21,6 +21,7 @@ None.
 ## Known Limitations and Deferred Work
 
 - Default endpoints are placeholders; provider pages and payloads can change and are configured at assembly.
+- Command Code's public pricing page is not a working v1 endpoint; `commandcodePricingAdapter` remains available for a deployment-provided URL but is not part of `firstVersionPriceAdapters()`.
 - Promotion lists are not imported from upstream in v1; only base rates, windows, and plans.
 - Adapters parse one documented payload shape; unknown shapes fail as structured errors.
 - No credentials are handled here; endpoints are assumed to be public price pages.

@@ -10,6 +10,7 @@ import { modelKeyOf, providerKeyOf } from "@dsh/llm-catalog-kit"
 import type {
   AuditRow,
   BalanceRow,
+  DailyUsageRow,
   JournalRequest,
   LedgerCost,
   LedgerDashboard,
@@ -61,6 +62,11 @@ function assertUsage(row: UsageRow): void {
 /** Storage key for one hourly usage bucket. */
 function usageKey(row: UsageRow): string {
   return `${modelKeyOf(row.provider, row.model)}/${row.hour}/${row.unit}/${row.pricingRef ?? ""}`
+}
+
+/** Storage key for one dimensional daily bucket. */
+function dailyKey(row: DailyUsageRow): string {
+  return `${row.day}/${modelKeyOf(row.provider, row.model)}/${row.unit}/${row.pricingRef ?? ""}`
 }
 
 /** Sum two optional numbers. */
@@ -148,16 +154,21 @@ function pointOf(bucket: string, value: Bucket): UsagePoint {
   }
 }
 
+/** Add one metered bundle and optional cost to a bucket. */
+function addMeteredToBucket(bucket: Bucket, metered: UsageRow["metered"], cost: LedgerCost | undefined): void {
+  bucket.input += metered.input ?? 0
+  bucket.output += metered.output ?? 0
+  bucket.cacheRead += metered.cacheRead ?? 0
+  bucket.cacheWrite += metered.cacheWrite ?? 0
+  bucket.requests += metered.requests ?? 0
+  if (cost !== undefined) {
+    bucket.costs.set(cost.currency, (bucket.costs.get(cost.currency) ?? 0) + cost.amount)
+  }
+}
+
 /** Add one usage row to a bucket. */
 function addToBucket(bucket: Bucket, row: UsageRow): void {
-  bucket.input += row.metered.input ?? 0
-  bucket.output += row.metered.output ?? 0
-  bucket.cacheRead += row.metered.cacheRead ?? 0
-  bucket.cacheWrite += row.metered.cacheWrite ?? 0
-  bucket.requests += row.metered.requests ?? 0
-  if (row.cost !== undefined) {
-    bucket.costs.set(row.cost.currency, (bucket.costs.get(row.cost.currency) ?? 0) + row.cost.amount)
-  }
+  addMeteredToBucket(bucket, row.metered, row.cost)
 }
 
 /** Options for the ledger repository. */
@@ -170,16 +181,46 @@ export interface LedgerOptions {
 export class LedgerRepository {
   private readonly usage = new Map<string, UsageRow>()
   private readonly daily = new Map<string, UsagePoint>()
+  private readonly dailyRows = new Map<string, DailyUsageRow>()
   private readonly rolledUp = new Set<string>()
   private readonly balances = new Map<string, BalanceRow>()
   private readonly plans = new Map<string, PlanRow>()
   private readonly audits: AuditRow[] = []
   private readonly watermarks = new Map<string, number>()
   private readonly onChange: () => void
+  private batching = 0
+  private pendingChange = false
 
   /** @param options - persistence hook. */
   constructor(options: LedgerOptions = {}) {
     this.onChange = options.onChange ?? (() => undefined)
+  }
+
+  /** Notify the owner, coalescing while a batch is open. */
+  private changed(): void {
+    if (this.batching > 0) {
+      this.pendingChange = true
+      return
+    }
+    this.onChange()
+  }
+
+  /**
+   * Run one mutation batch and notify the owner at most once.
+   * @param task - synchronous mutations.
+   * @returns the task's return value.
+   */
+  public batch<T>(task: () => T): T {
+    this.batching += 1
+    try {
+      return task()
+    } finally {
+      this.batching -= 1
+      if (this.batching === 0 && this.pendingChange) {
+        this.pendingChange = false
+        this.onChange()
+      }
+    }
   }
 
   /** Record one usage row, accumulating by default. */
@@ -189,7 +230,7 @@ export class LedgerRepository {
     const current = this.usage.get(key)
     if (mode === "replace" || current === undefined) {
       this.usage.set(key, structuredClone(row))
-      this.onChange()
+      this.changed()
       return
     }
     const cost = mergeCost(current.cost, row.cost)
@@ -199,13 +240,15 @@ export class LedgerRepository {
       ...(cost === undefined ? {} : { cost }),
       source: row.source,
     })
-    this.onChange()
+    this.changed()
   }
 
   /** Record several rows atomically: validate every row before writing any. */
   public recordUsageBatch(rows: readonly UsageRow[]): void {
     for (const row of rows) assertUsage(row)
-    for (const row of rows) this.recordUsage(row)
+    this.batch(() => {
+      for (const row of rows) this.recordUsage(row)
+    })
   }
 
   /** Journal one event-sourced usage row with `(sessionId, seq)` dedupe. */
@@ -216,7 +259,7 @@ export class LedgerRepository {
     }
     this.recordUsage(request.row)
     this.watermarks.set(request.sessionId, request.seq)
-    this.onChange()
+    this.changed()
     return { recorded: true }
   }
 
@@ -233,15 +276,36 @@ export class LedgerRepository {
 
   /** Aggregate token usage into hourly or daily points. */
   public usageSeries(filter: UsageFilter & { readonly bucket: "hour" | "day" }): UsageSummary {
-    const rows = this.listUsage({ ...filter, unit: "token" })
     const buckets = new Map<string, Bucket>()
     const currencies = new Set<string>()
-    for (const row of rows) {
-      const key = filter.bucket === "day" ? row.hour.slice(0, 10) : row.hour
+    const add = (key: string, metered: UsageRow["metered"], cost: LedgerCost | undefined): void => {
       const bucket = buckets.get(key) ?? emptyBucket()
-      addToBucket(bucket, row)
+      addMeteredToBucket(bucket, metered, cost)
       buckets.set(key, bucket)
-      if (row.cost !== undefined) currencies.add(row.cost.currency)
+      if (cost !== undefined) currencies.add(cost.currency)
+    }
+    if (filter.bucket === "day") {
+      const dailyDays = new Set<string>()
+      for (const row of this.dailyRows.values()) {
+        if (row.unit !== "token") continue
+        dailyDays.add(row.day)
+        if (filter.from !== undefined && row.day < filter.from) continue
+        if (filter.to !== undefined && row.day > filter.to) continue
+        if (filter.provider !== undefined && row.provider !== filter.provider) continue
+        if (filter.model !== undefined && row.model !== filter.model) continue
+        add(row.day, row.metered, row.cost)
+      }
+      // A day with dimensional rollups is already represented above; hourly
+      // rows that still exist before GC would otherwise double count it.
+      for (const row of this.listUsage({ ...filter, unit: "token" })) {
+        const day = row.hour.slice(0, 10)
+        if (dailyDays.has(day)) continue
+        add(day, row.metered, row.cost)
+      }
+    } else {
+      for (const row of this.listUsage({ ...filter, unit: "token" })) {
+        add(row.hour, row.metered, row.cost)
+      }
     }
     const points = [...buckets.entries()]
       .sort((left, right) => left[0].localeCompare(right[0]))
@@ -270,11 +334,46 @@ export class LedgerRepository {
 
   /** Roll one day's hourly rows into the daily map. */
   public rollupDay(day: string): UsagePoint {
-    const series = this.usageSeries({ from: day, to: day, bucket: "day" })
-    const point = series.points.find((item) => item.bucket === day) ?? zeroPoint(day)
+    const rows = [...this.usage.values()].filter((row) => row.hour.slice(0, 10) === day)
+    if (rows.length === 0) {
+      const existing = this.daily.get(day)
+      if (existing !== undefined) return structuredClone(existing)
+    }
+    for (const [key, row] of this.dailyRows) {
+      if (row.day === day) this.dailyRows.delete(key)
+    }
+    for (const row of rows) {
+      const draft: DailyUsageRow = {
+        day,
+        provider: row.provider,
+        model: row.model,
+        unit: row.unit,
+        metered: row.metered,
+        ...(row.cost === undefined ? {} : { cost: row.cost }),
+        ...(row.pricingRef === undefined ? {} : { pricingRef: row.pricingRef }),
+      }
+      const key = dailyKey(draft)
+      const current = this.dailyRows.get(key)
+      if (current === undefined) {
+        this.dailyRows.set(key, draft)
+        continue
+      }
+      const cost = mergeCost(current.cost, row.cost)
+      this.dailyRows.set(key, {
+        ...current,
+        metered: mergeMetered(current.metered, row.metered),
+        ...(cost === undefined ? {} : { cost }),
+      })
+    }
+    const bucket = emptyBucket()
+    for (const row of this.dailyRows.values()) {
+      if (row.day !== day || row.unit !== "token") continue
+      addMeteredToBucket(bucket, row.metered, row.cost)
+    }
+    const point = pointOf(day, bucket)
     this.daily.set(day, structuredClone(point))
     this.rolledUp.add(day)
-    this.onChange()
+    this.changed()
     return point
   }
 
@@ -288,7 +387,7 @@ export class LedgerRepository {
       this.usage.delete(key)
       deleted += 1
     }
-    if (deleted > 0) this.onChange()
+    if (deleted > 0) this.changed()
     return deleted
   }
 
@@ -296,7 +395,7 @@ export class LedgerRepository {
   public recordBalance(row: BalanceRow): void {
     const key = `${providerKeyOf(row.provider)}/${row.scope}/${row.windowId ?? ""}/${row.unit}`
     this.balances.set(key, structuredClone(row))
-    this.onChange()
+    this.changed()
   }
 
   /** Balances, optionally filtered by provider. */
@@ -309,7 +408,7 @@ export class LedgerRepository {
   /** Upsert one plan row. */
   public recordPlan(row: PlanRow): void {
     this.plans.set(`${providerKeyOf(row.provider)}/${row.planId}`, structuredClone(row))
-    this.onChange()
+    this.changed()
   }
 
   /** Plans, optionally filtered by provider. */
@@ -322,7 +421,7 @@ export class LedgerRepository {
   /** Append one audit row. */
   public recordAudit(row: AuditRow): void {
     this.audits.push(structuredClone(row))
-    this.onChange()
+    this.changed()
   }
 
   /** Audit rows in append order. */
@@ -348,7 +447,10 @@ export class LedgerRepository {
     const heatSeries = this.usageSeries({ from: days[0], to: days[days.length - 1], bucket: "day" })
     const byDay = new Map(heatSeries.points.map((point) => [point.bucket, point]))
     const heatmap = days.map((day) => byDay.get(day) ?? zeroPoint(day))
-    const providers = [...new Set(this.listUsage({ unit: "token" }).map((row) => row.provider))]
+    const providers = [...new Set([
+      ...this.listUsage({ unit: "token" }).map((row) => row.provider),
+      ...[...this.dailyRows.values()].filter((row) => row.unit === "token").map((row) => row.provider),
+    ])]
       .map((provider): ProviderUsageCard => ({
         provider,
         usage: this.usageSeries({ provider, from: `${month}-01`, to: `${month}-31`, bucket: "day" }).totals,
@@ -368,6 +470,7 @@ export class LedgerRepository {
       version: 1,
       usage: this.listUsage(),
       daily: [...this.daily.entries()].map(([day, point]) => ({ day, point: structuredClone(point) })),
+      dailyRows: [...this.dailyRows.values()].map((row) => structuredClone(row)),
       rolledUp: [...this.rolledUp],
       balances: this.listBalances(),
       plans: this.listPlans(),
@@ -380,6 +483,7 @@ export class LedgerRepository {
   public restore(snapshot: LedgerSnapshot): void {
     this.usage.clear()
     this.daily.clear()
+    this.dailyRows.clear()
     this.rolledUp.clear()
     this.balances.clear()
     this.plans.clear()
@@ -387,6 +491,7 @@ export class LedgerRepository {
     this.watermarks.clear()
     for (const row of snapshot.usage) this.usage.set(usageKey(row), structuredClone(row))
     for (const entry of snapshot.daily) this.daily.set(entry.day, structuredClone(entry.point))
+    for (const row of snapshot.dailyRows ?? []) this.dailyRows.set(dailyKey(row), structuredClone(row))
     for (const day of snapshot.rolledUp) this.rolledUp.add(day)
     for (const row of snapshot.balances) {
       this.balances.set(`${providerKeyOf(row.provider)}/${row.scope}/${row.windowId ?? ""}/${row.unit}`, structuredClone(row))

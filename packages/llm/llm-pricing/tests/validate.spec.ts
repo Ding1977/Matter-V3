@@ -24,11 +24,28 @@ describe("price book warnings", () => {
     expect(priceBookWarnings(book())).toEqual([])
   })
 
+  it("versions stackPolicy and ignores key order", () => {
+    expect(priceBookVersion(book({ stackPolicy: "stack" }))).not.toBe(priceBookVersion(book()))
+    const left = priceBookVersion(book({ base: { input: 4, output: 12 } }))
+    const right = priceBookVersion(book({ base: { output: 12, input: 4 } as { input: number; output: number } }))
+    expect(left).toBe(right)
+  })
+
   it("reports overlapping windows", () => {
     const warnings = priceBookWarnings(book({
       windows: [
         { id: "a", label: "A", timezone: "Asia/Shanghai", startMinute: 0, endMinute: 600, rates: { input: 1, output: 1 } },
         { id: "b", label: "B", timezone: "Asia/Shanghai", startMinute: 300, endMinute: 900, rates: { input: 2, output: 2 } },
+      ],
+    }))
+    expect(warnings.some((warning) => warning.code === "window-overlap")).toBe(true)
+  })
+
+  it("catches a sub-hour window overlap", () => {
+    const warnings = priceBookWarnings(book({
+      windows: [
+        { id: "a", label: "A", timezone: "Asia/Shanghai", startMinute: 540, endMinute: 570, rates: { input: 1, output: 1 } },
+        { id: "b", label: "B", timezone: "Asia/Shanghai", startMinute: 560, endMinute: 580, rates: { input: 2, output: 2 } },
       ],
     }))
     expect(warnings.some((warning) => warning.code === "window-overlap")).toBe(true)

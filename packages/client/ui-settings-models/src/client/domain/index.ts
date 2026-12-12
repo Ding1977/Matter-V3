@@ -20,8 +20,12 @@ export interface ModelsPageState {
   readonly query: string
 }
 
-/** Build the initial page state. */
-export function initialPageState(data: ModelsSectionData, initialProvider?: string): ModelsPageState {
+/**
+ * Build the initial page state. Every provider starts collapsed; only an
+ * explicit `initialProvider` opens one.
+ * @param initialProvider - provider to open on mount.
+ */
+export function initialPageState(initialProvider?: string): ModelsPageState {
   return {
     ...(initialProvider === undefined ? {} : { selectedProvider: initialProvider }),
     tab: "models",
@@ -65,16 +69,55 @@ export function visibleModels(data: ModelsSectionData, provider: string | undefi
       || model.model.toLowerCase().includes(trimmed))
 }
 
-/** Choose the initial provider when the state has none. */
-export function ensureSelection(data: ModelsSectionData, state: ModelsPageState): ModelsPageState {
-  if (state.selectedProvider !== undefined) return state
-  const first = data.providers[0]?.provider
-  return first === undefined ? state : selectProvider(state, first)
-}
-
 /** Whether the model is fully on: neither hidden from the picker nor blocked. */
 export function modelEnabled(model: ModelCard): boolean {
   return !model.blocked && !model.hidden
+}
+
+/** One balance row rendered as a ring ratio plus a unit-aware label. */
+export interface BalanceView {
+  /** Remaining share for a ring, when the unit defines a total. */
+  readonly percent?: number
+  /** Unit-aware centre text. */
+  readonly text: string
+}
+
+/** Format a balance number without trailing zeros. */
+function balanceNumber(value: number): string {
+  const rounded = Math.round(value * 10) / 10
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
+/**
+ * Render one balance row without assuming every unit is a percentage.
+ * @param balance - provider balance row.
+ * @returns ring percentage when a ratio exists, and the centre label.
+ */
+export function balanceView(balance: ProviderCard["balances"][number]): BalanceView {
+  const remaining = balance.quotaRemaining
+  const total = balance.quotaTotal
+  if (remaining === undefined) return { text: "—" }
+  if (balance.unit === "percent") {
+    const percent = Math.max(0, Math.min(100, remaining))
+    return { percent, text: `${String(Math.round(percent))}%` }
+  }
+  if (balance.unit === "credit") {
+    const percent = total !== undefined && total > 0
+      ? Math.max(0, Math.min(100, (remaining / total) * 100))
+      : undefined
+    return {
+      ...(percent === undefined ? {} : { percent }),
+      text: total === undefined
+        ? `${balanceNumber(remaining)} credits`
+        : `${balanceNumber(remaining)} / ${balanceNumber(total)}`,
+    }
+  }
+  if (balance.unit === "money") {
+    return {
+      text: `${balanceNumber(remaining)}${balance.currency === undefined ? "" : ` ${balance.currency}`}`,
+    }
+  }
+  return { text: balanceNumber(remaining) }
 }
 
 /** Overlay edit for the single enable switch. */

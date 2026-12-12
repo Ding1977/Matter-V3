@@ -45,6 +45,8 @@ export interface ModelsSectionData {
   readonly usageHistory?: readonly { readonly at: string; readonly used: number }[]
   /** Upstream daily usage rows. */
   readonly usageDays?: readonly { readonly date: string; readonly costUsd: number; readonly tokens: number; readonly requests: number }[]
+  /** Provider that supplied {@link usageDays}, when known. */
+  readonly usageProvider?: string
 }
 
 /** Data and write seam owned by the assembly. */

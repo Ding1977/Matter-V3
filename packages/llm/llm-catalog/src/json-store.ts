@@ -109,6 +109,11 @@ export class JsonCatalogStore implements CatalogStore {
     this.flush()
   }
 
+  public putModels(states: readonly ModelState[]): void {
+    for (const state of states) this.models.set(modelKeyOf(state.provider, state.model), structuredClone(state))
+    this.flush()
+  }
+
   public listModels(provider?: string): readonly ModelState[] {
     return [...this.models.values()]
       .filter((row) => provider === undefined || row.provider === provider)

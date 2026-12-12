@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { LlmEventBus, withFactsHash, type CatalogModel, type CatalogSnapshot, type CatalogSource, type CatalogSourceResult } from "@dsh/llm-catalog-kit"
 import { LlmCatalogBus } from "../src/bus.ts"
+import { mergeSnapshots } from "../src/merge.ts"
 import { MemoryCatalogStore } from "../src/store.ts"
 
 function model(id: string, contextWindow = 100_000): CatalogModel {
@@ -89,6 +90,42 @@ describe("catalog bus", () => {
     expect(rows.find((row) => row.model === "a")?.hidden).toBe(true)
   })
 
+  it("reads each provider through the directory argument", async () => {
+    const events = new LlmEventBus()
+    const bus = new LlmCatalogBus(new MemoryCatalogStore(), { events })
+    const source: CatalogSource = {
+      id: "pi-ai",
+      supports: (provider) => provider === "a" || provider === "b",
+      listProviders: () => [
+        { provider: "a", displayName: "A" },
+        { provider: "b", displayName: "B" },
+      ],
+      async snapshot(provider) {
+        const { factsHash: _hash, ...base } = model("x")
+        return {
+          ok: true,
+          applicable: true,
+          snapshot: {
+            provider,
+            source: "pi-ai",
+            version: provider,
+            observedAt: "2026-12-10T00:00:00.000Z",
+            models: [withFactsHash({ ...base, provider })],
+          },
+        }
+      },
+    }
+    bus.registerSource(source)
+    await bus.sync("a")
+    await bus.sync("b")
+    bus.patchOverlay("a", "x", { blocked: true })
+    bus.patchOverlay("b", "x", { hidden: true })
+    const directory = bus.directory("a")
+    expect(directory.blocked("a")).toEqual(["x"])
+    expect(directory.blocked("b")).toEqual([])
+    expect(directory.selectable("b")).toEqual([])
+  })
+
   it("honors provider disable and subset serving", async () => {
     const { bus } = setup([model("a"), model("b")])
     await bus.sync("deepseek")
@@ -120,7 +157,25 @@ describe("catalog bus", () => {
     source.fail = true
     const result = await bus.sync("deepseek")
     expect(result.ok).toBe(false)
+    expect(bus.listModelSources("deepseek")[0]?.lastError).toBe("upstream down")
     expect(bus.listModels("deepseek").find((row) => row.model === "b")?.status).toBe("known")
+  })
+
+  it("keeps compat when merging a lower-priority source", () => {
+    const high = withFactsHash({
+      ...model("a"),
+      compat: { thinkingFormat: "deepseek" },
+    })
+    const low = withFactsHash({
+      ...model("a"),
+      source: "live",
+      compat: { thinkingFormat: "other" },
+    })
+    const merged = mergeSnapshots("deepseek", [
+      { provider: "deepseek", source: "pi-ai", version: "hi", observedAt: "2026-12-10T00:00:00.000Z", models: [high] },
+      { provider: "deepseek", source: "live", version: "lo", observedAt: "2026-12-10T00:00:00.000Z", models: [low] },
+    ])
+    expect(merged.models[0]?.compat).toEqual({ thinkingFormat: "deepseek" })
   })
 
   it("emits catalog and upgrade events", async () => {

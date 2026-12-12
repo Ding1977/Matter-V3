@@ -49,4 +49,28 @@ describe("json accounting store", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it("writes book and plan batches", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dsh-accounting-"))
+    try {
+      const path = join(dir, "accounting.json")
+      const store = new JsonAccountingStore(path)
+      const first = book()
+      const second = { ...first, model: "deepseek-v4-flash" }
+      store.putBooks([first, second])
+      store.putPlans([{
+        provider: "opencode",
+        planId: "go",
+        name: "Go",
+        price: { amount: 10, currency: "USD", period: "month" },
+        source: "upstream",
+        verifiedAt: "2026-12-10T00:00:00.000Z",
+      }])
+      const reopened = new JsonAccountingStore(path)
+      expect(reopened.listBooks("deepseek")).toHaveLength(2)
+      expect(reopened.listPlans("opencode")).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

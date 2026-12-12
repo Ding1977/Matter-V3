@@ -21,6 +21,8 @@ export interface CatalogStore {
   getModel(provider: string, model: string): ModelState | undefined
   /** Insert or replace one model row. */
   putModel(state: ModelState): void
+  /** Insert or replace several model rows as one storage operation. */
+  putModels?(states: readonly ModelState[]): void
   /** Every model row, optionally filtered by provider. */
   listModels(provider?: string): readonly ModelState[]
   /** One overlay row, or `undefined`. */
@@ -64,6 +66,10 @@ export class MemoryCatalogStore implements CatalogStore {
 
   public putModel(state: ModelState): void {
     this.models.set(modelKeyOf(state.provider, state.model), structuredClone(state))
+  }
+
+  public putModels(states: readonly ModelState[]): void {
+    for (const state of states) this.models.set(modelKeyOf(state.provider, state.model), structuredClone(state))
   }
 
   public listModels(provider?: string): readonly ModelState[] {

@@ -136,6 +136,8 @@ export interface LlmAdminSnapshot {
   readonly usageHistory: readonly { readonly at: string; readonly used: number }[]
   /** Upstream daily usage rows. */
   readonly usageDays: readonly { readonly date: string; readonly costUsd: number; readonly tokens: number; readonly requests: number }[]
+  /** Provider that supplied {@link usageDays}, when known. */
+  readonly usageProvider?: string
 }
 
 /** One overlay edit accepted over the wire. */
@@ -248,6 +250,7 @@ export class LlmAdminService extends TypertRemoteService {
    * @param refreshCatalogImpl - re-read the upstream model listing.
    * @param usageHistoryImpl - recorded upstream usage observations.
    * @param usageDaysImpl - upstream daily usage rows.
+   * @param usageProviderImpl - provider that supplied the daily rows.
    */
   constructor(
     ctx: Context,
@@ -259,6 +262,7 @@ export class LlmAdminService extends TypertRemoteService {
     private readonly refreshCatalogImpl: (provider: string) => Promise<void>,
     private readonly usageHistoryImpl: () => readonly { readonly at: string; readonly used: number }[],
     private readonly usageDaysImpl: () => readonly { readonly date: string; readonly costUsd: number; readonly tokens: number; readonly requests: number }[],
+    private readonly usageProviderImpl: () => string | undefined,
   ) {
     super(ctx, "llmModelsAdmin")
   }
@@ -267,12 +271,14 @@ export class LlmAdminService extends TypertRemoteService {
   @Remote("snapshot")
   async snapshot(): Promise<LlmAdminSnapshot> {
     await this.ready
+    const usageProvider = this.usageProviderImpl()
     return {
       providers: this.read().listProviders().map(providerOf),
       models: this.read().listModels().map(modelOf),
       dashboard: dashboardOf(this.read().dashboard()),
       usageHistory: this.usageHistoryImpl(),
       usageDays: this.usageDaysImpl(),
+      ...(usageProvider === undefined ? {} : { usageProvider }),
     }
   }
 
@@ -323,6 +329,7 @@ export class LlmAdminService extends TypertRemoteService {
   /** Refresh upstream balances. */
   @Remote("refreshBalances")
   async refreshBalances(): Promise<void> {
+    await this.ready
     await this.refreshBalancesImpl()
   }
 }

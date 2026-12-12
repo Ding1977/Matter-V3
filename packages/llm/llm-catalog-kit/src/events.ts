@@ -31,6 +31,7 @@ export type LlmEventListener = (payload: unknown) => void
 export class LlmEventBus {
   private readonly listeners = new Map<string, Set<LlmEventListener>>()
   private readonly listenerErrors: unknown[] = []
+  private static readonly MAX_ERRORS = 100
 
   /**
    * Subscribe to one event.
@@ -58,11 +59,12 @@ export class LlmEventBus {
         listener(payload)
       } catch (error) {
         this.listenerErrors.push(error)
+        if (this.listenerErrors.length > LlmEventBus.MAX_ERRORS) this.listenerErrors.shift()
       }
     }
   }
 
-  /** Listener failures collected since construction. */
+  /** Listener failures collected since construction, keeping the newest 100. */
   public errors(): readonly unknown[] {
     return [...this.listenerErrors]
   }

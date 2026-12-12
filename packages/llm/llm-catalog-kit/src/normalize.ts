@@ -50,6 +50,8 @@ export function factsHashOf(model: Omit<CatalogModel, "factsHash">): string {
     id: model.id,
     upstreamId: model.upstreamId,
     name: model.name,
+    displayName: model.displayName,
+    description: model.description,
     family: model.family,
     type: model.type,
     releaseDate: model.releaseDate,
@@ -64,6 +66,7 @@ export function factsHashOf(model: Omit<CatalogModel, "factsHash">): string {
     freeformInput: model.freeformInput,
     reasoning: model.reasoning,
     cost: model.cost,
+    badge: model.badge,
     compat: model.compat,
   }
   return createHash("sha256").update(stableStringify(facts)).digest("hex")

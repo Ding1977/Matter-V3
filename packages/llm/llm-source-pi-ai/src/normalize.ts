@@ -16,6 +16,14 @@ import type { PiAiCatalogModel } from "./types.ts"
 
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const
 
+/** Keep only model types the catalog contract understands. */
+function typeOf(value: string | undefined): CatalogModel["type"] {
+  return value === "chat" || value === "image" || value === "classifier" || value === "embedding"
+    || value === "realtime" || value === "transcription" || value === "video" || value === "decision"
+    ? value
+    : "chat"
+}
+
 /** Keep only modalities the catalog contract understands. */
 function modalitiesOf(input: readonly string[] | undefined): readonly ModelModality[] | undefined {
   if (input === undefined) return undefined
@@ -62,7 +70,7 @@ export function normalizePiAiModel(provider: string, model: PiAiCatalogModel): C
     id: model.id,
     name: model.name,
     displayName: displayNameOf(model.name, model.id),
-    type: "chat",
+    type: typeOf(model.type),
     api: model.api,
     ...(model.baseUrl === undefined ? {} : { baseUrl: model.baseUrl }),
     ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),

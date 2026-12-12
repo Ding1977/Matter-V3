@@ -247,7 +247,6 @@ export function firstVersionPriceAdapters(): readonly UpstreamPriceAdapter[] {
     deepseekPricingAdapter(),
     opencodePricingAdapter(),
     opencodeGoPricingAdapter(),
-    commandcodePricingAdapter(),
     zaiPricingAdapter(),
     minimaxPricingAdapter(),
   ]

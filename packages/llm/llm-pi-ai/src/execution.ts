@@ -94,11 +94,26 @@ export class PiAiRouteAdapter {
   }
 }
 
+/** Build pi-ai's thinking-level map from catalog reasoning facts. */
+function thinkingLevelMapOf(
+  reasoning: MaterializedModel["reasoning"],
+): Readonly<Record<string, string | null>> | undefined {
+  if (reasoning === undefined || !reasoning.supported || reasoning.efforts.length === 0) return undefined
+  const map: Record<string, string | null> = {}
+  for (const effort of reasoning.efforts) {
+    map[effort.id] = effort.wire === undefined
+      ? (effort.id === "off" ? null : effort.id)
+      : effort.wire
+  }
+  return map
+}
+
 /** Build one execution model from catalog facts and installed defaults. */
 function executionModelOf(materialized: MaterializedModel, base: PiAiExecutionModel | undefined): PiAiExecutionModel {
   const api = materialized.api ?? base?.api ?? "openai-completions"
   const baseUrl = materialized.baseUrl ?? base?.baseUrl
   const cost = materialized.cost
+  const thinkingLevelMap = thinkingLevelMapOf(materialized.reasoning)
   return {
     ...base,
     id: materialized.id,
@@ -108,6 +123,8 @@ function executionModelOf(materialized: MaterializedModel, base: PiAiExecutionMo
     ...(materialized.contextWindow === undefined ? {} : { contextWindow: materialized.contextWindow }),
     ...(materialized.maxTokens === undefined ? {} : { maxTokens: materialized.maxTokens }),
     ...(materialized.input === undefined ? {} : { input: materialized.input }),
+    ...(materialized.reasoning === undefined ? {} : { reasoning: materialized.reasoning.supported }),
+    ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
     ...(materialized.compat === undefined ? {} : { compat: materialized.compat }),
     ...(cost === undefined
       ? {}

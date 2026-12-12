@@ -8,5 +8,6 @@
   "docs/defensive-patterns/README.md": 800,
   "docs/postmortem/README.md": 700,
   "docs/cookbook/README.md": 800,
-  "docs/cookbook/worktree-workflow.md": 550
+  "docs/cookbook/worktree-workflow.md": 550,
+  "docs/subsystems/llm.md": 1480
 }

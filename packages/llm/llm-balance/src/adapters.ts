@@ -72,13 +72,15 @@ export function deepseekBalance(url = "https://api.deepseek.com/user/balance"): 
       const root = recordOf(payload)
       const infos = arrayOf(root?.balance_infos)
       if (infos === undefined) throw new Error("deepseek balance: missing balance_infos")
-      return infos.flatMap((item): BalanceWindow[] => {
+      const windows = infos.flatMap((item): BalanceWindow[] => {
         const entry = recordOf(item)
         const currency = stringOf(entry?.currency)
         const total = numberOf(entry?.total_balance)
         if (currency === undefined || total === undefined) return []
         return [{ id: currency, label: `Balance ${currency}`, unit: "money", quotaRemaining: total, currency, raw: item }]
       })
+      if (windows.length === 0) throw new Error("deepseek balance: no usable balance_infos")
+      return windows
     },
   }
 }
@@ -134,7 +136,7 @@ export function commandcodeBalance(url = "https://api.commandcode.ai/alpha/billi
   return {
     id: "commandcode-balance",
     provider: "commandcode",
-    credentialRef: "COMMANDCODE_API_KEY",
+    credentialRef: "COMMAND_CODE_API_KEY",
     url,
     headers: bearer,
     parse(payload: unknown): readonly BalanceWindow[] {

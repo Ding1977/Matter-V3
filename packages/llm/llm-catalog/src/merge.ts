@@ -53,6 +53,7 @@ function mergeModel(current: CatalogModel, incoming: CatalogModel): CatalogModel
     reasoning: prefer(current.reasoning, incoming.reasoning),
     cost: prefer(current.cost, incoming.cost),
     badge: prefer(current.badge, incoming.badge),
+    compat: prefer(current.compat, incoming.compat),
     source: current.source,
   }
   return withFactsHash(merged)

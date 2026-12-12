@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
 import type { ModelsSectionSource } from "../src/client/contract/index.ts"
-import { enablePatch, ensureSelection, initialPageState, modelEnabled, selectTab, toggleProvider, visibleModels } from "../src/client/domain/index.ts"
+import { enablePatch, initialPageState, modelEnabled, selectTab, toggleProvider, visibleModels } from "../src/client/domain/index.ts"
 import { apply, type SettingsSectionRegistration } from "../src/client/apply/index.ts"
 import { ModelsSection } from "../src/client/apply/ModelsSection.ts"
 import { createTranslator } from "../src/client/apply/locales.ts"
@@ -46,9 +46,9 @@ const source: ModelsSectionSource = {
 }
 
 describe("models client domain", () => {
-  it("selects the first provider when none is chosen", () => {
-    const state = ensureSelection({ providers: [provider], models: [model] }, initialPageState({ providers: [provider], models: [model] }))
-    expect(state.selectedProvider).toBe("deepseek")
+  it("starts with every provider collapsed", () => {
+    const state = initialPageState()
+    expect(state.selectedProvider).toBeUndefined()
   })
 
   it("filters models by query", () => {

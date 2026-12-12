@@ -150,6 +150,13 @@ describe("quotePrice", () => {
     expect(quote.rates.input).toBe(2)
   })
 
+  it("does not convert a non-USD book with a USD rate", () => {
+    const book = baseBook({ currency: "EUR", base: { input: 2, output: 8 } })
+    const quote = quotePrice(book, AT, fx())
+    expect(quote.currency).toBe("EUR")
+    expect(quote.fxMissing).toBe(true)
+  })
+
   it("marks a stale FX rate but still converts", () => {
     const book = baseBook({ currency: "USD", base: { input: 2, output: 8 } })
     const quote = quotePrice(book, AT, fx({ asOf: "2026-12-01T00:00:00.000Z" }))

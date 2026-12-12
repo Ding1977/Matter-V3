@@ -21,12 +21,16 @@ export interface AccountingStore {
   getBook(provider: string, model: string): PriceBook | undefined
   /** Insert or replace one current book. */
   putBook(book: PriceBook): void
+  /** Insert or replace several current books as one storage operation. */
+  putBooks?(books: readonly PriceBook[]): void
   /** Books, optionally filtered by provider. */
   listBooks(provider?: string): readonly PriceBook[]
   /** One plan, or `undefined`. */
   getPlan(provider: string, planId: string): PlanRecord | undefined
   /** Insert or replace one plan. */
   putPlan(plan: PlanRecord): void
+  /** Insert or replace several plans as one storage operation. */
+  putPlans?(plans: readonly PlanRecord[]): void
   /** Plans, optionally filtered by provider. */
   listPlans(provider?: string): readonly PlanRecord[]
   /** Current USD→CNY rate, or `undefined`. */
@@ -71,6 +75,10 @@ export class MemoryAccountingStore implements AccountingStore {
     this.books.set(modelKeyOf(book.provider, book.model), structuredClone(book))
   }
 
+  public putBooks(books: readonly PriceBook[]): void {
+    for (const book of books) this.books.set(modelKeyOf(book.provider, book.model), structuredClone(book))
+  }
+
   public listBooks(provider?: string): readonly PriceBook[] {
     return [...this.books.values()]
       .filter((row) => provider === undefined || row.provider === provider)
@@ -84,6 +92,10 @@ export class MemoryAccountingStore implements AccountingStore {
 
   public putPlan(plan: PlanRecord): void {
     this.plans.set(`${providerKeyOf(plan.provider)}/${plan.planId}`, structuredClone(plan))
+  }
+
+  public putPlans(plans: readonly PlanRecord[]): void {
+    for (const plan of plans) this.plans.set(`${providerKeyOf(plan.provider)}/${plan.planId}`, structuredClone(plan))
   }
 
   public listPlans(provider?: string): readonly PlanRecord[] {

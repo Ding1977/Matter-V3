@@ -116,6 +116,16 @@ export class LlmCatalogBus {
         const result = await source.snapshot(provider, options)
         if (!result.ok) {
           statuses.push({ source: source.id, applicable: result.applicable, ok: false, error: result.error })
+          if (result.applicable) {
+            const previous = this.store.getSourceState(provider, source.id)
+            this.store.putSourceState({
+              provider,
+              source: source.id,
+              version: previous?.version ?? "",
+              observedAt: previous?.observedAt ?? this.now().toISOString(),
+              lastError: result.error,
+            })
+          }
           continue
         }
         snapshots.push(result.snapshot)
@@ -127,7 +137,16 @@ export class LlmCatalogBus {
           observedAt: result.snapshot.observedAt,
         })
       } catch (error) {
-        statuses.push({ source: source.id, applicable: true, ok: false, error: errorMessage(error) })
+        const message = errorMessage(error)
+        statuses.push({ source: source.id, applicable: true, ok: false, error: message })
+        const previous = this.store.getSourceState(provider, source.id)
+        this.store.putSourceState({
+          provider,
+          source: source.id,
+          version: previous?.version ?? "",
+          observedAt: previous?.observedAt ?? this.now().toISOString(),
+          lastError: message,
+        })
       }
     }
     if (snapshots.length === 0) {
@@ -141,7 +160,8 @@ export class LlmCatalogBus {
     const allSucceeded = statuses.every((status) => status.ok || !status.applicable)
     const allowGone = allSucceeded && merged.models.length > 0
     const diff = diffModelStates(previousModels, merged.models, at, allowGone)
-    for (const row of diff.rows) this.store.putModel(row)
+    if (this.store.putModels !== undefined) this.store.putModels(diff.rows)
+    else for (const row of diff.rows) this.store.putModel(row)
     const servingMode: ServingMode = previousProvider?.servingMode ?? "all"
     const nextProvider: ProviderState = {
       provider,
@@ -314,13 +334,13 @@ export class LlmCatalogBus {
   /** Write back the serving projection. */
   public recordServing(provider: string, ids: readonly string[], appliedVersion?: string): void {
     const served = new Set(ids)
-    for (const row of this.store.listModels(provider)) {
-      this.store.putModel({
-        ...row,
-        served: served.has(row.model),
-        ...(appliedVersion === undefined ? {} : { appliedVersion }),
-      })
-    }
+    const rows = this.store.listModels(provider).map((row) => ({
+      ...row,
+      served: served.has(row.model),
+      ...(appliedVersion === undefined ? {} : { appliedVersion }),
+    }))
+    if (this.store.putModels !== undefined) this.store.putModels(rows)
+    else for (const row of rows) this.store.putModel(row)
   }
 
   /** Source diagnostics for one provider. */
@@ -329,22 +349,31 @@ export class LlmCatalogBus {
   }
 
   /** Read-only directory consumed by the pi-ai adapter. */
-  public directory(provider: string): LlmModelDirectory {
-    const rows = this.modelRows(provider)
-    const providerState = this.store.getProvider(provider)
-    const overrides: Record<string, NonNullable<CatalogOverlay["patch"]>> = {}
-    for (const row of rows) {
-      if (row.patch !== undefined) overrides[row.model] = row.patch
+  public directory(_provider: string): LlmModelDirectory {
+    const snapshot = (id: string): {
+      readonly rows: readonly ModelRow[]
+      readonly state: ProviderState | undefined
+      readonly overrides: Readonly<Record<string, NonNullable<CatalogOverlay["patch"]>>>
+    } => {
+      const rows = this.modelRows(id)
+      const overrides: Record<string, NonNullable<CatalogOverlay["patch"]>> = {}
+      for (const row of rows) {
+        if (row.patch !== undefined) overrides[row.model] = row.patch
+      }
+      return { rows, state: this.store.getProvider(id), overrides }
     }
     return {
       providerFacts: (id) => this.providerFactsOf(id),
       catalog: (id) => this.store.listModels(id).filter((state) => state.inCatalog).map((state) => state.facts),
-      served: () => providerState?.servingMode === "subset"
-        ? (providerState.allowlist ?? []).filter((id) => rows.some((row) => row.model === id && row.inCatalog))
-        : "all",
-      blocked: () => rows.filter((row) => row.blocked).map((row) => row.model),
-      overrides: () => overrides,
-      selectable: () => rows.filter((row) => row.selectable).map((row) => row.model),
+      served: (id) => {
+        const { rows, state } = snapshot(id)
+        return state?.servingMode === "subset"
+          ? (state.allowlist ?? []).filter((model) => rows.some((row) => row.model === model && row.inCatalog))
+          : "all"
+      },
+      blocked: (id) => snapshot(id).rows.filter((row) => row.blocked).map((row) => row.model),
+      overrides: (id) => snapshot(id).overrides,
+      selectable: (id) => snapshot(id).rows.filter((row) => row.selectable).map((row) => row.model),
     }
   }
 

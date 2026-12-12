@@ -76,12 +76,28 @@ describe("ledger repository", () => {
     expect(ledger.gc("2026-12-11T00")).toBe(2)
     expect(ledger.listUsage()).toHaveLength(1)
     expect(ledger.gc("2026-12-12T00")).toBe(0)
+    expect(ledger.overview("2026-12").input).toBe(3_000)
+    expect(ledger.usageSeries({ from: "2026-12-10", to: "2026-12-10", bucket: "day" }).totals.input).toBe(2_000)
+    expect(ledger.usageSeries({ provider: "deepseek", from: "2026-12-10", to: "2026-12-10", bucket: "day" }).totals.input).toBe(2_000)
+    const dashboard = ledger.dashboard("2026-12-12")
+    expect(dashboard.heatmap.find((point) => point.bucket === "2026-12-10")?.input).toBe(2_000)
+    expect(dashboard.providers.find((provider) => provider.provider === "deepseek")?.usage.input).toBe(3_000)
+    const restored = new LedgerRepository()
+    restored.restore(ledger.snapshot())
+    expect(restored.usageSeries({ from: "2026-12-10", to: "2026-12-10", bucket: "day" }).totals.input).toBe(2_000)
   })
 
   it("validates a batch before writing any row", () => {
     const ledger = new LedgerRepository()
     expect(() => ledger.recordUsageBatch([row(), row({ hour: "bad" })])).toThrow()
     expect(ledger.listUsage()).toHaveLength(0)
+  })
+
+  it("notifies once for a usage batch", () => {
+    let changes = 0
+    const ledger = new LedgerRepository({ onChange: () => { changes += 1 } })
+    ledger.recordUsageBatch([row(), row({ hour: "2026-12-10T02" })])
+    expect(changes).toBe(1)
   })
 
   it("stores balances, plans, and audits", () => {

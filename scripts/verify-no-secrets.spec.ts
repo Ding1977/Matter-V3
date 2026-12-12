@@ -18,17 +18,25 @@ describe('verify-no-secrets', () => {
     expect(checkPath('docs/authentication.md')).toEqual([])
   })
 
+  // Fixtures are assembled at runtime so this file never holds a token shape itself.
+  const github = `ghp_${'a'.repeat(36)}`
+  const githubPat = `github_pat_${'a'.repeat(40)}`
+  const aws = `AKIA${'A'.repeat(16)}`
+  const slack = `xoxb-${'1'.repeat(12)}`
+  const stripe = `sk_live_${'a'.repeat(16)}`
+  const pem = `-----BEGIN ${'OPENSSH PRIVATE KEY'}-----`
+
   it('rejects credential shapes in file content', () => {
-    expect(checkText('a.ts', 'const key = "ghp_0123456789abcdefghijklmnopqrstuvwxyz"')).toHaveLength(1)
-    expect(checkText('a.ts', 'token: github_pat_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUV')).toHaveLength(1)
-    expect(checkText('a.ts', 'aws = "AKIAIOSFODNN7EXAMPLE"')).toHaveLength(1)
-    expect(checkText('a.ts', 'slack = "xoxb-1234567890-abcdefghij"')).toHaveLength(1)
-    expect(checkText('a.ts', 'stripe = "sk_live_0123456789abcdef"')).toHaveLength(1)
-    expect(checkText('a.ts', '-----BEGIN OPENSSH PRIVATE KEY-----')).toHaveLength(1)
+    expect(checkText('a.ts', `const key = "${github}"`)).toHaveLength(1)
+    expect(checkText('a.ts', `token: ${githubPat}`)).toHaveLength(1)
+    expect(checkText('a.ts', `aws = "${aws}"`)).toHaveLength(1)
+    expect(checkText('a.ts', `slack = "${slack}"`)).toHaveLength(1)
+    expect(checkText('a.ts', `stripe = "${stripe}"`)).toHaveLength(1)
+    expect(checkText('a.ts', pem)).toHaveLength(1)
   })
 
   it('reports the line of a leak', () => {
-    expect(checkText('a.ts', 'clean\nconst k = "AKIAIOSFODNN7EXAMPLE"\n')).toEqual([
+    expect(checkText('a.ts', `clean\nconst k = "${aws}"\n`)).toEqual([
       'a.ts:2: AWS access key committed',
     ])
   })

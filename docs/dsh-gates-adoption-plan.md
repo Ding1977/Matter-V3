@@ -189,7 +189,7 @@ scripts/
   - ✅ 已升级：`verify-mermaid` 用完整 `mermaid.parse`（jsdom 提供 DOM）校验全部已声明图类型；`mermaid` 从本机 bun 缓存安装。
 - ✅ `verify-translation-pairing`、`verify-public-repository-links`、`verify-repository-references`、`verify-type-equiv`（`doc-sync`，0 对/0 处时正确空跑，结构出现后即生效）
 - ✅ `verify-doc-standard-tests`：从 `doc-sync` 门禁图推导文档规则自测清单，调用 Vitest 运行；套件失败或 0 个通过测试都失败；与 `gate-selfcheck`（只查存在性）语义分离
-- ✅ CI：Ubuntu / macOS / **Windows 阻断**
+- ✅ CI：Ubuntu / macOS 两条必需 lane；Windows 已移出矩阵（2026-12-12 改判）
 - ⏳ P2 起的包/架构/生成目录/测试门禁
 
 ### P1 — 代码卫生门禁（有 TypeScript 源码后）
@@ -308,7 +308,7 @@ scripts/
 
 **前提**：Vitest 配置、测试分层、fixture 策略、CI runner。
 
-**关键决定**：照抄 per-file 100% 覆盖率。它把死代码转成未覆盖行，是最值得移植的一条。Windows 从进入 CI 起就是**阻断 lane**，不是观测 lane。
+**关键决定**：照抄 per-file 100% 覆盖率。它把死代码转成未覆盖行，是最值得移植的一条。
 
 **验收**：覆盖率门禁能在删除一行实现后失败；快照有 record/replay 双模式；bench 有负向对照与 CI 稳定性证据。
 
@@ -401,7 +401,7 @@ docs/
 | 门禁先于被检对象，变成恒绿 | 空语料/无对象必须失败；按阶段启用 |
 | 门禁过多拖慢本地循环 | `doc-quick`/`hygiene` 分档；完整矩阵进 CI |
 | 文档规则双写 | 规则进 `defensive-patterns/`，命令进 `development.md`，门禁实现进 `scripts/AGENTS.md` |
-| Windows 差异 | Windows 从第一天起就是阻断 lane；与 POSIX 同等证据要求，不做“先观测后阻断”的降级 |
+| Windows 差异 | Windows 已移出 CI 矩阵；`verify-windows-site` 仍在 Linux/macOS 上校验生成站点的保留名与大小写冲突 |
 | 生成器不稳定 | 生成器与 `--check` 同 PR；先有负向对照 |
 | 覆盖率 100% 造成“补测试”式作弊 | 未覆盖行默认按死代码删除；`v8 ignore` 必须写理由 |
 
@@ -426,7 +426,7 @@ docs/
 | Markdown 解析 | **mdast / unified**，用于区分段落与结构节点 |
 | 门禁语言 | **全 TypeScript**，共用 `scripts/lib/` |
 | 覆盖率 | **per-file 100%**，未覆盖行按死代码处理 |
-| Windows | **阻断**，从进入 CI 起就是 required lane |
+| Windows | **不在 CI 矩阵**；原先设为 required lane，2026-12-12 改判，理由见 [CI 只跑 macOS 与 Linux](../.agents/notes/implemented/process/2026-12-12-ci-macos-linux-only.md) |
 | 门禁自测 | 每个门禁提供最小正/负例；负向对照必须能失败 |
 
 这七项不再作为开放问题；后续实现直接按本表执行。唯一保留的实施顺序是第 5 节的分波次，因为 `packages/`、tsconfig、Vitest 与 CI 尚未建立。

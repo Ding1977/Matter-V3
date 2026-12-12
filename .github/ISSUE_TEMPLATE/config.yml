@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 开发手册
+    url: https://github.com/Ding1977/Matter-V3/blob/main/docs/development.md
+    about: 环境、工作树与门禁。

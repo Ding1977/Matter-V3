@@ -1,0 +1,45 @@
+name: 任务
+description: 已确认范围、可直接实现的改动
+title: "[任务] "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目标
+      description: 完成后什么会不一样。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 步骤
+      description: 实现顺序与落点；不确定就写待定。
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收
+      description: 可执行的检查：命令 + 期望结果。
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 优先级
+      options:
+        - p0 阻断
+        - p1 高
+        - p2 中
+        - p3 低
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 领域
+      options:
+        - architecture
+        - llm
+        - pm
+        - ui
+    validations:
+      required: true

@@ -16,7 +16,7 @@ Status: proposed
 
 ### D1 · 落点：`settings.section#models`
 
-- 包：`packages/client/ui-settings-models`，注册 `settings.section`，`id = "models"`，`order = 10`。
+- 包：`packages/client/ui-llm`，注册 `settings.section`，`id = "models"`，`order = 10`。
 - 页面标题与导航标签来自 locale `settings.models.nav`。
 - `ui-accounting` 不单独占设置节；账目与用量作为供应商详情里的标签。全局用量以后可以作为模型页顶部入口，不新增一级设置项。
 - `settings.models.provider-card` / `settings.models.footer` 扩展槽保留，供外部插件挂供应商卡扩展。

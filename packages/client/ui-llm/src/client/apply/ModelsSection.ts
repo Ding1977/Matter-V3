@@ -2,7 +2,7 @@
  * React section for Settings → Models. It is intentionally DOM-free of host
  * services: all data and writes arrive through {@link ModelsSectionSource}.
  *
- * @module @matter/ui-settings-models/client/apply/ModelsSection
+ * @module @matter/ui-llm/client/apply/ModelsSection
  */
 
 import {

@@ -21,5 +21,4 @@
 | `@matter/llm-price-upstream` | `@matter/llm-pricing` (`workspace:*`) |
 | `@matter/llm-pricing` | - |
 | `@matter/llm-serving` | - |
-| `@matter/ui-accounting` | `@matter/llm-controller` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`) |
-| `@matter/ui-settings-models` | `@matter/llm-controller` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@uiw/react-heat-map` (`^2.3.5`)<br>`react` (`^19.3.1`)<br>`recharts` (`^3.11.3`) |
+| `@matter/ui-llm` | `@matter/llm-controller` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@uiw/react-heat-map` (`^2.3.5`)<br>`react` (`^19.3.1`)<br>`recharts` (`^3.11.3`) |

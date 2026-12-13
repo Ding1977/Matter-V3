@@ -27,8 +27,7 @@
 8. `@matter/llm-price-upstream`、`@matter/llm-price-modelsdev`：价格来源。
 9. `@matter/llm-accounting`：账户、价格册、FX、使用写入、余额刷新。
 10. `@matter/llm-controller`、`@matter/llm-accounting-controller`：读/写 facade。
-11. `@matter/ui-settings-models`：`settings.section#models` 客户端区与视图模型；数据/写入经 `ModelsSectionSource`。
-12. `@matter/ui-accounting`：用量与价格的纯视图模型。
+11. `@matter/ui-llm`：Models 设置产品扩展区与用量/价格视图模型；数据/写入经 `ModelsSectionSource`。
 
 每个包的配置、语义与限制见其 README。
 

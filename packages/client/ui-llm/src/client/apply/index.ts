@@ -2,7 +2,7 @@
  * Client plugin: mounts the generated `llmModelsAdmin` Remote namespace and
  * registers the Models section on `settings.section`.
  *
- * @module @matter/ui-settings-models/client/apply
+ * @module @matter/ui-llm/client/apply
  */
 
 import type { ComponentType } from "react"
@@ -15,7 +15,7 @@ import { createRemoteModelsSource, type LlmAdminRemote } from "./remote-source.t
 import { createTranslator, en, zh } from "./locales.ts"
 
 /** Plugin name. */
-export const name = "ui-settings-models"
+export const name = "ui-llm"
 
 /** Client services required by the section. */
 export const inject = ["slots", "locale", "remote"] as const

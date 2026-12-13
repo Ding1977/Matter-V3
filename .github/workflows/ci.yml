@@ -30,7 +30,7 @@ jobs:
           node-version: '24'
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @matter/llm-controller --filter @matter/ui-settings-models build
+      - run: pnpm --filter @matter/llm-controller --filter @matter/ui-llm build
       - run: pnpm run check:docs
       - run: pnpm run doc-sync
       - run: pnpm run test:gates

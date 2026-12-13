@@ -1,8 +1,8 @@
-# @matter/ui-settings-models
+# @matter/ui-llm
 
 ## Summary
 
-Pure view models and the client section for the Models settings page. It renders a provider selector, model table, and account tab with billing, plan, quota rings, usage chart, and heatmap. It reads and writes through `ModelsSectionSource`; without an injected source it uses the local admin endpoint at `http://127.0.0.1:4319` (`pnpm run desktop:live`). It performs no filtering beyond model search and never computes cost or currency.
+Pure view models and the product Models settings extension. It renders a provider selector, model table, and account tab with billing, plan, quota rings, usage chart, and heatmap. It reads and writes through `ModelsSectionSource`; without an injected source it uses the local admin endpoint at `http://127.0.0.1:4319` (`pnpm run desktop:live`). It performs no filtering beyond model search and never computes cost or currency.
 
 The client half is bundled to `lib/client.js` as a `window.__ModuleLoader__.load` module for the DSH desktop shell; `./client` exports that file.
 

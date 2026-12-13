@@ -1,0 +1,27 @@
+{
+  "name": "@matter/llm-agent-workbuddy",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "WorkBuddy subscription upstream: engine credential, local App catalog, OpenAI-compatible SSE, and channel compatibility.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/llm-agent": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@matter/llm-agent": "workspace:*"
+  }
+}

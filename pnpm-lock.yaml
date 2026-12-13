@@ -225,6 +225,12 @@ importers:
         specifier: workspace:*
         version: link:../llm-agent
 
+  packages/llm/llm-agent-workbuddy:
+    dependencies:
+      '@matter/llm-agent':
+        specifier: workspace:*
+        version: link:../llm-agent
+
   packages/llm/llm-balance: {}
 
   packages/llm/llm-catalog:

@@ -20,17 +20,16 @@
 1. `@dsh/llm-catalog-kit`：类型、键归一、显示名、事实指纹、事件总线。
 2. `@dsh/llm-pricing`：价格册、峰谷/活动解析、CNY/FX、价格册警告。
 3. `@dsh/llm-catalog`：目录总线、状态存储、merge/diff、目录接缝。
-4. `@dsh/llm-source-pi-ai`：pi-ai 生成目录，零网络。
-5. `@dsh/llm-serving`：catalog → served → selectable 的纯投影。
-6. `@matter/llm-agent`：Agent 上游契约、`AgentAdapter`、注册预检与 `ctx.llmAgent` 额度旁路。
-7. `@dsh/llm-pi-ai`：目录 + 路由意图 → 可执行模型描述。
-8. `@dsh/llm-ledger`：小时账目、日 rollup、GC、余额/套餐、dashboard。
-9. `@dsh/llm-balance`：五家上游余额适配器与两档刷新。
-10. `@dsh/llm-price-upstream`、`@dsh/llm-price-modelsdev`：价格来源。
-11. `@dsh/llm-accounting`：账户、价格册、FX、使用写入、余额刷新。
-12. `@dsh/llm-controller`、`@dsh/llm-accounting-controller`：读/写 facade。
-13. `@dsh/ui-settings-models`：`settings.section#models` 客户端区与视图模型；数据/写入经 `ModelsSectionSource`。
-14. `@dsh/ui-accounting`：用量与价格的纯视图模型。
+4. `@dsh/llm-serving`：catalog → served → selectable 的纯投影。
+5. `@matter/llm-agent`：Agent 上游契约、`AgentAdapter`、注册预检与 `ctx.llmAgent` 额度旁路。
+6. `@dsh/llm-pi-ai`：目录 + 路由意图 → 可执行模型描述。
+7. `@dsh/llm-ledger`：小时账目、日 rollup、GC、余额/套餐、dashboard。
+8. `@dsh/llm-balance`：五家上游余额适配器与两档刷新。
+9. `@dsh/llm-price-upstream`、`@dsh/llm-price-modelsdev`：价格来源。
+10. `@dsh/llm-accounting`：账户、价格册、FX、使用写入、余额刷新。
+11. `@dsh/llm-controller`、`@dsh/llm-accounting-controller`：读/写 facade。
+12. `@dsh/ui-settings-models`：`settings.section#models` 客户端区与视图模型；数据/写入经 `ModelsSectionSource`。
+13. `@dsh/ui-accounting`：用量与价格的纯视图模型。
 
 每个包的配置、语义与限制见其 README。
 
@@ -46,7 +45,7 @@
 
 | 能力 | Service Definition | Provider | Consumer |
 |---|---|---|---|
-| 上游目录 | `CatalogSource` | `llm-source-pi-ai`、`AgentCatalogSource`、`RuntimeCatalogSource` | `LlmCatalogBus` |
+| 上游目录 | `CatalogSource` | `AgentCatalogSource`、`RuntimeCatalogSource` | `LlmCatalogBus` |
 | Agent 上游 | `AgentUpstream` | 厂商 adapter 包 | `AgentAdapter` / `AgentRegistry` |
 | Agent 额度 | `ctx.llmAgent.quota` | `@matter/llm-agent` | 设置面 |
 | 目录读取 | `LlmModelDirectory` | `LlmCatalogBus.directory()` | `llm-pi-ai` |

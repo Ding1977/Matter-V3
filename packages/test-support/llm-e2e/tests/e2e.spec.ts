@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { LlmEventBus } from "@dsh/llm-catalog-kit"
+import { LlmEventBus, withFactsHash, type CatalogSource } from "@dsh/llm-catalog-kit"
 import { LlmCatalogBus, MemoryCatalogStore } from "@dsh/llm-catalog"
-import { createPiAiSource, type PiAiCatalogReader } from "@dsh/llm-source-pi-ai"
 import { createUpstreamPriceSource, deepseekPricingAdapter } from "@dsh/llm-price-upstream"
 import { LedgerRepository } from "@dsh/llm-ledger"
 import { LlmAccounting, MemoryAccountingStore } from "@dsh/llm-accounting"
@@ -10,29 +9,50 @@ import { LlmAccountingController } from "@dsh/llm-accounting-controller"
 import { modelRowViews, providerCardView } from "@dsh/ui-settings-models"
 import { usageOverviewView } from "@dsh/ui-accounting"
 
-const reader: PiAiCatalogReader = {
-  builtinProviders: () => [{ id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com" }],
-  getBuiltinModels: () => [{
-    id: "deepseek-v4-pro",
-    name: "DeepSeek V4 Pro",
-    api: "openai-completions",
-    contextWindow: 1_000_000,
-    maxTokens: 384_000,
-    input: ["text"],
-    reasoning: true,
-    thinkingLevelMap: { low: "low", high: "high" },
-    cost: { input: 1.32, output: 3.96, cacheRead: 0.044, cacheWrite: 0 },
-  }],
-  generatedAt: () => "2026-12-03T12:16:54.054Z",
-}
-
 const now = new Date("2026-12-10T01:00:00+08:00")
+
+const source: CatalogSource = {
+  id: "pi-ai",
+  supports: (provider) => provider === "deepseek",
+  listProviders: () => [{ provider: "deepseek", displayName: "DeepSeek", baseUrl: "https://api.deepseek.com" }],
+  async snapshot(provider) {
+    if (provider !== "deepseek") return { ok: false, applicable: false, error: "not a fixture provider" }
+    return {
+      ok: true,
+      applicable: true,
+      snapshot: {
+        provider,
+        source: "pi-ai",
+        version: "fixture",
+        observedAt: now.toISOString(),
+        providerFacts: { provider, displayName: "DeepSeek", baseUrl: "https://api.deepseek.com" },
+        models: [withFactsHash({
+          provider,
+          id: "deepseek-v4-pro",
+          name: "DeepSeek V4 Pro",
+          displayName: "DeepSeek V4 Pro",
+          type: "chat",
+          api: "openai-completions",
+          contextWindow: 1_000_000,
+          maxTokens: 384_000,
+          inputModalities: ["text"],
+          reasoning: {
+            supported: true,
+            efforts: [{ id: "low", name: "low" }, { id: "high", name: "high" }],
+          },
+          cost: { input: 1.32, output: 3.96, cacheRead: 0.044, cacheWrite: 0, currency: "USD" },
+          source: "pi-ai",
+        })],
+      },
+    }
+  },
+}
 
 describe("LLM domain end to end", () => {
   it("catalogs, prices, records usage, and projects settings views", async () => {
     const events = new LlmEventBus()
     const catalog = new LlmCatalogBus(new MemoryCatalogStore(), { now: () => now, events })
-    catalog.registerSource(createPiAiSource(reader))
+    catalog.registerSource(source)
     const synced = await catalog.sync("deepseek")
     expect(synced.ok).toBe(true)
     expect(catalog.listModels("deepseek")).toHaveLength(1)

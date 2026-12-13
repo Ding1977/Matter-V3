@@ -365,3 +365,5 @@ export interface AgentUpstream {
 }
 
 export type { RetryPolicyConfig } from "@deepseek-ai/dsh-llm"
+
+export type { TokenUsage } from "@deepseek-ai/dsh-llm"

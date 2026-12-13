@@ -755,6 +755,11 @@ export function apply(ctx: Context): void {
         }
       }
     }
+    // The client may have loaded its model catalog before the async agent
+    // routes registered; announce the completed startup projection once.
+    if (!lifecycle.signal.aborted) {
+      ;(ctx as unknown as { emit(event: string): void }).emit("llm/adapters-updated")
+    }
   })()
   // Startup failures are observed by the Remote methods that await `ready`;
   // this handler keeps an early rejection from becoming an unhandled one.

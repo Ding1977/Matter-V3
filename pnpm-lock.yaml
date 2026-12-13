@@ -213,6 +213,21 @@ importers:
         specifier: 0.3.0-rc.1
         version: 0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)
 
+  packages/llm/llm-agent-host:
+    dependencies:
+      '@matter/llm-agent':
+        specifier: workspace:*
+        version: link:../llm-agent
+      '@matter/llm-agent-qoder':
+        specifier: workspace:*
+        version: link:../llm-agent-qoder
+      '@matter/llm-agent-trae':
+        specifier: workspace:*
+        version: link:../llm-agent-trae
+      '@matter/llm-agent-workbuddy':
+        specifier: workspace:*
+        version: link:../llm-agent-workbuddy
+
   packages/llm/llm-agent-qoder:
     dependencies:
       '@matter/llm-agent':

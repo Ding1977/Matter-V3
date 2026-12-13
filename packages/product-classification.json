@@ -19,6 +19,7 @@
     "@dsh/llm-e2e": "internal",
     "@matter/llm-agent-qoder": "internal",
     "@matter/llm-agent-trae": "internal",
-    "@matter/llm-agent-workbuddy": "internal"
+    "@matter/llm-agent-workbuddy": "internal",
+    "@matter/llm-agent-host": "internal"
   }
 }

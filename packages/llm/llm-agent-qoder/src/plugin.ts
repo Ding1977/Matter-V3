@@ -11,12 +11,14 @@ import {
   apply as applyAgent,
   type AgentMode,
   type LlmAgentPluginContext,
-  type LlmAgentService,
 } from "@matter/llm-agent"
 import { createQoderUpstream, QODER_ROUTE, type QoderOptions } from "./upstream.ts"
 
 /** Plugin name. */
 export const name = "llm-agent-qoder"
+
+/** Services required before this plugin may use `ctx.llm`. */
+export const inject = ["llm"] as const
 
 /** Options accepted by the Qoder host plugin. */
 export interface QoderPluginOptions extends QoderOptions {
@@ -28,13 +30,12 @@ export interface QoderPluginOptions extends QoderOptions {
  * Register the Qoder agent route with the host.
  * @param ctx - host context.
  * @param options - site, endpoints, fetch, and mode overrides.
- * @returns the published agent service.
  */
 export async function apply(
   ctx: LlmAgentPluginContext,
   options: QoderPluginOptions = {},
-): Promise<LlmAgentService> {
-  return applyAgent(ctx, {
+): Promise<void> {
+  await applyAgent(ctx, {
     routes: [QODER_ROUTE],
     upstreams: [createQoderUpstream(options)],
     mode: options.mode ?? "live",

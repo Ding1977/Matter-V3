@@ -6,7 +6,7 @@ Owns the vendor-neutral contract for subscription agent upstreams: one `AgentUps
 
 ## Configuration
 
-The package ships no plugin entry yet. A host composes an `AgentUpstream` and an `AgentAdapter` per route; `provider` is the stable route id, `upstream.id` names the vendor protocol, and `defaultModel` selects the catalog entry used when a caller omits one.
+`apply(ctx, options)` publishes `ctx.llmAgent` and registers each ready route with `ctx.llm.registerAdapter`. The host passes `mode: "shadow" | "live"`, `routes`, and `upstreams`; `shadow` observes credentials, catalogs, and quota but registers no adapter, while `live` preflights every route before registering it. A route failing credential or catalog preflight is reported through `ctx.llmAgent.diagnostics()` and left unregistered. `provider` is the stable route id, `upstream.id` names the vendor protocol, and `defaultModel` selects the catalog entry used when a caller omits one.
 
 ## Model Experience
 

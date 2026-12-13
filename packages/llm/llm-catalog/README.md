@@ -2,7 +2,7 @@
 
 ## Summary
 
-The catalog control plane: registers `CatalogSource` plugins, merges their snapshots, diffs model state, keeps provider/model/overlay rows, and exposes provider cards, model rows, the selector projection, and the read-only directory the pi-ai adapter consumes. `MemoryCatalogStore` is the reference store; `JsonCatalogStore` persists the same rows to one atomic JSON snapshot. It does not fetch upstream data itself and never owns request execution.
+The catalog control plane: registers `CatalogSource` plugins, merges their snapshots, diffs model state, keeps provider/model/overlay rows, and exposes provider cards, model rows, the selector projection, and the read-only directory the pi-ai adapter consumes. `MemoryCatalogStore` is the reference store; `JsonCatalogStore` persists the same rows to one atomic JSON snapshot. `AgentCatalogSource` observes registered agent routes through `ctx.llm` and labels them `registry`; it never registers an adapter or reads vendor credentials. The bus does not fetch upstream data itself and never owns request execution.
 
 ## Model Experience
 

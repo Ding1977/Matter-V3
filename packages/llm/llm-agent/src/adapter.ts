@@ -37,6 +37,8 @@ export interface AgentAdapterOptions {
   readonly provider: string
   /** Catalog cache override, mainly for tests and host tuning. */
   readonly catalog?: AgentCatalogCache
+  /** Route-specific selector label; defaults to the upstream display name. */
+  readonly displayName?: string
 }
 
 interface ResolvedAgentModel {
@@ -48,6 +50,7 @@ interface ResolvedAgentModel {
 export class AgentAdapter extends LlmAdapter {
   private readonly upstream: AgentUpstream
   private readonly provider: string
+  private readonly displayName: string
   private readonly catalog: AgentCatalogCache
   private readonly retryPolicy: ResolvedRetryPolicy
 
@@ -61,6 +64,7 @@ export class AgentAdapter extends LlmAdapter {
     if (errors.length > 0) throw new Error(errors.join("; "))
     this.upstream = options.upstream
     this.provider = options.provider
+    this.displayName = options.displayName ?? options.upstream.displayName
     this.catalog = options.catalog ?? new AgentCatalogCache(options.upstream)
     this.retryPolicy = resolveAgentRetryPolicy(options.upstream)
   }
@@ -68,7 +72,7 @@ export class AgentAdapter extends LlmAdapter {
   /** Provider display metadata for one owned route. */
   override providerInfo(provider: string): LlmProviderInfo {
     this.assertProvider(provider)
-    return { id: this.provider, name: this.upstream.displayName }
+    return { id: this.provider, name: this.displayName }
   }
 
   /** Retry policy captured for this route. */

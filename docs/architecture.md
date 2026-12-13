@@ -22,20 +22,21 @@
 3. `@dsh/llm-catalog`：目录总线、状态存储、merge/diff、目录接缝。
 4. `@dsh/llm-source-pi-ai`：pi-ai 生成目录，零网络。
 5. `@dsh/llm-serving`：catalog → served → selectable 的纯投影。
-6. `@dsh/llm-pi-ai`：目录 + 路由意图 → 可执行模型描述。
-7. `@dsh/llm-ledger`：小时账目、日 rollup、GC、余额/套餐、dashboard。
-8. `@dsh/llm-balance`：五家上游余额适配器与两档刷新。
-9. `@dsh/llm-price-upstream`、`@dsh/llm-price-modelsdev`：价格来源。
-10. `@dsh/llm-accounting`：账户、价格册、FX、使用写入、余额刷新。
-11. `@dsh/llm-controller`、`@dsh/llm-accounting-controller`：读/写 facade。
-12. `@dsh/ui-settings-models`：`settings.section#models` 客户端区与视图模型；数据/写入经 `ModelsSectionSource`。
-13. `@dsh/ui-accounting`：用量与价格的纯视图模型。
+6. `@matter/llm-agent`：Agent 上游契约、`AgentAdapter`、注册预检与 `ctx.llmAgent` 额度旁路。
+7. `@dsh/llm-pi-ai`：目录 + 路由意图 → 可执行模型描述。
+8. `@dsh/llm-ledger`：小时账目、日 rollup、GC、余额/套餐、dashboard。
+9. `@dsh/llm-balance`：五家上游余额适配器与两档刷新。
+10. `@dsh/llm-price-upstream`、`@dsh/llm-price-modelsdev`：价格来源。
+11. `@dsh/llm-accounting`：账户、价格册、FX、使用写入、余额刷新。
+12. `@dsh/llm-controller`、`@dsh/llm-accounting-controller`：读/写 facade。
+13. `@dsh/ui-settings-models`：`settings.section#models` 客户端区与视图模型；数据/写入经 `ModelsSectionSource`。
+14. `@dsh/ui-accounting`：用量与价格的纯视图模型。
 
 每个包的配置、语义与限制见其 README。
 
 ## 3. 主循环
 
-**目录链**：`CatalogSource.snapshot()` → `LlmCatalogBus.sync()` → merge/diff → `CatalogStore` → `listModels()` / `directory()` → `llm-pi-ai.materializeRoute()`。
+**目录链**：`CatalogSource.snapshot()` → `LlmCatalogBus.sync()` → merge/diff → `CatalogStore` → `listModels()` / `directory()` → `llm-pi-ai.materializeRoute()`。Agent 路由由 `AgentCatalogSource` 提供 `registry` 目录源，适配器由 `@matter/llm-agent` 注册到 `ctx.llm`。
 
 **账目链**：`PriceSource.fetch()` → `LlmAccounting.refreshPrices()` → `PriceBook` → `LlmAccounting.getQuote()` → `recordUsage()` 固化 `cost/pricingRef` → `LedgerRepository` → `LlmController` → 视图模型。`LlmAccountingController.watchCatalogPrices()` 提供目录升级后重拉价格的接线点，当前 host 尚未接线。
 
@@ -45,7 +46,9 @@
 
 | 能力 | Service Definition | Provider | Consumer |
 |---|---|---|---|
-| 上游目录 | `CatalogSource` | `llm-source-pi-ai` 等 | `LlmCatalogBus` |
+| 上游目录 | `CatalogSource` | `llm-source-pi-ai`、`AgentCatalogSource` | `LlmCatalogBus` |
+| Agent 上游 | `AgentUpstream` | 厂商 adapter 包 | `AgentAdapter` / `AgentRegistry` |
+| Agent 额度 | `ctx.llmAgent.quota` | `@matter/llm-agent` | 设置面 |
 | 目录读取 | `LlmModelDirectory` | `LlmCatalogBus.directory()` | `llm-pi-ai` |
 | 价格来源 | `PriceSource` | `llm-price-upstream`、`llm-price-modelsdev` | `LlmAccounting` |
 | 目录存储 | `CatalogStore` | `MemoryCatalogStore` | `LlmCatalogBus` |
@@ -57,6 +60,7 @@
 
 - 新增上游目录：实现 `CatalogSource`，注册到 `LlmCatalogBus`。
 - 新增订阅型 provider：实现 `ProviderDescriptor`（route/source/account/balance/凭据策略）并加入 `providers.ts` registry，host 只遍历 registry。
+- 新增 Agent 上游：实现 `AgentUpstream` 并配置 `AgentRouteDescriptor`；流、失败、重试、档位、目录与账号池复用 `@matter/llm-agent`。
 - 新增价格源：实现 `PriceSource` 或 `UpstreamPriceAdapter`。
 - 新增余额来源：实现 `BalanceAdapter`，加入刷新计划。
 - 新增设置面：读 `LlmController`，写 `LlmAccountingController`，不要自己算价。

@@ -1,0 +1,96 @@
+/**
+ * Host service published as `ctx.llmAgent`.
+ *
+ * The service is the product-layer side channel for agent upstreams: route
+ * status, quota windows, accounts, and diagnostics. It deliberately does not
+ * expose credits or quota through `LlmModelInfo`.
+ *
+ * @module @matter/llm-agent/service
+ */
+
+import type { AgentAccount, AgentQuotaWindow, AgentUpstream } from "./contract.ts"
+import type { AgentDiagnostic } from "./diagnostics.ts"
+import type { AgentRegistry, AgentRouteDescriptor, AgentUpstreamStatus } from "./registry.ts"
+
+/** Construction options for the host service. */
+export interface LlmAgentServiceOptions {
+  /** Registry that owns adapter registration and diagnostics. */
+  readonly registry: AgentRegistry
+  /** Routes currently configured by the host. */
+  readonly routes: readonly AgentRouteDescriptor[]
+  /** Vendor upstreams keyed by `id`. */
+  readonly upstreams: readonly AgentUpstream[]
+}
+
+/** Read facade for agent upstream status and quota. */
+export class LlmAgentService {
+  private readonly registry: AgentRegistry
+  private readonly upstreams: Map<string, AgentUpstream>
+  private routes: Map<string, AgentRouteDescriptor>
+
+  /**
+   * @param options - registry, routes, and upstreams.
+   */
+  constructor(options: LlmAgentServiceOptions) {
+    this.registry = options.registry
+    this.upstreams = new Map(options.upstreams.map((upstream) => [upstream.id, upstream]))
+    this.routes = new Map(options.routes.map((route) => [route.provider, route]))
+  }
+
+  /** Current route statuses in configuration order. */
+  listUpstreams(): readonly AgentUpstreamStatus[] {
+    return this.registry.statuses()
+  }
+
+  /** Accounts the route can dispatch with. */
+  accounts(provider: string): readonly AgentAccount[] {
+    return this.upstreamFor(provider)?.pool.accounts() ?? []
+  }
+
+  /**
+   * Read quota windows for one route.
+   * @param provider - registered route id.
+   * @param signal - cancellation for the vendor request.
+   * @returns quota windows, or an empty list when the route or read is unavailable.
+   */
+  async quota(provider: string, signal?: AbortSignal): Promise<readonly AgentQuotaWindow[]> {
+    const upstream = this.upstreamFor(provider)
+    if (upstream === undefined) {
+      this.registry.report("warn", "quota-failed", `unknown agent route ${provider}`, provider)
+      return []
+    }
+    const account = upstream.pool.accounts()[0]
+    if (account === undefined) {
+      this.registry.report("warn", "quota-failed", `route ${provider} has no account`, provider)
+      return []
+    }
+    try {
+      return await upstream.quota(account, signal)
+    } catch (error) {
+      this.registry.report(
+        "warn",
+        "quota-failed",
+        error instanceof Error ? error.message : String(error),
+        provider,
+      )
+      return []
+    }
+  }
+
+  /** Replace the configured routes and re-run registration preflight. */
+  async reload(routes: readonly AgentRouteDescriptor[]): Promise<readonly AgentUpstreamStatus[]> {
+    const statuses = await this.registry.reload(routes)
+    this.routes = new Map(routes.map((route) => [route.provider, route]))
+    return statuses
+  }
+
+  /** Retained diagnostics for settings and support. */
+  diagnostics(): readonly AgentDiagnostic[] {
+    return this.registry.diagnostics()
+  }
+
+  private upstreamFor(provider: string): AgentUpstream | undefined {
+    const route = this.routes.get(provider)
+    return route === undefined ? undefined : this.upstreams.get(route.upstream)
+  }
+}

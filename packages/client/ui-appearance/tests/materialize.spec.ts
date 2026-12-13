@@ -43,9 +43,44 @@ describe("OpenCode token bridge", () => {
           expect(name).toMatch(/^--[a-z0-9-]+$/)
           expect(value.length).toBeLessThanOrEqual(240)
           expect(value).not.toMatch(/url\s*\(|var\s*\(|;|\}|\{|<|>/iu)
-          expect(value).toMatch(/^(?:#|rgb|hsl|oklab|oklch|color-mix\()/u)
+          expect(value).toMatch(/^(?:#|rgb|hsl|oklab|oklch|color-mix\(|transparent$)/u)
         }
       }
+    }
+  })
+
+  it("keeps the sidebar glass translucent instead of flattening it", () => {
+    const dune = themeFamily("opencode:dune")!
+    const tokens = materializeOpenCodeTheme(dune.source!)
+    for (const name of [
+      "--dsw-specific-sidebar-tint",
+      "--dsw-specific-sidebar-glass-fill",
+      "--dsw-specific-sidebar-glass-hover",
+      "--dsw-specific-sidebar-wash-top",
+      "--dsw-specific-sidebar-wash-bottom",
+    ]) {
+      expect(tokens[name]?.light, name).toContain("transparent")
+      expect(tokens[name]?.dark, name).toContain("transparent")
+    }
+  })
+
+  it("covers the sidebar glass and menu-icon tokens added by the shell", () => {
+    const dune = themeFamily("opencode:dune")!
+    const tokens = materializeOpenCodeTheme(dune.source!)
+    for (const name of [
+      "--dsw-alias-menu-icon",
+      "--dsw-alias-brand-primary-new-colorprimary-new-color",
+      "--dsw-specific-sidebar-tint",
+      "--dsw-specific-sidebar-glass-fill",
+      "--dsw-specific-sidebar-glass-hover",
+      "--dsw-specific-sidebar-glass-collapsed-fill",
+      "--dsw-specific-sidebar-glass-collapsed-hover",
+      "--dsw-specific-sidebar-wash-top",
+      "--dsw-specific-sidebar-wash-bottom",
+      "--dsw-specific-sidebar-wash-top-clear",
+      "--dsw-specific-sidebar-wash-bottom-clear",
+    ]) {
+      expect(tokens[name], name).toBeDefined()
     }
   })
 

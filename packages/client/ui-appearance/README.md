@@ -27,6 +27,8 @@ The theme bridge is one pure function, `materializeOpenCodeTheme`. It builds pai
 
 The Client stores only the family id and hands the paired values to `ctx.theme.overrideTokens("ui-appearance", tokens)`. The official runtime resolves `system` and folds the correct half of each pair. The Host uses the same materializer to emit `body` and `body[data-ds-dark-theme]` declarations in the index, so the first paint matches the selected theme when the Host entry is mounted.
 
+Sidebar glass tokens (`--dsw-specific-sidebar-glass-*`, `tint`, and `wash-*`) keep their alpha and let the component's backdrop filter continue to blur the surface; the theme changes the tint, not the transparency or blur.
+
 Vendored themes live in `themes/opencode/`. `scripts/generate-themes.mjs` regenerates `src/themes.generated.ts` and records a content hash per file. Do not edit the generated module by hand.
 
 ## Model Experience

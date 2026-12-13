@@ -4,7 +4,6 @@
     "@dsh/llm-catalog-kit": "internal",
     "@dsh/llm-pricing": "internal",
     "@dsh/llm-catalog": "internal",
-    "@dsh/llm-source-pi-ai": "internal",
     "@dsh/llm-serving": "internal",
     "@dsh/llm-pi-ai": "internal",
     "@dsh/llm-ledger": "internal",

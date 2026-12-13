@@ -18,7 +18,6 @@
   "devDependencies": {
     "@dsh/llm-catalog-kit": "workspace:*",
     "@dsh/llm-catalog": "workspace:*",
-    "@dsh/llm-source-pi-ai": "workspace:*",
     "@dsh/llm-price-upstream": "workspace:*",
     "@dsh/llm-pricing": "workspace:*",
     "@dsh/llm-ledger": "workspace:*",

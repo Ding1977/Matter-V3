@@ -291,12 +291,6 @@ importers:
 
   packages/llm/llm-serving: {}
 
-  packages/llm/llm-source-pi-ai:
-    dependencies:
-      '@dsh/llm-catalog-kit':
-        specifier: workspace:*
-        version: link:../llm-catalog-kit
-
   packages/test-support/llm-e2e:
     devDependencies:
       '@deepseek-ai/cordis':
@@ -329,9 +323,6 @@ importers:
       '@dsh/llm-pricing':
         specifier: workspace:*
         version: link:../../llm/llm-pricing
-      '@dsh/llm-source-pi-ai':
-        specifier: workspace:*
-        version: link:../../llm/llm-source-pi-ai
       '@dsh/ui-accounting':
         specifier: workspace:*
         version: link:../../client/ui-accounting

@@ -1,19 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import type { CatalogOverlayPatch } from "../packages/llm/llm-catalog/src/index.ts"
 import { LlmCatalogBus, MemoryCatalogStore } from "../packages/llm/llm-catalog/src/index.ts"
-import { createPiAiSource } from "../packages/llm/llm-source-pi-ai/src/index.ts"
-import { loadPiAiExecutionModule, type PiAiExecutionModel, type PiAiExecutionModule } from "../packages/llm/llm-pi-ai/src/index.ts"
+import { OPENCODE_DESCRIPTOR } from "../packages/api/llm-controller/src/opencode.ts"
 import { LedgerRepository } from "../packages/llm/llm-ledger/src/index.ts"
 import { LlmAccounting, MemoryAccountingStore, resolveOpenCodeKey } from "../packages/llm/llm-accounting/src/index.ts"
 import { fetchBalance, opencodeGoBalance } from "../packages/llm/llm-balance/src/index.ts"
 import { LlmController } from "../packages/api/llm-controller/src/index.ts"
 import { LlmAccountingController } from "../packages/api/llm-accounting-controller/src/index.ts"
-
-/** Real pi-ai providers module plus its catalog readers. */
-interface RealPiAiModule extends PiAiExecutionModule {
-  getBuiltinModels(provider: string): readonly PiAiExecutionModel[]
-  getBuiltinModelDataGeneratedAt?(): number | undefined
-}
 
 /** Read one JSON request body. */
 async function bodyOf(request: IncomingMessage): Promise<unknown> {
@@ -36,14 +29,10 @@ function send(response: ServerResponse, status: number, value: unknown): void {
 
 async function main(): Promise<void> {
   const apiKey = resolveOpenCodeKey()
-  const module = await loadPiAiExecutionModule() as RealPiAiModule
-  const source = createPiAiSource({
-    builtinProviders: () => module.builtinProviders(),
-    getBuiltinModels: (provider) => module.getBuiltinModels(provider),
-    generatedAt: () => {
-      const millis = module.getBuiltinModelDataGeneratedAt?.()
-      return millis === undefined ? undefined : new Date(millis).toISOString()
-    },
+  const books = new Map()
+  const source = OPENCODE_DESCRIPTOR.createSource({
+    resolveKey: async () => apiKey,
+    books,
   })
   const catalog = new LlmCatalogBus(new MemoryCatalogStore(), { now: () => new Date() })
   catalog.registerSource(source)

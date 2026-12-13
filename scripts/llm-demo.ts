@@ -1,6 +1,5 @@
-import { LlmEventBus } from "../packages/llm/llm-catalog-kit/src/index.ts"
+import { LlmEventBus, withFactsHash, type CatalogSource } from "../packages/llm/llm-catalog-kit/src/index.ts"
 import { LlmCatalogBus, MemoryCatalogStore } from "../packages/llm/llm-catalog/src/index.ts"
-import { createPiAiSource, type PiAiCatalogReader } from "../packages/llm/llm-source-pi-ai/src/index.ts"
 import { createUpstreamPriceSource, deepseekPricingAdapter } from "../packages/llm/llm-price-upstream/src/index.ts"
 import { LlmAccounting, MemoryAccountingStore } from "../packages/llm/llm-accounting/src/index.ts"
 import { LedgerRepository } from "../packages/llm/llm-ledger/src/index.ts"
@@ -10,26 +9,29 @@ import { usageOverviewView } from "../packages/client/ui-accounting/src/index.ts
 
 const now = new Date("2026-12-10T01:00:00+08:00")
 
-const reader: PiAiCatalogReader = {
-  builtinProviders: () => [{ id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com" }],
-  getBuiltinModels: () => [{
-    id: "deepseek-v4-pro",
-    name: "DeepSeek V4 Pro",
-    api: "openai-completions",
-    contextWindow: 1_000_000,
-    maxTokens: 384_000,
-    input: ["text"],
-    reasoning: true,
-    thinkingLevelMap: { low: "low", high: "high" },
-    cost: { input: 1.32, output: 3.96, cacheRead: 0.044, cacheWrite: 0 },
-  }],
-  generatedAt: () => "2026-12-03T12:16:54.054Z",
+const providerFacts = { provider: "deepseek", displayName: "DeepSeek", baseUrl: "https://api.deepseek.com" }
+const modelFacts = withFactsHash({
+  provider: "deepseek", id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", displayName: "DeepSeek V4 Pro",
+  type: "chat", api: "openai-completions", contextWindow: 1_000_000, maxTokens: 384_000,
+  inputModalities: ["text"], cost: { input: 1.32, output: 3.96, cacheRead: 0.044, cacheWrite: 0, currency: "USD" },
+  reasoning: { supported: true, efforts: [{ id: "low", name: "low" }, { id: "high", name: "high" }] },
+  source: "pi-ai",
+})
+const source: CatalogSource = {
+  id: "pi-ai",
+  supports: (provider) => provider === "deepseek",
+  listProviders: () => [providerFacts],
+  async snapshot(provider) {
+    return provider === "deepseek"
+      ? { ok: true, applicable: true, snapshot: { provider, source: "pi-ai", version: "demo", observedAt: now.toISOString(), providerFacts, models: [modelFacts] } }
+      : { ok: false, applicable: false, error: "not a fixture provider" }
+  },
 }
 
 async function main(): Promise<void> {
   const events = new LlmEventBus()
   const catalog = new LlmCatalogBus(new MemoryCatalogStore(), { now: () => now, events })
-  catalog.registerSource(createPiAiSource(reader))
+  catalog.registerSource(source)
   const sync = await catalog.sync("deepseek")
 
   const priceSource = createUpstreamPriceSource([deepseekPricingAdapter("https://example.test/deepseek")], {

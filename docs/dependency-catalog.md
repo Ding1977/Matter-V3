@@ -17,7 +17,6 @@
 | `@dsh/llm-price-upstream` | `@dsh/llm-pricing` (`workspace:*`) |
 | `@dsh/llm-pricing` | - |
 | `@dsh/llm-serving` | - |
-| `@dsh/llm-source-pi-ai` | `@dsh/llm-catalog-kit` (`workspace:*`) |
 | `@dsh/ui-accounting` | `@dsh/llm-controller` (`workspace:*`)<br>`@dsh/llm-ledger` (`workspace:*`) |
 | `@dsh/ui-settings-models` | `@dsh/llm-controller` (`workspace:*`)<br>`@dsh/llm-ledger` (`workspace:*`)<br>`@uiw/react-heat-map` (`^2.3.5`)<br>`react` (`^19.3.1`)<br>`recharts` (`^3.11.3`) |
 | `@matter/llm-agent` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-attachment` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-error` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-llm` (`0.3.0-rc.1`) |

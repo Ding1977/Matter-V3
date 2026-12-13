@@ -17,7 +17,6 @@ graph LR
   _dsh_llm_price_upstream["@dsh/llm-price-upstream"]
   _dsh_llm_pricing["@dsh/llm-pricing"]
   _dsh_llm_serving["@dsh/llm-serving"]
-  _dsh_llm_source_pi_ai["@dsh/llm-source-pi-ai"]
   _dsh_ui_accounting["@dsh/ui-accounting"]
   _dsh_ui_settings_models["@dsh/ui-settings-models"]
   _matter_llm_agent["@matter/llm-agent"]
@@ -59,5 +58,4 @@ graph LR
   _dsh_llm_pi_ai --> _dsh_llm_catalog_kit
   _dsh_llm_price_modelsdev --> _dsh_llm_pricing
   _dsh_llm_price_upstream --> _dsh_llm_pricing
-  _dsh_llm_source_pi_ai --> _dsh_llm_catalog_kit
 ```

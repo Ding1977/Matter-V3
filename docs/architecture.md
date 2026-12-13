@@ -36,7 +36,7 @@
 
 ## 3. 主循环
 
-**目录链**：`CatalogSource.snapshot()` → `LlmCatalogBus.sync()` → merge/diff → `CatalogStore` → `listModels()` / `directory()` → `llm-pi-ai.materializeRoute()`。Agent 路由由 `AgentCatalogSource` 提供 `registry` 目录源，适配器由 `@matter/llm-agent` 注册到 `ctx.llm`。
+**目录链**：`CatalogSource.snapshot()` → `LlmCatalogBus.sync()` → merge/diff → `CatalogStore` → `listModels()` / `directory()` → `llm-pi-ai.materializeRoute()`。Agent 路由由 `AgentCatalogSource` 提供 `registry` 目录源，适配器由 `@matter/llm-agent` 注册到 `ctx.llm`；未管理的官方路由由 `RuntimeCatalogSource` 提供 `live` 源。
 
 **账目链**：`PriceSource.fetch()` → `LlmAccounting.refreshPrices()` → `PriceBook` → `LlmAccounting.getQuote()` → `recordUsage()` 固化 `cost/pricingRef` → `LedgerRepository` → `LlmController` → 视图模型。`LlmAccountingController.watchCatalogPrices()` 提供目录升级后重拉价格的接线点，当前 host 尚未接线。
 
@@ -46,7 +46,7 @@
 
 | 能力 | Service Definition | Provider | Consumer |
 |---|---|---|---|
-| 上游目录 | `CatalogSource` | `llm-source-pi-ai`、`AgentCatalogSource` | `LlmCatalogBus` |
+| 上游目录 | `CatalogSource` | `llm-source-pi-ai`、`AgentCatalogSource`、`RuntimeCatalogSource` | `LlmCatalogBus` |
 | Agent 上游 | `AgentUpstream` | 厂商 adapter 包 | `AgentAdapter` / `AgentRegistry` |
 | Agent 额度 | `ctx.llmAgent.quota` | `@matter/llm-agent` | 设置面 |
 | 目录读取 | `LlmModelDirectory` | `LlmCatalogBus.directory()` | `llm-pi-ai` |

@@ -21,6 +21,7 @@ graph LR
   _dsh_ui_accounting["@dsh/ui-accounting"]
   _dsh_ui_settings_models["@dsh/ui-settings-models"]
   _matter_llm_agent["@matter/llm-agent"]
+  _matter_llm_agent_host["@matter/llm-agent-host"]
   _matter_llm_agent_qoder["@matter/llm-agent-qoder"]
   _matter_llm_agent_trae["@matter/llm-agent-trae"]
   _matter_llm_agent_workbuddy["@matter/llm-agent-workbuddy"]
@@ -46,6 +47,10 @@ graph LR
   _dsh_llm_accounting --> _dsh_llm_pricing
   _dsh_llm_accounting --> _dsh_llm_ledger
   _dsh_llm_accounting --> _dsh_llm_balance
+  _matter_llm_agent_host --> _matter_llm_agent
+  _matter_llm_agent_host --> _matter_llm_agent_qoder
+  _matter_llm_agent_host --> _matter_llm_agent_trae
+  _matter_llm_agent_host --> _matter_llm_agent_workbuddy
   _matter_llm_agent_qoder --> _matter_llm_agent
   _matter_llm_agent_trae --> _matter_llm_agent
   _matter_llm_agent_workbuddy --> _matter_llm_agent

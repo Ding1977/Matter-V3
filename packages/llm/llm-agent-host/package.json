@@ -1,0 +1,33 @@
+{
+  "name": "@matter/llm-agent-host",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Composes Qoder, Trae, and WorkBuddy upstreams into one ctx.llmAgent service.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/llm-agent": "workspace:*",
+    "@matter/llm-agent-qoder": "workspace:*",
+    "@matter/llm-agent-trae": "workspace:*",
+    "@matter/llm-agent-workbuddy": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@matter/llm-agent": "workspace:*",
+    "@matter/llm-agent-qoder": "workspace:*",
+    "@matter/llm-agent-trae": "workspace:*",
+    "@matter/llm-agent-workbuddy": "workspace:*"
+  }
+}

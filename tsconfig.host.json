@@ -16,9 +16,6 @@
       "@dsh/llm-serving": [
         "./packages/llm/llm-serving/src/index.ts"
       ],
-      "@dsh/llm-pi-ai": [
-        "./packages/llm/llm-pi-ai/src/index.ts"
-      ],
       "@dsh/llm-ledger": [
         "./packages/llm/llm-ledger/src/index.ts"
       ],
@@ -52,9 +49,6 @@
     },
     {
       "path": "./packages/llm/llm-serving"
-    },
-    {
-      "path": "./packages/llm/llm-pi-ai"
     },
     {
       "path": "./packages/llm/llm-ledger"

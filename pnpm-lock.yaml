@@ -133,16 +133,7 @@ importers:
         specifier: 0.3.0-rc.1
         version: 0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.1(@deepseek-ai/cordis@4.2.0))
 
-  packages/client/ui-accounting:
-    dependencies:
-      '@matter/llm-controller':
-        specifier: workspace:*
-        version: link:../../api/llm-controller
-      '@matter/llm-ledger':
-        specifier: workspace:*
-        version: link:../../llm/llm-ledger
-
-  packages/client/ui-settings-models:
+  packages/client/ui-llm:
     dependencies:
       '@matter/llm-controller':
         specifier: workspace:*
@@ -314,12 +305,9 @@ importers:
       '@matter/llm-pricing':
         specifier: workspace:*
         version: link:../../llm/llm-pricing
-      '@matter/ui-accounting':
+      '@matter/ui-llm':
         specifier: workspace:*
-        version: link:../../client/ui-accounting
-      '@matter/ui-settings-models':
-        specifier: workspace:*
-        version: link:../../client/ui-settings-models
+        version: link:../../client/ui-llm
 
 packages:
 

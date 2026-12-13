@@ -2,7 +2,7 @@
  * Pure view models for provider and model settings. The backend supplies all
  * amounts and states; this module formats them for display.
  *
- * @module @matter/ui-settings-models
+ * @module @matter/ui-llm
  */
 
 import type { ModelCard, ProviderCard } from "@matter/llm-controller"

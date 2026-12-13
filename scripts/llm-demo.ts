@@ -4,8 +4,7 @@ import { createUpstreamPriceSource, deepseekPricingAdapter } from "../packages/l
 import { LlmAccounting, MemoryAccountingStore } from "../packages/llm/llm-accounting/src/index.ts"
 import { LedgerRepository } from "../packages/llm/llm-ledger/src/index.ts"
 import { LlmController } from "../packages/api/llm-controller/src/index.ts"
-import { modelRowViews, providerCardView } from "../packages/client/ui-settings-models/src/index.ts"
-import { usageOverviewView } from "../packages/client/ui-accounting/src/index.ts"
+import { modelRowViews, providerCardView, usageOverviewView } from "../packages/client/ui-llm/src/index.ts"
 
 const now = new Date("2026-12-10T01:00:00+08:00")
 

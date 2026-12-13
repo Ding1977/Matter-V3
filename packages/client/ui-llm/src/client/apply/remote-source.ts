@@ -1,7 +1,7 @@
 /**
  * Client adapter over the generated `llmAdmin` Remote namespace.
  *
- * @module @matter/ui-settings-models/client/apply/remote-source
+ * @module @matter/ui-llm/client/apply/remote-source
  */
 
 import type {

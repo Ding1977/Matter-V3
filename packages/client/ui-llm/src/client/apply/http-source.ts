@@ -2,7 +2,7 @@
  * HTTP adapter for the client section. It lets the desktop shell load real
  * host data from a local admin endpoint without a generated remote namespace.
  *
- * @module @matter/ui-settings-models/client/apply/http-source
+ * @module @matter/ui-llm/client/apply/http-source
  */
 
 import type {

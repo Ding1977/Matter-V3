@@ -21,8 +21,7 @@ graph LR
   _matter_llm_price_upstream["@matter/llm-price-upstream"]
   _matter_llm_pricing["@matter/llm-pricing"]
   _matter_llm_serving["@matter/llm-serving"]
-  _matter_ui_accounting["@matter/ui-accounting"]
-  _matter_ui_settings_models["@matter/ui-settings-models"]
+  _matter_ui_llm["@matter/ui-llm"]
   _matter_llm_accounting_controller --> _matter_llm_pricing
   _matter_llm_accounting_controller --> _matter_llm_catalog
   _matter_llm_accounting_controller --> _matter_llm_accounting
@@ -37,10 +36,8 @@ graph LR
   _matter_llm_controller --> _matter_llm_ledger
   _matter_llm_controller --> _matter_llm_pricing
   _matter_llm_controller --> _matter_llm_catalog_kit
-  _matter_ui_accounting --> _matter_llm_controller
-  _matter_ui_accounting --> _matter_llm_ledger
-  _matter_ui_settings_models --> _matter_llm_controller
-  _matter_ui_settings_models --> _matter_llm_ledger
+  _matter_ui_llm --> _matter_llm_controller
+  _matter_ui_llm --> _matter_llm_ledger
   _matter_llm_accounting --> _matter_llm_catalog_kit
   _matter_llm_accounting --> _matter_llm_pricing
   _matter_llm_accounting --> _matter_llm_ledger

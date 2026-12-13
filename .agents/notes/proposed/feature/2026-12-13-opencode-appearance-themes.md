@@ -18,7 +18,7 @@ DSH 的颜色体系也与 OpenCode 不同。DSH 在静态色阶之上拥有 135 
 
 新增 `@dsh/ui-appearance`，一个包两个入口：
 
-- Host 入口负责 `matter-appearance` 设置 namespace、`theme` 字段和首屏注入；
+- Host 入口负责 `ui-appearance` 设置 namespace、`theme` 字段和首屏注入；
 - Client 入口负责主题目录、OpenCode→DSH 桥接、设置行和 `ctx.theme` 覆盖层；
 - 共享的 settings schema、catalog、materializer 放在 `src/`，Host 与 Client 共同引用，禁止各写一份。
 
@@ -30,7 +30,7 @@ DSH 的颜色体系也与 OpenCode 不同。DSH 在静态色阶之上拥有 135 
 
 ### D2 · 设置模型
 
-新增 `matter-appearance` 设置 namespace：
+新增 `ui-appearance` 设置 namespace：
 
 ```ts
 interface AppearanceSettings {
@@ -51,7 +51,7 @@ interface AppearanceSettings {
 应用规则：
 
 1. `theme === 'dsh'`：dispose 本地覆盖层，不产生任何 token 差异。
-2. 其他 theme：materialize 该 family 的 light/dark token 对，调用 `overrideTokens('matter-appearance', pairs)`；再次调用同一 source 会替换并重新堆叠。
+2. 其他 theme：materialize 该 family 的 light/dark token 对，调用 `overrideTokens('ui-appearance', pairs)`；再次调用同一 source 会替换并重新堆叠。
 3. 选择变化时只替换这一层；插件卸载时 dispose，恢复官方主题。
 4. 不调用 `ctx.theme.register`，不改 `ThemeSnapshot.themes`，不改 `setTheme` 语义。
 
@@ -136,12 +136,12 @@ materializeOpenCodeTheme(theme: OpenCodeThemeFile): ThemeTokenOverrides
 
 ### D6 · 首屏与持久化
 
-Host 入口从 `matter-appearance` 设置读取 `theme`，在 index 渲染时 materialize 选中主题，并注入 token 声明：
+Host 入口从 `ui-appearance` 设置读取 `theme`，在 index 渲染时 materialize 选中主题，并注入 token 声明：
 
 - 固定 `light` 或 `dark`：为该变体写入一个 `body { ... }` 块；
 - `system`：写入浅色块，再写入深色变体的 `@media (prefers-color-scheme: dark)` 块。
 
-注入必须排在官方 `ui-theme` 的 head 样式之后，确保本地主题 token 覆盖默认色阶。body bootstrap 写入 `data-matter-appearance-theme`；Client 入口读取该属性初始化 `theme`，并立即应用同一覆盖层，首屏与运行时一致。
+注入必须排在官方 `ui-theme` 的 head 样式之后，确保本地主题 token 覆盖默认色阶。body bootstrap 写入 `data-ui-appearance-theme`；Client 入口读取该属性初始化 `theme`，并立即应用同一覆盖层，首屏与运行时一致。
 
 Host 入口必须挂进 Matter V3 的 DSH host composition；如果某个 profile 没有挂载它，首屏只能显示官方 DSH 配色，等 Client 加载后再应用主题。这是 A2 的已知限制，验收时必须检查目标 profile 的 host composition，而不是假设注入一定存在。
 
@@ -158,16 +158,16 @@ Theme
 Choose a color theme; the DSH default palette stays unchanged    ● ● ●  Dune  v
 ```
 
-该行读取 `matter-appearance` store，写入 `theme`，不触碰官方 `ui-theme` 的 `preference`。点击后打开 `MenuSurface` 或 Matter V3 当前可用的等价内联菜单，包含搜索框和两个分组：DSH 与 OpenCode。每个选项显示三色 swatch（背景、前景、强调色）和主题名。选择立即生效，写入设置，并替换 `matter-appearance` 覆盖层。
+该行读取 `ui-appearance` store，写入 `theme`，不触碰官方 `ui-theme` 的 `preference`。点击后打开 `MenuSurface` 或 Matter V3 当前可用的等价内联菜单，包含搜索框和两个分组：DSH 与 OpenCode。每个选项显示三色 swatch（背景、前景、强调色）和主题名。选择立即生效，写入设置，并替换 `ui-appearance` 覆盖层。
 
 `system` 下的 swatch 使用当前解析出的方案；官方运行时负责实际明暗切换，本地层只提供成对的 light/dark token。选择器读取本地 `theme`，不读取 `active.colorScheme` 决定持久值。搜索无结果时显示简短空状态。视口宽度不超过 767 CSS px 时，该行把标题、描述和控件纵向堆叠，与现有字体行一致。
 
-独立外观设置分区、hover 预览和全局缩放不属于第一阶段。hover 预览后续可以用第二个覆盖 source（如 `matter-appearance-preview`）叠加同一套 materialize 结果，离开时 dispose，点击时写入设置；不能复用正式层 source，否则预览取消会清掉已选主题。
+独立外观设置分区、hover 预览和全局缩放不属于第一阶段。hover 预览后续可以用第二个覆盖 source（如 `ui-appearance-preview`）叠加同一套 materialize 结果，离开时 dispose，点击时写入设置；不能复用正式层 source，否则预览取消会清掉已选主题。
 
 ### D8 · 交付阶段
 
 1. **前置验证：** 在 Matter V3 当前 DSH 版本上确认 `ctx.theme.overrideTokens`、`webserver/index-inject` 和 `configForms` 的实际签名；确认 Host 入口能挂进目标 profile。
-2. **Host 设置与首屏：** `matter-appearance` schema、`theme` 字段、index 注入、缓存、未知回退。
+2. **Host 设置与首屏：** `ui-appearance` schema、`theme` 字段、index 注入、缓存、未知回退。
 3. **Client 目录与桥接：** 首批 8 套 OpenCode 主题（含 Dune）、同步脚本、materializer、对比度与覆盖测试、`dsh` 恒等。
 4. **设置行：** General 主题行、搜索、swatch、locale key、响应式、覆盖层应用与 dispose。
 5. **全量目录：** 扩到 47 套、搜索打磨、设计评审。

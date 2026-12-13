@@ -50,19 +50,19 @@ function stepName(step: number): string {
 function neutralStep(seeded: OpenCodePalette, scheme: ColorScheme, step: number): string {
   if (step === 0) return scheme === "light" ? seeded.neutral : seeded.ink
   if (step === 1000) return scheme === "light" ? seeded.ink : seeded.neutral
-  if (scheme === "light") return mix(seeded.neutral, seeded.ink, step / 10)
-  return mix(seeded.ink, seeded.neutral, step / 10)
+  if (scheme === "light") return mix(seeded.ink, seeded.neutral, step / 10)
+  return mix(seeded.ink, seeded.neutral, 100 - step / 10)
 }
 
 /** Colored scale step: seed at 500, tinted toward the background at low steps and the ink at high steps. */
 function colorStep(seed: string, seeded: OpenCodePalette, scheme: ColorScheme, step: number): string {
-  const percent = step <= 500 ? 100 - (500 - step) / 10 : (step - 500) / 10
+  const percent = step <= 500 ? 100 - (500 - step) / 10 : 100 - (step - 500) / 10
   return mix(seed, scheme === "light" ? (step <= 500 ? seeded.neutral : seeded.ink) : (step <= 500 ? seeded.ink : seeded.neutral), percent)
 }
 
 /** Dark overlay surface used by tooltip, toast, and hovercard in both schemes. */
 function darkSurface(seeded: OpenCodePalette, scheme: ColorScheme): string {
-  return scheme === "light" ? seeded.ink : mix(seeded.neutral, seeded.ink, 12)
+  return scheme === "light" ? seeded.ink : mix(seeded.ink, seeded.neutral, 12)
 }
 
 /** Safe explicit color: reject values that could escape the declaration. */
@@ -119,7 +119,7 @@ function materializeVariant(theme: OpenCodeThemeFile, scheme: ColorScheme): Reco
   put("--dsw-static-red-600-a08", alpha(seeded.error, 8))
 
   const surface = seeded.neutral
-  const raised = (offset: number): string => mix(surface, seeded.ink, offset)
+  const raised = (offset: number): string => mix(seeded.ink, surface, offset)
   const foreground = seeded.ink
   const primaryForeground = scheme === "light" ? "#ffffff" : mix(surface, "#000000", 62)
 
@@ -266,7 +266,7 @@ function materializeVariant(theme: OpenCodeThemeFile, scheme: ColorScheme): Reco
   put("--dsw-alias-toast-label", onDark)
   put("--dsw-alias-tooltip-bg", dark)
   put("--dsw-alias-tooltip-label", onDark)
-  put("--dsw-alias-tooltip-key-bg", mix(dark, "#ffffff", 18))
+  put("--dsw-alias-tooltip-key-bg", mix("#ffffff", dark, 18))
 
   put("--dsw-alias-illustration-background", raised(scheme === "light" ? 3 : 5))
   put("--dsw-alias-illustration-backing", raised(scheme === "light" ? 8 : 12))

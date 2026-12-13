@@ -5,7 +5,7 @@
  */
 
 /** Settings namespace persisted by the Host settings document. */
-export const APPEARANCE_SETTINGS_NAMESPACE = "matter-appearance"
+export const APPEARANCE_SETTINGS_NAMESPACE = "ui-appearance"
 
 /** Field carrying the selected theme family id. */
 export const APPEARANCE_THEME_FIELD = "theme"

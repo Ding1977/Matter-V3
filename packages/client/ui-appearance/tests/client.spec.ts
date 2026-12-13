@@ -78,7 +78,7 @@ describe("appearance client plugin", () => {
   it("applies the stored theme at startup", () => {
     const rig = createRig("opencode:dune")
     expect(rig.overrides).toHaveLength(1)
-    expect(rig.overrides[0]?.source).toBe("matter-appearance")
+    expect(rig.overrides[0]?.source).toBe("ui-appearance")
     expect(rig.overrides[0]?.tokens["--dsw-alias-bg-base"]).toEqual({ light: "#f6ebd2", dark: "#1b1811" })
   })
 
@@ -89,7 +89,7 @@ describe("appearance client plugin", () => {
     expect(rig.host.writes).toEqual([{ field: APPEARANCE_THEME_FIELD, value: "opencode:dune" }])
     expect(rig.overrides).toHaveLength(1)
     injected.setTheme("dsh")
-    expect(rig.disposed).toEqual(["matter-appearance"])
+    expect(rig.disposed).toEqual(["ui-appearance"])
     expect(rig.overrides).toHaveLength(1)
     expect(rig.host.writes.at(-1)).toEqual({ field: APPEARANCE_THEME_FIELD, value: "dsh" })
   })
@@ -103,7 +103,7 @@ describe("appearance client plugin", () => {
   })
 
   it("uses the appearance namespace and settings field", () => {
-    expect(APPEARANCE_SETTINGS_NAMESPACE).toBe("matter-appearance")
+    expect(APPEARANCE_SETTINGS_NAMESPACE).toBe("ui-appearance")
     expect(APPEARANCE_THEME_FIELD).toBe("theme")
   })
 })

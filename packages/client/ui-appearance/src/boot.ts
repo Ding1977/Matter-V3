@@ -50,7 +50,7 @@ export function bootAppearanceInjections(themeId: string): readonly AppearanceIn
   const style = Object.keys(tokens).length === 0
     ? ""
     : `html body{${declarations(tokens, "light")}}html body[data-ds-dark-theme]{${declarations(tokens, "dark")}}`
-  const script = `(() => { document.documentElement.dataset.matterAppearanceTheme = ${JSON.stringify(resolved)} })()`
+  const script = `(() => { document.documentElement.dataset.uiAppearanceTheme = ${JSON.stringify(resolved)} })()`
   const rows: AppearanceIndexInjection[] = [
     ...(style.length === 0 ? [] : [{ kind: "style" as const, text: style }]),
     { kind: "script" as const, placement: "body" as const, text: script },

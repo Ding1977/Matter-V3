@@ -2,7 +2,7 @@
 
 ## Summary
 
-Host-backed appearance themes for the Matter V3 client. The Host half registers the `matter-appearance` settings namespace and injects the selected theme into the index response before the app loads. The Client half registers a Theme row in the General settings group and applies the selected family through the official `ctx.theme.overrideTokens` layer.
+Host-backed appearance themes for the Matter V3 client. The Host half registers the `ui-appearance` settings namespace and injects the selected theme into the index response before the app loads. The Client half registers a Theme row in the General settings group and applies the selected family through the official `ctx.theme.overrideTokens` layer.
 
 The package ships the DSH default plus eight OpenCode themes: OpenCode, Dune, Nord, Catppuccin, Tokyo Night, Gruvbox, Solarized, and GitHub. The official `@deepseek-ai/dsh-client-ui-theme` package remains the owner of color tokens, `light / dark / system`, and the active theme snapshot. This package never defines a second `--dsw-*` layer.
 
@@ -10,7 +10,7 @@ The package ships the DSH default plus eight OpenCode themes: OpenCode, Dune, No
 
 The Host assembly must mount the package's Host entry so the index can carry the selected tokens. The Client assembly must inject `slots`, `locale`, `configForms`, and `theme`; without the official theme service the row still renders, but no token layer is applied.
 
-`matter-appearance.theme` stores a family id. `dsh` applies no overrides. An unknown id falls back to `dsh` at render and boot time.
+`ui-appearance.theme` stores a family id. `dsh` applies no overrides. An unknown id falls back to `dsh` at render and boot time.
 
 ```ts
 import { apply } from "@dsh/ui-appearance"
@@ -25,7 +25,7 @@ The theme bridge is one pure function, `materializeOpenCodeTheme`. It builds pai
 2. literal DSH aliases such as borders, menus, tooltips, syntax, JSON, and diffs;
 3. explicit OpenCode `overrides` for author-selected syntax and surface colors.
 
-The Client stores only the family id and hands the paired values to `ctx.theme.overrideTokens("matter-appearance", tokens)`. The official runtime resolves `system` and folds the correct half of each pair. The Host uses the same materializer to emit `body` and `body[data-ds-dark-theme]` declarations in the index, so the first paint matches the selected theme when the Host entry is mounted.
+The Client stores only the family id and hands the paired values to `ctx.theme.overrideTokens("ui-appearance", tokens)`. The official runtime resolves `system` and folds the correct half of each pair. The Host uses the same materializer to emit `body` and `body[data-ds-dark-theme]` declarations in the index, so the first paint matches the selected theme when the Host entry is mounted.
 
 Vendored themes live in `themes/opencode/`. `scripts/generate-themes.mjs` regenerates `src/themes.generated.ts` and records a content hash per file. Do not edit the generated module by hand.
 

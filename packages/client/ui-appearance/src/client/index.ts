@@ -118,7 +118,7 @@ function resolveFamily(id: string, families: readonly ThemeFamily[]): ThemeFamil
  * @param options - optional family catalog override for tests.
  */
 export function apply(ctx: AppearanceClientContext, options: { readonly families?: readonly ThemeFamily[] } = {}): void {
-  const families = options.families ?? THEME_FAMILIES
+  const families = Array.isArray(options.families) ? options.families : THEME_FAMILIES
   ctx.locale?.register?.(SETTINGS_NS, { zh, en })
   const t = ctx.locale?.bind(SETTINGS_NS) ?? createTranslator()
   const host = ctx.configForms?.get<AppearanceSettings>(APPEARANCE_SETTINGS_NAMESPACE) ?? memoryForm({ theme: DEFAULT_THEME_ID })
@@ -132,10 +132,10 @@ export function apply(ctx: AppearanceClientContext, options: { readonly families
     appliedTheme = family.id
     disposeLayer?.()
     disposeLayer = undefined
-    if (typeof document !== "undefined") document.documentElement.dataset.matterAppearanceTheme = family.id
+    if (typeof document !== "undefined") document.documentElement.dataset.uiAppearanceTheme = family.id
     if (family.id === DEFAULT_THEME_ID || ctx.theme === undefined) return
     const tokens = materializeThemeFamily(family)
-    if (Object.keys(tokens).length > 0) disposeLayer = ctx.theme.overrideTokens("matter-appearance", tokens)
+    if (Object.keys(tokens).length > 0) disposeLayer = ctx.theme.overrideTokens("ui-appearance", tokens)
   }
 
   const adopt = (): void => {

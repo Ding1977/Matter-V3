@@ -132,9 +132,8 @@ function toolDelta(
   }
   const existing = state.get(slot)
   const fn = Reflect.get(delta, "function_call")
-  const name = fn !== null && typeof fn === "object" && typeof Reflect.get(fn, "name") === "string"
-    ? Reflect.get(fn, "name")
-    : existing?.name
+  const rawName = fn !== null && typeof fn === "object" ? Reflect.get(fn, "name") : undefined
+  const name = typeof rawName === "string" && rawName !== "" ? rawName : existing?.name
   if (name === undefined || name === "") {
     throw new AgentFailureError({ code: "INVALID_RESPONSE", message: `Trae ${model} tool delta has no name` })
   }

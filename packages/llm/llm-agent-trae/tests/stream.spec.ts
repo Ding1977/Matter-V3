@@ -36,7 +36,7 @@ describe("Trae SSE", () => {
       frame("output", { reasoning_content: "think" }),
       frame("output", { response: "hello" }),
       frame("output", { tool_calls: [[{ index: 0, id: "call-1", function_call: { name: "lookup", arguments: "{\"q\":" } }]] }),
-      frame("output", { tool_calls: [[{ index: 0, function_call: { partial_arguments: "1}" } }]] }),
+      frame("output", { tool_calls: [[{ index: 0, id: "", function_call: { name: "", partial_arguments: "1}" } }]] }),
       frame("token_usage", { prompt_tokens: 10, completion_tokens: 2, cache_read_input_tokens: 4 }),
       frame("done", {}),
     ])

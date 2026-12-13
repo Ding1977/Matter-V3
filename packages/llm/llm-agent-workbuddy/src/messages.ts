@@ -2,7 +2,7 @@
  * DSH request to WorkBuddy wire messages.
  *
  * WorkBuddy accepts the OpenAI chat shape. The only compatibility action is
- * an opt-in rewrite of the outbound instruction copy; user and assistant text
+ * a scoped rewrite of the outbound instruction copy; user and assistant text
  * are never changed by it.
  *
  * @module @matter/llm-agent-workbuddy/messages
@@ -49,7 +49,7 @@ export interface WorkBuddyPayload {
 
 /** Options for one body build. */
 export interface WorkBuddyBodyOptions {
-  /** Rewrite the outbound system/developer copy for the channel check. */
+  /** Rewrite the outbound system/developer copy for the channel check; defaults to on. */
   readonly rewriteProductName?: boolean
 }
 
@@ -60,15 +60,16 @@ export function buildWorkBuddyBody(
   options: WorkBuddyBodyOptions = {},
 ): { readonly body: WorkBuddyPayload; readonly neutralized: number } {
   const messages: WorkBuddyMessage[] = []
+  const rewriteInstructions = options.rewriteProductName !== false
   let neutralized = 0
   if (request.system !== undefined && request.system !== "") {
-    const text = rewrite(request.system, options.rewriteProductName === true)
+    const text = rewrite(request.system, rewriteInstructions)
     messages.push({ role: "system", content: text.value })
     if (text.changed) neutralized += 1
   }
-  for (const message of translateMessages(request.messages, options.rewriteProductName === true)) {
+  for (const message of translateMessages(request.messages, rewriteInstructions)) {
     messages.push(message)
-    if (message.role === "system" && options.rewriteProductName === true) neutralized += 1
+    if (message.role === "system" && rewriteInstructions) neutralized += 1
   }
   const tools = request.tools === undefined ? undefined : toWorkBuddyTools(request.tools)
   const body: WorkBuddyPayload = {
@@ -87,7 +88,7 @@ export function buildWorkBuddyBody(
 /** Translate one DSH message list into WorkBuddy messages. */
 export function translateMessages(
   messages: AgentChatRequest["messages"],
-  rewriteInstructions = false,
+  rewriteInstructions = true,
 ): WorkBuddyMessage[] {
   const out: WorkBuddyMessage[] = []
   for (const message of messages) {
@@ -116,11 +117,13 @@ export function translateMessages(
       })
       continue
     }
-    const text = rewrite(textOf(message.content), rewriteInstructions)
-    if (text.value === "") continue
+    const isInstruction = message.role === "system" || message.role === "developer"
+    const text = textOf(message.content)
+    const content = isInstruction ? rewrite(text, rewriteInstructions).value : text
+    if (content === "") continue
     out.push({
-      role: message.role === "system" || message.role === "developer" ? "system" : "user",
-      content: text.value,
+      role: isInstruction ? "system" : "user",
+      content,
     })
   }
   return out

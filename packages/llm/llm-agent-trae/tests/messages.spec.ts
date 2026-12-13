@@ -42,10 +42,24 @@ describe("Trae messages", () => {
       function: "chat_v3",
       stream: true,
       config_name: "doubao-seed",
-      model: "doubao-seed",
+      config_source: 1,
+      access_type: 1,
+      metadata: {},
+      is_remote_req: false,
       reasoning_effort_level: "extra_high",
       tools: [{ type: "function", function: { name: "lookup", parameters: "{\"type\":\"object\",\"properties\":{}}" } }],
     })
+    expect(payload).not.toHaveProperty("model")
+    expect(payload).not.toHaveProperty("model_name")
+    expect(payload.session_id).toBe(payload.conversation_id)
+    expect(payload.session_id).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it("keeps the caller-supplied session id across retries", () => {
+    const first = buildTraePayload("doubao-seed", request([] as never), { sessionId: "session-1" })
+    const second = buildTraePayload("doubao-seed", request([] as never), { sessionId: "session-1" })
+    expect(first.session_id).toBe("session-1")
+    expect(second.conversation_id).toBe("session-1")
   })
 
   it("flags assistant tool calls without their contiguous results", () => {

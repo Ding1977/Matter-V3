@@ -9,6 +9,7 @@
  * @module @matter/llm-agent-trae/messages
  */
 
+import { randomUUID } from "node:crypto"
 import type { AgentChatRequest } from "@matter/llm-agent"
 import { traeWireEffort } from "./catalog.ts"
 
@@ -51,24 +52,45 @@ export interface TraePayload {
   readonly function: "chat_v3"
   readonly stream: true
   readonly config_name: string
-  readonly model: string
+  readonly config_source: 1
+  readonly session_id: string
+  readonly conversation_id: string
+  readonly access_type: 1
+  readonly metadata: Readonly<Record<string, unknown>>
+  readonly is_remote_req: false
   readonly messages: readonly TraeMessage[]
   readonly reasoning_effort_level?: string
   readonly tools?: readonly TraeTool[]
 }
 
+/** Optional identity carried by one request. */
+export interface TraePayloadOptions {
+  /** Session id shared by retries; a random one is used when omitted. */
+  readonly sessionId?: string
+}
+
 /** Build the Trae request body for one model and request. */
-export function buildTraePayload(model: string, request: AgentChatRequest): TraePayload {
+export function buildTraePayload(
+  model: string,
+  request: AgentChatRequest,
+  options: TraePayloadOptions = {},
+): TraePayload {
   const messages = translateMessages(request.messages)
   if (request.system !== undefined && request.system !== "") {
     messages.unshift({ role: "system", content: [{ type: "text", text: request.system }] })
   }
+  const sessionId = options.sessionId ?? randomUUID()
   const tools = request.tools === undefined ? undefined : toTraeTools(request.tools)
   return {
     function: "chat_v3",
     stream: true,
     config_name: model,
-    model,
+    config_source: 1,
+    session_id: sessionId,
+    conversation_id: sessionId,
+    access_type: 1,
+    metadata: {},
+    is_remote_req: false,
     messages,
     ...(request.reasoningEffort === undefined
       ? {}

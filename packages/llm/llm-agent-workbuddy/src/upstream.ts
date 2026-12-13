@@ -3,7 +3,8 @@
  *
  * This is a best-effort upstream: the App catalog and the OpenAI-compatible
  * chat endpoint are stable enough to implement, but the channel check may
- * change without notice. The compatibility rewrite is explicit, not silent.
+ * change without notice. The default instruction rewrite is the compatibility
+ * boundary; callers can turn it off when the upstream stops rejecting DSH.
  *
  * @module @matter/llm-agent-workbuddy/upstream
  */
@@ -47,7 +48,7 @@ export interface WorkBuddyOptions {
   readonly fetch?: typeof fetch
   /** Request timeout in milliseconds. */
   readonly timeoutMs?: number
-  /** Rewrite only the outbound instruction copy for the channel check. */
+  /** Rewrite only the outbound instruction copy for the channel check; defaults to on. */
   readonly rewriteProductName?: boolean
 }
 
@@ -123,7 +124,7 @@ export class WorkBuddyUpstream implements AgentUpstream {
     this.baseUrl = trimSlash(options.baseUrl ?? "https://copilot.tencent.com")
     this.fetchImpl = options.fetch ?? fetch
     this.timeoutMs = options.timeoutMs ?? 30_000
-    this.rewriteProductName = options.rewriteProductName === true
+    this.rewriteProductName = options.rewriteProductName !== false
   }
 
   /** Read the App catalog. */

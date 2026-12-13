@@ -41,12 +41,14 @@ describe("TraeUpstream", () => {
   it("lists the local catalog, streams, and reads quota", async () => {
     const { home, db } = fixture()
     let headers: Headers | undefined
+    let body: Record<string, unknown> | undefined
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
       if (url.includes("/pay/ide_user_ent_usage")) {
         return new Response(JSON.stringify({ usage_summary: { total_amount: 10, consumed_amount: 2 } }), { status: 200 })
       }
       headers = new Headers(init?.headers)
+      body = JSON.parse(String(init?.body)) as Record<string, unknown>
       return new Response([
         `event:output\ndata:${JSON.stringify({ response: "OK" })}`,
         "event:done\ndata:{}",
@@ -63,6 +65,16 @@ describe("TraeUpstream", () => {
       { kind: "end", reason: "stop" },
     ])
     expect(headers?.get("Authorization")).toMatch(/^Cloud-IDE-JWT /)
+    expect(body).toMatchObject({
+      function: "chat_v3",
+      config_name: "doubao-seed",
+      config_source: 1,
+      access_type: 1,
+      metadata: {},
+      is_remote_req: false,
+    })
+    expect(body).not.toHaveProperty("model_name")
+    expect(body?.session_id).toBe(body?.conversation_id)
     await expect(upstream.quota(account)).resolves.toHaveLength(1)
   })
 

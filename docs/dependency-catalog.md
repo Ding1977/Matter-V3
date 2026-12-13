@@ -23,3 +23,4 @@
 | `@matter/llm-agent` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-attachment` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-error` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-llm` (`0.3.0-rc.1`) |
 | `@matter/llm-agent-qoder` | `@matter/llm-agent` (`workspace:*`) |
 | `@matter/llm-agent-trae` | `@matter/llm-agent` (`workspace:*`) |
+| `@matter/llm-agent-workbuddy` | `@matter/llm-agent` (`workspace:*`) |

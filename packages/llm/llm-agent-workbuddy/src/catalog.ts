@@ -1,0 +1,172 @@
+/**
+ * WorkBuddy App catalog cache.
+ *
+ * The App writes versioned product-config snapshots; the chat list is the
+ * `models` array in the newest usable snapshot. Internal completion models
+ * and entries without a credit multiplier are excluded.
+ *
+ * @module @matter/llm-agent-workbuddy/catalog
+ */
+
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import type { AgentEffort, AgentModel, EffortMapping } from "@matter/llm-agent"
+
+/** One raw WorkBuddy catalog entry. */
+export interface WorkBuddyCatalogEntry {
+  /** Wire model id. */
+  readonly id?: unknown
+  /** Display name. */
+  readonly name?: unknown
+  /** Credit multiplier; empty means not a chat model. */
+  readonly credits?: unknown
+  /** Whether the model supports tool calls. */
+  readonly supportsToolCall?: unknown
+  /** Context budget declaration. */
+  readonly contextWindow?: unknown
+  /** Hard input limit. */
+  readonly maxInputTokens?: unknown
+  /** Output cap. */
+  readonly maxOutputTokens?: unknown
+  /** Reasoning levels. */
+  readonly reasoning?: unknown
+}
+
+/** Options for one catalog read. */
+export interface WorkBuddyCatalogOptions {
+  /** Cache directory; defaults to `~/.workbuddy/cache`. */
+  readonly cacheDir?: string
+  /** Explicit file, mainly for tests and offline fixtures. */
+  readonly cacheFile?: string
+  /** Maximum candidates to inspect; defaults to three. */
+  readonly maxCandidates?: number
+}
+
+/** Read the newest usable catalog from the WorkBuddy cache. */
+export function readWorkBuddyCatalog(options: WorkBuddyCatalogOptions = {}): readonly WorkBuddyCatalogEntry[] {
+  const candidates = options.cacheFile === undefined
+    ? candidatesOf(options.cacheDir ?? join(homedir(), ".workbuddy", "cache"), options.maxCandidates ?? 3)
+    : [options.cacheFile]
+  for (const path of candidates) {
+    const models = readCatalogFile(path)
+    if (models.length > 0) return models
+  }
+  return []
+}
+
+/** Normalize catalog entries into agent model facts. */
+export function workbuddyModels(entries: readonly WorkBuddyCatalogEntry[]): readonly AgentModel[] {
+  const labels = new Map<string, number>()
+  for (const entry of entries) {
+    const label = stringOf(entry.name) ?? stringOf(entry.id) ?? ""
+    labels.set(label, (labels.get(label) ?? 0) + 1)
+  }
+  const models: AgentModel[] = []
+  for (const entry of entries) {
+    const id = stringOf(entry.id)
+    if (id === undefined) continue
+    const series = stringOf(entry.name) ?? id
+    const name = (labels.get(series) ?? 0) > 1 ? id : series
+    models.push({
+      id,
+      name,
+      ...(effectiveContextOf(entry) === undefined ? {} : { contextWindow: effectiveContextOf(entry) }),
+      ...(positiveInteger(entry.maxOutputTokens) === undefined
+        ? {}
+        : { maxTokens: positiveInteger(entry.maxOutputTokens) }),
+      inputModalities: ["text"],
+      toolCall: true,
+      parallelToolCalls: true,
+      ...(reasoningOf(entry.reasoning) === undefined ? {} : { reasoning: reasoningOf(entry.reasoning) }),
+    })
+  }
+  return models
+}
+
+/** Whether one entry can serve an agent chat request. */
+export function isChatModel(entry: WorkBuddyCatalogEntry): boolean {
+  const id = stringOf(entry.id)
+  if (id === undefined) return false
+  if (/^(completion-|nes-|enhance-)/.test(id)) return false
+  if (entry.credits === null || entry.credits === undefined || entry.credits === "") return false
+  return entry.supportsToolCall === true
+}
+
+/** Effective context budget: defaultLength, else the smallest supported length, never above maxInputTokens. */
+export function effectiveContextOf(entry: WorkBuddyCatalogEntry): number | undefined {
+  const hard = positiveInteger(entry.maxInputTokens)
+  const declared = entry.contextWindow
+  let picked: number | undefined
+  if (declared !== null && typeof declared === "object") {
+    const fromDefault = positiveInteger(Reflect.get(declared, "defaultLength"))
+    if (fromDefault !== undefined) picked = fromDefault
+    else {
+      const lengths = Reflect.get(declared, "supportedLengths")
+      if (Array.isArray(lengths)) {
+        const values = lengths.map(positiveInteger).filter((value): value is number => value !== undefined)
+        if (values.length > 1) picked = Math.min(...values)
+      }
+    }
+  }
+  if (picked === undefined) return hard
+  return hard === undefined ? picked : Math.min(picked, hard)
+}
+
+function candidatesOf(dir: string, max: number): readonly string[] {
+  if (!existsSync(dir)) return []
+  try {
+    return readdirSync(dir)
+      .filter((name) => name.startsWith("acc-product-config-v3") && name.endsWith(".json"))
+      .map((name) => {
+        const path = join(dir, name)
+        return { path, mtime: statSync(path).mtimeMs }
+      })
+      .sort((left, right) => right.mtime - left.mtime)
+      .slice(0, max)
+      .map((entry) => entry.path)
+  } catch {
+    return []
+  }
+}
+
+function readCatalogFile(path: string): readonly WorkBuddyCatalogEntry[] {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
+    const models = parsed.models
+    if (!Array.isArray(models)) return []
+    return models.filter((entry): entry is WorkBuddyCatalogEntry => (
+      entry !== null && typeof entry === "object" && isChatModel(entry)
+    ))
+  } catch {
+    return []
+  }
+}
+
+function reasoningOf(raw: unknown): EffortMapping | undefined {
+  if (raw === null || typeof raw !== "object") return undefined
+  const list = Reflect.get(raw, "supportedEfforts")
+  if (!Array.isArray(list)) return undefined
+  const efforts: AgentEffort[] = []
+  for (const value of list) {
+    if (typeof value !== "string" || value.trim() === "") continue
+    efforts.push({ id: value, name: value, wire: value })
+  }
+  if (efforts.length === 0) return undefined
+  const defaultEffort = Reflect.get(raw, "defaultEffort")
+  return {
+    efforts,
+    ...(typeof defaultEffort === "string" && efforts.some((effort) => effort.id === defaultEffort)
+      ? { defaultEffort }
+      : {}),
+  }
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  const number = Number(value)
+  return Number.isInteger(number) && number > 0 ? number : undefined
+}
+
+function stringOf(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined
+}

@@ -1,17 +1,19 @@
 /**
- * MiniMax (CN) provider.
+ * MiniMax (CN) Token Plan provider.
  *
  * MiniMax exposes its chat models on an Anthropic-compatible endpoint and its
- * Token Plan quota as remaining percentages, so the managed route speaks
- * `anthropic-messages` at `api.minimaxi.com/anthropic`. The CN platform has no
- * capability listing, so the catalog is curated from the vendor's published
- * model table.
+ * token-plan quota as remaining percentages, so the managed route speaks
+ * `anthropic-messages` at `api.minimaxi.com/anthropic`.
+ *
+ * The plan's listing endpoint decides which models it serves, but it answers
+ * ids only. Every fact describing them comes from the installed pi-ai catalog,
+ * and a model the catalog does not describe is never served.
  *
  * @module @dsh/llm-controller/minimax
  */
 
 import { minimaxBalance } from "@dsh/llm-balance"
-import { curatedSource, type CuratedModel } from "./curated.ts"
+import { planSource, type PlanModel, type PlanReasoningLevel } from "./plan-source.ts"
 import type { OfficialRoute, ProviderCredentialContext, ProviderDescriptor } from "./provider-types.ts"
 
 /** Provider id managed for MiniMax. */
@@ -38,29 +40,67 @@ export const MINIMAX_AUTH_ENV = [MINIMAX_API_KEY_ENV, "MINIMAX_CN_API_KEY", "MIN
 /** Documentation URL reported with the provider facts. */
 export const MINIMAX_DOC_URL = "https://platform.minimaxi.com/docs/api-reference/models/anthropic/list-models"
 
-/** Reasoning levels the tunable-thinking models expose. */
-const MINIMAX_REASONING = [
-  { id: "off", wire: null },
+/** Token-plan model listing; membership only, and it answers ids. */
+export const MINIMAX_LISTING_URL = "https://api.minimaxi.com/v1/models"
+
+/**
+ * Levels the tunable-thinking models expose. The installed catalog maps `off`
+ * and `minimal` to `null`, so thinking cannot be turned off on this route.
+ */
+const MINIMAX_REASONING: readonly PlanReasoningLevel[] = [
   { id: "low", wire: "low" },
   { id: "medium", wire: "medium" },
   { id: "high", wire: "high" },
   { id: "xhigh", wire: "xhigh" },
   { id: "max", wire: "max" },
-] as const
+]
 
 /**
- * Chat models published for the CN endpoint, with the reference rates the
- * vendor quotes. Rates are reference prices: the Token Plan is billed as a
- * subscription.
+ * Levels for a model the catalog gives no thinking map: the ordinary ones,
+ * with `xhigh` and `max` left undeclared so the adapter refuses them.
+ *
+ * `off` carries no wire value, which is what makes "send no reasoning option"
+ * reachable. `minimal` is left out rather than pinned to `null`: a declared
+ * level must name the wire value dispatch sends, so only `off` may stay empty,
+ * and an omitted level is already unsupported.
  */
-export const MINIMAX_MODELS: readonly CuratedModel[] = [
+const MINIMAX_PLAIN_REASONING: readonly PlanReasoningLevel[] = [
+  { id: "off", wire: null },
+  { id: "low", wire: "low" },
+  { id: "medium", wire: "medium" },
+  { id: "high", wire: "high" },
+]
+
+/**
+ * Models the Token Plan serves, with the facts the installed pi-ai catalog
+ * records. Rates are reference prices in USD: the plan itself is billed as a
+ * subscription.
+ *
+ * The plan still lists the M2.7 pair, but they are retired models and are not
+ * served here. The M2.1 pair and M2 are both retired and delisted.
+ */
+export const MINIMAX_MODELS: readonly PlanModel[] = [
+  {
+    id: "DeepSeek-Flash",
+    name: "DeepSeek-Flash",
+    contextWindow: 1_000_000,
+    maxTokens: 384_000,
+    input: ["text", "image"],
+    cost: { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0, currency: "USD" },
+    reasoning: [
+      { id: "off", wire: null },
+      { id: "low", wire: "low" },
+      { id: "high", wire: "high" },
+      { id: "max", wire: "max" },
+    ],
+  },
   {
     id: "MiniMax-M4",
     name: "MiniMax-M4",
     contextWindow: 1_000_000,
     maxTokens: 262_144,
     input: ["text", "image"],
-    cost: { input: 0.7491, output: 2.9963, cacheRead: 0.0449, currency: "USD" },
+    cost: { input: 0.7491, output: 2.9963, cacheRead: 0.0449, cacheWrite: 0, currency: "USD" },
     reasoning: MINIMAX_REASONING,
   },
   {
@@ -69,7 +109,7 @@ export const MINIMAX_MODELS: readonly CuratedModel[] = [
     contextWindow: 1_000_000,
     maxTokens: 524_288,
     input: ["text", "image"],
-    cost: { input: 0.1494, output: 0.5976, cacheRead: 0.0149, currency: "USD" },
+    cost: { input: 0.1494, output: 0.5976, cacheRead: 0.0149, cacheWrite: 0, currency: "USD" },
     reasoning: MINIMAX_REASONING,
   },
   {
@@ -78,23 +118,8 @@ export const MINIMAX_MODELS: readonly CuratedModel[] = [
     contextWindow: 1_000_000,
     maxTokens: 524_288,
     input: ["text", "image"],
-    cost: { input: 0.3137, output: 1.2549, cacheRead: 0.0627, currency: "USD" },
-  },
-  {
-    id: "MiniMax-M2.7",
-    name: "MiniMax-M2.7",
-    contextWindow: 204_800,
-    maxTokens: 131_072,
-    input: ["text"],
-    cost: { input: 0.3137, output: 1.2549, cacheRead: 0.0627, cacheWrite: 0.3922, currency: "USD" },
-  },
-  {
-    id: "MiniMax-M2.7-highspeed",
-    name: "MiniMax-M2.7-highspeed",
-    contextWindow: 204_800,
-    maxTokens: 131_072,
-    input: ["text"],
-    cost: { input: 0.6275, output: 2.5098, cacheRead: 0.0627, cacheWrite: 0.3922, currency: "USD" },
+    cost: { input: 0.3137, output: 1.2549, cacheRead: 0.0627, cacheWrite: 0, currency: "USD" },
+    reasoning: MINIMAX_PLAIN_REASONING,
   },
 ]
 
@@ -143,15 +168,17 @@ export const MINIMAX_DESCRIPTOR: ProviderDescriptor = {
     enabled: true,
   },
   balance: () => minimaxBalance(),
-  createSource: ({ books }) => curatedSource({
+  createSource: ({ books, resolveKey }) => planSource({
     provider: MINIMAX_PROVIDER,
     displayName: MINIMAX_DISPLAY_NAME,
     baseURL: MINIMAX_BASE_URL,
     api: MINIMAX_API,
     authEnv: MINIMAX_AUTH_ENV,
     doc: MINIMAX_DOC_URL,
+    listingUrl: MINIMAX_LISTING_URL,
     models: MINIMAX_MODELS,
     books,
+    resolveKey,
   }),
   resolveKey: resolveMinimaxCredential,
 }

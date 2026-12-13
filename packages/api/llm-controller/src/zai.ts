@@ -1,17 +1,21 @@
 /**
  * Z.ai (智谱 GLM) Coding Plan provider.
  *
- * The CN coding endpoint has no public model listing, so the catalog is
- * curated from the vendor's published Coding Plan models. The route speaks
- * OpenAI Chat Completions at `open.bigmodel.cn/api/coding/paas/v4`, the quota
- * console reports 5-hour and weekly windows, and the credential is the coding
- * plan key.
+ * The route speaks OpenAI Chat Completions at
+ * `open.bigmodel.cn/api/coding/paas/v4`, the quota console reports 5-hour and
+ * weekly windows, and the credential is the coding plan key.
+ *
+ * The plan's own listing decides which models it serves and prunes one it has
+ * retired, but that listing is a coding-agent catalogue: alongside the three
+ * real models it repeats vendor aliases under their own slugs. So the served
+ * set is declared here, and every fact describing it comes from the installed
+ * pi-ai catalog.
  *
  * @module @dsh/llm-controller/zai
  */
 
 import { zaiBalance } from "@dsh/llm-balance"
-import { curatedSource, type CuratedModel } from "./curated.ts"
+import { planSource, type PlanModel, type PlanReasoningLevel } from "./plan-source.ts"
 import type { OfficialRoute, ProviderCredentialContext, ProviderDescriptor } from "./provider-types.ts"
 
 /** Provider id managed for Z.ai Coding Plan. */
@@ -35,27 +39,36 @@ export const ZAI_AUTH_ENV = [ZAI_API_KEY_ENV, "ZAI_API_KEY"] as const
 /** Documentation URL reported with the provider facts. */
 export const ZAI_DOC_URL = "https://docs.bigmodel.cn/cn/coding-plan/overview"
 
-/** Reasoning levels the CN Coding Plan models expose. */
-const ZAI_REASONING = [
-  { id: "off", wire: null },
+/** Coding-plan model listing; membership only, and it answers slugs. */
+export const ZAI_LISTING_URL = "https://open.bigmodel.cn/api/v1/models"
+
+/**
+ * Reasoning levels the Coding Plan models expose. The installed catalog maps
+ * `off`, `minimal`, `medium` and `xhigh` to `null`, so thinking cannot be
+ * disabled on this route and only these three levels are selectable.
+ */
+const ZAI_REASONING: readonly PlanReasoningLevel[] = [
   { id: "low", wire: "low" },
   { id: "high", wire: "high" },
   { id: "max", wire: "max" },
-] as const
+]
 
 /**
- * Coding Plan models published for the CN endpoint, with the reference rates
- * the vendor quotes. Rates are reference prices: the plan itself is billed as
- * a subscription.
+ * Coding Plan models this route serves, with the facts the installed pi-ai
+ * catalog records. Rates are reference prices in USD: the plan itself is billed
+ * as a subscription.
+ *
+ * `glm-5-turbo` is listed by the plan but is a vendor alias answered as
+ * `glm-5.3-flash`, so it is not served as its own model.
  */
-export const ZAI_MODELS: readonly CuratedModel[] = [
+export const ZAI_MODELS: readonly PlanModel[] = [
   {
     id: "glm-5.4",
     name: "GLM-5.4",
     contextWindow: 1_000_000,
     maxTokens: 131_072,
     input: ["text", "image"],
-    cost: { input: 1.4, output: 4.4, cacheRead: 0.26, currency: "USD" },
+    cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0, currency: "USD" },
     reasoning: ZAI_REASONING,
   },
   {
@@ -64,7 +77,7 @@ export const ZAI_MODELS: readonly CuratedModel[] = [
     contextWindow: 1_000_000,
     maxTokens: 131_072,
     input: ["text"],
-    cost: { input: 1.4, output: 4.4, cacheRead: 0.26, currency: "USD" },
+    cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0, currency: "USD" },
     reasoning: ZAI_REASONING,
   },
   {
@@ -73,7 +86,7 @@ export const ZAI_MODELS: readonly CuratedModel[] = [
     contextWindow: 1_000_000,
     maxTokens: 131_072,
     input: ["text", "image"],
-    cost: { input: 0.15, output: 0.5, cacheRead: 0.03, currency: "USD" },
+    cost: { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0, currency: "USD" },
     reasoning: ZAI_REASONING,
   },
 ]
@@ -123,15 +136,17 @@ export const ZAI_DESCRIPTOR: ProviderDescriptor = {
     enabled: true,
   },
   balance: () => zaiBalance(),
-  createSource: ({ books }) => curatedSource({
+  createSource: ({ books, resolveKey }) => planSource({
     provider: ZAI_PROVIDER,
     displayName: ZAI_DISPLAY_NAME,
     baseURL: ZAI_BASE_URL,
     api: ZAI_API,
     authEnv: ZAI_AUTH_ENV,
     doc: ZAI_DOC_URL,
+    listingUrl: ZAI_LISTING_URL,
     models: ZAI_MODELS,
     books,
+    resolveKey,
   }),
   resolveKey: resolveZaiCredential,
 }

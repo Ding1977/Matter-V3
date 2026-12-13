@@ -3,11 +3,18 @@ import {
   ZAI_API,
   ZAI_BASE_URL,
   ZAI_DESCRIPTOR,
+  ZAI_LISTING_URL,
   ZAI_PROVIDER,
   resolveZaiCredential,
 } from "../src/zai.ts"
 
+/** Answer the listing endpoint with the given ids under the vendor's spelling. */
+function listing(...ids: readonly string[]): void {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ models: ids.map((slug) => ({ slug })) }))))
+}
+
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
 
@@ -34,9 +41,10 @@ describe("Z.ai Coding Plan descriptor", () => {
     expect(ZAI_DESCRIPTOR.balance()).toMatchObject({ id: "zai-balance", provider: ZAI_PROVIDER })
   })
 
-  it("curates the Coding Plan models on the OpenAI-compatible route", async () => {
+  it("serves the Coding Plan models on the OpenAI-compatible route", async () => {
+    listing("glm-5.4", "glm-5.3", "glm-5.3-flash")
     const books = new Map()
-    const source = ZAI_DESCRIPTOR.createSource({ resolveKey: async () => undefined, books })
+    const source = ZAI_DESCRIPTOR.createSource({ resolveKey: async () => "key", books })
     expect(source.supports(ZAI_PROVIDER)).toBe(true)
     expect(source.supports("minimax")).toBe(false)
     const result = await source.snapshot(ZAI_PROVIDER)
@@ -53,9 +61,9 @@ describe("Z.ai Coding Plan descriptor", () => {
         api: ZAI_API,
         baseUrl: ZAI_BASE_URL,
         type: "chat",
-        source: "manual",
+        source: "live",
       })
-      expect(model.reasoning?.efforts.map((effort) => effort.id)).toEqual(["off", "low", "high", "max"])
+      expect(model.reasoning?.efforts.map((effort) => effort.id)).toEqual(["low", "high", "max"])
     }
     expect(result.snapshot.models.find((model) => model.id === "glm-5.4")).toMatchObject({
       inputModalities: ["text", "image"],
@@ -67,6 +75,51 @@ describe("Z.ai Coding Plan descriptor", () => {
       inputModalities: ["text"],
     })
     expect(books.size).toBe(3)
+  })
+
+  it("reads the listing the plan publishes", async () => {
+    listing("glm-5.4", "glm-5.3", "glm-5.3-flash")
+    const source = ZAI_DESCRIPTOR.createSource({ resolveKey: async () => "key", books: new Map() })
+    await source.snapshot(ZAI_PROVIDER)
+    expect(fetch).toHaveBeenCalledWith(ZAI_LISTING_URL, expect.objectContaining({
+      headers: { authorization: "Bearer key" },
+    }))
+  })
+
+  it("drops a model the plan no longer lists", async () => {
+    listing("glm-5.4", "glm-5.3")
+    const source = ZAI_DESCRIPTOR.createSource({ resolveKey: async () => "key", books: new Map() })
+    const result = await source.snapshot(ZAI_PROVIDER)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.snapshot.models.map((model) => model.id)).toEqual(["glm-5.3", "glm-5.4"])
+  })
+
+  it("keeps the declared models when the listing is unreadable", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 503 })))
+    const source = ZAI_DESCRIPTOR.createSource({ resolveKey: async () => "key", books: new Map() })
+    const result = await source.snapshot(ZAI_PROVIDER)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.snapshot.models).toHaveLength(3)
+  })
+
+  it("keeps the declared models when the listing names nothing", async () => {
+    listing()
+    const source = ZAI_DESCRIPTOR.createSource({ resolveKey: async () => "key", books: new Map() })
+    const result = await source.snapshot(ZAI_PROVIDER)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.snapshot.models).toHaveLength(3)
+  })
+
+  it("keeps the declared models when there is no credential to read the listing", async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal("fetch", fetchSpy)
+    const source = ZAI_DESCRIPTOR.createSource({ resolveKey: async () => undefined, books: new Map() })
+    const result = await source.snapshot(ZAI_PROVIDER)
+    expect(result.ok).toBe(true)
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 
   it("resolves the key through the seam before the environment", async () => {

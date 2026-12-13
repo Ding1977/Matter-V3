@@ -3,11 +3,18 @@ import {
   MINIMAX_API,
   MINIMAX_BASE_URL,
   MINIMAX_DESCRIPTOR,
+  MINIMAX_LISTING_URL,
   MINIMAX_PROVIDER,
   resolveMinimaxCredential,
 } from "../src/minimax.ts"
 
+/** Answer the listing endpoint with the given ids under the vendor's spelling. */
+function listing(...ids: readonly string[]): void {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: ids.map((id) => ({ id })) }))))
+}
+
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
 
@@ -34,17 +41,17 @@ describe("MiniMax descriptor", () => {
     expect(MINIMAX_DESCRIPTOR.balance()).toMatchObject({ id: "minimax-balance", provider: MINIMAX_PROVIDER })
   })
 
-  it("curates the CN models on the Anthropic-compatible route", async () => {
+  it("serves the Token Plan models on the Anthropic-compatible route", async () => {
+    listing("DeepSeek-Flash", "MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3")
     const books = new Map()
-    const source = MINIMAX_DESCRIPTOR.createSource({ resolveKey: async () => undefined, books })
+    const source = MINIMAX_DESCRIPTOR.createSource({ resolveKey: async () => "key", books })
     expect(source.supports(MINIMAX_PROVIDER)).toBe(true)
     expect(source.supports("zai")).toBe(false)
     const result = await source.snapshot(MINIMAX_PROVIDER)
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.snapshot.models.map((model) => model.id)).toEqual([
-      "MiniMax-M2.7",
-      "MiniMax-M2.7-highspeed",
+      "DeepSeek-Flash",
       "MiniMax-M3",
       "MiniMax-M3.1-Flash",
       "MiniMax-M4",
@@ -55,27 +62,60 @@ describe("MiniMax descriptor", () => {
         api: MINIMAX_API,
         baseUrl: MINIMAX_BASE_URL,
         type: "chat",
-        source: "manual",
+        source: "live",
       })
     }
-    const flagship = result.snapshot.models.find((model) => model.id === "MiniMax-M4")
-    expect(flagship).toMatchObject({
+    expect(result.snapshot.models.find((model) => model.id === "MiniMax-M4")).toMatchObject({
       inputModalities: ["text", "image"],
       contextWindow: 1_000_000,
       maxTokens: 262_144,
     })
-    expect(flagship?.reasoning?.efforts.map((effort) => effort.id)).toEqual([
-      "off",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max",
-    ])
-    // Models without a published level map keep the runtime default instead of
-    // declaring a level the settings profile cannot name.
-    expect(result.snapshot.models.find((model) => model.id === "MiniMax-M3")?.reasoning).toBeUndefined()
-    expect(books.size).toBe(5)
+    expect(result.snapshot.models.find((model) => model.id === "MiniMax-M4")?.reasoning?.efforts.map((effort) => effort.id))
+      .toEqual(["low", "medium", "high", "xhigh", "max"])
+    // A model the installed catalog gives no level map keeps the ordinary
+    // levels, because the adapter refuses `xhigh` and `max` without a map.
+    // `minimal` stays undeclared: a declared level must name its wire value,
+    // and only `off` may leave it empty.
+    expect(result.snapshot.models.find((model) => model.id === "MiniMax-M3")?.reasoning?.efforts.map((effort) => effort.id))
+      .toEqual(["off", "low", "medium", "high"])
+    expect(books.size).toBe(4)
+  })
+
+  it("reads the listing the plan publishes", async () => {
+    listing("MiniMax-M4")
+    const source = MINIMAX_DESCRIPTOR.createSource({ resolveKey: async () => "key", books: new Map() })
+    await source.snapshot(MINIMAX_PROVIDER)
+    expect(fetch).toHaveBeenCalledWith(MINIMAX_LISTING_URL, expect.objectContaining({
+      headers: { authorization: "Bearer key" },
+    }))
+  })
+
+  it("never serves a retired model the plan still lists", async () => {
+    listing("DeepSeek-Flash", "MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.1")
+    const source = MINIMAX_DESCRIPTOR.createSource({ resolveKey: async () => "key", books: new Map() })
+    const result = await source.snapshot(MINIMAX_PROVIDER)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.snapshot.models.map((model) => model.id)).not.toContain("MiniMax-M2.7")
+    expect(result.snapshot.models.map((model) => model.id)).not.toContain("MiniMax-M2.1")
+  })
+
+  it("drops a model the plan no longer lists", async () => {
+    listing("MiniMax-M4", "MiniMax-M3.1-Flash")
+    const source = MINIMAX_DESCRIPTOR.createSource({ resolveKey: async () => "key", books: new Map() })
+    const result = await source.snapshot(MINIMAX_PROVIDER)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.snapshot.models.map((model) => model.id)).toEqual(["MiniMax-M3.1-Flash", "MiniMax-M4"])
+  })
+
+  it("keeps the declared models when the listing is unreadable", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 503 })))
+    const source = MINIMAX_DESCRIPTOR.createSource({ resolveKey: async () => "key", books: new Map() })
+    const result = await source.snapshot(MINIMAX_PROVIDER)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.snapshot.models).toHaveLength(4)
   })
 
   it("resolves the token-plan key before the platform key", async () => {

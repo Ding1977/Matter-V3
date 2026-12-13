@@ -91,4 +91,26 @@ describe("host route projection", () => {
       rmSync(home, { recursive: true, force: true })
     }
   })
+
+  it("drops an empty wire value that is not off", async () => {
+    const home = mkdtempSync(join(tmpdir(), "dsh-host-"))
+    try {
+      const { ctx, settings, writes } = harness(home)
+      await writeOfficialModels(ctx, settings, "commandcode", [{
+        id: "m",
+        name: "Model M",
+        reasoningEfforts: { off: null, minimal: null, low: "low" },
+      }], { api: "openai-completions", baseURL: "https://api.commandcode.ai/provider/v1" }, false)
+      const patch = writes[0]?.patch as {
+        providers?: { commandcode?: { models?: readonly Record<string, unknown>[] } }
+      }
+      // Only `off` may leave the wire value empty; `minimal` would be a level
+      // the adapter cannot dispatch, so it stays undeclared.
+      expect(patch.providers?.commandcode?.models?.[0]).toMatchObject({
+        reasoningEfforts: { off: null, low: "low" },
+      })
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
 })

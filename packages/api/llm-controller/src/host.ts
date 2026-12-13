@@ -18,8 +18,8 @@ import {
 import { JsonLedgerRepository } from "@dsh/llm-ledger"
 import { LlmAccounting, MemoryAccountingStore } from "@dsh/llm-accounting"
 import { priceBookVersion, type PriceBook } from "@dsh/llm-pricing"
-import { fetchBalance } from "@dsh/llm-balance"
-import { JsonCatalogStore, LlmCatalogBus } from "@dsh/llm-catalog"
+import { fetchBalance, type BalanceFetchResult, type BalanceWindow } from "@dsh/llm-balance"
+import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, type AgentCatalogRead } from "@dsh/llm-catalog"
 import { LlmAccountingController } from "@dsh/llm-accounting-controller"
 import { PROVIDERS } from "./providers.ts"
 import type { StreamChunk } from "./usage.ts"
@@ -46,6 +46,42 @@ const PROVIDER_ROUTES = new Map(PROVIDERS.map((descriptor) => [descriptor.provid
 
 /** pi-ai reasoning dict: offered level → wire spelling; `off` may be valueless. */
 type ReasoningEfforts = Readonly<Record<string, string | null>>
+
+/** One quota window published by `ctx.llmAgent`. */
+export interface AgentQuotaWindowLike {
+  /** Window id. */
+  readonly id: string
+  /** Human-readable label. */
+  readonly label: string
+  /** Unit of `used` and `limit`. */
+  readonly unit: "requests" | "tokens" | "credits" | "percent"
+  /** Consumed amount. */
+  readonly used: number
+  /** Window capacity. */
+  readonly limit?: number
+  /** Reset instant. */
+  readonly resetsAt?: string
+}
+
+/** Agent route status exposed by `ctx.llmAgent`. */
+export interface AgentUpstreamStatusLike {
+  /** Registered route id. */
+  readonly provider: string
+  /** Credential preflight result. */
+  readonly credential: "ready" | "missing" | "invalid"
+  /** Catalog preflight result. */
+  readonly catalog: "ready" | "empty" | "failed"
+  /** Whether an adapter is registered. */
+  readonly registered: boolean
+}
+
+/** Agent service shape the host consumes. */
+export interface LlmAgentLike {
+  /** Current route statuses. */
+  listUpstreams(): readonly AgentUpstreamStatusLike[]
+  /** Quota windows for one route. */
+  quota(provider: string, signal?: AbortSignal): Promise<readonly AgentQuotaWindowLike[]>
+}
 
 /** Settings surface used to mirror availability into `llm-pi-ai`. */
 interface SettingsLike {
@@ -270,6 +306,56 @@ function reasoningEffortsOf(reasoning: CatalogReasoning | undefined): false | Re
   return efforts
 }
 
+/** Map one agent quota window to the ledger balance vocabulary. */
+function balanceWindowOf(window: AgentQuotaWindowLike): BalanceWindow {
+  const unit = window.unit === "credits"
+    ? "credit"
+    : window.unit === "tokens"
+      ? "token"
+      : window.unit === "requests"
+        ? "request"
+        : "percent"
+  return {
+    id: window.id,
+    label: window.label,
+    unit,
+    ...(window.limit === undefined ? {} : { quotaTotal: window.limit }),
+    quotaUsed: window.used,
+    ...(window.limit === undefined ? {} : { quotaRemaining: Math.max(0, window.limit - window.used) }),
+    ...(window.resetsAt === undefined ? {} : { resetAt: window.resetsAt }),
+  }
+}
+
+/** Build one successful balance result from agent quota windows. */
+export function agentBalanceFetch(
+  provider: string,
+  windows: readonly AgentQuotaWindowLike[],
+  fetchedAt = new Date().toISOString(),
+): BalanceFetchResult {
+  return { ok: true, provider, windows: windows.map(balanceWindowOf), fetchedAt }
+}
+
+/** Build one graded failure from an agent quota read. */
+export function agentBalanceFailure(provider: string, error: unknown): BalanceFetchResult {
+  const code = error !== null && typeof error === "object" ? Reflect.get(error, "failure") ?? Reflect.get(error, "code") : undefined
+  const failureCode = code !== null && typeof code === "object" ? Reflect.get(code, "code") : code
+  const errorKind: "auth" | "quota" | "upstream-changed" | "network" = typeof failureCode === "string"
+    ? failureCode === "AUTH" || failureCode === "MISSING_CREDENTIAL" || failureCode === "ACCOUNT_SIGN_IN_REQUIRED"
+      ? "auth"
+      : failureCode === "ACCOUNT_QUOTA" || failureCode === "QUOTA"
+        ? "quota"
+        : failureCode === "TRANSPORT" || failureCode === "TIMEOUT"
+          ? "network"
+          : "upstream-changed"
+    : "upstream-changed"
+  return {
+    ok: false,
+    provider,
+    errorKind,
+    message: error instanceof Error ? error.message : String(error),
+  }
+}
+
 /** Whether an empty enabled list means the user removed the route, not a failed sync. */
 function routeMayBeRemoved(controller: LlmController, provider: string): boolean {
   const view = controller.listProviders().find((row) => row.provider === provider)
@@ -434,6 +520,18 @@ export function apply(ctx: Context): void {
       catalog.registerSource(provider.source)
       catalog.manage(provider.provider)
     }
+    const agentService = ctx.get("llmAgent") as LlmAgentLike | undefined
+    const agentRoutes = (agentService?.listUpstreams() ?? [])
+      .filter((route) => route.registered && route.credential === "ready" && route.catalog === "ready")
+    const agentProviders = new Set(agentRoutes.map((route) => route.provider))
+    const llmRuntime = ctx.get("llm") as AgentCatalogRead | undefined
+    if (agentService !== undefined && llmRuntime !== undefined && agentRoutes.length > 0) {
+      catalog.registerSource(new AgentCatalogSource({
+        routes: agentRoutes.map((route) => ({ provider: route.provider })),
+        llm: llmRuntime,
+      }))
+      for (const route of agentRoutes) catalog.manage(route.provider)
+    }
     const ledger = new JsonLedgerRepository(join(home, "llm-ledger.json"))
     const accounting = new LlmAccounting(new MemoryAccountingStore(), ledger, { now: () => new Date() })
     accountingRef = accounting
@@ -468,6 +566,17 @@ export function apply(ctx: Context): void {
       mkdirSync(home, { recursive: true })
       writeFileSync(usagePath, `${JSON.stringify(usageHistory, null, 2)}\n`)
     }
+    const refreshAgentBalances = async (): Promise<void> => {
+      if (agentService === undefined || lifecycle.signal.aborted) return
+      for (const route of agentRoutes) {
+        try {
+          const windows = await agentService.quota(route.provider, requestSignal())
+          if (windows.length > 0) accounting.applyBalance(agentBalanceFetch(route.provider, windows))
+        } catch (error) {
+          accounting.applyBalance(agentBalanceFailure(route.provider, error))
+        }
+      }
+    }
     // Balances come from upstream and do not depend on the catalog, so refresh
     // them first on their own budget: a slow listing must not starve the rings.
     const balanceDeadline = Date.now() + 15_000
@@ -489,6 +598,7 @@ export function apply(ctx: Context): void {
         }
       }
     }
+    if (!lifecycle.signal.aborted) await refreshAgentBalances()
     if (!lifecycle.signal.aborted) recordUsage()
     // Two successful passes reconcile models the upstream listing dropped;
     // three attempts per pass absorb a transient network failure.
@@ -510,6 +620,7 @@ export function apply(ctx: Context): void {
       return { ok: false, ...(lastError === undefined ? {} : { error: lastError }) }
     }
     for (const provider of providers) await syncProvider(provider.provider, startupDeadline)
+    for (const route of agentRoutes) await syncProvider(route.provider, startupDeadline)
     for (const provider of providers) {
       for (const book of provider.books.values()) accounting.upsertBook(book)
       // A listing that carries reference rates but no price source still needs
@@ -551,6 +662,7 @@ export function apply(ctx: Context): void {
           signal: requestSignal(),
         })
       }
+      await refreshAgentBalances()
       if (!lifecycle.signal.aborted) recordUsage()
     }
     sampleUsage = async (): Promise<void> => {
@@ -576,6 +688,17 @@ export function apply(ctx: Context): void {
         }).points)
         rows[provider.provider] = { source: "ledger", days }
       }
+      for (const route of agentRoutes) {
+        rows[route.provider] = {
+          source: "ledger",
+          days: usageDaysFromPoints(controller.usageSeries({
+            provider: route.provider,
+            from: usageWindowStart(now),
+            to: now.toISOString().slice(0, 10),
+            bucket: "day",
+          }).points),
+        }
+      }
       return rows
     }
     // Recompute served/selectable from the persisted overlays after a sync.
@@ -591,6 +714,7 @@ export function apply(ctx: Context): void {
         for (const book of managed.books.values()) accounting.upsertBook(book)
       }
       write?.applyServing(provider)
+      if (agentProviders.has(provider)) await refreshAgentBalances()
       const route = PROVIDER_ROUTES.get(provider)
       const settings = ctx.get("settings") as SettingsLike | undefined
       if (settings === undefined || route === undefined) return

@@ -24,6 +24,7 @@ import {
 } from "@matter/llm-agent"
 import { homedir } from "node:os"
 import { fetchQoderCatalog } from "./catalog.ts"
+import { resolveQoderPat, type QoderPatResult } from "./pat.ts"
 import { QoderCredentialStore, type QoderCredential } from "./credential.ts"
 import { httpFailure } from "./errors.ts"
 import { signalWithTimeout } from "./http.ts"
@@ -51,6 +52,8 @@ export interface QoderOptions {
   readonly now?: () => number
   /** Request timeout in milliseconds. */
   readonly timeoutMs?: number
+  /** PAT or direct token; defaults to the Qoder CLI environment variables. */
+  readonly personalAccessToken?: string
 }
 
 /** Route descriptor for the default Qoder route. */
@@ -106,6 +109,8 @@ export class QoderUpstream implements AgentUpstream {
   private readonly fetchImpl: typeof fetch
   private readonly now: () => number
   private readonly timeoutMs: number
+  private readonly pat?: string
+  private patResult?: QoderPatResult
 
   /**
    * @param options - site, endpoints, fetch, clock, and timeout overrides.
@@ -121,11 +126,16 @@ export class QoderUpstream implements AgentUpstream {
     this.fetchImpl = options.fetch ?? fetch
     this.now = options.now ?? Date.now
     this.timeoutMs = options.timeoutMs ?? 30_000
+    const pat = options.personalAccessToken
+      ?? process.env.QODERCN_PERSONAL_ACCESS_TOKEN
+      ?? process.env.QODER_PERSONAL_ACCESS_TOKEN
+      ?? process.env.QODER_PAT
+    this.pat = pat === undefined || pat.trim() === "" ? undefined : pat.trim()
   }
 
   /** Observe the Qoder catalog for the one account. */
   async listModels(_account: AgentAccount, signal?: AbortSignal): Promise<readonly AgentModel[]> {
-    return fetchQoderCatalog(this.requireCredential(), {
+    return fetchQoderCatalog(await this.requireCredential(signal), {
       baseUrl: this.baseUrl,
       fetch: this.fetchImpl,
       ...(signal === undefined ? {} : { signal }),
@@ -140,7 +150,7 @@ export class QoderUpstream implements AgentUpstream {
     _account: AgentAccount,
     signal?: AbortSignal,
   ): AsyncIterable<AgentDelta> {
-    const credential = this.requireCredential()
+    const credential = await this.requireCredential(signal)
     const payload = buildQoderPayload(request.model, request, { now: this.now })
     if (payload.messages.length === 0) {
       throw new AgentFailureError({ code: "INVALID_REQUEST", message: "Qoder request has no messages" })
@@ -187,7 +197,7 @@ export class QoderUpstream implements AgentUpstream {
 
   /** Read quota windows through the OpenAPI Bearer endpoint. */
   async quota(_account: AgentAccount, signal?: AbortSignal): Promise<readonly AgentQuotaWindow[]> {
-    return fetchQoderQuota(this.requireCredential(), {
+    return fetchQoderQuota(await this.requireCredential(signal), {
       baseUrl: this.openApiBaseUrl,
       fetch: this.fetchImpl,
       ...(signal === undefined ? {} : { signal }),
@@ -195,15 +205,27 @@ export class QoderUpstream implements AgentUpstream {
     })
   }
 
-  private requireCredential(): QoderCredential {
-    const credential = this.store.load()
-    if (credential === undefined) {
+  private async requireCredential(signal?: AbortSignal): Promise<QoderCredential> {
+    const cli = this.store.load()
+    if (cli !== undefined) return cli
+    if (this.pat === undefined) {
       throw new AgentFailureError({
         code: "MISSING_CREDENTIAL",
-        message: "Qoder CLI login not found; run `qoderclicn login` first",
+        message: "Qoder CLI login not found; run `qoderclicn login` or set QODERCN_PERSONAL_ACCESS_TOKEN",
       })
     }
-    return credential
+    const now = this.now()
+    if (this.patResult !== undefined
+      && (this.patResult.expiresAt === undefined || this.patResult.expiresAt - 60_000 > now)) {
+      return this.patResult.credential
+    }
+    this.patResult = await resolveQoderPat(this.pat, {
+      baseUrl: this.openApiBaseUrl,
+      fetch: this.fetchImpl,
+      timeoutMs: this.timeoutMs,
+      ...(signal === undefined ? {} : { signal }),
+    })
+    return this.patResult.credential
   }
 }
 

@@ -8,7 +8,7 @@ Implements one Qoder subscription upstream for `@matter/llm-agent`: reads the lo
 
 `createQoderUpstream({ region: "cn" | "global" })` defaults to the domestic site (`~/.qoder-cn`, `gateway.qoder.com.cn`). `configDir`, `baseUrl`, `openApiBaseUrl`, `fetch`, `now`, and `timeoutMs` are injectable for tests. `QODER_ROUTE` is the matching `AgentRouteDescriptor` with provider id `qoder-agent`.
 
-Credentials come from `~/.qoder*/.auth/user`; the file is AES-128-CBC encrypted with the first 16 characters of the sibling `machine_id` as both key and IV. A PAT (`pt-`) is not accepted. Each call rereads the file, so signing in again does not require a restart. The host must also register `AgentCatalogSource` with this route for the shared catalog and selector; `smoke:qoder` reads the upstream directly.
+Credentials come from `~/.qoder*/.auth/user`; the file is AES-128-CBC encrypted with the first 16 characters of the sibling `machine_id` as both key and IV. When no CLI login exists, `QODERCN_PERSONAL_ACCESS_TOKEN`, `QODER_PERSONAL_ACCESS_TOKEN`, or `QODER_PAT` supplies a token: `pt-` is exchanged for a short-lived job token at `/api/v1/jobToken/exchange`, while `dt-` / `jt-` is used directly. Each call rereads the CLI file, so signing in again does not require a restart. The host must also register `AgentCatalogSource` with this route for the shared catalog and selector; `smoke:qoder` reads the upstream directly.
 
 ## Model Experience
 
@@ -27,7 +27,8 @@ None. Qoder cache traffic is reported through `prompt_tokens_details.cached_toke
 ## Known Limitations and Deferred Work
 
 - M1 is text-only: image and file blocks become visible placeholder text instead of Qoder multimodal parts.
-- The local machine must have a Qoder CLI login; CI uses encrypted credential and HTTP fixtures, not a live account.
+- The local machine must have a Qoder CLI login or a PAT in the environment; CI uses encrypted credential, PAT-exchange, and HTTP fixtures, not a live account.
+- COSY signing with an exchanged PAT has an empty user id until a live account confirms the gateway accepts it; an `AUTH` failure here means the PAT path is not usable for direct inference.
 - The system prompt is sent unchanged; Qoder's product-name fingerprint behavior and the D9 decision are not implemented here.
 - Quota uses the Qoder OpenAPI Bearer endpoint, not the COSY gateway; accounts without that endpoint return an empty window list.
 - Protocol constants (`cosy-version`, RSA key, custom alphabet) drift with the Qoder client and are verified only by fixture tests.

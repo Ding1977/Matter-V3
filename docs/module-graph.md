@@ -20,6 +20,7 @@ graph LR
   _dsh_llm_source_pi_ai["@dsh/llm-source-pi-ai"]
   _dsh_ui_accounting["@dsh/ui-accounting"]
   _dsh_ui_settings_models["@dsh/ui-settings-models"]
+  _matter_llm_agent["@matter/llm-agent"]
   _dsh_llm_accounting_controller --> _dsh_llm_pricing
   _dsh_llm_accounting_controller --> _dsh_llm_catalog
   _dsh_llm_accounting_controller --> _dsh_llm_accounting

@@ -17,6 +17,7 @@ graph LR
   _dsh_llm_pricing["@dsh/llm-pricing"]
   _dsh_llm_serving["@dsh/llm-serving"]
   _dsh_ui_accounting["@dsh/ui-accounting"]
+  _dsh_ui_appearance["@dsh/ui-appearance"]
   _dsh_ui_settings_models["@dsh/ui-settings-models"]
   _matter_llm_agent["@matter/llm-agent"]
   _matter_llm_agent_host["@matter/llm-agent-host"]

@@ -10,6 +10,7 @@ import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
 import type { LlmAccountingController } from "@matter/llm-accounting-controller"
 import type { LlmController } from "./controller.ts"
 import type { LlmDashboard, ModelCard, ProviderCard } from "./controller.ts"
+import type { TokenPressure } from "./token-meter.ts"
 
 /** JSON-safe usage point. */
 export interface AdminUsagePoint {
@@ -273,6 +274,7 @@ export class LlmAdminService extends TypertRemoteService {
     private readonly refreshCatalogImpl: (provider: string) => Promise<void>,
     private readonly usageHistoryImpl: () => readonly { readonly at: string; readonly used: number }[],
     private readonly usageImpl: () => Readonly<Record<string, AdminProviderUsage>>,
+    private readonly tokenPressureImpl: (sessionId: string) => TokenPressure | undefined,
   ) {
     super(ctx, "llmModelsAdmin")
   }
@@ -339,5 +341,12 @@ export class LlmAdminService extends TypertRemoteService {
   async refreshBalances(): Promise<void> {
     await this.ready
     await this.refreshBalancesImpl()
+  }
+
+  /** Read the official token meter's pressure for one resident session. */
+  @Remote("tokenPressure")
+  async tokenPressure(sessionId: string): Promise<TokenPressure | undefined> {
+    await this.ready
+    return this.tokenPressureImpl(sessionId)
   }
 }

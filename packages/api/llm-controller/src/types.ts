@@ -13,4 +13,5 @@ export type {
   LlmAdminSnapshot,
   ModelOverlayEdit,
 } from "./remote.ts"
+export type { TokenPressure } from "./token-meter.ts"
 export type { ProviderUsage, UsageDay } from "./provider-types.ts"

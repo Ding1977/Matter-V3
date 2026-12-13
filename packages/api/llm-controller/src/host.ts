@@ -34,6 +34,7 @@ import {
 import { parseUsageDays, tapStreamUsage, usageDaysFromPoints, usageWindowStart } from "./usage.ts"
 import { LlmController } from "./controller.ts"
 import { LlmAdminService } from "./remote.ts"
+import { tokenPressureOf, type TokenMeterAgents, type TokenMeterLike } from "./token-meter.ts"
 
 /** Plugin name. */
 export const name = "llm-controller"
@@ -789,6 +790,11 @@ export function apply(ctx: Context): void {
     (provider: string) => refreshCatalog(provider),
     () => usageHistory,
     () => usageByProvider(),
+    (sessionId: string) => {
+      const meter = ctx.get("tokenMeter") as TokenMeterLike | undefined
+      if (meter === undefined) return undefined
+      return tokenPressureOf(meter, ctx.get("agents") as TokenMeterAgents | undefined, sessionId)
+    },
   )
   ctx.effect(() => {
     const timer = setInterval(() => { void sampleUsage().catch(() => undefined) }, 15 * 60_000)

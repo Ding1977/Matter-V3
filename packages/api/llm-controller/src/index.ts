@@ -7,3 +7,4 @@
 export * from "./controller.ts"
 export * from "./remote.ts"
 export * from "./plugin.ts"
+export * from "./token-meter.ts"

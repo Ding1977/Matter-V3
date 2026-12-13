@@ -27,6 +27,24 @@ interface CacheEntry {
   readonly models: readonly AgentModel[]
 }
 
+/** Recognizable catalog refusal so callers can distinguish empty from invalid. */
+export class AgentCatalogError extends Error {
+  /** DSH failure code used when the refusal reaches the adapter boundary. */
+  readonly code = "INVALID_CATALOG"
+  /** Why the observation was refused. */
+  readonly kind: "empty" | "invalid"
+
+  /**
+   * @param kind - empty observation or invalid model facts.
+   * @param message - diagnostic summary.
+   */
+  constructor(kind: "empty" | "invalid", message: string) {
+    super(message)
+    this.name = "AgentCatalogError"
+    this.kind = kind
+  }
+}
+
 /** Per-upstream catalog cache with one entry per observed account. */
 export class AgentCatalogCache {
   private readonly upstream: AgentUpstream
@@ -57,8 +75,9 @@ export class AgentCatalogCache {
       return cached.models
     }
     const models = await this.upstream.listModels(account, signal)
+    if (models.length === 0) throw new AgentCatalogError("empty", "catalog is empty")
     const errors = validateAgentCatalog(this.upstream, models)
-    if (errors.length > 0) throw new Error(errors.join("; "))
+    if (errors.length > 0) throw new AgentCatalogError("invalid", errors.join("; "))
     this.entry = { accountId: account.id, at: now, models }
     return models
   }

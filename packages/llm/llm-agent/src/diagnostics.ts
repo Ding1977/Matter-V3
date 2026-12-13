@@ -14,13 +14,8 @@ export type AgentDiagnosticCode =
   | "catalog-empty"
   | "catalog-failed"
   | "duplicate-route"
-  | "invalid-failure-table"
-  | "invalid-retry-policy"
-  | "invalid-effort"
-  | "upstream-unavailable"
   | "quota-failed"
   | "registration-failed"
-  | "stream-failed"
 
 /** One visible diagnostic. */
 export interface AgentDiagnostic {

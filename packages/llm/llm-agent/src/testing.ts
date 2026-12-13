@@ -9,7 +9,12 @@
  */
 
 import assert from "node:assert/strict"
-import type { StreamChunk } from "@deepseek-ai/dsh-llm"
+import type {
+  AdapterRegistrationHandle,
+  LlmAdapter,
+  LlmProviderInfo,
+  StreamChunk,
+} from "@deepseek-ai/dsh-llm"
 import type {
   AgentAccount,
   AgentChatRequest,
@@ -34,6 +39,8 @@ export interface FakeAgentScript {
   readonly responder?: (request: AgentChatRequest, account: AgentAccount) => AsyncIterable<AgentDelta>
   /** Quota windows returned by `quota`. */
   readonly quota?: readonly AgentQuotaWindow[]
+  /** Error thrown by `quota`. */
+  readonly quotaError?: unknown
   /** Error thrown by `listModels`. */
   readonly catalogError?: unknown
   /** Error thrown by `stream` before any delta. */
@@ -131,7 +138,47 @@ export class FakeAgentUpstream implements AgentUpstream {
 
   /** Return the scripted quota windows. */
   async quota(_account: AgentAccount, _signal?: AbortSignal): Promise<readonly AgentQuotaWindow[]> {
+    if (this.script.quotaError !== undefined) throw this.script.quotaError
     return this.script.quota ?? DEFAULT_QUOTA
+  }
+}
+
+/** In-memory `LlmRuntime` substitute for registry tests. */
+export class FakeAgentRuntime {
+  private readonly adapters = new Map<string, LlmAdapter>()
+
+  /** Register one adapter batch, mimicking the runtime's all-or-nothing check. */
+  registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle {
+    for (const provider of providers) {
+      if (this.adapters.has(provider)) throw new Error(`duplicate route ${provider}`)
+    }
+    for (const provider of providers) this.adapters.set(provider, adapter)
+    const handle = (() => {
+      for (const provider of providers) {
+        if (this.adapters.get(provider) === adapter) this.adapters.delete(provider)
+      }
+    }) as AdapterRegistrationHandle
+    handle.replace = (next: string[]) => {
+      for (const provider of next) {
+        const owner = this.adapters.get(provider)
+        if (owner !== undefined && owner !== adapter) throw new Error(`duplicate route ${provider}`)
+      }
+      for (const [provider, owner] of this.adapters) {
+        if (owner === adapter && !next.includes(provider)) this.adapters.delete(provider)
+      }
+      for (const provider of next) this.adapters.set(provider, adapter)
+    }
+    return handle
+  }
+
+  /** Current provider metadata. */
+  listProviders(): LlmProviderInfo[] {
+    return [...this.adapters].map(([id, adapter]) => adapter.providerInfo(id))
+  }
+
+  /** Registered route ids. */
+  registered(): readonly string[] {
+    return [...this.adapters.keys()]
   }
 }
 

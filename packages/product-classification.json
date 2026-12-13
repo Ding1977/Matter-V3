@@ -1,5 +1,6 @@
 {
   "products": {
+    "@matter/llm-agent": "internal",
     "@dsh/llm-catalog-kit": "internal",
     "@dsh/llm-pricing": "internal",
     "@dsh/llm-catalog": "internal",

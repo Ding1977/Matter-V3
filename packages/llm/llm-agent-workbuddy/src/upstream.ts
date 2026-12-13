@@ -13,6 +13,7 @@ import {
   AgentFailureError,
   SingleAccountPool,
   type AgentAccount,
+  type AgentAccountPool,
   type AgentChatRequest,
   type AgentDelta,
   type AgentModel,
@@ -36,6 +37,8 @@ export interface WorkBuddyOptions {
   readonly apiKey?: string
   /** Lazy key resolver. */
   readonly resolveCredential?: () => Promise<string | undefined> | string | undefined
+  /** Account pool override; defaults to one account. */
+  readonly pool?: AgentAccountPool
   /** Environment override. */
   readonly env?: Readonly<Record<string, string | undefined>>
   /** Catalog cache directory or file. */
@@ -81,8 +84,8 @@ export class WorkBuddyUpstream implements AgentUpstream {
   readonly transport = "local-http" as const
   /** Engine-seam credential. */
   readonly credentials
-  /** Single-account pool. */
-  readonly pool = new SingleAccountPool({ account: { id: "workbuddy", label: "WorkBuddy" } })
+  /** Account pool; defaults to one account. */
+  readonly pool: AgentAccountPool
   /** Failure table. */
   readonly failures: FailureTable = {
     provider: "workbuddy",
@@ -125,6 +128,7 @@ export class WorkBuddyUpstream implements AgentUpstream {
     this.fetchImpl = options.fetch ?? fetch
     this.timeoutMs = options.timeoutMs ?? 30_000
     this.rewriteProductName = options.rewriteProductName !== false
+    this.pool = options.pool ?? new SingleAccountPool({ account: { id: "workbuddy", label: "WorkBuddy" } })
   }
 
   /** Read the App catalog. */

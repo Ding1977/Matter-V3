@@ -8,6 +8,8 @@ Owns the vendor-neutral contract for subscription agent upstreams: one `AgentUps
 
 `apply(ctx, options)` publishes `ctx.llmAgent` and registers each ready route with `ctx.llm.registerAdapter`. The host passes `mode: "shadow" | "live"`, `routes`, and `upstreams`; `shadow` observes credentials, catalogs, and quota but registers no adapter, while `live` preflights every route before registering it. A route failing credential or catalog preflight is reported through `ctx.llmAgent.diagnostics()` and left unregistered. `provider` is the stable route id, `upstream.id` names the vendor protocol, and `defaultModel` selects the catalog entry used when a caller omits one.
 
+`SingleAccountPool` is the default. `RotatingAccountPool` adds round-robin selection, quota-first ordering, cooldown after rate-limit/auth/quota failures, and session stickiness keyed by `request.sessionId`. `AgentAdapter` fails over to the next account only before the first emitted chunk; after partial output it returns the failure instead of duplicating content. Vendor constructors accept a `pool` option, but their credential stores still resolve one credential until per-account credentials land.
+
 ## Model Experience
 
 #### What the model sees
@@ -24,6 +26,6 @@ None. It preserves message order and cache fields; the vendor package decides wh
 
 ## Known Limitations and Deferred Work
 
-- M0 provides no vendor protocol, no remote settings surface, and no multi-account pool beyond a single-account implementation.
+- M0 provides no vendor protocol and no remote settings surface. The rotating pool is available, but vendor credential stores still resolve one credential; per-account credentials are deferred.
 - `AgentUpstream` carries quota windows as a side channel; it does not persist them or convert credits into token prices.
-- The conformance helpers cover adapter-level stream, failure, effort, and catalog behavior; vendor wire fixtures remain the vendor package's responsibility.
+- The conformance helpers cover adapter-level stream, failure, effort, catalog, and pool behavior; vendor wire fixtures remain the vendor package's responsibility.

@@ -6,7 +6,7 @@ Implements WorkBuddy as a `@matter/llm-agent` upstream: resolves the engine cred
 
 ## Configuration
 
-`createWorkBuddyUpstream({ apiKey, cacheDir })` defaults the key to `CODEBUDDY_API_KEY` / `WORKBUDDY_API_KEY` and the cache to `~/.workbuddy/cache`. `WORKBUDDY_ROUTE` is the matching `AgentRouteDescriptor` with provider id `workbuddy-agent`.
+`createWorkBuddyUpstream({ apiKey, cacheDir })` defaults the key to `CODEBUDDY_API_KEY` / `WORKBUDDY_API_KEY` and the cache to `~/.workbuddy/cache`. `WORKBUDDY_ROUTE` is the matching `AgentRouteDescriptor` with provider id `workbuddy-agent`. Pass `pool` to inject a custom `AgentAccountPool`; the default is one account.
 
 `rewriteProductName` is on by default. It rewrites only the outbound system/developer copy (`DeepSeek Harness` → `DSH`, `workspace root` → `working directory`); the session log and every other provider stay unchanged. Set `rewriteProductName: false` only if the upstream stops rejecting the DSH product name.
 

@@ -6,7 +6,7 @@ Implements one Qoder subscription upstream for `@matter/llm-agent`: reads the lo
 
 ## Configuration
 
-`createQoderUpstream({ region: "cn" | "global" })` defaults to the domestic site (`~/.qoder-cn`, `gateway.qoder.com.cn`). `configDir`, `baseUrl`, `openApiBaseUrl`, `fetch`, `now`, and `timeoutMs` are injectable for tests. `QODER_ROUTE` is the matching `AgentRouteDescriptor` with provider id `qoder-agent`.
+`createQoderUpstream({ region: "cn" | "global" })` defaults to the domestic site (`~/.qoder-cn`, `gateway.qoder.com.cn`). `configDir`, `baseUrl`, `openApiBaseUrl`, `fetch`, `now`, and `timeoutMs` are injectable for tests. `QODER_ROUTE` is the matching `AgentRouteDescriptor` with provider id `qoder-agent`. Pass `pool` to inject a custom `AgentAccountPool`; the default is one account.
 
 Credentials come from `~/.qoder*/.auth/user`; the file is AES-128-CBC encrypted with the first 16 characters of the sibling `machine_id` as both key and IV. When no CLI login exists, `QODERCN_PERSONAL_ACCESS_TOKEN`, `QODER_PERSONAL_ACCESS_TOKEN`, or `QODER_PAT` supplies a token: `pt-` is exchanged for a short-lived job token at `/api/v1/jobToken/exchange`, while `dt-` / `jt-` is used directly. Each call rereads the CLI file, so signing in again does not require a restart. The host must also register `AgentCatalogSource` with this route for the shared catalog and selector; `smoke:qoder` reads the upstream directly.
 

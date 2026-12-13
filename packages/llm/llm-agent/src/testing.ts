@@ -17,6 +17,7 @@ import type {
 } from "@deepseek-ai/dsh-llm"
 import type {
   AgentAccount,
+  AgentAccountPool,
   AgentChatRequest,
   AgentCredential,
   AgentDelta,
@@ -53,6 +54,8 @@ export interface FakeAgentScript {
   readonly efforts?: readonly AgentEffort[]
   /** Account id exposed by the single-account pool. */
   readonly accountId?: string
+  /** Account pool override; defaults to a single fake account. */
+  readonly pool?: AgentAccountPool
 }
 
 /** Scriptable upstream used by contract tests and vendor package tests. */
@@ -103,7 +106,7 @@ export class FakeAgentUpstream implements AgentUpstream {
   constructor(script: FakeAgentScript = {}) {
     this.script = script
     const accountId = script.accountId ?? "fake-account"
-    this.pool = new SingleAccountPool({ account: { id: accountId, label: "Fake" } })
+    this.pool = script.pool ?? new SingleAccountPool({ account: { id: accountId, label: "Fake" } })
     this.credentials = {
       kind: "env" as const,
       freshness: "per-call" as const,

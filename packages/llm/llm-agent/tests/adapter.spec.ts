@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import { ReasoningEffortId } from "@deepseek-ai/dsh-llm"
 import { AttachmentId } from "@deepseek-ai/dsh-attachment"
 import { AgentAdapter } from "../src/adapter.ts"
+import { AgentFailureError } from "../src/failure.ts"
+import { RotatingAccountPool } from "../src/pool.ts"
 import { collectChunks, createFakeAgentUpstream, finishOf } from "../src/testing.ts"
 import type { AgentDelta } from "../src/contract.ts"
 
@@ -59,6 +61,108 @@ describe("AgentAdapter", () => {
       block: { type: "tool-call", id: "call-1", name: "lookup", arguments: "{\"q\":\"x\"}" },
     })
     expect(finishOf(chunks).reason).toEqual({ kind: "tool-calls" })
+  })
+
+
+  it("fails over to the next account before the first delta", async () => {
+    const pool = new RotatingAccountPool({
+      accounts: [{ id: "a", label: "A" }, { id: "b", label: "B" }],
+      rateLimitCooldownMs: 1_000,
+    })
+    const upstream = createFakeAgentUpstream({
+      pool,
+      responder: async function* (_request, account) {
+        if (account.id === "a") throw new AgentFailureError({ code: "RATE_LIMIT", message: "slow" })
+        yield { kind: "text", index: 0, text: "from-b" }
+        yield { kind: "end", reason: "stop" }
+      },
+    })
+    const adapter = new AgentAdapter({ upstream, provider: "fake-agent" })
+    const chunks = await collectChunks(adapter.stream(request()))
+
+    expect(finishOf(chunks).reason).toEqual({ kind: "stop" })
+    expect(chunks.find((chunk) => chunk.type === "text-delta")).toMatchObject({ text: "from-b" })
+    expect(upstream.accounts.map((account) => account.id)).toEqual(["a", "b"])
+  })
+
+  it("fails over when the first account is out of quota", async () => {
+    const pool = new RotatingAccountPool({
+      accounts: [{ id: "a", label: "A" }, { id: "b", label: "B" }],
+    })
+    const upstream = createFakeAgentUpstream({
+      pool,
+      responder: async function* (_request, account) {
+        if (account.id === "a") {
+          throw new AgentFailureError({ code: "ACCOUNT_QUOTA", message: "quota", providerCode: "quota" })
+        }
+        yield { kind: "text", index: 0, text: "from-b" }
+        yield { kind: "end", reason: "stop" }
+      },
+    })
+    const adapter = new AgentAdapter({ upstream, provider: "fake-agent" })
+    const chunks = await collectChunks(adapter.stream(request()))
+
+    expect(finishOf(chunks).reason).toEqual({ kind: "stop" })
+    expect(upstream.accounts.map((account) => account.id)).toEqual(["a", "b"])
+  })
+
+  it("does not fail over after the first delta", async () => {
+    const pool = new RotatingAccountPool({
+      accounts: [{ id: "a", label: "A" }, { id: "b", label: "B" }],
+      rateLimitCooldownMs: 1_000,
+    })
+    const upstream = createFakeAgentUpstream({
+      pool,
+      responder: async function* (_request, account) {
+        yield { kind: "text", index: 0, text: `from-${account.id}` }
+        throw new AgentFailureError({ code: "RATE_LIMIT", message: "slow" })
+      },
+    })
+    const adapter = new AgentAdapter({ upstream, provider: "fake-agent" })
+    const chunks = await collectChunks(adapter.stream(request()))
+
+    expect(finishOf(chunks).reason).toMatchObject({ kind: "error", failure: { code: "RATE_LIMIT" } })
+    expect(upstream.accounts.map((account) => account.id)).toEqual(["a"])
+  })
+
+  it("fails with QUOTA when every account is exhausted", async () => {
+    const pool = new RotatingAccountPool({
+      accounts: [{ id: "a", label: "A" }, { id: "b", label: "B" }],
+      quota: async () => [{ id: "q", label: "Q", unit: "credits", used: 10, limit: 10 }],
+    })
+    const upstream = createFakeAgentUpstream({ pool })
+    const adapter = new AgentAdapter({ upstream, provider: "fake-agent" })
+    const chunks = await collectChunks(adapter.stream(request()))
+
+    expect(finishOf(chunks).reason).toMatchObject({ kind: "error", failure: { code: "QUOTA" } })
+    expect(upstream.accounts).toHaveLength(0)
+  })
+
+  it("fails over from a prepared call and keeps the session sticky", async () => {
+    const pool = new RotatingAccountPool({
+      accounts: [{ id: "a", label: "A" }, { id: "b", label: "B" }],
+      rateLimitCooldownMs: 1_000,
+    })
+    let failA = 1
+    const upstream = createFakeAgentUpstream({
+      pool,
+      responder: async function* (_request, account) {
+        if (account.id === "a" && failA > 0) {
+          failA -= 1
+          throw new AgentFailureError({ code: "RATE_LIMIT", message: "slow" })
+        }
+        yield { kind: "text", index: 0, text: `from-${account.id}` }
+        yield { kind: "end", reason: "stop" }
+      },
+    })
+    const adapter = new AgentAdapter({ upstream, provider: "fake-agent" })
+    const prepared = await adapter.prepareCall("fake-agent", "fake-large")
+    const first = await collectChunks(prepared.stream(request({ sessionId: "s-1" as never })))
+    const second = await collectChunks(adapter.stream(request({ sessionId: "s-1" as never })))
+
+    expect(finishOf(first).reason).toEqual({ kind: "stop" })
+    expect(finishOf(second).reason).toEqual({ kind: "stop" })
+    expect(upstream.accounts.map((account) => account.id)).toEqual(["a", "b", "b"])
   })
 
   it("maps an abort to an aborted finish without throwing", async () => {

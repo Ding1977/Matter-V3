@@ -46,6 +46,11 @@ interface ResolvedAgentModel {
   readonly info: LlmResolvedModelInfo
 }
 
+interface PreparedGeneration {
+  readonly accountId: string
+  readonly resolved: ResolvedAgentModel
+}
+
 /** One adapter per registered agent route. */
 export class AgentAdapter extends LlmAdapter {
   private readonly upstream: AgentUpstream
@@ -130,51 +135,71 @@ export class AgentAdapter extends LlmAdapter {
     const resolved = await this.resolveAgentModel(model, account, signal)
     return {
       model: resolved.info,
-      stream: (options: GenerateOptions) => this.preparedStream(options, account, resolved),
+      stream: (options: GenerateOptions) => this.preparedStream(options, { accountId: account.id, resolved }),
     }
   }
 
-  /** Stream one model call as DSH chunks. */
+  /** Stream one model call as DSH chunks, failing over before the first delta. */
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    const request = requestOf(options)
-    let account: AgentAccount | undefined
-    let finished = false
-    try {
-      account = await this.upstream.pool.acquire(request)
-      const resolved = await this.resolveAgentModel(options.model, account, options.signal)
-      for await (const chunk of this.streamWithAccount(options, account, resolved, request)) {
-        if (chunk.type === "finish") finished = true
-        yield chunk
-      }
-      this.upstream.pool.report(account, { ok: true })
-    } catch (error) {
-      if (account !== undefined) {
-        this.upstream.pool.report(account, { ok: false, failure: attemptFailure(error, options.signal) })
-      }
-      if (!finished) yield this.failureChunkFor(error, options.signal)
-    } finally {
-      if (account !== undefined) this.upstream.pool.release(account)
-    }
+    yield* this.run(options)
   }
 
   private async *preparedStream(
     options: GenerateOptions,
-    account: AgentAccount,
-    resolved: ResolvedAgentModel,
+    prepared: PreparedGeneration,
+  ): AsyncIterable<StreamChunk> {
+    yield* this.run(options, prepared)
+  }
+
+  private async *run(
+    options: GenerateOptions,
+    prepared?: PreparedGeneration,
   ): AsyncIterable<StreamChunk> {
     const request = requestOf(options)
-    let finished = false
-    try {
-      for await (const chunk of this.streamWithAccount(options, account, resolved, request)) {
-        if (chunk.type === "finish") finished = true
-        yield chunk
+    const tried = new Set<string>()
+    let lastError: unknown
+    while (true) {
+      let account: AgentAccount
+      try {
+        account = await this.upstream.pool.acquire(request)
+      } catch (error) {
+        yield this.failureChunkFor(acquireFailure(lastError, error), options.signal)
+        return
       }
-      this.upstream.pool.report(account, { ok: true })
-    } catch (error) {
-      this.upstream.pool.report(account, { ok: false, failure: attemptFailure(error, options.signal) })
-      if (!finished) yield this.failureChunkFor(error, options.signal)
-    } finally {
-      this.upstream.pool.release(account)
+      if (tried.has(account.id)) {
+        this.upstream.pool.release(account)
+        yield this.failureChunkFor(lastError ?? new AgentFailureError({
+          code: "NO_ADAPTER",
+          message: `agent upstream ${this.upstream.id} returned the same account twice`,
+        }), options.signal)
+        return
+      }
+      tried.add(account.id)
+      let emitted = false
+      let finished = false
+      try {
+        const resolved = prepared !== undefined && prepared.accountId === account.id
+          ? prepared.resolved
+          : await this.resolveAgentModel(options.model, account, options.signal)
+        for await (const chunk of this.streamWithAccount(options, account, resolved, request)) {
+          if (chunk.type === "finish") finished = true
+          emitted = true
+          yield chunk
+        }
+        this.upstream.pool.report(account, { ok: true })
+        return
+      } catch (error) {
+        const failure = attemptFailure(error, options.signal)
+        this.upstream.pool.report(account, { ok: false, failure })
+        lastError = error
+        if (finished) return
+        if (emitted || !shouldFailover(this.upstream, error, options.signal) || tried.size >= this.upstream.pool.size) {
+          yield this.failureChunkFor(error, options.signal)
+          return
+        }
+      } finally {
+        this.upstream.pool.release(account)
+      }
     }
   }
 
@@ -272,6 +297,33 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
 function attemptFailure(error: unknown, signal?: AbortSignal): AgentFailure {
   if (isAbort(error, signal)) return { code: "ABORTED", message: "agent stream aborted" }
   return normalizeAgentFailure(error)
+}
+
+function acquireFailure(lastError: unknown, error: unknown): unknown {
+  if (lastError === undefined) return error
+  const next = normalizeAgentFailure(error)
+  if (next.code === "QUOTA" || next.code === "AUTH" || next.code === "MISSING_CREDENTIAL") return error
+  return lastError
+}
+
+function shouldFailover(upstream: AgentUpstream, error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted === true || isAbort(error, signal)) return false
+  const classified = classifyAgentFailure(upstream.failures, error)
+  if (classified.disposition === "account") return true
+  const code = classified.failure.code
+  return code === "RATE_LIMIT"
+    || code === "QUOTA"
+    || code === "ACCOUNT_QUOTA"
+    || code === "AUTH"
+    || code === "ACCOUNT_TOKEN_INVALID"
+    || code === "ACCOUNT_SIGN_IN_REQUIRED"
+    || code === "MISSING_CREDENTIAL"
+    || code === "INVALID_CREDENTIAL"
+    || code === "TRANSPORT"
+    || code === "TIMEOUT"
+    || code === "STREAM_CLOSED"
+    || code === "EMPTY_RESPONSE"
+    || /^HTTP_5\d\d$/.test(code)
 }
 
 function requestOf(options: GenerateOptions): AgentChatRequest {

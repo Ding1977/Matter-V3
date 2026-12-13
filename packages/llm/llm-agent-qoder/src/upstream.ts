@@ -12,6 +12,7 @@ import {
   AgentFailureError,
   SingleAccountPool,
   type AgentAccount,
+  type AgentAccountPool,
   type AgentChatRequest,
   type AgentDelta,
   type AgentModel,
@@ -54,6 +55,8 @@ export interface QoderOptions {
   readonly timeoutMs?: number
   /** PAT or direct token; defaults to the Qoder CLI environment variables. */
   readonly personalAccessToken?: string
+  /** Account pool override; defaults to one account. */
+  readonly pool?: AgentAccountPool
 }
 
 /** Route descriptor for the default Qoder route. */
@@ -85,8 +88,8 @@ export class QoderUpstream implements AgentUpstream {
   readonly transport = "local-http" as const
   /** Local CLI login state. */
   readonly credentials
-  /** Single-account pool; M4 adds rotation. */
-  readonly pool = new SingleAccountPool({ account: { id: "qoder", label: "Qoder" } })
+  /** Account pool; defaults to one account. */
+  readonly pool: AgentAccountPool
   /** Failure table for Qoder HTTP and in-band errors. */
   readonly failures: FailureTable = {
     provider: "qoder",
@@ -131,6 +134,7 @@ export class QoderUpstream implements AgentUpstream {
       ?? process.env.QODER_PERSONAL_ACCESS_TOKEN
       ?? process.env.QODER_PAT
     this.pat = pat === undefined || pat.trim() === "" ? undefined : pat.trim()
+    this.pool = options.pool ?? new SingleAccountPool({ account: { id: "qoder", label: "Qoder" } })
   }
 
   /** Observe the Qoder catalog for the one account. */

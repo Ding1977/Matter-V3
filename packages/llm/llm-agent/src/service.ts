@@ -59,22 +59,29 @@ export class LlmAgentService {
       this.registry.report("warn", "quota-failed", `unknown agent route ${provider}`, provider)
       return []
     }
-    const account = upstream.pool.accounts()[0]
-    if (account === undefined) {
+    const accounts = upstream.pool.accounts()
+    if (accounts.length === 0) {
       this.registry.report("warn", "quota-failed", `route ${provider} has no account`, provider)
       return []
     }
-    try {
-      return await upstream.quota(account, signal)
-    } catch (error) {
+    const results = await Promise.allSettled(accounts.map((account) => upstream.quota(account, signal)))
+    const windows: AgentQuotaWindow[] = []
+    for (const [index, result] of results.entries()) {
+      const account = accounts[index]
+      if (result.status === "fulfilled") {
+        for (const window of result.value) {
+          windows.push(window.accountId === undefined ? { ...window, accountId: account.id } : window)
+        }
+        continue
+      }
       this.registry.report(
         "warn",
         "quota-failed",
-        error instanceof Error ? error.message : String(error),
+        `${account.id}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`,
         provider,
       )
-      return []
     }
+    return windows
   }
 
   /** Replace the configured routes and re-run registration preflight. */

@@ -6,7 +6,7 @@ Implements the Trae CN subscription upstream for `@matter/llm-agent`: reads the 
 
 ## Configuration
 
-`createTraeUpstream({ home, stateDbPath })` defaults to `~/.trae-cn` and `~/Library/Application Support/Trae CN/User/globalStorage/state.vscdb`. `TRAE_IDE_TOKEN` and `TRAE_HOME` override the bridge path. `TRAE_ROUTE` is the matching `AgentRouteDescriptor` with provider id `trae-agent`.
+`createTraeUpstream({ home, stateDbPath })` defaults to `~/.trae-cn` and `~/Library/Application Support/Trae CN/User/globalStorage/state.vscdb`. `TRAE_IDE_TOKEN` and `TRAE_HOME` override the bridge path. `TRAE_ROUTE` is the matching `AgentRouteDescriptor` with provider id `trae-agent`. Pass `pool` to inject a custom `AgentAccountPool`; the default is one account.
 
 The bridge file is `trae-ide-token.json`, written by the bundled Trae extension. A token whose JWT `exp` has passed is discarded, so the route is not registered with a dead token.
 

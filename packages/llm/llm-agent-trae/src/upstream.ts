@@ -14,6 +14,7 @@ import {
   AgentFailureError,
   SingleAccountPool,
   type AgentAccount,
+  type AgentAccountPool,
   type AgentChatRequest,
   type AgentDelta,
   type AgentModel,
@@ -48,6 +49,8 @@ export interface TraeOptions {
   readonly fetch?: typeof fetch
   /** Request timeout in milliseconds. */
   readonly timeoutMs?: number
+  /** Account pool override; defaults to one account. */
+  readonly pool?: AgentAccountPool
   /** Environment override. */
   readonly env?: Readonly<Record<string, string | undefined>>
 }
@@ -81,8 +84,8 @@ export class TraeUpstream implements AgentUpstream {
   readonly transport = "local-http" as const
   /** IDE bridge token. */
   readonly credentials
-  /** Single-account pool; M4 adds rotation. */
-  readonly pool = new SingleAccountPool({ account: { id: "trae", label: "Trae CN" } })
+  /** Account pool; defaults to one account. */
+  readonly pool: AgentAccountPool
   /** Failure table for HTTP and in-band errors. */
   readonly failures: FailureTable = {
     provider: "trae",
@@ -131,6 +134,7 @@ export class TraeUpstream implements AgentUpstream {
     this.quotaBaseUrl = trimSlash(options.quotaBaseUrl ?? "https://api.trae.cn")
     this.fetchImpl = options.fetch ?? fetch
     this.timeoutMs = options.timeoutMs ?? 30_000
+    this.pool = options.pool ?? new SingleAccountPool({ account: { id: "trae", label: "Trae CN" } })
   }
 
   /** Read the local system-model catalog. */

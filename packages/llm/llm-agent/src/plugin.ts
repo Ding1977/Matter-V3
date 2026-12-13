@@ -17,6 +17,9 @@ import { LlmAgentService } from "./service.ts"
 /** Plugin name. */
 export const name = "llm-agent"
 
+/** Services required before this plugin may use `ctx.llm`. */
+export const inject = ["llm"] as const
+
 /** Options accepted by the agent plugin. */
 export interface LlmAgentPluginOptions {
   /** LLM runtime; defaults to `ctx.llm`. */
@@ -37,8 +40,8 @@ export interface LlmAgentPluginOptions {
 export interface LlmAgentPluginContext {
   /** LLM runtime mounted by the host. */
   readonly llm?: AgentLlm
-  /** Register a disposer with the host fiber. */
-  effect?(disposer: () => void): void
+  /** Register an effect body that returns its disposer with the host fiber. */
+  effect?(effect: () => () => void): void
   /** Publish one service under a key. */
   provide?(key: "llmAgent", value: LlmAgentService): void
 }
@@ -47,12 +50,11 @@ export interface LlmAgentPluginContext {
  * Create the registry, publish the service, and await registration preflight.
  * @param ctx - host context.
  * @param options - routes, upstreams, mode, and clock.
- * @returns the published service.
  */
 export async function apply(
   ctx: LlmAgentPluginContext,
   options: LlmAgentPluginOptions,
-): Promise<LlmAgentService> {
+): Promise<void> {
   const llm = options.llm ?? ctx.llm
   if (llm === undefined) throw new Error("llm-agent plugin needs ctx.llm")
   const registry = new AgentRegistry({
@@ -68,8 +70,7 @@ export async function apply(
     routes: options.routes,
     upstreams: options.upstreams,
   })
-  ctx.effect?.(() => registry.dispose())
+  ctx.effect?.(() => () => registry.dispose())
   await registry.start()
   ctx.provide?.("llmAgent", service)
-  return service
 }

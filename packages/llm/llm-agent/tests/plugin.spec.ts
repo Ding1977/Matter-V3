@@ -17,13 +17,13 @@ describe("llm-agent plugin", () => {
     const provided = new Map<string, LlmAgentService>()
     const disposers: (() => void)[] = []
 
-    const service = await apply({
+    await apply({
       llm: runtime,
       provide: (key, value) => {
         provided.set(key, value)
       },
-      effect: (disposer) => {
-        disposers.push(disposer)
+      effect: (effect) => {
+        disposers.push(effect())
       },
     }, {
       routes: [ROUTE],
@@ -31,7 +31,8 @@ describe("llm-agent plugin", () => {
       mode: "live",
     })
 
-    expect(provided.get("llmAgent")).toBe(service)
+    const service = provided.get("llmAgent")
+    expect(service).toBeDefined()
     expect(runtime.registered()).toEqual(["fake-agent"])
     expect(disposers).toHaveLength(1)
 

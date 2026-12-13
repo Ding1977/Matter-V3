@@ -35,10 +35,10 @@ describe("Qoder host plugin", () => {
     const provided = new Map<string, LlmAgentService>()
     const disposers: (() => void)[] = []
 
-    const service = await apply({
+    await apply({
       llm: runtime,
       provide: (key, value) => provided.set(key, value),
-      effect: (disposer) => disposers.push(disposer),
+      effect: (effect) => disposers.push(effect()),
     }, {
       configDir: configDir(),
       fetch: fetchImpl,
@@ -46,16 +46,21 @@ describe("Qoder host plugin", () => {
       openApiBaseUrl: "https://openapi.test",
     })
 
-    expect(provided.get("llmAgent")).toBe(service)
+    const service = provided.get("llmAgent")
+    expect(service).toBeDefined()
     expect(runtime.registered()).toEqual(["qoder-agent"])
-    expect(service.listUpstreams()[0]).toMatchObject({ provider: "qoder-agent", registered: true })
+    expect(service?.listUpstreams()[0]).toMatchObject({ provider: "qoder-agent", registered: true })
     disposers[0]()
     expect(runtime.registered()).toEqual([])
   })
 
   it("observes without registering in shadow mode", async () => {
     const runtime = new FakeAgentRuntime()
-    const service = await apply({ llm: runtime }, {
+    const provided = new Map<string, LlmAgentService>()
+    await apply({
+      llm: runtime,
+      provide: (key, value) => provided.set(key, value),
+    }, {
       configDir: configDir(),
       fetch: fetchImpl,
       baseUrl: "https://gateway.test",
@@ -63,6 +68,6 @@ describe("Qoder host plugin", () => {
     })
 
     expect(runtime.registered()).toEqual([])
-    expect(service.listUpstreams()[0]).toMatchObject({ registered: false, credential: "ready", catalog: "ready" })
+    expect(provided.get("llmAgent")?.listUpstreams()[0]).toMatchObject({ registered: false, credential: "ready", catalog: "ready" })
   })
 })

@@ -83,6 +83,16 @@ export interface LlmAgentLike {
   quota(provider: string, signal?: AbortSignal): Promise<readonly AgentQuotaWindowLike[]>
 }
 
+/** Wait briefly for an optional `llmAgent` service published by an async plugin. */
+async function waitForAgentService(ctx: Context): Promise<LlmAgentLike | undefined> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const service = ctx.get("llmAgent") as LlmAgentLike | undefined
+    if (service !== undefined) return service
+    await new Promise<void>((resolve) => setTimeout(resolve, 100))
+  }
+  return undefined
+}
+
 /** Settings surface used to mirror availability into `llm-pi-ai`. */
 interface SettingsLike {
   describe(options?: { readonly redactSecrets?: boolean }): readonly SettingsDescriptorLike[]
@@ -520,7 +530,7 @@ export function apply(ctx: Context): void {
       catalog.registerSource(provider.source)
       catalog.manage(provider.provider)
     }
-    const agentService = ctx.get("llmAgent") as LlmAgentLike | undefined
+    const agentService = await waitForAgentService(ctx)
     const agentRoutes = (agentService?.listUpstreams() ?? [])
       .filter((route) => route.registered && route.credential === "ready" && route.catalog === "ready")
     const agentProviders = new Set(agentRoutes.map((route) => route.provider))

@@ -14,7 +14,7 @@ The bridge file is `trae-ide-token.json`, written by the bundled Trae extension.
 
 #### What the model sees
 
-The caller's system/developer text, user text, assistant text and tool calls, tool results, tool schemas, and the selected reasoning level. Trae-specific headers and `reasoning_effort_level` are added on the outbound copy only.
+The caller's system/developer text, user text, assistant text and tool calls, tool results, tool schemas, and the selected reasoning level. Trae-specific headers, request identity (`session_id` / `conversation_id`), and `reasoning_effort_level` are added on the outbound copy only.
 
 #### Token effect
 
@@ -30,3 +30,4 @@ None. Cache traffic is reported through the upstream `token_usage` event; reques
 - Token refresh is not implemented; an expired bridge token is discarded and the user must refresh it through Trae.
 - The model catalog reads the local SQLite database read-only; if Trae changes the key or group name, the catalog is empty and the route is not registered.
 - Trae accepts the reasoning field but its effect on reasoning volume is not verified here.
+- The request must omit `model_name`; the upstream returns `4023 model unknown` when it is present, so `config_name` is the only model selector.

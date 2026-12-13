@@ -126,7 +126,7 @@ M0 的契约里就带 `pool`（单账号 = 池大小 1），实现放 M4，避�
 
 | # | 事项 | 建议 | 代价 |
 |---|---|---|---|
-| 1 | 归因头与指纹中和 | 先实测三家网关认不认非伪装 UA，再决定是否在接入层保留中和 | 保留中和有合规与供应链风险；不保留可能直接被上游拦截 |
+| 1 | 归因头与指纹中和 | WorkBuddy 默认中和 system/developer 副本；Qoder/Trae 保持原始 UA 与系统文本 | WorkBuddy 的中和有合规与供应链风险；关闭后完整 DSH 系统提示词会触发 `11128` |
 | 2 | 账号池节奏 | M1 单账号先通，池放 M4 | M1 要池会拖慢协议验证；但契约里先带 `pool` |
 | 3 | 积分记账 | M1 只画积分窗口，不扩持久化 | 一开始扩持久化要改 usage 行与持久化格式，需升级指南 |
 | 4 | M1 先接哪家 | Qoder | 本机已装、凭据是本地文件、forge 有可移植实现；协议最重但最能验证私有协议这一面 |
@@ -180,11 +180,13 @@ M0 的契约里就带 `pool`（单账号 = 池大小 1），实现放 M4，避�
 
 端点：`https://trae-api-cn.mchost.guru` 的 `/api/agent/v3/llm_utils_chat`；额度 `https://api.trae.cn/trae/api/v2/pay/ide_user_ent_usage`。推理面零密码学：三个 token 头（`Authorization: Cloud-IDE-JWT` / `X-Cloudide-Token` / `X-Ide-Token`）都发，只留一个实测 400；另有 `X-App-Id` / `X-Ide-Version` / `X-Ide-Version-Code`。
 
-wire 差异：`messages[].content` 必须是块数组；assistant 用 `tool_calls[].function_call` 而不是 `function`；`tools[].function.parameters` 是 JSON 字符串；工具结果用 `tool_call_id`。SSE 具名事件 `metadata` / `output` / `token_usage` / `done` / `error`；业务错误也走 HTTP 200。档位 `light → low`、`high → high`、`extra_high → max`。重试仅 2 次，且只在「一个字都还没吐」时；发出前先做工具往返结构自检。
+请求体：`function: "chat_v3"`、`config_name` 取目录里的模型 `name`、`config_source: 1`、`access_type: 1`、`metadata: {}`、`is_remote_req: false`，并带同值的 `session_id` / `conversation_id` UUID。不要发 `model_name`：带上会返回 `4023 model unknown`，模型只由 `config_name` 选择。
+
+wire 差异：`messages[].content` 必须是块数组；assistant 用 `tool_calls[].function_call` 而不是 `function`；`tools[].function.parameters` 是 JSON 字符串；工具结果用 `tool_call_id`；工具增量帧首帧给 name/id，后续帧给空串，空串视为沿用。SSE 具名事件 `metadata` / `output` / `token_usage` / `done` / `error`；业务错误也走 HTTP 200。档位 `light → low`、`high → high`、`extra_high → max`。重试仅 2 次，且只在「一个字都还没吐」时；发出前先做工具往返结构自检。
 
 ### WorkBuddy
 
-端点：`https://copilot.tencent.com` 的 `/v2/chat/completions`（OpenAI 兼容）与 `/v3/config`。出站指纹改写只改 system / developer 角色的出站副本，引擎侧系统提示词本体不动。目录来自 App 缓存 JSON，按 mtime 降序取最多 3 份。上下文窗口取有效预算 `contextWindow.defaultLength`，用户本地声明优先。
+端点：`https://copilot.tencent.com` 的 `/v2/chat/completions`（OpenAI 兼容）与 `/v3/config`。完整 DSH 系统提示词会触发 `11128`；出站指纹改写默认开启，只改 system / developer 角色的出站副本，用户文本与引擎侧系统提示词本体不动。目录来自 App 缓存 JSON，按 mtime 降序取最多 3 份。上下文窗口取有效预算 `contextWindow.defaultLength`，用户本地声明优先。
 
 ## 附录 B · 证据索引
 

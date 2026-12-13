@@ -23,17 +23,21 @@ describe("WorkBuddy messages", () => {
     ])
   })
 
-  it("keeps the instruction rewrite opt-in and scoped", () => {
+  it("rewrites instructions by default and can opt out", () => {
     const text = "You are powered by DeepSeek Harness. Paths resolve from the workspace root."
     expect(rewriteInstructionText(text).value).toBe("You are powered by DSH. Paths resolve from the working directory.")
-    const without = buildWorkBuddyBody("m", request([
+    const byDefault = buildWorkBuddyBody("m", request([
       { role: "system", content: [{ type: "text", text }] },
     ] as never))
-    expect(without.body.messages[0].content).toBe(text)
-    const withRewrite = buildWorkBuddyBody("m", request([
+    expect(byDefault.body.messages[0].content).toBe("You are powered by DSH. Paths resolve from the working directory.")
+    const without = buildWorkBuddyBody("m", request([
       { role: "system", content: [{ type: "text", text }] },
-    ] as never), { rewriteProductName: true })
-    expect(withRewrite.body.messages[0].content).toBe("You are powered by DSH. Paths resolve from the working directory.")
+    ] as never), { rewriteProductName: false })
+    expect(without.body.messages[0].content).toBe(text)
+    const user = buildWorkBuddyBody("m", request([
+      { role: "user", content: [{ type: "text", text }] },
+    ] as never))
+    expect(user.body.messages[0].content).toBe(text)
   })
 
   it("serializes tools as objects and reports broken tool round-trips", () => {

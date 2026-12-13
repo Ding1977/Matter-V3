@@ -6,6 +6,7 @@
  */
 
 import { createElement as h, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { filterFamilies } from "../filter.ts"
 import type { ThemeFamily } from "../types.ts"
 import type { AppearanceStore } from "./store.ts"
 import type { Translate } from "./locales.ts"
@@ -44,13 +45,6 @@ const css = `
 .dsh-appearance-empty{padding:10px 8px;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xs-13)}
 @media (max-width:767px){.dsh-appearance{align-items:stretch;flex-direction:column}.dsh-appearance-control{justify-content:space-between;max-width:none}.dsh-appearance-menu{left:0;right:auto;width:100%}}
 `
-
-/** Filter by display name or id. */
-export function filterFamilies(families: readonly ThemeFamily[], query: string): readonly ThemeFamily[] {
-  const normalized = query.trim().toLowerCase()
-  if (normalized.length === 0) return families
-  return families.filter((family) => family.name.toLowerCase().includes(normalized) || family.id.toLowerCase().includes(normalized))
-}
 
 /** Three-color preview with explicit light/dark values. */
 function familySwatches(family: ThemeFamily): ReactNode {

@@ -25,7 +25,7 @@ The theme bridge is one pure function, `materializeOpenCodeTheme`. It builds pai
 2. literal DSH aliases such as borders, menus, tooltips, syntax, JSON, and diffs;
 3. explicit OpenCode `overrides` for author-selected syntax and surface colors.
 
-The Client stores only the family id and hands the paired values to `ctx.theme.overrideTokens("ui-appearance", tokens)`. The official runtime resolves `system` and folds the correct half of each pair. The Host uses the same materializer to emit `body` and `body[data-ds-dark-theme]` declarations in the index, so the first paint matches the selected theme when the Host entry is mounted.
+The Client stores only the family id and hands the paired values to `ctx.theme.overrideTokens("ui-appearance", tokens)`. The official runtime resolves `system` and folds the correct half of each pair. The Host uses the same materializer to emit `html body` and `html body[data-ds-dark-theme]` declarations in the index, so the first paint matches the selected theme when the Host entry is mounted. The boot style wins by scope, not by injection order: `html body` outranks the official `:root` declarations wherever the host appends the row.
 
 Sidebar glass tokens (`--dsw-specific-sidebar-glass-*`, `tint`, and `wash-*`) keep their alpha and let the component's backdrop filter continue to blur the surface; the theme changes the tint, not the transparency or blur.
 

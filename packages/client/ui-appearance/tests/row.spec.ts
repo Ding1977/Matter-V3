@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest"
 import { THEME_FAMILIES, filterThemes } from "../src/catalog.ts"
 import { createAppearanceStore } from "../src/client/store.ts"
 import { createTranslator } from "../src/client/locales.ts"
-import { ThemeRow, filterFamilies } from "../src/client/ThemeRow.ts"
+import { ThemeRow } from "../src/client/ThemeRow.ts"
+import { filterFamilies } from "../src/filter.ts"
 
 const t = createTranslator()
 

@@ -4,6 +4,7 @@
  * @module @dsh/ui-appearance/catalog
  */
 
+import { filterFamilies } from "./filter.ts"
 import { DEFAULT_THEME_ID } from "./settings.ts"
 import { OPENCODE_THEMES } from "./themes.generated.ts"
 import type { OpenCodeThemeFile, ThemeFamily, ThemeSwatch } from "./types.ts"
@@ -64,11 +65,9 @@ export function themeFamily(id: string): ThemeFamily | undefined {
   return THEME_FAMILIES.find((family) => family.id === id)
 }
 
-/** Filter families by display name or id. */
+/** Filter the published families by display name or id. */
 export function filterThemes(query: string): readonly ThemeFamily[] {
-  const normalized = query.trim().toLowerCase()
-  if (normalized.length === 0) return THEME_FAMILIES
-  return THEME_FAMILIES.filter((family) => family.name.toLowerCase().includes(normalized) || family.id.toLowerCase().includes(normalized))
+  return filterFamilies(THEME_FAMILIES, query)
 }
 
 /** Ids that must exist in the first release. */

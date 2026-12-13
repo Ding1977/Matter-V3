@@ -22,7 +22,7 @@ export interface AppearanceHostConfig {
 
 /** DSH settings schema for the durable appearance section. */
 export const Config = z.object({
-  theme: z.string().max(64).default(DEFAULT_THEME_ID).volatile(),
+  [APPEARANCE_THEME_FIELD]: z.string().max(64).default(DEFAULT_THEME_ID).volatile(),
 })
 
 /** Minimal settings context used by the Host half. */
@@ -62,6 +62,3 @@ export function apply(ctx: AppearanceHostContext, config: AppearanceHostConfig):
     table.push(...bootAppearanceInjections(config.theme.get()))
   })
 }
-
-/** Field name owned by this Host schema. */
-export const THEME_FIELD = APPEARANCE_THEME_FIELD

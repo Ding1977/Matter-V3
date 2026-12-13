@@ -83,7 +83,7 @@ OpenCode 以 MIT 许可分发这些主题定义；vendor 评审在主题派生�
 
 桥接是一个纯函数：
 
-```ts
+```ts ignore-check
 materializeOpenCodeTheme(theme: OpenCodeThemeFile): ThemeTokenOverrides
 ```
 
@@ -158,7 +158,7 @@ Theme
 Choose a color theme; the DSH default palette stays unchanged    ● ● ●  Dune  v
 ```
 
-该行读取 `matter-appearance` store，写入 `theme`，不触碰官方 `ui-theme` 的 `preference`。点击后打开 `MenuSurface`，包含搜索框和两个分组：DSH 与 OpenCode。每个选项显示三色 swatch（背景、前景、强调色）和主题名。选择立即生效，写入设置，并替换 `matter-appearance` 覆盖层。
+该行读取 `matter-appearance` store，写入 `theme`，不触碰官方 `ui-theme` 的 `preference`。点击后打开 `MenuSurface` 或 Matter V3 当前可用的等价内联菜单，包含搜索框和两个分组：DSH 与 OpenCode。每个选项显示三色 swatch（背景、前景、强调色）和主题名。选择立即生效，写入设置，并替换 `matter-appearance` 覆盖层。
 
 `system` 下的 swatch 使用当前解析出的方案；官方运行时负责实际明暗切换，本地层只提供成对的 light/dark token。选择器读取本地 `theme`，不读取 `active.colorScheme` 决定持久值。搜索无结果时显示简短空状态。视口宽度不超过 767 CSS px 时，该行把标题、描述和控件纵向堆叠，与现有字体行一致。
 

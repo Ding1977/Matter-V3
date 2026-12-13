@@ -12,6 +12,7 @@
     "@dsh/llm-accounting": "internal",
     "@dsh/llm-controller": "internal",
     "@dsh/llm-accounting-controller": "internal",
+    "@dsh/ui-appearance": "internal",
     "@dsh/ui-settings-models": "internal",
     "@dsh/ui-accounting": "internal",
     "@dsh/llm-e2e": "internal",

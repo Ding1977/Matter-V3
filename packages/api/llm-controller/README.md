@@ -2,7 +2,7 @@
 
 ## Summary
 
-Read facade for the LLM settings surface. It joins the catalog bus and accounting service into provider cards, model rows with the current quote, the selector projection, balances, usage series, and a dashboard with price state. It only projects existing services; it does not compute costs, convert currencies, or filter models. The host entry observes the OpenCode Go and Command Code listings, syncs both providers into the catalog, and mirrors their enabled models into the `llm-pi-ai` route settings; Command Code's authenticated client listing also supplies reasoning levels, input modalities, output caps, and reference prices.
+Read facade for the LLM settings surface. It joins the catalog bus and accounting service into provider cards, model rows with quotes, the selector projection, balances, usage, and a price-state dashboard. The host syncs OpenCode Go and Command Code into the catalog and mirrors enabled models into `llm-pi-ai`; when `ctx.llmAgent` is present it also registers an `AgentCatalogSource` for agent routes and projects quota windows into balances. It only projects services; it does not compute costs.
 
 ## Model Experience
 
@@ -27,3 +27,5 @@ None.
 - The Command Code model listing is public, so its models appear before a key is saved; requests and balance reads need the `COMMAND_CODE_API_KEY` credential. Reasoning levels, input modalities, output caps, and reference prices come from the authenticated `?view=client` listing, so they are absent until that credential resolves.
 - A Command Code key read from `~/.commandcode/auth.json` is stored through the credential service when available; the host never patches `process.env`.
 - Provider-specific route, catalog source, account, balance, and credential policy live in `opencode.ts` / `commandcode.ts` descriptors; `providers.ts` is the registry the host iterates.
+- Agent routes are read-only in this generation: their catalog rows and quota balances are visible, but enable/disable writes still target the pi-ai product layer and do not reconfigure the agent adapter.
+- `@matter/llm-agent` must be mounted before this host reads `ctx.llmAgent`; routes published later are not picked up until restart.

@@ -151,6 +151,8 @@ function materializeVariant(theme: OpenCodeThemeFile, scheme: ColorScheme): Reco
   put("--dsw-alias-label-on-color", "#ffffff")
   put("--dsw-alias-label-primary-bluish", mix(interactive, foreground, 65))
   put("--dsw-alias-menu-icon", mix(foreground, surface, 80))
+  // Upstream DSH 0.3.0 declares this duplicated name; 59 consumers use it.
+  // Do not "fix" the spelling: the single-name token has no consumers.
   put("--dsw-alias-brand-primary-new-colorprimary-new-color", interactive)
   put("--dsw-alias-label-document-preview", mix(foreground, surface, 72))
   put("--dsw-alias-label-shimmer", alpha(foreground, scheme === "light" ? 30 : 45))
@@ -169,7 +171,6 @@ function materializeVariant(theme: OpenCodeThemeFile, scheme: ColorScheme): Reco
   put("--dsw-alias-brand-primary", foreground)
   put("--dsw-alias-brand-primary-invert", surface)
   put("--dsw-alias-brand-text", foreground)
-  put("--dsw-alias-brand-primary-new-color", interactive)
   put("--dsw-alias-link", interactive)
   put("--dsw-alias-state-business-primary", interactive)
   put("--dsw-alias-state-business-tertiary", alpha(interactive, 12))
@@ -300,7 +301,7 @@ function materializeVariant(theme: OpenCodeThemeFile, scheme: ColorScheme): Reco
   put("--dsw-alias-json-tree-hover", alpha(foreground, 4))
   put("--dsw-alias-json-tree-icon", mix(foreground, surface, 62))
   put("--dsw-alias-json-tree-keyword", override(variant, "syntax-keyword") ?? mix(interactive, foreground, 70))
-  put("--dsw-alias-json-tree-number", override(variant, "syntax-constant") ?? seeded.info)
+  put("--dsw-alias-json-tree-number", override(variant, "syntax-constant") ?? override(variant, "syntax-type") ?? seeded.info)
   put("--dsw-alias-json-tree-property", override(variant, "syntax-property") ?? mix(interactive, foreground, 60))
   put("--dsw-alias-json-tree-punctuation", foreground)
   put("--dsw-alias-json-tree-string", override(variant, "syntax-string") ?? mixedColor(seeded.success, scheme, foreground, surface))
@@ -308,7 +309,7 @@ function materializeVariant(theme: OpenCodeThemeFile, scheme: ColorScheme): Reco
   put("--dsw-focus-ring-color", interactive)
   put("--shiki-foreground", foreground)
   put("--shiki-background", raised(scheme === "light" ? 4 : 7))
-  put("--shiki-token-constant", override(variant, "syntax-constant") ?? seeded.info)
+  put("--shiki-token-constant", override(variant, "syntax-constant") ?? override(variant, "syntax-type") ?? seeded.info)
   put("--shiki-token-string", override(variant, "syntax-string") ?? mixedColor(seeded.success, scheme, foreground, surface))
   put("--shiki-token-comment", override(variant, "syntax-comment") ?? mix(foreground, surface, 55))
   put("--shiki-token-keyword", override(variant, "syntax-keyword") ?? mix(accent, foreground, 70))
@@ -317,6 +318,20 @@ function materializeVariant(theme: OpenCodeThemeFile, scheme: ColorScheme): Reco
   put("--shiki-token-string-expression", override(variant, "syntax-string") ?? mixedColor(seeded.success, scheme, foreground, surface))
   put("--shiki-token-punctuation", mix(foreground, surface, 72))
   put("--shiki-token-link", interactive)
+
+  // Author overrides win over the derived surface and border values.
+  const surfaceBase = override(variant, "surface-base")
+  if (surfaceBase !== undefined) put("--dsw-alias-bg-base", surfaceBase)
+  const raisedBase = override(variant, "surface-raised-base")
+  if (raisedBase !== undefined) put("--dsw-alias-bg-layer-1", raisedBase)
+  const borderWeak = override(variant, "border-weak-base")
+  if (borderWeak !== undefined) put("--dsw-alias-border-l1", borderWeak)
+  const borderWeaker = override(variant, "border-weaker-base")
+  if (borderWeaker !== undefined) put("--dsw-alias-border-l2", borderWeaker)
+  const diffAddOverride = override(variant, "syntax-diff-add")
+  if (diffAddOverride !== undefined) put("--dsw-alias-code-diff-added", diffAddOverride)
+  const diffDeleteOverride = override(variant, "syntax-diff-delete")
+  if (diffDeleteOverride !== undefined) put("--dsw-alias-code-diff-deleted", diffDeleteOverride)
 
   const contrastSurface = v2Override(variant, "v2-background-bg-contrast")
   if (contrastSurface !== undefined) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { THEME_FAMILIES, themeFamily } from "../src/catalog.ts"
 import { materializeOpenCodeTheme, materializeThemeFamily } from "../src/materialize.ts"
+import { EXPECTED_SHELL_TOKENS } from "./expected-shell-tokens.ts"
 
 const CORE = [
   "--dsw-alias-bg-base",
@@ -8,7 +9,7 @@ const CORE = [
   "--dsw-alias-label-primary",
   "--dsw-alias-label-secondary",
   "--dsw-alias-border-l2",
-  "--dsw-alias-brand-primary-new-color",
+  "--dsw-alias-brand-primary-new-colorprimary-new-color",
   "--dsw-alias-state-success-primary",
   "--dsw-alias-state-error-primary",
   "--dsw-alias-code-diff-added",
@@ -31,7 +32,8 @@ describe("OpenCode token bridge", () => {
     }
     expect(tokens["--dsw-alias-bg-base"]).toEqual({ light: "#f6ebd2", dark: "#1b1811" })
     expect(tokens["--dsw-alias-label-primary"]).toEqual({ light: "#261e0c", dark: "#f0e9d6" })
-    expect(tokens["--dsw-alias-brand-primary-new-color"]).toEqual({ light: "#825600", dark: "#e6b450" })
+    // Upstream DSH 0.3.0 only ships the duplicated spelling; keep it verbatim.
+    expect(tokens["--dsw-alias-brand-primary-new-colorprimary-new-color"]).toEqual({ light: "#825600", dark: "#e6b450" })
   })
 
   it("keeps every value inside a safe CSS color grammar", () => {
@@ -64,6 +66,13 @@ describe("OpenCode token bridge", () => {
     }
     expect(tokens["--dsw-specific-sidebar-tint"]?.light).toContain("40%")
     expect(tokens["--dsw-specific-sidebar-tint"]?.dark).toContain("50%")
+  })
+
+  it("covers every shell semantic token declared by DSH 0.3.0", () => {
+    const dune = themeFamily("opencode:dune")!
+    const tokens = materializeOpenCodeTheme(dune.source!)
+    const missing = EXPECTED_SHELL_TOKENS.filter((name) => tokens[name] === undefined)
+    expect(missing).toEqual([])
   })
 
   it("covers the sidebar glass and menu-icon tokens added by the shell", () => {

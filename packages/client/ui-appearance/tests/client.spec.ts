@@ -38,7 +38,7 @@ function createHost(initial: string) {
   }
 }
 
-function createRig(initial: string) {
+function createRig(initial: string, options: { readonly withTheme?: boolean } = {}) {
   const host = createHost(initial)
   const overrides: { source: string; tokens: ThemeTokenOverrides }[] = []
   const disposed: string[] = []
@@ -50,21 +50,26 @@ function createRig(initial: string) {
   }
   let registration: { readonly inject: () => ThemeRowProps } | undefined
   let component: unknown
+  let registrationDisposed = false
+  const effects: (() => void)[] = []
   const ctx: AppearanceClientContext = {
     slots: {
       inject(_name, callback) { callback() },
       register(definition, nextComponent) {
         registration = definition
         component = nextComponent
-        return {}
+        return () => { registrationDisposed = true }
       },
     },
     configForms: { get: () => host.form },
-    theme,
-    effect: (listener) => { listener() },
+    ...(options.withTheme === false ? {} : { theme }),
+    effect: (listener) => {
+      const dispose = listener()
+      if (typeof dispose === "function") effects.push(dispose)
+    },
   }
   apply(ctx, { families: THEME_FAMILIES })
-  return { host, overrides, disposed, registration: registration!, component, ctx }
+  return { host, overrides, disposed, registration: registration!, component, ctx, effects, isRegistrationDisposed: () => registrationDisposed }
 }
 
 describe("appearance client plugin", () => {
@@ -92,6 +97,26 @@ describe("appearance client plugin", () => {
     expect(rig.disposed).toEqual(["ui-appearance"])
     expect(rig.overrides).toHaveLength(1)
     expect(rig.host.writes.at(-1)).toEqual({ field: APPEARANCE_THEME_FIELD, value: "dsh" })
+  })
+
+  it("disposes the layer and row registration", () => {
+    const rig = createRig("opencode:dune")
+    for (const dispose of rig.effects) dispose()
+    expect(rig.disposed).toEqual(["ui-appearance"])
+    expect(rig.isRegistrationDisposed()).toBe(true)
+  })
+
+  it("keeps the boot style when the official theme service is absent", async () => {
+    const { JSDOM } = await import("jsdom")
+    const dom = new JSDOM(`<style>/*ui-appearance:boot*/body{--dsw-alias-bg-base:#f6ebd2}</style>`)
+    const original = globalThis.document
+    Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true })
+    try {
+      createRig("opencode:dune", { withTheme: false })
+      expect(dom.window.document.querySelectorAll("style")).toHaveLength(1)
+    } finally {
+      Object.defineProperty(globalThis, "document", { value: original, configurable: true })
+    }
   })
 
   it("adopts pushed Host changes", () => {

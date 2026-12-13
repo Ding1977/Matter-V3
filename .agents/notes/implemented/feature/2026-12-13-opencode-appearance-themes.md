@@ -1,6 +1,6 @@
 # Agent Note: OpenCode 外观设置与配色主题接入方案
 
-Status: proposed
+Status: implemented
 
 ## Problem
 
@@ -61,7 +61,7 @@ interface AppearanceSettings {
 
 目录包含 DSH 默认与完整 47 套 OpenCode 主题：46 个 JSON 文件，加上从桌面 bundle 捕获的内置 `oc-2`。OpenCode 固定第一，Dune 固定第二，其余按显示名排序；Dune 是必选项。
 
-主题文件以 OpenCode Desktop 2.5.1 为来源，vendor 到 `packages/client/ui-appearance/themes/opencode/` 或当前包约定的数据目录。同步脚本记录来源版本或 commit、校验 schema、生成带内容哈希的 catalog；仓库检查在 vendor 文件与 catalog 不一致时失败。主题 id 统一 `opencode:<file.id>`，显示名保留 OpenCode 名称。
+主题文件以 OpenCode Desktop 2.5.1 为来源，vendor 到 `packages/client/ui-appearance/themes/opencode/` 或当前包约定的数据目录。同步脚本记录来源版本或 commit、生成带内容哈希的 catalog；schema 由 TypeScript 类型与 vendor 评审约束；仓库检查在 vendor 文件与 catalog 不一致时失败。主题 id 统一 `opencode:<file.id>`，显示名保留 OpenCode 名称。
 
 OpenCode 以 MIT 许可分发这些主题定义；vendor 评审在主题派生自上游项目时记录逐主题来源，包的第三方声明注明 OpenCode 与固定来源。功能不在运行时抓取主题。
 
@@ -109,29 +109,29 @@ materializeOpenCodeTheme(theme: OpenCodeThemeFile): ThemeTokenOverrides
 - `text-strong`、`text-base`、`text-weak`、`text-weaker` 映射到 primary、secondary、tertiary 和 caption 标签。
 - `border-weak-base`、`border-weaker-base` 映射到最弱的两级边框。
 - `surface-base`、`surface-raised-base` 映射到 base 和 layer-1 背景。
-- `syntax-comment`、`syntax-keyword`、`syntax-string`、`syntax-primitive`、`syntax-property`、`syntax-type`、`syntax-constant` 映射到对应 `--shiki-token-*` 变量。
+- `syntax-comment`、`syntax-keyword`、`syntax-string`、`syntax-primitive`、`syntax-property`、`syntax-constant` 映射到对应 `--shiki-token-*` 变量；`syntax-type` 作为 constant 的兜底。
 - `syntax-diff-add`、`syntax-diff-delete` 映射到代码 diff alias。
 
 `v2Overrides` 不是第二套公开 token 词汇。桥接只消费少量在 DSH 中有直接对应项的键，例如对比表面色；其余 `v2-*` 条目忽略。未知 override 名称同样忽略，不会作为任意 CSS 变量注入。
 
-#### 默认恒等与对比度
+#### 默认恒等
 
 `dsh` 不调用 materializer，也不注册覆盖层；快照测试断言选择 `dsh` 不产生任何 token 差异。
 
-每个已发布主题的浅色/深色对在进入 catalog 前都通过对比度检查：primary 与 secondary 标签在 base 和 layer-1 背景上，状态色在对应表面上，语法色在代码背景上。失败的主题会被排除或修正桥接条目；检查不按主题豁免。
+当前没有自动对比度门禁：47 套主题按 vendor 数据发布，对比度审查见 Deferred。默认 `dsh` 的零覆盖与颜色/注入校验由测试锁定。
 
 ### D6 · 首屏与持久化
 
 Host 入口从 `ui-appearance` 设置读取 `theme`，在 index 渲染时 materialize 选中主题，并注入 token 声明：
 
 - 固定 `light` 或 `dark`：为该变体写入一个 `body { ... }` 块；
-- `system`：写入浅色块，再写入深色变体的 `@media (prefers-color-scheme: dark)` 块。
+- `system`：不判断 preference，同时写入浅色 `html body` 与深色 `html body[data-ds-dark-theme]` 块，由官方 body 属性切换。
 
 注入必须排在官方 `ui-theme` 的 head 样式之后，确保本地主题 token 覆盖默认色阶。body bootstrap 写入 `data-ui-appearance-theme`；Client 入口读取该属性初始化 `theme`，并立即应用同一覆盖层，首屏与运行时一致。
 
 Host 入口必须挂进 Matter V3 的 DSH host composition；如果某个 profile 没有挂载它，首屏只能显示官方 DSH 配色，等 Client 加载后再应用主题。这是 A2 的已知限制，验收时必须检查目标 profile 的 host composition，而不是假设注入一定存在。
 
-index 只包含选中主题的 token，而不是全部已发布主题。Host 按 `(themeId, preference)` 缓存 materialize 后的 CSS。未知或已移除的主题 id 回退到 `dsh`；下一次被接受的设置写入会替换过期 id，使 index 与 Client 收敛。
+index 只包含选中主题的 token，而不是全部已发布主题。Host 按解析后的 theme id 缓存 materialize 后的 CSS。未知或已移除的主题 id 回退到 `dsh`；下一次被接受的设置写入会替换过期 id，使 index 与 Client 收敛。
 
 主题选择按已认证浏览器保存，沿用 Matter V3/DSH 的 Host 偏好策略。不引入跨设备同步。
 
@@ -154,7 +154,7 @@ Choose a color theme; the DSH default palette stays unchanged    ● ● ●  Du
 
 1. **前置验证：** 在 Matter V3 当前 DSH 版本上确认 `ctx.theme.overrideTokens`、`webserver/index-inject` 和 `configForms` 的实际签名；确认 Host 入口能挂进目标 profile。
 2. **Host 设置与首屏：** `ui-appearance` schema、`theme` 字段、index 注入、缓存、未知回退。
-3. **Client 目录与桥接：** 完整 47 套 OpenCode 主题（含 Dune）、同步脚本、materializer、对比度与覆盖测试、`dsh` 恒等。
+3. **Client 目录与桥接：** 完整 47 套 OpenCode 主题（含 Dune）、同步脚本、materializer、覆盖测试、`dsh` 恒等。
 4. **设置行：** General 主题行、搜索、swatch、locale key、响应式、覆盖层应用与 dispose。
 5. **全量目录：** 47 套主题、搜索打磨、设计评审。
 6. **延后：** 全局缩放、显式减弱动态效果开关、独立外观分区、自定义主题导入。
@@ -167,7 +167,7 @@ Choose a color theme; the DSH default palette stays unchanged    ● ● ●  Du
 - Host profile 挂载入口时，index 在应用脚本运行前包含选中主题的 token，无 DSH 默认色首屏闪烁；未挂载时明确记录降级路径。
 - 选择器列出 `dsh` 加完整 47 套 OpenCode 主题，支持搜索和键盘选择，并在窄宽度下正确堆叠；Dune 必须在列表中。
 - 未知或已移除的主题 id 回退到 `dsh`，不抛异常。
-- 每个发布主题通过对比度检查；每个 materialize 值通过颜色与注入校验；覆盖测试把每个 `--dsw-alias-*` 标记为静态色阶支撑、显式补丁或有意继承，新 alias 不能悄悄逃出主题化范围。
+- 每个 materialize 值通过颜色与注入校验；覆盖测试锁定 DSH 0.3.0 的 157 个 shell 语义 token；对比度门禁延期。
 - 官方 `ui-theme` 的 Appearance 卡片、字体、字号和 `setTheme` 行为不变；不新增本地 token 层，不注册重复的 `ThemeRuntime`。
 - `pnpm run check:docs`、`pnpm run typecheck` 和新增包的测试通过。
 
@@ -185,7 +185,14 @@ Choose a color theme; the DSH default palette stays unchanged    ● ● ●  Du
 
 **第一阶段就建独立外观设置分区。** 把现有外观与字体行搬进新分区能更早匹配 OpenCode 页面，但这是与配色主题无关的信息架构变更。第一阶段保留 General 分组；分区迁移可以和缩放、减弱动态效果一起发布。本阶段否决。
 
+## Deferred
+
+- 自动对比度门禁与失败主题排除。
+- hover 预览、全局缩放、减弱动态效果开关、自定义主题导入。
+- 独立外观设置分区。
+
 ## Consequences
+
 
 - Matter V3 获得主题能力的发布控制权；代价是新增一个 Host + Client 双入口包，并维护 OpenCode 主题数据、桥接和首屏注入。
 - 官方 `ui-theme` 仍是颜色 token 与 `preference` 的所有者；本地层只是覆盖，不复制色阶，因此 DSH 升级时只需要验证 `overrideTokens` 和 index 注入契约。

@@ -5,7 +5,7 @@
  * @module @dsh/ui-appearance/client/ThemeRow
  */
 
-import { createElement as h, useMemo, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react"
+import { createElement as h, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
 import type { ThemeFamily } from "../types.ts"
 import type { AppearanceStore } from "./store.ts"
 import type { Translate } from "./locales.ts"
@@ -68,6 +68,9 @@ export function ThemeRow({ store, families, setTheme, t }: ThemeRowProps): React
   const themeId = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
+  const [activeIndex, setActiveIndex] = useState(0)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const menuId = useId()
   const selected = families.find((family) => family.id === themeId)
   const visible = useMemo(() => filterFamilies(families, query), [families, query])
   const groups: readonly ["dsh" | "opencode", readonly ThemeFamily[]][] = [
@@ -75,13 +78,52 @@ export function ThemeRow({ store, families, setTheme, t }: ThemeRowProps): React
     ["opencode", visible.filter((family) => family.collection === "opencode")],
   ]
 
+  useEffect(() => {
+    if (!open) return
+    const current = visible.findIndex((family) => family.id === themeId)
+    setActiveIndex(current < 0 ? 0 : current)
+  }, [open, visible, themeId])
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: PointerEvent): void => {
+      if (rootRef.current?.contains(event.target as Node) !== true) setOpen(false)
+    }
+    document.addEventListener("pointerdown", onPointerDown)
+    return () => { document.removeEventListener("pointerdown", onPointerDown) }
+  }, [open])
+
   const choose = (id: string): void => {
     setTheme(id)
     setOpen(false)
     setQuery("")
   }
 
-  return h("div", { className: "dsh-appearance", onKeyDown: (event: { key: string }) => { if (event.key === "Escape") setOpen(false) } },
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === "Escape") { setOpen(false); return }
+    if (!open) return
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      const delta = event.key === "ArrowDown" ? 1 : -1
+      setActiveIndex((index) => {
+        if (visible.length === 0) return 0
+        return (index + delta + visible.length) % visible.length
+      })
+      return
+    }
+    if (event.key === "Enter") {
+      const family = visible[activeIndex]
+      if (family !== undefined) {
+        event.preventDefault()
+        choose(family.id)
+      }
+    }
+  }
+
+  const optionId = (family: ThemeFamily): string => `${menuId}-${family.id}`
+  const active = visible[activeIndex]
+
+  return h("div", { ref: rootRef, className: "dsh-appearance", onKeyDown },
     h("style", { key: "css" }, css),
     h("div", { className: "dsh-appearance-text" },
       h("div", { className: "dsh-appearance-title" }, t("title")),
@@ -93,14 +135,20 @@ export function ThemeRow({ store, families, setTheme, t }: ThemeRowProps): React
         className: "dsh-appearance-control",
         "aria-haspopup": "listbox",
         "aria-expanded": open,
-        "aria-label": t("open"),
+        "aria-label": `${t("open")}: ${selected?.name ?? t("unavailable")}`,
         onClick: () => { setOpen((value) => !value) },
       },
       selected === undefined ? null : familySwatches(selected),
       h("span", { className: "dsh-appearance-name" }, selected?.name ?? t("unavailable")),
       h("span", { "aria-hidden": "true" }, "⌄"),
       ),
-      open ? h("div", { className: "dsh-appearance-menu", role: "listbox", "aria-label": t("title") },
+      open ? h("div", {
+        className: "dsh-appearance-menu",
+        role: "listbox",
+        id: menuId,
+        "aria-label": t("title"),
+        "aria-activedescendant": active === undefined ? undefined : optionId(active),
+      },
         h("input", {
           className: "dsh-appearance-search",
           value: query,
@@ -114,10 +162,13 @@ export function ThemeRow({ store, families, setTheme, t }: ThemeRowProps): React
             h("div", { key: `${collection}-label`, className: "dsh-appearance-group" }, t(collection === "dsh" ? "collectionDsh" : "collectionOpencode")),
             ...list.map((family) => h("button", {
               key: family.id,
+              id: optionId(family),
               type: "button",
               role: "option",
               "aria-selected": family.id === themeId,
               className: "dsh-appearance-option",
+              tabIndex: -1,
+              onMouseEnter: () => { setActiveIndex(visible.findIndex((candidate) => candidate.id === family.id)) },
               onClick: () => { choose(family.id) },
             }, familySwatches(family), h("span", { className: "dsh-appearance-option-name" }, family.name))),
           ]),

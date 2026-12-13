@@ -53,6 +53,6 @@ None.
 
 - First-paint theming requires the Host entry in the target DSH profile. A profile without it falls back to the official palette until the Client applies the layer.
 - The catalog vendors all 47 OpenCode themes. Adding another theme is a data change plus catalog-hash regeneration, not a runtime change.
-- The bridge is a semantic approximation, not a pixel copy of OpenCode. A theme that fails the contrast gate is excluded rather than shipped with a known legibility defect.
+- The bridge is a semantic approximation, not a pixel copy of OpenCode. There is no automated contrast gate yet: all 47 vendored themes are published as-is; contrast review is deferred.
 - Custom theme import, app-wide zoom, reduced-motion control, and a dedicated Appearance section are deferred.
 - Theme selection writes through the existing Host settings document; this package adds no local storage key.

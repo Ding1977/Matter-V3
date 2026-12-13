@@ -22,7 +22,7 @@ export interface AppearanceHostConfig {
 
 /** DSH settings schema for the durable appearance section. */
 export const Config = z.object({
-  theme: z.string().default(DEFAULT_THEME_ID).volatile(),
+  theme: z.string().max(64).default(DEFAULT_THEME_ID).volatile(),
 })
 
 /** Minimal settings context used by the Host half. */
@@ -30,9 +30,9 @@ export interface AppearanceHostContext {
   /** DSH plugin fiber; passed through to the settings scope. */
   readonly fiber?: unknown
   /** Run when the settings service is available. */
-  inject?(services: readonly string[], callback: (child: AppearanceSettingsChild) => void): void
+  inject(services: readonly string[], callback: (child: AppearanceSettingsChild) => void): void
   /** Subscribe to the webserver index table. */
-  on?(event: "webserver/index-inject", listener: (table: AppearanceIndexInjection[]) => void): void
+  on(event: "webserver/index-inject", listener: (table: AppearanceIndexInjection[]) => void): void
 }
 
 /** Child context exposed by the settings injection. */
@@ -53,12 +53,12 @@ export interface AppearanceSettingsChild {
  * @param config - validated live config.
  */
 export function apply(ctx: AppearanceHostContext, config: AppearanceHostConfig): void {
-  ctx.inject?.(["settings"], (child) => {
+  ctx.inject(["settings"], (child) => {
     const configure = (): void => { child.settings.configure({ auto: false }, ctx.fiber) }
     if (child.effect === undefined) configure()
     else child.effect(configure)
   })
-  ctx.on?.("webserver/index-inject", (table) => {
+  ctx.on("webserver/index-inject", (table) => {
     table.push(...bootAppearanceInjections(config.theme.get()))
   })
 }

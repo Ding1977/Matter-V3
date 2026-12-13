@@ -10,7 +10,7 @@
 
 import type { ComponentType } from "react"
 import { removeBootAppearanceStyles } from "../boot.ts"
-import { THEME_FAMILIES } from "../catalog.ts"
+import { DSH_THEME, THEME_FAMILIES } from "../catalog.ts"
 import { materializeThemeFamily } from "../materialize.ts"
 import {
   APPEARANCE_SETTINGS_NAMESPACE,
@@ -110,7 +110,7 @@ function memoryForm(initial: AppearanceSettings): AppearanceConfigForm {
 function resolveFamily(id: string, families: readonly ThemeFamily[]): ThemeFamily {
   return families.find((family) => family.id === id)
     ?? families.find((family) => family.id === DEFAULT_THEME_ID)
-    ?? { id: DEFAULT_THEME_ID, name: "DSH", collection: "dsh", swatches: { light: ["#fff", "#000", "#4176e6"], dark: ["#151517", "#fff", "#7aaaff"] } }
+    ?? DSH_THEME
 }
 
 /**
@@ -134,10 +134,12 @@ export function apply(ctx: AppearanceClientContext, options: { readonly families
     disposeLayer?.()
     disposeLayer = undefined
     if (typeof document !== "undefined") document.documentElement.dataset.uiAppearanceTheme = family.id
-    if (family.id === DEFAULT_THEME_ID || ctx.theme === undefined) {
+    if (family.id === DEFAULT_THEME_ID) {
       if (typeof document !== "undefined") removeBootAppearanceStyles(document)
       return
     }
+    // Without the official theme service, keep the Host's first-paint style.
+    if (ctx.theme === undefined) return
     const tokens = materializeThemeFamily(family)
     if (Object.keys(tokens).length > 0) disposeLayer = ctx.theme.overrideTokens("ui-appearance", tokens)
     if (typeof document !== "undefined") removeBootAppearanceStyles(document)
@@ -166,12 +168,15 @@ export function apply(ctx: AppearanceClientContext, options: { readonly families
   ctx.effect?.(() => host.subscribe(adopt))
   ctx.effect?.(() => () => { disposeLayer?.() })
 
-  ctx.slots.inject("settings.general.item", () => ctx.slots.register({
-    name: "settings.general.item",
-    id: "appearance-theme",
-    order: 12,
-    inject: () => ({ store, families, setTheme, t }),
-  }, ThemeRow))
+  ctx.slots.inject("settings.general.item", () => {
+    const dispose = ctx.slots.register({
+      name: "settings.general.item",
+      id: "appearance-theme",
+      order: 12,
+      inject: () => ({ store, families, setTheme, t }),
+    }, ThemeRow)
+    if (typeof dispose === "function") ctx.effect?.(() => () => { dispose() })
+  })
 }
 
 /** Resolve a catalog family without throwing on unknown ids. */

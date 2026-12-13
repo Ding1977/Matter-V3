@@ -363,3 +363,5 @@ export interface AgentUpstream {
    */
   quota(account: AgentAccount, signal?: AbortSignal): Promise<readonly AgentQuotaWindow[]>
 }
+
+export type { RetryPolicyConfig } from "@deepseek-ai/dsh-llm"

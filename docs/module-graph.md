@@ -21,6 +21,7 @@ graph LR
   _dsh_ui_accounting["@dsh/ui-accounting"]
   _dsh_ui_settings_models["@dsh/ui-settings-models"]
   _matter_llm_agent["@matter/llm-agent"]
+  _matter_llm_agent_qoder["@matter/llm-agent-qoder"]
   _dsh_llm_accounting_controller --> _dsh_llm_pricing
   _dsh_llm_accounting_controller --> _dsh_llm_catalog
   _dsh_llm_accounting_controller --> _dsh_llm_accounting
@@ -43,6 +44,7 @@ graph LR
   _dsh_llm_accounting --> _dsh_llm_pricing
   _dsh_llm_accounting --> _dsh_llm_ledger
   _dsh_llm_accounting --> _dsh_llm_balance
+  _matter_llm_agent_qoder --> _matter_llm_agent
   _dsh_llm_catalog --> _dsh_llm_catalog_kit
   _dsh_llm_ledger --> _dsh_llm_catalog_kit
   _dsh_llm_pi_ai --> _dsh_llm_catalog_kit

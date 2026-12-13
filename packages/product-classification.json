@@ -16,6 +16,7 @@
     "@dsh/llm-accounting-controller": "internal",
     "@dsh/ui-settings-models": "internal",
     "@dsh/ui-accounting": "internal",
-    "@dsh/llm-e2e": "internal"
+    "@dsh/llm-e2e": "internal",
+    "@matter/llm-agent-qoder": "internal"
   }
 }

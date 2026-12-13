@@ -1,0 +1,33 @@
+# @matter/llm-agent-qoder
+
+## Summary
+
+Implements one Qoder subscription upstream for `@matter/llm-agent`: reads the local Qoder login state, signs gateway requests with the COSY headers, deduplicates the model catalog by upstream key, translates double-layer SSE into vendor-neutral deltas, and reads quota windows from the Qoder OpenAPI. It owns only Qoder wire facts; failure classification, retry, streaming assembly, and registration stay in `@matter/llm-agent`.
+
+## Configuration
+
+`createQoderUpstream({ region: "cn" | "global" })` defaults to the domestic site (`~/.qoder-cn`, `gateway.qoder.com.cn`). `configDir`, `baseUrl`, `openApiBaseUrl`, `fetch`, `now`, and `timeoutMs` are injectable for tests. `QODER_ROUTE` is the matching `AgentRouteDescriptor` with provider id `qoder-agent`.
+
+Credentials come from `~/.qoder*/.auth/user`; the file is AES-128-CBC encrypted with the first 16 characters of the sibling `machine_id` as both key and IV. A PAT (`pt-`) is not accepted. Each call rereads the file, so signing in again does not require a restart. The host must also register `AgentCatalogSource` with this route for the shared catalog and selector; `smoke:qoder` reads the upstream directly.
+
+## Model Experience
+
+#### What the model sees
+
+The caller's system/developer text, user text, assistant text and tool calls, tool results, tool schemas, sampling fields, and the selected reasoning effort. Qoder-specific fields (`model_config`, `business`, and the thinking headers) are added on the outbound copy only.
+
+#### Token effect
+
+The adapter forwards Qoder's prompt/completion/cache counters as the disjoint DSH usage fields; it never estimates missing counts.
+
+#### KV Cache effect
+
+None. Qoder cache traffic is reported through `prompt_tokens_details.cached_tokens`; request ordering is unchanged.
+
+## Known Limitations and Deferred Work
+
+- M1 is text-only: image and file blocks become visible placeholder text instead of Qoder multimodal parts.
+- The local machine must have a Qoder CLI login; CI uses encrypted credential and HTTP fixtures, not a live account.
+- The system prompt is sent unchanged; Qoder's product-name fingerprint behavior and the D9 decision are not implemented here.
+- Quota uses the Qoder OpenAPI Bearer endpoint, not the COSY gateway; accounts without that endpoint return an empty window list.
+- Protocol constants (`cosy-version`, RSA key, custom alphabet) drift with the Qoder client and are verified only by fixture tests.

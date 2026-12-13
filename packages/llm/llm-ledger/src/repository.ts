@@ -3,10 +3,10 @@
  * hourly row per pricing reference, immutable cost, session watermark dedupe,
  * daily rollup before garbage collection.
  *
- * @module @dsh/llm-ledger/repository
+ * @module @matter/llm-ledger/repository
  */
 
-import { modelKeyOf, providerKeyOf } from "@dsh/llm-catalog-kit"
+import { modelKeyOf, providerKeyOf } from "@matter/llm-catalog-kit"
 import type {
   AuditRow,
   BalanceRow,

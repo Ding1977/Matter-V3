@@ -2,10 +2,10 @@
  * Accounting state rows owned by the deployment: provider accounts, price
  * books, plans, FX rates, and source cursors.
  *
- * @module @dsh/llm-accounting/types
+ * @module @matter/llm-accounting/types
  */
 
-import type { FxRate, PlanRecord, PriceBook } from "@dsh/llm-pricing"
+import type { FxRate, PlanRecord, PriceBook } from "@matter/llm-pricing"
 
 /** Billing posture for one provider. */
 export type BillingMode = "payg" | "plan" | "credits" | "free" | "hybrid"

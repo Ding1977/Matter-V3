@@ -1,5 +1,5 @@
 {
-  "name": "@dsh/ui-accounting",
+  "name": "@matter/ui-accounting",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -16,8 +16,8 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
-    "@dsh/llm-controller": "workspace:*",
-    "@dsh/llm-ledger": "workspace:*"
+    "@matter/llm-controller": "workspace:*",
+    "@matter/llm-ledger": "workspace:*"
   },
   "engines": {
     "node": ">=24"

@@ -1,5 +1,5 @@
 {
-  "name": "@dsh/llm-accounting-controller",
+  "name": "@matter/llm-accounting-controller",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -16,18 +16,18 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
-    "@dsh/llm-pricing": "workspace:*",
-    "@dsh/llm-catalog": "workspace:*",
-    "@dsh/llm-accounting": "workspace:*",
-    "@dsh/llm-ledger": "workspace:*",
-    "@dsh/llm-balance": "workspace:*",
-    "@dsh/llm-serving": "workspace:*",
-    "@dsh/llm-catalog-kit": "workspace:*"
+    "@matter/llm-pricing": "workspace:*",
+    "@matter/llm-catalog": "workspace:*",
+    "@matter/llm-accounting": "workspace:*",
+    "@matter/llm-ledger": "workspace:*",
+    "@matter/llm-balance": "workspace:*",
+    "@matter/llm-serving": "workspace:*",
+    "@matter/llm-catalog-kit": "workspace:*"
   },
   "engines": {
     "node": ">=24"
   },
   "devDependencies": {
-    "@dsh/llm-catalog-kit": "workspace:*"
+    "@matter/llm-catalog-kit": "workspace:*"
   }
 }

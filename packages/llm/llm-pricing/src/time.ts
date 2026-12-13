@@ -2,7 +2,7 @@
  * IANA time-zone helpers for peak/off-peak windows. Windows are interpreted in
  * the provider's wall clock, never in the browser's.
  *
- * @module @dsh/llm-pricing/time
+ * @module @matter/llm-pricing/time
  */
 
 import type { PriceWindow } from "./types.ts"

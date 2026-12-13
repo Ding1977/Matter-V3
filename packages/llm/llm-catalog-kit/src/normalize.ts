@@ -1,7 +1,7 @@
 /**
  * Pure display and fingerprint helpers shared by every catalog consumer.
  *
- * @module @dsh/llm-catalog-kit/normalize
+ * @module @matter/llm-catalog-kit/normalize
  */
 
 import { createHash } from "node:crypto"

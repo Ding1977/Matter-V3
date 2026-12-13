@@ -2,11 +2,11 @@
  * Client contract for the Models settings section. The host assembly supplies
  * a source; the section never reaches into host services directly.
  *
- * @module @dsh/ui-settings-models/client/contract
+ * @module @matter/ui-settings-models/client/contract
  */
 
-import type { LlmDashboard, ModelCard, ProviderCard } from "@dsh/llm-controller"
-import type { AdminProviderUsage } from "@dsh/llm-controller/types"
+import type { LlmDashboard, ModelCard, ProviderCard } from "@matter/llm-controller"
+import type { AdminProviderUsage } from "@matter/llm-controller/types"
 
 /** One overlay edit the client may send. */
 export interface ModelOverlayEdit {

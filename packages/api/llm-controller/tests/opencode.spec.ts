@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { PriceBook } from "@dsh/llm-pricing"
+import type { PriceBook } from "@matter/llm-pricing"
 import { OPENCODE_DESCRIPTOR, createOpenCodeSource } from "../src/opencode.ts"
 
 afterEach(() => {

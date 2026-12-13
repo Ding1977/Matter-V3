@@ -1,4 +1,4 @@
-# @dsh/llm-price-modelsdev
+# @matter/llm-price-modelsdev
 
 ## Summary
 

@@ -1,7 +1,7 @@
 /**
  * Public entry for upstream price adapters.
  *
- * @module @dsh/llm-price-upstream
+ * @module @matter/llm-price-upstream
  */
 
 export * from "./types.ts"

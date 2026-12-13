@@ -1,7 +1,7 @@
 /**
  * Public entry for serving projection.
  *
- * @module @dsh/llm-serving
+ * @module @matter/llm-serving
  */
 
 export * from "./plan.ts"

@@ -1,4 +1,4 @@
-# @dsh/ui-settings-models
+# @matter/ui-settings-models
 
 ## Summary
 

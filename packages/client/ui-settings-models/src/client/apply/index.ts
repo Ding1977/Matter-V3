@@ -2,12 +2,12 @@
  * Client plugin: mounts the generated `llmModelsAdmin` Remote namespace and
  * registers the Models section on `settings.section`.
  *
- * @module @dsh/ui-settings-models/client/apply
+ * @module @matter/ui-settings-models/client/apply
  */
 
 import type { ComponentType } from "react"
 import type { TypertRemoteContribution } from "@deepseek-ai/dsh-typert-protocol"
-import TYPERT_REMOTE from "@dsh/llm-controller/remote"
+import TYPERT_REMOTE from "@matter/llm-controller/remote"
 import type { ModelsSectionProps, ModelsSectionSource, Translate } from "../contract/index.ts"
 import { ModelsSection } from "./ModelsSection.ts"
 import { createHttpModelsSource } from "./http-source.ts"

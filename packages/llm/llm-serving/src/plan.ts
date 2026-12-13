@@ -2,7 +2,7 @@
  * Pure serving projection. `catalog ⊇ served ⊇ selectable`; hidden only
  * changes the picker, blocked changes execution.
  *
- * @module @dsh/llm-serving/plan
+ * @module @matter/llm-serving/plan
  */
 
 /** Discovery lifecycle for one model. */

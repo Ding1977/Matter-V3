@@ -1,7 +1,7 @@
 /**
  * Public entry for the llm-controller package.
  *
- * @module @dsh/llm-controller
+ * @module @matter/llm-controller
  */
 
 export * from "./controller.ts"

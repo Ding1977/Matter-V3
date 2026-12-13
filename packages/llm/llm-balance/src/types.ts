@@ -2,7 +2,7 @@
  * Balance adapter contracts. Adapters normalize one provider payload into
  * quota windows; the caller maps them onto ledger rows.
  *
- * @module @dsh/llm-balance/types
+ * @module @matter/llm-balance/types
  */
 
 /** One quota or money window. */

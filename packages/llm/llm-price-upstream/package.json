@@ -1,5 +1,5 @@
 {
-  "name": "@dsh/llm-price-upstream",
+  "name": "@matter/llm-price-upstream",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -16,7 +16,7 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
-    "@dsh/llm-pricing": "workspace:*"
+    "@matter/llm-pricing": "workspace:*"
   },
   "engines": {
     "node": ">=24"

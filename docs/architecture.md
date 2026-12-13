@@ -17,18 +17,18 @@
 
 按依赖方向：
 
-1. `@dsh/llm-catalog-kit`：类型、键归一、显示名、事实指纹、事件总线。
-2. `@dsh/llm-pricing`：价格册、峰谷/活动解析、CNY/FX、价格册警告。
-3. `@dsh/llm-catalog`：目录总线、状态存储、merge/diff、目录接缝。
-4. `@dsh/llm-serving`：catalog → served → selectable 的纯投影。
+1. `@matter/llm-catalog-kit`：类型、键归一、显示名、事实指纹、事件总线。
+2. `@matter/llm-pricing`：价格册、峰谷/活动解析、CNY/FX、价格册警告。
+3. `@matter/llm-catalog`：目录总线、状态存储、merge/diff、目录接缝。
+4. `@matter/llm-serving`：catalog → served → selectable 的纯投影。
 5. `@matter/llm-agent`：Agent 上游契约、`AgentAdapter`、注册预检与 `ctx.llmAgent` 额度旁路。
-6. `@dsh/llm-ledger`：小时账目、日 rollup、GC、余额/套餐、dashboard。
-7. `@dsh/llm-balance`：五家上游余额适配器与两档刷新。
-8. `@dsh/llm-price-upstream`、`@dsh/llm-price-modelsdev`：价格来源。
-9. `@dsh/llm-accounting`：账户、价格册、FX、使用写入、余额刷新。
-10. `@dsh/llm-controller`、`@dsh/llm-accounting-controller`：读/写 facade。
-11. `@dsh/ui-settings-models`：`settings.section#models` 客户端区与视图模型；数据/写入经 `ModelsSectionSource`。
-12. `@dsh/ui-accounting`：用量与价格的纯视图模型。
+6. `@matter/llm-ledger`：小时账目、日 rollup、GC、余额/套餐、dashboard。
+7. `@matter/llm-balance`：五家上游余额适配器与两档刷新。
+8. `@matter/llm-price-upstream`、`@matter/llm-price-modelsdev`：价格来源。
+9. `@matter/llm-accounting`：账户、价格册、FX、使用写入、余额刷新。
+10. `@matter/llm-controller`、`@matter/llm-accounting-controller`：读/写 facade。
+11. `@matter/ui-settings-models`：`settings.section#models` 客户端区与视图模型；数据/写入经 `ModelsSectionSource`。
+12. `@matter/ui-accounting`：用量与价格的纯视图模型。
 
 每个包的配置、语义与限制见其 README。
 

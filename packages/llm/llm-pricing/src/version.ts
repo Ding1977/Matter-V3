@@ -1,7 +1,7 @@
 /**
  * Content version for a price book.
  *
- * @module @dsh/llm-pricing/version
+ * @module @matter/llm-pricing/version
  */
 
 import { createHash } from "node:crypto"

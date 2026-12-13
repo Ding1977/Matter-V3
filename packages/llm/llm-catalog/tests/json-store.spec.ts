@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { withFactsHash } from "@dsh/llm-catalog-kit"
+import { withFactsHash } from "@matter/llm-catalog-kit"
 import { JsonCatalogStore } from "../src/json-store.ts"
 import type { ModelState } from "../src/types.ts"
 

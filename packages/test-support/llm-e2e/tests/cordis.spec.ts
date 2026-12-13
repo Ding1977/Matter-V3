@@ -1,10 +1,10 @@
 import { Context } from "@deepseek-ai/cordis"
 import { describe, expect, it } from "vitest"
-import { apply as applyCatalog, LlmCatalogBus, MemoryCatalogStore } from "@dsh/llm-catalog"
-import { apply as applyAccounting, LlmAccounting, MemoryAccountingStore } from "@dsh/llm-accounting"
-import { apply as applyRead, LlmController } from "@dsh/llm-controller"
-import { apply as applyWrite, LlmAccountingController } from "@dsh/llm-accounting-controller"
-import { LedgerRepository } from "@dsh/llm-ledger"
+import { apply as applyCatalog, LlmCatalogBus, MemoryCatalogStore } from "@matter/llm-catalog"
+import { apply as applyAccounting, LlmAccounting, MemoryAccountingStore } from "@matter/llm-accounting"
+import { apply as applyRead, LlmController } from "@matter/llm-controller"
+import { apply as applyWrite, LlmAccountingController } from "@matter/llm-accounting-controller"
+import { LedgerRepository } from "@matter/llm-ledger"
 
 describe("real Cordis wiring", () => {
   it("publishes every LLM service on one context", async () => {

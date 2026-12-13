@@ -5,7 +5,7 @@
  * registers an adapter and never reads vendor credentials itself. Credential,
  * quota, and transport details stay in the agent package and its side channel.
  *
- * @module @dsh/llm-catalog/agent-source
+ * @module @matter/llm-catalog/agent-source
  */
 
 import { createHash } from "node:crypto"
@@ -16,7 +16,7 @@ import {
   type CatalogSource,
   type CatalogSourceResult,
   type ModelModality,
-} from "@dsh/llm-catalog-kit"
+} from "@matter/llm-catalog-kit"
 
 /** One route the agent source describes. */
 export interface AgentCatalogRoute {

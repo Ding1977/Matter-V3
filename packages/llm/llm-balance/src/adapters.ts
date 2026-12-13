@@ -3,7 +3,7 @@
  * shapes follow the provider endpoints used by the forge accounting adapters;
  * endpoints remain configurable defaults.
  *
- * @module @dsh/llm-balance/adapters
+ * @module @matter/llm-balance/adapters
  */
 
 import type { BalanceAdapter, BalanceWindow } from "./types.ts"

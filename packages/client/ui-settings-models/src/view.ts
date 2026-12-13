@@ -2,10 +2,10 @@
  * Pure view models for provider and model settings. The backend supplies all
  * amounts and states; this module formats them for display.
  *
- * @module @dsh/ui-settings-models
+ * @module @matter/ui-settings-models
  */
 
-import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
+import type { ModelCard, ProviderCard } from "@matter/llm-controller"
 
 /** One formatted balance value. */
 export interface BalanceView {

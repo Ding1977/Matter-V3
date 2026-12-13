@@ -2,10 +2,10 @@
  * Service wiring for the catalog bus. The context is structural; a Cordis
  * context with a `provide` method satisfies it, and tests use a small double.
  *
- * @module @dsh/llm-catalog/plugin
+ * @module @matter/llm-catalog/plugin
  */
 
-import { LlmEventBus } from "@dsh/llm-catalog-kit"
+import { LlmEventBus } from "@matter/llm-catalog-kit"
 import { LlmCatalogBus } from "./bus.ts"
 import type { CatalogStore } from "./store.ts"
 

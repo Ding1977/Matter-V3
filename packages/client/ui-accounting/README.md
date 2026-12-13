@@ -1,4 +1,4 @@
-# @dsh/ui-accounting
+# @matter/ui-accounting
 
 ## Summary
 

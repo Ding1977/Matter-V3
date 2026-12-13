@@ -1,4 +1,4 @@
-# @dsh/llm-pricing
+# @matter/llm-pricing
 
 ## Summary
 

@@ -1,7 +1,7 @@
 /**
  * Public wire types for the Models settings Remote service.
  *
- * @module @dsh/llm-controller/types
+ * @module @matter/llm-controller/types
  */
 
 export type {

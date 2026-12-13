@@ -1,7 +1,7 @@
 /**
  * Public entry for balance adapters and refresh planning.
  *
- * @module @dsh/llm-balance
+ * @module @matter/llm-balance
  */
 
 export * from "./types.ts"

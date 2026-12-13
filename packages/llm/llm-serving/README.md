@@ -1,4 +1,4 @@
-# @dsh/llm-serving
+# @matter/llm-serving
 
 ## Summary
 

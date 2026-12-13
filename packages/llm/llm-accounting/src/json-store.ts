@@ -2,13 +2,13 @@
  * Durable JSON accounting store. The snapshot is small (accounts, current
  * books, plans, one FX rate, source cursors) and is rewritten atomically.
  *
- * @module @dsh/llm-accounting/json-store
+ * @module @matter/llm-accounting/json-store
  */
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import { modelKeyOf, providerKeyOf } from "@dsh/llm-catalog-kit"
-import type { FxRate, PlanRecord, PriceBook } from "@dsh/llm-pricing"
+import { modelKeyOf, providerKeyOf } from "@matter/llm-catalog-kit"
+import type { FxRate, PlanRecord, PriceBook } from "@matter/llm-pricing"
 import type { AccountingStore } from "./store.ts"
 import type { PriceSourceState, ProviderAccount } from "./types.ts"
 

@@ -2,7 +2,7 @@
  * Catalog state rows and read views. Facts come from {@link CatalogModel};
  * intent lives in provider state and overlay rows.
  *
- * @module @dsh/llm-catalog/types
+ * @module @matter/llm-catalog/types
  */
 
 import type {
@@ -13,7 +13,7 @@ import type {
   CatalogReasoning,
   CatalogSourceId,
   ModelModality,
-} from "@dsh/llm-catalog-kit"
+} from "@matter/llm-catalog-kit"
 
 /** Discovery lifecycle for one model. */
 export type ModelStatus = "new" | "known" | "gone"

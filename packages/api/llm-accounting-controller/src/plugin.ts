@@ -1,11 +1,11 @@
 /**
  * Service wiring for the LLM write facade.
  *
- * @module @dsh/llm-accounting-controller/plugin
+ * @module @matter/llm-accounting-controller/plugin
  */
 
-import type { LlmAccounting } from "@dsh/llm-accounting"
-import type { LlmCatalogBus } from "@dsh/llm-catalog"
+import type { LlmAccounting } from "@matter/llm-accounting"
+import type { LlmCatalogBus } from "@matter/llm-catalog"
 import { LlmAccountingController } from "./controller.ts"
 
 /** Plugin name. */

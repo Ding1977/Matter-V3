@@ -4,7 +4,7 @@
  * the Remote service. The persisted local model state is mirrored into each
  * provider's `llm-pi-ai` settings so the chat selector lists the same models.
  *
- * @module @dsh/llm-controller/host
+ * @module @matter/llm-controller/host
  */
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
@@ -14,13 +14,13 @@ import type { Context } from "@deepseek-ai/cordis"
 import {
   type CatalogReasoning,
   type ModelModality,
-} from "@dsh/llm-catalog-kit"
-import { JsonLedgerRepository } from "@dsh/llm-ledger"
-import { LlmAccounting, MemoryAccountingStore } from "@dsh/llm-accounting"
-import { priceBookVersion, type PriceBook } from "@dsh/llm-pricing"
-import { fetchBalance, type BalanceFetchResult, type BalanceWindow } from "@dsh/llm-balance"
-import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, RuntimeCatalogSource, type AgentCatalogRead, type RuntimeCatalogRead } from "@dsh/llm-catalog"
-import { LlmAccountingController } from "@dsh/llm-accounting-controller"
+} from "@matter/llm-catalog-kit"
+import { JsonLedgerRepository } from "@matter/llm-ledger"
+import { LlmAccounting, MemoryAccountingStore } from "@matter/llm-accounting"
+import { priceBookVersion, type PriceBook } from "@matter/llm-pricing"
+import { fetchBalance, type BalanceFetchResult, type BalanceWindow } from "@matter/llm-balance"
+import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, RuntimeCatalogSource, type AgentCatalogRead, type RuntimeCatalogRead } from "@matter/llm-catalog"
+import { LlmAccountingController } from "@matter/llm-accounting-controller"
 import { PROVIDERS } from "./providers.ts"
 import type { StreamChunk } from "./usage.ts"
 import {

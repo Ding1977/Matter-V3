@@ -2,11 +2,11 @@
  * In-memory accounting state store. A persistent store must preserve one
  * account per provider, one active book per provider/model, and one FX row.
  *
- * @module @dsh/llm-accounting/store
+ * @module @matter/llm-accounting/store
  */
 
-import { modelKeyOf, providerKeyOf } from "@dsh/llm-catalog-kit"
-import type { FxRate, PlanRecord, PriceBook } from "@dsh/llm-pricing"
+import { modelKeyOf, providerKeyOf } from "@matter/llm-catalog-kit"
+import type { FxRate, PlanRecord, PriceBook } from "@matter/llm-pricing"
 import type { PriceSourceState, ProviderAccount } from "./types.ts"
 
 /** Read/write seam for accounting state. */

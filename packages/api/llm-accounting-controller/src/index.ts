@@ -1,7 +1,7 @@
 /**
  * Public entry for the llm-accounting-controller package.
  *
- * @module @dsh/llm-accounting-controller
+ * @module @matter/llm-accounting-controller
  */
 
 export * from "./controller.ts"

@@ -2,7 +2,7 @@
  * React section for Settings → Models. It is intentionally DOM-free of host
  * services: all data and writes arrive through {@link ModelsSectionSource}.
  *
- * @module @dsh/ui-settings-models/client/apply/ModelsSection
+ * @module @matter/ui-settings-models/client/apply/ModelsSection
  */
 
 import {
@@ -14,7 +14,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react"
-import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
+import type { ModelCard, ProviderCard } from "@matter/llm-controller"
 import {
   Bar,
   BarChart,
@@ -31,7 +31,7 @@ import {
 } from "recharts"
 import HeatMapModule from "@uiw/react-heat-map"
 import { ChevronIcon, RefreshIcon } from "./icons.ts"
-import type { AdminProviderUsage } from "@dsh/llm-controller/types"
+import type { AdminProviderUsage } from "@matter/llm-controller/types"
 import type { ModelsSectionData, ModelsSectionProps } from "../contract/index.ts"
 import {
   balanceView,

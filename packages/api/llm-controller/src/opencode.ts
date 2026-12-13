@@ -2,7 +2,7 @@
  * OpenCode Go provider: its live catalog, price-book mapping, optional console
  * usage history, and the descriptor the host registry consumes.
  *
- * @module @dsh/llm-controller/opencode
+ * @module @matter/llm-controller/opencode
  */
 
 import {
@@ -11,10 +11,10 @@ import {
   type CatalogSource,
   type CatalogSourceResult,
   type ModelModality,
-} from "@dsh/llm-catalog-kit"
-import { resolveOpenCodeKey, resolveOpenCodeSessionToken } from "@dsh/llm-accounting"
-import { opencodeGoBalance } from "@dsh/llm-balance"
-import { priceBookVersion, type PriceBook, type PriceWindow } from "@dsh/llm-pricing"
+} from "@matter/llm-catalog-kit"
+import { resolveOpenCodeKey, resolveOpenCodeSessionToken } from "@matter/llm-accounting"
+import { opencodeGoBalance } from "@matter/llm-balance"
+import { priceBookVersion, type PriceBook, type PriceWindow } from "@matter/llm-pricing"
 import type { OfficialRoute, ProviderDescriptor, UsageDay } from "./provider-types.ts"
 
 /** Provider id managed for OpenCode Go. */

@@ -104,7 +104,7 @@ Matter 不建自有评审域。没有 `REV` 实体、`ReviewRun` 表、verdict �
 
 ### D7 · 包 scope
 
-Matter 自有包统一 `@matter/*`。现有 16 个 `@dsh/*` 包在 LLM 迁移同一批改名；改名同步 `package.json`、`src` / `tests` 引用、`scripts`、`docs` 生成物、`.github` 与 `tsconfig.host.json` 的 `paths`，然后重跑生成物门禁。门禁本身不绑 scope。
+Matter 自有包统一 `@matter/*`。现有 16 个 `@matter/*` 包在 LLM 迁移同一批改名；改名同步 `package.json`、`src` / `tests` 引用、`scripts`、`docs` 生成物、`.github` 与 `tsconfig.host.json` 的 `paths`，然后重跑生成物门禁。门禁本身不绑 scope。
 
 ### D8 · 非目标
 
@@ -115,7 +115,7 @@ Matter 自有包统一 `@matter/*`。现有 16 个 `@dsh/*` 包在 LLM 迁移同
 | 备选 | 否决理由 |
 |---|---|
 | 迁回 `dsh-forge` 继续改 | 旧树 31 包与旧数据是包袱；绿地才能按 0.3 契约一次成型。 |
-| 保留本仓现有 `@dsh/*` scope | 与官方 `@deepseek-ai/dsh-*` 混淆；官方已有同能力的 `dsh-client-ui-settings-models`，重名会让包门禁与读者都难分辨。 |
+| 保留本仓现有 `@matter/*` scope | 与官方 `@deepseek-ai/dsh-*` 混淆；官方已有同能力的 `dsh-client-ui-settings-models`，重名会让包门禁与读者都难分辨。 |
 | 每成员独立 DSH home | 隔离更强，但成员、会话、凭据、工作目录都要复制一套，成本与升级面成倍。 |
 | 现在就做多租户 | 权限、备份、计费、运维全部翻倍；当前只需要单部署多成员。 |
 | 自建 Agent runtime | Agent 本体是 DSH；自建等于重写引擎，还要维护会话日志与工具管线。 |
@@ -137,7 +137,7 @@ Matter 自有包统一 `@matter/*`。现有 16 个 `@dsh/*` 包在 LLM 迁移同
 - 自建 SQLite 事务层与 md ↔ blocks 解析器是本版最大工作量，DSH 没有可直接复用的实现。
 - 0.3 是 rc 线，升级节奏由官方决定；P0 的差异表与月度重验是必要成本。
 - 单 DSH home + 服务端身份跑 Agent，成员隔离完全依赖 Matter 策略；同 host 上多成员的 session / 工作目录 / 凭据是否互相可见，必须在 P4 实测。
-- 现有 16 个 `@dsh/*` 包改名会牵动生成物与路径配置，必须与 LLM 迁移同批完成，避免二次返工。
+- 现有 16 个 `@matter/*` 包改名会牵动生成物与路径配置，必须与 LLM 迁移同批完成，避免二次返工。
 - 仓库里 `default-workspace/matter-v3-architecture-2026-12-10.md` 是放错层的旧稿，由本笔记与交付计划取代，实现前删除。
 
 验证要求：

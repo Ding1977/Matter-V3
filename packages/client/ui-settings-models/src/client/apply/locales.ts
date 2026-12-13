@@ -2,7 +2,7 @@
  * Fallback copy for the Models settings section. The host locale service may
  * replace these through `ctx.locale.bind("settings.models")`.
  *
- * @module @dsh/ui-settings-models/client/locales
+ * @module @matter/ui-settings-models/client/locales
  */
 
 import type { Translate } from "../contract/index.ts"

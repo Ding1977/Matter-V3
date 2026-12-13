@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { LlmDashboard } from "@dsh/llm-controller"
-import type { UsageSummary } from "@dsh/llm-ledger"
+import type { LlmDashboard } from "@matter/llm-controller"
+import type { UsageSummary } from "@matter/llm-ledger"
 import { emptyUsagePoint, usageOverviewView } from "../src/view.ts"
 
 const point = (bucket: string, input: number): ReturnType<typeof emptyUsagePoint> => ({

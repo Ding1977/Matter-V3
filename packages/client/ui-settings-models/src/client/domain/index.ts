@@ -1,11 +1,11 @@
 /**
  * Pure page state and selectors for the Models settings section.
  *
- * @module @dsh/ui-settings-models/client/domain
+ * @module @matter/ui-settings-models/client/domain
  */
 
-import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
-import type { AdminProviderUsage } from "@dsh/llm-controller/types"
+import type { ModelCard, ProviderCard } from "@matter/llm-controller"
+import type { AdminProviderUsage } from "@matter/llm-controller/types"
 import type { ModelsSectionData, Translate } from "../contract/index.ts"
 
 /** Right-hand tabs. */

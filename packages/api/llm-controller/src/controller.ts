@@ -3,15 +3,15 @@
  * balances, usage, and the dashboard. It only joins services; no business
  * calculation happens here.
  *
- * @module @dsh/llm-controller
+ * @module @matter/llm-controller
  */
 
-import type { ModelRow, ProviderView, SelectableOverview, SourceState } from "@dsh/llm-catalog"
-import type { LlmCatalogBus } from "@dsh/llm-catalog"
-import type { PriceQuote } from "@dsh/llm-pricing"
-import type { BalanceRow, LedgerDashboard, UsagePoint, UsageSummary } from "@dsh/llm-ledger"
-import type { LlmAccounting, PriceSourceState, ProviderAccount } from "@dsh/llm-accounting"
-import { priceBookWarnings, type PriceBookWarning } from "@dsh/llm-pricing"
+import type { ModelRow, ProviderView, SelectableOverview, SourceState } from "@matter/llm-catalog"
+import type { LlmCatalogBus } from "@matter/llm-catalog"
+import type { PriceQuote } from "@matter/llm-pricing"
+import type { BalanceRow, LedgerDashboard, UsagePoint, UsageSummary } from "@matter/llm-ledger"
+import type { LlmAccounting, PriceSourceState, ProviderAccount } from "@matter/llm-accounting"
+import { priceBookWarnings, type PriceBookWarning } from "@matter/llm-pricing"
 
 /** Current price state for one model. */
 export type PriceState = "base" | "peak" | "off-peak" | "promotion"

@@ -4,47 +4,47 @@
 
 ```mermaid
 graph LR
-  _dsh_llm_accounting["@dsh/llm-accounting"]
-  _dsh_llm_accounting_controller["@dsh/llm-accounting-controller"]
-  _dsh_llm_balance["@dsh/llm-balance"]
-  _dsh_llm_catalog["@dsh/llm-catalog"]
-  _dsh_llm_catalog_kit["@dsh/llm-catalog-kit"]
-  _dsh_llm_controller["@dsh/llm-controller"]
-  _dsh_llm_e2e["@dsh/llm-e2e"]
-  _dsh_llm_ledger["@dsh/llm-ledger"]
-  _dsh_llm_price_modelsdev["@dsh/llm-price-modelsdev"]
-  _dsh_llm_price_upstream["@dsh/llm-price-upstream"]
-  _dsh_llm_pricing["@dsh/llm-pricing"]
-  _dsh_llm_serving["@dsh/llm-serving"]
-  _dsh_ui_accounting["@dsh/ui-accounting"]
-  _dsh_ui_settings_models["@dsh/ui-settings-models"]
+  _matter_llm_accounting["@matter/llm-accounting"]
+  _matter_llm_accounting_controller["@matter/llm-accounting-controller"]
   _matter_llm_agent["@matter/llm-agent"]
   _matter_llm_agent_host["@matter/llm-agent-host"]
   _matter_llm_agent_qoder["@matter/llm-agent-qoder"]
   _matter_llm_agent_trae["@matter/llm-agent-trae"]
   _matter_llm_agent_workbuddy["@matter/llm-agent-workbuddy"]
-  _dsh_llm_accounting_controller --> _dsh_llm_pricing
-  _dsh_llm_accounting_controller --> _dsh_llm_catalog
-  _dsh_llm_accounting_controller --> _dsh_llm_accounting
-  _dsh_llm_accounting_controller --> _dsh_llm_ledger
-  _dsh_llm_accounting_controller --> _dsh_llm_balance
-  _dsh_llm_accounting_controller --> _dsh_llm_serving
-  _dsh_llm_accounting_controller --> _dsh_llm_catalog_kit
-  _dsh_llm_controller --> _dsh_llm_accounting
-  _dsh_llm_controller --> _dsh_llm_accounting_controller
-  _dsh_llm_controller --> _dsh_llm_balance
-  _dsh_llm_controller --> _dsh_llm_catalog
-  _dsh_llm_controller --> _dsh_llm_ledger
-  _dsh_llm_controller --> _dsh_llm_pricing
-  _dsh_llm_controller --> _dsh_llm_catalog_kit
-  _dsh_ui_accounting --> _dsh_llm_controller
-  _dsh_ui_accounting --> _dsh_llm_ledger
-  _dsh_ui_settings_models --> _dsh_llm_controller
-  _dsh_ui_settings_models --> _dsh_llm_ledger
-  _dsh_llm_accounting --> _dsh_llm_catalog_kit
-  _dsh_llm_accounting --> _dsh_llm_pricing
-  _dsh_llm_accounting --> _dsh_llm_ledger
-  _dsh_llm_accounting --> _dsh_llm_balance
+  _matter_llm_balance["@matter/llm-balance"]
+  _matter_llm_catalog["@matter/llm-catalog"]
+  _matter_llm_catalog_kit["@matter/llm-catalog-kit"]
+  _matter_llm_controller["@matter/llm-controller"]
+  _matter_llm_e2e["@matter/llm-e2e"]
+  _matter_llm_ledger["@matter/llm-ledger"]
+  _matter_llm_price_modelsdev["@matter/llm-price-modelsdev"]
+  _matter_llm_price_upstream["@matter/llm-price-upstream"]
+  _matter_llm_pricing["@matter/llm-pricing"]
+  _matter_llm_serving["@matter/llm-serving"]
+  _matter_ui_accounting["@matter/ui-accounting"]
+  _matter_ui_settings_models["@matter/ui-settings-models"]
+  _matter_llm_accounting_controller --> _matter_llm_pricing
+  _matter_llm_accounting_controller --> _matter_llm_catalog
+  _matter_llm_accounting_controller --> _matter_llm_accounting
+  _matter_llm_accounting_controller --> _matter_llm_ledger
+  _matter_llm_accounting_controller --> _matter_llm_balance
+  _matter_llm_accounting_controller --> _matter_llm_serving
+  _matter_llm_accounting_controller --> _matter_llm_catalog_kit
+  _matter_llm_controller --> _matter_llm_accounting
+  _matter_llm_controller --> _matter_llm_accounting_controller
+  _matter_llm_controller --> _matter_llm_balance
+  _matter_llm_controller --> _matter_llm_catalog
+  _matter_llm_controller --> _matter_llm_ledger
+  _matter_llm_controller --> _matter_llm_pricing
+  _matter_llm_controller --> _matter_llm_catalog_kit
+  _matter_ui_accounting --> _matter_llm_controller
+  _matter_ui_accounting --> _matter_llm_ledger
+  _matter_ui_settings_models --> _matter_llm_controller
+  _matter_ui_settings_models --> _matter_llm_ledger
+  _matter_llm_accounting --> _matter_llm_catalog_kit
+  _matter_llm_accounting --> _matter_llm_pricing
+  _matter_llm_accounting --> _matter_llm_ledger
+  _matter_llm_accounting --> _matter_llm_balance
   _matter_llm_agent_host --> _matter_llm_agent
   _matter_llm_agent_host --> _matter_llm_agent_qoder
   _matter_llm_agent_host --> _matter_llm_agent_trae
@@ -52,8 +52,8 @@ graph LR
   _matter_llm_agent_qoder --> _matter_llm_agent
   _matter_llm_agent_trae --> _matter_llm_agent
   _matter_llm_agent_workbuddy --> _matter_llm_agent
-  _dsh_llm_catalog --> _dsh_llm_catalog_kit
-  _dsh_llm_ledger --> _dsh_llm_catalog_kit
-  _dsh_llm_price_modelsdev --> _dsh_llm_pricing
-  _dsh_llm_price_upstream --> _dsh_llm_pricing
+  _matter_llm_catalog --> _matter_llm_catalog_kit
+  _matter_llm_ledger --> _matter_llm_catalog_kit
+  _matter_llm_price_modelsdev --> _matter_llm_pricing
+  _matter_llm_price_upstream --> _matter_llm_pricing
 ```

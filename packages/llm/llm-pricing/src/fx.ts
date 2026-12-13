@@ -2,7 +2,7 @@
  * Manual FX resolution and rate math. A missing or expired rate is explicit;
  * the quote never guesses 1:1.
  *
- * @module @dsh/llm-pricing/fx
+ * @module @matter/llm-pricing/fx
  */
 
 import type { FxRate, TokenRates } from "./types.ts"

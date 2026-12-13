@@ -1,7 +1,7 @@
 /**
  * Public entry for pure pricing contracts and the quote resolver.
  *
- * @module @dsh/llm-pricing
+ * @module @matter/llm-pricing
  */
 
 export * from "./types.ts"

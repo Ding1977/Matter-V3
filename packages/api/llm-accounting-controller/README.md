@@ -1,8 +1,8 @@
-# @dsh/llm-accounting-controller
+# @matter/llm-accounting-controller
 
 ## Summary
 
-Write facade for the LLM settings surface: provider soft-disable, overlay edits, serving mode and serving apply, accounts, price books, upstream price refresh, FX, plans, price source cursors, usage writes, and balance refresh. Serving apply uses the pure `@dsh/llm-serving` plan, so the controller does not invent a second set of shortcuts.
+Write facade for the LLM settings surface: provider soft-disable, overlay edits, serving mode and serving apply, accounts, price books, upstream price refresh, FX, plans, price source cursors, usage writes, and balance refresh. Serving apply uses the pure `@matter/llm-serving` plan, so the controller does not invent a second set of shortcuts.
 
 ## Model Experience
 

@@ -1,11 +1,11 @@
 /**
  * Upstream price source over the first-version adapters.
  *
- * @module @dsh/llm-price-upstream/source
+ * @module @matter/llm-price-upstream/source
  */
 
 import { createHash } from "node:crypto"
-import type { PriceSource, PriceSourceResult } from "@dsh/llm-pricing"
+import type { PriceSource, PriceSourceResult } from "@matter/llm-pricing"
 import type { UpstreamPriceAdapter, UpstreamPriceDeps } from "./types.ts"
 
 /** Readable message for an unknown failure. */

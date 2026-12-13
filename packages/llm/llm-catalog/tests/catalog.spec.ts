@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { LlmEventBus, withFactsHash, type CatalogModel, type CatalogSnapshot, type CatalogSource, type CatalogSourceResult } from "@dsh/llm-catalog-kit"
+import { LlmEventBus, withFactsHash, type CatalogModel, type CatalogSnapshot, type CatalogSource, type CatalogSourceResult } from "@matter/llm-catalog-kit"
 import { LlmCatalogBus } from "../src/bus.ts"
 import { mergeSnapshots } from "../src/merge.ts"
 import { MemoryCatalogStore } from "../src/store.ts"

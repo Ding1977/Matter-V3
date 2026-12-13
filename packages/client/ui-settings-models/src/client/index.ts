@@ -1,7 +1,7 @@
 /**
  * Public client entry for the Models settings section.
  *
- * @module @dsh/ui-settings-models/client
+ * @module @matter/ui-settings-models/client
  */
 
 export * from "./contract/index.ts"

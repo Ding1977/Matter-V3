@@ -1,5 +1,5 @@
 {
-  "name": "@dsh/llm-controller",
+  "name": "@matter/llm-controller",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -34,13 +34,13 @@
   },
   "dependencies": {
     "zod": "4.6.6",
-    "@dsh/llm-accounting": "workspace:*",
-    "@dsh/llm-accounting-controller": "workspace:*",
-    "@dsh/llm-balance": "workspace:*",
-    "@dsh/llm-catalog": "workspace:*",
-    "@dsh/llm-ledger": "workspace:*",
-    "@dsh/llm-pricing": "workspace:*",
-    "@dsh/llm-catalog-kit": "workspace:*"
+    "@matter/llm-accounting": "workspace:*",
+    "@matter/llm-accounting-controller": "workspace:*",
+    "@matter/llm-balance": "workspace:*",
+    "@matter/llm-catalog": "workspace:*",
+    "@matter/llm-ledger": "workspace:*",
+    "@matter/llm-pricing": "workspace:*",
+    "@matter/llm-catalog-kit": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
@@ -53,7 +53,7 @@
     "@deepseek-ai/cordis": "~4.2.0",
     "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.1",
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
-    "@dsh/llm-catalog-kit": "workspace:*"
+    "@matter/llm-catalog-kit": "workspace:*"
   },
   "files": [
     "lib/typert.host.js",

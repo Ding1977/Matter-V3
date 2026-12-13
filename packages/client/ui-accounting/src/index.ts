@@ -1,7 +1,7 @@
 /**
  * Public entry for accounting view models.
  *
- * @module @dsh/ui-accounting
+ * @module @matter/ui-accounting
  */
 
 export * from "./view.ts"

@@ -2,12 +2,12 @@
  * Host `@Remote` service for the Models settings page. The service exposes a
  * JSON-safe wire shape; UI-only fields (unknown compat/raw payloads) stay local.
  *
- * @module @dsh/llm-controller/remote
+ * @module @matter/llm-controller/remote
  */
 
 import type { Context } from "@deepseek-ai/cordis"
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
-import type { LlmAccountingController } from "@dsh/llm-accounting-controller"
+import type { LlmAccountingController } from "@matter/llm-accounting-controller"
 import type { LlmController } from "./controller.ts"
 import type { LlmDashboard, ModelCard, ProviderCard } from "./controller.ts"
 

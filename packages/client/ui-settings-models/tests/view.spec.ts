@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
+import type { ModelCard, ProviderCard } from "@matter/llm-controller"
 import { balanceView } from "../src/client/domain/index.ts"
 import { modelRowViews, providerCardView } from "../src/view.ts"
 

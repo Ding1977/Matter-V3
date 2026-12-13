@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { priceBookVersion, type PriceBook } from "@dsh/llm-pricing"
+import { priceBookVersion, type PriceBook } from "@matter/llm-pricing"
 import { JsonAccountingStore } from "../src/json-store.ts"
 
 function book(): PriceBook {

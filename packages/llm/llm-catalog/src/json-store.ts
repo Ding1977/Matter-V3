@@ -2,12 +2,12 @@
  * Durable JSON catalog store. State is small and config-like, so each mutation
  * writes an atomic snapshot; the key and copy semantics match the in-memory store.
  *
- * @module @dsh/llm-catalog/json-store
+ * @module @matter/llm-catalog/json-store
  */
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import { modelKeyOf, providerKeyOf } from "@dsh/llm-catalog-kit"
+import { modelKeyOf, providerKeyOf } from "@matter/llm-catalog-kit"
 import type { CatalogStore } from "./store.ts"
 import type { CatalogOverlay, ModelState, ProviderState, SourceState } from "./types.ts"
 

@@ -3,11 +3,11 @@
  * balances, and price state; this module formats them and maps tokens to
  * heatmap intensity.
  *
- * @module @dsh/ui-accounting
+ * @module @matter/ui-accounting
  */
 
-import type { LlmDashboard } from "@dsh/llm-controller"
-import type { UsagePoint, UsageSummary } from "@dsh/llm-ledger"
+import type { LlmDashboard } from "@matter/llm-controller"
+import type { UsagePoint, UsageSummary } from "@matter/llm-ledger"
 
 /** One heatmap cell. */
 export interface HeatmapCell {

@@ -4,6 +4,7 @@
 
 ```mermaid
 graph LR
+  _dsh_ui_appearance["@dsh/ui-appearance"]
   _matter_llm_accounting["@matter/llm-accounting"]
   _matter_llm_accounting_controller["@matter/llm-accounting-controller"]
   _matter_llm_agent["@matter/llm-agent"]

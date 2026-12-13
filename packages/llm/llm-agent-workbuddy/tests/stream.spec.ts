@@ -23,7 +23,7 @@ describe("WorkBuddy SSE", () => {
       JSON.stringify({ choices: [{ delta: { reasoning_content: "think" } }] }),
       JSON.stringify({ choices: [{ delta: { content: "hello" } }] }),
       JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call-1", function: { name: "lookup", arguments: "{\"q\":" } }] } }] }),
-      JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: "1}" } }] } }] }),
+      JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "", arguments: "1}" } }] } }] }),
       JSON.stringify({ usage: { prompt_tokens: 10, completion_tokens: 2, prompt_tokens_details: { cached_tokens: 4 } } }),
       JSON.stringify({ choices: [{ finish_reason: "tool_calls" }] }),
       "[DONE]",

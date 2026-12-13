@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
 import type { ModelsSectionSource } from "../src/client/contract/index.ts"
-import { enablePatch, initialPageState, modelEnabled, selectTab, toggleProvider, usageOf, visibleModels } from "../src/client/domain/index.ts"
+import { enablePatch, initialPageState, modelEnabled, priceTagsOf, selectTab, toggleProvider, usageOf, visibleModels } from "../src/client/domain/index.ts"
 import { apply, type SettingsSectionRegistration } from "../src/client/apply/index.ts"
 import { ModelsSection } from "../src/client/apply/ModelsSection.ts"
 import { createTranslator } from "../src/client/apply/locales.ts"
@@ -130,5 +130,62 @@ describe("models client apply", () => {
   it("renders the loading state server-side", () => {
     const html = renderToStaticMarkup(createElement(ModelsSection, { source, t: createTranslator() }))
     expect(html).toContain("正在加载")
+  })
+
+  it("compresses discounts and keeps the price state after them", () => {
+    const tags = priceTagsOf({
+      ...model,
+      priceState: "peak",
+      quote: {
+        provider: "deepseek",
+        model: "deepseek-v4-pro",
+        currency: "CNY",
+        unit: "per_million_tokens",
+        rates: { input: 1, output: 2 },
+        applied: [{ kind: "promotion", id: "p", label: "限时五折" }],
+        pricingRef: "v1",
+      },
+    }, createTranslator())
+    expect(tags).toEqual([
+      { text: "-50%", tone: "info" },
+      { text: "峰时", tone: "warning" },
+    ])
+  })
+
+  it("drops a free promotion that repeats the model badge", () => {
+    const tags = priceTagsOf({
+      ...model,
+      badge: { text: "Free", tone: "success" },
+      priceState: "off-peak",
+      quote: {
+        provider: "deepseek",
+        model: "deepseek-v4-pro",
+        currency: "CNY",
+        unit: "per_million_tokens",
+        rates: { input: 0, output: 0 },
+        applied: [{ kind: "promotion", id: "p", label: "免费" }],
+        pricingRef: "v1",
+      },
+    }, createTranslator())
+    expect(tags).toEqual([{ text: "谷时", tone: "success" }])
+  })
+
+  it("falls back to Promo and marks reference-only rows", () => {
+    expect(priceTagsOf({
+      ...model,
+      quote: {
+        provider: "deepseek",
+        model: "deepseek-v4-pro",
+        currency: "CNY",
+        unit: "per_million_tokens",
+        rates: { input: 1, output: 2 },
+        applied: [{ kind: "promotion", id: "p", label: "新用户首月" }],
+        pricingRef: "v1",
+      },
+    }, createTranslator())).toEqual([{ text: "Promo", tone: "info" }])
+    expect(priceTagsOf({
+      ...model,
+      referenceCost: { input: 1, output: 2, currency: "USD" },
+    }, createTranslator())).toEqual([{ text: "仅参考价", tone: "neutral" }])
   })
 })

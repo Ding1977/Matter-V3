@@ -22,7 +22,6 @@ import { fetchBalance, type BalanceFetchResult, type BalanceWindow } from "@matt
 import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, RuntimeCatalogSource, type AgentCatalogRead, type RuntimeCatalogRead } from "@matter/llm-catalog"
 import { LlmAccountingController } from "@matter/llm-accounting-controller"
 import { PROVIDERS } from "./providers.ts"
-import type { StreamChunk } from "./usage.ts"
 import {
   type CredentialsLike,
   type ManagedProvider,
@@ -31,10 +30,11 @@ import {
   type ProviderUsage,
   type UsageDay,
 } from "./provider-types.ts"
-import { parseUsageDays, tapStreamUsage, usageDaysFromPoints, usageWindowStart } from "./usage.ts"
+import { parseUsageDays, usageDaysFromPoints, usageWindowStart } from "./usage.ts"
 import { LlmController } from "./controller.ts"
 import { LlmAdminService } from "./remote.ts"
 import { tokenPressureOf, type TokenMeterAgents, type TokenMeterLike } from "./token-meter.ts"
+import { usageInputOf, type SessionUsageEventLike, type SessionUsageLike } from "./usage-capture.ts"
 
 /** Plugin name. */
 export const name = "llm-controller"
@@ -420,50 +420,24 @@ export function apply(ctx: Context): void {
     for (const descriptor of PROVIDERS) descriptor.prepareHeaders?.(request, headers, fallbackSession)
     return next()
   })
-  // Every managed request reports token usage on its terminal chunk; record it
-  // so the account page can draw a daily curve without an upstream history feed.
-  const managed = new Set(PROVIDERS.map((descriptor) => descriptor.provider))
-  const streamEvent = ctx as unknown as {
+  // The official Session log is the durable usage source. Record the committed
+  // assistant settlement instead of tapping the provider stream a second time.
+  const sessionEvent = ctx as unknown as {
     on(
-      event: "llm/stream",
-      listener: (
-        request: { readonly provider?: string; readonly model?: string },
-        next: () => AsyncIterable<StreamChunk>,
-      ) => AsyncIterable<StreamChunk>,
+      event: "session/event",
+      listener: (session: SessionUsageLike, event: SessionUsageEventLike) => void,
     ): unknown
   }
-  streamEvent.on("llm/stream", (request, next) => {
-    const stream = next()
+  sessionEvent.on("session/event", (session, event) => {
     const accounting = accountingRef
-    const provider = request.provider
-    const model = request.model
-    if (accounting === undefined || provider === undefined || model === undefined) return stream
-    if (!managed.has(provider)) return stream
-    // A wrapper that cannot iterate must never replace a working stream.
-    if (typeof stream[Symbol.asyncIterator] !== "function") return stream
-    return tapStreamUsage(stream, (usage) => {
-      const metered = {
-        input: usage.inputTokens ?? 0,
-        output: usage.outputTokens ?? 0,
-        cacheRead: usage.cacheReadTokens ?? 0,
-        cacheWrite: usage.cacheWriteTokens ?? 0,
-        requests: 1,
-      }
-      if (metered.input === 0 && metered.output === 0 && metered.cacheRead === 0 && metered.cacheWrite === 0) return
-      try {
-        accounting.recordUsage({
-          provider,
-          model,
-          hour: new Date().toISOString().slice(0, 13),
-          attribution: "end",
-          unit: "token",
-          metered,
-          source: "token-meter",
-        })
-      } catch {
-        // A ledger write failure must never fail the model stream it observes.
-      }
-    })
+    if (accounting === undefined) return
+    const input = usageInputOf(session, event)
+    if (input === undefined) return
+    try {
+      accounting.recordUsage(input)
+    } catch {
+      // A ledger write failure must never fail the Session append that observed it.
+    }
   })
   let read: LlmController | undefined
   let write: LlmAccountingController | undefined

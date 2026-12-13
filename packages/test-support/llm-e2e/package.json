@@ -17,8 +17,10 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
     "@matter/llm-accounting": "workspace:*",
     "@matter/llm-accounting-controller": "workspace:*",
+    "@matter/llm-agent": "workspace:*",
     "@matter/llm-catalog": "workspace:*",
     "@matter/llm-catalog-kit": "workspace:*",
     "@matter/llm-controller": "workspace:*",

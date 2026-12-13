@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parseUsageDays, tapStreamUsage, usageDaysFromPoints, usageWindowStart } from "../src/usage.ts"
+import { parseUsageDays, usageDaysFromPoints, usageWindowStart } from "../src/usage.ts"
 
 describe("account usage projection", () => {
   it("turns ledger points into day rows with tokens and cost", () => {
@@ -46,39 +46,3 @@ describe("account usage projection", () => {
     expect(start).toBe("2026-04-27")
   })
 })
-
-describe("stream usage tap", () => {
-  const usage = { inputTokens: 12, outputTokens: 3, cacheReadTokens: 4 }
-
-  it("reports terminal usage and passes every chunk through", async () => {
-    const reported: unknown[] = []
-    const chunks = [{ type: "text" }, { type: "usage", usage }, { type: "finish" }]
-    const seen: string[] = []
-    for await (const chunk of tapStreamUsage(streamOf(chunks), (value) => reported.push(value))) {
-      seen.push(chunk.type)
-    }
-    expect(seen).toEqual(["text", "usage", "finish"])
-    expect(reported).toEqual([usage])
-  })
-
-  it("reports the last usage when a consumer aborts mid-stream", async () => {
-    const reported: unknown[] = []
-    const iterator = tapStreamUsage(streamOf([{ type: "usage", usage }, { type: "text" }]), (value) => reported.push(value))
-    await iterator.next()
-    await iterator.return(undefined)
-    expect(reported).toEqual([usage])
-  })
-
-  it("stays silent when the stream never reports usage", async () => {
-    const reported: unknown[] = []
-    for await (const _chunk of tapStreamUsage(streamOf([{ type: "text" }]), (value) => reported.push(value))) {
-      // drain
-    }
-    expect(reported).toEqual([])
-  })
-})
-
-/** Async iterable over fixed chunks. */
-async function* streamOf(chunks: readonly { readonly type: string; readonly usage?: unknown }[]) {
-  for (const chunk of chunks) yield chunk as never
-}

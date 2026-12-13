@@ -5,7 +5,6 @@
     "@dsh/llm-pricing": "internal",
     "@dsh/llm-catalog": "internal",
     "@dsh/llm-serving": "internal",
-    "@dsh/llm-pi-ai": "internal",
     "@dsh/llm-ledger": "internal",
     "@dsh/llm-balance": "internal",
     "@dsh/llm-price-upstream": "internal",

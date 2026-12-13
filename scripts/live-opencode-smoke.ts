@@ -1,6 +1,4 @@
-import { withFactsHash, type LlmModelDirectory } from "../packages/llm/llm-catalog-kit/src/index.ts"
 import { fetchBalance, opencodeGoBalance } from "../packages/llm/llm-balance/src/index.ts"
-import { createPiAiRouteAdapter, loadPiAiExecutionModule } from "../packages/llm/llm-pi-ai/src/index.ts"
 import { resolveOpenCodeKey } from "../packages/llm/llm-accounting/src/index.ts"
 
 async function main(): Promise<void> {
@@ -16,37 +14,17 @@ async function main(): Promise<void> {
     now: () => new Date(),
   })
 
-  const module = await loadPiAiExecutionModule()
+  const module = await import("@earendil-works/pi-ai/providers/all")
   const provider = module.builtinProviders().find((item) => item.id === "opencode-go")
   if (provider === undefined) throw new Error("pi-ai has no opencode-go provider")
   const base = provider.getModels().find((item) => item.id === "deepseek-v4.1-flash")
   if (base === undefined) throw new Error("pi-ai has no deepseek-v4.1-flash model")
-  const facts = withFactsHash({
-    provider: "opencode-go",
-    id: base.id,
-    name: base.name,
-    displayName: base.name,
-    type: "chat",
-    api: base.api,
-    ...(base.contextWindow === undefined ? {} : { contextWindow: base.contextWindow }),
-    ...(base.maxTokens === undefined ? {} : { maxTokens: base.maxTokens }),
-    ...(base.input === undefined ? {} : { inputModalities: base.input }),
-    source: "pi-ai",
-  })
-  const directory: LlmModelDirectory = {
-    providerFacts: () => ({ provider: "opencode-go", displayName: "OpenCode Go" }),
-    catalog: () => [facts],
-    served: () => "all",
-    blocked: () => [],
-    overrides: () => ({}),
-    selectable: () => [facts.id],
-  }
-  const adapter = createPiAiRouteAdapter({ provider: "opencode-go" }, directory, module)
   let text = ""
   let usage: unknown
-  for await (const event of adapter.stream(base.id, {
+  // The smoke uses pi-ai's low-level provider; its context and option brands are internal to the SDK.
+  for await (const event of provider.stream(base, {
     messages: [{ role: "user", content: "Reply with the single word: ok", timestamp: Date.now() }],
-  }, { apiKey, maxTokens: 16, sessionId: "ses_dsh_live_smoke" })) {
+  } as never, { apiKey, maxTokens: 16, sessionId: "ses_dsh_live_smoke" } as never)) {
     const item = event as {
       type?: string
       delta?: string
@@ -59,7 +37,7 @@ async function main(): Promise<void> {
   }
   console.log(JSON.stringify({
     balance,
-    stream: { provider: adapter.provider.id, model: base.id, text, usage },
+    stream: { provider: provider.id, model: base.id, text, usage },
   }, (_key, value) => _key === "raw" ? undefined : value, 2))
 }
 

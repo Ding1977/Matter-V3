@@ -26,8 +26,7 @@
     "@dsh/llm-accounting-controller": "workspace:*",
     "@dsh/ui-settings-models": "workspace:*",
     "@dsh/ui-accounting": "workspace:*",
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@dsh/llm-pi-ai": "workspace:*"
+    "@deepseek-ai/cordis": "~4.2.0"
   },
   "engines": {
     "node": ">=24"

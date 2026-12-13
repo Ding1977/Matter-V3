@@ -12,7 +12,6 @@ graph LR
   _dsh_llm_controller["@dsh/llm-controller"]
   _dsh_llm_e2e["@dsh/llm-e2e"]
   _dsh_llm_ledger["@dsh/llm-ledger"]
-  _dsh_llm_pi_ai["@dsh/llm-pi-ai"]
   _dsh_llm_price_modelsdev["@dsh/llm-price-modelsdev"]
   _dsh_llm_price_upstream["@dsh/llm-price-upstream"]
   _dsh_llm_pricing["@dsh/llm-pricing"]
@@ -55,7 +54,6 @@ graph LR
   _matter_llm_agent_workbuddy --> _matter_llm_agent
   _dsh_llm_catalog --> _dsh_llm_catalog_kit
   _dsh_llm_ledger --> _dsh_llm_catalog_kit
-  _dsh_llm_pi_ai --> _dsh_llm_catalog_kit
   _dsh_llm_price_modelsdev --> _dsh_llm_pricing
   _dsh_llm_price_upstream --> _dsh_llm_pricing
 ```

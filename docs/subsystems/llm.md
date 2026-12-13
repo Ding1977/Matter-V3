@@ -2,7 +2,7 @@
 
 ## 职责
 
-LLM 域负责“模型有什么、服务哪些、用户能选哪些、用了多少、现在什么价”。它不负责请求协议与流式转换：那部分由 `llm-pi-ai` 的适配器边界和外部 pi-ai 运行时承担。
+LLM 域负责“模型有什么、服务哪些、用户能选哪些、用了多少、现在什么价”。它不负责请求协议与流式转换：那部分由官方 `dsh-llm-pi-ai` 与外部 pi-ai 运行时承担。
 
 ## 类型定义
 
@@ -31,11 +31,11 @@ LLM 域负责“模型有什么、服务哪些、用户能选哪些、用了多�
 
 ## 生成的 Cordis API
 
-`llm-catalog`、`llm-accounting`、读/写 controller、pi-ai route 都提供 `apply(ctx, options)`；真实 Cordis `Context` 的 `provide` 已验证发布 `llmCatalog`、`llmAccounting`、`llmAdmin`、`llmAccount`、`llmPiAiRoute`。
+`llm-catalog`、`llm-accounting`、读/写 controller 都提供 `apply(ctx, options)`；真实 Cordis `Context` 的 `provide` 已验证发布 `llmCatalog`、`llmAccounting`、`llmAdmin`、`llmAccount`。
 
 `@dsh/llm-controller` 的 Models 设置面是 Typert Remote 服务 `llmModelsAdmin`：`src/remote.ts` 用 `@Remote` 声明 `snapshot`、`setProviderEnabled`、`setModelsEnabled`、`patchOverlay`、`applyServing`、`refreshCatalog`、`refreshBalances`，生成器产出 `lib/typert.host.*` 与 `lib/typert.remote-client.*`。Host 入口 `@dsh/llm-controller/host` 通过 `providers.ts` 的 `ProviderDescriptor` registry 管理 `opencode-go` 与 `commandcode` 两条供应商路由：OpenCode Go 以 `GET https://opencode.ai/inference/go/openai/v1/models` 的 `type: "chat"` 条目建立目录；Command Code 以 `GET https://api.commandcode.ai/provider/v1/models` 中 `supported_endpoints` 含 `/chat/completions` 的条目建立目录，并用认证的 `?view=client` 列表补齐 `reasoningEfforts`、输入模态、输出上限、参考价与展示文案，凭据按 DSH 凭据引用 `COMMAND_CODE_API_KEY`、环境变量 `COMMAND_CODE_API_KEY`/`COMMANDCODE_API_KEY`、`~/.commandcode/auth.json` 的顺序解析。provider 的 route、source、account、balance 与凭据策略分别由 `opencode.ts`/`commandcode.ts` 的 descriptor 提供，host 只遍历 registry；目录持久化到 `$DSH_HOME/llm-catalog.json`。未管理的官方路由由 `RuntimeCatalogSource` 读取 `ctx.llm`。启用集合镜像到 DSH 运行时的 `llm-pi-ai` provider 配置：两家都写 `api: openai-completions`，OpenCode Go 用 `baseURL: https://opencode.ai/inference/go/openai/v1`，Command Code 用 `baseURL: https://api.commandcode.ai/provider/v1` 与 `apiKeyEnv: COMMAND_CODE_API_KEY`；模型条目写入 `contextWindow`、`input`、`reasoningEfforts`、`maxTokens`，让自定义路由在选择器里显示图像与思考深度能力；关闭的模型不写入 `models`；全部关闭时移除该 provider 路由，选择器不再显示它；重新开启时从 `$DSH_HOME/llm-provider-profile.json` 恢复原 profile。每次写入后发出 `llm/adapters-updated` 让选择器重载。
 
-`@dsh/llm-pi-ai` 的 `RouteIntent` 只承载路由意图；host 写入的是 DSH 运行时的 `llm-pi-ai` settings model profile，两者不是同一层。
+host 写入的是 DSH 运行时的 `llm-pi-ai` settings model profile，不再经过本仓路由意图层。
 
 信息架构为两个标签：`模型` 一页三列展示模型、价格与活动、启用开关，价格和峰谷标签中 OpenCode Go 来自上游 `cost`，Command Code 只显示 client listing 的 USD 参考价、没有峰谷标签；`账户与用量` 中 OpenCode Go 读取 `https://opencode.ai/zen/go/v1/usage` 的 5 小时、周、月窗口，并用上游 `cost-by-day` 的日用量画柱状图与热力图；Command Code 读取 `https://api.commandcode.ai/alpha/billing/credits` 的月度 credits 与 5h/周窗口画余额环，再用本机账本 `llm-ledger.json` 的日 rollup 画同一套柱状图与热力图，并在图上方标注数据来源。上游没有日粒度接口（`/v1/usage/summary` 只返回计费周期聚合且 `daily` 恒为空），所以没有上游曲线的 provider 一律回退到账本。本机每 15 分钟记录的窗口比例保存在 `llm-usage-history.json`，账户页的本地采样区渲染该文件的全局最高窗口比例。
 
@@ -47,5 +47,5 @@ LLM 域负责“模型有什么、服务哪些、用户能选哪些、用了多�
 - 五家价格/余额适配器的默认端点可配置，供应商页面改版会使其失效；Command Code 的计划价格源没有可用的 v1 端点，模型表只显示 client listing 的 USD 参考价；它的日曲线来自本机账本，不含其它设备或 CLI 的用量；`pnpm run smoke:live-price` 用 models.dev 真实端点验证价格链路。
 - 活动编辑只支持整本价格册替换；没有独立的活动 CRUD。
 - 小时账目保留 90 天、日 rollup 24 个月，GC 需要调用方按日触发。
-- `llm-pi-ai` 的 `createPiAiRouteAdapter` 包装已安装的 `@earendil-works/pi-ai@1.8.0` 并委托 `stream`；`loadPiAiExecutionModule()` 已由真实模块测试覆盖。OpenCode Go 需要 `sessionId` 选项（`x-opencode-session`）。
+- 官方 `dsh-llm-pi-ai` 负责 pi-ai 路由；本仓不再维护 pi-ai 路由适配器。OpenCode Go 需要 `sessionId` 选项（`x-opencode-session`），由 host 的请求头 hook 提供。
 - `pnpm run smoke:live-opencode` 用本机 OpenCode Go 凭据验证余额成功路径与真实 DeepSeek 流式调用。

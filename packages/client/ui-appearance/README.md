@@ -31,7 +31,7 @@ Sidebar glass tokens (`--dsw-specific-sidebar-glass-*`, `tint`, and `wash-*`) ke
 
 ### Why the macOS sidebar is not a flat theme color
 
-On macOS the layout column is transparent and paints `--dsw-specific-sidebar-tint` plus the two `wash-*` gradients over the window's native vibrancy. The visible color is therefore `desktop backdrop × transparency + theme tint + wash`, not a single `--dsw-alias-*` value. DSH's default palette deliberately uses a blue/indigo wash there. The bridge replaces those washes with the active theme's interaction/accent colors and raises the tint to 60% light / 72% dark so Dune (or another theme) stays recognizable while the glass and blur remain. A completely flat sidebar would require dropping vibrancy, which this package does not do.
+On macOS the layout column is transparent and paints `--dsw-specific-sidebar-tint` plus the two `wash-*` gradients over the window's native vibrancy. The visible color is therefore `desktop backdrop × transparency + theme tint + wash`, not a single `--dsw-alias-*` value. DSH's default palette deliberately uses a blue/indigo wash there. The bridge replaces those washes with the active theme's interaction/accent colors but keeps the native 40% light / 50% dark tint alpha, so the theme colors the glass without hiding the desktop behind it. A completely flat sidebar would require dropping vibrancy, which this package does not do.
 
 Vendored themes live in `themes/opencode/`. `scripts/generate-themes.mjs` regenerates `src/themes.generated.ts` and records a content hash per file. Do not edit the generated module by hand.
 

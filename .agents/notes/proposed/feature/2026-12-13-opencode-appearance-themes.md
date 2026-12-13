@@ -114,7 +114,7 @@ materializeOpenCodeTheme(theme: OpenCodeThemeFile): ThemeTokenOverrides
 
 第二层覆盖不引用静态色阶的 alias。它们包括 `border-l1` 到 `border-l4`、交互 hover 与 active 填充、遮罩、菜单表面、hovercard、toast、tooltip 表面、滚动条颜色、JSON 树颜色、文件 diff 填充、图表颜色和外观选中填充。这一层还把 `--dsw-alias-bg-presentation-stage` 与 `--dsw-alias-label-on-color` 重新钉回绝对黑白约定。每个补丁都是桥接层中的具名条目，而不是开放式 token 遍历，因此漏掉 alias 会在评审中可见。
 
-菜单材质保留现有透明度与 backdrop-filter 约定；主题改变颜色，不改变模糊或层级。侧栏玻璃 token（`--dsw-specific-sidebar-glass-*`、`tint`、`wash-*`）只换色调，保留 alpha 和组件的 backdrop-filter，不把玻璃效果改成不透明表面。macOS 侧栏的最终颜色是桌面 vibrancy、tint 与 wash 的叠加，不是单个 alias：桥接把默认蓝紫 wash 换成主题操作色/强调色，并把 tint 提到浅色 60%、深色 72%，在保留模糊的同时让主题色占主导；完全平整的侧栏必须放弃 vibrancy，不在本方案内。除非主题自身的 override 另有规定，toast、tooltip 和 hovercard 在两种配色下都保持深色表面。
+菜单材质保留现有透明度与 backdrop-filter 约定；主题改变颜色，不改变模糊或层级。侧栏玻璃 token（`--dsw-specific-sidebar-glass-*`、`tint`、`wash-*`）只换色调，保留 alpha 和组件的 backdrop-filter，不把玻璃效果改成不透明表面。macOS 侧栏的最终颜色是桌面 vibrancy、tint 与 wash 的叠加，不是单个 alias：桥接把默认蓝紫 wash 换成主题操作色/强调色，但保留 DSH 原生的浅色 40%、深色 50% tint alpha，让主题给玻璃染色而不遮住桌面；完全平整的侧栏必须放弃 vibrancy，不在本方案内。除非主题自身的 override 另有规定，toast、tooltip 和 hovercard 在两种配色下都保持深色表面。
 
 #### OpenCode overrides
 

@@ -251,9 +251,10 @@ function materializeVariant(theme: OpenCodeThemeFile, scheme: ColorScheme): Reco
   put("--dsw-specific-sidebar-right-flash", interactive)
   const glassFill = scheme === "light" ? alpha(surface, 55) : alpha(foreground, 15)
   const glassHover = scheme === "light" ? alpha(surface, 30) : alpha(foreground, 20)
-  // macOS paints this over native vibrancy: keep the blur, but make the theme
-  // win over a saturated desktop wallpaper.
-  put("--dsw-specific-sidebar-tint", alpha(sidebarFill, scheme === "light" ? 60 : 72))
+  // macOS paints this over native vibrancy. Keep DSH's native 40%/50% alpha:
+  // the theme colors the glass, but the desktop remains visible through it.
+  const tintBase = scheme === "light" ? mix(interactive, sidebarFill, 3) : sidebarFill
+  put("--dsw-specific-sidebar-tint", alpha(tintBase, scheme === "light" ? 40 : 50))
   put("--dsw-specific-sidebar-glass-fill", glassFill)
   put("--dsw-specific-sidebar-glass-hover", glassHover)
   put("--dsw-specific-sidebar-glass-collapsed-fill", scheme === "light" ? "transparent" : glassFill)

@@ -62,6 +62,8 @@ describe("OpenCode token bridge", () => {
       expect(tokens[name]?.light, name).toContain("transparent")
       expect(tokens[name]?.dark, name).toContain("transparent")
     }
+    expect(tokens["--dsw-specific-sidebar-tint"]?.light).toContain("40%")
+    expect(tokens["--dsw-specific-sidebar-tint"]?.dark).toContain("50%")
   })
 
   it("covers the sidebar glass and menu-icon tokens added by the shell", () => {

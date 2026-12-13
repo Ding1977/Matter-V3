@@ -9,6 +9,7 @@
  */
 
 import type { ComponentType } from "react"
+import { removeBootAppearanceStyles } from "../boot.ts"
 import { THEME_FAMILIES } from "../catalog.ts"
 import { materializeThemeFamily } from "../materialize.ts"
 import {
@@ -133,9 +134,13 @@ export function apply(ctx: AppearanceClientContext, options: { readonly families
     disposeLayer?.()
     disposeLayer = undefined
     if (typeof document !== "undefined") document.documentElement.dataset.uiAppearanceTheme = family.id
-    if (family.id === DEFAULT_THEME_ID || ctx.theme === undefined) return
+    if (family.id === DEFAULT_THEME_ID || ctx.theme === undefined) {
+      if (typeof document !== "undefined") removeBootAppearanceStyles(document)
+      return
+    }
     const tokens = materializeThemeFamily(family)
     if (Object.keys(tokens).length > 0) disposeLayer = ctx.theme.overrideTokens("ui-appearance", tokens)
+    if (typeof document !== "undefined") removeBootAppearanceStyles(document)
   }
 
   const adopt = (): void => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { bootAppearanceInjections, type AppearanceIndexInjection } from "../src/boot.ts"
+import { JSDOM } from "jsdom"
+import { BOOT_STYLE_MARKER, bootAppearanceInjections, removeBootAppearanceStyles, type AppearanceIndexInjection } from "../src/boot.ts"
 import { apply, type AppearanceHostContext } from "../src/host.ts"
 
 describe("appearance boot rows", () => {
@@ -7,6 +8,7 @@ describe("appearance boot rows", () => {
     const rows = bootAppearanceInjections("opencode:dune")
     expect(rows).toHaveLength(2)
     const style = rows.find((row) => row.kind === "style")
+    expect(style?.text).toContain(BOOT_STYLE_MARKER)
     expect(style?.text).toContain("--dsw-alias-bg-base:#f6ebd2")
     expect(style?.text).toContain("body[data-ds-dark-theme]")
     expect(style?.text).toContain("--dsw-alias-bg-base:#1b1811")
@@ -33,6 +35,13 @@ describe("appearance boot rows", () => {
         expect(row.text).not.toContain("url(")
       }
     }
+  })
+
+  it("removes only the boot-owned style when the live layer takes over", () => {
+    const dom = new JSDOM(`<style>${BOOT_STYLE_MARKER}body{--dsw-alias-bg-base:#f6ebd2}</style><style>body{color:red}</style>`)
+    removeBootAppearanceStyles(dom.window.document)
+    expect(dom.window.document.querySelectorAll("style")).toHaveLength(1)
+    expect(dom.window.document.querySelector("style")?.textContent).toBe("body{color:red}")
   })
 
   it("registers the settings namespace and appends index rows", () => {

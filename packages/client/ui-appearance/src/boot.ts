@@ -32,7 +32,22 @@ function declarations(tokens: ThemeTokenOverrides, scheme: "light" | "dark"): st
     .join("")
 }
 
+/** Marker that lets the Client remove the pre-application style after it applies the live layer. */
+export const BOOT_STYLE_MARKER = "/*ui-appearance:boot*/"
+
 const cache = new Map<string, readonly AppearanceIndexInjection[]>()
+
+/**
+ * Remove the pre-application style after the Client has applied the live
+ * token layer. Otherwise a switch back to `dsh` would leave the old theme's
+ * head declarations in place.
+ * @param root - document or test root to scan.
+ */
+export function removeBootAppearanceStyles(root: ParentNode): void {
+  for (const style of root.querySelectorAll("style")) {
+    if (style.textContent?.includes(BOOT_STYLE_MARKER) === true) style.remove()
+  }
+}
 
 /**
  * Build index rows for one theme id. `dsh` emits no token declarations.
@@ -49,7 +64,7 @@ export function bootAppearanceInjections(themeId: string): readonly AppearanceIn
   const tokens = family === undefined ? {} : materializeThemeFamily(family)
   const style = Object.keys(tokens).length === 0
     ? ""
-    : `html body{${declarations(tokens, "light")}}html body[data-ds-dark-theme]{${declarations(tokens, "dark")}}`
+    : `${BOOT_STYLE_MARKER}html body{${declarations(tokens, "light")}}html body[data-ds-dark-theme]{${declarations(tokens, "dark")}}`
   const script = `(() => { document.documentElement.dataset.uiAppearanceTheme = ${JSON.stringify(resolved)} })()`
   const rows: AppearanceIndexInjection[] = [
     ...(style.length === 0 ? [] : [{ kind: "style" as const, text: style }]),

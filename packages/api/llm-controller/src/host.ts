@@ -19,7 +19,7 @@ import { JsonLedgerRepository } from "@dsh/llm-ledger"
 import { LlmAccounting, MemoryAccountingStore } from "@dsh/llm-accounting"
 import { priceBookVersion, type PriceBook } from "@dsh/llm-pricing"
 import { fetchBalance, type BalanceFetchResult, type BalanceWindow } from "@dsh/llm-balance"
-import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, type AgentCatalogRead } from "@dsh/llm-catalog"
+import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, RuntimeCatalogSource, type AgentCatalogRead, type RuntimeCatalogRead } from "@dsh/llm-catalog"
 import { LlmAccountingController } from "@dsh/llm-accounting-controller"
 import { PROVIDERS } from "./providers.ts"
 import type { StreamChunk } from "./usage.ts"
@@ -534,13 +534,23 @@ export function apply(ctx: Context): void {
     const agentRoutes = (agentService?.listUpstreams() ?? [])
       .filter((route) => route.registered && route.credential === "ready" && route.catalog === "ready")
     const agentProviders = new Set(agentRoutes.map((route) => route.provider))
-    const llmRuntime = ctx.get("llm") as AgentCatalogRead | undefined
+    const llmRuntime = ctx.get("llm") as RuntimeCatalogRead | undefined
     if (agentService !== undefined && llmRuntime !== undefined && agentRoutes.length > 0) {
       catalog.registerSource(new AgentCatalogSource({
         routes: agentRoutes.map((route) => ({ provider: route.provider })),
-        llm: llmRuntime,
+        llm: llmRuntime as AgentCatalogRead,
       }))
       for (const route of agentRoutes) catalog.manage(route.provider)
+    }
+    const managedProviders = new Set(providers.map((provider) => provider.provider))
+    const runtimeRoutes = (llmRuntime?.listProviders() ?? [])
+      .filter((route) => !managedProviders.has(route.id) && !agentProviders.has(route.id))
+    if (llmRuntime !== undefined && runtimeRoutes.length > 0) {
+      catalog.registerSource(new RuntimeCatalogSource({
+        llm: llmRuntime,
+        exclude: [...managedProviders, ...agentProviders],
+      }))
+      for (const route of runtimeRoutes) catalog.manage(route.id)
     }
     const ledger = new JsonLedgerRepository(join(home, "llm-ledger.json"))
     const accounting = new LlmAccounting(new MemoryAccountingStore(), ledger, { now: () => new Date() })
@@ -631,6 +641,7 @@ export function apply(ctx: Context): void {
     }
     for (const provider of providers) await syncProvider(provider.provider, startupDeadline)
     for (const route of agentRoutes) await syncProvider(route.provider, startupDeadline)
+    for (const route of runtimeRoutes) await syncProvider(route.id, startupDeadline)
     for (const provider of providers) {
       for (const book of provider.books.values()) accounting.upsertBook(book)
       // A listing that carries reference rates but no price source still needs

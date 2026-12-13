@@ -8,6 +8,7 @@
 import {
   LLM_EVENTS,
   LlmEventBus,
+  modelBadgeOf,
   type CatalogModel,
   type CatalogProviderFacts,
   type CatalogSnapshot,
@@ -410,12 +411,14 @@ function rowOf(
   selectable: boolean,
 ): ModelRow {
   const facts: CatalogModel = state.facts
+  const badge = modelBadgeOf(facts)
   return {
     provider: state.provider,
     model: state.model,
     ...(facts.upstreamId === undefined ? {} : { upstreamId: facts.upstreamId }),
     name: facts.name,
     displayName: overlay.alias ?? facts.displayName,
+    ...(badge === undefined ? {} : { badge }),
     ...(facts.description === undefined ? {} : { description: facts.description }),
     ...(facts.family === undefined ? {} : { family: facts.family }),
     type: facts.type,

@@ -4,12 +4,12 @@ import { LlmCatalogBus } from "../src/bus.ts"
 import { mergeSnapshots } from "../src/merge.ts"
 import { MemoryCatalogStore } from "../src/store.ts"
 
-function model(id: string, contextWindow = 100_000): CatalogModel {
+function model(id: string, contextWindow = 100_000, name = `DeepSeek ${id}`): CatalogModel {
   return withFactsHash({
     provider: "deepseek",
     id,
-    name: `DeepSeek ${id}`,
-    displayName: `DeepSeek ${id}`,
+    name,
+    displayName: name,
     type: "chat",
     api: "openai-completions",
     contextWindow,
@@ -200,5 +200,14 @@ describe("catalog bus", () => {
     await bus.sync("deepseek")
     bus.patchOverlay("deepseek", "a", { alias: "Friendly" })
     expect(bus.listModels("deepseek")[0]?.displayName).toBe("Friendly")
+  })
+
+  it("derives a tier badge without rewriting the upstream name", async () => {
+    const { bus } = setup([model("a", 100_000, "Muse Ember 1.1 Free")])
+    await bus.sync("deepseek")
+    const row = bus.listModels("deepseek")[0]
+    expect(row?.badge).toEqual({ text: "Free", tone: "success" })
+    expect(row?.name).toBe("Muse Ember 1.1 Free")
+    expect(row?.displayName).toBe("Muse Ember 1.1 Free")
   })
 })

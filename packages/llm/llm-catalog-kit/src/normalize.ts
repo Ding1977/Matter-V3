@@ -43,6 +43,24 @@ export function displayNameOf(name: string, id: string): string {
   return collapsed.length > 0 ? collapsed : id
 }
 
+/**
+ * Display badge derived from catalog facts. An explicit badge wins; otherwise
+ * the upstream name is read for a tier word. The name is never rewritten.
+ * @param model - upstream name plus any explicit badge.
+ * @returns the badge to render, or undefined when the model carries no tier.
+ */
+export function modelBadgeOf(model: Pick<CatalogModel, "name" | "badge">): CatalogModel["badge"] | undefined {
+  if (model.badge !== undefined) {
+    const text = model.badge.text.trim()
+    if (text.length === 0) return undefined
+    return { text: text.charAt(0).toUpperCase() + text.slice(1), tone: model.badge.tone }
+  }
+  if (/\bfree\b/i.test(model.name)) return { text: "Free", tone: "success" }
+  if (/\bcontributor\b/i.test(model.name)) return { text: "Contributor", tone: "info" }
+  if (/\b(preview|exp)\b/i.test(model.name)) return { text: "Preview", tone: "neutral" }
+  return undefined
+}
+
 /** Stable digest of the facts that must invalidate a snapshot when they change. */
 export function factsHashOf(model: Omit<CatalogModel, "factsHash">): string {
   const facts = {

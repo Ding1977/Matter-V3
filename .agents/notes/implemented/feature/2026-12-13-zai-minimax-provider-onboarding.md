@@ -22,9 +22,11 @@ The CN coding surfaces are the ones the balance adapters were built for (`open.b
 - **Expose `zai-coding-cn` / `minimax-cn` as provider ids.** Those are installed pi-ai route keys, but the accounting layer normalizes them to `zai` / `minimax`; using them would make balance, price, and ledger rows land under provider ids the rest of the domain does not know.
 - **Fetch a model listing instead of curating.** Z.ai publishes no capability listing for the coding endpoint and MiniMax's `/v1/models` is an identity-only list, so a fetch would either fail or downgrade every capability and price to unknown. The curated declaration keeps those facts explicit and versioned by facts hash.
 - **Reuse the retired `llm-source-pi-ai` package.** It reads the installed pi-ai catalog, but the catalog package was retired as unused and would tie the managed catalog to the DSH installation rather than to the domain's own facts.
+- **Ship each vendor as its own loadable plugin package.** That would follow the `llm-agent-qoder` shape — one profile entry per vendor, `apply(ctx, options)` injecting the descriptors. It is rejected because the Models settings snapshot is built from this package's own registry: a vendor loaded outside it disappears from the settings page along with its enable switches, balance card, and quota rings. Per-vendor unloading is not worth losing the only surface that can manage the provider.
 
 ## Consequences
 
+- Both vendors ship inside `@dsh/llm-controller`, so onboarding the next vendor is a repository change rather than a profile install; the registry entry and the descriptor module are the whole seam, and no host code changes.
 - Curated model facts drift when a vendor changes its table; the fix is one declaration in the provider module, and the source version changes with the facts hash.
 - The USD reference rates are converted at quote time like every other USD book; without a fresh FX rate the quote is marked `fx-missing`.
 - Neither upstream exposes a daily usage feed, so both account pages draw their history from this machine's ledger and their rings from the upstream quota endpoints.

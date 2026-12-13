@@ -19,8 +19,8 @@ export const DSH_THEME: ThemeFamily = Object.freeze({
   }),
 })
 
-/** First-release OpenCode order; Dune is required. */
-const RELEASE_ORDER = ["oc-2", "dune", "nord", "catppuccin", "tokyonight", "gruvbox", "solarized", "github"] as const
+/** OpenCode default stays first, then Dune; the rest follow by display name. */
+const PINNED_ORDER = ["oc-2", "dune"] as const
 
 /** Swatches derived from one vendored theme. */
 function swatchesOf(theme: OpenCodeThemeFile): Readonly<Record<"light" | "dark", ThemeSwatch>> {
@@ -44,7 +44,7 @@ function familyOf(theme: OpenCodeThemeFile): ThemeFamily {
 /** Vendored themes in release order, then any later additions alphabetically. */
 function orderedThemes(): readonly OpenCodeThemeFile[] {
   const byId = new Map(OPENCODE_THEMES.map((theme) => [theme.id, theme] as const))
-  const ordered = RELEASE_ORDER.flatMap((id) => {
+  const ordered = PINNED_ORDER.flatMap((id) => {
     const theme = byId.get(id)
     if (theme === undefined) return []
     byId.delete(id)
@@ -53,7 +53,7 @@ function orderedThemes(): readonly OpenCodeThemeFile[] {
   return [...ordered, ...[...byId.values()].sort((left, right) => left.name.localeCompare(right.name))]
 }
 
-/** All selectable families: DSH default plus the first-release OpenCode set. */
+/** All selectable families: DSH default plus the complete OpenCode set. */
 export const THEME_FAMILIES: readonly ThemeFamily[] = Object.freeze([
   DSH_THEME,
   ...orderedThemes().map(familyOf),

@@ -9,8 +9,8 @@ const themeDir = new URL("../themes/opencode/", import.meta.url)
 describe("vendored OpenCode themes", () => {
   it("pins the source and records one hash per file", () => {
     expect(THEME_SOURCE).toEqual({ product: "OpenCode Desktop", version: "2.5.1" })
-    expect(OPENCODE_THEMES).toHaveLength(8)
-    expect(Object.keys(THEME_SOURCE_FILES)).toHaveLength(8)
+    expect(OPENCODE_THEMES).toHaveLength(47)
+    expect(Object.keys(THEME_SOURCE_FILES)).toHaveLength(47)
   })
 
   it("matches the generated hashes to the vendored files", () => {

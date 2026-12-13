@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest"
 import { DSH_THEME, REQUIRED_THEME_IDS, THEME_FAMILIES, filterThemes, themeFamily } from "../src/catalog.ts"
 
 describe("appearance catalog", () => {
-  it("keeps the DSH default first and ships eight OpenCode themes", () => {
+  it("keeps the DSH default first and ships the complete OpenCode set", () => {
     expect(THEME_FAMILIES[0]).toBe(DSH_THEME)
-    expect(THEME_FAMILIES.filter((family) => family.collection === "opencode")).toHaveLength(8)
-    expect(THEME_FAMILIES).toHaveLength(9)
+    expect(THEME_FAMILIES.filter((family) => family.collection === "opencode")).toHaveLength(47)
+    expect(THEME_FAMILIES).toHaveLength(48)
   })
 
   it("contains every required id, including Dune", () => {
@@ -18,7 +18,7 @@ describe("appearance catalog", () => {
     expect(filterThemes("dune").map((family) => family.id)).toEqual(["opencode:dune"])
     expect(filterThemes("opencode:nord").map((family) => family.name)).toEqual(["Nord"])
     expect(filterThemes("missing")).toEqual([])
-    expect(filterThemes("")).toHaveLength(9)
+    expect(filterThemes("")).toHaveLength(48)
   })
 
   it("derives swatches from the vendored palette", () => {

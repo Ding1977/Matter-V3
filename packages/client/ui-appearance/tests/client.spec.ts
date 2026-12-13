@@ -71,7 +71,7 @@ describe("appearance client plugin", () => {
   it("registers the General row and applies nothing for the DSH default", () => {
     const rig = createRig("dsh")
     expect(rig.component).toBeDefined()
-    expect(rig.registration.inject().families).toHaveLength(9)
+    expect(rig.registration.inject().families).toHaveLength(48)
     expect(rig.overrides).toEqual([])
   })
 

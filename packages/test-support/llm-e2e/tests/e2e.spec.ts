@@ -6,8 +6,8 @@ import { LedgerRepository } from "@matter/llm-ledger"
 import { LlmAccounting, MemoryAccountingStore } from "@matter/llm-accounting"
 import { LlmController } from "@matter/llm-controller"
 import { LlmAccountingController } from "@matter/llm-accounting-controller"
-import { modelRowViews, providerCardView } from "@matter/ui-settings-models"
-import { usageOverviewView } from "@matter/ui-accounting"
+import { modelRowViews, providerCardView } from "@matter/ui-llm"
+import { usageOverviewView } from "@matter/ui-llm"
 
 const now = new Date("2026-12-10T01:00:00+08:00")
 

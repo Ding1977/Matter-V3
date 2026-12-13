@@ -1,7 +1,7 @@
 /**
  * Pure page state and selectors for the Models settings section.
  *
- * @module @matter/ui-settings-models/client/domain
+ * @module @matter/ui-llm/client/domain
  */
 
 import type { ModelCard, ProviderCard } from "@matter/llm-controller"

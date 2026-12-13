@@ -1,10 +1,10 @@
 {
-  "name": "@matter/ui-settings-models",
+  "name": "@matter/ui-llm",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Pure view models for provider and model settings cards.",
+  "description": "Pure view models and the product Models settings extension for providers, prices, balances, and usage.",
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",

@@ -1,24 +1,23 @@
 {
   "products": {
-    "@matter/llm-agent": "internal",
-    "@matter/llm-catalog-kit": "internal",
-    "@matter/llm-pricing": "internal",
-    "@matter/llm-catalog": "internal",
-    "@matter/llm-serving": "internal",
-    "@matter/llm-ledger": "internal",
-    "@matter/llm-balance": "internal",
-    "@matter/llm-price-upstream": "internal",
-    "@matter/llm-price-modelsdev": "internal",
     "@matter/llm-accounting": "internal",
-    "@matter/llm-controller": "internal",
     "@matter/llm-accounting-controller": "internal",
-    "@matter/ui-settings-models": "internal",
+    "@matter/ui-llm": "internal",
     "@dsh/ui-appearance": "internal",
-    "@matter/ui-accounting": "internal",
-    "@matter/llm-e2e": "internal",
+    "@matter/llm-agent": "internal",
+    "@matter/llm-agent-host": "internal",
     "@matter/llm-agent-qoder": "internal",
     "@matter/llm-agent-trae": "internal",
     "@matter/llm-agent-workbuddy": "internal",
-    "@matter/llm-agent-host": "internal"
+    "@matter/llm-balance": "internal",
+    "@matter/llm-catalog": "internal",
+    "@matter/llm-catalog-kit": "internal",
+    "@matter/llm-controller": "internal",
+    "@matter/llm-e2e": "internal",
+    "@matter/llm-ledger": "internal",
+    "@matter/llm-price-modelsdev": "internal",
+    "@matter/llm-price-upstream": "internal",
+    "@matter/llm-pricing": "internal",
+    "@matter/llm-serving": "internal"
   }
 }

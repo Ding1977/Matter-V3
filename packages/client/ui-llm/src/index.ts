@@ -1,13 +1,14 @@
 /**
- * Public entry for settings view models and the host loader shell.
+ * Public entry for product LLM view models and the host loader shell.
  *
- * @module @matter/ui-settings-models
+ * @module @matter/ui-llm
  */
 
 export * from "./view.ts"
+export * from "./accounting.ts"
 
 /** Host loader name. */
-export const name = "ui-settings-models"
+export const name = "ui-llm"
 
 /**
  * Host loader entry. The Models page is a browser plugin; this side only lets

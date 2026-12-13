@@ -2,7 +2,7 @@
  * Client contract for the Models settings section. The host assembly supplies
  * a source; the section never reaches into host services directly.
  *
- * @module @matter/ui-settings-models/client/contract
+ * @module @matter/ui-llm/client/contract
  */
 
 import type { LlmDashboard, ModelCard, ProviderCard } from "@matter/llm-controller"

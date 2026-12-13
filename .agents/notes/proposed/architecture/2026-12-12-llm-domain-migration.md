@@ -26,6 +26,8 @@ P2 要同时解决两件事：把重叠能力迁到官方、把独有能力保�
 
 官方没有 `llm-catalog` / `llm-pricing` / `llm-ledger` / `llm-balance` / `llm-accounting` / `llm-serving`；删掉这些包等于丢功能。功能完整性由 parity 测试与双跑保障，不靠「看起来像」。
 
+设置页实施决定（2026-12-14）：官方 `dsh-client-ui-settings-models` 只列 configurable providers，不显示 `qoder-agent` / `trae-agent` / `workbuddy-agent` 三个 Agent 路由，也没有价格、账目、余额、用量列。用户确认保留产品页，并合并为 `@matter/ui-llm`；官方 base 设置页不重复挂载。
+
 ### D2 · 迁移顺序
 
 ```text
@@ -49,6 +51,8 @@ P2 不先删包。先让产品层消费 `ctx.llm` / `ctx.settings` / `ctx.creden
 | 余额 | 五家响应夹具 | 成功 / stale / 失败三态一致 |
 | 设置面 | 同一份目录 + 账目读面 | 模型列、账目列、用量列字段一致 |
 | token 计量 | 固定流与 usage | 输入 / 输出 / cache / reasoning 计数一致 |
+
+账目 usage 实施决定（2026-12-14）：Host 监听官方 `session/event` 的 `assistant/message` usage，按 `session.requestHeader().config` 归属 provider/model；`tapStreamUsage` 已删除。价格、小时账目、余额没有官方 seam，继续由产品 golden snapshot 覆盖。
 
 parity 测试不依赖网络；所有上游响应走夹具。双跑周期至少一个发布周期，期间用开关切换读源，写源只留一个。
 

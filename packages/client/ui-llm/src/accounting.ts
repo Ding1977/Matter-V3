@@ -3,7 +3,7 @@
  * balances, and price state; this module formats them and maps tokens to
  * heatmap intensity.
  *
- * @module @matter/ui-accounting
+ * @module @matter/ui-llm
  */
 
 import type { LlmDashboard } from "@matter/llm-controller"

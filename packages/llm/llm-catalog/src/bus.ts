@@ -49,7 +49,10 @@ function errorMessage(error: unknown): string {
 /** Catalog control plane. */
 export class LlmCatalogBus {
   private readonly store: CatalogStore
-  private readonly sourceMap = new Map<CatalogSourceId, CatalogSource>()
+  // Sources are keyed by identity, not by id: one provider deployment may run
+  // several curated sources that all report `manual`, and each answers only
+  // for its own provider.
+  private readonly sourceSet = new Set<CatalogSource>()
   private readonly managed = new Set<string>()
   private readonly events: LlmEventBus
   private readonly now: () => Date
@@ -71,15 +74,17 @@ export class LlmCatalogBus {
 
   /** Register one source; returns an unsubscribe function. */
   public registerSource(source: CatalogSource): () => void {
-    this.sourceMap.set(source.id, source)
+    this.sourceSet.add(source)
     return () => {
-      if (this.sourceMap.get(source.id) === source) this.sourceMap.delete(source.id)
+      this.sourceSet.delete(source)
     }
   }
 
   /** Registered source ids, in registration order. */
   public sources(): readonly CatalogSourceId[] {
-    return [...this.sourceMap.keys()]
+    const ids: CatalogSourceId[] = []
+    for (const source of this.sourceSet) if (!ids.includes(source.id)) ids.push(source.id)
+    return ids
   }
 
   /** Mark a provider as deployment-managed so `syncAll` includes it. */
@@ -105,7 +110,7 @@ export class LlmCatalogBus {
 
   /** Sync one provider through every applicable source. */
   public async sync(provider: string, options?: { readonly signal?: AbortSignal }): Promise<CatalogSyncResult> {
-    const applicable = [...this.sourceMap.values()].filter((source) => source.supports(provider))
+    const applicable = [...this.sourceSet].filter((source) => source.supports(provider))
     if (applicable.length === 0) {
       this.recordFailure(provider, "no catalog source applies to this provider")
       return { ok: false, provider, created: 0, updated: 0, gone: 0, sources: [] }
@@ -215,7 +220,7 @@ export class LlmCatalogBus {
   /** Every provider any source can describe, without creating state. */
   public listCatalogProviders(): readonly CatalogProviderFacts[] {
     const byProvider = new Map<string, CatalogProviderFacts>()
-    for (const source of this.sourceMap.values()) {
+    for (const source of this.sourceSet) {
       for (const facts of source.listProviders?.() ?? []) {
         if (!byProvider.has(facts.provider)) byProvider.set(facts.provider, facts)
       }

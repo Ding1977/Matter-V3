@@ -2,7 +2,7 @@
 
 ## Summary
 
-Read facade for the LLM settings surface. It joins the catalog bus and accounting service into provider cards, model rows with quotes, the selector projection, balances, usage, and a price-state dashboard. The host syncs OpenCode Go and Command Code into the catalog and mirrors enabled models into `llm-pi-ai`; when `ctx.llmAgent` is present it also registers an `AgentCatalogSource` for agent routes and projects quota windows into balances. It only projects services; it does not compute costs.
+Read facade for the LLM settings surface. It joins the catalog bus and accounting service into provider cards, model rows with quotes, the selector projection, balances, usage, and a price-state dashboard. The host syncs OpenCode Go, Command Code, Z.ai Coding Plan, and MiniMax into the catalog and mirrors enabled models into `llm-pi-ai`; when `ctx.llmAgent` is present it also registers an `AgentCatalogSource` for agent routes and projects quota windows into balances. It only projects services; it does not compute costs.
 
 ## Model Experience
 
@@ -26,6 +26,9 @@ None.
 - Command Code models that only answer on `/messages` are excluded, because the managed route declares `openai-completions` for every model.
 - The Command Code model listing is public, so its models appear before a key is saved; requests and balance reads need the `COMMAND_CODE_API_KEY` credential. Reasoning levels, input modalities, output caps, and reference prices come from the authenticated `?view=client` listing, so they are absent until that credential resolves.
 - A Command Code key read from `~/.commandcode/auth.json` is stored through the credential service when available; the host never patches `process.env`.
-- Provider-specific route, catalog source, account, balance, and credential policy live in `opencode.ts` / `commandcode.ts` descriptors; `providers.ts` is the registry the host iterates.
+- Z.ai Coding Plan and MiniMax publish no capability listing, so `curated.ts` declares their model facts and reports the `manual` source id; two curated providers share that id and each answers only for its own provider. Reference rates are the vendors' USD list prices, not the subscription price.
+- The Z.ai route speaks `openai-completions` at `open.bigmodel.cn/api/coding/paas/v4`; MiniMax speaks `anthropic-messages` at `api.minimaxi.com/anthropic`. Both are subscription routes, so the credential written into `apiKeyEnv` is the plan key the balance adapter reads: `ZAI_CODING_CN_API_KEY`/`ZAI_API_KEY` for Z.ai, `MINIMAX_TOKEN_PLAN_CN_API_KEY`/`MINIMAX_CN_API_KEY`/`MINIMAX_API_KEY` for MiniMax. Credentials resolve through the seam first, then the environment.
+- A managed route with no resolvable credential reports no models, because `llm-pi-ai` hides a route whose named key is missing; the provider therefore appears on this page (which reads the catalog) but not in the model selector until a key is stored.
+- Provider-specific route, catalog source, account, balance, and credential policy live in `opencode.ts` / `commandcode.ts` / `zai.ts` / `minimax.ts` descriptors; `providers.ts` is the registry the host iterates.
 - Agent routes are read-only in this generation: their catalog rows and quota balances are visible, but enable/disable writes still target the pi-ai product layer and do not reconfigure the agent adapter.
 - `@matter/llm-agent` must be mounted before this host reads `ctx.llmAgent`; routes published later are not picked up until restart.

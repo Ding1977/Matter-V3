@@ -39,6 +39,7 @@ import {
   initialPageState,
   usageOf,
   modelEnabled,
+  priceTagsOf,
   providerOf,
   selectTab,
   setQuery,
@@ -77,9 +78,14 @@ const css = `
 .dsh-table{width:100%;border-collapse:collapse;table-layout:fixed}
 .dsh-th{text-align:left;padding:10px 8px;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);font:var(--dsw-font-xxs-strong-12);white-space:nowrap;opacity:.65}
 .dsh-td{text-align:left;padding:10px 8px;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent);vertical-align:top}
-.dsh-model-name{font:var(--dsw-font-s-strong-14);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-model-line{display:flex;align-items:center;gap:6px;min-width:0}
+.dsh-model-name{font:var(--dsw-font-s-strong-14);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}
 .dsh-model-id{font:var(--dsw-font-xxs-12);font-family:var(--ds-font-family-code);opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-badge{display:inline-block;border-radius:999px;corner-shape:round;padding:1px 7px;font:var(--dsw-font-xxxs-strong-11);background:color-mix(in srgb,currentColor 12%,transparent)}
+.dsh-badge-success{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent)}
+.dsh-badge-info{color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent)}
+.dsh-badge-warning{color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent)}
+.dsh-badge-neutral{background:color-mix(in srgb,currentColor 10%,transparent);opacity:.75}
 .dsh-btn{border-radius:var(--dsw-radius-sm);padding:6px 10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);background:transparent;color:inherit;cursor:pointer;font:var(--dsw-font-xs-strong-13)}
 .dsh-btn:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
 .dsh-btn:disabled{opacity:.4;cursor:default}
@@ -133,6 +139,10 @@ const css = `
 .dsh-tags{display:flex;grid-column:1/-1;gap:6px;flex-wrap:wrap}
 .dsh-tags-line{flex-wrap:nowrap;overflow:hidden;margin-top:4px}
 .dsh-tag{display:inline-block;padding:1px 8px;border-radius:999px;corner-shape:round;font:var(--dsw-font-xxs-12);white-space:nowrap;background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent)}
+.dsh-tag-info{color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent)}
+.dsh-tag-success{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent)}
+.dsh-tag-warning{color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent)}
+.dsh-tag-neutral{background:color-mix(in srgb,currentColor 10%,transparent);opacity:.75}
 `
 
 /** One labeled card. */
@@ -141,6 +151,22 @@ function card(title: string, ...children: ReactNode[]): ReactNode {
     h("h3", { className: "dsh-panel-title" }, title),
     ...children,
   )
+}
+
+/** Tone class for a model badge; literals keep the stylesheet contract exact. */
+function badgeClass(tone: "neutral" | "info" | "success" | "warning"): string {
+  if (tone === "success") return "dsh-badge-success"
+  if (tone === "warning") return "dsh-badge-warning"
+  if (tone === "neutral") return "dsh-badge-neutral"
+  return "dsh-badge-info"
+}
+
+/** Tone class for a price tag; literals keep the stylesheet contract exact. */
+function tagClass(tone: "neutral" | "info" | "success" | "warning"): string {
+  if (tone === "success") return "dsh-tag-success"
+  if (tone === "warning") return "dsh-tag-warning"
+  if (tone === "neutral") return "dsh-tag-neutral"
+  return "dsh-tag-info"
 }
 
 /** Localized window label. */
@@ -434,27 +460,29 @@ function modelTable(
         const cost = model.quote === undefined
           ? model.referenceCost
           : { input: model.quote.rates.input, output: model.quote.rates.output, currency: model.quote.currency }
-        const tags = model.quote?.applied.map((applied) => applied.label) ?? []
-        const stateTag = model.priceState === "peak" ? t("peak") : model.priceState === "off-peak" ? t("offPeak") : undefined
+        const tags = priceTagsOf(model, t)
         return h("tr", { key: model.model },
           h("td", { className: "dsh-td dsh-col-model" },
-            h("div", { className: "dsh-model-name" }, model.displayName),
+            h("div", { className: "dsh-model-line" },
+              h("span", { className: "dsh-model-name" }, model.displayName),
+              model.badge === undefined
+                ? null
+                : h("span", { className: `dsh-badge ${badgeClass(model.badge.tone)}`, title: model.badge.text }, model.badge.text),
+            ),
             h("div", { className: "dsh-model-id" }, model.model),
           ),
           h("td", { className: "dsh-td dsh-td-price" },
             h("div", { className: "dsh-price-line" },
               cost === undefined ? t("notConfigured") : `${cost.currency} ${String(cost.input)} / ${String(cost.output)}`,
             ),
-            tags.length === 0 && stateTag === undefined
+            tags.length === 0
               ? h("div", { className: "dsh-tags dsh-tags-line" }, h("span", { className: "dsh-muted" }, "—"))
-              : h("div", { className: "dsh-tags dsh-tags-line", title: tags.join(" · ") },
-                ...(tags.length > 0
-                  ? tags.map((tag) => h("span", {
-                      key: tag,
-                      className: "dsh-tag",
-                      title: tag,
-                    }, tag.replace(/\s+\d{2}:\d{2}[–-]\d{2}:\d{2}\s+UTC$/u, "")))
-                  : [h("span", { key: "state", className: "dsh-tag", title: stateTag }, stateTag)]),
+              : h("div", { className: "dsh-tags dsh-tags-line", title: tags.map((tag) => tag.text).join(" · ") },
+                ...tags.map((tag) => h("span", {
+                  key: tag.text,
+                  className: ["dsh-tag", tagClass(tag.tone)].join(" "),
+                  title: tag.text,
+                }, tag.text)),
               ),
           ),
           h("td", { className: "dsh-td dsh-td-toggle" },

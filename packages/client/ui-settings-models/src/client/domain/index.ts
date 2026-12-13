@@ -6,7 +6,7 @@
 
 import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
 import type { AdminProviderUsage } from "@dsh/llm-controller/types"
-import type { ModelsSectionData } from "../contract/index.ts"
+import type { ModelsSectionData, Translate } from "../contract/index.ts"
 
 /** Right-hand tabs. */
 export type ModelsTab = "models" | "account"
@@ -130,4 +130,64 @@ export function balanceView(balance: ProviderCard["balances"][number]): BalanceV
 /** Overlay edit for the single enable switch. */
 export function enablePatch(enabled: boolean): { readonly blocked: boolean; readonly hidden: boolean } {
   return { blocked: !enabled, hidden: false }
+}
+
+/** One tag on the price column. */
+export interface PriceTag {
+  /** Short text, at most eight characters. */
+  readonly text: string
+  /** Tone the renderer maps to a color role. */
+  readonly tone: "neutral" | "info" | "success" | "warning"
+}
+
+/** Chinese discount digits. */
+const DISCOUNT_DIGITS: Readonly<Record<string, number>> = {
+  一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+}
+
+/**
+ * Compress one promotion label into a percentage tag.
+ * @param label - price-book label, for example `限时五折`.
+ * @returns `-NN%`, `Free`, or undefined when the label is not quantitative.
+ */
+function discountOf(label: string): string | undefined {
+  if (/\bfree\b|免费/iu.test(label)) return "Free"
+  const chinese = /([一二三四五六七八九]|\d+(?:\.\d+)?)折/u.exec(label)
+  if (chinese !== null) {
+    const raw = chinese[1] as string
+    const value = DISCOUNT_DIGITS[raw] ?? Number(raw)
+    if (!Number.isFinite(value) || value <= 0 || value > 10) return undefined
+    const off = Math.round((10 - value) * 10)
+    return off === 0 ? "Free" : `-${String(off)}%`
+  }
+  const percent = /(\d{1,3})\s*%/u.exec(label)
+  if (percent !== null) {
+    const off = Number(percent[1])
+    if (!Number.isFinite(off) || off <= 0 || off > 100) return undefined
+    return off === 100 ? "Free" : `-${String(off)}%`
+  }
+  return undefined
+}
+
+/**
+ * Build the price column tags: promotions first, then the price state.
+ * At most two tags; a promotion that repeats the model badge is dropped.
+ * @param model - one catalog row.
+ * @param t - translator for the state labels.
+ */
+export function priceTagsOf(model: ModelCard, t: Translate): readonly PriceTag[] {
+  const tags: PriceTag[] = []
+  for (const applied of model.quote?.applied ?? []) {
+    if (applied.kind !== "promotion") continue
+    const text = discountOf(applied.label) ?? "Promo"
+    if (model.badge?.text === text) continue
+    if (tags.some((tag) => tag.text === text)) continue
+    tags.push({ text, tone: "info" })
+  }
+  if (model.priceState === "peak") tags.push({ text: t("peak"), tone: "warning" })
+  if (model.priceState === "off-peak") tags.push({ text: t("offPeak"), tone: "success" })
+  if (model.quote === undefined && model.referenceCost !== undefined) {
+    tags.push({ text: t("referenceOnly"), tone: "neutral" })
+  }
+  return tags.slice(0, 2)
 }

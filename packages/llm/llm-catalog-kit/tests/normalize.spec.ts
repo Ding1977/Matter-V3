@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { displayNameOf, factsHashOf, stableStringify, withFactsHash } from "../src/normalize.ts"
+import { displayNameOf, factsHashOf, modelBadgeOf, stableStringify, withFactsHash } from "../src/normalize.ts"
 import type { CatalogModel } from "../src/types.ts"
 
 const base: Omit<CatalogModel, "factsHash"> = {
@@ -30,6 +30,18 @@ describe("catalog normalization", () => {
 
   it("keeps a name that only contains a slash inside the model id", () => {
     expect(displayNameOf("Claude/Sonnet", "x")).toBe("Claude/Sonnet")
+  })
+
+  it("derives a tier badge from the upstream name", () => {
+    expect(modelBadgeOf({ name: "Muse Ember 1.1 Free" })).toEqual({ text: "Free", tone: "success" })
+    expect(modelBadgeOf({ name: "Muse Spark 1.2 Contributor" })).toEqual({ text: "Contributor", tone: "info" })
+    expect(modelBadgeOf({ name: "Hy4 Preview" })).toEqual({ text: "Preview", tone: "neutral" })
+    expect(modelBadgeOf({ name: "DeepSeek V4 Pro" })).toBeUndefined()
+  })
+
+  it("prefers an explicit badge and capitalizes its text", () => {
+    expect(modelBadgeOf({ name: "Muse Ember 1.1", badge: { text: "free", tone: "success" } }))
+      .toEqual({ text: "Free", tone: "success" })
   })
 
   it("hashes the same facts identically", () => {

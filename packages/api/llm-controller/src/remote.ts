@@ -83,6 +83,11 @@ export interface AdminModel {
   readonly model: string
   /** Display name. */
   readonly displayName: string
+  /** Display badge. */
+  readonly badge?: {
+    readonly text: string
+    readonly tone: "neutral" | "info" | "success" | "warning"
+  }
   /** Status. */
   readonly status: string
   /** Served. */
@@ -203,6 +208,7 @@ function modelOf(model: ModelCard): AdminModel {
     provider: model.provider,
     model: model.model,
     displayName: model.displayName,
+    ...(model.badge === undefined ? {} : { badge: model.badge }),
     status: model.status,
     served: model.served,
     selectable: model.selectable,

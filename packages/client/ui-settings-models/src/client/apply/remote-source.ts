@@ -95,6 +95,7 @@ function modelOf(model: AdminModel): ModelCard {
     model: model.model,
     name: model.displayName,
     displayName: model.displayName,
+    ...(model.badge === undefined ? {} : { badge: model.badge }),
     type: "chat",
     status: model.status as ModelCard["status"],
     source: "pi-ai",

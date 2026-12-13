@@ -167,6 +167,8 @@ export interface ModelRow {
   readonly name: string
   /** Short display name, including any overlay alias. */
   readonly displayName: string
+  /** Display badge derived from facts; never written back to the catalog. */
+  readonly badge?: CatalogModel["badge"]
   /** Upstream description. */
   readonly description?: string
   /** Model family. */

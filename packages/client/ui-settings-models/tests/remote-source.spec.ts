@@ -18,6 +18,7 @@ const snapshot = {
     provider: "opencode-go",
     model: "deepseek-v4.1-flash",
     displayName: "DeepSeek V4.1 Flash",
+    badge: { text: "Free", tone: "success" },
     status: "known",
     served: true,
     selectable: true,
@@ -64,6 +65,7 @@ describe("createRemoteModelsSource", () => {
     expect(data.models[0]).toMatchObject({
       model: "deepseek-v4.1-flash",
       displayName: "DeepSeek V4.1 Flash",
+      badge: { text: "Free", tone: "success" },
       served: true,
       selectable: true,
     })

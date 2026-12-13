@@ -1,0 +1,32 @@
+# @matter/llm-agent-trae
+
+## Summary
+
+Implements the Trae CN subscription upstream for `@matter/llm-agent`: reads the IDE bridge token, reads the system model catalog from `state.vscdb`, translates DSH messages into Trae's wire shape, parses named SSE events, and normalizes the credits endpoint. Failure classification, retry, stream assembly, and registration stay in `@matter/llm-agent`.
+
+## Configuration
+
+`createTraeUpstream({ home, stateDbPath })` defaults to `~/.trae-cn` and `~/Library/Application Support/Trae CN/User/globalStorage/state.vscdb`. `TRAE_IDE_TOKEN` and `TRAE_HOME` override the bridge path. `TRAE_ROUTE` is the matching `AgentRouteDescriptor` with provider id `trae-agent`.
+
+The bridge file is `trae-ide-token.json`, written by the bundled Trae extension. A token whose JWT `exp` has passed is discarded, so the route is not registered with a dead token.
+
+## Model Experience
+
+#### What the model sees
+
+The caller's system/developer text, user text, assistant text and tool calls, tool results, tool schemas, and the selected reasoning level. Trae-specific headers and `reasoning_effort_level` are added on the outbound copy only.
+
+#### Token effect
+
+The adapter forwards Trae's prompt/completion/cache counters as the disjoint DSH usage fields; it never estimates missing counts.
+
+#### KV Cache effect
+
+None. Cache traffic is reported through the upstream `token_usage` event; request ordering is unchanged.
+
+## Known Limitations and Deferred Work
+
+- M2 is text-only: image and file blocks become visible placeholder text instead of Trae multimodal parts.
+- Token refresh is not implemented; an expired bridge token is discarded and the user must refresh it through Trae.
+- The model catalog reads the local SQLite database read-only; if Trae changes the key or group name, the catalog is empty and the route is not registered.
+- Trae accepts the reasoning field but its effect on reasoning volume is not verified here.

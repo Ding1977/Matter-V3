@@ -3,10 +3,10 @@
  * history feed become `upstream` rows; every other provider is reconstructed
  * from this machine's ledger, which already rolls hourly rows up per day.
  *
- * @module @dsh/llm-controller/usage
+ * @module @matter/llm-controller/usage
  */
 
-import type { UsagePoint } from "@dsh/llm-ledger"
+import type { UsagePoint } from "@matter/llm-ledger"
 import type { UsageDay } from "./provider-types.ts"
 
 /** Days of history the account page renders. */

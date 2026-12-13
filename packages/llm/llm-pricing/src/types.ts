@@ -2,7 +2,7 @@
  * Price-book contracts. Prices are versioned facts; usage rows keep the quote
  * they were written with, so a later price change never rewrites history.
  *
- * @module @dsh/llm-pricing/types
+ * @module @matter/llm-pricing/types
  */
 
 /** Reference rates per million tokens, in the book's currency. */

@@ -2,7 +2,7 @@
  * Ledger rows and read models. Usage is written per hour and per pricing
  * reference, so a later price change never rewrites history.
  *
- * @module @dsh/llm-ledger/types
+ * @module @matter/llm-ledger/types
  */
 
 /** Ledger billing unit. */

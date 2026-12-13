@@ -2,7 +2,7 @@
  * Storage-key normalization for provider and model identities. These are the
  * only functions that may build a catalog key; other packages reuse them.
  *
- * @module @dsh/llm-catalog-kit/keys
+ * @module @matter/llm-catalog-kit/keys
  */
 
 const MAX_PROVIDER_LENGTH = 128

@@ -1,7 +1,7 @@
 /**
  * Public entry for the catalog bus and state store.
  *
- * @module @dsh/llm-catalog
+ * @module @matter/llm-catalog
  */
 
 export * from "./types.ts"

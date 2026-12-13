@@ -2,7 +2,7 @@
  * Durable ledger backed by one JSON snapshot. Each mutation atomically replaces
  * the file; the in-memory repository remains the behavioral reference.
  *
- * @module @dsh/llm-ledger/json-repository
+ * @module @matter/llm-ledger/json-repository
  */
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"

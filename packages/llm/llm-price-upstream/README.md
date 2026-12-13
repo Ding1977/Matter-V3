@@ -1,4 +1,4 @@
-# @dsh/llm-price-upstream
+# @matter/llm-price-upstream
 
 ## Summary
 

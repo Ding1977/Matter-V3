@@ -1,7 +1,7 @@
 /**
  * Typed pricing failures. Callers route by `code`, not by parsing messages.
  *
- * @module @dsh/llm-pricing/errors
+ * @module @matter/llm-pricing/errors
  */
 
 /** Stable pricing failure codes. */

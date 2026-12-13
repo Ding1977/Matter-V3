@@ -2,7 +2,7 @@
  * Event names shared by catalog, serving, pricing, ledger, and surfaces.
  * Consumers import the constant instead of writing string literals.
  *
- * @module @dsh/llm-catalog-kit/events
+ * @module @matter/llm-catalog-kit/events
  */
 
 /** Every LLM-domain event the catalog and accounting tracks publish. */

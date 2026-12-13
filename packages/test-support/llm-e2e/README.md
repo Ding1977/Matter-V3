@@ -1,4 +1,4 @@
-# @dsh/llm-e2e
+# @matter/llm-e2e
 
 ## Summary
 

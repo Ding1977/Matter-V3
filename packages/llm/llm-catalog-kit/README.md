@@ -1,4 +1,4 @@
-# @dsh/llm-catalog-kit
+# @matter/llm-catalog-kit
 
 ## Summary
 

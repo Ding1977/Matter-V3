@@ -4,7 +4,7 @@
  * the Remote service. The persisted local model state is mirrored into each
  * provider's `llm-pi-ai` settings so the chat selector lists the same models.
  *
- * @module @dsh/llm-controller/host
+ * @module @matter/llm-controller/host
  */
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
@@ -14,13 +14,13 @@ import type { Context } from "@deepseek-ai/cordis"
 import {
   type CatalogReasoning,
   type ModelModality,
-} from "@dsh/llm-catalog-kit"
-import { JsonLedgerRepository } from "@dsh/llm-ledger"
-import { LlmAccounting, MemoryAccountingStore } from "@dsh/llm-accounting"
-import { priceBookVersion, type PriceBook } from "@dsh/llm-pricing"
-import { fetchBalance, type BalanceFetchResult, type BalanceWindow } from "@dsh/llm-balance"
-import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, RuntimeCatalogSource, type AgentCatalogRead, type RuntimeCatalogRead } from "@dsh/llm-catalog"
-import { LlmAccountingController } from "@dsh/llm-accounting-controller"
+} from "@matter/llm-catalog-kit"
+import { JsonLedgerRepository } from "@matter/llm-ledger"
+import { LlmAccounting, MemoryAccountingStore } from "@matter/llm-accounting"
+import { priceBookVersion, type PriceBook } from "@matter/llm-pricing"
+import { fetchBalance, type BalanceFetchResult, type BalanceWindow } from "@matter/llm-balance"
+import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, RuntimeCatalogSource, type AgentCatalogRead, type RuntimeCatalogRead } from "@matter/llm-catalog"
+import { LlmAccountingController } from "@matter/llm-accounting-controller"
 import { PROVIDERS } from "./providers.ts"
 import type { StreamChunk } from "./usage.ts"
 import {
@@ -34,6 +34,7 @@ import {
 import { parseUsageDays, tapStreamUsage, usageDaysFromPoints, usageWindowStart } from "./usage.ts"
 import { LlmController } from "./controller.ts"
 import { LlmAdminService } from "./remote.ts"
+import { tokenPressureOf, type TokenMeterAgents, type TokenMeterLike } from "./token-meter.ts"
 
 /** Plugin name. */
 export const name = "llm-controller"
@@ -755,6 +756,11 @@ export function apply(ctx: Context): void {
         }
       }
     }
+    // The client may have loaded its model catalog before the async agent
+    // routes registered; announce the completed startup projection once.
+    if (!lifecycle.signal.aborted) {
+      ;(ctx as unknown as { emit(event: string): void }).emit("llm/adapters-updated")
+    }
   })()
   // Startup failures are observed by the Remote methods that await `ready`;
   // this handler keeps an early rejection from becoming an unhandled one.
@@ -784,6 +790,11 @@ export function apply(ctx: Context): void {
     (provider: string) => refreshCatalog(provider),
     () => usageHistory,
     () => usageByProvider(),
+    (sessionId: string) => {
+      const meter = ctx.get("tokenMeter") as TokenMeterLike | undefined
+      if (meter === undefined) return undefined
+      return tokenPressureOf(meter, ctx.get("agents") as TokenMeterAgents | undefined, sessionId)
+    },
   )
   ctx.effect(() => {
     const timer = setInterval(() => { void sampleUsage().catch(() => undefined) }, 15 * 60_000)

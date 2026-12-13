@@ -1,4 +1,4 @@
-# @dsh/llm-accounting
+# @matter/llm-accounting
 
 ## Summary
 

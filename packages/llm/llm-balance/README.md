@@ -1,4 +1,4 @@
-# @dsh/llm-balance
+# @matter/llm-balance
 
 ## Summary
 

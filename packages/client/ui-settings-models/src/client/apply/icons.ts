@@ -3,7 +3,7 @@
  * Paths mirror the shared product artwork so the buttons match the rest of the
  * settings UI without pulling a second copy of the icon module into the bundle.
  *
- * @module @dsh/ui-settings-models/client/apply/icons
+ * @module @matter/ui-settings-models/client/apply/icons
  */
 
 import { createElement as h, type ReactNode } from "react"

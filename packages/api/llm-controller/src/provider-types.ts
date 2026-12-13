@@ -3,13 +3,13 @@
  * them. A provider module owns its route, catalog source, credential policy,
  * account posture, and balance adapter; the host only iterates descriptors.
  *
- * @module @dsh/llm-controller/provider-types
+ * @module @matter/llm-controller/provider-types
  */
 
-import type { CatalogSource } from "@dsh/llm-catalog-kit"
-import type { ProviderAccount } from "@dsh/llm-accounting"
-import type { BalanceAdapter } from "@dsh/llm-balance"
-import type { PriceBook } from "@dsh/llm-pricing"
+import type { CatalogSource } from "@matter/llm-catalog-kit"
+import type { ProviderAccount } from "@matter/llm-accounting"
+import type { BalanceAdapter } from "@matter/llm-balance"
+import type { PriceBook } from "@matter/llm-pricing"
 
 /** Provider settings a managed route writes into `llm-pi-ai`. */
 export interface OfficialRoute {

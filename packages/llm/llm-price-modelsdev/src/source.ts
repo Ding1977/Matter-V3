@@ -3,11 +3,11 @@
  * providers without an upstream adapter; it never supplies peak/off-peak
  * windows or plans.
  *
- * @module @dsh/llm-price-modelsdev/source
+ * @module @matter/llm-price-modelsdev/source
  */
 
 import { createHash } from "node:crypto"
-import { priceBookVersion, type PriceBook, type PriceSource, type PriceSourceResult, type TokenRates } from "@dsh/llm-pricing"
+import { priceBookVersion, type PriceBook, type PriceSource, type PriceSourceResult, type TokenRates } from "@matter/llm-pricing"
 
 /** Read a plain object. */
 function recordOf(value: unknown): Record<string, unknown> | undefined {

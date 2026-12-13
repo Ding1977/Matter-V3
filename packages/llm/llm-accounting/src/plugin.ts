@@ -1,11 +1,11 @@
 /**
  * Service wiring for the accounting facade.
  *
- * @module @dsh/llm-accounting/plugin
+ * @module @matter/llm-accounting/plugin
  */
 
-import { LlmEventBus } from "@dsh/llm-catalog-kit"
-import type { LedgerRepository } from "@dsh/llm-ledger"
+import { LlmEventBus } from "@matter/llm-catalog-kit"
+import type { LedgerRepository } from "@matter/llm-ledger"
 import { LlmAccounting } from "./accounting.ts"
 import type { AccountingStore } from "./store.ts"
 

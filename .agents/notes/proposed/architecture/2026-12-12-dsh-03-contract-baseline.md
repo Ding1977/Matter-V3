@@ -104,7 +104,7 @@ P0 不改代码，只记录基线，供 P1 / P3 判断回归：
 | 类型 | `corepack pnpm run typecheck:llm` 的退出码；`typecheck` 若可跑也记录 |
 | 测试 | `corepack pnpm run test:llm` 的退出码与用例数 |
 | 依赖图 freshness | `default-workspace` 图的生成时间与输入来源；明确它是 0.2.3 口径，不用于 0.3 判断 |
-| 现有 LLM 包 | 16 个 `@dsh/*` 包的职责与依赖边 |
+| 现有 LLM 包 | 16 个 `@matter/*` 包的职责与依赖边 |
 
 基线只记录，不修复；发现已有红项，写进差异表的「影响」列。
 

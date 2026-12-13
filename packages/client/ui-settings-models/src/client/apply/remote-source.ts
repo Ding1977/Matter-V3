@@ -1,7 +1,7 @@
 /**
  * Client adapter over the generated `llmAdmin` Remote namespace.
  *
- * @module @dsh/ui-settings-models/client/apply/remote-source
+ * @module @matter/ui-settings-models/client/apply/remote-source
  */
 
 import type {
@@ -10,9 +10,9 @@ import type {
   AdminProvider,
   AdminUsagePoint,
   LlmAdminSnapshot,
-} from "@dsh/llm-controller/types"
-import type { LlmDashboard, ModelCard, ProviderCard } from "@dsh/llm-controller"
-import type { BalanceRow, LedgerUnit, UsagePoint } from "@dsh/llm-ledger"
+} from "@matter/llm-controller/types"
+import type { LlmDashboard, ModelCard, ProviderCard } from "@matter/llm-controller"
+import type { BalanceRow, LedgerUnit, UsagePoint } from "@matter/llm-ledger"
 import type {
   ModelsSectionActions,
   ModelsSectionData,

@@ -2,7 +2,7 @@
  * Fetch and refresh helpers. A failed provider never blocks the others; the
  * caller keeps its last good rows and marks them stale.
  *
- * @module @dsh/llm-balance/fetch
+ * @module @matter/llm-balance/fetch
  */
 
 import type {

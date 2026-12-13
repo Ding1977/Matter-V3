@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { CatalogModel } from "@dsh/llm-catalog-kit"
+import type { CatalogModel } from "@matter/llm-catalog-kit"
 import { AgentCatalogSource, type AgentCatalogRead } from "../src/agent-source.ts"
 import { RuntimeCatalogSource, type RuntimeCatalogRead } from "../src/runtime-source.ts"
 

@@ -2,17 +2,17 @@
  * Write facade for settings: provider gates, overlays, serving projection,
  * accounts, price books, FX, plans, balances, and usage.
  *
- * @module @dsh/llm-accounting-controller
+ * @module @matter/llm-accounting-controller
  */
 
-import type { CatalogOverlay, CatalogOverlayPatch, ModelRow, ServingMode } from "@dsh/llm-catalog"
-import type { LlmCatalogBus } from "@dsh/llm-catalog"
-import { LLM_EVENTS } from "@dsh/llm-catalog-kit"
-import type { FxRate, PlanRecord, PriceBook, PriceSource } from "@dsh/llm-pricing"
-import type { LlmAccounting, PriceSourceState, ProviderAccount, UsageInput } from "@dsh/llm-accounting"
-import type { BalanceAdapter, BalanceDeps, BalanceFetchResult } from "@dsh/llm-balance"
-import type { UsageRow } from "@dsh/llm-ledger"
-import { planServing } from "@dsh/llm-serving"
+import type { CatalogOverlay, CatalogOverlayPatch, ModelRow, ServingMode } from "@matter/llm-catalog"
+import type { LlmCatalogBus } from "@matter/llm-catalog"
+import { LLM_EVENTS } from "@matter/llm-catalog-kit"
+import type { FxRate, PlanRecord, PriceBook, PriceSource } from "@matter/llm-pricing"
+import type { LlmAccounting, PriceSourceState, ProviderAccount, UsageInput } from "@matter/llm-accounting"
+import type { BalanceAdapter, BalanceDeps, BalanceFetchResult } from "@matter/llm-balance"
+import type { UsageRow } from "@matter/llm-ledger"
+import { planServing } from "@matter/llm-serving"
 
 /** One serving apply result. */
 export interface ApplyServingResult {

@@ -1,5 +1,5 @@
 {
-  "name": "@dsh/llm-accounting",
+  "name": "@matter/llm-accounting",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -16,10 +16,10 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
-    "@dsh/llm-catalog-kit": "workspace:*",
-    "@dsh/llm-pricing": "workspace:*",
-    "@dsh/llm-ledger": "workspace:*",
-    "@dsh/llm-balance": "workspace:*"
+    "@matter/llm-catalog-kit": "workspace:*",
+    "@matter/llm-pricing": "workspace:*",
+    "@matter/llm-ledger": "workspace:*",
+    "@matter/llm-balance": "workspace:*"
   },
   "engines": {
     "node": ">=24"

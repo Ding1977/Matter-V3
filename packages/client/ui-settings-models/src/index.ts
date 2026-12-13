@@ -1,7 +1,7 @@
 /**
  * Public entry for settings view models and the host loader shell.
  *
- * @module @dsh/ui-settings-models
+ * @module @matter/ui-settings-models
  */
 
 export * from "./view.ts"

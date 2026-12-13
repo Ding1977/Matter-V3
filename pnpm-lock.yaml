@@ -74,49 +74,49 @@ importers:
 
   packages/api/llm-accounting-controller:
     dependencies:
-      '@dsh/llm-accounting':
+      '@matter/llm-accounting':
         specifier: workspace:*
         version: link:../../llm/llm-accounting
-      '@dsh/llm-balance':
+      '@matter/llm-balance':
         specifier: workspace:*
         version: link:../../llm/llm-balance
-      '@dsh/llm-catalog':
+      '@matter/llm-catalog':
         specifier: workspace:*
         version: link:../../llm/llm-catalog
-      '@dsh/llm-catalog-kit':
+      '@matter/llm-catalog-kit':
         specifier: workspace:*
         version: link:../../llm/llm-catalog-kit
-      '@dsh/llm-ledger':
+      '@matter/llm-ledger':
         specifier: workspace:*
         version: link:../../llm/llm-ledger
-      '@dsh/llm-pricing':
+      '@matter/llm-pricing':
         specifier: workspace:*
         version: link:../../llm/llm-pricing
-      '@dsh/llm-serving':
+      '@matter/llm-serving':
         specifier: workspace:*
         version: link:../../llm/llm-serving
 
   packages/api/llm-controller:
     dependencies:
-      '@dsh/llm-accounting':
+      '@matter/llm-accounting':
         specifier: workspace:*
         version: link:../../llm/llm-accounting
-      '@dsh/llm-accounting-controller':
+      '@matter/llm-accounting-controller':
         specifier: workspace:*
         version: link:../llm-accounting-controller
-      '@dsh/llm-balance':
+      '@matter/llm-balance':
         specifier: workspace:*
         version: link:../../llm/llm-balance
-      '@dsh/llm-catalog':
+      '@matter/llm-catalog':
         specifier: workspace:*
         version: link:../../llm/llm-catalog
-      '@dsh/llm-catalog-kit':
+      '@matter/llm-catalog-kit':
         specifier: workspace:*
         version: link:../../llm/llm-catalog-kit
-      '@dsh/llm-ledger':
+      '@matter/llm-ledger':
         specifier: workspace:*
         version: link:../../llm/llm-ledger
-      '@dsh/llm-pricing':
+      '@matter/llm-pricing':
         specifier: workspace:*
         version: link:../../llm/llm-pricing
       zod:
@@ -135,10 +135,10 @@ importers:
 
   packages/client/ui-accounting:
     dependencies:
-      '@dsh/llm-controller':
+      '@matter/llm-controller':
         specifier: workspace:*
         version: link:../../api/llm-controller
-      '@dsh/llm-ledger':
+      '@matter/llm-ledger':
         specifier: workspace:*
         version: link:../../llm/llm-ledger
 
@@ -169,10 +169,10 @@ importers:
 
   packages/client/ui-settings-models:
     dependencies:
-      '@dsh/llm-controller':
+      '@matter/llm-controller':
         specifier: workspace:*
         version: link:../../api/llm-controller
-      '@dsh/llm-ledger':
+      '@matter/llm-ledger':
         specifier: workspace:*
         version: link:../../llm/llm-ledger
       '@uiw/react-heat-map':
@@ -212,16 +212,16 @@ importers:
 
   packages/llm/llm-accounting:
     dependencies:
-      '@dsh/llm-balance':
+      '@matter/llm-balance':
         specifier: workspace:*
         version: link:../llm-balance
-      '@dsh/llm-catalog-kit':
+      '@matter/llm-catalog-kit':
         specifier: workspace:*
         version: link:../llm-catalog-kit
-      '@dsh/llm-ledger':
+      '@matter/llm-ledger':
         specifier: workspace:*
         version: link:../llm-ledger
-      '@dsh/llm-pricing':
+      '@matter/llm-pricing':
         specifier: workspace:*
         version: link:../llm-pricing
 
@@ -278,7 +278,7 @@ importers:
 
   packages/llm/llm-catalog:
     dependencies:
-      '@dsh/llm-catalog-kit':
+      '@matter/llm-catalog-kit':
         specifier: workspace:*
         version: link:../llm-catalog-kit
     devDependencies:
@@ -290,19 +290,19 @@ importers:
 
   packages/llm/llm-ledger:
     dependencies:
-      '@dsh/llm-catalog-kit':
+      '@matter/llm-catalog-kit':
         specifier: workspace:*
         version: link:../llm-catalog-kit
 
   packages/llm/llm-price-modelsdev:
     dependencies:
-      '@dsh/llm-pricing':
+      '@matter/llm-pricing':
         specifier: workspace:*
         version: link:../llm-pricing
 
   packages/llm/llm-price-upstream:
     dependencies:
-      '@dsh/llm-pricing':
+      '@matter/llm-pricing':
         specifier: workspace:*
         version: link:../llm-pricing
 
@@ -315,34 +315,34 @@ importers:
       '@deepseek-ai/cordis':
         specifier: ~4.2.0
         version: 4.2.0
-      '@dsh/llm-accounting':
+      '@matter/llm-accounting':
         specifier: workspace:*
         version: link:../../llm/llm-accounting
-      '@dsh/llm-accounting-controller':
+      '@matter/llm-accounting-controller':
         specifier: workspace:*
         version: link:../../api/llm-accounting-controller
-      '@dsh/llm-catalog':
+      '@matter/llm-catalog':
         specifier: workspace:*
         version: link:../../llm/llm-catalog
-      '@dsh/llm-catalog-kit':
+      '@matter/llm-catalog-kit':
         specifier: workspace:*
         version: link:../../llm/llm-catalog-kit
-      '@dsh/llm-controller':
+      '@matter/llm-controller':
         specifier: workspace:*
         version: link:../../api/llm-controller
-      '@dsh/llm-ledger':
+      '@matter/llm-ledger':
         specifier: workspace:*
         version: link:../../llm/llm-ledger
-      '@dsh/llm-price-upstream':
+      '@matter/llm-price-upstream':
         specifier: workspace:*
         version: link:../../llm/llm-price-upstream
-      '@dsh/llm-pricing':
+      '@matter/llm-pricing':
         specifier: workspace:*
         version: link:../../llm/llm-pricing
-      '@dsh/ui-accounting':
+      '@matter/ui-accounting':
         specifier: workspace:*
         version: link:../../client/ui-accounting
-      '@dsh/ui-settings-models':
+      '@matter/ui-settings-models':
         specifier: workspace:*
         version: link:../../client/ui-settings-models
 

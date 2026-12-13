@@ -2,10 +2,10 @@
  * Built-in upstream price adapters. Each adapter owns one provider's payload
  * shape and maps it to a versioned price book or plan.
  *
- * @module @dsh/llm-price-upstream/adapters
+ * @module @matter/llm-price-upstream/adapters
  */
 
-import type { PlanRecord, PriceBook, PriceWindow, TokenRates } from "@dsh/llm-pricing"
+import type { PlanRecord, PriceBook, PriceWindow, TokenRates } from "@matter/llm-pricing"
 import type { UpstreamPriceAdapter } from "./types.ts"
 import { priceBookVersion } from "./version.ts"
 

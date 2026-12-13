@@ -1,5 +1,5 @@
 {
-  "name": "@dsh/llm-ledger",
+  "name": "@matter/llm-ledger",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -16,7 +16,7 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
-    "@dsh/llm-catalog-kit": "workspace:*"
+    "@matter/llm-catalog-kit": "workspace:*"
   },
   "engines": {
     "node": ">=24"

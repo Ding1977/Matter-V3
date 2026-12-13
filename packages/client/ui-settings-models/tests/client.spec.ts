@@ -1,7 +1,7 @@
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
-import type { ModelCard, ProviderCard } from "@dsh/llm-controller"
+import type { ModelCard, ProviderCard } from "@matter/llm-controller"
 import type { ModelsSectionSource } from "../src/client/contract/index.ts"
 import { enablePatch, initialPageState, modelEnabled, priceTagsOf, selectTab, toggleProvider, usageOf, visibleModels } from "../src/client/domain/index.ts"
 import { apply, type SettingsSectionRegistration } from "../src/client/apply/index.ts"

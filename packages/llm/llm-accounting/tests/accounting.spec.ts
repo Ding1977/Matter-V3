@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { priceBookVersion, type FxRate, type PriceBook } from "@dsh/llm-pricing"
-import type { BalanceAdapter } from "@dsh/llm-balance"
-import { LedgerRepository } from "@dsh/llm-ledger"
+import { priceBookVersion, type FxRate, type PriceBook } from "@matter/llm-pricing"
+import type { BalanceAdapter } from "@matter/llm-balance"
+import { LedgerRepository } from "@matter/llm-ledger"
 import { LlmAccounting } from "../src/accounting.ts"
 import { MemoryAccountingStore } from "../src/store.ts"
 

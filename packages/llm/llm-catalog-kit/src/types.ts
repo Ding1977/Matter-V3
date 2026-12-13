@@ -3,7 +3,7 @@
  * account surfaces. Every source produces this shape; no consumer normalizes
  * the same upstream facts twice.
  *
- * @module @dsh/llm-catalog-kit/types
+ * @module @matter/llm-catalog-kit/types
  */
 
 /** One request modality a catalog model may accept. */

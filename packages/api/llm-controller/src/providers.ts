@@ -2,7 +2,7 @@
  * Managed provider registry. Adding a subscription provider means adding its
  * descriptor here; the host only iterates these declarations.
  *
- * @module @dsh/llm-controller/providers
+ * @module @matter/llm-controller/providers
  */
 
 import { COMMANDCODE_DESCRIPTOR } from "./commandcode.ts"

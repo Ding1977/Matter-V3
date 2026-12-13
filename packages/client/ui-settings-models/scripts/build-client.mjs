@@ -17,5 +17,5 @@ await build({
   logLevel: "silent",
 })
 const code = readFileSync(bundle, "utf8")
-const wrapped = `window.__ModuleLoader__.load({id:"@dsh/ui-settings-models",factory:require=>{var module={exports:{}};\n${code}\nreturn module.exports;}});\n`
+const wrapped = `window.__ModuleLoader__.load({id:"@matter/ui-settings-models",factory:require=>{var module={exports:{}};\n${code}\nreturn module.exports;}});\n`
 writeFileSync(join(root, "lib", "client.js"), wrapped)

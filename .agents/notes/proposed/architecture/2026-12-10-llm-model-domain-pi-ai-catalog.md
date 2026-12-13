@@ -415,7 +415,7 @@ flowchart TB
    - 建议：先 P0–P2 用投影桥验证目录，P3 再接管解析；两条路都保留测试。
 2. **`hidden` 的语义**：只隐藏选择器，还是也拒绝显式请求？
    - 建议：只隐藏选择器；要拒绝就设 `blocked`。两者分开。
-3. **scope 名**：本仓包用 `@dsh/` 还是 `@deepseek-ai/dsh-*`？
+3. **scope 名**：本仓包用 `@matter/` 还是 `@deepseek-ai/dsh-*`？
    - 建议：本仓统一 scope，避免与上游已发布包同名；确定后写进根 `AGENTS.md` 的包规则。
 4. **`models.dev` 保留范围**：pi-ai 路由完全停用，还是只补 `description`？
    - 建议：只补展示字段，不覆盖 `context/cost/reasoning`。

@@ -10,7 +10,7 @@ DSH 的 Models 设置面原先只托管 OpenCode Go。Command Code 的 Provider 
 
 ## Decision
 
-- `@dsh/llm-controller/host` 把 `commandcode` 作为第二个托管 provider，与 `opencode-go` 共用目录、账目和设置投影链路。
+- `@matter/llm-controller/host` 把 `commandcode` 作为第二个托管 provider，与 `opencode-go` 共用目录、账目和设置投影链路。
 - 目录源读取 `GET /provider/v1/models`，并在有凭据时合并 `?view=client` 的 `reasoningEfforts`、`inputModalities`、`maxOutputTokens`、`pricing` 和展示字段。认证列表失败时整轮同步失败，保留上一轮目录，不用贫化事实覆盖富目录。
 - 托管路由固定 `api: openai-completions` 和 `baseURL: https://api.commandcode.ai/provider/v1`，只保留 `supported_endpoints` 含 `/chat/completions` 的模型；路由模型条目写入 `contextWindow`、`input`、`reasoningEfforts` 和 `maxTokens`，让选择器显示图像与思考深度能力。
 - 凭据顺序为 DSH 凭据引用 `COMMAND_CODE_API_KEY`、环境变量 `COMMAND_CODE_API_KEY`/`COMMANDCODE_API_KEY`、`~/.commandcode/auth.json`。从 auth 文件读到的 key 通过 `ctx.credentials.set` 写入凭据引用；host 不修改 `process.env`。

@@ -124,10 +124,8 @@ materializeOpenCodeTheme(theme: OpenCodeThemeFile): ThemeTokenOverrides
 
 Host 入口从 `ui-appearance` 设置读取 `theme`，在 index 渲染时 materialize 选中主题，并注入 token 声明：
 
-- 固定 `light` 或 `dark`：为该变体写入一个 `body { ... }` 块；
-- `system`：不判断 preference，同时写入浅色 `html body` 与深色 `html body[data-ds-dark-theme]` 块，由官方 body 属性切换。
-
-注入必须排在官方 `ui-theme` 的 head 样式之后，确保本地主题 token 覆盖默认色阶。body bootstrap 写入 `data-ui-appearance-theme`；Client 入口读取该属性初始化 `theme`，并立即应用同一覆盖层，首屏与运行时一致。
+- 同时写入浅色 `html body` 与深色 `html body[data-ds-dark-theme]` 块；Host 不判断 preference，由官方 body 属性切换生效变体。`html body` 作用域高于官方 `:root` 声明，因此覆盖不依赖注入顺序。
+- body bootstrap 写入 `data-ui-appearance-theme` 供诊断与样式选择；Client 入口从已持久化的 Host 设置初始化 `theme`，并立即应用同一覆盖层，首屏与运行时一致。
 
 Host 入口必须挂进 Matter V3 的 DSH host composition；如果某个 profile 没有挂载它，首屏只能显示官方 DSH 配色，等 Client 加载后再应用主题。这是 A2 的已知限制，验收时必须检查目标 profile 的 host composition，而不是假设注入一定存在。
 
@@ -164,7 +162,7 @@ Choose a color theme; the DSH default palette stays unchanged    ● ● ●  Du
 - 没有存储 `theme` 时，客户端渲染当前 DSH 配色，token 零差异。
 - 选择 `opencode:dune` 后，两种方案下的背景、文本、边框、菜单、hover、代码高亮、JSON 树和 diff 都改变；选择在重启和第二个窗口后保留。
 - 在 `system` 模式下，同一主题随系统方案在浅色与深色 token 间切换；官方 `preference` 仍是唯一明暗来源。
-- Host profile 挂载入口时，index 在应用脚本运行前包含选中主题的 token，无 DSH 默认色首屏闪烁；未挂载时明确记录降级路径。
+- Host profile 挂载入口时，index 在应用脚本运行前包含选中主题的 token，且 `html body` 作用域不依赖行顺序；未挂载时明确记录降级路径。
 - 选择器列出 `dsh` 加完整 47 套 OpenCode 主题，支持搜索和键盘选择，并在窄宽度下正确堆叠；Dune 必须在列表中。
 - 未知或已移除的主题 id 回退到 `dsh`，不抛异常。
 - 每个 materialize 值通过颜色与注入校验；覆盖测试锁定 DSH 0.3.0 的 157 个 shell 语义 token；对比度门禁延期。

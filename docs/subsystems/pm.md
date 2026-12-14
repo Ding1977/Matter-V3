@@ -35,7 +35,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 ## 客户端插件
 
-`@matter/ui-matter` 是 dsh 客户端插件：包的 `dsh.client` 声明入口与注入面，`cordis.patch.yml` 把它插进 profile。`apply` 注册一个右栏 tab 类型（`matter.issue`）与一个 pane 体，两条注册各包一层 `ctx.effect`；pane key 等于 tab id，`slots.register` 第二参是组件本身。文案走 `matter.panel` 字典。
+`@matter/ui-matter` 是 dsh 客户端插件：包的 `dsh.client` 声明入口与注入面，`cordis.patch.yml` 把它插进 profile。`apply` 只注册一个右栏页面类型（`id` `matter-ui-matter`、`kind` `matter`）与一个 pane 体，各包一层 `ctx.effect`；pane key 等于 tab id，`slots.register` 第二参是组件本身，入口是引导页的 `guide` 条目。页面在系统右栏，页内是工作区（列表/看板 + 其余分段空状态）与工单详情两个状态；不注册 `main` / `sidebar.panellist`。文案走 `matter.panel` 字典；数据经 `MatterIssueSource` 端口（有网关走 `matterIssues.list/get`，否则样例源）。布局按容器宽度自适应，最小验收 390px。
 
 列表几何归 `templates/list-template.tsx`：页头、行高（normal 44 / compact 32）、分组头、三态位置与 `data-ui-template` 锚点；变体只填 `leading` / `title` / `trailing` / `action` 插槽。样式是 CSS Module，构建时由仓根 `scripts/build-client-bundle.mjs` 作用域化（每个样式表一个六字符前缀，如 `OnJcLZ_root`），产物形状对齐官方客户端包：`window.__ModuleLoader__.load({ id, factory, meta: () => ({ stylesheets }) })`，dsh 的 renderer 读 `meta().stylesheets[path].text()` 注入 `<style>`。
 

@@ -39,7 +39,7 @@
     "desktop:live": "tsx scripts/llm-admin-server.ts"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.2",
     "@earendil-works/pi-ai": "1.8.0",
     "@types/jsdom": "^30.0.0",
     "@types/mdast": "^4.0.4",

@@ -1,0 +1,40 @@
+{
+  "name": "@matter/client-data",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Client data layer for Matter: one RPC seam, query cache, invalidation, and optimistic updates.",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./lib/client/index.d.ts",
+      "default": "./lib/client.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b && node scripts/build-client.mjs",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "dsh": {
+    "client": {
+      "entry": "./src/client/index.ts",
+      "platform": "web"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

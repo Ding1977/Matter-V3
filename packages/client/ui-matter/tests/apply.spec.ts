@@ -1,12 +1,29 @@
 import { describe, expect, it } from "vitest"
-import { apply, ISSUE_KIND, type MatterClientContext } from "../src/client/index.ts"
+import TYPERT_REMOTE from "@matter/issue-controller/remote"
+import {
+  apply,
+  MATTER_KIND,
+  MATTER_TAB_ID,
+  type MatterClientContext,
+  type SidebarRightTabDefinition,
+} from "../src/client/apply/index.ts"
 
-/** 记录注册动作的假客户端上下文。 */
-function createClient() {
-  const tabs: { id: string; kind: string; title: () => string }[] = []
-  const panes: { name: string; key: string; component: unknown }[] = []
+/** One slot registration recorded by the fake registry. */
+interface Recorded {
+  readonly name: string
+  readonly key?: string
+  readonly id?: string
+  readonly order?: number
+  readonly label?: () => string
+  readonly component: unknown
+}
+
+/** Record every registration the plugin makes. */
+function createClient(extra: Partial<MatterClientContext> = {}) {
+  const tabs: SidebarRightTabDefinition[] = []
+  const slots: Recorded[] = []
   const effects: string[] = []
-  const localeRegistrations: string[] = []
+  const locales: string[] = []
   const ctx: MatterClientContext = {
     effect: (execute, label) => {
       if (label !== undefined) effects.push(label)
@@ -15,53 +32,110 @@ function createClient() {
     slots: {
       inject: (_name, callback) => { callback() },
       register: (definition, component) => {
-        panes.push({ name: definition.name, key: definition.key, component })
+        slots.push({ ...definition, component })
         return undefined
       },
     },
     sidebarRightTabs: {
       register: (definition) => {
-        tabs.push({ id: definition.id, kind: definition.kind, title: definition.title })
+        tabs.push(definition)
         return undefined
       },
     },
     locale: {
       bind: () => (key) => key,
-      register: (namespace) => { localeRegistrations.push(namespace) },
+      register: (namespace) => { locales.push(namespace) },
     },
+    ...extra,
   }
-  return { ctx, tabs, panes, effects, localeRegistrations }
+  return { ctx, tabs, slots, effects, locales }
 }
 
 describe("ui-matter client apply", () => {
-  it("registers exactly one tab kind and one pane with the same key", () => {
+  it("registers exactly one right-sidebar page type named matter", () => {
     const client = createClient()
     apply(client.ctx)
 
     expect(client.tabs).toHaveLength(1)
-    expect(client.tabs[0]?.kind).toBe(ISSUE_KIND)
-    expect(client.panes).toHaveLength(1)
-    expect(client.panes[0]?.name).toBe("sidebar.right.pane.tab")
-    expect(client.panes[0]?.key).toBe(client.tabs[0]?.id)
+    expect(client.tabs[0]?.id).toBe(MATTER_TAB_ID)
+    expect(client.tabs[0]?.kind).toBe(MATTER_KIND)
+    expect(MATTER_KIND).toBe("matter")
+    expect(client.tabs[0]?.title("about:blank")).toBe("panel")
   })
 
-  it("wraps both registrations in their own effect", () => {
+  it("publishes one guide entry so a session can open the Matter page", () => {
     const client = createClient()
     apply(client.ctx)
-    expect(client.effects).toEqual(["ui-matter: issue tab type", "ui-matter: issue tab body"])
+
+    const guide = client.tabs[0]?.guide
+    expect(guide).toHaveLength(1)
+    expect(guide?.[0]?.id).toBe(MATTER_TAB_ID)
+    expect(guide?.[0]?.order).toBe(20)
+    expect(guide?.[0]?.title()).toBe("guideListTitle")
+    expect(guide?.[0]?.description?.()).toBe("guideListDescription")
   })
 
-  it("registers the panel dictionaries under one namespace", () => {
+  it("registers one pane body under the page type id and nothing else", () => {
     const client = createClient()
     apply(client.ctx)
-    expect(client.localeRegistrations).toEqual(["matter.panel"])
+
+    expect(client.slots).toHaveLength(1)
+    expect(client.slots[0]?.name).toBe("sidebar.right.pane.tab")
+    expect(client.slots[0]?.key).toBe(MATTER_TAB_ID)
   })
 
-  it("passes a component, not a thunk, to the slot registry", () => {
+  it("does not register a main panel, a sidebar entry or a title slot any more", () => {
     const client = createClient()
     apply(client.ctx)
-    const component = client.panes[0]?.component
+
+    const names = client.slots.map((entry) => entry.name)
+    expect(names).not.toContain("main")
+    expect(names).not.toContain("sidebar.panellist")
+    expect(names).not.toContain("sidebar.right.pane.tab.title")
+  })
+
+  it("wraps every registration in its own named effect", () => {
+    const client = createClient()
+    apply(client.ctx)
+
+    expect(client.effects).toEqual([
+      "ui-matter: matter tab type",
+      "ui-matter: matter tab body",
+    ])
+  })
+
+  it("registers the dictionaries under one namespace", () => {
+    const client = createClient()
+    apply(client.ctx)
+
+    expect(client.locales).toEqual(["matter.panel"])
+  })
+
+  it("passes the component itself, not a thunk, to the slot registry", () => {
+    const client = createClient()
+    apply(client.ctx)
+
+    const component = client.slots[0]?.component
     expect(typeof component).toBe("function")
     expect((component as { prototype?: unknown }).prototype).toBeDefined()
+  })
+
+  it("mounts the generated matterIssues contribution when a gateway exists", () => {
+    const mounted: unknown[] = []
+    const client = createClient({
+      remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
+    })
+    apply(client.ctx)
+
+    expect(mounted).toHaveLength(1)
+    expect(mounted[0]).toBe(TYPERT_REMOTE)
+  })
+
+  it("applies without a gateway and still registers the page", () => {
+    const client = createClient()
+    apply(client.ctx)
+
+    expect(client.tabs).toHaveLength(1)
+    expect(client.slots).toHaveLength(1)
   })
 })

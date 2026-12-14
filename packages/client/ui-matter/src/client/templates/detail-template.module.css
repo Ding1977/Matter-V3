@@ -1,0 +1,155 @@
+/**
+ * 详情页面模板样式（唯一一套）。业务变体不复制本文件。
+ *
+ * 纪律：颜色/字号/圆角只消费官方 alias token；hover 进 `@media (hover: hover)`；
+ * 发丝线 0.5px；字段行高 28（与列表 compact 档同源）；两栏断点 900px；
+ * 模板私有几何走本文件类名，不新造全局 token。
+ */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsh-content-font-size);
+  container-type: inline-size;
+  container-name: matter-detail;
+}
+
+/* 页头：标题行 + 操作区；窄屏折行，操作不挤标题。 */
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+.titleRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.leading { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.title {
+  margin: 0;
+  font-size: var(--dsw-font-markdown-h3-font-size);
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.meta {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsh-content-font-size-secondary);
+  white-space: nowrap;
+}
+.actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; }
+
+/* 字段区：标签列定宽 + 值列自适应；行高固定，值缺失也占位。 */
+.fields {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  gap: 0;
+}
+.fieldRow {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 0;
+}
+.fieldLabel {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsh-content-font-size-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fieldValue {
+  margin: 0;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.fieldEmpty { color: var(--dsw-alias-label-caption); }
+.fieldRow[data-interactive="true"] .fieldValue { cursor: pointer; }
+.fieldRow[data-interactive="true"] .fieldValue:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+/* 两栏：主区自适应，侧栏定宽；单栏时主区独占。 */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 24px;
+  align-items: start;
+}
+.layoutSingle { grid-template-columns: minmax(0, 1fr); }
+.main { min-width: 0; }
+
+/* 侧栏区块：标题 + 可选操作 + 内容。 */
+.aside {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  position: sticky;
+  top: 0;
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sectionTitle {
+  margin: 0;
+  font-size: var(--dsh-content-font-size-secondary);
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+.sectionAction { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.sectionBody { min-width: 0; color: var(--dsw-alias-label-primary); }
+
+/* 三态：加载 / 空 / 错共用居中容器。 */
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 48px 24px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: center;
+}
+
+@media (hover: hover) {
+  .fieldRow[data-interactive="true"]:hover .fieldValue { color: var(--dsw-alias-state-business-primary); }
+}
+
+/* 窄容器（右栏、移动端全屏）：两栏收成单栏，侧栏不再吸顶；字段标签列收窄，
+   值独占剩余宽度。按容器宽度判定，桌面端窄右栏也会收成单栏。 */
+@container matter-detail (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .aside { position: static; }
+  .header { flex-direction: column; align-items: stretch; }
+  .fieldRow { grid-template-columns: 88px minmax(0, 1fr); }
+}

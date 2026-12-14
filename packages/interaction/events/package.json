@@ -1,0 +1,28 @@
+{
+  "name": "@matter/events",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Event wire shape, subscriber cursor over the outbox, and the activity timeline projection.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-error": "0.3.0-rc.1",
+    "@matter/storage-sqlite": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

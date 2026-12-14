@@ -17,8 +17,8 @@ const SEARCH: SearchStore = {
 const TRANSACTION: MatterTransaction = {
   sequences: { next: () => 1 },
   idempotency: { get: () => undefined, put: () => undefined, prune: () => 0 },
-  activity: { append: () => ({ seq: 1, entityKind: "issue", entityId: "ISS-1", event: "issue/created", actorId: "owner", at: 0, uid: "u" }), list: () => [] },
-  outbox: { append: () => ({ seq: 1, type: "issue/created", entityKind: "issue", entityId: "ISS-1", actorId: "owner", at: 0 }), since: () => [], head: () => 0 },
+  activity: { append: () => ({ seq: 1, entityKind: "issue", entityId: "ISS-1", event: "issue/created", actorId: "owner", at: 0, uid: "u" }), list: () => [], listWorkspace: () => [] },
+  outbox: { append: () => ({ seq: 1, type: "issue/created", entityKind: "issue", entityId: "ISS-1", actorId: "owner", at: 0 }), since: () => [], head: () => 0, minSeq: () => 1, prune: () => 0 },
   search: SEARCH,
   issues: {
     insert: () => undefined,
@@ -81,6 +81,11 @@ const TRANSACTION: MatterTransaction = {
     upsert: () => undefined,
     get: () => undefined,
     listForMember: () => [],
+  },
+  timeline: {
+    insert: () => false,
+    list: () => [],
+    clearWorkspace: () => 0,
   },
 }
 

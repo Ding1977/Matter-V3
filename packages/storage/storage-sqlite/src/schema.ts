@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 5
+export const MATTER_SCHEMA_VERSION = 6
 
 /** One ordered layout change. */
 export interface Migration {
@@ -296,6 +296,37 @@ CREATE TABLE IF NOT EXISTS external_identity (
 CREATE INDEX IF NOT EXISTS external_identity_member_idx ON external_identity (member_id);
 `
 
+
+/**
+ * Layout version 6: the event stream's projection.
+ *
+ * `timeline_entry` is derived, never authoritative: it is rebuilt from `activity`
+ * and its uniqueness is `(source_kind, source_id)`, which is what makes a rebuild
+ * idempotent instead of duplicating history.
+ */
+const V6 = `
+CREATE TABLE IF NOT EXISTS timeline_entry (
+  seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  subject_kind TEXT NOT NULL,
+  subject_id   TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  session_id   TEXT,
+  at           INTEGER NOT NULL,
+  payload_json TEXT,
+  visibility   TEXT NOT NULL,
+  source_kind  TEXT NOT NULL,
+  source_id    TEXT NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS timeline_source_idx ON timeline_entry (source_kind, source_id);
+CREATE INDEX IF NOT EXISTS timeline_subject_idx ON timeline_entry (subject_kind, subject_id, seq);
+CREATE INDEX IF NOT EXISTS timeline_workspace_idx ON timeline_entry (workspace_id, seq);
+
+/* Retention pruning reads by time. */
+CREATE INDEX IF NOT EXISTS outbox_at_idx ON outbox (at);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -303,4 +334,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 3, sql: V3 },
   { version: 4, sql: V4 },
   { version: 5, sql: V5 },
+  { version: 6, sql: V6 },
 ]

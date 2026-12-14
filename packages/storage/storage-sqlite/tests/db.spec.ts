@@ -30,7 +30,7 @@ describe("openMatterDb ownership and layout", () => {
 
     const raw = new DatabaseSync(file, { readOnly: true })
     expect(Number(raw.prepare("PRAGMA application_id").get()?.application_id)).toBe(0x4d545233)
-    expect(Number(raw.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(5)
+    expect(Number(raw.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(6)
     const tables = raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()
       .map(row => String(row.name))
     expect(tables).toContain("activity")
@@ -41,6 +41,8 @@ describe("openMatterDb ownership and layout", () => {
     for (const table of ["user", "workspace", "member", "invite", "auth_session", "personal_token", "external_identity"]) {
       expect(tables).toContain(table)
     }
+    // Layout 6: the timeline projection.
+    expect(tables).toContain("timeline_entry")
     raw.close()
   })
 

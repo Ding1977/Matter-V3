@@ -45,6 +45,7 @@ import {
 } from "./identity.ts"
 import { createDocumentLinkStore, createIssueStore } from "./issues.ts"
 import { createProjectStore } from "./projects.ts"
+import { createTimelineStore } from "./timeline.ts"
 import { MATTER_APPLICATION_ID, MATTER_SCHEMA_VERSION, MIGRATIONS } from "./schema.ts"
 
 /** One raw row as the driver returns it. */
@@ -93,6 +94,14 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING seq
 `
 
+const ACTIVITY_LIST_WORKSPACE = `
+SELECT seq, entity_kind, entity_id, event, actor_id, at, payload_json, uid
+FROM activity
+WHERE workspace_id = ? AND seq > ?
+ORDER BY seq ASC
+LIMIT ?
+`
+
 const ACTIVITY_LIST = `
 SELECT seq, entity_kind, entity_id, event, actor_id, at, payload_json, uid
 FROM activity
@@ -116,6 +125,10 @@ LIMIT ?
 `
 
 const OUTBOX_HEAD = "SELECT COALESCE(MAX(seq), 0) AS head FROM outbox"
+
+const OUTBOX_MIN_SEQ = "SELECT COALESCE(MIN(seq), 0) AS min FROM outbox"
+
+const OUTBOX_PRUNE = "DELETE FROM outbox WHERE at < ?"
 
 const FTS_DELETE = "DELETE FROM matter_fts WHERE entity_kind = ? AND entity_id = ?"
 const FTS_INSERT = "INSERT INTO matter_fts (entity_kind, entity_id, title, body) VALUES (?, ?, ?, ?)"
@@ -275,6 +288,14 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
         .all(entityKind, entityId, limit)
         .map(row => activityRow(row))
     },
+    listWorkspace: (workspace, options) => {
+      ensureOpen()
+      const since = options?.since ?? 0
+      const limit = options?.limit ?? 100
+      return prepare(ACTIVITY_LIST_WORKSPACE)
+        .all(workspace, since, limit)
+        .map(row => activityRow(row))
+    },
   }
 
   const outbox: OutboxStore = {
@@ -300,6 +321,17 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
     since: (seq, limit = 100) => {
       ensureOpen()
       return prepare(OUTBOX_SINCE).all(seq, limit).map(row => outboxRow(row))
+    },
+    minSeq: () => {
+      ensureOpen()
+      const min = num(prepare(OUTBOX_MIN_SEQ).get(), "min")
+      // An empty outbox has no floor; head + 1 makes every cursor look valid,
+      // which is correct: there is nothing to have missed.
+      return min === 0 ? num(prepare(OUTBOX_HEAD).get(), "head") + 1 : min
+    },
+    prune: (at) => {
+      ensureOpen()
+      return Number(prepare(OUTBOX_PRUNE).run(at).changes)
     },
     head: () => {
       ensureOpen()
@@ -331,9 +363,10 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const workspaces = createWorkspaceStore(prepare)
   const sessions = createSessionStore(prepare)
   const externalIdentities = createExternalIdentityStore(prepare)
+  const timeline = createTimelineStore(prepare)
   const transaction: MatterTransaction = {
     sequences, idempotency, activity, outbox, search, projects, documents, issues, links,
-    users, workspaces, sessions, externalIdentities,
+    users, workspaces, sessions, externalIdentities, timeline,
   }
 
   return {

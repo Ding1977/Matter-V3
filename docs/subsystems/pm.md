@@ -31,7 +31,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 ## 生成的 Cordis API
 
-三个控制器用 `@Remote` 声明契约，由 `@deepseek-ai/dsh-typert-generator` 产出 `lib/typert.host.*` 与 `lib/typert.remote-client.*`，命名空间分别是 `matterProjects`、`matterIssues`、`matterDocuments`。生成区不手改。`pnpm run smoke:matter-host` 在一个真实 Cordis `Context` 上挂载数据库与三个 Remote 服务，逐个命名空间调用一次并打印结果，用于确认装配与 Remote 边界；域逻辑由各包测试覆盖。
+三个控制器用 `@Remote` 声明契约，由 `@deepseek-ai/dsh-typert-generator` 产出 `lib/typert.host.*` 与 `lib/typert.remote-client.*`，命名空间分别是 `matterProjects`、`matterIssues`、`matterDocuments`。生成区不手改。每个包另有 `/host` 子路径（`lib/host.js`）：`@matter/storage-sqlite/host` 打开数据库并发布 `matterDb`，三个控制器 `/host` 注入它并构造 Remote 服务。`pnpm run smoke:matter-host` 在一个真实 Cordis `Context` 上挂载数据库与三个 Remote 服务，逐个命名空间调用一次并打印结果；隔离 profile 的端到端步骤见[在隔离 profile 里验证 Matter Remote](../cookbook/matter-host-smoke.md)。线上 `args` 的字段名就是方法参数名，三个命名空间统一为 `request`。
 
 ## 已知限制
 

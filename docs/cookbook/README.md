@@ -7,6 +7,7 @@
 | 指南 | 目标结果 |
 |---|---|
 | [创建与回收 Git 工作树](worktree-workflow.md) | 每个任务一个独立 checkout，可安全回收 |
+| [在隔离 profile 里验证 Matter Remote](matter-host-smoke.md) | 一个挂着三个 Remote 命名空间的 `dsh` 进程，可经 `/api` 调用 |
 
 ## 模板
 

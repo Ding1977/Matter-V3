@@ -59,32 +59,32 @@ export class ProjectRemoteService extends TypertRemoteService {
 
   /**
    * Create a project.
-   * @param input - request id, title, and optional fields.
+   * @param request - request id, title, and optional fields.
    * @returns the created project.
    */
   @Remote("create")
-  async create(input: CreateProjectRequest): Promise<ProjectDto> {
-    return translate(() => this.service.create({ actor: this.resolveCaller() }, input))
+  async create(request: CreateProjectRequest): Promise<ProjectDto> {
+    return translate(() => this.service.create({ actor: this.resolveCaller() }, request))
   }
 
   /**
    * Update a project.
-   * @param input - project id, revision, and patch.
+   * @param request - project id, revision, and patch.
    * @returns the updated project.
    */
   @Remote("update")
-  async update(input: UpdateProjectRequest): Promise<ProjectDto> {
-    return translate(() => this.service.update({ actor: this.resolveCaller() }, input))
+  async update(request: UpdateProjectRequest): Promise<ProjectDto> {
+    return translate(() => this.service.update({ actor: this.resolveCaller() }, request))
   }
 
   /**
    * Archive a project.
-   * @param input - project id and revision.
+   * @param request - project id and revision.
    * @returns the archived project.
    */
   @Remote("archive")
-  async archive(input: { readonly projectId: string; readonly baseRev: number }): Promise<ProjectDto> {
-    return translate(() => this.service.archive({ actor: this.resolveCaller() }, input))
+  async archive(request: { readonly projectId: string; readonly baseRev: number }): Promise<ProjectDto> {
+    return translate(() => this.service.archive({ actor: this.resolveCaller() }, request))
   }
 }
 

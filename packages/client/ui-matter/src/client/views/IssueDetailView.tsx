@@ -20,7 +20,7 @@ import {
   typeLabelKey,
   type MarkdownBlock,
 } from "../domain/index.ts"
-import { DetailTemplate, type TemplateField, type TemplateSection } from "../templates/index.ts"
+import { IssueDetailTemplate, type TemplateField, type TemplateSection } from "../templates/index.ts"
 import { StatusDot } from "./WorkspaceView.tsx"
 import css from "./detail.module.css"
 
@@ -159,7 +159,7 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
   return (
     <div className={css.root} data-matter-detail={issue.id}>
       <div className={css.scroll}>
-        <DetailTemplate
+        <IssueDetailTemplate
           title={issue.title}
           leading={<StatusDot status={issue.status} />}
           meta={issue.id}

@@ -337,6 +337,28 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
 
+  packages/identity/authorize:
+    dependencies:
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
+
+  packages/identity/identity:
+    dependencies:
+      '@matter/authorize':
+        specifier: workspace:*
+        version: link:../authorize
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
+    devDependencies:
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
   packages/kb/document:
     dependencies:
       '@matter/blocks':

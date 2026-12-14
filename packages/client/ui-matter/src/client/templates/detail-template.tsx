@@ -49,7 +49,7 @@ export interface TemplateSection {
 export type TemplateDetailState = "ready" | "loading" | "empty" | "error"
 
 /** 详情模板入参。 */
-export interface DetailTemplateProps {
+export interface IssueDetailTemplateProps {
   /** 页面标题（记录标题或编号）。 */
   readonly title?: ReactNode
   /** 标题前的状态/类型标记。 */
@@ -153,7 +153,7 @@ function DetailAside(props: { readonly sections?: readonly TemplateSection[] }):
  * @param props - 页头、字段、两栏内容与三态。
  * @returns 详情页面元素。
  */
-export function DetailTemplate(props: DetailTemplateProps): ReactNode {
+export function IssueDetailTemplate(props: IssueDetailTemplateProps): ReactNode {
   const {
     title, leading, meta, actions, fields, body, aside,
     state = "ready", loading, empty, error, containerProps, className, style,

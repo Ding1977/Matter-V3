@@ -114,6 +114,7 @@ export function gatesForMode(mode: string): Gate[] {
         tsx('matter-sql-boundary', 'Matter SQL boundary', 'verify-matter-sql-boundary.ts'),
         tsx('matter-single-write', 'Matter single write path', 'verify-matter-single-write.ts'),
         tsx('matter-content-contract', 'Matter content contract', 'verify-matter-content-contract.ts'),
+        tsx('matter-authorization-branch', 'Matter authorization branch', 'verify-matter-authorization-branch.ts'),
       ]
     case 'catalogs':
       return [

@@ -1,8 +1,7 @@
 /**
- * 模板公开出口：列表模板与详情模板，各自连同其行/字段规格。
+ * 模板公开出口：列表模板、详情模板，以及详情页使用的字段型模板。
  *
- * 两个模板各自拥有一种页面形态：列表拥有「多条记录的浏览」，详情拥有
- * 「一条记录的通读」。业务变体只填插槽，不复制两者的样式。
+ * 业务变体只填插槽，不复制模板样式。
  *
  * @module @matter/ui-matter/client/templates
  */
@@ -20,8 +19,21 @@ export {
 } from "./list-template.tsx"
 
 export {
+  DetailProperties,
+  DetailPropertyRow,
   DetailTemplate,
+  type DetailBodySpec,
+  type DetailPropertiesProps,
+  type DetailPropertyRowSpec,
+  type DetailRefs,
+  type DetailSlot,
+  type DetailState,
   type DetailTemplateProps,
+} from "./detail/detail-template.tsx"
+
+export {
+  IssueDetailTemplate,
+  type IssueDetailTemplateProps,
   type TemplateDetailState,
   type TemplateField,
   type TemplateSection,

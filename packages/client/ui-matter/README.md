@@ -29,6 +29,7 @@ import { apply, inject, ListTemplate, DetailTemplate } from "@matter/ui-matter/c
 - `views/WorkspaceView.tsx`：页头（标题 20 / 副标题 13 / 刷新与新建按钮）、五个分组标签（只有工单有内容，其余是空状态）、列表/看板、加载/空/错三态。
 - `views/IssueDetailView.tsx`：字段区、描述投影、关联文档。
 - `templates/`：列表模板与详情模板各拥有一套几何，变体只填插槽。断点按容器宽度（`container-type: inline-size`）：页面 480 / 360px、列表折行 380px、详情单栏 900px。
+- P3.5c 的 `panel.tsx`、`cells.tsx`、`detail.tsx`、`toolbar.tsx` 与 `templates/detail/` 仍保留在包内并有单测，当前挂载的右栏页不加载它们。
 
 单页设计的原因：全局面板激活时官方右栏隐藏且 `sidebarRight.openTab` 抛 `no session surface is mounted`，因此 Matter 不注册主面板；右栏只在主栏是会话（`activePanelId === null`）时可见。数据层只有一条端口 `MatterIssueSource`；页面不直接 fetch。
 

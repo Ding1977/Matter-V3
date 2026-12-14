@@ -208,6 +208,14 @@ export interface MatterTransaction {
   readonly issues: IssueStore
   /** Work item to document links. */
   readonly links: DocumentLinkStore
+  /** Accounts. */
+  readonly users: UserStore
+  /** Workspaces, memberships and invitations. */
+  readonly workspaces: WorkspaceStore
+  /** Login sessions and personal tokens. */
+  readonly sessions: SessionStore
+  /** External account bindings. */
+  readonly externalIdentities: ExternalIdentityStore
 }
 
 /** One project row. */
@@ -787,4 +795,365 @@ export interface MatterDb {
   onCommitted(listener: CommitListener): () => void
   /** Close the connection; further calls fail with `storage/closed`. */
   close(): void
+}
+
+/** One account. */
+export interface UserRecord {
+  /** Account id. */
+  readonly id: string
+  /** Login email, unique across the database. */
+  readonly email: string
+  /** Display name. */
+  readonly name: string
+  /** Password hash (salt, parameters and digest); `undefined` for PAT-only agents. */
+  readonly passwordHash: string | undefined
+  /** `active` or `disabled`; disabled accounts cannot authenticate. */
+  readonly status: string
+  /** `human` or `agent` — display and audit only. */
+  readonly kind: string
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+}
+
+/** Fields accepted when inserting an account. */
+export interface UserInsert {
+  readonly id: string
+  readonly email: string
+  readonly name: string
+  readonly passwordHash?: string
+  readonly status?: string
+  readonly kind?: string
+  readonly createdAt: number
+}
+
+/** Account persistence. */
+export interface UserStore {
+  /**
+   * Insert one account.
+   * @param record - row fields.
+   * @throws StorageError `storage/conflict` when the email is taken.
+   */
+  insert(record: UserInsert): void
+  /**
+   * Read one account.
+   * @param id - account id.
+   * @returns the row, or `undefined`.
+   */
+  get(id: string): UserRecord | undefined
+  /**
+   * Read one account by email.
+   * @param email - login email, compared verbatim.
+   * @returns the row, or `undefined`.
+   */
+  findByEmail(email: string): UserRecord | undefined
+  /**
+   * Replace the password hash.
+   * @param id - account id.
+   * @param passwordHash - new hash.
+   * @param updatedAt - write instant.
+   */
+  setPasswordHash(id: string, passwordHash: string, updatedAt: number): void
+  /**
+   * Enable or disable an account.
+   * @param id - account id.
+   * @param status - `active` or `disabled`.
+   * @param updatedAt - write instant.
+   */
+  setStatus(id: string, status: string, updatedAt: number): void
+}
+
+/** One workspace. */
+export interface WorkspaceRecord {
+  /** Workspace id. */
+  readonly id: string
+  /** Display name. */
+  readonly name: string
+  /** URL slug, unique. */
+  readonly slug: string
+  /** Free-form settings, when any. */
+  readonly settings: Readonly<Record<string, unknown>> | undefined
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+}
+
+/** Fields accepted when inserting a workspace. */
+export interface WorkspaceInsert {
+  readonly id: string
+  readonly name: string
+  readonly slug: string
+  readonly settings?: Readonly<Record<string, unknown>>
+  readonly createdAt: number
+}
+
+/** One membership row. */
+export interface MemberRecord {
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Account id. */
+  readonly userId: string
+  /** Workspace role; the only authorization input. */
+  readonly role: string
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+}
+
+/** Fields accepted when upserting a membership. */
+export interface MemberInsert {
+  readonly workspaceId: string
+  readonly userId: string
+  readonly role: string
+  readonly at: number
+}
+
+/** One pending invitation. */
+export interface InviteRecord {
+  /** Invite id. */
+  readonly id: string
+  /** Target workspace. */
+  readonly workspaceId: string
+  /** Invited email. */
+  readonly email: string
+  /** Role granted on acceptance. */
+  readonly role: string
+  /** Hash of the one-time token. */
+  readonly tokenHash: string
+  /** Expiry instant. */
+  readonly expiresAt: number
+  /** Acceptance instant, `undefined` while pending. */
+  readonly acceptedAt: number | undefined
+  /** Account that issued the invite. */
+  readonly createdBy: string
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** Fields accepted when inserting an invite. */
+export interface InviteInsert {
+  readonly id: string
+  readonly workspaceId: string
+  readonly email: string
+  readonly role: string
+  readonly tokenHash: string
+  readonly expiresAt: number
+  readonly createdBy: string
+  readonly createdAt: number
+}
+
+/** Workspace and membership persistence. */
+export interface WorkspaceStore {
+  /**
+   * Insert one workspace.
+   * @param record - row fields.
+   * @throws StorageError `storage/conflict` when the slug is taken.
+   */
+  insertWorkspace(record: WorkspaceInsert): void
+  /**
+   * Read one workspace.
+   * @param id - workspace id.
+   * @returns the row, or `undefined`.
+   */
+  getWorkspace(id: string): WorkspaceRecord | undefined
+  /**
+   * Read one workspace by slug.
+   * @param slug - URL slug.
+   * @returns the row, or `undefined`.
+   */
+  findWorkspaceBySlug(slug: string): WorkspaceRecord | undefined
+  /**
+   * Insert or replace a membership.
+   * @param record - workspace, account, role and instant.
+   */
+  upsertMember(record: MemberInsert): void
+  /**
+   * Read one membership.
+   * @param workspaceId - owning workspace.
+   * @param userId - account id.
+   * @returns the row, or `undefined`.
+   */
+  getMember(workspaceId: string, userId: string): MemberRecord | undefined
+  /**
+   * List one workspace's members.
+   * @param workspaceId - owning workspace.
+   * @returns rows in creation order.
+   */
+  listMembers(workspaceId: string): readonly MemberRecord[]
+  /**
+   * Remove one membership.
+   * @param workspaceId - owning workspace.
+   * @param userId - account id.
+   * @returns whether a row was removed.
+   */
+  deleteMember(workspaceId: string, userId: string): boolean
+  /**
+   * Insert one invitation.
+   * @param record - row fields.
+   */
+  insertInvite(record: InviteInsert): void
+  /**
+   * Read one invitation by token hash.
+   * @param tokenHash - hash of the invite token.
+   * @returns the row, or `undefined`.
+   */
+  findInvite(tokenHash: string): InviteRecord | undefined
+  /**
+   * Mark an invitation accepted.
+   * @param id - invite id.
+   * @param at - acceptance instant.
+   */
+  acceptInvite(id: string, at: number): void
+  /**
+   * List one workspace's invitations.
+   * @param workspaceId - owning workspace.
+   * @returns rows in creation order.
+   */
+  listInvites(workspaceId: string): readonly InviteRecord[]
+}
+
+/** One login session. */
+export interface SessionRecord {
+  /** Session id. */
+  readonly id: string
+  /** Account the session belongs to. */
+  readonly userId: string
+  /** Hash of the session token. */
+  readonly tokenHash: string
+  /** Expiry instant. */
+  readonly expiresAt: number
+  /** Revocation instant, `undefined` while live. */
+  readonly revokedAt: number | undefined
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** Fields accepted when inserting a session. */
+export interface SessionInsert {
+  readonly id: string
+  readonly userId: string
+  readonly tokenHash: string
+  readonly expiresAt: number
+  readonly createdAt: number
+}
+
+/** One personal access token. */
+export interface PersonalTokenRecord {
+  /** Token id. */
+  readonly id: string
+  /** Account the token belongs to. */
+  readonly userId: string
+  /** Human-readable label. */
+  readonly name: string
+  /** Granted scopes. */
+  readonly scopes: readonly string[]
+  /** Hash of the token secret. */
+  readonly tokenHash: string
+  /** Expiry instant, `undefined` for no expiry. */
+  readonly expiresAt: number | undefined
+  /** Revocation instant, `undefined` while live. */
+  readonly revokedAt: number | undefined
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** Fields accepted when inserting a personal token. */
+export interface PersonalTokenInsert {
+  readonly id: string
+  readonly userId: string
+  readonly name: string
+  readonly scopes: readonly string[]
+  readonly tokenHash: string
+  readonly expiresAt?: number
+  readonly createdAt: number
+}
+
+/** Session and personal-token persistence. */
+export interface SessionStore {
+  /**
+   * Insert one login session.
+   * @param record - row fields.
+   */
+  insertSession(record: SessionInsert): void
+  /**
+   * Read one session by token hash.
+   * @param tokenHash - hash of the presented token.
+   * @returns the row, or `undefined`.
+   */
+  findSession(tokenHash: string): SessionRecord | undefined
+  /**
+   * Revoke one session.
+   * @param id - session id.
+   * @param at - revocation instant.
+   */
+  revokeSession(id: string, at: number): void
+  /**
+   * Revoke every live session of one account.
+   * @param userId - account id.
+   * @param at - revocation instant.
+   * @returns how many rows were revoked.
+   */
+  revokeSessionsForUser(userId: string, at: number): number
+  /**
+   * Insert one personal token.
+   * @param record - row fields.
+   */
+  insertToken(record: PersonalTokenInsert): void
+  /**
+   * Read one personal token by hash.
+   * @param tokenHash - hash of the presented token.
+   * @returns the row, or `undefined`.
+   */
+  findToken(tokenHash: string): PersonalTokenRecord | undefined
+  /**
+   * Revoke one personal token.
+   * @param id - token id.
+   * @param at - revocation instant.
+   */
+  revokeToken(id: string, at: number): void
+  /**
+   * List one account's tokens, revoked included.
+   * @param userId - account id.
+   * @returns rows in creation order.
+   */
+  listTokens(userId: string): readonly PersonalTokenRecord[]
+}
+
+/** One external account binding. */
+export interface ExternalIdentityRecord {
+  /** Matter member (account id). */
+  readonly memberId: string
+  /** Provider name, for example `github`. */
+  readonly provider: string
+  /** Provider-side id. */
+  readonly externalId: string
+  /** Provider-side login, when known. */
+  readonly login: string | undefined
+  /** Verification instant, `undefined` while unverified. */
+  readonly verifiedAt: number | undefined
+}
+
+/** External account binding persistence. */
+export interface ExternalIdentityStore {
+  /**
+   * Insert or replace one binding.
+   * @param record - member, provider and provider-side id.
+   */
+  upsert(record: ExternalIdentityRecord): void
+  /**
+   * Read one binding.
+   * @param provider - provider name.
+   * @param externalId - provider-side id.
+   * @returns the row, or `undefined`.
+   */
+  get(provider: string, externalId: string): ExternalIdentityRecord | undefined
+  /**
+   * List one member's bindings.
+   * @param memberId - Matter member id.
+   * @returns rows.
+   */
+  listForMember(memberId: string): readonly ExternalIdentityRecord[]
 }

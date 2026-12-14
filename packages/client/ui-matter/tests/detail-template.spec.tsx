@@ -1,82 +1,111 @@
-import { renderToStaticMarkup } from "react-dom/server"
-import { describe, expect, it } from "vitest"
+// @vitest-environment jsdom
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, describe, expect, it } from "vitest"
 import { DetailTemplate } from "../src/client/templates/index.ts"
 
-/**
- * 渲染一个最小详情页。
- * @param extra - 覆盖模板入参。
- * @returns 静态 HTML。
- */
-function render(extra: Partial<Parameters<typeof DetailTemplate>[0]> = {}): string {
-  return renderToStaticMarkup(
-    <DetailTemplate
-      title="接入 issue Remote 端口"
-      meta="ISS-3"
-      fields={[
-        { key: "status", label: "状态", value: "进行中" },
-        { key: "priority", label: "优先级", value: "高" },
-      ]}
-      body={<p>正文</p>}
-      {...extra}
-    />,
-  )
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+interface Mounted {
+  readonly container: HTMLDivElement
+  readonly root: Root
 }
 
+const mounted: Mounted[] = []
+
+/**
+ * Mount one tree inside `act` so effects settle before assertions.
+ * @param node - React node.
+ * @returns the container and root.
+ */
+async function mount(node: Parameters<Root["render"]>[0]): Promise<Mounted> {
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  await act(async () => { root.render(node) })
+  const entry = { container, root }
+  mounted.push(entry)
+  return entry
+}
+
+afterEach(async () => {
+  for (const entry of mounted.splice(0)) {
+    await act(async () => { entry.root.unmount() })
+    entry.container.remove()
+  }
+})
+
 describe("DetailTemplate", () => {
-  it("renders the header, field list, and body anchors", () => {
-    const html = render()
-    expect(html).toContain('data-ui-template="header"')
-    expect(html).toContain('data-ui-template="fields"')
-    expect(html).toContain('data-ui-template="body"')
-    expect(html).toContain('data-state="ready"')
+  it("renders the loading slot while the load is pending", async () => {
+    const { container } = await mount(
+      <DetailTemplate<{ title: string }>
+        resourceKey="a"
+        load={() => new Promise(() => undefined)}
+        loading={<span>正在加载</span>}
+      />,
+    )
+    expect(container.querySelector('[data-detail-state="loading"]')).not.toBeNull()
+    expect(container.textContent).toContain("正在加载")
   })
 
-  it("renders one row per field with its label and value", () => {
-    const html = render()
-    expect(html).toContain("状态")
-    expect(html).toContain("进行中")
-    expect(html).toContain("优先级")
-    expect(html).toContain("高")
+  it("renders the found state with title, properties and body", async () => {
+    const { container } = await mount(
+      <DetailTemplate<{ title: string }>
+        resourceKey="a"
+        load={() => ({ title: "标题甲" })}
+        title={({ data }) => <h1>{data.title}</h1>}
+        properties={() => ({ heading: "属性", rows: [{ key: "status", label: "状态", value: "待办" }] })}
+        body={() => ({ content: <p>正文甲</p> })}
+      />,
+    )
+    expect(container.querySelector('[data-detail-state="found"]')).not.toBeNull()
+    expect(container.querySelector('[data-state="ready"]')).not.toBeNull()
+    expect(container.querySelector("h1")?.textContent).toBe("标题甲")
+    expect(container.querySelector('[data-detail-region="properties"]')?.textContent).toContain("状态")
+    expect(container.querySelector('[data-detail-unit="body"]')?.textContent).toBe("正文甲")
   })
 
-  it("keeps a placeholder row when a field has no value", () => {
-    const html = render({ fields: [{ key: "due", label: "截止" }] })
-    expect(html).toContain("截止")
-    expect(html).toContain("—")
+  it("renders none when load resolves to undefined", async () => {
+    const { container } = await mount(
+      <DetailTemplate<{ title: string }> resourceKey="a" load={() => undefined} none={<span>不存在</span>} />,
+    )
+    expect(container.querySelector('[data-detail-state="none"]')).not.toBeNull()
+    expect(container.textContent).toContain("不存在")
   })
 
-  it("omits the aside column when no section is given", () => {
-    const html = render()
-    expect(html).not.toContain('data-ui-template="aside"')
+  it("renders error, not none, when load rejects", async () => {
+    const { container } = await mount(
+      <DetailTemplate<{ title: string }>
+        resourceKey="a"
+        load={() => { throw new Error("boom") }}
+        none={<span>不存在</span>}
+        error={() => <span>加载失败</span>}
+      />,
+    )
+    expect(container.querySelector('[data-detail-state="error"]')).not.toBeNull()
+    expect(container.textContent).toContain("加载失败")
+    expect(container.textContent).not.toContain("不存在")
   })
 
-  it("renders aside sections with their titles", () => {
-    const html = render({
-      aside: [
-        { key: "assignee", title: "指派", content: "我" },
-        { key: "deliverables", title: "交付物", content: "无" },
-      ],
+  it("retries the load when the error slot calls back", async () => {
+    let attempts = 0
+    const { container } = await mount(
+      <DetailTemplate<{ title: string }>
+        resourceKey="a"
+        load={() => {
+          attempts += 1
+          if (attempts === 1) throw new Error("boom")
+          return { title: "第二次" }
+        }}
+        error={(retry) => <button type="button" onClick={retry}>重试</button>}
+        title={({ data }) => <h1>{data.title}</h1>}
+      />,
+    )
+    expect(container.querySelector('[data-detail-state="error"]')).not.toBeNull()
+    await act(async () => {
+      container.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
     })
-    expect(html).toContain('data-ui-template="aside"')
-    expect(html).toContain("指派")
-    expect(html).toContain("交付物")
-  })
-
-  it("renders the loading state instead of the body", () => {
-    const html = render({ state: "loading", loading: "正在加载…" })
-    expect(html).toContain('data-state="loading"')
-    expect(html).toContain('data-ui-template="state"')
-    expect(html).not.toContain('data-ui-template="body"')
-  })
-
-  it("does not disguise an error as an empty result", () => {
-    const html = render({ state: "error", error: "加载失败", empty: "没有内容" })
-    expect(html).toContain("加载失败")
-    expect(html).not.toContain("没有内容")
-  })
-
-  it("carries the owner data anchors on the root", () => {
-    const html = render({ containerProps: { "data-matter-detail": "issue" } })
-    expect(html).toContain('data-matter-detail="issue"')
+    expect(container.querySelector('[data-detail-state="found"]')).not.toBeNull()
+    expect(container.querySelector("h1")?.textContent).toBe("第二次")
   })
 })

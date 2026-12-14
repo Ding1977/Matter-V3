@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 4
+export const MATTER_SCHEMA_VERSION = 5
 
 /** One ordered layout change. */
 export interface Migration {
@@ -201,10 +201,106 @@ CREATE TABLE IF NOT EXISTS document_link (
 CREATE INDEX IF NOT EXISTS document_link_document_idx ON document_link (document_id);
 `
 
+
+/**
+ * Layout version 5: identity.
+ *
+ * `user.kind` and `member.role` are separate on purpose: kind is display/audit
+ * (human or agent), role is the authorization input. No row stores a permission
+ * derived from kind.
+ *
+ * Token rows keep only a hash. The plaintext exists once, in the response that
+ * created it; `token_hash` is unique so a lookup is an index hit, not a scan.
+ */
+const V5 = `
+CREATE TABLE IF NOT EXISTS user (
+  id            TEXT PRIMARY KEY,
+  email         TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  password_hash TEXT,
+  status        TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS user_email_idx ON user (email);
+
+CREATE TABLE IF NOT EXISTS workspace (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  slug          TEXT NOT NULL,
+  settings_json TEXT,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS workspace_slug_idx ON workspace (slug);
+
+CREATE TABLE IF NOT EXISTS member (
+  workspace_id TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  role         TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, user_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS member_user_idx ON member (user_id);
+
+CREATE TABLE IF NOT EXISTS invite (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  email        TEXT NOT NULL,
+  role         TEXT NOT NULL,
+  token_hash   TEXT NOT NULL,
+  expires_at   INTEGER NOT NULL,
+  accepted_at  INTEGER,
+  created_by   TEXT NOT NULL,
+  created_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS invite_token_idx ON invite (token_hash);
+CREATE INDEX IF NOT EXISTS invite_workspace_idx ON invite (workspace_id, created_at);
+
+CREATE TABLE IF NOT EXISTS auth_session (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS auth_session_token_idx ON auth_session (token_hash);
+CREATE INDEX IF NOT EXISTS auth_session_user_idx ON auth_session (user_id);
+
+CREATE TABLE IF NOT EXISTS personal_token (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  scopes_json TEXT NOT NULL,
+  token_hash  TEXT NOT NULL,
+  expires_at  INTEGER,
+  revoked_at  INTEGER,
+  created_at  INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS personal_token_hash_idx ON personal_token (token_hash);
+CREATE INDEX IF NOT EXISTS personal_token_user_idx ON personal_token (user_id);
+
+/* Optional mapping from a Matter member to an external account (GitHub, ...).
+   Human and agent bind the same way; nothing here grants permission. */
+CREATE TABLE IF NOT EXISTS external_identity (
+  member_id   TEXT NOT NULL,
+  provider    TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  login       TEXT,
+  verified_at INTEGER,
+  PRIMARY KEY (provider, external_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS external_identity_member_idx ON external_identity (member_id);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
   { version: 2, sql: V2 },
   { version: 3, sql: V3 },
   { version: 4, sql: V4 },
+  { version: 5, sql: V5 },
 ]

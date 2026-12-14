@@ -2,7 +2,7 @@
  * Appearance row copy. The Host locale service may replace these through
  * `ctx.locale.bind("settings.appearance")`.
  *
- * @module @dsh/ui-appearance/client/locales
+ * @module @matter/ui-appearance/client/locales
  */
 
 /** Translation function shape used by the row. */

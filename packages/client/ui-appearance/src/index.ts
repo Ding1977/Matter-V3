@@ -1,7 +1,7 @@
 /**
- * Public Host entry for `@dsh/ui-appearance`.
+ * Public Host entry for `@matter/ui-appearance`.
  *
- * @module @dsh/ui-appearance
+ * @module @matter/ui-appearance
  */
 
 export * from "./boot.ts"

@@ -5,7 +5,7 @@
  * The official theme runtime keeps ownership of `light / dark / system`; this
  * plugin only supplies token pairs for the selected family.
  *
- * @module @dsh/ui-appearance/client
+ * @module @matter/ui-appearance/client
  */
 
 import type { ComponentType } from "react"

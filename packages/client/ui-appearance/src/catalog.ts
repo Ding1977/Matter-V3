@@ -1,7 +1,7 @@
 /**
  * Selectable theme families and the display metadata the picker needs.
  *
- * @module @dsh/ui-appearance/catalog
+ * @module @matter/ui-appearance/catalog
  */
 
 import { filterFamilies } from "./filter.ts"

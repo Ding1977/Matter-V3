@@ -6,7 +6,7 @@
     "@matter/llm-accounting": "internal",
     "@matter/llm-accounting-controller": "internal",
     "@matter/ui-llm": "internal",
-    "@dsh/ui-appearance": "internal",
+    "@matter/ui-appearance": "internal",
     "@matter/llm-agent": "internal",
     "@matter/llm-agent-host": "internal",
     "@matter/llm-agent-qoder": "internal",

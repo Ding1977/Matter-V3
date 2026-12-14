@@ -19,7 +19,7 @@ const lines = [
   " * Generated from `themes/opencode/*.json` by `scripts/generate-themes.mjs`.",
   " * Do not edit by hand; update the vendored files and regenerate.",
   " *",
-  " * @module @dsh/ui-appearance/themes",
+  " * @module @matter/ui-appearance/themes",
   " */",
   "",
   'import type { OpenCodeThemeFile } from "./types.ts"',

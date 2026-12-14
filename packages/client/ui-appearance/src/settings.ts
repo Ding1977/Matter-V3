@@ -1,7 +1,7 @@
 /**
  * Durable appearance settings owned by the Matter V3 plugin.
  *
- * @module @dsh/ui-appearance/settings
+ * @module @matter/ui-appearance/settings
  */
 
 /** Settings namespace persisted by the Host settings document. */

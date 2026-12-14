@@ -1,7 +1,7 @@
 /**
  * Pre-application index rows for the selected appearance theme.
  *
- * @module @dsh/ui-appearance/boot
+ * @module @matter/ui-appearance/boot
  */
 
 import { themeFamily } from "./catalog.ts"

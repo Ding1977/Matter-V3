@@ -1,7 +1,7 @@
 /**
  * Theme search shared by the catalog and the picker row.
  *
- * @module @dsh/ui-appearance/filter
+ * @module @matter/ui-appearance/filter
  */
 
 import type { ThemeFamily } from "./types.ts"

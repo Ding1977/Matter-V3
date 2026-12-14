@@ -2,7 +2,7 @@
  * Appearance theme row registered into `settings.general.item`. The row owns
  * only the picker interaction; the Host settings form owns the durable value.
  *
- * @module @dsh/ui-appearance/client/ThemeRow
+ * @module @matter/ui-appearance/client/ThemeRow
  */
 
 import { createElement as h, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"

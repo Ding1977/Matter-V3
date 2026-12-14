@@ -1,0 +1,24 @@
+{
+  "name": "@matter/storage-sqlite",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Node SQLite provider for Matter's storage ports: schema, migrations, transactions, full-text search, and online backup.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/storage": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

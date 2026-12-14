@@ -1,6 +1,8 @@
 {
   "products": {
     "@matter/vocab": "internal",
+    "@matter/storage": "internal",
+    "@matter/storage-sqlite": "internal",
     "@matter/llm-accounting": "internal",
     "@matter/llm-accounting-controller": "internal",
     "@matter/ui-llm": "internal",

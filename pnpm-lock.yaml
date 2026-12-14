@@ -301,6 +301,18 @@ importers:
 
   packages/llm/llm-serving: {}
 
+  packages/storage/storage:
+    devDependencies:
+      '@deepseek-ai/dsh-error':
+        specifier: 0.3.0-rc.1
+        version: 0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)
+
+  packages/storage/storage-sqlite:
+    dependencies:
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../storage
+
   packages/storage/vocab: {}
 
   packages/test-support/llm-e2e:

@@ -15,7 +15,6 @@ import type { Translate } from "../locale.ts"
 import {
   markdownBlocks,
   priorityLabelKey,
-  roleLabelKey,
   statusLabelKey,
   typeLabelKey,
   type MarkdownBlock,
@@ -23,6 +22,8 @@ import {
 import { IssueDetailTemplate, type TemplateField, type TemplateSection } from "../templates/index.ts"
 import { StatusDot } from "./WorkspaceView.tsx"
 import { IssueContentEditor, IssueFieldEditor } from "./IssueForms.tsx"
+import { IssueLinksEditor } from "./IssueLinksEditor.tsx"
+import { CloseGateDialog, StatusSelect, useIssueStatusMove } from "./IssueStatusControl.tsx"
 import css from "./detail.module.css"
 
 /** Props the detail tab body receives. */
@@ -86,36 +87,6 @@ function Description(props: {
   )
 }
 
-/** Linked documents as id plus role chip. */
-function Links(props: {
-  readonly links: IssueDetailDto["links"]
-  readonly documentTitles: ReadonlyMap<string, string>
-  readonly t: Translate
-}): ReactNode {
-  const { links, documentTitles, t } = props
-  if (links.length === 0) return <p className={css.muted}>{t("linksEmpty")}</p>
-  return (
-    <ul className={css.links}>
-      {links.map((link) => {
-        const title = documentTitles.get(link.documentId)
-        return (
-          <li key={`${link.documentId}:${link.role}`} className={css.linkRow}>
-            {title === undefined
-              ? <span className={css.linkId}>{link.documentId}</span>
-              : (
-                <>
-                  <span className={css.linkTitle}>{title}</span>
-                  <span className={css.linkIdMuted}>{link.documentId}</span>
-                </>
-              )}
-            <span className={css.roleChip}>{t(roleLabelKey(link.role))}</span>
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
-
 /** Centered loading block. */
 function DetailState(props: { readonly t: Translate }): ReactNode {
   return <div className={css.state}><span>{props.t("loading")}</span></div>
@@ -133,6 +104,10 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
   const [editing, setEditing] = useState<"fields" | "content" | undefined>(undefined)
   const [projectRefs, setProjectRefs] = useState<readonly MatterNamedRef[]>([])
   const [documentRefs, setDocumentRefs] = useState<readonly MatterNamedRef[]>([])
+  const statusMove = useIssueStatusMove(source, t, (detail) => {
+    setLoad({ status: "ready", detail })
+    onChanged?.()
+  })
 
   useEffect(() => {
     let alive = true
@@ -196,9 +171,25 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
   }
   const priority = issue.priority === undefined ? t("noValue") : t(priorityLabelKey(issue.priority))
   const projectTitles = new Map(projectRefs.map((ref) => [ref.id, ref.title]))
-  const documentTitles = new Map(documentRefs.map((ref) => [ref.id, ref.title]))
+  const canMove = source.setStatus !== undefined
+  const statusValue = canMove
+    ? (
+      <span className={css.statusInline}>
+        <StatusSelect
+          label={t("changeStatus")}
+          value={issue.status}
+          t={t}
+          busy={statusMove.busyIssue === issue.id}
+          onChange={(target) => { void statusMove.move(issue, target) }}
+        />
+        {statusMove.error?.issueId === issue.id
+          ? <span className={css.statusError}>{statusMove.error.message}</span>
+          : null}
+      </span>
+    )
+    : t(statusLabelKey(issue.status))
   const fields: readonly TemplateField[] = [
-    { key: "status", label: t("field_status"), value: t(statusLabelKey(issue.status)) },
+    { key: "status", label: t("field_status"), value: statusValue, interactive: canMove },
     { key: "priority", label: t("field_priority"), value: priority },
     { key: "type", label: t("field_type"), value: t(typeLabelKey(issue.issueType)) },
     {
@@ -230,7 +221,16 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
   const aside: readonly TemplateSection[] = [{
     key: "links",
     title: t("linksTitle"),
-    content: <Links links={links} documentTitles={documentTitles} t={t} />,
+    content: (
+      <IssueLinksEditor
+        source={source}
+        issue={issue}
+        links={links}
+        documents={documentRefs}
+        t={t}
+        onRefreshed={(detail) => { setLoad({ status: "ready", detail }) }}
+      />
+    ),
   }]
   const canEditFields = source.updateFields !== undefined
   const canEditContent = source.getForEditor !== undefined && source.updateContent !== undefined
@@ -287,6 +287,17 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
           />
         )
         : null}
+      {statusMove.gateIssue === undefined
+        ? null
+        : (
+          <CloseGateDialog
+            source={source}
+            issue={statusMove.gateIssue}
+            t={t}
+            onClose={statusMove.closeGate}
+            onClosed={statusMove.onGateClosed}
+          />
+        )}
     </div>
   )
 }

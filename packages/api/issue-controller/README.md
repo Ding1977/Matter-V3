@@ -2,7 +2,7 @@
 
 ## Summary
 
-`IssueService` exposes `list` / `get` / `getForEditor` / `create` / `update` / `updateContent` / `setAssignees` / `setStatus` / `linkDocument` / `unlinkDocument` / `trash` / `restore`; `IssueRemoteService` binds them to the `matterIssues` Remote namespace and maps failures to `issue/conflict` and `issue/not-found`. Reads carry Markdown only; the block tree crosses the boundary as serialized text on `getForEditor`.
+`IssueService` exposes `list` / `get` / `getForEditor` / `create` / `update` / `updateContent` / `setAssignees` / `setStatus` / `linkDocument` / `unlinkDocument` / `trash` / `restore`; `IssueRemoteService` binds them to the `matterIssues` Remote namespace and maps failures to `issue/conflict`, `issue/not-found`, and the close-gate refusal `issue/deliverable-required`. Reads carry Markdown only; the block tree crosses the boundary as serialized text on `getForEditor`.
 
 ## Configuration
 

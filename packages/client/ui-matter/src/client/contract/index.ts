@@ -14,6 +14,8 @@ import type {
   IssueDto,
   IssueEditorDto,
   IssueLinkDto,
+  LinkDocumentRequest,
+  SetStatusRequest,
   UpdateIssueContentRequest,
   UpdateIssueRequest,
 } from "@matter/issue-controller/types"
@@ -28,6 +30,12 @@ export type MatterIssueFieldsInput = UpdateIssueRequest
 
 /** Body write carrying the latest content revision; exactly one channel is sent. */
 export type MatterIssueContentInput = UpdateIssueContentRequest
+
+/** Status write carrying the latest field revision and optional close-gate reason. */
+export type MatterIssueStatusInput = SetStatusRequest
+
+/** Link/unlink request; the role is part of the link identity. */
+export type MatterIssueLinkInput = LinkDocumentRequest
 
 /** A readable reference shown beside a work item instead of its raw id. */
 export interface MatterNamedRef {
@@ -59,6 +67,12 @@ export interface MatterIssueSource {
   updateFields?(input: MatterIssueFieldsInput): Promise<IssueDto>
   /** Update Markdown under `baseContentRev`. */
   updateContent?(input: MatterIssueContentInput): Promise<IssueDto>
+  /** Change status under `baseRev`; the domain gates closing to done. */
+  setStatus?(input: MatterIssueStatusInput): Promise<IssueDto>
+  /** Link a document to a work item; the returned write always needs a fresh detail read. */
+  linkDocument?(input: MatterIssueLinkInput): Promise<void>
+  /** Remove a document link, then re-read the detail for its advanced revision. */
+  unlinkDocument?(input: MatterIssueLinkInput): Promise<boolean>
 }
 
 /** Which implementation backs a source; the sample one is shown with a hint. */

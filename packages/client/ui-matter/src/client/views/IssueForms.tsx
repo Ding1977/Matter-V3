@@ -23,13 +23,13 @@ import { priorityLabelKey, typeLabelKey } from "../domain/index.ts"
 import css from "./issue-forms.module.css"
 
 /** Machine-readable failure as the page sees it. */
-interface Failure {
+export interface IssueFailure {
   readonly code: string
   readonly message: string
 }
 
 /** Normalize an unknown rejection without parsing its message for routing. */
-function failureOf(error: unknown): Failure {
+export function issueFailureOf(error: unknown): IssueFailure {
   if (typeof error === "object" && error !== null) {
     const code = Reflect.get(error, "code")
     const message = Reflect.get(error, "message")
@@ -57,7 +57,7 @@ export function newIssueRequestId(): string {
 }
 
 /** Minimal modal frame shared by the three forms. */
-function IssueDialog(props: {
+export function IssueDialog(props: {
   readonly title: string
   readonly t: Translate
   readonly busy: boolean
@@ -151,7 +151,7 @@ export function IssueCreateDialog(props: IssueCreateDialogProps): ReactNode {
   const [md, setMd] = useState("")
   const [busy, setBusy] = useState(false)
   const [titleError, setTitleError] = useState<string | undefined>(undefined)
-  const [failure, setFailure] = useState<Failure | undefined>(undefined)
+  const [failure, setFailure] = useState<IssueFailure | undefined>(undefined)
   const titleRef = useRef<HTMLInputElement>(null)
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -192,7 +192,7 @@ export function IssueCreateDialog(props: IssueCreateDialogProps): ReactNode {
       onCreated(created)
     } catch (error) {
       setBusy(false)
-      setFailure(failureOf(error))
+      setFailure(issueFailureOf(error))
     }
   }
 
@@ -364,7 +364,7 @@ export function IssueFieldEditor(props: IssueFieldEditorProps): ReactNode {
   const [baseRev, setBaseRev] = useState(issue.rev)
   const [busy, setBusy] = useState(false)
   const [titleError, setTitleError] = useState<string | undefined>(undefined)
-  const [failure, setFailure] = useState<Failure | undefined>(undefined)
+  const [failure, setFailure] = useState<IssueFailure | undefined>(undefined)
   const [conflict, setConflict] = useState(false)
   const [notice, setNotice] = useState<string | undefined>(undefined)
   const titleRef = useRef<HTMLInputElement>(null)
@@ -382,7 +382,7 @@ export function IssueFieldEditor(props: IssueFieldEditorProps): ReactNode {
       setNotice(t("conflictReloaded"))
       onLatest?.(latest)
     } catch (error) {
-      setFailure(failureOf(error))
+      setFailure(issueFailureOf(error))
     } finally {
       setBusy(false)
     }
@@ -416,7 +416,7 @@ export function IssueFieldEditor(props: IssueFieldEditorProps): ReactNode {
       onSaved(updated)
     } catch (error) {
       setBusy(false)
-      const next = failureOf(error)
+      const next = issueFailureOf(error)
       if (next.code === "issue/conflict") {
         setConflict(true)
       } else {
@@ -542,7 +542,7 @@ export function IssueContentEditor(props: IssueContentEditorProps): ReactNode {
   const [contentRev, setContentRev] = useState(0)
   const [latest, setLatest] = useState<{ readonly md: string; readonly contentRev: number } | undefined>(undefined)
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<Failure | undefined>(undefined)
+  const [failure, setFailure] = useState<IssueFailure | undefined>(undefined)
   const [conflict, setConflict] = useState(false)
   const [notice, setNotice] = useState<string | undefined>(undefined)
 
@@ -563,7 +563,7 @@ export function IssueContentEditor(props: IssueContentEditorProps): ReactNode {
       setStatus("ready")
     }).catch((error: unknown) => {
       if (!alive) return
-      setLoadError(failureOf(error).message)
+      setLoadError(issueFailureOf(error).message)
       setStatus("error")
     })
     return () => { alive = false }
@@ -585,7 +585,7 @@ export function IssueContentEditor(props: IssueContentEditorProps): ReactNode {
       setConflict(false)
       setNotice(t("conflictReloaded"))
     } catch (error) {
-      setFailure(failureOf(error))
+      setFailure(issueFailureOf(error))
     } finally {
       setBusy(false)
     }
@@ -612,7 +612,7 @@ export function IssueContentEditor(props: IssueContentEditorProps): ReactNode {
       onSaved(updated)
     } catch (error) {
       setBusy(false)
-      const next = failureOf(error)
+      const next = issueFailureOf(error)
       if (next.code === "issue/conflict") {
         setConflict(true)
       } else {

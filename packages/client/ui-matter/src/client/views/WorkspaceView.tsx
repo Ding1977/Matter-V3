@@ -9,7 +9,7 @@
  * @module @matter/ui-matter/client/views/WorkspaceView
  */
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState, type DragEvent, type ReactNode } from "react"
 import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
 import type {
   IssuesView,
@@ -38,6 +38,7 @@ import {
 import { ListTemplate, type TemplateGroup, type TemplateListState, type TemplateRow } from "../templates/index.ts"
 import { EmptySectionIcon, PlusIcon, RefreshIcon } from "./icons.tsx"
 import { IssueCreateDialog, newIssueRequestId } from "./IssueForms.tsx"
+import { CloseGateDialog, StatusSelect, useIssueStatusMove, type IssueStatusMove } from "./IssueStatusControl.tsx"
 import css from "./workspace.module.css"
 
 /** Sections in display order. */
@@ -282,10 +283,36 @@ function BoardColumn(props: {
   readonly group: IssueGroup
   readonly t: Translate
   readonly onOpenIssue: (issue: IssueDto) => void
+  readonly statusMove: IssueStatusMove
+  readonly canMove: boolean
+  readonly canDrop: boolean
+  readonly dropActive: boolean
+  readonly onDragStart: (issue: IssueDto) => void
+  readonly onDragEnd: () => void
+  readonly onDragOverColumn: () => void
+  readonly onDragLeaveColumn: () => void
+  readonly onDropColumn: () => void
 }): ReactNode {
-  const { group, t, onOpenIssue } = props
+  const { group, t, onOpenIssue, statusMove, canDrop, canMove, dropActive } = props
   return (
-    <section className={css.boardCol} data-status={group.status}>
+    <section
+      className={dropActive ? `${css.boardCol} ${css.boardColOver}` : css.boardCol}
+      data-status={group.status}
+      onDragOver={(event: DragEvent<HTMLElement>) => {
+        if (!canDrop) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = "move"
+        props.onDragOverColumn()
+      }}
+      onDragLeave={(event: DragEvent<HTMLElement>) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) props.onDragLeaveColumn()
+      }}
+      onDrop={(event: DragEvent<HTMLElement>) => {
+        if (!canDrop) return
+        event.preventDefault()
+        props.onDropColumn()
+      }}
+    >
       <div className={css.boardHead}>
         <StatusDot status={group.status} />
         <span>{t(statusLabelKey(group.status))}</span>
@@ -293,22 +320,54 @@ function BoardColumn(props: {
       </div>
       {group.issues.map((issue) => {
         const toneClass = PRIORITY_CLASS[priorityTone(issue.priority)]
+        const busy = statusMove.busyIssue === issue.id
         return (
-          <button
+          <div
             key={issue.id}
-            type="button"
             className={css.card}
-            data-issue-id={issue.id}
-            onClick={() => { onOpenIssue(issue) }}
+            draggable={canMove && !busy}
+            onDragStart={(event: DragEvent<HTMLElement>) => {
+              if (busy) {
+                event.preventDefault()
+                return
+              }
+              event.dataTransfer.effectAllowed = "move"
+              event.dataTransfer.setData("text/plain", issue.id)
+              props.onDragStart(issue)
+            }}
+            onDragEnd={props.onDragEnd}
           >
-            <span className={css.cardTitle}>{issue.title}</span>
-            <span className={css.cardMeta}>
-              <span className={css.cardId}><StatusDot status={issue.status} />{issue.id}</span>
-              {toneClass === undefined
-                ? null
-                : <span className={`${css.prio} ${toneClass}`}>{t(priorityLabelKey(issue.priority))}</span>}
-            </span>
-          </button>
+            <button
+              type="button"
+              className={css.cardOpen}
+              data-issue-id={issue.id}
+              onClick={() => { onOpenIssue(issue) }}
+            >
+              <span className={css.cardTitle}>{issue.title}</span>
+              <span className={css.cardMeta}>
+                <span className={css.cardId}><StatusDot status={issue.status} />{issue.id}</span>
+                {toneClass === undefined
+                  ? null
+                  : <span className={`${css.prio} ${toneClass}`}>{t(priorityLabelKey(issue.priority))}</span>}
+              </span>
+            </button>
+            {canMove
+              ? (
+                <div className={css.cardMove}>
+                  <StatusSelect
+                    label={t("moveIssueLabel", { id: issue.id })}
+                    value={issue.status}
+                    t={t}
+                    busy={busy}
+                    onChange={(target) => { void statusMove.move(issue, target) }}
+                  />
+                </div>
+              )
+              : null}
+            {statusMove.error?.issueId === issue.id
+              ? <span className={css.cardError}>{statusMove.error.message}</span>
+              : null}
+          </div>
         )
       })}
     </section>
@@ -320,12 +379,42 @@ function Board(props: {
   readonly groups: readonly IssueGroup[]
   readonly t: Translate
   readonly onOpenIssue: (issue: IssueDto) => void
+  readonly statusMove: IssueStatusMove
+  readonly canMove: boolean
 }): ReactNode {
+  const [draggingId, setDraggingId] = useState<string | undefined>(undefined)
+  const [overStatus, setOverStatus] = useState<string | undefined>(undefined)
+  const dragging = props.groups.flatMap((group) => group.issues).find((issue) => issue.id === draggingId)
   return (
     <div className={css.board}>
-      {props.groups.map((group) => (
-        <BoardColumn key={group.status} group={group} t={props.t} onOpenIssue={props.onOpenIssue} />
-      ))}
+      {props.groups.map((group) => {
+        const canDrop = dragging !== undefined && dragging.status !== group.status
+        return (
+          <BoardColumn
+            key={group.status}
+            group={group}
+            t={props.t}
+            onOpenIssue={props.onOpenIssue}
+            statusMove={props.statusMove}
+            canMove={props.canMove}
+            canDrop={canDrop}
+            dropActive={canDrop && overStatus === group.status}
+            onDragStart={(issue) => { setDraggingId(issue.id) }}
+            onDragEnd={() => { setDraggingId(undefined); setOverStatus(undefined) }}
+            onDragOverColumn={() => { setOverStatus(group.status) }}
+            onDragLeaveColumn={() => {
+              setOverStatus((current) => current === group.status ? undefined : current)
+            }}
+            onDropColumn={() => {
+              if (dragging !== undefined && dragging.status !== group.status) {
+                void props.statusMove.move(dragging, group.status)
+              }
+              setDraggingId(undefined)
+              setOverStatus(undefined)
+            }}
+          />
+        )
+      })}
     </div>
   )
 }
@@ -343,8 +432,13 @@ function IssuesSection(props: {
   readonly onFilter: (next: IssueFilterState) => void
   readonly onClearFilters: () => void
   readonly projects: readonly MatterNamedRef[]
+  readonly statusMove: IssueStatusMove
+  readonly canMove: boolean
 }): ReactNode {
-  const { load, view, onView, sourceKind, t, onOpenIssue, onRetry, filter, onFilter, onClearFilters, projects } = props
+  const {
+    load, view, onView, sourceKind, t, onOpenIssue, onRetry, filter, onFilter, onClearFilters, projects,
+    statusMove, canMove,
+  } = props
   const allIssues = load.status === "ready" ? load.issues : []
   const visible = load.status === "ready" ? selectIssues(allIssues, filter) : []
   const count = load.status === "ready" ? countIssues(visible) : undefined
@@ -375,13 +469,18 @@ function IssuesSection(props: {
     if (load.status === "error") {
       return <div className={css.section}>{toolbar}<ErrorBox t={t} onRetry={onRetry} message={errorMessage} /></div>
     }
-    const groups = groupIssues(visible)
+    const present = groupIssues(visible)
+    const byStatus = new Map(present.map((group) => [group.status, group]))
+    const groups: readonly IssueGroup[] = [
+      ...ISSUE_STATUSES.map((status) => byStatus.get(status) ?? { status, issues: [] }),
+      ...present.filter((group) => !(ISSUE_STATUSES as readonly string[]).includes(group.status)),
+    ]
     return (
       <div className={css.section}>
         {toolbar}
-        {groups.length === 0
+        {visible.length === 0
           ? <div className={css.stateBox}>{emptyNode}</div>
-          : <Board groups={groups} t={t} onOpenIssue={onOpenIssue} />}
+          : <Board groups={groups} t={t} onOpenIssue={onOpenIssue} statusMove={statusMove} canMove={canMove} />}
       </div>
     )
   }
@@ -480,6 +579,15 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
 
   const retry = (): void => { setReload((value) => value + 1) }
   const clearFilters = (): void => { setFilter(EMPTY_ISSUE_FILTERS) }
+  const statusMove = useIssueStatusMove(source, t, (detail) => {
+    setLoad((current) => current.status === "ready"
+      ? {
+        status: "ready",
+        issues: current.issues.map((issue) => issue.id === detail.issue.id ? detail.issue : issue),
+      }
+      : current)
+  })
+  const canMoveStatus = source.setStatus !== undefined
 
   const projectTitles = new Map(projectRefs.map((project) => [project.id, project.title]))
   const projectIds = load.status === "ready"
@@ -554,6 +662,8 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               onFilter={setFilter}
               onClearFilters={clearFilters}
               projects={projects}
+              statusMove={statusMove}
+              canMove={canMoveStatus}
             />
           )
           : <EmptySection section={section} t={t} />}
@@ -574,6 +684,17 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               setReload((value) => value + 1)
               onIssueCreated?.(issue)
             }}
+          />
+        )}
+      {statusMove.gateIssue === undefined
+        ? null
+        : (
+          <CloseGateDialog
+            source={source}
+            issue={statusMove.gateIssue}
+            t={t}
+            onClose={statusMove.closeGate}
+            onClosed={statusMove.onGateClosed}
           />
         )}
     </div>

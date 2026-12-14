@@ -46,6 +46,9 @@ function sourceWithFallback() {
       if (method === "matterIssues/create") return Promise.resolve({ ...ISSUE, id: "ISS-22" })
       if (method === "matterIssues/update") return Promise.resolve({ ...ISSUE, title: "新标题", rev: 2 })
       if (method === "matterIssues/updateContent") return Promise.resolve({ ...ISSUE, md: "# 新正文", contentRev: 8 })
+      if (method === "matterIssues/setStatus") return Promise.resolve({ ...ISSUE, status: "in_progress", rev: 5 })
+      if (method === "matterIssues/linkDocument") return Promise.resolve(undefined)
+      if (method === "matterIssues/unlinkDocument") return Promise.resolve(true)
       return Promise.reject({ code: "gateway/bad-request", message: `unexpected ${method}` })
     },
     depend: (method: string, args: Readonly<Record<string, unknown>> | undefined, entity: string) => {
@@ -125,6 +128,18 @@ describe("client-data issue source", () => {
       { method: "matterIssues/create", args: { request } },
       { method: "matterIssues/update", args: { request: { issueId: "ISS-18", baseRev: 3, patch: { title: "新标题" } } } },
       { method: "matterIssues/updateContent", args: { request: { issueId: "ISS-18", baseContentRev: 7, md: "# 新正文" } } },
+    ])
+  })
+
+  it("sends status and document-link writes through the shared client", async () => {
+    const { source, writes } = sourceWithFallback()
+    expect((await source.setStatus?.({ issueId: "ISS-18", baseRev: 4, status: "in_progress" }))?.status).toBe("in_progress")
+    await expect(source.linkDocument?.({ issueId: "ISS-18", documentId: "DOC-3", role: "deliverable" })).resolves.toBeUndefined()
+    await expect(source.unlinkDocument?.({ issueId: "ISS-18", documentId: "DOC-3", role: "deliverable" })).resolves.toBe(true)
+    expect(writes).toEqual([
+      { method: "matterIssues/setStatus", args: { request: { issueId: "ISS-18", baseRev: 4, status: "in_progress" } } },
+      { method: "matterIssues/linkDocument", args: { request: { issueId: "ISS-18", documentId: "DOC-3", role: "deliverable" } } },
+      { method: "matterIssues/unlinkDocument", args: { request: { issueId: "ISS-18", documentId: "DOC-3", role: "deliverable" } } },
     ])
   })
 })

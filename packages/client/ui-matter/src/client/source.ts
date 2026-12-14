@@ -14,6 +14,8 @@ import type {
   MatterIssueContentInput,
   MatterIssueCreateInput,
   MatterIssueFieldsInput,
+  MatterIssueLinkInput,
+  MatterIssueStatusInput,
   MatterIssueSource,
   MatterNamedRef,
   MatterReadOptions,
@@ -76,6 +78,15 @@ export function createClientIssueSource(client: MatterClient): MatterIssueSource
     },
     async updateContent(input: MatterIssueContentInput): Promise<IssueDto> {
       return client.write<IssueDto>("matterIssues/updateContent", { request: input })
+    },
+    async setStatus(input: MatterIssueStatusInput): Promise<IssueDto> {
+      return client.write<IssueDto>("matterIssues/setStatus", { request: input })
+    },
+    async linkDocument(input: MatterIssueLinkInput): Promise<void> {
+      return client.write<void>("matterIssues/linkDocument", { request: input })
+    },
+    async unlinkDocument(input: MatterIssueLinkInput): Promise<boolean> {
+      return client.write<boolean>("matterIssues/unlinkDocument", { request: input })
     },
   }
 }

@@ -1,0 +1,44 @@
+.select {
+  box-sizing: border-box;
+  height: 28px;
+  max-width: 100%;
+  border: .5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 0 6px;
+}
+.select:disabled { cursor: not-allowed; opacity: .6; }
+.select:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+.error { color: var(--dsw-alias-state-warn-label); font-size: 12px; overflow-wrap: anywhere; }
+.inline { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cardFooter { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gateIntro { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 1.6; }
+.gateSection { display: flex; flex-direction: column; gap: 6px; }
+.gateSection + .gateSection { padding-top: 12px; border-top: .5px solid var(--dsw-alias-border-l1); }
+.gateHeading { margin: 0; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 500; }
+.gateRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gateRow > .select { flex: 1 1 180px; height: 32px; }
+.reason {
+  box-sizing: border-box; width: 100%; min-height: 76px; padding: 8px;
+  border: .5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: 13px; line-height: 1.55; resize: vertical;
+}
+.reason:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+.linkList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.linkRow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.linkTitle { color: var(--dsw-alias-label-primary); }
+.linkMeta { color: var(--dsw-alias-label-tertiary); font-size: 11px; }
+.ready { color: var(--dsw-alias-state-success-primary); font-size: 12.5px; }
+@media (pointer: coarse) {
+  .select, .reason { font-size: 16px; min-height: 36px; }
+}

@@ -123,14 +123,23 @@
 
 .board { display: flex; align-items: flex-start; gap: 12px; padding: 4px 16px 8px; overflow-x: auto; }
 .boardCol { flex: 1 0 220px; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
+.boardColOver { outline: 2px dashed var(--dsw-alias-state-business-primary); outline-offset: -2px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
 .boardHead { display: flex; align-items: center; gap: 8px; padding: 4px 2px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; }
 .boardCount { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 .card {
   display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
   border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
-  font: inherit; text-align: left; cursor: pointer;
+  font: inherit;
 }
+.cardOpen {
+  display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; padding: 0;
+  border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.cardOpen:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; border-radius: var(--dsw-radius-sm); }
+.cardMove { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.cardMove > select { width: 100%; }
+.cardError { color: var(--dsw-alias-state-warn-label); font-size: 12px; overflow-wrap: anywhere; }
 @media (hover: hover) {
   .card:hover { border-color: var(--dsw-alias-border-l3); }
 }

@@ -26,6 +26,8 @@ declare module "@deepseek-ai/dsh-typert-protocol" {
     "issue/conflict": { readonly issueId: string; readonly rev: number }
     /** No work item carries that id in this workspace. */
     "issue/not-found": { readonly issueId: string }
+    /** Closing to done needs a deliverable link or an explicit no-deliverable reason. */
+    "issue/deliverable-required": { readonly issueId: string }
   }
 }
 
@@ -195,6 +197,15 @@ function remoteErrorOf(error: unknown): unknown {
     }
     if (error.code === "storage/not-found") {
       return new RemoteError("issue/not-found", error.message, { issueId: "" })
+    }
+    const cause = error.cause
+    const detail = cause !== null && typeof cause === "object" ? cause : {}
+    if (error.code === "storage/invalid-request"
+      && Reflect.get(detail, "role") === "deliverable"
+      && typeof Reflect.get(detail, "issueId") === "string") {
+      return new RemoteError("issue/deliverable-required", error.message, {
+        issueId: String(Reflect.get(detail, "issueId")),
+      })
     }
     return new RemoteError("gateway/bad-request", error.message, {})
   }

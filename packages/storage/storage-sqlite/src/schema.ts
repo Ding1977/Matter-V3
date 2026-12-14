@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 2
+export const MATTER_SCHEMA_VERSION = 3
 
 /** One ordered layout change. */
 export interface Migration {
@@ -112,8 +112,48 @@ CREATE UNIQUE INDEX IF NOT EXISTS project_key_idx
 CREATE INDEX IF NOT EXISTS project_status_idx ON project (workspace_id, status);
 `
 
+/** Layout version 3: the document tree. */
+const V3 = `
+CREATE TABLE IF NOT EXISTS document (
+  id               TEXT PRIMARY KEY,
+  workspace_id     TEXT NOT NULL,
+  project_id       TEXT,
+  parent_id        TEXT,
+  kind             TEXT NOT NULL,
+  source           TEXT NOT NULL,
+  repo_id          TEXT,
+  repo_path        TEXT,
+  repo_ref         TEXT,
+  doc_tier         TEXT,
+  lifecycle        TEXT,
+  content_hash     TEXT,
+  path             TEXT NOT NULL,
+  sort_key         TEXT NOT NULL,
+  title            TEXT NOT NULL,
+  status           TEXT,
+  visibility       TEXT NOT NULL,
+  created_by       TEXT NOT NULL,
+  rev              INTEGER NOT NULL,
+  content_rev      INTEGER NOT NULL,
+  props_json       TEXT,
+  md               TEXT,
+  blocks_json      TEXT,
+  deleted_at       INTEGER,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS document_path_idx
+  ON document (workspace_id, path) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS document_parent_idx ON document (workspace_id, parent_id, sort_key);
+CREATE INDEX IF NOT EXISTS document_project_idx ON document (workspace_id, project_id);
+CREATE UNIQUE INDEX IF NOT EXISTS document_repo_idx
+  ON document (workspace_id, repo_id, repo_path)
+  WHERE deleted_at IS NULL AND repo_id IS NOT NULL;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
   { version: 2, sql: V2 },
+  { version: 3, sql: V3 },
 ]

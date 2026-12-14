@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 3
+export const MATTER_SCHEMA_VERSION = 4
 
 /** One ordered layout change. */
 export interface Migration {
@@ -151,9 +151,60 @@ CREATE UNIQUE INDEX IF NOT EXISTS document_repo_idx
   WHERE deleted_at IS NULL AND repo_id IS NOT NULL;
 `
 
+/** Layout version 4: work items, assignees, and document links. */
+const V4 = `
+CREATE TABLE IF NOT EXISTS issue (
+  id                    TEXT PRIMARY KEY,
+  workspace_id          TEXT NOT NULL,
+  project_id            TEXT,
+  parent_id             TEXT,
+  title                 TEXT NOT NULL,
+  status                TEXT NOT NULL,
+  issue_type            TEXT NOT NULL,
+  kind                  TEXT,
+  priority              TEXT,
+  areas_json            TEXT,
+  labels_json           TEXT,
+  milestone             TEXT,
+  start_date            TEXT,
+  due_date              TEXT,
+  sort_key              TEXT NOT NULL,
+  created_by            TEXT NOT NULL,
+  no_deliverable_reason TEXT,
+  rev                   INTEGER NOT NULL,
+  content_rev           INTEGER NOT NULL,
+  props_json            TEXT,
+  md                    TEXT,
+  blocks_json           TEXT,
+  deleted_at            INTEGER,
+  created_at            INTEGER NOT NULL,
+  updated_at            INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS issue_status_idx ON issue (workspace_id, status, sort_key);
+CREATE INDEX IF NOT EXISTS issue_project_idx ON issue (workspace_id, project_id);
+
+CREATE TABLE IF NOT EXISTS issue_assignee (
+  issue_id    TEXT NOT NULL,
+  member_id   TEXT NOT NULL,
+  assigned_at INTEGER NOT NULL,
+  PRIMARY KEY (issue_id, member_id)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS document_link (
+  issue_id    TEXT NOT NULL,
+  document_id TEXT NOT NULL,
+  role        TEXT NOT NULL,
+  created_by  TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (issue_id, document_id, role)
+) STRICT;
+CREATE INDEX IF NOT EXISTS document_link_document_idx ON document_link (document_id);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
   { version: 2, sql: V2 },
   { version: 3, sql: V3 },
+  { version: 4, sql: V4 },
 ]

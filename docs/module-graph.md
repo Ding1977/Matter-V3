@@ -6,6 +6,7 @@
 graph LR
   _matter_blocks["@matter/blocks"]
   _matter_document["@matter/document"]
+  _matter_issue["@matter/issue"]
   _matter_llm_accounting["@matter/llm-accounting"]
   _matter_llm_accounting_controller["@matter/llm-accounting-controller"]
   _matter_llm_agent["@matter/llm-agent"]
@@ -63,6 +64,9 @@ graph LR
   _matter_llm_ledger --> _matter_llm_catalog_kit
   _matter_llm_price_modelsdev --> _matter_llm_pricing
   _matter_llm_price_upstream --> _matter_llm_pricing
+  _matter_issue --> _matter_blocks
+  _matter_issue --> _matter_storage
+  _matter_issue --> _matter_vocab
   _matter_project --> _matter_storage
   _matter_project --> _matter_vocab
   _matter_storage_sqlite --> _matter_storage

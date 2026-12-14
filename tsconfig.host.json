@@ -4,6 +4,9 @@
     "noEmit": true,
     "composite": true,
     "paths": {
+      "@matter/issue": [
+        "./packages/pm/issue/src/index.ts"
+      ],
       "@matter/document": [
         "./packages/kb/document/src/index.ts"
       ],
@@ -56,6 +59,9 @@
   },
   "include": [],
   "references": [
+    {
+      "path": "./packages/pm/issue"
+    },
     {
       "path": "./packages/kb/document"
     },

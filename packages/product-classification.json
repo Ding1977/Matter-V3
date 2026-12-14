@@ -24,6 +24,7 @@
     "@matter/llm-pricing": "internal",
     "@matter/llm-serving": "internal",
     "@matter/project": "internal",
-    "@matter/document": "internal"
+    "@matter/document": "internal",
+    "@matter/issue": "internal"
   }
 }

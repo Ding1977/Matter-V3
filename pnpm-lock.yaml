@@ -320,6 +320,25 @@ importers:
 
   packages/llm/llm-serving: {}
 
+  packages/pm/issue:
+    dependencies:
+      '@matter/blocks':
+        specifier: workspace:*
+        version: link:../../storage/blocks
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
+    devDependencies:
+      '@matter/document':
+        specifier: workspace:*
+        version: link:../../kb/document
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
   packages/pm/project:
     dependencies:
       '@matter/storage':

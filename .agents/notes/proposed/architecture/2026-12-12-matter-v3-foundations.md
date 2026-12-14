@@ -14,7 +14,7 @@ Matter V3 要在本仓绿地重建。当前仓库是 LLM 域工作区，只有 `
 
 Matter V3 在本仓重建，不迁回 `dsh-forge`。服务端是唯一写者：业务数据、正文、活动流、outbox、权限与审计都在服务端；客户端只做渲染、交互、缓存与乐观更新。
 
-数据真相落在服务端 SQLite。DSH 的 `dsh-storage-sqlite` 是 document-per-row 的 KV backend：一个数据库文件、每条记录一行 JSON，单条写与批量删除有事务，但不提供跨表查询、跨域事务与迁移。因此 Matter 自建 `@matter/storage` 的 `DbFacet`（`transaction` / `query` / `migrate`）与 `@matter/storage-sqlite`，同时复用 `dsh-storage-domain` 做 schema 校验与 `domain/changed` 事件。
+数据真相落在服务端 SQLite。DSH 的 `dsh-storage-sqlite` 是 document-per-row 的 KV backend，`dsh-storage-domain` 绑定在 `KvFacet` 上，两者均不提供关系表跨表查询、跨域事务与迁移。因此 Matter 基于 Node 24 原生 `node:sqlite` 自建 `@matter/storage` 的 `DbFacet`（纯同步可重入 `transaction` / `query` / `migrate` / `backup`）与 `@matter/storage-sqlite` 独占 PM 业务真相，用 `zod` 做边界校验、Cordis 事件发 `matter/outbox-committed`；DSH 的 `dsh-storage-domain` 只留给 DSH 原生设施使用，杜绝双份真相。
 
 ```mermaid
 flowchart TB
@@ -108,7 +108,7 @@ Matter 自有包统一 `@matter/*`。现有 16 个 `@matter/*` 包在 LLM 迁移
 
 ### D8 · 非目标
 
-本版不做多租户 SaaS、跨地域多活、全量 CRDT、离线优先双向同步、SSO / SCIM、自建计费席位，也不自建 Agent runtime 或会话日志。
+本版不做多租户 SaaS、跨地域多活、离线优先双向同步、SSO / SCIM、自建计费席位，也不自建 Agent runtime 或会话日志。「不做全量 CRDT」指不把整篇正文的 CRDT 副本当作真相；块内联内容的字符级合并不在禁止范围内，其边界归 [`2026-12-12-matter-document-model.md`](2026-12-12-matter-document-model.md) 的 D1。
 
 ## Alternatives considered
 

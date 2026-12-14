@@ -30,6 +30,7 @@ DSH 0.3 没有 accounts / workspaces / orgs 包；`PrincipalMap` 只有 `owner`�
 | `invite` | `workspace_id, email, role, token_hash, expires_at` |
 | `auth_session` | `user_id, token_hash, expires_at, revoked_at` |
 | `personal_token` | `user_id, name, scopes_json, token_hash, expires_at` |
+| `external_identity` | `member_id, provider, external_id, login, verified_at`（可选外部账号映射，Human 与 Agent 对称绑定，供 GitHub 等外部同步投射，见 [`2026-12-14-dsh-workflow-and-github-sync.md`](2026-12-14-dsh-workflow-and-github-sync.md)） |
 
 ### D3 · 认证
 

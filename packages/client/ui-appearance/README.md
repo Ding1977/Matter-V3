@@ -1,4 +1,4 @@
-# @dsh/ui-appearance
+# @matter/ui-appearance
 
 ## Summary
 
@@ -13,8 +13,8 @@ The Host assembly must mount the package's Host entry so the index can carry the
 `ui-appearance.theme` stores a family id. `dsh` applies no overrides. An unknown id falls back to `dsh` at render and boot time.
 
 ```ts
-import { apply } from "@dsh/ui-appearance"
-import { apply as applyClient } from "@dsh/ui-appearance/client"
+import { apply } from "@matter/ui-appearance"
+import { apply as applyClient } from "@matter/ui-appearance/client"
 ```
 
 ## Understand the implementation

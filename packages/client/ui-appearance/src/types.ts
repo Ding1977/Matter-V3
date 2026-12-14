@@ -1,7 +1,7 @@
 /**
  * Shared appearance types for the Matter V3 theme plugin.
  *
- * @module @dsh/ui-appearance/types
+ * @module @matter/ui-appearance/types
  */
 
 /** One supported color scheme. */

@@ -6,7 +6,7 @@
  * that do not reference a static step, and finally applies the author's
  * explicit OpenCode overrides.
  *
- * @module @dsh/ui-appearance/materialize
+ * @module @matter/ui-appearance/materialize
  */
 
 import type {

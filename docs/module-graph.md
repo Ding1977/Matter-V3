@@ -4,7 +4,6 @@
 
 ```mermaid
 graph LR
-  _dsh_ui_appearance["@dsh/ui-appearance"]
   _matter_llm_accounting["@matter/llm-accounting"]
   _matter_llm_accounting_controller["@matter/llm-accounting-controller"]
   _matter_llm_agent["@matter/llm-agent"]
@@ -24,6 +23,7 @@ graph LR
   _matter_llm_serving["@matter/llm-serving"]
   _matter_storage["@matter/storage"]
   _matter_storage_sqlite["@matter/storage-sqlite"]
+  _matter_ui_appearance["@matter/ui-appearance"]
   _matter_ui_llm["@matter/ui-llm"]
   _matter_vocab["@matter/vocab"]
   _matter_llm_accounting_controller --> _matter_llm_pricing

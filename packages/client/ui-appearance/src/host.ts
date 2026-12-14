@@ -1,7 +1,7 @@
 /**
  * Host half: settings schema and pre-application theme injection.
  *
- * @module @dsh/ui-appearance/host
+ * @module @matter/ui-appearance/host
  */
 
 import z from "@deepseek-ai/schemastery"

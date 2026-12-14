@@ -14,9 +14,9 @@ DSH 的颜色体系也与 OpenCode 不同。DSH 在静态色阶之上拥有 135 
 
 ## Decision
 
-### D1 · 落点：Matter V3 自建 `@dsh/ui-appearance`
+### D1 · 落点：Matter V3 自建 `@matter/ui-appearance`
 
-新增 `@dsh/ui-appearance`，一个包两个入口：
+新增 `@matter/ui-appearance`，一个包两个入口：
 
 - Host 入口负责 `ui-appearance` 设置 namespace、`theme` 字段和首屏注入；
 - Client 入口负责主题目录、OpenCode→DSH 桥接、设置行和 `ctx.theme` 覆盖层；

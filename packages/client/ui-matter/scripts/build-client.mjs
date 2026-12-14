@@ -8,7 +8,10 @@
 
 import { buildClientBundle } from "../../../../scripts/build-client-bundle.mjs"
 
-const report = await buildClientBundle(".")
+// The generated matterIssues Remote imports `@deepseek-ai/dsh-typert-protocol/remote-info`,
+// which the browser module loader does not provide; inline every dependency but React
+// (the same shape ui-llm uses for its generated Remote).
+const report = await buildClientBundle(".", { external: ["react", "react-dom", "react-dom/client"] })
 console.log(
   `build-client: ${report.id} → ${report.outfile} `
   + `(${String(report.bytes)} bytes, ${String(report.stylesheets.length)} stylesheet(s))`,

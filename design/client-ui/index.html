@@ -1,0 +1,1232 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matter · UI 设计稿</title>
+<!--
+  Matter 前端 UI 设计稿（静态原型，非生产实现）。
+  与 `.agents/notes/proposed/architecture/2026-12-14-client-ui-master-plan.md` 对齐：
+    · 一个侧栏入口（功能区，与 Plugins 同区）
+    · 主标签条：项目 / 工单 / 文档 / 交付物 / 成员
+    · 视图条：工单的 列表 / 看板
+    · 右栏详情：会话标签条 + 字段区 + 评论区（官方消息气泡几何）
+  下方「DSH 令牌」块是从 dsh 桌面端 0.3.0-rc.1 解出的官方主题 CSS，未改色值。
+  交互：点击主标签、列表/看板、右下角主题切换。URL 参数：
+    ?tab=issues&view=board&theme=dark&capture=1
+    capture=1 隐藏设计稿控件，用于截图。
+-->
+<style id="dsh-tokens">
+/* Base variables referenced by the token sheets and component CSS but defined
+ * upstream (deepsuite theme/global.css) — supplied here so the composite
+ * --dsw-font-* variables resolve and motion rides the upstream curve. Code
+ * font stack deliberately omits a bare `monospace` tail (Windows CJK falls
+ * back to SimSun otherwise). */
+:root {
+  --dsh-font-family-text-default: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --dsw-font-family: var(--dsh-font-family-text-default);
+  --dsw-font-family-brand: 'Montserrat', var(--dsh-font-family-text-default);
+  --dsh-font-family-code-default: 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas,
+    'Liberation Mono', Menlo, Courier, 'PingFang SC', 'Microsoft YaHei';
+  --ds-font-family-code: var(--dsh-font-family-code-default);
+  --ds-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ds-transition-duration: 0.2s;
+  --ds-transition-duration-fast: 0.1s;
+  --ds-transition-duration-slow: 0.3s;
+  --dsw-radius-xs: 4px;
+  --dsw-radius-sm: 8px;
+  --dsw-radius-md: 12px;
+  --dsw-radius-lg: 16px;
+  --dsw-radius-xl: 20px;
+  --dsw-radius-panel: 28px;
+}
+
+/* User font lists (--dsh-font-family-text/-code, written on body by the theme
+ * boot script and ThemePresenter) lead the built-in stacks. An unset list
+ * falls back to the built-in stack itself; the repeated families are inert. */
+body {
+  --dsw-font-family: var(--dsh-font-family-text, var(--dsh-font-family-text-default)), var(--dsh-font-family-text-default);
+  --ds-font-family-code: var(--dsh-font-family-code, var(--dsh-font-family-code-default)), var(--dsh-font-family-code-default);
+  --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
+  --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
+}
+
+[data-dsh-automatic-focus]:focus,
+[data-dsh-automatic-focus]:focus:focus-visible {
+  outline: none;
+}
+
+/* Figma font-weight 510 (an SF Pro variable-font weight) always renders as
+   font-weight: 500 in this UI — non-variable webfonts snap intermediate
+   weights unpredictably across platforms. */
+body {
+  --dsw-static-amber-100: rgb(254, 245, 231);
+  --dsw-static-amber-400: rgb(247, 173, 49);
+  --dsw-static-amber-500: rgb(245, 158, 11);
+  --dsw-static-amber-600: rgb(221, 134, 41);
+  --dsw-static-amber-900: rgb(39, 36, 31);
+  --dsw-static-blue-100: rgb(219, 234, 254);
+  --dsw-static-blue-300: rgb(147, 197, 253);
+  --dsw-static-blue-400: rgb(96, 165, 250);
+  --dsw-static-blue-450: rgb(77, 147, 248);
+  --dsw-static-blue-500: rgb(59, 130, 246);
+  --dsw-static-blue-50: rgb(239, 246, 255);
+  --dsw-static-blue-50p: rgb(234, 243, 255);
+  --dsw-static-blue-600: rgb(37, 99, 235);
+  --dsw-static-blue-75: rgb(229, 240, 255);
+  --dsw-static-blue-800: rgb(30, 64, 175);
+  --dsw-static-blue-900: rgb(14, 48, 116);
+  --dsw-static-blue-950: rgb(23, 37, 84);
+  --dsw-static-deepseek-100: rgb(228, 237, 253);
+  --dsw-static-deepseek-200: rgb(211, 226, 255);
+  --dsw-static-deepseek-300: rgb(183, 200, 254);
+  /* Brightened from the platform rgb(103, 158, 254) at the designer's request: legibility on the dark toast surface. */
+  --dsw-static-deepseek-400: rgb(122, 170, 255);
+  --dsw-static-deepseek-450: rgb(86, 134, 254);
+  --dsw-static-deepseek-500: rgb(65, 118, 230);
+  --dsw-static-deepseek-50: rgb(237, 243, 254);
+  --dsw-static-deepseek-600: rgb(72, 104, 178);
+  --dsw-static-deepseek-700-delete: rgb(47, 76, 143);
+  --dsw-static-deepseek-800: rgb(52, 65, 91);
+  --dsw-static-deepseek-900: rgb(40, 49, 66);
+  --dsw-static-green-100: rgb(230, 250, 237);
+  --dsw-static-green-400: rgb(78, 209, 126);
+  --dsw-static-green-500: rgb(34, 197, 94);
+  --dsw-static-green-500-a08: rgb(34 197 94 / 8%);
+  --dsw-static-green-500-a12: rgb(34 197 94 / 12%);
+  --dsw-static-green-900: rgb(35, 60, 44);
+  --dsw-static-neutral-00: rgb(255, 255, 255);
+  --dsw-static-neutral-1000: rgb(0, 0, 0);
+  --dsw-static-neutral-100: rgb(245, 245, 245);
+  --dsw-static-neutral-150: rgb(237, 237, 237);
+  --dsw-static-neutral-200: rgb(229, 229, 229);
+  --dsw-static-neutral-250: rgb(220, 220, 220);
+  --dsw-static-neutral-300: rgb(212, 212, 212);
+  --dsw-static-neutral-400: rgb(162, 164, 166);
+  --dsw-static-neutral-500: rgb(127, 130, 135);
+  --dsw-static-neutral-50: rgb(250, 250, 250);
+  --dsw-static-neutral-550: rgb(101, 103, 107);
+  --dsw-static-neutral-600: rgb(84, 85, 87);
+  --dsw-static-neutral-700: rgb(60, 60, 61);
+  --dsw-static-neutral-800: rgb(41, 41, 41);
+  --dsw-static-neutral-850: rgb(33, 33, 35);
+  --dsw-static-neutral-900: rgb(15, 15, 15);
+  --dsw-static-neutral-bluish-00: rgb(255, 255, 255);
+  --dsw-static-neutral-bluish-1000: rgb(15, 17, 21);
+  --dsw-static-neutral-bluish-100: rgb(235, 238, 242);
+  --dsw-static-neutral-bluish-150: rgb(233, 236, 242);
+  --dsw-static-neutral-bluish-200: rgb(225, 229, 238);
+  --dsw-static-neutral-bluish-300: rgb(207, 211, 214);
+  --dsw-static-neutral-bluish-310: rgb(202, 210, 219);
+  --dsw-static-neutral-bluish-400: rgb(173, 178, 184);
+  --dsw-static-neutral-bluish-500: rgb(151, 157, 166);
+  --dsw-static-neutral-bluish-50: rgb(249, 250, 251);
+  --dsw-static-neutral-bluish-55: rgb(245, 247, 250);
+  --dsw-static-neutral-bluish-600: rgb(129, 133, 140);
+  --dsw-static-neutral-bluish-60: rgb(245, 246, 247);
+  --dsw-static-neutral-bluish-700: rgb(97, 102, 107);
+  --dsw-static-neutral-bluish-750: rgb(67, 69, 74);
+  --dsw-static-neutral-bluish-75: rgb(241, 243, 245);
+  --dsw-static-neutral-bluish-800: rgb(53, 54, 56);
+  --dsw-static-neutral-bluish-850: rgb(44, 44, 46);
+  --dsw-static-neutral-bluish-875: rgb(35, 35, 36);
+  --dsw-static-neutral-bluish-900: rgb(27, 27, 28);
+  --dsw-static-neutral-bluish-90: rgb(237, 240, 244);
+  --dsw-static-neutral-bluish-950: rgb(21, 21, 23);
+  --dsw-static-red-100: rgb(254, 226, 226);
+  --dsw-static-red-400: rgb(242, 90, 90);
+  --dsw-static-red-400-a12: rgb(242 90 90 / 12%);
+  --dsw-static-red-500: rgb(239, 68, 68);
+  --dsw-static-red-50: rgb(254, 242, 242);
+  --dsw-static-red-600: rgb(236, 19, 19);
+  --dsw-static-red-600-a08: rgb(236 19 19 / 8%);
+  --dsw-static-red-900: rgb(87, 12, 12);
+  --dsw-static-violet-400: rgb(167, 139, 250);
+  --dsw-static-violet-600: rgb(124, 58, 237);
+}
+
+body[data-ds-dark-theme] {
+  --dsw-static-amber-100: rgb(254, 245, 231);
+  --dsw-static-amber-400: rgb(247, 173, 49);
+  --dsw-static-amber-500: rgb(245, 158, 11);
+  --dsw-static-amber-600: rgb(221, 134, 41);
+  --dsw-static-amber-900: rgb(39, 36, 31);
+  --dsw-static-blue-100: rgb(219, 234, 254);
+  --dsw-static-blue-300: rgb(147, 197, 253);
+  --dsw-static-blue-400: rgb(96, 165, 250);
+  --dsw-static-blue-450: rgb(77, 147, 248);
+  --dsw-static-blue-500: rgb(59, 130, 246);
+  --dsw-static-blue-50: rgb(239, 246, 255);
+  --dsw-static-blue-50p: rgb(234, 243, 255);
+  --dsw-static-blue-600: rgb(37, 99, 235);
+  --dsw-static-blue-75: rgb(229, 240, 255);
+  --dsw-static-blue-800: rgb(30, 64, 175);
+  --dsw-static-blue-900: rgb(14, 48, 116);
+  --dsw-static-blue-950: rgb(23, 37, 84);
+  --dsw-static-deepseek-100: rgb(228, 237, 253);
+  --dsw-static-deepseek-200: rgb(211, 226, 255);
+  --dsw-static-deepseek-300: rgb(183, 200, 254);
+  /* Brightened from the platform rgb(103, 158, 254) at the designer's request: legibility on the dark toast surface. */
+  --dsw-static-deepseek-400: rgb(122, 170, 255);
+  --dsw-static-deepseek-450: rgb(86, 134, 254);
+  --dsw-static-deepseek-500: rgb(65, 118, 230);
+  --dsw-static-deepseek-50: rgb(237, 243, 254);
+  --dsw-static-deepseek-600: rgb(72, 104, 178);
+  --dsw-static-deepseek-700-delete: rgb(47, 76, 143);
+  --dsw-static-deepseek-800: rgb(52, 65, 91);
+  --dsw-static-deepseek-900: rgb(40, 49, 66);
+  --dsw-static-green-100: rgb(230, 250, 237);
+  --dsw-static-green-400: rgb(78, 209, 126);
+  --dsw-static-green-500: rgb(34, 197, 94);
+  --dsw-static-green-500-a08: rgb(34 197 94 / 8%);
+  --dsw-static-green-500-a12: rgb(34 197 94 / 12%);
+  --dsw-static-green-900: rgb(35, 60, 44);
+  --dsw-static-neutral-00: rgb(255, 255, 255);
+  --dsw-static-neutral-1000: rgb(0, 0, 0);
+  --dsw-static-neutral-100: rgb(245, 245, 245);
+  --dsw-static-neutral-150: rgb(237, 237, 237);
+  --dsw-static-neutral-200: rgb(229, 229, 229);
+  --dsw-static-neutral-250: rgb(220, 220, 220);
+  --dsw-static-neutral-300: rgb(212, 212, 212);
+  --dsw-static-neutral-400: rgb(162, 164, 166);
+  --dsw-static-neutral-500: rgb(127, 130, 135);
+  --dsw-static-neutral-50: rgb(250, 250, 250);
+  --dsw-static-neutral-550: rgb(101, 103, 107);
+  --dsw-static-neutral-600: rgb(84, 85, 87);
+  --dsw-static-neutral-700: rgb(60, 60, 61);
+  --dsw-static-neutral-800: rgb(41, 41, 41);
+  --dsw-static-neutral-850: rgb(33, 33, 35);
+  --dsw-static-neutral-900: rgb(15, 15, 15);
+  --dsw-static-neutral-bluish-00: rgb(255, 255, 255);
+  --dsw-static-neutral-bluish-1000: rgb(15, 17, 21);
+  --dsw-static-neutral-bluish-100: rgb(235, 238, 242);
+  --dsw-static-neutral-bluish-150: rgb(233, 236, 242);
+  --dsw-static-neutral-bluish-200: rgb(225, 229, 238);
+  --dsw-static-neutral-bluish-300: rgb(207, 211, 214);
+  --dsw-static-neutral-bluish-310: rgb(202, 210, 219);
+  --dsw-static-neutral-bluish-400: rgb(173, 178, 184);
+  --dsw-static-neutral-bluish-500: rgb(151, 157, 166);
+  --dsw-static-neutral-bluish-50: rgb(249, 250, 251);
+  --dsw-static-neutral-bluish-55: rgb(245, 247, 250);
+  --dsw-static-neutral-bluish-600: rgb(129, 133, 140);
+  --dsw-static-neutral-bluish-60: rgb(249, 250, 251);
+  --dsw-static-neutral-bluish-700: rgb(97, 102, 107);
+  --dsw-static-neutral-bluish-750: rgb(67, 69, 74);
+  --dsw-static-neutral-bluish-75: rgb(241, 243, 245);
+  --dsw-static-neutral-bluish-800: rgb(53, 54, 56);
+  --dsw-static-neutral-bluish-850: rgb(44, 44, 46);
+  --dsw-static-neutral-bluish-875: rgb(35, 35, 36);
+  --dsw-static-neutral-bluish-900: rgb(27, 27, 28);
+  --dsw-static-neutral-bluish-90: rgb(237, 240, 244);
+  --dsw-static-neutral-bluish-950: rgb(21, 21, 23);
+  --dsw-static-red-100: rgb(254, 226, 226);
+  --dsw-static-red-400: rgb(242, 90, 90);
+  --dsw-static-red-400-a12: rgb(242 90 90 / 12%);
+  --dsw-static-red-500: rgb(239, 68, 68);
+  --dsw-static-red-50: rgb(254, 242, 242);
+  --dsw-static-red-600: rgb(236, 19, 19);
+  --dsw-static-red-600-a08: rgb(236 19 19 / 8%);
+  --dsw-static-red-900: rgb(87, 12, 12);
+  --dsw-static-violet-400: rgb(167, 139, 250);
+  --dsw-static-violet-600: rgb(124, 58, 237);
+}
+
+body {
+  --dsw-alias-bg-base: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-bg-document-preview: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-bg-document-selection: color-mix(in srgb, var(--dsw-static-blue-500) 40%, transparent);
+  --dsw-alias-bg-presentation-stage: var(--dsw-static-neutral-1000);
+  --dsw-alias-label-document-preview: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-bg-layer-1: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-bg-layer-2: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-bg-layer-3: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.24);
+  --dsw-alias-bg-mask-2: rgba(0, 0, 0, 0.12);
+  --dsw-alias-bg-mask-3: rgba(0, 0, 0, 0.48);
+  --dsw-alias-bg-mask-photo: rgba(0, 0, 0, 0.88);
+  --dsw-alias-bg-mask-drop: rgba(255, 255, 255, 0.7);
+  --dsw-alias-bg-module-platform: var(--dsw-static-neutral-bluish-60);
+  --dsw-alias-appearance-selected-fill: var(--dsw-alias-button-ghost-active-fill);
+  --dsw-alias-appearance-selected-border: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-bg-multi-select: var(--dsw-static-neutral-bluish-60);
+  --dsw-alias-bg-overlay: var(--dsw-static-neutral-bluish-150);
+  --dsw-alias-bg-skeleton: rgba(0, 0, 0, 0.04);
+  --dsw-alias-border-inverted2: rgba(0, 0, 0, 0);
+  --dsw-alias-border-inverted: rgba(0, 0, 0, 0);
+  --dsw-alias-border-l1: rgba(0, 0, 0, 0.04);
+  --dsw-alias-border-l2-darkmode-thin: rgba(0, 0, 0, 0.1);
+  --dsw-alias-border-l2: rgba(0, 0, 0, 0.1);
+  --dsw-alias-border-l3: rgba(0, 0, 0, 0.12);
+  --dsw-alias-border-l4: rgba(0, 0, 0, 0.16);
+  --dsw-alias-border-selected: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-brand-primary-invert: var(--dsw-static-neutral-bluish-1000);
+  --dsw-alias-brand-primary-new-colorprimary-new-color: rgb(65, 118, 230);
+  --dsw-alias-brand-primary: var(--dsw-static-neutral-bluish-1000);
+  --dsw-alias-brand-text: var(--dsw-static-neutral-bluish-1000);
+  --dsw-alias-button-contrast-fill: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-button-elevated-fill: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-button-floating-fill: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-button-floating-hover: var(--dsw-static-neutral-bluish-75);
+  --dsw-alias-button-ghost-active-border: var(--dsw-static-neutral-bluish-500);
+  --dsw-alias-button-ghost-active-fill: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-button-ghost-active-hover: var(--dsw-static-neutral-bluish-150);
+  --dsw-alias-button-info-fill: var(--dsw-static-deepseek-500);
+  --dsw-alias-button-info-hover: var(--dsw-static-deepseek-400);
+  --dsw-alias-button-primary-dimmed: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-button-primary-fill: var(--dsw-alias-brand-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-button-tool-bar-fill-invisible: rgba(31, 31, 31, 0.36);
+  --dsw-alias-button-tool-bar-fill: rgba(84, 85, 87, 0.5);
+  --dsw-alias-button-tool-bar-hover: rgba(84, 85, 87, 0.6);
+  --dsw-alias-card-fill: var(--dsw-static-neutral-50);
+  --dsw-alias-card-fill-hover: var(--dsw-static-neutral-100);
+  --dsw-alias-card-tile-fill: color-mix(in srgb, var(--dsw-static-neutral-00) 50%, transparent);
+  --dsw-alias-chart-messages: var(--dsw-static-blue-450);
+  --dsw-alias-chart-system: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-chart-tools: var(--dsw-static-violet-400);
+  --dsw-alias-hovercard-bg: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-hovercard-label-primary: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-hovercard-label-secondary: var(--dsw-static-neutral-bluish-300);
+  --dsw-alias-hovercard-label-tertiary: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-hovercard-state-done: var(--dsw-static-violet-400);
+  --dsw-alias-hovercard-state-error: var(--dsw-static-red-400);
+  --dsw-alias-illustration-background: var(--dsw-static-neutral-bluish-55);
+  --dsw-alias-illustration-backing: var(--dsw-static-neutral-bluish-310);
+  --dsw-alias-illustration-detail: var(--dsw-static-neutral-bluish-310);
+  --dsw-alias-illustration-inset: var(--dsw-alias-illustration-surface);
+  --dsw-alias-illustration-shadow: var(--dsw-alias-illustration-surface);
+  --dsw-alias-illustration-surface: var(--dsw-static-neutral-bluish-90);
+  --dsw-alias-interactive-bg-active: rgba(38, 49, 72, 0.1);
+  --dsw-alias-interactive-bg-hover-accent: rgba(38, 49, 72, 0.14);
+  --dsw-alias-interactive-bg-hover-danger: rgba(236, 19, 19, 0.05);
+  --dsw-alias-interactive-bg-hover-solid: var(--dsw-static-neutral-bluish-75);
+  --dsw-alias-interactive-bg-hover: rgba(38, 49, 72, 0.06);
+  --dsw-alias-json-tree-hover: rgb(60 64 67 / 4%);
+  --dsw-alias-json-tree-icon: #5f6368;
+  --dsw-alias-json-tree-keyword: #1c00cf;
+  --dsw-alias-json-tree-number: #1c00cf;
+  --dsw-alias-json-tree-property: #881391;
+  --dsw-alias-json-tree-punctuation: #202124;
+  --dsw-alias-json-tree-string: #c41a16;
+  --dsw-alias-label-caption: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-label-deep-diving: color-mix(in srgb, var(--dsw-static-deepseek-500) 70%, var(--dsw-static-blue-950));
+  --dsw-alias-label-deep-diving-shimmer: color-mix(in srgb, var(--dsw-static-deepseek-500) 30%, var(--dsw-static-blue-950));
+  --dsw-alias-label-dimmed: var(--dsw-static-neutral-bluish-200);
+  --dsw-alias-label-on-color: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-label-primary-bluish: var(--dsw-static-blue-900);
+  --dsw-alias-label-primary-dimmed: var(--dsw-static-neutral-bluish-950);
+  --dsw-alias-label-primary-foreground: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-label-primary-inverted: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-label-primary: var(--dsw-static-neutral-bluish-1000);
+  --dsw-alias-label-secondary: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-label-shimmer: color-mix(in srgb, var(--dsw-static-neutral-1000) 30%, transparent);
+  --dsw-alias-label-tertiary: var(--dsw-static-neutral-bluish-600);
+  --dsw-alias-menu-icon: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-link: var(--dsw-static-deepseek-500);
+  --dsw-alias-markdown-citation: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-markdown-code-block-banner: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-markdown-code-block: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-markdown-code-segment-selected: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-markdown-code-segment-unselected: var(--dsw-static-neutral-bluish-75);
+  --dsw-alias-markdown-inline-code: var(--dsw-static-neutral-50);
+  --dsw-alias-markdown-placeholder: var(--dsw-static-neutral-bluish-60);
+  --dsw-alias-markdown-tag: var(--dsw-static-neutral-bluish-75);
+  --dsw-alias-scrollbar-bg-l1: var(--dsw-static-neutral-200);
+  --dsw-alias-scrollbar-bg-l2: var(--dsw-static-neutral-200);
+  --dsw-alias-scrollbar-hover-l1: var(--dsw-static-neutral-300);
+  --dsw-alias-scrollbar-hover-l2: var(--dsw-static-neutral-300);
+  --dsw-alias-state-business-primary: var(--dsw-static-deepseek-500);
+  --dsw-alias-state-business-tertiary: var(--dsw-static-deepseek-100);
+  --dsw-alias-code-diff-added: var(--dsw-static-green-500-a08);
+  --dsw-alias-code-diff-deleted: var(--dsw-static-red-600-a08);
+  --dsw-alias-file-diff-added-bg: rgb(230, 244, 231);
+  --dsw-alias-file-diff-added-gutter: rgb(237, 247, 237);
+  --dsw-alias-file-diff-added-marker: rgb(1, 162, 65);
+  --dsw-alias-file-diff-deleted-bg: rgb(252, 230, 226);
+  --dsw-alias-file-diff-deleted-gutter: rgb(253, 236, 233);
+  --dsw-alias-file-diff-deleted-marker: rgb(186, 39, 35);
+  --dsw-alias-state-done-primary: var(--dsw-static-violet-600);
+  --dsw-alias-state-error-primary: var(--dsw-static-red-600);
+  --dsw-alias-state-error-secondary: var(--dsw-static-red-400);
+  --dsw-alias-state-idle-primary: var(--dsw-static-neutral-300);
+  --dsw-alias-state-success-primary: var(--dsw-static-green-500);
+  --dsw-alias-state-success-secondary: var(--dsw-static-green-400);
+  --dsw-alias-state-success-tertiary: var(--dsw-static-green-100);
+  --dsw-alias-state-warn-label: var(--dsw-static-amber-600);
+  --dsw-alias-state-warn-primary: var(--dsw-static-amber-500);
+  --dsw-alias-state-warn-secondary: var(--dsw-static-amber-400);
+  --dsw-alias-state-warn-tertiary: var(--dsw-static-amber-100);
+  --dsw-alias-switch-thumb: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-toast-action: var(--dsw-static-deepseek-400);
+  --dsw-alias-toast-bg: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-toast-label: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-tooltip-bg: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-tooltip-key-bg: color-mix(in srgb, var(--dsw-alias-tooltip-bg), white 18%);
+  --dsw-alias-tooltip-label: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-trajectory-accent: var(--dsw-static-blue-500);
+  --dsw-alias-turn-trigger-bg: var(--dsw-alias-markdown-code-block);
+  --dsw-alias-turn-trigger-bg-hover: var(--dsw-alias-interactive-bg-hover);
+  --dsw-specific-bubble-highlight: var(--dsw-static-deepseek-200);
+  --dsw-specific-bubble: var(--dsw-static-deepseek-50);
+  /* Black 8% in both palettes: the upload card keeps its original track value. */
+  --dsw-specific-file-upload-track: rgba(0, 0, 0, 0.08);
+  --dsw-specific-guide-hero: var(--dsw-static-neutral-200);
+  --dsw-specific-sidebar-right-flash: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+  --dsw-specific-input-major: var(--dsw-static-neutral-bluish-00);
+  --dsw-specific-login-input: var(--dsw-static-neutral-bluish-50);
+  --dsw-menu-surface-fill: rgba(252, 253, 254, 0.7);
+  --dsw-alias-menu-group-header-fill: rgba(248, 249, 250, 0.94);
+  --dsw-specific-menu: var(--dsw-menu-surface-fill);
+  --dsw-specific-selector: var(--dsw-static-neutral-bluish-60);
+  --dsw-specific-sidebar-fill: var(--dsw-static-neutral-bluish-50);
+  --dsw-specific-sidebar-nav-item-active-accent: var(--dsw-static-deepseek-100);
+  --dsw-specific-sidebar-nav-item-active: var(--dsw-static-neutral-bluish-100);
+  --dsw-specific-tip: var(--dsw-static-neutral-bluish-60);
+
+  background-color: var(--dsw-alias-bg-base);
+}
+
+body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: var(--dsw-static-neutral-bluish-950);
+  --dsw-alias-bg-document-preview: var(--dsw-static-neutral-bluish-950);
+  --dsw-alias-bg-document-selection: color-mix(in srgb, var(--dsw-static-blue-500) 40%, transparent);
+  --dsw-alias-bg-presentation-stage: var(--dsw-static-neutral-1000);
+  --dsw-alias-label-document-preview: var(--dsw-static-neutral-bluish-300);
+  --dsw-alias-bg-layer-1: var(--dsw-static-neutral-bluish-875);
+  --dsw-alias-bg-layer-2: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-bg-layer-3: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.5);
+  --dsw-alias-bg-mask-2: rgba(0, 0, 0, 0.2);
+  --dsw-alias-bg-mask-3: rgba(0, 0, 0, 0.48);
+  --dsw-alias-bg-mask-photo: rgba(0, 0, 0, 0.88);
+  --dsw-alias-bg-mask-drop: rgba(39, 39, 48, 0.7);
+  --dsw-alias-bg-module-platform: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-appearance-selected-fill: var(--dsw-alias-button-ghost-active-fill);
+  --dsw-alias-appearance-selected-border: var(--dsw-static-neutral-bluish-500);
+  --dsw-alias-bg-multi-select: var(--dsw-static-neutral-850);
+  --dsw-alias-bg-overlay: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-bg-skeleton: rgba(255, 255, 255, 0.08);
+  --dsw-alias-border-inverted2: rgba(255, 255, 255, 0.08);
+  --dsw-alias-border-inverted: rgba(255, 255, 255, 0.06);
+  --dsw-alias-border-l1: rgba(255, 255, 255, 0.06);
+  --dsw-alias-border-l2-darkmode-thin: rgba(255, 255, 255, 0.06);
+  --dsw-alias-border-l2: rgba(255, 255, 255, 0.12);
+  --dsw-alias-border-l3: rgba(255, 255, 255, 0.16);
+  --dsw-alias-border-l4: rgba(255, 255, 255, 0.2);
+  --dsw-alias-border-selected: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-brand-primary-invert: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-brand-primary-new-colorprimary-new-color: var(--dsw-static-deepseek-450);
+  --dsw-alias-brand-primary: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-brand-text: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-button-contrast-fill: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-button-elevated-fill: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-button-floating-fill: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-button-floating-hover: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-button-ghost-active-border: var(--dsw-static-neutral-bluish-600);
+  --dsw-alias-button-ghost-active-fill: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-button-ghost-active-hover: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-button-info-fill: var(--dsw-static-deepseek-400);
+  --dsw-alias-button-info-hover: var(--dsw-static-deepseek-500);
+  --dsw-alias-button-primary-dimmed: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-button-primary-fill: var(--dsw-alias-brand-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-button-tool-bar-fill-invisible: rgba(31, 31, 31, 0.36);
+  --dsw-alias-button-tool-bar-fill: rgba(84, 85, 87, 0.5);
+  --dsw-alias-button-tool-bar-hover: rgba(84, 85, 87, 0.6);
+  --dsw-alias-card-fill: var(--dsw-static-neutral-850);
+  --dsw-alias-card-fill-hover: var(--dsw-static-neutral-800);
+  --dsw-alias-card-tile-fill: color-mix(in srgb, var(--dsw-static-neutral-00) 5%, transparent);
+  --dsw-alias-chart-messages: var(--dsw-static-blue-450);
+  --dsw-alias-chart-system: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-chart-tools: var(--dsw-static-violet-400);
+  --dsw-alias-hovercard-bg: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-hovercard-label-primary: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-hovercard-label-secondary: var(--dsw-static-neutral-bluish-300);
+  --dsw-alias-hovercard-label-tertiary: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-hovercard-state-done: var(--dsw-static-violet-400);
+  --dsw-alias-hovercard-state-error: var(--dsw-static-red-400);
+  --dsw-alias-illustration-background: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-illustration-backing: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-illustration-detail: var(--dsw-static-neutral-bluish-600);
+  --dsw-alias-illustration-inset: var(--dsw-alias-illustration-backing);
+  --dsw-alias-illustration-shadow: var(--dsw-alias-illustration-backing);
+  --dsw-alias-illustration-surface: var(--dsw-static-neutral-bluish-700);
+  --dsw-alias-interactive-bg-active: rgba(255, 255, 255, 0.14);
+  --dsw-alias-interactive-bg-hover-accent: rgba(255, 255, 255, 0.24);
+  --dsw-alias-interactive-bg-hover-danger: rgba(242, 90, 90, 0.15);
+  --dsw-alias-interactive-bg-hover-solid: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.08);
+  --dsw-alias-json-tree-hover: rgb(232 234 237 / 5%);
+  --dsw-alias-json-tree-icon: #9aa0a6;
+  --dsw-alias-json-tree-keyword: #99c8ff;
+  --dsw-alias-json-tree-number: #99c8ff;
+  --dsw-alias-json-tree-property: #5db0d7;
+  --dsw-alias-json-tree-punctuation: #e8eaed;
+  --dsw-alias-json-tree-string: #f28b82;
+  --dsw-alias-label-caption: var(--dsw-static-neutral-bluish-600);
+  --dsw-alias-label-deep-diving: color-mix(in srgb, var(--dsw-static-deepseek-450) 55%, var(--dsw-static-neutral-bluish-400));
+  --dsw-alias-label-deep-diving-shimmer: color-mix(in srgb, var(--dsw-static-blue-300) 65%, var(--dsw-static-deepseek-400));
+  --dsw-alias-label-dimmed: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-label-on-color: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-label-primary-bluish: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-label-primary-dimmed: var(--dsw-static-neutral-bluish-100);
+  --dsw-alias-label-primary-foreground: var(--dsw-static-neutral-bluish-1000);
+  --dsw-alias-label-primary-inverted: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-label-primary: var(--dsw-static-neutral-bluish-50);
+  --dsw-alias-label-secondary: var(--dsw-static-neutral-bluish-300);
+  --dsw-alias-label-shimmer: color-mix(in srgb, var(--dsw-static-neutral-00) 45%, transparent);
+  --dsw-alias-label-tertiary: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-menu-icon: var(--dsw-alias-label-primary-dimmed);
+  --dsw-alias-link: var(--dsw-static-deepseek-400);
+  --dsw-alias-markdown-citation: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-markdown-code-block-banner: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-markdown-code-block: var(--dsw-static-neutral-bluish-900);
+  --dsw-alias-markdown-code-segment-selected: var(--dsw-static-neutral-bluish-800);
+  --dsw-alias-markdown-code-segment-unselected: var(--dsw-static-neutral-bluish-900);
+  --dsw-alias-markdown-inline-code: var(--dsw-static-neutral-800);
+  --dsw-alias-markdown-placeholder: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-markdown-tag: var(--dsw-static-neutral-bluish-850);
+  --dsw-alias-scrollbar-bg-l1: var(--dsw-static-neutral-700);
+  --dsw-alias-scrollbar-bg-l2: var(--dsw-static-neutral-600);
+  --dsw-alias-scrollbar-hover-l1: var(--dsw-static-neutral-600);
+  --dsw-alias-scrollbar-hover-l2: var(--dsw-static-neutral-550);
+  --dsw-alias-state-business-primary: var(--dsw-static-deepseek-400);
+  --dsw-alias-state-business-tertiary: var(--dsw-static-deepseek-800);
+  --dsw-alias-code-diff-added: var(--dsw-static-green-500-a12);
+  --dsw-alias-code-diff-deleted: var(--dsw-static-red-400-a12);
+  --dsw-alias-file-diff-added-bg: rgb(31, 49, 36);
+  --dsw-alias-file-diff-added-gutter: rgb(19, 32, 22);
+  --dsw-alias-file-diff-added-marker: rgb(65, 201, 119);
+  --dsw-alias-file-diff-deleted-bg: rgb(60, 31, 27);
+  --dsw-alias-file-diff-deleted-gutter: rgb(40, 19, 14);
+  --dsw-alias-file-diff-deleted-marker: rgb(250, 66, 62);
+  --dsw-alias-state-done-primary: var(--dsw-static-violet-400);
+  --dsw-alias-state-error-primary: var(--dsw-static-red-400);
+  --dsw-alias-state-error-secondary: var(--dsw-static-red-400);
+  --dsw-alias-state-idle-primary: var(--dsw-static-neutral-600);
+  --dsw-alias-state-success-primary: var(--dsw-static-green-500);
+  --dsw-alias-state-success-secondary: var(--dsw-static-green-400);
+  --dsw-alias-state-success-tertiary: var(--dsw-static-green-900);
+  --dsw-alias-state-warn-label: var(--dsw-static-amber-600);
+  --dsw-alias-state-warn-primary: var(--dsw-static-amber-500);
+  --dsw-alias-state-warn-secondary: var(--dsw-static-amber-400);
+  --dsw-alias-state-warn-tertiary: var(--dsw-static-amber-900);
+  --dsw-alias-switch-thumb: var(--dsw-static-neutral-bluish-400);
+  --dsw-alias-toast-action: var(--dsw-static-deepseek-400);
+  --dsw-alias-toast-bg: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-toast-label: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-turn-trigger-bg: var(--dsw-alias-interactive-bg-hover);
+  --dsw-alias-turn-trigger-bg-hover: var(--dsw-alias-interactive-bg-active);
+  --dsw-alias-tooltip-bg: var(--dsw-static-neutral-bluish-750);
+  --dsw-alias-tooltip-key-bg: color-mix(in srgb, var(--dsw-alias-tooltip-bg), white 18%);
+  --dsw-alias-tooltip-label: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-trajectory-accent: var(--dsw-static-blue-500);
+  --dsw-specific-bubble-highlight: var(--dsw-static-neutral-bluish-750);
+  --dsw-specific-bubble: var(--dsw-static-neutral-bluish-850);
+  --dsw-specific-file-upload-track: rgba(0, 0, 0, 0.08);
+  --dsw-specific-guide-hero: var(--dsw-static-neutral-700);
+  --dsw-specific-sidebar-right-flash: var(--dsw-static-neutral-00);
+  --dsw-specific-input-major: var(--dsw-static-neutral-bluish-850);
+  --dsw-specific-login-input: var(--dsw-static-neutral-bluish-900);
+  --dsw-menu-surface-fill: rgba(48, 49, 54, 0.64);
+  --dsw-alias-menu-group-header-fill: rgba(48, 49, 54, 0.94);
+  --dsw-specific-menu: var(--dsw-menu-surface-fill);
+  --dsw-specific-selector: var(--dsw-static-neutral-bluish-800);
+  --dsw-specific-sidebar-fill: var(--dsw-static-neutral-bluish-900);
+  --dsw-specific-sidebar-nav-item-active-accent: var(--dsw-static-neutral-bluish-800);
+  --dsw-specific-sidebar-nav-item-active: var(--dsw-static-neutral-bluish-750);
+  --dsw-specific-tip: var(--dsw-static-neutral-bluish-800);
+}
+
+/* Overlays without MenuSurface's opaque backing cannot blur page content over
+ * native vibrancy reliably, so their fill stays nearly opaque on macOS. */
+html[data-platform='darwin'] body {
+  --dsw-specific-menu: rgba(248, 249, 250, 0.94);
+}
+
+html[data-platform='darwin'] body[data-ds-dark-theme] {
+  --dsw-specific-menu: rgba(48, 49, 54, 0.94);
+}
+
+/* macOS vibrancy sidebar: glass control fills (the collapsed rail drops the
+ * light fill but keeps the dark one), the column's top and bottom
+ * washes with their fully transparent ends, and its translucent tint. Dark drops the tint's blue cast (it reads
+ * purple over dark fills) and thins it so more wallpaper shows. */
+html[data-platform='darwin'] body {
+  --dsw-specific-sidebar-glass-collapsed-fill: transparent;
+  --dsw-specific-sidebar-glass-collapsed-hover: var(--dsw-alias-interactive-bg-hover);
+  --dsw-specific-sidebar-glass-fill: rgb(255 255 255 / 0.55);
+  --dsw-specific-sidebar-glass-hover: rgb(255 255 255 / 0.3);
+  --dsw-specific-sidebar-tint: color-mix(in srgb, color-mix(in srgb, var(--dsw-specific-sidebar-fill) 97%, rgb(122 155 240)) 40%, transparent);
+  --dsw-specific-sidebar-wash-bottom: rgb(143 137 184 / 0.09);
+  --dsw-specific-sidebar-wash-bottom-clear: rgb(143 137 184 / 0);
+  --dsw-specific-sidebar-wash-top: rgb(122 155 240 / 0.1);
+  --dsw-specific-sidebar-wash-top-clear: rgb(122 155 240 / 0);
+}
+
+html[data-platform='darwin'] body[data-ds-dark-theme] {
+  --dsw-specific-sidebar-glass-collapsed-fill: var(--dsw-specific-sidebar-glass-fill);
+  --dsw-specific-sidebar-glass-collapsed-hover: var(--dsw-specific-sidebar-glass-hover);
+  --dsw-specific-sidebar-glass-fill: rgb(255 255 255 / 0.15);
+  --dsw-specific-sidebar-glass-hover: rgb(255 255 255 / 0.2);
+  --dsw-specific-sidebar-tint: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 50%, transparent);
+  --dsw-specific-sidebar-wash-bottom: rgb(143 137 184 / 0.07);
+  --dsw-specific-sidebar-wash-top: rgb(122 155 240 / 0.08);
+}
+
+</style>
+<style id="mockup">
+/* ---------- 设计稿基础 ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--dsw-font-family);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  --dsh-content-font-size: 14px;
+  --dsh-content-font-size-secondary: 13px;
+  --dsh-content-font-delta: 0px;
+  --dsw-font-markdown-h3-font-size: 18px;
+  --dsw-font-markdown-base-line-height: 22px;
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, a:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.ico { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.ico-sm { width: 12px; height: 12px; }
+.ico-xs { width: 10px; height: 10px; stroke-width: 1.6; }
+.spacer { flex: 1 1 auto; }
+.muted-sm { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.muted-xs { color: var(--dsw-alias-label-caption); font-size: 11px; }
+
+/* ---------- 壳（dsh 桌面端三栏，尺寸取官方常量：侧栏 280、右栏 420） ---------- */
+.app {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 420px;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-base);
+}
+.app[data-tab]:not([data-tab="issues"]) { grid-template-columns: 280px minmax(0, 1fr); }
+.app:not([data-tab="issues"]) .rightbar { display: none; }
+
+/* ---------- 侧栏 ---------- */
+.sidebar {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  padding: 6px 8px 4px;
+  background: var(--dsw-specific-sidebar-fill);
+  border-right: .5px solid var(--dsw-alias-border-l1);
+}
+.brand { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 8px; flex: none; }
+.brand-mark { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--dsw-alias-state-business-primary); }
+.brand-name { font-size: 13px; font-weight: 600; letter-spacing: .01em; }
+.new-session {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  height: 32px; padding: 0 10px; margin: 0 0 4px;
+  border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+  font-size: 13px; cursor: pointer; text-align: left; flex: none;
+}
+.new-session:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.new-session kbd { margin-left: auto; font: inherit; font-size: 11px; color: var(--dsw-alias-label-tertiary); }
+.fn-zone { display: flex; flex-direction: column; gap: 2px; flex: none; }
+.nav-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
+  color: var(--dsw-alias-label-secondary); font-size: 13px; text-align: left; cursor: pointer;
+}
+.nav-row:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.nav-row.is-active { background: var(--dsw-alias-interactive-bg-active); color: var(--dsw-alias-label-primary); font-weight: 500; }
+.sidebar-divider { height: .5px; margin: 8px 4px; background: var(--dsw-alias-border-l2); flex: none; }
+.sessions { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 2px 0 8px; display: flex; flex-direction: column; gap: 1px; }
+.ws-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 4px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.ws-count { margin-left: auto; font-size: 11px; color: var(--dsw-alias-label-caption); }
+.session-row { display: flex; align-items: center; height: 30px; padding: 0 10px; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); font-size: 13px; }
+.session-row .session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-row.is-current { background: var(--dsw-alias-interactive-bg-active); color: var(--dsw-alias-label-primary); font-weight: 500; }
+.sidebar-foot { flex: none; padding-top: 6px; border-top: .5px solid var(--dsw-alias-border-l1); }
+
+/* ---------- 主面板头（对齐官方插件页：标题 + 副标题 + 操作位 / 主标签条） ---------- */
+.main { --page-inset: clamp(24px, 4vw, 48px); display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--dsw-alias-bg-base); }
+.panel-header { flex: none; padding: 28px var(--page-inset) 0; }
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.page-heading { min-width: 0; max-width: 100%; }
+.panel-title { margin: 0; font-size: 20px; font-weight: 500; line-height: 28px; }
+.panel-intro { display: flex; align-items: center; gap: 4px; margin: 4px 0 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
+.info-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dsw-alias-label-caption); cursor: pointer; }
+.info-btn:hover { color: var(--dsw-alias-label-secondary); }
+.head-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 16px; min-width: 0; }
+.btn-md { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 36px; padding: 0 14px; border: none; border-radius: var(--dsw-radius-md); font-size: 14px; line-height: 22px; white-space: nowrap; cursor: pointer; }
+.btn-outline { color: var(--dsw-alias-label-primary); background: transparent; box-shadow: inset 0 0 0 .5px var(--dsw-alias-border-l3); }
+.btn-outline:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.split { display: inline-flex; align-items: stretch; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); overflow: hidden; }
+.split button { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 12px; border: 0; background: transparent; color: inherit; font-size: 14px; line-height: 22px; white-space: nowrap; cursor: pointer; }
+.split .split-main { padding-left: 14px; padding-right: 10px; }
+.split .split-chev { padding: 0 10px; border-left: .5px solid color-mix(in srgb, var(--dsw-alias-label-primary-foreground) 22%, transparent); }
+.split button:hover { background: var(--dsw-alias-button-primary-hover); }
+.page-tabs { display: flex; margin-top: 16px; padding-bottom: 16px; }
+.main-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: fit-content; min-width: 240px; padding: 4px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-module-platform); }
+.main-tabs button { height: 34px; padding: 0 12px; border: .5px solid transparent; border-radius: var(--dsw-radius-md); background: transparent; color: var(--dsw-alias-label-secondary); font-size: 14px; line-height: 20px; cursor: pointer; }
+.main-tabs button:hover { color: var(--dsw-alias-label-primary); }
+.main-tabs button[aria-selected="true"] { background: var(--dsw-alias-bg-layer-3); border-color: var(--dsw-alias-border-l3); color: var(--dsw-alias-label-primary); font-weight: 500; }
+.panel-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.tab-panel { display: none; }
+.tab-panel.is-active { display: block; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.tab-panel.is-active[data-panel="docs"] { display: flex; overflow: hidden; }
+
+/* ---------- 工具位 ---------- */
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 12px var(--page-inset) 6px; flex-wrap: wrap; }
+.toolbar-tight { padding-top: 4px; }
+.seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }
+.seg button { height: 26px; padding: 0 11px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12.5px; cursor: pointer; }
+.seg button.is-active { background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-primary); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .06); }
+.search {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; width: 170px;
+  border: .5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-tertiary); font-size: 12.5px;
+}
+.btn-ghost {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12.5px; cursor: pointer;
+}
+.btn-ghost:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.btn-primary {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
+  border: 0; border-radius: 8px; background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground);
+  font-size: 12.5px; font-weight: 500; cursor: pointer;
+}
+.btn-primary:hover { background: var(--dsw-alias-button-primary-hover); }
+
+/* ---------- 列表 ---------- */
+.issues-list { padding: 0 calc(var(--page-inset) - 12px) 24px; }
+.group { padding-top: 2px; }
+.group-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 12px; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12.5px; cursor: pointer; text-align: left; }
+.group-head .caret { display: inline-flex; width: 12px; justify-content: center; color: var(--dsw-alias-label-tertiary); }
+.group-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 6px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 8px; }
+.row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.row.is-selected { background: var(--dsw-alias-interactive-bg-active); }
+.row-hit { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.status-dot.todo { background: var(--dsw-alias-label-tertiary); }
+.status-dot.in-progress { background: var(--dsw-alias-state-business-primary); }
+.status-dot.done { background: var(--dsw-alias-state-success-primary); }
+.issue-id { color: var(--dsw-alias-label-tertiary); font-size: 12.5px; min-width: 50px; font-variant-numeric: tabular-nums; }
+.issue-title { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.row-trailing { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.prio { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
+.prio.high { background: var(--dsw-alias-state-warn-tertiary); color: var(--dsw-alias-state-warn-label); }
+.prio.medium { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
+.avatar { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--dsw-alias-bg-layer-2); box-shadow: inset 0 0 0 .5px var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); font-size: 10px; flex: none; }
+.avatar.agent { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent); color: var(--dsw-alias-state-business-primary); }
+.avatar.avatar-lg { width: 26px; height: 26px; font-size: 11px; }
+
+/* ---------- 看板 ---------- */
+.issues-board { display: none; gap: 12px; padding: 4px var(--page-inset) 24px; align-items: flex-start; }
+.app[data-view="board"] .issues-board { display: flex; }
+.app[data-view="board"] .issues-list { display: none; }
+.board-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.board-col-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 2px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; }
+.board-col-head .count { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.board-card { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border-radius: var(--dsw-radius-md); border: .5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); cursor: pointer; }
+.board-card:hover { border-color: var(--dsw-alias-border-l3); }
+.board-card.is-selected { border-color: var(--dsw-alias-border-selected); box-shadow: 0 0 0 1px var(--dsw-alias-border-selected) inset; }
+.board-card .card-title { font-size: 13.5px; line-height: 1.45; }
+.board-card .card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.board-card .card-id { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+
+/* ---------- 其他主标签 ---------- */
+.list-wrap { padding: 0 calc(var(--page-inset) - 12px) 24px; }
+.project-key { color: var(--dsw-alias-label-tertiary); font-size: 12.5px; min-width: 52px; font-variant-numeric: tabular-nums; }
+.progress { width: 84px; height: 4px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
+.progress-fill { display: block; height: 100%; border-radius: 999px; background: var(--dsw-alias-state-business-primary); }
+.callout { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: var(--dsw-radius-sm); font-size: 12.5px; line-height: 1.5; background: var(--dsw-alias-state-warn-tertiary); color: var(--dsw-alias-state-warn-label); max-width: 720px; }
+.callout .ico { margin-top: 3px; }
+.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12.5px; cursor: pointer; }
+.chip:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.chip.is-active { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-weight: 500; }
+.role-chip, .tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }
+.tag.soft { border-radius: 999px; }
+.tag.kind.agent { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent); color: var(--dsw-alias-state-business-primary); }
+.member-name { display: inline-flex; align-items: baseline; gap: 8px; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- 文档（左树右内容） ---------- */
+.doc-tree { width: 264px; flex: none; border-right: .5px solid var(--dsw-alias-border-l1); padding: 10px 8px 24px; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
+.tree-search { width: auto; margin: 2px 4px 8px; height: 28px; }
+.tree-row { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); font-size: 13px; cursor: pointer; }
+.tree-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.tree-row.is-selected { background: var(--dsw-alias-interactive-bg-active); color: var(--dsw-alias-label-primary); font-weight: 500; }
+.tree-row .tree-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tree-row .chev-spacer { width: 10px; flex: none; }
+.tree-row .tree-chev { width: 10px; flex: none; color: var(--dsw-alias-label-tertiary); }
+.tree-row.depth-0 { padding-left: 8px; }
+.tree-row.depth-1 { padding-left: 22px; }
+.tree-row.depth-2 { padding-left: 40px; }
+.tree-row .src-tag { margin-left: auto; font-size: 10px; color: var(--dsw-alias-label-caption); flex: none; }
+.tree-section { display: flex; align-items: center; gap: 6px; padding: 10px 8px 4px; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; letter-spacing: .02em; }
+.doc-content { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 20px var(--page-inset) 40px; }
+.doc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.doc-kicker { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.doc-title { margin: 6px 0 8px; font-size: 24px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; }
+.doc-meta { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.doc-body { max-width: 640px; margin-top: 20px; color: var(--dsw-alias-label-primary); }
+.doc-body p { margin: 0 0 12px; line-height: 1.75; }
+.doc-body .lead { color: var(--dsw-alias-label-secondary); font-size: 15px; }
+.doc-body h3 { margin: 22px 0 8px; font-size: 15px; font-weight: 600; }
+.doc-body ul { margin: 0 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; line-height: 1.75; }
+.doc-body code { font-family: var(--ds-font-family-code, var(--dsh-font-family-code-default)); font-size: 12.5px; padding: 1px 5px; border-radius: 4px; background: var(--dsw-alias-bg-layer-2); }
+.doc-quote { margin: 16px 0 0; padding: 10px 14px; border-left: 2px solid var(--dsw-alias-state-business-primary); background: var(--dsw-alias-bg-layer-1); border-radius: 0 8px 8px 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 1.7; }
+
+/* ---------- 右栏详情 ---------- */
+.rightbar { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--dsw-alias-bg-base); border-left: .5px solid var(--dsw-alias-border-l1); }
+.detail-head { flex: none; padding: 12px 16px 10px; border-bottom: .5px solid var(--dsw-alias-border-l1); }
+.detail-head-top { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.detail-head-top .detail-id { font-variant-numeric: tabular-nums; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; }
+.icon-btn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.detail-title { margin: 8px 0 8px; font-size: 17px; font-weight: 600; line-height: 1.4; }
+.detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.status-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, var(--st) 12%, transparent); color: var(--st); }
+.status-chip .status-dot { background: currentColor; width: 6px; height: 6px; }
+.session-tabs { flex: none; display: flex; gap: 2px; padding: 6px 12px; border-bottom: .5px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); }
+.session-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12.5px; cursor: pointer; }
+.session-tabs button:hover { color: var(--dsw-alias-label-primary); }
+.session-tabs button.is-active { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-weight: 500; }
+.session-tabs .n { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 999px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-tertiary); font-size: 11px; }
+.session-tabs button.is-active .n { background: var(--dsw-alias-bg-layer-3); }
+.detail-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px 16px 16px; }
+.fields { display: flex; flex-direction: column; margin: 0; }
+.field { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 28px; padding: 1px 0; }
+.field dt { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.field dd { margin: 0; font-size: 13px; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.section { margin-top: 14px; }
+.section-title { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.section-count { font-size: 11px; font-weight: 400; color: var(--dsw-alias-label-tertiary); }
+.section p { margin: 0; font-size: 13px; line-height: 1.75; color: var(--dsw-alias-label-primary); }
+.deliverable-rows { display: flex; flex-direction: column; gap: 2px; }
+.deliverable-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; background: var(--dsw-alias-bg-layer-1); font-size: 12.5px; }
+.deliverable-row .doc-ico { color: var(--dsw-alias-label-tertiary); }
+.deliverable-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
+.deliverable-row .role-chip { margin-left: auto; flex: none; }
+.timeline { display: flex; flex-direction: column; gap: 2px; }
+.tl-item { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; font-size: 12.5px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
+.tl-time { margin-left: auto; flex: none; color: var(--dsw-alias-label-caption); font-size: 11.5px; white-space: nowrap; padding-left: 8px; }
+.tl-item b { font-weight: 500; color: var(--dsw-alias-label-primary); }
+.tl-item .avatar { width: 18px; height: 18px; font-size: 9px; margin-top: 1px; }
+
+/* 评论区：沿用官方消息气泡几何（UserMessageBubble / MessageItem 取值），左对齐 + 作者在上 */
+.comments { display: flex; flex-direction: column; gap: 14px; }
+.comment { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.comment-author { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-tertiary); font-size: 13px; }
+.comment-author .name { color: var(--dsw-alias-label-secondary); font-weight: 500; }
+.comment-author .kind { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-tertiary); font-size: 10px; }
+.comment-author .kind.agent { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent); color: var(--dsw-alias-state-business-primary); }
+.comment-author time { color: var(--dsw-alias-label-caption); font-size: 11.5px; }
+.bubble {
+  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%); background: var(--dsw-specific-bubble); border-radius: var(--dsw-radius-xl);
+  padding: 10px 16px; font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-primary); white-space: pre-wrap; word-break: break-word;
+}
+.comment-actions { display: flex; align-items: center; gap: 2px; }
+.reply-btn { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; cursor: pointer; }
+.reply-btn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); }
+.comment.is-reply { margin-left: 24px; }
+.composer { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 16px 14px; border-top: .5px solid var(--dsw-alias-border-l1); }
+.composer .input { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-tertiary); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer .send { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: none; border: 0; border-radius: 50%; background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); cursor: pointer; }
+
+/* ---------- 设计稿控件（仅原型；capture=1 时隐藏） ---------- */
+.design-bar {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 12px;
+  border-radius: 999px; background: var(--dsw-alias-bg-layer-3); border: .5px solid var(--dsw-alias-border-l3);
+  box-shadow: 0 6px 24px rgb(0 0 0 / .18); font-size: 12px; color: var(--dsw-alias-label-secondary); z-index: 10;
+}
+.design-bar .db-label { color: var(--dsw-alias-label-tertiary); letter-spacing: .04em; }
+.design-bar .db-hint { color: var(--dsw-alias-label-caption); }
+.design-bar .db-sep { width: .5px; height: 14px; background: var(--dsw-alias-border-l3); }
+.design-bar button { height: 22px; padding: 0 9px; border: 0; border-radius: 999px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12px; cursor: pointer; }
+.design-bar button.is-active { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-weight: 500; }
+.is-capture .design-bar { display: none; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.1"/><path d="m10.2 10.2 3.3 3.3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 16 16"><path d="m4 6.2 4 3.8 4-3.8"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 16 16"><path d="m6.2 4 3.8 4-3.8 4"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h10"/><circle cx="6" cy="4.5" r="1.4" fill="var(--dsw-alias-bg-base)"/><circle cx="10.5" cy="8" r="1.4" fill="var(--dsw-alias-bg-base)"/><circle cx="5" cy="11.5" r="1.4" fill="var(--dsw-alias-bg-base)"/></symbol>
+    <symbol id="i-apps" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.6" height="4.6" rx="1.1"/><rect x="8.9" y="2.5" width="4.6" height="4.6" rx="1.1"/><rect x="2.5" y="8.9" width="4.6" height="4.6" rx="1.1"/><path d="M11.2 9.2v4M9.2 11.2h4"/></symbol>
+    <symbol id="i-matter" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.8" height="4.8" rx="1.2"/><rect x="8.7" y="2.5" width="4.8" height="4.8" rx="1.2"/><rect x="2.5" y="8.7" width="4.8" height="4.8" rx="1.2"/><rect x="8.7" y="8.7" width="4.8" height="4.8" rx="1.2"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2.5 4.5h4l1.4 1.5h5.6v6.5h-11z"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5 8.5 7.5M6.5 13.5h-4v-4M2.5 13.5l5-5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></symbol>
+    <symbol id="i-send" viewBox="0 0 16 16"><path d="M8 12.5V3.5M4.2 7.2 8 3.4l3.8 3.8"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 16 16"><path d="M2.5 3.5h11l-4.2 5v4l-2.6-1.2v-2.8z"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 16 16"><path d="M4.5 3.5v9M2.6 5.4 4.5 3.5l1.9 1.9M11.5 12.5v-9M9.6 10.6l1.9 1.9 1.9-1.9"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 16 16"><path d="M6.5 4 3 7.2l3.5 3.2M3 7.2h6.2c2.2 0 3.8 1.4 3.8 3.6v1"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.8 2.5 12.8h11z"/><path d="M8 6.8v3.2M8 11.6v.2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13.2 8a5.2 5.2 0 1 1-1.52-3.68"/><path d="M13.2 2.8v3h-3"/></symbol>
+    <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6"/><circle cx="8" cy="5.1" r=".55" fill="currentColor" stroke="none"/></symbol>
+  </defs>
+</svg>
+
+<div class="app" id="app" data-tab="issues" data-view="list">
+  <!-- ============ 侧栏（dsh 官方壳） ============ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2.2c1.7 5.2 4.4 7.9 9.8 9.8-5.4 1.9-8.1 4.6-9.8 9.8-1.7-5.2-4.4-7.9-9.8-9.8 5.4-1.9 8.1-4.6 9.8-9.8Z"/></svg>
+      </span>
+      <span class="brand-name">DeepSeek Harness</span>
+    </div>
+    <button type="button" class="new-session">
+      <svg class="ico"><use href="#i-plus"/></svg>
+      <span>新建会话</span>
+      <kbd>⌘N</kbd>
+    </button>
+    <nav class="fn-zone" aria-label="功能">
+      <button type="button" class="nav-row"><svg class="ico"><use href="#i-apps"/></svg><span>Plugins</span></button>
+      <button type="button" class="nav-row is-active" aria-current="page"><svg class="ico"><use href="#i-matter"/></svg><span>Matter</span></button>
+    </nav>
+    <div class="sidebar-divider"></div>
+    <div class="sessions">
+      <div class="ws-head"><svg class="ico ico-xs"><use href="#i-chev-down"/></svg><span>Matter V3</span><span class="ws-count">3</span></div>
+      <div class="session-row is-current"><span class="session-title">设计客户端 UI 框架</span></div>
+      <div class="session-row"><span class="session-title">P3.5 主面板与标签条接入</span></div>
+      <div class="session-row"><span class="session-title">评审 P3 远程控制面</span></div>
+    </div>
+    <div class="sidebar-foot">
+      <button type="button" class="nav-row"><svg class="ico"><use href="#i-sliders"/></svg><span>设置</span></button>
+    </div>
+  </aside>
+
+  <!-- ============ 中栏：Matter 面板 ============ -->
+  <main class="main">
+    <header class="panel-header">
+      <div class="page-head">
+        <div class="page-heading">
+          <h1 class="panel-title">Matter</h1>
+          <p class="panel-intro">管理工作区里的项目、工单与文档<button type="button" class="info-btn" aria-label="关于 Matter"><svg class="ico ico-sm"><use href="#i-info"/></svg></button></p>
+        </div>
+        <div class="head-actions">
+          <button type="button" class="btn-md btn-outline"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+          <div class="split">
+            <button type="button" class="split-main"><svg class="ico"><use href="#i-plus"/></svg>新建工单</button>
+            <button type="button" class="split-chev" aria-label="更多新建"><svg class="ico ico-sm"><use href="#i-chev-down"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="page-tabs">
+        <div class="main-tabs" role="tablist" aria-label="Matter 导航">
+          <button type="button" role="tab" data-tab-btn="projects" aria-selected="false">项目</button>
+          <button type="button" role="tab" data-tab-btn="issues" aria-selected="true">工单</button>
+          <button type="button" role="tab" data-tab-btn="docs" aria-selected="false">文档</button>
+          <button type="button" role="tab" data-tab-btn="deliverables" aria-selected="false">交付物</button>
+          <button type="button" role="tab" data-tab-btn="members" aria-selected="false">成员</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="panel-body">
+      <!-- ---------- 项目 ---------- -->
+      <section class="tab-panel" data-panel="projects">
+        <div class="toolbar">
+          <div class="search"><svg class="ico ico-sm"><use href="#i-search"/></svg><span>搜索项目</span></div>
+          <span class="spacer"></span>
+        </div>
+        <div class="list-wrap">
+          <ul class="rows">
+            <li class="row"><span class="status-dot in-progress"></span><span class="project-key">PRJ-1</span><span class="issue-title">Matter V3</span><span class="row-trailing"><span class="progress"><span class="progress-fill" style="width:62%"></span></span><span class="muted-sm">62%</span><span class="avatar">我</span></span></li>
+            <li class="row"><span class="status-dot in-progress"></span><span class="project-key">PRJ-2</span><span class="issue-title">LLM 域迁移</span><span class="row-trailing"><span class="progress"><span class="progress-fill" style="width:78%"></span></span><span class="muted-sm">78%</span><span class="avatar">林</span></span></li>
+            <li class="row"><span class="status-dot done"></span><span class="project-key">PRJ-3</span><span class="issue-title">客户端壳</span><span class="row-trailing"><span class="progress"><span class="progress-fill" style="width:100%"></span></span><span class="muted-sm">100%</span><span class="avatar">我</span></span></li>
+            <li class="row"><span class="status-dot todo"></span><span class="project-key">PRJ-4</span><span class="issue-title">数据层加固</span><span class="row-trailing"><span class="progress"><span class="progress-fill" style="width:12%"></span></span><span class="muted-sm">12%</span><span class="avatar agent">A</span></span></li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ---------- 工单 ---------- -->
+      <section class="tab-panel is-active" data-panel="issues">
+        <div class="toolbar">
+          <div class="seg" role="tablist" aria-label="工单视图">
+            <button type="button" data-view-btn="list" class="is-active">列表</button>
+            <button type="button" data-view-btn="board">看板</button>
+          </div>
+          <span class="spacer"></span>
+          <div class="search"><svg class="ico ico-sm"><use href="#i-search"/></svg><span>搜索工单</span></div>
+          <button type="button" class="btn-ghost"><svg class="ico ico-sm"><use href="#i-filter"/></svg>筛选</button>
+          <button type="button" class="btn-ghost"><svg class="ico ico-sm"><use href="#i-sort"/></svg>排序</button>
+        </div>
+
+        <div class="issues-list">
+          <section class="group">
+            <button type="button" class="group-head"><span class="caret"><svg class="ico ico-xs"><use href="#i-chev-down"/></svg></span><span class="status-dot todo"></span><span>待办</span><span class="group-count">3</span></button>
+            <ul class="rows">
+              <li class="row"><button type="button" class="row-hit"><span class="status-dot todo"></span><span class="issue-id">ISS-21</span><span class="issue-title">P3.5 主面板与标签条接入</span></button><span class="row-trailing"><span class="prio high">高</span><span class="avatar">我</span></span></li>
+              <li class="row"><button type="button" class="row-hit"><span class="status-dot todo"></span><span class="issue-id">ISS-22</span><span class="issue-title">会话标签条接 session_link</span></button><span class="row-trailing"><span class="prio medium">中</span><span class="avatar agent">A</span></span></li>
+              <li class="row"><button type="button" class="row-hit"><span class="status-dot todo"></span><span class="issue-id">ISS-23</span><span class="issue-title">评论区复用官方消息几何</span></button><span class="row-trailing"><span class="prio medium">中</span><span class="avatar">我</span></span></li>
+            </ul>
+          </section>
+          <section class="group">
+            <button type="button" class="group-head"><span class="caret"><svg class="ico ico-xs"><use href="#i-chev-down"/></svg></span><span class="status-dot in-progress"></span><span>进行中</span><span class="group-count">2</span></button>
+            <ul class="rows">
+              <li class="row is-selected"><button type="button" class="row-hit"><span class="status-dot in-progress"></span><span class="issue-id">ISS-18</span><span class="issue-title">工单看板按状态分栏</span></button><span class="row-trailing"><span class="prio high">高</span><span class="avatar">我</span><span class="avatar agent">A</span></span></li>
+              <li class="row"><button type="button" class="row-hit"><span class="status-dot in-progress"></span><span class="issue-id">ISS-19</span><span class="issue-title">文档树移动与重命名</span></button><span class="row-trailing"><span class="prio medium">中</span><span class="avatar">我</span></span></li>
+            </ul>
+          </section>
+          <section class="group">
+            <button type="button" class="group-head"><span class="caret"><svg class="ico ico-xs"><use href="#i-chev-down"/></svg></span><span class="status-dot done"></span><span>已完成</span><span class="group-count">4</span></button>
+            <ul class="rows">
+              <li class="row"><button type="button" class="row-hit"><span class="status-dot done"></span><span class="issue-id">ISS-11</span><span class="issue-title">客户端数据层缓存与失效</span></button><span class="row-trailing"><span class="prio high">高</span><span class="avatar">我</span></span></li>
+              <li class="row"><button type="button" class="row-hit"><span class="status-dot done"></span><span class="issue-id">ISS-9</span><span class="issue-title">列表与详情模板落地</span></button><span class="row-trailing"><span class="prio high">高</span><span class="avatar">我</span></span></li>
+              <li class="row"><button type="button" class="row-hit"><span class="status-dot done"></span><span class="issue-id">ISS-6</span><span class="issue-title">客户端 bundle 构建</span></button><span class="row-trailing"><span class="prio medium">中</span><span class="avatar">我</span></span></li>
+              <li class="row"><button type="button" class="row-hit"><span class="status-dot done"></span><span class="issue-id">ISS-4</span><span class="issue-title">Host 入口与 profile 装配</span></button><span class="row-trailing"><span class="prio high">高</span><span class="avatar">我</span></span></li>
+            </ul>
+          </section>
+        </div>
+
+        <div class="issues-board">
+          <section class="board-col">
+            <div class="board-col-head"><span class="status-dot todo"></span><span>待办</span><span class="count">3</span></div>
+            <div class="board-card"><div class="card-title">P3.5 主面板与标签条接入</div><div class="card-meta"><span class="card-id"><span class="status-dot todo" style="width:6px;height:6px"></span>ISS-21</span><span class="row-trailing"><span class="prio high">高</span><span class="avatar">我</span></span></div></div>
+            <div class="board-card"><div class="card-title">会话标签条接 session_link</div><div class="card-meta"><span class="card-id"><span class="status-dot todo" style="width:6px;height:6px"></span>ISS-22</span><span class="row-trailing"><span class="prio medium">中</span><span class="avatar agent">A</span></span></div></div>
+            <div class="board-card"><div class="card-title">评论区复用官方消息几何</div><div class="card-meta"><span class="card-id"><span class="status-dot todo" style="width:6px;height:6px"></span>ISS-23</span><span class="row-trailing"><span class="prio medium">中</span><span class="avatar">我</span></span></div></div>
+          </section>
+          <section class="board-col">
+            <div class="board-col-head"><span class="status-dot in-progress"></span><span>进行中</span><span class="count">2</span></div>
+            <div class="board-card is-selected"><div class="card-title">工单看板按状态分栏</div><div class="card-meta"><span class="card-id"><span class="status-dot in-progress" style="width:6px;height:6px"></span>ISS-18</span><span class="row-trailing"><span class="prio high">高</span><span class="avatar">我</span><span class="avatar agent">A</span></span></div></div>
+            <div class="board-card"><div class="card-title">文档树移动与重命名</div><div class="card-meta"><span class="card-id"><span class="status-dot in-progress" style="width:6px;height:6px"></span>ISS-19</span><span class="row-trailing"><span class="prio medium">中</span><span class="avatar">我</span></span></div></div>
+          </section>
+          <section class="board-col">
+            <div class="board-col-head"><span class="status-dot done"></span><span>已完成</span><span class="count">4</span></div>
+            <div class="board-card"><div class="card-title">客户端数据层缓存与失效</div><div class="card-meta"><span class="card-id"><span class="status-dot done" style="width:6px;height:6px"></span>ISS-11</span><span class="row-trailing"><span class="prio high">高</span><span class="avatar">我</span></span></div></div>
+            <div class="board-card"><div class="card-title">列表与详情模板落地</div><div class="card-meta"><span class="card-id"><span class="status-dot done" style="width:6px;height:6px"></span>ISS-9</span><span class="row-trailing"><span class="prio high">高</span><span class="avatar">我</span></span></div></div>
+            <div class="board-card"><div class="card-title">客户端 bundle 构建</div><div class="card-meta"><span class="card-id"><span class="status-dot done" style="width:6px;height:6px"></span>ISS-6</span><span class="row-trailing"><span class="prio medium">中</span><span class="avatar">我</span></span></div></div>
+            <div class="board-card"><div class="card-title">Host 入口与 profile 装配</div><div class="card-meta"><span class="card-id"><span class="status-dot done" style="width:6px;height:6px"></span>ISS-4</span><span class="row-trailing"><span class="prio high">高</span><span class="avatar">我</span></span></div></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ---------- 文档 ---------- -->
+      <section class="tab-panel" data-panel="docs">
+        <div class="doc-tree">
+          <div class="search tree-search"><svg class="ico ico-sm"><use href="#i-search"/></svg><span>搜索文档</span></div>
+          <div class="tree-section">托管文档</div>
+          <div class="tree-row depth-0"><span class="tree-chev"><svg class="ico ico-xs"><use href="#i-chev-down"/></svg></span><svg class="ico ico-sm"><use href="#i-folder"/></svg><span class="tree-label">产品文档</span></div>
+          <div class="tree-row depth-1"><span class="tree-chev"><svg class="ico ico-xs"><use href="#i-chev-down"/></svg></span><svg class="ico ico-sm"><use href="#i-folder"/></svg><span class="tree-label">规格</span></div>
+          <div class="tree-row depth-2 is-selected"><span class="chev-spacer"></span><svg class="ico ico-sm"><use href="#i-doc"/></svg><span class="tree-label">前端总体规划</span></div>
+          <div class="tree-row depth-2"><span class="chev-spacer"></span><svg class="ico ico-sm"><use href="#i-doc"/></svg><span class="tree-label">前端壳接入</span></div>
+          <div class="tree-row depth-1"><span class="tree-chev"><svg class="ico ico-xs"><use href="#i-chev-right"/></svg></span><svg class="ico ico-sm"><use href="#i-folder"/></svg><span class="tree-label">决策</span></div>
+          <div class="tree-row depth-1"><span class="tree-chev"><svg class="ico ico-xs"><use href="#i-chev-right"/></svg></span><svg class="ico ico-sm"><use href="#i-folder"/></svg><span class="tree-label">报告</span></div>
+          <div class="tree-section">仓库文档</div>
+          <div class="tree-row depth-0"><span class="chev-spacer"></span><svg class="ico ico-sm"><use href="#i-folder"/></svg><span class="tree-label">docs</span></div>
+          <div class="tree-row depth-1"><span class="chev-spacer"></span><svg class="ico ico-sm"><use href="#i-doc"/></svg><span class="tree-label">architecture.md</span><span class="src-tag">repo</span></div>
+          <div class="tree-row depth-1"><span class="chev-spacer"></span><svg class="ico ico-sm"><use href="#i-doc"/></svg><span class="tree-label">pm.md</span><span class="src-tag">repo</span></div>
+        </div>
+        <article class="doc-content">
+          <div class="doc-head">
+            <div>
+              <div class="doc-kicker">产品文档 / 规格</div>
+              <h2 class="doc-title">前端总体规划</h2>
+              <div class="doc-meta"><span class="tag soft">托管</span><span>rev 7</span><span>· 更新于今天 17:20</span></div>
+            </div>
+            <button type="button" class="btn-ghost"><svg class="ico ico-sm"><use href="#i-expand"/></svg>编辑</button>
+          </div>
+          <div class="doc-body">
+            <p class="lead">借用 dsh 桌面端壳，一个侧栏入口，导航在面板头部。</p>
+            <h3>D2 · 布局</h3>
+            <p>一个侧栏入口，导航全在面板头部。主标签切业务域，视图条切同一域内的看法。</p>
+            <ul>
+              <li>侧栏：<code>sidebar.panellist</code> × 1，与 Plugins 同一功能区</li>
+              <li>主标签：项目 · 工单 · 文档 · 交付物 · 成员</li>
+              <li>视图条：工单的 列表 / 看板</li>
+            </ul>
+            <h3>D5 · 设置面</h3>
+            <p>标量偏好走 <code>configForms</code>，成员与令牌走 <code>settings.section</code>。</p>
+            <div class="doc-quote">导航跟着数据域走：记录类型的切换留在同一个面板里，用户才不会把它和工作区的切换混在一起。</div>
+          </div>
+        </article>
+      </section>
+
+      <!-- ---------- 交付物 ---------- -->
+      <section class="tab-panel" data-panel="deliverables">
+        <div class="toolbar">
+          <div class="callout"><svg class="ico ico-sm"><use href="#i-warn"/></svg><span>关单缺口：2 张工单缺少交付物链接，也没有填写无交付物理由。</span></div>
+        </div>
+        <div class="toolbar toolbar-tight">
+          <button type="button" class="chip is-active">全部</button>
+          <button type="button" class="chip">spec</button>
+          <button type="button" class="chip">plan</button>
+          <button type="button" class="chip">deliverable</button>
+          <button type="button" class="chip">review</button>
+        </div>
+        <div class="list-wrap">
+          <ul class="rows">
+            <li class="row"><svg class="ico"><use href="#i-doc"/></svg><span class="issue-title">前端总体规划</span><span class="role-chip">spec</span><span class="row-trailing"><span class="issue-id">ISS-21</span></span></li>
+            <li class="row"><svg class="ico"><use href="#i-doc"/></svg><span class="issue-title">客户端 UI 框架</span><span class="role-chip">decision</span><span class="row-trailing"><span class="issue-id">ISS-18</span></span></li>
+            <li class="row"><svg class="ico"><use href="#i-doc"/></svg><span class="issue-title">看板规格</span><span class="role-chip">deliverable</span><span class="row-trailing"><span class="issue-id">ISS-18</span></span></li>
+            <li class="row"><svg class="ico"><use href="#i-doc"/></svg><span class="issue-title">列表模板规格</span><span class="role-chip">spec</span><span class="row-trailing"><span class="issue-id">ISS-9</span></span></li>
+            <li class="row"><svg class="ico"><use href="#i-doc"/></svg><span class="issue-title">升级指南</span><span class="role-chip">upgrade-guide</span><span class="row-trailing"><span class="issue-id">ISS-11</span></span></li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ---------- 成员 ---------- -->
+      <section class="tab-panel" data-panel="members">
+        <div class="toolbar">
+          <div class="search"><svg class="ico ico-sm"><use href="#i-search"/></svg><span>搜索成员</span></div>
+          <span class="spacer"></span>
+          <button type="button" class="btn-primary"><svg class="ico ico-sm"><use href="#i-plus"/></svg>邀请成员</button>
+        </div>
+        <div class="list-wrap">
+          <ul class="rows">
+            <li class="row"><span class="avatar avatar-lg">我</span><span class="member-name">我 <span class="muted-sm">lin@matter.dev</span></span><span class="spacer"></span><span class="row-trailing"><span class="tag">Owner</span><span class="tag kind">Human</span></span></li>
+            <li class="row"><span class="avatar avatar-lg">林</span><span class="member-name">林 <span class="muted-sm">lin.lin@matter.dev</span></span><span class="spacer"></span><span class="row-trailing"><span class="tag">Admin</span><span class="tag kind">Human</span></span></li>
+            <li class="row"><span class="avatar avatar-lg agent">A</span><span class="member-name">小帮手 <span class="muted-sm">agent://helper</span></span><span class="spacer"></span><span class="row-trailing"><span class="tag">Member</span><span class="tag kind agent">Agent</span></span></li>
+            <li class="row"><span class="avatar avatar-lg agent">评</span><span class="member-name">评审 bot <span class="muted-sm">agent://reviewer</span></span><span class="spacer"></span><span class="row-trailing"><span class="tag">Viewer</span><span class="tag kind agent">Agent</span></span></li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ============ 右栏：工单详情 ============ -->
+  <aside class="rightbar" aria-label="工单详情">
+    <header class="detail-head">
+      <div class="detail-head-top">
+        <span class="detail-id">ISS-18</span>
+        <span>·</span>
+        <span>Matter V3</span>
+        <span class="spacer"></span>
+        <button type="button" class="icon-btn" aria-label="全屏"><svg class="ico ico-sm"><use href="#i-expand"/></svg></button>
+        <button type="button" class="icon-btn" aria-label="更多"><svg class="ico ico-sm"><use href="#i-more"/></svg></button>
+        <button type="button" class="icon-btn" aria-label="关闭"><svg class="ico ico-sm"><use href="#i-close"/></svg></button>
+      </div>
+      <h2 class="detail-title">工单看板按状态分栏</h2>
+      <div class="detail-meta">
+        <span class="status-chip" style="--st: var(--dsw-alias-state-business-primary)"><span class="status-dot"></span>进行中</span>
+        <span>优先级 高</span>
+        <span>· 负责人 我、小帮手</span>
+      </div>
+    </header>
+
+    <div class="session-tabs" role="tablist" aria-label="按会话查看">
+      <button type="button" class="is-active" role="tab" aria-selected="true">本会话</button>
+      <button type="button" role="tab">历史会话 <span class="n">2</span></button>
+      <button type="button" role="tab">相关 <span class="n">1</span></button>
+    </div>
+
+    <div class="detail-scroll">
+      <dl class="fields">
+        <div class="field"><dt>状态</dt><dd>进行中</dd></div>
+        <div class="field"><dt>优先级</dt><dd>高</dd></div>
+        <div class="field"><dt>负责人</dt><dd><span class="avatar">我</span><span class="avatar agent">A</span></dd></div>
+        <div class="field"><dt>截止</dt><dd>12 月 18 日</dd></div>
+        <div class="field"><dt>项目</dt><dd>Matter V3</dd></div>
+      </dl>
+
+      <section class="section">
+        <h3 class="section-title">描述</h3>
+        <p>看板把工单按状态分栏展示：列头是状态名与计数，卡片复用列表行的 leading / title / trailing 插槽，不另造卡片几何。窄屏收成单列纵向堆叠。</p>
+      </section>
+
+      <section class="section">
+        <h3 class="section-title">交付物</h3>
+        <div class="deliverable-rows">
+          <div class="deliverable-row"><svg class="ico ico-sm doc-ico"><use href="#i-doc"/></svg><span class="name">看板规格</span><span class="role-chip">deliverable</span></div>
+          <div class="deliverable-row"><svg class="ico ico-sm doc-ico"><use href="#i-doc"/></svg><span class="name">客户端 UI 框架</span><span class="role-chip">decision</span></div>
+        </div>
+      </section>
+
+      <section class="section">
+        <h3 class="section-title">活动</h3>
+        <div class="timeline">
+          <div class="tl-item"><span class="avatar agent">A</span><span><b>小帮手</b> 将状态 待办 → 进行中</span><span class="tl-time">11:05</span></div>
+          <div class="tl-item"><span class="avatar">我</span><span><b>我</b> 指派给小帮手</span><span class="tl-time">09:58</span></div>
+        </div>
+      </section>
+
+      <section class="section">
+        <h3 class="section-title">评论 <span class="section-count">3</span></h3>
+        <div class="comments">
+          <article class="comment">
+            <div class="comment-author"><span class="name">我</span><span class="kind">Human</span><time>10:42</time></div>
+            <div class="bubble">先做列表与看板的切换，视图条放在工具位左侧。</div>
+            <div class="comment-actions"><button type="button" class="reply-btn"><svg class="ico ico-xs"><use href="#i-reply"/></svg>回复</button></div>
+          </article>
+          <article class="comment">
+            <div class="comment-author"><span class="name">小帮手</span><span class="kind agent">Agent</span><time>11:05</time></div>
+            <div class="bubble">卡片复用列表行的 leading / title / trailing 插槽，不另造几何。</div>
+            <div class="comment-actions"><button type="button" class="reply-btn"><svg class="ico ico-xs"><use href="#i-reply"/></svg>回复</button></div>
+          </article>
+          <article class="comment is-reply">
+            <div class="comment-author"><span class="name">我</span><span class="kind">Human</span><time>11:12</time></div>
+            <div class="bubble">好，窄屏按 767px 收成单列。</div>
+          </article>
+        </div>
+      </section>
+    </div>
+
+    <footer class="composer">
+      <div class="input">写评论，@ 提及成员…</div>
+      <button type="button" class="send" aria-label="发送"><svg class="ico"><use href="#i-send"/></svg></button>
+    </footer>
+  </aside>
+</div>
+
+<!-- 设计稿控件，不属于产品界面 -->
+<div class="design-bar" role="region" aria-label="设计稿控件">
+  <span class="db-label">设计稿</span>
+  <span class="db-hint">可点主标签 / 列表看板</span>
+  <span class="db-sep"></span>
+  <span>主题</span>
+  <button type="button" data-theme-btn="light" class="is-active">浅色</button>
+  <button type="button" data-theme-btn="dark">深色</button>
+</div>
+
+<script>
+(() => {
+  const app = document.getElementById('app')
+  const params = new URLSearchParams(location.search)
+  const tabNames = { projects: '项目', issues: '工单', docs: '文档', deliverables: '交付物', members: '成员' }
+  const tabs = Object.keys(tabNames)
+  const initialTab = tabs.includes(params.get('tab')) ? params.get('tab') : 'issues'
+  const initialView = params.get('view') === 'board' ? 'board' : 'list'
+  const initialTheme = params.get('theme') === 'dark' ? 'dark' : 'light'
+  if (params.get('capture') === '1') document.documentElement.classList.add('is-capture')
+
+  function setTheme(t) {
+    if (t === 'dark') document.body.setAttribute('data-ds-dark-theme', '')
+    else document.body.removeAttribute('data-ds-dark-theme')
+    document.querySelectorAll('[data-theme-btn]').forEach(b => b.classList.toggle('is-active', b.dataset.themeBtn === t))
+  }
+  function setTab(t) {
+    app.dataset.tab = t
+    document.querySelectorAll('[data-tab-btn]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tabBtn === t)))
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('is-active', p.dataset.panel === t))
+    document.title = 'Matter · ' + tabNames[t] + ' · UI 设计稿'
+  }
+  function setView(v) {
+    app.dataset.view = v
+    document.querySelectorAll('[data-view-btn]').forEach(b => b.classList.toggle('is-active', b.dataset.viewBtn === v))
+  }
+  document.querySelectorAll('[data-tab-btn]').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tabBtn)))
+  document.querySelectorAll('[data-view-btn]').forEach(b => b.addEventListener('click', () => setView(b.dataset.viewBtn)))
+  document.querySelectorAll('[data-theme-btn]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.themeBtn)))
+  setTheme(initialTheme)
+  setTab(initialTab)
+  setView(initialView)
+})()
+</script>
+</body>
+</html>

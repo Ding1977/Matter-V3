@@ -1,18 +1,21 @@
 /**
- * Client entry for the Matter panels.
+ * Client entry for the Matter right-sidebar tabs.
  *
- * 装配点住 `apply.ts`：一个 `apply` 注册一个或多个右侧面板 tab，跨域装配只允许
- * 发生在顶层装配文件里，本文件只做转出。
+ * The assembly point is `apply/index.ts`: it registers the workspace page tab
+ * and the issue detail tab on the shell's right sidebar. Everything else is a
+ * layer re-export: contract types, pure domain rules, read sources, views and
+ * the templates they share.
  *
  * @module @matter/ui-matter/client
  */
 
-export * from "./apply.ts"
+export * from "./apply/index.ts"
+export * from "./contract/index.ts"
+export * from "./domain/index.ts"
 export * from "./locale.ts"
-export * from "./cells.tsx"
-export * from "./detail.tsx"
-export * from "./issue-icons.tsx"
-export * from "./issue-samples.ts"
-export * from "./panel.tsx"
+export * from "./sample.ts"
+export * from "./source.ts"
+export * from "./views/IssueDetailView.tsx"
+export * from "./views/MatterPage.tsx"
+export * from "./views/WorkspaceView.tsx"
 export * from "./templates/index.ts"
-export * from "./toolbar.tsx"

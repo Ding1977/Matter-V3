@@ -1,0 +1,53 @@
+/*
+ * Issue detail tab body: header/fields/body/aside rendered through the detail
+ * template, wrapped in a scroll area sized to the right-sidebar pane.
+ */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  font-size: var(--dsh-content-font-size, 14px);
+}
+
+.scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px 16px 24px; }
+
+.state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 48px 16px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 13px;
+}
+.retry {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 12px;
+  border: 0; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.retry:hover { background: var(--dsw-alias-interactive-bg-hover); }
+
+.sectionTitle { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.heading2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; line-height: 1.45; }
+.heading3 { margin: 0 0 6px; font-size: 14px; font-weight: 500; line-height: 1.45; }
+.paragraph { margin: 0 0 10px; font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
+.list {
+  margin: 0 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 4px;
+  font-size: 13px; line-height: 1.7;
+}
+.code {
+  margin: 0 0 12px; padding: 10px 12px; border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1); overflow-x: auto;
+  font-family: var(--ds-font-family-code, monospace); font-size: 12px; line-height: 1.6;
+}
+.muted { margin: 0; font-size: 13px; color: var(--dsw-alias-label-tertiary); }
+
+.links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.linkRow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.linkId { color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }
+.roleChip {
+  margin-left: auto; display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
+  border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);
+  font-size: 11px; white-space: nowrap;
+}

@@ -105,12 +105,17 @@ function cssModules(packageDir, stylesheets) {
   }
 }
 
+/** Packages the browser module loader provides to every client bundle. */
+export const DEFAULT_CLIENT_EXTERNALS = ["react", "react-dom", "react-dom/client", "@deepseek-ai/*"]
+
 /**
  * Build one client bundle.
  * @param packageDir - absolute package directory.
+ * @param options - optional build overrides.
+ * @param options.external - module specifiers left to the loader (defaults to {@link DEFAULT_CLIENT_EXTERNALS}).
  * @returns the written bundle path.
  */
-export async function buildClientBundle(packageDir) {
+export async function buildClientBundle(packageDir, options = {}) {
   // esbuild resolves imports to their real path, which differs from `tmpdir()` on macOS
   // (`/var` vs `/private/var`); normalising here keeps the stylesheet key package-relative.
   const root = realpathSync(packageDir)
@@ -123,7 +128,7 @@ export async function buildClientBundle(packageDir) {
     format: "cjs",
     platform: "browser",
     target: "es2022",
-    external: ["react", "react-dom", "react-dom/client", "@deepseek-ai/*"],
+    external: options.external ?? DEFAULT_CLIENT_EXTERNALS,
     loader: { ".css": "empty" },
     plugins: [cssModules(root, stylesheets)],
     logLevel: "silent",

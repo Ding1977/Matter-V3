@@ -1,5 +1,7 @@
 /**
- * 模板公开出口：列表与详情两套模板及其规格。
+ * 模板公开出口：列表模板、详情模板，以及详情页使用的字段型模板。
+ *
+ * 业务变体只填插槽，不复制模板样式。
  *
  * @module @matter/ui-matter/client/templates
  */
@@ -28,3 +30,11 @@ export {
   type DetailState,
   type DetailTemplateProps,
 } from "./detail/detail-template.tsx"
+
+export {
+  IssueDetailTemplate,
+  type IssueDetailTemplateProps,
+  type TemplateDetailState,
+  type TemplateField,
+  type TemplateSection,
+} from "./detail-template.tsx"

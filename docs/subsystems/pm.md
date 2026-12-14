@@ -35,9 +35,9 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 ## 客户端插件
 
-`@matter/ui-matter` 是 dsh 客户端插件：包的 `dsh.client` 声明入口与注入面，`cordis.patch.yml` 把它插进 profile。`apply` 注册一个右栏 tab 类型（`matter.issue`）与一个 pane 体，两条注册各包一层 `ctx.effect`；pane key 等于 tab id，`slots.register` 第二参是组件本身。文案走 `matter.panel` 字典。
+`@matter/ui-matter` 是 dsh 客户端插件：包的 `dsh.client` 声明入口与注入面，`cordis.patch.yml` 把它插进 profile。`apply` 只注册一个右栏页面类型（`id` `matter-ui-matter`、`kind` `matter`）与一个 pane 体，各包一层 `ctx.effect`；pane key 等于 tab id，`slots.register` 第二参是组件本身，入口是引导页的 `guide` 条目。页面在系统右栏，页内是工作区（列表/看板 + 其余分段空状态）与工单详情两个状态；不注册 `main` / `sidebar.panellist`。文案走 `matter.panel` 字典；数据经 `MatterIssueSource` 端口（有网关走 `matterIssues.list/get`，否则样例源）。布局按容器宽度自适应，最小验收 390px。
 
-列表几何归 `templates/list-template.tsx`：页头、行高（normal 44 / compact 32）、分组头、三态位置与 `data-ui-template` 锚点；变体只填 `leading` / `title` / `trailing` / `action` 插槽。行内顺序照 Linear：优先级信号条 → 编号 → 状态饼图 → 标题，行尾是标签胶囊、负责人头像、相对时间；这些展示件在 `cells.tsx` 与 `issue-icons.tsx`，列表与详情共用。样式是 CSS Module，构建时由仓根 `scripts/build-client-bundle.mjs` 作用域化（每个样式表一个六字符前缀，如 `OnJcLZ_root`），产物形状对齐官方客户端包：`window.__ModuleLoader__.load({ id, factory, meta: () => ({ stylesheets }) })`，dsh 的 renderer 读 `meta().stylesheets[path].text()` 注入 `<style>`。
+列表几何归 `templates/list-template.tsx`：页头、行高（normal 44 / compact 32）、分组头、三态位置与 `data-ui-template` 锚点；变体只填 `leading` / `title` / `trailing` / `action` 插槽。当前右栏页的列表变体以状态点、编号与标题、优先级胶囊填充行插槽；P3.5c 的 `cells.tsx` 与 `issue-icons.tsx` 仍保留为独立导出。样式是 CSS Module，构建时由仓根 `scripts/build-client-bundle.mjs` 作用域化（每个样式表一个六字符前缀，如 `OnJcLZ_root`），产物形状对齐官方客户端包：`window.__ModuleLoader__.load({ id, factory, meta: () => ({ stylesheets }) })`，dsh 的 renderer 读 `meta().stylesheets[path].text()` 注入 `<style>`。
 
 `tsc -b` 只出声明与 `lib/client/*.js`；浏览器 bundle 是 `node scripts/build-client.mjs` 的产物，不进 `tsc` 的视线。
 
@@ -47,4 +47,4 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 - 列表读面未分页，过滤与计数随客户端数据层补齐。
 - `comment`、`external_link` 与仓库文档索引只在 schema 预留，业务分别在实时协作与外部集成阶段落地。
 - 仓库文档的 Git 扫描、搬家识别与在线建议修改归后续插件。
-- 客户端面板渲染固定样例，端口与详情模板在后续切片接入。
+- 当前右栏页有网关时走 `matterIssues.list/get`，否则使用样例源；远程路径尚未在真实 host profile 里验证，列表尚无筛选与排序，看板不支持拖动。

@@ -2,7 +2,7 @@
 
 ## Summary
 
-Matter 的 dsh 客户端插件：把工单面板注册成官方右栏 (`sidebar.right.pane.tab`) 的一个 tab 类型。列表几何由 `templates/list-template.tsx` 持有，业务变体只填插槽；样式用 CSS Module，构建时由 `scripts/build-client-bundle.mjs` 作用域化并交给 dsh 的 `meta().stylesheets` 注入。
+Matter 的 dsh 客户端插件：把整个 Matter 工作区注册成官方右栏的一个页面 `matter`。页内是工单列表/看板与工单详情两个状态；列表几何由列表模板持有，详情由详情模板持有，数据经 `MatterIssueSource` 端口读取。
 
 ## Use this package
 
@@ -14,31 +14,36 @@ Matter 的 dsh 客户端插件：把工单面板注册成官方右栏 (`sidebar.
       name: "@matter/ui-matter"
 ```
 
-`apply` 注册 tab 类型与面板体，两条注册各包一层 `ctx.effect`。文案走 `matter.panel` 字典，不写裸字面量。
+`apply` 注册一个右栏 page 类型（`id` `matter-ui-matter`、`kind` `matter`）与它的 pane 体，两条注册各包一层 `ctx.effect`；引导页用 `guide` 里的 `Matter` 条目进入。文案走 `matter.panel` 字典。
 
 ```ts
-import { apply, inject, ListTemplate } from "@matter/ui-matter/client"
+import { apply, inject, ListTemplate, DetailTemplate } from "@matter/ui-matter/client"
 ```
 
 ## Understand the implementation
 
-三处事实分开住：
+- `contract/` 声明 `MatterIssueSource` 与区块、视图类型。
+- `domain/` 是纯函数：按共享词表的状态顺序分组、优先级色调、把 Markdown 投影拆成简单块。
+- `apply/` 是装配点：挂载生成的 `matterIssues` Remote 贡献；有网关用远程源，无网关用内置样例源。
+- `views/MatterPage.tsx` 是页面本体：工作区（`WorkspaceView`）与详情（`IssueDetailView`）是同一页面的两个状态；打开详情时工作区保留挂载，返回列表不丢当前段、视图与滚动位置。
+- `views/WorkspaceView.tsx`：页头（标题 20 / 副标题 13 / 刷新与新建按钮）、五个分组标签（只有工单有内容，其余是空状态）、列表/看板、加载/空/错三态。
+- `views/IssueDetailView.tsx`：字段区、描述投影、关联文档。
+- `templates/`：列表模板与详情模板各拥有一套几何，变体只填插槽。断点按容器宽度（`container-type: inline-size`）：页面 480 / 360px、列表折行 380px、详情单栏 900px。
+- P3.5c 的 `panel.tsx`、`cells.tsx`、`detail.tsx`、`toolbar.tsx` 与 `templates/detail/` 仍保留在包内并有单测，当前挂载的右栏页不加载它们。
 
-1. `templates/list-template.tsx` + `.module.css` 拥有页面头、行高、分组头、三态位置；颜色与字号只消费 `--dsw-*` alias token。
-2. `panel.tsx` 是业务变体，只填 `leading` / `title` / `trailing` 插槽，不复制模板样式。
-3. `apply.ts` 是唯一装配点：注册 tab 类型（`guide` 供「+」菜单）与 pane 体（key 等于 tab id）。
+单页设计的原因：全局面板激活时官方右栏隐藏且 `sidebarRight.openTab` 抛 `no session surface is mounted`，因此 Matter 不注册主面板；右栏只在主栏是会话（`activePanelId === null`）时可见。数据层只有一条端口 `MatterIssueSource`；页面不直接 fetch。
 
-构建不是 `tsc` 的职责：`tsc -b` 只出声明与 `lib/client/*.js`，浏览器 bundle 由 `scripts/build-client-bundle.mjs` 生产，产物形状对齐官方 `@deepseek-ai/dsh-client-*` 包。
+构建不是 `tsc` 的职责：`tsc -b` 只出声明与 `lib/client/*.js`，浏览器 bundle 由 `scripts/build-client.mjs` 生产，产物形状对齐官方 `@deepseek-ai/dsh-client-*` 包。
 
 ## Model Experience
 
 #### What the model sees
 
-面板标题、分组名与计数来自 `matter.panel` 字典；行内字段（编号、标题、优先级、指派人）由变体注入的数据决定。
+面板标题、分组名、字段标签、状态与优先级文案来自 `matter.panel` 字典；列表与详情的值是 Host 返回的工单数据。
 
 #### Token effect
 
-所有颜色、字号、行高都来自 `--dsw-*` 与 `--dsh-*`，切换主题不需要改模板。
+所有颜色、字号、圆角都来自 `--dsw-*` 与 `--dsh-*`，切换主题不需要改模板。
 
 #### KV Cache effect
 
@@ -46,9 +51,10 @@ import { apply, inject, ListTemplate } from "@matter/ui-matter/client"
 
 ## Known Limitations and Deferred Work
 
-- 数据源尚未接线：`panel.tsx` 与 `detail.tsx` 渲染固定样例，端口在后续切片接入。
-- 工具条只有搜索、状态筛选与密度；视图切换、条件筛选与新建要等写端口。
-- 缺行右键菜单与批量操作；勾选状态只在面板内存里。
-- 详情正文是只读 Markdown 渲染，编辑器包（BlockNote 链）未引入。
-- 面板可见性依赖一个打开的会话与右栏；在空态首页看不到 tab。
-- 窄容器（≤440px）下 `trailing` 折到第二行，行高从 44 变 64。
+- 有网关时走 `matterIssues` Remote，无网关时走内置样例源并显示「示例数据」提示；远程路径尚未在真实 host profile 里跑通。
+- 只有工单段有内容；项目、文档、交付物、成员是空状态。
+- 详情只有字段、描述与关联文档；评论、活动时间线、会话标签条依赖 P5/P6。
+- 新建工单按钮禁用（后续阶段接入）；刷新会重新读取列表。
+- 未实现搜索、筛选、排序；看板卡片不支持拖动改状态。
+- 容器自适应覆盖 390px（头部竖排、标签条滚动、看板单列、行折行、详情单栏）；尚未在真实触屏设备上验收。
+- 单页在真实 dsh 桌面端里的渲染仅经单元与 jsdom 验证，尚未做真机 smoke。

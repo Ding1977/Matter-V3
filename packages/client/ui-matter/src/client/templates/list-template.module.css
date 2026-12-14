@@ -16,6 +16,8 @@
   container-type: inline-size;
   color: var(--dsw-alias-label-primary);
   font-size: var(--dsh-content-font-size);
+  container-type: inline-size;
+  container-name: matter-list;
 }
 
 /* 页面头：一屏唯一标题（18px 档）+ 计数胶囊。 */
@@ -194,4 +196,13 @@
   .hit { flex-wrap: wrap; }
   .title { flex: 1 1 96px; min-width: 96px; }
   .trailing { flex: 0 1 auto; }
+}
+
+
+/* 容器窄（右栏、移动端全屏）时与 767px 视口档同样的折行；容器查询让桌面端
+   窄右栏也能触发，而不再只取决于视口宽度。 */
+@container matter-list (max-width: 380px) {
+  .hit { flex-wrap: wrap; }
+  .title { flex: 1 1 0; }
+  .trailing { flex: 1 0 100%; }
 }

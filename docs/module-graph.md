@@ -8,6 +8,7 @@ graph LR
   _matter_blocks["@matter/blocks"]
   _matter_document["@matter/document"]
   _matter_document_controller["@matter/document-controller"]
+  _matter_identity["@matter/identity"]
   _matter_issue["@matter/issue"]
   _matter_issue_controller["@matter/issue-controller"]
   _matter_llm_accounting["@matter/llm-accounting"]
@@ -60,6 +61,9 @@ graph LR
   _matter_ui_llm --> _matter_llm_controller
   _matter_ui_llm --> _matter_llm_ledger
   _matter_authorize --> _matter_vocab
+  _matter_identity --> _matter_authorize
+  _matter_identity --> _matter_storage
+  _matter_identity --> _matter_vocab
   _matter_document --> _matter_blocks
   _matter_document --> _matter_storage
   _matter_document --> _matter_vocab

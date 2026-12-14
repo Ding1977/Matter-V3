@@ -37,6 +37,12 @@ import {
   type SequenceStore,
 } from "@matter/storage"
 import { createDocumentStore } from "./documents.ts"
+import {
+  createExternalIdentityStore,
+  createSessionStore,
+  createUserStore,
+  createWorkspaceStore,
+} from "./identity.ts"
 import { createDocumentLinkStore, createIssueStore } from "./issues.ts"
 import { createProjectStore } from "./projects.ts"
 import { MATTER_APPLICATION_ID, MATTER_SCHEMA_VERSION, MIGRATIONS } from "./schema.ts"
@@ -321,8 +327,13 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const documents = createDocumentStore(prepare)
   const issues = createIssueStore(prepare)
   const links = createDocumentLinkStore(prepare)
+  const users = createUserStore(prepare)
+  const workspaces = createWorkspaceStore(prepare)
+  const sessions = createSessionStore(prepare)
+  const externalIdentities = createExternalIdentityStore(prepare)
   const transaction: MatterTransaction = {
     sequences, idempotency, activity, outbox, search, projects, documents, issues, links,
+    users, workspaces, sessions, externalIdentities,
   }
 
   return {

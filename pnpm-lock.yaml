@@ -312,6 +312,22 @@ importers:
         specifier: workspace:*
         version: link:../../storage/vocab
 
+  packages/identity/identity:
+    dependencies:
+      '@matter/authorize':
+        specifier: workspace:*
+        version: link:../authorize
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
+    devDependencies:
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
   packages/kb/document:
     dependencies:
       '@matter/blocks':

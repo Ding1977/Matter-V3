@@ -1,0 +1,24 @@
+{
+  "name": "@matter/authorize",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Pure authorization kernel for Matter's workspace roles: matrix decisions, visibility predicates and membership snapshots.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/vocab": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

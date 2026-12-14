@@ -304,6 +304,12 @@ importers:
 
   packages/llm/llm-serving: {}
 
+  packages/storage/blocks:
+    dependencies:
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+
   packages/storage/storage:
     devDependencies:
       '@deepseek-ai/dsh-error':

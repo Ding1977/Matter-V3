@@ -4,6 +4,9 @@
     "noEmit": true,
     "composite": true,
     "paths": {
+      "@matter/blocks": [
+        "./packages/storage/blocks/src/index.ts"
+      ],
       "@matter/vocab": [
         "./packages/storage/vocab/src/index.ts"
       ],
@@ -47,6 +50,9 @@
   },
   "include": [],
   "references": [
+    {
+      "path": "./packages/storage/blocks"
+    },
     {
       "path": "./packages/storage/vocab"
     },

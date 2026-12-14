@@ -1,5 +1,6 @@
 {
   "products": {
+    "@matter/blocks": "internal",
     "@matter/vocab": "internal",
     "@matter/storage": "internal",
     "@matter/storage-sqlite": "internal",

@@ -1,0 +1,78 @@
+/**
+ * Matter's block tree: schemas, inline rich text, pure block operations, and the
+ * Markdown projection. The Markdown parser lives on the `./parse-md` subpath so
+ * a browser bundle that only reads blocks never pulls the `mdast` toolchain.
+ *
+ * @module @matter/blocks
+ */
+
+export { BlockError, blockErrorOf, type BlockErrorCode } from "./errors.ts"
+export {
+  applyBlockOps,
+  hasInline,
+  insertAt,
+  mergeBlocks,
+  moveBlock,
+  removeBlock,
+  splitBlock,
+  updateInline,
+  type BlockIdFactory,
+  type BlockOp,
+  type SplitResult,
+} from "./ops.ts"
+export { exportMarkdown, hasChildren, inlineToMarkdown, type ExportMarkdownOptions } from "./export-md.ts"
+export {
+  BASIC_BLOCK_TYPES,
+  BLOCK_TYPES,
+  BUSINESS_BLOCK_TYPES,
+  BlockArraySchema,
+  CONTAINER_TYPES,
+  EXTENDED_BLOCK_TYPES,
+  InlineNodeSchema,
+  REFERENCE_TYPES,
+  RichTextSchema,
+  blockSchema,
+  countBlocks,
+  findBlock,
+  isContainer,
+  parseBlock,
+  parseBlockArray,
+  structuralSignature,
+  walkBlocks,
+  type AttachmentBlock,
+  type AudioBlock,
+  type BasicBlock,
+  type Block,
+  type BlockType,
+  type BookmarkBlock,
+  type BreadcrumbBlock,
+  type BulletListBlock,
+  type BusinessBlock,
+  type CalloutBlock,
+  type CodeBlock,
+  type ColumnsBlock,
+  type DividerBlock,
+  type DocRefBlock,
+  type EmbedBlock,
+  type ExtendedBlock,
+  type HeadingBlock,
+  type ImageBlock,
+  type InlineNode,
+  type IssueRefBlock,
+  type Mark,
+  type MathBlock,
+  type MermaidBlock,
+  type OrderedListBlock,
+  type ParagraphBlock,
+  type PdfBlock,
+  type QuoteBlock,
+  type RichText,
+  type SyncedBlockBlock,
+  type TableBlock,
+  type TemplateBlock,
+  type TocBlock,
+  type TodoBlock,
+  type ToggleBlock,
+  type VideoBlock,
+  type ViewBlock,
+} from "./spec.ts"

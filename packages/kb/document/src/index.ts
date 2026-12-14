@@ -133,6 +133,7 @@ export function createDocument(
     const path = parent === undefined ? `/${id}` : `${parent.path}/${id}`
     assertDepth(path)
 
+    tx.watches.add({ workspaceId: actor.workspaceId, entityKind: "document", entityId: id, memberId: actor.actorId, createdAt: now })
     tx.documents.insert({
       id,
       workspaceId: actor.workspaceId,

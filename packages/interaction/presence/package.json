@@ -1,0 +1,22 @@
+{
+  "name": "@matter/presence",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "In-memory presence: who is viewing an entity, who is editing which block, and expiry.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {},
+  "engines": {
+    "node": ">=24"
+  }
+}

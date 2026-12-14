@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { apply, ISSUE_KIND, type MatterClientContext } from "../src/client/index.ts"
+import { apply, ISSUE_KIND, type MatterClientContext } from "../src/client/apply.ts"
 
 /** 记录注册动作的假客户端上下文。 */
 function createClient() {

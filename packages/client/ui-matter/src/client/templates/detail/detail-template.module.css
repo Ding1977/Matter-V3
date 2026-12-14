@@ -1,0 +1,232 @@
+/**
+ * 详情页面模板样式（唯一一套）。业务变体不复制本文件。
+ *
+ * 纪律：颜色/字号只消费官方 alias token；发丝线 0.5px；间距用模板私有变量
+ * `--tpl-space-*`，由 frame 定义一次、变体继承消费。
+ */
+
+.frame {
+  --tpl-space-1: 4px;
+  --tpl-space-2: 8px;
+  --tpl-space-3: 16px;
+  --tpl-space-4: 24px;
+  --tpl-space-5: 32px;
+  --tpl-read-max: 820px;
+  /* 属性区几何档：行首槽 16 / 名称列 92 / 分区头 28 / 值行盒 24。
+     四个档位只在这里定义一次，变体不得重定义 —— 重定义即分叉。 */
+  --tpl-prop-gutter-w: 16px;
+  --tpl-prop-label-w: 92px;
+  --tpl-prop-head-h: 28px;
+  /* 值槽行盒：不同件族（胶囊 / 状态件）高度不同，只靠 align-items 时文字上沿会差几像素，
+     把行盒定死在一处，两侧文字上沿才能逐像素相等。 */
+  --tpl-prop-value-h: 24px;
+  /* 正文对齐基准：标题、正文、属性三者文字左沿同轴，由模板提供 padding-inline。
+     右栏 380px 档取 12px：再大就把 72px 名称列之外的值列挤到换行。 */
+  --tpl-editor-inset: 12px;
+
+  box-sizing: border-box;
+  position: relative;
+  width: 100%;
+  /* 面板宽度跟容器走：右栏 380px 档需要压缩名称列，窗口宽度量不到它。 */
+  container-type: inline-size;
+  padding: var(--tpl-space-3);
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsh-content-font-size);
+  line-height: var(--dsw-font-markdown-base-line-height);
+}
+
+.page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: min(var(--doc-content-width, var(--tpl-read-max)), 100%);
+  margin-inline: auto;
+}
+
+/* 顶栏通栏：flex-wrap 窄屏换行，不与正文混档。 */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-space-2);
+  flex-wrap: wrap;
+  padding-bottom: var(--tpl-space-3);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* L2 标题区：一屏唯一主角。 */
+.titleRegion { padding-top: var(--tpl-space-4); }
+.titleRegion h1 {
+  margin: 0;
+  font-size: var(--dsw-font-markdown-h1-font-size, 22px);
+  line-height: var(--dsw-font-markdown-h1-line-height, 30px);
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  padding: var(--tpl-space-1) var(--tpl-editor-inset);
+  word-break: break-word;
+}
+.titleRegion h1:focus,
+.titleRegion h1:focus-visible { outline: none; }
+
+/* L2 状态区：四态容器（互斥，一次只渲染一支）。 */
+.stateRegion { margin-top: var(--tpl-space-3); }
+.stateSlot {
+  padding: var(--tpl-space-4);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsh-content-font-size);
+}
+
+/* L2 属性区容器：外距/内距/发丝边由这里定，变体只填「分区头文案 + 行内容」。 */
+.properties {
+  margin-top: var(--tpl-space-3);
+  padding: var(--tpl-space-3) var(--tpl-editor-inset) 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+/* 分区头「属性」：标题在左、动作在右；收起态去掉与行列表之间的间隔。 */
+.propSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-space-2);
+  min-height: var(--tpl-prop-head-h);
+  margin-bottom: var(--tpl-space-2);
+}
+.propSectionHead[data-collapsed="true"] { margin-bottom: 0; }
+.propSectionLabel {
+  margin: 0;
+  font-size: var(--dsh-content-font-size);
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+.propSectionActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-space-1);
+  flex: 0 0 auto;
+}
+
+/* 行骨架：行首槽 16 · 名称列 92 · 值列余量 · 行尾 auto。
+   槽从文字轴起、名称列后随；只读行 3 列（无行尾列），值列起点不变。 */
+.propList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-space-2);
+  margin: 0;
+}
+.propRow {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--tpl-prop-gutter-w) var(--tpl-prop-label-w) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--tpl-space-2);
+  row-gap: var(--tpl-space-1);
+  padding: var(--tpl-space-1) 0;
+  margin-inline-end: calc(-1 * (var(--tpl-prop-gutter-w) + var(--tpl-space-2)));
+  border-radius: var(--dsw-radius-xs, 4px);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  cursor: default;
+}
+.propRow[data-readonly="true"] {
+  grid-template-columns: var(--tpl-prop-gutter-w) var(--tpl-prop-label-w) minmax(0, 1fr);
+}
+.propGutter {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-prop-gutter-w);
+  height: var(--tpl-prop-gutter-w);
+  color: var(--dsw-alias-label-caption, var(--dsw-alias-label-tertiary));
+}
+.propLabel {
+  display: flex;
+  align-items: center;
+  height: var(--tpl-prop-value-h);
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  /* 长属性名单行截断 + title 给全文，不许把行盒撑破去压下一行。 */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* 与值槽同一个行盒，且用盒高中线而不是行高：不同件族的 line box 修法不同。 */
+  line-height: var(--tpl-prop-value-h);
+}
+.propValue {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  min-width: 0;
+  height: var(--tpl-prop-value-h);
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsh-content-font-size-secondary);
+  line-height: var(--tpl-prop-value-h);
+}
+/* 值槽里的文字件一律吃掉模板行盒：件族不同，行盒只有一个。 */
+.propValue > * { line-height: inherit; }
+/* 属性值触发按钮：属性区里唯一的「点开值编辑器」入口。 */
+.propValueTrigger {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: var(--tpl-prop-value-h);
+  text-align: left;
+  cursor: pointer;
+}
+.propValueTrigger:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+  border-radius: var(--dsw-radius-xs, 4px);
+}
+@media (hover: hover) {
+  .propValueTrigger:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+.propTrailing {
+  display: inline-flex;
+  align-items: center;
+  color: var(--dsw-alias-label-caption, var(--dsw-alias-label-tertiary));
+}
+
+/* 行列表之后的入口（如「显示 N 个空属性」）。 */
+.propFooter {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-space-3);
+  margin-top: var(--tpl-space-2);
+}
+
+/* 正文面：标题、正文、属性标签三者文字左沿同轴，基准 padding-inline 由本件提供。 */
+.body {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  padding: var(--tpl-space-4) var(--tpl-editor-inset) 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsh-content-font-size);
+  line-height: var(--dsw-font-markdown-base-line-height);
+}
+
+/* 正文内容位：只做块级容器，几何全由 .body 提供，不叠加第二层内距。 */
+.bodyContent { min-width: 0; }
+.bodyContent p { margin: 0 0 var(--tpl-space-2); }
+.bodyContent p:last-child { margin-bottom: 0; }
+.bodyContent h2,
+.bodyContent h3 { margin: var(--tpl-space-3) 0 var(--tpl-space-2); font-weight: 600; }
+.bodyContent h2 { font-size: var(--dsw-font-markdown-h3-font-size, 18px); }
+
+/* 窄屏：顶栏与属性区不换骨架，只把阅读内缩压到 8px。 */
+/* 窄容器档（440px 以下：右栏与移动端）：名称列 92 会把值列挤到换行，压到 72 仍两列对齐。
+   ⚠️ 变量挂在 `.page` 而不是 `.frame`：容器查询不能作用于容器自身，`.frame` 是容器。 */
+@container (max-width: 440px) {
+  .page { --tpl-prop-label-w: 72px; }
+  .titleRegion h1,
+  .properties,
+  .body { padding-inline: var(--tpl-space-2); }
+  .propRow { margin-inline-end: 0; }
+}

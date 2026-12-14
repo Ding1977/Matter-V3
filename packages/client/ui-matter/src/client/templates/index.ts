@@ -1,7 +1,5 @@
 /**
- * 模板公开出口：列表模板与其行/分组规格。
- *
- * 详情模板在下一切片加入；本文件先只转出已经落地并被面板消费的部分。
+ * 模板公开出口：列表与详情两套模板及其规格。
  *
  * @module @matter/ui-matter/client/templates
  */
@@ -17,3 +15,16 @@ export {
   type TemplateRow,
   type TemplateSelect,
 } from "./list-template.tsx"
+
+export {
+  DetailProperties,
+  DetailPropertyRow,
+  DetailTemplate,
+  type DetailBodySpec,
+  type DetailPropertiesProps,
+  type DetailPropertyRowSpec,
+  type DetailRefs,
+  type DetailSlot,
+  type DetailState,
+  type DetailTemplateProps,
+} from "./detail/detail-template.tsx"

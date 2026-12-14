@@ -9,5 +9,10 @@
 
 export * from "./apply.ts"
 export * from "./locale.ts"
+export * from "./cells.tsx"
+export * from "./detail.tsx"
+export * from "./issue-icons.tsx"
+export * from "./issue-samples.ts"
 export * from "./panel.tsx"
 export * from "./templates/index.ts"
+export * from "./toolbar.tsx"

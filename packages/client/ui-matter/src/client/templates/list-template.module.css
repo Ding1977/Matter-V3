@@ -11,6 +11,9 @@
   gap: 12px;
   width: 100%;
   box-sizing: border-box;
+  /* 面板宽度跟容器走，不跟窗口走：右栏在宽屏上也只有 380px 左右。
+     窄档规则放 @container，媒体查询只测窗口宽度，在这里永远不成立。 */
+  container-type: inline-size;
   color: var(--dsw-alias-label-primary);
   font-size: var(--dsh-content-font-size);
 }
@@ -181,12 +184,14 @@
   .groupHead:hover { color: var(--dsw-alias-label-primary); }
 }
 
-/* 窄屏行骨架（767px 是 DSH 官方媒体查询档）：
+/* 窄容器行骨架（440px 档：右栏 380px 与移动端都落在这里）：
    `.trailing` 是 `flex: 0 0 auto`，无限宽时会把可缩的 `.title` 压到只剩几个字。
    折行后标题独占首行、元信息整行，两侧都保住；不隐藏、不删除任何元素。
    基准取 0 而不是 auto：auto 让标题按全文宽度生长，长标题会把自己挤到第二行。 */
-@media (max-width: 767px) {
+@container (max-width: 440px) {
+  /* 标题给一个下限（96px ≈ 7 个字）而不是 0：空间够时仍是单行，
+     只有 leading + 标题下限 + 元信息真的放不下时才折到第二行。 */
   .hit { flex-wrap: wrap; }
-  .title { flex: 1 1 0; }
-  .trailing { flex: 1 0 100%; }
+  .title { flex: 1 1 96px; min-width: 96px; }
+  .trailing { flex: 0 1 auto; }
 }

@@ -37,7 +37,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 `@matter/ui-matter` 是 dsh 客户端插件：包的 `dsh.client` 声明入口与注入面，`cordis.patch.yml` 把它插进 profile。`apply` 注册一个右栏 tab 类型（`matter.issue`）与一个 pane 体，两条注册各包一层 `ctx.effect`；pane key 等于 tab id，`slots.register` 第二参是组件本身。文案走 `matter.panel` 字典。
 
-列表几何归 `templates/list-template.tsx`：页头、行高（normal 44 / compact 32）、分组头、三态位置与 `data-ui-template` 锚点；变体只填 `leading` / `title` / `trailing` / `action` 插槽。样式是 CSS Module，构建时由仓根 `scripts/build-client-bundle.mjs` 作用域化（每个样式表一个六字符前缀，如 `OnJcLZ_root`），产物形状对齐官方客户端包：`window.__ModuleLoader__.load({ id, factory, meta: () => ({ stylesheets }) })`，dsh 的 renderer 读 `meta().stylesheets[path].text()` 注入 `<style>`。
+列表几何归 `templates/list-template.tsx`：页头、行高（normal 44 / compact 32）、分组头、三态位置与 `data-ui-template` 锚点；变体只填 `leading` / `title` / `trailing` / `action` 插槽。行内顺序照 Linear：优先级信号条 → 编号 → 状态饼图 → 标题，行尾是标签胶囊、负责人头像、相对时间；这些展示件在 `cells.tsx` 与 `issue-icons.tsx`，列表与详情共用。样式是 CSS Module，构建时由仓根 `scripts/build-client-bundle.mjs` 作用域化（每个样式表一个六字符前缀，如 `OnJcLZ_root`），产物形状对齐官方客户端包：`window.__ModuleLoader__.load({ id, factory, meta: () => ({ stylesheets }) })`，dsh 的 renderer 读 `meta().stylesheets[path].text()` 注入 `<style>`。
 
 `tsc -b` 只出声明与 `lib/client/*.js`；浏览器 bundle 是 `node scripts/build-client.mjs` 的产物，不进 `tsc` 的视线。
 

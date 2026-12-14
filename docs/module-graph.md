@@ -31,6 +31,7 @@ graph LR
   _matter_llm_price_upstream["@matter/llm-price-upstream"]
   _matter_llm_pricing["@matter/llm-pricing"]
   _matter_llm_serving["@matter/llm-serving"]
+  _matter_presence["@matter/presence"]
   _matter_project["@matter/project"]
   _matter_project_controller["@matter/project-controller"]
   _matter_storage["@matter/storage"]

@@ -159,6 +159,11 @@ export function createIssue(
       ...(content.blocks === undefined ? {} : { blocks: content.blocks }),
     })
     if (input.assignees !== undefined) tx.issues.setAssignees(id, unique(input.assignees), now)
+    // Creating subscribes the author and everyone assigned right away.
+    tx.watches.add({ workspaceId: actor.workspaceId, entityKind: "issue", entityId: id, memberId: actor.actorId, createdAt: now })
+    for (const memberId of input.assignees === undefined ? [] : unique(input.assignees)) {
+      tx.watches.add({ workspaceId: actor.workspaceId, entityKind: "issue", entityId: id, memberId, createdAt: now })
+    }
     const stored = requireIssue(tx, id)
     record(tx, actor, stored, now, "issue/created", input.requestId, { title, status, issueType })
     tx.search.upsert({ entityKind: "issue", entityId: id, title, body: stored.md ?? "" })
@@ -238,6 +243,10 @@ export function setAssignees(
   return db.transaction(tx => {
     const issue = requireOwned(tx, actor.workspaceId, input.issueId)
     tx.issues.setAssignees(issue.id, memberIds, now)
+    // Being assigned subscribes the assignee to the work item.
+    for (const memberId of memberIds) {
+      tx.watches.add({ workspaceId: actor.workspaceId, entityKind: "issue", entityId: issue.id, memberId, createdAt: now })
+    }
     const touched = tx.issues.touch(issue.id, now)
     record(tx, actor, touched, now, "issue/assigned", `${issue.id}:assigned:${String(touched.rev)}`, { assignees: memberIds })
     return tx.issues.assignees(issue.id)

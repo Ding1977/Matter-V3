@@ -8,6 +8,8 @@
 
 事件类型与实体种类目前是字符串：客户端对未知 `type` / `kind` 必须忽略，服务端先发版不能让旧客户端白屏，所以出站口不做白名单。等传输层落地时它们进 `@matter/vocab` 的封闭联合，客户端据此收窄。
 
+`@matter/presence` 提供内存态：`enter` / `leave` / `heartbeat` / `viewers` / `blockLock` / `sweep`，以及 `PRESENCE_TTL_MS`（60 秒）。它不依赖存储包，`verify-matter-presence-memory` 会在 presence 源码 import 存储或提到 `activity` 时判红。
+
 `@matter/comment` 提供评论、关注与通知：`createComment`（一层回复、mention 提取、自动关注、事务内写通知）、`listComments`、`deleteComment`（仅作者）、`watch` / `unwatch` / `listWatches`、`listNotifications` / `markRead` / `unreadCount`。迁移 v7 建三张表：`comment` / `watch` / `notification`。
 
 `@matter/events` 提供三个面：
@@ -42,7 +44,7 @@
 
 - 权限过滤未接：事件出站前没有按订阅者资源校验，等 P4c 的 principal。
 - 传输层未接：Cordis Remote stream、SSE、MCP watch 三条通道都还没有。
-- 关注只在显式 `watch`、评论与 @ 时自动加；「被指派时自动关注」要等 issue 域接入。
 - 通知只写不推：没有实时推送、没有未读的 UI 订阅；偏好（站内开关）未做。
-- presence 与块级软锁未实现。
+- presence 没有传输层：heartbeat 与超时是纯内存逻辑，没有 WebSocket / stream 驱动。
+- 移除指派不会取消关注：取消订阅由成员自己决定。
 - 时间线条目的 `payload` 目前为空，摘要随 P5b 的写入路径补。

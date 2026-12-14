@@ -1,0 +1,636 @@
+/**
+ * Work-item domain.
+ *
+ * An issue carries a readable `ISS-<n>` id, the fields the GitHub mirror needs,
+ * a block-tree body with a Markdown projection, any number of assignees, and
+ * document links with a role. Closing requires a delivered document or a
+ * recorded reason, which turns "where did the result go" from a habit into a
+ * checked precondition.
+ *
+ * @module @matter/issue
+ */
+
+import { exportMarkdown, type Block } from "@matter/blocks"
+import { parseMarkdown } from "@matter/blocks/parse-md"
+import {
+  StorageError,
+  type ActorContext,
+  type DocumentLinkRecord,
+  type IssueRecord,
+  type MatterDb,
+  type MatterTransaction,
+} from "@matter/storage"
+import {
+  DOCUMENT_LINK_ROLES,
+  ISSUE_PRIORITIES,
+  ISSUE_STATUSES,
+  ISSUE_TYPES,
+  type DocumentLinkRole,
+  type IssuePriority,
+  type IssueStatus,
+  type IssueType,
+} from "@matter/vocab"
+
+/** Clock override. */
+export type Clock = () => number
+
+/** Options shared by every work-item operation. */
+export interface IssueOptions {
+  /** Clock override, mainly for tests. */
+  readonly now?: Clock
+}
+
+/** Fields accepted when creating a work item. */
+export interface CreateIssueInput {
+  /** Client request id; a retry with the same id returns the first result. */
+  readonly requestId: string
+  /** Display title. */
+  readonly title: string
+  /** Type, aligned with the native GitHub Issue Type. */
+  readonly issueType: IssueType
+  /** Project scope, when any. */
+  readonly projectId?: string
+  /** Parent work item, when nested. */
+  readonly parentId?: string
+  /** Initial status; defaults to `todo`. */
+  readonly status?: IssueStatus
+  /** `kind/*` label value. */
+  readonly kind?: string
+  /** Priority. */
+  readonly priority?: IssuePriority
+  /** `area/*` values. */
+  readonly areas?: readonly string[]
+  /** Remaining labels. */
+  readonly labels?: readonly string[]
+  /** Milestone name. */
+  readonly milestone?: string
+  /** Due date as an ISO date. */
+  readonly dueDate?: string
+  /** Assignees to set at creation. */
+  readonly assignees?: readonly string[]
+  /** Initial body as Markdown; parsed before the write lands. */
+  readonly md?: string
+  /** Initial body as a block tree. */
+  readonly blocks?: readonly Block[]
+}
+
+/** One content channel write. */
+export type ContentChannel =
+  | { readonly md: string; readonly blocks?: undefined }
+  | { readonly blocks: readonly Block[]; readonly md?: undefined }
+
+/** Mutable fields on a work item. */
+export interface IssueFieldsPatch {
+  /** New title. */
+  readonly title?: string
+  /** `kind/*` value; `null` clears it. */
+  readonly kind?: string | null
+  /** Priority; `null` clears it. */
+  readonly priority?: IssuePriority | null
+  /** Replacement `area/*` values. */
+  readonly areas?: readonly string[]
+  /** Replacement remaining labels. */
+  readonly labels?: readonly string[]
+  /** Milestone; `null` clears it. */
+  readonly milestone?: string | null
+  /** Due date; `null` clears it. */
+  readonly dueDate?: string | null
+  /** Project scope; `null` clears it. */
+  readonly projectId?: string | null
+  /** Parent; `null` clears it. */
+  readonly parentId?: string | null
+}
+
+/** Longest accepted title. */
+const MAX_TITLE = 300
+
+/** Idempotency scope for work-item creation. */
+const CREATE_SCOPE = "issue.create"
+
+/** Role a document must carry for the close gate to pass. */
+const DELIVERY_ROLE: DocumentLinkRole = "deliverable"
+
+/**
+ * Create a work item, writing fields and body in one transaction.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - fields, assignees, and optional body.
+ * @param options - clock override.
+ * @returns the stored work item.
+ */
+export function createIssue(
+  db: MatterDb,
+  actor: ActorContext,
+  input: CreateIssueInput,
+  options: IssueOptions = {},
+): IssueRecord {
+  const title = requireTitle(input.title)
+  const issueType = requireType(input.issueType)
+  const status = input.status === undefined ? "todo" : requireStatus(input.status)
+  const priority = input.priority === undefined ? undefined : requirePriority(input.priority)
+  const now = (options.now ?? Date.now)()
+  if (input.requestId.trim() === "") throw invalid("requestId must not be blank")
+  const content = initialContent(input)
+
+  return db.transaction(tx => {
+    const cached = tx.idempotency.get(CREATE_SCOPE, input.requestId)
+    if (cached !== undefined) return JSON.parse(cached) as IssueRecord
+
+    const sequence = tx.sequences.next("issue")
+    const id = `ISS-${String(sequence)}`
+    tx.issues.insert({
+      id,
+      workspaceId: actor.workspaceId,
+      title,
+      status,
+      issueType,
+      sortKey: String(sequence).padStart(8, "0"),
+      createdBy: actor.actorId,
+      createdAt: now,
+      ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+      ...(input.parentId === undefined ? {} : { parentId: input.parentId }),
+      ...(input.kind === undefined ? {} : { kind: input.kind }),
+      ...(priority === undefined ? {} : { priority }),
+      ...(input.areas === undefined ? {} : { areas: input.areas }),
+      ...(input.labels === undefined ? {} : { labels: input.labels }),
+      ...(input.milestone === undefined ? {} : { milestone: input.milestone }),
+      ...(input.dueDate === undefined ? {} : { dueDate: input.dueDate }),
+      ...(content.md === undefined ? {} : { md: content.md }),
+      ...(content.blocks === undefined ? {} : { blocks: content.blocks }),
+    })
+    if (input.assignees !== undefined) tx.issues.setAssignees(id, unique(input.assignees), now)
+    const stored = requireIssue(tx, id)
+    record(tx, actor, stored, now, "issue/created", input.requestId, { title, status, issueType })
+    tx.search.upsert({ entityKind: "issue", entityId: id, title, body: stored.md ?? "" })
+    tx.idempotency.put(CREATE_SCOPE, input.requestId, JSON.stringify(stored), now)
+    return stored
+  })
+}
+
+/**
+ * Update a work item's fields under a revision check.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - item id, revision, and patch.
+ * @param options - clock override.
+ * @returns the updated work item.
+ */
+export function updateIssue(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly issueId: string; readonly baseRev: number; readonly patch: IssueFieldsPatch },
+  options: IssueOptions = {},
+): IssueRecord {
+  const now = (options.now ?? Date.now)()
+  return db.transaction(tx => {
+    requireOwned(tx, actor.workspaceId, input.issueId)
+    const patch = normalizePatch(input.patch)
+    const updated = tx.issues.update(input.issueId, input.baseRev, patch, now)
+    record(tx, actor, updated, now, "issue/changed", `${updated.id}:changed:${String(updated.rev)}`, { fields: patch })
+    tx.search.upsert({ entityKind: "issue", entityId: updated.id, title: updated.title, body: updated.md ?? "" })
+    return updated
+  })
+}
+
+/**
+ * Replace a work item's body through exactly one channel.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - item id, content revision, and channel.
+ * @param options - clock override.
+ * @returns the updated work item.
+ */
+export function updateIssueContent(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly issueId: string; readonly baseContentRev: number; readonly channel: ContentChannel },
+  options: IssueOptions = {},
+): IssueRecord {
+  const now = (options.now ?? Date.now)()
+  const content = channelContent(input.channel)
+  return db.transaction(tx => {
+    requireOwned(tx, actor.workspaceId, input.issueId)
+    const updated = tx.issues.updateContent(input.issueId, input.baseContentRev, content, now)
+    record(tx, actor, updated, now, "issue/content", `${updated.id}:content:${String(updated.contentRev)}`, {
+      contentRev: updated.contentRev,
+    })
+    tx.search.upsert({ entityKind: "issue", entityId: updated.id, title: updated.title, body: updated.md ?? "" })
+    return updated
+  })
+}
+
+/**
+ * Replace the assignee set.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - item id and member ids.
+ * @param options - clock override.
+ * @returns the assignee set after the write.
+ */
+export function setAssignees(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly issueId: string; readonly memberIds: readonly string[] },
+  options: IssueOptions = {},
+): readonly string[] {
+  const now = (options.now ?? Date.now)()
+  const memberIds = unique(input.memberIds)
+  return db.transaction(tx => {
+    const issue = requireOwned(tx, actor.workspaceId, input.issueId)
+    tx.issues.setAssignees(issue.id, memberIds, now)
+    const touched = tx.issues.touch(issue.id, now)
+    record(tx, actor, touched, now, "issue/assigned", `${issue.id}:assigned:${String(touched.rev)}`, { assignees: memberIds })
+    return tx.issues.assignees(issue.id)
+  })
+}
+
+/**
+ * Link a document to a work item.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - item, document, and role.
+ * @param options - clock override.
+ * @returns the link.
+ */
+export function linkDocument(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly issueId: string; readonly documentId: string; readonly role: DocumentLinkRole },
+  options: IssueOptions = {},
+): DocumentLinkRecord {
+  const now = (options.now ?? Date.now)()
+  const role = requireRole(input.role)
+  return db.transaction(tx => {
+    const issue = requireOwned(tx, actor.workspaceId, input.issueId)
+    if (tx.documents.get(input.documentId) === undefined) {
+      throw new StorageError("storage/not-found", `no document ${input.documentId}`)
+    }
+    tx.links.add({ issueId: issue.id, documentId: input.documentId, role, createdBy: actor.actorId, createdAt: now })
+    const touched = tx.issues.touch(issue.id, now)
+    record(tx, actor, touched, now, "link/created", `${issue.id}:link:${input.documentId}:${role}:${String(touched.rev)}`, {
+      documentId: input.documentId,
+      role,
+    })
+    return { issueId: issue.id, documentId: input.documentId, role, createdBy: actor.actorId, createdAt: now }
+  })
+}
+
+/**
+ * Remove one document link.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - item, document, and role.
+ * @param options - clock override.
+ * @returns whether a link was removed.
+ */
+export function unlinkDocument(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly issueId: string; readonly documentId: string; readonly role: DocumentLinkRole },
+  options: IssueOptions = {},
+): boolean {
+  const now = (options.now ?? Date.now)()
+  return db.transaction(tx => {
+    const issue = requireOwned(tx, actor.workspaceId, input.issueId)
+    const removed = tx.links.remove(issue.id, input.documentId, input.role) > 0
+    if (removed) {
+      const touched = tx.issues.touch(issue.id, now)
+      record(tx, actor, touched, now, "link/removed", `${issue.id}:unlink:${input.documentId}:${input.role}:${String(touched.rev)}`, {
+        documentId: input.documentId,
+        role: input.role,
+      })
+    }
+    return removed
+  })
+}
+
+/**
+ * Change status, enforcing the close gate.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - item id, revision, target status, and optional no-deliverable reason.
+ * @param options - clock override.
+ * @returns the updated work item.
+ */
+export function setIssueStatus(
+  db: MatterDb,
+  actor: ActorContext,
+  input: {
+    readonly issueId: string
+    readonly baseRev: number
+    readonly status: IssueStatus
+    readonly noDeliverableReason?: string
+  },
+  options: IssueOptions = {},
+): IssueRecord {
+  const status = requireStatus(input.status)
+  const now = (options.now ?? Date.now)()
+  return db.transaction(tx => {
+    const current = requireOwned(tx, actor.workspaceId, input.issueId)
+    const links = tx.links.list(current.id)
+    const reason = input.noDeliverableReason?.trim()
+    if (status === "done") {
+      const delivered = links.some(link => link.role === DELIVERY_ROLE)
+      const existingReason = current.noDeliverableReason ?? reason
+      if (!delivered && (existingReason === undefined || existingReason === "")) {
+        throw new StorageError(
+          "storage/invalid-request",
+          `issue ${current.id} needs a ${DELIVERY_ROLE} document link or a no-deliverable reason before it can close`,
+          { cause: { issueId: current.id, role: DELIVERY_ROLE } },
+        )
+      }
+    }
+    const updated = tx.issues.update(current.id, input.baseRev, {
+      status,
+      ...(reason === undefined ? {} : { noDeliverableReason: reason }),
+    }, now)
+    record(tx, actor, updated, now, "issue/status", `${updated.id}:status:${String(updated.rev)}`, {
+      from: current.status,
+      to: updated.status,
+    })
+    return updated
+  })
+}
+
+/**
+ * Move a work item to the trash.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - item id.
+ * @param options - clock override.
+ * @returns the trashed work item.
+ */
+export function trashIssue(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly issueId: string },
+  options: IssueOptions = {},
+): IssueRecord {
+  const now = (options.now ?? Date.now)()
+  return db.transaction(tx => {
+    const issue = requireOwned(tx, actor.workspaceId, input.issueId)
+    tx.issues.setDeleted(issue.id, now, now)
+    tx.search.remove("issue", issue.id)
+    record(tx, actor, issue, now, "issue/trashed", `${issue.id}:trashed:${String(now)}`, {})
+    return requireIssue(tx, issue.id)
+  })
+}
+
+/**
+ * Restore a work item from the trash.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - item id.
+ * @param options - clock override.
+ * @returns the restored work item.
+ */
+export function restoreIssue(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly issueId: string },
+  options: IssueOptions = {},
+): IssueRecord {
+  const now = (options.now ?? Date.now)()
+  return db.transaction(tx => {
+    const issue = tx.issues.get(input.issueId)
+    if (issue === undefined || issue.workspaceId !== actor.workspaceId) {
+      throw new StorageError("storage/not-found", `no issue ${input.issueId}`)
+    }
+    if (issue.deletedAt === undefined) throw invalid(`issue ${issue.id} is not in the trash`)
+    tx.issues.setDeleted(issue.id, null, now)
+    const restored = requireIssue(tx, issue.id)
+    tx.search.upsert({ entityKind: "issue", entityId: restored.id, title: restored.title, body: restored.md ?? "" })
+    record(tx, actor, restored, now, "issue/restored", `${restored.id}:restored:${String(now)}`, {})
+    return restored
+  })
+}
+
+/**
+ * Read one work item with its assignees and links.
+ * @param db - database handle.
+ * @param workspaceId - owning workspace.
+ * @param issueId - work-item id.
+ * @returns the item and its relations.
+ */
+export function getIssue(
+  db: MatterDb,
+  workspaceId: string,
+  issueId: string,
+): { readonly issue: IssueRecord; readonly assignees: readonly string[]; readonly links: readonly DocumentLinkRecord[] } {
+  return db.read(tx => {
+    const issue = requireOwned(tx, workspaceId, issueId)
+    return { issue, assignees: tx.issues.assignees(issue.id), links: tx.links.list(issue.id) }
+  })
+}
+
+/**
+ * List a workspace's live work items in creation order.
+ * @param db - database handle.
+ * @param workspaceId - owning workspace.
+ * @returns items.
+ */
+export function listIssues(db: MatterDb, workspaceId: string): readonly IssueRecord[] {
+  return db.read(tx => tx.issues.list(workspaceId))
+}
+
+/**
+ * Resolve a content channel into stored fields.
+ * @param channel - requested write.
+ * @returns Markdown and blocks.
+ */
+function channelContent(channel: ContentChannel): { md: string; blocks?: readonly Block[] } {
+  if (channel.md !== undefined && channel.blocks !== undefined) {
+    throw invalid("one write carries either Markdown or blocks, not both")
+  }
+  if (channel.blocks !== undefined) return { md: exportMarkdown(channel.blocks), blocks: channel.blocks }
+  if (channel.md === undefined) throw invalid("content write is empty")
+  const blocks = parseMarkdown(channel.md)
+  return { md: exportMarkdown(blocks), blocks }
+}
+
+/**
+ * Resolve initial body content.
+ * @param input - creation input.
+ * @returns Markdown and blocks.
+ */
+function initialContent(input: CreateIssueInput): { md?: string; blocks?: readonly Block[] } {
+  if (input.md !== undefined && input.blocks !== undefined) {
+    throw invalid("one write carries either Markdown or blocks, not both")
+  }
+  if (input.blocks !== undefined) return { md: exportMarkdown(input.blocks), blocks: input.blocks }
+  if (input.md === undefined) return {}
+  const blocks = parseMarkdown(input.md)
+  return { md: exportMarkdown(blocks), blocks }
+}
+
+/**
+ * Normalize and validate a field patch.
+ * @param patch - caller patch.
+ * @returns the storage patch.
+ */
+function normalizePatch(patch: IssueFieldsPatch): Parameters<MatterTransaction["issues"]["update"]>[2] {
+  const normalized = {
+    ...(patch.title === undefined ? {} : { title: requireTitle(patch.title) }),
+    ...(patch.kind === undefined ? {} : { kind: patch.kind }),
+    ...(patch.priority === undefined
+      ? {}
+      : patch.priority === null
+        ? { priority: null }
+        : { priority: requirePriority(patch.priority) }),
+    ...(patch.areas === undefined ? {} : { areas: patch.areas }),
+    ...(patch.labels === undefined ? {} : { labels: patch.labels }),
+    ...(patch.milestone === undefined ? {} : { milestone: patch.milestone }),
+    ...(patch.dueDate === undefined ? {} : { dueDate: patch.dueDate }),
+    ...(patch.projectId === undefined ? {} : { projectId: patch.projectId }),
+    ...(patch.parentId === undefined ? {} : { parentId: patch.parentId }),
+  }
+  if (Object.keys(normalized).length === 0) throw invalid("issue update carries no fields")
+  return normalized
+}
+
+/**
+ * Append the audit row and the outbox row for one write.
+ * @param tx - transaction handle.
+ * @param actor - who is writing.
+ * @param issue - affected item.
+ * @param at - write instant.
+ * @param event - audit event name.
+ * @param uid - audit dedupe token.
+ * @param payload - event detail.
+ */
+function record(
+  tx: MatterTransaction,
+  actor: ActorContext,
+  issue: IssueRecord,
+  at: number,
+  event: string,
+  uid: string,
+  payload: unknown,
+): void {
+  tx.activity.append({
+    entityKind: "issue",
+    entityId: issue.id,
+    event,
+    actorId: actor.actorId,
+    at,
+    uid,
+    payload,
+  })
+  tx.outbox.append({
+    type: event,
+    entityKind: "issue",
+    entityId: issue.id,
+    rev: issue.rev,
+    actorId: actor.actorId,
+    at,
+    payload,
+  })
+}
+
+/**
+ * Read a live item inside a transaction.
+ * @param tx - transaction handle.
+ * @param workspaceId - expected workspace.
+ * @param id - item id.
+ * @returns the item.
+ */
+function requireOwned(tx: MatterTransaction, workspaceId: string, id: string): IssueRecord {
+  const issue = tx.issues.get(id)
+  if (issue === undefined || issue.workspaceId !== workspaceId || issue.deletedAt !== undefined) {
+    throw new StorageError("storage/not-found", `no issue ${id}`)
+  }
+  return issue
+}
+
+/**
+ * Read an item inside a transaction, trashed included.
+ * @param tx - transaction handle.
+ * @param id - item id.
+ * @returns the item.
+ */
+function requireIssue(tx: MatterTransaction, id: string): IssueRecord {
+  const issue = tx.issues.get(id)
+  if (issue === undefined) throw new StorageError("storage/not-found", `no issue ${id}`)
+  return issue
+}
+
+/**
+ * De-duplicate a member list, keeping order.
+ * @param members - member ids.
+ * @returns unique ids.
+ */
+function unique(members: readonly string[]): readonly string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const member of members) {
+    if (member.trim() === "" || seen.has(member)) continue
+    seen.add(member)
+    out.push(member)
+  }
+  return out
+}
+
+/**
+ * Validate and trim a title.
+ * @param raw - caller title.
+ * @returns the trimmed title.
+ */
+function requireTitle(raw: string): string {
+  const title = raw.trim()
+  if (title === "") throw invalid("issue title must not be blank")
+  if (title.length > MAX_TITLE) throw invalid(`issue title exceeds ${String(MAX_TITLE)} characters`)
+  return title
+}
+
+/**
+ * Validate a status.
+ * @param status - candidate status.
+ * @returns the status.
+ */
+function requireStatus(status: string): IssueStatus {
+  const match = ISSUE_STATUSES.find(candidate => candidate === status)
+  if (match === undefined) throw invalid(`unknown issue status ${JSON.stringify(status)}`)
+  return match
+}
+
+/**
+ * Validate a type.
+ * @param type - candidate type.
+ * @returns the type.
+ */
+function requireType(type: string): IssueType {
+  const match = ISSUE_TYPES.find(candidate => candidate === type)
+  if (match === undefined) throw invalid(`unknown issue type ${JSON.stringify(type)}`)
+  return match
+}
+
+/**
+ * Validate a priority.
+ * @param priority - candidate priority.
+ * @returns the priority.
+ */
+function requirePriority(priority: string): IssuePriority {
+  const match = ISSUE_PRIORITIES.find(candidate => candidate === priority)
+  if (match === undefined) throw invalid(`unknown priority ${JSON.stringify(priority)}`)
+  return match
+}
+
+/**
+ * Validate a document link role.
+ * @param role - candidate role.
+ * @returns the role.
+ */
+function requireRole(role: string): DocumentLinkRole {
+  const match = DOCUMENT_LINK_ROLES.find(candidate => candidate === role)
+  if (match === undefined) throw invalid(`unknown document role ${JSON.stringify(role)}`)
+  return match
+}
+
+/**
+ * Build an invalid-request failure.
+ * @param message - detail.
+ * @returns the failure.
+ */
+function invalid(message: string): StorageError {
+  return new StorageError("storage/invalid-request", message)
+}

@@ -204,6 +204,10 @@ export interface MatterTransaction {
   readonly projects: ProjectStore
   /** Documents. */
   readonly documents: DocumentStore
+  /** Work items. */
+  readonly issues: IssueStore
+  /** Work item to document links. */
+  readonly links: DocumentLinkStore
 }
 
 /** One project row. */
@@ -491,6 +495,245 @@ export interface DocumentStore {
    * @param updates - id to new path pairs.
    */
   writePaths(updates: readonly { readonly id: string; readonly path: string }[]): void
+}
+
+
+/** One work item. */
+export interface IssueRecord {
+  /** Work-item id, `ISS-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Project scope, when any. */
+  readonly projectId?: string
+  /** Parent work item, when nested. */
+  readonly parentId?: string
+  /** Display title. */
+  readonly title: string
+  /** Status from the shared vocabulary. */
+  readonly status: string
+  /** Type aligned with the native GitHub Issue Type. */
+  readonly issueType: string
+  /** `kind/*` label value, when set. */
+  readonly kind?: string
+  /** Priority from the shared vocabulary. */
+  readonly priority?: string
+  /** `area/*` label values. */
+  readonly areas: readonly string[]
+  /** Remaining label values. */
+  readonly labels: readonly string[]
+  /** Milestone name, when set. */
+  readonly milestone?: string
+  /** Start date as an ISO date. */
+  readonly startDate?: string
+  /** Due date as an ISO date. */
+  readonly dueDate?: string
+  /** Sibling ordering key. */
+  readonly sortKey: string
+  /** Author member id. */
+  readonly createdBy: string
+  /** Reason recorded when closing without a deliverable. */
+  readonly noDeliverableReason?: string
+  /** Metadata revision. */
+  readonly rev: number
+  /** Content revision. */
+  readonly contentRev: number
+  /** Fields without a column. */
+  readonly props?: unknown
+  /** Canonical Markdown projection. */
+  readonly md?: string
+  /** Block tree truth. */
+  readonly blocks?: unknown
+  /** Soft-delete instant, when in the trash. */
+  readonly deletedAt?: number
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+}
+
+/** Fields accepted when inserting a work item. */
+export interface IssueInsert {
+  /** Work-item id allocated by the caller. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Display title. */
+  readonly title: string
+  /** Status. */
+  readonly status: string
+  /** Type. */
+  readonly issueType: string
+  /** Sibling ordering key. */
+  readonly sortKey: string
+  /** Author member id. */
+  readonly createdBy: string
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Project scope. */
+  readonly projectId?: string
+  /** Parent work item. */
+  readonly parentId?: string
+  /** `kind/*` value. */
+  readonly kind?: string
+  /** Priority. */
+  readonly priority?: string
+  /** `area/*` values. */
+  readonly areas?: readonly string[]
+  /** Remaining labels. */
+  readonly labels?: readonly string[]
+  /** Milestone. */
+  readonly milestone?: string
+  /** Start date. */
+  readonly startDate?: string
+  /** Due date. */
+  readonly dueDate?: string
+  /** Extension fields. */
+  readonly props?: unknown
+  /** Canonical Markdown. */
+  readonly md?: string
+  /** Block tree. */
+  readonly blocks?: unknown
+}
+
+/** Mutable fields on a work item. */
+export interface IssuePatch {
+  /** New title. */
+  readonly title?: string
+  /** New status. */
+  readonly status?: string
+  /** New kind; `null` clears it. */
+  readonly kind?: string | null
+  /** New priority; `null` clears it. */
+  readonly priority?: string | null
+  /** Replacement `area/*` values. */
+  readonly areas?: readonly string[]
+  /** Replacement remaining labels. */
+  readonly labels?: readonly string[]
+  /** New milestone; `null` clears it. */
+  readonly milestone?: string | null
+  /** New due date; `null` clears it. */
+  readonly dueDate?: string | null
+  /** New project scope; `null` clears it. */
+  readonly projectId?: string | null
+  /** New parent; `null` clears it. */
+  readonly parentId?: string | null
+  /** New sibling order. */
+  readonly sortKey?: string
+  /** Recorded reason for closing without a deliverable; `null` clears it. */
+  readonly noDeliverableReason?: string | null
+  /** Replacement extension fields. */
+  readonly props?: unknown
+}
+
+/** One delivery or reference link between a work item and a document. */
+export interface DocumentLinkRecord {
+  /** Work-item id. */
+  readonly issueId: string
+  /** Document id. */
+  readonly documentId: string
+  /** Role the document plays. */
+  readonly role: string
+  /** Member who created the link. */
+  readonly createdBy: string
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** Work-item persistence. */
+export interface IssueStore {
+  /**
+   * Insert one work item.
+   * @param record - row fields.
+   */
+  insert(record: IssueInsert): void
+  /**
+   * Read one work item, trashed included.
+   * @param id - work-item id.
+   * @returns the row, or `undefined`.
+   */
+  get(id: string): IssueRecord | undefined
+  /**
+   * List a workspace's work items in creation order.
+   * @param workspaceId - owning workspace.
+   * @param options - include trashed rows.
+   * @returns rows.
+   */
+  list(workspaceId: string, options?: { readonly includeDeleted?: boolean }): readonly IssueRecord[]
+  /**
+   * Apply a metadata patch under a revision check.
+   * @param id - work-item id.
+   * @param baseRev - revision the caller read.
+   * @param patch - fields to change.
+   * @param updatedAt - write instant.
+   * @returns the updated row.
+   */
+  update(id: string, baseRev: number, patch: IssuePatch, updatedAt: number): IssueRecord
+  /**
+   * Replace content under a content-revision check.
+   * @param id - work-item id.
+   * @param baseContentRev - content revision the caller read.
+   * @param content - Markdown and block tree.
+   * @param updatedAt - write instant.
+   * @returns the updated row.
+   */
+  updateContent(
+    id: string,
+    baseContentRev: number,
+    content: { readonly md: string; readonly blocks?: unknown },
+    updatedAt: number,
+  ): IssueRecord
+  /**
+   * Replace the assignee set.
+   * @param issueId - work-item id.
+   * @param memberIds - assignee member ids; the empty list clears them.
+   * @param at - write instant.
+   */
+  setAssignees(issueId: string, memberIds: readonly string[], at: number): void
+  /**
+   * Read the assignee set.
+   * @param issueId - work-item id.
+   * @returns assignee member ids in assignment order.
+   */
+  assignees(issueId: string): readonly string[]
+  /**
+   * Bump the metadata revision without changing a field, for changes that live
+   * in a relation table such as assignees or document links.
+   * @param id - work-item id.
+   * @param updatedAt - write instant.
+   * @returns the updated row.
+   */
+  touch(id: string, updatedAt: number): IssueRecord
+  /**
+   * Soft-delete or restore one work item.
+   * @param id - work-item id.
+   * @param deletedAt - trash instant, or `null` to restore.
+   * @param updatedAt - write instant.
+   */
+  setDeleted(id: string, deletedAt: number | null, updatedAt: number): void
+}
+
+/** Document link persistence. */
+export interface DocumentLinkStore {
+  /**
+   * Add one link.
+   * @param link - link fields.
+   */
+  add(link: DocumentLinkRecord): void
+  /**
+   * Remove one link.
+   * @param issueId - work-item id.
+   * @param documentId - document id.
+   * @param role - role to drop.
+   * @returns how many rows were removed.
+   */
+  remove(issueId: string, documentId: string, role: string): number
+  /**
+   * List a work item's links.
+   * @param issueId - work-item id.
+   * @returns links in creation order.
+   */
+  list(issueId: string): readonly DocumentLinkRecord[]
 }
 
 /** Result of one online backup. */

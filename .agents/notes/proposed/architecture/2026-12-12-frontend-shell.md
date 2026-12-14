@@ -4,15 +4,25 @@ Status: proposed
 
 ## Problem
 
-本仓 `apps/web` 现在是裸 Vite demo，不是 Matter 应用；DSH 的 client modules、boot graph、Remote client 与 UI 基础包都没有接。P3 之后服务端已有数据，但没有可用的浏览器界面。
+本仓 `apps/web` 现在是裸 Vite demo，不是 Matter 应用；DSH 的 client modules、boot graph、Remote client 与 UI 基础包都没有接。若把全部前端开发压到 P3–P6 全部结束后再启动，会带来漫长的无界面盲飞期，并放大前后端读面脱节与返工风险。
 
-P7 要把前端做成独立构建、独立部署的 Cordis client 插件树，并保持与服务端的契约分离：客户端不做域规则、不读存储、不拼 SQL。
+因此前端采用「**壳子随 P3 同步起、UI 插件按阶段渐进上屏、P7 整合桌面壳与收口**」策略，同时始终保持独立构建、独立部署与服务端契约分离：客户端不做域规则、不读存储、不拼 SQL。
 
 ## Decision
 
-### D1 · 前端形态
+### D1 · 前端形态与渐进上屏节奏
 
 `apps/web` 只做三件事：加载客户端插件树、挂载根组件、提供路由。它消费服务端渲染的 boot graph，按官方模块系统装配 `dsh.client` 插件；不自建模块系统，不把域实现打进 bundle。
+
+渐进交付节奏（不写一次性废弃原型，每个阶段直接插装正式插件包）：
+
+| 阶段 | 同步交付的前端范围 |
+|---|---|
+| **P3（首屏可交互）** | `apps/host` 最小本地宿主 + `apps/web` 插件壳 + `@matter/client-shared` + `@matter/client-data`（RPC 与查询缓存骨架）+ `@matter/ui-matter` V1（项目列表、工单列表/看板/详情、多成员指派、双源文档树预览与托管文档编辑、交付物区块、中文检索；接入已有主题与 `pele` 图表适配） |
+| **P4（身份与权限）** | 插入 `@matter/ui-identity`（登录、邀请、Human + Agent 成员角色管理）与未登录路由门卫 |
+| **P5（实时协作）** | `client-data` 接通事件流与断线续传；插入 `@matter/ui-notifications` 与详情页评论区、@ 提及、块级软锁提示、活动时间线 |
+| **P6（Agent 与 GitHub）** | 插入 `@matter/ui-agent`（会话卡、Todo、仓库 14 层文档树视图、GitHub PR / CI / 加权审批分 / `AI Usage` 卡片） |
+| **P7（整合与桌面壳收口）** | 整合已交付的 `@matter/ui-llm` 与外观主题、视觉与响应式统一收口、桌面壳团队 / 本地双模式切换、跨机双浏览器总验收 |
 
 ### D2 · 客户端数据层
 

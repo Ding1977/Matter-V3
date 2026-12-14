@@ -1,0 +1,33 @@
+/**
+ * Storage ports and failure codes for Matter's server-side SQLite truth.
+ *
+ * Business packages depend on this contract only; `@matter/storage-sqlite`
+ * owns the statements, schema, migrations, and backups behind it.
+ *
+ * @module @matter/storage
+ */
+
+export {
+  assertSynchronous,
+  StorageError,
+  storageErrorOf,
+  type StorageErrorCode,
+} from "./errors.ts"
+export type {
+  ActivityInput,
+  ActivityRow,
+  ActivityStore,
+  ActorContext,
+  BackupResult,
+  CommitListener,
+  IdempotencyStore,
+  MatterDb,
+  MatterTransaction,
+  OutboxInput,
+  OutboxRow,
+  OutboxStore,
+  SearchDocument,
+  SearchHit,
+  SearchStore,
+  SequenceStore,
+} from "./types.ts"

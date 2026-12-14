@@ -3,10 +3,10 @@
  * history feed become `upstream` rows; every other provider is reconstructed
  * from this machine's ledger, which already rolls hourly rows up per day.
  *
- * @module @dsh/llm-controller/usage
+ * @module @matter/llm-controller/usage
  */
 
-import type { UsagePoint } from "@dsh/llm-ledger"
+import type { UsagePoint } from "@matter/llm-ledger"
 import type { UsageDay } from "./provider-types.ts"
 
 /** Days of history the account page renders. */
@@ -74,46 +74,4 @@ export function parseUsageDays(raw: unknown): UsageDay[] {
       requests: typeof requests === "number" ? requests : 0,
     }]
   })
-}
-
-/** Token totals one runtime stream reports for a finished request. */
-export interface StreamUsage {
-  /** Prompt tokens. */
-  readonly inputTokens?: number
-  /** Completion tokens. */
-  readonly outputTokens?: number
-  /** Cache-read tokens. */
-  readonly cacheReadTokens?: number
-  /** Cache-write tokens. */
-  readonly cacheWriteTokens?: number
-}
-
-/** One chunk of the runtime's streaming protocol. */
-export interface StreamChunk {
-  /** Chunk discriminator; only `usage` carries token totals. */
-  readonly type: string
-  /** Token totals on the terminal usage chunk. */
-  readonly usage?: StreamUsage
-}
-
-/**
- * Pass a runtime stream through while capturing its usage chunk.
- * @param stream - chunks from the provider adapter.
- * @param report - called once with the last usage the stream reported, also
- *   when the consumer aborts or the adapter throws mid-stream.
- * @returns the same chunks, in order.
- */
-export async function* tapStreamUsage(
-  stream: AsyncIterable<StreamChunk>,
-  report: (usage: StreamUsage) => void,
-): AsyncGenerator<StreamChunk> {
-  let usage: StreamUsage | undefined
-  try {
-    for await (const chunk of stream) {
-      if (chunk.type === "usage" && chunk.usage !== undefined) usage = chunk.usage
-      yield chunk
-    }
-  } finally {
-    if (usage !== undefined) report(usage)
-  }
 }

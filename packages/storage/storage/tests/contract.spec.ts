@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest"
+import {
+  assertSynchronous,
+  StorageError,
+  storageErrorOf,
+  type MatterTransaction,
+  type SearchStore,
+} from "../src/index.ts"
+
+const SEARCH: SearchStore = {
+  upsert: () => undefined,
+  remove: () => undefined,
+  search: () => [],
+}
+
+/** Minimal port implementation: proves the transaction contract is satisfiable. */
+const TRANSACTION: MatterTransaction = {
+  sequences: { next: () => 1 },
+  idempotency: { get: () => undefined, put: () => undefined, prune: () => 0 },
+  activity: { append: () => ({ seq: 1, entityKind: "issue", entityId: "ISS-1", event: "issue/created", actorId: "owner", at: 0, uid: "u" }), list: () => [] },
+  outbox: { append: () => ({ seq: 1, type: "issue/created", entityKind: "issue", entityId: "ISS-1", actorId: "owner", at: 0 }), since: () => [], head: () => 0 },
+  search: SEARCH,
+}
+
+describe("@matter/storage contracts", () => {
+  it("carries a routing code, a readable message, and the original cause", () => {
+    const cause = new Error("SQLITE_BUSY")
+    const error = new StorageError("storage/conflict", "issue ISS-1 moved to rev 4", { cause })
+
+    expect(error.code).toBe("storage/conflict")
+    expect(error.message).toBe("issue ISS-1 moved to rev 4")
+    expect(error.cause).toBe(cause)
+    expect(error).toBeInstanceOf(Error)
+    expect(error.name).toBe("StorageError")
+  })
+
+  it("narrows only storage failures", () => {
+    expect(storageErrorOf(new StorageError("storage/closed", "closed"))?.code).toBe("storage/closed")
+    expect(storageErrorOf(new Error("other"))).toBeUndefined()
+    expect(storageErrorOf({ code: "storage/closed" })).toBeUndefined()
+  })
+
+  it("rejects a thenable transaction result so single-connection isolation holds", () => {
+    expect(() => assertSynchronous(Promise.resolve(1))).toThrowError(
+      expect.objectContaining({ code: "storage/transaction-async" }),
+    )
+    expect(() => assertSynchronous({ then: () => undefined })).toThrowError(
+      expect.objectContaining({ code: "storage/transaction-async" }),
+    )
+  })
+
+  it("passes synchronous values through unchanged", () => {
+    expect(assertSynchronous(7)).toBe(7)
+    expect(assertSynchronous("value")).toBe("value")
+    expect(assertSynchronous(null)).toBeNull()
+    expect(assertSynchronous(undefined)).toBeUndefined()
+    expect(assertSynchronous({ rev: 2 })).toEqual({ rev: 2 })
+  })
+
+  it("keeps the transaction surface implementable with the repositories P3.1 owns", () => {
+    expect(TRANSACTION.sequences.next("issue")).toBe(1)
+    expect(TRANSACTION.outbox.head()).toBe(0)
+    expect(TRANSACTION.idempotency.get("issue.create", "r1")).toBeUndefined()
+    expect(TRANSACTION.activity.list("issue", "ISS-1")).toEqual([])
+    expect(TRANSACTION.search.search("架构")).toEqual([])
+  })
+})

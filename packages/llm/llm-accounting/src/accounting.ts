@@ -2,10 +2,10 @@
  * Accounting facade: accounts, price books, FX, usage writes, balances, and
  * dashboard reads. Cost is computed once at write time from the effective quote.
  *
- * @module @dsh/llm-accounting/accounting
+ * @module @matter/llm-accounting/accounting
  */
 
-import { LlmEventBus, LLM_EVENTS } from "@dsh/llm-catalog-kit"
+import { LlmEventBus, LLM_EVENTS } from "@matter/llm-catalog-kit"
 import {
   quotePrice,
   type FxRate,
@@ -14,13 +14,13 @@ import {
   type PriceQuote,
   type PriceSource,
   type TokenRates,
-} from "@dsh/llm-pricing"
+} from "@matter/llm-pricing"
 import {
   refreshAllBalances,
   type BalanceAdapter,
   type BalanceDeps,
   type BalanceFetchResult,
-} from "@dsh/llm-balance"
+} from "@matter/llm-balance"
 import {
   LedgerRepository,
   type BalanceRow,
@@ -29,7 +29,7 @@ import {
   type UsagePoint,
   type UsageRow,
   type UsageSummary,
-} from "@dsh/llm-ledger"
+} from "@matter/llm-ledger"
 import type { AccountingStore } from "./store.ts"
 import type { PriceSourceState, ProviderAccount, UsageInput } from "./types.ts"
 

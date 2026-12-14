@@ -35,12 +35,14 @@ flowchart LR
 | **P0** | 装 `0.3.0-rc.1` 整列；读 `ctx.llm`、`LlmAdapter`、`storage-domain`、`storage-sqlite`、`remote-access`、`client-connection`、`session-projection`、`tool-todo`、`dsh-timeline`、`agent-team` 的 README 与类型；产出差异表；清点现有门禁与目录（细节见 [`2026-12-12-dsh-03-contract-baseline.md`](2026-12-12-dsh-03-contract-baseline.md)） | — | 差异表逐项有结论；本仓 `check:docs` 基线绿；0.3 包可在隔离目录启动 |
 | **P1** | Agent 上游统一接入：`@matter/llm-agent` 契约与骨架、三家 adapter、注册插件、额度接缝 | P0 | M0 契约测试对 fake upstream 全绿；M1 一家全链路（设置面可见模型与积分窗口、带工具流式对话、额度耗尽不可重试、限流可重试、无凭据不注册）；M2/M3 其余两家；M4 账号池；M5 反代可选 |
 | **P2** | LLM 域迁移：模型 seam / 设置 / 凭据 / 模型设置页 / token 计量迁官方；价格册、账目、余额、目录 merge、账目 UI 保留为产品层并消费 DSH seam；16 包改名 `@matter/*`（见 [`2026-12-12-llm-domain-migration.md`](2026-12-12-llm-domain-migration.md)） | P1 | 重叠能力 parity 测试绿；独有产品层消费 `ctx.llm` / `ctx.settings` / `ctx.credentials` / `ctx.tokenMeter`；改名后生成物重跑、门禁全绿 |
-| **P3** | PM 核心：自建 SQLite 事务层、`storage-domain` 接入、blocks + md ↔ blocks、issue / project / document、文档树、交付物链接、`rev` / `content_rev`、outbox（见 [`2026-12-12-pm-core.md`](2026-12-12-pm-core.md)） | P0 | md ↔ blocks 往返稳定；建单 → 改正文 → 挂交付物 → 关单门禁全通；并发冲突与幂等可复现；备份恢复一次 |
-| **P4** | 身份与权限：accounts、workspaces、authorize、登录 / 邀请 / PAT、remote-access policy（见 [`2026-12-12-identity-permissions.md`](2026-12-12-identity-permissions.md)） | P0、P3 | 两个非 owner principal 跑权限矩阵；同一角色的人与 Agent 结果一致；撤权立即生效；越权请求全部拒绝 |
-| **P5** | 实时协作：outbox 分发、事件流、评论 / @ / 关注 / 通知、timeline 投影、presence（见 [`2026-12-12-realtime-collaboration.md`](2026-12-12-realtime-collaboration.md)） | P3、P4 | 事件按订阅者过滤；断线续传；timeline 可重建且不含 transcript |
-| **P6** | Agent 协作面与外部接口：session 链接、`tool-todo` 投影、MCP server、webhook（见 [`2026-12-12-agent-collaboration-external.md`](2026-12-12-agent-collaboration-external.md)） | P1、P5 | 单详情能看到关联会话、当前 todo、时间线；MCP 工具按 member + scope 鉴权；webhook 签名与重试可用 |
-| **P7** | 独立前端与桌面壳：`apps/web` 客户端插件树、`client-data`、`ui-matter` / `ui-agent` / `ui-identity` / `ui-notifications` / `ui-llm`；桌面壳团队 / 本地模式（见 [`2026-12-12-frontend-shell.md`](2026-12-12-frontend-shell.md)） | P3–P6 | 两台机器浏览器直连服务端；客户端 bundle 无 `node:` / SQL / 服务端实现；桌面壳可切换模式 |
+| **P3** | PM 核心 + 前端首屏：自建 `node:sqlite` 纯同步可重入事务层（脱离 `dsh-storage-domain` KV）、blocks + md ↔ blocks、`inline` 内联结构与原子拆并块、对齐 GitHub 的 `issue`（含复合写 `{ fields, md }`）/ `issue_assignee` / `project`、双源文档树（`matter \| repo`）、10 种交付物链接、`external_link` 与 `comment` 表占位、`rev` / `content_rev`、单行批量 outbox、G1–G3 门禁，并同步落地最小 `apps/host`、`apps/web` 客户端插件壳、`@matter/client-data` 骨架与 `@matter/ui-matter` V1（见 [`2026-12-12-pm-core.md`](2026-12-12-pm-core.md)、[`2026-12-13-block-inline-collaboration.md`](2026-12-13-block-inline-collaboration.md)、[`2026-12-12-frontend-shell.md`](2026-12-12-frontend-shell.md)） | P0 | md ↔ blocks 高频 10 类往返稳定；建单 → 多成员指派 → 改正文 → 原子拆并块（同 `requestId` 重放只建一块）→ 建双源文档树 → 挂交付物 → 关单门禁全通；并发冲突与幂等可复现；`VACUUM INTO` 备份恢复一次；G1–G3 负例可判红；浏览器可真实操作项目、工单与双源文档树，且客户端 bundle 零 `node:` / SQL |
+| **P4** | 身份与权限 + `ui-identity`：accounts、workspaces、authorize、登录 / 邀请 / PAT、可选外部账号映射 `external_identity`、remote-access policy，并同步插入 `@matter/ui-identity` 插件（登录、邀请、人 + Agent 成员管理）（见 [`2026-12-12-identity-permissions.md`](2026-12-12-identity-permissions.md)） | P0、P3 | 两个非 owner principal 跑权限矩阵；同一角色的人与 Agent 结果一致；撤权立即生效；越权请求全部拒绝；未登录拦截与成员管理页面可用 |
+| **P5** | 实时协作 + `ui-notifications`：outbox 分发、事件流、评论（`packages/interaction/comment`） / @ / 关注 / 通知、timeline 投影、presence（含块级软锁），并同步打通 `client-data` 事件流与 `@matter/ui-notifications`、评论区、活动时间线视图（见 [`2026-12-12-realtime-collaboration.md`](2026-12-12-realtime-collaboration.md)） | P3、P4 | 事件按订阅者过滤；断线续传；同块第二人看到锁提示；timeline 可重建且不含 transcript；双浏览器实测状态实时同步与通知收件箱可用 |
+| **P6** | Agent 协作面、外部集成 + `ui-agent`：session 链接、`tool-todo` 投影、MCP server（资源+动作二段式）、webhook、仓库文档索引（`@matter/repo-docs`）与 GitHub 主权同步（`@matter/sync-github`），并同步插入 `@matter/ui-agent` 插件（会话卡、Todo、仓库 14 层文档树视图、GitHub PR/CI 与审批分卡片）（见 [`2026-12-12-agent-collaboration-external.md`](2026-12-12-agent-collaboration-external.md) 与 [`2026-12-14-dsh-workflow-and-github-sync.md`](2026-12-14-dsh-workflow-and-github-sync.md)） | P1、P5 | 单详情页实时可见关联会话、当前 todo、时间线、仓库 Note 与 PR/CI 卡片；MCP 工具按 member + scope 鉴权；GitHub 同步防环与 `assignees` 双通道投射通过；webhook 签名与重试可用 |
+| **P7** | 前端整合与桌面壳收口：整合已交付的 `@matter/ui-llm` 与外观主题、视觉与响应式打磨、桌面壳团队 / 本地双模式切换、跨机双浏览器与客户端契约总验收（见 [`2026-12-12-frontend-shell.md`](2026-12-12-frontend-shell.md)） | P2–P6 | 两台机器浏览器直连服务端；全部 UI 插件齐备且客户端 bundle 无 `node:` / SQL / 服务端实现；桌面壳可切换模式 |
 | **P8** | 收口：8 条门禁能判红、文档按 14 层归位、升级指南与持久化变更、月度升级流程跑通一次（见 [`2026-12-12-closeout.md`](2026-12-12-closeout.md)） | 全部 | 门禁负例可复现；文档无放错层；0.3 升级演练通过 |
+
+八段不含 Cycle / Module（以及后置可选的块内瞬态 Y.Doc 协同会话）：功能对齐已定，排期在其后。接入时按[事件契约笔记](2026-12-12-realtime-collaboration.md)的预留规则扩展 `type` / `entity.kind` / `timeline_entry.subject_kind` 三处联合，不改动本计划的阶段判据。
 
 ### D2 · 并行与硬依赖
 
@@ -55,7 +57,7 @@ flowchart LR
 
 - P0 的 0.3 差异表冻结前，P1 不写 adapter 契约；若 `LlmAdapter` 与 0.2.3 不同，以 0.3 为准。
 - P1 的 `registry` 目录源与额度接缝冻结前，P2 不改 LLM 目录与账目。
-- P3 的 `content_rev` 与 `rev` 语义冻结前，P4 / P5 不写并发与实时事件。
+- P3 的 `content_rev`、`rev`、`blockRev` 与 `inline` 语义冻结前，P4 / P5 不写并发与实时事件；块操作幂等键未冻结前，P5 不做事件重放。
 - P4 的 `member` principal 与资源种类冻结前，P5 / P6 不写 ACL 过滤。
 - P5 的 timeline 事件形状冻结前，P6 不做 MCP timeline 资源。
 
@@ -99,6 +101,9 @@ packages/
 │   ├── tool-timeline/          @matter/tool-timeline
 │   ├── tool-todo/              @matter/tool-todo
 │   └── mcp/                    @matter/mcp
+├── integration/
+│   ├── repo-docs/              @matter/repo-docs
+│   └── sync-github/            @matter/sync-github
 ├── identity/
 │   ├── accounts/               @matter/accounts
 │   ├── workspaces/             @matter/workspaces
@@ -133,7 +138,7 @@ apps/
 └── web/                        独立客户端构建与入口
 ```
 
-现有 16 个 `@dsh/*` 包的处置：
+现有 16 个 `@matter/*` 包的处置：
 
 | 现包 | 处置 |
 |---|---|
@@ -149,7 +154,7 @@ apps/
 | 契约 | 冻结内容 | 消费者 |
 |---|---|---|
 | Principal | `owner` 破窗；`member` 带 `memberKind: human \| agent`；授权只看角色 / 资源 / scope | 所有 controller、实时过滤、MCP |
-| 正文 | `blocks` 真相；`md` 投影；`content_rev`；md 字段是对外契约 | issue、document、Agent 工具、搜索、导出 |
+| 正文 | `blocks` 真相（托管文档）与 Git 原始 `md`（仓库文档）；`md` 投影；`content_rev`；`inline` 形状、mention 身份与块操作幂等键见 [`2026-12-13-block-inline-collaboration.md`](2026-12-13-block-inline-collaboration.md) | issue、document、Agent 工具、搜索、导出 |
 | 并发 | 元数据 `rev`；正文 `content_rev`；块 `id + rev`；冲突显式返回 | issue、document、前端 |
 | 活动与 outbox | 同事务写 `activity` + `outbox`；派生投影由 outbox 异步更新 | 实时、timeline、通知、FTS |
 | Timeline | `seq`、subject、kind、actor、session、payload 摘要、visibility、source | 单详情、文档详情、MCP、webhook |
@@ -168,6 +173,8 @@ apps/
 | G7 会话非真相 | 从 session 文本 / 摘要推导 issue 状态，或把 transcript 写入 Matter 表 |
 | G8 版本锁 | `0.3.0-rc.1` 整列或 `cordis 4.2.0` 被 `^` 放宽；生成物过期 |
 
+G3 与 G5 的判定细节分别归[正文契约笔记](2026-12-12-matter-document-model.md)的 D8 与[实时协作笔记](2026-12-12-realtime-collaboration.md)的 D8；本表只列跨阶段判据。扩张判据时先改归属笔记，再回来对齐本表。
+
 ### D6 · 版本与升级
 
 版本精确锁定，不用 `^`；Node 按 DSH 声明取 `^24.22.3 || >=26.13.1`。月度升级固定重验五项：Typert 生成、client modules boot、remote-access 非 owner 策略、session projection、storage-domain。升级失败回退到上一组精确版本，不做部分升级。
@@ -178,7 +185,7 @@ apps/
 |---|---|---|
 | P1 | `llmAgent.mode = shadow \| live` | shadow 只读目录与额度，不注册 adapter |
 | P2 | `llm.route = official \| product` | 回退到产品层现有路由 |
-| P3 | `storage.backend = sqlite \| json` | 回退到 JSON 夹具，仅开发用 |
+| P3 | `storage.backend = sqlite \| memory` | 回退到内存 SQLite（`:memory:`），仅测试与开发用 |
 | P4 | `identity.mode = single-owner \| members` | 回退到 owner 破窗，保留成员表 |
 | P5 | `realtime.mode = off \| preview \| on` | 关事件流，页面退回轮询 |
 | P6 | `mcp.enabled = false` | 关外部入口，不影响域 |

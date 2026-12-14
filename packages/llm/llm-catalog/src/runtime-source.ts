@@ -5,7 +5,7 @@
  * runtime which routes exist, so an official adapter registered by a later
  * composition becomes catalog-visible without another host-side list.
  *
- * @module @dsh/llm-catalog/runtime-source
+ * @module @matter/llm-catalog/runtime-source
  */
 
 import { createHash } from "node:crypto"
@@ -15,7 +15,7 @@ import {
   type CatalogProviderFacts,
   type CatalogSource,
   type CatalogSourceResult,
-} from "@dsh/llm-catalog-kit"
+} from "@matter/llm-catalog-kit"
 import type { AgentCatalogModel, AgentCatalogModelDetail, AgentCatalogRead } from "./agent-source.ts"
 
 /** One route reported by the live LLM runtime. */

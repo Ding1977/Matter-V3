@@ -3,7 +3,7 @@
  * `~/.commandcode/auth.json`. The CLI and the API share one key, so the stored
  * file is the second source when no environment variable is set.
  *
- * @module @dsh/llm-accounting/commandcode-key
+ * @module @matter/llm-accounting/commandcode-key
  */
 
 import { existsSync, readFileSync } from "node:fs"

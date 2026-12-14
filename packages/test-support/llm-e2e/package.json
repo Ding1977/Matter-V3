@@ -1,5 +1,5 @@
 {
-  "name": "@dsh/llm-e2e",
+  "name": "@matter/llm-e2e",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -16,17 +16,18 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "devDependencies": {
-    "@dsh/llm-catalog-kit": "workspace:*",
-    "@dsh/llm-catalog": "workspace:*",
-    "@dsh/llm-price-upstream": "workspace:*",
-    "@dsh/llm-pricing": "workspace:*",
-    "@dsh/llm-ledger": "workspace:*",
-    "@dsh/llm-accounting": "workspace:*",
-    "@dsh/llm-controller": "workspace:*",
-    "@dsh/llm-accounting-controller": "workspace:*",
-    "@dsh/ui-settings-models": "workspace:*",
-    "@dsh/ui-accounting": "workspace:*",
-    "@deepseek-ai/cordis": "~4.2.0"
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
+    "@matter/llm-accounting": "workspace:*",
+    "@matter/llm-accounting-controller": "workspace:*",
+    "@matter/llm-agent": "workspace:*",
+    "@matter/llm-catalog": "workspace:*",
+    "@matter/llm-catalog-kit": "workspace:*",
+    "@matter/llm-controller": "workspace:*",
+    "@matter/llm-ledger": "workspace:*",
+    "@matter/llm-price-upstream": "workspace:*",
+    "@matter/llm-pricing": "workspace:*",
+    "@matter/ui-llm": "workspace:*"
   },
   "engines": {
     "node": ">=24"

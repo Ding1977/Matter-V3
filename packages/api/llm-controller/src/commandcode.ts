@@ -7,7 +7,7 @@
  * pricing, and display text. This source merges both, keeps the models that
  * answer on OpenAI Chat Completions, and leaves `/messages`-only models out.
  *
- * @module @dsh/llm-controller/commandcode
+ * @module @matter/llm-controller/commandcode
  */
 
 import { createHash } from "node:crypto"
@@ -20,9 +20,9 @@ import {
   type CatalogSource,
   type CatalogSourceResult,
   type ModelModality,
-} from "@dsh/llm-catalog-kit"
-import { commandcodeBalance } from "@dsh/llm-balance"
-import { resolveCommandCodeKey } from "@dsh/llm-accounting"
+} from "@matter/llm-catalog-kit"
+import { commandcodeBalance } from "@matter/llm-balance"
+import { resolveCommandCodeKey } from "@matter/llm-accounting"
 import type { OfficialRoute, ProviderCredentialContext, ProviderDescriptor } from "./provider-types.ts"
 
 /** Provider id managed for Command Code. */

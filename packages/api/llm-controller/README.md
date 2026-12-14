@@ -1,4 +1,4 @@
-# @dsh/llm-controller
+# @matter/llm-controller
 
 ## Summary
 

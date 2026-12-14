@@ -1,7 +1,7 @@
 /**
  * Public wire types for the Models settings Remote service.
  *
- * @module @dsh/llm-controller/types
+ * @module @matter/llm-controller/types
  */
 
 export type {
@@ -13,4 +13,5 @@ export type {
   LlmAdminSnapshot,
   ModelOverlayEdit,
 } from "./remote.ts"
+export type { TokenPressure } from "./token-meter.ts"
 export type { ProviderUsage, UsageDay } from "./provider-types.ts"

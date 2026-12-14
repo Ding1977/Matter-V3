@@ -24,6 +24,8 @@
     "test:gates": "vitest run scripts",
     "typecheck": "tsc --noEmit",
     "typecheck:llm": "node scripts/typecheck-llm.mjs",
+    "typecheck:packages": "tsx scripts/typecheck-packages.ts",
+    "generate:typert": "node scripts/generate-typert.mjs",
     "test:llm": "vitest run packages",
     "demo:llm": "tsx scripts/llm-demo.ts",
     "smoke:live-price": "tsx scripts/live-price-smoke.ts",
@@ -36,6 +38,7 @@
     "desktop:live": "tsx scripts/llm-admin-server.ts"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.1",
     "@earendil-works/pi-ai": "1.8.0",
     "@types/jsdom": "^30.0.0",
     "@types/mdast": "^4.0.4",

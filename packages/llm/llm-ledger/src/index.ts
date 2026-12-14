@@ -1,7 +1,7 @@
 /**
  * Public entry for the ledger repository and read models.
  *
- * @module @dsh/llm-ledger
+ * @module @matter/llm-ledger
  */
 
 export * from "./types.ts"

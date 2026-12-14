@@ -3,10 +3,10 @@
  * reference behavior; a persistent store must preserve the same copies and
  * key normalization.
  *
- * @module @dsh/llm-catalog/store
+ * @module @matter/llm-catalog/store
  */
 
-import { modelKeyOf, providerKeyOf } from "@dsh/llm-catalog-kit"
+import { modelKeyOf, providerKeyOf } from "@matter/llm-catalog-kit"
 import type { CatalogOverlay, ModelState, ProviderState, SourceState } from "./types.ts"
 
 /** Read/write seam for catalog rows. */

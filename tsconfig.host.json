@@ -4,31 +4,40 @@
     "noEmit": true,
     "composite": true,
     "paths": {
-      "@dsh/llm-catalog-kit": [
+      "@matter/vocab": [
+        "./packages/storage/vocab/src/index.ts"
+      ],
+      "@matter/storage": [
+        "./packages/storage/storage/src/index.ts"
+      ],
+      "@matter/storage-sqlite": [
+        "./packages/storage/storage-sqlite/src/index.ts"
+      ],
+      "@matter/llm-catalog-kit": [
         "./packages/llm/llm-catalog-kit/src/index.ts"
       ],
-      "@dsh/llm-pricing": [
+      "@matter/llm-pricing": [
         "./packages/llm/llm-pricing/src/index.ts"
       ],
-      "@dsh/llm-catalog": [
+      "@matter/llm-catalog": [
         "./packages/llm/llm-catalog/src/index.ts"
       ],
-      "@dsh/llm-serving": [
+      "@matter/llm-serving": [
         "./packages/llm/llm-serving/src/index.ts"
       ],
-      "@dsh/llm-ledger": [
+      "@matter/llm-ledger": [
         "./packages/llm/llm-ledger/src/index.ts"
       ],
-      "@dsh/llm-balance": [
+      "@matter/llm-balance": [
         "./packages/llm/llm-balance/src/index.ts"
       ],
-      "@dsh/llm-accounting": [
+      "@matter/llm-accounting": [
         "./packages/llm/llm-accounting/src/index.ts"
       ],
-      "@dsh/llm-controller": [
+      "@matter/llm-controller": [
         "./packages/api/llm-controller/src/index.ts"
       ],
-      "@dsh/llm-accounting-controller": [
+      "@matter/llm-accounting-controller": [
         "./packages/api/llm-accounting-controller/src/index.ts"
       ],
       "@deepseek-ai/dsh-typert-protocol": [
@@ -38,6 +47,15 @@
   },
   "include": [],
   "references": [
+    {
+      "path": "./packages/storage/vocab"
+    },
+    {
+      "path": "./packages/storage/storage"
+    },
+    {
+      "path": "./packages/storage/storage-sqlite"
+    },
     {
       "path": "./packages/llm/llm-catalog-kit"
     },

@@ -2,7 +2,7 @@
  * Balance adapter contracts. Adapters normalize one provider payload into
  * quota windows; the caller maps them onto ledger rows.
  *
- * @module @dsh/llm-balance/types
+ * @module @matter/llm-balance/types
  */
 
 /** One quota or money window. */
@@ -45,6 +45,21 @@ export interface BalanceDeps {
   readonly signal?: AbortSignal
 }
 
+/** One optional follow-up read that refines an adapter's parsed windows. */
+export interface BalanceRefinement {
+  /** Absolute URL of the follow-up read. */
+  readonly url: string
+  /** Request headers for one key. */
+  headers(apiKey: string | undefined): Record<string, string>
+  /**
+   * Fold the follow-up payload into the windows parsed from the adapter's own URL.
+   * @param windows - windows parsed from the primary payload.
+   * @param payload - parsed follow-up payload.
+   * @returns the final windows.
+   */
+  merge(windows: readonly BalanceWindow[], payload: unknown): readonly BalanceWindow[]
+}
+
 /** Graded balance failure. */
 export type BalanceErrorKind = "auth" | "quota" | "upstream-changed" | "network"
 
@@ -67,4 +82,9 @@ export interface BalanceAdapter {
   headers(apiKey: string | undefined): Record<string, string>
   /** Parse one payload into windows; throw on malformed data. */
   parse(payload: unknown): readonly BalanceWindow[]
+  /**
+   * Optional follow-up read whose payload refines the parsed windows. The
+   * follow-up only adds detail, so a failed read keeps the parsed windows.
+   */
+  readonly refine?: BalanceRefinement
 }

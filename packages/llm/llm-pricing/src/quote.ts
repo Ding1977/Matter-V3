@@ -2,7 +2,7 @@
  * Deterministic price resolution. One window and one promotion may apply at an
  * instant; the quote records both and the next change boundary.
  *
- * @module @dsh/llm-pricing/quote
+ * @module @matter/llm-pricing/quote
  */
 
 import { PricingError } from "./errors.ts"

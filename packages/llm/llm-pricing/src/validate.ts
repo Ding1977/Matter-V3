@@ -3,7 +3,7 @@
  * still rejects invalid books at resolve time; these warnings explain conflicts
  * before a user saves one.
  *
- * @module @dsh/llm-pricing/validate
+ * @module @matter/llm-pricing/validate
  */
 
 import { windowMatches } from "./time.ts"

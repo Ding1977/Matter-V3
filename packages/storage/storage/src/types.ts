@@ -1,0 +1,257 @@
+/**
+ * Storage ports: the transaction handle, the repository contracts P3.1 owns,
+ * and the database handle a host mounts.
+ *
+ * A business package never sees SQL. It receives a {@link MatterTransaction},
+ * calls the named repositories on it, and lets the provider own statements,
+ * indexes, and statements preparation. Everything a caller can observe is
+ * declared here so the provider has one contract to satisfy.
+ *
+ * @module @matter/storage/types
+ */
+
+/** Who is performing the write. Comes from the principal, never from client input. */
+export interface ActorContext {
+  /** Principal family; `owner` is the deployment owner, `member` is a workspace member. */
+  readonly kind: "owner" | "member" | "service"
+  /** Stable actor id: the member id, or `owner` for the deployment owner. */
+  readonly actorId: string
+  /** Workspace the write belongs to. */
+  readonly workspaceId: string
+}
+
+/** One appended audit entry. */
+export interface ActivityInput {
+  /** Entity family, for example `issue` or `document`. */
+  readonly entityKind: string
+  /** Entity id inside that family. */
+  readonly entityId: string
+  /** Event name, for example `issue/created`. */
+  readonly event: string
+  /** Actor id taken from `ActorContext`. */
+  readonly actorId: string
+  /** Event time in epoch milliseconds. */
+  readonly at: number
+  /** Deduplication token; the same `uid` is stored once. */
+  readonly uid: string
+  /** Event detail; must stay smaller than the record it describes. */
+  readonly payload?: unknown
+}
+
+/** One stored audit row. */
+export interface ActivityRow extends ActivityInput {
+  /** Monotonic sequence; never reused. */
+  readonly seq: number
+}
+
+/** One pending integration event, written in the same transaction as the domain write. */
+export interface OutboxInput {
+  /** Event type, for example `issue/changed`. */
+  readonly type: string
+  /** Primary entity family the event is about. */
+  readonly entityKind: string
+  /** Primary entity id the event is about. */
+  readonly entityId: string
+  /** Revision the event describes, when the entity has one. */
+  readonly rev?: number
+  /** Actor id taken from `ActorContext`. */
+  readonly actorId: string
+  /** Event time in epoch milliseconds. */
+  readonly at: number
+  /** Event detail for subscribers; never a full record or a transcript. */
+  readonly payload?: unknown
+  /** Entities changed in the same transaction when the event covers a batch. */
+  readonly ids?: readonly string[]
+}
+
+/** One stored outbox row. */
+export interface OutboxRow extends OutboxInput {
+  /** Monotonic sequence; the distributor cursor advances over it. */
+  readonly seq: number
+}
+
+/** Atomic id allocation for readable entity ids (`PRJ-1`, `ISS-7`, `DOC-12`). */
+export interface SequenceStore {
+  /**
+   * Allocate the next number for one entity family.
+   * @param entityKind - family name, for example `issue`.
+   * @returns the allocated number, starting at 1.
+   */
+  next(entityKind: string): number
+}
+
+/** Idempotency record for retried creates and block operations. */
+export interface IdempotencyStore {
+  /**
+   * Read a stored result.
+   * @param scope - operation family, for example `issue.create` or a document id.
+   * @param requestId - client-supplied request id.
+   * @returns the stored result JSON, or `undefined` when absent or expired.
+   */
+  get(scope: string, requestId: string): string | undefined
+  /**
+   * Store a result for later retries.
+   * @param scope - operation family.
+   * @param requestId - client-supplied request id.
+   * @param resultJson - serialized first result.
+   * @param now - current time in epoch milliseconds.
+   */
+  put(scope: string, requestId: string, resultJson: string, now: number): void
+  /**
+   * Drop records whose retention window passed.
+   * @param now - current time in epoch milliseconds.
+   * @returns how many rows were removed.
+   */
+  prune(now: number): number
+}
+
+/** Append-only audit stream. */
+export interface ActivityStore {
+  /**
+   * Append one audit entry.
+   * @param input - entry fields.
+   * @returns the stored row with its sequence.
+   */
+  append(input: ActivityInput): ActivityRow
+  /**
+   * Read one entity's history in ascending sequence order.
+   * @param entityKind - entity family.
+   * @param entityId - entity id inside that family.
+   * @param limit - maximum rows; defaults to 100.
+   * @returns ascending rows.
+   */
+  list(entityKind: string, entityId: string, limit?: number): readonly ActivityRow[]
+}
+
+/** Transactional outbox read by the P5 distributor. */
+export interface OutboxStore {
+  /**
+   * Append one event row.
+   * @param input - event fields.
+   * @returns the stored row with its sequence.
+   */
+  append(input: OutboxInput): OutboxRow
+  /**
+   * Read events after a cursor.
+   * @param seq - last consumed sequence; `0` reads from the beginning.
+   * @param limit - maximum rows; defaults to 100.
+   * @returns ascending rows.
+   */
+  since(seq: number, limit?: number): readonly OutboxRow[]
+  /** Highest written sequence, or `0` for an empty outbox. */
+  head(): number
+}
+
+/** One document indexed for full-text search. */
+export interface SearchDocument {
+  /** Entity family, for example `issue`. */
+  readonly entityKind: string
+  /** Entity id inside that family. */
+  readonly entityId: string
+  /** Title text; indexed with higher weight than the body. */
+  readonly title: string
+  /** Markdown body or cached repository Markdown. */
+  readonly body: string
+}
+
+/** One search result. */
+export interface SearchHit {
+  /** Entity family. */
+  readonly entityKind: string
+  /** Entity id inside that family. */
+  readonly entityId: string
+  /** Matched title. */
+  readonly title: string
+  /** Around-match text excerpt. */
+  readonly excerpt: string
+}
+
+/** Search over indexed titles and bodies, tolerant of Chinese substrings. */
+export interface SearchStore {
+  /**
+   * Insert or replace one document's index entry.
+   * @param document - entity identity and text.
+   */
+  upsert(document: SearchDocument): void
+  /**
+   * Remove one entity's index entry.
+   * @param entityKind - entity family.
+   * @param entityId - entity id inside that family.
+   */
+  remove(entityKind: string, entityId: string): void
+  /**
+   * Search titles and bodies.
+   * @param query - user text; one- and two-character queries fall back to a substring scan.
+   * @param options - optional entity-family filter and row limit.
+   * @returns ranked hits, best first.
+   */
+  search(query: string, options?: { readonly entityKind?: string; readonly limit?: number }): readonly SearchHit[]
+}
+
+/** The repository set one transaction can reach. */
+export interface MatterTransaction {
+  /** Id allocation. */
+  readonly sequences: SequenceStore
+  /** Retry de-duplication. */
+  readonly idempotency: IdempotencyStore
+  /** Audit stream. */
+  readonly activity: ActivityStore
+  /** Pending integration events. */
+  readonly outbox: OutboxStore
+  /** Full-text index over titles and bodies. */
+  readonly search: SearchStore
+}
+
+/** Result of one online backup. */
+export interface BackupResult {
+  /** Absolute path of the written copy. */
+  readonly path: string
+  /** File size in bytes. */
+  readonly bytes: number
+  /** Completion time in epoch milliseconds. */
+  readonly at: number
+}
+
+/** Listener invoked after a top-level transaction commits. */
+export type CommitListener = (outboxSeqs: readonly number[]) => void
+
+/** Server-side database handle. */
+export interface MatterDb {
+  /**
+   * Run a synchronous write transaction.
+   *
+   * Top-level calls begin an immediate transaction; nested calls become
+   * savepoints, so composed domain writes commit or roll back as one unit. The
+   * callback must not return a promise.
+   * @param fn - synchronous body receiving the repository set.
+   * @returns the callback's result after commit.
+   */
+  transaction<T>(fn: (tx: MatterTransaction) => T): T
+  /**
+   * Run a read-only transaction.
+   * @param fn - synchronous body receiving the repository set.
+   * @returns the callback's result.
+   */
+  read<T>(fn: (tx: MatterTransaction) => T): T
+  /**
+   * Write a consistent copy of the live database.
+   * @param path - destination file; parent directories are created.
+   * @param at - completion time in epoch milliseconds; defaults to now.
+   * @returns the backup record.
+   */
+  backup(path: string, at?: number): BackupResult
+  /**
+   * Run `PRAGMA integrity_check`.
+   * @param path - database to check; defaults to the open handle.
+   * @returns `ok`, or the checker's complaint.
+   */
+  integrity(path?: string): string
+  /**
+   * Observe commits, receiving the outbox sequences written by each one.
+   * @param listener - called after commit, never inside the transaction.
+   * @returns the disposer that stops observation.
+   */
+  onCommitted(listener: CommitListener): () => void
+  /** Close the connection; further calls fail with `storage/closed`. */
+  close(): void
+}

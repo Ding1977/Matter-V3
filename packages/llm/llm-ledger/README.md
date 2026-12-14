@@ -1,4 +1,4 @@
-# @dsh/llm-ledger
+# @matter/llm-ledger
 
 ## Summary
 

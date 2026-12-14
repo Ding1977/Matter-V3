@@ -2,7 +2,7 @@
  * Catalog bus: registers sources, merges observations, writes state, and
  * exposes the read views and directory seam.
  *
- * @module @dsh/llm-catalog/bus
+ * @module @matter/llm-catalog/bus
  */
 
 import {
@@ -15,7 +15,7 @@ import {
   type CatalogSource,
   type CatalogSourceId,
   type LlmModelDirectory,
-} from "@dsh/llm-catalog-kit"
+} from "@matter/llm-catalog-kit"
 import { diffModelStates, mergeSnapshots } from "./merge.ts"
 import type { CatalogStore } from "./store.ts"
 import type {

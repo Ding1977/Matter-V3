@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { LlmEventBus, withFactsHash, type CatalogModel, type CatalogSnapshot, type CatalogSource, type CatalogSourceResult } from "@dsh/llm-catalog-kit"
-import { LlmCatalogBus, MemoryCatalogStore } from "@dsh/llm-catalog"
-import { LedgerRepository } from "@dsh/llm-ledger"
-import { LlmAccounting, MemoryAccountingStore } from "@dsh/llm-accounting"
-import { priceBookVersion, type PriceBook } from "@dsh/llm-pricing"
+import { LlmEventBus, withFactsHash, type CatalogModel, type CatalogSnapshot, type CatalogSource, type CatalogSourceResult } from "@matter/llm-catalog-kit"
+import { LlmCatalogBus, MemoryCatalogStore } from "@matter/llm-catalog"
+import { LedgerRepository } from "@matter/llm-ledger"
+import { LlmAccounting, MemoryAccountingStore } from "@matter/llm-accounting"
+import { priceBookVersion, type PriceBook } from "@matter/llm-pricing"
 import { LlmAccountingController } from "../src/index.ts"
 
 function model(id: string): CatalogModel {

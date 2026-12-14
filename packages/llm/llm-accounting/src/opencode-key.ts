@@ -3,7 +3,7 @@
  * credential store. The SQLite row is authoritative because `auth.json` can
  * hold an expired key after a refresh.
  *
- * @module @dsh/llm-accounting/opencode-key
+ * @module @matter/llm-accounting/opencode-key
  */
 
 import { existsSync } from "node:fs"

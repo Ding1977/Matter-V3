@@ -1,7 +1,7 @@
 /**
  * Public entry for the accounting facade.
  *
- * @module @dsh/llm-accounting
+ * @module @matter/llm-accounting
  */
 
 export * from "./types.ts"

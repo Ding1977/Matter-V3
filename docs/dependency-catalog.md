@@ -4,22 +4,25 @@
 
 | Package | Runtime dependencies |
 |---|---|
-| `@dsh/llm-accounting` | `@dsh/llm-balance` (`workspace:*`)<br>`@dsh/llm-catalog-kit` (`workspace:*`)<br>`@dsh/llm-ledger` (`workspace:*`)<br>`@dsh/llm-pricing` (`workspace:*`) |
-| `@dsh/llm-accounting-controller` | `@dsh/llm-accounting` (`workspace:*`)<br>`@dsh/llm-balance` (`workspace:*`)<br>`@dsh/llm-catalog` (`workspace:*`)<br>`@dsh/llm-catalog-kit` (`workspace:*`)<br>`@dsh/llm-ledger` (`workspace:*`)<br>`@dsh/llm-pricing` (`workspace:*`)<br>`@dsh/llm-serving` (`workspace:*`) |
-| `@dsh/llm-balance` | - |
-| `@dsh/llm-catalog` | `@dsh/llm-catalog-kit` (`workspace:*`) |
-| `@dsh/llm-catalog-kit` | - |
-| `@dsh/llm-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.1`)<br>`@dsh/llm-accounting` (`workspace:*`)<br>`@dsh/llm-accounting-controller` (`workspace:*`)<br>`@dsh/llm-balance` (`workspace:*`)<br>`@dsh/llm-catalog` (`workspace:*`)<br>`@dsh/llm-catalog-kit` (`workspace:*`)<br>`@dsh/llm-ledger` (`workspace:*`)<br>`@dsh/llm-pricing` (`workspace:*`)<br>`zod` (`4.6.6`) |
-| `@dsh/llm-e2e` | - |
-| `@dsh/llm-ledger` | `@dsh/llm-catalog-kit` (`workspace:*`) |
-| `@dsh/llm-price-modelsdev` | `@dsh/llm-pricing` (`workspace:*`) |
-| `@dsh/llm-price-upstream` | `@dsh/llm-pricing` (`workspace:*`) |
-| `@dsh/llm-pricing` | - |
-| `@dsh/llm-serving` | - |
-| `@dsh/ui-accounting` | `@dsh/llm-controller` (`workspace:*`)<br>`@dsh/llm-ledger` (`workspace:*`) |
-| `@dsh/ui-settings-models` | `@dsh/llm-controller` (`workspace:*`)<br>`@dsh/llm-ledger` (`workspace:*`)<br>`@uiw/react-heat-map` (`^2.3.5`)<br>`react` (`^19.3.1`)<br>`recharts` (`^3.11.3`) |
+| `@matter/llm-accounting` | `@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`) |
+| `@matter/llm-accounting-controller` | `@matter/llm-accounting` (`workspace:*`)<br>`@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`)<br>`@matter/llm-serving` (`workspace:*`) |
 | `@matter/llm-agent` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-attachment` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-error` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-llm` (`0.3.0-rc.1`) |
 | `@matter/llm-agent-host` | `@matter/llm-agent` (`workspace:*`)<br>`@matter/llm-agent-qoder` (`workspace:*`)<br>`@matter/llm-agent-trae` (`workspace:*`)<br>`@matter/llm-agent-workbuddy` (`workspace:*`) |
 | `@matter/llm-agent-qoder` | `@matter/llm-agent` (`workspace:*`) |
 | `@matter/llm-agent-trae` | `@matter/llm-agent` (`workspace:*`) |
 | `@matter/llm-agent-workbuddy` | `@matter/llm-agent` (`workspace:*`) |
+| `@matter/llm-balance` | - |
+| `@matter/llm-catalog` | `@matter/llm-catalog-kit` (`workspace:*`) |
+| `@matter/llm-catalog-kit` | - |
+| `@matter/llm-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.1`)<br>`@matter/llm-accounting` (`workspace:*`)<br>`@matter/llm-accounting-controller` (`workspace:*`)<br>`@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`)<br>`zod` (`4.6.6`) |
+| `@matter/llm-e2e` | - |
+| `@matter/llm-ledger` | `@matter/llm-catalog-kit` (`workspace:*`) |
+| `@matter/llm-price-modelsdev` | `@matter/llm-pricing` (`workspace:*`) |
+| `@matter/llm-price-upstream` | `@matter/llm-pricing` (`workspace:*`) |
+| `@matter/llm-pricing` | - |
+| `@matter/llm-serving` | - |
+| `@matter/storage` | `@deepseek-ai/dsh-error` (`0.3.0-rc.1`) |
+| `@matter/storage-sqlite` | `@matter/storage` (`workspace:*`) |
+| `@matter/ui-appearance` | `@deepseek-ai/schemastery` (`~3.20.0`)<br>`react` (`^19.3.1`) |
+| `@matter/ui-llm` | `@matter/llm-controller` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@uiw/react-heat-map` (`^2.3.5`)<br>`react` (`^19.3.1`)<br>`recharts` (`^3.11.3`) |
+| `@matter/vocab` | - |

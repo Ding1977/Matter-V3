@@ -1,10 +1,10 @@
 /**
  * Upstream price adapter contract.
  *
- * @module @dsh/llm-price-upstream/types
+ * @module @matter/llm-price-upstream/types
  */
 
-import type { PlanRecord, PriceBook } from "@dsh/llm-pricing"
+import type { PlanRecord, PriceBook } from "@matter/llm-pricing"
 
 /** One provider payload parser. */
 export interface UpstreamPriceAdapter {

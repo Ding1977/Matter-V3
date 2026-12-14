@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { LlmEventBus, withFactsHash, type CatalogSource } from "@dsh/llm-catalog-kit"
-import { LlmCatalogBus, MemoryCatalogStore } from "@dsh/llm-catalog"
-import { createUpstreamPriceSource, deepseekPricingAdapter } from "@dsh/llm-price-upstream"
-import { LedgerRepository } from "@dsh/llm-ledger"
-import { LlmAccounting, MemoryAccountingStore } from "@dsh/llm-accounting"
-import { LlmController } from "@dsh/llm-controller"
-import { LlmAccountingController } from "@dsh/llm-accounting-controller"
-import { modelRowViews, providerCardView } from "@dsh/ui-settings-models"
-import { usageOverviewView } from "@dsh/ui-accounting"
+import { LlmEventBus, withFactsHash, type CatalogSource } from "@matter/llm-catalog-kit"
+import { LlmCatalogBus, MemoryCatalogStore } from "@matter/llm-catalog"
+import { createUpstreamPriceSource, deepseekPricingAdapter } from "@matter/llm-price-upstream"
+import { LedgerRepository } from "@matter/llm-ledger"
+import { LlmAccounting, MemoryAccountingStore } from "@matter/llm-accounting"
+import { LlmController } from "@matter/llm-controller"
+import { LlmAccountingController } from "@matter/llm-accounting-controller"
+import { modelRowViews, providerCardView } from "@matter/ui-llm"
+import { usageOverviewView } from "@matter/ui-llm"
 
 const now = new Date("2026-12-10T01:00:00+08:00")
 

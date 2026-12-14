@@ -2,7 +2,7 @@
  * Merge several source snapshots into one catalog and diff it against stored
  * model state. Membership is a union; fields keep the highest-priority source.
  *
- * @module @dsh/llm-catalog/merge
+ * @module @matter/llm-catalog/merge
  */
 
 import { createHash } from "node:crypto"
@@ -13,7 +13,7 @@ import {
   type CatalogProviderFacts,
   type CatalogSnapshot,
   type CatalogSourceId,
-} from "@dsh/llm-catalog-kit"
+} from "@matter/llm-catalog-kit"
 import type { ModelState } from "./types.ts"
 
 const SOURCE_PRIORITY: Readonly<Record<CatalogSourceId, number>> = {

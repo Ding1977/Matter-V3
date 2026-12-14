@@ -8,6 +8,8 @@
 
 事件类型与实体种类目前是字符串：客户端对未知 `type` / `kind` 必须忽略，服务端先发版不能让旧客户端白屏，所以出站口不做白名单。等传输层落地时它们进 `@matter/vocab` 的封闭联合，客户端据此收窄。
 
+`@matter/comment` 提供评论、关注与通知：`createComment`（一层回复、mention 提取、自动关注、事务内写通知）、`listComments`、`deleteComment`（仅作者）、`watch` / `unwatch` / `listWatches`、`listNotifications` / `markRead` / `unreadCount`。迁移 v7 建三张表：`comment` / `watch` / `notification`。
+
 `@matter/events` 提供三个面：
 
 | 导出 | 契约 |
@@ -30,9 +32,17 @@
 
 **批量只发一条事件。** 一次事务写一行 outbox，被改动的实体放 `patch.ids`，分发器按订阅者展开成多帧。逐实体发事件会把一次结转放大成几十条通知。
 
+**评论一次性写三样。** `createComment` 在一个事务里写 `comment`、给作者与被提及者加 `watch`、给关注者与父评论作者写 `notification`。分成三次调用会出现「有评论没通知」或「通知两次」的窗口；通知以 `(member_id, kind, source_id)` 唯一去重，重试写不出第二行。作者不会收到自己的通知；同时被提及又在关注的人只收一条 `comment.mention`。
+
+**回复只有一层。** 回复的父必须是同一实体的根评论；回复的回复被拒（`replies are one level deep`），不静默改挂。跨实体的父评论同样被拒。
+
+**已读按成员隔离。** `markRead` 的 SQL 带 `member_id` 条件，一个人的已读状态改不到另一个人的行。
+
 ## 已知限制
 
 - 权限过滤未接：事件出站前没有按订阅者资源校验，等 P4c 的 principal。
 - 传输层未接：Cordis Remote stream、SSE、MCP watch 三条通道都还没有。
-- 评论、关注、通知、presence 未实现；`comment` 表在 P3 只建了占位。
+- 关注只在显式 `watch`、评论与 @ 时自动加；「被指派时自动关注」要等 issue 域接入。
+- 通知只写不推：没有实时推送、没有未读的 UI 订阅；偏好（站内开关）未做。
+- presence 与块级软锁未实现。
 - 时间线条目的 `payload` 目前为空，摘要随 P5b 的写入路径补。

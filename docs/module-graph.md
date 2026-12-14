@@ -7,6 +7,7 @@ graph LR
   _matter_authorize["@matter/authorize"]
   _matter_blocks["@matter/blocks"]
   _matter_client_data["@matter/client-data"]
+  _matter_comment["@matter/comment"]
   _matter_document["@matter/document"]
   _matter_document_controller["@matter/document-controller"]
   _matter_events["@matter/events"]
@@ -68,6 +69,8 @@ graph LR
   _matter_identity --> _matter_authorize
   _matter_identity --> _matter_storage
   _matter_identity --> _matter_vocab
+  _matter_comment --> _matter_blocks
+  _matter_comment --> _matter_storage
   _matter_events --> _matter_storage
   _matter_document --> _matter_blocks
   _matter_document --> _matter_storage

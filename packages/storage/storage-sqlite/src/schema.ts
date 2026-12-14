@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 6
+export const MATTER_SCHEMA_VERSION = 7
 
 /** One ordered layout change. */
 export interface Migration {
@@ -327,6 +327,61 @@ CREATE INDEX IF NOT EXISTS timeline_workspace_idx ON timeline_entry (workspace_i
 CREATE INDEX IF NOT EXISTS outbox_at_idx ON outbox (at);
 `
 
+
+/**
+ * Layout version 7: comments, watches and notifications.
+ *
+ * Notifications are deduplicated by `(member_id, kind, source_id)`: a comment can
+ * be re-delivered by a retry, but the same member must never see two rows for the
+ * same cause. `source_id` is the comment id today and the entity id for
+ * assignment notifications later.
+ */
+const V7 = `
+CREATE TABLE IF NOT EXISTS comment (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  entity_kind  TEXT NOT NULL,
+  entity_id    TEXT NOT NULL,
+  block_id     TEXT,
+  parent_id    TEXT,
+  author_id    TEXT NOT NULL,
+  md           TEXT NOT NULL,
+  blocks_json  TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  deleted_at   INTEGER
+) STRICT;
+CREATE INDEX IF NOT EXISTS comment_entity_idx ON comment (entity_kind, entity_id, created_at);
+CREATE INDEX IF NOT EXISTS comment_parent_idx ON comment (parent_id);
+
+CREATE TABLE IF NOT EXISTS watch (
+  workspace_id TEXT NOT NULL,
+  entity_kind  TEXT NOT NULL,
+  entity_id    TEXT NOT NULL,
+  member_id    TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, entity_kind, entity_id, member_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS watch_member_idx ON watch (member_id);
+
+CREATE TABLE IF NOT EXISTS notification (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  member_id    TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  entity_kind  TEXT NOT NULL,
+  entity_id    TEXT NOT NULL,
+  source_id    TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  payload_json TEXT,
+  read_at      INTEGER,
+  created_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS notification_source_idx ON notification (member_id, kind, source_id);
+CREATE INDEX IF NOT EXISTS notification_member_idx ON notification (member_id, created_at);
+CREATE INDEX IF NOT EXISTS notification_unread_idx ON notification (member_id) WHERE read_at IS NULL;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -335,4 +390,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 4, sql: V4 },
   { version: 5, sql: V5 },
   { version: 6, sql: V6 },
+  { version: 7, sql: V7 },
 ]

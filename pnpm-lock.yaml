@@ -359,6 +359,19 @@ importers:
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
 
+  packages/interaction/comment:
+    dependencies:
+      '@matter/blocks':
+        specifier: workspace:*
+        version: link:../../storage/blocks
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+    devDependencies:
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
   packages/interaction/events:
     dependencies:
       '@matter/storage':

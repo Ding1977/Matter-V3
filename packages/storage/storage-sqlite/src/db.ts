@@ -45,6 +45,7 @@ import {
 } from "./identity.ts"
 import { createDocumentLinkStore, createIssueStore } from "./issues.ts"
 import { createProjectStore } from "./projects.ts"
+import { createCommentStore, createNotificationStore, createWatchStore } from "./interaction.ts"
 import { createTimelineStore } from "./timeline.ts"
 import { MATTER_APPLICATION_ID, MATTER_SCHEMA_VERSION, MIGRATIONS } from "./schema.ts"
 
@@ -364,9 +365,12 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const sessions = createSessionStore(prepare)
   const externalIdentities = createExternalIdentityStore(prepare)
   const timeline = createTimelineStore(prepare)
+  const comments = createCommentStore(prepare)
+  const watches = createWatchStore(prepare)
+  const notifications = createNotificationStore(prepare)
   const transaction: MatterTransaction = {
     sequences, idempotency, activity, outbox, search, projects, documents, issues, links,
-    users, workspaces, sessions, externalIdentities, timeline,
+    users, workspaces, sessions, externalIdentities, timeline, comments, watches, notifications,
   }
 
   return {

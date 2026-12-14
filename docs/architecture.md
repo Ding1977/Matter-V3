@@ -11,6 +11,8 @@
 | `packages/client/` | 设置页与账目页的纯视图模型 |
 | `apps/web/` | 演示页：供应商卡、模型行、用量热力图 |
 | `contracts/`、`compat/` | 既有 provider 契约与兼容快照 |
+| `packages/storage/` | 词表、块引擎、存储端口与唯一 SQLite provider |
+| `packages/pm/`、`packages/kb/` | 项目、工单与双源文档树 |
 | `default-workspace/` | DSH 上游依赖图查询入口，不是运行时 |
 
 ## 2. 核心包
@@ -52,6 +54,10 @@
 | 余额 | `BalanceAdapter` | 五家适配器 | `LlmAccounting` |
 | 服务装配 | `apply(ctx, options)` | 各包 `plugin.ts` | 真实 Cordis `Context.provide` |
 
+## 4.1 PM 域主循环
+
+`MatterDb.transaction(fn)` → 项目 / 工单 / 文档域（`@matter/project`、`@matter/issue`、`@matter/document`）→ 同一事务写业务表、`activity`、单行 `outbox` 与搜索索引 → 三个 `@Remote` 控制器（`matterProjects` / `matterIssues` / `matterDocuments`）→ 客户端。正文真相与投影规则见 [`subsystems/pm.md`](subsystems/pm.md)。
+
 ## 5. 扩展点
 
 - 新增上游目录：实现 `CatalogSource`，注册到 `LlmCatalogBus`。
@@ -61,6 +67,7 @@
 - 新增余额来源：实现 `BalanceAdapter`，加入刷新计划。
 - 新增设置面：读 `LlmController`，写 `LlmAccountingController`，不要自己算价。
 - 新增账目报表：扩展 `LedgerRepository` 的聚合读模型。
+- 新增业务域：在 `@matter/storage` 加端口、在 `@matter/storage-sqlite` 加迁移与仓储、再写域包与控制器；SQL 与驱动只在 provider。
 
 ## 6. 包地图
 
@@ -69,5 +76,5 @@
 ## 维护规则
 
 - 改 `packages/` 前先读本页与目标包 README。
-- 类型进 `docs/subsystems/llm.md`，理由进 Agent Notes。
+- 类型进 `docs/subsystems/` 对应页（LLM → `llm.md`，业务域 → `pm.md`），理由进 Agent Notes。
 - 不写实现状态标注；仓库布局与包 manifest 是权威。

@@ -1,0 +1,278 @@
+/**
+ * Work-item orchestration used by the Remote surface.
+ *
+ * Reads project the stored row, writes parse the serialized block channel into
+ * the domain's typed channel, and the close gate is the domain's, not a second
+ * copy here.
+ *
+ * @module @matter/issue-controller/service
+ */
+
+import { parseBlockArray } from "@matter/blocks"
+import {
+  createIssue,
+  getIssue,
+  linkDocument,
+  listIssues,
+  restoreIssue,
+  setAssignees,
+  setIssueStatus,
+  trashIssue,
+  unlinkDocument,
+  updateIssue,
+  updateIssueContent,
+  type CreateIssueInput,
+} from "@matter/issue"
+import { StorageError, type ActorContext, type IssueRecord, type MatterDb } from "@matter/storage"
+import {
+  toIssueDto,
+  toIssueLinkDto,
+  type CreateIssueRequest,
+  type IssueDetailDto,
+  type IssueDto,
+  type IssueEditorDto,
+  type LinkDocumentRequest,
+  type SetAssigneesRequest,
+  type SetStatusRequest,
+  type UpdateIssueContentRequest,
+  type UpdateIssueRequest,
+} from "./dto.ts"
+
+/** The acting principal for one call. */
+export interface IssueCaller {
+  /** Actor context; never taken from client input. */
+  readonly actor: ActorContext
+}
+
+/** Work-item orchestration over one database handle. */
+export class IssueService {
+  /**
+   * @param db - database handle.
+   * @param now - clock override.
+   */
+  constructor(
+    private readonly db: MatterDb,
+    private readonly now?: () => number,
+  ) {}
+
+  /**
+   * List the caller's workspace work items.
+   * @param caller - acting principal.
+   * @returns items in creation order.
+   */
+  list(caller: IssueCaller): readonly IssueDto[] {
+    return listIssues(this.db, caller.actor.workspaceId).map(record => toIssueDto(record))
+  }
+
+  /**
+   * Read one item with its assignees and links.
+   * @param caller - acting principal.
+   * @param issueId - work-item id.
+   * @returns the item and its relations.
+   */
+  get(caller: IssueCaller, issueId: string): IssueDetailDto {
+    const view = getIssue(this.db, caller.actor.workspaceId, issueId)
+    return {
+      issue: toIssueDto(view.issue),
+      assignees: view.assignees,
+      links: view.links.map(link => toIssueLinkDto(link)),
+    }
+  }
+
+  /**
+   * Read one item for the rich editor.
+   * @param caller - acting principal.
+   * @param issueId - work-item id.
+   * @returns Markdown, serialized blocks, and the content revision.
+   */
+  getForEditor(caller: IssueCaller, issueId: string): IssueEditorDto {
+    const view = getIssue(this.db, caller.actor.workspaceId, issueId)
+    return editorOf(view.issue)
+  }
+
+  /**
+   * Create a work item, writing fields and body together.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the created item.
+   */
+  create(caller: IssueCaller, request: CreateIssueRequest): IssueDto {
+    const input: CreateIssueInput = {
+      requestId: request.requestId,
+      title: request.title,
+      issueType: request.issueType as CreateIssueInput["issueType"],
+      ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
+      ...(request.kind === undefined ? {} : { kind: request.kind }),
+      ...(request.priority === undefined ? {} : { priority: request.priority as never }),
+      ...(request.areas === undefined ? {} : { areas: request.areas }),
+      ...(request.labels === undefined ? {} : { labels: request.labels }),
+      ...(request.milestone === undefined ? {} : { milestone: request.milestone }),
+      ...(request.dueDate === undefined ? {} : { dueDate: request.dueDate }),
+      ...(request.assignees === undefined ? {} : { assignees: request.assignees }),
+      ...(request.md === undefined ? {} : { md: request.md }),
+      ...(request.blocksJson === undefined ? {} : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }),
+    }
+    return toIssueDto(createIssue(this.db, caller.actor, input, this.options()))
+  }
+
+  /**
+   * Update fields.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the updated item.
+   */
+  update(caller: IssueCaller, request: UpdateIssueRequest): IssueDto {
+    return toIssueDto(updateIssue(this.db, caller.actor, {
+      issueId: request.issueId,
+      baseRev: request.baseRev,
+      patch: {
+        ...(request.patch.title === undefined ? {} : { title: request.patch.title }),
+        ...(request.patch.kind === undefined ? {} : { kind: request.patch.kind }),
+        ...(request.patch.priority === undefined ? {} : { priority: request.patch.priority as never }),
+        ...(request.patch.areas === undefined ? {} : { areas: request.patch.areas }),
+        ...(request.patch.labels === undefined ? {} : { labels: request.patch.labels }),
+        ...(request.patch.milestone === undefined ? {} : { milestone: request.patch.milestone }),
+        ...(request.patch.dueDate === undefined ? {} : { dueDate: request.patch.dueDate }),
+        ...(request.patch.projectId === undefined ? {} : { projectId: request.patch.projectId }),
+        ...(request.patch.parentId === undefined ? {} : { parentId: request.patch.parentId }),
+      },
+    }, this.options()))
+  }
+
+  /**
+   * Write the body through exactly one channel.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the updated item.
+   */
+  updateContent(caller: IssueCaller, request: UpdateIssueContentRequest): IssueDto {
+    requireOneChannel(request.md, request.blocksJson)
+    const channel = request.blocksJson === undefined
+      ? { md: requireMd(request.md) }
+      : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }
+    return toIssueDto(updateIssueContent(this.db, caller.actor, {
+      issueId: request.issueId,
+      baseContentRev: request.baseContentRev,
+      channel,
+    }, this.options()))
+  }
+
+  /**
+   * Replace the assignee set.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns assignee member ids after the write.
+   */
+  setAssignees(caller: IssueCaller, request: SetAssigneesRequest): readonly string[] {
+    return setAssignees(this.db, caller.actor, { issueId: request.issueId, memberIds: request.memberIds }, this.options())
+  }
+
+  /**
+   * Change status, enforcing the close gate.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the updated item.
+   */
+  setStatus(caller: IssueCaller, request: SetStatusRequest): IssueDto {
+    return toIssueDto(setIssueStatus(this.db, caller.actor, {
+      issueId: request.issueId,
+      baseRev: request.baseRev,
+      status: request.status as never,
+      ...(request.noDeliverableReason === undefined ? {} : { noDeliverableReason: request.noDeliverableReason }),
+    }, this.options()))
+  }
+
+  /**
+   * Link a document.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the created link.
+   */
+  linkDocument(caller: IssueCaller, request: LinkDocumentRequest): void {
+    linkDocument(this.db, caller.actor, {
+      issueId: request.issueId,
+      documentId: request.documentId,
+      role: request.role as never,
+    }, this.options())
+  }
+
+  /**
+   * Remove a document link.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns whether a link was removed.
+   */
+  unlinkDocument(caller: IssueCaller, request: LinkDocumentRequest): boolean {
+    return unlinkDocument(this.db, caller.actor, {
+      issueId: request.issueId,
+      documentId: request.documentId,
+      role: request.role as never,
+    }, this.options())
+  }
+
+  /**
+   * Move an item to the trash.
+   * @param caller - acting principal.
+   * @param issueId - work-item id.
+   * @returns the trashed item.
+   */
+  trash(caller: IssueCaller, issueId: string): IssueDto {
+    return toIssueDto(trashIssue(this.db, caller.actor, { issueId }, this.options()))
+  }
+
+  /**
+   * Restore an item from the trash.
+   * @param caller - acting principal.
+   * @param issueId - work-item id.
+   * @returns the restored item.
+   */
+  restore(caller: IssueCaller, issueId: string): IssueDto {
+    return toIssueDto(restoreIssue(this.db, caller.actor, { issueId }, this.options()))
+  }
+
+  /**
+   * Build domain options.
+   * @returns options with the configured clock.
+   */
+  private options(): { readonly now?: () => number } {
+    return this.now === undefined ? {} : { now: this.now }
+  }
+}
+
+/**
+ * Project an item onto the editor wire shape.
+ * @param record - stored item.
+ * @returns editor payload.
+ */
+function editorOf(record: IssueRecord): IssueEditorDto {
+  return {
+    id: record.id,
+    md: record.md ?? "",
+    blocksJson: JSON.stringify(record.blocks ?? []),
+    contentRev: record.contentRev,
+  }
+}
+
+/**
+ * Require exactly one content channel.
+ * @param md - Markdown channel, when present.
+ * @param blocksJson - serialized block channel, when present.
+ */
+function requireOneChannel(md: string | undefined, blocksJson: string | undefined): void {
+  if (md !== undefined && blocksJson !== undefined) {
+    throw new StorageError("storage/invalid-request", "one write carries either Markdown or blocks, not both")
+  }
+  if (md === undefined && blocksJson === undefined) {
+    throw new StorageError("storage/invalid-request", "content write is empty")
+  }
+}
+
+/**
+ * Require a Markdown channel value.
+ * @param md - caller value.
+ * @returns the Markdown text.
+ */
+function requireMd(md: string | undefined): string {
+  if (md === undefined) throw new Error("one content channel is required")
+  return md
+}

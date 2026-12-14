@@ -1,0 +1,41 @@
+# PM 域
+
+## 职责
+
+PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付物链接。它不负责传输认证、身份与权限、实时推送与 GitHub 同步：那些分别归适配层、身份阶段与后续阶段。
+
+## 类型定义
+
+公开类型各有唯一出处，不在这里抄第二份：
+
+| 类型 | 出处 |
+|---|---|
+| `MatterDb`、`MatterTransaction`、`ActorContext`、`StorageError`、`ProjectRecord`、`DocumentRecord`、`IssueRecord`、`DocumentLinkRecord` | `@matter/storage` |
+| `Block`、`RichText`、`InlineNode`、`BlockOp`、`exportMarkdown`、`parseMarkdown` | `@matter/blocks` |
+| `CreateProjectInput`、`UpdateProjectInput` | `@matter/project` |
+| `CreateDocumentInput`、`ContentChannel`、`DocumentTreeNode` | `@matter/document` |
+| `CreateIssueInput`、`IssueFieldsPatch`、`ContentChannel` | `@matter/issue` |
+| `ProjectDto`、`IssueDto`、`IssueEditorDto`、`DocumentDto`、`DocumentEditorDto` | 三个控制器包 |
+
+状态、类型、优先级、文档来源、节点种类、可见性、Note 生命周期与 10 种交付物角色都来自 `@matter/vocab`，不在这里重复取值。
+
+## 语义
+
+- **单库事务**：一次业务写在一个纯同步事务里完成业务表、`activity`、单行 `outbox` 与搜索索引；事务内不做异步或网络调用。
+- **双 revision**：元数据用 `rev`，正文用 `contentRev`，块用块级 `rev`；改名不阻塞改正文。
+- **双源正文**：`source = matter` 以块树为真相、`md` 为投影；`source = repo` 以 Git 文件为真相、`blocks_json` 恒空。
+- **稳定路径**：文档 `path` 由稳定 id 组成，移动时同事务重写整棵子树；成环与超过 8 层直接拒绝。
+- **关单门禁**：工单进入 `done` 必须存在 `deliverable` 链接，或已记录「无交付物」理由。
+- **幂等**：创建与块操作按 `requestId` 去重，重放返回首次结果。
+- **读面契约**：列表与详情只回 `md`；块树只在 `getForEditor` 以序列化文本返回。
+
+## 生成的 Cordis API
+
+三个控制器用 `@Remote` 声明契约，由 `@deepseek-ai/dsh-typert-generator` 产出 `lib/typert.host.*` 与 `lib/typert.remote-client.*`，命名空间分别是 `matterProjects`、`matterIssues`、`matterDocuments`。生成区不手改。
+
+## 已知限制
+
+- 授权尚未接入：调用方解析器始终返回部署所有者，身份阶段才替换为成员策略。
+- 列表读面未分页，过滤与计数随客户端数据层补齐。
+- `comment`、`external_link` 与仓库文档索引只在 schema 预留，业务分别在实时协作与外部集成阶段落地。
+- 仓库文档的 Git 扫描、搬家识别与在线建议修改归后续插件。

@@ -1,0 +1,128 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { openMatterDb } from "@matter/storage-sqlite"
+import { createDocument } from "@matter/document"
+import type { ActorContext, MatterDb } from "@matter/storage"
+import { IssueService } from "../src/index.ts"
+
+const dirs: string[] = []
+const actor: ActorContext = { kind: "owner", actorId: "owner", workspaceId: "ws-1" }
+const caller = { actor }
+
+function db(): MatterDb {
+  const dir = mkdtempSync(join(tmpdir(), "matter-issue-controller-"))
+  dirs.push(dir)
+  return openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: actor.workspaceId })
+}
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+describe("IssueService", () => {
+  it("creates with fields and body, then serves detail and editor reads", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const created = service.create(caller, {
+      requestId: "r1",
+      title: "接入登录",
+      issueType: "feature",
+      priority: "p1",
+      areas: ["pm"],
+      assignees: ["owner"],
+      md: "## 背景",
+    })
+
+    expect(created).toMatchObject({ id: "ISS-1", status: "todo", issueType: "feature", priority: "p1" })
+    const detail = service.get(caller, created.id)
+    expect(detail.assignees).toEqual(["owner"])
+    expect(detail.links).toEqual([])
+
+    const editor = service.getForEditor(caller, created.id)
+    expect(editor.md).toBe("## 背景")
+    expect(JSON.parse(editor.blocksJson)).toHaveLength(1)
+    handle.close()
+  })
+
+  it("never exposes the block tree on the non-editor read", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const created = service.create(caller, { requestId: "r1", title: "a", issueType: "task", md: "正文" })
+
+    const listJson = JSON.stringify(service.list(caller))
+    const detailJson = JSON.stringify(service.get(caller, created.id))
+    const wire = JSON.stringify(created)
+    for (const payload of [listJson, detailJson, wire]) {
+      expect(payload).not.toContain("blocks")
+      expect(payload).not.toContain("blocksJson")
+    }
+    expect(service.getForEditor(caller, created.id)).toHaveProperty("blocksJson")
+    handle.close()
+  })
+
+  it("writes the body through one channel and rejects two", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const created = service.create(caller, { requestId: "r1", title: "a", issueType: "task" })
+
+    const viaMarkdown = service.updateContent(caller, { issueId: created.id, baseContentRev: 1, md: "**粗**" })
+    expect(viaMarkdown.md).toBe("**粗**")
+
+    const viaBlocks = service.updateContent(caller, {
+      issueId: created.id,
+      baseContentRev: 2,
+      blocksJson: JSON.stringify([{ id: "b1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "块" }] }]),
+    })
+    expect(viaBlocks.md).toBe("块")
+
+    expect(() => service.updateContent(caller, { issueId: created.id, baseContentRev: 3, md: "x", blocksJson: "[]" }))
+      .toThrowError()
+    handle.close()
+  })
+
+  it("enforces the close gate through the wire surface", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const issue = service.create(caller, { requestId: "r1", title: "a", issueType: "task" })
+
+    expect(() => service.setStatus(caller, { issueId: issue.id, baseRev: 1, status: "done" }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+
+    const doc = createDocument(handle, actor, { requestId: "d1", kind: "doc", source: "matter", title: "交付" })
+    service.linkDocument(caller, { issueId: issue.id, documentId: doc.id, role: "deliverable" })
+    expect(service.get(caller, issue.id).links).toEqual([{ documentId: doc.id, role: "deliverable" }])
+
+    const overview = service.get(caller, issue.id)
+    const closed = service.setStatus(caller, { issueId: issue.id, baseRev: overview.issue.rev, status: "done" })
+    expect(closed.status).toBe("done")
+    handle.close()
+  })
+
+  it("trashes, restores, and replaces assignees", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const issue = service.create(caller, { requestId: "r1", title: "a", issueType: "task" })
+
+    expect(service.setAssignees(caller, { issueId: issue.id, memberIds: ["m1", "m2"] })).toEqual(["m1", "m2"])
+    expect(service.setAssignees(caller, { issueId: issue.id, memberIds: [] })).toEqual([])
+
+    service.trash(caller, issue.id)
+    expect(service.list(caller)).toEqual([])
+    const restored = service.restore(caller, issue.id)
+    expect(restored.deletedAt).toBeUndefined()
+    expect(service.list(caller)).toHaveLength(1)
+    handle.close()
+  })
+
+  it("surfaces a stale revision as a storage conflict", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const issue = service.create(caller, { requestId: "r1", title: "a", issueType: "task" })
+    service.update(caller, { issueId: issue.id, baseRev: 1, patch: { title: "b" } })
+    expect(() => service.update(caller, { issueId: issue.id, baseRev: 1, patch: { title: "c" } }))
+      .toThrowError(expect.objectContaining({ code: "storage/conflict" }))
+    handle.close()
+  })
+})

@@ -72,6 +72,12 @@ export interface PasswordHasher {
   verify(password: string, stored: string): boolean
 }
 
+/** Invitation lifetime: seven days. */
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+/** Session lifetime: thirty days. */
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+
 /** scrypt parameters: N=16384, r=8, p=1 (OWASP baseline), 32-byte digest. */
 const SCRYPT = { N: 16_384, r: 8, p: 1, keylen: 32 } as const
 
@@ -247,6 +253,83 @@ export interface IdentityService {
    * @returns the account when the password matches and the account is active.
    */
   authenticate(input: { readonly email: string; readonly password: string }): UserRecord | undefined
+  /**
+   * Issue an invitation. The plaintext token is returned once and never stored.
+   * @param input - workspace, email, role, issuer and optional lifetime.
+   * @returns invite id, plaintext token and expiry.
+   */
+  createInvite(input: {
+    readonly requestId: string
+    readonly workspaceId: string
+    readonly email: string
+    readonly role: MemberRole
+    readonly createdBy: string
+    readonly ttlMs?: number
+  }): { readonly inviteId: string; readonly token: string; readonly expiresAt: number }
+  /**
+   * Redeem an invitation: create the account when needed, add the membership and
+   * mark the invite accepted. A token can be redeemed once.
+   * @param input - plaintext invite token, display name and optional password.
+   * @returns the created (or reused) account and the granted role.
+   */
+  acceptInvite(input: {
+    readonly token: string
+    readonly name: string
+    readonly password?: string
+  }): { readonly userId: string; readonly workspaceId: string; readonly role: MemberRole }
+  /**
+   * Authenticate and open a session.
+   * @param input - email, password and optional lifetime.
+   * @returns session id, plaintext token and expiry, or `undefined` on bad credentials.
+   */
+  login(input: {
+    readonly email: string
+    readonly password: string
+    readonly ttlMs?: number
+  }): { readonly sessionId: string; readonly token: string; readonly expiresAt: number } | undefined
+  /**
+   * Verify a session token.
+   * @param input - plaintext token.
+   * @returns the account id and session id, or `undefined` when expired or revoked.
+   */
+  verifySession(input: { readonly token: string }): { readonly userId: string; readonly sessionId: string } | undefined
+  /**
+   * Revoke one session.
+   * @param input - session id.
+   */
+  logout(input: { readonly sessionId: string }): void
+  /**
+   * Revoke every live session of one account.
+   * @param input - account id.
+   * @returns how many sessions were revoked.
+   */
+  logoutAll(input: { readonly userId: string }): number
+  /**
+   * Create a personal access token. The plaintext secret is returned once.
+   * @param input - account, label, scopes and optional lifetime.
+   * @returns token id, plaintext secret and optional expiry.
+   */
+  createPersonalToken(input: {
+    readonly requestId: string
+    readonly userId: string
+    readonly name: string
+    readonly scopes: readonly string[]
+    readonly ttlMs?: number
+  }): { readonly tokenId: string; readonly token: string; readonly expiresAt: number | undefined }
+  /**
+   * Verify a personal access token.
+   * @param input - plaintext token.
+   * @returns account id, token id and scopes, or `undefined` when expired or revoked.
+   */
+  verifyPersonalToken(input: {
+    readonly token: string
+  }): { readonly userId: string; readonly tokenId: string; readonly scopes: readonly string[] } | undefined
+  /**
+   * Revoke one personal token owned by the caller.
+   * @param input - owner account and token id.
+   * @returns whether the token was revoked.
+   */
+  revokePersonalToken(input: { readonly userId: string; readonly tokenId: string }): boolean
 }
 
 /**
@@ -421,6 +504,148 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
         if (user === undefined || user.status !== "active") return undefined
         if (user.passwordHash === undefined) return undefined
         return passwords.verify(input.password, user.passwordHash) ? user : undefined
+      })
+    },
+
+    createInvite(input) {
+      return db.transaction((tx) => {
+        const at = now()
+        const cached = tx.idempotency.get("invite", input.requestId)
+        if (cached !== undefined) {
+          // A retried invite must not mint a second token: the first plaintext is
+          // already gone, so the caller has to reuse the link it was given.
+          throw new StorageError("storage/conflict", `invite ${input.requestId} was already issued`)
+        }
+        const token = createToken()
+        const expiresAt = at + (input.ttlMs ?? INVITE_TTL_MS)
+        const inviteId = `INV-${String(tx.sequences.next("invite"))}`
+        tx.workspaces.insertInvite({
+          id: inviteId,
+          workspaceId: input.workspaceId,
+          email: input.email,
+          role: input.role,
+          tokenHash: hashToken(token),
+          expiresAt,
+          createdBy: input.createdBy,
+          createdAt: at,
+        })
+        tx.idempotency.put("invite", input.requestId, JSON.stringify(inviteId), at)
+        return { inviteId, token, expiresAt }
+      })
+    },
+
+    acceptInvite(input) {
+      return db.transaction((tx) => {
+        const at = now()
+        const invite = tx.workspaces.findInvite(hashToken(input.token))
+        if (invite === undefined) throw new StorageError("storage/not-found", "invite token is unknown")
+        if (invite.acceptedAt !== undefined) throw new StorageError("storage/conflict", "invite was already accepted")
+        if (invite.expiresAt <= at) throw new StorageError("storage/conflict", "invite expired")
+        const existing = tx.users.findByEmail(invite.email)
+        const userId = existing?.id ?? `USR-${String(tx.sequences.next("user"))}`
+        if (existing === undefined) {
+          tx.users.insert({
+            id: userId,
+            email: invite.email,
+            name: input.name,
+            ...(input.password === undefined ? {} : { passwordHash: passwords.hash(input.password) }),
+            status: "active",
+            kind: "human",
+            createdAt: at,
+          })
+        } else if (input.password !== undefined && existing.passwordHash === undefined) {
+          tx.users.setPasswordHash(userId, passwords.hash(input.password), at)
+        }
+        tx.workspaces.upsertMember({
+          workspaceId: invite.workspaceId,
+          userId,
+          role: invite.role,
+          at,
+        })
+        tx.workspaces.acceptInvite(invite.id, at)
+        memberships?.invalidate(userId)
+        return { userId, workspaceId: invite.workspaceId, role: invite.role as MemberRole }
+      })
+    },
+
+    login(input) {
+      const secret = createToken()
+      const tokenHash = hashToken(secret)
+      const session = db.transaction((tx) => {
+        const at = now()
+        const user = tx.users.findByEmail(input.email)
+        if (user === undefined || user.status !== "active" || user.passwordHash === undefined) return undefined
+        if (!passwords.verify(input.password, user.passwordHash)) return undefined
+        const sessionId = `SES-${String(tx.sequences.next("session"))}`
+        const expiresAt = at + (input.ttlMs ?? SESSION_TTL_MS)
+        tx.sessions.insertSession({ id: sessionId, userId: user.id, tokenHash, expiresAt, createdAt: at })
+        return { sessionId, token: secret, expiresAt }
+      })
+      return session
+    },
+
+    verifySession(input) {
+      return db.read((tx) => {
+        const session = tx.sessions.findSession(hashToken(input.token))
+        if (session === undefined) return undefined
+        if (session.revokedAt !== undefined) return undefined
+        if (session.expiresAt <= now()) return undefined
+        const user = tx.users.get(session.userId)
+        if (user === undefined || user.status !== "active") return undefined
+        return { userId: session.userId, sessionId: session.id }
+      })
+    },
+
+    logout(input) {
+      db.transaction((tx) => { tx.sessions.revokeSession(input.sessionId, now()) })
+    },
+
+    logoutAll(input) {
+      return db.transaction((tx) => tx.sessions.revokeSessionsForUser(input.userId, now()))
+    },
+
+    createPersonalToken(input) {
+      return db.transaction((tx) => {
+        const at = now()
+        const cached = tx.idempotency.get("token", input.requestId)
+        if (cached !== undefined) {
+          throw new StorageError("storage/conflict", `token ${input.requestId} was already issued`)
+        }
+        const secret = createToken()
+        const tokenId = `PAT-${String(tx.sequences.next("personal_token"))}`
+        const expiresAt = input.ttlMs === undefined ? undefined : at + input.ttlMs
+        tx.sessions.insertToken({
+          id: tokenId,
+          userId: input.userId,
+          name: input.name,
+          scopes: input.scopes,
+          tokenHash: hashToken(secret),
+          ...(expiresAt === undefined ? {} : { expiresAt }),
+          createdAt: at,
+        })
+        tx.idempotency.put("token", input.requestId, JSON.stringify(tokenId), at)
+        return { tokenId, token: secret, expiresAt }
+      })
+    },
+
+    verifyPersonalToken(input) {
+      return db.read((tx) => {
+        const token = tx.sessions.findToken(hashToken(input.token))
+        if (token === undefined) return undefined
+        if (token.revokedAt !== undefined) return undefined
+        if (token.expiresAt !== undefined && token.expiresAt <= now()) return undefined
+        const user = tx.users.get(token.userId)
+        if (user === undefined || user.status !== "active") return undefined
+        return { userId: token.userId, tokenId: token.id, scopes: token.scopes }
+      })
+    },
+
+    revokePersonalToken(input) {
+      return db.transaction((tx) => {
+        const owned = tx.sessions.listTokens(input.userId).some((token) => token.id === input.tokenId)
+        if (!owned) return false
+        tx.sessions.revokeToken(input.tokenId, now())
+        return true
       })
     },
   }

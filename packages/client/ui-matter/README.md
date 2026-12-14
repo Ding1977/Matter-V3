@@ -46,7 +46,9 @@ import { apply, inject, ListTemplate } from "@matter/ui-matter/client"
 
 ## Known Limitations and Deferred Work
 
-- 数据源尚未接线：`panel.tsx` 渲染固定样例，端口与五个业务变体在后续切片完成。
-- 详情模板未落地：只移植了列表模板。
+- 数据源尚未接线：`panel.tsx` 与 `detail.tsx` 渲染固定样例，端口在后续切片接入。
+- 工具条只有搜索、状态筛选与密度；视图切换、条件筛选与新建要等写端口。
+- 缺行右键菜单与批量操作；勾选状态只在面板内存里。
+- 详情正文是只读 Markdown 渲染，编辑器包（BlockNote 链）未引入。
 - 面板可见性依赖一个打开的会话与右栏；在空态首页看不到 tab。
-- 窄屏只做了行内折行（767px 档），未做移动端导航收敛。
+- 窄容器（≤440px）下 `trailing` 折到第二行，行高从 44 变 64。

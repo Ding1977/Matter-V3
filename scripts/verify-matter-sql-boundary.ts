@@ -16,7 +16,9 @@ const OWNER = 'packages/storage/storage-sqlite/'
 const SCOPE = ['packages/storage/', 'packages/pm/', 'packages/kb/', 'packages/api/', 'packages/client/', 'apps/']
 
 /** SQL statement openers that must not appear outside the owner. */
-const SQL = /\b(CREATE\s+TABLE|CREATE\s+(?:UNIQUE\s+)?(?:VIRTUAL\s+)?(?:TABLE|INDEX)|INSERT\s+INTO|UPDATE\s+[A-Za-z_]\w*\s+SET|DELETE\s+FROM|SELECT\s+[\w*]|PRAGMA\s+\w+|VACUUM\s+INTO)/i
+// `SELECT ... FROM` rather than `SELECT ` alone: UI copy such as "Select all" is not SQL
+// and used to trip this lane.
+const SQL = /\b(CREATE\s+TABLE|CREATE\s+(?:UNIQUE\s+)?(?:VIRTUAL\s+)?(?:TABLE|INDEX)|INSERT\s+INTO|UPDATE\s+[A-Za-z_]\w*\s+SET|DELETE\s+FROM|SELECT\s+[\w*][\w*.,\s]*?\sFROM\s|PRAGMA\s+\w+|VACUUM\s+INTO)/i
 
 /** Driver handles that must not appear outside the owner. */
 const DRIVER = /\bDatabaseSync\b|\bdb\.prepare\s*\(|\bprepare\s*\(\s*['"`]/

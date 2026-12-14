@@ -1,0 +1,45 @@
+/**
+ * 行内展示件的样式（列表与详情共用）。
+ *
+ * 颜色走官方 alias token，字号走官方两档；头像与标签圆点是固定色板（不表达状态语义）。
+ */
+
+/* 行内单元格：图标与文字同一基线，4px 间隙（与参考实现的 cells 同档）。 */
+.cell { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.cell > span { font-size: var(--dsh-content-font-size-secondary); }
+
+/* 标签组：4px 间隙，超宽换行。 */
+.tagRow { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  white-space: nowrap;
+}
+.tagDot { width: 6px; height: 6px; border-radius: 999px; flex: 0 0 auto; }
+
+/* 头像：圆形 + 首字母，颜色由调用方按姓名固定。 */
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #fff;
+  font-weight: 600;
+  line-height: 1;
+  flex: 0 0 auto;
+  user-select: none;
+}
+
+/* 相对时间：辅助信息，不抢标题。 */
+.time {
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  white-space: nowrap;
+}

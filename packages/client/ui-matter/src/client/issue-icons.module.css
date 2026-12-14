@@ -1,0 +1,8 @@
+/**
+ * 状态与优先级图标的颜色（官方 alias token，列表与详情共用）。
+ */
+
+.statusTodo { color: var(--dsw-alias-label-tertiary); }
+.statusInProgress { color: var(--dsw-alias-state-business-primary); }
+.statusDone { color: var(--dsw-alias-state-success-primary); }
+.priorityNeutral { color: var(--dsw-alias-label-secondary); }

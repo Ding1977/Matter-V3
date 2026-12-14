@@ -22,4 +22,8 @@ describe('verify-matter-sql-boundary', () => {
     expect(checkSqlBoundary('packages/pm/issue/src/index.ts', '/** No SQL lives here; the provider owns it. */'))
       .toEqual([])
   })
+
+  it('does not treat UI copy as SQL', () => {
+    expect(checkSqlBoundary('packages/client/ui-matter/src/client/locale.ts', 'selectAll: "Select all",')).toEqual([])
+  })
 })

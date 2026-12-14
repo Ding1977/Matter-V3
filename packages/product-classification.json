@@ -25,6 +25,9 @@
     "@matter/llm-serving": "internal",
     "@matter/project": "internal",
     "@matter/document": "internal",
-    "@matter/issue": "internal"
+    "@matter/issue": "internal",
+    "@matter/project-controller": "internal",
+    "@matter/issue-controller": "internal",
+    "@matter/document-controller": "internal"
   }
 }

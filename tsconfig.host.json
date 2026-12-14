@@ -4,6 +4,15 @@
     "noEmit": true,
     "composite": true,
     "paths": {
+      "@matter/issue-controller": [
+        "./packages/api/issue-controller/src/index.ts"
+      ],
+      "@matter/document-controller": [
+        "./packages/api/document-controller/src/index.ts"
+      ],
+      "@matter/project-controller": [
+        "./packages/api/project-controller/src/index.ts"
+      ],
       "@matter/issue": [
         "./packages/pm/issue/src/index.ts"
       ],
@@ -59,6 +68,15 @@
   },
   "include": [],
   "references": [
+    {
+      "path": "./packages/api/issue-controller"
+    },
+    {
+      "path": "./packages/api/document-controller"
+    },
+    {
+      "path": "./packages/api/project-controller"
+    },
     {
       "path": "./packages/pm/issue"
     },

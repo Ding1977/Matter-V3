@@ -1,0 +1,176 @@
+/**
+ * Remote surface for the document tree.
+ *
+ * @module @matter/document-controller/remote
+ */
+
+import type { Context } from "@deepseek-ai/cordis"
+import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
+import { StorageError, type ActorContext } from "@matter/storage"
+import type {
+  CreateDocumentRequest,
+  DeleteDocumentRequest,
+  DocumentDto,
+  DocumentEditorDto,
+  DocumentTreeNodeDto,
+  MoveDocumentRequest,
+  UpdateDocumentContentRequest,
+  UpdateDocumentRequest,
+} from "./dto.ts"
+import type { DocumentService } from "./service.ts"
+
+declare module "@deepseek-ai/dsh-typert-protocol" {
+  interface RemoteErrorDetailsMap {
+    /** The revision the caller read is stale. */
+    "document/conflict": { readonly documentId: string; readonly rev: number }
+    /** No document carries that id in this workspace. */
+    "document/not-found": { readonly documentId: string }
+  }
+}
+
+/** Resolves who is calling. P3 always answers the deployment owner. */
+export type DocumentCallerResolver = () => ActorContext
+
+/** Remote namespace for documents. */
+export class DocumentRemoteService extends TypertRemoteService {
+  /**
+   * @param ctx - owning context.
+   * @param service - orchestration behind the surface.
+   * @param resolveCaller - principal resolver supplied by the host.
+   */
+  constructor(
+    ctx: Context,
+    private readonly service: DocumentService,
+    private readonly resolveCaller: DocumentCallerResolver,
+  ) {
+    super(ctx, "matterDocuments")
+  }
+
+  /** Render the document tree. */
+  @Remote("tree")
+  async tree(): Promise<readonly DocumentTreeNodeDto[]> {
+    return translate(() => this.service.tree({ actor: this.resolveCaller() }))
+  }
+
+  /** List document nodes in path order. */
+  @Remote("list")
+  async list(): Promise<readonly DocumentDto[]> {
+    return translate(() => this.service.list({ actor: this.resolveCaller() }))
+  }
+
+  /**
+   * Read one node.
+   * @param documentId - document id.
+   * @returns the node.
+   */
+  @Remote("get")
+  async get(documentId: string): Promise<DocumentDto> {
+    return translate(() => this.service.get({ actor: this.resolveCaller() }, documentId))
+  }
+
+  /**
+   * Read one node for the rich editor.
+   * @param documentId - document id.
+   * @returns Markdown, serialized blocks, and the content revision.
+   */
+  @Remote("getForEditor")
+  async getForEditor(documentId: string): Promise<DocumentEditorDto> {
+    return translate(() => this.service.getForEditor({ actor: this.resolveCaller() }, documentId))
+  }
+
+  /**
+   * Create a node.
+   * @param request - wire request.
+   * @returns the created node.
+   */
+  @Remote("create")
+  async create(request: CreateDocumentRequest): Promise<DocumentDto> {
+    return translate(() => this.service.create({ actor: this.resolveCaller() }, request))
+  }
+
+  /**
+   * Update metadata.
+   * @param request - wire request.
+   * @returns the updated node.
+   */
+  @Remote("update")
+  async update(request: UpdateDocumentRequest): Promise<DocumentDto> {
+    return translate(() => this.service.update({ actor: this.resolveCaller() }, request))
+  }
+
+  /**
+   * Write the body.
+   * @param request - wire request.
+   * @returns the updated node.
+   */
+  @Remote("updateContent")
+  async updateContent(request: UpdateDocumentContentRequest): Promise<DocumentDto> {
+    return translate(() => this.service.updateContent({ actor: this.resolveCaller() }, request))
+  }
+
+  /**
+   * Move a node.
+   * @param request - wire request.
+   * @returns the moved node.
+   */
+  @Remote("move")
+  async move(request: MoveDocumentRequest): Promise<DocumentDto> {
+    return translate(() => this.service.move({ actor: this.resolveCaller() }, request))
+  }
+
+  /**
+   * Delete a node.
+   * @param request - wire request.
+   * @returns how many nodes were soft-deleted.
+   */
+  @Remote("delete")
+  async delete(request: DeleteDocumentRequest): Promise<number> {
+    return translate(() => this.service.delete({ actor: this.resolveCaller() }, request))
+  }
+
+  /**
+   * Recompute Markdown from the block truth.
+   * @param documentId - document id.
+   * @returns whether the stored Markdown changed.
+   */
+  @Remote("rebuildMd")
+  async rebuildMd(documentId: string): Promise<boolean> {
+    return translate(() => this.service.rebuildMd({ actor: this.resolveCaller() }, documentId))
+  }
+}
+
+/**
+ * Run one domain call and map a storage failure onto a Remote failure.
+ * @param run - domain call.
+ * @returns its result.
+ */
+function translate<T>(run: () => T): T {
+  try {
+    return run()
+  } catch (error) {
+    throw remoteErrorOf(error)
+  }
+}
+
+/**
+ * Map a domain failure onto one Remote code.
+ * @param error - thrown value.
+ * @returns the Remote failure.
+ */
+function remoteErrorOf(error: unknown): unknown {
+  if (error instanceof StorageError) {
+    if (error.code === "storage/conflict") {
+      const cause = error.cause
+      const detail = cause !== null && typeof cause === "object" ? cause : {}
+      return new RemoteError("document/conflict", error.message, {
+        documentId: String(Reflect.get(detail, "id") ?? ""),
+        rev: Number(Reflect.get(detail, "rev") ?? 0),
+      })
+    }
+    if (error.code === "storage/not-found") {
+      return new RemoteError("document/not-found", error.message, { documentId: "" })
+    }
+    return new RemoteError("gateway/bad-request", error.message, {})
+  }
+  return error
+}

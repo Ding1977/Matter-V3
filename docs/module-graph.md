@@ -6,7 +6,9 @@
 graph LR
   _matter_blocks["@matter/blocks"]
   _matter_document["@matter/document"]
+  _matter_document_controller["@matter/document-controller"]
   _matter_issue["@matter/issue"]
+  _matter_issue_controller["@matter/issue-controller"]
   _matter_llm_accounting["@matter/llm-accounting"]
   _matter_llm_accounting_controller["@matter/llm-accounting-controller"]
   _matter_llm_agent["@matter/llm-agent"]
@@ -25,11 +27,18 @@ graph LR
   _matter_llm_pricing["@matter/llm-pricing"]
   _matter_llm_serving["@matter/llm-serving"]
   _matter_project["@matter/project"]
+  _matter_project_controller["@matter/project-controller"]
   _matter_storage["@matter/storage"]
   _matter_storage_sqlite["@matter/storage-sqlite"]
   _matter_ui_appearance["@matter/ui-appearance"]
   _matter_ui_llm["@matter/ui-llm"]
   _matter_vocab["@matter/vocab"]
+  _matter_document_controller --> _matter_blocks
+  _matter_document_controller --> _matter_document
+  _matter_document_controller --> _matter_storage
+  _matter_issue_controller --> _matter_blocks
+  _matter_issue_controller --> _matter_issue
+  _matter_issue_controller --> _matter_storage
   _matter_llm_accounting_controller --> _matter_llm_pricing
   _matter_llm_accounting_controller --> _matter_llm_catalog
   _matter_llm_accounting_controller --> _matter_llm_accounting
@@ -44,6 +53,8 @@ graph LR
   _matter_llm_controller --> _matter_llm_ledger
   _matter_llm_controller --> _matter_llm_pricing
   _matter_llm_controller --> _matter_llm_catalog_kit
+  _matter_project_controller --> _matter_project
+  _matter_project_controller --> _matter_storage
   _matter_ui_llm --> _matter_llm_controller
   _matter_ui_llm --> _matter_llm_ledger
   _matter_document --> _matter_blocks

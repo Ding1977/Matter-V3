@@ -111,6 +111,9 @@ export function gatesForMode(mode: string): Gate[] {
         tsx('css-selectors', 'scoped CSS selectors', 'verify-css-selectors.ts'),
         tsx('locale-metadata', 'locale metadata', 'verify-locale-metadata.ts'),
         tsx('client-ui-i18n', 'client UI i18n', 'verify-client-ui-i18n.ts'),
+        tsx('matter-sql-boundary', 'Matter SQL boundary', 'verify-matter-sql-boundary.ts'),
+        tsx('matter-single-write', 'Matter single write path', 'verify-matter-single-write.ts'),
+        tsx('matter-content-contract', 'Matter content contract', 'verify-matter-content-contract.ts'),
       ]
     case 'catalogs':
       return [

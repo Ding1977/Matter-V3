@@ -98,6 +98,7 @@ describe('run-gates graphs', () => {
       'matter-sql-boundary',
       'matter-single-write',
       'matter-content-contract',
+      'matter-authorization-branch',
     ])
   })
 

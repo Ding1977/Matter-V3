@@ -4,6 +4,7 @@
 
 ```mermaid
 graph LR
+  _matter_authorize["@matter/authorize"]
   _matter_blocks["@matter/blocks"]
   _matter_document["@matter/document"]
   _matter_document_controller["@matter/document-controller"]
@@ -58,6 +59,7 @@ graph LR
   _matter_project_controller --> _matter_storage
   _matter_ui_llm --> _matter_llm_controller
   _matter_ui_llm --> _matter_llm_ledger
+  _matter_authorize --> _matter_vocab
   _matter_document --> _matter_blocks
   _matter_document --> _matter_storage
   _matter_document --> _matter_vocab

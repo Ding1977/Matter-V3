@@ -4,6 +4,7 @@
 
 | Package | Runtime dependencies |
 |---|---|
+| `@matter/authorize` | `@matter/vocab` (`workspace:*`) |
 | `@matter/blocks` | `mdast-util-from-markdown` (`^2.0.2`)<br>`mdast-util-gfm` (`^3.1.0`)<br>`micromark-extension-gfm` (`^3.0.0`)<br>`zod` (`4.6.6`) |
 | `@matter/document` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/document-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.1`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |

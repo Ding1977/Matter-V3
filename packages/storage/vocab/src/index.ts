@@ -109,6 +109,52 @@ export type DocumentLinkRole = (typeof DOCUMENT_LINK_ROLES)[number]
 /** Deepest allowed document tree depth, counting the root folder as one. */
 export const MAX_DOCUMENT_DEPTH = 8
 
+
+/**
+ * Workspace role. This is the only authorization input besides ownership;
+ * `MEMBER_KINDS` never participates (see the identity note, D5).
+ */
+export const MEMBER_ROLES = ["owner", "admin", "member", "viewer"] as const
+
+/** One workspace role. */
+export type MemberRole = (typeof MEMBER_ROLES)[number]
+
+/**
+ * Kind of a member: human or agent. Display and audit only — the matrix gives
+ * both the same permissions at the same role, so this never reaches a decision.
+ */
+export const MEMBER_KINDS = ["human", "agent"] as const
+
+/** One member kind. */
+export type MemberKind = (typeof MEMBER_KINDS)[number]
+
+/** Resource families the permission matrix covers. */
+export const RESOURCE_KINDS = ["workspace", "project", "issue", "document", "session"] as const
+
+/** One resource family. */
+export type ResourceKind = (typeof RESOURCE_KINDS)[number]
+
+/** Actions the matrix distinguishes. Names are `<resource>.<verb>`. */
+export const AUTHORIZATION_ACTIONS = [
+  "workspace.settings",
+  "member.invite",
+  "member.remove",
+  "project.create",
+  "project.archive",
+  "issue.write",
+  "document.write",
+  "entity.deleteOwn",
+  "entity.deleteAny",
+  "comment.write",
+  "resource.view",
+  "document.viewPrivate",
+  "token.manageOwn",
+  "token.manageAny",
+] as const
+
+/** One authorization action. */
+export type AuthorizationAction = (typeof AUTHORIZATION_ACTIONS)[number]
+
 /**
  * Every vocabulary above, keyed by name, so gates and tests can enumerate them
  * without a hand-maintained second list.
@@ -124,4 +170,8 @@ export const VOCABULARIES = {
   DOCUMENT_VISIBILITIES,
   REPO_DOCUMENT_LIFECYCLES,
   DOCUMENT_LINK_ROLES,
+  MEMBER_ROLES,
+  MEMBER_KINDS,
+  RESOURCE_KINDS,
+  AUTHORIZATION_ACTIONS,
 } as const

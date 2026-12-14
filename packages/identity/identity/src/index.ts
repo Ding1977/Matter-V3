@@ -418,6 +418,7 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
           })
         }
         tx.workspaces.upsertMember({ workspaceId: input.workspaceId, userId, role: input.role, at })
+        memberships?.invalidate(userId)
         const user = tx.users.get(userId)
         if (user === undefined) throw new StorageError("storage/not-found", `no user ${userId}`)
         return {

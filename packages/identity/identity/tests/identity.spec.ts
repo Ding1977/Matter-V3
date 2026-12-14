@@ -248,3 +248,28 @@ describe("identity: membership cache coherence", () => {
     db.close()
   })
 })
+
+describe("identity: addition revokes the snapshot too", () => {
+  it("invalidates a stale snapshot when a member is added", () => {
+    const dir = mkdtempSync(join(tmpdir(), "matter-identity-add-"))
+    dirs.push(dir)
+    const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default" })
+    const cache = createMembershipCache()
+    const identity = createIdentityService(db, { now: () => NOW, memberships: cache })
+    identity.createOwner({
+      requestId: "a", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W",
+    })
+    const member = identity.addMember({
+      requestId: "m", workspaceId: "WS-1", email: "dev@example.com", name: "Dev", role: "viewer",
+    })
+    // Adding a member clears any snapshot, so the first resolve reads the row.
+    expect(cache.get(member.userId, "WS-1")).toBeUndefined()
+    expect(identity.resolvePrincipal({ workspaceId: "WS-1", userId: member.userId })?.role).toBe("viewer")
+    expect(cache.get(member.userId, "WS-1")?.role).toBe("viewer")
+
+    identity.setRole({ workspaceId: "WS-1", userId: member.userId, role: "admin" })
+    expect(cache.get(member.userId, "WS-1")).toBeUndefined()
+    expect(identity.resolvePrincipal({ workspaceId: "WS-1", userId: member.userId })?.role).toBe("admin")
+    db.close()
+  })
+})

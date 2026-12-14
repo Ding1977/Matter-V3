@@ -30,7 +30,7 @@ declare module "@deepseek-ai/dsh-typert-protocol" {
 }
 
 /** Resolves who is calling. P3 always answers the deployment owner. */
-export type IssueCallerResolver = () => ActorContext
+export type IssueCallerResolver = (invocation: Context["invocation"]) => ActorContext
 
 /** Remote namespace for work items. */
 export class IssueRemoteService extends TypertRemoteService {
@@ -50,7 +50,7 @@ export class IssueRemoteService extends TypertRemoteService {
   /** List work items in the caller's workspace. */
   @Remote("list")
   async list(): Promise<readonly IssueDto[]> {
-    return translate(() => this.service.list({ actor: this.resolveCaller() }))
+    return translate(() => this.service.list({ actor: this.resolveCaller(this.ctx.invocation) }))
   }
 
   /**
@@ -60,7 +60,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("get")
   async get(issueId: string): Promise<IssueDetailDto> {
-    return translate(() => this.service.get({ actor: this.resolveCaller() }, issueId))
+    return translate(() => this.service.get({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))
   }
 
   /**
@@ -70,7 +70,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("getForEditor")
   async getForEditor(issueId: string): Promise<IssueEditorDto> {
-    return translate(() => this.service.getForEditor({ actor: this.resolveCaller() }, issueId))
+    return translate(() => this.service.getForEditor({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))
   }
 
   /**
@@ -80,7 +80,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("create")
   async create(request: CreateIssueRequest): Promise<IssueDto> {
-    return translate(() => this.service.create({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.create({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -90,7 +90,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("update")
   async update(request: UpdateIssueRequest): Promise<IssueDto> {
-    return translate(() => this.service.update({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.update({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -100,7 +100,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("updateContent")
   async updateContent(request: UpdateIssueContentRequest): Promise<IssueDto> {
-    return translate(() => this.service.updateContent({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.updateContent({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -110,7 +110,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("setAssignees")
   async setAssignees(request: SetAssigneesRequest): Promise<readonly string[]> {
-    return translate(() => this.service.setAssignees({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.setAssignees({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -120,7 +120,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("setStatus")
   async setStatus(request: SetStatusRequest): Promise<IssueDto> {
-    return translate(() => this.service.setStatus({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.setStatus({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -130,7 +130,7 @@ export class IssueRemoteService extends TypertRemoteService {
   @Remote("linkDocument")
   async linkDocument(request: LinkDocumentRequest): Promise<void> {
     translate(() => {
-      this.service.linkDocument({ actor: this.resolveCaller() }, request)
+      this.service.linkDocument({ actor: this.resolveCaller(this.ctx.invocation) }, request)
     })
   }
 
@@ -141,7 +141,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("unlinkDocument")
   async unlinkDocument(request: LinkDocumentRequest): Promise<boolean> {
-    return translate(() => this.service.unlinkDocument({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.unlinkDocument({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -151,7 +151,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("trash")
   async trash(issueId: string): Promise<IssueDto> {
-    return translate(() => this.service.trash({ actor: this.resolveCaller() }, issueId))
+    return translate(() => this.service.trash({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))
   }
 
   /**
@@ -161,7 +161,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("restore")
   async restore(issueId: string): Promise<IssueDto> {
-    return translate(() => this.service.restore({ actor: this.resolveCaller() }, issueId))
+    return translate(() => this.service.restore({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))
   }
 }
 

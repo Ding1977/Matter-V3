@@ -43,8 +43,10 @@ graph LR
   _matter_vocab["@matter/vocab"]
   _matter_document_controller --> _matter_blocks
   _matter_document_controller --> _matter_document
+  _matter_document_controller --> _matter_identity
   _matter_document_controller --> _matter_storage
   _matter_issue_controller --> _matter_blocks
+  _matter_issue_controller --> _matter_identity
   _matter_issue_controller --> _matter_issue
   _matter_issue_controller --> _matter_storage
   _matter_llm_accounting_controller --> _matter_llm_pricing
@@ -61,6 +63,7 @@ graph LR
   _matter_llm_controller --> _matter_llm_ledger
   _matter_llm_controller --> _matter_llm_pricing
   _matter_llm_controller --> _matter_llm_catalog_kit
+  _matter_project_controller --> _matter_identity
   _matter_project_controller --> _matter_project
   _matter_project_controller --> _matter_storage
   _matter_ui_llm --> _matter_llm_controller

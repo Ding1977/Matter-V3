@@ -6,6 +6,14 @@
 
 ## Use this package
 
+把一次 Remote 调用映射成域操作需要的 `ActorContext`：
+
+```ts
+import { actorOfInvocation } from "@matter/identity"
+
+const resolveCaller = (invocation: Context["invocation"]) => actorOfInvocation(invocation, owner)
+```
+
 ```ts
 import { createIdentityService } from "@matter/identity"
 import { createMembershipCache } from "@matter/authorize"
@@ -65,6 +73,7 @@ identity.verifyPersonalToken({ token: pat.token })
 
 - 传输层未接：Cookie 下发、CSRF 双提交、Bearer 解析与网关鉴权在 P4c；本包只提供判定所需的结果。
 - 没有密码重置与邮件发送；邀请链接需要由调用方送达。
+- 认证 provider 未注册到 DSH 的 `connection.authentication`：Cookie / Bearer 到 Peer 的转换在 P4c2，`remoteAccess` 的 Matter 策略在 P4c3。
 - 没有密码重置、邮件发送与 CSRF 双提交；这些随登录一起落地。
 - `external_identity` 只有基础读写，GitHub 同步的投射在 P6。
 - 成员快照是进程内缓存，多进程部署需要共享失效通道。

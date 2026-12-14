@@ -17,6 +17,8 @@
 
 `@matter/identity` 提供域操作与两个哈希接缝：`createOwner` / `createWorkspace` / `addMember` / `setRole` / `removeMember` / `listMembers` / `resolvePrincipal` / `authenticate`，以及 `PasswordHasher`（当前 scrypt 实现，记录算法与参数）与 `hashToken`。
 
+调用者身份：`@matter/identity` 通过 `PrincipalMap` 声明 `matter-member`（`{ kind, memberId, workspaceId, role }`），并提供 `actorOfInvocation(invocation, fallback)`——三个控制器的 `CallerResolver` 接收 `ctx.invocation`，无调用信息或 `owner` 回退部署所有者，`matter-member` 映射为 `{ kind: "member", actorId, workspaceId }`，其它种类抛 `identity/unknown-principal`。
+
 认证原语：`createInvite` / `acceptInvite`（邀请兑换，一次性）、`login` / `verifySession` / `logout` / `logoutAll`（会话）、`createPersonalToken` / `verifyPersonalToken` / `revokePersonalToken`（PAT）。三者的明文都只出现在创建返回里，库里只有 `sha256`。
 
 存储侧有四个端口：`users`（账号）、`workspaces`（工作区 / 成员 / 邀请）、`sessions`（登录会话 / PAT）、`externalIdentities`（外部账号绑定）。迁移 v5 建七张表：`user` / `workspace` / `member` / `invite` / `auth_session` / `personal_token` / `external_identity`。
@@ -46,5 +48,6 @@
 
 - 传输层未接：Cookie 下发、CSRF 双提交、Bearer 解析与网关鉴权在 P4c。
 - 没有密码重置与邮件发送；邀请链接由调用方送达。
-- controller 的 `resolveCaller` 仍固定返回部署所有者；网关的 `ctx.remoteAccess.decide()` 接入在 P4c。
+- 认证 provider（Cookie / Bearer → Peer）尚未注册到 `connection.authentication`；`matter-member` 的 Peer 由 Host 代码创建这一步在 P4c2。
+- `ctx.remoteAccess.decide()` 的 Matter 策略（角色 → bindings）在 P4c3。
 - 矩阵只有「查看」一个粗粒度门；按项目成员与令牌 scope 的收窄在 P4b。

@@ -43,7 +43,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 ## 已知限制
 
-- 授权尚未接入：调用方解析器始终返回部署所有者，身份阶段才替换为成员策略。
+- 授权策略尚未接入网关：控制器已从 `ctx.invocation` 的 principal 解析调用者，但 `remoteAccess.decide()` 的 Matter 策略与 Cookie / Bearer provider 在 P4c2–P4c3。
 - 列表读面未分页，过滤与计数随客户端数据层补齐。
 - `comment`、`external_link` 与仓库文档索引只在 schema 预留，业务分别在实时协作与外部集成阶段落地。
 - 仓库文档的 Git 扫描、搬家识别与在线建议修改归后续插件。

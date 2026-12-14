@@ -33,6 +33,7 @@
     "generate:typert": "node scripts/generate-typert.mjs"
   },
   "dependencies": {
+    "@matter/identity": "workspace:*",
     "@matter/project": "workspace:*",
     "@matter/storage": "workspace:*",
     "zod": "4.6.6"

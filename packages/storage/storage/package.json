@@ -1,0 +1,27 @@
+{
+  "name": "@matter/storage",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Transaction, repository, and backup contracts for Matter's server-side SQLite truth, with stable failure codes.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-error": "0.3.0-rc.1"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-error": "0.3.0-rc.1"
+  }
+}

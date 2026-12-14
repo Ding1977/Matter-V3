@@ -1,0 +1,94 @@
+/**
+ * Physical layout of the Matter database: the ownership stamp, the version
+ * table, and the ordered migrations.
+ *
+ * Versioning uses `matter_meta` instead of `PRAGMA user_version` because DSH
+ * already stamps `user_version` for its own KV layout. Sharing that axis means
+ * two packages can each believe they own the number and neither reports a
+ * mismatch, which is exactly the failure this table prevents.
+ *
+ * @module @matter/storage-sqlite/schema
+ */
+
+/**
+ * `PRAGMA application_id` of the Matter database.
+ *
+ * `0x4D545233` is ASCII `MTR3`. It must stay distinct from DSH's
+ * `0x44534851` (session search) and `0x44534853` (storage KV), because the
+ * stamp is how an opener answers "is this file mine" without reading rows.
+ */
+export const MATTER_APPLICATION_ID = 0x4d545233
+
+/** Highest layout version this build understands. */
+export const MATTER_SCHEMA_VERSION = 1
+
+/** One ordered layout change. */
+export interface Migration {
+  /** Target version, applied when the stored version is lower. */
+  readonly version: number
+  /** Statements to run inside one transaction. */
+  readonly sql: string
+}
+
+/** Layout version 1: every table P3.1 writes. */
+const V1 = `
+CREATE TABLE IF NOT EXISTS matter_meta (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  version   INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS id_sequence (
+  workspace_id TEXT NOT NULL,
+  entity_kind  TEXT NOT NULL,
+  next_val     INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, entity_kind)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS idempotency_key (
+  scope       TEXT NOT NULL,
+  request_id  TEXT NOT NULL,
+  result_json TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  PRIMARY KEY (scope, request_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS idempotency_expiry_idx ON idempotency_key (expires_at);
+
+CREATE TABLE IF NOT EXISTS activity (
+  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  entity_kind TEXT NOT NULL,
+  entity_id   TEXT NOT NULL,
+  event       TEXT NOT NULL,
+  actor_id    TEXT NOT NULL,
+  at          INTEGER NOT NULL,
+  payload_json TEXT,
+  uid         TEXT NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS activity_uid_idx ON activity (workspace_id, uid);
+CREATE INDEX IF NOT EXISTS activity_entity_idx ON activity (entity_kind, entity_id, seq);
+
+CREATE TABLE IF NOT EXISTS outbox (
+  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  type        TEXT NOT NULL,
+  entity_kind TEXT NOT NULL,
+  entity_id   TEXT NOT NULL,
+  rev         INTEGER,
+  actor_id    TEXT NOT NULL,
+  at          INTEGER NOT NULL,
+  payload_json TEXT,
+  ids_json    TEXT
+) STRICT;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS matter_fts USING fts5(
+  entity_kind UNINDEXED,
+  entity_id   UNINDEXED,
+  title,
+  body,
+  tokenize = 'trigram'
+);
+`
+
+/** Ordered migrations; never edit a released entry, append a new one. */
+export const MIGRATIONS: readonly Migration[] = [{ version: 1, sql: V1 }]

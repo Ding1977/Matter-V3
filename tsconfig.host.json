@@ -4,6 +4,15 @@
     "noEmit": true,
     "composite": true,
     "paths": {
+      "@matter/vocab": [
+        "./packages/storage/vocab/src/index.ts"
+      ],
+      "@matter/storage": [
+        "./packages/storage/storage/src/index.ts"
+      ],
+      "@matter/storage-sqlite": [
+        "./packages/storage/storage-sqlite/src/index.ts"
+      ],
       "@matter/llm-catalog-kit": [
         "./packages/llm/llm-catalog-kit/src/index.ts"
       ],
@@ -38,6 +47,15 @@
   },
   "include": [],
   "references": [
+    {
+      "path": "./packages/storage/vocab"
+    },
+    {
+      "path": "./packages/storage/storage"
+    },
+    {
+      "path": "./packages/storage/storage-sqlite"
+    },
     {
       "path": "./packages/llm/llm-catalog-kit"
     },

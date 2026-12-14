@@ -301,6 +301,8 @@ importers:
 
   packages/llm/llm-serving: {}
 
+  packages/storage/vocab: {}
+
   packages/test-support/llm-e2e:
     devDependencies:
       '@deepseek-ai/cordis':

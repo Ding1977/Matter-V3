@@ -1,5 +1,6 @@
 {
   "products": {
+    "@matter/vocab": "internal",
     "@matter/llm-accounting": "internal",
     "@matter/llm-accounting-controller": "internal",
     "@matter/ui-llm": "internal",

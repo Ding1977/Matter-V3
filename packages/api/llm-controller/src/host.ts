@@ -281,6 +281,9 @@ export async function writeOfficialModels(
   }
   const models = enabled.map(({ id, name, contextWindow, maxTokens, input, reasoningEfforts }) => {
     const existing = current.get(id)
+    const efforts = reasoningEfforts === undefined || reasoningEfforts === false
+      ? reasoningEfforts
+      : dispatchableEfforts(reasoningEfforts)
     return {
       ...existing,
       id,
@@ -288,7 +291,7 @@ export async function writeOfficialModels(
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
       ...(input === undefined ? {} : { input }),
-      ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
+      ...(efforts === undefined ? {} : { reasoningEfforts: efforts }),
     }
   })
   const profile = { ...route.extras, api: route.api, baseURL: route.baseURL, models }
@@ -315,6 +318,25 @@ function reasoningEffortsOf(reasoning: CatalogReasoning | undefined): false | Re
       : effort.wire
   }
   return efforts
+}
+
+/**
+ * Drop the levels the profile cannot dispatch: a declared level must name the
+ * wire value the adapter sends, and only `off` may leave it empty. An omitted
+ * level is already unsupported, so dropping one loses no capability.
+ * @param efforts - declared level → wire value.
+ * @returns the efforts the profile accepts, or `undefined` to keep the
+ *   installed catalog's capability when no level survives.
+ */
+function dispatchableEfforts(efforts: ReasoningEfforts): ReasoningEfforts | undefined {
+  const kept: Record<string, string | null> = {}
+  for (const [level, wire] of Object.entries(efforts)) {
+    if (wire === null && level !== "off") continue
+    kept[level] = wire
+  }
+  // A dict that offers nothing beyond `off` would make the whole write fail, so
+  // the entry keeps the installed catalog's own capability instead.
+  return Object.keys(kept).some((level) => level !== "off") ? kept : undefined
 }
 
 /** Map one agent quota window to the ledger balance vocabulary. */

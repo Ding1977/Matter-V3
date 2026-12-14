@@ -210,4 +210,40 @@ describe("catalog bus", () => {
     expect(row?.name).toBe("Muse Ember 1.1 Free")
     expect(row?.displayName).toBe("Muse Ember 1.1 Free")
   })
+
+  it("keeps two curated sources that share one source id", async () => {
+    const bus = new LlmCatalogBus(new MemoryCatalogStore())
+    const curated = (provider: string, id: string): CatalogSource => ({
+      id: "manual",
+      supports: (candidate) => candidate === provider,
+      listProviders: () => [{ provider, displayName: provider }],
+      async snapshot(candidate) {
+        return {
+          ok: true,
+          applicable: true,
+          snapshot: {
+            provider: candidate,
+            source: "manual",
+            version: `v-${provider}`,
+            observedAt: "2026-12-10T00:00:00.000Z",
+            providerFacts: { provider, displayName: provider },
+            models: [withFactsHash({ ...model(id), provider, source: "manual" })],
+          },
+        }
+      },
+    })
+    bus.registerSource(curated("zai", "glm-5.4"))
+    bus.registerSource(curated("minimax", "MiniMax-M4"))
+    bus.manage("zai")
+    bus.manage("minimax")
+
+    const results = await bus.syncAll()
+    expect(results.map((result) => [result.provider, result.ok])).toEqual([
+      ["minimax", true],
+      ["zai", true],
+    ])
+    expect(bus.listModels("zai").map((row) => row.model)).toEqual(["glm-5.4"])
+    expect(bus.listModels("minimax").map((row) => row.model)).toEqual(["MiniMax-M4"])
+    expect(bus.sources()).toEqual(["manual"])
+  })
 })

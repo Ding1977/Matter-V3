@@ -304,6 +304,19 @@ importers:
 
   packages/llm/llm-serving: {}
 
+  packages/pm/project:
+    dependencies:
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
+    devDependencies:
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
   packages/storage/blocks:
     dependencies:
       mdast-util-from-markdown:

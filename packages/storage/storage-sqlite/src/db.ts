@@ -36,6 +36,7 @@ import {
   type SearchStore,
   type SequenceStore,
 } from "@matter/storage"
+import { createProjectStore } from "./projects.ts"
 import { MATTER_APPLICATION_ID, MATTER_SCHEMA_VERSION, MIGRATIONS } from "./schema.ts"
 
 /** One raw row as the driver returns it. */
@@ -314,7 +315,8 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
     },
   }
 
-  const transaction: MatterTransaction = { sequences, idempotency, activity, outbox, search }
+  const projects = createProjectStore(prepare)
+  const transaction: MatterTransaction = { sequences, idempotency, activity, outbox, search, projects }
 
   return {
     transaction: <T>(fn: (tx: MatterTransaction) => T): T => run(fn, "BEGIN IMMEDIATE"),

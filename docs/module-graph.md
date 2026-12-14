@@ -22,6 +22,7 @@ graph LR
   _matter_llm_price_upstream["@matter/llm-price-upstream"]
   _matter_llm_pricing["@matter/llm-pricing"]
   _matter_llm_serving["@matter/llm-serving"]
+  _matter_project["@matter/project"]
   _matter_storage["@matter/storage"]
   _matter_storage_sqlite["@matter/storage-sqlite"]
   _matter_ui_appearance["@matter/ui-appearance"]
@@ -58,5 +59,7 @@ graph LR
   _matter_llm_ledger --> _matter_llm_catalog_kit
   _matter_llm_price_modelsdev --> _matter_llm_pricing
   _matter_llm_price_upstream --> _matter_llm_pricing
+  _matter_project --> _matter_storage
+  _matter_project --> _matter_vocab
   _matter_storage_sqlite --> _matter_storage
 ```

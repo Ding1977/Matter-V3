@@ -121,6 +121,16 @@ export interface ActivityStore {
    * @returns ascending rows.
    */
   list(entityKind: string, entityId: string, limit?: number): readonly ActivityRow[]
+  /**
+   * Read one workspace's history in ascending order, for projections.
+   * @param workspaceId - owning workspace.
+   * @param options - cursor and page size; omit `since` to start at the beginning.
+   * @returns ascending rows.
+   */
+  listWorkspace(workspaceId: string, options?: {
+    readonly since?: number
+    readonly limit?: number
+  }): readonly ActivityRow[]
 }
 
 /** Transactional outbox read by the P5 distributor. */
@@ -140,6 +150,21 @@ export interface OutboxStore {
   since(seq: number, limit?: number): readonly OutboxRow[]
   /** Highest written sequence, or `0` for an empty outbox. */
   head(): number
+  /**
+   * Lowest retained sequence; `head() + 1` when the outbox is empty.
+   *
+   * A subscriber whose cursor is below this value has lost events to retention and
+   * must reset. Returning the floor is how that gets detected instead of silently
+   * skipping rows.
+   * @returns the lowest sequence still readable.
+   */
+  minSeq(): number
+  /**
+   * Drop events written before a cutoff.
+   * @param at - cutoff in epoch milliseconds; rows with `at < cutoff` are removed.
+   * @returns how many rows were removed.
+   */
+  prune(at: number): number
 }
 
 /** One document indexed for full-text search. */
@@ -216,6 +241,8 @@ export interface MatterTransaction {
   readonly sessions: SessionStore
   /** External account bindings. */
   readonly externalIdentities: ExternalIdentityStore
+  /** Projected activity timeline. */
+  readonly timeline: TimelineStore
 }
 
 /** One project row. */
@@ -1156,4 +1183,75 @@ export interface ExternalIdentityStore {
    * @returns rows.
    */
   listForMember(memberId: string): readonly ExternalIdentityRecord[]
+}
+
+/** One projected timeline entry. */
+export interface TimelineEntry {
+  /** Monotonic workspace cursor. */
+  readonly seq: number
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Entity family the entry is about. */
+  readonly subjectKind: string
+  /** Entity id inside that family. */
+  readonly subjectId: string
+  /** Event name, for example `issue/created`. */
+  readonly kind: string
+  /** Actor id taken from the source record. */
+  readonly actorId: string
+  /** Session the entry came from, when it came from one. */
+  readonly sessionId: string | undefined
+  /** When it happened. */
+  readonly at: number
+  /** Minimal summary (`from` / `to`, title, counts); never the record itself. */
+  readonly payload: Readonly<Record<string, unknown>> | undefined
+  /** Who may see it. */
+  readonly visibility: string
+  /** Source family: `activity` / `session` / `external`. */
+  readonly sourceKind: string
+  /** Source row id inside that family; unique per entry. */
+  readonly sourceId: string
+}
+
+/** Fields accepted when inserting a timeline entry. */
+export interface TimelineInsert {
+  readonly workspaceId: string
+  readonly subjectKind: string
+  readonly subjectId: string
+  readonly kind: string
+  readonly actorId: string
+  readonly sessionId?: string
+  readonly at: number
+  readonly payload?: Readonly<Record<string, unknown>>
+  readonly visibility: string
+  readonly sourceKind: string
+  readonly sourceId: string
+}
+
+/** Projected timeline persistence. */
+export interface TimelineStore {
+  /**
+   * Insert one entry; a repeated `(sourceKind, sourceId)` is ignored.
+   * @param entry - entry fields.
+   * @returns whether a row was written.
+   */
+  insert(entry: TimelineInsert): boolean
+  /**
+   * Read one subject's entries in ascending order.
+   * @param subjectKind - entity family.
+   * @param subjectId - entity id.
+   * @param options - cursor and limit.
+   * @returns ascending entries.
+   */
+  list(subjectKind: string, subjectId: string, options?: {
+    readonly since?: number
+    readonly limit?: number
+    readonly workspaceId?: string
+  }): readonly TimelineEntry[]
+  /**
+   * Drop one workspace's entries, used before a rebuild.
+   * @param workspaceId - workspace id.
+   * @returns how many rows were removed.
+   */
+  clearWorkspace(workspaceId: string): number
 }

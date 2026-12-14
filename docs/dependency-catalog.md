@@ -9,6 +9,7 @@
 | `@matter/client-data` | `react` (`^19.3.1`) |
 | `@matter/document` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/document-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.2`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`zod` (`4.6.6`) |
+| `@matter/events` | `@matter/storage` (`workspace:*`) |
 | `@matter/identity` | `@matter/authorize` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/issue` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/issue-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.2`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`zod` (`4.6.6`) |

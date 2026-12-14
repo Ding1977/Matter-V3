@@ -359,6 +359,19 @@ importers:
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
 
+  packages/interaction/events:
+    dependencies:
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+    devDependencies:
+      '@deepseek-ai/dsh-error':
+        specifier: 0.3.0-rc.1
+        version: 0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
   packages/kb/document:
     dependencies:
       '@matter/blocks':

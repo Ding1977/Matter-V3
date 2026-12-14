@@ -1,0 +1,38 @@
+# 实时协作
+
+## 职责
+
+把「发生了什么」变成可订阅的事件流，并把活动记录投影成时间线。这一页只写当前契约；评论、关注、通知与传输层在后续切片。
+
+## 类型定义
+
+事件类型与实体种类目前是字符串：客户端对未知 `type` / `kind` 必须忽略，服务端先发版不能让旧客户端白屏，所以出站口不做白名单。等传输层落地时它们进 `@matter/vocab` 的封闭联合，客户端据此收窄。
+
+`@matter/events` 提供三个面：
+
+| 导出 | 契约 |
+|---|---|
+| `eventOf(row)` | 把 outbox 行转成 `MatterEvent`，并校验 `payload` |
+| `createEventStream(db).poll({ since, limit })` | 返回 `{ events, next, reset }` |
+| `rebuildTimeline(db, workspaceId)` / `listTimeline(db, subject)` | 投影与读取 |
+
+`MatterEvent` 的 `patch` 只允许三个键：`fields`（`from` / `to` 成对）、`ids`（同事务批量）、`invalidate`（只需失效的缓存键）。处理方给的是普通字段映射时，`eventOf` 会把它包成 `fields`，不会丢。
+
+## 语义
+
+**游标是订阅者自己的。** 流不持有状态，位置就是调用方传的 `since`；两个订阅者各推进各的，互不影响。
+
+**保留期丢事件要报 `reset`，不能沉默。** outbox 裁剪后，游标落到保留下界之下的订阅者拿到 `{ reset: true }`，客户端据此全量刷新；返回空数组会被误读成「什么都没发生」。
+
+**payload 是摘要，不是记录。** `eventOf` 在出站口拒绝 `md` / `blocks` / `blocksJson` / `transcript` / 工具参数 / 凭据字段，任何深度都查；单条上限 16 KiB。域代码常见的错误是「顺手把整条记录塞进 payload」，这里让它在写事件时就失败。
+
+**时间线是投影，可重建。** `timeline_entry` 以 `(source_kind, source_id)` 唯一，重建先清空该工作区再回放 `activity`，连跑两次结果一致；条目缺 `source_kind` / `source_id` 无法成立。投影只带事件骨架（谁、何时、对什么、什么动作），富摘要（`from` / `to`、标题、计数）要等写入路径补，重建无法凭空造出。
+
+**批量只发一条事件。** 一次事务写一行 outbox，被改动的实体放 `patch.ids`，分发器按订阅者展开成多帧。逐实体发事件会把一次结转放大成几十条通知。
+
+## 已知限制
+
+- 权限过滤未接：事件出站前没有按订阅者资源校验，等 P4c 的 principal。
+- 传输层未接：Cordis Remote stream、SSE、MCP watch 三条通道都还没有。
+- 评论、关注、通知、presence 未实现；`comment` 表在 P3 只建了占位。
+- 时间线条目的 `payload` 目前为空，摘要随 P5b 的写入路径补。

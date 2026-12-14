@@ -61,4 +61,7 @@ export type {
   WorkspaceInsert,
   WorkspaceRecord,
   WorkspaceStore,
+  TimelineEntry,
+  TimelineInsert,
+  TimelineStore,
 } from "./types.ts"

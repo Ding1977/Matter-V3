@@ -33,7 +33,7 @@ export async function chatOnce(
   }
   let text = ""
   let finish = "unknown"
-  for await (const delta of upstream.stream(request, account)) {
+  for await (const delta of upstream.stream({ request, images: new Map() }, account)) {
     if (delta.kind === "text") text += delta.text
     if (delta.kind === "end") finish = delta.reason
   }

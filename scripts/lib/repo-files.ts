@@ -8,6 +8,14 @@ export const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 
 const ALWAYS_EXCLUDED = new Set(['.git', 'node_modules', 'coverage', '.playwright-mcp'])
 
+/**
+ * Repository-relative directories holding local scratch copies, not the source
+ * tree. `.agents/worktrees` is git-ignored (see docs/cookbook/worktree-workflow.md)
+ * and each linked worktree carries its own stale copy of docs and package
+ * sources, so scanning it reports defects that do not exist in this checkout.
+ */
+const EXCLUDED_PATHS = new Set(['.agents/worktrees'])
+
 /** Convert a repository-relative glob to a regular expression. */
 export function globToRegExp(pattern: string): RegExp {
   let out = '^'
@@ -46,6 +54,8 @@ function walk(dir: string, out: string[]): void {
   for (const entry of readdirSync(dir)) {
     if (ALWAYS_EXCLUDED.has(entry)) continue
     const abs = join(dir, entry)
+    const rel = relative(root, abs).split(sep).join('/')
+    if (EXCLUDED_PATHS.has(rel)) continue
     const stat = statSync(abs)
     if (stat.isDirectory()) {
       walk(abs, out)

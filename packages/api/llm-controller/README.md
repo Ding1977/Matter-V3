@@ -23,6 +23,7 @@ None.
 - The facade returns in-process objects; a remote transport is an assembly concern.
 - Provider cards use the current month from the controller clock; a historical month needs an explicit parameter.
 - Dashboard price state covers books that exist; models without a book have no quote.
+- Agent routes publish a per-model credit multiplier rather than a currency price, so the host stores one `per_credit` book per model with currency `credit`; the model table renders those rows as `×0.5` instead of a currency pair. A route that publishes no multiplier gets no book.
 - Command Code models that only answer on `/messages` are excluded, because the managed route declares `openai-completions` for every model.
 - The Command Code model listing is public, so its models appear before a key is saved; requests and balance reads need the `COMMAND_CODE_API_KEY` credential. Reasoning levels, input modalities, output caps, and reference prices come from the authenticated `?view=client` listing, so they are absent until that credential resolves.
 - A Command Code key read from `~/.commandcode/auth.json` is stored through the credential service when available; the host never patches `process.env`.

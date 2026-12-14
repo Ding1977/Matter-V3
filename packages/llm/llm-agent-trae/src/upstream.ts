@@ -9,6 +9,7 @@
  */
 
 import { homedir } from "node:os"
+import { statSync } from "node:fs"
 import { join } from "node:path"
 import {
   AgentFailureError,
@@ -39,7 +40,7 @@ export interface TraeOptions {
   readonly home?: string
   /** `state.vscdb` path override. */
   readonly stateDbPath?: string
-  /** Catalog group; defaults to `chat_v3`. */
+  /** Catalog group; when omitted the reader walks {@link TRAE_CATALOG_GROUPS}. */
   readonly group?: string
   /** Inference host override. */
   readonly baseUrl?: string
@@ -104,7 +105,7 @@ export class TraeUpstream implements AgentUpstream {
   readonly efforts = { efforts: [] }
   private readonly store: TraeCredentialStore
   private readonly stateDbPath: string
-  private readonly group: string
+  private readonly group: string | undefined
   private readonly baseUrl: string
   private readonly quotaBaseUrl: string
   private readonly fetchImpl: typeof fetch
@@ -129,7 +130,7 @@ export class TraeUpstream implements AgentUpstream {
       "globalStorage",
       "state.vscdb",
     )
-    this.group = options.group ?? "chat_v3"
+    this.group = options.group
     this.baseUrl = trimSlash(options.baseUrl ?? "https://trae-api-cn.mchost.guru")
     this.quotaBaseUrl = trimSlash(options.quotaBaseUrl ?? "https://api.trae.cn")
     this.fetchImpl = options.fetch ?? fetch
@@ -140,6 +141,15 @@ export class TraeUpstream implements AgentUpstream {
   /** Read the local system-model catalog. */
   async listModels(_account: AgentAccount, _signal?: AbortSignal): Promise<readonly AgentModel[]> {
     return traeModels(readTraeCatalog(this.stateDbPath, this.group))
+  }
+
+  /** Fingerprint the App state database. */
+  catalogRevision(): string | undefined {
+    try {
+      return String(statSync(this.stateDbPath).mtimeMs)
+    } catch {
+      return undefined
+    }
   }
 
   /** Stream one chat response, retrying only before the first delta. */

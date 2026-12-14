@@ -107,11 +107,13 @@ export function modelsOf(entries: readonly QoderCatalogEntry[]): readonly AgentM
     const contextWindow = contextWindowOf(entry)
     const maxTokens = positiveInteger(entry.max_output_tokens)
     const efforts = effortsOf(entry)
+    const creditMultiplier = numberOrUndefined(entry.price_factor)
     models.push({
       id,
       name,
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
+      ...(creditMultiplier === undefined ? {} : { creditMultiplier }),
       inputModalities: ["text"],
       toolCall: true,
       parallelToolCalls: true,
@@ -119,6 +121,12 @@ export function modelsOf(entries: readonly QoderCatalogEntry[]): readonly AgentM
     })
   }
   return models
+}
+
+/** Read a finite non-negative number, accepting numeric strings. */
+function numberOrUndefined(value: unknown): number | undefined {
+  const parsed = typeof value === "string" && value.trim() !== "" ? Number(value) : value
+  return typeof parsed === "number" && Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
 }
 
 function contextWindowOf(entry: QoderCatalogEntry): number | undefined {

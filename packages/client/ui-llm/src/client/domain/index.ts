@@ -200,3 +200,23 @@ export function priceTagsOf(model: ModelCard, t: Translate): readonly PriceTag[]
   }
   return tags.slice(0, 2)
 }
+
+/**
+ * Format the price cell. Agent routes bill in plan credits, where the only
+ * upstream fact is a relative multiplier, so those rows show `×0.5` instead of
+ * a currency pair.
+ * @param cost - quote or reference rates.
+ * @param missing - label used when the row has no price at all.
+ * @returns the price cell text.
+ */
+export function priceText(
+  cost: { readonly currency: string; readonly input: number; readonly output: number } | undefined,
+  missing: string,
+): string {
+  if (cost === undefined) return missing
+  if (cost.currency !== "credit") return `${cost.currency} ${String(cost.input)} / ${String(cost.output)}`
+  const trimmed = Number.isInteger(cost.input)
+    ? String(cost.input)
+    : cost.input.toFixed(2).replace(/0+$/u, "").replace(/\.$/u, "")
+  return `×${trimmed}`
+}

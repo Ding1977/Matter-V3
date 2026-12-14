@@ -25,6 +25,20 @@ function database(entries: readonly unknown[]): string {
   return path
 }
 
+function databaseWith(groups: Readonly<Record<string, readonly unknown[]>>): string {
+  const dir = mkdtempSync(join(tmpdir(), "trae-catalog-"))
+  dirs.push(dir)
+  const path = join(dir, "state.vscdb")
+  const db = new DatabaseSync(path)
+  db.exec("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+  db.prepare("INSERT INTO ItemTable (key, value) VALUES (?, ?)").run(
+    "user_AI.agent.model.model_list_map",
+    JSON.stringify(groups),
+  )
+  db.close()
+  return path
+}
+
 const ENTRY = {
   name: "doubao-seed",
   display_name: "Seed",
@@ -43,6 +57,30 @@ describe("Trae catalog", () => {
   it("reads the chat_v3 group read-only", () => {
     const path = database([ENTRY])
     expect(readTraeCatalog(path)).toHaveLength(1)
+  })
+
+  it("falls back to the solo-agent group when the App drops chat_v3", () => {
+    const path = databaseWith({ solo_agent: [ENTRY] })
+    expect(readTraeCatalog(path)).toHaveLength(1)
+    expect(readTraeCatalog(path, "solo_agent")).toHaveLength(1)
+    expect(readTraeCatalog(path, "chat_v3")).toHaveLength(0)
+  })
+
+  it("prefers the solo-agent group over the legacy chat_v3 list", () => {
+    const path = databaseWith({
+      chat_v3: [{ ...ENTRY, name: "legacy-only" }],
+      solo_agent: [ENTRY],
+    })
+    expect(readTraeCatalog(path).map((entry) => entry.name)).toEqual(["doubao-seed"])
+  })
+
+  it("attaches the published token price to a priced model", () => {
+    const models = traeModels([
+      { ...ENTRY, name: "glm-5.4", display_name: "GLM-5.4" },
+      { ...ENTRY, name: "Kuka-T", display_name: "Kuka-T" },
+    ])
+    expect(models[0].cost).toEqual({ input: 8, output: 28, cacheRead: 2, currency: "CNY" })
+    expect(models[1].cost).toBeUndefined()
   })
 
   it("excludes BYOK and unbilled rows", () => {

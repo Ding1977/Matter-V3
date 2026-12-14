@@ -27,6 +27,21 @@ describe("agent catalog", () => {
     expect(upstream.catalogCalls).toBe(2)
   })
 
+  it("re-reads when the catalog source revision changes", async () => {
+    let revision = "1"
+    const upstream = createFakeAgentUpstream({ catalogRevision: () => revision })
+    const cache = new AgentCatalogCache(upstream, { now: () => 0 })
+    const account = upstream.pool.accounts()[0]
+
+    await cache.models(account)
+    await cache.models(account)
+    expect(upstream.catalogCalls).toBe(1)
+
+    revision = "2"
+    await cache.models(account)
+    expect(upstream.catalogCalls).toBe(2)
+  })
+
   it("rejects an empty catalog", async () => {
     const upstream = createFakeAgentUpstream({ models: [] })
     const cache = new AgentCatalogCache(upstream)

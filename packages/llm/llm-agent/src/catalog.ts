@@ -25,6 +25,7 @@ interface CacheEntry {
   readonly accountId: string
   readonly at: number
   readonly models: readonly AgentModel[]
+  readonly revision?: string
 }
 
 /** Recognizable catalog refusal so callers can distinguish empty from invalid. */
@@ -71,14 +72,21 @@ export class AgentCatalogCache {
   async models(account: AgentAccount, signal?: AbortSignal): Promise<readonly AgentModel[]> {
     const now = this.now()
     const cached = this.entry
-    if (cached !== undefined && cached.accountId === account.id && this.ttlMs > 0 && now - cached.at < this.ttlMs) {
+    const revision = this.upstream.catalogRevision?.()
+    const unchanged = revision === undefined || cached?.revision === revision
+    if (cached !== undefined && unchanged && cached.accountId === account.id && this.ttlMs > 0 && now - cached.at < this.ttlMs) {
       return cached.models
     }
     const models = await this.upstream.listModels(account, signal)
     if (models.length === 0) throw new AgentCatalogError("empty", "catalog is empty")
     const errors = validateAgentCatalog(this.upstream, models)
     if (errors.length > 0) throw new AgentCatalogError("invalid", errors.join("; "))
-    this.entry = { accountId: account.id, at: now, models }
+    this.entry = {
+      accountId: account.id,
+      at: now,
+      models,
+      ...(revision === undefined ? {} : { revision }),
+    }
     return models
   }
 

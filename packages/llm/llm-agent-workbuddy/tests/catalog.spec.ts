@@ -80,4 +80,14 @@ describe("WorkBuddy catalog", () => {
     })
     expect(effectiveContextOf(entry({ contextWindow: { supportedLengths: [600_000, 300_000] } }))).toBe(300_000)
   })
+
+  it("reads the credit multiplier from the credits string", () => {
+    const models = workbuddyModels([
+      entry({ credits: "x0.29" }),
+      entry({ id: "free-model", name: "Free", credits: "x0.00" }),
+      entry({ id: "plain-model", name: "Plain", credits: 1.5 }),
+      entry({ id: "no-credits", name: "None", credits: "" }),
+    ])
+    expect(models.map((model) => model.creditMultiplier)).toEqual([0.29, 0, 1.5, undefined])
+  })
 })

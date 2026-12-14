@@ -50,6 +50,15 @@ describe("Qoder catalog", () => {
     expect(models.map((model) => model.name)).toEqual(["qmodel-a", "qmodel-b"])
   })
 
+  it("keeps the upstream credit multiplier per model", () => {
+    const models = modelsOf([
+      { key: "kmodel_latest", display_name: "Kimi K3.1 Pro", price_factor: 1 },
+      { key: "xmodel", display_name: "MiMo V2.6 Pro", price_factor: "0.1" },
+      { key: "plain", display_name: "Plain" },
+    ])
+    expect(models.map((model) => model.creditMultiplier)).toEqual([1, 0.1, undefined])
+  })
+
   it("signs the catalog request and returns models", async () => {
     let seen: { url: string; headers: Headers; method?: string } | undefined
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {

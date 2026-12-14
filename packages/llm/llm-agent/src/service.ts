@@ -8,7 +8,7 @@
  * @module @matter/llm-agent/service
  */
 
-import type { AgentAccount, AgentQuotaWindow, AgentUpstream } from "./contract.ts"
+import type { AgentAccount, AgentQuotaWindow, AgentTokenCost, AgentUpstream } from "./contract.ts"
 import type { AgentDiagnostic } from "./diagnostics.ts"
 import type { AgentRegistry, AgentRouteDescriptor, AgentUpstreamStatus } from "./registry.ts"
 
@@ -89,6 +89,66 @@ export class LlmAgentService {
     const statuses = await this.registry.reload(routes)
     this.routes = new Map(routes.map((route) => [route.provider, route]))
     return statuses
+  }
+
+  /**
+   * Read the credit multiplier each model of one route bills at.
+   * @param provider - registered route id.
+   * @param signal - cancellation for the vendor request.
+   * @returns multipliers keyed by model id; empty when the vendor publishes none.
+   */
+  async creditMultipliers(provider: string, signal?: AbortSignal): Promise<Readonly<Record<string, number>>> {
+    const upstream = this.upstreamFor(provider)
+    if (upstream === undefined) return {}
+    const account = upstream.pool.accounts()[0]
+    if (account === undefined) return {}
+    try {
+      const models = await upstream.listModels(account, signal)
+      const multipliers: Record<string, number> = {}
+      for (const model of models) {
+        if (model.creditMultiplier === undefined) continue
+        multipliers[model.id] = model.creditMultiplier
+      }
+      return multipliers
+    } catch (error) {
+      this.registry.report(
+        "warn",
+        "catalog-failed",
+        error instanceof Error ? error.message : String(error),
+        provider,
+      )
+      return {}
+    }
+  }
+
+  /**
+   * Read the published token price of each model of one route.
+   * @param provider - registered route id.
+   * @param signal - cancellation for the vendor request.
+   * @returns per-million-token rates keyed by model id; empty when the vendor lists no price.
+   */
+  async modelCosts(provider: string, signal?: AbortSignal): Promise<Readonly<Record<string, AgentTokenCost>>> {
+    const upstream = this.upstreamFor(provider)
+    if (upstream === undefined) return {}
+    const account = upstream.pool.accounts()[0]
+    if (account === undefined) return {}
+    try {
+      const models = await upstream.listModels(account, signal)
+      const costs: Record<string, AgentTokenCost> = {}
+      for (const model of models) {
+        if (model.cost === undefined) continue
+        costs[model.id] = model.cost
+      }
+      return costs
+    } catch (error) {
+      this.registry.report(
+        "warn",
+        "catalog-failed",
+        error instanceof Error ? error.message : String(error),
+        provider,
+      )
+      return {}
+    }
   }
 
   /** Retained diagnostics for settings and support. */

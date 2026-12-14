@@ -56,6 +56,8 @@ export interface FakeAgentScript {
   readonly accountId?: string
   /** Account pool override; defaults to a single fake account. */
   readonly pool?: AgentAccountPool
+  /** Catalog revision reported by the fake; mutable through {@link FakeAgentUpstream.catalogRevisionOf}. */
+  readonly catalogRevision?: () => string | undefined
 }
 
 /** Scriptable upstream used by contract tests and vendor package tests. */
@@ -121,6 +123,11 @@ export class FakeAgentUpstream implements AgentUpstream {
     this.catalogCalls += 1
     if (this.script.catalogError !== undefined) throw this.script.catalogError
     return this.script.models ?? DEFAULT_MODELS
+  }
+
+  /** Fingerprint of the scripted catalog source. */
+  catalogRevision(): string | undefined {
+    return this.script.catalogRevision?.()
   }
 
   /** Replay one scripted response. */

@@ -153,6 +153,8 @@ export interface CatalogSyncResult {
   readonly sources: readonly SourceSyncStatus[]
   /** Diagnostics that are not source failures. */
   readonly warning?: string
+  /** Whether a fresh previous observation made this call skip every source. */
+  readonly skipped?: boolean
 }
 
 /** One model row for selectors, settings, and accounting joins. */

@@ -28,4 +28,5 @@ None. It preserves message order and cache fields; the vendor package decides wh
 
 - M0 provides no vendor protocol and no remote settings surface. The rotating pool is available, but vendor credential stores still resolve one credential; per-account credentials are deferred.
 - `AgentUpstream` carries quota windows as a side channel; it does not persist them or convert credits into token prices.
+- A vendor that publishes a per-model credit multiplier reports it as `AgentModel.creditMultiplier`; `creditMultipliers()` exposes the map so a host can price rows in plan credits instead of currency. A vendor that publishes no per-model rate reports none, and its rows stay unpriced.
 - The conformance helpers cover adapter-level stream, failure, effort, catalog, and pool behavior; vendor wire fixtures remain the vendor package's responsibility.

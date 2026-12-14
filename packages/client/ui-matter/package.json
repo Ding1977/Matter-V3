@@ -1,0 +1,44 @@
+{
+  "name": "@matter/ui-matter",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Client plugin for Matter's project, work-item, and document panels.",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./lib/client/index.d.ts",
+      "default": "./lib/client.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b && node scripts/build-client.mjs",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "dsh": {
+    "client": {
+      "entry": "./src/client/index.ts",
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

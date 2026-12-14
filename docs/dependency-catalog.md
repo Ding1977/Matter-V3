@@ -32,4 +32,5 @@
 | `@matter/storage-sqlite` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@matter/storage` (`workspace:*`) |
 | `@matter/ui-appearance` | `@deepseek-ai/schemastery` (`~3.20.0`)<br>`react` (`^19.3.1`) |
 | `@matter/ui-llm` | `@matter/llm-controller` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@uiw/react-heat-map` (`^2.3.5`)<br>`react` (`^19.3.1`)<br>`recharts` (`^3.11.3`) |
+| `@matter/ui-matter` | `react` (`^19.3.1`) |
 | `@matter/vocab` | - |

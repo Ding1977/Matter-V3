@@ -33,9 +33,18 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 三个控制器用 `@Remote` 声明契约，由 `@deepseek-ai/dsh-typert-generator` 产出 `lib/typert.host.*` 与 `lib/typert.remote-client.*`，命名空间分别是 `matterProjects`、`matterIssues`、`matterDocuments`。生成区不手改。每个包另有 `/host` 子路径（`lib/host.js`）：`@matter/storage-sqlite/host` 打开数据库并发布 `matterDb`，三个控制器 `/host` 注入它并构造 Remote 服务。`pnpm run smoke:matter-host` 在一个真实 Cordis `Context` 上挂载数据库与三个 Remote 服务，逐个命名空间调用一次并打印结果；隔离 profile 的端到端步骤见[在隔离 profile 里验证 Matter Remote](../cookbook/matter-host-smoke.md)。线上 `args` 的字段名就是方法参数名，三个命名空间统一为 `request`。
 
+## 客户端插件
+
+`@matter/ui-matter` 是 dsh 客户端插件：包的 `dsh.client` 声明入口与注入面，`cordis.patch.yml` 把它插进 profile。`apply` 注册一个右栏 tab 类型（`matter.issue`）与一个 pane 体，两条注册各包一层 `ctx.effect`；pane key 等于 tab id，`slots.register` 第二参是组件本身。文案走 `matter.panel` 字典。
+
+列表几何归 `templates/list-template.tsx`：页头、行高（normal 44 / compact 32）、分组头、三态位置与 `data-ui-template` 锚点；变体只填 `leading` / `title` / `trailing` / `action` 插槽。样式是 CSS Module，构建时由仓根 `scripts/build-client-bundle.mjs` 作用域化（每个样式表一个六字符前缀，如 `OnJcLZ_root`），产物形状对齐官方客户端包：`window.__ModuleLoader__.load({ id, factory, meta: () => ({ stylesheets }) })`，dsh 的 renderer 读 `meta().stylesheets[path].text()` 注入 `<style>`。
+
+`tsc -b` 只出声明与 `lib/client/*.js`；浏览器 bundle 是 `node scripts/build-client.mjs` 的产物，不进 `tsc` 的视线。
+
 ## 已知限制
 
 - 授权尚未接入：调用方解析器始终返回部署所有者，身份阶段才替换为成员策略。
 - 列表读面未分页，过滤与计数随客户端数据层补齐。
 - `comment`、`external_link` 与仓库文档索引只在 schema 预留，业务分别在实时协作与外部集成阶段落地。
 - 仓库文档的 Git 扫描、搬家识别与在线建议修改归后续插件。
+- 客户端面板渲染固定样例，端口与详情模板在后续切片接入。

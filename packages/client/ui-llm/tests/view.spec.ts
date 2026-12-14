@@ -78,8 +78,8 @@ describe("settings view models", () => {
     expect(view?.modalities).toBe("text")
   })
 
-  it("does not render credits as percentages", () => {
-    expect(balanceView({
+  it("renders every window with a total as a remaining percentage", () => {
+    const credit = balanceView({
       provider: "commandcode",
       scope: "window",
       windowId: "5h",
@@ -88,7 +88,21 @@ describe("settings view models", () => {
       quotaRemaining: 13.882,
       fetchedAt: "2026-12-12T00:00:00.000Z",
       stale: false,
-    })).toMatchObject({ text: "13.9 / 14" })
+    })
+    expect(credit.text).toBe("99%")
+    expect(credit.percent).toBeCloseTo(99.157, 3)
+    expect(balanceView({
+      provider: "opencode-go",
+      scope: "window",
+      windowId: "week",
+      unit: "percent",
+      quotaRemaining: 12,
+      fetchedAt: "2026-12-12T00:00:00.000Z",
+      stale: false,
+    })).toEqual({ percent: 12, text: "12%" })
+  })
+
+  it("keeps the absolute amount when the row reports no total", () => {
     expect(balanceView({
       provider: "commandcode",
       scope: "account",
@@ -98,5 +112,15 @@ describe("settings view models", () => {
       fetchedAt: "2026-12-12T00:00:00.000Z",
       stale: false,
     })).toEqual({ text: "45.1 credits" })
+    expect(balanceView({
+      provider: "deepseek",
+      scope: "account",
+      windowId: "CNY",
+      unit: "money",
+      quotaRemaining: 12.5,
+      currency: "CNY",
+      fetchedAt: "2026-12-12T00:00:00.000Z",
+      stale: false,
+    })).toEqual({ text: "12.5 CNY" })
   })
 })

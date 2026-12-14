@@ -131,8 +131,33 @@ function opencodeParser(payload: unknown): readonly BalanceWindow[] {
   return windows
 }
 
-/** CommandCode balance adapter: monthly credits plus 5h/week windows. */
-export function commandcodeBalance(url = "https://api.commandcode.ai/alpha/billing/credits"): BalanceAdapter {
+/**
+ * Monthly credit total per plan id, mirroring the official CLI's plan catalog
+ * (`command-code` 1.96.1). The credits endpoint reports only what is left.
+ */
+const COMMANDCODE_PLAN_CREDITS: ReadonlyMap<string, number> = new Map([
+  ["individual-go", 10],
+  ["individual-go-v1", 10],
+  ["individual-goat", 70],
+  ["individual-pro", 30],
+  ["individual-pro-v1", 80],
+  ["individual-provider", 15],
+  ["individual-max", 150],
+  ["individual-ultra", 300],
+  ["teams-pro", 40],
+])
+
+/**
+ * CommandCode balance adapter: monthly credits plus 5h/week windows. A
+ * follow-up read names the plan, whose catalog total turns the remaining
+ * monthly credits into a share.
+ * @param url - credits endpoint.
+ * @param planUrl - subscription endpoint that names the plan.
+ */
+export function commandcodeBalance(
+  url = "https://api.commandcode.ai/alpha/billing/credits",
+  planUrl = "https://api.commandcode.ai/v1/billing/subscriptions",
+): BalanceAdapter {
   return {
     id: "commandcode-balance",
     provider: "commandcode",
@@ -166,6 +191,21 @@ export function commandcodeBalance(url = "https://api.commandcode.ai/alpha/billi
       }
       if (windows.length === 0) throw new Error("commandcode balance: no usable window")
       return windows
+    },
+    refine: {
+      url: planUrl,
+      headers: bearer,
+      merge(windows, payload) {
+        const total = COMMANDCODE_PLAN_CREDITS.get(stringOf(recordOf(recordOf(payload)?.data)?.planId) ?? "")
+        if (total === undefined) return windows
+        return windows.map((window) => (
+          // A remainder above the catalog total means the catalog is out of
+          // date, so the row keeps its amount instead of a wrong share.
+          window.id === "month" && window.quotaRemaining !== undefined && window.quotaRemaining <= total
+            ? { ...window, quotaTotal: total }
+            : window
+        ))
+      },
     },
   }
 }

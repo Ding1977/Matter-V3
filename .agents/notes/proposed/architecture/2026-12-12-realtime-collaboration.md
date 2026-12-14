@@ -34,6 +34,20 @@ type MatterEvent = {
 
 `patch` 只带客户端需要的字段与失效键；不传完整记录、不传 transcript、不传工具参数。
 
+`patch` 的形状固定为三种键，实现者不自创：
+
+| 键 | 形状 | 用途 |
+|---|---|---|
+| `fields` | `Record<string, { from: unknown; to: unknown }>` | 字段级变更；带 `from` / `to` 才能让客户端区分「加入」与「移出」而不回查 |
+| `ids` | `string[]` | 一次事务内批量变更的实体列表 |
+| `invalidate` | `string[]` | 只需让缓存失效的键，不含值 |
+
+`type` 与 `entity.kind` 是面向客户端的封闭联合，新增实体种类（如后置的 `cycle` / `module`）时必须同步扩展三处：`MatterEvent.type`、`entity.kind`、`timeline_entry.subject_kind`。客户端对未知 `type` / `kind` 必须忽略而非报错，否则服务端先发版会让旧客户端白屏。
+
+批量操作合并为一条事件：一次事务只写一条 outbox，`entity` 取被改动的主实体，批量成员放 `patch.ids`。分发器按订阅者展开为多条帧，但 outbox 与 `activity` 各只有一行。禁止逐实体发事件（例如迭代结转 50 单不得产生 50 条 outbox / 通知 / 时间线条目）。
+
+派生态不产生事件。迭代进度、计数、聚合视图由 outbox 异步更新，它们是被投影出来的结果；若再为它们发事件会成环。
+
 ### D3 · 传输
 
 | 客户端 | 通道 |
@@ -81,9 +95,9 @@ type MatterEvent = {
 
 从 `activity` + 会话摘要 + 链接关系重建；坏了可重建。不写 transcript、工具参数、模型思考。`timeline.list(subject, since)` 返回可见条目；`timeline.follow` 走实时流。
 
-### D7 · presence
+### D7 · presence 与块级软锁
 
-presence 是短暂状态，不落库：谁在线、谁在看哪个实体、最后心跳。连接断开即移除；不写入 activity，不进入通知。
+presence 是短暂状态，不落库：谁在线、谁在看哪个实体、谁正在编辑哪个 `blockId`（块级软锁）、最后心跳。同块第二人看到锁提示，连接断开或锁超时即自动释放；不写入 activity，不进入通知（与 [`2026-12-13-block-inline-collaboration.md`](2026-12-13-block-inline-collaboration.md) 的 D5 对齐）。
 
 ### D8 · 门禁
 

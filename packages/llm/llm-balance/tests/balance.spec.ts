@@ -56,6 +56,21 @@ describe("balance adapters", () => {
     expect(windows[1]).toMatchObject({ id: "5h", quotaTotal: 100, quotaUsed: 20, quotaRemaining: 80 })
   })
 
+  it("adds the plan's monthly total to the CommandCode month window", () => {
+    const adapter = commandcodeBalance()
+    const windows = adapter.parse({ credits: { monthlyCredits: 41.2 } })
+    const merged = adapter.refine?.merge(windows, { data: { planId: "individual-goat" } })
+    expect(merged?.[0]).toMatchObject({ id: "month", quotaRemaining: 41.2, quotaTotal: 70 })
+  })
+
+  it("keeps the CommandCode month amount without a usable plan total", () => {
+    const adapter = commandcodeBalance()
+    const windows = adapter.parse({ credits: { monthlyCredits: 41.2 } })
+    expect(adapter.refine?.merge(windows, {})).toEqual(windows)
+    expect(adapter.refine?.merge(windows, { data: { planId: "individual-new" } })).toEqual(windows)
+    expect(adapter.refine?.merge(windows, { data: { planId: "individual-go" } })).toEqual(windows)
+  })
+
   it("parses Z.ai quota windows", () => {
     const windows = zaiBalance().parse({
       code: 200,
@@ -103,6 +118,25 @@ describe("balance fetch", () => {
     const results = await refreshAllBalances([deepseekBalance(), opencodeBalance()], deps(fetcher))
     expect(results[0]?.ok).toBe(true)
     expect(results[1]?.ok).toBe(true)
+  })
+
+  it("merges a follow-up read and keeps the parsed windows when it fails", async () => {
+    const credits = async () => new Response(JSON.stringify({ credits: { monthlyCredits: 41.2 } }), { status: 200 })
+    const answered = await fetchBalance(commandcodeBalance(), deps(async (input: string | URL | Request) => (
+      String(input).includes("subscriptions")
+        ? new Response(JSON.stringify({ data: { planId: "individual-goat" } }), { status: 200 })
+        : credits()
+    )))
+    expect(answered).toMatchObject({ ok: true, windows: [{ id: "month", quotaRemaining: 41.2, quotaTotal: 70 }] })
+    const refused = await fetchBalance(commandcodeBalance(), deps(async (input: string | URL | Request) => (
+      String(input).includes("subscriptions") ? new Response("{}", { status: 404 }) : credits()
+    )))
+    expect(refused).toMatchObject({ ok: true, windows: [{ id: "month", quotaRemaining: 41.2 }] })
+    const offline = await fetchBalance(commandcodeBalance(), deps(async (input: string | URL | Request) => {
+      if (String(input).includes("subscriptions")) throw new Error("offline")
+      return credits()
+    }))
+    expect(offline).toMatchObject({ ok: true, windows: [{ id: "month", quotaRemaining: 41.2 }] })
   })
 
   it("reports a missing credential as auth without fetching", async () => {

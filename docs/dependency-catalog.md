@@ -4,7 +4,7 @@
 
 | Package | Runtime dependencies |
 |---|---|
-| `@matter/blocks` | `zod` (`4.6.6`) |
+| `@matter/blocks` | `mdast-util-from-markdown` (`^2.0.2`)<br>`mdast-util-gfm` (`^3.1.0`)<br>`micromark-extension-gfm` (`^3.0.0`)<br>`zod` (`4.6.6`) |
 | `@matter/llm-accounting` | `@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`) |
 | `@matter/llm-accounting-controller` | `@matter/llm-accounting` (`workspace:*`)<br>`@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`)<br>`@matter/llm-serving` (`workspace:*`) |
 | `@matter/llm-agent` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-attachment` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-error` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-llm` (`0.3.0-rc.1`) |

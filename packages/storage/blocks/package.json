@@ -9,6 +9,10 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./parse-md": {
+      "types": "./src/parse-md.ts",
+      "default": "./src/parse-md.ts"
     }
   },
   "scripts": {
@@ -16,9 +20,15 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
+    "mdast-util-from-markdown": "^2.0.2",
+    "mdast-util-gfm": "^3.1.0",
+    "micromark-extension-gfm": "^3.0.0",
     "zod": "4.6.6"
   },
   "engines": {
     "node": ">=24"
+  },
+  "devDependencies": {
+    "@types/mdast": "^4.0.4"
   }
 }

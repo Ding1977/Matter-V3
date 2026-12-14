@@ -237,6 +237,34 @@ describe("linked-document editor", () => {
     expect(listText).toContain("交付文档")
     expect(listText).not.toContain("参考文档")
   })
+
+  it("shows a link failure and keeps the existing link on screen", async () => {
+    const detail: IssueDetailDto = {
+      issue: { ...ISSUE, rev: 4 },
+      assignees: [],
+      links: [{ documentId: "DOC-1", role: "deliverable" }],
+    }
+    const linkDocument = vi.fn(async () => {
+      throw Object.assign(new Error("document is unavailable"), { code: "gateway/bad-request" })
+    })
+    const source: MatterIssueSource = {
+      list: async () => [detail.issue],
+      get: async () => detail,
+      linkDocument,
+      unlinkDocument: async () => true,
+      documents: async () => [{ id: "DOC-1", title: "交付文档" }, { id: "DOC-2", title: "参考文档" }],
+    }
+    await act(async () => {
+      root.render(<IssueDetailView source={source} t={t} issueId="ISS-1" />)
+    })
+    await flush()
+    await click(buttonWith("添加关联"))
+    expect(linkDocument).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain("关联文档失败")
+    expect(container.textContent).toContain("document is unavailable")
+    expect(Array.from(container.querySelectorAll("[data-matter-links] li"))
+      .map((item) => item.textContent).join(" ")).toContain("交付文档")
+  })
 })
 
 describe("board status movement", () => {

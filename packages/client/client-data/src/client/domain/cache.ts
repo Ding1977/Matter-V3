@@ -26,6 +26,8 @@ interface Entry {
   /** Keys that this read depends on, used by invalidation. */
   deps: Set<string>
   inflight?: Promise<unknown>
+  /** Incremented whenever a read is superseded or a write invalidates the key. */
+  generation: number
   listeners: Set<() => void>
 }
 
@@ -79,7 +81,7 @@ export function createMatterClient(transport: MatterTransport): MatterClient {
     const id = idOf(key)
     const existing = entries.get(id)
     if (existing !== undefined) return existing
-    const created: Entry = { state: { status: "idle" }, deps: new Set(), listeners: new Set() }
+    const created: Entry = { state: { status: "idle" }, deps: new Set(), generation: 0, listeners: new Set() }
     entries.set(id, created)
     return created
   }
@@ -100,8 +102,10 @@ export function createMatterClient(transport: MatterTransport): MatterClient {
   function invalidate(id: string): void {
     const entry = entries.get(id)
     if (entry === undefined) return
+    entry.generation += 1
+    entry.inflight = undefined
     entry.settled = undefined
-    if (entry.state.status === "ready") entry.state = { status: "idle" }
+    if (entry.state.status === "ready" || entry.state.status === "loading") entry.state = { status: "idle" }
     emit(entry)
   }
 
@@ -126,15 +130,21 @@ export function createMatterClient(transport: MatterTransport): MatterClient {
     const entry = entryOf(key)
     const refresh = options?.refresh === true
     if (!refresh && entry.state.status === "ready") return entry.state.value as T
-    if (entry.inflight !== undefined) return entry.inflight as Promise<T>
+    if (!refresh && entry.inflight !== undefined) return entry.inflight as Promise<T>
+    const generation = entry.generation + 1
+    entry.generation = generation
     setState(entry, { status: "loading" })
     const pending = transport.call(method, args).then((value) => {
-      entry.inflight = undefined
-      setState(entry, { status: "ready", value })
+      if (entry.generation === generation) {
+        entry.inflight = undefined
+        setState(entry, { status: "ready", value })
+      }
       return value
-    }).catch((cause: unknown) => {
-      entry.inflight = undefined
-      setState(entry, { status: "error", error: toMatterError(cause) })
+    }, (cause: unknown) => {
+      if (entry.generation === generation) {
+        entry.inflight = undefined
+        setState(entry, { status: "error", error: toMatterError(cause) })
+      }
       throw cause
     })
     entry.inflight = pending

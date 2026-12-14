@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { checkTypertArtifacts, type TypertArtifactView } from './verify-typert-artifacts.ts'
 
 const ARTIFACT: TypertArtifactView = {
+  package: '@matter/demo-controller',
   packageRoot: 'packages/api/demo-controller',
   face: 'host',
   js: 'export const host = true\n',

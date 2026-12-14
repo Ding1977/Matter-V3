@@ -586,6 +586,13 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
         issues: current.issues.map((issue) => issue.id === detail.issue.id ? detail.issue : issue),
       }
       : current)
+  }, (issue) => {
+    setLoad((current) => current.status === "ready"
+      ? {
+        status: "ready",
+        issues: current.issues.map((entry) => entry.id === issue.id ? issue : entry),
+      }
+      : current)
   })
   const canMoveStatus = source.setStatus !== undefined
 

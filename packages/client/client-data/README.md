@@ -21,7 +21,7 @@ A page reads through the seam and renders `QueryState`: `idle`, `loading`, `read
 
 Three layers with one-way imports: `contract/` declares `MatterTransport`, `MatterClient`, `MatterEvent`, and the query state union; `domain/cache.ts` holds the pure cache and takes a transport; `apply/` mounts the selected generated Remote contributions and forwards cache calls to the installed `matterIssues`, `matterProjects` and `matterDocuments` namespaces.
 
-The cache keys a read by method plus a sorted, JSON-serialized parameter string, so two call sites with equal parameters share one entry. Concurrent reads of one key merge into a single in-flight call. A failed call settles as `error` and never as an empty result. Invalidation is per key, not per table: events address one entity, and unknown event types are ignored so a newer Host cannot blank an older client.
+The cache keys a read by method plus a sorted, JSON-serialized parameter string, so two call sites with equal parameters share one entry. Concurrent non-refresh reads of one key merge into a single in-flight call. A refresh or a write invalidation supersedes an older in-flight read, so a late response cannot overwrite the fresh value. A failed call settles as `error` and never as an empty result. Invalidation is per key, not per table: events address one entity, and unknown event types are ignored so a newer Host cannot blank an older client.
 
 ## Model Experience
 

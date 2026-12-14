@@ -71,7 +71,6 @@ export function MatterPage(props: MatterPageProps): ReactNode {
                 source={source}
                 t={t}
                 issueId={selected.id}
-                revision={revision}
                 onChanged={bumpRevision}
               />
             </div>

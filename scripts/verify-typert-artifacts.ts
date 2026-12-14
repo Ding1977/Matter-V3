@@ -9,6 +9,7 @@ const REMOTE_FILES = ['typert.remote-client.js', 'typert.remote-client.d.ts', 't
 
 /** The generated fields needed to compare artifacts with disk. */
 export interface TypertArtifactView {
+  readonly package: string
   readonly packageRoot: string
   readonly face: string
   readonly js: string

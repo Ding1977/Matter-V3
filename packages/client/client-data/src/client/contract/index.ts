@@ -64,7 +64,7 @@ export interface MatterEvent {
 
 /** Options for one read through the cache. */
 export interface ReadOptions {
-  /** Re-read even when a cached value exists. */
+  /** Re-read even when a cached value exists; also supersedes an in-flight read. */
   readonly refresh?: boolean
 }
 

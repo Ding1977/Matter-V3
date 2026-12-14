@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { IssueDetailDto, IssueDto, MatterIssueSource } from "../src/client/contract/index.ts"
 import { createTranslator } from "../src/client/locale.ts"
 import { IssueDetailView } from "../src/client/views/IssueDetailView.tsx"
+import { MatterPage } from "../src/client/views/MatterPage.tsx"
 import { WorkspaceView } from "../src/client/views/WorkspaceView.tsx"
 
 const t = createTranslator()
@@ -105,6 +106,40 @@ describe("detail status changes", () => {
     expect((control("更改状态") as HTMLSelectElement).value).toBe("in_progress")
   })
 
+  it("keeps the authoritative write revision when the follow-up read fails", async () => {
+    let current = ISSUE
+    let failNextRead = false
+    let readsToFail = 1
+    const setStatus = vi.fn(async (input: Parameters<NonNullable<MatterIssueSource["setStatus"]>>[0]) => {
+      current = { ...current, status: input.status, rev: current.rev + 1 }
+      if (readsToFail > 0) {
+        failNextRead = true
+        readsToFail -= 1
+      }
+      return current
+    })
+    const get = vi.fn(async () => {
+      if (failNextRead) {
+        failNextRead = false
+        throw Object.assign(new Error("read offline"), { code: "client/transport" })
+      }
+      return { issue: current, assignees: [], links: [] }
+    })
+    const source: MatterIssueSource = { list: () => Promise.resolve([current]), get, setStatus }
+    await act(async () => {
+      root.render(<IssueDetailView source={source} t={t} issueId={ISSUE.id} />)
+    })
+    await flush()
+
+    await setControlValue(control("更改状态"), "in_progress")
+    expect((control("更改状态") as HTMLSelectElement).value).toBe("in_progress")
+    expect(container.textContent).toContain("工单已更新，但最新详情没有读到")
+
+    await setControlValue(control("更改状态"), "in_review")
+    expect(setStatus).toHaveBeenLastCalledWith({ issueId: "ISS-1", baseRev: 5, status: "in_review" })
+    expect(container.textContent).not.toContain("工单已更新，但最新详情没有读到")
+  })
+
   it("shows an actionable close gate and closes only after an explicit reason", async () => {
     let current = ISSUE
     const setStatus = vi.fn(async (input: Parameters<NonNullable<MatterIssueSource["setStatus"]>>[0]) => {
@@ -115,7 +150,12 @@ describe("detail status changes", () => {
       return current
     })
     const get = vi.fn(async () => ({ issue: current, assignees: [], links: [] }))
-    const source: MatterIssueSource = { list: () => Promise.resolve([current]), get, setStatus }
+    const source: MatterIssueSource = {
+      list: () => Promise.resolve([current]),
+      get,
+      setStatus,
+      documents: async () => { throw new Error("documents offline") },
+    }
     await act(async () => {
       root.render(<IssueDetailView source={source} t={t} issueId={ISSUE.id} />)
     })
@@ -124,6 +164,7 @@ describe("detail status changes", () => {
     await setControlValue(control("更改状态"), "done")
     expect(setStatus).toHaveBeenCalledWith({ issueId: "ISS-1", baseRev: 4, status: "done" })
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain("完成工单前需要交付物或理由")
+    expect(container.textContent).toContain("文档列表暂时读不到")
     expect((control("更改状态") as HTMLSelectElement).value).toBe("todo")
 
     await click(buttonWith("填写理由并关单"))
@@ -183,6 +224,52 @@ describe("detail status changes", () => {
       .join(" ")
     expect(listText).toContain("交付文档")
     expect(listText).toContain("交付物")
+  })
+})
+
+describe("list revision handoff", () => {
+  it("refreshes the list revision after a detail link write so a following status move succeeds", async () => {
+    let current = ISSUE
+    let links: IssueDetailDto["links"] = []
+    const list = vi.fn(async () => [current])
+    const get = vi.fn(async () => ({ issue: current, assignees: [], links }))
+    const linkDocument = vi.fn(async (input: Parameters<NonNullable<MatterIssueSource["linkDocument"]>>[0]) => {
+      links = [...links, { documentId: input.documentId, role: input.role }]
+      current = { ...current, rev: current.rev + 1 }
+    })
+    const setStatus = vi.fn(async (input: Parameters<NonNullable<MatterIssueSource["setStatus"]>>[0]) => {
+      current = { ...current, status: input.status, rev: current.rev + 1 }
+      return current
+    })
+    const source: MatterIssueSource = {
+      list,
+      get,
+      linkDocument,
+      unlinkDocument: async () => true,
+      setStatus,
+      projects: async () => [],
+      documents: async () => [{ id: "DOC-1", title: "交付文档" }],
+    }
+    await act(async () => {
+      root.render(<MatterPage source={source} sourceKind="remote" t={t} />)
+    })
+    await flush()
+    // Open the work item from its row button rather than any header control.
+    await click(Array.from(container.querySelectorAll("button"))
+      .find((button) => button.textContent?.includes("ISS-1") && button.textContent.includes("关单验收")))
+    await flush()
+    await click(buttonWith("添加关联"))
+    expect(current.rev).toBe(5)
+    expect(list.mock.calls.length).toBeGreaterThanOrEqual(2)
+
+    await click(buttonWith("返回列表"))
+    await flush()
+    expect(list.mock.calls.length).toBeGreaterThanOrEqual(2)
+    await click(Array.from(container.querySelectorAll("button[role=tab]"))
+      .find((button) => button.textContent?.trim() === "看板"))
+    await setControlValue(control("移动工单 ISS-1"), "in_progress")
+    expect(setStatus).toHaveBeenCalledWith({ issueId: "ISS-1", baseRev: 5, status: "in_progress" })
+    expect(container.querySelector('section[data-status="in_progress"] button[data-issue-id="ISS-1"]')).toBeTruthy()
   })
 })
 

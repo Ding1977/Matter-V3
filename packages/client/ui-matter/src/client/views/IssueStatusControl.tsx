@@ -57,12 +57,15 @@ export interface IssueStatusMove {
  * @param source - work-item source port.
  * @param t - dictionary lookup.
  * @param onMoved - called with the re-read detail after a successful move.
+ * @param onWritten - called with the authoritative write result when the
+ * subsequent read fails, so the page never keeps the pre-write revision.
  * @returns the move action and its visible state.
  */
 export function useIssueStatusMove(
   source: MatterIssueSource,
   t: Translate,
   onMoved: (detail: IssueDetailDto) => void,
+  onWritten?: (issue: IssueDto) => void,
 ): IssueStatusMove {
   const [busyIssue, setBusyIssue] = useState<string | undefined>(undefined)
   const [error, setError] = useState<{ readonly issueId: string; readonly message: string } | undefined>(undefined)
@@ -77,16 +80,26 @@ export function useIssueStatusMove(
     }
     setBusyIssue(issue.id)
     setError(undefined)
+    let updated: IssueDto
     try {
-      await setStatus({ issueId: issue.id, baseRev: issue.rev, status: target })
-      const fresh = await source.get(issue.id, { refresh: true })
-      setBusyIssue(undefined)
-      onMoved(fresh)
+      updated = await setStatus({ issueId: issue.id, baseRev: issue.rev, status: target })
     } catch (error) {
       setBusyIssue(undefined)
       const failure = issueFailureOf(error)
       if (failure.code === "issue/deliverable-required" && target === "done") setGateIssue(issue)
       else setError({ issueId: issue.id, message: failure.message })
+      return
+    }
+    try {
+      const fresh = await source.get(issue.id, { refresh: true })
+      setBusyIssue(undefined)
+      onMoved(fresh)
+    } catch (_refreshFailed) {
+      setBusyIssue(undefined)
+      // The write outcome is known even though the follow-up read failed.
+      // Keep its revision so the next action does not submit stale baseRev.
+      onWritten?.(updated)
+      setError({ issueId: issue.id, message: t("refreshAfterWriteFailed") })
     }
   }
 
@@ -119,6 +132,7 @@ export function CloseGateDialog(props: {
     | { readonly status: "ready"; readonly detail: IssueDetailDto }
   >({ status: "loading" })
   const [documents, setDocuments] = useState<readonly MatterNamedRef[]>([])
+  const [documentsFailed, setDocumentsFailed] = useState(false)
   const [documentId, setDocumentId] = useState("")
   const [reason, setReason] = useState("")
   const [reasonError, setReasonError] = useState<string | undefined>(undefined)
@@ -129,18 +143,27 @@ export function CloseGateDialog(props: {
     let alive = true
     setLoad({ status: "loading" })
     setFailure(undefined)
+    setDocumentsFailed(false)
     const documentsPromise = source.documents?.() ?? Promise.resolve([])
-    Promise.all([source.get(issue.id, { refresh: true }), documentsPromise]).then(([detail, refs]) => {
+    Promise.allSettled([source.get(issue.id, { refresh: true }), documentsPromise]).then(([detailResult, documentsResult]) => {
       if (!alive) return
+      if (detailResult.status === "rejected") {
+        setLoad({ status: "error", message: issueFailureOf(detailResult.reason).message })
+        return
+      }
+      const detail = detailResult.value
       setLoad({ status: "ready", detail })
+      if (documentsResult.status === "rejected") {
+        setDocuments([])
+        setDocumentsFailed(true)
+        return
+      }
+      const refs = documentsResult.value
       setDocuments(refs)
       setDocumentId((current) => {
-        if (current !== "") return current
+        if (current !== "" && refs.some((ref) => ref.id === current)) return current
         return refs.find((ref) => !detail.links.some((link) => link.documentId === ref.id))?.id ?? refs[0]?.id ?? ""
       })
-    }).catch((error: unknown) => {
-      if (!alive) return
-      setLoad({ status: "error", message: issueFailureOf(error).message })
     })
     return () => { alive = false }
   }, [source, issue.id, epoch])
@@ -156,6 +179,17 @@ export function CloseGateDialog(props: {
     }
   }
 
+  const readAfterWrite = async (detail: IssueDetailDto, updated: IssueDto): Promise<void> => {
+    try {
+      const fresh = await source.get(issue.id, { refresh: true })
+      onClosed(fresh)
+    } catch (_refreshFailed) {
+      // A successful setStatus already returned the new revision; closing can
+      // proceed from that authoritative result without pretending nothing wrote.
+      onClosed({ ...detail, issue: updated })
+    }
+  }
+
   const closeWith = async (detail: IssueDetailDto, patch: { readonly noDeliverableReason?: string }): Promise<void> => {
     const setStatus = source.setStatus
     if (setStatus === undefined) {
@@ -164,20 +198,21 @@ export function CloseGateDialog(props: {
     }
     setBusy(true)
     setFailure(undefined)
+    let updated: IssueDto
     try {
-      await setStatus({
+      updated = await setStatus({
         issueId: issue.id,
         baseRev: detail.issue.rev,
         status: "done",
         ...patch,
       })
-      const fresh = await source.get(issue.id, { refresh: true })
-      setBusy(false)
-      onClosed(fresh)
     } catch (error) {
       setBusy(false)
       handleFailure(error)
+      return
     }
+    setBusy(false)
+    await readAfterWrite(detail, updated)
   }
 
   const closeWithReason = async (): Promise<void> => {
@@ -205,23 +240,34 @@ export function CloseGateDialog(props: {
     }
     setBusy(true)
     setFailure(undefined)
+    let linkedDetail: IssueDetailDto
     try {
       await linkDocument({ issueId: issue.id, documentId, role: "deliverable" })
-      const linked = await source.get(issue.id, { refresh: true })
-      setLoad({ status: "ready", detail: linked })
-      try {
-        await setStatus({ issueId: issue.id, baseRev: linked.issue.rev, status: "done" })
-        const fresh = await source.get(issue.id, { refresh: true })
-        setBusy(false)
-        onClosed(fresh)
-      } catch (error) {
-        setBusy(false)
-        handleFailure(error)
-      }
     } catch (error) {
       setBusy(false)
       handleFailure(error)
+      return
     }
+    try {
+      linkedDetail = await source.get(issue.id, { refresh: true })
+      setLoad({ status: "ready", detail: linkedDetail })
+    } catch (_refreshFailed) {
+      // The link committed but its new revision is unknown; re-read before
+      // offering any write again instead of reusing the pre-link revision.
+      setBusy(false)
+      setEpoch((value) => value + 1)
+      return
+    }
+    let updated: IssueDto
+    try {
+      updated = await setStatus({ issueId: issue.id, baseRev: linkedDetail.issue.rev, status: "done" })
+    } catch (error) {
+      setBusy(false)
+      handleFailure(error)
+      return
+    }
+    setBusy(false)
+    await readAfterWrite(linkedDetail, updated)
   }
 
   const title = t("gateTitle")
@@ -318,7 +364,9 @@ export function CloseGateDialog(props: {
                 {busy ? t("saving") : t("gateLinkAndClose")}
               </button>
             </div>
-            <p className={formCss.hint}>{t("gateAddHint")}</p>
+            <p className={formCss.hint}>
+              {documentsFailed ? t("gateDocumentsUnavailable") : t("gateAddHint")}
+            </p>
           </section>
         )}
       <section className={css.gateSection} data-close-gate="reason">

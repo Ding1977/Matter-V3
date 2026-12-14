@@ -15,6 +15,14 @@ function createTransport(answers: Readonly<Record<string, unknown>> = {}) {
   return { transport, calls }
 }
 
+/** One promise whose settlement is controlled by the test. */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
 describe("query keys", () => {
   it("treats parameter order as irrelevant", () => {
     expect(keyOf("matterIssues/list", { a: 1, b: 2 })).toEqual(keyOf("matterIssues/list", { b: 2, a: 1 }))
@@ -199,5 +207,52 @@ describe("subscribers", () => {
     off()
     await client.read("matterIssues/list", undefined, { refresh: true })
     expect(notifications).toBe(settled)
+  })
+})
+
+describe("superseded reads", () => {
+  it("starts a new request when refresh is requested during an in-flight read", async () => {
+    const before = deferred<string[]>()
+    const after = deferred<string[]>()
+    let calls = 0
+    const client = createMatterClient({
+      call: () => {
+        calls += 1
+        return calls === 1 ? before.promise : after.promise
+      },
+    })
+
+    const stale = client.read<string[]>("matterIssues/list")
+    const refreshing = client.read<string[]>("matterIssues/list", undefined, { refresh: true })
+    expect(calls).toBe(2)
+    after.resolve(["after"])
+    await expect(refreshing).resolves.toEqual(["after"])
+    before.resolve(["before"])
+    await expect(stale).resolves.toEqual(["before"])
+
+    expect(client.peek("matterIssues/list")).toEqual({ status: "ready", value: ["after"] })
+  })
+
+  it("ignores a pre-write read that settles after a fresh post-write read", async () => {
+    const before = deferred<string[]>()
+    const after = deferred<string[]>()
+    let reads = 0
+    const client = createMatterClient({
+      call: async (method) => {
+        if (method === "matterIssues/update") return { id: "ISS-1" }
+        reads += 1
+        return reads === 1 ? before.promise : after.promise
+      },
+    })
+
+    const stale = client.read<string[]>("matterIssues/list")
+    await client.write("matterIssues/update", { request: { issueId: "ISS-1" } })
+    const fresh = client.read<string[]>("matterIssues/list")
+    after.resolve(["ISS-1"])
+    await expect(fresh).resolves.toEqual(["ISS-1"])
+    before.resolve([])
+    await expect(stale).resolves.toEqual([])
+
+    expect(client.peek("matterIssues/list")).toEqual({ status: "ready", value: ["ISS-1"] })
   })
 })

@@ -34,8 +34,6 @@ export interface IssueDetailViewProps {
   readonly t: Translate
   /** Work item to show. */
   readonly issueId: string
-  /** Bumped after a write so this view re-reads the Host. */
-  readonly revision?: number
   /** Notify the page shell that a write invalidated list and detail reads. */
   readonly onChanged?: () => void
 }
@@ -98,7 +96,7 @@ function DetailState(props: { readonly t: Translate }): ReactNode {
  * @returns the detail element.
  */
 export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
-  const { source, t, issueId, revision = 0, onChanged } = props
+  const { source, t, issueId, onChanged } = props
   const [load, setLoad] = useState<DetailLoad>({ status: "loading" })
   const [reload, setReload] = useState(0)
   const [editing, setEditing] = useState<"fields" | "content" | undefined>(undefined)
@@ -106,6 +104,11 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
   const [documentRefs, setDocumentRefs] = useState<readonly MatterNamedRef[]>([])
   const statusMove = useIssueStatusMove(source, t, (detail) => {
     setLoad({ status: "ready", detail })
+    onChanged?.()
+  }, (issue) => {
+    setLoad((current) => current.status === "ready"
+      ? { status: "ready", detail: { ...current.detail, issue } }
+      : current)
     onChanged?.()
   })
 
@@ -118,7 +121,7 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
     })
     return () => { alive = false }
-  }, [source, issueId, reload, revision])
+  }, [source, issueId, reload])
 
   useEffect(() => { setEditing(undefined) }, [issueId])
 
@@ -228,7 +231,10 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
         links={links}
         documents={documentRefs}
         t={t}
-        onRefreshed={(detail) => { setLoad({ status: "ready", detail }) }}
+        onRefreshed={(detail) => {
+          setLoad({ status: "ready", detail })
+          onChanged?.()
+        }}
       />
     ),
   }]
@@ -272,7 +278,10 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
             t={t}
             onClose={closeEditor}
             onSaved={saved}
-            onLatest={(latest) => { setLoad({ status: "ready", detail: latest }) }}
+            onLatest={(latest) => {
+              setLoad({ status: "ready", detail: latest })
+              onChanged?.()
+            }}
           />
         )
         : null}

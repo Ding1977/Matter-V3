@@ -31,6 +31,7 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @matter/llm-controller --filter @matter/ui-llm --filter @dsh/ui-appearance build
+      - run: pnpm run typecheck:packages
       - run: pnpm run check:docs
       - run: pnpm run doc-sync
       - run: pnpm run test:gates

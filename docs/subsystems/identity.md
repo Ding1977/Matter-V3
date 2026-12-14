@@ -15,6 +15,10 @@
 | `RESOURCE_KINDS` | `workspace` / `project` / `issue` / `document` / `session` |
 | `AUTHORIZATION_ACTIONS` | `<资源>.<动作>` 形式，共 14 条 |
 
+`@matter/identity` 提供域操作与两个哈希接缝：`createOwner` / `createWorkspace` / `addMember` / `setRole` / `removeMember` / `listMembers` / `resolvePrincipal` / `authenticate`，以及 `PasswordHasher`（当前 scrypt 实现，记录算法与参数）与 `hashToken`。
+
+存储侧有四个端口：`users`（账号）、`workspaces`（工作区 / 成员 / 邀请）、`sessions`（登录会话 / PAT）、`externalIdentities`（外部账号绑定）。迁移 v5 建七张表：`user` / `workspace` / `member` / `invite` / `auth_session` / `personal_token` / `external_identity`。
+
 `@matter/authorize` 提供三个面：
 
 | 导出 | 契约 |
@@ -38,6 +42,6 @@
 
 ## 已知限制
 
-- 尚未建表：`user` / `workspace` / `member` / `invite` / `auth_session` / `personal_token` / `external_identity` 在下一片落地。
-- 认证未接入：controller 的 `resolveCaller` 仍固定返回部署所有者；网关的 `ctx.remoteAccess.decide()` 接入在 P4c。
+- 认证流程未接：邀请兑换、登录 Cookie、PAT Bearer 校验在 P4b2；当前只有 `authenticate` 与哈希原语。
+- controller 的 `resolveCaller` 仍固定返回部署所有者；网关的 `ctx.remoteAccess.decide()` 接入在 P4c。
 - 矩阵只有「查看」一个粗粒度门；按项目成员与令牌 scope 的收窄在 P4b。

@@ -28,6 +28,8 @@ export type StorageErrorCode =
   | "storage/invalid-request"
   /** The online backup could not be written or verified. */
   | "storage/backup-failed"
+  /** A stored row did not match its declared column types. */
+  | "storage/corrupt"
 
 /** Storage failure carrying one code from {@link StorageErrorCode}. */
 export class StorageError extends HarnessError {

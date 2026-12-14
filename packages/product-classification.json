@@ -30,6 +30,7 @@
     "@matter/issue-controller": "internal",
     "@matter/document-controller": "internal",
     "@matter/ui-matter": "internal",
-    "@matter/authorize": "internal"
+    "@matter/authorize": "internal",
+    "@matter/identity": "internal"
   }
 }

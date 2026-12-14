@@ -47,6 +47,41 @@ const TRANSACTION: MatterTransaction = {
     list: () => [],
     update: () => ({ id: "PRJ-1", workspaceId: "ws", key: "K", title: "t", status: "planned", rev: 2, createdAt: 0, updatedAt: 0 }),
   },
+  users: {
+    insert: () => undefined,
+    get: () => undefined,
+    findByEmail: () => undefined,
+    setPasswordHash: () => undefined,
+    setStatus: () => undefined,
+  },
+  workspaces: {
+    insertWorkspace: () => undefined,
+    getWorkspace: () => undefined,
+    findWorkspaceBySlug: () => undefined,
+    upsertMember: () => undefined,
+    getMember: () => undefined,
+    listMembers: () => [],
+    deleteMember: () => false,
+    insertInvite: () => undefined,
+    findInvite: () => undefined,
+    acceptInvite: () => undefined,
+    listInvites: () => [],
+  },
+  sessions: {
+    insertSession: () => undefined,
+    findSession: () => undefined,
+    revokeSession: () => undefined,
+    revokeSessionsForUser: () => 0,
+    insertToken: () => undefined,
+    findToken: () => undefined,
+    revokeToken: () => undefined,
+    listTokens: () => [],
+  },
+  externalIdentities: {
+    upsert: () => undefined,
+    get: () => undefined,
+    listForMember: () => [],
+  },
 }
 
 describe("@matter/storage contracts", () => {

@@ -90,6 +90,17 @@ export type DeleteMode = "cascade" | "reparent"
 /** Longest accepted title. */
 const MAX_TITLE = 200
 
+/**
+ * Reject a blank string field.
+ * @param value - candidate.
+ * @param field - field name for the message.
+ * @returns the value.
+ */
+function requireNonEmpty(value: string, field: string): string {
+  if (value.trim() === "") throw invalid(`${field} must not be blank`)
+  return value
+}
+
 /** Idempotency scope for document creation. */
 const CREATE_SCOPE = "document.create"
 
@@ -195,7 +206,20 @@ export function updateDocumentMeta(
   input: {
     readonly documentId: string
     readonly baseRev: number
-    readonly patch: { readonly title?: string; readonly status?: string | null; readonly visibility?: string; readonly props?: unknown }
+    readonly patch: {
+      readonly title?: string
+      readonly status?: string | null
+      readonly visibility?: string
+      readonly props?: unknown
+      /** New repository path; moving a repository document keeps its id. */
+      readonly repoPath?: string
+      /** New document tier. */
+      readonly docTier?: string
+      /** New note lifecycle. */
+      readonly lifecycle?: string
+      /** New Markdown fingerprint. */
+      readonly contentHash?: string
+    }
   },
   options: DocumentOptions = {},
 ): DocumentRecord {
@@ -207,6 +231,10 @@ export function updateDocumentMeta(
       ...(input.patch.status === undefined ? {} : { status: input.patch.status }),
       ...(input.patch.visibility === undefined ? {} : { visibility: requireVisibility(input.patch.visibility) }),
       ...(input.patch.props === undefined ? {} : { props: input.patch.props }),
+      ...(input.patch.repoPath === undefined ? {} : { repoPath: requireNonEmpty(input.patch.repoPath, "repoPath") }),
+      ...(input.patch.docTier === undefined ? {} : { docTier: requireNonEmpty(input.patch.docTier, "docTier") }),
+      ...(input.patch.lifecycle === undefined ? {} : { lifecycle: requireNonEmpty(input.patch.lifecycle, "lifecycle") }),
+      ...(input.patch.contentHash === undefined ? {} : { contentHash: requireNonEmpty(input.patch.contentHash, "contentHash") }),
     }
     if (Object.keys(patch).length === 0) throw invalid("document update carries no fields")
     const updated = tx.documents.updateMeta(input.documentId, input.baseRev, patch, now)

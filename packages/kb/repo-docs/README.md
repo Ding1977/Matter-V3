@@ -1,0 +1,45 @@
+# @matter/repo-docs
+
+## Summary
+
+扫描仓库的 `docs/` 与 `.agents/notes/`，对账成 `source = repo` 文档行；搬家按 Git rename、Agent Note 语义键、内容指纹三级识别，保持同一个 `DOC-N`。
+
+## Use this package
+
+```ts
+import { discoverRepoDocs, syncRepoDocs } from "@matter/repo-docs"
+
+const candidates = discoverRepoDocs("/path/to/checkout")
+const report = syncRepoDocs({ db, workspaceId: "WS-1", repoId: "matter-v3", root: "/path/to/checkout", actor })
+report.ids["docs/architecture.md"] // DOC-N
+```
+
+## Understand the implementation
+
+`discoverRepoDocs` 只读文件系统：`docs/**/*.md` 与 `.agents/notes/{lifecycle}/{class}/*.md`，给出标题（首行 `# ` 或文件名）、原始 md、`sha256` 指纹、tier 与生命周期。
+
+`syncRepoDocs` 按顺序对账：先在库里按 `repoPath` 找；找不到再按 `renames`（Git）、`noteKey`（Agent Note 语义键）、`contentHash`（内容指纹）找可搬家的旧行；都不命中才新建。搬家用 `updateDocumentMeta` 改 `repoPath`，所以 `DOC-N` 不变、工单链接不断。消失且未被认领的行软删。
+
+仓库文档只存 `md` 与 `contentHash`，不写 `blocks_json`，也不调用 `parseMarkdown`。
+
+## Model Experience
+
+#### What the model sees
+
+无。本包不产生提示词内容。
+
+#### Token effect
+
+无。
+
+#### KV Cache effect
+
+无。
+
+## Known Limitations and Deferred Work
+
+- 范围只有 `docs/` 与 `.agents/notes/`。
+- 不调用 git：`renames` 由调用方从 `git diff --find-renames` 传入。
+- 不写 `repoRef`（提交号），也不把搬家写进 activity / 通知。
+- 仓库文件都建为根节点，不还原目录层级。
+- 没有增量：每轮都全量对账（文件数量级不大，靠内容哈希跳过写）。

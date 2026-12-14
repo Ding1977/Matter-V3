@@ -480,6 +480,12 @@ export interface DocumentMetaPatch {
   readonly contentHash?: string
   /** New repository revision. */
   readonly repoRef?: string
+  /** New path inside the repository; moving a repository document keeps its id. */
+  readonly repoPath?: string
+  /** New document tier. */
+  readonly docTier?: string
+  /** New note lifecycle. */
+  readonly lifecycle?: string
 }
 
 /** Document tree persistence. */
@@ -495,6 +501,21 @@ export interface DocumentStore {
    * @returns the node, or `undefined`.
    */
   get(id: string): DocumentRecord | undefined
+  /**
+   * List one repository's live documents in path order.
+   * @param workspaceId - owning workspace.
+   * @param repoId - repository identity.
+   * @returns live rows.
+   */
+  listByRepo(workspaceId: string, repoId: string): readonly DocumentRecord[]
+  /**
+   * Read one live document by its repository path.
+   * @param workspaceId - owning workspace.
+   * @param repoId - repository identity.
+   * @param repoPath - path inside the repository.
+   * @returns the node, or `undefined`.
+   */
+  findByRepoPath(workspaceId: string, repoId: string, repoPath: string): DocumentRecord | undefined
   /**
    * List a workspace's nodes in path order.
    * @param workspaceId - owning workspace.

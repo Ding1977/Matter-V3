@@ -1,0 +1,156 @@
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { openMatterDb } from "@matter/storage-sqlite"
+import type { ActorContext } from "@matter/storage"
+import { discoverRepoDocs, syncRepoDocs } from "../src/index.ts"
+
+const dirs: string[] = []
+const actor: ActorContext = { kind: "owner", actorId: "USR-1", workspaceId: "WS-1" }
+
+/**
+ * Write one file, creating parents.
+ * @param root - checkout root.
+ * @param path - repository-relative path.
+ * @param content - file text.
+ */
+function put(root: string, path: string, content: string): void {
+  const full = join(root, path)
+  mkdirSync(dirname(full), { recursive: true })
+  writeFileSync(full, content)
+}
+
+/**
+ * Fresh checkout plus database.
+ * @returns helpers.
+ */
+function host(): { readonly root: string; readonly db: ReturnType<typeof openMatterDb>; readonly sync: (renames?: readonly { from: string; to: string }[]) => ReturnType<typeof syncRepoDocs> } {
+  const dir = mkdtempSync(join(tmpdir(), "matter-repo-docs-"))
+  dirs.push(dir)
+  const root = join(dir, "repo")
+  mkdirSync(root, { recursive: true })
+  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
+  return {
+    root,
+    db,
+    sync: (renames) => syncRepoDocs({
+      db, workspaceId: "WS-1", repoId: "matter-v3", root, actor,
+      ...(renames === undefined ? {} : { renames }),
+    }),
+  }
+}
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+describe("discoverRepoDocs", () => {
+  it("classifies docs and agent notes", () => {
+    const { root } = host()
+    put(root, "docs/architecture.md", "# 架构\n")
+    put(root, "docs/subsystems/pm.md", "# PM 域\n")
+    put(root, ".agents/notes/proposed/architecture/2026-12-14-x.md", "# 方案 X\n")
+    put(root, "README.md", "# 不在范围\n")
+    const found = discoverRepoDocs(root)
+    expect(found.map((item) => item.repoPath).sort()).toEqual([
+      ".agents/notes/proposed/architecture/2026-12-14-x.md",
+      "docs/architecture.md",
+      "docs/subsystems/pm.md",
+    ])
+    const note = found.find((item) => item.repoPath.includes("notes"))
+    expect(note).toMatchObject({ lifecycle: "proposed", noteKey: "architecture/2026-12-14-x.md" })
+    expect(found.find((item) => item.repoPath === "docs/subsystems/pm.md")?.docTier).toBe("subsystems")
+  })
+})
+
+describe("syncRepoDocs", () => {
+  it("creates one row per file and stores no block tree", () => {
+    const { root, db, sync } = host()
+    put(root, "docs/architecture.md", "# 架构\n\n正文")
+    const report = sync()
+    expect(report.created).toBe(1)
+    expect(report.ids["docs/architecture.md"]).toBe("DOC-1")
+
+    const row = db.read((tx) => tx.documents.get("DOC-1"))
+    expect(row).toMatchObject({ source: "repo", repoId: "matter-v3", repoPath: "docs/architecture.md", docTier: "architecture" })
+    expect(row?.blocks).toBeUndefined()
+    db.close()
+  })
+
+  it("is idempotent on a second run", () => {
+    const { root, db, sync } = host()
+    put(root, "docs/architecture.md", "# 架构\n")
+    sync()
+    const second = sync()
+    expect(second).toMatchObject({ created: 0, updated: 0, moved: 0, removed: 0, unchanged: 1 })
+    db.close()
+  })
+
+  it("updates content in place when the file changes", () => {
+    const { root, db, sync } = host()
+    put(root, "docs/architecture.md", "# 架构\n")
+    const first = sync()
+    put(root, "docs/architecture.md", "# 架构\n\n新增一段")
+    const second = sync()
+    expect(second).toMatchObject({ created: 0, updated: 1, moved: 0 })
+    expect(second.ids["docs/architecture.md"]).toBe(first.ids["docs/architecture.md"])
+    expect(db.read((tx) => tx.documents.get("DOC-1"))?.md).toContain("新增一段")
+    db.close()
+  })
+
+  it("keeps the same id when an agent note changes lifecycle", () => {
+    const { root, db, sync } = host()
+    put(root, ".agents/notes/proposed/architecture/2026-12-14-x.md", "# 方案 X\n")
+    const first = sync()
+    const id = first.ids[".agents/notes/proposed/architecture/2026-12-14-x.md"]
+    expect(id).toBeDefined()
+
+    renameSync(
+      join(root, ".agents/notes/proposed/architecture/2026-12-14-x.md"),
+      (mkdirSync(join(root, ".agents/notes/implemented/architecture"), { recursive: true }),
+      join(root, ".agents/notes/implemented/architecture/2026-12-14-x.md")),
+    )
+    const second = sync()
+    expect(second.created).toBe(0)
+    expect(second.moved).toBe(1)
+    expect(second.ids[".agents/notes/implemented/architecture/2026-12-14-x.md"]).toBe(id)
+    expect(db.read((tx) => tx.documents.get(id ?? ""))?.lifecycle).toBe("implemented")
+    db.close()
+  })
+
+  it("follows a rename supplied by git", () => {
+    const { root, db, sync } = host()
+    put(root, "docs/old-name.md", "# 标题\n")
+    const first = sync()
+    renameSync(join(root, "docs/old-name.md"), join(root, "docs/new-name.md"))
+    const second = sync([{ from: "docs/old-name.md", to: "docs/new-name.md" }])
+    expect(second.moved).toBe(1)
+    expect(second.ids["docs/new-name.md"]).toBe(first.ids["docs/old-name.md"])
+    db.close()
+  })
+
+  it("follows a moved file by content fingerprint", () => {
+    const { root, db, sync } = host()
+    put(root, "docs/guide.md", "# 指南\n\n内容")
+    const first = sync()
+    renameSync(join(root, "docs/guide.md"), (mkdirSync(join(root, "docs/user"), { recursive: true }), join(root, "docs/user/guide.md")))
+    const second = sync()
+    expect(second.moved).toBe(1)
+    expect(second.ids["docs/user/guide.md"]).toBe(first.ids["docs/guide.md"])
+    db.close()
+  })
+
+  it("soft-deletes a document whose file disappeared", () => {
+    const { root, db, sync } = host()
+    put(root, "docs/architecture.md", "# 架构\n")
+    put(root, "docs/development.md", "# 开发\n")
+    sync()
+    rmSync(join(root, "docs/development.md"))
+    const second = sync()
+    expect(second).toMatchObject({ removed: 1, unchanged: 1, created: 0 })
+    const live = db.read((tx) => tx.documents.listByRepo("WS-1", "matter-v3"))
+    expect(live.map((row) => row.repoPath)).toEqual(["docs/architecture.md"])
+    db.close()
+  })
+})

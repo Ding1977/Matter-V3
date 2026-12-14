@@ -35,6 +35,8 @@ const TRANSACTION: MatterTransaction = {
   documents: {
     insert: () => undefined,
     get: () => undefined,
+    listByRepo: () => [],
+    findByRepoPath: () => undefined,
     list: () => [],
     updateMeta: () => ({ id: "DOC-1", workspaceId: "ws", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a", title: "t", visibility: "inherit", createdBy: "owner", rev: 2, contentRev: 1, createdAt: 0, updatedAt: 0 }),
     updateContent: () => ({ id: "DOC-1", workspaceId: "ws", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a", title: "t", visibility: "inherit", createdBy: "owner", rev: 1, contentRev: 2, createdAt: 0, updatedAt: 0 }),

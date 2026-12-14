@@ -10,21 +10,29 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react"
+import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
 import type {
   IssuesView,
   IssueDto,
   MatterIssueSource,
+  MatterNamedRef,
   MatterSection,
   MatterSourceKind,
 } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import {
   countIssues,
+  EMPTY_ISSUE_FILTERS,
   groupIssues,
+  hasActiveIssueFilters,
   priorityLabelKey,
   priorityTone,
+  selectIssues,
   statusLabelKey,
+  typeLabelKey,
   type IssueGroup,
+  type IssueFilterState,
+  type IssueSort,
   type PriorityTone,
 } from "../domain/index.ts"
 import { ListTemplate, type TemplateGroup, type TemplateListState, type TemplateRow } from "../templates/index.ts"
@@ -55,6 +63,13 @@ const PRIORITY_CLASS: Readonly<Record<PriorityTone, string | undefined>> = {
   low: css.prioLow,
   none: undefined,
 }
+
+const SORT_OPTIONS: readonly { readonly value: IssueSort; readonly labelKey: string }[] = [
+  { value: "default", labelKey: "sortDefault" },
+  { value: "updated", labelKey: "sortUpdated" },
+  { value: "priority", labelKey: "sortPriority" },
+  { value: "due", labelKey: "sortDue" },
+]
 
 /** Props the workspace tab body receives. */
 export interface WorkspaceViewProps {
@@ -138,6 +153,87 @@ function ViewToolbar(props: {
   )
 }
 
+/** Shared filters for list and board. Keyword search covers id and title only. */
+function IssueFilters(props: {
+  readonly filter: IssueFilterState
+  readonly onChange: (next: IssueFilterState) => void
+  readonly onClear: () => void
+  readonly projects: readonly MatterNamedRef[]
+  readonly t: Translate
+}): ReactNode {
+  const { filter, onChange, onClear, projects, t } = props
+  const update = (patch: Partial<IssueFilterState>): void => { onChange({ ...filter, ...patch }) }
+  return (
+    <div className={css.filters} role="group" aria-label={t("filterGroup")} data-matter-filters="">
+      <input
+        type="search"
+        className={css.filterInput}
+        value={filter.query}
+        placeholder={t("filterSearch")}
+        aria-label={t("filterSearch")}
+        onChange={(event) => { update({ query: event.target.value }) }}
+      />
+      <select
+        className={css.filterSelect}
+        aria-label={t("field_status")}
+        value={filter.status}
+        onChange={(event) => { update({ status: event.target.value }) }}
+      >
+        <option value="all">{t("filterAll")}</option>
+        {ISSUE_STATUSES.map((status) => (
+          <option key={status} value={status}>{t(statusLabelKey(status))}</option>
+        ))}
+      </select>
+      <select
+        className={css.filterSelect}
+        aria-label={t("field_priority")}
+        value={filter.priority}
+        onChange={(event) => { update({ priority: event.target.value }) }}
+      >
+        <option value="all">{t("filterAll")}</option>
+        {ISSUE_PRIORITIES.map((priority) => (
+          <option key={priority} value={priority}>{t(priorityLabelKey(priority))}</option>
+        ))}
+      </select>
+      <select
+        className={css.filterSelect}
+        aria-label={t("field_type")}
+        value={filter.issueType}
+        onChange={(event) => { update({ issueType: event.target.value }) }}
+      >
+        <option value="all">{t("filterAll")}</option>
+        {ISSUE_TYPES.map((type) => (
+          <option key={type} value={type}>{t(typeLabelKey(type))}</option>
+        ))}
+      </select>
+      <select
+        className={css.filterSelect}
+        aria-label={t("field_project")}
+        value={filter.projectId}
+        onChange={(event) => { update({ projectId: event.target.value }) }}
+      >
+        <option value="all">{t("filterAll")}</option>
+        {projects.map((project) => (
+          <option key={project.id} value={project.id}>{project.title}</option>
+        ))}
+      </select>
+      <select
+        className={css.filterSelect}
+        aria-label={t("filterSort")}
+        value={filter.sort}
+        onChange={(event) => { update({ sort: event.target.value as IssueSort }) }}
+      >
+        {SORT_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+        ))}
+      </select>
+      {hasActiveIssueFilters(filter)
+        ? <button type="button" className={css.filterClear} onClick={onClear}>{t("clearFilters")}</button>
+        : null}
+    </div>
+  )
+}
+
 /** Centered error with a retry action. */
 function ErrorBox(props: {
   readonly t: Translate
@@ -160,6 +256,18 @@ function EmptyBox({ t }: { readonly t: Translate }): ReactNode {
     <>
       <span>{t("emptyIssuesTitle")}</span>
       <span className={css.stateHint}>{t("emptyIssuesBody")}</span>
+    </>
+  )
+}
+
+/** Empty search result with a local way back to the full list. */
+function NoMatchesBox(props: { readonly t: Translate; readonly onClear: () => void }): ReactNode {
+  const { t, onClear } = props
+  return (
+    <>
+      <span>{t("noMatchesTitle")}</span>
+      <span className={css.stateHint}>{t("noMatchesBody")}</span>
+      <button type="button" className={css.retry} onClick={onClear}>{t("clearFilters")}</button>
     </>
   )
 }
@@ -226,11 +334,34 @@ function IssuesSection(props: {
   readonly t: Translate
   readonly onOpenIssue: (issue: IssueDto) => void
   readonly onRetry: () => void
+  readonly filter: IssueFilterState
+  readonly onFilter: (next: IssueFilterState) => void
+  readonly onClearFilters: () => void
+  readonly projects: readonly MatterNamedRef[]
 }): ReactNode {
-  const { load, view, onView, sourceKind, t, onOpenIssue, onRetry } = props
-  const count = load.status === "ready" ? countIssues(load.issues) : undefined
+  const { load, view, onView, sourceKind, t, onOpenIssue, onRetry, filter, onFilter, onClearFilters, projects } = props
+  const allIssues = load.status === "ready" ? load.issues : []
+  const visible = load.status === "ready" ? selectIssues(allIssues, filter) : []
+  const count = load.status === "ready" ? countIssues(visible) : undefined
   const errorMessage = load.status === "error" ? load.message : undefined
-  const toolbar = <ViewToolbar view={view} onView={onView} count={count} sample={sourceKind === "sample"} t={t} />
+  const noMatches = load.status === "ready" && allIssues.length > 0 && visible.length === 0
+  const emptyNode = noMatches
+    ? <NoMatchesBox t={t} onClear={onClearFilters} />
+    : <EmptyBox t={t} />
+  const toolbar = (
+    <>
+      <ViewToolbar view={view} onView={onView} count={count} sample={sourceKind === "sample"} t={t} />
+      {load.status === "ready" && allIssues.length > 0
+        ? <IssueFilters
+          filter={filter}
+          onChange={onFilter}
+          onClear={onClearFilters}
+          projects={projects}
+          t={t}
+        />
+        : null}
+    </>
+  )
 
   if (view === "board") {
     if (load.status === "loading") {
@@ -239,19 +370,19 @@ function IssuesSection(props: {
     if (load.status === "error") {
       return <div className={css.section}>{toolbar}<ErrorBox t={t} onRetry={onRetry} message={errorMessage} /></div>
     }
-    const groups = groupIssues(load.issues)
+    const groups = groupIssues(visible)
     return (
       <div className={css.section}>
         {toolbar}
         {groups.length === 0
-          ? <div className={css.stateBox}><EmptyBox t={t} /></div>
+          ? <div className={css.stateBox}>{emptyNode}</div>
           : <Board groups={groups} t={t} onOpenIssue={onOpenIssue} />}
       </div>
     )
   }
 
   const groups: TemplateGroup[] | undefined = load.status === "ready"
-    ? groupIssues(load.issues).map((group) => ({
+    ? groupIssues(visible).map((group) => ({
       key: group.status,
       label: t(statusLabelKey(group.status)),
       icon: <StatusDot status={group.status} />,
@@ -263,7 +394,7 @@ function IssuesSection(props: {
     ? "loading"
     : load.status === "error"
       ? "error"
-      : load.issues.length === 0
+      : visible.length === 0
         ? "empty"
         : "ready"
 
@@ -273,13 +404,13 @@ function IssuesSection(props: {
         toolbar={toolbar}
         state={listState}
         loading={<span>{t("loading")}</span>}
-        empty={<EmptyBox t={t} />}
+        empty={emptyNode}
         error={<ErrorBox t={t} onRetry={onRetry} message={errorMessage} />}
         {...(groups === undefined ? {} : { groups })}
         density="normal"
         onRowClick={(key) => {
           if (load.status !== "ready") return
-          const issue = load.issues.find((entry) => entry.id === key)
+          const issue = visible.find((entry) => entry.id === key)
           if (issue !== undefined) onOpenIssue(issue)
         }}
         containerProps={{ "data-matter-list": "issues" }}
@@ -313,11 +444,13 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   const [view, setView] = useState<IssuesView>("list")
   const [load, setLoad] = useState<Load>({ status: "loading" })
   const [reload, setReload] = useState(0)
+  const [filter, setFilter] = useState<IssueFilterState>(EMPTY_ISSUE_FILTERS)
+  const [projectRefs, setProjectRefs] = useState<readonly MatterNamedRef[]>([])
 
   useEffect(() => {
     let alive = true
     setLoad({ status: "loading" })
-    source.list().then((issues) => {
+    source.list(reload > 0 ? { refresh: true } : undefined).then((issues) => {
       if (alive) setLoad({ status: "ready", issues })
     }).catch((error: unknown) => {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
@@ -325,7 +458,32 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
     return () => { alive = false }
   }, [source, reload])
 
+  useEffect(() => {
+    let alive = true
+    if (source.projects === undefined) {
+      setProjectRefs([])
+      return () => { alive = false }
+    }
+    source.projects().then((refs) => {
+      if (alive) setProjectRefs(refs)
+    }).catch(() => {
+      if (alive) setProjectRefs([])
+    })
+    return () => { alive = false }
+  }, [source])
+
   const retry = (): void => { setReload((value) => value + 1) }
+  const clearFilters = (): void => { setFilter(EMPTY_ISSUE_FILTERS) }
+
+  const projectTitles = new Map(projectRefs.map((project) => [project.id, project.title]))
+  const projectIds = load.status === "ready"
+    ? [...new Set(load.issues
+      .map((issue) => issue.projectId)
+      .filter((id): id is string => id !== undefined))]
+    : []
+  const projects: readonly MatterNamedRef[] = projectIds
+    .map((id) => ({ id, title: projectTitles.get(id) ?? id }))
+    .sort((left, right) => left.title.localeCompare(right.title))
 
   return (
     <div className={css.root} data-matter-view="workspace">
@@ -377,6 +535,10 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               t={t}
               onOpenIssue={onOpenIssue}
               onRetry={retry}
+              filter={filter}
+              onFilter={setFilter}
+              onClearFilters={clearFilters}
+              projects={projects}
             />
           )
           : <EmptySection section={section} t={t} />}

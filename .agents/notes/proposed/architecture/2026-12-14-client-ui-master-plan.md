@@ -24,7 +24,7 @@ Status: proposed
 
 Matter 不做 `main` 全局面板，也不占 `sidebar.panellist`。它是官方右栏（`sidebar.right.pane.tab`）的一个页面类型：`id = matter-ui-matter`、`kind = matter`、标题 `Matter`；入口是右栏引导页里的一个引导条目（`guide`，`order 20`）。
 
-源码事实（dsh `0.3.0-rc.1`）：
+源码事实（dsh `0.3.0-rc.2`）：
 
 1. `RightbarRoot` 的 `visible = activePanelId === null`，`SidebarRight` 的 `active = visible && view.selected`。全局面板激活时右栏整体隐藏，服务层同步的在屏会话变为 `undefined`，`sidebarRight.openTab()` 抛 `sidebarRight: no session surface is mounted`。所以「主面板列表 + 右栏详情」无法同时成立。
 2. 右栏布局按会话存（每个会话一个 layout store）。切会话就切一套布局；没有会话在屏就看不到。Matter 因此是会话旁的视图，不是工作区级常驻面板。
@@ -108,7 +108,7 @@ Matter 的分工：
 
 | 关注点 | 选择 | 边界 |
 |---|---|---|
-| 运行时 | dsh 桌面端 `0.3.0-rc.1` 整列，`cordis` 锁 `4.2.0` | 版本精确锁定，不用 `^`；月度升级重验客户端 boot |
+| 运行时 | dsh 桌面端 `0.3.0-rc.2` 整列，`cordis` 锁 `4.2.0` | 版本精确锁定，不用 `^`；月度升级重验客户端 boot |
 | 视图 | React 19，函数组件 + 原生 hooks | 不引入状态管理库；页面状态用 `defineStore`，服务状态用数据层 |
 | 样式 | CSS Module + `--dsw-*` / `--dsh-*` 令牌 | 不写字面色值、不写 `data-theme`、选择器必须作用域化 |
 | 构建 | `tsc -b` 出声明 + `scripts/build-client-bundle.mjs` 出浏览器 bundle | bundle 形状对齐官方：`window.__ModuleLoader__.load({ id, factory, meta })` |

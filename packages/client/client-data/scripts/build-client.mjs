@@ -8,7 +8,12 @@
 
 import { buildClientBundle } from "../../../../scripts/build-client-bundle.mjs"
 
-const report = await buildClientBundle(".")
+// The generated Remote artifacts import the pure `remote-info` helper, which is
+// not one of the client loader's materialized modules. Bundle that helper (it
+// has no runtime imports) while keeping the React runtime external.
+const report = await buildClientBundle(".", {
+  external: ["react", "react-dom", "react-dom/client"],
+})
 console.log(
   `build-client: ${report.id} → ${report.outfile} `
   + `(${String(report.bytes)} bytes, ${String(report.stylesheets.length)} stylesheet(s))`,

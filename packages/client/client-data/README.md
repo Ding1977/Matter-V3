@@ -19,7 +19,7 @@ A page reads through the seam and renders `QueryState`: `idle`, `loading`, `read
 
 ## Understand the implementation
 
-Three layers with one-way imports: `contract/` declares `MatterTransport`, `MatterClient`, `MatterEvent`, and the query state union; `domain/cache.ts` holds the pure cache and takes a transport; `apply/` supplies that transport from `ctx.remote`.
+Three layers with one-way imports: `contract/` declares `MatterTransport`, `MatterClient`, `MatterEvent`, and the query state union; `domain/cache.ts` holds the pure cache and takes a transport; `apply/` mounts the selected generated Remote contributions and forwards cache calls to the installed `matterIssues`, `matterProjects` and `matterDocuments` namespaces.
 
 The cache keys a read by method plus a sorted, JSON-serialized parameter string, so two call sites with equal parameters share one entry. Concurrent reads of one key merge into a single in-flight call. A failed call settles as `error` and never as an empty result. Invalidation is per key, not per table: events address one entity, and unknown event types are ignored so a newer Host cannot blank an older client.
 
@@ -43,3 +43,4 @@ None.
 - No persistence: a reload starts with an empty cache and `cursor()` returns `0`.
 - Optimistic patches only apply to a key that already holds a settled value; a patch against `idle` is a no-op rather than a queued mutation.
 - Retry and backoff are not implemented; a failed read stays failed until a caller asks for a refresh.
+- The generated-method adapter forwards at most one named argument positionally; all current Matter methods take zero or one argument. A future multi-argument contract needs an explicit call mapping.

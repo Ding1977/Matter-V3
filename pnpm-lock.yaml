@@ -233,6 +233,16 @@ importers:
         version: link:../../storage/storage-sqlite
 
   packages/client/client-data:
+    dependencies:
+      '@matter/document-controller':
+        specifier: workspace:*
+        version: link:../../api/document-controller
+      '@matter/issue-controller':
+        specifier: workspace:*
+        version: link:../../api/issue-controller
+      '@matter/project-controller':
+        specifier: workspace:*
+        version: link:../../api/project-controller
     devDependencies:
       '@types/react':
         specifier: ^19.3.3
@@ -317,6 +327,9 @@ importers:
 
   packages/client/ui-matter:
     dependencies:
+      '@matter/client-data':
+        specifier: workspace:*
+        version: link:../client-data
       '@matter/issue-controller':
         specifier: workspace:*
         version: link:../../api/issue-controller

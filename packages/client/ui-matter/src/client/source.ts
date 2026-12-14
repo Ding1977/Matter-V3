@@ -1,79 +1,76 @@
 /**
- * Pick the work-item source for this client: the generated `matterIssues`
- * Remote namespace when a gateway exists, the sample source when it does not.
+ * Build the work-item read source for this client.
  *
- * Mounting the generated contribution is what makes the namespace visible on
- * the client context; both calls wait for that mount so an early render does
- * not report a missing namespace.
+ * The page never talks to the Remote gateway itself: with a Host, reads go
+ * through the shared `matterData` cache; without one (tests and a bare preview)
+ * the sample source keeps the page renderable.
  *
  * @module @matter/ui-matter/client/source
  */
 
-import TYPERT_REMOTE from "@matter/issue-controller/remote"
+import type { MatterClient } from "@matter/client-data/client"
 import type { IssueDetailDto, IssueDto } from "@matter/issue-controller/types"
-import type { MatterIssueSource, MatterSourceHandle } from "./contract/index.ts"
+import type {
+  MatterIssueSource,
+  MatterNamedRef,
+  MatterReadOptions,
+  MatterSourceHandle,
+} from "./contract/index.ts"
 import { createSampleIssueSource } from "./sample.ts"
 
-/** One Remote outcome, as the generated client returns it. */
-interface RemoteResult<T> {
-  readonly ok: boolean
-  readonly value?: T
-  readonly error?: unknown
-}
-
-/** The generated `matterIssues` namespace surface this client reads. */
-export interface MatterIssuesNamespace {
-  list(): Promise<RemoteResult<readonly IssueDto[]>>
-  get(issueId: string): Promise<RemoteResult<IssueDetailDto>>
-}
-
-/** Minimal gateway surface the source mounts the generated contribution on. */
-export interface RemoteCapableContext {
-  readonly remote?: { $mount(contribution: unknown): Promise<unknown> }
+/** Minimal client context surface this source reads. */
+export interface MatterSourceContext {
+  /** Resolve one client service, such as `matterData`. */
   get?(name: string): unknown
 }
 
-/** Unwrap one Remote result or throw its error. */
-function unwrap<T>(result: RemoteResult<T>): T {
-  if (result.ok !== true || result.value === undefined) {
-    throw result.error instanceof Error ? result.error : new Error("matter: remote call failed")
-  }
-  return result.value
+/** Project/Document list rows needed to label work-item references. */
+interface NamedRecord {
+  readonly id: string
+  readonly title: string
 }
 
 /**
- * Build the source for this client context.
- * @param ctx - client context that may carry the Remote gateway.
- * @returns the handle with its kind; `sample` when no gateway exists.
+ * Adapt the shared client cache to the page's work-item port.
+ * @param client - client data service published by `@matter/client-data`.
+ * @returns source reads that use the cache, including entity dependencies.
  */
-export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandle {
-  const remote = ctx.remote
-  if (remote === undefined) return { kind: "sample", source: createSampleIssueSource() }
-  let mounting: Promise<unknown>
-  try {
-    mounting = remote.$mount(TYPERT_REMOTE)
-  } catch (error) {
-    mounting = Promise.reject(error instanceof Error ? error : new Error("matter: could not mount remote"))
-  }
-  // Observe the failure here so an early mount rejection is not unhandled; the
-  // first read still observes the same rejection.
-  void mounting.catch(() => undefined)
+export function createClientIssueSource(client: MatterClient): MatterIssueSource {
+  const readOptions = (options: MatterReadOptions | undefined): { readonly refresh: boolean } | undefined =>
+    options?.refresh === true ? { refresh: true } : undefined
 
-  const namespace = (): MatterIssuesNamespace => {
-    const found = ctx.get?.("remote.matterIssues")
-    if (found === undefined || found === null) throw new Error("matterIssues Remote namespace is unavailable")
-    return found as MatterIssuesNamespace
-  }
-
-  const source: MatterIssueSource = {
-    async list() {
-      await mounting
-      return unwrap(await namespace().list())
+  return {
+    async list(options) {
+      const rows = await client.read<readonly IssueDto[]>("matterIssues/list", undefined, readOptions(options))
+      for (const issue of rows) client.depend("matterIssues/list", undefined, `issue:${issue.id}`)
+      return rows
     },
-    async get(issueId) {
-      await mounting
-      return unwrap(await namespace().get(issueId))
+    async get(issueId, options) {
+      const args = { issueId }
+      const detail = await client.read<IssueDetailDto>("matterIssues/get", args, readOptions(options))
+      client.depend("matterIssues/get", args, `issue:${issueId}`)
+      return detail
+    },
+    async projects(): Promise<readonly MatterNamedRef[]> {
+      const rows = await client.read<readonly NamedRecord[]>("matterProjects/list")
+      return rows.map((row) => ({ id: row.id, title: row.title }))
+    },
+    async documents(): Promise<readonly MatterNamedRef[]> {
+      const rows = await client.read<readonly NamedRecord[]>("matterDocuments/list")
+      return rows.map((row) => ({ id: row.id, title: row.title }))
     },
   }
-  return { kind: "remote", source }
+}
+
+/**
+ * Pick the work-item read source for this client.
+ * @param ctx - client context that may carry the shared data service.
+ * @returns the handle with its kind; `sample` without `matterData`.
+ */
+export function createMatterSource(ctx: MatterSourceContext): MatterSourceHandle {
+  const client = ctx.get?.("matterData") as MatterClient | undefined
+  if (client === undefined || client === null) {
+    return { kind: "sample", source: createSampleIssueSource() }
+  }
+  return { kind: "remote", source: createClientIssueSource(client) }
 }

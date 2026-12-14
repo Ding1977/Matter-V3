@@ -36,5 +36,10 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "dependencies": {
+    "@matter/document-controller": "workspace:*",
+    "@matter/issue-controller": "workspace:*",
+    "@matter/project-controller": "workspace:*"
   }
 }

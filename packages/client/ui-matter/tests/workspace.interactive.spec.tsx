@@ -65,6 +65,20 @@ async function click(element: Element | null | undefined): Promise<void> {
   })
 }
 
+/** Set a native control value through React's input listener. */
+async function setControlValue(
+  element: HTMLInputElement | HTMLSelectElement | null | undefined,
+  value: string,
+): Promise<void> {
+  if (element === null || element === undefined) throw new Error("control is missing")
+  const prototype = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+  const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set
+  await act(async () => {
+    setter?.call(element, value)
+    element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }))
+  })
+}
+
 /** Find a button whose text contains the given string. */
 function buttonWith(text: string): HTMLButtonElement | undefined {
   return Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes(text))
@@ -159,6 +173,58 @@ describe("WorkspaceView", () => {
     await flush()
     expect(container.textContent).toContain("还没有工单")
   })
+
+  it("filters list and board by the same state and counts only visible matches", async () => {
+    await act(async () => {
+      root.render(<WorkspaceView source={createSampleIssueSource()} sourceKind="remote" t={t} onOpenIssue={() => undefined} />)
+    })
+    await flush()
+
+    const status = container.querySelector<HTMLSelectElement>('select[aria-label="状态"]')
+    await setControlValue(status, "in_progress")
+    expect(container.textContent).toContain("2 条工单")
+    expect(container.textContent).toContain("ISS-18")
+    expect(container.textContent).not.toContain("ISS-11")
+
+    await click(tabWith("看板"))
+    expect(container.querySelectorAll("button[data-issue-id]")).toHaveLength(2)
+    expect(container.querySelector('button[data-issue-id="ISS-18"]')).toBeTruthy()
+    expect(container.querySelector('button[data-issue-id="ISS-11"]')).toBeNull()
+
+    await click(buttonWith("清除筛选"))
+    await flush()
+    expect(container.textContent).toContain("9 条工单")
+  })
+
+  it("searches by id or title and offers a reset when nothing matches", async () => {
+    await act(async () => {
+      root.render(<WorkspaceView source={createSampleIssueSource()} sourceKind="remote" t={t} onOpenIssue={() => undefined} />)
+    })
+    await flush()
+
+    const search = container.querySelector<HTMLInputElement>('input[type="search"]')
+    await setControlValue(search, "看板")
+    expect(container.querySelectorAll('[data-matter-list="issues"] li')).toHaveLength(1)
+    expect(container.textContent).toContain("ISS-18")
+
+    await setControlValue(search, "no-such-issue")
+    expect(container.textContent).toContain("没有符合条件的工单")
+    await click(buttonWith("清除筛选"))
+    await flush()
+    expect(container.textContent).toContain("ISS-21")
+  })
+
+  it("filters by project and exposes project labels from the source", async () => {
+    await act(async () => {
+      root.render(<WorkspaceView source={createSampleIssueSource()} sourceKind="remote" t={t} onOpenIssue={() => undefined} />)
+    })
+    await flush()
+
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="项目"]')
+    expect(Array.from(select?.options ?? []).map((option) => option.textContent)).toContain("Matter V3")
+    await setControlValue(select, "PRJ-1")
+    expect(container.textContent).toContain("9 条工单")
+  })
 })
 
 describe("IssueDetailView", () => {
@@ -172,6 +238,8 @@ describe("IssueDetailView", () => {
     expect(container.textContent).toContain("ISS-18")
     expect(container.textContent).toContain("进行中")
     expect(container.textContent).toContain("目标")
+    expect(container.textContent).toContain("Matter V3")
+    expect(container.textContent).toContain("工单看板与列表")
     expect(container.textContent).toContain("DOC-3")
     expect(container.textContent).toContain("交付物")
     expect(container.textContent).toContain("我, 小帮手")

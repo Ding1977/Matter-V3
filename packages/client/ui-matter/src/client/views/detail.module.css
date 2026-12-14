@@ -44,8 +44,10 @@
 .muted { margin: 0; font-size: 13px; color: var(--dsw-alias-label-tertiary); }
 
 .links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.linkRow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.linkRow { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
 .linkId { color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }
+.linkTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary); }
+.linkIdMuted { flex: none; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
 .roleChip {
   margin-left: auto; display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
   border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);

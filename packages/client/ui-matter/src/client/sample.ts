@@ -86,6 +86,15 @@ const SAMPLE_DETAILS = new Map<string, IssueDetailDto>(SAMPLE_ISSUES.map((entry)
   { issue: entry, assignees: ASSIGNEES[entry.id] ?? [], links: LINKS[entry.id] ?? [] },
 ]))
 
+const SAMPLE_PROJECTS = [{ id: PROJECT, title: "Matter V3" }] as const
+
+const SAMPLE_DOCUMENTS = [
+  { id: "DOC-3", title: "工单看板与列表" },
+  { id: "DOC-5", title: "视图与筛选取舍" },
+  { id: "DOC-7", title: "工单工作台设计" },
+  { id: "DOC-8", title: "客户端数据计划" },
+] as const
+
 /**
  * Create the sample source. Its results are static and safe to share.
  * @returns a source backed by the built-in sample items.
@@ -99,5 +108,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         ? Promise.reject(new Error(`sample source has no issue ${issueId}`))
         : Promise.resolve(detail)
     },
+    projects: () => Promise.resolve(SAMPLE_PROJECTS),
+    documents: () => Promise.resolve(SAMPLE_DOCUMENTS),
   }
 }

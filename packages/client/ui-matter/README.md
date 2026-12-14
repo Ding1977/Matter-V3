@@ -23,15 +23,15 @@ import { apply, inject, ListTemplate, DetailTemplate } from "@matter/ui-matter/c
 ## Understand the implementation
 
 - `contract/` 声明 `MatterIssueSource` 与区块、视图类型。
-- `domain/` 是纯函数：按共享词表的状态顺序分组、优先级色调、把 Markdown 投影拆成简单块。
-- `apply/` 是装配点：挂载生成的 `matterIssues` Remote 贡献；有网关用远程源，无网关用内置样例源。
+- `domain/` 是纯函数：按共享词表的状态顺序分组、优先级色调、把 Markdown 投影拆成简单块，以及列表/看板共用的筛选与排序。
+- `apply/` 是装配点：注入 `matterData`，有宿主时读源建在 `@matter/client-data` 的查询缓存上；无宿主服务时用内置样例源。
 - `views/MatterPage.tsx` 是页面本体：工作区（`WorkspaceView`）与详情（`IssueDetailView`）是同一页面的两个状态；打开详情时工作区保留挂载，返回列表不丢当前段、视图与滚动位置。
-- `views/WorkspaceView.tsx`：页头（标题 20 / 副标题 13 / 刷新与新建按钮）、五个分组标签（只有工单有内容，其余是空状态）、列表/看板、加载/空/错三态。
-- `views/IssueDetailView.tsx`：字段区、描述投影、关联文档。
+- `views/WorkspaceView.tsx`：页头（标题 20 / 副标题 13 / 刷新与新建按钮）、五个分组标签（只有工单有内容，其余是空状态）、列表/看板共用的搜索、状态/优先级/类型/项目筛选与排序，加载/空/错三态。
+- `views/IssueDetailView.tsx`：字段区、描述投影、关联文档；项目和文档显示来源提供的标题，查不到时回落 id。
 - `templates/`：列表模板与详情模板各拥有一套几何，变体只填插槽。断点按容器宽度（`container-type: inline-size`）：页面 480 / 360px、列表折行 380px、详情单栏 900px。
 - P3.5c 的 `panel.tsx`、`cells.tsx`、`detail.tsx`、`toolbar.tsx` 与 `templates/detail/` 仍保留在包内并有单测，当前挂载的右栏页不加载它们。
 
-单页设计的原因：全局面板激活时官方右栏隐藏且 `sidebarRight.openTab` 抛 `no session surface is mounted`，因此 Matter 不注册主面板；右栏只在主栏是会话（`activePanelId === null`）时可见。数据层只有一条端口 `MatterIssueSource`；页面不直接 fetch。
+单页设计的原因：全局面板激活时官方右栏隐藏且 `sidebarRight.openTab` 抛 `no session surface is mounted`，因此 Matter 不注册主面板；右栏只在主栏是会话（`activePanelId === null`）时可见。数据层只有一条端口 `MatterIssueSource`；页面不直接 fetch，也不直接取 `ctx.remote`。
 
 构建不是 `tsc` 的职责：`tsc -b` 只出声明与 `lib/client/*.js`，浏览器 bundle 由 `scripts/build-client.mjs` 生产，产物形状对齐官方 `@deepseek-ai/dsh-client-*` 包。
 
@@ -51,10 +51,9 @@ import { apply, inject, ListTemplate, DetailTemplate } from "@matter/ui-matter/c
 
 ## Known Limitations and Deferred Work
 
-- 有网关时走 `matterIssues` Remote，无网关时走内置样例源并显示「示例数据」提示；远程路径尚未在真实 host profile 里跑通。
+- 有 `matterData` 时走共享查询缓存与生成的 Remote，无该服务时走内置样例源并显示「示例数据」提示。
 - 只有工单段有内容；项目、文档、交付物、成员是空状态。
 - 详情只有字段、描述与关联文档；评论、活动时间线、会话标签条依赖 P5/P6。
-- 新建工单按钮禁用（后续阶段接入）；刷新会重新读取列表。
-- 未实现搜索、筛选、排序；看板卡片不支持拖动改状态。
+- 新建工单按钮仍禁用，详情只读；读操作与筛选已完成。
+- 筛选只覆盖列表返回的 id、标题、状态、优先级、类型、项目；没有分页、服务端搜索或全文搜索。
 - 容器自适应覆盖 390px（头部竖排、标签条滚动、看板单列、行折行、详情单栏）；尚未在真实触屏设备上验收。
-- 单页在真实 dsh 桌面端里的渲染仅经单元与 jsdom 验证，尚未做真机 smoke。

@@ -111,7 +111,17 @@ export const zh: Readonly<Record<string, string>> = {
   "empty_projects_body": "项目页面将在后续阶段接入",
   "empty_docs_body": "文档页面将在后续阶段接入",
   "empty_deliverables_body": "交付物页面将在后续阶段接入",
-  "empty_members_body": "成员页面将在后续阶段接入"
+  "empty_members_body": "成员页面将在后续阶段接入",
+  "filterGroup": "工单筛选",
+  "filterSearch": "搜索编号或标题",
+  "filterSort": "工单排序",
+  "sortDefault": "默认排序",
+  "sortUpdated": "最近更新",
+  "sortPriority": "优先级从高到低",
+  "sortDue": "截止日期从近到远",
+  "noMatchesTitle": "没有符合条件的工单",
+  "noMatchesBody": "调整筛选条件后再试",
+  "clearFilters": "清除筛选"
 }
 
 export const en: Readonly<Record<string, string>> = {
@@ -213,7 +223,17 @@ export const en: Readonly<Record<string, string>> = {
   "empty_projects_body": "Projects arrive in a later stage",
   "empty_docs_body": "Documents arrive in a later stage",
   "empty_deliverables_body": "Deliverables arrive in a later stage",
-  "empty_members_body": "Members arrive in a later stage"
+  "empty_members_body": "Members arrive in a later stage",
+  "filterGroup": "Work-item filters",
+  "filterSearch": "Search id or title",
+  "filterSort": "Sort work items",
+  "sortDefault": "Default order",
+  "sortUpdated": "Recently updated",
+  "sortPriority": "Priority, high to low",
+  "sortDue": "Due date, soonest first",
+  "noMatchesTitle": "No work items match",
+  "noMatchesBody": "Adjust the filters and try again",
+  "clearFilters": "Clear filters"
 }
 
 /**

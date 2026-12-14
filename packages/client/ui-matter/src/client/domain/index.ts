@@ -9,7 +9,7 @@
  * @module @matter/ui-matter/client/domain
  */
 
-import { ISSUE_STATUSES } from "@matter/vocab"
+import { ISSUE_PRIORITIES, ISSUE_STATUSES } from "@matter/vocab"
 import type { IssueDto } from "../contract/index.ts"
 
 /** One status column/group, with the work items that belong to it. */
@@ -50,6 +50,88 @@ export function groupIssues(issues: readonly IssueDto[]): readonly IssueGroup[] 
  */
 export function countIssues(issues: readonly IssueDto[]): number {
   return issues.filter(isVisible).length
+}
+
+/** Sort choices shared by the list and board views. */
+export type IssueSort = "default" | "updated" | "priority" | "due"
+
+/** Filter and sort state shared by the list and board views. */
+export interface IssueFilterState {
+  readonly query: string
+  readonly status: string
+  readonly priority: string
+  readonly issueType: string
+  readonly projectId: string
+  readonly sort: IssueSort
+}
+
+/** Neutral state: every visible work item, in the Host's order. */
+export const EMPTY_ISSUE_FILTERS: IssueFilterState = {
+  query: "",
+  status: "all",
+  priority: "all",
+  issueType: "all",
+  projectId: "all",
+  sort: "default",
+}
+
+/** Whether any filter differs from the neutral state. */
+export function hasActiveIssueFilters(filters: IssueFilterState): boolean {
+  return filters.query.trim() !== ""
+    || filters.status !== "all"
+    || filters.priority !== "all"
+    || filters.issueType !== "all"
+    || filters.projectId !== "all"
+    || filters.sort !== "default"
+}
+
+/** Stable rank of a priority from urgent to absent. */
+function priorityRank(priority: string | undefined): number {
+  const index = ISSUE_PRIORITIES.indexOf((priority ?? "none") as typeof ISSUE_PRIORITIES[number])
+  return index === -1 ? ISSUE_PRIORITIES.length : index
+}
+
+/**
+ * Filter and order work items for both list and board views.
+ * Keyword search covers the readable id and title only; it does not fetch
+ * detail records or imply server-side full-text search.
+ * @param issues - work items as the Host returned them.
+ * @param filters - current filter and sort state.
+ * @returns visible matching items in the selected order.
+ */
+export function selectIssues(
+  issues: readonly IssueDto[],
+  filters: IssueFilterState,
+): readonly IssueDto[] {
+  const needle = filters.query.trim().toLowerCase()
+  const filtered = issues.filter((issue) => {
+    if (!isVisible(issue)) return false
+    if (needle !== ""
+      && !issue.id.toLowerCase().includes(needle)
+      && !issue.title.toLowerCase().includes(needle)) return false
+    if (filters.status !== "all" && issue.status !== filters.status) return false
+    if (filters.priority !== "all" && (issue.priority ?? "none") !== filters.priority) return false
+    if (filters.issueType !== "all" && issue.issueType !== filters.issueType) return false
+    if (filters.projectId !== "all" && (issue.projectId ?? "") !== filters.projectId) return false
+    return true
+  })
+  if (filters.sort === "default") return filtered
+  return [...filtered].sort((left, right) => {
+    switch (filters.sort) {
+      case "updated":
+        return right.updatedAt - left.updatedAt
+      case "priority":
+        return priorityRank(left.priority) - priorityRank(right.priority)
+      case "due": {
+        if (left.dueDate === undefined && right.dueDate === undefined) return 0
+        if (left.dueDate === undefined) return 1
+        if (right.dueDate === undefined) return -1
+        return left.dueDate.localeCompare(right.dueDate)
+      }
+      default:
+        return 0
+    }
+  })
 }
 
 /** Dictionary key for a status value. */

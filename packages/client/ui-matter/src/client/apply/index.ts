@@ -31,7 +31,7 @@ import { createMatterSource } from "../source.ts"
 import { MatterPage } from "../views/MatterPage.tsx"
 
 /** Client services this plugin requires from the shell. */
-export const inject = ["slots", "sidebarRightTabs", "locale", "remote"] as const
+export const inject = ["slots", "sidebarRightTabs", "locale", "matterData"] as const
 
 /** Right-sidebar tab type id; also the body slot key and the guide entry id. */
 export const MATTER_TAB_ID = "matter-ui-matter"
@@ -77,7 +77,6 @@ export interface SlotRegistry {
 export interface MatterClientContext {
   readonly slots: SlotRegistry
   readonly sidebarRightTabs: SidebarRightTabsRegistry
-  readonly remote?: { $mount(contribution: unknown): Promise<unknown> }
   get?(name: string): unknown
   effect(execute: () => unknown, label?: string): void
   readonly locale?: {

@@ -1,37 +1,49 @@
 import { describe, expect, it } from "vitest"
-import { createMatterSource, type MatterIssuesNamespace } from "../src/client/source.ts"
+import type { MatterClient } from "@matter/client-data/client"
+import { createClientIssueSource, createMatterSource } from "../src/client/source.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
-import type { IssueDetailDto } from "../src/client/contract/index.ts"
+import type { IssueDetailDto, IssueDto } from "../src/client/contract/index.ts"
 
-/** One Remote result wrapper matching the generated client. */
-function ok<T>(value: T): { ok: true; value: T } {
-  return { ok: true, value }
+const ISSUE: IssueDto = {
+  id: "ISS-18",
+  workspaceId: "default",
+  title: "工单看板按状态分栏",
+  status: "in_progress",
+  issueType: "feature",
+  priority: "p1",
+  projectId: "PRJ-1",
+  areas: [],
+  labels: [],
+  rev: 1,
+  contentRev: 1,
+  createdAt: 1,
+  updatedAt: 1,
 }
 
-/** A namespace stub answering one list and one detail. */
-function namespace(): MatterIssuesNamespace {
-  const detail: IssueDetailDto = {
-    issue: {
-      id: "ISS-18",
-      workspaceId: "default",
-      title: "工单看板按状态分栏",
-      status: "in_progress",
-      issueType: "feature",
-      priority: "p1",
-      areas: [],
-      labels: [],
-      rev: 1,
-      contentRev: 1,
-      createdAt: 1,
-      updatedAt: 1,
+const DETAIL: IssueDetailDto = {
+  issue: ISSUE,
+  assignees: ["owner"],
+  links: [{ documentId: "DOC-3", role: "deliverable" }],
+}
+
+/** A recording cache stub with only the two members the page source uses. */
+function sourceWithFallback() {
+  const calls: { method: string; args?: Readonly<Record<string, unknown>>; options?: unknown }[] = []
+  const dependencies: { method: string; args?: Readonly<Record<string, unknown>>; entity: string }[] = []
+  const client = {
+    read: (method: string, args?: Readonly<Record<string, unknown>>, options?: unknown) => {
+      calls.push(options === undefined ? { method, args } : { method, args, options })
+      if (method === "matterIssues/list") return Promise.resolve([ISSUE])
+      if (method === "matterIssues/get") return Promise.resolve({ ...DETAIL, issue: { ...ISSUE, id: String(args?.issueId) } })
+      if (method === "matterProjects/list") return Promise.resolve([{ id: "PRJ-1", title: "Matter V3", extra: true }])
+      if (method === "matterDocuments/list") return Promise.resolve([{ id: "DOC-3", title: "工单看板与列表", extra: true }])
+      return Promise.reject({ code: "gateway/bad-request", message: `unexpected ${method}` })
     },
-    assignees: ["我"],
-    links: [{ documentId: "DOC-3", role: "deliverable" }],
-  }
-  return {
-    list: () => Promise.resolve(ok([detail.issue])),
-    get: (issueId) => Promise.resolve(ok({ ...detail, issue: { ...detail.issue, id: issueId } })),
-  }
+    depend: (method: string, args: Readonly<Record<string, unknown>> | undefined, entity: string) => {
+      dependencies.push(args === undefined ? { method, entity } : { method, args, entity })
+    },
+  } as unknown as MatterClient
+  return { client, calls, dependencies, source: createClientIssueSource(client) }
 }
 
 describe("sample source", () => {
@@ -52,54 +64,53 @@ describe("sample source", () => {
   })
 })
 
+describe("client-data issue source", () => {
+  it("reads list and detail through the shared client and declares entity dependencies", async () => {
+    const { source, calls, dependencies } = sourceWithFallback()
+    expect(await source.list()).toEqual([ISSUE])
+    expect((await source.get("ISS-18")).issue.id).toBe("ISS-18")
+    expect(calls.map((call) => call.method)).toEqual(["matterIssues/list", "matterIssues/get"])
+    expect(calls[1]?.args).toEqual({ issueId: "ISS-18" })
+    expect(dependencies).toContainEqual({ method: "matterIssues/list", entity: "issue:ISS-18" })
+    expect(dependencies).toContainEqual({ method: "matterIssues/get", args: { issueId: "ISS-18" }, entity: "issue:ISS-18" })
+  })
+
+  it("forwards refreshes to the shared cache", async () => {
+    const { source, calls } = sourceWithFallback()
+    await source.list({ refresh: true })
+    await source.get("ISS-18", { refresh: true })
+    expect(calls).toContainEqual({ method: "matterIssues/list", args: undefined, options: { refresh: true } })
+    expect(calls).toContainEqual({ method: "matterIssues/get", args: { issueId: "ISS-18" }, options: { refresh: true } })
+  })
+
+  it("resolves project and document names without leaking their extra fields", async () => {
+    const { source } = sourceWithFallback()
+    expect(await source.projects?.()).toEqual([{ id: "PRJ-1", title: "Matter V3" }])
+    expect(await source.documents?.()).toEqual([{ id: "DOC-3", title: "工单看板与列表" }])
+  })
+
+  it("does not swallow a coded rejection from the shared client", async () => {
+    const failure = Object.assign(new Error("no issue ISS-404"), { code: "issue/not-found" })
+    const client = {
+      read: () => Promise.reject(failure),
+      depend: () => undefined,
+    } as unknown as MatterClient
+    const source = createClientIssueSource(client)
+    await expect(source.get("ISS-404")).rejects.toBe(failure)
+  })
+})
+
 describe("createMatterSource", () => {
-  it("returns the sample handle when there is no gateway", () => {
+  it("returns the sample handle when there is no client data service", () => {
     const handle = createMatterSource({})
     expect(handle.kind).toBe("sample")
   })
 
-  it("mounts the generated contribution and reads through the namespace", async () => {
-    const mounted: unknown[] = []
-    const ns = namespace()
-    const handle = createMatterSource({
-      remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
-      get: (name) => (name === "remote.matterIssues" ? ns : undefined),
-    })
+  it("uses the shared data service when the Host provides it", async () => {
+    const { client, calls } = sourceWithFallback()
+    const handle = createMatterSource({ get: (name) => (name === "matterData" ? client : undefined) })
     expect(handle.kind).toBe("remote")
-    expect(mounted).toHaveLength(1)
-    const list = await handle.source.list()
-    expect(list).toHaveLength(1)
-    const detail = await handle.source.get("ISS-18")
-    expect(detail.issue.id).toBe("ISS-18")
-  })
-
-  it("throws the Remote error when a call fails", async () => {
-    const failure = new Error("issue/not-found")
-    const handle = createMatterSource({
-      remote: { $mount: () => Promise.resolve() },
-      get: () => ({
-        list: () => Promise.resolve({ ok: false, error: failure }),
-        get: () => Promise.resolve({ ok: false, error: failure }),
-      }),
-    })
-    await expect(handle.source.list()).rejects.toBe(failure)
-    await expect(handle.source.get("ISS-404")).rejects.toBe(failure)
-  })
-
-  it("reports a missing namespace after the mount settles", async () => {
-    const handle = createMatterSource({
-      remote: { $mount: () => Promise.resolve() },
-      get: () => undefined,
-    })
-    await expect(handle.source.list()).rejects.toThrow(/namespace is unavailable/)
-  })
-
-  it("propagates a failed mount to the first read", async () => {
-    const failure = new Error("mount failed")
-    const handle = createMatterSource({
-      remote: { $mount: () => Promise.reject(failure) },
-      get: () => namespace(),
-    })
-    await expect(handle.source.list()).rejects.toBe(failure)
+    await handle.source.list()
+    expect(calls).toHaveLength(1)
   })
 })

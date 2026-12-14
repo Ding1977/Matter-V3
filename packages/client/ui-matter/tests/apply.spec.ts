@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import TYPERT_REMOTE from "@matter/issue-controller/remote"
 import {
   apply,
+  inject,
   MATTER_KIND,
   MATTER_TAB_ID,
   type MatterClientContext,
@@ -120,18 +120,12 @@ describe("ui-matter client apply", () => {
     expect((component as { prototype?: unknown }).prototype).toBeDefined()
   })
 
-  it("mounts the generated matterIssues contribution when a gateway exists", () => {
-    const mounted: unknown[] = []
-    const client = createClient({
-      remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
-    })
-    apply(client.ctx)
-
-    expect(mounted).toHaveLength(1)
-    expect(mounted[0]).toBe(TYPERT_REMOTE)
+  it("depends on the shared client data service rather than the raw gateway", () => {
+    expect(inject).toContain("matterData")
+    expect(inject).not.toContain("remote")
   })
 
-  it("applies without a gateway and still registers the page", () => {
+  it("applies without a client data service and still registers the page", () => {
     const client = createClient()
     apply(client.ctx)
 

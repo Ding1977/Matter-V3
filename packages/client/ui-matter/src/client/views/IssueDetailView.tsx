@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react"
-import type { IssueDetailDto, MatterIssueSource } from "../contract/index.ts"
+import type { IssueDetailDto, MatterIssueSource, MatterNamedRef } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import {
   markdownBlocks,
@@ -76,18 +76,29 @@ function Description({ md, t }: { readonly md?: string; readonly t: Translate })
 /** Linked documents as id plus role chip. */
 function Links(props: {
   readonly links: IssueDetailDto["links"]
+  readonly documentTitles: ReadonlyMap<string, string>
   readonly t: Translate
 }): ReactNode {
-  const { links, t } = props
+  const { links, documentTitles, t } = props
   if (links.length === 0) return <p className={css.muted}>{t("linksEmpty")}</p>
   return (
     <ul className={css.links}>
-      {links.map((link) => (
-        <li key={`${link.documentId}:${link.role}`} className={css.linkRow}>
-          <span className={css.linkId}>{link.documentId}</span>
-          <span className={css.roleChip}>{t(roleLabelKey(link.role))}</span>
-        </li>
-      ))}
+      {links.map((link) => {
+        const title = documentTitles.get(link.documentId)
+        return (
+          <li key={`${link.documentId}:${link.role}`} className={css.linkRow}>
+            {title === undefined
+              ? <span className={css.linkId}>{link.documentId}</span>
+              : (
+                <>
+                  <span className={css.linkTitle}>{title}</span>
+                  <span className={css.linkIdMuted}>{link.documentId}</span>
+                </>
+              )}
+            <span className={css.roleChip}>{t(roleLabelKey(link.role))}</span>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -106,17 +117,36 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
   const { source, t, issueId } = props
   const [load, setLoad] = useState<DetailLoad>({ status: "loading" })
   const [reload, setReload] = useState(0)
+  const [projectRefs, setProjectRefs] = useState<readonly MatterNamedRef[]>([])
+  const [documentRefs, setDocumentRefs] = useState<readonly MatterNamedRef[]>([])
 
   useEffect(() => {
     let alive = true
     setLoad({ status: "loading" })
-    source.get(issueId).then((detail) => {
+    source.get(issueId, reload > 0 ? { refresh: true } : undefined).then((detail) => {
       if (alive) setLoad({ status: "ready", detail })
     }).catch((error: unknown) => {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
     })
     return () => { alive = false }
   }, [source, issueId, reload])
+
+  useEffect(() => {
+    let alive = true
+    const projects = source.projects?.()
+    const documents = source.documents?.()
+    projects?.then((refs) => {
+      if (alive) setProjectRefs(refs)
+    }).catch(() => {
+      if (alive) setProjectRefs([])
+    })
+    documents?.then((refs) => {
+      if (alive) setDocumentRefs(refs)
+    }).catch(() => {
+      if (alive) setDocumentRefs([])
+    })
+    return () => { alive = false }
+  }, [source])
 
   if (load.status === "loading") {
     return <div className={css.root} data-matter-detail="loading"><DetailState t={t} /></div>
@@ -137,6 +167,8 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
 
   const { issue, assignees, links } = load.detail
   const priority = issue.priority === undefined ? t("noValue") : t(priorityLabelKey(issue.priority))
+  const projectTitles = new Map(projectRefs.map((ref) => [ref.id, ref.title]))
+  const documentTitles = new Map(documentRefs.map((ref) => [ref.id, ref.title]))
   const fields: readonly TemplateField[] = [
     { key: "status", label: t("field_status"), value: t(statusLabelKey(issue.status)) },
     { key: "priority", label: t("field_priority"), value: priority },
@@ -147,13 +179,19 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
       value: assignees.length === 0 ? t("unassigned") : assignees.join(", "),
     },
     { key: "due", label: t("field_due"), value: issue.dueDate ?? t("noValue") },
-    { key: "project", label: t("field_project"), value: issue.projectId ?? t("noValue") },
+    {
+      key: "project",
+      label: t("field_project"),
+      value: issue.projectId === undefined
+        ? t("noValue")
+        : projectTitles.get(issue.projectId) ?? issue.projectId,
+    },
     { key: "milestone", label: t("field_milestone"), value: issue.milestone ?? t("noValue") },
   ]
   const aside: readonly TemplateSection[] = [{
     key: "links",
     title: t("linksTitle"),
-    content: <Links links={links} t={t} />,
+    content: <Links links={links} documentTitles={documentTitles} t={t} />,
   }]
 
   return (

@@ -12,12 +12,28 @@ import type { IssueDetailDto, IssueDto, IssueLinkDto } from "@matter/issue-contr
 
 export type { IssueDetailDto, IssueDto, IssueLinkDto }
 
+/** A readable reference shown beside a work item instead of its raw id. */
+export interface MatterNamedRef {
+  readonly id: string
+  readonly title: string
+}
+
+/** Read options carried through the page source port. */
+export interface MatterReadOptions {
+  /** Bypass the settled cache value and ask the Host again. */
+  readonly refresh?: boolean
+}
+
 /** Reads the work-item screens consume. */
 export interface MatterIssueSource {
-  /** All work items of the workspace. */
-  list(): Promise<readonly IssueDto[]>
+  /** All visible work items of the workspace. */
+  list(options?: MatterReadOptions): Promise<readonly IssueDto[]>
   /** One work item with its assignees and document links. */
-  get(issueId: string): Promise<IssueDetailDto>
+  get(issueId: string, options?: MatterReadOptions): Promise<IssueDetailDto>
+  /** Projects available to the filter and detail labels, when the source has them. */
+  projects?(): Promise<readonly MatterNamedRef[]>
+  /** Documents available to resolve linked document labels, when the source has them. */
+  documents?(): Promise<readonly MatterNamedRef[]>
 }
 
 /** Which implementation backs a source; the sample one is shown with a hint. */

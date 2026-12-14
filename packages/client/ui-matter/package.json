@@ -33,6 +33,7 @@
       "entry": "./src/client/index.ts",
       "platform": "web",
       "inject": [
+        "@matter/client-data",
         "@deepseek-ai/dsh-client-ui-slots",
         "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-client-locale",
@@ -44,6 +45,7 @@
     "node": ">=24"
   },
   "dependencies": {
+    "@matter/client-data": "workspace:*",
     "@matter/issue-controller": "workspace:*",
     "@matter/vocab": "workspace:*"
   }

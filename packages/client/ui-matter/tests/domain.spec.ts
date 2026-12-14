@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest"
 import type { IssueDto } from "../src/client/contract/index.ts"
 import {
   countIssues,
+  EMPTY_ISSUE_FILTERS,
   groupIssues,
+  hasActiveIssueFilters,
   markdownBlocks,
   priorityLabelKey,
   priorityTone,
   roleLabelKey,
+  selectIssues,
   statusLabelKey,
   typeLabelKey,
 } from "../src/client/domain/index.ts"
@@ -59,6 +62,44 @@ describe("groupIssues", () => {
 describe("countIssues", () => {
   it("counts only visible work items", () => {
     expect(countIssues([issue("ISS-1", "todo"), issue("ISS-2", "done", { deletedAt: 1 }), issue("ISS-3", "todo")])).toBe(2)
+  })
+})
+
+describe("selectIssues", () => {
+  const rows = [
+    issue("ISS-1", "todo", { title: "登录流程", priority: "p2", issueType: "feature", projectId: "PRJ-1", updatedAt: 10 }),
+    issue("ISS-2", "done", { title: "登录修复", priority: "p0", issueType: "bug", projectId: "PRJ-2", updatedAt: 30, dueDate: "2026-12-20" }),
+    issue("ISS-3", "todo", { title: "看板移动", priority: "p1", issueType: "task", projectId: "PRJ-1", updatedAt: 20, dueDate: "2026-12-18" }),
+  ]
+
+  it("matches the readable id or title and composes every filter", () => {
+    expect(selectIssues(rows, { ...EMPTY_ISSUE_FILTERS, query: " 登录 " }).map((row) => row.id)).toEqual(["ISS-1", "ISS-2"])
+    expect(selectIssues(rows, { ...EMPTY_ISSUE_FILTERS, query: "iss-3" }).map((row) => row.id)).toEqual(["ISS-3"])
+    expect(selectIssues(rows, {
+      ...EMPTY_ISSUE_FILTERS,
+      status: "todo",
+      priority: "p1",
+      issueType: "task",
+      projectId: "PRJ-1",
+    }).map((row) => row.id)).toEqual(["ISS-3"])
+  })
+
+  it("sorts without changing the Host order for the default state", () => {
+    const original = rows.map((row) => row.id)
+    expect(selectIssues(rows, { ...EMPTY_ISSUE_FILTERS, sort: "priority" }).map((row) => row.id))
+      .toEqual(["ISS-2", "ISS-3", "ISS-1"])
+    expect(selectIssues(rows, { ...EMPTY_ISSUE_FILTERS, sort: "updated" }).map((row) => row.id))
+      .toEqual(["ISS-2", "ISS-3", "ISS-1"])
+    expect(selectIssues(rows, { ...EMPTY_ISSUE_FILTERS, sort: "due" }).map((row) => row.id))
+      .toEqual(["ISS-3", "ISS-2", "ISS-1"])
+    expect(rows.map((row) => row.id)).toEqual(original)
+  })
+
+  it("reports whether any filter is active", () => {
+    expect(hasActiveIssueFilters(EMPTY_ISSUE_FILTERS)).toBe(false)
+    expect(hasActiveIssueFilters({ ...EMPTY_ISSUE_FILTERS, query: "  " })).toBe(false)
+    expect(hasActiveIssueFilters({ ...EMPTY_ISSUE_FILTERS, query: "x" })).toBe(true)
+    expect(hasActiveIssueFilters({ ...EMPTY_ISSUE_FILTERS, sort: "due" })).toBe(true)
   })
 })
 

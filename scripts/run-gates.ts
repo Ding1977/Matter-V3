@@ -98,6 +98,7 @@ export function gatesForMode(mode: string): Gate[] {
         tsx('package-readme-limitations', 'package README limitations', 'verify-package-readme-limitations.ts'),
         tsx('client-domain-graph', 'client domain graph', 'verify-client-domain-graph.ts'),
         tsx('client-packages', 'client packages', 'verify-client-packages.ts'),
+        tsx('matter-client-seam', 'Matter client data seam', 'verify-matter-client-seam.ts'),
         tsx('client-route-resolution', 'client route resolution', 'verify-client-route-resolution.ts'),
         tsx('plugin-entry-exports', 'plugin entry exports', 'verify-plugin-entry-exports.ts'),
         tsx('plugin-record-callers', 'plugin record callers', 'verify-plugin-record-callers.ts'),

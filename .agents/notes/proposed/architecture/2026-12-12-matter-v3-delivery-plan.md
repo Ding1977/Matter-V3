@@ -32,7 +32,7 @@ flowchart LR
 
 | 阶段 | 范围 | 依赖 | 出口判据 |
 |---|---|---|---|
-| **P0** | 装 `0.3.0-rc.1` 整列；读 `ctx.llm`、`LlmAdapter`、`storage-domain`、`storage-sqlite`、`remote-access`、`client-connection`、`session-projection`、`tool-todo`、`dsh-timeline`、`agent-team` 的 README 与类型；产出差异表；清点现有门禁与目录（细节见 [`2026-12-12-dsh-03-contract-baseline.md`](2026-12-12-dsh-03-contract-baseline.md)） | — | 差异表逐项有结论；本仓 `check:docs` 基线绿；0.3 包可在隔离目录启动 |
+| **P0** | 装 `0.3.0-rc.2` 整列；读 `ctx.llm`、`LlmAdapter`、`storage-domain`、`storage-sqlite`、`remote-access`、`client-connection`、`session-projection`、`tool-todo`、`dsh-timeline`、`agent-team` 的 README 与类型；产出差异表；清点现有门禁与目录（细节见 [`2026-12-12-dsh-03-contract-baseline.md`](2026-12-12-dsh-03-contract-baseline.md)） | — | 差异表逐项有结论；本仓 `check:docs` 基线绿；0.3 包可在隔离目录启动 |
 | **P1** | Agent 上游统一接入：`@matter/llm-agent` 契约与骨架、三家 adapter、注册插件、额度接缝 | P0 | M0 契约测试对 fake upstream 全绿；M1 一家全链路（设置面可见模型与积分窗口、带工具流式对话、额度耗尽不可重试、限流可重试、无凭据不注册）；M2/M3 其余两家；M4 账号池；M5 反代可选 |
 | **P2** | LLM 域迁移：模型 seam / 设置 / 凭据 / 模型设置页 / token 计量迁官方；价格册、账目、余额、目录 merge、账目 UI 保留为产品层并消费 DSH seam；16 包改名 `@matter/*`（见 [`2026-12-12-llm-domain-migration.md`](2026-12-12-llm-domain-migration.md)） | P1 | 重叠能力 parity 测试绿；独有产品层消费 `ctx.llm` / `ctx.settings` / `ctx.credentials` / `ctx.tokenMeter`；改名后生成物重跑、门禁全绿 |
 | **P3** | PM 核心 + 前端首屏：自建 `node:sqlite` 纯同步可重入事务层（脱离 `dsh-storage-domain` KV）、blocks + md ↔ blocks、`inline` 内联结构与原子拆并块、对齐 GitHub 的 `issue`（含复合写 `{ fields, md }`）/ `issue_assignee` / `project`、双源文档树（`matter \| repo`）、10 种交付物链接、`external_link` 与 `comment` 表占位、`rev` / `content_rev`、单行批量 outbox、G1–G3 门禁，并同步落地最小 `apps/host`、`@matter/client-data` 与 `@matter/ui-matter` V1 客户端插件（见 [`2026-12-12-pm-core.md`](2026-12-12-pm-core.md)、[`2026-12-13-block-inline-collaboration.md`](2026-12-13-block-inline-collaboration.md)、[`2026-12-14-client-ui-master-plan.md`](2026-12-14-client-ui-master-plan.md)） | P0 | md ↔ blocks 高频 10 类往返稳定；建单 → 多成员指派 → 改正文 → 原子拆并块（同 `requestId` 重放只建一块）→ 建双源文档树 → 挂交付物 → 关单门禁全通；并发冲突与幂等可复现；`VACUUM INTO` 备份恢复一次；G1–G3 负例可判红；浏览器可真实操作项目、工单与双源文档树，且客户端 bundle 零 `node:` / SQL |
@@ -171,7 +171,7 @@ apps/
 | G5 timeline 可重建 | 条目缺 `source_kind` / `source_id`，或 payload 含完整 transcript / 工具参数 |
 | G6 外部入口 | MCP / HTTP / ACP / Webhook 出现匿名写、自报 actor 或 owner 令牌 |
 | G7 会话非真相 | 从 session 文本 / 摘要推导 issue 状态，或把 transcript 写入 Matter 表 |
-| G8 版本锁 | `0.3.0-rc.1` 整列或 `cordis 4.2.0` 被 `^` 放宽；生成物过期 |
+| G8 版本锁 | `0.3.0-rc.2` 整列或 `cordis 4.2.0` 被 `^` 放宽；生成物过期 |
 
 G3 与 G5 的判定细节分别归[正文契约笔记](2026-12-12-matter-document-model.md)的 D8 与[实时协作笔记](2026-12-12-realtime-collaboration.md)的 D8；本表只列跨阶段判据。扩张判据时先改归属笔记，再回来对齐本表。
 

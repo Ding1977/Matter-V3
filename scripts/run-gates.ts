@@ -115,6 +115,8 @@ export function gatesForMode(mode: string): Gate[] {
         tsx('matter-single-write', 'Matter single write path', 'verify-matter-single-write.ts'),
         tsx('matter-content-contract', 'Matter content contract', 'verify-matter-content-contract.ts'),
         tsx('matter-authorization-branch', 'Matter authorization branch', 'verify-matter-authorization-branch.ts'),
+        tsx('matter-credential-storage', 'Matter credential storage', 'verify-matter-credential-storage.ts'),
+        tsx('matter-revocation', 'Matter membership revocation', 'verify-matter-revocation.ts'),
       ]
     case 'catalogs':
       return [

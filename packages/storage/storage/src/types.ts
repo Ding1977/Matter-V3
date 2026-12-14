@@ -243,6 +243,12 @@ export interface MatterTransaction {
   readonly externalIdentities: ExternalIdentityStore
   /** Projected activity timeline. */
   readonly timeline: TimelineStore
+  /** Comments and one-level replies. */
+  readonly comments: CommentStore
+  /** Watch subscriptions. */
+  readonly watches: WatchStore
+  /** Per-member notifications. */
+  readonly notifications: NotificationStore
 }
 
 /** One project row. */
@@ -1254,4 +1260,187 @@ export interface TimelineStore {
    * @returns how many rows were removed.
    */
   clearWorkspace(workspaceId: string): number
+}
+
+/** One comment on an entity or a block inside it. */
+export interface CommentRecord {
+  /** Comment id, `CMT-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Entity family the comment is attached to. */
+  readonly entityKind: string
+  /** Entity id inside that family. */
+  readonly entityId: string
+  /** Block the comment is anchored to, `undefined` for the record as a whole. */
+  readonly blockId: string | undefined
+  /** Top-level comment this replies to; `undefined` for a root comment. */
+  readonly parentId: string | undefined
+  /** Author member id. */
+  readonly authorId: string
+  /** Markdown projection of the body. */
+  readonly md: string
+  /** Block tree of the body, serialized. */
+  readonly blocksJson: string
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+  /** Soft-delete instant, `undefined` while live. */
+  readonly deletedAt: number | undefined
+}
+
+/** Fields accepted when inserting a comment. */
+export interface CommentInsert {
+  readonly id: string
+  readonly workspaceId: string
+  readonly entityKind: string
+  readonly entityId: string
+  readonly blockId?: string
+  readonly parentId?: string
+  readonly authorId: string
+  readonly md: string
+  readonly blocksJson: string
+  readonly createdAt: number
+}
+
+/** Comment persistence. */
+export interface CommentStore {
+  /**
+   * Insert one comment.
+   * @param record - row fields.
+   */
+  insert(record: CommentInsert): void
+  /**
+   * Read one comment, soft-deleted included.
+   * @param id - comment id.
+   * @returns the row, or `undefined`.
+   */
+  get(id: string): CommentRecord | undefined
+  /**
+   * List one entity's live comments in creation order.
+   * @param entityKind - entity family.
+   * @param entityId - entity id.
+   * @returns ascending rows.
+   */
+  list(entityKind: string, entityId: string): readonly CommentRecord[]
+  /**
+   * Soft-delete one comment.
+   * @param id - comment id.
+   * @param at - delete instant.
+   */
+  softDelete(id: string, at: number): void
+}
+
+/** One watch subscription. */
+export interface WatchRecord {
+  readonly workspaceId: string
+  readonly entityKind: string
+  readonly entityId: string
+  readonly memberId: string
+  readonly createdAt: number
+}
+
+/** Watch persistence. */
+export interface WatchStore {
+  /**
+   * Add one watch; a repeated subscription is ignored.
+   * @param record - row fields.
+   */
+  add(record: WatchRecord): void
+  /**
+   * Remove one watch.
+   * @param workspaceId - owning workspace.
+   * @param entityKind - entity family.
+   * @param entityId - entity id.
+   * @param memberId - member id.
+   * @returns whether a row was removed.
+   */
+  remove(workspaceId: string, entityKind: string, entityId: string, memberId: string): boolean
+  /**
+   * List who watches one entity.
+   * @param workspaceId - owning workspace.
+   * @param entityKind - entity family.
+   * @param entityId - entity id.
+   * @returns watcher rows.
+   */
+  listWatchers(workspaceId: string, entityKind: string, entityId: string): readonly WatchRecord[]
+  /**
+   * List what one member watches.
+   * @param workspaceId - owning workspace.
+   * @param memberId - member id.
+   * @returns watch rows.
+   */
+  listForMember(workspaceId: string, memberId: string): readonly WatchRecord[]
+}
+
+/** One notification for one member. */
+export interface NotificationRecord {
+  /** Notification id, `NTF-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Member the notification is for. */
+  readonly memberId: string
+  /** Notification kind, for example `comment.mention`. */
+  readonly kind: string
+  /** Entity family the notification is about. */
+  readonly entityKind: string
+  /** Entity id inside that family. */
+  readonly entityId: string
+  /** Cause: the comment id today, the entity id for later kinds. */
+  readonly sourceId: string
+  /** Member whose action caused it. */
+  readonly actorId: string
+  /** Minimal summary. */
+  readonly payload: Readonly<Record<string, unknown>> | undefined
+  /** Read instant, `undefined` while unread. */
+  readonly readAt: number | undefined
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** Fields accepted when inserting a notification. */
+export interface NotificationInsert {
+  readonly id: string
+  readonly workspaceId: string
+  readonly memberId: string
+  readonly kind: string
+  readonly entityKind: string
+  readonly entityId: string
+  readonly sourceId: string
+  readonly actorId: string
+  readonly payload?: Readonly<Record<string, unknown>>
+  readonly createdAt: number
+}
+
+/** Notification persistence. */
+export interface NotificationStore {
+  /**
+   * Insert one notification; a repeated `(memberId, kind, sourceId)` is ignored.
+   * @param record - row fields.
+   * @returns whether a row was written.
+   */
+  insert(record: NotificationInsert): boolean
+  /**
+   * List one member's notifications, newest first.
+   * @param memberId - member id.
+   * @param options - unread filter and page size.
+   * @returns rows.
+   */
+  list(memberId: string, options?: { readonly unreadOnly?: boolean; readonly limit?: number }): readonly NotificationRecord[]
+  /**
+   * Mark notifications read for one member only.
+   * @param memberId - owner of the notifications.
+   * @param at - read instant.
+   * @param ids - specific notification ids; omit to mark every unread row.
+   * @returns how many rows changed.
+   */
+  markRead(memberId: string, at: number, ids?: readonly string[]): number
+  /**
+   * Count unread notifications for one member.
+   * @param memberId - member id.
+   * @returns unread count.
+   */
+  unreadCount(memberId: string): number
 }

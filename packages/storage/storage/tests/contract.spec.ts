@@ -87,6 +87,24 @@ const TRANSACTION: MatterTransaction = {
     list: () => [],
     clearWorkspace: () => 0,
   },
+  comments: {
+    insert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+    softDelete: () => undefined,
+  },
+  watches: {
+    add: () => undefined,
+    remove: () => false,
+    listWatchers: () => [],
+    listForMember: () => [],
+  },
+  notifications: {
+    insert: () => false,
+    list: () => [],
+    markRead: () => 0,
+    unreadCount: () => 0,
+  },
 }
 
 describe("@matter/storage contracts", () => {

@@ -64,4 +64,12 @@ export type {
   TimelineEntry,
   TimelineInsert,
   TimelineStore,
+  CommentRecord,
+  CommentInsert,
+  CommentStore,
+  WatchRecord,
+  WatchStore,
+  NotificationRecord,
+  NotificationInsert,
+  NotificationStore,
 } from "./types.ts"

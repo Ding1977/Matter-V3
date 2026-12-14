@@ -33,6 +33,7 @@
     "@matter/ui-matter": "internal",
     "@matter/authorize": "internal",
     "@matter/identity": "internal",
-    "@matter/events": "internal"
+    "@matter/events": "internal",
+    "@matter/comment": "internal"
   }
 }

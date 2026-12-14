@@ -202,6 +202,8 @@ export interface MatterTransaction {
   readonly search: SearchStore
   /** Projects. */
   readonly projects: ProjectStore
+  /** Documents. */
+  readonly documents: DocumentStore
 }
 
 /** One project row. */
@@ -304,6 +306,191 @@ export interface ProjectStore {
    * @throws StorageError `storage/conflict` or `storage/not-found`.
    */
   update(id: string, baseRev: number, patch: ProjectPatch, updatedAt: number): ProjectRecord
+}
+
+
+/** One document tree node. */
+export interface DocumentRecord {
+  /** Document id, `DOC-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Project the document belongs to, when scoped to one. */
+  readonly projectId?: string
+  /** Parent node id; absent for a root node. */
+  readonly parentId?: string
+  /** `folder` groups children; `doc` carries content. */
+  readonly kind: string
+  /** Where the content truth lives. */
+  readonly source: string
+  /** Repository identity for `source = repo`. */
+  readonly repoId?: string
+  /** Path inside that repository. */
+  readonly repoPath?: string
+  /** Repository revision the cached Markdown was read at. */
+  readonly repoRef?: string
+  /** Document tier for a repository-mapped document. */
+  readonly docTier?: string
+  /** Agent Note lifecycle for a repository-mapped document. */
+  readonly lifecycle?: string
+  /** Content fingerprint of the cached Markdown. */
+  readonly contentHash?: string
+  /** Materialized stable-id path, for example `/PRJ-1/DOC-3`. */
+  readonly path: string
+  /** Sibling ordering key. */
+  readonly sortKey: string
+  /** Display title. */
+  readonly title: string
+  /** Document status. */
+  readonly status?: string
+  /** Visibility, defaulting to inherited. */
+  readonly visibility: string
+  /** Member id of the author. */
+  readonly createdBy: string
+  /** Metadata revision. */
+  readonly rev: number
+  /** Content revision. */
+  readonly contentRev: number
+  /** Fields without a column. */
+  readonly props?: unknown
+  /** Canonical Markdown projection; for `repo` documents the cached file text. */
+  readonly md?: string
+  /** Block tree truth for `source = matter`; never set for `repo`. */
+  readonly blocks?: unknown
+  /** Soft-delete instant, when trashed. */
+  readonly deletedAt?: number
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+}
+
+/** Fields accepted when inserting a document node. */
+export interface DocumentInsert {
+  /** Document id allocated by the caller. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Parent node id, when nested. */
+  readonly parentId?: string
+  /** Node kind. */
+  readonly kind: string
+  /** Content truth source. */
+  readonly source: string
+  /** Materialized stable-id path. */
+  readonly path: string
+  /** Sibling ordering key. */
+  readonly sortKey: string
+  /** Display title. */
+  readonly title: string
+  /** Author member id. */
+  readonly createdBy: string
+  /** Visibility. */
+  readonly visibility: string
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Project scope, when any. */
+  readonly projectId?: string
+  /** Document status. */
+  readonly status?: string
+  /** Canonical Markdown, when the node starts with content. */
+  readonly md?: string
+  /** Block tree, when the node starts with content. */
+  readonly blocks?: unknown
+  /** Extension fields. */
+  readonly props?: unknown
+  /** Repository identity. */
+  readonly repoId?: string
+  /** Path inside the repository. */
+  readonly repoPath?: string
+  /** Repository revision. */
+  readonly repoRef?: string
+  /** Document tier. */
+  readonly docTier?: string
+  /** Note lifecycle. */
+  readonly lifecycle?: string
+  /** Markdown fingerprint. */
+  readonly contentHash?: string
+}
+
+/** Mutable metadata on a document node. */
+export interface DocumentMetaPatch {
+  /** New title. */
+  readonly title?: string
+  /** New status; `null` clears it. */
+  readonly status?: string | null
+  /** New visibility. */
+  readonly visibility?: string
+  /** New parent; `null` moves to the root. */
+  readonly parentId?: string | null
+  /** New materialized path. */
+  readonly path?: string
+  /** New sibling order. */
+  readonly sortKey?: string
+  /** New project scope; `null` clears it. */
+  readonly projectId?: string | null
+  /** Replacement extension fields. */
+  readonly props?: unknown
+  /** New Markdown fingerprint. */
+  readonly contentHash?: string
+  /** New repository revision. */
+  readonly repoRef?: string
+}
+
+/** Document tree persistence. */
+export interface DocumentStore {
+  /**
+   * Insert one node.
+   * @param record - node fields.
+   */
+  insert(record: DocumentInsert): void
+  /**
+   * Read one node, soft-deleted included.
+   * @param id - document id.
+   * @returns the node, or `undefined`.
+   */
+  get(id: string): DocumentRecord | undefined
+  /**
+   * List a workspace's nodes in path order.
+   * @param workspaceId - owning workspace.
+   * @param options - include soft-deleted nodes.
+   * @returns nodes.
+   */
+  list(workspaceId: string, options?: { readonly includeDeleted?: boolean }): readonly DocumentRecord[]
+  /**
+   * Apply a metadata patch under a revision check.
+   * @param id - document id.
+   * @param baseRev - revision the caller read.
+   * @param patch - fields to change.
+   * @param updatedAt - write instant.
+   * @returns the updated node.
+   */
+  updateMeta(id: string, baseRev: number, patch: DocumentMetaPatch, updatedAt: number): DocumentRecord
+  /**
+   * Replace content under a content-revision check.
+   * @param id - document id.
+   * @param baseContentRev - content revision the caller read.
+   * @param content - Markdown, block tree, or both.
+   * @param updatedAt - write instant.
+   * @returns the updated node.
+   */
+  updateContent(
+    id: string,
+    baseContentRev: number,
+    content: { readonly md: string; readonly blocks?: unknown },
+    updatedAt: number,
+  ): DocumentRecord
+  /**
+   * Soft-delete a node.
+   * @param id - document id.
+   * @param deletedAt - soft-delete instant.
+   */
+  softDelete(id: string, deletedAt: number): void
+  /**
+   * Rewrite materialized paths after a structural move.
+   * @param updates - id to new path pairs.
+   */
+  writePaths(updates: readonly { readonly id: string; readonly path: string }[]): void
 }
 
 /** Result of one online backup. */

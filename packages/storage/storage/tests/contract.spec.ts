@@ -20,6 +20,15 @@ const TRANSACTION: MatterTransaction = {
   activity: { append: () => ({ seq: 1, entityKind: "issue", entityId: "ISS-1", event: "issue/created", actorId: "owner", at: 0, uid: "u" }), list: () => [] },
   outbox: { append: () => ({ seq: 1, type: "issue/created", entityKind: "issue", entityId: "ISS-1", actorId: "owner", at: 0 }), since: () => [], head: () => 0 },
   search: SEARCH,
+  documents: {
+    insert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+    updateMeta: () => ({ id: "DOC-1", workspaceId: "ws", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a", title: "t", visibility: "inherit", createdBy: "owner", rev: 2, contentRev: 1, createdAt: 0, updatedAt: 0 }),
+    updateContent: () => ({ id: "DOC-1", workspaceId: "ws", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a", title: "t", visibility: "inherit", createdBy: "owner", rev: 1, contentRev: 2, createdAt: 0, updatedAt: 0 }),
+    softDelete: () => undefined,
+    writePaths: () => undefined,
+  },
   projects: {
     insert: () => undefined,
     get: () => undefined,

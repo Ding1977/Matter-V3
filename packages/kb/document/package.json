@@ -1,0 +1,29 @@
+{
+  "name": "@matter/document",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Document tree domain: dual-source content truth, stable-id paths, move invariants, delete modes, and Markdown rebuild.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/blocks": "workspace:*",
+    "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@matter/storage-sqlite": "workspace:*"
+  }
+}

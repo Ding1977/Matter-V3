@@ -5,6 +5,7 @@
 ```mermaid
 graph LR
   _matter_blocks["@matter/blocks"]
+  _matter_document["@matter/document"]
   _matter_llm_accounting["@matter/llm-accounting"]
   _matter_llm_accounting_controller["@matter/llm-accounting-controller"]
   _matter_llm_agent["@matter/llm-agent"]
@@ -44,6 +45,9 @@ graph LR
   _matter_llm_controller --> _matter_llm_catalog_kit
   _matter_ui_llm --> _matter_llm_controller
   _matter_ui_llm --> _matter_llm_ledger
+  _matter_document --> _matter_blocks
+  _matter_document --> _matter_storage
+  _matter_document --> _matter_vocab
   _matter_llm_accounting --> _matter_llm_catalog_kit
   _matter_llm_accounting --> _matter_llm_pricing
   _matter_llm_accounting --> _matter_llm_ledger

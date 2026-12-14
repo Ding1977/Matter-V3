@@ -23,6 +23,7 @@
     "@matter/llm-price-upstream": "internal",
     "@matter/llm-pricing": "internal",
     "@matter/llm-serving": "internal",
-    "@matter/project": "internal"
+    "@matter/project": "internal",
+    "@matter/document": "internal"
   }
 }

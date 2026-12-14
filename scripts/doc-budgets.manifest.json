@@ -1,7 +1,7 @@
 {
   "AGENTS.md": 520,
   "docs/AGENTS.md": 2420,
-  "docs/architecture.md": 950,
+  "docs/architecture.md": 1100,
   "docs/development.md": 750,
   "docs/i18n/README.md": 800,
   "docs/core-guidelines/README.md": 800,
@@ -9,5 +9,7 @@
   "docs/postmortem/README.md": 700,
   "docs/cookbook/README.md": 800,
   "docs/cookbook/worktree-workflow.md": 550,
-  "docs/subsystems/llm.md": 1480
+  "docs/subsystems/llm.md": 1480,
+  "docs/subsystems/pm.md": 1200,
+  "docs/cookbook/matter-host-smoke.md": 900
 }

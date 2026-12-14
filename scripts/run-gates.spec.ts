@@ -95,6 +95,9 @@ describe('run-gates graphs', () => {
       'css-selectors',
       'locale-metadata',
       'client-ui-i18n',
+      'matter-sql-boundary',
+      'matter-single-write',
+      'matter-content-contract',
     ])
   })
 

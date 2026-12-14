@@ -8,6 +8,7 @@
 |---|---|---|
 | 门禁运行器 | [`gate-runner.md`](gate-runner.md) | `scripts/` |
 | LLM 域 | [`llm.md`](llm.md) | `packages/llm`、`packages/api`、`packages/client` |
+| PM 域 | [`pm.md`](pm.md) | `packages/storage`、`packages/pm`、`packages/kb`、`packages/api` |
 
 ## 页面模板
 

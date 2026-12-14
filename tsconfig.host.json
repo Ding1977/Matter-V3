@@ -4,6 +4,27 @@
     "noEmit": true,
     "composite": true,
     "paths": {
+      "@matter/issue-controller": [
+        "./packages/api/issue-controller/src/index.ts"
+      ],
+      "@matter/document-controller": [
+        "./packages/api/document-controller/src/index.ts"
+      ],
+      "@matter/project-controller": [
+        "./packages/api/project-controller/src/index.ts"
+      ],
+      "@matter/issue": [
+        "./packages/pm/issue/src/index.ts"
+      ],
+      "@matter/document": [
+        "./packages/kb/document/src/index.ts"
+      ],
+      "@matter/project": [
+        "./packages/pm/project/src/index.ts"
+      ],
+      "@matter/blocks": [
+        "./packages/storage/blocks/src/index.ts"
+      ],
       "@matter/vocab": [
         "./packages/storage/vocab/src/index.ts"
       ],
@@ -47,6 +68,27 @@
   },
   "include": [],
   "references": [
+    {
+      "path": "./packages/api/issue-controller"
+    },
+    {
+      "path": "./packages/api/document-controller"
+    },
+    {
+      "path": "./packages/api/project-controller"
+    },
+    {
+      "path": "./packages/pm/issue"
+    },
+    {
+      "path": "./packages/kb/document"
+    },
+    {
+      "path": "./packages/pm/project"
+    },
+    {
+      "path": "./packages/storage/blocks"
+    },
     {
       "path": "./packages/storage/vocab"
     },

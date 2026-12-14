@@ -1,0 +1,242 @@
+/**
+ * Document orchestration used by the Remote surface.
+ *
+ * @module @matter/document-controller/service
+ */
+
+import { parseBlockArray } from "@matter/blocks"
+import {
+  createDocument,
+  deleteDocument,
+  documentTree,
+  getDocument,
+  listDocuments,
+  moveDocument,
+  rebuildDocumentMd,
+  updateDocumentContent,
+  updateDocumentMeta,
+  type CreateDocumentInput,
+} from "@matter/document"
+import { StorageError, type ActorContext, type DocumentRecord, type MatterDb } from "@matter/storage"
+import {
+  toDocumentDto,
+  type CreateDocumentRequest,
+  type DeleteDocumentRequest,
+  type DocumentDto,
+  type DocumentEditorDto,
+  type DocumentTreeNodeDto,
+  type MoveDocumentRequest,
+  type UpdateDocumentContentRequest,
+  type UpdateDocumentRequest,
+} from "./dto.ts"
+
+/** The acting principal for one call. */
+export interface DocumentCaller {
+  /** Actor context; never taken from client input. */
+  readonly actor: ActorContext
+}
+
+/** Document orchestration over one database handle. */
+export class DocumentService {
+  /**
+   * @param db - database handle.
+   * @param now - clock override.
+   */
+  constructor(
+    private readonly db: MatterDb,
+    private readonly now?: () => number,
+  ) {}
+
+  /**
+   * Render the caller's workspace tree.
+   * @param caller - acting principal.
+   * @returns root nodes with children.
+   */
+  tree(caller: DocumentCaller): readonly DocumentTreeNodeDto[] {
+    return documentTree(this.db, caller.actor.workspaceId).map(node => toTreeNode(node))
+  }
+
+  /**
+   * List the caller's workspace nodes in path order.
+   * @param caller - acting principal.
+   * @returns nodes.
+   */
+  list(caller: DocumentCaller): readonly DocumentDto[] {
+    return listDocuments(this.db, caller.actor.workspaceId).map(record => toDocumentDto(record))
+  }
+
+  /**
+   * Read one node.
+   * @param caller - acting principal.
+   * @param documentId - document id.
+   * @returns the node.
+   */
+  get(caller: DocumentCaller, documentId: string): DocumentDto {
+    return toDocumentDto(getDocument(this.db, caller.actor.workspaceId, documentId))
+  }
+
+  /**
+   * Read one node for the rich editor.
+   * @param caller - acting principal.
+   * @param documentId - document id.
+   * @returns Markdown, serialized blocks, and the content revision.
+   */
+  getForEditor(caller: DocumentCaller, documentId: string): DocumentEditorDto {
+    return editorOf(getDocument(this.db, caller.actor.workspaceId, documentId))
+  }
+
+  /**
+   * Create a node.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the created node.
+   */
+  create(caller: DocumentCaller, request: CreateDocumentRequest): DocumentDto {
+    const input: CreateDocumentInput = {
+      requestId: request.requestId,
+      kind: request.kind as CreateDocumentInput["kind"],
+      source: request.source as CreateDocumentInput["source"],
+      title: request.title,
+      ...(request.parentId === undefined ? {} : { parentId: request.parentId }),
+      ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
+      ...(request.md === undefined ? {} : { md: request.md }),
+      ...(request.blocksJson === undefined ? {} : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }),
+      ...(request.repoId === undefined ? {} : { repoId: request.repoId }),
+      ...(request.repoPath === undefined ? {} : { repoPath: request.repoPath }),
+      ...(request.repoRef === undefined ? {} : { repoRef: request.repoRef }),
+      ...(request.lifecycle === undefined ? {} : { lifecycle: request.lifecycle }),
+      ...(request.contentHash === undefined ? {} : { contentHash: request.contentHash }),
+    }
+    return toDocumentDto(createDocument(this.db, caller.actor, input, this.options()))
+  }
+
+  /**
+   * Update metadata.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the updated node.
+   */
+  update(caller: DocumentCaller, request: UpdateDocumentRequest): DocumentDto {
+    return toDocumentDto(updateDocumentMeta(this.db, caller.actor, {
+      documentId: request.documentId,
+      baseRev: request.baseRev,
+      patch: {
+        ...(request.patch.title === undefined ? {} : { title: request.patch.title }),
+        ...(request.patch.status === undefined ? {} : { status: request.patch.status }),
+        ...(request.patch.visibility === undefined ? {} : { visibility: request.patch.visibility }),
+      },
+    }, this.options()))
+  }
+
+  /**
+   * Write the body through exactly one channel.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the updated node.
+   */
+  updateContent(caller: DocumentCaller, request: UpdateDocumentContentRequest): DocumentDto {
+    requireOneChannel(request.md, request.blocksJson)
+    const channel = request.blocksJson === undefined
+      ? { md: requireMd(request.md) }
+      : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }
+    return toDocumentDto(updateDocumentContent(this.db, caller.actor, {
+      documentId: request.documentId,
+      baseContentRev: request.baseContentRev,
+      channel,
+    }, this.options()))
+  }
+
+  /**
+   * Move a node.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the moved node.
+   */
+  move(caller: DocumentCaller, request: MoveDocumentRequest): DocumentDto {
+    return toDocumentDto(moveDocument(this.db, caller.actor, {
+      documentId: request.documentId,
+      baseRev: request.baseRev,
+      parentId: request.parentId,
+      ...(request.sortKey === undefined ? {} : { sortKey: request.sortKey }),
+    }, this.options()))
+  }
+
+  /**
+   * Delete a node.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns how many nodes were soft-deleted.
+   */
+  delete(caller: DocumentCaller, request: DeleteDocumentRequest): number {
+    return deleteDocument(this.db, caller.actor, {
+      documentId: request.documentId,
+      mode: request.mode,
+    }, this.options())
+  }
+
+  /**
+   * Recompute Markdown from the block truth.
+   * @param caller - acting principal.
+   * @param documentId - document id.
+   * @returns whether the stored Markdown changed.
+   */
+  rebuildMd(caller: DocumentCaller, documentId: string): boolean {
+    return rebuildDocumentMd(this.db, caller.actor, { documentId }, this.options()).changed
+  }
+
+  /**
+   * Build domain options.
+   * @returns options with the configured clock.
+   */
+  private options(): { readonly now?: () => number } {
+    return this.now === undefined ? {} : { now: this.now }
+  }
+}
+
+/**
+ * Project one tree node onto the wire shape.
+ * @param node - domain tree node.
+ * @returns the wire node.
+ */
+function toTreeNode(node: { readonly document: DocumentRecord; readonly children: readonly unknown[] }): DocumentTreeNodeDto {
+  const children = node.children as readonly { readonly document: DocumentRecord; readonly children: readonly unknown[] }[]
+  return { document: toDocumentDto(node.document), children: children.map(child => toTreeNode(child)) }
+}
+
+/**
+ * Project a node onto the editor wire shape.
+ * @param record - stored node.
+ * @returns editor payload.
+ */
+function editorOf(record: DocumentRecord): DocumentEditorDto {
+  return {
+    id: record.id,
+    md: record.md ?? "",
+    blocksJson: JSON.stringify(record.blocks ?? []),
+    contentRev: record.contentRev,
+  }
+}
+
+/**
+ * Require exactly one content channel.
+ * @param md - Markdown channel, when present.
+ * @param blocksJson - serialized block channel, when present.
+ */
+function requireOneChannel(md: string | undefined, blocksJson: string | undefined): void {
+  if (md !== undefined && blocksJson !== undefined) {
+    throw new StorageError("storage/invalid-request", "one write carries either Markdown or blocks, not both")
+  }
+  if (md === undefined && blocksJson === undefined) {
+    throw new StorageError("storage/invalid-request", "content write is empty")
+  }
+}
+
+/**
+ * Require a Markdown channel value.
+ * @param md - caller value.
+ * @returns the Markdown text.
+ */
+function requireMd(md: string | undefined): string {
+  if (md === undefined) throw new Error("one content channel is required")
+  return md
+}

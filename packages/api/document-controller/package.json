@@ -1,0 +1,64 @@
+{
+  "name": "@matter/document-controller",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Remote contract and orchestration for the document tree: reads, dual-source writes, moves, deletes, and Markdown rebuild.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./host": {
+      "types": "./lib/host.d.ts",
+      "default": "./lib/host.js"
+    },
+    "./types": {
+      "types": "./src/dto.ts",
+      "default": "./src/dto.ts"
+    },
+    "./typert": {
+      "types": "./lib/typert.host.d.ts",
+      "default": "./lib/typert.host.js"
+    },
+    "./remote": {
+      "types": "./lib/typert.remote-client.d.ts",
+      "default": "./lib/typert.remote-client.js"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/generate-typert.mjs && tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "generate:typert": "node scripts/generate-typert.mjs"
+  },
+  "dependencies": {
+    "@matter/blocks": "workspace:*",
+    "@matter/document": "workspace:*",
+    "@matter/storage": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
+    "@matter/storage-sqlite": "workspace:*"
+  },
+  "files": [
+    "lib/typert.host.js",
+    "lib/typert.host.d.ts",
+    "lib/typert.remote-client.js",
+    "lib/typert.remote-client.d.ts",
+    "lib/typert.remote-client.d.ts.map",
+    "lib/**/*.js",
+    "lib/**/*.d.ts",
+    "lib/**/*.d.ts.map",
+    "src"
+  ]
+}

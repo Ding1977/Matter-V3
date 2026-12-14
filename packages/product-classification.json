@@ -1,5 +1,6 @@
 {
   "products": {
+    "@matter/blocks": "internal",
     "@matter/vocab": "internal",
     "@matter/storage": "internal",
     "@matter/storage-sqlite": "internal",
@@ -21,6 +22,12 @@
     "@matter/llm-price-modelsdev": "internal",
     "@matter/llm-price-upstream": "internal",
     "@matter/llm-pricing": "internal",
-    "@matter/llm-serving": "internal"
+    "@matter/llm-serving": "internal",
+    "@matter/project": "internal",
+    "@matter/document": "internal",
+    "@matter/issue": "internal",
+    "@matter/project-controller": "internal",
+    "@matter/issue-controller": "internal",
+    "@matter/document-controller": "internal"
   }
 }

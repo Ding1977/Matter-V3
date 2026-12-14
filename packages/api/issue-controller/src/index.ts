@@ -1,0 +1,22 @@
+/**
+ * Work-item Remote contract and orchestration.
+ *
+ * @module @matter/issue-controller
+ */
+
+export {
+  toIssueDto,
+  toIssueLinkDto,
+  type CreateIssueRequest,
+  type IssueDetailDto,
+  type IssueDto,
+  type IssueEditorDto,
+  type IssueLinkDto,
+  type LinkDocumentRequest,
+  type SetAssigneesRequest,
+  type SetStatusRequest,
+  type UpdateIssueContentRequest,
+  type UpdateIssueRequest,
+} from "./dto.ts"
+export { IssueService, type IssueCaller } from "./service.ts"
+export { IssueRemoteService, type IssueCallerResolver } from "./remote.ts"

@@ -4,6 +4,11 @@
 
 | Package | Runtime dependencies |
 |---|---|
+| `@matter/blocks` | `mdast-util-from-markdown` (`^2.0.2`)<br>`mdast-util-gfm` (`^3.1.0`)<br>`micromark-extension-gfm` (`^3.0.0`)<br>`zod` (`4.6.6`) |
+| `@matter/document` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/document-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.1`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
+| `@matter/issue` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/issue-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.1`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
 | `@matter/llm-accounting` | `@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`) |
 | `@matter/llm-accounting-controller` | `@matter/llm-accounting` (`workspace:*`)<br>`@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`)<br>`@matter/llm-serving` (`workspace:*`) |
 | `@matter/llm-agent` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-attachment` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-error` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-llm` (`0.3.0-rc.1`) |
@@ -21,8 +26,10 @@
 | `@matter/llm-price-upstream` | `@matter/llm-pricing` (`workspace:*`) |
 | `@matter/llm-pricing` | - |
 | `@matter/llm-serving` | - |
+| `@matter/project` | `@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/project-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.1`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
 | `@matter/storage` | `@deepseek-ai/dsh-error` (`0.3.0-rc.1`) |
-| `@matter/storage-sqlite` | `@matter/storage` (`workspace:*`) |
+| `@matter/storage-sqlite` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@matter/storage` (`workspace:*`) |
 | `@matter/ui-appearance` | `@deepseek-ai/schemastery` (`~3.20.0`)<br>`react` (`^19.3.1`) |
 | `@matter/ui-llm` | `@matter/llm-controller` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@uiw/react-heat-map` (`^2.3.5`)<br>`react` (`^19.3.1`)<br>`recharts` (`^3.11.3`) |
 | `@matter/vocab` | - |

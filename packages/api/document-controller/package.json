@@ -35,6 +35,7 @@
   "dependencies": {
     "@matter/blocks": "workspace:*",
     "@matter/document": "workspace:*",
+    "@matter/identity": "workspace:*",
     "@matter/storage": "workspace:*",
     "zod": "4.6.6"
   },

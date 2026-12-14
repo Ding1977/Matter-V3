@@ -24,7 +24,7 @@ declare module "@deepseek-ai/dsh-typert-protocol" {
 }
 
 /** Resolves who is calling. P3 always answers the deployment owner. */
-export type CallerResolver = () => ActorContext
+export type CallerResolver = (invocation: Context["invocation"]) => ActorContext
 
 /** Remote namespace for projects. */
 export class ProjectRemoteService extends TypertRemoteService {
@@ -44,7 +44,7 @@ export class ProjectRemoteService extends TypertRemoteService {
   /** List projects in the caller's workspace. */
   @Remote("list")
   async list(): Promise<readonly ProjectDto[]> {
-    return translate(() => this.service.list({ actor: this.resolveCaller() }))
+    return translate(() => this.service.list({ actor: this.resolveCaller(this.ctx.invocation) }))
   }
 
   /**
@@ -54,7 +54,7 @@ export class ProjectRemoteService extends TypertRemoteService {
    */
   @Remote("get")
   async get(projectId: string): Promise<ProjectDto> {
-    return translate(() => this.service.get({ actor: this.resolveCaller() }, projectId))
+    return translate(() => this.service.get({ actor: this.resolveCaller(this.ctx.invocation) }, projectId))
   }
 
   /**
@@ -64,7 +64,7 @@ export class ProjectRemoteService extends TypertRemoteService {
    */
   @Remote("create")
   async create(request: CreateProjectRequest): Promise<ProjectDto> {
-    return translate(() => this.service.create({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.create({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -74,7 +74,7 @@ export class ProjectRemoteService extends TypertRemoteService {
    */
   @Remote("update")
   async update(request: UpdateProjectRequest): Promise<ProjectDto> {
-    return translate(() => this.service.update({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.update({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -84,7 +84,7 @@ export class ProjectRemoteService extends TypertRemoteService {
    */
   @Remote("archive")
   async archive(request: { readonly projectId: string; readonly baseRev: number }): Promise<ProjectDto> {
-    return translate(() => this.service.archive({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.archive({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 }
 

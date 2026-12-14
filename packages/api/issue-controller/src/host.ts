@@ -5,6 +5,7 @@
  */
 
 import type { Context } from "@deepseek-ai/cordis"
+import { actorOfInvocation } from "@matter/identity"
 import type { ActorContext, MatterDb } from "@matter/storage"
 import { IssueRemoteService } from "./remote.ts"
 import { IssueService } from "./service.ts"
@@ -28,6 +29,6 @@ export interface Config {
  */
 export function apply(ctx: Context, config: Config = {}): void {
   const db = ctx.get("matterDb") as MatterDb
-  const actor: ActorContext = { kind: "owner", actorId: "owner", workspaceId: config.workspaceId ?? "default" }
-  void new IssueRemoteService(ctx, new IssueService(db), () => actor)
+  const owner: ActorContext = { kind: "owner", actorId: "owner", workspaceId: config.workspaceId ?? "default" }
+  void new IssueRemoteService(ctx, new IssueService(db), (invocation) => actorOfInvocation(invocation, owner))
 }

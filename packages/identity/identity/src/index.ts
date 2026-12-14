@@ -24,11 +24,78 @@
 
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
 import type { MembershipCache } from "@matter/authorize"
-import { StorageError, type MatterDb, type UserRecord } from "@matter/storage"
+import type { Principal as DshPrincipal } from "@deepseek-ai/dsh-typert-protocol"
+import { HarnessError } from "@deepseek-ai/dsh-error"
+import { StorageError, type ActorContext, type MatterDb, type UserRecord } from "@matter/storage"
 import type { MemberKind, MemberRole } from "@matter/vocab"
 
 /** Clock override, mainly for tests. */
 export type Clock = () => number
+
+/**
+ * The Matter member identity a Remote call speaks for.
+ *
+ * Declared through `PrincipalMap` so the DSH gateway can carry it on
+ * `invocation.peer.principal` without any wire field setting it: the Host code
+ * that creates the Peer fixes it.
+ */
+export interface MatterMemberPrincipal {
+  readonly kind: "matter-member"
+  /** Account id (`USR-<n>`). */
+  readonly memberId: string
+  /** Workspace the role is held in. */
+  readonly workspaceId: string
+  /** Workspace role; the authorization input. */
+  readonly role: MemberRole
+}
+
+declare module "@deepseek-ai/dsh-typert-protocol" {
+  interface PrincipalMap {
+    /** A signed-in Matter member acting in one workspace. */
+    "matter-member": MatterMemberPrincipal
+  }
+}
+
+/** Failure codes raised while mapping a principal. */
+export type PrincipalErrorCode =
+  /** The caller carries a principal kind Matter does not know. */
+  | "identity/unknown-principal"
+
+/** Principal-mapping failure carrying a stable code. */
+export class PrincipalError extends HarnessError {
+  /**
+   * @param code - stable failure code.
+   * @param message - human-readable detail; never parsed.
+   */
+  constructor(code: PrincipalErrorCode, message: string) {
+    super(message, code)
+  }
+}
+
+/**
+ * Map one Remote invocation to the ActorContext the domain expects.
+ *
+ * - No invocation (in-process call, tests, direct plugin use) and the `owner`
+ *   principal both answer the deployment owner, exactly as before principals existed.
+ * - A `matter-member` principal answers a `member` actor with its own workspace.
+ * - Any other principal kind fails loudly: silently degrading to owner would hand
+ *   a stranger the deployment.
+ * @param invocation - `ctx.invocation`, `undefined` outside a Remote call.
+ * @param fallback - owner actor used when no non-owner principal is present.
+ * @returns the actor context.
+ */
+export function actorOfInvocation(
+  invocation: { readonly peer: { readonly principal: DshPrincipal } } | undefined,
+  fallback: ActorContext,
+): ActorContext {
+  const principal = invocation?.peer.principal
+  if (principal === undefined || principal.kind === "owner") return fallback
+  if (principal.kind === "matter-member") {
+    const member = principal as MatterMemberPrincipal
+    return { kind: "member", actorId: member.memberId, workspaceId: member.workspaceId }
+  }
+  throw new PrincipalError("identity/unknown-principal", `principal kind "${String((principal as { kind?: unknown }).kind)}" is not supported by Matter`)
+}
 
 /** Options shared by every identity operation. */
 export interface IdentityOptions {

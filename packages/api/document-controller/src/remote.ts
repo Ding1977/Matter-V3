@@ -29,7 +29,7 @@ declare module "@deepseek-ai/dsh-typert-protocol" {
 }
 
 /** Resolves who is calling. P3 always answers the deployment owner. */
-export type DocumentCallerResolver = () => ActorContext
+export type DocumentCallerResolver = (invocation: Context["invocation"]) => ActorContext
 
 /** Remote namespace for documents. */
 export class DocumentRemoteService extends TypertRemoteService {
@@ -49,13 +49,13 @@ export class DocumentRemoteService extends TypertRemoteService {
   /** Render the document tree. */
   @Remote("tree")
   async tree(): Promise<readonly DocumentTreeNodeDto[]> {
-    return translate(() => this.service.tree({ actor: this.resolveCaller() }))
+    return translate(() => this.service.tree({ actor: this.resolveCaller(this.ctx.invocation) }))
   }
 
   /** List document nodes in path order. */
   @Remote("list")
   async list(): Promise<readonly DocumentDto[]> {
-    return translate(() => this.service.list({ actor: this.resolveCaller() }))
+    return translate(() => this.service.list({ actor: this.resolveCaller(this.ctx.invocation) }))
   }
 
   /**
@@ -65,7 +65,7 @@ export class DocumentRemoteService extends TypertRemoteService {
    */
   @Remote("get")
   async get(documentId: string): Promise<DocumentDto> {
-    return translate(() => this.service.get({ actor: this.resolveCaller() }, documentId))
+    return translate(() => this.service.get({ actor: this.resolveCaller(this.ctx.invocation) }, documentId))
   }
 
   /**
@@ -75,7 +75,7 @@ export class DocumentRemoteService extends TypertRemoteService {
    */
   @Remote("getForEditor")
   async getForEditor(documentId: string): Promise<DocumentEditorDto> {
-    return translate(() => this.service.getForEditor({ actor: this.resolveCaller() }, documentId))
+    return translate(() => this.service.getForEditor({ actor: this.resolveCaller(this.ctx.invocation) }, documentId))
   }
 
   /**
@@ -85,7 +85,7 @@ export class DocumentRemoteService extends TypertRemoteService {
    */
   @Remote("create")
   async create(request: CreateDocumentRequest): Promise<DocumentDto> {
-    return translate(() => this.service.create({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.create({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -95,7 +95,7 @@ export class DocumentRemoteService extends TypertRemoteService {
    */
   @Remote("update")
   async update(request: UpdateDocumentRequest): Promise<DocumentDto> {
-    return translate(() => this.service.update({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.update({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -105,7 +105,7 @@ export class DocumentRemoteService extends TypertRemoteService {
    */
   @Remote("updateContent")
   async updateContent(request: UpdateDocumentContentRequest): Promise<DocumentDto> {
-    return translate(() => this.service.updateContent({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.updateContent({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -115,7 +115,7 @@ export class DocumentRemoteService extends TypertRemoteService {
    */
   @Remote("move")
   async move(request: MoveDocumentRequest): Promise<DocumentDto> {
-    return translate(() => this.service.move({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.move({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -125,7 +125,7 @@ export class DocumentRemoteService extends TypertRemoteService {
    */
   @Remote("delete")
   async delete(request: DeleteDocumentRequest): Promise<number> {
-    return translate(() => this.service.delete({ actor: this.resolveCaller() }, request))
+    return translate(() => this.service.delete({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**
@@ -135,7 +135,7 @@ export class DocumentRemoteService extends TypertRemoteService {
    */
   @Remote("rebuildMd")
   async rebuildMd(documentId: string): Promise<boolean> {
-    return translate(() => this.service.rebuildMd({ actor: this.resolveCaller() }, documentId))
+    return translate(() => this.service.rebuildMd({ actor: this.resolveCaller(this.ctx.invocation) }, documentId))
   }
 }
 

@@ -30,7 +30,7 @@ jobs:
           node-version: '24'
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @matter/llm-controller --filter @matter/ui-llm --filter @matter/ui-appearance --filter @matter/project-controller --filter @matter/issue-controller --filter @matter/document-controller build
+      - run: pnpm --filter @matter/llm-controller --filter @matter/ui-llm --filter @matter/ui-appearance --filter @matter/storage-sqlite --filter @matter/project-controller --filter @matter/issue-controller --filter @matter/document-controller build
       - run: pnpm run typecheck:packages
       - run: pnpm run check:docs
       - run: pnpm run doc-sync

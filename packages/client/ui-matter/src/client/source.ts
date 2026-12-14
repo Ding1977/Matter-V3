@@ -9,8 +9,11 @@
  */
 
 import type { MatterClient } from "@matter/client-data/client"
-import type { IssueDetailDto, IssueDto } from "@matter/issue-controller/types"
+import type { IssueDetailDto, IssueDto, IssueEditorDto } from "@matter/issue-controller/types"
 import type {
+  MatterIssueContentInput,
+  MatterIssueCreateInput,
+  MatterIssueFieldsInput,
   MatterIssueSource,
   MatterNamedRef,
   MatterReadOptions,
@@ -51,6 +54,12 @@ export function createClientIssueSource(client: MatterClient): MatterIssueSource
       client.depend("matterIssues/get", args, `issue:${issueId}`)
       return detail
     },
+    async getForEditor(issueId, options) {
+      const args = { issueId }
+      const editor = await client.read<IssueEditorDto>("matterIssues/getForEditor", args, readOptions(options))
+      client.depend("matterIssues/getForEditor", args, `issue:${issueId}`)
+      return editor
+    },
     async projects(): Promise<readonly MatterNamedRef[]> {
       const rows = await client.read<readonly NamedRecord[]>("matterProjects/list")
       return rows.map((row) => ({ id: row.id, title: row.title }))
@@ -58,6 +67,15 @@ export function createClientIssueSource(client: MatterClient): MatterIssueSource
     async documents(): Promise<readonly MatterNamedRef[]> {
       const rows = await client.read<readonly NamedRecord[]>("matterDocuments/list")
       return rows.map((row) => ({ id: row.id, title: row.title }))
+    },
+    async create(input: MatterIssueCreateInput): Promise<IssueDto> {
+      return client.write<IssueDto>("matterIssues/create", { request: input })
+    },
+    async updateFields(input: MatterIssueFieldsInput): Promise<IssueDto> {
+      return client.write<IssueDto>("matterIssues/update", { request: input })
+    },
+    async updateContent(input: MatterIssueContentInput): Promise<IssueDto> {
+      return client.write<IssueDto>("matterIssues/updateContent", { request: input })
     },
   }
 }

@@ -8,9 +8,26 @@
  * @module @matter/ui-matter/client/contract
  */
 
-import type { IssueDetailDto, IssueDto, IssueLinkDto } from "@matter/issue-controller/types"
+import type {
+  CreateIssueRequest,
+  IssueDetailDto,
+  IssueDto,
+  IssueEditorDto,
+  IssueLinkDto,
+  UpdateIssueContentRequest,
+  UpdateIssueRequest,
+} from "@matter/issue-controller/types"
 
-export type { IssueDetailDto, IssueDto, IssueLinkDto }
+export type { IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto }
+
+/** Create input sent once under a stable client request id. */
+export type MatterIssueCreateInput = CreateIssueRequest
+
+/** Field write carrying the latest field revision the page read. */
+export type MatterIssueFieldsInput = UpdateIssueRequest
+
+/** Body write carrying the latest content revision; exactly one channel is sent. */
+export type MatterIssueContentInput = UpdateIssueContentRequest
 
 /** A readable reference shown beside a work item instead of its raw id. */
 export interface MatterNamedRef {
@@ -30,10 +47,18 @@ export interface MatterIssueSource {
   list(options?: MatterReadOptions): Promise<readonly IssueDto[]>
   /** One work item with its assignees and document links. */
   get(issueId: string, options?: MatterReadOptions): Promise<IssueDetailDto>
+  /** Canonical Markdown and content revision for the Markdown editor. */
+  getForEditor?(issueId: string, options?: MatterReadOptions): Promise<IssueEditorDto>
   /** Projects available to the filter and detail labels, when the source has them. */
   projects?(): Promise<readonly MatterNamedRef[]>
   /** Documents available to resolve linked document labels, when the source has them. */
   documents?(): Promise<readonly MatterNamedRef[]>
+  /** Create one work item; absent on the read-only sample source. */
+  create?(input: MatterIssueCreateInput): Promise<IssueDto>
+  /** Update metadata fields under `baseRev`. */
+  updateFields?(input: MatterIssueFieldsInput): Promise<IssueDto>
+  /** Update Markdown under `baseContentRev`. */
+  updateContent?(input: MatterIssueContentInput): Promise<IssueDto>
 }
 
 /** Which implementation backs a source; the sample one is shown with a hint. */

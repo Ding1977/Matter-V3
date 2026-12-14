@@ -28,6 +28,7 @@ import { apply, inject, ListTemplate, DetailTemplate } from "@matter/ui-matter/c
 - `views/MatterPage.tsx` 是页面本体：工作区（`WorkspaceView`）与详情（`IssueDetailView`）是同一页面的两个状态；打开详情时工作区保留挂载，返回列表不丢当前段、视图与滚动位置。
 - `views/WorkspaceView.tsx`：页头（标题 20 / 副标题 13 / 刷新与新建按钮）、五个分组标签（只有工单有内容，其余是空状态）、列表/看板共用的搜索、状态/优先级/类型/项目筛选与排序，加载/空/错三态。
 - `views/IssueDetailView.tsx`：字段区、描述投影、关联文档；项目和文档显示来源提供的标题，查不到时回落 id。
+- `views/IssueForms.tsx`：新建工单、属性编辑、Markdown 正文编辑三个表单；新建使用一次表单会话内稳定的 `requestId`，属性与正文分别带 `rev` / `contentRev` 保存，失败或冲突时保留草稿。
 - `templates/`：列表模板与详情模板各拥有一套几何，变体只填插槽。断点按容器宽度（`container-type: inline-size`）：页面 480 / 360px、列表折行 380px、详情单栏 900px。
 - P3.5c 的 `panel.tsx`、`cells.tsx`、`detail.tsx`、`toolbar.tsx` 与 `templates/detail/` 仍保留在包内并有单测，当前挂载的右栏页不加载它们。
 
@@ -54,6 +55,7 @@ import { apply, inject, ListTemplate, DetailTemplate } from "@matter/ui-matter/c
 - 有 `matterData` 时走共享查询缓存与生成的 Remote，无该服务时走内置样例源并显示「示例数据」提示。
 - 只有工单段有内容；项目、文档、交付物、成员是空状态。
 - 详情只有字段、描述与关联文档；评论、活动时间线、会话标签条依赖 P5/P6。
-- 新建工单按钮仍禁用，详情只读；读操作与筛选已完成。
+- 新建与属性/正文编辑已接入真实宿主；类型只在新建时可选，负责人仍只读显示已有 id。
+- 属性与正文分两次保存，不假装是一次原子写入；冲突时先重新读取最新版本，再决定是否保存草稿。
 - 筛选只覆盖列表返回的 id、标题、状态、优先级、类型、项目；没有分页、服务端搜索或全文搜索。
 - 容器自适应覆盖 390px（头部竖排、标签条滚动、看板单列、行折行、详情单栏）；尚未在真实触屏设备上验收。

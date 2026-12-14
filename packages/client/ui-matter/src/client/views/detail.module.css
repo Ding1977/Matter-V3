@@ -28,7 +28,19 @@
 }
 .retry:hover { background: var(--dsw-alias-interactive-bg-hover); }
 
-.sectionTitle { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.sectionHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+.sectionTitle { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.editButton {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 10px;
+  border: 0; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.editButton:focus-visible, .retry:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -1px;
+}
+@media (hover: hover) {
+  .editButton:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
 .heading2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; line-height: 1.45; }
 .heading3 { margin: 0 0 6px; font-size: 14px; font-weight: 500; line-height: 1.45; }
 .paragraph { margin: 0 0 10px; font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }

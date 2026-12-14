@@ -37,6 +37,7 @@ import {
 } from "../domain/index.ts"
 import { ListTemplate, type TemplateGroup, type TemplateListState, type TemplateRow } from "../templates/index.ts"
 import { EmptySectionIcon, PlusIcon, RefreshIcon } from "./icons.tsx"
+import { IssueCreateDialog, newIssueRequestId } from "./IssueForms.tsx"
 import css from "./workspace.module.css"
 
 /** Sections in display order. */
@@ -81,6 +82,10 @@ export interface WorkspaceViewProps {
   readonly t: Translate
   /** Open one work item's detail tab in the right sidebar. */
   readonly onOpenIssue: (issue: IssueDto) => void
+  /** Bumped after a write so another page state can re-read the Host. */
+  readonly revision?: number
+  /** Open the newly created work item after the write succeeds. */
+  readonly onIssueCreated?: (issue: IssueDto) => void
 }
 
 /** Load state of the work-item list. */
@@ -439,13 +444,14 @@ function EmptySection({ section, t }: { readonly section: MatterSection; readonl
  * @returns the workspace element.
  */
 export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
-  const { source, sourceKind, t, onOpenIssue } = props
+  const { source, sourceKind, t, onOpenIssue, revision = 0, onIssueCreated } = props
   const [section, setSection] = useState<MatterSection>("issues")
   const [view, setView] = useState<IssuesView>("list")
   const [load, setLoad] = useState<Load>({ status: "loading" })
   const [reload, setReload] = useState(0)
   const [filter, setFilter] = useState<IssueFilterState>(EMPTY_ISSUE_FILTERS)
   const [projectRefs, setProjectRefs] = useState<readonly MatterNamedRef[]>([])
+  const [createRequestId, setCreateRequestId] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     let alive = true
@@ -456,7 +462,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
     })
     return () => { alive = false }
-  }, [source, reload])
+  }, [source, reload, revision])
 
   useEffect(() => {
     let alive = true
@@ -498,7 +504,16 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               <RefreshIcon />
               {t("refresh")}
             </button>
-            <button type="button" className={`${css.btn} ${css.btnPrimary}`} disabled title={t("createIssueSoon")}>
+            <button
+              type="button"
+              className={`${css.btn} ${css.btnPrimary}`}
+              disabled={sourceKind === "sample" || source.create === undefined}
+              title={sourceKind === "sample" || source.create === undefined ? t("sampleReadOnly") : undefined}
+              onClick={() => {
+                if (sourceKind === "sample" || source.create === undefined) return
+                setCreateRequestId(newIssueRequestId())
+              }}
+            >
               <PlusIcon />
               {t("createIssue")}
             </button>
@@ -543,6 +558,24 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
           )
           : <EmptySection section={section} t={t} />}
       </div>
+      {createRequestId === undefined || source.create === undefined
+        ? null
+        : (
+          <IssueCreateDialog
+            source={source}
+            projects={projects}
+            t={t}
+            requestId={createRequestId}
+            onClose={() => { setCreateRequestId(undefined) }}
+            onCreated={(issue) => {
+              setCreateRequestId(undefined)
+              setSection("issues")
+              setFilter(EMPTY_ISSUE_FILTERS)
+              setReload((value) => value + 1)
+              onIssueCreated?.(issue)
+            }}
+          />
+        )}
     </div>
   )
 }

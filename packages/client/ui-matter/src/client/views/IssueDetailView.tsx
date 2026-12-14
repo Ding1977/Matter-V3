@@ -22,6 +22,7 @@ import {
 } from "../domain/index.ts"
 import { IssueDetailTemplate, type TemplateField, type TemplateSection } from "../templates/index.ts"
 import { StatusDot } from "./WorkspaceView.tsx"
+import { IssueContentEditor, IssueFieldEditor } from "./IssueForms.tsx"
 import css from "./detail.module.css"
 
 /** Props the detail tab body receives. */
@@ -32,6 +33,10 @@ export interface IssueDetailViewProps {
   readonly t: Translate
   /** Work item to show. */
   readonly issueId: string
+  /** Bumped after a write so this view re-reads the Host. */
+  readonly revision?: number
+  /** Notify the page shell that a write invalidated list and detail reads. */
+  readonly onChanged?: () => void
 }
 
 /** Load state of one detail read. */
@@ -61,11 +66,19 @@ function Block({ block }: { readonly block: MarkdownBlock }): ReactNode {
 }
 
 /** The description section built from the Markdown projection. */
-function Description({ md, t }: { readonly md?: string; readonly t: Translate }): ReactNode {
+function Description(props: {
+  readonly md?: string
+  readonly t: Translate
+  readonly action?: ReactNode
+}): ReactNode {
+  const { md, t, action } = props
   const blocks = md === undefined || md.trim() === "" ? [] : markdownBlocks(md)
   return (
     <section data-matter-detail-section="description">
-      <h2 className={css.sectionTitle}>{t("descriptionTitle")}</h2>
+      <div className={css.sectionHead}>
+        <h2 className={css.sectionTitle}>{t("descriptionTitle")}</h2>
+        {action}
+      </div>
       {blocks.length === 0
         ? <p className={css.muted}>{t("descriptionEmpty")}</p>
         : blocks.map((block, index) => <Block key={index} block={block} />)}
@@ -114,9 +127,10 @@ function DetailState(props: { readonly t: Translate }): ReactNode {
  * @returns the detail element.
  */
 export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
-  const { source, t, issueId } = props
+  const { source, t, issueId, revision = 0, onChanged } = props
   const [load, setLoad] = useState<DetailLoad>({ status: "loading" })
   const [reload, setReload] = useState(0)
+  const [editing, setEditing] = useState<"fields" | "content" | undefined>(undefined)
   const [projectRefs, setProjectRefs] = useState<readonly MatterNamedRef[]>([])
   const [documentRefs, setDocumentRefs] = useState<readonly MatterNamedRef[]>([])
 
@@ -129,7 +143,9 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
     })
     return () => { alive = false }
-  }, [source, issueId, reload])
+  }, [source, issueId, reload, revision])
+
+  useEffect(() => { setEditing(undefined) }, [issueId])
 
   useEffect(() => {
     let alive = true
@@ -166,6 +182,18 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
   }
 
   const { issue, assignees, links } = load.detail
+  const saved = (updated: IssueDetailDto["issue"]): void => {
+    setEditing(undefined)
+    setLoad((current) => current.status === "ready"
+      ? { status: "ready", detail: { ...current.detail, issue: updated } }
+      : current)
+    setReload((value) => value + 1)
+    onChanged?.()
+  }
+  const closeEditor = (): void => {
+    setEditing(undefined)
+    setReload((value) => value + 1)
+  }
   const priority = issue.priority === undefined ? t("noValue") : t(priorityLabelKey(issue.priority))
   const projectTitles = new Map(projectRefs.map((ref) => [ref.id, ref.title]))
   const documentTitles = new Map(documentRefs.map((ref) => [ref.id, ref.title]))
@@ -187,12 +215,39 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
         : projectTitles.get(issue.projectId) ?? issue.projectId,
     },
     { key: "milestone", label: t("field_milestone"), value: issue.milestone ?? t("noValue") },
+    { key: "kind", label: t("field_kind"), value: issue.kind ?? t("noValue") },
+    {
+      key: "areas",
+      label: t("field_areas"),
+      value: issue.areas.length === 0 ? t("noValue") : issue.areas.join(", "),
+    },
+    {
+      key: "labels",
+      label: t("field_labels"),
+      value: issue.labels.length === 0 ? t("noValue") : issue.labels.join(", "),
+    },
   ]
   const aside: readonly TemplateSection[] = [{
     key: "links",
     title: t("linksTitle"),
     content: <Links links={links} documentTitles={documentTitles} t={t} />,
   }]
+  const canEditFields = source.updateFields !== undefined
+  const canEditContent = source.getForEditor !== undefined && source.updateContent !== undefined
+  const editFieldsButton = canEditFields
+    ? (
+      <button type="button" className={css.editButton} onClick={() => { setEditing("fields") }}>
+        {t("editFields")}
+      </button>
+    )
+    : undefined
+  const editContentButton = canEditContent
+    ? (
+      <button type="button" className={css.editButton} onClick={() => { setEditing("content") }}>
+        {t("editContent")}
+      </button>
+    )
+    : undefined
 
   return (
     <div className={css.root} data-matter-detail={issue.id}>
@@ -201,12 +256,37 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
           title={issue.title}
           leading={<StatusDot status={issue.status} />}
           meta={issue.id}
+          actions={editFieldsButton}
           fields={fields}
-          body={<Description md={issue.md} t={t} />}
+          body={<Description md={issue.md} t={t} action={editContentButton} />}
           aside={aside}
           containerProps={{ "data-matter-detail": "issue" }}
         />
       </div>
+      {editing === "fields" && canEditFields
+        ? (
+          <IssueFieldEditor
+            source={source}
+            issue={issue}
+            projects={projectRefs}
+            t={t}
+            onClose={closeEditor}
+            onSaved={saved}
+            onLatest={(latest) => { setLoad({ status: "ready", detail: latest }) }}
+          />
+        )
+        : null}
+      {editing === "content" && canEditContent
+        ? (
+          <IssueContentEditor
+            source={source}
+            issueId={issue.id}
+            t={t}
+            onClose={closeEditor}
+            onSaved={saved}
+          />
+        )
+        : null}
     </div>
   )
 }

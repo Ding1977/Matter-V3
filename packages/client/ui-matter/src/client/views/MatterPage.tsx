@@ -35,6 +35,8 @@ export interface MatterPageProps {
 export function MatterPage(props: MatterPageProps): ReactNode {
   const { source, sourceKind, t } = props
   const [selected, setSelected] = useState<IssueDto | undefined>(undefined)
+  const [revision, setRevision] = useState(0)
+  const bumpRevision = (): void => { setRevision((value) => value + 1) }
 
   return (
     <div className={css.pageRoot} data-matter-page="matter">
@@ -46,7 +48,12 @@ export function MatterPage(props: MatterPageProps): ReactNode {
           source={source}
           sourceKind={sourceKind}
           t={t}
+          revision={revision}
           onOpenIssue={(issue) => { setSelected(issue) }}
+          onIssueCreated={(issue) => {
+            bumpRevision()
+            setSelected(issue)
+          }}
         />
       </div>
       {selected === undefined
@@ -60,7 +67,13 @@ export function MatterPage(props: MatterPageProps): ReactNode {
               </button>
             </div>
             <div className={css.detailBody}>
-              <IssueDetailView source={source} t={t} issueId={selected.id} />
+              <IssueDetailView
+                source={source}
+                t={t}
+                issueId={selected.id}
+                revision={revision}
+                onChanged={bumpRevision}
+              />
             </div>
           </div>
         )}

@@ -83,7 +83,7 @@ export function modelEnabled(model: ModelCard): boolean {
 
 /** One balance row rendered as a ring ratio plus a unit-aware label. */
 export interface BalanceView {
-  /** Remaining share for a ring, when the unit defines a total. */
+  /** Remaining share of the window, 0–100, when the row reports a total. */
   readonly percent?: number
   /** Unit-aware centre text. */
   readonly text: string
@@ -95,30 +95,39 @@ function balanceNumber(value: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
 }
 
+/** Clamp one share to the ring domain. */
+function clampPercent(value: number): number {
+  return Math.max(0, Math.min(100, value))
+}
+
 /**
- * Render one balance row without assuming every unit is a percentage.
+ * Remaining share of one window. A percent row already reports the share; any
+ * other unit needs a positive total to divide by.
+ * @param balance - provider balance row.
+ * @returns the share in 0–100, or `undefined` when the row has no total.
+ */
+function remainingPercent(balance: ProviderCard["balances"][number]): number | undefined {
+  const remaining = balance.quotaRemaining
+  if (remaining === undefined) return undefined
+  if (balance.unit === "percent") return clampPercent(remaining)
+  const total = balance.quotaTotal
+  if (total === undefined || total <= 0) return undefined
+  return clampPercent((remaining / total) * 100)
+}
+
+/**
+ * Render one balance row as the share of its window that is left. A row
+ * without a total — an account balance, or credits reported without a cap —
+ * has no share, so it keeps its absolute amount.
  * @param balance - provider balance row.
  * @returns ring percentage when a ratio exists, and the centre label.
  */
 export function balanceView(balance: ProviderCard["balances"][number]): BalanceView {
   const remaining = balance.quotaRemaining
-  const total = balance.quotaTotal
   if (remaining === undefined) return { text: "—" }
-  if (balance.unit === "percent") {
-    const percent = Math.max(0, Math.min(100, remaining))
-    return { percent, text: `${String(Math.round(percent))}%` }
-  }
-  if (balance.unit === "credit") {
-    const percent = total !== undefined && total > 0
-      ? Math.max(0, Math.min(100, (remaining / total) * 100))
-      : undefined
-    return {
-      ...(percent === undefined ? {} : { percent }),
-      text: total === undefined
-        ? `${balanceNumber(remaining)} credits`
-        : `${balanceNumber(remaining)} / ${balanceNumber(total)}`,
-    }
-  }
+  const percent = remainingPercent(balance)
+  if (percent !== undefined) return { percent, text: `${String(Math.round(percent))}%` }
+  if (balance.unit === "credit") return { text: `${balanceNumber(remaining)} credits` }
   if (balance.unit === "money") {
     return {
       text: `${balanceNumber(remaining)}${balance.currency === undefined ? "" : ` ${balance.currency}`}`,

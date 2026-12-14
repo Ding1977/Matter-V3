@@ -10,6 +10,7 @@ import type {
   BalanceDeps,
   BalanceErrorKind,
   BalanceFetchResult,
+  BalanceWindow,
 } from "./types.ts"
 
 const FAST_INTERVAL_MS = 10 * 60_000
@@ -26,6 +27,30 @@ function statusKind(status: number): BalanceErrorKind {
 function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message
   return String(error)
+}
+
+/**
+ * Fold an adapter's follow-up read into its parsed windows. The follow-up only
+ * refines, so a failed read or an unusable payload keeps the parsed windows.
+ */
+async function refineWindows(
+  adapter: BalanceAdapter,
+  deps: BalanceDeps,
+  apiKey: string | undefined,
+  windows: readonly BalanceWindow[],
+): Promise<readonly BalanceWindow[]> {
+  const refine = adapter.refine
+  if (refine === undefined) return windows
+  try {
+    const response = await deps.fetch(refine.url, {
+      headers: refine.headers(apiKey),
+      ...(deps.signal === undefined ? {} : { signal: deps.signal }),
+    })
+    if (!response.ok) return windows
+    return refine.merge(windows, await response.json())
+  } catch {
+    return windows
+  }
 }
 
 /** Fetch one adapter's balance. */
@@ -62,11 +87,17 @@ export async function fetchBalance(adapter: BalanceAdapter, deps: BalanceDeps): 
   } catch (error) {
     return { ok: false, provider: adapter.provider, errorKind: "upstream-changed", message: messageOf(error) }
   }
+  let windows: readonly BalanceWindow[]
   try {
-    const windows = adapter.parse(payload)
-    return { ok: true, provider: adapter.provider, windows, fetchedAt: deps.now().toISOString() }
+    windows = adapter.parse(payload)
   } catch (error) {
     return { ok: false, provider: adapter.provider, errorKind: "upstream-changed", message: messageOf(error) }
+  }
+  return {
+    ok: true,
+    provider: adapter.provider,
+    windows: await refineWindows(adapter, deps, apiKey, windows),
+    fetchedAt: deps.now().toISOString(),
   }
 }
 

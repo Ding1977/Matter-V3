@@ -8,6 +8,8 @@ Composes the Qoder, Trae, and WorkBuddy upstreams into one `ctx.llmAgent` servic
 
 `apply(ctx, { qoder, trae, workbuddy, mode })` enables every vendor by default. Pass `false` to skip one, or a vendor-specific options object to set credentials, catalog paths, or compatibility switches. `mode: "shadow"` observes without registering adapters.
 
+Each vendor accepts `timeouts: { connectTimeoutMs, streamIdleTimeoutMs }` for its chat route. The connect deadline covers the wait for response headers; the idle bound covers the longest gap between stream reads, so a long answer that keeps producing is never cut short. Defaults are 60 s and 300 s. The separate `timeoutMs` option bounds one-shot catalog, quota, and token-exchange requests.
+
 ## Model Experience
 
 #### What the model sees

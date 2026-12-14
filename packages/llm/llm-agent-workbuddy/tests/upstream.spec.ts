@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import type { AgentChatRequest, LlmAgentService } from "@matter/llm-agent"
+import type { AgentChatCall, LlmAgentService } from "@matter/llm-agent"
 import { FakeAgentRuntime } from "@matter/llm-agent/testing"
 import { apply } from "../src/plugin.ts"
 import { WorkBuddyUpstream } from "../src/upstream.ts"
@@ -23,8 +23,14 @@ function cacheFile(): string {
   return path
 }
 
-function request(): AgentChatRequest {
-  return { model: "deepseek-v4.1-flash", messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] }
+function request(): AgentChatCall {
+  return {
+    request: {
+      model: "deepseek-v4.1-flash",
+      messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+    },
+    images: new Map(),
+  }
 }
 
 const fetchImpl = (async () => new Response([

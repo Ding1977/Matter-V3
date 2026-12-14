@@ -100,7 +100,7 @@ describe("Trae catalog", () => {
       name: "doubao-seed",
       contextWindow: 128_000,
       maxTokens: 16_000,
-      inputModalities: ["text"],
+      inputModalities: ["text", "image"],
       toolCall: true,
     })
     expect(models[0].reasoning).toEqual({
@@ -116,5 +116,19 @@ describe("Trae catalog", () => {
   it("does not advertise reasoning when the model disables thinking", () => {
     expect(traeModels([{ ...ENTRY, reasoning_effort_config: { support_thinking: false } }])[0].reasoning)
       .toBeUndefined()
+  })
+
+  it("advertises image input only for multimodal rows", () => {
+    const models = traeModels([
+      { ...ENTRY, name: "visual", display_name: "Visual", multimodal: true },
+      { ...ENTRY, name: "plain", display_name: "Plain", multimodal: false },
+      { ...ENTRY, name: "unmarked", display_name: "Unmarked", multimodal: undefined },
+    ])
+
+    expect(models.map((model) => model.inputModalities)).toEqual([
+      ["text", "image"],
+      ["text"],
+      ["text"],
+    ])
   })
 })

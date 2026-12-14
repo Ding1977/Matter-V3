@@ -20,11 +20,12 @@ import type {
   ResolvedRetryPolicy,
   StreamChunk,
 } from "@deepseek-ai/dsh-llm"
-import type { ImageAttachmentRef, ImageRequestTarget } from "@deepseek-ai/dsh-attachment"
+import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget } from "@deepseek-ai/dsh-attachment"
 import type { AgentAccount, AgentChatRequest, AgentFailure, AgentModel, AgentUpstream } from "./contract.ts"
 import { AgentCatalogCache, findAgentModel, toLlmModelInfo, toResolvedModelInfo } from "./catalog.ts"
 import { effortForModel, resolveEffort } from "./effort.ts"
 import { AgentFailureError, classifyAgentFailure, normalizeAgentFailure } from "./failure.ts"
+import { readRequestImages } from "./images.ts"
 import { resolveAgentRetryPolicy } from "./retry.ts"
 import { AgentDeltaAssembler, failureChunk } from "./stream.ts"
 import { validateAgentUpstream } from "./validate.ts"
@@ -39,6 +40,13 @@ export interface AgentAdapterOptions {
   readonly catalog?: AgentCatalogCache
   /** Route-specific selector label; defaults to the upstream display name. */
   readonly displayName?: string
+  /**
+   * Attachment service that owns request image bytes.
+   *
+   * Absent when the deployment mounts none; an upstream that declares image
+   * support then sends placeholders instead of failing the request.
+   */
+  readonly attachments?: AttachmentStore
 }
 
 interface ResolvedAgentModel {
@@ -58,6 +66,7 @@ export class AgentAdapter extends LlmAdapter {
   private readonly displayName: string
   private readonly catalog: AgentCatalogCache
   private readonly retryPolicy: ResolvedRetryPolicy
+  private readonly attachments: AttachmentStore | undefined
 
   /**
    * @param options - upstream, route id, and optional catalog cache.
@@ -72,6 +81,7 @@ export class AgentAdapter extends LlmAdapter {
     this.displayName = options.displayName ?? options.upstream.displayName
     this.catalog = options.catalog ?? new AgentCatalogCache(options.upstream)
     this.retryPolicy = resolveAgentRetryPolicy(options.upstream)
+    this.attachments = options.attachments
   }
 
   /** Provider display metadata for one owned route. */
@@ -219,7 +229,10 @@ export class AgentAdapter extends LlmAdapter {
     const mapping = effortForModel(this.upstream, resolved.model)
     resolveEffort(mapping, options.reasoningEffort)
     const assembler = new AgentDeltaAssembler()
-    for await (const delta of this.upstream.stream(request, account, options.signal)) {
+    const images = this.upstream.capabilities.images
+      ? await readRequestImages(this.attachments, request, this.upstream.images, options.signal)
+      : new Map<string, string>()
+    for await (const delta of this.upstream.stream({ request, images }, account, options.signal)) {
       if (delta.kind === "end" && assembler.blockCount === 0) {
         throw new AgentFailureError({
           code: "EMPTY_RESPONSE",

@@ -11,7 +11,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import type { AgentEffort, AgentModel, EffortMapping } from "@matter/llm-agent"
+import { advertisedModalities, type AgentEffort, type AgentModel, type EffortMapping } from "@matter/llm-agent"
 
 /** One raw WorkBuddy catalog entry. */
 export interface WorkBuddyCatalogEntry {
@@ -23,6 +23,8 @@ export interface WorkBuddyCatalogEntry {
   readonly credits?: unknown
   /** Whether the model supports tool calls. */
   readonly supportsToolCall?: unknown
+  /** Whether the catalog claims visual input; the endpoint's claim is not trustworthy on its own. */
+  readonly supportsImages?: unknown
   /** Context budget declaration. */
   readonly contextWindow?: unknown
   /** Hard input limit. */
@@ -78,6 +80,24 @@ export function workbuddyCatalogRevision(options: WorkBuddyCatalogOptions = {}):
   }
 }
 
+/**
+ * Models whose image input this channel has actually delivered.
+ *
+ * The catalog marks nearly every entry visual, and at least one of those
+ * models rejects images on the wire, so the catalog cannot decide alone. A
+ * model outside this list keeps `["text"]`: the engine then projects images to
+ * placeholder text instead of sending bytes the endpoint would refuse.
+ */
+export const WORKBUDDY_VISION_MEASURED: ReadonlySet<string> = new Set([
+  "deepseek-v4.1-flash",
+  "deepseek-v4-pro",
+  "glm-5.4",
+  "kimi-k3.1-pro-highspeed",
+  "minimax-m4",
+  "step-5",
+  "hy4flash",
+])
+
 /** Normalize catalog entries into agent model facts. */
 export function workbuddyModels(entries: readonly WorkBuddyCatalogEntry[]): readonly AgentModel[] {
   const labels = new Map<string, number>()
@@ -100,7 +120,7 @@ export function workbuddyModels(entries: readonly WorkBuddyCatalogEntry[]): read
         ? {}
         : { maxTokens: positiveInteger(entry.maxOutputTokens) }),
       ...(creditMultiplier === undefined ? {} : { creditMultiplier }),
-      inputModalities: ["text"],
+      inputModalities: advertisedModalities(WORKBUDDY_VISION_MEASURED.has(id), true),
       toolCall: true,
       parallelToolCalls: true,
       ...(reasoningOf(entry.reasoning) === undefined ? {} : { reasoning: reasoningOf(entry.reasoning) }),

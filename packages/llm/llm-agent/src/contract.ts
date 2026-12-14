@@ -21,6 +21,21 @@ import type {
 /** One request a vendor upstream understands, minus the registered route id. */
 export type AgentChatRequest = Omit<GenerateOptions, "provider">
 
+/**
+ * One request plus the image bytes this route may send for it.
+ *
+ * The adapter reads the referenced attachments once, before the vendor call,
+ * so a vendor package only decides where the parts go on its own wire. A
+ * reference that could not be read is absent from `images`; the vendor
+ * projects it to visible placeholder text.
+ */
+export interface AgentChatCall {
+  /** Request as the caller sent it. */
+  readonly request: AgentChatRequest
+  /** Data URLs keyed by attachment id; empty when nothing was readable. */
+  readonly images: ReadonlyMap<string, string>
+}
+
 /** Final outcome a vendor upstream reports for one response. */
 export type AgentFinishReason = "stop" | "tool-calls" | "max-tokens"
 
@@ -375,12 +390,12 @@ export interface AgentUpstream {
   catalogRevision?(): string | undefined
   /**
    * Stream one vendor-neutral request.
-   * @param request - request minus the registered route id.
+   * @param call - request plus the image bytes read for this attempt.
    * @param account - account the attempt uses.
    * @param signal - cancellation that the implementation must honor.
    * @returns vendor-neutral deltas ending in exactly one `end`.
    */
-  stream(request: AgentChatRequest, account: AgentAccount, signal?: AbortSignal): AsyncIterable<AgentDelta>
+  stream(call: AgentChatCall, account: AgentAccount, signal?: AbortSignal): AsyncIterable<AgentDelta>
   /**
    * Read quota windows for one account.
    * @param account - account the read uses.

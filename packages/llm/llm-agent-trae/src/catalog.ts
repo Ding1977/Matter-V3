@@ -11,7 +11,7 @@
 
 import { existsSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
-import type { AgentEffort, AgentModel, EffortMapping } from "@matter/llm-agent"
+import { advertisedModalities, type AgentEffort, type AgentModel, type EffortMapping } from "@matter/llm-agent"
 import { traeTokenCost } from "./prices.ts"
 
 /** One raw `chat_v3` catalog entry. */
@@ -118,7 +118,9 @@ export function traeModels(entries: readonly TraeCatalogEntry[]): readonly Agent
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
       ...(cost === undefined ? {} : { cost }),
-      inputModalities: ["text"],
+      // The channel sends image parts, so the engine may release images for a
+      // model the catalog marks multimodal; everything else stays text-only.
+      inputModalities: advertisedModalities(entry.multimodal === true, true),
       toolCall: true,
       parallelToolCalls: true,
       ...(reasoning === undefined ? {} : { reasoning }),

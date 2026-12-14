@@ -10,6 +10,7 @@
  */
 
 import type { AdapterRegistrationHandle, LlmAdapter, LlmProviderInfo } from "@deepseek-ai/dsh-llm"
+import type { AttachmentStore } from "@deepseek-ai/dsh-attachment"
 import type { AgentUpstream } from "./contract.ts"
 import { AgentAdapter } from "./adapter.ts"
 import { AgentCatalogCache, AgentCatalogError, findAgentModel } from "./catalog.ts"
@@ -73,6 +74,8 @@ export interface AgentRegistryOptions {
   readonly now?: () => Date
   /** Catalog cache lifetime in milliseconds. */
   readonly catalogTtlMs?: number
+  /** Attachment service that owns request image bytes; absent when unmounted. */
+  readonly attachments?: AttachmentStore
   /** Shared diagnostic sink. */
   readonly diagnostics?: AgentDiagnosticSink
 }
@@ -182,6 +185,7 @@ export class AgentRegistry {
         upstream: inspected.upstream,
         provider: route.provider,
         ...(route.displayName === undefined ? {} : { displayName: route.displayName }),
+        ...(this.options.attachments === undefined ? {} : { attachments: this.options.attachments }),
       })
       const handle = this.options.llm.registerAdapter([route.provider], adapter)
       this.handles.set(route.provider, handle)

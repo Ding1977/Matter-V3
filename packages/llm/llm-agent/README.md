@@ -10,6 +10,10 @@ Owns the vendor-neutral contract for subscription agent upstreams: one `AgentUps
 
 `SingleAccountPool` is the default. `RotatingAccountPool` adds round-robin selection, quota-first ordering, cooldown after rate-limit/auth/quota failures, and session stickiness keyed by `request.sessionId`. `AgentAdapter` fails over to the next account only before the first emitted chunk; after partial output it returns the failure instead of duplicating content. Vendor constructors accept a `pool` option, but their credential stores still resolve one credential until per-account credentials land.
 
+`AgentChatCall` carries the request plus the image bytes the adapter read for that attempt. `readRequestImages` turns durable `ImageBlock` references into data URLs through the attachment service, `imageTargetFor` applies the route's pixel and byte budget, and `contentParts` projects blocks into multimodal parts with a visible placeholder for an image that could not be read. `advertisedModalities` is the rule that keeps a vendor honest: a route declares `["text", "image"]` only when the catalog says the model sees images *and* the channel actually builds image parts.
+
+`resolveAgentTimeouts` splits request timing into a connect deadline and a stream idle bound. `connectGuard` arms the deadline and is released once response headers arrive, because a fetch signal covers the whole exchange; `idleGuardedBody` wraps the response body and aborts only when no chunk arrives within the idle bound, so a long answer that keeps producing is never cut short. A tripped bound surfaces as a `DOMException` named `TimeoutError`, which `normalizeAgentFailure` maps to `TIMEOUT` rather than the non-retryable `UNKNOWN` fallback.
+
 ## Model Experience
 
 #### What the model sees

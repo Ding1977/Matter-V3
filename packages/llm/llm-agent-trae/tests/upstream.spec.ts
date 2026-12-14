@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, describe, expect, it } from "vitest"
-import type { AgentChatRequest } from "@matter/llm-agent"
+import type { AgentChatCall } from "@matter/llm-agent"
 import { TraeUpstream } from "../src/upstream.ts"
 
 const dirs: string[] = []
@@ -33,8 +33,11 @@ function fixture(): { home: string; db: string } {
   return { home: dir, db }
 }
 
-function request(): AgentChatRequest {
-  return { model: "doubao-seed", messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] }
+function request(): AgentChatCall {
+  return {
+    request: { model: "doubao-seed", messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] },
+    images: new Map(),
+  }
 }
 
 describe("TraeUpstream", () => {
@@ -88,5 +91,66 @@ describe("TraeUpstream", () => {
         // consume
       }
     }).rejects.toMatchObject({ failure: { code: "MISSING_CREDENTIAL" } })
+  })
+
+  it("keeps streaming past the connect bound while data keeps arriving", async () => {
+    const { home, db } = fixture()
+    // 每一帧都在建连上限之内，但总时长远超它：整请求超时会把这条流错误地切断。
+    const frames = [0, 1, 2, 3].map((index) => ({ response: `t${index}` }))
+    const fetchImpl = (async () => {
+      const body = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          for (const frame of frames) {
+            await new Promise((resolve) => setTimeout(resolve, 40))
+            controller.enqueue(new TextEncoder().encode(`event:output\ndata:${JSON.stringify(frame)}\n\n`))
+          }
+          controller.enqueue(new TextEncoder().encode("event:done\ndata:{}\n\n"))
+          controller.close()
+        },
+      })
+      return new Response(body, { status: 200 })
+    }) as typeof fetch
+    const upstream = new TraeUpstream({
+      home,
+      stateDbPath: db,
+      fetch: fetchImpl,
+      baseUrl: "https://trae.test",
+      timeouts: { connectTimeoutMs: 100, streamIdleTimeoutMs: 500 },
+    })
+
+    const deltas: unknown[] = []
+    for await (const delta of upstream.stream(request(), upstream.pool.accounts()[0])) deltas.push(delta)
+    expect(deltas).toEqual([
+      ...frames.map((frame) => ({ kind: "text", index: 0, text: frame.response })),
+      { kind: "end", reason: "stop" },
+    ])
+  })
+
+  it("reports a mid-stream silence as a retryable TIMEOUT", async () => {
+    const { home, db } = fixture()
+    const fetchImpl = (async () => {
+      const body = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(new TextEncoder().encode(`event:output\ndata:${JSON.stringify({ response: "start" })}\n\n`))
+          await new Promise((resolve) => setTimeout(resolve, 400))
+          controller.enqueue(new TextEncoder().encode("event:done\ndata:{}\n\n"))
+          controller.close()
+        },
+      })
+      return new Response(body, { status: 200 })
+    }) as typeof fetch
+    const upstream = new TraeUpstream({
+      home,
+      stateDbPath: db,
+      fetch: fetchImpl,
+      baseUrl: "https://trae.test",
+      timeouts: { connectTimeoutMs: 5_000, streamIdleTimeoutMs: 80 },
+    })
+
+    await expect(async () => {
+      for await (const _delta of upstream.stream(request(), upstream.pool.accounts()[0])) {
+        // consume
+      }
+    }).rejects.toMatchObject({ failure: { code: "TIMEOUT", providerCode: "timeout" } })
   })
 })

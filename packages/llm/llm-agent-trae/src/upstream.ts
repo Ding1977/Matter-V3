@@ -13,23 +13,32 @@ import { statSync } from "node:fs"
 import { join } from "node:path"
 import {
   AgentFailureError,
+  DEFAULT_IMAGE_MAX_BYTES,
+  DEFAULT_IMAGE_MAX_DIMENSION,
   SingleAccountPool,
+  asStreamIdleFailure,
+  connectGuard,
+  idleGuardedBody,
+  isTimeoutError,
+  resolveAgentTimeouts,
   type AgentAccount,
   type AgentAccountPool,
+  type AgentChatCall,
   type AgentChatRequest,
   type AgentDelta,
   type AgentModel,
   type AgentQuotaWindow,
   type AgentRouteDescriptor,
   type AgentUpstream,
+  type AgentTimeoutOptions,
   type FailureRule,
   type FailureTable,
   type RetryPolicyConfig,
+  type ResolvedAgentTimeouts,
 } from "@matter/llm-agent"
 import { readTraeCatalog, traeModels } from "./catalog.ts"
 import { TraeCredentialStore, type TraeCredential } from "./credential.ts"
 import { httpFailure } from "./errors.ts"
-import { signalWithTimeout } from "./http.ts"
 import { buildTraePayload, toolRoundTripViolations } from "./messages.ts"
 import { fetchTraeQuota } from "./quota.ts"
 import { translateTraeStream } from "./stream.ts"
@@ -48,8 +57,10 @@ export interface TraeOptions {
   readonly quotaBaseUrl?: string
   /** Fetch implementation. */
   readonly fetch?: typeof fetch
-  /** Request timeout in milliseconds. */
+  /** One-shot request timeout for catalog and quota reads, in milliseconds. */
   readonly timeoutMs?: number
+  /** Connect deadline and stream idle bound for chat requests. */
+  readonly timeouts?: AgentTimeoutOptions
   /** Account pool override; defaults to one account. */
   readonly pool?: AgentAccountPool
   /** Environment override. */
@@ -73,11 +84,11 @@ export class TraeUpstream implements AgentUpstream {
   readonly displayName = "Trae CN"
   /** Vendor identity table row. */
   readonly identity = { id: "trae", displayName: "Trae CN", vendor: "trae", wireVersion: "3.3.104" }
-  /** Tools are declared by the host; images are text-placeholdered in M2. */
+  /** Tools are declared by the host; image parts reach the host as `image_url` data URLs. */
   readonly capabilities = {
     tools: true,
     parallelToolCalls: true,
-    images: false,
+    images: true,
     reasoning: true,
     toolExecution: "host" as const,
   }
@@ -99,8 +110,13 @@ export class TraeUpstream implements AgentUpstream {
     maxRetries: 2,
     retryableCodes: ["RATE_LIMIT", "TRANSPORT", "TIMEOUT", "HTTP_500", "HTTP_502", "HTTP_503", "HTTP_504"],
   }
-  /** Text-only in M2. */
-  readonly images = { supportsImages: false }
+  /** Request images are re-encoded to the host's pixel and byte budget. */
+  readonly images = {
+    supportsImages: true,
+    maxWidth: DEFAULT_IMAGE_MAX_DIMENSION,
+    maxHeight: DEFAULT_IMAGE_MAX_DIMENSION,
+    maxBytes: DEFAULT_IMAGE_MAX_BYTES,
+  }
   /** Model-specific reasoning levels override this empty default. */
   readonly efforts = { efforts: [] }
   private readonly store: TraeCredentialStore
@@ -110,6 +126,7 @@ export class TraeUpstream implements AgentUpstream {
   private readonly quotaBaseUrl: string
   private readonly fetchImpl: typeof fetch
   private readonly timeoutMs: number
+  private readonly chatTimeouts: ResolvedAgentTimeouts
 
   /**
    * @param options - home, database, endpoints, fetch, and timeout overrides.
@@ -135,6 +152,7 @@ export class TraeUpstream implements AgentUpstream {
     this.quotaBaseUrl = trimSlash(options.quotaBaseUrl ?? "https://api.trae.cn")
     this.fetchImpl = options.fetch ?? fetch
     this.timeoutMs = options.timeoutMs ?? 30_000
+    this.chatTimeouts = resolveAgentTimeouts(options.timeouts)
     this.pool = options.pool ?? new SingleAccountPool({ account: { id: "trae", label: "Trae CN" } })
   }
 
@@ -154,12 +172,13 @@ export class TraeUpstream implements AgentUpstream {
 
   /** Stream one chat response, retrying only before the first delta. */
   async *stream(
-    request: AgentChatRequest,
+    call: AgentChatCall,
     _account: AgentAccount,
     signal?: AbortSignal,
   ): AsyncIterable<AgentDelta> {
+    const { request, images } = call
     const credential = this.requireCredential()
-    const payload = buildTraePayload(request.model, request)
+    const payload = buildTraePayload(request.model, request, { images })
     if (payload.messages.length === 0) {
       throw new AgentFailureError({ code: "INVALID_REQUEST", message: "Trae request has no messages" })
     }
@@ -173,24 +192,31 @@ export class TraeUpstream implements AgentUpstream {
     const url = `${this.baseUrl}/api/agent/v3/llm_utils_chat`
     const body = JSON.stringify(payload)
     for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const connect = connectGuard(signal, this.chatTimeouts.connectTimeoutMs)
       let response: Response
       try {
         response = await this.fetchImpl(url, {
           method: "POST",
           headers: traeHeaders(credential),
           body,
-          signal: signalWithTimeout(signal, this.timeoutMs),
+          signal: connect.signal,
         })
       } catch (error) {
         if (signal?.aborted === true || (error instanceof Error && error.name === "AbortError")) {
           throw new AgentFailureError({ code: "ABORTED", message: "Trae request aborted" })
         }
-        if (attempt < 2 && retryable(error, signal)) continue
-        throw new AgentFailureError({
-          code: error instanceof Error && error.name === "TimeoutError" ? "TIMEOUT" : "TRANSPORT",
-          message: error instanceof Error ? error.message : String(error),
-          providerCode: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport",
+        const timedOut = isTimeoutError(error)
+        const failure = new AgentFailureError({
+          code: timedOut ? "TIMEOUT" : "TRANSPORT",
+          message: timedOut
+            ? `Trae did not answer within ${this.chatTimeouts.connectTimeoutMs}ms`
+            : error instanceof Error ? error.message : String(error),
+          providerCode: timedOut ? "timeout" : "transport",
         })
+        if (attempt < 2 && retryable(failure, signal)) continue
+        throw failure
+      } finally {
+        connect.release()
       }
       if (!response.ok) {
         const failure = httpFailure(response.status, await response.text().catch(() => ""), "chat")
@@ -202,12 +228,18 @@ export class TraeUpstream implements AgentUpstream {
       }
       let emitted = false
       try {
-        for await (const delta of translateTraeStream(response.body, request.model)) {
+        const guarded = idleGuardedBody(response.body, this.chatTimeouts.streamIdleTimeoutMs)
+        for await (const delta of translateTraeStream(guarded, request.model)) {
           emitted = true
           yield delta
         }
         return
       } catch (error) {
+        const idle = asStreamIdleFailure(error, "Trae", this.chatTimeouts.streamIdleTimeoutMs)
+        if (idle !== undefined) {
+          if (!emitted && attempt < 2) continue
+          throw idle
+        }
         if (!emitted && attempt < 2 && retryable(error, signal)) continue
         throw error
       }

@@ -23,6 +23,7 @@ graph LR
   _matter_llm_pricing["@matter/llm-pricing"]
   _matter_llm_serving["@matter/llm-serving"]
   _matter_ui_llm["@matter/ui-llm"]
+  _matter_vocab["@matter/vocab"]
   _matter_llm_accounting_controller --> _matter_llm_pricing
   _matter_llm_accounting_controller --> _matter_llm_catalog
   _matter_llm_accounting_controller --> _matter_llm_accounting

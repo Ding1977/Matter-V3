@@ -11,10 +11,10 @@
  * set is declared here, and every fact describing it comes from the installed
  * pi-ai catalog.
  *
- * @module @dsh/llm-controller/zai
+ * @module @matter/llm-controller/zai
  */
 
-import { zaiBalance } from "@dsh/llm-balance"
+import { zaiBalance } from "@matter/llm-balance"
 import { planSource, type PlanModel, type PlanReasoningLevel } from "./plan-source.ts"
 import type { OfficialRoute, ProviderCredentialContext, ProviderDescriptor } from "./provider-types.ts"
 

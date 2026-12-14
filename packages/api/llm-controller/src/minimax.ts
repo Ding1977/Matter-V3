@@ -9,10 +9,10 @@
  * ids only. Every fact describing them comes from the installed pi-ai catalog,
  * and a model the catalog does not describe is never served.
  *
- * @module @dsh/llm-controller/minimax
+ * @module @matter/llm-controller/minimax
  */
 
-import { minimaxBalance } from "@dsh/llm-balance"
+import { minimaxBalance } from "@matter/llm-balance"
 import { planSource, type PlanModel, type PlanReasoningLevel } from "./plan-source.ts"
 import type { OfficialRoute, ProviderCredentialContext, ProviderDescriptor } from "./provider-types.ts"
 

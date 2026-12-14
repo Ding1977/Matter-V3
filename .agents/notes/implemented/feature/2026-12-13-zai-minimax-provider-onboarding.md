@@ -26,7 +26,7 @@ The CN coding surfaces are the ones the balance adapters were built for (`open.b
 
 ## Consequences
 
-- Both vendors ship inside `@dsh/llm-controller`, so onboarding the next vendor is a repository change rather than a profile install; the registry entry and the descriptor module are the whole seam, and no host code changes.
+- Both vendors ship inside `@matter/llm-controller`, so onboarding the next vendor is a repository change rather than a profile install; the registry entry and the descriptor module are the whole seam, and no host code changes.
 - A plan that retires a model drops it from the catalog after two syncs; a plan that adds one needs an entry in the provider module before it is served, because the installed catalog has to describe it first.
 - The USD reference rates are converted at quote time like every other USD book; without a fresh FX rate the quote is marked `fx-missing`.
 - Neither upstream exposes a daily usage feed, so both account pages draw their history from this machine's ledger and their rings from the upstream quota endpoints.

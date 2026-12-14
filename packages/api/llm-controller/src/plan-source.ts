@@ -12,7 +12,7 @@
  * lists it. Without capacity and reasoning facts the route cannot size a
  * request or offer the right thinking levels.
  *
- * @module @dsh/llm-controller/plan-source
+ * @module @matter/llm-controller/plan-source
  */
 
 import { createHash } from "node:crypto"
@@ -25,8 +25,8 @@ import {
   type CatalogSource,
   type CatalogSourceResult,
   type ModelModality,
-} from "@dsh/llm-catalog-kit"
-import { priceBookVersion, type PriceBook } from "@dsh/llm-pricing"
+} from "@matter/llm-catalog-kit"
+import { priceBookVersion, type PriceBook } from "@matter/llm-pricing"
 
 /** Level ids a plan model may offer. */
 export type PlanReasoningLevelId = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"

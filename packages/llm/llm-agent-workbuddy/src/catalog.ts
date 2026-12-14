@@ -45,14 +45,37 @@ export interface WorkBuddyCatalogOptions {
 
 /** Read the newest usable catalog from the WorkBuddy cache. */
 export function readWorkBuddyCatalog(options: WorkBuddyCatalogOptions = {}): readonly WorkBuddyCatalogEntry[] {
+  return usableCatalogOf(options)?.models ?? []
+}
+
+/** The file one read actually used, with its entries. */
+function usableCatalogOf(options: WorkBuddyCatalogOptions): { readonly path: string; readonly models: readonly WorkBuddyCatalogEntry[] } | undefined {
   const candidates = options.cacheFile === undefined
     ? candidatesOf(options.cacheDir ?? join(homedir(), ".workbuddy", "cache"), options.maxCandidates ?? 3)
     : [options.cacheFile]
   for (const path of candidates) {
     const models = readCatalogFile(path)
-    if (models.length > 0) return models
+    if (models.length > 0) return { path, models }
   }
-  return []
+  return undefined
+}
+
+/**
+ * Fingerprint the catalog source by the newest cache file's modification time,
+ * so a fresh snapshot is read without waiting for a TTL to expire.
+ * @param options - same cache options the catalog read uses.
+ * @returns the modification time as a string, or `undefined` when no file exists.
+ */
+export function workbuddyCatalogRevision(options: WorkBuddyCatalogOptions = {}): string | undefined {
+  // Fingerprint the file the read would use, not merely the newest one: a
+  // fallback file can change while the newest stays unreadable.
+  const used = usableCatalogOf(options)?.path
+  if (used === undefined) return undefined
+  try {
+    return String(statSync(used).mtimeMs)
+  } catch {
+    return undefined
+  }
 }
 
 /** Normalize catalog entries into agent model facts. */
@@ -68,6 +91,7 @@ export function workbuddyModels(entries: readonly WorkBuddyCatalogEntry[]): read
     if (id === undefined) continue
     const series = stringOf(entry.name) ?? id
     const name = (labels.get(series) ?? 0) > 1 ? id : series
+    const creditMultiplier = multiplierOf(entry.credits)
     models.push({
       id,
       name,
@@ -75,6 +99,7 @@ export function workbuddyModels(entries: readonly WorkBuddyCatalogEntry[]): read
       ...(positiveInteger(entry.maxOutputTokens) === undefined
         ? {}
         : { maxTokens: positiveInteger(entry.maxOutputTokens) }),
+      ...(creditMultiplier === undefined ? {} : { creditMultiplier }),
       inputModalities: ["text"],
       toolCall: true,
       parallelToolCalls: true,
@@ -165,6 +190,16 @@ function reasoningOf(raw: unknown): EffortMapping | undefined {
 function positiveInteger(value: unknown): number | undefined {
   const number = Number(value)
   return Number.isInteger(number) && number > 0 ? number : undefined
+}
+
+/** Read the credit multiplier from a `x0.21` string or a plain number. */
+function multiplierOf(value: unknown): number | undefined {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : undefined
+  if (typeof value !== "string") return undefined
+  const match = /\d+(?:\.\d+)?/.exec(value)
+  if (match === null) return undefined
+  const parsed = Number(match[0])
+  return Number.isFinite(parsed) ? parsed : undefined
 }
 
 function stringOf(value: unknown): string | undefined {

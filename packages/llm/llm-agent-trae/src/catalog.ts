@@ -12,6 +12,7 @@
 import { existsSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import type { AgentEffort, AgentModel, EffortMapping } from "@matter/llm-agent"
+import { traeTokenCost } from "./prices.ts"
 
 /** One raw `chat_v3` catalog entry. */
 export interface TraeCatalogEntry {
@@ -43,19 +44,39 @@ const TRAE_EFFORT_DEFAULT: Readonly<Record<string, string>> = {
   extra_high: "max",
 }
 
-/** Read one group from the Trae `state.vscdb` read-only. */
-export function readTraeCatalog(dbPath: string, group = "chat_v3"): readonly TraeCatalogEntry[] {
+/**
+ * Groups the App has used for the chat model list, newest first. The App
+ * renamed `chat_v3` to the solo-agent groups and kept both lists in the
+ * database; the solo-agent list is the current one, so it wins, and the legacy
+ * `chat_v3` group stays as a fallback. An unknown rename must not empty the
+ * route, so the reader walks the list and takes the first populated group.
+ */
+export const TRAE_CATALOG_GROUPS = ["solo_agent", "solo_agent_remote", "chat_v3"] as const
+
+/**
+ * Read the chat model list from the Trae `state.vscdb`, read-only.
+ * @param dbPath - App state database.
+ * @param group - explicit group name, or candidate groups in preference order.
+ * @returns system-model entries of the first populated candidate.
+ */
+export function readTraeCatalog(dbPath: string, group?: string | readonly string[]): readonly TraeCatalogEntry[] {
+  const candidates = typeof group === "string" ? [group] : group ?? TRAE_CATALOG_GROUPS
   if (!existsSync(dbPath)) return []
   let db: DatabaseSync | undefined
   try {
     db = new DatabaseSync(dbPath, { readOnly: true })
     const rows = db.prepare("SELECT key, value FROM ItemTable").all() as { key: string; value: string }[]
-    for (const row of rows) {
-      if (!row.key.endsWith("_AI.agent.model.model_list_map") && !row.key.endsWith(":AI.agent.model.model_list_map")) continue
-      const parsed = JSON.parse(row.value) as Record<string, unknown>
-      const entries = parsed[group]
-      if (!Array.isArray(entries)) continue
-      return entries.filter((entry): entry is TraeCatalogEntry => isSystemModel(entry))
+    // Group preference wins over row order: the App may keep the preferred
+    // group in either of the two rows.
+    for (const candidate of candidates) {
+      for (const row of rows) {
+        if (!row.key.endsWith("_AI.agent.model.model_list_map") && !row.key.endsWith(":AI.agent.model.model_list_map")) continue
+        const parsed = JSON.parse(row.value) as Record<string, unknown>
+        const entries = parsed[candidate]
+        if (!Array.isArray(entries)) continue
+        const models = entries.filter((entry): entry is TraeCatalogEntry => isSystemModel(entry))
+        if (models.length > 0) return models
+      }
     }
     return []
   } catch {
@@ -90,11 +111,13 @@ export function traeModels(entries: readonly TraeCatalogEntry[]): readonly Agent
     const reasoning = reasoningOf(entry.reasoning_effort_config)
     const contextWindow = contextWindowOf(entry)
     const maxTokens = positiveInteger(entry.max_tokens)
+    const cost = traeTokenCost(id)
     models.push({
       id,
       name,
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
+      ...(cost === undefined ? {} : { cost }),
       inputModalities: ["text"],
       toolCall: true,
       parallelToolCalls: true,

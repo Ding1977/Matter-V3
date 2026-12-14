@@ -32,11 +32,12 @@ import {
 import HeatMapModule from "@uiw/react-heat-map"
 import { ChevronIcon, RefreshIcon } from "./icons.ts"
 import type { AdminProviderUsage } from "@matter/llm-controller/types"
-import type { ModelsSectionData, ModelsSectionProps } from "../contract/index.ts"
+import type { ModelsSectionData, ModelsSectionProps, ModelsSectionSource } from "../contract/index.ts"
 import {
   balanceView,
   enablePatch,
   initialPageState,
+  priceText,
   usageOf,
   modelEnabled,
   priceTagsOf,
@@ -473,7 +474,7 @@ function modelTable(
           ),
           h("td", { className: "dsh-td dsh-td-price" },
             h("div", { className: "dsh-price-line" },
-              cost === undefined ? t("notConfigured") : `${cost.currency} ${String(cost.input)} / ${String(cost.output)}`,
+              priceText(cost, t("notConfigured")),
             ),
             tags.length === 0
               ? h("div", { className: "dsh-tags dsh-tags-line" }, h("span", { className: "dsh-muted" }, "—"))
@@ -511,10 +512,21 @@ function modelTable(
   )
 }
 
+/**
+ * Last snapshot each source rendered, so reopening the section paints the
+ * previous data immediately and refreshes in the background.
+ */
+const snapshots = new WeakMap<ModelsSectionSource, ModelsSectionData>()
+
+/** Cached snapshot for one source, when this session already loaded it. */
+function lastSnapshotOf(source: ModelsSectionSource): ModelsSectionData | null {
+  return snapshots.get(source) ?? null
+}
+
 /** Settings → Models section. */
 export function ModelsSection(props: ModelsSectionProps): ReactNode {
   const { source, t, initialProvider } = props
-  const [data, setData] = useState<ModelsSectionData | null>(null)
+  const [data, setData] = useState<ModelsSectionData | null>(() => lastSnapshotOf(source))
   const [page, setPage] = useState<ModelsPageState>(initialPageState(initialProvider))
   const [providerQuery, setProviderQuery] = useState("")
   const [range, setRange] = useState<UsageRange>("day")
@@ -523,6 +535,7 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
   const load = useCallback((): void => {
     void source.load()
       .then((next) => {
+        snapshots.set(source, next)
         setData(next)
         setError(undefined)
       })

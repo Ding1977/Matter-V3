@@ -180,6 +180,26 @@ export interface AgentModel {
   readonly images?: boolean
   /** Model-specific reasoning levels, overriding the upstream default. */
   readonly reasoning?: EffortMapping
+  /**
+   * Relative billing multiplier for one unit of plan credits, as the vendor
+   * publishes it (`1` is the vendor's own baseline). Absent when the vendor
+   * discloses no per-model rate; the value is never a currency amount.
+   */
+  readonly creditMultiplier?: number
+  /** Published per-million-token rates, when the vendor lists a token price. */
+  readonly cost?: AgentTokenCost
+}
+
+/** One vendor's published per-million-token rates. */
+export interface AgentTokenCost {
+  /** Input price per million tokens. */
+  readonly input: number
+  /** Output price per million tokens. */
+  readonly output: number
+  /** Cache-read price per million tokens. */
+  readonly cacheRead?: number
+  /** Currency the rates are quoted in. */
+  readonly currency: string
 }
 
 /** One credential value resolved for an upstream call. */
@@ -347,6 +367,12 @@ export interface AgentUpstream {
    * @returns vendor models in the vendor's preferred order.
    */
   listModels(account: AgentAccount, signal?: AbortSignal): Promise<readonly AgentModel[]>
+  /**
+   * Cheap fingerprint of the vendor's catalog source, such as the local file
+   * modification time. A changed value forces the next read past the TTL.
+   * @returns the revision, or `undefined` when the source cannot be fingerprinted.
+   */
+  catalogRevision?(): string | undefined
   /**
    * Stream one vendor-neutral request.
    * @param request - request minus the registered route id.

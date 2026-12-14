@@ -16,8 +16,8 @@ import {
   type ModelModality,
 } from "@matter/llm-catalog-kit"
 import { JsonLedgerRepository } from "@matter/llm-ledger"
-import { LlmAccounting, MemoryAccountingStore } from "@matter/llm-accounting"
-import { priceBookVersion, type PriceBook } from "@matter/llm-pricing"
+import { JsonAccountingStore, LlmAccounting } from "@matter/llm-accounting"
+import { priceBookVersion, quotePrice, type PriceBook } from "@matter/llm-pricing"
 import { fetchBalance, type BalanceFetchResult, type BalanceWindow } from "@matter/llm-balance"
 import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, RuntimeCatalogSource, type AgentCatalogRead, type RuntimeCatalogRead } from "@matter/llm-catalog"
 import { LlmAccountingController } from "@matter/llm-accounting-controller"
@@ -82,6 +82,16 @@ export interface LlmAgentLike {
   listUpstreams(): readonly AgentUpstreamStatusLike[]
   /** Quota windows for one route. */
   quota(provider: string, signal?: AbortSignal): Promise<readonly AgentQuotaWindowLike[]>
+  /** Per-model billing facts for one route; absent on older services. */
+  billingFacts?(provider: string, signal?: AbortSignal): Promise<{
+    readonly multipliers: Readonly<Record<string, number>>
+    readonly costs: Readonly<Record<string, {
+      readonly input: number
+      readonly output: number
+      readonly cacheRead?: number
+      readonly currency: string
+    }>>
+  }>
 }
 
 /** Wait briefly for an optional `llmAgent` service published by an async plugin. */
@@ -550,7 +560,10 @@ export function apply(ctx: Context): void {
       for (const route of runtimeRoutes) catalog.manage(route.id)
     }
     const ledger = new JsonLedgerRepository(join(home, "llm-ledger.json"))
-    const accounting = new LlmAccounting(new MemoryAccountingStore(), ledger, { now: () => new Date() })
+    // Accounts, price books, plans, the manual FX rate, and source cursors are
+    // durable facts: rebuilding them on every boot discarded a book the moment
+    // the upstream listing was unreachable.
+    const accounting = new LlmAccounting(new JsonAccountingStore(join(home, "llm-accounting.json")), ledger, { now: () => new Date() })
     accountingRef = accounting
     // Roll up and trim hourly rows once per start: the day rollups feed the
     // account page, and the snapshot file must not grow one hour at a time.
@@ -619,7 +632,11 @@ export function apply(ctx: Context): void {
     if (!lifecycle.signal.aborted) recordUsage()
     // Two successful passes reconcile models the upstream listing dropped;
     // three attempts per pass absorb a transient network failure.
-    const syncProvider = async (provider: string, deadline?: number): Promise<{ readonly ok: boolean; readonly error?: string }> => {
+    const syncProvider = async (
+      provider: string,
+      deadline?: number,
+      minIntervalMs?: number,
+    ): Promise<{ readonly ok: boolean; readonly error?: string }> => {
       let lastError: string | undefined
       for (let round = 0; round < 2; round += 1) {
         for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -627,7 +644,10 @@ export function apply(ctx: Context): void {
           if (deadline !== undefined && Date.now() >= deadline) {
             return { ok: false, error: "startup sync deadline exceeded" }
           }
-          const result = await catalog.sync(provider, { signal: requestSignal(deadline) })
+          const result = await catalog.sync(provider, {
+            signal: requestSignal(deadline),
+            ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
+          })
           if (result.ok) return { ok: true }
           lastError = result.sources.map((source) => source.error).filter((error): error is string => error !== undefined).join("; ")
             || "all sources failed"
@@ -636,7 +656,11 @@ export function apply(ctx: Context): void {
       }
       return { ok: false, ...(lastError === undefined ? {} : { error: lastError }) }
     }
-    for (const provider of providers) await syncProvider(provider.provider, startupDeadline)
+    // A restart inside the window reuses the snapshot already on disk: the
+    // upstream listings carry no validators, so this is the only way to skip
+    // the re-read. Manual sync and a cold window still observe upstream.
+    const startupIntervalMs = 10 * 60_000
+    for (const provider of providers) await syncProvider(provider.provider, startupDeadline, startupIntervalMs)
     for (const route of agentRoutes) await syncProvider(route.provider, startupDeadline)
     for (const route of runtimeRoutes) await syncProvider(route.id, startupDeadline)
     for (const provider of providers) {
@@ -668,6 +692,57 @@ export function apply(ctx: Context): void {
         accounting.upsertBook({ ...draft, version: priceBookVersion(draft) })
       }
     }
+    // Agent routes publish a per-model credit multiplier or a token price list,
+    // never both. One read per route serves both book shapes, and a route that
+    // publishes nothing keeps the book a previous run persisted.
+    const writeAgentBooks = async (provider: string, signal: AbortSignal): Promise<void> => {
+      if (agentService?.billingFacts === undefined) return
+      const facts = await agentService.billingFacts(provider, signal)
+      const at = new Date().toISOString()
+      for (const [model, multiplier] of Object.entries(facts.multipliers)) {
+        const draft: Omit<PriceBook, "version"> = {
+          provider,
+          model,
+          currency: "credit",
+          unit: "per_credit",
+          base: { input: multiplier, output: multiplier },
+          windows: [],
+          promotions: [],
+          source: "upstream",
+          sourceId: `${provider}-catalog`,
+          fetchedAt: at,
+          verifiedAt: at,
+        }
+        accounting.upsertBook({ ...draft, version: priceBookVersion(draft) })
+      }
+      for (const [model, cost] of Object.entries(facts.costs)) {
+        const draft: Omit<PriceBook, "version"> = {
+          provider,
+          model,
+          currency: cost.currency,
+          unit: "per_million_tokens",
+          base: {
+            input: cost.input,
+            output: cost.output,
+            ...(cost.cacheRead === undefined ? {} : { cacheRead: cost.cacheRead }),
+          },
+          windows: [],
+          promotions: [],
+          source: "manual",
+          sourceId: `${provider}-price-list`,
+          fetchedAt: at,
+          verifiedAt: at,
+        }
+        // A rate the price layer rejects must never reach the durable book.
+        try {
+          quotePrice({ ...draft, version: priceBookVersion(draft) }, new Date())
+        } catch {
+          continue
+        }
+        accounting.upsertBook({ ...draft, version: priceBookVersion(draft) })
+      }
+    }
+    for (const route of agentRoutes) await writeAgentBooks(route.provider, requestSignal(startupDeadline))
     const refreshBalances = async (): Promise<void> => {
       if (lifecycle.signal.aborted) return
       for (const provider of providers) {
@@ -732,7 +807,12 @@ export function apply(ctx: Context): void {
         for (const book of managed.books.values()) accounting.upsertBook(book)
       }
       write?.applyServing(provider)
-      if (agentProviders.has(provider)) await refreshAgentBalances()
+      if (agentProviders.has(provider)) {
+        // A manual sync must also restate the agent price books; otherwise a
+        // multiplier the vendor changed stays stale until the next restart.
+        await writeAgentBooks(provider, requestSignal())
+        await refreshAgentBalances()
+      }
       const route = PROVIDER_ROUTES.get(provider)
       const settings = ctx.get("settings") as SettingsLike | undefined
       if (settings === undefined || route === undefined) return

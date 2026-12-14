@@ -8,7 +8,7 @@
  * @module @matter/llm-agent/service
  */
 
-import type { AgentAccount, AgentQuotaWindow, AgentUpstream } from "./contract.ts"
+import type { AgentAccount, AgentQuotaWindow, AgentTokenCost, AgentUpstream } from "./contract.ts"
 import type { AgentDiagnostic } from "./diagnostics.ts"
 import type { AgentRegistry, AgentRouteDescriptor, AgentUpstreamStatus } from "./registry.ts"
 
@@ -20,6 +20,26 @@ export interface LlmAgentServiceOptions {
   readonly routes: readonly AgentRouteDescriptor[]
   /** Vendor upstreams keyed by `id`. */
   readonly upstreams: readonly AgentUpstream[]
+}
+
+/** Billing facts one route publishes per model. */
+export interface AgentBillingFacts {
+  /** Relative credit multipliers keyed by model id. */
+  readonly multipliers: Readonly<Record<string, number>>
+  /** Per-million-token prices keyed by model id. */
+  readonly costs: Readonly<Record<string, AgentTokenCost>>
+}
+
+/** Whether a published multiplier is usable. */
+function isRate(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value) && value >= 0
+}
+
+/** Whether a published price has three usable numbers. */
+function isCompleteCost(cost: AgentTokenCost | undefined): cost is AgentTokenCost {
+  if (cost === undefined) return false
+  const rates = [cost.input, cost.output, ...(cost.cacheRead === undefined ? [] : [cost.cacheRead])]
+  return cost.currency !== "" && rates.every((rate) => Number.isFinite(rate) && rate >= 0)
 }
 
 /** Read facade for agent upstream status and quota. */
@@ -89,6 +109,39 @@ export class LlmAgentService {
     const statuses = await this.registry.reload(routes)
     this.routes = new Map(routes.map((route) => [route.provider, route]))
     return statuses
+  }
+
+  /**
+   * Read the billing facts one route publishes per model: a relative credit
+   * multiplier, a per-million-token price, or neither. One vendor read serves
+   * both, and unusable numbers are dropped instead of reaching a price book.
+   * @param provider - registered route id.
+   * @param signal - cancellation for the vendor request.
+   * @returns multipliers and token costs keyed by model id.
+   */
+  async billingFacts(provider: string, signal?: AbortSignal): Promise<AgentBillingFacts> {
+    const upstream = this.upstreamFor(provider)
+    if (upstream === undefined) return { multipliers: {}, costs: {} }
+    const account = upstream.pool.accounts()[0]
+    if (account === undefined) return { multipliers: {}, costs: {} }
+    try {
+      const models = await upstream.listModels(account, signal)
+      const multipliers: Record<string, number> = {}
+      const costs: Record<string, AgentTokenCost> = {}
+      for (const model of models) {
+        if (isRate(model.creditMultiplier)) multipliers[model.id] = model.creditMultiplier
+        if (isCompleteCost(model.cost)) costs[model.id] = model.cost
+      }
+      return { multipliers, costs }
+    } catch (error) {
+      this.registry.report(
+        "warn",
+        "catalog-failed",
+        error instanceof Error ? error.message : String(error),
+        provider,
+      )
+      return { multipliers: {}, costs: {} }
+    }
   }
 
   /** Retained diagnostics for settings and support. */

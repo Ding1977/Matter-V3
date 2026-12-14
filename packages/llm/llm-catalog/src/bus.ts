@@ -108,8 +108,18 @@ export class LlmCatalogBus {
     return results
   }
 
-  /** Sync one provider through every applicable source. */
-  public async sync(provider: string, options?: { readonly signal?: AbortSignal }): Promise<CatalogSyncResult> {
+  /**
+   * Sync one provider through every applicable source.
+   * @param provider - provider to observe.
+   * @param options - cancellation and a freshness window; a provider synced
+   *   within `minIntervalMs` is returned unchanged without touching any source.
+   */
+  public async sync(
+    provider: string,
+    options?: { readonly signal?: AbortSignal; readonly minIntervalMs?: number },
+  ): Promise<CatalogSyncResult> {
+    const fresh = this.freshResult(provider, options?.minIntervalMs)
+    if (fresh !== undefined) return fresh
     const applicable = [...this.sourceSet].filter((source) => source.supports(provider))
     if (applicable.length === 0) {
       this.recordFailure(provider, "no catalog source applies to this provider")
@@ -207,6 +217,30 @@ export class LlmCatalogBus {
       version: merged.version,
       sources: statuses,
       ...(merged.models.length === 0 ? { warning: "catalog is empty; gone transitions were suppressed" } : {}),
+    }
+  }
+
+  /**
+   * Result for a provider observed inside the caller's freshness window. The
+   * upstream listings send no validators, so re-reading them is the only way to
+   * learn they changed; skipping keeps boot and repeated opens off the network.
+   */
+  private freshResult(provider: string, minIntervalMs: number | undefined): CatalogSyncResult | undefined {
+    if (minIntervalMs === undefined || minIntervalMs <= 0) return undefined
+    const state = this.store.getProvider(provider)
+    if (state === undefined || state.lastError !== undefined) return undefined
+    if (state.lastSyncedAt === undefined) return undefined
+    const observedAt = Date.parse(state.lastSyncedAt)
+    if (!Number.isFinite(observedAt) || this.now().getTime() - observedAt >= minIntervalMs) return undefined
+    return {
+      ok: true,
+      provider,
+      created: 0,
+      updated: 0,
+      gone: 0,
+      version: state.catalogVersion,
+      sources: [],
+      skipped: true,
     }
   }
 

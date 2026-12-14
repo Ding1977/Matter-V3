@@ -72,6 +72,36 @@ describe("catalog bus", () => {
     expect(bus.directory("deepseek").served("deepseek")).toBe("all")
   })
 
+  it("skips the sources inside the caller's freshness window", async () => {
+    const { bus } = setup([model("a")])
+    let reads = 0
+    bus.registerSource({
+      id: "pi-ai" as never,
+      supports: (provider: string) => provider === "deepseek",
+      listProviders: () => [{ provider: "deepseek", displayName: "DeepSeek" }],
+      snapshot: async (provider: string) => {
+        reads += 1
+        return {
+          ok: true as const,
+          applicable: true as const,
+          snapshot: {
+            provider,
+            source: "pi-ai" as never,
+            version: `v${String(reads)}`,
+            observedAt: "2026-12-10T00:00:00.000Z",
+            providerFacts: { provider, displayName: "DeepSeek" },
+            models: [model("a")],
+          },
+        }
+      },
+    })
+    await bus.sync("deepseek", { minIntervalMs: 60_000 })
+    const skipped = await bus.sync("deepseek", { minIntervalMs: 60_000 })
+    expect(reads).toBe(1)
+    expect(skipped.skipped).toBe(true)
+    expect(skipped.ok).toBe(true)
+  })
+
   it("separates hidden from blocked", async () => {
     const { bus, source } = setup([model("a"), model("b")])
     await bus.sync("deepseek")

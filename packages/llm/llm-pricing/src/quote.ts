@@ -205,7 +205,9 @@ export function quotePrice(book: PriceBook, at: Date, fx?: FxRate): PriceQuote {
     pricingRef: book.version,
     ...(next === undefined ? {} : { nextChangeAt: next }),
   }
-  if (book.currency === "CNY") return quote
+  // A per-credit book prices one unit of plan credits, so its rates are not
+  // money and never pass through an exchange rate.
+  if (book.currency === "CNY" || book.unit === "per_credit") return quote
 
   const resolution = resolveFx(fx, at)
   if (fx === undefined || fx.from !== book.currency || resolution.status === "missing" || resolution.rate === undefined) {

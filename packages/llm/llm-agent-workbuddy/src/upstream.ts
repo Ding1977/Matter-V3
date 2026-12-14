@@ -24,7 +24,7 @@ import {
   type FailureTable,
   type RetryPolicyConfig,
 } from "@matter/llm-agent"
-import { readWorkBuddyCatalog, workbuddyModels, type WorkBuddyCatalogOptions } from "./catalog.ts"
+import { readWorkBuddyCatalog, workbuddyCatalogRevision, workbuddyModels, type WorkBuddyCatalogOptions } from "./catalog.ts"
 import { WorkBuddyCredentialStore, type WorkBuddyCredentialOptions } from "./credential.ts"
 import { httpFailure } from "./errors.ts"
 import { signalWithTimeout } from "./http.ts"
@@ -134,6 +134,11 @@ export class WorkBuddyUpstream implements AgentUpstream {
   /** Read the App catalog. */
   async listModels(_account: AgentAccount, _signal?: AbortSignal): Promise<readonly AgentModel[]> {
     return workbuddyModels(readWorkBuddyCatalog(this.catalog))
+  }
+
+  /** Fingerprint the App catalog cache file. */
+  catalogRevision(): string | undefined {
+    return workbuddyCatalogRevision(this.catalog)
   }
 
   /** Stream one chat request, retrying only before the first delta. */

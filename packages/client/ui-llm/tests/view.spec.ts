@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ModelCard, ProviderCard } from "@matter/llm-controller"
-import { balanceView } from "../src/client/domain/index.ts"
+import { balanceView, priceText } from "../src/client/domain/index.ts"
 import { modelRowViews, providerCardView } from "../src/view.ts"
 
 const provider: ProviderCard = {
@@ -122,5 +122,13 @@ describe("settings view models", () => {
       fetchedAt: "2026-12-12T00:00:00.000Z",
       stale: false,
     })).toEqual({ text: "12.5 CNY" })
+  })
+
+  it("shows credit-billed rows as a multiplier", () => {
+    expect(priceText({ currency: "credit", input: 0.5, output: 0.5 }, "未配置")).toBe("×0.5")
+    expect(priceText({ currency: "credit", input: 1, output: 1 }, "未配置")).toBe("×1")
+    expect(priceText({ currency: "credit", input: 0.003, output: 0.003 }, "未配置")).toBe("×0.003")
+    expect(priceText(undefined, "未配置")).toBe("未配置")
+    expect(priceText({ currency: "CNY", input: 2, output: 6 }, "未配置")).toBe("CNY 2 / 6")
   })
 })

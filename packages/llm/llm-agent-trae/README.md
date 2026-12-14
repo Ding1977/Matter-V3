@@ -28,6 +28,7 @@ None. Cache traffic is reported through the upstream `token_usage` event; reques
 
 - M2 is text-only: image and file blocks become visible placeholder text instead of Trae multimodal parts.
 - Token refresh is not implemented; an expired bridge token is discarded and the user must refresh it through Trae.
-- The model catalog reads the local SQLite database read-only; if Trae changes the key or group name, the catalog is empty and the route is not registered.
+- The model catalog reads the local SQLite database read-only. The App keeps two `model_list_map` rows and publishes the current chat list in the solo-agent groups; `TRAE_CATALOG_GROUPS` prefers them and falls back to the legacy `chat_v3` group, taking the first populated one. A rename outside that list still empties the catalog and drops the route.
+- Token prices are a maintained table copied from the vendor's billing page (`src/prices.ts`), not a live feed. A model the page prices by context tier uses its lowest tier, and a model the page omits stays unpriced.
 - Trae accepts the reasoning field but its effect on reasoning volume is not verified here.
 - The request must omit `model_name`; the upstream returns `4023 model unknown` when it is present, so `config_name` is the only model selector.

@@ -36,6 +36,10 @@ export function validateAgentModel(model: AgentModel, path: string): string[] {
   if (model.reasoning !== undefined) {
     errors.push(...validateEffortMapping(model.reasoning, `${path}: reasoning`))
   }
+  if (model.creditMultiplier !== undefined
+    && (!Number.isFinite(model.creditMultiplier) || model.creditMultiplier < 0)) {
+    errors.push(`${path}: creditMultiplier must be a non-negative number`)
+  }
   return errors
 }
 

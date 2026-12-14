@@ -46,7 +46,11 @@
          name: '@matter/issue-controller/host'
        - id: matter-document-controller
          name: '@matter/document-controller/host'
+       - id: matter-ui-matter
+         name: '@matter/ui-matter'
    ```
+
+   `@matter/ui-matter` 是客户端插件：`dsh.client` 声明让 dsh 把 `lib/client.js` 加进浏览器模块表，`apply` 在客户端注册右栏 tab。
 
 4. 把四个包装进 profile；`dsh` 会提示「declares no dsh.bundle」，这是预期，层由第 3 步的 patch 插入：
 
@@ -55,6 +59,7 @@
    dsh plugin --profile web add link:<repo>/packages/api/project-controller
    dsh plugin --profile web add link:<repo>/packages/api/issue-controller
    dsh plugin --profile web add link:<repo>/packages/api/document-controller
+   dsh plugin --profile web add link:<repo>/packages/client/ui-matter
    ```
 
 5. 启动进程，从输出取一次性 token，换成 Cookie：
@@ -87,6 +92,8 @@
 - `gateway/arguments-invalid` 且消息含 `unexpected "x"` → `args` 字段名与方法参数名不一致；改成 `request` 或去掉多余包裹。
 - 进程日志出现 `protects required token` 或 `/api` 始终 `401` → Cookie 没带或已过期，重新用启动 token 换一次。
 - 插件未激活 → 检查 `cordis.patch.yml` 的 `name` 是否带 `/host`，以及四个包是否真的 `link:` 进 profile。
+- 插件列表报 `cannot get property "x" without inject` → `apply` 用到的客户端服务必须写进 `inject`（例如 `locale`）。
+- 右栏 tab 看不到 → 面板只在打开的会话右侧出现；空态首页没有右栏入口。
 
 ## 延伸
 

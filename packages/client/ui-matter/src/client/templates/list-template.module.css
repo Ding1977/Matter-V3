@@ -1,0 +1,192 @@
+/**
+ * 列表页面模板样式（唯一一套）。业务变体不复制本文件。
+ *
+ * 纪律：颜色/字号/圆角只消费官方 alias token；hover 进 `@media (hover: hover)`；
+ * 发丝线 0.5px；行高 normal 44 / compact 32；模板私有几何走 `--tpl-*`，不新造全局 token。
+ */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsh-content-font-size);
+}
+
+/* 页面头：一屏唯一标题（18px 档）+ 计数胶囊。 */
+.header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+.pageTitle {
+  margin: 0;
+  font-size: var(--dsw-font-markdown-h3-font-size);
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-markdown-small-font-size);
+}
+
+/* 工具位：业务工具条原样注入；模板只负责与列表的间距。 */
+.toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* 列表容器：单列、无卡片壳。 */
+.list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 行骨架：前导 / 标题 / 元信息 / 操作。
+   行间不画发丝线，靠留白与 hover 底色分行（表格才用单元格底边）。 */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 24px;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+.compact { min-height: 32px; padding: 4px 16px; }
+
+.row[data-selected="true"] { background: var(--dsw-alias-interactive-bg-active); }
+.row[data-disabled="true"] { color: var(--dsw-alias-label-secondary); cursor: not-allowed; }
+
+/* 行命中区：整行可点；`button` 与 `div` 两种语义共享同一布局。 */
+.hit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: inherit;
+}
+.hit:disabled { cursor: not-allowed; }
+.hit:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+/* 行前导槽间距 8px：优先级图标 ↔ 编号 ↔ 状态图标。 */
+.leading { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dsh-content-font-size);
+  font-weight: 500;
+  line-height: var(--dsw-font-markdown-base-line-height);
+}
+.trailing { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.action { display: inline-flex; align-items: center; flex: 0 0 auto; }
+/* 复选框：默认隐藏，hover / 选中 / 键盘焦点时显形（仍占位，避免行内跳动）。 */
+.checkbox {
+  flex: 0 0 auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  accent-color: var(--dsw-alias-state-business-primary);
+}
+.row[data-selected="true"] .checkbox,
+.row:focus-within .checkbox { opacity: 1; }
+@media (hover: hover) {
+  .row:hover .checkbox { opacity: 1; }
+}
+
+/* 全选栏（多选列表）。 */
+.selectBar { display: flex; align-items: center; gap: 8px; padding: 4px 12px; }
+.selectLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsh-content-font-size-secondary);
+  cursor: pointer;
+}
+.selectLabel input { accent-color: var(--dsw-alias-state-business-primary); }
+.selectedCount { color: var(--dsw-alias-label-secondary); font-size: var(--dsh-content-font-size-secondary); }
+
+/* 分组头：折叠 + 组名 + 条数。 */
+.group { display: flex; flex-direction: column; }
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: var(--dsh-content-font-size-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.groupCaret { display: inline-flex; width: 16px; justify-content: center; }
+/* 分组图标槽：16px 固定列（与行内 leading 图标同列宽）。 */
+.groupIcon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: 0 0 auto; }
+/* 分组头状态色关闭：图标降为中性灰（覆盖状态图标自带的语义色）。 */
+.groupHead[data-muted="true"] .groupIcon svg { color: var(--dsw-alias-label-secondary); }
+.groupLabel { font-weight: 600; }
+
+/* 三态：加载 / 空 / 错共用居中容器，业务给节点。 */
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: center;
+}
+
+/* hover 只在 hover 能力下生效。 */
+@media (hover: hover) {
+  .row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .row[data-selected="true"]:hover { background: var(--dsw-alias-interactive-bg-active); }
+  .row[data-disabled="true"]:hover { background: transparent; }
+  .groupHead:hover { color: var(--dsw-alias-label-primary); }
+}
+
+/* 窄屏行骨架（767px 是 DSH 官方媒体查询档）：
+   `.trailing` 是 `flex: 0 0 auto`，无限宽时会把可缩的 `.title` 压到只剩几个字。
+   折行后标题独占首行、元信息整行，两侧都保住；不隐藏、不删除任何元素。
+   基准取 0 而不是 auto：auto 让标题按全文宽度生长，长标题会把自己挤到第二行。 */
+@media (max-width: 767px) {
+  .hit { flex-wrap: wrap; }
+  .title { flex: 1 1 0; }
+  .trailing { flex: 1 0 100%; }
+}

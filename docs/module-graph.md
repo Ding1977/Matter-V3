@@ -32,6 +32,7 @@ graph LR
   _matter_storage_sqlite["@matter/storage-sqlite"]
   _matter_ui_appearance["@matter/ui-appearance"]
   _matter_ui_llm["@matter/ui-llm"]
+  _matter_ui_matter["@matter/ui-matter"]
   _matter_vocab["@matter/vocab"]
   _matter_document_controller --> _matter_blocks
   _matter_document_controller --> _matter_document

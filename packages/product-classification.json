@@ -28,6 +28,7 @@
     "@matter/issue": "internal",
     "@matter/project-controller": "internal",
     "@matter/issue-controller": "internal",
-    "@matter/document-controller": "internal"
+    "@matter/document-controller": "internal",
+    "@matter/ui-matter": "internal"
   }
 }

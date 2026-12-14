@@ -335,11 +335,12 @@ describe("IssueContentEditor", () => {
 
 describe("MatterPage write round trip", () => {
   it("opens the newly created issue and returns to the refreshed list", async () => {
-    let rows: IssueDto[] = [ISSUE]
+    let rows: IssueDto[] = []
     const created: IssueDto = { ...ISSUE, id: "ISS-2", title: "只写一次的新工单", status: "todo", rev: 1, contentRev: 1 }
     const create = vi.fn(async (input: Parameters<NonNullable<MatterIssueSource["create"]>>[0]) => {
-      rows = [...rows, { ...created, title: input.title }]
-      return { ...created, title: input.title }
+      const next = { ...created, title: input.title, projectId: input.projectId }
+      rows = [...rows, next]
+      return next
     })
     const source: MatterIssueSource = {
       list: vi.fn(async () => rows),
@@ -356,11 +357,15 @@ describe("MatterPage write round trip", () => {
     await flush()
     await click(buttonWith("新建工单"))
     expect(container.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(Array.from(control("项目")?.querySelectorAll("option") ?? []).map((option) => option.textContent))
+      .toContain("Matter V3")
+    await setControlValue(control("项目"), "PRJ-1")
     await setControlValue(control("标题"), "只写一次的新工单")
     await submit()
     await flush()
 
     expect(create).toHaveBeenCalledTimes(1)
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ projectId: "PRJ-1" })
     expect(container.querySelector('[data-matter-detail="ISS-2"]')).toBeTruthy()
     expect(container.textContent).toContain("只写一次的新工单")
     await click(buttonWith("返回列表"))

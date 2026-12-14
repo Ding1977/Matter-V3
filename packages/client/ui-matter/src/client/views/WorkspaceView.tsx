@@ -595,9 +595,12 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
       .map((issue) => issue.projectId)
       .filter((id): id is string => id !== undefined))]
     : []
-  const projects: readonly MatterNamedRef[] = projectIds
+  const projectsInUse: readonly MatterNamedRef[] = projectIds
     .map((id) => ({ id, title: projectTitles.get(id) ?? id }))
     .sort((left, right) => left.title.localeCompare(right.title))
+  // Filters only offer projects that actually occur in the list; the create
+  // form needs every project, including a project with zero work items.
+  const allProjects: readonly MatterNamedRef[] = projectRefs.length > 0 ? projectRefs : projectsInUse
 
   return (
     <div className={css.root} data-matter-view="workspace">
@@ -661,7 +664,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               filter={filter}
               onFilter={setFilter}
               onClearFilters={clearFilters}
-              projects={projects}
+              projects={projectsInUse}
               statusMove={statusMove}
               canMove={canMoveStatus}
             />
@@ -673,7 +676,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
         : (
           <IssueCreateDialog
             source={source}
-            projects={projects}
+            projects={allProjects}
             t={t}
             requestId={createRequestId}
             onClose={() => { setCreateRequestId(undefined) }}

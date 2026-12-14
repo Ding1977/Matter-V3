@@ -45,14 +45,19 @@ export interface WorkBuddyCatalogOptions {
 
 /** Read the newest usable catalog from the WorkBuddy cache. */
 export function readWorkBuddyCatalog(options: WorkBuddyCatalogOptions = {}): readonly WorkBuddyCatalogEntry[] {
+  return usableCatalogOf(options)?.models ?? []
+}
+
+/** The file one read actually used, with its entries. */
+function usableCatalogOf(options: WorkBuddyCatalogOptions): { readonly path: string; readonly models: readonly WorkBuddyCatalogEntry[] } | undefined {
   const candidates = options.cacheFile === undefined
     ? candidatesOf(options.cacheDir ?? join(homedir(), ".workbuddy", "cache"), options.maxCandidates ?? 3)
     : [options.cacheFile]
   for (const path of candidates) {
     const models = readCatalogFile(path)
-    if (models.length > 0) return models
+    if (models.length > 0) return { path, models }
   }
-  return []
+  return undefined
 }
 
 /**
@@ -62,17 +67,12 @@ export function readWorkBuddyCatalog(options: WorkBuddyCatalogOptions = {}): rea
  * @returns the modification time as a string, or `undefined` when no file exists.
  */
 export function workbuddyCatalogRevision(options: WorkBuddyCatalogOptions = {}): string | undefined {
-  if (options.cacheFile !== undefined) {
-    try {
-      return String(statSync(options.cacheFile).mtimeMs)
-    } catch {
-      return undefined
-    }
-  }
-  const newest = candidatesOf(options.cacheDir ?? join(homedir(), ".workbuddy", "cache"), options.maxCandidates ?? 3)[0]
-  if (newest === undefined) return undefined
+  // Fingerprint the file the read would use, not merely the newest one: a
+  // fallback file can change while the newest stays unreadable.
+  const used = usableCatalogOf(options)?.path
+  if (used === undefined) return undefined
   try {
-    return String(statSync(newest).mtimeMs)
+    return String(statSync(used).mtimeMs)
   } catch {
     return undefined
   }

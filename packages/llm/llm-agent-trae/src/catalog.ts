@@ -66,10 +66,12 @@ export function readTraeCatalog(dbPath: string, group?: string | readonly string
   try {
     db = new DatabaseSync(dbPath, { readOnly: true })
     const rows = db.prepare("SELECT key, value FROM ItemTable").all() as { key: string; value: string }[]
-    for (const row of rows) {
-      if (!row.key.endsWith("_AI.agent.model.model_list_map") && !row.key.endsWith(":AI.agent.model.model_list_map")) continue
-      const parsed = JSON.parse(row.value) as Record<string, unknown>
-      for (const candidate of candidates) {
+    // Group preference wins over row order: the App may keep the preferred
+    // group in either of the two rows.
+    for (const candidate of candidates) {
+      for (const row of rows) {
+        if (!row.key.endsWith("_AI.agent.model.model_list_map") && !row.key.endsWith(":AI.agent.model.model_list_map")) continue
+        const parsed = JSON.parse(row.value) as Record<string, unknown>
         const entries = parsed[candidate]
         if (!Array.isArray(entries)) continue
         const models = entries.filter((entry): entry is TraeCatalogEntry => isSystemModel(entry))

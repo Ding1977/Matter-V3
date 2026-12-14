@@ -19,7 +19,7 @@ const TRAE_TOKEN_PRICES: Readonly<Record<string, Rate>> = {
   "Doubao-Seed-Evolving": [6, 30, 1.2],
   "Doubao-Seed-2.1-Pro": [6, 30, 1.2],
   "Doubao-Seed-2.1-Turbo": [3, 15, 0.6],
-  "Doubao-Seed-Code": [1.2, 8, 0.64],
+  "Doubao-Seed-Code": [1.2, 8],
   "step-5-preview": [7, 20, 0.35],
   "glm-5.4": [8, 28, 2],
   "glm-5.3-flashx": [2, 7, 0.57],

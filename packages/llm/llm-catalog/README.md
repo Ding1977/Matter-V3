@@ -18,6 +18,8 @@ None by itself. A model row can carry context/output capacities and reference co
 
 None. The catalog never touches request messages or cache markers.
 
+`sync(provider, { minIntervalMs })` returns a `skipped` result without touching any source when the provider was observed inside the window; a failed last sync is never skipped. Manual sync omits the window.
+
 ## Known Limitations and Deferred Work
 
 - `MemoryCatalogStore` is the reference; `JsonCatalogStore` rewrites the whole snapshot on each mutation, so it is durable but not a high-write store.

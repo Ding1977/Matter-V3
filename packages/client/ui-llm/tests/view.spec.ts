@@ -127,6 +127,7 @@ describe("settings view models", () => {
   it("shows credit-billed rows as a multiplier", () => {
     expect(priceText({ currency: "credit", input: 0.5, output: 0.5 }, "未配置")).toBe("×0.5")
     expect(priceText({ currency: "credit", input: 1, output: 1 }, "未配置")).toBe("×1")
+    expect(priceText({ currency: "credit", input: 0.003, output: 0.003 }, "未配置")).toBe("×0.003")
     expect(priceText(undefined, "未配置")).toBe("未配置")
     expect(priceText({ currency: "CNY", input: 2, output: 6 }, "未配置")).toBe("CNY 2 / 6")
   })

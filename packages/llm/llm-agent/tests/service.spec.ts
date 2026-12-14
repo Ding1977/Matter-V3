@@ -69,6 +69,24 @@ describe("LlmAgentService", () => {
     expect(service.diagnostics().map((entry) => entry.code)).toContain("quota-failed")
   })
 
+  it("reads billing facts once and drops unusable numbers", async () => {
+    const upstream = createFakeAgentUpstream({
+      models: [
+        { id: "m1", name: "M1", toolCall: true, creditMultiplier: 0.5 },
+        { id: "m2", name: "M2", toolCall: true, cost: { input: 2, output: 8, currency: "CNY" } },
+        { id: "m3", name: "M3", toolCall: true, creditMultiplier: Number.NaN },
+        { id: "m4", name: "M4", toolCall: true, cost: { input: -1, output: 8, currency: "CNY" } },
+      ],
+    })
+    const { service } = await fixture(upstream)
+    const before = upstream.catalogCalls
+    const facts = await service.billingFacts("fake-agent")
+
+    expect(upstream.catalogCalls - before).toBe(1)
+    expect(facts.multipliers).toEqual({ m1: 0.5 })
+    expect(facts.costs).toEqual({ m2: { input: 2, output: 8, currency: "CNY" } })
+  })
+
   it("returns no data for an unknown route", async () => {
     const { service } = await fixture()
 

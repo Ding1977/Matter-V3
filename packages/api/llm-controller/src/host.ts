@@ -17,7 +17,7 @@ import {
 } from "@matter/llm-catalog-kit"
 import { JsonLedgerRepository } from "@matter/llm-ledger"
 import { JsonAccountingStore, LlmAccounting } from "@matter/llm-accounting"
-import { priceBookVersion, type PriceBook } from "@matter/llm-pricing"
+import { priceBookVersion, quotePrice, type PriceBook } from "@matter/llm-pricing"
 import { fetchBalance, type BalanceFetchResult, type BalanceWindow } from "@matter/llm-balance"
 import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, RuntimeCatalogSource, type AgentCatalogRead, type RuntimeCatalogRead } from "@matter/llm-catalog"
 import { LlmAccountingController } from "@matter/llm-accounting-controller"
@@ -82,15 +82,16 @@ export interface LlmAgentLike {
   listUpstreams(): readonly AgentUpstreamStatusLike[]
   /** Quota windows for one route. */
   quota(provider: string, signal?: AbortSignal): Promise<readonly AgentQuotaWindowLike[]>
-  /** Per-model credit multipliers for one route; absent on older services. */
-  creditMultipliers?(provider: string, signal?: AbortSignal): Promise<Readonly<Record<string, number>>>
-  /** Published per-million-token prices for one route; absent on older services. */
-  modelCosts?(provider: string, signal?: AbortSignal): Promise<Readonly<Record<string, {
-    readonly input: number
-    readonly output: number
-    readonly cacheRead?: number
-    readonly currency: string
-  }>>>
+  /** Per-model billing facts for one route; absent on older services. */
+  billingFacts?(provider: string, signal?: AbortSignal): Promise<{
+    readonly multipliers: Readonly<Record<string, number>>
+    readonly costs: Readonly<Record<string, {
+      readonly input: number
+      readonly output: number
+      readonly cacheRead?: number
+      readonly currency: string
+    }>>
+  }>
 }
 
 /** Wait briefly for an optional `llmAgent` service published by an async plugin. */
@@ -660,8 +661,8 @@ export function apply(ctx: Context): void {
     // the re-read. Manual sync and a cold window still observe upstream.
     const startupIntervalMs = 10 * 60_000
     for (const provider of providers) await syncProvider(provider.provider, startupDeadline, startupIntervalMs)
-    for (const route of agentRoutes) await syncProvider(route.provider, startupDeadline, startupIntervalMs)
-    for (const route of runtimeRoutes) await syncProvider(route.id, startupDeadline, startupIntervalMs)
+    for (const route of agentRoutes) await syncProvider(route.provider, startupDeadline)
+    for (const route of runtimeRoutes) await syncProvider(route.id, startupDeadline)
     for (const provider of providers) {
       for (const book of provider.books.values()) accounting.upsertBook(book)
       // A listing that carries reference rates but no price source still needs
@@ -691,18 +692,16 @@ export function apply(ctx: Context): void {
         accounting.upsertBook({ ...draft, version: priceBookVersion(draft) })
       }
     }
-    // Agent routes bill in plan credits, not currency. The per-model multiplier
-    // is the only price the vendor publishes, so it becomes a per-credit book
-    // the model table can show beside the model.
-    for (const route of agentRoutes) {
-      if (agentService === undefined) break
-      const multipliers = agentService.creditMultipliers === undefined
-        ? {}
-        : await agentService.creditMultipliers(route.provider, requestSignal())
-      for (const [model, multiplier] of Object.entries(multipliers)) {
-        const at = new Date().toISOString()
+    // Agent routes publish a per-model credit multiplier or a token price list,
+    // never both. One read per route serves both book shapes, and a route that
+    // publishes nothing keeps the book a previous run persisted.
+    const writeAgentBooks = async (provider: string, signal: AbortSignal): Promise<void> => {
+      if (agentService?.billingFacts === undefined) return
+      const facts = await agentService.billingFacts(provider, signal)
+      const at = new Date().toISOString()
+      for (const [model, multiplier] of Object.entries(facts.multipliers)) {
         const draft: Omit<PriceBook, "version"> = {
-          provider: route.provider,
+          provider,
           model,
           currency: "credit",
           unit: "per_credit",
@@ -710,21 +709,15 @@ export function apply(ctx: Context): void {
           windows: [],
           promotions: [],
           source: "upstream",
-          sourceId: `${route.provider}-catalog`,
+          sourceId: `${provider}-catalog`,
           fetchedAt: at,
           verifiedAt: at,
         }
         accounting.upsertBook({ ...draft, version: priceBookVersion(draft) })
       }
-      // A vendor that lists token prices instead of a multiplier gets a normal
-      // per-million-token book in its own currency.
-      const costs = agentService.modelCosts === undefined
-        ? {}
-        : await agentService.modelCosts(route.provider, requestSignal())
-      for (const [model, cost] of Object.entries(costs)) {
-        const at = new Date().toISOString()
+      for (const [model, cost] of Object.entries(facts.costs)) {
         const draft: Omit<PriceBook, "version"> = {
-          provider: route.provider,
+          provider,
           model,
           currency: cost.currency,
           unit: "per_million_tokens",
@@ -735,14 +728,21 @@ export function apply(ctx: Context): void {
           },
           windows: [],
           promotions: [],
-          source: "upstream",
-          sourceId: `${route.provider}-price-list`,
+          source: "manual",
+          sourceId: `${provider}-price-list`,
           fetchedAt: at,
           verifiedAt: at,
+        }
+        // A rate the price layer rejects must never reach the durable book.
+        try {
+          quotePrice({ ...draft, version: priceBookVersion(draft) }, new Date())
+        } catch {
+          continue
         }
         accounting.upsertBook({ ...draft, version: priceBookVersion(draft) })
       }
     }
+    for (const route of agentRoutes) await writeAgentBooks(route.provider, requestSignal(startupDeadline))
     const refreshBalances = async (): Promise<void> => {
       if (lifecycle.signal.aborted) return
       for (const provider of providers) {
@@ -807,7 +807,12 @@ export function apply(ctx: Context): void {
         for (const book of managed.books.values()) accounting.upsertBook(book)
       }
       write?.applyServing(provider)
-      if (agentProviders.has(provider)) await refreshAgentBalances()
+      if (agentProviders.has(provider)) {
+        // A manual sync must also restate the agent price books; otherwise a
+        // multiplier the vendor changed stays stale until the next restart.
+        await writeAgentBooks(provider, requestSignal())
+        await refreshAgentBalances()
+      }
       const route = PROVIDER_ROUTES.get(provider)
       const settings = ctx.get("settings") as SettingsLike | undefined
       if (settings === undefined || route === undefined) return

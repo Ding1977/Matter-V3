@@ -2,7 +2,7 @@
 
 ## Summary
 
-Pure price-book contracts and one deterministic quote resolver for DSH's LLM accounting. A book holds reference rates, peak/off-peak windows, and time-bounded promotions; `quotePrice` applies at most one window and one promotion, converts upstream currency to CNY through a manual FX rate, and reports the next change. It has no storage, network, or plugin entry.
+Pure price-book contracts and one deterministic quote resolver for DSH's LLM accounting. A book holds reference rates, peak/off-peak windows, and time-bounded promotions; `quotePrice` applies at most one window and one promotion, converts upstream currency to CNY through a manual FX rate (a `per_credit` book prices plan credits, so it never converts), and reports the next change. It has no storage, network, or plugin entry.
 
 ## Model Experience
 

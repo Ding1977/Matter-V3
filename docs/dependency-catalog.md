@@ -22,6 +22,7 @@
 | `@matter/llm-price-upstream` | `@matter/llm-pricing` (`workspace:*`) |
 | `@matter/llm-pricing` | - |
 | `@matter/llm-serving` | - |
+| `@matter/project` | `@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/storage` | `@deepseek-ai/dsh-error` (`0.3.0-rc.1`) |
 | `@matter/storage-sqlite` | `@matter/storage` (`workspace:*`) |
 | `@matter/ui-appearance` | `@deepseek-ai/schemastery` (`~3.20.0`)<br>`react` (`^19.3.1`) |

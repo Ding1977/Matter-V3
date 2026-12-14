@@ -200,11 +200,114 @@ export interface MatterTransaction {
   readonly outbox: OutboxStore
   /** Full-text index over titles and bodies. */
   readonly search: SearchStore
+  /** Projects. */
+  readonly projects: ProjectStore
+}
+
+/** One project row. */
+export interface ProjectRecord {
+  /** Project id, `PRJ-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Short human key, unique per workspace among live projects. */
+  readonly key: string
+  /** Display title. */
+  readonly title: string
+  /** Lifecycle status. */
+  readonly status: string
+  /** Priority, when set. */
+  readonly priority?: string
+  /** Member id of the project lead, when assigned. */
+  readonly leadId?: string
+  /** DSH workspace directory this project groups, when linked. */
+  readonly dshWorkspaceId?: string
+  /** Optimistic-lock revision, starting at 1. */
+  readonly rev: number
+  /** Fields without a column. */
+  readonly props?: unknown
+  /** Soft-delete instant, when trashed. */
+  readonly deletedAt?: number
+  /** Creation instant in epoch milliseconds. */
+  readonly createdAt: number
+  /** Last write instant in epoch milliseconds. */
+  readonly updatedAt: number
+}
+
+/** Fields accepted when creating a project. */
+export interface ProjectInsert {
+  /** Project id allocated by the caller from the sequence store. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Short human key. */
+  readonly key: string
+  /** Display title. */
+  readonly title: string
+  /** Lifecycle status. */
+  readonly status: string
+  /** Priority, when set. */
+  readonly priority?: string
+  /** Project lead member id, when assigned. */
+  readonly leadId?: string
+  /** Linked DSH workspace directory, when any. */
+  readonly dshWorkspaceId?: string
+  /** Fields without a column. */
+  readonly props?: unknown
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** Mutable fields on a project. */
+export interface ProjectPatch {
+  /** New title. */
+  readonly title?: string
+  /** New status. */
+  readonly status?: string
+  /** New priority; `null` clears it. */
+  readonly priority?: string | null
+  /** New lead; `null` clears it. */
+  readonly leadId?: string | null
+  /** New linked DSH workspace; `null` clears it. */
+  readonly dshWorkspaceId?: string | null
+  /** Replacement extension fields. */
+  readonly props?: unknown
+}
+
+/** Project persistence. */
+export interface ProjectStore {
+  /**
+   * Insert one project row.
+   * @param record - row fields.
+   */
+  insert(record: ProjectInsert): void
+  /**
+   * Read one project, soft-deleted included.
+   * @param id - project id.
+   * @returns the row, or `undefined`.
+   */
+  get(id: string): ProjectRecord | undefined
+  /**
+   * List a workspace's projects in creation order.
+   * @param workspaceId - owning workspace.
+   * @param options - include soft-deleted rows.
+   * @returns rows.
+   */
+  list(workspaceId: string, options?: { readonly includeDeleted?: boolean }): readonly ProjectRecord[]
+  /**
+   * Apply a patch under a revision check.
+   * @param id - project id.
+   * @param baseRev - revision the caller read.
+   * @param patch - fields to change; omitted fields keep their value.
+   * @param updatedAt - write instant.
+   * @returns the updated row.
+   * @throws StorageError `storage/conflict` or `storage/not-found`.
+   */
+  update(id: string, baseRev: number, patch: ProjectPatch, updatedAt: number): ProjectRecord
 }
 
 /** Result of one online backup. */
-export interface BackupResult {
-  /** Absolute path of the written copy. */
+export interface BackupResult {  /** Absolute path of the written copy. */
   readonly path: string
   /** File size in bytes. */
   readonly bytes: number

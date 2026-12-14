@@ -1,0 +1,28 @@
+{
+  "name": "@matter/project",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Project domain: readable ids, key derivation, status transitions, revision checks, and idempotent creation over the storage ports.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@matter/storage-sqlite": "workspace:*"
+  }
+}

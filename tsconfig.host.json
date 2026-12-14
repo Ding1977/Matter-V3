@@ -4,6 +4,9 @@
     "noEmit": true,
     "composite": true,
     "paths": {
+      "@matter/project": [
+        "./packages/pm/project/src/index.ts"
+      ],
       "@matter/blocks": [
         "./packages/storage/blocks/src/index.ts"
       ],
@@ -50,6 +53,9 @@
   },
   "include": [],
   "references": [
+    {
+      "path": "./packages/pm/project"
+    },
     {
       "path": "./packages/storage/blocks"
     },

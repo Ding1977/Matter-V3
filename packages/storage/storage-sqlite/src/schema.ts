@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 1
+export const MATTER_SCHEMA_VERSION = 2
 
 /** One ordered layout change. */
 export interface Migration {
@@ -90,5 +90,30 @@ CREATE VIRTUAL TABLE IF NOT EXISTS matter_fts USING fts5(
 );
 `
 
+/** Layout version 2: projects. */
+const V2 = `
+CREATE TABLE IF NOT EXISTS project (
+  id               TEXT PRIMARY KEY,
+  workspace_id     TEXT NOT NULL,
+  key              TEXT NOT NULL,
+  title            TEXT NOT NULL,
+  status           TEXT NOT NULL,
+  priority         TEXT,
+  lead_id          TEXT,
+  dsh_workspace_id TEXT,
+  rev              INTEGER NOT NULL,
+  props_json       TEXT,
+  deleted_at       INTEGER,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS project_key_idx
+  ON project (workspace_id, key) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS project_status_idx ON project (workspace_id, status);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
-export const MIGRATIONS: readonly Migration[] = [{ version: 1, sql: V1 }]
+export const MIGRATIONS: readonly Migration[] = [
+  { version: 1, sql: V1 },
+  { version: 2, sql: V2 },
+]

@@ -31,7 +31,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 ## 生成的 Cordis API
 
-三个控制器用 `@Remote` 声明契约，由 `@deepseek-ai/dsh-typert-generator` 产出 `lib/typert.host.*` 与 `lib/typert.remote-client.*`，命名空间分别是 `matterProjects`、`matterIssues`、`matterDocuments`。生成区不手改。
+三个控制器用 `@Remote` 声明契约，由 `@deepseek-ai/dsh-typert-generator` 产出 `lib/typert.host.*` 与 `lib/typert.remote-client.*`，命名空间分别是 `matterProjects`、`matterIssues`、`matterDocuments`。生成区不手改。`pnpm run smoke:matter-host` 在一个真实 Cordis `Context` 上挂载数据库与三个 Remote 服务，逐个命名空间调用一次并打印结果，用于确认装配与 Remote 边界；域逻辑由各包测试覆盖。
 
 ## 已知限制
 

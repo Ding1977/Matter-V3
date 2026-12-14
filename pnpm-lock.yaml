@@ -124,9 +124,15 @@ importers:
       '@matter/document':
         specifier: workspace:*
         version: link:../../kb/document
+      '@matter/document-controller':
+        specifier: workspace:*
+        version: link:../document-controller
       '@matter/project':
         specifier: workspace:*
         version: link:../../pm/project
+      '@matter/project-controller':
+        specifier: workspace:*
+        version: link:../project-controller
       '@matter/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage/storage-sqlite

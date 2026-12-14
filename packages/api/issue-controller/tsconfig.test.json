@@ -4,8 +4,11 @@
     "composite": false,
     "noEmit": true,
     "declaration": false,
-    "rootDir": ".",
-    "rewriteRelativeImportExtensions": false
+    "rewriteRelativeImportExtensions": false,
+    "rootDir": "../../.."
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "tests/**/*.ts"
+  ]
 }

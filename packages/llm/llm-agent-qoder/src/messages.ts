@@ -10,7 +10,7 @@
  */
 
 import { randomUUID } from "node:crypto"
-import type { AgentChatRequest } from "@matter/llm-agent"
+import { contentParts, partsCarryImage, type AgentChatRequest, type AgentImageData } from "@matter/llm-agent"
 
 /** One Qoder text content part. */
 export interface QoderTextPart {
@@ -78,6 +78,8 @@ export interface QoderTool {
 export interface QoderPayloadOptions {
   /** Epoch-millisecond clock used by the session card. */
   readonly now?: () => number
+  /** Data URLs by attachment id; absent when the request carries no images. */
+  readonly images?: AgentImageData
 }
 
 /** Build the Qoder request body for one model and request. */
@@ -86,7 +88,7 @@ export function buildQoderPayload(
   request: AgentChatRequest,
   options: QoderPayloadOptions = {},
 ): QoderPayload {
-  const translated = translateMessages(request.messages)
+  const translated = translateMessages(request.messages, options.images)
   const system = [request.system, translated.system].filter((part): part is string => part !== undefined && part !== "")
   const tools = request.tools === undefined ? undefined : toQoderTools(request.tools)
   const business = {
@@ -118,8 +120,16 @@ interface TranslatedMessages {
   readonly lastUserText: string
 }
 
-/** Translate one DSH message list into Qoder messages and system text. */
-export function translateMessages(messages: AgentChatRequest["messages"]): TranslatedMessages {
+/**
+ * Translate one DSH message list into Qoder messages and system text.
+ * @param messages - request messages.
+ * @param images - data URLs by attachment id; a missing entry becomes placeholder text.
+ * @returns system text, wire messages, and the last user text.
+ */
+export function translateMessages(
+  messages: AgentChatRequest["messages"],
+  images?: AgentImageData,
+): TranslatedMessages {
   const systemParts: string[] = []
   const out: QoderMessage[] = []
   let lastUserText = ""
@@ -135,7 +145,10 @@ export function translateMessages(messages: AgentChatRequest["messages"]): Trans
         const text = textOf(message.content)
         if (text === "") break
         lastUserText = text
-        out.push({ role: "user", content: text })
+        // The parts array exists only to carry image bytes; a message whose
+        // image could not be read keeps the plain string shape.
+        const parts = contentParts(message.content, images)
+        out.push({ role: "user", content: partsCarryImage(parts) ? parts : text })
         break
       }
       case "assistant": {

@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import type { AgentChatRequest, AgentDelta } from "@matter/llm-agent"
+import type { AgentChatCall, AgentDelta } from "@matter/llm-agent"
 import { QoderUpstream } from "../src/upstream.ts"
 
 const MACHINE = "0123456789abcdef-machine"
@@ -24,10 +24,13 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-function request(): AgentChatRequest {
+function request(): AgentChatCall {
   return {
-    model: "qmodel",
-    messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+    request: {
+      model: "qmodel",
+      messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+    },
+    images: new Map(),
   }
 }
 
@@ -103,4 +106,5 @@ describe("QoderUpstream", () => {
       }
     }).rejects.toMatchObject({ failure: { code: "AUTH", status: 401 } })
   })
+
 })

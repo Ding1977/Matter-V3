@@ -8,12 +8,28 @@
  * @module @matter/llm-agent-workbuddy/messages
  */
 
-import type { AgentChatRequest } from "@matter/llm-agent"
+import { contentParts, partsCarryImage, type AgentChatRequest, type AgentImageData } from "@matter/llm-agent"
+
+/** One WorkBuddy text part. */
+export interface WorkBuddyTextPart {
+  readonly type: "text"
+  readonly text: string
+}
+
+/** One WorkBuddy image part; the endpoint accepts a data URL here. */
+export interface WorkBuddyImagePart {
+  readonly type: "image_url"
+  readonly image_url: { readonly url: string }
+}
+
+/** One WorkBuddy content part. */
+export type WorkBuddyPart = WorkBuddyTextPart | WorkBuddyImagePart
 
 /** One WorkBuddy wire message. */
 export interface WorkBuddyMessage {
   readonly role: "system" | "user" | "assistant" | "tool"
-  readonly content: string
+  /** Plain string for text-only roles, parts when the message carries images. */
+  readonly content: string | readonly WorkBuddyPart[]
   readonly tool_call_id?: string
   readonly tool_calls?: readonly WorkBuddyToolCall[]
 }
@@ -51,6 +67,8 @@ export interface WorkBuddyPayload {
 export interface WorkBuddyBodyOptions {
   /** Rewrite the outbound system/developer copy for the channel check; defaults to on. */
   readonly rewriteProductName?: boolean
+  /** Data URLs by attachment id; absent when the request carries no images. */
+  readonly images?: AgentImageData
 }
 
 /** Build the WorkBuddy request body. */
@@ -67,7 +85,7 @@ export function buildWorkBuddyBody(
     messages.push({ role: "system", content: text.value })
     if (text.changed) neutralized += 1
   }
-  for (const message of translateMessages(request.messages, rewriteInstructions)) {
+  for (const message of translateMessages(request.messages, rewriteInstructions, options.images)) {
     messages.push(message)
     if (message.role === "system" && rewriteInstructions) neutralized += 1
   }
@@ -85,10 +103,17 @@ export function buildWorkBuddyBody(
   return { body, neutralized }
 }
 
-/** Translate one DSH message list into WorkBuddy messages. */
+/**
+ * Translate one DSH message list into WorkBuddy messages.
+ * @param messages - request messages.
+ * @param rewriteInstructions - rewrite the outbound instruction copy.
+ * @param images - data URLs by attachment id; a missing entry becomes placeholder text.
+ * @returns wire messages in request order.
+ */
 export function translateMessages(
   messages: AgentChatRequest["messages"],
   rewriteInstructions = true,
+  images?: AgentImageData,
 ): WorkBuddyMessage[] {
   const out: WorkBuddyMessage[] = []
   for (const message of messages) {
@@ -121,9 +146,16 @@ export function translateMessages(
     const text = textOf(message.content)
     const content = isInstruction ? rewrite(text, rewriteInstructions).value : text
     if (content === "") continue
+    if (isInstruction) {
+      out.push({ role: "system", content })
+      continue
+    }
+    // Only a user message may carry image parts, so its whole content array is
+    // projected instead of being flattened to text.
+    const parts = contentParts(message.content, images)
     out.push({
-      role: isInstruction ? "system" : "user",
-      content,
+      role: "user",
+      content: partsCarryImage(parts) ? parts as readonly WorkBuddyPart[] : content,
     })
   }
   return out

@@ -68,7 +68,7 @@ describe("WorkBuddy catalog", () => {
       id: "deepseek-v4.1-flash",
       contextWindow: 300_000,
       maxTokens: 32_000,
-      inputModalities: ["text"],
+      inputModalities: ["text", "image"],
       reasoning: {
         efforts: [
           { id: "low", name: "low", wire: "low" },
@@ -89,5 +89,19 @@ describe("WorkBuddy catalog", () => {
       entry({ id: "no-credits", name: "None", credits: "" }),
     ])
     expect(models.map((model) => model.creditMultiplier)).toEqual([0.29, 0, 1.5, undefined])
+  })
+
+  it("advertises image input only for models this channel has measured", () => {
+    const models = workbuddyModels([
+      entry({ id: "deepseek-v4.1-flash" }),
+      entry({ id: "deepseek-v3-2-volc" }),
+      entry({ id: "unlisted-model" }),
+    ])
+
+    expect(models.map((model) => model.inputModalities)).toEqual([
+      ["text", "image"],
+      ["text"],
+      ["text"],
+    ])
   })
 })

@@ -11,6 +11,7 @@
 
 import { randomUUID } from "node:crypto"
 import type { AgentChatRequest } from "@matter/llm-agent"
+import { contentParts, type AgentImageData } from "@matter/llm-agent"
 import { traeWireEffort } from "./catalog.ts"
 
 /** One Trae text part. */
@@ -19,10 +20,19 @@ export interface TraeTextPart {
   readonly text: string
 }
 
+/** One Trae image part; the host accepts a data URL here. */
+export interface TraeImagePart {
+  readonly type: "image_url"
+  readonly image_url: { readonly url: string }
+}
+
+/** One Trae content part. */
+export type TraePart = TraeTextPart | TraeImagePart
+
 /** One Trae wire message. */
 export type TraeMessage =
   | { readonly role: "system"; readonly content: readonly TraeTextPart[] }
-  | { readonly role: "user"; readonly content: readonly TraeTextPart[] }
+  | { readonly role: "user"; readonly content: readonly TraePart[] }
   | {
       readonly role: "assistant"
       readonly content: readonly TraeTextPart[]
@@ -67,6 +77,8 @@ export interface TraePayload {
 export interface TraePayloadOptions {
   /** Session id shared by retries; a random one is used when omitted. */
   readonly sessionId?: string
+  /** Data URLs by attachment id; absent when the request carries no images. */
+  readonly images?: AgentImageData
 }
 
 /** Build the Trae request body for one model and request. */
@@ -75,7 +87,7 @@ export function buildTraePayload(
   request: AgentChatRequest,
   options: TraePayloadOptions = {},
 ): TraePayload {
-  const messages = translateMessages(request.messages)
+  const messages = translateMessages(request.messages, options.images)
   if (request.system !== undefined && request.system !== "") {
     messages.unshift({ role: "system", content: [{ type: "text", text: request.system }] })
   }
@@ -99,8 +111,16 @@ export function buildTraePayload(
   }
 }
 
-/** Translate one DSH message list into Trae wire messages. */
-export function translateMessages(messages: AgentChatRequest["messages"]): TraeMessage[] {
+/**
+ * Translate one DSH message list into Trae wire messages.
+ * @param messages - request messages.
+ * @param images - data URLs by attachment id; a missing entry becomes placeholder text.
+ * @returns wire messages in request order.
+ */
+export function translateMessages(
+  messages: AgentChatRequest["messages"],
+  images?: AgentImageData,
+): TraeMessage[] {
   const out: TraeMessage[] = []
   for (const message of messages) {
     if (message.role === "tool") {
@@ -134,7 +154,9 @@ export function translateMessages(messages: AgentChatRequest["messages"]): TraeM
       out.push({ role: "system", content: [{ type: "text", text }] })
       continue
     }
-    out.push({ role: "user", content: [{ type: "text", text }] })
+    // Trae reads image parts only from a user message, so the whole content
+    // array is projected rather than flattened to text.
+    out.push({ role: "user", content: contentParts(message.content, images) as readonly TraePart[] })
   }
   return out
 }

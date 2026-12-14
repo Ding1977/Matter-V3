@@ -89,4 +89,38 @@ describe("Qoder message translation", () => {
       { type: "function", function: { name: "lookup", description: "Look up", parameters: { type: "object" } } },
     ])
   })
+
+  it("builds multimodal parts from the image bytes the adapter read", () => {
+    const translated = translateMessages([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "look " },
+          { type: "image", attachment: { attachmentId: "sha256:aaa", mediaType: "image/png", bytes: 3, width: 2, height: 2 } },
+        ],
+      },
+    ] as never, new Map([["sha256:aaa", "data:image/png;base64,AQID"]]))
+
+    expect(translated.messages).toEqual([{
+      role: "user",
+      content: [
+        { type: "text", text: "look " },
+        { type: "image_url", image_url: { url: "data:image/png;base64,AQID" } },
+      ],
+    }])
+  })
+
+  it("falls back to placeholder text when the image bytes are missing", () => {
+    const translated = translateMessages([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "look " },
+          { type: "image", attachment: { attachmentId: "sha256:aaa", mediaType: "image/png", bytes: 3, width: 2, height: 2 } },
+        ],
+      },
+    ] as never, new Map())
+
+    expect(translated.messages).toEqual([{ role: "user", content: "look [image omitted]" }])
+  })
 })

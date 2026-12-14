@@ -10,25 +10,33 @@
 
 import {
   AgentFailureError,
+  DEFAULT_IMAGE_MAX_BYTES,
+  DEFAULT_IMAGE_MAX_DIMENSION,
   SingleAccountPool,
+  connectGuard,
+  idleGuardedBody,
+  isTimeoutError,
+  resolveAgentTimeouts,
   type AgentAccount,
   type AgentAccountPool,
   type AgentChatRequest,
+  type AgentChatCall,
   type AgentDelta,
   type AgentModel,
   type AgentQuotaWindow,
   type AgentRouteDescriptor,
   type AgentUpstream,
+  type AgentTimeoutOptions,
   type FailureRule,
   type FailureTable,
   type RetryPolicyConfig,
+  type ResolvedAgentTimeouts,
 } from "@matter/llm-agent"
 import { homedir } from "node:os"
 import { fetchQoderCatalog } from "./catalog.ts"
 import { resolveQoderPat, type QoderPatResult } from "./pat.ts"
 import { QoderCredentialStore, type QoderCredential } from "./credential.ts"
 import { httpFailure } from "./errors.ts"
-import { signalWithTimeout } from "./http.ts"
 import { buildQoderPayload } from "./messages.ts"
 import { fetchQoderQuota } from "./quota.ts"
 import { authHeaders, encodeBody } from "./signing.ts"
@@ -51,8 +59,10 @@ export interface QoderOptions {
   readonly fetch?: typeof fetch
   /** Epoch-millisecond clock override. */
   readonly now?: () => number
-  /** Request timeout in milliseconds. */
+  /** One-shot request timeout for catalog, quota, and token exchange, in milliseconds. */
   readonly timeoutMs?: number
+  /** Connect deadline and stream idle bound for chat requests. */
+  readonly timeouts?: AgentTimeoutOptions
   /** PAT or direct token; defaults to the Qoder CLI environment variables. */
   readonly personalAccessToken?: string
   /** Account pool override; defaults to one account. */
@@ -76,11 +86,11 @@ export class QoderUpstream implements AgentUpstream {
   readonly displayName = "Qoder"
   /** Vendor identity table row. */
   readonly identity = { id: "qoder", displayName: "Qoder", vendor: "qoder" }
-  /** Tools are declared by the host; images are text-placeholdered in M1. */
+  /** Tools are declared by the host; image parts reach the gateway as `image_url` data URLs. */
   readonly capabilities = {
     tools: true,
     parallelToolCalls: true,
-    images: false,
+    images: true,
     reasoning: true,
     toolExecution: "host" as const,
   }
@@ -102,8 +112,13 @@ export class QoderUpstream implements AgentUpstream {
     maxRetries: 2,
     retryableCodes: ["RATE_LIMIT", "TRANSPORT", "TIMEOUT", "HTTP_500", "HTTP_502", "HTTP_503", "HTTP_504"],
   }
-  /** Text-only in M1. */
-  readonly images = { supportsImages: false }
+  /** Request images are re-encoded to the gateway's pixel and byte budget. */
+  readonly images = {
+    supportsImages: true,
+    maxWidth: DEFAULT_IMAGE_MAX_DIMENSION,
+    maxHeight: DEFAULT_IMAGE_MAX_DIMENSION,
+    maxBytes: DEFAULT_IMAGE_MAX_BYTES,
+  }
   /** Model-specific reasoning levels override this empty default. */
   readonly efforts = { efforts: [] }
   private readonly store: QoderCredentialStore
@@ -112,6 +127,7 @@ export class QoderUpstream implements AgentUpstream {
   private readonly fetchImpl: typeof fetch
   private readonly now: () => number
   private readonly timeoutMs: number
+  private readonly chatTimeouts: ResolvedAgentTimeouts
   private readonly pat?: string
   private patResult?: QoderPatResult
 
@@ -129,6 +145,7 @@ export class QoderUpstream implements AgentUpstream {
     this.fetchImpl = options.fetch ?? fetch
     this.now = options.now ?? Date.now
     this.timeoutMs = options.timeoutMs ?? 30_000
+    this.chatTimeouts = resolveAgentTimeouts(options.timeouts)
     const pat = options.personalAccessToken
       ?? process.env.QODERCN_PERSONAL_ACCESS_TOKEN
       ?? process.env.QODER_PERSONAL_ACCESS_TOKEN
@@ -150,17 +167,19 @@ export class QoderUpstream implements AgentUpstream {
 
   /** Stream one Qoder chat response. */
   async *stream(
-    request: AgentChatRequest,
+    call: AgentChatCall,
     _account: AgentAccount,
     signal?: AbortSignal,
   ): AsyncIterable<AgentDelta> {
+    const { request, images } = call
     const credential = await this.requireCredential(signal)
-    const payload = buildQoderPayload(request.model, request, { now: this.now })
+    const payload = buildQoderPayload(request.model, request, { now: this.now, images })
     if (payload.messages.length === 0) {
       throw new AgentFailureError({ code: "INVALID_REQUEST", message: "Qoder request has no messages" })
     }
     const url = `${this.baseUrl}/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1`
     const body = encodeBody(JSON.stringify(payload))
+    const connect = connectGuard(signal, this.chatTimeouts.connectTimeoutMs)
     let response: Response
     try {
       response = await this.fetchImpl(url, {
@@ -173,16 +192,16 @@ export class QoderUpstream implements AgentUpstream {
           "X-Model-Source": "system",
         },
         body: new Uint8Array(body),
-        signal: signalWithTimeout(signal, this.timeoutMs),
+        signal: connect.signal,
       })
     } catch (error) {
       if (signal?.aborted === true || (error instanceof Error && error.name === "AbortError")) {
         throw new AgentFailureError({ code: "ABORTED", message: "Qoder request aborted" })
       }
-      if (error instanceof Error && error.name === "TimeoutError") {
+      if (isTimeoutError(error)) {
         throw new AgentFailureError({
           code: "TIMEOUT",
-          message: "Qoder request timed out",
+          message: `Qoder did not answer within ${this.chatTimeouts.connectTimeoutMs}ms`,
           providerCode: "timeout",
         })
       }
@@ -191,12 +210,14 @@ export class QoderUpstream implements AgentUpstream {
         message: error instanceof Error ? error.message : String(error),
         providerCode: "transport",
       })
+    } finally {
+      connect.release()
     }
     if (!response.ok) throw httpFailure(response.status, await response.text().catch(() => ""), "chat")
     if (response.body === null) {
       throw new AgentFailureError({ code: "INVALID_RESPONSE", message: "Qoder response has no body" })
     }
-    yield* translateQoderStream(response.body, request.model)
+    yield* translateQoderStream(idleGuardedBody(response.body, this.chatTimeouts.streamIdleTimeoutMs), request.model)
   }
 
   /** Read quota windows through the OpenAPI Bearer endpoint. */

@@ -13,6 +13,7 @@ import type { AgentUpstream } from "./contract.ts"
 import type { AgentDiagnosticSink } from "./diagnostics.ts"
 import { AgentRegistry, type AgentLlm, type AgentMode, type AgentRouteDescriptor } from "./registry.ts"
 import { LlmAgentService } from "./service.ts"
+import type { AttachmentStore } from "@deepseek-ai/dsh-attachment"
 
 /** Plugin name. */
 export const name = "llm-agent"
@@ -32,6 +33,8 @@ export interface LlmAgentPluginOptions {
   readonly mode: AgentMode
   /** Clock for credential expiry. */
   readonly now?: () => Date
+  /** Attachment service that owns request image bytes; defaults to `ctx.attachments`. */
+  readonly attachments?: AttachmentStore
   /** Shared diagnostic sink. */
   readonly diagnostics?: AgentDiagnosticSink
 }
@@ -40,6 +43,14 @@ export interface LlmAgentPluginOptions {
 export interface LlmAgentPluginContext {
   /** LLM runtime mounted by the host. */
   readonly llm?: AgentLlm
+  /**
+   * Read one mounted service without declaring it as a hard dependency.
+   *
+   * A plain property read (`ctx.attachments`) throws in Cordis when the
+   * service is not listed in `inject`; `get` returns `undefined` instead, so
+   * the attachment service stays optional.
+   */
+  get?(name: "attachments"): unknown
   /** Register an effect body that returns its disposer with the host fiber. */
   effect?(effect: () => () => void): void
   /** Publish one service under a key. */
@@ -57,12 +68,14 @@ export async function apply(
 ): Promise<void> {
   const llm = options.llm ?? ctx.llm
   if (llm === undefined) throw new Error("llm-agent plugin needs ctx.llm")
+  const attachments = options.attachments ?? readAttachments(ctx)
   const registry = new AgentRegistry({
     llm,
     routes: options.routes,
     upstreams: options.upstreams,
     mode: options.mode,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(attachments === undefined ? {} : { attachments }),
     ...(options.diagnostics === undefined ? {} : { diagnostics: options.diagnostics }),
   })
   const service = new LlmAgentService({
@@ -73,4 +86,9 @@ export async function apply(
   ctx.effect?.(() => () => registry.dispose())
   await registry.start()
   ctx.provide?.("llmAgent", service)
+}
+
+/** Read the optional attachment service without declaring it a hard dependency. */
+function readAttachments(ctx: LlmAgentPluginContext): AttachmentStore | undefined {
+  return ctx.get?.("attachments") as AttachmentStore | undefined
 }

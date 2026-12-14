@@ -53,7 +53,14 @@ export function isRetryChoice(code: string): boolean {
     || /^HTTP_5\d\d$/.test(code)
 }
 
-/** Extract serializable facts from any value thrown or yielded by an upstream. */
+/**
+ * Extract serializable facts from any value thrown or yielded by an upstream.
+ *
+ * A thrown `DOMException` carries its reason in `name` and a numeric `code`,
+ * so it never has a usable string code: `AbortSignal.timeout` and an aborted
+ * fetch both arrive that way. Those two names map to the DSH codes that own
+ * their retry behaviour instead of falling through to `UNKNOWN`.
+ */
 export function normalizeAgentFailure(error: unknown): AgentFailure {
   if (error instanceof AgentFailureError) return error.failure
   if (error !== null && typeof error === "object") {
@@ -63,8 +70,12 @@ export function normalizeAgentFailure(error: unknown): AgentFailure {
     const providerCode = Reflect.get(error, "providerCode")
     const retryAfterMs = Reflect.get(error, "retryAfterMs")
     const requestId = Reflect.get(error, "requestId")
+    const name = Reflect.get(error, "name")
+    const signalCode = typeof name === "string" ? SIGNAL_FAILURE_CODES[name] : undefined
     return {
-      code: typeof code === "string" && code.length > 0 ? code : "UNKNOWN",
+      code: typeof code === "string" && code.length > 0
+        ? code
+        : signalCode ?? "UNKNOWN",
       message: typeof message === "string" && message.length > 0 ? message : "agent upstream failed",
       ...(typeof status === "number" ? { status } : {}),
       ...(typeof providerCode === "string" ? { providerCode } : {}),
@@ -73,6 +84,12 @@ export function normalizeAgentFailure(error: unknown): AgentFailure {
     }
   }
   return { code: "UNKNOWN", message: String(error) }
+}
+
+/** Failure codes owned by the two `DOMException` names a request can raise. */
+const SIGNAL_FAILURE_CODES: Readonly<Record<string, string>> = {
+  TimeoutError: "TIMEOUT",
+  AbortError: "ABORTED",
 }
 
 /** Validate one failure table before an upstream may register. */

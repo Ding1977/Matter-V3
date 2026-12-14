@@ -34,7 +34,7 @@ describe("Qoder catalog", () => {
       name: "Ultimate",
       contextWindow: 200_000,
       maxTokens: 8_192,
-      inputModalities: ["text"],
+      inputModalities: ["text", "image"],
       toolCall: true,
     })
     expect(models[0].reasoning?.efforts.map((effort) => effort.id)).toEqual(["low", "high", "max"])
@@ -48,6 +48,20 @@ describe("Qoder catalog", () => {
     ])
 
     expect(models.map((model) => model.name)).toEqual(["qmodel-a", "qmodel-b"])
+  })
+
+  it("advertises image input only for models the gateway marks visual", () => {
+    const models = modelsOf([
+      { key: "visual", display_name: "Visual", is_vl: true },
+      { key: "plain", display_name: "Plain", is_vl: false },
+      { key: "unmarked", display_name: "Unmarked" },
+    ])
+
+    expect(models.map((model) => model.inputModalities)).toEqual([
+      ["text", "image"],
+      ["text"],
+      ["text"],
+    ])
   })
 
   it("keeps the upstream credit multiplier per model", () => {

@@ -11,23 +11,32 @@
 
 import {
   AgentFailureError,
+  DEFAULT_IMAGE_MAX_BYTES,
+  DEFAULT_IMAGE_MAX_DIMENSION,
   SingleAccountPool,
+  asStreamIdleFailure,
+  connectGuard,
+  idleGuardedBody,
+  isTimeoutError,
+  resolveAgentTimeouts,
   type AgentAccount,
   type AgentAccountPool,
+  type AgentChatCall,
   type AgentChatRequest,
   type AgentDelta,
   type AgentModel,
   type AgentQuotaWindow,
   type AgentRouteDescriptor,
   type AgentUpstream,
+  type AgentTimeoutOptions,
   type FailureRule,
   type FailureTable,
   type RetryPolicyConfig,
+  type ResolvedAgentTimeouts,
 } from "@matter/llm-agent"
 import { readWorkBuddyCatalog, workbuddyCatalogRevision, workbuddyModels, type WorkBuddyCatalogOptions } from "./catalog.ts"
 import { WorkBuddyCredentialStore, type WorkBuddyCredentialOptions } from "./credential.ts"
 import { httpFailure } from "./errors.ts"
-import { signalWithTimeout } from "./http.ts"
 import { buildWorkBuddyBody, toolRoundTripViolations } from "./messages.ts"
 import { translateWorkBuddyStream } from "./stream.ts"
 
@@ -49,8 +58,10 @@ export interface WorkBuddyOptions {
   readonly baseUrl?: string
   /** Fetch implementation. */
   readonly fetch?: typeof fetch
-  /** Request timeout in milliseconds. */
+  /** One-shot request timeout for catalog reads, in milliseconds. */
   readonly timeoutMs?: number
+  /** Connect deadline and stream idle bound for chat requests. */
+  readonly timeouts?: AgentTimeoutOptions
   /** Rewrite only the outbound instruction copy for the channel check; defaults to on. */
   readonly rewriteProductName?: boolean
 }
@@ -76,7 +87,7 @@ export class WorkBuddyUpstream implements AgentUpstream {
   readonly capabilities = {
     tools: true,
     parallelToolCalls: true,
-    images: false,
+    images: true,
     reasoning: true,
     toolExecution: "host" as const,
   }
@@ -98,8 +109,13 @@ export class WorkBuddyUpstream implements AgentUpstream {
     maxRetries: 2,
     retryableCodes: ["RATE_LIMIT", "TRANSPORT", "TIMEOUT", "HTTP_500", "HTTP_502", "HTTP_503", "HTTP_504"],
   }
-  /** Text-only in M3. */
-  readonly images = { supportsImages: false }
+  /** Request images are re-encoded to the endpoint's pixel and byte budget. */
+  readonly images = {
+    supportsImages: true,
+    maxWidth: DEFAULT_IMAGE_MAX_DIMENSION,
+    maxHeight: DEFAULT_IMAGE_MAX_DIMENSION,
+    maxBytes: DEFAULT_IMAGE_MAX_BYTES,
+  }
   /** Model-specific reasoning levels override this empty default. */
   readonly efforts = { efforts: [] }
   private readonly store: WorkBuddyCredentialStore
@@ -107,6 +123,7 @@ export class WorkBuddyUpstream implements AgentUpstream {
   private readonly baseUrl: string
   private readonly fetchImpl: typeof fetch
   private readonly timeoutMs: number
+  private readonly chatTimeouts: ResolvedAgentTimeouts
   private readonly rewriteProductName: boolean
 
   /**
@@ -127,6 +144,7 @@ export class WorkBuddyUpstream implements AgentUpstream {
     this.baseUrl = trimSlash(options.baseUrl ?? "https://copilot.tencent.com")
     this.fetchImpl = options.fetch ?? fetch
     this.timeoutMs = options.timeoutMs ?? 30_000
+    this.chatTimeouts = resolveAgentTimeouts(options.timeouts)
     this.rewriteProductName = options.rewriteProductName !== false
     this.pool = options.pool ?? new SingleAccountPool({ account: { id: "workbuddy", label: "WorkBuddy" } })
   }
@@ -143,13 +161,15 @@ export class WorkBuddyUpstream implements AgentUpstream {
 
   /** Stream one chat request, retrying only before the first delta. */
   async *stream(
-    request: AgentChatRequest,
+    call: AgentChatCall,
     _account: AgentAccount,
     signal?: AbortSignal,
   ): AsyncIterable<AgentDelta> {
+    const { request, images } = call
     const apiKey = await this.requireCredential()
     const { body } = buildWorkBuddyBody(request.model, request, {
       rewriteProductName: this.rewriteProductName,
+      images,
     })
     if (body.messages.length === 0) {
       throw new AgentFailureError({ code: "INVALID_REQUEST", message: "WorkBuddy request has no messages" })
@@ -163,6 +183,7 @@ export class WorkBuddyUpstream implements AgentUpstream {
     }
     const url = `${this.baseUrl}/v2/chat/completions`
     for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const connect = connectGuard(signal, this.chatTimeouts.connectTimeoutMs)
       let response: Response
       try {
         response = await this.fetchImpl(url, {
@@ -174,18 +195,24 @@ export class WorkBuddyUpstream implements AgentUpstream {
             "User-Agent": "CLI/2.63.2 CodeBuddy/2.63.2",
           },
           body: JSON.stringify(body),
-          signal: signalWithTimeout(signal, this.timeoutMs),
+          signal: connect.signal,
         })
       } catch (error) {
         if (signal?.aborted === true || (error instanceof Error && error.name === "AbortError")) {
           throw new AgentFailureError({ code: "ABORTED", message: "WorkBuddy request aborted" })
         }
-        if (attempt < 2 && retryable(error, signal)) continue
-        throw new AgentFailureError({
-          code: error instanceof Error && error.name === "TimeoutError" ? "TIMEOUT" : "TRANSPORT",
-          message: error instanceof Error ? error.message : String(error),
-          providerCode: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport",
+        const timedOut = isTimeoutError(error)
+        const failure = new AgentFailureError({
+          code: timedOut ? "TIMEOUT" : "TRANSPORT",
+          message: timedOut
+            ? `WorkBuddy did not answer within ${this.chatTimeouts.connectTimeoutMs}ms`
+            : error instanceof Error ? error.message : String(error),
+          providerCode: timedOut ? "timeout" : "transport",
         })
+        if (attempt < 2 && retryable(failure, signal)) continue
+        throw failure
+      } finally {
+        connect.release()
       }
       if (!response.ok) {
         const failure = httpFailure(response.status, await response.text().catch(() => ""), "chat")
@@ -197,12 +224,18 @@ export class WorkBuddyUpstream implements AgentUpstream {
       }
       let emitted = false
       try {
-        for await (const delta of translateWorkBuddyStream(response.body, request.model)) {
+        const guarded = idleGuardedBody(response.body, this.chatTimeouts.streamIdleTimeoutMs)
+        for await (const delta of translateWorkBuddyStream(guarded, request.model)) {
           emitted = true
           yield delta
         }
         return
       } catch (error) {
+        const idle = asStreamIdleFailure(error, "WorkBuddy", this.chatTimeouts.streamIdleTimeoutMs)
+        if (idle !== undefined) {
+          if (!emitted && attempt < 2) continue
+          throw idle
+        }
         if (!emitted && attempt < 2 && retryable(error, signal)) continue
         throw error
       }

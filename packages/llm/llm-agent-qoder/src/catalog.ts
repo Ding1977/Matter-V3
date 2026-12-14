@@ -9,7 +9,7 @@
  * @module @matter/llm-agent-qoder/catalog
  */
 
-import type { AgentEffort, AgentModel } from "@matter/llm-agent"
+import { advertisedModalities, type AgentEffort, type AgentModel } from "@matter/llm-agent"
 import type { QoderCredential } from "./credential.ts"
 import { httpFailure } from "./errors.ts"
 import { signalWithTimeout } from "./http.ts"
@@ -114,7 +114,9 @@ export function modelsOf(entries: readonly QoderCatalogEntry[]): readonly AgentM
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
       ...(creditMultiplier === undefined ? {} : { creditMultiplier }),
-      inputModalities: ["text"],
+      // The channel sends image parts, so the engine may release images for a
+      // model the catalog marks visual; everything else stays text-only.
+      inputModalities: advertisedModalities(entry.is_vl === true, true),
       toolCall: true,
       parallelToolCalls: true,
       ...(efforts === undefined ? {} : { reasoning: efforts }),

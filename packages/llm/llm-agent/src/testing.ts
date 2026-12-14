@@ -19,6 +19,9 @@ import type {
   AgentAccount,
   AgentAccountPool,
   AgentChatRequest,
+  AgentChatCall,
+  AgentCapabilities,
+  AgentImagePolicy,
   AgentCredential,
   AgentDelta,
   AgentEffort,
@@ -38,6 +41,8 @@ export interface FakeAgentScript {
   readonly response?: readonly AgentDelta[]
   /** Responder used instead of the replay list. */
   readonly responder?: (request: AgentChatRequest, account: AgentAccount) => AsyncIterable<AgentDelta>
+  /** Whether the fake declares image support; defaults to `false`. */
+  readonly images?: boolean
   /** Quota windows returned by `quota`. */
   readonly quota?: readonly AgentQuotaWindow[]
   /** Error thrown by `quota`. */
@@ -68,14 +73,8 @@ export class FakeAgentUpstream implements AgentUpstream {
   readonly displayName = "Fake Agent"
   /** Vendor identity table row. */
   readonly identity = { id: "fake-agent", displayName: "Fake Agent", vendor: "fake" }
-  /** Static capabilities exercised by the fake. */
-  readonly capabilities = {
-    tools: true,
-    parallelToolCalls: true,
-    images: false,
-    reasoning: true,
-    toolExecution: "host" as const,
-  }
+  /** Static capabilities exercised by the fake; image support follows the script. */
+  readonly capabilities: AgentCapabilities
   /** In-process transport. */
   readonly transport = "in-process"
   /** Credential source returning the scripted credential. */
@@ -90,13 +89,15 @@ export class FakeAgentUpstream implements AgentUpstream {
     maxRetries: 1,
     retryableCodes: ["RATE_LIMIT", "HTTP_500"],
   }
-  /** Image policy; the fake is text-only. */
-  readonly images = { supportsImages: false }
+  /** Image policy; text-only unless the script declares image support. */
+  readonly images: AgentImagePolicy
   /** Default reasoning levels. */
   readonly efforts: EffortMapping
   private readonly script: FakeAgentScript
   /** Requests observed by `stream`, in call order. */
   readonly requests: AgentChatRequest[] = []
+  /** Full calls observed by `stream`, including the image bytes read for each. */
+  readonly calls: AgentChatCall[] = []
   /** Accounts observed by `stream`, in call order. */
   readonly accounts: AgentAccount[] = []
   /** Number of `listModels` calls observed. */
@@ -113,6 +114,16 @@ export class FakeAgentUpstream implements AgentUpstream {
       kind: "env" as const,
       freshness: "per-call" as const,
       resolve: async () => (script.credential === null ? undefined : script.credential ?? { value: "fake-credential" }),
+    }
+    this.images = script.images === true
+      ? { supportsImages: true, maxBytes: 1_048_576 }
+      : { supportsImages: false }
+    this.capabilities = {
+      tools: true,
+      parallelToolCalls: true,
+      images: this.images.supportsImages,
+      reasoning: true,
+      toolExecution: "host",
     }
     this.failures = script.failures ?? DEFAULT_FAILURES
     this.efforts = { efforts: script.efforts ?? DEFAULT_EFFORTS, defaultEffort: "low" }
@@ -132,15 +143,16 @@ export class FakeAgentUpstream implements AgentUpstream {
 
   /** Replay one scripted response. */
   async *stream(
-    request: AgentChatRequest,
+    call: AgentChatCall,
     account: AgentAccount,
     _signal?: AbortSignal,
   ): AsyncIterable<AgentDelta> {
-    this.requests.push(request)
+    this.requests.push(call.request)
+    this.calls.push(call)
     this.accounts.push(account)
     if (this.script.streamError !== undefined) throw this.script.streamError
     if (this.script.responder !== undefined) {
-      yield* this.script.responder(request, account)
+      yield* this.script.responder(call.request, account)
       return
     }
     yield* this.script.response ?? DEFAULT_RESPONSE

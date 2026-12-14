@@ -47,4 +47,52 @@ describe("llm-agent plugin", () => {
       mode: "live",
     })).rejects.toThrow("llm-agent plugin needs ctx.llm")
   })
+
+  it("does not read an undeclared service property off the context", async () => {
+    const runtime = new FakeAgentRuntime()
+    // Cordis throws when a plugin reads a service property that is not in its
+    // `inject` list. Reading the optional attachment service must go through
+    // `get`, so a throwing `attachments` getter must never be touched.
+    const ctx = {
+      llm: runtime,
+      get(name: string): unknown {
+        if (name === "attachments") return undefined
+        return undefined
+      },
+      effect: () => undefined,
+      provide: () => undefined,
+      get attachments(): never {
+        throw new Error('cannot get property "attachments" without inject')
+      },
+    }
+
+    await apply(ctx, {
+      routes: [ROUTE],
+      upstreams: [createFakeAgentUpstream()],
+      mode: "live",
+    })
+
+    expect(runtime.registered()).toEqual(["fake-agent"])
+  })
+
+  it("uses the attachment service the context exposes through get", async () => {
+    const runtime = new FakeAgentRuntime()
+    const store = { readImageRequest: async () => { throw new Error("unused") } }
+    const ctx = {
+      llm: runtime,
+      get(name: string): unknown {
+        return name === "attachments" ? store : undefined
+      },
+      effect: () => undefined,
+      provide: () => undefined,
+    }
+
+    await apply(ctx, {
+      routes: [ROUTE],
+      upstreams: [createFakeAgentUpstream({ images: true })],
+      mode: "live",
+    })
+
+    expect(runtime.registered()).toEqual(["fake-agent"])
+  })
 })

@@ -83,6 +83,13 @@ describe("Trae messages", () => {
         ],
       },
     ] as never))
-    expect(payload.messages).toEqual([{ role: "user", content: [{ type: "text", text: "look [image omitted][file: spec.md]" }] }])
+    expect(payload.messages).toEqual([{
+      role: "user",
+      content: [
+        { type: "text", text: "look " },
+        { type: "text", text: "[image omitted]" },
+        { type: "text", text: "[file: spec.md]" },
+      ],
+    }])
   })
 })

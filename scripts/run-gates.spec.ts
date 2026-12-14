@@ -99,6 +99,8 @@ describe('run-gates graphs', () => {
       'matter-single-write',
       'matter-content-contract',
       'matter-authorization-branch',
+      'matter-credential-storage',
+      'matter-revocation',
     ])
   })
 

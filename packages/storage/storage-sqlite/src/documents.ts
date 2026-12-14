@@ -47,8 +47,20 @@ ORDER BY path ASC, sort_key ASC
 const WRITE_META = `
 UPDATE document
 SET title = ?, status = ?, visibility = ?, parent_id = ?, path = ?, sort_key = ?, project_id = ?,
-    props_json = ?, content_hash = ?, repo_ref = ?, rev = rev + 1, updated_at = ?
+    props_json = ?, content_hash = ?, repo_ref = ?, repo_path = ?, doc_tier = ?, lifecycle = ?,
+    rev = rev + 1, updated_at = ?
 WHERE id = ? AND rev = ?
+`
+
+const LIST_BY_REPO = `
+SELECT ${COLUMNS} FROM document
+WHERE workspace_id = ? AND repo_id = ? AND deleted_at IS NULL
+ORDER BY repo_path ASC
+`
+
+const FIND_BY_REPO_PATH = `
+SELECT ${COLUMNS} FROM document
+WHERE workspace_id = ? AND repo_id = ? AND repo_path = ? AND deleted_at IS NULL
 `
 
 const WRITE_CONTENT = `
@@ -98,6 +110,13 @@ export function createDocumentStore(prepare: Prepare): DocumentStore {
       const row = prepare(GET).get(id)
       return row === undefined ? undefined : documentRow(row)
     },
+    listByRepo: (workspaceId, repoId) => prepare(LIST_BY_REPO)
+      .all(workspaceId, repoId)
+      .map(row => documentRow(row)),
+    findByRepoPath: (workspaceId, repoId, repoPath) => {
+      const row = prepare(FIND_BY_REPO_PATH).get(workspaceId, repoId, repoPath)
+      return row === undefined ? undefined : documentRow(row)
+    },
     list: (workspaceId, options) => {
       const rows = options?.includeDeleted === true
         ? prepare(LIST).all(workspaceId)
@@ -119,6 +138,9 @@ export function createDocumentStore(prepare: Prepare): DocumentStore {
         serialize(next.props),
         next.contentHash ?? null,
         next.repoRef ?? null,
+        next.repoPath ?? null,
+        next.docTier ?? null,
+        next.lifecycle ?? null,
         updatedAt,
         id,
         baseRev,
@@ -189,6 +211,9 @@ function mergeMeta(current: DocumentRecord, patch: DocumentMetaPatch): DocumentR
     ...(patch.props === undefined ? {} : { props: patch.props }),
     ...(patch.contentHash === undefined ? {} : { contentHash: patch.contentHash }),
     ...(patch.repoRef === undefined ? {} : { repoRef: patch.repoRef }),
+    ...(patch.repoPath === undefined ? {} : { repoPath: patch.repoPath }),
+    ...(patch.docTier === undefined ? {} : { docTier: patch.docTier }),
+    ...(patch.lifecycle === undefined ? {} : { lifecycle: patch.lifecycle }),
   }
 }
 

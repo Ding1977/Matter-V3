@@ -385,6 +385,8 @@ importers:
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
 
+  packages/interaction/presence: {}
+
   packages/kb/document:
     dependencies:
       '@matter/blocks':
@@ -396,6 +398,19 @@ importers:
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab
+    devDependencies:
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
+  packages/kb/repo-docs:
+    dependencies:
+      '@matter/document':
+        specifier: workspace:*
+        version: link:../document
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
     devDependencies:
       '@matter/storage-sqlite':
         specifier: workspace:*
@@ -802,11 +817,6 @@ packages:
 
   '@deepseek-ai/dsh-timeout@0.3.0-rc.1':
     resolution: {integrity: sha512-x4gGIc1aiW/VTJ6WPcLaN1FA/a4k5K5PwtMN2gWA4W+ZryjxiZj1oL8sfYmNGuGpYL9XgiKa3D/T4e1Tda4ATQ==}
-    peerDependencies:
-      '@deepseek-ai/cordis': ~4.2.0
-
-  '@deepseek-ai/dsh-typert-generator@0.3.0-rc.1':
-    resolution: {integrity: sha512-/3IOex7jfvD9NERSeiWziN5j3jB5Kd1palTk248jGM2s9aJ+5pFWa45pcU1ksdQ9g8DkOX12wsoMsKIvmHPDiA==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.2.0
 
@@ -3121,12 +3131,6 @@ snapshots:
   '@deepseek-ai/dsh-timeout@0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)':
     dependencies:
       '@deepseek-ai/cordis': 4.2.0
-
-  '@deepseek-ai/dsh-typert-generator@0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)':
-    dependencies:
-      '@deepseek-ai/cordis': 4.2.0
-      '@jridgewell/gen-mapping': 0.3.13
-      typescript: 6.0.3
 
   '@deepseek-ai/dsh-typert-generator@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)':
     dependencies:

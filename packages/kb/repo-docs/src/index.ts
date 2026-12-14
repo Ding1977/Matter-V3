@@ -1,0 +1,341 @@
+/**
+ * Repository documentation indexer.
+ *
+ * Scans a checkout's `docs/` tree and `.agents/notes/` lifecycle folders, then
+ * reconciles them into `source = repo` document rows. The hard requirement is
+ * stable ids: when an agent note moves from `proposed/` to `implemented/`, the
+ * `DOC-N` must not change, because issues and comments link to it.
+ *
+ * ## Three-level move detection
+ *
+ * 1. **Git rename** — the caller passes `renames` from `git diff --find-renames`.
+ * 2. **Agent Note semantic key** — `{class}/{filename}` survives a lifecycle move
+ *    because the filename carries the authoring date.
+ * 3. **Content fingerprint** — a path that disappeared and a path that appeared
+ *    with the same `content_hash` in the same scan are the same document.
+ *
+ * Content is stored verbatim. A `repo` document never goes through
+ * `@matter/blocks`' parser: DSH's own docs use `<details>`, HTML anchors and
+ * comments that the parser is right to reject for authored content.
+ *
+ * @module @matter/repo-docs
+ */
+
+import { createHash } from "node:crypto"
+import { readdirSync, readFileSync, statSync } from "node:fs"
+import { join, relative } from "node:path"
+import {
+  createDocument,
+  deleteDocument,
+  updateDocumentContent,
+  updateDocumentMeta,
+} from "@matter/document"
+import type { ActorContext, DocumentRecord, MatterDb } from "@matter/storage"
+
+/** One Markdown file found in the repository. */
+export interface RepoDocCandidate {
+  /** Path relative to the repository root, forward slashes. */
+  readonly repoPath: string
+  /** Title from the first heading, or the file name. */
+  readonly title: string
+  /** Raw Markdown, stored verbatim. */
+  readonly md: string
+  /** SHA-256 of `md`. */
+  readonly contentHash: string
+  /** Document tier derived from the path. */
+  readonly docTier: string
+  /** Note lifecycle when the file lives under `.agents/notes/<lifecycle>/`. */
+  readonly lifecycle?: string
+  /** Stable semantic key for agent notes: `{class}/{filename}`. */
+  readonly noteKey?: string
+}
+
+/** Input for one sync run. */
+export interface RepoSyncInput {
+  /** Open database. */
+  readonly db: MatterDb
+  /** Workspace the repository belongs to. */
+  readonly workspaceId: string
+  /** Repository identity stored on every row. */
+  readonly repoId: string
+  /** Absolute path of the checkout. */
+  readonly root: string
+  /** Actor credited for created or updated rows. */
+  readonly actor: ActorContext
+  /** Rename pairs from `git diff --find-renames`, relative paths. */
+  readonly renames?: readonly { readonly from: string; readonly to: string }[]
+  /** Clock override. */
+  readonly now?: () => number
+}
+
+/** Outcome of one sync run. */
+export interface RepoSyncReport {
+  readonly created: number
+  readonly updated: number
+  readonly moved: number
+  readonly removed: number
+  readonly unchanged: number
+  /** Final `repoPath → DOC-N` map, so callers can link without querying. */
+  readonly ids: Readonly<Record<string, string>>
+}
+
+/** Lifecycle folder names under `.agents/notes/`. */
+const LIFECYCLES: ReadonlySet<string> = new Set(["proposed", "implemented", "rejected", "archived"])
+
+/**
+ * Recursively list Markdown files under one directory.
+ * @param dir - absolute directory.
+ * @returns absolute paths.
+ */
+function markdownFiles(dir: string): string[] {
+  const out: string[] = []
+  let entries: readonly string[]
+  try {
+    entries = readdirSync(dir)
+  } catch {
+    return out
+  }
+  for (const entry of entries) {
+    const full = join(dir, entry)
+    const info = statSync(full)
+    if (info.isDirectory()) out.push(...markdownFiles(full))
+    else if (entry.endsWith(".md")) out.push(full)
+  }
+  return out
+}
+
+/**
+ * First `# ` heading, or the file name without extension.
+ * @param md - file contents.
+ * @param repoPath - path used as the fallback title.
+ * @returns the title.
+ */
+function titleOf(md: string, repoPath: string): string {
+  for (const line of md.split("\n")) {
+    if (line.startsWith("# ")) return line.slice(2).trim()
+  }
+  return (repoPath.split("/").at(-1) ?? repoPath).replace(/\.md$/, "")
+}
+
+/**
+ * Classify one path into a tier, lifecycle and note key.
+ * @param repoPath - repository-relative path.
+ * @returns classification.
+ */
+function classify(repoPath: string): { readonly docTier: string; readonly lifecycle?: string; readonly noteKey?: string } {
+  const segments = repoPath.split("/")
+  if (segments[0] === ".agents" && segments[1] === "notes" && segments[2] !== undefined && LIFECYCLES.has(segments[2])) {
+    const lifecycle = segments[2]
+    const rest = segments.slice(3)
+    const className = rest.length >= 2 ? rest[0] ?? "misc" : "misc"
+    const file = rest.at(-1) ?? repoPath
+    return {
+      docTier: `notes/${className}`,
+      lifecycle,
+      noteKey: `${className}/${file}`,
+    }
+  }
+  if (segments[0] === "docs") {
+    if (segments.length >= 3) return { docTier: segments[1] ?? "docs" }
+    return { docTier: (segments[1] ?? "docs").replace(/\.md$/, "") }
+  }
+  return { docTier: segments[0] ?? "root" }
+}
+
+/**
+ * Discover every indexable Markdown file in a checkout.
+ * @param root - absolute path of the repository.
+ * @returns candidates ordered by path.
+ */
+export function discoverRepoDocs(root: string): readonly RepoDocCandidate[] {
+  const files = [
+    ...markdownFiles(join(root, "docs")),
+    ...markdownFiles(join(root, ".agents", "notes")),
+  ]
+  return files
+    .map((full) => {
+      const repoPath = relative(root, full).split("\\").join("/")
+      const md = readFileSync(full, "utf8")
+      const { docTier, lifecycle, noteKey } = classify(repoPath)
+      return {
+        repoPath,
+        title: titleOf(md, repoPath),
+        md,
+        contentHash: createHash("sha256").update(md).digest("hex"),
+        docTier,
+        ...(lifecycle === undefined ? {} : { lifecycle }),
+        ...(noteKey === undefined ? {} : { noteKey }),
+      }
+    })
+    .sort((left, right) => left.repoPath.localeCompare(right.repoPath))
+}
+
+/**
+ * Move one existing row to a new repository path, keeping its id.
+ * @param db - open database.
+ * @param actor - writer.
+ * @param record - current row.
+ * @param repoPath - new path.
+ * @returns the updated row.
+ */
+function moveRow(db: MatterDb, actor: ActorContext, record: DocumentRecord, repoPath: string): DocumentRecord {
+  return updateDocumentMeta(db, actor, {
+    documentId: record.id,
+    baseRev: record.rev,
+    patch: { repoPath },
+  })
+}
+
+/**
+ * Reconcile the checkout into repository documents.
+ * @param input - database, repository identity, checkout path and actor.
+ * @returns counts and the final path → id map.
+ */
+export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
+  const { db, workspaceId, repoId, root, actor } = input
+  const now = input.now ?? Date.now
+  const candidates = discoverRepoDocs(root)
+  const byPath = new Map(candidates.map((candidate) => [candidate.repoPath, candidate]))
+
+  const existing = db.read((tx) => tx.documents.listByRepo(workspaceId, repoId))
+  const rowsByPath = new Map(existing.map((row) => [row.repoPath ?? "", row]))
+  const claimed = new Set<string>()
+  let created = 0
+  let updated = 0
+  let moved = 0
+  let unchanged = 0
+
+  // Level 1: renames supplied by git.
+  for (const rename of input.renames ?? []) {
+    const row = rowsByPath.get(rename.from)
+    if (row === undefined || byPath.get(rename.to) === undefined) continue
+    const next = moveRow(db, actor, row, rename.to)
+    rowsByPath.delete(rename.from)
+    rowsByPath.set(rename.to, next)
+    claimed.add(next.id)
+    moved += 1
+  }
+
+  // Level 2: agent-note semantic key. Level 3: identical content at a vanished path.
+  const movedSemantic = (candidate: RepoDocCandidate): DocumentRecord | undefined => {
+    if (candidate.noteKey === undefined) return undefined
+    for (const [path, row] of rowsByPath) {
+      if (claimed.has(row.id)) continue
+      if (byPath.has(path)) continue
+      const classification = classify(path)
+      if (classification.noteKey !== candidate.noteKey) continue
+      return row
+    }
+    return undefined
+  }
+  const movedByContent = (candidate: RepoDocCandidate): DocumentRecord | undefined => {
+    for (const [path, row] of rowsByPath) {
+      if (claimed.has(row.id)) continue
+      if (byPath.has(path)) continue
+      if (row.contentHash !== candidate.contentHash) continue
+      return row
+    }
+    return undefined
+  }
+
+  const ids: Record<string, string> = {}
+
+  for (const candidate of candidates) {
+    const existingRow = rowsByPath.get(candidate.repoPath)
+    if (existingRow !== undefined) {
+      // A row already sitting at this path — whether it was there before or was
+      // moved here by a git rename in this run — is the existing branch; claiming
+      // it twice is harmless, creating a second row would hit the unique index.
+      claimed.add(existingRow.id)
+      ids[candidate.repoPath] = existingRow.id
+      let current = existingRow
+      let changed = false
+      if (current.contentHash !== candidate.contentHash || current.md !== candidate.md) {
+        current = updateDocumentContent(db, actor, {
+          documentId: current.id,
+          baseContentRev: current.contentRev,
+          channel: { md: candidate.md },
+        })
+        changed = true
+      }
+      if (current.title !== candidate.title
+        || current.docTier !== candidate.docTier
+        || current.lifecycle !== candidate.lifecycle) {
+        current = updateDocumentMeta(db, actor, {
+          documentId: current.id,
+          baseRev: current.rev,
+          patch: {
+            title: candidate.title,
+            docTier: candidate.docTier,
+            contentHash: candidate.contentHash,
+            ...(candidate.lifecycle === undefined ? {} : { lifecycle: candidate.lifecycle }),
+          },
+        })
+        changed = true
+      }
+      if (changed) updated += 1
+      else unchanged += 1
+      continue
+    }
+
+    const source = movedSemantic(candidate) ?? movedByContent(candidate)
+    if (source !== undefined) {
+      claimed.add(source.id)
+      let current = moveRow(db, actor, source, candidate.repoPath)
+      rowsByPath.delete(source.repoPath ?? "")
+      rowsByPath.set(candidate.repoPath, current)
+      ids[candidate.repoPath] = current.id
+      // A move may also change the content, title or tier.
+      if (current.contentHash !== candidate.contentHash || current.md !== candidate.md) {
+        current = updateDocumentContent(db, actor, {
+          documentId: current.id,
+          baseContentRev: current.contentRev,
+          channel: { md: candidate.md },
+        })
+      }
+      if (current.title !== candidate.title
+        || current.docTier !== candidate.docTier
+        || current.lifecycle !== candidate.lifecycle) {
+        current = updateDocumentMeta(db, actor, {
+          documentId: current.id,
+          baseRev: current.rev,
+          patch: {
+            title: candidate.title,
+            docTier: candidate.docTier,
+            contentHash: candidate.contentHash,
+            ...(candidate.lifecycle === undefined ? {} : { lifecycle: candidate.lifecycle }),
+          },
+        })
+      }
+      moved += 1
+      continue
+    }
+
+    const row = createDocument(db, actor, {
+      requestId: `repo:${repoId}:${candidate.repoPath}`,
+      kind: "doc",
+      source: "repo",
+      title: candidate.title,
+      md: candidate.md,
+      repoId,
+      repoPath: candidate.repoPath,
+      docTier: candidate.docTier,
+      ...(candidate.lifecycle === undefined ? {} : { lifecycle: candidate.lifecycle }),
+      contentHash: candidate.contentHash,
+    }, { now })
+    claimed.add(row.id)
+    rowsByPath.set(candidate.repoPath, row)
+    ids[candidate.repoPath] = row.id
+    created += 1
+  }
+
+  // Rows whose path vanished and that were not claimed by a move are gone.
+  let removed = 0
+  for (const row of existing) {
+    if (claimed.has(row.id)) continue
+    deleteDocument(db, actor, { documentId: row.id, mode: "cascade" }, { now })
+    removed += 1
+  }
+
+  return { created, updated, moved, removed, unchanged, ids }
+}

@@ -34,6 +34,7 @@ graph LR
   _matter_presence["@matter/presence"]
   _matter_project["@matter/project"]
   _matter_project_controller["@matter/project-controller"]
+  _matter_repo_docs["@matter/repo-docs"]
   _matter_storage["@matter/storage"]
   _matter_storage_sqlite["@matter/storage-sqlite"]
   _matter_ui_appearance["@matter/ui-appearance"]
@@ -76,6 +77,8 @@ graph LR
   _matter_document --> _matter_blocks
   _matter_document --> _matter_storage
   _matter_document --> _matter_vocab
+  _matter_repo_docs --> _matter_document
+  _matter_repo_docs --> _matter_storage
   _matter_llm_accounting --> _matter_llm_catalog_kit
   _matter_llm_accounting --> _matter_llm_pricing
   _matter_llm_accounting --> _matter_llm_ledger

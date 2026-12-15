@@ -67,6 +67,14 @@ export interface CreateDocumentInput {
   readonly lifecycle?: string
   /** Markdown fingerprint for a repository-mapped document. */
   readonly contentHash?: string
+  /**
+   * Visibility of the node; defaults to `inherit`.
+   *
+   * A private node is hidden from members without an explicit grant, so it has to
+   * be settable at creation — otherwise the only way to make one private is a
+   * second write, and the node is briefly visible to everyone.
+   */
+  readonly visibility?: string
 }
 
 /** One content channel write. */
@@ -103,6 +111,15 @@ function requireNonEmpty(value: string, field: string): string {
 
 /** Idempotency scope for document creation. */
 const CREATE_SCOPE = "document.create"
+
+/** Read-side visibility filter for document listings. */
+export interface DocumentListOptions {
+  /**
+   * Keep one node. Omit to return everything, which is what in-process callers and
+   * tests expect; the Remote controllers pass the caller's predicate.
+   */
+  readonly canView?: (document: DocumentRecord) => boolean
+}
 
 /** One node in a rendered tree. */
 export interface DocumentTreeNode {
@@ -155,7 +172,7 @@ export function createDocument(
       sortKey: sortKeyOf(sequence),
       title,
       createdBy: actor.actorId,
-      visibility: "inherit",
+      visibility: input.visibility === undefined ? "inherit" : requireVisibility(input.visibility),
       createdAt: now,
       ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
       ...(input.repoId === undefined ? {} : { repoId: input.repoId }),
@@ -468,8 +485,13 @@ export function getDocument(db: MatterDb, workspaceId: string, documentId: strin
  * @param workspaceId - owning workspace.
  * @returns nodes.
  */
-export function listDocuments(db: MatterDb, workspaceId: string): readonly DocumentRecord[] {
-  return db.read(tx => tx.documents.list(workspaceId))
+export function listDocuments(
+  db: MatterDb,
+  workspaceId: string,
+  options: DocumentListOptions = {},
+): readonly DocumentRecord[] {
+  const rows = db.read(tx => tx.documents.list(workspaceId))
+  return options.canView === undefined ? rows : rows.filter(options.canView)
 }
 
 /**
@@ -478,8 +500,21 @@ export function listDocuments(db: MatterDb, workspaceId: string): readonly Docum
  * @param workspaceId - owning workspace.
  * @returns root nodes with children.
  */
-export function documentTree(db: MatterDb, workspaceId: string): readonly DocumentTreeNode[] {
-  return db.read(tx => buildTree(tx.documents.list(workspaceId), undefined))
+export function documentTree(
+  db: MatterDb,
+  workspaceId: string,
+  options: DocumentListOptions = {},
+): readonly DocumentTreeNode[] {
+  const rows = db.read(tx => tx.documents.list(workspaceId))
+  const visible = options.canView === undefined ? rows : rows.filter(options.canView)
+  // Filtering before the tree is built keeps a hidden parent from dragging its
+  // children into view; a child whose parent is hidden becomes a root instead of
+  // disappearing, because the child itself may be visible.
+  const visibleIds = new Set(visible.map(row => row.id))
+  const rooted = visible.map(row => row.parentId !== undefined && !visibleIds.has(row.parentId)
+    ? { ...row, parentId: undefined }
+    : row)
+  return buildTree(rooted, undefined)
 }
 
 /**

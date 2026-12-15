@@ -80,6 +80,9 @@ importers:
 
   packages/api/document-controller:
     dependencies:
+      '@matter/authorize':
+        specifier: workspace:*
+        version: link:../../identity/authorize
       '@matter/blocks':
         specifier: workspace:*
         version: link:../../storage/blocks
@@ -92,6 +95,9 @@ importers:
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
       zod:
         specifier: 4.6.6
         version: 4.6.6

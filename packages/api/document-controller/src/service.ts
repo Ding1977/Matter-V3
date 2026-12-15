@@ -36,6 +36,15 @@ export interface DocumentCaller {
   readonly actor: ActorContext
 }
 
+/**
+ * Per-call visibility: may this actor read this document?
+ *
+ * Supplied by the host, which owns the role policy; the service only applies it.
+ * `undefined` means "no filter", which keeps in-process callers and tests working
+ * exactly as before.
+ */
+export type DocumentVisibility = (actor: ActorContext, document: DocumentRecord) => boolean
+
 /** Document orchestration over one database handle. */
 export class DocumentService {
   /**
@@ -45,7 +54,19 @@ export class DocumentService {
   constructor(
     private readonly db: MatterDb,
     private readonly now?: () => number,
+    private readonly visibility?: DocumentVisibility,
   ) {}
+
+  /**
+   * Build the list predicate for one caller.
+   * @param caller - acting principal.
+   * @returns the predicate, or `undefined` when the host supplied none.
+   */
+  private viewOf(caller: DocumentCaller): ((document: DocumentRecord) => boolean) | undefined {
+    const visibility = this.visibility
+    if (visibility === undefined) return undefined
+    return (document) => visibility(caller.actor, document)
+  }
 
   /**
    * Render the caller's workspace tree.
@@ -53,7 +74,9 @@ export class DocumentService {
    * @returns root nodes with children.
    */
   tree(caller: DocumentCaller): readonly DocumentTreeNodeDto[] {
-    return documentTree(this.db, caller.actor.workspaceId).map(node => toTreeNode(node))
+    const canView = this.viewOf(caller)
+    return documentTree(this.db, caller.actor.workspaceId, canView === undefined ? {} : { canView })
+      .map(node => toTreeNode(node))
   }
 
   /**
@@ -62,7 +85,9 @@ export class DocumentService {
    * @returns nodes.
    */
   list(caller: DocumentCaller): readonly DocumentDto[] {
-    return listDocuments(this.db, caller.actor.workspaceId).map(record => toDocumentDto(record))
+    const canView = this.viewOf(caller)
+    return listDocuments(this.db, caller.actor.workspaceId, canView === undefined ? {} : { canView })
+      .map(record => toDocumentDto(record))
   }
 
   /**

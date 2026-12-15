@@ -231,3 +231,46 @@ describe("activity timeline projection", () => {
     db.close()
   })
 })
+
+describe("event visibility filter", () => {
+  it("drops hidden events but advances the cursor over them", () => {
+    const db = host()
+    const stream = createEventStream(db)
+    db.transaction((tx) => {
+      tx.outbox.append({ type: "issue/changed", entityKind: "issue", entityId: "ISS-1", actorId: "USR-1", at: 1 })
+      tx.outbox.append({ type: "issue/changed", entityKind: "issue", entityId: "ISS-2", actorId: "USR-1", at: 2 })
+      tx.outbox.append({ type: "issue/changed", entityKind: "issue", entityId: "ISS-3", actorId: "USR-1", at: 3 })
+    })
+
+    const batch = stream.poll({ since: 0, visible: (event) => event.entity.id !== "ISS-2" })
+    expect(batch.events.map((event) => event.entity.id)).toEqual(["ISS-1", "ISS-3"])
+    // The hidden event was still consumed: the next poll starts after it, so it
+    // never reappears and newer events stay reachable.
+    expect(batch.next).toBe(3)
+    expect(stream.poll({ since: batch.next }).events).toHaveLength(0)
+    db.close()
+  })
+
+  it("returns an empty batch when everything is hidden", () => {
+    const db = host()
+    const stream = createEventStream(db)
+    db.transaction((tx) => {
+      tx.outbox.append({ type: "issue/changed", entityKind: "issue", entityId: "ISS-1", actorId: "USR-1", at: 1 })
+    })
+    const batch = stream.poll({ since: 0, visible: () => false })
+    expect(batch.events).toEqual([])
+    expect(batch.next).toBe(1)
+    db.close()
+  })
+
+  it("keeps the previous behaviour when no filter is given", () => {
+    const db = host()
+    const stream = createEventStream(db)
+    db.transaction((tx) => {
+      tx.outbox.append({ type: "issue/changed", entityKind: "issue", entityId: "ISS-1", actorId: "USR-1", at: 1 })
+      tx.outbox.append({ type: "issue/changed", entityKind: "issue", entityId: "ISS-2", actorId: "USR-1", at: 2 })
+    })
+    expect(stream.poll({ since: 0 }).events).toHaveLength(2)
+    db.close()
+  })
+})

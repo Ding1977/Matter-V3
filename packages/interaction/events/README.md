@@ -22,7 +22,9 @@ const history = listTimeline(db, { subjectKind: "issue", subjectId: "ISS-1" })
 
 `eventOf` 是唯一的出站口（`type` 保持字符串，旧客户端遇到未知类型应忽略而不是报错）：`payload` 里出现 `md` / `blocks` / `blocksJson` / `transcript` / 工具参数 / 凭据字段就抛 `event/payload-forbidden-key`，单条上限 16 KiB。它把普通字段映射包成 `patch.fields`，把同事务批量并入 `patch.ids`。
 
-`createEventStream` 的 `poll` 先读 outbox 的保留下界：`since` 落在下界之下说明有事件已被裁剪，返回 `{ reset: true }` 而不是空批次——空批次会被读成「什么都没发生」。
+`poll({ since, visible })` 的 `visible` 谓词逐事件过滤；`next` 越过所有读到的行，包括被隐藏的那些——否则每次轮询都会重读同一批隐藏事件，永远到不了更新的内容。
+
+`poll` 先读 outbox 的保留下界：`since` 落在下界之下说明有事件已被裁剪，返回 `{ reset: true }` 而不是空批次——空批次会被读成「什么都没发生」。
 
 `timeline_entry` 以 `(source_kind, source_id)` 唯一，`rebuildTimeline` 先清空工作区再回放 `activity`，因此重建幂等、可修复脏投影。投影只带事件骨架，富摘要来自写入路径。
 
@@ -42,7 +44,7 @@ const history = listTimeline(db, { subjectKind: "issue", subjectId: "ISS-1" })
 
 ## Known Limitations and Deferred Work
 
-- 权限过滤未接：事件出站前没有按订阅者资源校验。
+- 过滤谓词由调用方提供；把角色判定接进 `poll` 的组装归传输层。
 - 传输层未接：Remote stream / SSE / MCP watch 都没有。
 - 评论、关注、通知与 presence 未实现。
 - 时间线条目的 `payload` 暂时为空，摘要随写入路径补。

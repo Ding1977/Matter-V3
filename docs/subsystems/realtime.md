@@ -30,6 +30,8 @@
 
 **payload 是摘要，不是记录。** `eventOf` 在出站口拒绝 `md` / `blocks` / `blocksJson` / `transcript` / 工具参数 / 凭据字段，任何深度都查；单条上限 16 KiB。域代码常见的错误是「顺手把整条记录塞进 payload」，这里让它在写事件时就失败。
 
+**过滤掉的事件仍然推进游标。** `poll({ since, visible })` 逐事件过滤，`next` 越过所有读到的行——包括被隐藏的。让 `next` 停在隐藏事件之前会让每次轮询重读同一批行、永远到不了更新的内容。订阅者因此「已消费但不可见」，这正确：可见性不是投递进度。
+
 **时间线是投影，可重建。** `timeline_entry` 以 `(source_kind, source_id)` 唯一，重建先清空该工作区再回放 `activity`，连跑两次结果一致；条目缺 `source_kind` / `source_id` 无法成立。投影只带事件骨架（谁、何时、对什么、什么动作），富摘要（`from` / `to`、标题、计数）要等写入路径补，重建无法凭空造出。
 
 **批量只发一条事件。** 一次事务写一行 outbox，被改动的实体放 `patch.ids`，分发器按订阅者展开成多帧。逐实体发事件会把一次结转放大成几十条通知。
@@ -42,7 +44,8 @@
 
 ## 已知限制
 
-- 权限过滤未接：事件出站前没有按订阅者资源校验，等 P4c 的 principal。
+- 过滤谓词由调用方提供：`@matter/events` 不读 principal，也不认识角色；把 `decide` 接进 `poll` 的组装归传输层（P5c）。
+- 为什么不用 `remoteAccess.allows()`：它判定的是「当前 endpoint action 在该资源上是否允许」，Matter 的策略只给 `global` 一条 binding，于是 `allows({kind:"global"})` 对四个角色恒真、`allows({kind:"issue", id})` 恒假。它是开关而不是过滤器。
 - 传输层未接：Cordis Remote stream、SSE、MCP watch 三条通道都还没有。
 - 通知只写不推：没有实时推送、没有未读的 UI 订阅；偏好（站内开关）未做。
 - presence 没有传输层：heartbeat 与超时是纯内存逻辑，没有 WebSocket / stream 驱动。

@@ -42,10 +42,12 @@ graph LR
   _matter_ui_llm["@matter/ui-llm"]
   _matter_ui_matter["@matter/ui-matter"]
   _matter_vocab["@matter/vocab"]
+  _matter_document_controller --> _matter_authorize
   _matter_document_controller --> _matter_blocks
   _matter_document_controller --> _matter_document
   _matter_document_controller --> _matter_identity
   _matter_document_controller --> _matter_storage
+  _matter_document_controller --> _matter_vocab
   _matter_issue_controller --> _matter_blocks
   _matter_issue_controller --> _matter_identity
   _matter_issue_controller --> _matter_issue

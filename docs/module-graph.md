@@ -71,8 +71,10 @@ graph LR
   _matter_ui_llm --> _matter_llm_ledger
   _matter_ui_matter --> _matter_issue_controller
   _matter_ui_matter --> _matter_vocab
+  _matter_auth_host --> _matter_authorize
   _matter_auth_host --> _matter_identity
   _matter_auth_host --> _matter_storage
+  _matter_auth_host --> _matter_vocab
   _matter_authorize --> _matter_vocab
   _matter_identity --> _matter_authorize
   _matter_identity --> _matter_storage

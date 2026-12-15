@@ -26,6 +26,7 @@ function host(): {
   readonly identity: IdentityService
   readonly ctx: Context
   readonly provider: () => AuthenticationProvider | undefined
+  readonly policies: readonly string[]
 } {
   const dir = mkdtempSync(join(tmpdir(), "matter-auth-host-"))
   dirs.push(dir)
@@ -43,9 +44,16 @@ function host(): {
   }
   ctx.provide("connection.authentication", fake as never)
   ctx.provide("matterDb", db)
+  const policies: string[] = []
+  ctx.provide("remoteAccess", {
+    registerPolicy: (kind: string) => {
+      policies.push(kind)
+      return () => undefined
+    },
+  } as never)
   const identity = createIdentityService(db, { now: () => 1_000 })
   apply(ctx, { workspaceId: "WS-1", now: () => 1_000 })
-  return { db, identity, ctx, provider: () => fake.providers[0] }
+  return { db, identity, ctx, provider: () => fake.providers[0], policies }
 }
 
 /**
@@ -75,9 +83,10 @@ afterEach(() => {
 })
 
 describe("matter-auth-host", () => {
-  it("registers exactly one provider", () => {
-    const { db, provider } = host()
+  it("registers exactly one provider and the matter-member policy", () => {
+    const { db, provider, policies } = host()
     expect(provider()).toBeDefined()
+    expect(policies).toEqual(["matter-member"])
     db.close()
   })
 
@@ -131,6 +140,7 @@ describe("matter-auth-host", () => {
     }
     ctx.provide("connection.authentication", fake as never)
     ctx.provide("matterDb", db)
+    ctx.provide("remoteAccess", { registerPolicy: () => () => undefined } as never)
     const identity = createIdentityService(db, { now: () => 1_000 })
     const stranger = identity.createOwner({
       requestId: "other", email: "stranger@example.com", name: "Stranger",

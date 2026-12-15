@@ -16,11 +16,14 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
+    "@matter/authorize": "workspace:*",
     "@matter/identity": "workspace:*",
-    "@matter/storage": "workspace:*"
+    "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-api-remote-access": "0.3.0-rc.1",
     "@deepseek-ai/dsh-client-connection": "0.3.0-rc.1",
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
     "@matter/storage-sqlite": "workspace:*"

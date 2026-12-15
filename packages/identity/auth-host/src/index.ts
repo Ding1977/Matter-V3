@@ -17,12 +17,13 @@ import type { Context } from "@deepseek-ai/cordis"
 import { Peer, type ConnectionAuthentication, type ConnectionTrustRequest } from "@deepseek-ai/dsh-client-connection"
 import { createIdentityService, type IdentityService } from "@matter/identity"
 import type { MatterDb } from "@matter/storage"
+import { createMatterPolicy, type MatterPolicy } from "./policy.ts"
 
 /** Loader label. */
 export const name = "matter-auth-host"
 
 /** Services required before this plugin may mount. */
-export const inject = ["connection.authentication", "matterDb"] as const
+export const inject = ["connection.authentication", "matterDb", "remoteAccess"] as const
 
 /** Deployment choices for the provider. */
 export interface Config {
@@ -76,7 +77,19 @@ export function apply(ctx: Context, config: Config = {}): void {
     ...(config.now === undefined ? {} : { now: config.now }),
   })
   const auth = ctx.get("connection.authentication") as ConnectionAuthentication
+  // dispatches by principal kind string; typed narrowly to avoid the
+  // rc.1/rc.2 typert-protocol split described in policy.ts
+  const remoteAccess = ctx.get("remoteAccess") as {
+    registerPolicy(kind: string, policy: MatterPolicy): () => void
+  }
   const peers: Peer[] = []
+
+  // Registering the policy is what turns the role matrix into admission decisions:
+  // every non-owner call resolves to `global` and is decided against these bindings.
+  ctx.effect(
+    () => remoteAccess.registerPolicy("matter-member", createMatterPolicy()),
+    "matter-auth-host: matter-member policy",
+  )
 
   const removeProvider = auth.register({
     authenticate(request) {

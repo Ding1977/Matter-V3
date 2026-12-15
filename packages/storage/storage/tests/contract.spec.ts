@@ -55,6 +55,7 @@ const TRANSACTION: MatterTransaction = {
     findByEmail: () => undefined,
     setPasswordHash: () => undefined,
     setStatus: () => undefined,
+    count: () => 0,
   },
   workspaces: {
     insertWorkspace: () => undefined,

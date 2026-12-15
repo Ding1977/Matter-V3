@@ -126,6 +126,61 @@ describe("matter-auth-host", () => {
     db.close()
   })
 
+  it("admits a browser session cookie as a matter-member Peer and stops after logout", () => {
+    const { db, identity, provider } = host()
+    seedToken(identity)
+    const session = identity.login({ email: "owner@example.com", password: "s3cret" })
+    expect(session).toBeDefined()
+    if (session === undefined) return
+    const cookie = `matter_session=${session.token}`
+    const peer = provider()?.authenticate(requestWith({ cookie }))
+    expect(peer?.principal).toEqual({ kind: "matter-member", memberId: "USR-1", workspaceId: "WS-1", role: "owner" })
+    expect(provider()?.authenticate(requestWith({ cookie: "matter_session=nope" }))).toBeUndefined()
+
+    identity.logout({ sessionId: session.sessionId })
+    expect(provider()?.authenticate(requestWith({ cookie }))).toBeUndefined()
+    db.close()
+  })
+
+  it("registers auth routes when a webserver is present", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "matter-auth-host-web-"))
+    dirs.push(dir)
+    const ctx = new Context()
+    const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default", now: () => 1_000 })
+    const fake: FakeAuth = {
+      providers: [],
+      register(provider) {
+        fake.providers.push(provider)
+        return () => undefined
+      },
+    }
+    ctx.provide("connection.authentication", fake as never)
+    ctx.provide("matterDb", db)
+    ctx.provide("remoteAccess", { registerPolicy: () => () => undefined } as never)
+    const routes = new Map<string, { readonly auth?: string; handler: unknown }>()
+    ctx.provide("webServer", {
+      protocol: "https:",
+      register(route: { readonly path: string; readonly auth?: string; readonly handler: unknown }) {
+        routes.set(route.path, route)
+        return () => { routes.delete(route.path) }
+      },
+    } as never)
+    apply(ctx, { workspaceId: "WS-1", now: () => 1_000 })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect([...routes.keys()].sort()).toEqual([
+      "/matter/auth/invites",
+      "/matter/auth/invites/accept",
+      "/matter/auth/login",
+      "/matter/auth/logout",
+      "/matter/auth/me",
+      "/matter/auth/setup",
+    ])
+    expect(routes.get("/matter/auth/setup")?.auth).toBe("anonymous")
+    await ctx.fiber.dispose()
+    expect(routes.size).toBe(0)
+    db.close()
+  })
+
   it("rejects a PAT whose account is not a member of the workspace", () => {
     const ctxDir = mkdtempSync(join(tmpdir(), "matter-auth-host-nonmember-"))
     dirs.push(ctxDir)

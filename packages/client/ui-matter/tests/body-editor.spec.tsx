@@ -1,0 +1,222 @@
+// @vitest-environment jsdom
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { vi } from "vitest"
+import type { IssueDetailDto, MatterIssueSource } from "../src/client/contract/index.ts"
+import { IssueBodyEditor } from "../src/client/editor/IssueBodyEditor.tsx"
+import { bootBodyEditor } from "../src/client/editor/editor.ts"
+import { installEditorStyles } from "../src/client/editor/editor-styles.ts"
+import { zh } from "../src/client/editor/zh-locale.ts"
+import { en as enLocale } from "../src/client/editor/en-locale.ts"
+import { createTranslator } from "../src/client/locale.ts"
+import { createSampleIssueSource } from "../src/client/sample.ts"
+import { IssueDetailView } from "../src/client/views/IssueDetailView.tsx"
+import { installDomShims } from "./dom-env.ts"
+
+const t = createTranslator()
+
+/** Minimal detail for the editor probe. */
+function detail(): IssueDetailDto {
+  return {
+    issue: {
+      id: "ISS-1",
+      workspaceId: "default",
+      title: "测试",
+      status: "todo",
+      issueType: "task",
+      priority: "p1",
+      areas: [],
+      labels: [],
+      md: "正文",
+      rev: 1,
+      contentRev: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    assignees: [],
+    links: [],
+  }
+}
+
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  installDomShims()
+  container = document.createElement("div")
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => { root.unmount() })
+  container.remove()
+  document.head.innerHTML = ""
+})
+
+describe("IssueBodyEditor", () => {
+  it("provides the Chinese BlockNote dictionary at editor creation", () => {
+    const editor = bootBodyEditor([], zh as unknown as Record<string, unknown>) as { dictionary?: { locale?: string } }
+    expect(editor.dictionary?.locale).toBe("zh")
+  })
+
+  it("requests the editor payload when the host locale is English", async () => {
+    const en = createTranslator({ editorLocale: "en" })
+    const source = createSampleIssueSource()
+    const requested: string[] = []
+    const original = source.getForEditor
+    source.getForEditor = (issueId) => {
+      requested.push(issueId)
+      return original!.call(source, issueId)
+    }
+    await act(async () => {
+      root.render(<IssueBodyEditor source={source} issueId="ISS-18" md="正文" t={en} onSaved={() => undefined} />)
+    })
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20) }) })
+    expect(requested).toEqual(["ISS-18"])
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector('[data-matter-body-editor="inline"]')).toBeTruthy()
+  })
+
+
+  it("ships the official English BlockNote placeholder and toolbar labels", () => {
+    expect(enLocale.locale).toBe("en")
+    expect(enLocale.placeholders.default).toBe("Enter text or type '/' for commands")
+    expect(enLocale.formatting_toolbar.bold.tooltip).toBe("Bold")
+    expect(enLocale.placeholders.default).toContain("Enter text")
+    expect(enLocale.side_menu.add_block_label).toBe("Add block")
+  })
+
+  it("keeps shared editor styles until the last mounted owner releases them", () => {
+    const first = installEditorStyles()
+    const second = installEditorStyles()
+    expect(first).not.toBe(second)
+    const tags = Array.from(document.head.querySelectorAll('style[data-plugin]'))
+    expect(tags.length).toBeGreaterThan(0)
+    first()
+    expect(Array.from(document.head.querySelectorAll('style[data-plugin]'))).toEqual(tags)
+    first()
+    expect(Array.from(document.head.querySelectorAll('style[data-plugin]'))).toEqual(tags)
+    second()
+    expect(document.head.querySelectorAll('style[data-plugin]').length).toBe(0)
+    first()
+    expect(document.head.querySelectorAll('style[data-plugin]').length).toBe(0)
+  })
+
+  it("reports host blocks that are outside the editable prose subset", async () => {
+    const source: MatterIssueSource = {
+      list: () => Promise.resolve([detail().issue]),
+      get: () => Promise.resolve(detail()),
+      create: () => Promise.reject(new Error("unused")),
+      getForEditor: () => Promise.resolve({
+        id: "ISS-1",
+        md: "",
+        blocksJson: JSON.stringify([{ id: "t1", rev: 1, type: "table", rows: [["a"]] }]),
+        contentRev: 1,
+      }),
+      updateContent: () => Promise.reject(new Error("unused")),
+    }
+    await act(async () => {
+      root.render(<IssueBodyEditor source={source} issueId="ISS-1" md="正文" t={t} onSaved={() => undefined} />)
+    })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(container.textContent).toContain("暂不支持编辑")
+    expect(container.textContent).toContain("正文")
+  })
+
+  it("renders the BlockNote editor inline in the detail without manual save controls", async () => {
+    await act(async () => {
+      root.render(<IssueDetailView source={createSampleIssueSource()} t={t} issueId="ISS-18" />)
+    })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(container.querySelector("[data-matter-body-editor=inline]")).toBeTruthy()
+    expect(container.textContent).toContain("正文")
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    const buttons = Array.from(container.querySelectorAll("button")).map((button) => button.textContent?.trim() ?? "")
+    expect(buttons.some((text) => text.includes("编辑正文"))).toBe(false)
+    expect(buttons.some((text) => text === "保存" || text === "取消")).toBe(false)
+  })
+
+  describe("autosave lifecycle", () => {
+    /** jsdom lacks layout geometry ProseMirror reads while handling Enter. */
+    function installEditorGeometry(): void {
+      const rect = (): DOMRect => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }) as DOMRect
+      Range.prototype.getClientRects = Range.prototype.getClientRects ?? (() => [] as unknown as DOMRectList)
+      Range.prototype.getBoundingClientRect = Range.prototype.getBoundingClientRect ?? rect
+      HTMLElement.prototype.getClientRects = HTMLElement.prototype.getClientRects ?? (() => [] as unknown as DOMRectList)
+      HTMLElement.prototype.getBoundingClientRect = HTMLElement.prototype.getBoundingClientRect ?? rect
+    }
+
+    /** Flush the real editor view so BlockNote emits an onChange from keyboard input. */
+    async function enterInEditor(): Promise<void> {
+      const editable = container.querySelector(".tiptap.ProseMirror") as HTMLElement | null
+      expect(editable).toBeTruthy()
+      await act(async () => {
+        editable!.focus()
+        editable!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }))
+        await new Promise((resolve) => { setTimeout(resolve, 20) })
+      })
+    }
+
+    async function mountReady(onSaved: (issue: IssueDetailDto["issue"]) => void, updateContent: MatterIssueSource["updateContent"]): Promise<void> {
+      installEditorGeometry()
+      const source = createSampleIssueSource()
+      source.updateContent = updateContent
+      await act(async () => {
+        root.render(<IssueBodyEditor source={source} issueId="ISS-18" md="正文" t={t} onSaved={onSaved} />)
+      })
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+      expect(container.querySelector(".tiptap.ProseMirror")).toBeTruthy()
+    }
+
+    it("flushes an edit queued on unmount and ignores the late acknowledgement", async () => {
+      const saved: string[] = []
+      const updates: { readonly issueId: string; readonly baseContentRev: number }[] = []
+      let acknowledge: ((issue: IssueDetailDto["issue"]) => void) | undefined
+      await mountReady((issue) => { saved.push(issue.id) }, (request) => {
+        updates.push({ issueId: request.issueId, baseContentRev: request.baseContentRev ?? 0 })
+        return new Promise((resolve) => { acknowledge = (issue) => { resolve(issue) } })
+      })
+      await enterInEditor()
+      expect(updates).toEqual([])
+      await act(async () => { root.unmount() })
+      expect(updates).toEqual([{ issueId: "ISS-18", baseContentRev: 1 }])
+      const finish = acknowledge
+      expect(finish).toBeDefined()
+      await act(async () => { finish!(detail().issue) })
+      expect(saved).toEqual([])
+      root = createRoot(container)
+    })
+
+    it("chains edits made during an in-flight save after unmount without notifying the old owner", async () => {
+      const saved: string[] = []
+      const updates: { readonly baseContentRev: number; readonly count: number }[] = []
+      const acknowledgements: ((issue: IssueDetailDto["issue"]) => void)[] = []
+      await mountReady((issue) => { saved.push(issue.id) }, (request) => {
+        updates.push({ baseContentRev: request.baseContentRev ?? 0, count: JSON.parse(request.blocksJson ?? "[]").length })
+        return new Promise((resolve) => { acknowledgements.push((issue) => { resolve(issue) }) })
+      })
+      await enterInEditor()
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 850) }) })
+      expect(updates).toHaveLength(1)
+      expect(acknowledgements).toHaveLength(1)
+      await enterInEditor()
+      expect(updates).toHaveLength(1)
+      await act(async () => { root.unmount() })
+      expect(updates).toHaveLength(1)
+      const first = acknowledgements[0]
+      expect(first).toBeDefined()
+      await act(async () => { first!({ ...detail().issue, contentRev: 2 }) })
+      expect(updates).toHaveLength(2)
+      expect(updates[1]).toMatchObject({ baseContentRev: 2 })
+      expect(updates[1]!.count).toBeGreaterThan(updates[0]!.count)
+      expect(acknowledgements).toHaveLength(2)
+      await act(async () => { acknowledgements[1]!({ ...detail().issue, contentRev: 3 }) })
+      expect(updates).toHaveLength(2)
+      expect(saved).toEqual([])
+      root = createRoot(container)
+    })
+  })
+})

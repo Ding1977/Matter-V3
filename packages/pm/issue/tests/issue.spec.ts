@@ -96,6 +96,26 @@ describe("content and fields", () => {
     handle.close()
   })
 
+  it("creates with a start date and updates issue type and start date", () => {
+    const handle = db()
+    const issue = createIssue(handle, actor, {
+      requestId: request(), title: "排期", issueType: "task", startDate: "2026-12-01",
+    })
+    expect(issue.startDate).toBe("2026-12-01")
+    const updated = updateIssue(handle, actor, {
+      issueId: issue.id,
+      baseRev: issue.rev,
+      patch: { issueType: "bug", startDate: "2026-12-02" },
+    })
+    expect(updated.issueType).toBe("bug")
+    expect(updated.startDate).toBe("2026-12-02")
+    const cleared = updateIssue(handle, actor, {
+      issueId: issue.id, baseRev: updated.rev, patch: { startDate: null },
+    })
+    expect(cleared.startDate).toBeUndefined()
+    handle.close()
+  })
+
   it("refuses a stale content revision and an empty patch", () => {
     const handle = db()
     const issue = createIssue(handle, actor, { requestId: request(), title: "a", issueType: "task" })

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import TYPERT_REMOTE from "@matter/issue-controller/remote"
+import PROJECT_REMOTE from "@matter/project-controller/remote"
+import DOCUMENT_REMOTE from "@matter/document-controller/remote"
 import {
   apply,
   MATTER_KIND,
@@ -127,8 +129,10 @@ describe("ui-matter client apply", () => {
     })
     apply(client.ctx)
 
-    expect(mounted).toHaveLength(1)
+    expect(mounted).toHaveLength(3)
     expect(mounted[0]).toBe(TYPERT_REMOTE)
+    expect(mounted).toContain(PROJECT_REMOTE)
+    expect(mounted).toContain(DOCUMENT_REMOTE)
   })
 
   it("applies without a gateway and still registers the page", () => {

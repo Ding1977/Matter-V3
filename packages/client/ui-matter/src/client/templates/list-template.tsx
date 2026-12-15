@@ -317,6 +317,20 @@ function RowHit(props: {
 }
 
 /**
+ * 分组头折叠箭头：展开向下，收起后旋转为向右（由 groupHead 的 aria-expanded 驱动）。
+ * @returns 箭头元素。
+ */
+function GroupCaret(): ReactNode {
+  return (
+    <span className={css.groupCaret} aria-hidden="true">
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+        <path d="m2 3.5 3 3 3-3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  )
+}
+
+/**
  * 渲染分组：组头（折叠 + 名 + 条数）+ 组内行。
  * @param props - 分组、密度与行回调。
  * @returns 分组元素。
@@ -338,7 +352,7 @@ function Group(props: {
           aria-expanded={group.collapsed !== true}
           onClick={group.onToggle}
         >
-          <span className={css.groupCaret} aria-hidden="true">{group.collapsed === true ? "›" : "⌄"}</span>
+          <GroupCaret />
           {group.icon === undefined ? null : <span className={css.groupIcon} aria-hidden="true">{group.icon}</span>}
           <span className={css.groupLabel}>{group.label}</span>
           {group.count === undefined ? null : <TemplateCount value={group.count} />}

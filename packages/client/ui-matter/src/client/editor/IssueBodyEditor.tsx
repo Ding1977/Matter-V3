@@ -1,0 +1,347 @@
+/**
+ * Inline issue body editor: mounts BlockNote directly in the detail page,
+ * autosaves block-tree changes through updateContent, and falls back to the
+ * Markdown projection when a source cannot edit or a body has unsupported blocks.
+ *
+ * @module @matter/ui-matter/client/editor/IssueBodyEditor
+ */
+
+import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { BlockNoteView } from "@blocknote/mantine"
+import { FormattingToolbarController, SideMenuController } from "@blocknote/react"
+import type { Block } from "@matter/blocks"
+import type { IssueDto, MatterIssueSource } from "../contract/index.ts"
+import type { Translate } from "../locale.ts"
+import { IssueBodyProjection } from "../views/IssueBodyProjection.tsx"
+import { BlockSideMenu } from "./BlockSideMenu.tsx"
+import { CompactFormattingToolbar } from "./CompactFormattingToolbar.tsx"
+import { bootBodyEditor, readBodyEditor } from "./editor.ts"
+import { installEditorStyles } from "./editor-styles.ts"
+import { hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost, parseHostBlocks } from "./host-bridge.ts"
+import type { OurABlock } from "./contract/types.ts"
+import type { BnEditor } from "./mapping/schema.ts"
+import { zh } from "./zh-locale.ts"
+import { en as enDictionary } from "./en-locale.ts"
+import css from "./body-editor.module.css"
+
+/** Props the body editor receives. */
+export interface IssueBodyEditorProps {
+  /** Source exposing getForEditor / updateContent. */
+  readonly source: MatterIssueSource
+  /** Work item whose body is edited. */
+  readonly issueId: string
+  /** Markdown projection used while loading and for read-only fallbacks. */
+  readonly md?: string
+  /** Dictionary lookup. */
+  readonly t: Translate
+  /** Called with the updated issue after an autosave succeeds. */
+  readonly onSaved: (issue: IssueDto) => void
+  /** Render the "描述" title; detail blocks hide it because the tab/section owns the title. */
+  readonly heading?: boolean
+}
+
+/** Editor load state. */
+type EditorLoad =
+  | { readonly status: "loading" }
+  | { readonly status: "error"; readonly message: string }
+  | { readonly status: "unsupported" }
+  | {
+    readonly status: "ready"
+    readonly blocks: readonly OurABlock[]
+    readonly host: readonly Block[]
+    readonly contentRev: number
+  }
+
+/** Autosave lifecycle shown in the section header. */
+type SaveState = "idle" | "saving" | "saved" | "error"
+
+/** Debounce before writing a changed body. */
+const AUTOSAVE_DELAY_MS = 800
+
+/** Human-readable message for an unknown failure. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** Track the DSH body dark-theme marker. */
+function useDocumentTheme(): "light" | "dark" {
+  const [dark, setDark] = useState(() => typeof document !== "undefined" && document.body.hasAttribute("data-ds-dark-theme"))
+  useEffect(() => {
+    const target = document.body
+    const observer = new MutationObserver(() => { setDark(target.hasAttribute("data-ds-dark-theme")) })
+    observer.observe(target, { attributes: true, attributeFilter: ["data-ds-dark-theme"] })
+    return () => { observer.disconnect() }
+  }, [])
+  return dark ? "dark" : "light"
+}
+
+/**
+ * Render the inline body section.
+ * @param props - source, issue id, Markdown fallback, dictionary and save callback.
+ * @returns the body section.
+ */
+export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
+  const { source, issueId, md, t, onSaved, heading = true } = props
+  const canEdit = source.getForEditor !== undefined && source.updateContent !== undefined
+  const [load, setLoad] = useState<EditorLoad>({ status: "loading" })
+  const [reloadKey, setReloadKey] = useState(0)
+  const [saveState, setSaveState] = useState<SaveState>("idle")
+  const [error, setError] = useState<string | null>(null)
+  const theme = useDocumentTheme()
+
+  useEffect(() => installEditorStyles(), [])
+
+  const stateRef = useRef({
+    host: [] as readonly Block[],
+    contentRev: 0,
+    dirty: false,
+    saving: false,
+    changeSeq: 0,
+    timer: null as ReturnType<typeof setTimeout> | null,
+  })
+  const editorRef = useRef<BnEditor | null>(null)
+  const sessionRef = useRef(0)
+  const disposedRef = useRef(false)
+  const saveNowRef = useRef<() => Promise<void>>(async () => undefined)
+
+  useEffect(() => {
+    const state = stateRef.current
+    sessionRef.current += 1
+    state.dirty = false
+    state.saving = false
+    state.changeSeq += 1
+    if (state.timer !== null) {
+      clearTimeout(state.timer)
+      state.timer = null
+    }
+    setSaveState("idle")
+    setError(null)
+    if (!canEdit) return
+    let alive = true
+    setLoad({ status: "loading" })
+    const read = source.getForEditor
+    if (read === undefined) return
+    read.call(source, issueId).then((editor) => {
+      if (!alive) return
+      try {
+        const host = parseHostBlocks(editor.blocksJson)
+        if (!isEditableHostBlocks(host)) {
+          setLoad({ status: "unsupported" })
+          return
+        }
+        setLoad({ status: "ready", blocks: hostBlocksToOur(host), host, contentRev: editor.contentRev })
+      } catch (caught: unknown) {
+        setLoad({ status: "error", message: `${t("editorLoadFailed")}: ${messageOf(caught)}` })
+      }
+    }).catch((caught: unknown) => {
+      if (alive) setLoad({ status: "error", message: `${t("editorLoadFailed")}: ${messageOf(caught)}` })
+    })
+    return () => { alive = false }
+  }, [source, issueId, reloadKey, t, canEdit])
+
+  const editorLocale = t("editorLocale")
+  const editor = useMemo(() => {
+    if (load.status !== "ready") return null
+    const dictionary = editorLocale === "en" ? enDictionary : zh
+    return bootBodyEditor(load.blocks, dictionary as unknown as Record<string, unknown>)
+  }, [load, editorLocale])
+
+  useEffect(() => { editorRef.current = editor }, [editor])
+
+  useEffect(() => {
+    if (load.status !== "ready") return
+    stateRef.current.host = load.host
+    stateRef.current.contentRev = load.contentRev
+  }, [load])
+
+  const scheduleSave = useCallback((delay: number = AUTOSAVE_DELAY_MS): void => {
+    const state = stateRef.current
+    if (state.timer !== null) clearTimeout(state.timer)
+    state.timer = setTimeout(() => {
+      state.timer = null
+      void saveNowRef.current()
+    }, delay)
+  }, [])
+
+  const saveNow = useCallback(async (): Promise<void> => {
+    const state = stateRef.current
+    if (state.timer !== null) {
+      clearTimeout(state.timer)
+      state.timer = null
+    }
+    const liveEditor = editorRef.current
+    const update = source.updateContent
+    if (liveEditor === null || update === undefined || state.saving || !state.dirty) return
+    const session = sessionRef.current
+    const seq = state.changeSeq
+    state.saving = true
+    state.dirty = false
+    if (!disposedRef.current) {
+      setSaveState("saving")
+      setError(null)
+    }
+    try {
+      const host = ourBlocksToHost(readBodyEditor(liveEditor), state.host)
+      const updated = await update.call(source, {
+        issueId,
+        baseContentRev: state.contentRev,
+        blocksJson: JSON.stringify(host),
+      })
+      if (session !== sessionRef.current) return
+      state.host = host
+      state.contentRev = updated.contentRev
+      state.saving = false
+      if (disposedRef.current) {
+        // Keep flushing edits typed while the previous save was in flight, but
+        // do not notify the unmounted owner or schedule UI timers.
+        if (state.dirty || state.changeSeq !== seq) {
+          state.dirty = true
+          void saveNowRef.current()
+        }
+        return
+      }
+      onSaved(updated)
+      if (state.changeSeq !== seq) {
+        state.dirty = true
+        setSaveState("saving")
+        scheduleSave(300)
+      } else {
+        setSaveState("saved")
+      }
+    } catch (caught: unknown) {
+      if (session !== sessionRef.current) return
+      state.saving = false
+      state.dirty = true
+      if (disposedRef.current) return
+      setSaveState("error")
+      setError(`${t("editorSaveFailed")}: ${messageOf(caught)}`)
+    }
+  }, [issueId, onSaved, scheduleSave, source, t])
+  saveNowRef.current = saveNow
+
+  const handleChange = useCallback((): void => {
+    const state = stateRef.current
+    state.dirty = true
+    state.changeSeq += 1
+    setSaveState("saving")
+    setError(null)
+    scheduleSave()
+  }, [scheduleSave])
+
+  useEffect(() => {
+    disposedRef.current = false
+    return () => {
+      const state = stateRef.current
+      // Invalidate in-flight save responses and suppress UI callbacks after
+      // unmount; a dirty body is still flushed once to the host.
+      disposedRef.current = true
+      if (state.timer !== null) {
+        clearTimeout(state.timer)
+        state.timer = null
+        // An in-flight save owns the flush; its response chains the edits
+        // that arrived while it was pending.
+        void saveNowRef.current()
+      }
+    }
+  }, [])
+
+  // BlockNote's Mantine view carries deeply inferred schema generics; keep the
+  // rendering boundary loosely typed like the official shared view factory.
+  const viewProps: any = {
+    editor,
+    editable: true,
+    theme,
+    sideMenu: false,
+    formattingToolbar: false,
+    onChange: () => { handleChange() },
+  }
+
+  return (
+    <section
+      className={css.section}
+      data-matter-detail-section="description"
+      data-matter-body-editor="inline"
+      onBlur={(event) => {
+        const next = event.relatedTarget
+        if (next instanceof Node && event.currentTarget.contains(next)) return
+        void saveNowRef.current()
+      }}
+    >
+      {heading || (canEdit && load.status === "ready" && (saveState === "saving" || saveState === "saved"))
+        ? (
+          <div className={heading ? css.head : css.headCompact}>
+            {heading ? <h2 className={css.title}>{t("descriptionTitle")}</h2> : null}
+            {canEdit && load.status === "ready" && saveState === "saving"
+              ? <span className={css.status} role="status">{t("saving")}</span>
+              : null}
+            {canEdit && load.status === "ready" && saveState === "saved"
+              ? <span className={css.status} role="status">{t("saved")}</span>
+              : null}
+          </div>
+        )
+        : null}
+      {!canEdit ? <IssueBodyProjection md={md} t={t} /> : null}
+      {canEdit && load.status === "loading" ? <IssueBodyProjection md={md} t={t} /> : null}
+      {canEdit && load.status === "error"
+        ? (
+          <>
+            <IssueBodyProjection md={md} t={t} />
+            <div className={css.errorBox} role="alert">
+              <span>{load.message}</span>
+              <button type="button" className={css.textBtn} onClick={() => { setReloadKey((value) => value + 1) }}>
+                {t("editorReload")}
+              </button>
+            </div>
+          </>
+        )
+        : null}
+      {canEdit && load.status === "unsupported"
+        ? (
+          <>
+            <IssueBodyProjection md={md} t={t} />
+            <p className={css.notice} role="status">{t("editorUnsupportedBlocks")}</p>
+          </>
+        )
+        : null}
+      {canEdit && load.status === "ready" && editor !== null
+        ? (
+          <>
+            <div id="matter-issue-body-editor" className={css.editorShell} aria-busy={saveState === "saving"}>
+              {createElement(
+                BlockNoteView,
+                viewProps,
+                createElement(FormattingToolbarController, {
+                  formattingToolbar: CompactFormattingToolbar,
+                }),
+                createElement(SideMenuController, { sideMenu: BlockSideMenu as never }),
+              )}
+            </div>
+            {error === null
+              ? null
+              : (
+                <div className={css.errorBox} role="alert">
+                  <span>{error}</span>
+                  <span className={css.errorActions}>
+                    <button
+                      type="button"
+                      className={css.textBtn}
+                      onClick={() => { setError(null); void saveNowRef.current() }}
+                    >
+                      {t("retry")}
+                    </button>
+                    <button
+                      type="button"
+                      className={css.textBtn}
+                      onClick={() => { setError(null); setReloadKey((value) => value + 1) }}
+                    >
+                      {t("editorReload")}
+                    </button>
+                  </span>
+                </div>
+              )}
+          </>
+        )
+        : null}
+    </section>
+  )
+}

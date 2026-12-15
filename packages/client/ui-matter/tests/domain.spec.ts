@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest"
 import type { IssueDto } from "../src/client/contract/index.ts"
 import {
+  applyCompletedPolicy,
+  applyIssueView,
   countIssues,
+  filterIssues,
   groupIssues,
+  groupIssuesBy,
+  labelTone,
   markdownBlocks,
   priorityLabelKey,
   priorityTone,
   roleLabelKey,
+  searchIssues,
+  sortIssues,
   statusLabelKey,
   typeLabelKey,
 } from "../src/client/domain/index.ts"
@@ -37,18 +44,18 @@ describe("groupIssues", () => {
       issue("ISS-3", "todo"),
       issue("ISS-2", "in_progress"),
     ])
-    expect(groups.map((group) => group.status)).toEqual(["todo", "in_progress", "done"])
+    expect(groups.map((group) => group.key)).toEqual(["todo", "in_progress", "done"])
     expect(groups[1]?.issues.map((entry) => entry.id)).toEqual(["ISS-1", "ISS-2"])
   })
 
   it("leaves out groups with no work items and skips trashed ones", () => {
     const groups = groupIssues([issue("ISS-1", "todo"), issue("ISS-2", "todo", { deletedAt: 5 })])
-    expect(groups).toEqual([{ status: "todo", issues: [issue("ISS-1", "todo")] }])
+    expect(groups).toEqual([{ key: "todo", issues: [issue("ISS-1", "todo")] }])
   })
 
   it("keeps statuses the vocabulary does not know, after the known ones", () => {
     const groups = groupIssues([issue("ISS-1", "zeta"), issue("ISS-2", "todo"), issue("ISS-3", "alpha")])
-    expect(groups.map((group) => group.status)).toEqual(["todo", "alpha", "zeta"])
+    expect(groups.map((group) => group.key)).toEqual(["todo", "alpha", "zeta"])
   })
 
   it("answers an empty list for no work items", () => {
@@ -56,9 +63,87 @@ describe("groupIssues", () => {
   })
 })
 
+describe("groupIssuesBy", () => {
+  it("groups by priority and type in vocabulary order", () => {
+    const items = [
+      issue("A", "todo", { priority: "p2", issueType: "bug" }),
+      issue("B", "todo", { priority: "p0", issueType: "feature" }),
+      issue("C", "todo", { issueType: "task" }),
+    ]
+    expect(groupIssuesBy(items, "priority").map((group) => group.key)).toEqual(["p0", "p2", "none"])
+    expect(groupIssuesBy(items, "type").map((group) => group.key)).toEqual(["feature", "bug", "task"])
+    expect(groupIssuesBy(items, "none")).toEqual([{ key: "", issues: items }])
+  })
+
+  it("includes empty vocabulary groups only when requested", () => {
+    expect(groupIssuesBy([issue("A", "todo")], "status").map((group) => group.key)).toEqual(["todo"])
+    const all = groupIssuesBy([issue("A", "todo")], "status", true)
+    expect(all.map((group) => group.key)).toEqual(["backlog", "todo", "in_progress", "in_review", "done", "canceled", "duplicate"])
+    expect(all[0]!.issues).toEqual([])
+  })
+})
+
+describe("filterIssues", () => {
+  const items = [
+    issue("ISS-1", "todo", { priority: "p0", issueType: "bug", title: "Fix login", labels: ["Auth"] }),
+    issue("ISS-2", "done", { priority: "p2", issueType: "feature", title: "列表样式", labels: ["界面"] }),
+  ]
+
+  it("evaluates select, label and text conditions with and/or logic", () => {
+    expect(filterIssues(items, { logic: "and", conditions: [{ field: "status", op: "is", value: "todo" }] }).map((entry) => entry.id)).toEqual(["ISS-1"])
+    expect(filterIssues(items, { logic: "and", conditions: [{ field: "priority", op: "is_not", value: "p0" }] }).map((entry) => entry.id)).toEqual(["ISS-2"])
+    expect(filterIssues(items, { logic: "and", conditions: [{ field: "labels", op: "contains", value: "auth" }] }).map((entry) => entry.id)).toEqual(["ISS-1"])
+    expect(filterIssues(items, { logic: "and", conditions: [{ field: "title", op: "contains", value: "LOGIN" }] }).map((entry) => entry.id)).toEqual(["ISS-1"])
+    expect(filterIssues(items, { logic: "and", conditions: [{ field: "labels", op: "is_empty" }] })).toEqual([])
+    expect(filterIssues(items, {
+      logic: "or",
+      conditions: [{ field: "status", op: "is", value: "done" }, { field: "priority", op: "is", value: "p0" }],
+    }).map((entry) => entry.id)).toEqual(["ISS-1", "ISS-2"])
+    expect(filterIssues(items, { logic: "and", conditions: [] })).toEqual(items)
+  })
+})
+
+describe("sortIssues and completed policy", () => {
+  const items = [
+    issue("A", "todo", { priority: "p2", updatedAt: 10, title: "bravo" }),
+    issue("B", "done", { priority: "p0", updatedAt: 30, title: "alpha", dueDate: "2026-12-20" }),
+    issue("C", "todo", { priority: "none", updatedAt: 20, title: "charlie", dueDate: "2026-12-18" }),
+  ]
+
+  it("sorts by priority, updated, due and title with direction", () => {
+    expect(sortIssues(items, "manual", "asc").map((entry) => entry.id)).toEqual(["A", "B", "C"])
+    expect(sortIssues(items, "priority", "asc").map((entry) => entry.id)).toEqual(["B", "A", "C"])
+    expect(sortIssues(items, "updated", "desc").map((entry) => entry.id)).toEqual(["B", "C", "A"])
+    expect(sortIssues(items, "due", "asc").map((entry) => entry.id)).toEqual(["C", "B", "A"])
+    expect(sortIssues(items, "title", "asc").map((entry) => entry.id)).toEqual(["B", "A", "C"])
+  })
+
+  it("applies the completed policy and view pipeline", () => {
+    expect(applyCompletedPolicy(items, "all").map((entry) => entry.id)).toEqual(["A", "B", "C"])
+    expect(applyCompletedPolicy(items, "hide").map((entry) => entry.id)).toEqual(["A", "C"])
+    expect(applyCompletedPolicy(items, "only").map((entry) => entry.id)).toEqual(["B"])
+    const view = { query: "a", completed: "hide" as const, filter: { logic: "and" as const, conditions: [] } }
+    expect(applyIssueView(items, view).map((entry) => entry.id)).toEqual(["A", "C"])
+  })
+})
+
 describe("countIssues", () => {
   it("counts only visible work items", () => {
     expect(countIssues([issue("ISS-1", "todo"), issue("ISS-2", "done", { deletedAt: 1 }), issue("ISS-3", "todo")])).toBe(2)
+  })
+})
+
+describe("searchIssues", () => {
+  it("matches id, title and labels case-insensitively with all terms", () => {
+    const items = [
+      issue("ISS-1", "todo", { title: "Fix login", labels: ["Auth"] }),
+      issue("ISS-2", "todo", { title: "列表样式", labels: ["界面"] }),
+    ]
+    expect(searchIssues(items, "iss-1").map((entry) => entry.id)).toEqual(["ISS-1"])
+    expect(searchIssues(items, "fix auth").map((entry) => entry.id)).toEqual(["ISS-1"])
+    expect(searchIssues(items, "样式 界面").map((entry) => entry.id)).toEqual(["ISS-2"])
+    expect(searchIssues(items, "missing")).toEqual([])
+    expect(searchIssues(items, "  ").map((entry) => entry.id)).toEqual(["ISS-1", "ISS-2"])
   })
 })
 
@@ -80,6 +165,12 @@ describe("vocabulary keys and tones", () => {
     expect(priorityTone("none")).toBe("none")
     expect(priorityTone()).toBe("none")
     expect(priorityTone("unexpected")).toBe("none")
+  })
+
+  it("gives one label the same tone slot every time", () => {
+    expect(labelTone("列表")).toBe(labelTone("列表"))
+    expect(labelTone("列表")).toBeGreaterThanOrEqual(0)
+    expect(labelTone("列表")).toBeLessThan(6)
   })
 })
 

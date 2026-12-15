@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest"
+import {
+  addView,
+  BUILTIN_VIEW_ID,
+  defaultView,
+  defaultViewState,
+  deleteView,
+  EMPTY_FILTER,
+  isDisplayDefault,
+  loadViewState,
+  patchView,
+  renameView,
+  resetDisplay,
+  saveViewState,
+  selectView,
+  updateActiveView,
+  VIEW_STORAGE_KEY,
+  type ViewStorage,
+} from "../src/client/views.ts"
+
+/** In-memory storage for view-store tests. */
+function storageOf(initial: Readonly<Record<string, string>> = {}): ViewStorage & { data: Map<string, string> } {
+  const data = new Map<string, string>(Object.entries(initial))
+  return {
+    data,
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => { data.set(key, value) },
+  }
+}
+
+describe("view store", () => {
+  it("starts with the built-in all view", () => {
+    const state = defaultViewState("全部工单")
+    expect(state.views).toHaveLength(1)
+    expect(state.activeId).toBe(BUILTIN_VIEW_ID)
+    expect(state.views[0]).toMatchObject({
+      id: BUILTIN_VIEW_ID,
+      name: "全部工单",
+      builtin: true,
+      type: "list",
+      groupBy: "status",
+      sort: "manual",
+      completed: "all",
+    })
+    expect(isDisplayDefault(state.views[0]!)).toBe(true)
+  })
+
+  it("clones the active view into a uniquely named custom view", () => {
+    const base = patchView(defaultViewState("全部工单"), BUILTIN_VIEW_ID, {
+      type: "board",
+      groupBy: "priority",
+      query: "登录",
+      filter: { logic: "and", conditions: [{ field: "status", op: "is", value: "todo" }] },
+    })
+    const created = addView(base, base.views[0]!, (n) => `视图 ${n}`)
+    expect(created.view.name).toBe("视图 2")
+    expect(created.view.builtin).toBeUndefined()
+    expect(created.view.type).toBe("board")
+    expect(created.view.filter.conditions).toHaveLength(1)
+    expect(created.state.activeId).toBe(created.view.id)
+    expect(created.state.views).toHaveLength(2)
+
+    const again = addView(created.state, created.view, (n) => `视图 ${n}`)
+    expect(again.view.name).toBe("视图 3")
+    expect(again.view.id).not.toBe(created.view.id)
+  })
+
+  it("renames, patches, selects and resets only the active view", () => {
+    const created = addView(defaultViewState("全部工单"), defaultView("全部工单"), (n) => `视图 ${n}`)
+    const renamed = renameView(created.state, created.view.id, "  我的看板  ")
+    expect(renamed.views[1]!.name).toBe("我的看板")
+    expect(renameView(renamed, created.view.id, "   ").views[1]!.name).toBe("我的看板")
+
+    const patched = updateActiveView(renamed, (view) => ({ ...view, type: "board", compact: true, query: "看板" }))
+    expect(patched.views[1]).toMatchObject({ type: "board", compact: true, query: "看板" })
+    expect(patched.views[0]).toMatchObject({ type: "list", compact: false, query: "" })
+
+    const reset = resetDisplay(patched.views[1]!)
+    expect(reset.type).toBe("list")
+    expect(reset.compact).toBe(false)
+    expect(reset.query).toBe("看板")
+    expect(isDisplayDefault(reset)).toBe(true)
+
+    expect(selectView(patched, BUILTIN_VIEW_ID).activeId).toBe(BUILTIN_VIEW_ID)
+    expect(selectView(patched, "missing").activeId).toBe(patched.activeId)
+  })
+
+  it("keeps the built-in view when deleting a custom view", () => {
+    const first = addView(defaultViewState("全部工单"), defaultView("全部工单"), (n) => `视图 ${n}`)
+    const second = addView(first.state, defaultView("全部工单"), (n) => `视图 ${n}`)
+    expect(deleteView(second.state, BUILTIN_VIEW_ID).views).toHaveLength(3)
+
+    const deleted = deleteView(second.state, second.view.id)
+    expect(deleted.views).toHaveLength(2)
+    expect(deleted.activeId).toBe(BUILTIN_VIEW_ID)
+    expect(deleteView({ views: [defaultView("全部工单")], activeId: BUILTIN_VIEW_ID }, BUILTIN_VIEW_ID).views).toHaveLength(1)
+  })
+
+  it("round-trips through storage and normalizes malformed fields", () => {
+    const storage = storageOf()
+    const state = addView(defaultViewState("全部工单"), defaultView("全部工单"), (n) => `视图 ${n}`).state
+    saveViewState(state, storage)
+    expect(storage.data.get(VIEW_STORAGE_KEY)).toBeTypeOf("string")
+    const loaded = loadViewState(storage, "全部工单")
+    expect(loaded.activeId).toBe(state.activeId)
+    expect(loaded.views.map((view) => view.name)).toEqual(state.views.map((view) => view.name))
+
+    storage.data.set(VIEW_STORAGE_KEY, JSON.stringify({
+      activeId: "missing",
+      views: [{
+        id: "custom",
+        name: "自定义",
+        type: "nope",
+        groupBy: "bogus",
+        sort: "bogus",
+        compact: true,
+        properties: { due: false },
+        filter: { logic: "or", conditions: [{ field: "status", op: "is", value: "todo" }, { field: "bogus", op: "is" }] },
+      }],
+    }))
+    const normalized = loadViewState(storage, "全部工单")
+    expect(normalized.views.map((view) => view.id)).toEqual([BUILTIN_VIEW_ID, "custom"])
+    expect(normalized.activeId).toBe(BUILTIN_VIEW_ID)
+    const custom = normalized.views[1]!
+    expect(custom.type).toBe("list")
+    expect(custom.groupBy).toBe("status")
+    expect(custom.compact).toBe(true)
+    expect(custom.properties).toEqual({ labels: true, due: false, type: true })
+    expect(custom.filter).toEqual({ logic: "or", conditions: [{ field: "status", op: "is", value: "todo" }] })
+  })
+
+  it("falls back to the built-in view for broken storage", () => {
+    expect(loadViewState(storageOf({ [VIEW_STORAGE_KEY]: "{not json" }), "全部工单").views).toHaveLength(1)
+    expect(loadViewState(storageOf({ [VIEW_STORAGE_KEY]: JSON.stringify({ views: [] }) }), "全部工单").views).toHaveLength(1)
+    expect(loadViewState(storageOf({ [VIEW_STORAGE_KEY]: JSON.stringify(null) }), "全部工单").views).toHaveLength(1)
+    expect(loadViewState(storageOf(), "全部工单").views[0]!.filter).toEqual(EMPTY_FILTER)
+  })
+})

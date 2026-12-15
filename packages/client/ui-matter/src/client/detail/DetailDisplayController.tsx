@@ -1,0 +1,356 @@
+/**
+ * Detail display controller: one page container whose tab bar lists the built-in
+ * default view and custom views. Each view carries its displayed block set and
+ * order; blocks (properties, body, links, review, timeline, plugin blocks) are
+ * assembled in the page. It persists view state and owns the display panel.
+ *
+ * @module @matter/ui-matter/client/detail/DetailDisplayController
+ */
+
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import type { Translate } from "../locale.ts"
+import type { ResolvedDetailBlock } from "./contract.ts"
+import {
+  addDetailView,
+  moveDetailViewBlock,
+  orderedDetailViewBlocks,
+  patchDetailView,
+  readDetailViewsState,
+  removeDetailView,
+  renameDetailView,
+  reorderDetailViewBlock,
+  toggleDetailViewBlock,
+  visibleDetailViewBlocks,
+  writeDetailViewsState,
+  type DetailViewConfig,
+} from "./layout.ts"
+import { Popover } from "../views/Popover.tsx"
+import { CloseIcon, PlusIcon, SlidersIcon } from "../views/icons.tsx"
+import css from "./detail-display.module.css"
+
+/** Props the detail display controller receives. */
+export interface DetailDisplayControllerProps {
+  /** Resolved issue detail blocks. */
+  readonly blocks: readonly ResolvedDetailBlock[]
+  /** Dictionary lookup. */
+  readonly t: Translate
+}
+
+/** Localized display name for a view. */
+function viewName(view: DetailViewConfig, t: Translate): string {
+  if (view.name !== "") return view.name
+  return view.builtin ? t("defaultDetailView") : t("customDetailView")
+}
+
+/**
+ * Render one block section with its title.
+ * @param block - resolved block.
+ * @returns block wrapper.
+ */
+function renderBlock(block: ResolvedDetailBlock): ReactNode {
+  return (
+    <div className={css.block} key={block.id} data-detail-block={block.id}>
+      <div className={css.blockHead}>
+        {block.icon === undefined ? null : <span className={css.blockIcon}>{block.icon}</span>}
+        <h2 className={css.blockTitle}>{block.title}</h2>
+      </div>
+      <div className={css.blockContent}>{block.content}</div>
+    </div>
+  )
+}
+
+/**
+ * Render the detail page container.
+ * @param props - blocks and dictionary.
+ * @returns controller element.
+ */
+export function DetailDisplayController(props: DetailDisplayControllerProps): ReactNode {
+  const { blocks, t } = props
+  const [viewsState, setViewsState] = useState(() => readDetailViewsState())
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState("")
+  const renameOriginalRef = useRef("")
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null)
+  const renameRef = useRef<HTMLInputElement | null>(null)
+
+  const activeView: DetailViewConfig = viewsState.views.find((view) => view.id === viewsState.activeViewId)
+    ?? viewsState.views[0]
+    ?? { id: "default", name: "", builtin: true, order: [], hidden: [] }
+  const orderedBlocks = orderedDetailViewBlocks(blocks, activeView)
+  const visibleBlocks = visibleDetailViewBlocks(blocks, activeView)
+
+  useEffect(() => { writeDetailViewsState(viewsState) }, [viewsState])
+
+  useEffect(() => {
+    if (editingId === null) return
+    const input = renameRef.current
+    if (input === null) return
+    input.focus()
+    input.select()
+  }, [editingId])
+
+  const startRename = (view: DetailViewConfig): void => {
+    setEditingId(view.id)
+    const currentName = viewName(view, t)
+    setRenameDraft(currentName)
+    renameOriginalRef.current = currentName
+  }
+
+  const commitRename = (): void => {
+    if (editingId === null) return
+    const name = renameDraft.trim()
+    if (name !== "" && name !== renameOriginalRef.current) setViewsState((current) => renameDetailView(current, editingId, name))
+    setEditingId(null)
+  }
+
+  const switchView = (viewId: string): void => {
+    setEditingId(null)
+    setViewsState((current) => ({ ...current, activeViewId: viewId }))
+    setMenuOpen(false)
+  }
+
+  const nextDefaultViewName = (): string => {
+    let index = viewsState.views.filter((view) => !view.builtin).length + 1
+    const names = new Set(viewsState.views.map((view) => viewName(view, t)))
+    while (names.has(t("viewNamePattern", { n: index }))) index += 1
+    return t("viewNamePattern", { n: index })
+  }
+
+  const createView = (): void => {
+    const next = addDetailView(viewsState, nextDefaultViewName(), activeView)
+    setViewsState(next)
+    const created = next.views.find((view) => view.id === next.activeViewId)
+    if (created !== undefined) {
+      setEditingId(created.id)
+      setRenameDraft(created.name)
+      renameOriginalRef.current = created.name
+    }
+    setMenuOpen(false)
+  }
+
+  const removeView = (viewId: string): void => {
+    setViewsState((current) => removeDetailView(current, viewId))
+    setEditingId((current) => current === viewId ? null : current)
+  }
+
+  const toggleBlock = (blockId: string): void => {
+    setViewsState((current) => {
+      const view = current.views.find((entry) => entry.id === current.activeViewId) ?? current.views[0]
+      return view === undefined ? current : patchDetailView(current, view.id, toggleDetailViewBlock(view, blockId))
+    })
+  }
+
+  const moveBlock = (blockId: string, delta: -1 | 1): void => {
+    setViewsState((current) => {
+      const view = current.views.find((entry) => entry.id === current.activeViewId) ?? current.views[0]
+      return view === undefined ? current : patchDetailView(current, view.id, moveDetailViewBlock(blocks, view, blockId, delta))
+    })
+  }
+
+  const reorderBlock = (sourceId: string, targetId: string): void => {
+    if (sourceId === targetId) return
+    setViewsState((current) => {
+      const view = current.views.find((entry) => entry.id === current.activeViewId) ?? current.views[0]
+      return view === undefined ? current : patchDetailView(current, view.id, reorderDetailViewBlock(blocks, view, sourceId, targetId))
+    })
+  }
+
+  return (
+    <div className={css.root} data-detail-view={activeView.id}>
+      <div className={css.viewBar}>
+        <div className={css.viewTabs} role="tablist" aria-label={t("detailViewsLabel")}>
+          {viewsState.views.map((view) => {
+            const selected = view.id === activeView.id
+            if (editingId === view.id) {
+              return (
+                <input
+                  key={view.id}
+                  ref={renameRef}
+                  className={css.viewNameInput}
+                  value={renameDraft}
+                  aria-label={t("renameViewLabel")}
+                  onChange={(event) => { setRenameDraft(event.currentTarget.value) }}
+                  onBlur={commitRename}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      commitRename()
+                    } else if (event.key === "Escape") {
+                      event.preventDefault()
+                      setEditingId(null)
+                    }
+                  }}
+                />
+              )
+            }
+            return (
+              <div key={view.id} className={css.viewTabWrap} data-active={selected ? "true" : "false"}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  tabIndex={selected ? 0 : -1}
+                  className={css.viewTab}
+                  title={t("viewRenameHint")}
+                  onClick={() => { switchView(view.id) }}
+                  onDoubleClick={() => { startRename(view) }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return
+                    event.preventDefault()
+                    const currentIndex = viewsState.views.findIndex((entry) => entry.id === view.id)
+                    const delta = event.key === "ArrowRight" ? 1 : -1
+                    const next = viewsState.views[(currentIndex + delta + viewsState.views.length) % viewsState.views.length]
+                    if (next !== undefined) switchView(next.id)
+                  }}
+                >
+                  {viewName(view, t)}
+                </button>
+                {view.builtin
+                  ? null
+                  : (
+                    <button
+                      type="button"
+                      className={css.viewRemove}
+                      aria-label={t("deleteView", { name: viewName(view, t) })}
+                      title={t("deleteView", { name: viewName(view, t) })}
+                      onClick={() => { removeView(view.id) }}
+                    >
+                      <CloseIcon />
+                    </button>
+                  )}
+              </div>
+            )
+          })}
+        </div>
+        <button
+          type="button"
+          className={css.viewAdd}
+          aria-label={t("newView")}
+          title={t("newViewHint")}
+          onClick={createView}
+        >
+          <PlusIcon />
+        </button>
+        <div className={css.viewRight}>
+          <Popover
+            open={menuOpen}
+            onOpenChange={(next) => {
+              setMenuOpen(next)
+              if (next) setEditingId(null)
+            }}
+            label={t("detailDisplay")}
+            width={252}
+            align="end"
+            trigger={(toggle) => (
+              <button
+                type="button"
+                className={css.displayBtn}
+                aria-haspopup="dialog"
+                aria-expanded={menuOpen}
+                onClick={toggle}
+              >
+                <SlidersIcon />
+                {t("detailDisplay")}
+              </button>
+            )}
+          >
+            <div className={css.menu} role="dialog" aria-label={t("detailDisplay")}>
+              <section className={css.menuSection}>
+                <h3 className={css.menuHeading}>{t("detailDisplayBlocks")}</h3>
+                <div className={css.blockList}>
+                  {orderedBlocks.map((block) => {
+                    const visible = !activeView.hidden.includes(block.id)
+                    return (
+                      <div
+                        key={block.id}
+                        className={css.blockRow}
+                        data-visible={visible ? "true" : "false"}
+                        data-detail-block-row={block.id}
+                        data-dragging={dragId === block.id ? "true" : "false"}
+                        data-drop-target={dropTargetId === block.id && dragId !== block.id ? "true" : "false"}
+                        onDragOver={(event) => {
+                          if (dragId === null || dragId === block.id) return
+                          event.preventDefault()
+                          event.stopPropagation()
+                          if (event.dataTransfer !== undefined && event.dataTransfer !== null) event.dataTransfer.dropEffect = "move"
+                          setDropTargetId(block.id)
+                        }}
+                        onDragLeave={() => {
+                          if (dropTargetId === block.id) setDropTargetId(null)
+                        }}
+                        onDrop={(event) => {
+                          const source = dragId ?? event.dataTransfer?.getData("text/plain") ?? ""
+                          if (source === "") return
+                          event.preventDefault()
+                          event.stopPropagation()
+                          reorderBlock(source, block.id)
+                          setDragId(null)
+                          setDropTargetId(null)
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className={css.dragHandle}
+                          draggable
+                          aria-label={t("detailBlockReorder", { block: block.title })}
+                          title={t("detailBlockReorder", { block: block.title })}
+                          onDragStart={(event) => {
+                            event.stopPropagation()
+                            setDragId(block.id)
+                            setDropTargetId(null)
+                            if (event.dataTransfer !== undefined && event.dataTransfer !== null) {
+                              event.dataTransfer.effectAllowed = "move"
+                              event.dataTransfer.setData("text/plain", block.id)
+                            }
+                          }}
+                          onDragEnd={() => {
+                            setDragId(null)
+                            setDropTargetId(null)
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
+                            event.preventDefault()
+                            moveBlock(block.id, event.key === "ArrowUp" ? -1 : 1)
+                          }}
+                        >
+                          <svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true" focusable="false" fill="currentColor">
+                            <circle cx="3" cy="3" r="1.2" />
+                            <circle cx="9" cy="3" r="1.2" />
+                            <circle cx="3" cy="7" r="1.2" />
+                            <circle cx="9" cy="7" r="1.2" />
+                            <circle cx="3" cy="11" r="1.2" />
+                            <circle cx="9" cy="11" r="1.2" />
+                          </svg>
+                        </button>
+                        <span className={css.blockName}>{block.title}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={visible}
+                          aria-label={t("detailBlockVisibility", { block: block.title })}
+                          className={css.switch}
+                          onClick={() => { toggleBlock(block.id) }}
+                        >
+                          <span className={css.switchThumb} aria-hidden="true" />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            </div>
+          </Popover>
+        </div>
+      </div>
+      {visibleBlocks.length === 0
+        ? <p className={css.emptyBlocks} role="status">{t("detailNoVisibleBlocks")}</p>
+        : (
+          <div className={css.pageBlocks}>
+            {visibleBlocks.map((block) => renderBlock(block))}
+          </div>
+        )}
+    </div>
+  )
+}

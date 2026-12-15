@@ -9,12 +9,21 @@
  * @module @matter/ui-matter/client/domain
  */
 
-import { ISSUE_STATUSES } from "@matter/vocab"
+import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
 import type { IssueDto } from "../contract/index.ts"
+import type {
+  CompletedPolicy,
+  FilterCondition,
+  IssueFilter,
+  IssueGroupBy,
+  IssueSort,
+  IssueViewConfig,
+  SortDirection,
+} from "../views.ts"
 
-/** One status column/group, with the work items that belong to it. */
+/** One status/priority/type group, with the work items that belong to it. */
 export interface IssueGroup {
-  readonly status: string
+  readonly key: string
   readonly issues: readonly IssueDto[]
 }
 
@@ -23,24 +32,58 @@ function isVisible(issue: IssueDto): boolean {
   return issue.deletedAt === undefined
 }
 
+/** Known group values per field, in display order. */
+const GROUP_VALUES: Readonly<Record<Exclude<IssueGroupBy, "none">, readonly string[]>> = {
+  status: ISSUE_STATUSES,
+  priority: ISSUE_PRIORITIES,
+  type: ISSUE_TYPES,
+}
+
+/** Group key of one work item for the chosen field. */
+function groupKeyOf(issue: IssueDto, by: IssueGroupBy): string {
+  if (by === "priority") return issue.priority ?? "none"
+  if (by === "type") return issue.issueType
+  return issue.status
+}
+
 /**
- * Group visible work items by status, in vocabulary order; statuses the
- * vocabulary does not know follow alphabetically instead of disappearing.
+ * Group visible work items by a field, keeping the field's vocabulary order;
+ * unknown values follow alphabetically. Empty groups are included only when
+ * requested.
  * @param issues - work items as the Host returned them.
- * @returns non-empty groups in display order.
+ * @param by - field to group by; "none" returns a single unlabeled group.
+ * @param showEmpty - include vocabulary groups that have no work items.
+ * @returns groups in display order.
  */
-export function groupIssues(issues: readonly IssueDto[]): readonly IssueGroup[] {
+export function groupIssuesBy(
+  issues: readonly IssueDto[],
+  by: IssueGroupBy = "status",
+  showEmpty = false,
+): readonly IssueGroup[] {
+  const visible = issues.filter(isVisible)
+  if (by === "none") {
+    return visible.length === 0 && !showEmpty ? [] : [{ key: "", issues: visible }]
+  }
+  const known = GROUP_VALUES[by]
   const buckets = new Map<string, IssueDto[]>()
-  for (const issue of issues) {
-    if (!isVisible(issue)) continue
-    const bucket = buckets.get(issue.status)
-    if (bucket === undefined) buckets.set(issue.status, [issue])
+  for (const issue of visible) {
+    const key = groupKeyOf(issue, by)
+    const bucket = buckets.get(key)
+    if (bucket === undefined) buckets.set(key, [issue])
     else bucket.push(issue)
   }
-  const known: readonly string[] = ISSUE_STATUSES
-  const ordered = known.filter((status) => buckets.has(status))
-  const extra = [...buckets.keys()].filter((status) => !known.includes(status)).sort()
-  return [...ordered, ...extra].map((status) => ({ status, issues: buckets.get(status) ?? [] }))
+  const ordered = known.filter((key) => showEmpty || buckets.has(key))
+  const extra = [...buckets.keys()].filter((key) => !known.includes(key)).sort()
+  return [...ordered, ...extra].map((key) => ({ key, issues: buckets.get(key) ?? [] }))
+}
+
+/**
+ * Group visible work items by status.
+ * @param issues - work items as the Host returned them.
+ * @returns non-empty status groups in vocabulary order.
+ */
+export function groupIssues(issues: readonly IssueDto[]): readonly IssueGroup[] {
+  return groupIssuesBy(issues, "status", false)
 }
 
 /**
@@ -50,6 +93,145 @@ export function groupIssues(issues: readonly IssueDto[]): readonly IssueGroup[] 
  */
 export function countIssues(issues: readonly IssueDto[]): number {
   return issues.filter(isVisible).length
+}
+
+/**
+ * Filter work items by whitespace-separated, case-insensitive query terms
+ * (all terms must match). Matches id, title and labels; an empty query returns
+ * every item unchanged.
+ * @param issues - work items to search.
+ * @param query - raw search text.
+ * @returns matching work items in input order.
+ */
+export function searchIssues(issues: readonly IssueDto[], query: string): readonly IssueDto[] {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter((term) => term.length > 0)
+  if (terms.length === 0) return [...issues]
+  return issues.filter((issue) => {
+    const haystack = [issue.id, issue.title, ...(issue.labels ?? [])].join(" ").toLowerCase()
+    return terms.every((term) => haystack.includes(term))
+  })
+}
+
+/** Match a scalar field value (status/priority/type/title) against a condition. */
+function matchScalar(actual: string, condition: FilterCondition): boolean {
+  const expected = condition.value ?? ""
+  switch (condition.op) {
+    case "is":
+    case "eq": return actual === expected
+    case "is_not":
+    case "neq": return actual !== expected
+    case "is_empty": return actual === ""
+    case "is_not_empty": return actual !== ""
+    case "contains": return actual.toLowerCase().includes(expected.toLowerCase())
+    default: return false
+  }
+}
+
+/** Match a labels array against a condition. */
+function matchLabels(labels: readonly string[], condition: FilterCondition): boolean {
+  const expected = (condition.value ?? "").trim().toLowerCase()
+  switch (condition.op) {
+    case "contains": return expected !== "" && labels.some((label) => label.toLowerCase().includes(expected))
+    case "is_empty": return labels.length === 0
+    case "is_not_empty": return labels.length > 0
+    default: return false
+  }
+}
+
+/** Evaluate one filter condition against one work item. */
+function conditionMatches(issue: IssueDto, condition: FilterCondition): boolean {
+  switch (condition.field) {
+    case "status": return matchScalar(issue.status, condition)
+    case "priority": return matchScalar(issue.priority ?? "none", condition)
+    case "type": return matchScalar(issue.issueType, condition)
+    case "labels": return matchLabels(issue.labels ?? [], condition)
+    case "title": return matchScalar(issue.title, condition)
+    default: return false
+  }
+}
+
+/**
+ * Apply a view's filter conditions (combined with all/any logic).
+ * @param issues - work items to filter.
+ * @param filter - condition set and logic.
+ * @returns matching work items in input order.
+ */
+export function filterIssues(issues: readonly IssueDto[], filter: IssueFilter): readonly IssueDto[] {
+  if (filter.conditions.length === 0) return [...issues]
+  return issues.filter((issue) => filter.logic === "or"
+    ? filter.conditions.some((condition) => conditionMatches(issue, condition))
+    : filter.conditions.every((condition) => conditionMatches(issue, condition)))
+}
+
+/**
+ * Keep or drop completed (done) work items according to the view policy.
+ * @param issues - work items to filter.
+ * @param policy - all / hide / only completed.
+ * @returns filtered work items in input order.
+ */
+export function applyCompletedPolicy(issues: readonly IssueDto[], policy: CompletedPolicy): readonly IssueDto[] {
+  if (policy === "all") return [...issues]
+  if (policy === "hide") return issues.filter((issue) => issue.status !== "done")
+  return issues.filter((issue) => issue.status === "done")
+}
+
+/** Sort rank of a priority value (highest first). */
+const PRIORITY_ORDER: Readonly<Record<string, number>> = { p0: 0, p1: 1, p2: 2, p3: 3, none: 4 }
+
+/** Compare two optional strings, keeping missing values last in both directions. */
+function compareOptional(
+  left: string | undefined,
+  right: string | undefined,
+  compare: (a: string, b: string) => number,
+  direction: SortDirection,
+): number {
+  if (left === undefined && right === undefined) return 0
+  if (left === undefined) return 1
+  if (right === undefined) return -1
+  return (direction === "desc" ? -1 : 1) * compare(left, right)
+}
+
+/**
+ * Sort work items by a view sort field. Ties keep input order; missing due
+ * dates stay last in both directions.
+ * @param issues - work items to sort.
+ * @param sort - sort field.
+ * @param direction - ascending or descending.
+ * @returns sorted copy.
+ */
+export function sortIssues(
+  issues: readonly IssueDto[],
+  sort: IssueSort,
+  direction: SortDirection = "asc",
+): readonly IssueDto[] {
+  const sorted = [...issues]
+  const factor = direction === "desc" ? -1 : 1
+  if (sort === "priority") {
+    sorted.sort((left, right) => factor * ((PRIORITY_ORDER[left.priority ?? "none"] ?? 4) - (PRIORITY_ORDER[right.priority ?? "none"] ?? 4)))
+  } else if (sort === "updated") {
+    sorted.sort((left, right) => factor * (left.updatedAt - right.updatedAt))
+  } else if (sort === "due") {
+    sorted.sort((left, right) => compareOptional(left.dueDate, right.dueDate, (a, b) => a.localeCompare(b), direction))
+  } else if (sort === "title") {
+    sorted.sort((left, right) => factor * left.title.localeCompare(right.title))
+  }
+  return sorted
+}
+
+/**
+ * Apply one view's visibility, filter, completed policy and search text.
+ * @param issues - all work items from the source.
+ * @param view - active view settings.
+ * @returns visible work items in input order.
+ */
+export function applyIssueView(
+  issues: readonly IssueDto[],
+  view: Pick<IssueViewConfig, "filter" | "completed" | "query">,
+): readonly IssueDto[] {
+  const visible = issues.filter(isVisible)
+  const filtered = filterIssues(visible, view.filter)
+  const completed = applyCompletedPolicy(filtered, view.completed)
+  return searchIssues(completed, view.query)
 }
 
 /** Dictionary key for a status value. */
@@ -92,6 +274,20 @@ export function priorityTone(priority?: string): PriorityTone {
     default:
       return "none"
   }
+}
+
+/**
+ * Stable tone slot (0–5) for a free-form label dot; the same label always
+ * gets the same slot.
+ * @param label - label text.
+ * @returns the tone slot.
+ */
+export function labelTone(label: string): number {
+  let hash = 0
+  for (let index = 0; index < label.length; index += 1) {
+    hash = (hash * 31 + label.charCodeAt(index)) >>> 0
+  }
+  return hash % 6
 }
 
 /** One simple Markdown block the detail page can render without a parser. */

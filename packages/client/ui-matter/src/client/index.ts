@@ -11,6 +11,8 @@
 
 export * from "./apply/index.ts"
 export * from "./contract/index.ts"
+export * from "./detail/contract.ts"
+export * from "./detail/registry.ts"
 export * from "./domain/index.ts"
 export * from "./locale.ts"
 export * from "./sample.ts"

@@ -46,6 +46,23 @@ describe("IssueService", () => {
     handle.close()
   })
 
+  it("round-trips startDate and issueType through create and update", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const created = service.create(caller, {
+      requestId: "r1", title: "兼容字段", issueType: "task", startDate: "2026-12-01",
+    })
+    expect(created.startDate).toBe("2026-12-01")
+    const updated = service.update(caller, {
+      issueId: created.id,
+      baseRev: created.rev,
+      patch: { issueType: "bug", startDate: "2026-12-03" },
+    })
+    expect(updated.issueType).toBe("bug")
+    expect(updated.startDate).toBe("2026-12-03")
+    handle.close()
+  })
+
   it("never exposes the block tree on the non-editor read", () => {
     const handle = db()
     const service = new IssueService(handle)

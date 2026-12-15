@@ -88,7 +88,10 @@ graph LR
   _matter_realtime_controller --> _matter_vocab
   _matter_ui_llm --> _matter_llm_controller
   _matter_ui_llm --> _matter_llm_ledger
+  _matter_ui_matter --> _matter_blocks
+  _matter_ui_matter --> _matter_document_controller
   _matter_ui_matter --> _matter_issue_controller
+  _matter_ui_matter --> _matter_project_controller
   _matter_ui_matter --> _matter_vocab
   _matter_auth_host --> _matter_authorize
   _matter_auth_host --> _matter_identity

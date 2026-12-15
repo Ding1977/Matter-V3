@@ -1,0 +1,269 @@
+/**
+ * Bridge between the persisted @matter/blocks tree and the BlockNote editor's
+ * A-tier blocks. The host stores block-level `rev` and structured inline
+ * nodes; the editor maps the prose subset (paragraph, heading, lists, todo,
+ * quote, divider, code, image) with inline styles and links.
+ *
+ * Unsupported host block types are detected before editing so a save can never
+ * silently flatten them. Saving bumps each block's rev and keeps stable ids
+ * where the editor preserves them.
+ */
+
+import type { Block, InlineNode, Mark } from "@matter/blocks"
+import { parseBlockArray } from "@matter/blocks"
+import type { OurABlock, OurRich } from "./contract/types.ts"
+import type { OurMark } from "./contract/marks.ts"
+
+/** Host block types the BlockNote editor can round-trip. */
+const EDITABLE_TYPES: ReadonlySet<string> = new Set([
+  "paragraph", "heading", "bulletList", "orderedList", "todo", "quote", "divider", "code", "image",
+])
+
+/**
+ * Validate and parse a persisted blocksJson payload.
+ * @param blocksJson - serialized block tree from getForEditor.
+ * @returns validated host blocks.
+ */
+export function parseHostBlocks(blocksJson: string): readonly Block[] {
+  const raw: unknown = JSON.parse(blocksJson)
+  return parseBlockArray(raw)
+}
+
+/**
+ * Whether every host block belongs to the editable prose subset.
+ * @param blocks - host blocks.
+ * @returns true when all blocks can be represented by the editor schema.
+ */
+export function isEditableHostBlocks(blocks: readonly Block[]): boolean {
+  return blocks.every((block) => EDITABLE_TYPES.has(block.type))
+}
+
+/** Convert a host inline mark to our editor mark; null when unrepresentable. */
+function hostMarkToOur(mark: Mark): OurMark | null {
+  switch (mark.type) {
+    case "bold": return { type: "bold" }
+    case "italic": return { type: "italic" }
+    case "underline": return { type: "underline" }
+    case "strike": return { type: "strikethrough" }
+    case "code": return { type: "code" }
+    case "color": return { type: "color", value: mark.value }
+    default: return null
+  }
+}
+
+/** Convert our mark back to a host mark; null when the host has no equivalent. */
+function ourMarkToHost(mark: OurMark): Mark | null {
+  switch (mark.type) {
+    case "bold": return { type: "bold" }
+    case "italic": return { type: "italic" }
+    case "underline": return { type: "underline" }
+    case "strikethrough": return { type: "strike" }
+    case "code": return { type: "code" }
+    case "color": return { type: "color", value: mark.value }
+    default: return null
+  }
+}
+
+/** Member mention link prefix used while a mention is inside the editor. */
+const MENTION_PREFIX = "#member/"
+
+/**
+ * Convert host inline nodes to our rich-text runs.
+ * @param nodes - host inline nodes.
+ * @returns editor rich-text runs.
+ */
+export function hostInlineToOur(nodes: readonly InlineNode[]): readonly OurRich[] {
+  const out: OurRich[] = []
+  const push = (text: string, marks: readonly OurMark[]): void => {
+    if (text === "") return
+    out.push({ text, marks })
+  }
+  const walk = (list: readonly InlineNode[], linkHref?: string): void => {
+    for (const node of list) {
+      const linkMark: OurMark | undefined = linkHref === undefined ? undefined : { type: "link", href: linkHref }
+      if (node.type === "text") {
+        const marks = (node.marks ?? []).flatMap((mark) => {
+          const converted = hostMarkToOur(mark)
+          return converted === null ? [] : [converted]
+        })
+        push(node.text, linkMark === undefined ? marks : [...marks, linkMark])
+      } else if (node.type === "mention") {
+        push(`@${node.label}`, [{
+          type: "link",
+          href: `${MENTION_PREFIX}${encodeURIComponent(node.memberId)}`,
+        }])
+      } else if (node.type === "link") {
+        walk(node.children, node.href)
+      } else if (node.type === "code") {
+        const marks: OurMark[] = [{ type: "code" }]
+        if (linkMark !== undefined) marks.push(linkMark)
+        push(node.text, marks)
+      } else if (node.type === "hardBreak") {
+        push("\n", linkMark === undefined ? [] : [linkMark])
+      }
+    }
+  }
+  walk(nodes)
+  return out
+}
+
+/**
+ * Convert our rich-text runs back to host inline nodes.
+ * @param richs - editor rich-text runs.
+ * @returns host inline nodes.
+ */
+export function ourRichToHost(richs: readonly OurRich[]): InlineNode[] {
+  const out: InlineNode[] = []
+  const pushText = (text: string, marks: readonly Mark[]): void => {
+    if (text === "") return
+    const parts = text.split("\n")
+    for (let index = 0; index < parts.length; index += 1) {
+      if (index > 0) out.push({ type: "hardBreak" })
+      const part = parts[index] ?? ""
+      if (part === "") continue
+      out.push(marks.length === 0 ? { type: "text", text: part } : { type: "text", text: part, marks })
+    }
+  }
+  for (const rich of richs) {
+    const link = rich.marks.find((mark): mark is Extract<OurMark, { type: "link" }> => mark.type === "link")
+    const marks = rich.marks.flatMap((mark) => {
+      const converted = ourMarkToHost(mark)
+      return converted === null ? [] : [converted]
+    })
+    if (link === undefined) {
+      pushText(rich.text, marks)
+      continue
+    }
+    if (link.href.startsWith(MENTION_PREFIX) && marks.length === 0 && rich.text.startsWith("@")) {
+      out.push({
+        type: "mention",
+        memberId: decodeURIComponent(link.href.slice(MENTION_PREFIX.length)),
+        label: rich.text.slice(1),
+      })
+      continue
+    }
+    out.push({
+      type: "link",
+      href: link.href,
+      children: [{ type: "text", text: rich.text, ...(marks.length === 0 ? {} : { marks }) }],
+    })
+  }
+  return out
+}
+
+/** Convert one editable host block to our editor block. */
+function hostBlockToOur(block: Block): OurABlock | undefined {
+  switch (block.type) {
+    case "paragraph":
+      return { id: block.id, type: "paragraph", rich: hostInlineToOur(block.inline) }
+    case "heading":
+      return { id: block.id, type: "heading", rich: hostInlineToOur(block.inline), level: block.level }
+    case "todo":
+      return { id: block.id, type: "todo", rich: hostInlineToOur(block.inline), checked: block.checked }
+    case "quote":
+      return { id: block.id, type: "quote", rich: hostInlineToOur(block.inline) }
+    case "divider":
+      return { id: block.id, type: "divider" }
+    case "code":
+      return {
+        id: block.id,
+        type: "code",
+        code: block.code,
+        ...(block.language === undefined ? {} : { language: block.language }),
+      }
+    case "image":
+      return {
+        id: block.id,
+        type: "image",
+        url: block.url,
+        ...(block.caption === undefined ? {} : { caption: block.caption }),
+      }
+    case "bulletList":
+      return { id: block.id, type: "bulletList", items: block.items.map((item) => hostInlineToOur(item)) }
+    case "orderedList":
+      return {
+        id: block.id,
+        type: "orderedList",
+        items: block.items.map((item) => hostInlineToOur(item)),
+        ...(block.start === undefined ? {} : { start: block.start }),
+      }
+    default:
+      return undefined
+  }
+}
+
+/**
+ * Convert validated host blocks to editor blocks (call only after the
+ * editable-type guard passes).
+ * @param blocks - host blocks.
+ * @returns editor blocks.
+ */
+export function hostBlocksToOur(blocks: readonly Block[]): readonly OurABlock[] {
+  return blocks.map((block) => {
+    const converted = hostBlockToOur(block)
+    if (converted === undefined) throw new Error(`unsupported block type: ${block.type}`)
+    return converted
+  })
+}
+
+/**
+ * Convert edited blocks back to host blocks, assigning stable ids and bumped
+ * per-block revisions against the previous host document.
+ * @param blocks - editor blocks.
+ * @param previous - host blocks originally loaded into the editor.
+ * @returns host blocks ready for updateContent.
+ */
+export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly Block[]): readonly Block[] {
+  const previousById = new Map(previous.map((block) => [block.id, block]))
+  const usedIds = new Set<string>()
+  let generated = 0
+  const identity = (raw: string): { readonly id: string; readonly rev: number } => {
+    const original = raw.trim()
+    let id = original
+    if (id === "" || usedIds.has(id)) {
+      do {
+        generated += 1
+        id = `block-${Date.now().toString(36)}-${String(generated)}`
+      } while (usedIds.has(id) || previousById.has(id))
+    }
+    usedIds.add(id)
+    return { id, rev: (previousById.get(original)?.rev ?? 0) + 1 }
+  }
+  return blocks.map((block) => {
+    const { id, rev } = identity(block.id)
+    switch (block.type) {
+      case "paragraph":
+        return { id, rev, type: "paragraph", inline: ourRichToHost(block.rich) }
+      case "heading":
+        return {
+          id, rev, type: "heading",
+          level: Math.min(6, Math.max(1, Math.round(block.level))),
+          inline: ourRichToHost(block.rich),
+        }
+      case "bulletList":
+        return { id, rev, type: "bulletList", items: block.items.map((item) => ourRichToHost(item)) }
+      case "orderedList":
+        return {
+          id, rev, type: "orderedList",
+          items: block.items.map((item) => ourRichToHost(item)),
+          ...(block.start === undefined ? {} : { start: Math.max(1, Math.round(block.start)) }),
+        }
+      case "todo":
+        return { id, rev, type: "todo", checked: block.checked, inline: ourRichToHost(block.rich) }
+      case "quote":
+        return { id, rev, type: "quote", inline: ourRichToHost(block.rich) }
+      case "divider":
+        return { id, rev, type: "divider" }
+      case "code":
+        return {
+          id, rev, type: "code", code: block.code,
+          ...(block.language === undefined || block.language.trim() === "" ? {} : { language: block.language }),
+        }
+      case "image":
+        return {
+          id, rev, type: "image", url: block.url,
+          ...(block.caption === undefined || block.caption === "" ? {} : { caption: block.caption }),
+        }
+    }
+  })
+}

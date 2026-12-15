@@ -61,7 +61,11 @@ export class IssueService {
    * @returns items in creation order.
    */
   list(caller: IssueCaller): readonly IssueDto[] {
-    return listIssues(this.db, caller.actor.workspaceId).map(record => toIssueDto(record))
+    const workspaceId = caller.actor.workspaceId
+    return listIssues(this.db, workspaceId).map(record => ({
+      ...toIssueDto(record),
+      assignees: this.db.read(tx => tx.issues.assignees(record.id)),
+    }))
   }
 
   /**
@@ -107,6 +111,7 @@ export class IssueService {
       ...(request.areas === undefined ? {} : { areas: request.areas }),
       ...(request.labels === undefined ? {} : { labels: request.labels }),
       ...(request.milestone === undefined ? {} : { milestone: request.milestone }),
+      ...(request.startDate === undefined ? {} : { startDate: request.startDate }),
       ...(request.dueDate === undefined ? {} : { dueDate: request.dueDate }),
       ...(request.assignees === undefined ? {} : { assignees: request.assignees }),
       ...(request.md === undefined ? {} : { md: request.md }),
@@ -127,6 +132,8 @@ export class IssueService {
       baseRev: request.baseRev,
       patch: {
         ...(request.patch.title === undefined ? {} : { title: request.patch.title }),
+        ...(request.patch.issueType === undefined ? {} : { issueType: request.patch.issueType as never }),
+        ...(request.patch.startDate === undefined ? {} : { startDate: request.patch.startDate }),
         ...(request.patch.kind === undefined ? {} : { kind: request.patch.kind }),
         ...(request.patch.priority === undefined ? {} : { priority: request.patch.priority as never }),
         ...(request.patch.areas === undefined ? {} : { areas: request.patch.areas }),

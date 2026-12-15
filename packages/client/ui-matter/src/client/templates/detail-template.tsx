@@ -110,7 +110,7 @@ function DetailHeader(props: {
  * @param props - 字段行。
  * @returns 字段区元素，或空数组时的 null。
  */
-function DetailFields(props: { readonly fields?: readonly TemplateField[] }): ReactNode {
+export function DetailFields(props: { readonly fields?: readonly TemplateField[] }): ReactNode {
   const fields = props.fields
   if (fields === undefined || fields.length === 0) return null
   return (

@@ -175,3 +175,172 @@ export const VOCABULARIES = {
   RESOURCE_KINDS,
   AUTHORIZATION_ACTIONS,
 } as const
+
+/**
+ * Canonical issue property keys shared by the Matter domain, DSH issue docs,
+ * GitHub Issues and the issue side of GitHub PR references.
+ */
+export const ISSUE_PROPERTY_KEYS = [
+  "title",
+  "status",
+  "issueType",
+  "priority",
+  "kind",
+  "areas",
+  "labels",
+  "milestone",
+  "startDate",
+  "dueDate",
+  "projectId",
+  "parentId",
+  "assignees",
+] as const
+
+/** One canonical issue property key. */
+export type IssuePropertyKey = (typeof ISSUE_PROPERTY_KEYS)[number]
+
+/**
+ * Normalize a priority written by Matter, GitHub labels, or DSH issue docs.
+ * DSH frontmatter uses P0–P3 while GitHub labels and Matter use p0–p3.
+ * @param value - raw priority value.
+ * @returns the canonical priority, or undefined for unknown values.
+ */
+export function normalizeIssuePriority(value: unknown): IssuePriority | undefined {
+  if (typeof value !== "string") return undefined
+  const normalized = value.trim().toLowerCase()
+  if (normalized === "") return undefined
+  return ISSUE_PRIORITIES.find(candidate => candidate === normalized)
+}
+
+/**
+ * Render a canonical priority for DSH issue frontmatter (P0–P3).
+ * @param priority - canonical priority.
+ * @returns the DSH value, or undefined for none/unknown.
+ */
+export function canonicalPriorityToDsh(priority: IssuePriority | undefined): string | undefined {
+  const normalized = normalizeIssuePriority(priority)
+  return normalized === undefined || normalized === "none" ? undefined : normalized.toUpperCase()
+}
+
+/**
+ * Map a canonical issue type to the native GitHub Issue Type title.
+ * @param type - canonical type.
+ * @returns GitHub title or undefined for unknown values.
+ */
+export function githubIssueTypeOf(type: string): "Feature" | "Bug" | "Task" | undefined {
+  switch (type) {
+    case "feature": return "Feature"
+    case "bug": return "Bug"
+    case "task": return "Task"
+    default: return undefined
+  }
+}
+
+/**
+ * Map a GitHub native Issue Type title back to the canonical enum.
+ * @param value - GitHub type title (case-insensitive).
+ * @returns canonical type or undefined for unknown values.
+ */
+export function issueTypeFromGithub(value: unknown): IssueType | undefined {
+  if (typeof value !== "string") return undefined
+  const normalized = value.trim().toLowerCase()
+  return ISSUE_TYPES.find(candidate => candidate === normalized)
+}
+
+/**
+ * Map a Matter status to GitHub issue state and state_reason.
+ * @param status - canonical status.
+ * @returns GitHub state pair.
+ */
+export function githubIssueStateOf(status: IssueStatus): {
+  readonly state: "open" | "closed"
+  readonly stateReason?: "completed" | "not_planned" | "duplicate"
+} {
+  if (status === "done") return { state: "closed", stateReason: "completed" }
+  if (status === "canceled") return { state: "closed", stateReason: "not_planned" }
+  if (status === "duplicate") return { state: "closed", stateReason: "duplicate" }
+  return { state: "open" }
+}
+
+/**
+ * Map GitHub issue state and state_reason to a canonical Matter status.
+ * GitHub "open" cannot distinguish backlog/todo/in_progress/in_review, so it
+ * maps to todo unless a Project Status mapping supplies a finer value.
+ * @param state - GitHub issue state.
+ * @param stateReason - GitHub state_reason.
+ * @returns canonical status or undefined for unknown pairs.
+ */
+export function issueStatusFromGithub(state: unknown, stateReason?: unknown): IssueStatus | undefined {
+  if (state === "open") return "todo"
+  if (state !== "closed") return undefined
+  if (stateReason === "completed") return "done"
+  if (stateReason === "not_planned") return "canceled"
+  if (stateReason === "duplicate") return "duplicate"
+  return undefined
+}
+
+/**
+ * Compose the GitHub issue labels from canonical Matter fields.
+ * @param input - canonical kind/areas/priority/labels.
+ * @returns unique labels in deterministic order.
+ */
+export function githubIssueLabelsOf(input: {
+  readonly kind?: string
+  readonly areas?: readonly string[]
+  readonly labels?: readonly string[]
+  readonly priority?: string
+}): string[] {
+  const out: string[] = []
+  if (input.kind !== undefined && input.kind !== "") {
+    out.push(input.kind.startsWith("kind/") ? input.kind : `kind/${input.kind}`)
+  }
+  for (const area of input.areas ?? []) {
+    if (area === "") continue
+    out.push(area.startsWith("area/") ? area : `area/${area}`)
+  }
+  const priority = normalizeIssuePriority(input.priority)
+  if (priority !== undefined && priority !== "none") out.push(priority)
+  for (const label of input.labels ?? []) {
+    if (label !== "") out.push(label)
+  }
+  return [...new Set(out)]
+}
+
+/**
+ * Split GitHub issue labels into canonical kind/areas/priority and plain labels.
+ * @param labels - GitHub labels.
+ * @returns canonical split.
+ */
+export function splitGithubIssueLabels(labels: readonly string[]): {
+  readonly kind?: string
+  readonly areas: readonly string[]
+  readonly priority?: IssuePriority
+  readonly labels: readonly string[]
+} {
+  let kind: string | undefined
+  let priority: IssuePriority | undefined
+  const areas: string[] = []
+  const rest: string[] = []
+  for (const label of labels) {
+    if (label.startsWith("kind/") && label.length > 5 && kind === undefined) {
+      kind = label.slice(5)
+      continue
+    }
+    if (label.startsWith("area/") && label.length > 5) {
+      areas.push(label.slice(5))
+      continue
+    }
+    const normalized = normalizeIssuePriority(label)
+    if (normalized !== undefined && normalized !== "none" && priority === undefined) {
+      priority = normalized
+      continue
+    }
+    rest.push(label)
+  }
+  return {
+    ...(kind === undefined ? {} : { kind }),
+    areas,
+    ...(priority === undefined ? {} : { priority }),
+    labels: rest,
+  }
+}

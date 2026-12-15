@@ -28,10 +28,11 @@
 import { createElement, type ReactNode } from "react"
 import { createTranslator, en, zh, type Translate } from "../locale.ts"
 import { createMatterSource } from "../source.ts"
+import { matterDetailBlocksService, type MatterDetailBlocksService } from "../detail/registry.ts"
 import { MatterPage } from "../views/MatterPage.tsx"
 
 /** Client services this plugin requires from the shell. */
-export const inject = ["slots", "sidebarRightTabs", "locale", "remote"] as const
+export const inject = ["slots", "sidebarRightTabs", "sidebarRight", "locale", "remote"] as const
 
 /** Right-sidebar tab type id; also the body slot key and the guide entry id. */
 export const MATTER_TAB_ID = "matter-ui-matter"
@@ -77,7 +78,13 @@ export interface SlotRegistry {
 export interface MatterClientContext {
   readonly slots: SlotRegistry
   readonly sidebarRightTabs: SidebarRightTabsRegistry
+  /** Official right-sidebar service; opens session-scoped resources such as changes-review. */
+  readonly sidebarRight?: {
+    openResource(address: string, options?: Readonly<{ params?: Readonly<Record<string, unknown>> }>): void
+  }
   readonly remote?: { $mount(contribution: unknown): Promise<unknown> }
+  /** Publish the detail block registry for other client plugins. */
+  provide?(name: "matterDetailBlocks", value: MatterDetailBlocksService): void
   get?(name: string): unknown
   effect(execute: () => unknown, label?: string): void
   readonly locale?: {
@@ -94,13 +101,22 @@ export interface MatterClientContext {
  * @param ctx - client context with the right-sidebar services and locale.
  */
 export function apply(ctx: MatterClientContext): void {
+  ctx.provide?.("matterDetailBlocks", matterDetailBlocksService)
   if (ctx.locale?.register !== undefined) ctx.locale.register("matter.panel", { zh, en })
   const t: Translate = ctx.locale?.bind("matter.panel") ?? createTranslator()
   const handle = createMatterSource(ctx)
+  const source = ctx.sidebarRight === undefined
+    ? handle.source
+    : {
+      ...handle.source,
+      openSessionResource: (address: string) => {
+        ctx.sidebarRight?.openResource(address)
+      },
+    }
 
   /** The page body: workspace or one work item's detail, both inside this page. */
   function MatterBody(): ReactNode {
-    return createElement(MatterPage, { source: handle.source, sourceKind: handle.kind, t })
+    return createElement(MatterPage, { source, sourceKind: handle.kind, t })
   }
 
   ctx.effect(() => ctx.sidebarRightTabs.register({

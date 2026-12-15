@@ -64,6 +64,8 @@ export interface CreateIssueInput {
   readonly labels?: readonly string[]
   /** Milestone name. */
   readonly milestone?: string
+  /** Start date as an ISO date. */
+  readonly startDate?: string
   /** Due date as an ISO date. */
   readonly dueDate?: string
   /** Assignees to set at creation. */
@@ -83,6 +85,10 @@ export type ContentChannel =
 export interface IssueFieldsPatch {
   /** New title. */
   readonly title?: string
+  /** New issue type. */
+  readonly issueType?: IssueType
+  /** New start date; `null` clears it. */
+  readonly startDate?: string | null
   /** `kind/*` value; `null` clears it. */
   readonly kind?: string | null
   /** Priority; `null` clears it. */
@@ -154,6 +160,7 @@ export function createIssue(
       ...(input.areas === undefined ? {} : { areas: input.areas }),
       ...(input.labels === undefined ? {} : { labels: input.labels }),
       ...(input.milestone === undefined ? {} : { milestone: input.milestone }),
+      ...(input.startDate === undefined ? {} : { startDate: input.startDate }),
       ...(input.dueDate === undefined ? {} : { dueDate: input.dueDate }),
       ...(content.md === undefined ? {} : { md: content.md }),
       ...(content.blocks === undefined ? {} : { blocks: content.blocks }),
@@ -480,6 +487,8 @@ function initialContent(input: CreateIssueInput): { md?: string; blocks?: readon
 function normalizePatch(patch: IssueFieldsPatch): Parameters<MatterTransaction["issues"]["update"]>[2] {
   const normalized = {
     ...(patch.title === undefined ? {} : { title: requireTitle(patch.title) }),
+    ...(patch.issueType === undefined ? {} : { issueType: requireType(patch.issueType) }),
+    ...(patch.startDate === undefined ? {} : { startDate: patch.startDate }),
     ...(patch.kind === undefined ? {} : { kind: patch.kind }),
     ...(patch.priority === undefined
       ? {}

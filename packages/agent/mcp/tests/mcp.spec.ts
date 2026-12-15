@@ -1,0 +1,243 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { createIdentityService } from "@matter/identity"
+import { openMatterDb } from "@matter/storage-sqlite"
+import type { MatterDb } from "@matter/storage"
+import { createMcpHandler, tools, type JsonRpcRequest, type JsonRpcResponse } from "../src/index.ts"
+
+const dirs: string[] = []
+
+interface Host {
+  readonly db: MatterDb
+  readonly tokens: { readonly owner: string; readonly viewer: string; readonly ownerTokenId: string }
+  readonly call: (request: JsonRpcRequest) => JsonRpcResponse
+  readonly setToken: (token: string | undefined) => void
+  readonly revoke: (tokenId: string) => void
+}
+
+/**
+ * Host a handler with a seeded owner and a viewer token.
+ * @returns the database, tokens and call helpers.
+ */
+function createHost(): Host {
+  const dir = mkdtempSync(join(tmpdir(), "matter-mcp-"))
+  dirs.push(dir)
+  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
+  const clock = 1_000
+  const identity = createIdentityService(db, { now: () => clock })
+  identity.createOwner({
+    requestId: "setup", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W",
+    password: "s3cret",
+  })
+  const owner = identity.createPersonalToken({ requestId: "p1", userId: "USR-1", name: "owner", scopes: [] })
+  const viewer = identity.addMember({
+    requestId: "m1", workspaceId: "WS-1", email: "v@example.com", name: "Viewer", role: "viewer",
+  })
+  const viewerToken = identity.createPersonalToken({
+    requestId: "p2", userId: viewer.userId, name: "viewer", scopes: [],
+  })
+
+  let current: string | undefined = owner.token
+  const handler = createMcpHandler({
+    db,
+    workspaceId: "WS-1",
+    resolveToken: () => current,
+    now: () => clock,
+  })
+  return {
+    db,
+    tokens: { owner: owner.token, viewer: viewerToken.token, ownerTokenId: owner.tokenId },
+    call: (request) => handler(request),
+    setToken: (token) => { current = token },
+    revoke: (tokenId) => {
+      db.transaction((tx) => { tx.sessions.revokeToken(tokenId, 2_000) })
+    },
+  }
+}
+
+/**
+ * Call one tool.
+ * @param host - test host.
+ * @param name - tool name.
+ * @param args - tool arguments.
+ * @returns the response.
+ */
+function callTool(host: Host, name: string, args: Record<string, unknown>): JsonRpcResponse {
+  return host.call({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })
+}
+
+/**
+ * Read the text payload of one tool response.
+ * @param response - JSON-RPC response.
+ * @returns `isError` plus the joined text.
+ */
+function payloadOf(response: JsonRpcResponse): { readonly isError: boolean; readonly text: string } {
+  const result = response.result as { isError?: boolean; content?: { text?: string }[] } | undefined
+  return { isError: result?.isError === true, text: result?.content?.[0]?.text ?? "" }
+}
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+describe("mcp protocol", () => {
+  it("answers initialize", () => {
+    const host = createHost()
+    const response = host.call({ jsonrpc: "2.0", id: 1, method: "initialize" })
+    expect(response.result).toMatchObject({
+      protocolVersion: "2025-06-18",
+      capabilities: { tools: {}, resources: {} },
+      serverInfo: { name: "matter-mcp" },
+    })
+    host.db.close()
+  })
+
+  it("lists five tools whose permission table covers every action", () => {
+    expect(tools().map((tool) => tool.name)).toEqual([
+      "matter_issue", "matter_project", "matter_doc", "matter_comment", "matter_timeline",
+    ])
+    for (const tool of tools()) {
+      expect(Object.keys(tool.permission).sort()).toEqual([...tool.actions].sort())
+    }
+    const host = createHost()
+    const response = host.call({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+    expect((response.result as { tools: { name: string }[] }).tools).toHaveLength(5)
+    host.db.close()
+  })
+
+  it("rejects an unknown method", () => {
+    const host = createHost()
+    const response = host.call({ jsonrpc: "2.0", id: 1, method: "nope/list" })
+    expect(response.error?.code).toBe(-32601)
+    host.db.close()
+  })
+
+  it("lists the resource templates", () => {
+    const host = createHost()
+    const response = host.call({ jsonrpc: "2.0", id: 1, method: "resources/list" })
+    const resources = (response.result as { resources: { uri: string }[] }).resources
+    expect(resources.map((item) => item.uri)).toEqual([
+      "matter://issue/{id}", "matter://doc/{id}", "matter://timeline/{kind}/{id}",
+    ])
+    host.db.close()
+  })
+})
+
+describe("mcp authorization", () => {
+  it("refuses every call without a token", () => {
+    const host = createHost()
+    host.setToken(undefined)
+    const response = callTool(host, "matter_issue", { action: "list" })
+    expect(response.error?.message).toMatch(/unauthorized/)
+    host.db.close()
+  })
+
+  it("refuses an unknown token", () => {
+    const host = createHost()
+    host.setToken("not-a-token")
+    const response = callTool(host, "matter_issue", { action: "list" })
+    expect(response.error?.message).toMatch(/unauthorized/)
+    host.db.close()
+  })
+
+  it("stops accepting a revoked token on the next call", () => {
+    const host = createHost()
+    expect(callTool(host, "matter_issue", { action: "list" }).error).toBeUndefined()
+    host.revoke(host.tokens.ownerTokenId)
+    expect(callTool(host, "matter_issue", { action: "list" }).error?.message).toMatch(/unauthorized/)
+    host.db.close()
+  })
+
+  it("lets a viewer read but refuses a write before touching the database", () => {
+    const host = createHost()
+    host.setToken(host.tokens.viewer)
+    expect(payloadOf(callTool(host, "matter_issue", { action: "list" })).isError).toBe(false)
+
+    const denied = payloadOf(callTool(host, "matter_issue", {
+      action: "create", requestId: "r1", title: "越权", issueType: "task",
+    }))
+    expect(denied.isError).toBe(true)
+    expect(denied.text).toMatch(/forbidden: role viewer/)
+    // The refusal happened before any write: nothing was created.
+    const after = payloadOf(callTool(host, "matter_issue", { action: "list" }))
+    expect(JSON.parse(after.text)).toEqual([])
+    host.db.close()
+  })
+})
+
+describe("mcp tools", () => {
+  it("creates, reads and lists a work item as the owner", () => {
+    const host = createHost()
+    const created = payloadOf(callTool(host, "matter_issue", {
+      action: "create", requestId: "r1", title: "MCP 建的单", issueType: "task",
+    }))
+    expect(created.isError).toBe(false)
+    expect((JSON.parse(created.text) as { id: string }).id).toBe("ISS-1")
+
+    expect(payloadOf(callTool(host, "matter_issue", { action: "get", issueId: "ISS-1" })).isError).toBe(false)
+    expect(payloadOf(callTool(host, "matter_issue", { action: "list" })).isError).toBe(false)
+    host.db.close()
+  })
+
+  it("rejects an unknown action", () => {
+    const host = createHost()
+    const result = payloadOf(callTool(host, "matter_issue", { action: "archiveAll" }))
+    expect(result.isError).toBe(true)
+    expect(result.text).toMatch(/unknown action/)
+    host.db.close()
+  })
+
+  it("reads a work item through a resource uri", () => {
+    const host = createHost()
+    callTool(host, "matter_issue", { action: "create", requestId: "r1", title: "资源", issueType: "task" })
+    const response = host.call({
+      jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "matter://issue/ISS-1" },
+    })
+    const contents = (response.result as { contents: { text: string }[] }).contents
+    expect(JSON.parse(contents[0]?.text ?? "{}")).toMatchObject({ issue: { id: "ISS-1" } })
+    host.db.close()
+  })
+
+  it("refuses an unsupported resource uri", () => {
+    const host = createHost()
+    const response = host.call({
+      jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "matter://secret/1" },
+    })
+    expect(response.error?.code).toBe(-32602)
+    host.db.close()
+  })
+})
+
+describe("mcp stdio transport", () => {
+  it("answers two messages from one chunk and survives a bad line", async () => {
+    const { serveStdio } = await import("../src/index.ts")
+    const host = createHost()
+    const { PassThrough } = await import("node:stream")
+    const input = new PassThrough()
+    const output = new PassThrough()
+    const received: string[] = []
+    output.setEncoding("utf8")
+    output.on("data", (chunk: string) => { received.push(chunk) })
+
+    serveStdio({
+      db: host.db,
+      workspaceId: "WS-1",
+      resolveToken: () => host.tokens.owner,
+    }, { input, output })
+
+    input.write(`${[
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+      "not json",
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    ].join("\n")}\n`)
+
+    const lines = received.join("").trim().split("\n").map((line) => JSON.parse(line) as { id: number | null; error?: { code: number } })
+    expect(lines).toHaveLength(3)
+    expect(lines[0]?.id).toBe(1)
+    expect(lines[1]?.error?.code).toBe(-32700)
+    expect(lines[2]?.id).toBe(2)
+    host.db.close()
+  })
+})

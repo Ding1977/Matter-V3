@@ -1,0 +1,301 @@
+/**
+ * JSON-RPC handler for the Matter MCP server.
+ *
+ * Five methods are served — `initialize`, `tools/list`, `tools/call`,
+ * `resources/list`, `resources/read` — which is the whole MCP surface a stdio
+ * agent client needs. The transport (newline-delimited JSON on stdin/stdout) lives
+ * in `serve.ts`; this module takes and returns plain objects, so the protocol is
+ * testable without spawning anything.
+ *
+ * ## Authorization on every call
+ *
+ * The token is checked per request, not per connection: a revoked token stops
+ * working on the next call, and a request with no token fails before any domain
+ * function runs. The role matrix (`decide`) is asked with the action the tool
+ * declares, so a viewer can read and cannot create.
+ *
+ * @module @matter/mcp/handler
+ */
+
+import { decide } from "@matter/authorize"
+import { createInteractionService } from "@matter/comment"
+import { createDocument, getDocument, listDocuments, updateDocumentContent } from "@matter/document"
+import { listTimeline } from "@matter/events"
+import { createIdentityService } from "@matter/identity"
+import { createIssue, getIssue, listIssues, setIssueStatus, updateIssue } from "@matter/issue"
+import { createProject, getProject, listProjects } from "@matter/project"
+import type { ActorContext, MatterDb } from "@matter/storage"
+import type { AuthorizationAction, MemberRole } from "@matter/vocab"
+import { permissionOf, toolOf, tools } from "./tools.ts"
+import type { Block } from "@matter/blocks"
+
+/** One JSON-RPC request. */
+export interface JsonRpcRequest {
+  readonly jsonrpc?: string
+  readonly id?: string | number | null
+  readonly method: string
+  readonly params?: Record<string, unknown>
+}
+
+/** One JSON-RPC response. */
+export interface JsonRpcResponse {
+  readonly jsonrpc: "2.0"
+  readonly id: string | number | null
+  readonly result?: unknown
+  readonly error?: { readonly code: number; readonly message: string }
+}
+
+/** Options for one handler instance. */
+export interface McpHandlerOptions {
+  /** Open database. */
+  readonly db: MatterDb
+  /** Workspace every call acts in. */
+  readonly workspaceId: string
+  /**
+   * Token resolver; called once per request so a revocation takes effect on the
+   * next call. Returning `undefined` refuses the request.
+   */
+  readonly resolveToken: () => string | undefined
+  /** Clock override. */
+  readonly now?: () => number
+}
+
+/** The handler signature. */
+export type McpHandler = (request: JsonRpcRequest) => JsonRpcResponse
+
+/**
+ * Build the JSON-RPC handler.
+ * @param options - database, workspace and token source.
+ * @returns the handler.
+ */
+export function createMcpHandler(options: McpHandlerOptions): McpHandler {
+  const { db, workspaceId } = options
+  const now = options.now ?? Date.now
+  const identity = createIdentityService(db, { now })
+  const interaction = createInteractionService(db, { now })
+
+  /** Resolve the caller for one request, or `undefined` when the token is not usable. */
+  const callerOf = (): { readonly actor: ActorContext; readonly role: MemberRole } | undefined => {
+    const token = options.resolveToken()
+    if (token === undefined || token === "") return undefined
+    const verified = identity.verifyPersonalToken({ token })
+    if (verified === undefined) return undefined
+    const principal = identity.resolvePrincipal({ workspaceId, userId: verified.userId })
+    if (principal === undefined) return undefined
+    return {
+      actor: { kind: "member", actorId: verified.userId, workspaceId },
+      role: principal.role,
+    }
+  }
+
+  const allowed = (role: MemberRole, action: AuthorizationAction): boolean => decide({ role, action }).allowed
+
+  const ok = (id: JsonRpcResponse["id"], result: unknown): JsonRpcResponse => ({ jsonrpc: "2.0", id, result })
+  const fail = (id: JsonRpcResponse["id"], code: number, message: string): JsonRpcResponse =>
+    ({ jsonrpc: "2.0", id, error: { code, message } })
+
+  /**
+   * Run one tool action.
+   * @param name - tool name.
+   * @param args - arguments including `action`.
+   * @param caller - resolved caller.
+   * @returns plain result object.
+   */
+  const runTool = (
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    caller: { readonly actor: ActorContext; readonly role: MemberRole },
+  ): unknown => {
+    const tool = toolOf(name)
+    if (tool === undefined) throw new Error(`unknown tool: ${name}`)
+    const action = typeof args["action"] === "string" ? args["action"] : ""
+    if (!tool.actions.includes(action)) throw new Error(`unknown action for ${name}: ${action === "" ? "(missing)" : action}`)
+    const permission = permissionOf(tool, action)
+    if (!allowed(caller.role, permission)) {
+      throw new Error(`forbidden: role ${caller.role} may not call ${name}/${action} (${permission})`)
+    }
+    const text = (key: string): string => {
+      const value = args[key]
+      if (typeof value !== "string") throw new Error(`${name}/${action} needs a string ${key}`)
+      return value
+    }
+    const number = (key: string): number => {
+      const value = args[key]
+      if (typeof value !== "number") throw new Error(`${name}/${action} needs a numeric ${key}`)
+      return value
+    }
+    const optionalText = (key: string): string | undefined => {
+      const value = args[key]
+      return typeof value === "string" ? value : undefined
+    }
+
+    switch (name) {
+      case "matter_issue": {
+        if (action === "list") return listIssues(db, workspaceId)
+        if (action === "get") return getIssue(db, workspaceId, text("issueId"))
+        if (action === "create") {
+          return createIssue(db, caller.actor, {
+            requestId: text("requestId"),
+            title: text("title"),
+            issueType: text("issueType") as "feature" | "bug" | "task",
+            ...(optionalText("priority") === undefined ? {} : { priority: optionalText("priority") as never }),
+          }, { now })
+        }
+        if (action === "update") {
+          const patch: Record<string, unknown> = {}
+          if (typeof args["title"] === "string") patch["title"] = args["title"]
+          return updateIssue(db, caller.actor, {
+            issueId: text("issueId"),
+            baseRev: number("baseRev"),
+            patch: patch as never,
+          }, { now })
+        }
+        return setIssueStatus(db, caller.actor, {
+          issueId: text("issueId"),
+          baseRev: number("baseRev"),
+          status: text("status") as never,
+        }, { now })
+      }
+      case "matter_project": {
+        if (action === "list") return listProjects(db, workspaceId)
+        if (action === "get") return getProject(db, workspaceId, text("projectId"))
+        return createProject(db, caller.actor, {
+          requestId: text("requestId"),
+          title: text("title"),
+          ...(optionalText("key") === undefined ? {} : { key: text("key") }),
+        }, { now })
+      }
+      case "matter_doc": {
+        if (action === "tree") return listDocuments(db, workspaceId)
+        if (action === "list") return listDocuments(db, workspaceId)
+        if (action === "read") return getDocument(db, workspaceId, text("documentId"))
+        if (action === "create") {
+          return createDocument(db, caller.actor, {
+            requestId: text("requestId"),
+            kind: text("kind") as "folder" | "doc",
+            source: text("source") as "matter" | "repo",
+            title: text("title"),
+            ...(optionalText("md") === undefined ? {} : { md: text("md") }),
+            ...(optionalText("parentId") === undefined ? {} : { parentId: text("parentId") }),
+          }, { now })
+        }
+        return updateDocumentContent(db, caller.actor, {
+          documentId: text("documentId"),
+          baseContentRev: number("baseContentRev"),
+          channel: { md: text("md") },
+        }, { now })
+      }
+      case "matter_comment": {
+        if (action === "list") {
+          return interaction.listComments({ entityKind: text("entityKind"), entityId: text("entityId") })
+        }
+        const blocks: readonly Block[] = [{
+          id: "b1", rev: 1, type: "paragraph",
+          inline: [{ type: "text", text: text("text") }],
+        } as Block]
+        return interaction.createComment({
+          requestId: text("requestId"),
+          workspaceId,
+          entityKind: text("entityKind"),
+          entityId: text("entityId"),
+          authorId: caller.actor.actorId,
+          blocks,
+        })
+      }
+      case "matter_timeline": {
+        return listTimeline(db, {
+          subjectKind: text("subjectKind"),
+          subjectId: text("subjectId"),
+          ...(typeof args["since"] === "number" ? { since: args["since"] } : {}),
+        })
+      }
+      default:
+        throw new Error(`unknown tool: ${name}`)
+    }
+  }
+
+  return (request) => {
+    const id = request.id ?? null
+    const params = request.params ?? {}
+
+    if (request.method === "initialize") {
+      return ok(id, {
+        protocolVersion: "2025-06-18",
+        capabilities: { tools: {}, resources: {} },
+        serverInfo: { name: "matter-mcp", version: "0.0.0" },
+      })
+    }
+
+    if (request.method === "tools/list") {
+      return ok(id, {
+        tools: tools().map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+        })),
+      })
+    }
+
+    if (request.method === "resources/list") {
+      return ok(id, {
+        resources: [
+          { uri: "matter://issue/{id}", name: "issue", description: "One work item" },
+          { uri: "matter://doc/{id}", name: "doc", description: "One document" },
+          { uri: "matter://timeline/{kind}/{id}", name: "timeline", description: "One entity's timeline" },
+        ],
+      })
+    }
+
+    if (request.method === "tools/call" || request.method === "resources/read") {
+      const caller = callerOf()
+      if (caller === undefined) return fail(id, -32001, "unauthorized: a valid personal access token is required")
+      try {
+        if (request.method === "resources/read") {
+          const uri = typeof params["uri"] === "string" ? params["uri"] : ""
+          const { kind, id: targetId } = parseUri(uri)
+          if (kind === "issue") {
+            return ok(id, { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(getIssue(db, workspaceId, targetId)) }] })
+          }
+          if (kind === "doc") {
+            return ok(id, { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(getDocument(db, workspaceId, targetId)) }] })
+          }
+          if (kind === "timeline") {
+            const [subjectKind = "", subjectId = ""] = targetId.split("/")
+            return ok(id, {
+              contents: [{ uri, mimeType: "application/json", text: JSON.stringify(listTimeline(db, { subjectKind, subjectId })) }],
+            })
+          }
+          return fail(id, -32602, `unsupported resource uri: ${uri}`)
+        }
+        const name = typeof params["name"] === "string" ? params["name"] : ""
+        const args = (params["arguments"] ?? {}) as Readonly<Record<string, unknown>>
+        const result = runTool(name, args, caller)
+        return ok(id, {
+          content: [{ type: "text", text: JSON.stringify(result) }],
+          isError: false,
+        })
+      } catch (error) {
+        // A refused call is a tool error, not a transport error: the model needs to
+        // read the reason and try something else.
+        return ok(id, {
+          content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+          isError: true,
+        })
+      }
+    }
+
+    return fail(id, -32601, `method not found: ${request.method}`)
+  }
+}
+
+/**
+ * Split one `matter://` URI into its kind and id.
+ * @param uri - resource URI.
+ * @returns kind and remaining id.
+ */
+function parseUri(uri: string): { readonly kind: string; readonly id: string } {
+  const rest = uri.startsWith("matter://") ? uri.slice("matter://".length) : uri
+  const slash = rest.indexOf("/")
+  if (slash < 0) return { kind: rest, id: "" }
+  return { kind: rest.slice(0, slash), id: rest.slice(slash + 1) }
+}

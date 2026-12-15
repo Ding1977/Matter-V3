@@ -1,0 +1,181 @@
+/**
+ * The MCP tool surface: five resources, each addressed with an `action`.
+ *
+ * Two-part addressing ("resource + action") is deliberate: an agent tool list with
+ * one entry per operation grows into dozens of near-duplicates that the model has
+ * to tell apart. Five tools with a closed action set keeps the vocabulary small
+ * and makes the permission question one lookup per call.
+ *
+ * Every action declares which authorization action it needs, so the handler can
+ * ask `decide` before touching a domain function. A tool that forgets to declare
+ * one defaults to a read; nothing in here can mutate without a matching write
+ * action.
+ *
+ * @module @matter/mcp/tools
+ */
+
+import type { AuthorizationAction } from "@matter/vocab"
+
+/** Actions one tool accepts. */
+export type ToolAction = string
+
+/** One tool in the MCP list. */
+export interface ToolDefinition {
+  /** Tool name, `matter_<resource>`. */
+  readonly name: string
+  /** One-line description shown to the model. */
+  readonly description: string
+  /** JSON Schema for the arguments. */
+  readonly inputSchema: Readonly<Record<string, unknown>>
+  /** Accepted `action` values. */
+  readonly actions: readonly ToolAction[]
+  /** Authorization action each `action` requires; unknown actions fall back to a read. */
+  readonly permission: Readonly<Record<ToolAction, AuthorizationAction>>
+}
+
+/** Fields every tool shares: the action plus free-form arguments. */
+const COMMON = {
+  action: { type: "string" },
+} as const
+
+/**
+ * Every tool the server exposes.
+ * @returns the tool definitions.
+ */
+export function tools(): readonly ToolDefinition[] {
+  return [
+    {
+      name: "matter_issue",
+      description: "Work items: list, get, create, update fields, or change status.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...COMMON,
+          issueId: { type: "string" },
+          title: { type: "string" },
+          issueType: { type: "string", enum: ["feature", "bug", "task"] },
+          status: { type: "string" },
+          priority: { type: "string" },
+          assignees: { type: "array", items: { type: "string" } },
+          requestId: { type: "string" },
+          baseRev: { type: "number" },
+        },
+        required: ["action"],
+      },
+      actions: ["list", "get", "create", "update", "status"],
+      permission: {
+        list: "resource.view",
+        get: "resource.view",
+        create: "issue.write",
+        update: "issue.write",
+        status: "issue.write",
+      },
+    },
+    {
+      name: "matter_project",
+      description: "Projects: list, get, or create.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...COMMON,
+          projectId: { type: "string" },
+          title: { type: "string" },
+          key: { type: "string" },
+          requestId: { type: "string" },
+        },
+        required: ["action"],
+      },
+      actions: ["list", "get", "create"],
+      permission: {
+        list: "resource.view",
+        get: "resource.view",
+        create: "project.create",
+      },
+    },
+    {
+      name: "matter_doc",
+      description: "Documents: tree, list, read, create, or update content.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...COMMON,
+          documentId: { type: "string" },
+          title: { type: "string" },
+          kind: { type: "string", enum: ["folder", "doc"] },
+          source: { type: "string", enum: ["matter", "repo"] },
+          md: { type: "string" },
+          parentId: { type: "string" },
+          requestId: { type: "string" },
+          baseContentRev: { type: "number" },
+        },
+        required: ["action"],
+      },
+      actions: ["tree", "list", "read", "create", "update"],
+      permission: {
+        tree: "resource.view",
+        list: "resource.view",
+        read: "resource.view",
+        create: "document.write",
+        update: "document.write",
+      },
+    },
+    {
+      name: "matter_comment",
+      description: "Comments: list one entity's comments or add one.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...COMMON,
+          entityKind: { type: "string" },
+          entityId: { type: "string" },
+          text: { type: "string" },
+          requestId: { type: "string" },
+        },
+        required: ["action"],
+      },
+      actions: ["list", "create"],
+      permission: {
+        list: "resource.view",
+        create: "comment.write",
+      },
+    },
+    {
+      name: "matter_timeline",
+      description: "Activity timeline of one entity.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...COMMON,
+          subjectKind: { type: "string" },
+          subjectId: { type: "string" },
+          since: { type: "number" },
+        },
+        required: ["action"],
+      },
+      actions: ["list"],
+      permission: {
+        list: "resource.view",
+      },
+    },
+  ]
+}
+
+/**
+ * Look one tool up by name.
+ * @param name - tool name.
+ * @returns the definition, or `undefined`.
+ */
+export function toolOf(name: string): ToolDefinition | undefined {
+  return tools().find((tool) => tool.name === name)
+}
+
+/**
+ * The permission one call needs.
+ * @param tool - tool definition.
+ * @param action - requested action.
+ * @returns the authorization action; unknown actions need a read, which the
+ *   dispatcher will then reject as unknown before any write happens.
+ */
+export function permissionOf(tool: ToolDefinition, action: string): AuthorizationAction {
+  return tool.permission[action] ?? "resource.view"
+}

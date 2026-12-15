@@ -37,6 +37,7 @@
     "@matter/comment": "internal",
     "@matter/presence": "internal",
     "@matter/repo-docs": "internal",
-    "@matter/auth-host": "internal"
+    "@matter/auth-host": "internal",
+    "@matter/mcp": "internal"
   }
 }

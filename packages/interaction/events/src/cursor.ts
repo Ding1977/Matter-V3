@@ -36,9 +36,14 @@ export interface EventStream {
    * Read events after a cursor.
    * @param input.since - last consumed sequence; `0` starts at the retained floor.
    * @param input.limit - maximum events; defaults to 100.
+   * @param input.visible - keep one event; omit to receive everything.
    * @returns the batch.
    */
-  poll(input: { readonly since: number; readonly limit?: number }): EventBatch
+  poll(input: {
+    readonly since: number
+    readonly limit?: number
+    readonly visible?: (event: MatterEvent) => boolean
+  }): EventBatch
 }
 
 /** Default page size. */
@@ -52,7 +57,7 @@ const DEFAULT_LIMIT = 100
 export function createEventStream(db: MatterDb): EventStream {
   return {
     head: () => db.read((tx) => tx.outbox.head()),
-    poll: ({ since, limit = DEFAULT_LIMIT }) => db.read((tx) => {
+    poll: ({ since, limit = DEFAULT_LIMIT, visible }) => db.read((tx) => {
       const floor = tx.outbox.minSeq()
       // A cursor below the retained floor has lost rows. `since === floor - 1` is
       // still contiguous, so the comparison is strict.
@@ -61,9 +66,14 @@ export function createEventStream(db: MatterDb): EventStream {
       }
       const rows = tx.outbox.since(since, limit)
       if (rows.length === 0) return { events: [], next: since, reset: false }
+      // `next` advances over every row read, filtered or not: a hidden event has
+      // still been delivered to this subscriber's cursor. Leaving it behind would
+      // re-read the same rows on every poll and never reach newer ones.
       const events = rows.map((row) => eventOf(row))
       const last = events.at(-1)
-      return { events, next: last === undefined ? since : last.seq, reset: false }
+      const next = last === undefined ? since : last.seq
+      const kept = visible === undefined ? events : events.filter(visible)
+      return { events: kept, next, reset: false }
     }),
   }
 }

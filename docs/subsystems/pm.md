@@ -43,7 +43,8 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 ## 已知限制
 
-- 授权策略尚未接入网关：控制器已从 `ctx.invocation` 的 principal 解析调用者，但 `remoteAccess.decide()` 的 Matter 策略与 Cookie / Bearer provider 在 P4c2–P4c3。
+- 列表可见性只覆盖文档的 `private`：`DocumentService` 接受一个由 host 组装的谓词（owner 全见，成员按 `document.viewPrivate` / `resource.view` 判定），`list` 与 `tree` 都过滤。工单与项目没有 `visibility` 字段，因此不做逐条过滤。
+- 私有文档的授权来自「无授权」：`decide` 的 `granted` 恒为 `false`，逐资源授权表还没建。
 - 列表读面未分页，过滤与计数随客户端数据层补齐。
 - `comment`、`external_link` 与仓库文档索引只在 schema 预留，业务分别在实时协作与外部集成阶段落地。
 - 仓库文档的 Git 扫描、搬家识别与在线建议修改归后续插件。

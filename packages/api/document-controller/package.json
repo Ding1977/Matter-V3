@@ -33,10 +33,12 @@
     "generate:typert": "node scripts/generate-typert.mjs"
   },
   "dependencies": {
+    "@matter/authorize": "workspace:*",
     "@matter/blocks": "workspace:*",
     "@matter/document": "workspace:*",
     "@matter/identity": "workspace:*",
     "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*",
     "zod": "4.6.6"
   },
   "peerDependencies": {

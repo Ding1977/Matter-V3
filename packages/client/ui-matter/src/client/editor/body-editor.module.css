@@ -1,0 +1,49 @@
+/* Inline issue-body BlockNote editor section (no card frame, Notion-like). */
+
+.section { display: flex; flex-direction: column; gap: 8px; }
+
+.head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; min-height: 20px;
+}
+.title {
+  margin: 0; font-size: var(--dsh-content-font-size-secondary); font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+.headCompact { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 0; }
+.status {
+  font-size: 11px; color: var(--dsw-alias-label-tertiary); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Borderless editing surface: the editor flows directly in the detail page. */
+.editorShell {
+  min-height: 96px; padding: 0; border: 0; border-radius: 0;
+  background: transparent;
+}
+
+.notice {
+  margin: 0; font-size: 12px; line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}
+.errorBox {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.errorActions { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+.textBtn {
+  padding: 0 2px; border: 0; background: transparent; cursor: pointer;
+  font: inherit; font-size: 12px; color: var(--dsw-alias-label-primary);
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.textBtn:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .textBtn:hover { color: var(--dsw-alias-label-secondary); }
+}

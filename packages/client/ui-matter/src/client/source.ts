@@ -1,16 +1,41 @@
 /**
- * Pick the work-item source for this client: the generated `matterIssues`
- * Remote namespace when a gateway exists, the sample source when it does not.
+ * Pick the work-item source for this client: the generated `matterIssues`,
+ * `matterProjects`, and `matterDocuments` Remote namespaces when a gateway
+ * exists, the sample source when it does not.
  *
- * Mounting the generated contribution is what makes the namespace visible on
- * the client context; both calls wait for that mount so an early render does
- * not report a missing namespace.
+ * Mounting each generated contribution is what makes its namespace visible on
+ * the client context; every call waits for its own mount so an early render
+ * does not report a missing namespace. A failure in one namespace only fails
+ * that namespace's calls, so work items stay readable when knowledge is down.
  *
  * @module @matter/ui-matter/client/source
  */
 
-import TYPERT_REMOTE from "@matter/issue-controller/remote"
-import type { IssueDetailDto, IssueDto } from "@matter/issue-controller/types"
+import ISSUE_REMOTE from "@matter/issue-controller/remote"
+import PROJECT_REMOTE from "@matter/project-controller/remote"
+import DOCUMENT_REMOTE from "@matter/document-controller/remote"
+import type {
+  CreateIssueRequest,
+  IssueDetailDto,
+  IssueDto,
+  IssueEditorDto,
+  LinkDocumentRequest,
+  SetAssigneesRequest,
+  SetStatusRequest,
+  UpdateIssueContentRequest,
+  UpdateIssueRequest,
+} from "@matter/issue-controller/types"
+import type {
+  CreateProjectRequest,
+  ProjectDto,
+  UpdateProjectRequest,
+} from "@matter/project-controller/types"
+import type {
+  CreateDocumentRequest,
+  DocumentDto,
+  DocumentEditorDto,
+  DocumentTreeNodeDto,
+} from "@matter/document-controller/types"
 import type { MatterIssueSource, MatterSourceHandle } from "./contract/index.ts"
 import { createSampleIssueSource } from "./sample.ts"
 
@@ -25,6 +50,31 @@ interface RemoteResult<T> {
 export interface MatterIssuesNamespace {
   list(): Promise<RemoteResult<readonly IssueDto[]>>
   get(issueId: string): Promise<RemoteResult<IssueDetailDto>>
+  create(request: CreateIssueRequest): Promise<RemoteResult<IssueDto>>
+  getForEditor(issueId: string): Promise<RemoteResult<IssueEditorDto>>
+  updateContent(request: UpdateIssueContentRequest): Promise<RemoteResult<IssueDto>>
+  update(request: UpdateIssueRequest): Promise<RemoteResult<IssueDto>>
+  setStatus(request: SetStatusRequest): Promise<RemoteResult<IssueDto>>
+  setAssignees(request: SetAssigneesRequest): Promise<RemoteResult<readonly string[]>>
+  linkDocument(request: LinkDocumentRequest): Promise<RemoteResult<void>>
+  unlinkDocument(request: LinkDocumentRequest): Promise<RemoteResult<boolean>>
+}
+
+/** The generated `matterProjects` namespace surface this client reads. */
+export interface MatterProjectsNamespace {
+  list(): Promise<RemoteResult<readonly ProjectDto[]>>
+  create(request: CreateProjectRequest): Promise<RemoteResult<ProjectDto>>
+  update(request: UpdateProjectRequest): Promise<RemoteResult<ProjectDto>>
+  archive(request: { readonly projectId: string; readonly baseRev: number }): Promise<RemoteResult<ProjectDto>>
+}
+
+/** The generated `matterDocuments` namespace surface this client reads. */
+export interface MatterDocumentsNamespace {
+  tree(): Promise<RemoteResult<readonly DocumentTreeNodeDto[]>>
+  list(): Promise<RemoteResult<readonly DocumentDto[]>>
+  get(documentId: string): Promise<RemoteResult<DocumentDto>>
+  getForEditor(documentId: string): Promise<RemoteResult<DocumentEditorDto>>
+  create(request: CreateDocumentRequest): Promise<RemoteResult<DocumentDto>>
 }
 
 /** Minimal gateway surface the source mounts the generated contribution on. */
@@ -33,46 +83,118 @@ export interface RemoteCapableContext {
   get?(name: string): unknown
 }
 
+/** Turn one generation error into an Error. */
+function asError(error: unknown, fallback: string): Error {
+  return error instanceof Error ? error : new Error(fallback)
+}
+
 /** Unwrap one Remote result or throw its error. */
 function unwrap<T>(result: RemoteResult<T>): T {
-  if (result.ok !== true || result.value === undefined) {
-    throw result.error instanceof Error ? result.error : new Error("matter: remote call failed")
-  }
+  if (result.ok !== true || result.value === undefined) throw asError(result.error, "matter: remote call failed")
   return result.value
 }
 
-/**
- * Build the source for this client context.
- * @param ctx - client context that may carry the Remote gateway.
- * @returns the handle with its kind; `sample` when no gateway exists.
- */
+/** Unwrap one void Remote result, where success carries no value. */
+function unwrapVoid(result: RemoteResult<void>): void {
+  if (result.ok !== true) throw asError(result.error, "matter: remote call failed")
+}
+
+/** Build the source for this client context. */
 export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandle {
   const remote = ctx.remote
   if (remote === undefined) return { kind: "sample", source: createSampleIssueSource() }
-  let mounting: Promise<unknown>
-  try {
-    mounting = remote.$mount(TYPERT_REMOTE)
-  } catch (error) {
-    mounting = Promise.reject(error instanceof Error ? error : new Error("matter: could not mount remote"))
-  }
-  // Observe the failure here so an early mount rejection is not unhandled; the
-  // first read still observes the same rejection.
-  void mounting.catch(() => undefined)
 
-  const namespace = (): MatterIssuesNamespace => {
-    const found = ctx.get?.("remote.matterIssues")
-    if (found === undefined || found === null) throw new Error("matterIssues Remote namespace is unavailable")
-    return found as MatterIssuesNamespace
+  const mount = (contribution: unknown): Promise<unknown> => {
+    let mounting: Promise<unknown>
+    try {
+      mounting = remote.$mount(contribution)
+    } catch (error) {
+      mounting = Promise.reject(asError(error, "matter: could not mount remote"))
+    }
+    // Observe the failure here so an early mount rejection is not unhandled; the
+    // first read still observes the same rejection.
+    void mounting.catch(() => undefined)
+    return mounting
+  }
+  const issuesMounted = mount(ISSUE_REMOTE)
+  const projectsMounted = mount(PROJECT_REMOTE)
+  const documentsMounted = mount(DOCUMENT_REMOTE)
+
+  function namespace<T>(name: string): T {
+    const found = ctx.get?.(name)
+    if (found === undefined || found === null) throw new Error(`${name.slice("remote.".length)} Remote namespace is unavailable`)
+    return found as T
+  }
+  const issues = async (): Promise<MatterIssuesNamespace> => {
+    await issuesMounted
+    return namespace<MatterIssuesNamespace>("remote.matterIssues")
+  }
+  const projects = async (): Promise<MatterProjectsNamespace> => {
+    await projectsMounted
+    return namespace<MatterProjectsNamespace>("remote.matterProjects")
+  }
+  const documents = async (): Promise<MatterDocumentsNamespace> => {
+    await documentsMounted
+    return namespace<MatterDocumentsNamespace>("remote.matterDocuments")
   }
 
   const source: MatterIssueSource = {
     async list() {
-      await mounting
-      return unwrap(await namespace().list())
+      return unwrap(await (await issues()).list())
     },
     async get(issueId) {
-      await mounting
-      return unwrap(await namespace().get(issueId))
+      return unwrap(await (await issues()).get(issueId))
+    },
+    async create(request) {
+      return unwrap(await (await issues()).create(request))
+    },
+    async getForEditor(issueId) {
+      return unwrap(await (await issues()).getForEditor(issueId))
+    },
+    async updateContent(request) {
+      return unwrap(await (await issues()).updateContent(request))
+    },
+    async updateIssue(request) {
+      return unwrap(await (await issues()).update(request))
+    },
+    async setStatus(request) {
+      return unwrap(await (await issues()).setStatus(request))
+    },
+    async setAssignees(request) {
+      return unwrap(await (await issues()).setAssignees(request))
+    },
+    async linkDocument(request) {
+      unwrapVoid(await (await issues()).linkDocument(request))
+    },
+    async unlinkDocument(request) {
+      return unwrap(await (await issues()).unlinkDocument(request))
+    },
+    async listProjects() {
+      return unwrap(await (await projects()).list())
+    },
+    async createProject(request) {
+      return unwrap(await (await projects()).create(request))
+    },
+    async updateProject(request) {
+      return unwrap(await (await projects()).update(request))
+    },
+    async archiveProject(request) {
+      return unwrap(await (await projects()).archive(request))
+    },
+    async listDocuments() {
+      return unwrap(await (await documents()).list())
+    },
+    async documentTree() {
+      return unwrap(await (await documents()).tree())
+    },
+    async getDocument(documentId) {
+      return unwrap(await (await documents()).get(documentId))
+    },
+    async getDocumentForEditor(documentId) {
+      return unwrap(await (await documents()).getForEditor(documentId))
+    },
+    async createDocument(request) {
+      return unwrap(await (await documents()).create(request))
     },
   }
   return { kind: "remote", source }

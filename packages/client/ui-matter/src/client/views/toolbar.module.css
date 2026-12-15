@@ -1,0 +1,150 @@
+/*
+ * List toolbar: saved custom view tabs on the left; search, filter and display
+ * actions on the right. Filter/display panels are portaled popovers.
+ */
+
+.toolbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  width: 100%; box-sizing: border-box; padding: 10px 16px 6px;
+}
+.toolbarSearching .actions { flex: 1 1 100%; margin-left: 0; }
+.toolbarSearching .searchInline { flex: 1 1 auto; }
+.toolbarSearching .searchField { flex: 1 1 auto; width: auto; }
+
+.viewBar { display: flex; align-items: center; gap: 2px; flex: 1 1 0; min-width: 0; }
+.viewTabs {
+  display: flex; align-items: center; gap: 2px; min-width: 0;
+  overflow-x: auto;
+}
+.viewTabWrap {
+  display: inline-flex; align-items: center; height: 28px; flex: 0 0 auto;
+  box-sizing: border-box; border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.viewTabWrap[data-active="true"] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 0 0 0.5px var(--dsw-alias-border-l2);
+}
+.viewTab {
+  display: inline-flex; align-items: center; height: 100%; padding: 0 8px;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
+  color: inherit; font: inherit; font-size: 13px; font-weight: 500;
+  white-space: nowrap; cursor: pointer;
+}
+.viewTab:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+.viewRemove {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; flex: none; margin: 0 4px 0 -2px; padding: 0;
+  border: 0; border-radius: 50%; corner-shape: round; background: transparent;
+  color: var(--dsw-alias-label-tertiary); cursor: pointer; opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+.viewTabWrap:focus-within .viewRemove { opacity: 1; }
+.viewRemove:focus-visible {
+  opacity: 1;
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+@media (hover: hover) {
+  .viewTabWrap:hover .viewRemove { opacity: 1; }
+  .viewRemove:hover { background: var(--dsw-alias-interactive-bg-active); color: var(--dsw-alias-label-primary); }
+}
+@media (hover: none) {
+  .viewRemove { opacity: 0.6; }
+}
+.viewNameInput {
+  height: 28px; width: 112px; flex: 0 0 auto; box-sizing: border-box;
+  padding: 0 8px; border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; outline: none;
+}
+.viewNameInput:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+.viewAdd {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; flex: none; padding: 0;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
+  color: var(--dsw-alias-label-tertiary); cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.viewAdd:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+.count {
+  flex: none; color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+
+.actions { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
+.iconBtn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; flex: none; padding: 0;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
+  color: var(--dsw-alias-label-secondary); cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.iconBtn:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+.iconBtn[aria-expanded="true"] {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+}
+.iconBtnActive { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+.activeDot {
+  position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; corner-shape: round;
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.searchInline { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.searchField {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  width: 168px; max-width: 100%; height: 28px; padding: 0 8px; box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.searchField:focus-within {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+.searchIcon { flex: none; color: var(--dsw-alias-label-tertiary); }
+.searchInput {
+  flex: 1 1 auto; width: 100%; min-width: 0; padding: 0; border: 0;
+  background: transparent; color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: var(--dsw-font-markdown-small-font-size); outline: none;
+}
+.searchInput::placeholder { color: var(--dsw-alias-label-tertiary); }
+.searchInput::-webkit-search-cancel-button { display: none; }
+
+@media (hover: hover) {
+  .viewTabWrap:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+  .viewAdd:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+  .iconBtn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+}
+@media (pointer: coarse) {
+  .iconBtn { width: 36px; height: 36px; }
+  .viewAdd { width: 32px; height: 32px; }
+  .viewTabWrap { height: 32px; }
+  .searchField { height: 36px; }
+  .searchInput { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .viewTabWrap, .viewRemove, .viewAdd, .iconBtn { transition: none; }
+}
+@container matter-workspace (max-width: 480px) {
+  .toolbar { padding: 8px 12px 4px; }
+  .count { font-size: 11.5px; }
+}

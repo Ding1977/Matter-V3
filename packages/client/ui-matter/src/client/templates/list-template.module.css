@@ -2,7 +2,7 @@
  * 列表页面模板样式（唯一一套）。业务变体不复制本文件。
  *
  * 纪律：颜色/字号/圆角只消费官方 alias token；hover 进 `@media (hover: hover)`；
- * 发丝线 0.5px；行高 normal 44 / compact 32；模板私有几何走 `--tpl-*`，不新造全局 token。
+ * 发丝线 0.5px；行高 normal 44 / compact 32；模板私有几何走本文件类名，不新造全局 token。
  */
 
 .root {
@@ -20,7 +20,7 @@
   container-name: matter-list;
 }
 
-/* 页面头：一屏唯一标题（18px 档）+ 计数胶囊。 */
+/* 页面头：一屏唯一标题（18px 档）+ 计数。 */
 .header {
   display: flex;
   align-items: baseline;
@@ -31,7 +31,7 @@
 .pageTitle {
   margin: 0;
   font-size: var(--dsw-font-markdown-h3-font-size);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 .count {
@@ -40,17 +40,18 @@
   justify-content: center;
   min-width: 16px;
   height: 16px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-secondary);
+  padding: 0 2px;
+  color: var(--dsw-alias-label-tertiary);
   font-size: var(--dsw-font-markdown-small-font-size);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--dsw-font-markdown-small-line-height);
 }
 
 /* 工具位：业务工具条原样注入；模板只负责与列表的间距。 */
 .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
-/* 列表容器：单列、无卡片壳。 */
+/* 列表容器：单列、无卡片壳。左右内缩 8px 给行内 hover 圆角留边；
+   行自身再用 8px 内边距，文字与图标轴落在 16px，与页头内缩一致。 */
 .list {
   display: flex;
   flex-direction: column;
@@ -60,7 +61,7 @@
 .rows {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 8px;
   display: flex;
   flex-direction: column;
 }
@@ -72,11 +73,13 @@
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 6px 24px;
+  padding: 6px 8px;
   box-sizing: border-box;
+  border-radius: var(--dsw-radius-sm);
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
-.compact { min-height: 32px; padding: 4px 16px; }
+.compact { min-height: 32px; padding: 4px 8px; }
 
 .row[data-selected="true"] { background: var(--dsw-alias-interactive-bg-active); }
 .row[data-disabled="true"] { color: var(--dsw-alias-label-secondary); cursor: not-allowed; }
@@ -87,6 +90,7 @@
   align-items: center;
   gap: 8px;
   flex: 1 1 auto;
+  align-self: stretch;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -100,7 +104,7 @@
 .hit:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
   outline-offset: -2px;
-  border-radius: var(--dsw-radius-xs);
+  border-radius: var(--dsw-radius-sm);
 }
 
 /* 行前导槽间距 8px：优先级图标 ↔ 编号 ↔ 状态图标。 */
@@ -113,9 +117,9 @@
   white-space: nowrap;
   font-size: var(--dsh-content-font-size);
   font-weight: 500;
-  line-height: var(--dsw-font-markdown-base-line-height);
+  line-height: 1.45;
 }
-.trailing { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.trailing { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; min-width: 0; }
 .action { display: inline-flex; align-items: center; flex: 0 0 auto; }
 /* 复选框：默认隐藏，hover / 选中 / 键盘焦点时显形（仍占位，避免行内跳动）。 */
 .checkbox {
@@ -143,28 +147,52 @@
 .selectLabel input { accent-color: var(--dsw-alias-state-business-primary); }
 .selectedCount { color: var(--dsw-alias-label-secondary); font-size: var(--dsh-content-font-size-secondary); }
 
-/* 分组头：折叠 + 组名 + 条数。 */
+/* 分组头：折叠箭头 + 组名 + 条数。与行共用 8px 圆角 hover 底座与 16px 文字轴。 */
 .group { display: flex; flex-direction: column; }
+.group + .group {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
 .groupHead {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  padding: 8px 12px;
+  min-height: 32px;
+  padding: 4px 8px;
+  box-sizing: border-box;
   border: 0;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: var(--dsh-content-font-size-secondary);
+  line-height: 1.4;
   text-align: left;
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
-.groupCaret { display: inline-flex; width: 16px; justify-content: center; }
+.groupHead:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+.groupCaret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  color: var(--dsw-alias-label-tertiary);
+}
+.groupCaret svg { transition: transform 120ms ease; }
+.groupHead[aria-expanded="false"] .groupCaret svg { transform: rotate(-90deg); }
 /* 分组图标槽：16px 固定列（与行内 leading 图标同列宽）。 */
 .groupIcon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: 0 0 auto; }
 /* 分组头状态色关闭：图标降为中性灰（覆盖状态图标自带的语义色）。 */
 .groupHead[data-muted="true"] .groupIcon svg { color: var(--dsw-alias-label-secondary); }
-.groupLabel { font-weight: 600; }
+.groupLabel { font-weight: 500; }
 
 /* 三态：加载 / 空 / 错共用居中容器，业务给节点。 */
 .state {
@@ -183,7 +211,10 @@
   .row:hover { background: var(--dsw-alias-interactive-bg-hover); }
   .row[data-selected="true"]:hover { background: var(--dsw-alias-interactive-bg-active); }
   .row[data-disabled="true"]:hover { background: transparent; }
-  .groupHead:hover { color: var(--dsw-alias-label-primary); }
+  .groupHead:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 /* 窄容器行骨架（440px 档：右栏 380px 与移动端都落在这里）：
@@ -198,11 +229,27 @@
   .trailing { flex: 0 1 auto; }
 }
 
-
 /* 容器窄（右栏、移动端全屏）时与 767px 视口档同样的折行；容器查询让桌面端
    窄右栏也能触发，而不再只取决于视口宽度。 */
+/* 窄容器下页面内缩是 12px：行外缩从 8 收到 4，使行内容轴仍是 12px。 */
+@container matter-list (max-width: 480px) {
+  .rows { padding: 0 4px; }
+}
+@container matter-list (max-width: 440px) {
+  /* 标题保住 96px 下限：元信息放得下就仍在一行，放不下才整段折到第二行。 */
+  .hit { flex-wrap: wrap; row-gap: 2px; }
+  .title { flex: 1 1 96px; min-width: 96px; }
+  .trailing { flex: 0 1 auto; }
+}
 @container matter-list (max-width: 380px) {
   .hit { flex-wrap: wrap; }
   .title { flex: 1 1 0; }
   .trailing { flex: 1 0 100%; }
+}
+
+@media (pointer: coarse) {
+  .groupHead { min-height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row, .groupHead, .groupCaret svg, .checkbox { transition: none; }
 }

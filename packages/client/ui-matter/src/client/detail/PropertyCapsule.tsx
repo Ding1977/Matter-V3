@@ -1,0 +1,147 @@
+/**
+ * Property value capsules (Linear-style): white/layer surface, hairline border,
+ * 999px radius with round corner shape, small type, optional semantic dot or
+ * person avatar. Used for every issue property value.
+ *
+ * @module @matter/ui-matter/client/detail/PropertyCapsule
+ */
+
+import type { ReactNode } from "react"
+import { labelTone } from "../domain/index.ts"
+import { PriorityIcon, StatusIcon } from "../views/icons.tsx"
+import css from "./property-values.module.css"
+
+/** Semantic dot tone for a capsule. */
+export type CapsuleTone = "neutral" | "success" | "info" | "warning" | "danger"
+
+/**
+ * One property capsule.
+ * @param props - label, tone, optional dot and empty state.
+ * @returns capsule element.
+ */
+export function PropertyCapsule(props: {
+  readonly label: string
+  readonly tone?: CapsuleTone
+  readonly dot?: boolean
+  readonly empty?: boolean
+  readonly title?: string
+  /** Replace the dot with a v2-style status / priority icon. */
+  readonly icon?: ReactNode
+}): ReactNode {
+  const { label, tone = "neutral", dot = true, empty = false, title, icon } = props
+  return (
+    <span className={css.capsule} title={title ?? label}>
+      {icon === undefined
+        ? (dot ? <span className={css.dot} data-tone={empty ? "empty" : tone} aria-hidden="true" /> : null)
+        : <span className={css.capsuleIcon} aria-hidden="true">{icon}</span>}
+      <span className={css.capsuleLabel}>{label}</span>
+    </span>
+  )
+}
+
+/**
+ * Status icon wrapper colored by the canonical status.
+ * @param props - status value.
+ * @returns icon element.
+ */
+export function StatusCapsuleIcon(props: { readonly status: string }): ReactNode {
+  return (
+    <span className={css.statusIcon} data-status={props.status}>
+      <StatusIcon status={props.status} />
+    </span>
+  )
+}
+
+/**
+ * Priority icon wrapper colored by the canonical priority.
+ * @param props - priority value.
+ * @returns icon element.
+ */
+export function PriorityCapsuleIcon(props: { readonly priority?: string }): ReactNode {
+  return (
+    <span className={css.priorityIcon}>
+      <PriorityIcon priority={props.priority} />
+    </span>
+  )
+}
+
+/**
+ * Initial avatar shared by list rows and property capsules.
+ * @param props - display name and decorative flag for capsules with a text label.
+ * @returns avatar element.
+ */
+export function PersonAvatar(props: { readonly name: string; readonly decorative?: boolean }): ReactNode {
+  const initial = props.name.trim().charAt(0).toUpperCase()
+  const accessibility = props.decorative === true
+    ? { "aria-hidden": true }
+    : { role: "img", "aria-label": props.name, title: props.name }
+  return (
+    <span
+      className={css.avatar}
+      data-tone={String(labelTone(props.name))}
+      {...accessibility}
+    >
+      {initial === "" ? "?" : initial}
+    </span>
+  )
+}
+
+/**
+ * Person capsule with initial avatar.
+ * @param props - display name.
+ * @returns person capsule element.
+ */
+export function PersonCapsule(props: { readonly label: string }): ReactNode {
+  return (
+    <span className={css.personCapsule} title={props.label}>
+      <PersonAvatar name={props.label} decorative />
+      <span className={css.capsuleLabel}>{props.label}</span>
+    </span>
+  )
+}
+
+/**
+ * Wrap several chips in a wrapping flex row.
+ * @param props - chips.
+ * @returns wrapping chip row.
+ */
+export function PropertyChipList(props: { readonly children: ReactNode }): ReactNode {
+  return <span className={css.chips}>{props.children}</span>
+}
+
+/**
+ * Map a work-item status to a capsule tone.
+ * @param status - status value.
+ * @returns capsule tone.
+ */
+export function statusCapsuleTone(status: string): CapsuleTone {
+  switch (status) {
+    case "in_progress":
+    case "in_review":
+      return "info"
+    case "done":
+      return "success"
+    case "blocked":
+      return "danger"
+    default:
+      return "neutral"
+  }
+}
+
+/**
+ * Map a priority value to a capsule tone.
+ * @param priority - optional priority value.
+ * @returns capsule tone.
+ */
+export function priorityCapsuleTone(priority?: string): CapsuleTone {
+  switch (priority) {
+    case "p0":
+      return "danger"
+    case "p1":
+      return "warning"
+    case "p2":
+      return "info"
+    default:
+      return "neutral"
+  }
+}

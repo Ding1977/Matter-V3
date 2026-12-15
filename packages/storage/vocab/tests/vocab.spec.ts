@@ -14,6 +14,14 @@ import {
   PROJECT_STATUSES,
   REPO_DOCUMENT_LIFECYCLES,
   VOCABULARIES,
+  canonicalPriorityToDsh,
+  githubIssueLabelsOf,
+  githubIssueStateOf,
+  githubIssueTypeOf,
+  issueStatusFromGithub,
+  issueTypeFromGithub,
+  normalizeIssuePriority,
+  splitGithubIssueLabels,
 } from "../src/index.ts"
 
 const SOURCE = readFileSync(join(import.meta.dirname, "..", "src", "index.ts"), "utf8")
@@ -76,5 +84,49 @@ describe("@matter/vocab", () => {
 
   it("keeps deliverable among the link roles so the close gate can find it", () => {
     expect(DOCUMENT_LINK_ROLES).toContain("deliverable")
+  })
+
+  it("normalizes DSH and GitHub priority spellings to the canonical vocabulary", () => {
+    expect(normalizeIssuePriority("P0")).toBe("p0")
+    expect(normalizeIssuePriority("p3")).toBe("p3")
+    expect(normalizeIssuePriority(" none ")).toBe("none")
+    expect(normalizeIssuePriority("urgent")).toBeUndefined()
+    expect(canonicalPriorityToDsh("p1")).toBe("P1")
+    expect(canonicalPriorityToDsh("none")).toBeUndefined()
+  })
+
+  it("maps GitHub issue type and state pairs to the canonical issue fields", () => {
+    expect(githubIssueTypeOf("bug")).toBe("Bug")
+    expect(githubIssueTypeOf("epic")).toBeUndefined()
+    expect(issueTypeFromGithub("Feature")).toBe("feature")
+    expect(issueTypeFromGithub("Task")).toBe("task")
+    expect(githubIssueStateOf("todo")).toEqual({ state: "open" })
+    expect(githubIssueStateOf("done")).toEqual({ state: "closed", stateReason: "completed" })
+    expect(githubIssueStateOf("canceled")).toEqual({ state: "closed", stateReason: "not_planned" })
+    expect(githubIssueStateOf("duplicate")).toEqual({ state: "closed", stateReason: "duplicate" })
+    expect(issueStatusFromGithub("open")).toBe("todo")
+    expect(issueStatusFromGithub("closed", "completed")).toBe("done")
+    expect(issueStatusFromGithub("closed", "not_planned")).toBe("canceled")
+    expect(issueStatusFromGithub("closed", "duplicate")).toBe("duplicate")
+    expect(issueStatusFromGithub("closed", "unknown")).toBeUndefined()
+  })
+
+  it("round-trips kind, area, priority and plain labels through GitHub labels", () => {
+    const labels = githubIssueLabelsOf({
+      kind: "bug", areas: ["pm", "client"], priority: "P1", labels: ["docs", "docs"],
+    })
+    expect(labels).toEqual(["kind/bug", "area/pm", "area/client", "p1", "docs"])
+    expect(splitGithubIssueLabels(labels)).toEqual({
+      kind: "bug",
+      areas: ["pm", "client"],
+      priority: "p1",
+      labels: ["docs"],
+    })
+    expect(splitGithubIssueLabels(["kind/a", "kind/b", "area/x", "p2", "p3", "custom"])).toEqual({
+      kind: "a",
+      areas: ["x"],
+      priority: "p2",
+      labels: ["kind/b", "p3", "custom"],
+    })
   })
 })

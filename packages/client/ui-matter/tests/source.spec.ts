@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { createMatterSource, type MatterIssuesNamespace } from "../src/client/source.ts"
+import PROJECT_REMOTE from "@matter/project-controller/remote"
+import { createMatterSource, type MatterDocumentsNamespace, type MatterIssuesNamespace, type MatterProjectsNamespace } from "../src/client/source.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
-import type { IssueDetailDto } from "../src/client/contract/index.ts"
+import type { DocumentDto, IssueDetailDto, ProjectDto } from "../src/client/contract/index.ts"
 
 /** One Remote result wrapper matching the generated client. */
 function ok<T>(value: T): { ok: true; value: T } {
@@ -31,6 +32,14 @@ function namespace(): MatterIssuesNamespace {
   return {
     list: () => Promise.resolve(ok([detail.issue])),
     get: (issueId) => Promise.resolve(ok({ ...detail, issue: { ...detail.issue, id: issueId } })),
+    create: (request) => Promise.resolve(ok({ ...detail.issue, id: "ISS-99", title: request.title })),
+    getForEditor: (issueId) => Promise.resolve(ok({ id: issueId, md: "正文", blocksJson: "[]", contentRev: 1 })),
+    updateContent: (request) => Promise.resolve(ok({ ...detail.issue, md: request.md ?? detail.issue.md ?? "", contentRev: 2 })),
+    update: () => Promise.resolve(ok({ ...detail.issue, rev: detail.issue.rev + 1 })),
+    setStatus: (request) => Promise.resolve(ok({ ...detail.issue, status: request.status, rev: detail.issue.rev + 1 })),
+    setAssignees: (request) => Promise.resolve(ok(request.memberIds)),
+    linkDocument: () => Promise.resolve(ok(undefined)),
+    unlinkDocument: () => Promise.resolve(ok(true)),
   }
 }
 
@@ -46,9 +55,136 @@ describe("sample source", () => {
     expect(detail.links.length).toBeGreaterThan(0)
   })
 
+  it("creates a work item that appears in the list and detail reads", async () => {
+    const source = createSampleIssueSource()
+    const created = await source.create({ requestId: "req-1", title: "新建的工单", issueType: "task", priority: "p2", md: "正文" })
+    expect(created).toMatchObject({ title: "新建的工单", status: "todo", issueType: "task", priority: "p2", md: "正文" })
+    expect((await source.list()).some((entry) => entry.id === created.id)).toBe(true)
+    const detail = await source.get(created.id)
+    expect(detail.issue.title).toBe("新建的工单")
+    await expect(source.create({ requestId: "req-2", title: "  ", issueType: "task" })).rejects.toThrow(/title/)
+  })
+
+  it("reads editor blocks and writes body updates for sample items", async () => {
+    const source = createSampleIssueSource()
+    const editor = (await source.getForEditor?.("ISS-18"))!
+    expect(editor.contentRev).toBe(1)
+    const blocks = JSON.parse(editor.blocksJson) as unknown[]
+    expect(blocks.length).toBeGreaterThan(0)
+    blocks.push({ id: "added", rev: 1, type: "paragraph", inline: [{ type: "text", text: "补充说明" }] })
+    const updated = (await source.updateContent?.({
+      issueId: "ISS-18",
+      baseContentRev: 1,
+      blocksJson: JSON.stringify(blocks),
+    }))!
+    expect(updated.contentRev).toBe(2)
+    expect(updated.md).toContain("补充说明")
+    const after = (await source.getForEditor?.("ISS-18"))!
+    expect(after.contentRev).toBe(2)
+    expect(after.blocksJson).toContain("补充说明")
+    await expect(source.updateContent?.({ issueId: "ISS-18", baseContentRev: 1, md: "x" })).rejects.toThrow(/conflict/)
+    const viaMd = (await source.updateContent?.({ issueId: "ISS-18", baseContentRev: 2, md: "# 新正文" }))!
+    expect(viaMd.md).toBe("# 新正文")
+    await expect(source.updateContent?.({ issueId: "ISS-18", baseContentRev: 3, md: "x", blocksJson: "[]" }))
+      .rejects.toThrow(/channel/)
+  })
+
+  it("writes sample properties with revision checks and refreshes assignees", async () => {
+    const source = createSampleIssueSource()
+    const update = source.updateIssue
+    const setStatus = source.setStatus
+    const setAssignees = source.setAssignees
+    expect(update).toBeTruthy()
+    expect(setStatus).toBeTruthy()
+    expect(setAssignees).toBeTruthy()
+    if (update === undefined || setStatus === undefined || setAssignees === undefined) return
+    const before = (await source.get("ISS-21")).issue
+    const updated = await update({
+      issueId: "ISS-21",
+      baseRev: before.rev,
+      patch: { priority: "p3", milestone: "v2", labels: ["compat"] },
+    })
+    expect(updated.priority).toBe("p3")
+    expect(updated.milestone).toBe("v2")
+    expect(updated.labels).toEqual(["compat"])
+    await expect(update({ issueId: "ISS-21", baseRev: before.rev, patch: { title: "stale" } }))
+      .rejects.toThrow(/conflict/)
+    const status = await setStatus({ issueId: "ISS-21", baseRev: updated.rev, status: "in_progress" })
+    expect(status.status).toBe("in_progress")
+    expect(await setAssignees({ issueId: "ISS-21", memberIds: ["a", "b", "a"] })).toEqual(["a", "b"])
+    const detail = await source.get("ISS-21")
+    expect(detail.assignees).toEqual(["a", "b"])
+    expect(detail.issue.rev).toBe(status.rev + 1)
+  })
+
   it("rejects a detail read for an unknown id", async () => {
     const source = createSampleIssueSource()
     await expect(source.get("ISS-missing")).rejects.toBeInstanceOf(Error)
+  })
+
+  it("lists and creates sample projects with idempotent request ids", async () => {
+    const source = createSampleIssueSource()
+    const before = await source.listProjects?.()
+    expect(before?.length).toBeGreaterThan(0)
+    const created = await source.createProject?.({ requestId: "req-p", title: "  新项目  ", key: "NEW", priority: "p1" })
+    expect(created).toMatchObject({ id: "PRJ-3", key: "NEW", title: "新项目", status: "planned", priority: "p1" })
+    expect(await source.createProject?.({ requestId: "req-p", title: "重复请求", key: "OTHER" })).toEqual(created)
+    expect((await source.listProjects?.())?.some((entry) => entry.id === created?.id)).toBe(true)
+    await expect(source.createProject?.({ requestId: "req-p2", title: "重复键", key: "NEW" })).rejects.toThrow(/taken/)
+    await expect(source.createProject?.({ requestId: "req-p3", title: "  " })).rejects.toThrow(/title/)
+    const updated = await source.updateProject?.({ projectId: created!.id, baseRev: 1, patch: { title: "改名", priority: "p0" } })
+    expect(updated).toMatchObject({ title: "改名", priority: "p0", rev: 2 })
+    await expect(source.updateProject?.({ projectId: created!.id, baseRev: 1, patch: { title: "过期" } })).rejects.toThrow(/conflict/)
+    const archived = await source.archiveProject?.({ projectId: created!.id, baseRev: 2 })
+    expect(archived?.status).toBe("archived")
+    await expect(source.archiveProject?.({ projectId: created!.id, baseRev: 3 })).rejects.toThrow(/already archived/)
+  })
+
+  it("lists sample documents as a tree and creates folders and docs", async () => {
+    const source = createSampleIssueSource()
+    const tree = await source.documentTree?.()
+    expect(tree?.length).toBeGreaterThan(0)
+    const flat = await source.listDocuments?.()
+    expect(flat?.some((entry) => entry.id === "DOC-3" && entry.source === "matter")).toBe(true)
+    expect(flat?.some((entry) => entry.id === "DOC-7" && entry.source === "repo" && entry.repoPath !== undefined)).toBe(true)
+    const editor = await source.getDocumentForEditor?.("DOC-3")
+    expect(editor?.md).toContain("右栏")
+    await expect(source.getDocumentForEditor?.("DOC-1")).rejects.toThrow(/folder/)
+
+    const folder = await source.createDocument?.({ requestId: "req-d1", kind: "folder", source: "matter", title: "新文件夹" })
+    expect(folder).toMatchObject({ id: "DOC-10", kind: "folder", path: "/DOC-10", visibility: "inherit" })
+    expect(folder?.md).toBeUndefined()
+    const child = await source.createDocument?.({
+      requestId: "req-d2", kind: "doc", source: "matter", title: "子文档", parentId: folder!.id, md: "## 标题\n正文",
+    })
+    expect(child?.path).toBe(`/DOC-10/${child?.id}`)
+    expect(child?.parentId).toBe("DOC-10")
+    expect(await source.createDocument?.({ requestId: "req-d2", kind: "doc", source: "matter", title: "重复" })).toEqual(child)
+    expect((await source.getDocumentForEditor?.(child!.id))?.md).toContain("正文")
+    const repo = await source.createDocument?.({
+      requestId: "req-d3", kind: "doc", source: "repo", title: "仓库笔记", repoId: "matter", repoPath: "notes/a.md", md: "# 笔记",
+    })
+    expect(repo).toMatchObject({ source: "repo", repoId: "matter", repoPath: "notes/a.md" })
+    await expect(source.createDocument?.({ requestId: "req-d4", kind: "folder", source: "matter", title: "带正文文件夹", md: "x" })).rejects.toThrow(/folder/)
+    await expect(source.createDocument?.({ requestId: "req-d5", kind: "doc", source: "repo", title: "缺字段", md: "x" })).rejects.toThrow(/repoId/)
+    await expect(source.createDocument?.({ requestId: "req-d6", kind: "doc", source: "matter", title: "父不是文件夹", parentId: "DOC-3" })).rejects.toThrow(/not a folder/)
+    await expect(source.createDocument?.({ requestId: "req-d7", kind: "doc", source: "matter", title: "双通道", md: "x", blocksJson: "[]" })).rejects.toThrow(/either Markdown or blocks/)
+  })
+
+  it("links and unlinks sample documents with role validation", async () => {
+    const base = createSampleIssueSource()
+    const before = await base.get("ISS-18")
+    await base.linkDocument?.({ issueId: "ISS-18", documentId: "DOC-8", role: "reference" })
+    const after = await base.get("ISS-18")
+    expect(after.links).toContainEqual({ documentId: "DOC-8", role: "reference" })
+    expect(after.issue.rev).toBe(before.issue.rev + 1)
+    await base.linkDocument?.({ issueId: "ISS-18", documentId: "DOC-8", role: "reference" })
+    expect((await base.get("ISS-18")).links.filter((link) => link.documentId === "DOC-8")).toHaveLength(1)
+    await expect(base.linkDocument?.({ issueId: "ISS-18", documentId: "DOC-404", role: "reference" })).rejects.toThrow(/no document/)
+    await expect(base.linkDocument?.({ issueId: "ISS-18", documentId: "DOC-8", role: "bogus" })).rejects.toThrow(/unknown link role/)
+    expect(await base.unlinkDocument?.({ issueId: "ISS-18", documentId: "DOC-8", role: "reference" })).toBe(true)
+    expect(await base.unlinkDocument?.({ issueId: "ISS-18", documentId: "DOC-8", role: "reference" })).toBe(false)
+    expect((await base.get("ISS-18")).links.some((link) => link.documentId === "DOC-8")).toBe(false)
   })
 })
 
@@ -58,48 +194,147 @@ describe("createMatterSource", () => {
     expect(handle.kind).toBe("sample")
   })
 
-  it("mounts the generated contribution and reads through the namespace", async () => {
+  it("mounts the generated contributions and reads through each namespace", async () => {
     const mounted: unknown[] = []
     const ns = namespace()
+    const project: ProjectDto = {
+      id: "PRJ-1",
+      workspaceId: "default",
+      key: "MATTER",
+      title: "Matter 客户端 v2",
+      status: "active",
+      priority: "p1",
+      rev: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const doc: DocumentDto = {
+      id: "DOC-3",
+      workspaceId: "default",
+      kind: "doc",
+      source: "matter",
+      path: "/DOC-3",
+      title: "规格",
+      visibility: "inherit",
+      md: "## 正文",
+      rev: 1,
+      contentRev: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const projects: MatterProjectsNamespace = {
+      list: () => Promise.resolve(ok([project])),
+      create: (request) => Promise.resolve(ok({ ...project, id: "PRJ-9", key: request.key ?? "PRJ9", title: request.title })),
+      update: (request) => Promise.resolve(ok({ ...project, title: request.patch.title ?? project.title, rev: 2 })),
+      archive: (request) => Promise.resolve(ok({ ...project, status: "archived", rev: request.baseRev + 1 })),
+    }
+    const documents: MatterDocumentsNamespace = {
+      tree: () => Promise.resolve(ok([{ document: doc, children: [] }])),
+      list: () => Promise.resolve(ok([doc])),
+      get: (documentId) => Promise.resolve(ok({ ...doc, id: documentId })),
+      getForEditor: (documentId) => Promise.resolve(ok({ id: documentId, md: "## 正文", blocksJson: "[]", contentRev: 1 })),
+      create: (request) => Promise.resolve(ok({ ...doc, id: "DOC-9", title: request.title })),
+    }
     const handle = createMatterSource({
       remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
-      get: (name) => (name === "remote.matterIssues" ? ns : undefined),
+      get: (name) => name === "remote.matterIssues"
+        ? ns
+        : name === "remote.matterProjects"
+          ? projects
+          : name === "remote.matterDocuments"
+            ? documents
+            : undefined,
     })
     expect(handle.kind).toBe("remote")
-    expect(mounted).toHaveLength(1)
+    expect(mounted).toHaveLength(3)
     const list = await handle.source.list()
     expect(list).toHaveLength(1)
-    const detail = await handle.source.get("ISS-18")
-    expect(detail.issue.id).toBe("ISS-18")
+    const got = await handle.source.get("ISS-18")
+    expect(got.issue.id).toBe("ISS-18")
+    const created = await handle.source.create({ requestId: "req-1", title: "通过 remote 新建", issueType: "task" })
+    expect(created.id).toBe("ISS-99")
+    const editor = await handle.source.getForEditor?.("ISS-18")
+    expect(editor?.contentRev).toBe(1)
+    const saved = await handle.source.updateContent?.({ issueId: "ISS-18", baseContentRev: 1, md: "新正文" })
+    expect(saved?.md).toBe("新正文")
+
+    expect(await handle.source.listProjects?.()).toEqual([project])
+    const nextProject = await handle.source.createProject?.({ requestId: "req-p", title: "新项目", key: "NEW" })
+    expect(nextProject).toMatchObject({ id: "PRJ-9", key: "NEW", title: "新项目" })
+    expect((await handle.source.updateProject?.({ projectId: "PRJ-1", baseRev: 1, patch: { title: "改名" } }))?.title).toBe("改名")
+    expect((await handle.source.archiveProject?.({ projectId: "PRJ-1", baseRev: 1 }))?.status).toBe("archived")
+
+    expect((await handle.source.documentTree?.())?.[0]?.document.id).toBe("DOC-3")
+    expect((await handle.source.listDocuments?.())?.[0]?.title).toBe("规格")
+    expect((await handle.source.getDocument?.("DOC-3"))?.md).toBe("## 正文")
+    expect((await handle.source.getDocumentForEditor?.("DOC-3"))?.contentRev).toBe(1)
+    expect((await handle.source.createDocument?.({ requestId: "req-d", title: "新文档", kind: "doc", source: "matter" }))?.id).toBe("DOC-9")
+
+    await expect(handle.source.linkDocument?.({ issueId: "ISS-18", documentId: "DOC-3", role: "reference" })).resolves.toBeUndefined()
+    await expect(handle.source.unlinkDocument?.({ issueId: "ISS-18", documentId: "DOC-3", role: "reference" })).resolves.toBe(true)
   })
 
   it("throws the Remote error when a call fails", async () => {
     const failure = new Error("issue/not-found")
+    const bad = () => Promise.resolve({ ok: false, error: failure })
+    const missing: unknown = {
+      list: bad,
+      get: bad,
+      create: bad,
+      getForEditor: bad,
+      updateContent: bad,
+      update: bad,
+      setStatus: bad,
+      setAssignees: bad,
+      linkDocument: bad,
+      unlinkDocument: bad,
+      tree: bad,
+      getForEditorDocument: bad,
+      archive: bad,
+    }
     const handle = createMatterSource({
       remote: { $mount: () => Promise.resolve() },
-      get: () => ({
-        list: () => Promise.resolve({ ok: false, error: failure }),
-        get: () => Promise.resolve({ ok: false, error: failure }),
-      }),
+      get: () => missing,
     })
     await expect(handle.source.list()).rejects.toBe(failure)
     await expect(handle.source.get("ISS-404")).rejects.toBe(failure)
+    await expect(handle.source.create({ requestId: "req-1", title: "失败", issueType: "task" })).rejects.toBe(failure)
+    await expect(handle.source.getForEditor?.("ISS-18")).rejects.toBe(failure)
+    await expect(handle.source.updateContent?.({ issueId: "ISS-18", baseContentRev: 1, md: "x" })).rejects.toBe(failure)
+    await expect(handle.source.linkDocument?.({ issueId: "ISS-18", documentId: "DOC-3", role: "reference" })).rejects.toBe(failure)
+    await expect(handle.source.unlinkDocument?.({ issueId: "ISS-18", documentId: "DOC-3", role: "reference" })).rejects.toBe(failure)
+    await expect(handle.source.listProjects?.()).rejects.toBe(failure)
+    await expect(handle.source.createProject?.({ requestId: "req-p", title: "失败" })).rejects.toBe(failure)
+    await expect(handle.source.archiveProject?.({ projectId: "PRJ-1", baseRev: 1 })).rejects.toBe(failure)
+    await expect(handle.source.documentTree?.()).rejects.toBe(failure)
+    await expect(handle.source.createDocument?.({ requestId: "req-d", title: "失败", kind: "doc", source: "matter" })).rejects.toBe(failure)
   })
 
-  it("reports a missing namespace after the mount settles", async () => {
+  it("reports a missing namespace after the mount settles for each namespace", async () => {
     const handle = createMatterSource({
       remote: { $mount: () => Promise.resolve() },
       get: () => undefined,
     })
-    await expect(handle.source.list()).rejects.toThrow(/namespace is unavailable/)
+    await expect(handle.source.list()).rejects.toThrow(/matterIssues Remote namespace is unavailable/)
+    await expect(handle.source.listProjects?.()).rejects.toThrow(/matterProjects Remote namespace is unavailable/)
+    await expect(handle.source.listDocuments?.()).rejects.toThrow(/matterDocuments Remote namespace is unavailable/)
   })
 
-  it("propagates a failed mount to the first read", async () => {
+  it("propagates a failed mount to the first read of the affected namespace only", async () => {
     const failure = new Error("mount failed")
+    const projects: MatterProjectsNamespace = {
+      list: () => Promise.resolve(ok([])),
+      create: () => Promise.reject(new Error("unused")),
+      update: () => Promise.reject(new Error("unused")),
+      archive: () => Promise.reject(new Error("unused")),
+    }
     const handle = createMatterSource({
-      remote: { $mount: () => Promise.reject(failure) },
-      get: () => namespace(),
+      remote: {
+        $mount: (contribution) => contribution === PROJECT_REMOTE ? Promise.reject(failure) : Promise.resolve(),
+      },
+      get: (name) => name === "remote.matterProjects" ? projects : name === "remote.matterIssues" ? namespace() : undefined,
     })
-    await expect(handle.source.list()).rejects.toBe(failure)
+    await expect(handle.source.listProjects?.()).rejects.toBe(failure)
+    await expect(handle.source.list()).resolves.toHaveLength(1)
   })
 })

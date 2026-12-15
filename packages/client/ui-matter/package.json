@@ -44,7 +44,15 @@
     "node": ">=24"
   },
   "dependencies": {
+    "@blocknote/core": "0.57.0",
+    "@blocknote/mantine": "0.57.0",
+    "@blocknote/react": "0.57.0",
+    "@mantine/core": "8.3.11",
+    "@mantine/hooks": "8.3.11",
+    "@matter/blocks": "workspace:*",
+    "@matter/document-controller": "workspace:*",
     "@matter/issue-controller": "workspace:*",
+    "@matter/project-controller": "workspace:*",
     "@matter/vocab": "workspace:*"
   }
 }

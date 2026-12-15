@@ -49,9 +49,9 @@ ORDER BY created_at ASC, id ASC
 
 const WRITE_META = `
 UPDATE issue
-SET title = ?, status = ?, kind = ?, priority = ?, areas_json = ?, labels_json = ?, milestone = ?,
-    due_date = ?, project_id = ?, parent_id = ?, sort_key = ?, no_deliverable_reason = ?,
-    props_json = ?, rev = rev + 1, updated_at = ?
+SET title = ?, status = ?, issue_type = ?, start_date = ?, kind = ?, priority = ?, areas_json = ?,
+    labels_json = ?, milestone = ?, due_date = ?, project_id = ?, parent_id = ?, sort_key = ?,
+    no_deliverable_reason = ?, props_json = ?, rev = rev + 1, updated_at = ?
 WHERE id = ? AND rev = ?
 `
 
@@ -134,6 +134,8 @@ export function createIssueStore(prepare: Prepare): IssueStore {
       const changes = Number(prepare(WRITE_META).run(
         next.title,
         next.status,
+        next.issueType,
+        next.startDate ?? null,
         next.kind ?? null,
         next.priority ?? null,
         JSON.stringify(next.areas),
@@ -231,6 +233,8 @@ function mergeIssue(current: IssueRecord, patch: IssuePatch): IssueRecord {
     ...current,
     ...(patch.title === undefined ? {} : { title: patch.title }),
     ...(patch.status === undefined ? {} : { status: patch.status }),
+    ...(patch.issueType === undefined ? {} : { issueType: patch.issueType }),
+    ...(patch.startDate === undefined ? {} : patch.startDate === null ? { startDate: undefined } : { startDate: patch.startDate }),
     ...(patch.kind === undefined ? {} : patch.kind === null ? { kind: undefined } : { kind: patch.kind }),
     ...(patch.priority === undefined ? {} : patch.priority === null ? { priority: undefined } : { priority: patch.priority }),
     ...(patch.areas === undefined ? {} : { areas: patch.areas }),

@@ -664,6 +664,10 @@ export interface IssuePatch {
   readonly title?: string
   /** New status. */
   readonly status?: string
+  /** New issue type. */
+  readonly issueType?: string
+  /** New start date; `null` clears it. */
+  readonly startDate?: string | null
   /** New kind; `null` clears it. */
   readonly kind?: string | null
   /** New priority; `null` clears it. */

@@ -31,6 +31,8 @@ export {
   type DetailTemplateProps,
 } from "./detail/detail-template.tsx"
 
+export { DetailFields } from "./detail-template.tsx"
+
 export {
   IssueDetailTemplate,
   type IssueDetailTemplateProps,

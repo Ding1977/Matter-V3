@@ -1,26 +1,20 @@
 /**
  * Issue detail tab body: loads one work item with its assignees and document
- * links, then renders fields, a simple Markdown projection and linked
- * deliverables through the detail template.
- *
- * The template owns the geometry; this view only supplies the values. Loading
- * and failure blocks are local because there is no record to frame yet.
+ * links, then hands the resolved detail blocks to the display controller.
+ * The container/template owns page geometry; the controller owns detail block
+ * layout and the blocks themselves own their data and content.
  *
  * @module @matter/ui-matter/client/views/IssueDetailView
  */
 
-import { useEffect, useState, type ReactNode } from "react"
-import type { IssueDetailDto, MatterIssueSource } from "../contract/index.ts"
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import type { IssueDetailDto, IssueDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
-import {
-  markdownBlocks,
-  priorityLabelKey,
-  roleLabelKey,
-  statusLabelKey,
-  typeLabelKey,
-  type MarkdownBlock,
-} from "../domain/index.ts"
-import { IssueDetailTemplate, type TemplateField, type TemplateSection } from "../templates/index.ts"
+import { DetailDisplayController } from "../detail/DetailDisplayController.tsx"
+import { issueDetailBuiltinBlocks } from "../detail/issue-blocks.tsx"
+import { snapshotDetailBlocks, subscribeDetailBlocks } from "../detail/registry.ts"
+import { resolveIssueDetailBlocks } from "../detail/resolve.ts"
+import { IssueDetailTemplate } from "../templates/index.ts"
 import { StatusDot } from "./WorkspaceView.tsx"
 import css from "./detail.module.css"
 
@@ -40,58 +34,6 @@ type DetailLoad =
   | { readonly status: "error"; readonly message: string }
   | { readonly status: "ready"; readonly detail: IssueDetailDto }
 
-/** Render one simple Markdown block. */
-function Block({ block }: { readonly block: MarkdownBlock }): ReactNode {
-  switch (block.kind) {
-    case "heading":
-      return block.level <= 2
-        ? <h3 className={css.heading2}>{block.text}</h3>
-        : <h4 className={css.heading3}>{block.text}</h4>
-    case "paragraph":
-      return <p className={css.paragraph}>{block.text}</p>
-    case "list":
-      return block.ordered
-        ? <ol className={css.list}>{block.items.map((item, index) => <li key={index}>{item}</li>)}</ol>
-        : <ul className={css.list}>{block.items.map((item, index) => <li key={index}>{item}</li>)}</ul>
-    case "code":
-      return <pre className={css.code}><code>{block.text}</code></pre>
-    default:
-      return null
-  }
-}
-
-/** The description section built from the Markdown projection. */
-function Description({ md, t }: { readonly md?: string; readonly t: Translate }): ReactNode {
-  const blocks = md === undefined || md.trim() === "" ? [] : markdownBlocks(md)
-  return (
-    <section data-matter-detail-section="description">
-      <h2 className={css.sectionTitle}>{t("descriptionTitle")}</h2>
-      {blocks.length === 0
-        ? <p className={css.muted}>{t("descriptionEmpty")}</p>
-        : blocks.map((block, index) => <Block key={index} block={block} />)}
-    </section>
-  )
-}
-
-/** Linked documents as id plus role chip. */
-function Links(props: {
-  readonly links: IssueDetailDto["links"]
-  readonly t: Translate
-}): ReactNode {
-  const { links, t } = props
-  if (links.length === 0) return <p className={css.muted}>{t("linksEmpty")}</p>
-  return (
-    <ul className={css.links}>
-      {links.map((link) => (
-        <li key={`${link.documentId}:${link.role}`} className={css.linkRow}>
-          <span className={css.linkId}>{link.documentId}</span>
-          <span className={css.roleChip}>{t(roleLabelKey(link.role))}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 /** Centered loading block. */
 function DetailState(props: { readonly t: Translate }): ReactNode {
   return <div className={css.state}><span>{props.t("loading")}</span></div>
@@ -106,6 +48,7 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
   const { source, t, issueId } = props
   const [load, setLoad] = useState<DetailLoad>({ status: "loading" })
   const [reload, setReload] = useState(0)
+  const registered = useSyncExternalStore(subscribeDetailBlocks, snapshotDetailBlocks, snapshotDetailBlocks)
 
   useEffect(() => {
     let alive = true
@@ -135,26 +78,23 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
     )
   }
 
-  const { issue, assignees, links } = load.detail
-  const priority = issue.priority === undefined ? t("noValue") : t(priorityLabelKey(issue.priority))
-  const fields: readonly TemplateField[] = [
-    { key: "status", label: t("field_status"), value: t(statusLabelKey(issue.status)) },
-    { key: "priority", label: t("field_priority"), value: priority },
-    { key: "type", label: t("field_type"), value: t(typeLabelKey(issue.issueType)) },
-    {
-      key: "assignees",
-      label: t("field_assignees"),
-      value: assignees.length === 0 ? t("unassigned") : assignees.join(", "),
-    },
-    { key: "due", label: t("field_due"), value: issue.dueDate ?? t("noValue") },
-    { key: "project", label: t("field_project"), value: issue.projectId ?? t("noValue") },
-    { key: "milestone", label: t("field_milestone"), value: issue.milestone ?? t("noValue") },
+  const { issue } = load.detail
+  const onIssueUpdated = (updated: IssueDto): void => {
+    setLoad((current) => current.status === "ready" && current.detail.issue.id === updated.id
+      ? { status: "ready", detail: { ...current.detail, issue: updated } }
+      : current)
+  }
+  const onDetailUpdated = (detail: IssueDetailDto): void => {
+    setLoad((current) => current.status === "ready" && current.detail.issue.id === detail.issue.id
+      ? { status: "ready", detail }
+      : current)
+  }
+  const builtinIds = new Set(issueDetailBuiltinBlocks.map((block) => block.id))
+  const contributions = [
+    ...issueDetailBuiltinBlocks,
+    ...registered.filter((block) => block.scope === "issue" && !builtinIds.has(block.id)),
   ]
-  const aside: readonly TemplateSection[] = [{
-    key: "links",
-    title: t("linksTitle"),
-    content: <Links links={links} t={t} />,
-  }]
+  const blocks = resolveIssueDetailBlocks(contributions, { detail: load.detail, source, t, onIssueUpdated, onDetailUpdated })
 
   return (
     <div className={css.root} data-matter-detail={issue.id}>
@@ -163,9 +103,7 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
           title={issue.title}
           leading={<StatusDot status={issue.status} />}
           meta={issue.id}
-          fields={fields}
-          body={<Description md={issue.md} t={t} />}
-          aside={aside}
+          body={<DetailDisplayController blocks={blocks} t={t} />}
           containerProps={{ "data-matter-detail": "issue" }}
         />
       </div>

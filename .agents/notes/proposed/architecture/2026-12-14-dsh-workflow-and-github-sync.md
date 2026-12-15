@@ -99,6 +99,29 @@ Matter 独占扩展字段（不强塞进 GitHub）：`blocks_json`、`rev`、`co
 - **外部修改共享字段**：记入 `activity` 审计并标记冲突告警，默认以 Matter 主源为准，不静默覆盖，提供人工采纳外部变更的显式动作。
 - **防死循环**：所有同步记录在 `external_link` 保存 `sync_hash`、`external_updated_at` 与 `outbox_seq`；收到同指纹回声直接忽略。传输支持 Webhook 实时推送与 5–10 分钟增量轮询双保险，本地单机无公网域名也可运行。
 
+### D3.1 · 属性字段统一：DSH 文档 / GitHub Issue / GitHub PR
+
+属性真相保持 Matter `IssueDto`；外部字段只做适配，不把 GitHub / DSH 原字段搬进领域模型。规范键由 `@matter/vocab` 的 `ISSUE_PROPERTY_KEYS` 给出（title / status / issueType / priority / kind / areas / labels / milestone / startDate / dueDate / projectId / parentId / assignees）。
+
+| 统一键 | Matter 规范 | DSH 文档规范 | GitHub Issue | GitHub PR |
+|---|---|---|---|---|
+| title / body | title + blocks，md 是投影 | issue md 以 H1 开头，正文在 H1 后；14 层 docs 与 Agent Notes 是文档域正文，不当作 issue 属性 | issue.title / issue.body | PR title / 四段式 body（Motivation · Changes · Testing · AI Usage）属于 PR 快照，不覆盖 issue title/body |
+| status | backlog/todo/in_progress/in_review/done/canceled/duplicate | frontmatter 无 status；文档生命周期/repo 状态归 document | state + state_reason + Project Status | open / review requested / changes requested / merged 只按工作流事件推动 issue.status；PR 自身 state、draft、merged、mergeable 是 PR 快照字段 |
+| issueType | feature / bug / task | frontmatter 无 type；DSH issue labels 可按配置把 bug/feature 映射到 type，无法判定时落 task | 原生 Issue Type Feature/Bug/Task | 不映射到 PR；PR 不占 issue type |
+| priority | p0–p3 / none | frontmatter priority P0–P3，按大小写不敏感归一为 p0–p3 | 标签 p0–p3 + Project Priority | PR 不写回 issue priority |
+| kind / areas / labels | kind 单值 + areas[] + 剩余 labels[] | issue frontmatter labels 必须属于配置分类；kind/area 归一到规范字段，不重复存储 | labels：kind/*、area/*、p0–p3、其余原样透传 | PR labels 只留 PR 快照 |
+| milestone / startDate / dueDate | milestone；startDate 可创建/更新/清空；dueDate 为 Matter 扩展 | 文档规范无这些 frontmatter 字段，不发明 | milestone；Project Start Date；dueDate 按既有决定留在 Matter，不反向写 GitHub | PR milestone / 日期不回写 issue |
+| projectId / parentId | Matter 关系（项目、父子单） | 文档树 parent/path 归 document，不混为 parentId | Projects；Sub-issues 对应 parentId | PR base/head branch 不等于 projectId/parentId |
+| assignees | issue_assignee 的 member id 列表 | 文档规范无 assignee，身份归 Matter 成员域 | 原生 assignees 只投已绑 GitHub 账号子集 + 正文锚点区 | PR author / reviewers / assignees 是 PR 快照，不等于 issue 负责人 |
+
+**映射家与兼容规则**
+
+- `@matter/vocab` 统一提供 `normalizeIssuePriority`（P0↔p0）、`canonicalPriorityToDsh`、`githubIssueTypeOf` / `issueTypeFromGithub`、`githubIssueStateOf` / `issueStatusFromGithub`、`githubIssueLabelsOf` / `splitGithubIssueLabels`；存储、域和控制器都消费同一规范键。
+- GitHub Issue 的 open 无法区分 backlog/todo/in_progress/in_review，默认只回落 todo；需要更细状态时由 Project Status 映射补充。未知的 closed reason 不静默猜测，保留在镜像快照并报冲突。
+- PR 不是 Issue 属性容器：PR 的 number、state、draft、merged、base/head、author、reviewers、reviewDecision、CI checks、mergeable、linkedIssues、additions/deletions、mergedAt 等存 `external_link(kind='pr')` 只读快照；PR 事件只按既定工作流推进 issue.status。
+- DSH 14 层 docs / Agent Notes 不是 issue 字段来源；通过 `document_link` 角色（proposal/decision/spec/plan/deliverable/review/…）与双源文档树关联。DSH issue md 仅适配 title/body、priority、labels（及可归一的 type）。
+- 后端 `startDate`（create/update/read）与 `issueType` update 已补进 storage / domain / issue-controller；客户端属性写端口仍待按同一契约接入。
+
 ### D4 · `assignees` 统一设计：Human + Agent 平等与双通道投射
 
 工单负责人的唯一真源是 `issue_assignee(issue_id, member_id, assigned_at)`，彻底与外部账号解耦：

@@ -1,17 +1,17 @@
 /**
- * Matter workspace tab body: header with section tabs, the work-item list and
- * board, and empty states for the sections without a body yet.
+ * Matter workspace tab body: header with section tabs, the saved-view list/board
+ * toolbar, and empty states for the sections without a body yet.
  *
- * The workspace lives in a right-sidebar page tab. It keeps its own section and
- * view selection; the list data arrives through a source port so this view can
- * be rendered with the Remote adapter or the sample source.
+ * The workspace lives in a right-sidebar page tab. Saved views hold the shape,
+ * grouping, sorting, completed policy, properties, filters and search text; the
+ * list data arrives through a source port so this view can be rendered with the
+ * Remote adapter or the sample source.
  *
  * @module @matter/ui-matter/client/views/WorkspaceView
  */
 
 import { useEffect, useState, type ReactNode } from "react"
 import type {
-  IssuesView,
   IssueDto,
   MatterIssueSource,
   MatterSection,
@@ -19,16 +19,35 @@ import type {
 } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import {
+  applyIssueView,
   countIssues,
-  groupIssues,
+  groupIssuesBy,
+  labelTone,
   priorityLabelKey,
   priorityTone,
+  sortIssues,
   statusLabelKey,
+  typeLabelKey,
   type IssueGroup,
   type PriorityTone,
 } from "../domain/index.ts"
+import {
+  EMPTY_FILTER,
+  loadViewState,
+  patchView,
+  saveViewState,
+  type DisplayProperties,
+  type IssueGroupBy,
+  type IssueViewConfig,
+  type IssueViewState,
+} from "../views.ts"
 import { ListTemplate, type TemplateGroup, type TemplateListState, type TemplateRow } from "../templates/index.ts"
-import { EmptySectionIcon, PlusIcon, RefreshIcon } from "./icons.tsx"
+import { ListToolbar } from "./ListToolbar.tsx"
+import { IssueCreateDialog } from "./IssueCreateDialog.tsx"
+import { ProjectsSection } from "./ProjectsSection.tsx"
+import { DocsSection } from "./DocsSection.tsx"
+import { PersonAvatar } from "../detail/PropertyCapsule.tsx"
+import { EmptySectionIcon, PriorityIcon, StatusIcon } from "./icons.tsx"
 import css from "./workspace.module.css"
 
 /** Sections in display order. */
@@ -75,7 +94,7 @@ type Load =
   | { readonly status: "ready"; readonly issues: readonly IssueDto[] }
 
 /**
- * Status dot for rows and board columns.
+ * Status dot for board cards and the detail header.
  * @param props - status value.
  * @returns the dot.
  */
@@ -83,59 +102,91 @@ export function StatusDot({ status }: { readonly status: string }): ReactNode {
   return <span className={css.dot} data-status={status} aria-hidden="true" />
 }
 
-/** Build one list-template row from a work item. */
-function rowOf(issue: IssueDto, t: Translate): TemplateRow {
-  const toneClass = PRIORITY_CLASS[priorityTone(issue.priority)]
+/** Build one list-template row from a work item (priority, id, status, title). */
+function rowOf(issue: IssueDto, t: Translate, properties: DisplayProperties): TemplateRow {
+  const labels = issue.labels ?? []
+  const shownLabels = labels.slice(0, 2)
+  const moreLabels = labels.length - shownLabels.length
+  const blankTitle = issue.title.trim() === ""
+  const trailing: ReactNode[] = []
+  if (properties.labels) {
+    for (const label of shownLabels) {
+      trailing.push(
+        <span key={`label:${label}`} className={css.labelChip} title={label}>
+          <span className={css.labelDot} data-tone={String(labelTone(label))} aria-hidden="true" />
+          <span className={css.labelText}>{label}</span>
+        </span>,
+      )
+    }
+    if (moreLabels > 0) {
+      trailing.push(<span key="label-more" className={css.labelMore}>+{moreLabels}</span>)
+    }
+  }
+  const assignees = issue.assignees ?? []
+  if (assignees.length > 0) {
+    trailing.push(
+      <span key="assignees" className={css.assignees}>
+        {assignees.slice(0, 2).map((name) => <PersonAvatar key={name} name={name} />)}
+        {assignees.length > 2 ? <span className={css.assigneeMore}>+{assignees.length - 2}</span> : null}
+      </span>,
+    )
+  }
+  if (properties.due && issue.dueDate !== undefined) {
+    trailing.push(
+      <span key="due" className={css.dueDate} title={`${t("field_due")}: ${issue.dueDate}`}>{issue.dueDate}</span>,
+    )
+  }
+  if (properties.type) {
+    trailing.push(<span key="type" className={css.issueType}>{t(typeLabelKey(issue.issueType))}</span>)
+  }
   return {
     key: issue.id,
-    leading: <StatusDot status={issue.status} />,
-    title: (
+    leading: (
       <>
+        <span
+          className={css.priorityMark}
+          data-priority={issue.priority ?? "none"}
+          title={t(priorityLabelKey(issue.priority))}
+        >
+          <PriorityIcon priority={issue.priority} />
+        </span>
         <span className={css.issueId}>{issue.id}</span>
-        {issue.title}
+        <span className={css.statusMark} data-status={issue.status} title={t(statusLabelKey(issue.status))}>
+          <StatusIcon status={issue.status} />
+        </span>
       </>
     ),
-    trailing: toneClass === undefined
-      ? undefined
-      : <span className={`${css.prio} ${toneClass}`}>{t(priorityLabelKey(issue.priority))}</span>,
+    title: blankTitle ? <span className={css.untitledTitle}>{t("untitledIssue")}</span> : issue.title,
+    ...(trailing.length === 0 ? {} : { trailing: <>{trailing}</> }),
   }
 }
 
-/** View switch (list / board) plus count and the sample-data hint. */
-function ViewToolbar(props: {
-  readonly view: IssuesView
-  readonly onView: (view: IssuesView) => void
-  readonly count?: number
-  readonly sample: boolean
-  readonly t: Translate
-}): ReactNode {
-  const { view, onView, count, sample, t } = props
-  return (
-    <div className={css.toolbar}>
-      <div className={css.seg} role="tablist" aria-label={t("viewLabel")}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={view === "list"}
-          className={view === "list" ? `${css.segBtn} ${css.segBtnActive}` : css.segBtn}
-          onClick={() => { onView("list") }}
-        >
-          {t("viewList")}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={view === "board"}
-          className={view === "board" ? `${css.segBtn} ${css.segBtnActive}` : css.segBtn}
-          onClick={() => { onView("board") }}
-        >
-          {t("viewBoard")}
-        </button>
-      </div>
-      {count === undefined ? null : <span className={css.count}>{t("countIssues", { count })}</span>}
-      {sample ? <span className={css.sampleHint}>{t("sampleHint")}</span> : null}
-    </div>
-  )
+/** Icon for a group header, following the view's grouping field. */
+function GroupMark({ groupBy, value }: { readonly groupBy: IssueGroupBy; readonly value: string }): ReactNode {
+  if (groupBy === "status") {
+    return (
+      <span className={css.statusMark} data-status={value}>
+        <StatusIcon status={value} />
+      </span>
+    )
+  }
+  if (groupBy === "priority") {
+    return (
+      <span className={css.priorityMark} data-priority={value}>
+        <PriorityIcon priority={value} />
+      </span>
+    )
+  }
+  if (groupBy === "type") return <span className={css.typeMark} aria-hidden="true" />
+  return null
+}
+
+/** Localized label for a group key. */
+function groupLabel(groupBy: IssueGroupBy, key: string, t: Translate): string {
+  if (groupBy === "status") return t(statusLabelKey(key))
+  if (groupBy === "priority") return t(priorityLabelKey(key))
+  if (groupBy === "type") return t(typeLabelKey(key))
+  return t("groupAll")
 }
 
 /** Centered error with a retry action. */
@@ -158,24 +209,58 @@ function ErrorBox(props: {
 function EmptyBox({ t }: { readonly t: Translate }): ReactNode {
   return (
     <>
-      <span>{t("emptyIssuesTitle")}</span>
+      <span className={css.emptyIcon} aria-hidden="true"><EmptySectionIcon /></span>
+      <span className={css.emptyTitle}>{t("emptyIssuesTitle")}</span>
       <span className={css.stateHint}>{t("emptyIssuesBody")}</span>
     </>
+  )
+}
+
+/** Empty filtered result with a local way back to the full list. */
+function NoMatchesBox(props: { readonly t: Translate; readonly onClear: () => void }): ReactNode {
+  const { t, onClear } = props
+  return (
+    <>
+      <span className={css.emptyIcon} aria-hidden="true"><EmptySectionIcon /></span>
+      <span className={css.emptyTitle}>{t("noMatchesTitle")}</span>
+      <span className={css.stateHint}>{t("noMatchesBody")}</span>
+      <button type="button" className={css.retry} onClick={onClear}>{t("clearIssueFilters")}</button>
+    </>
+  )
+}
+
+/** Placeholder rows shown while the list read is in flight. */
+function ListSkeleton({ label, rows = 5 }: { readonly label: string; readonly rows?: number }): ReactNode {
+  const widths = [42, 56, 34, 48, 38]
+  return (
+    <div className={css.skeleton} role="status" aria-busy="true">
+      <span className={css.srOnly}>{label}</span>
+      {Array.from({ length: rows }, (_, index) => (
+        <div className={css.skeletonRow} key={index} aria-hidden="true">
+          <span className={css.skeletonMark} />
+          <span className={css.skeletonId} />
+          <span className={css.skeletonMark} />
+          <span className={css.skeletonTitle} style={{ width: `${String(widths[index % widths.length])}%` }} />
+          <span className={css.skeletonMeta} />
+        </div>
+      ))}
+    </div>
   )
 }
 
 /** One board column. */
 function BoardColumn(props: {
   readonly group: IssueGroup
+  readonly groupBy: IssueGroupBy
   readonly t: Translate
   readonly onOpenIssue: (issue: IssueDto) => void
 }): ReactNode {
-  const { group, t, onOpenIssue } = props
+  const { group, groupBy, t, onOpenIssue } = props
   return (
-    <section className={css.boardCol} data-status={group.status}>
+    <section className={css.boardCol} data-group={group.key}>
       <div className={css.boardHead}>
-        <StatusDot status={group.status} />
-        <span>{t(statusLabelKey(group.status))}</span>
+        <GroupMark groupBy={groupBy} value={group.key} />
+        <span>{groupLabel(groupBy, group.key, t)}</span>
         <span className={css.boardCount}>{group.issues.length}</span>
       </div>
       {group.issues.map((issue) => {
@@ -205,13 +290,20 @@ function BoardColumn(props: {
 /** Board view of the grouped work items. */
 function Board(props: {
   readonly groups: readonly IssueGroup[]
+  readonly groupBy: IssueGroupBy
   readonly t: Translate
   readonly onOpenIssue: (issue: IssueDto) => void
 }): ReactNode {
   return (
     <div className={css.board}>
       {props.groups.map((group) => (
-        <BoardColumn key={group.status} group={group} t={props.t} onOpenIssue={props.onOpenIssue} />
+        <BoardColumn
+          key={group.key === "" ? "all" : group.key}
+          group={group}
+          groupBy={props.groupBy}
+          t={props.t}
+          onOpenIssue={props.onOpenIssue}
+        />
       ))}
     </div>
   )
@@ -220,63 +312,100 @@ function Board(props: {
 /** Work-items section: toolbar plus list or board, with loading/empty/error. */
 function IssuesSection(props: {
   readonly load: Load
-  readonly view: IssuesView
-  readonly onView: (view: IssuesView) => void
-  readonly sourceKind: MatterSourceKind
+  readonly viewState: IssueViewState
+  readonly onViewStateChange: (updater: (current: IssueViewState) => IssueViewState) => void
   readonly t: Translate
   readonly onOpenIssue: (issue: IssueDto) => void
   readonly onRetry: () => void
+  readonly onCreate: () => void
 }): ReactNode {
-  const { load, view, onView, sourceKind, t, onOpenIssue, onRetry } = props
-  const count = load.status === "ready" ? countIssues(load.issues) : undefined
-  const errorMessage = load.status === "error" ? load.message : undefined
-  const toolbar = <ViewToolbar view={view} onView={onView} count={count} sample={sourceKind === "sample"} t={t} />
-
-  if (view === "board") {
-    if (load.status === "loading") {
-      return <div className={css.section}>{toolbar}<div className={css.stateBox}>{t("loading")}</div></div>
-    }
-    if (load.status === "error") {
-      return <div className={css.section}>{toolbar}<ErrorBox t={t} onRetry={onRetry} message={errorMessage} /></div>
-    }
-    const groups = groupIssues(load.issues)
-    return (
-      <div className={css.section}>
-        {toolbar}
-        {groups.length === 0
-          ? <div className={css.stateBox}><EmptyBox t={t} /></div>
-          : <Board groups={groups} t={t} onOpenIssue={onOpenIssue} />}
-      </div>
-    )
+  const { load, viewState, onViewStateChange, t, onOpenIssue, onRetry, onCreate } = props
+  const activeView: IssueViewConfig = viewState.views.find((view) => view.id === viewState.activeId)
+    ?? viewState.views[0]!
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
+  const toggleGroup = (key: string): void => {
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
   }
-
-  const groups: TemplateGroup[] | undefined = load.status === "ready"
-    ? groupIssues(load.issues).map((group) => ({
-      key: group.status,
-      label: t(statusLabelKey(group.status)),
-      icon: <StatusDot status={group.status} />,
-      count: group.issues.length,
-      rows: group.issues.map((issue) => rowOf(issue, t)),
+  const total = load.status === "ready" ? countIssues(load.issues) : undefined
+  const visible = load.status === "ready" ? applyIssueView(load.issues, activeView) : []
+  const count = load.status === "ready" ? countIssues(visible) : undefined
+  const noMatches = total !== undefined && total > 0 && visible.length === 0
+  const clearFilters = (): void => {
+    onViewStateChange((current) => patchView(current, current.activeId, {
+      query: "",
+      filter: EMPTY_FILTER,
+      completed: "all",
     }))
-    : undefined
-  const listState: TemplateListState = load.status === "loading"
-    ? "loading"
-    : load.status === "error"
-      ? "error"
-      : load.issues.length === 0
-        ? "empty"
-        : "ready"
+  }
+  const emptyNode = noMatches ? <NoMatchesBox t={t} onClear={clearFilters} /> : <EmptyBox t={t} />
+  const errorMessage = load.status === "error" ? load.message : undefined
+  const toolbar = (
+    <ListToolbar
+      viewState={viewState}
+      activeView={activeView}
+      onChangeViewState={onViewStateChange}
+      count={count}
+      searchable={total !== undefined && total > 0}
+      onCreate={onCreate}
+      t={t}
+    />
+  )
+  const sorted = load.status === "ready" ? sortIssues(visible, activeView.sort, activeView.sortDir) : []
 
-  return (
-    <div className={css.section}>
+  let body: ReactNode
+  if (activeView.type === "board") {
+    if (load.status === "loading") {
+      body = <div className={css.stateBox}>{t("loading")}</div>
+    } else if (load.status === "error") {
+      body = <ErrorBox t={t} onRetry={onRetry} message={errorMessage} />
+    } else {
+      const groups = groupIssuesBy(sorted, activeView.groupBy, activeView.showEmptyGroups)
+      body = groups.length === 0
+        ? <div className={css.stateBox}>{emptyNode}</div>
+        : <Board groups={groups} groupBy={activeView.groupBy} t={t} onOpenIssue={onOpenIssue} />
+    }
+  } else {
+    const groups: TemplateGroup[] | undefined = activeView.groupBy === "none"
+      ? undefined
+      : (load.status === "ready"
+        ? groupIssuesBy(sorted, activeView.groupBy, activeView.showEmptyGroups).map((group) => {
+          const groupKey = `${activeView.groupBy}:${group.key}`
+          return {
+            key: groupKey,
+            label: groupLabel(activeView.groupBy, group.key, t),
+            icon: <GroupMark groupBy={activeView.groupBy} value={group.key} />,
+            muted: !activeView.groupColor,
+            count: group.issues.length,
+            collapsed: collapsed.has(groupKey),
+            onToggle: () => { toggleGroup(groupKey) },
+            rows: group.issues.map((issue) => rowOf(issue, t, activeView.properties)),
+          }
+        })
+        : undefined)
+    const rows = activeView.groupBy === "none" && load.status === "ready"
+      ? sorted.map((issue) => rowOf(issue, t, activeView.properties))
+      : undefined
+    const listState: TemplateListState = load.status === "loading"
+      ? "loading"
+      : load.status === "error"
+        ? "error"
+        : visible.length === 0
+          ? "empty"
+          : "ready"
+    body = (
       <ListTemplate
-        toolbar={toolbar}
         state={listState}
-        loading={<span>{t("loading")}</span>}
-        empty={<EmptyBox t={t} />}
+        loading={<ListSkeleton label={t("loading")} />}
+        empty={emptyNode}
         error={<ErrorBox t={t} onRetry={onRetry} message={errorMessage} />}
         {...(groups === undefined ? {} : { groups })}
-        density="normal"
+        {...(rows === undefined ? {} : { rows })}
+        density={activeView.compact ? "compact" : "normal"}
         onRowClick={(key) => {
           if (load.status !== "ready") return
           const issue = load.issues.find((entry) => entry.id === key)
@@ -284,6 +413,15 @@ function IssuesSection(props: {
         }}
         containerProps={{ "data-matter-list": "issues" }}
       />
+    )
+  }
+
+  return (
+    <div className={css.section}>
+      <div className={css.issuesPane}>
+        {toolbar}
+        {body}
+      </div>
     </div>
   )
 }
@@ -310,9 +448,14 @@ function EmptySection({ section, t }: { readonly section: MatterSection; readonl
 export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   const { source, sourceKind, t, onOpenIssue } = props
   const [section, setSection] = useState<MatterSection>("issues")
-  const [view, setView] = useState<IssuesView>("list")
+  const [viewState, setViewState] = useState<IssueViewState>(() => loadViewState(undefined, t("defaultViewName")))
   const [load, setLoad] = useState<Load>({ status: "loading" })
   const [reload, setReload] = useState(0)
+  const [createOpen, setCreateOpen] = useState(false)
+
+  useEffect(() => {
+    saveViewState(viewState)
+  }, [viewState])
 
   useEffect(() => {
     let alive = true
@@ -330,20 +473,11 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   return (
     <div className={css.root} data-matter-view="workspace">
       <header className={css.header}>
-        <div className={css.head}>
-          <div className={css.heading}>
-            <h1 className={css.title}>{t("panel")}</h1>
+        <div className={css.heading}>
+          <h1 className={css.title}>{t("panel")}</h1>
+          <div className={css.introRow}>
             <p className={css.intro}>{t("intro")}</p>
-          </div>
-          <div className={css.actions}>
-            <button type="button" className={`${css.btn} ${css.btnOutline}`} onClick={retry}>
-              <RefreshIcon />
-              {t("refresh")}
-            </button>
-            <button type="button" className={`${css.btn} ${css.btnPrimary}`} disabled title={t("createIssueSoon")}>
-              <PlusIcon />
-              {t("createIssue")}
-            </button>
+            {sourceKind === "sample" ? <span className={css.sampleHint}>{t("sampleHint")}</span> : null}
           </div>
         </div>
         <div className={css.tabsWrap}>
@@ -371,16 +505,33 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
           ? (
             <IssuesSection
               load={load}
-              view={view}
-              onView={setView}
-              sourceKind={sourceKind}
+              viewState={viewState}
+              onViewStateChange={setViewState}
               t={t}
               onOpenIssue={onOpenIssue}
               onRetry={retry}
+              onCreate={() => { setCreateOpen(true) }}
             />
           )
-          : <EmptySection section={section} t={t} />}
+          : section === "projects"
+            ? <ProjectsSection source={source} t={t} />
+            : section === "docs"
+              ? <DocsSection source={source} t={t} />
+              : <EmptySection section={section} t={t} />}
       </div>
+      {createOpen
+        ? (
+          <IssueCreateDialog
+            source={source}
+            t={t}
+            onClose={() => { setCreateOpen(false) }}
+            onCreated={(created, continueCreating) => {
+              setReload((value) => value + 1)
+              if (!continueCreating) onOpenIssue(created)
+            }}
+          />
+        )
+        : null}
     </div>
   )
 }

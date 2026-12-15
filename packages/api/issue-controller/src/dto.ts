@@ -36,8 +36,12 @@ export interface IssueDto {
   readonly labels: readonly string[]
   /** Milestone, when set. */
   readonly milestone?: string
+  /** Start date, when set. */
+  readonly startDate?: string
   /** Due date, when set. */
   readonly dueDate?: string
+  /** Assignee member ids (present on list reads for row avatars). */
+  readonly assignees?: readonly string[]
   /** Recorded reason for closing without a deliverable. */
   readonly noDeliverableReason?: string
   /** Markdown projection. */
@@ -104,6 +108,8 @@ export interface CreateIssueRequest {
   readonly labels?: readonly string[]
   /** Milestone. */
   readonly milestone?: string
+  /** Start date as an ISO date. */
+  readonly startDate?: string
   /** Due date. */
   readonly dueDate?: string
   /** Assignees at creation. */
@@ -124,6 +130,10 @@ export interface UpdateIssueRequest {
   readonly patch: {
     /** New title. */
     readonly title?: string
+    /** New issue type. */
+    readonly issueType?: string
+    /** New start date; `null` clears it. */
+    readonly startDate?: string | null
     /** New kind. */
     readonly kind?: string | null
     /** New priority. */
@@ -208,6 +218,7 @@ export function toIssueDto(record: IssueRecord): IssueDto {
     ...(record.kind === undefined ? {} : { kind: record.kind }),
     ...(record.priority === undefined ? {} : { priority: record.priority }),
     ...(record.milestone === undefined ? {} : { milestone: record.milestone }),
+    ...(record.startDate === undefined ? {} : { startDate: record.startDate }),
     ...(record.dueDate === undefined ? {} : { dueDate: record.dueDate }),
     ...(record.noDeliverableReason === undefined ? {} : { noDeliverableReason: record.noDeliverableReason }),
     ...(record.md === undefined ? {} : { md: record.md }),

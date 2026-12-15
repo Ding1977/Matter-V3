@@ -11,5 +11,6 @@
   "docs/cookbook/worktree-workflow.md": 550,
   "docs/subsystems/llm.md": 1480,
   "docs/subsystems/pm.md": 1200,
-  "docs/cookbook/matter-host-smoke.md": 900
+  "docs/cookbook/matter-host-smoke.md": 900,
+  "docs/cookbook/matter-permission-check.md": 900
 }

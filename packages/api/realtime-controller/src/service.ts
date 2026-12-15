@@ -79,7 +79,7 @@ export class RealtimeService {
  * @param event - stream event.
  * @returns the frame.
  */
-function frameOf(event: MatterEvent): EventFrameDto {
+export function frameOf(event: MatterEvent): EventFrameDto {
   const patch = event.patch
   return {
     seq: event.seq,

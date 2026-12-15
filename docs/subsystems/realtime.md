@@ -8,7 +8,13 @@
 
 事件类型与实体种类目前是字符串：客户端对未知 `type` / `kind` 必须忽略，服务端先发版不能让旧客户端白屏，所以出站口不做白名单。等传输层落地时它们进 `@matter/vocab` 的封闭联合，客户端据此收窄。
 
-`@matter/realtime-controller` 把事件流暴露成一个 Typert stream 方法：`matterEvents/follow(request: { since }, signal): AsyncIterable<EventFrameDto>`；每个 `follow` 是「读 outbox → 产出 → 睡 → 再读」的循环，没有订阅表，断开即停止轮询。每次事件判定都重读 `ctx.invocation` 的 principal，撤权在下一条事件生效。
+`@matter/realtime-controller` 把事件流暴露成三条通道，共用 `RealtimeService.follow` 的同一个游标循环（「读 outbox → 产出 → 睡 → 再读」，没有订阅表，断开即停止轮询）：
+
+- Remote stream：`matterEvents/follow(request: { since }, signal): AsyncIterable<EventFrameDto>`；每次事件判定都重读 `ctx.invocation` 的 principal，撤权在下一条事件生效。
+- SSE：`GET /api/v1/events?since=N`（`SSE_PATH`），`text/event-stream`，每帧 `id: <seq>` / `event: <type>` / `data: <EventFrameDto JSON>`。`sse.ts` 导出 `createSseHandler` / `registerSseRoute` / `sseFrame`；鉴权接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie（`@matter/auth-host` 写入的那一个），未认证 401 且不回 `reset`；每条事件前重新解析角色，撤权后不再投递。`host.ts` 在 `webServer` 存在时以 `auth: "anonymous"` 注册该 exact 路由，无 webserver 时只发布 Remote stream。
+- MCP：`@matter/mcp` 的 `matter_watch` 工具（`poll`）按 `since` 拉取 `{ events, next, reset }` 批次。
+
+SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` / `rev?` / `actorId?` / `at` / `fieldsJson?` / `ids?` / `invalidate?`，reset 帧是 `seq: 0`、`type: "reset"`、`reset: true`。
 
 `@matter/presence` 提供内存态：`enter` / `leave` / `heartbeat` / `viewers` / `blockLock` / `sweep`，以及 `PRESENCE_TTL_MS`（60 秒）。它不依赖存储包，`verify-matter-presence-memory` 会在 presence 源码 import 存储或提到 `activity` 时判红。
 
@@ -48,7 +54,9 @@
 
 - 过滤谓词由调用方提供：`@matter/events` 不读 principal，也不认识角色；把 `decide` 接进 `poll` 的组装归传输层（P5c）。
 - 为什么不用 `remoteAccess.allows()`：它判定的是「当前 endpoint action 在该资源上是否允许」，Matter 的策略只给 `global` 一条 binding，于是 `allows({kind:"global"})` 对四个角色恒真、`allows({kind:"issue", id})` 恒假。它是开关而不是过滤器。
-- 传输层只有 Remote stream；SSE 与 MCP watch 未做；轮询间隔 500ms（无服务端推送）。
+- 传输层是轮询式的（默认 500ms，SSE 每 15s 一条 `: ping` 心跳），没有服务端推送 hub。
+- SSE 只读；没有断线自动重连的客户端封装。
+- MCP `matter_watch` 只有 `poll`（同步 JSON-RPC）；没有 MCP 流式 `follow`。
 - 通知只写不推：没有实时推送、没有未读的 UI 订阅；偏好（站内开关）未做。
 - presence 没有传输层：heartbeat 与超时是纯内存逻辑，没有 WebSocket / stream 驱动。
 - 移除指派不会取消关注：取消订阅由成员自己决定。

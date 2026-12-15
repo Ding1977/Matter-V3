@@ -10,7 +10,7 @@
 
 | 导出 | 契约 |
 |---|---|
-| `tools()` | 五个工具：`matter_issue` / `matter_project` / `matter_doc` / `matter_comment` / `matter_timeline`，各带 `inputSchema`、封闭 `actions` 与 `permission` 表 |
+| `tools()` | 六个工具：`matter_issue` / `matter_project` / `matter_doc` / `matter_comment` / `matter_timeline` / `matter_watch`，各带 `inputSchema`、封闭 `actions` 与 `permission` 表 |
 | `createMcpHandler({ db, workspaceId, resolveToken, now? })` | 处理 `initialize` / `tools/list` / `tools/call` / `resources/list` / `resources/read`，返回 JSON-RPC 响应 |
 | `serveStdio(options, streams?)` | 行分隔 JSON 的 stdin/stdout 循环 |
 
@@ -26,9 +26,12 @@
 
 **坏行不死连接。** 解析失败回 `-32700` 并继续读后续行——客户端会连续发多条请求。
 
+**`matter_watch` 复用事件流游标。** `action: "poll"` 调 `createEventStream(db).poll({ since, limit })` 返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50；权限是 `resource.view`，viewer 可拉取。游标过期按 `reset: true` 返回，调用方全量刷新。
+
 ## 已知限制
 
 - 只有 stdio；Streamable HTTP 未做。
 - 令牌只在进程启动时经 `resolveToken` 读取，未提供 HTTP header 入口。
-- 工具面覆盖 5 个资源的 13 个动作；`matter_session` 与 `matter_todo` 等 P6 后续资源未实现。
+- 工具面覆盖 6 个资源的 14 个动作；`matter_session` 与 `matter_todo` 等 P6 后续资源未实现。
+- `matter_watch` 只有同步 `poll`，没有流式 `follow`。
 - 没有 MCP 的 prompts 与 sampling 能力。

@@ -56,6 +56,20 @@ export interface IssueDto {
   readonly createdAt: number
   /** Last write instant. */
   readonly updatedAt: number
+  /** External system links (for example the mirrored GitHub issue); reads fill this. */
+  readonly externalLinks?: readonly IssueExternalLinkDto[]
+}
+
+/** One external system link as the client receives it. */
+export interface IssueExternalLinkDto {
+  /** External system name, for example `github`. */
+  readonly provider: string
+  /** Remote object kind, for example `issue`. */
+  readonly kind: string
+  /** Remote object identity (the GitHub issue number as text). */
+  readonly externalId: string
+  /** Web URL of the remote object, when known. */
+  readonly url?: string
 }
 
 /** One document link as the client receives it. */

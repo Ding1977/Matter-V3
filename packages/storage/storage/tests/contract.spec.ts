@@ -83,6 +83,7 @@ const TRANSACTION: MatterTransaction = {
     upsert: () => undefined,
     get: () => undefined,
     listForMember: () => [],
+    findByLogin: () => undefined,
   },
   timeline: {
     insert: () => false,
@@ -113,6 +114,7 @@ const TRANSACTION: MatterTransaction = {
     findByExternal: () => undefined,
     update: () => { throw new Error("unused") },
     list: () => [],
+    listForEntity: () => [],
   },
 }
 

@@ -102,7 +102,9 @@ graph LR
   _matter_identity --> _matter_authorize
   _matter_identity --> _matter_storage
   _matter_identity --> _matter_vocab
+  _matter_sync_github --> _matter_issue
   _matter_sync_github --> _matter_storage
+  _matter_sync_github --> _matter_vocab
   _matter_comment --> _matter_blocks
   _matter_comment --> _matter_storage
   _matter_events --> _matter_storage

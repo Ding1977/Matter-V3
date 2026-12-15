@@ -271,7 +271,7 @@ describe("inbound poll", () => {
     const before = db.read((tx) => tx.activity.list("issue", "ISS-1", 100).length)
 
     const report = await pollInbound(options)
-    expect(report).toMatchObject({ echoes: 2, conflicts: 0, unknown: 0 })
+    expect(report).toMatchObject({ echoes: 2, conflicts: 0, imported: 0 })
     const after = db.read((tx) => tx.activity.list("issue", "ISS-1", 100).length)
     expect(after).toBe(before)
     db.close()
@@ -303,18 +303,37 @@ describe("inbound poll", () => {
     db.close()
   })
 
-  it("counts remote issues with no link as unknown", async () => {
+  it("imports a remote issue with no link once, and outbound then skips it", async () => {
     const { db, seed } = host()
     seed()
     const fake = createFakeGitHub()
     const options = { db, workspaceId: "WS-1", repo: REPO, client: fake.client, now: () => 5_000 }
     await syncOutbound(options)
     fake.store.get("acme/mirror")?.set(99, {
-      number: 99, url: "https://github.com/acme/mirror/issues/99", title: "外部新建", body: "", labels: [],
-      assignees: [], state: "open", updatedAt: "2026-01-03T00:00:00.000Z",
+      number: 99, url: "https://github.com/acme/mirror/issues/99", title: "外部新建", body: "外部正文",
+      labels: ["kind/feature", "area/cli", "p2", "docs"], assignees: [], state: "closed",
+      stateReason: "completed", updatedAt: "2026-01-03T00:00:00.000Z",
     })
-    const report = await pollInbound(options)
-    expect(report.unknown).toBe(1)
+    const first = await pollInbound(options)
+    expect(first.imported).toBe(1)
+
+    // The imported work item carries the parsed fields and owns the link.
+    const imported = db.read((tx) => tx.issues.list("WS-1")).find((issue) => issue.title === "外部新建")
+    expect(imported).toBeDefined()
+    expect(imported).toMatchObject({ kind: "feature", areas: ["cli"], priority: "p2", labels: ["docs"], status: "done" })
+    expect(imported?.md).toBe("外部正文")
+    expect(linkOfIssue({ db, workspaceId: "WS-1" }, imported?.id ?? "")?.number).toBe(99)
+
+    // A second poll is an echo, not another import.
+    const second = await pollInbound(options)
+    expect(second.imported).toBe(0)
+    expect(second.echoes).toBe(3)
+
+    // The import emitted issue/created; outbound finds the link already in sync and skips it.
+    const push = await syncOutbound(options, { since: 2 })
+    expect(push.created).toBe(0)
+    expect(push.updated).toBe(0)
+    expect(push.skipped).toBe(1)
     db.close()
   })
 })
@@ -349,5 +368,75 @@ describe("gh CLI client mapping", () => {
     const client = createGhCliClient({ command: "/nonexistent/gh-for-test" })
     expect(typeof client.createIssue).toBe("function")
     expect(typeof client.listIssues).toBe("function")
+  })
+})
+
+describe("sync loop and host plugin", () => {
+  it("runs outbound then inbound on one tick and remembers the cursor", async () => {
+    const { db, seed } = host()
+    seed()
+    const fake = createFakeGitHub()
+    const { createSyncLoop } = await import("../src/index.ts")
+    const loop = createSyncLoop({ db, workspaceId: "WS-1", repo: REPO, client: fake.client, now: () => 5_000 })
+    const first = await loop.runOnce()
+    expect(first.outbound.created).toBe(2)
+    expect(first.inbound.echoes).toBe(2)
+    // Second tick: nothing new, everything is echo.
+    const second = await loop.runOnce()
+    expect(second.outbound.created).toBe(0)
+    expect(second.outbound.updated).toBe(0)
+    expect(second.inbound.echoes).toBe(2)
+    db.close()
+  })
+
+  it("starts and stops the timer", async () => {
+    const { db, seed } = host()
+    seed()
+    const fake = createFakeGitHub()
+    const { createSyncLoop } = await import("../src/index.ts")
+    const loop = createSyncLoop({
+      db, workspaceId: "WS-1", repo: REPO, client: fake.client, pollIntervalMs: 10, now: () => 5_000,
+    })
+    loop.start()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    loop.stop()
+    expect(fake.calls.length).toBeGreaterThan(0)
+    const afterStop = fake.calls.length
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(fake.calls.length).toBe(afterStop)
+    db.close()
+  })
+
+  it("refuses to start without a configured repository", async () => {
+    const { apply, requireRepo } = await import("../src/host.ts")
+    expect(() => requireRepo({})).toThrow(/config\.repo\.owner/)
+    expect(() => requireRepo({ repo: { owner: "acme", name: " " } })).toThrow(/config\.repo\.owner/)
+    expect(requireRepo({ repo: { owner: " acme ", name: " mirror " } })).toEqual({ owner: "acme", name: "mirror" })
+    // apply with no repo fails before touching the context.
+    expect(() => apply({} as never, {})).toThrow(/config\.repo/)
+  })
+
+  it("publishes the loop from a real Cordis context and stops on unload", async () => {
+    const { Context } = await import("@deepseek-ai/cordis")
+    const { apply } = await import("../src/host.ts")
+    const { db, seed } = host()
+    seed()
+    const fake = createFakeGitHub()
+    const ctx = new Context()
+    ctx.provide("matterDb", db)
+    apply(ctx, {
+      repo: REPO, workspaceId: "WS-1", client: fake.client, pollIntervalMs: 5, now: () => 5_000,
+    })
+    // `apply` starts polling immediately; wait for the first tick to reach the client.
+    const deadline = Date.now() + 1_000
+    while (Date.now() < deadline && fake.calls.length === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    expect(fake.calls.length).toBeGreaterThan(0)
+    await ctx.fiber.dispose()
+    const afterDispose = fake.calls.length
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(fake.calls.length).toBe(afterDispose)
+    db.close()
   })
 })

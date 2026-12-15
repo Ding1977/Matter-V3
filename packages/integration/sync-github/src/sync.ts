@@ -25,8 +25,10 @@
  * @module @matter/sync-github/sync
  */
 
-import { StorageError, type MatterDb, type MatterTransaction } from "@matter/storage"
-import { project, remoteHashOf, type GitHubRepoSettings, type RemoteIssue } from "./projection.ts"
+import { createIssue } from "@matter/issue"
+import { StorageError, type ActorContext, type MatterDb, type MatterTransaction } from "@matter/storage"
+import type { IssuePriority, IssueStatus } from "@matter/vocab"
+import { project, remoteHashOf, stripAnchor, type GitHubRepoSettings, type RemoteIssue } from "./projection.ts"
 import type { GitHubClient } from "./client.ts"
 
 /** Provider label used by default; tests can switch it. */
@@ -76,8 +78,10 @@ export interface InboundReport {
   readonly echoes: number
   /** Remote edits outside Matter, each recorded once as an activity conflict. */
   readonly conflicts: number
-  /** Remote issues with no link (opened on GitHub; import is a later slice). */
-  readonly unknown: number
+  /** Remote issues with no link that were imported into Matter as new issues. */
+  readonly imported: number
+  /** Newest remote `updatedAt` seen in this poll, for the next `since`. */
+  readonly watermark: string | undefined
 }
 
 /** How many outbox rows one read pulls. */
@@ -190,6 +194,120 @@ export async function syncOutbound(
 }
 
 /**
+ * Split GitHub labels back into Matter's kind / area / priority / free labels.
+ * @param labels - GitHub label names.
+ * @returns parsed fields.
+ */
+function parseLabels(labels: readonly string[]): {
+  readonly kind: string | undefined
+  readonly areas: readonly string[]
+  readonly priority: IssuePriority | undefined
+  readonly rest: readonly string[]
+} {
+  let kind: string | undefined
+  const areas: string[] = []
+  let priority: IssuePriority | undefined
+  const rest: string[] = []
+  for (const label of labels) {
+    if (label.startsWith("kind/")) {
+      kind = label.slice("kind/".length)
+      continue
+    }
+    if (label.startsWith("area/")) {
+      areas.push(label.slice("area/".length))
+      continue
+    }
+    if (/^p[0-3]$/.test(label)) {
+      priority = label as IssuePriority
+      continue
+    }
+    rest.push(label)
+  }
+  return { kind, areas, priority, rest }
+}
+
+/**
+ * Map a GitHub state pair back onto a Matter status.
+ * @param remote - remote issue.
+ * @returns Matter status.
+ */
+function statusOf(remote: RemoteIssue): IssueStatus {
+  if (remote.state !== "closed") return "todo"
+  if (remote.stateReason === "not_planned") return "canceled"
+  if (remote.stateReason === "duplicate") return "duplicate"
+  return "done"
+}
+
+/**
+ * Import one GitHub issue that has no Matter link yet.
+ *
+ * The imported issue's link records the local projection hash, so the outbound
+ * sync that follows the created `issue/created` event sees the projection as
+ * already pushed and skips it instead of writing back. `externalUpdatedAt` takes
+ * the remote timestamp so the next poll recognizes the snapshot as known.
+ * @param options - sync options carrying database, workspace and actor id.
+ * @param remote - remote issue as GitHub reports it.
+ * @returns whether a new issue was created and its id.
+ */
+function importRemoteIssue(
+  options: GitHubSyncOptions,
+  remote: RemoteIssue,
+): { readonly created: boolean; readonly issueId: string } {
+  const { db, workspaceId } = options
+  const provider = options.provider ?? DEFAULT_PROVIDER
+  const now = options.now ?? Date.now
+  const actorId = options.actorId ?? "sync"
+  const actor: ActorContext = { kind: "service", actorId, workspaceId }
+
+  return db.transaction((tx) => {
+    const logins = new Map<string, string>()
+    const assignees: string[] = []
+    for (const login of new Set(remote.assignees)) {
+      const identity = tx.externalIdentities.findByLogin(provider, login)
+      if (identity === undefined) continue
+      logins.set(identity.memberId, identity.login ?? login)
+      if (!assignees.includes(identity.memberId)) assignees.push(identity.memberId)
+    }
+    const parsed = parseLabels(remote.labels)
+    const issue = createIssue(db, actor, {
+      requestId: `github-import:${String(remote.number)}`,
+      title: remote.title.trim() === "" ? `GitHub #${String(remote.number)}` : remote.title,
+      issueType: "task",
+      status: statusOf(remote),
+      md: stripAnchor(remote.body),
+      ...(parsed.kind === undefined ? {} : { kind: parsed.kind }),
+      ...(parsed.areas.length === 0 ? {} : { areas: parsed.areas }),
+      ...(parsed.priority === undefined ? {} : { priority: parsed.priority }),
+      ...(parsed.rest.length === 0 ? {} : { labels: parsed.rest }),
+      ...(assignees.length === 0 ? {} : { assignees }),
+    }, { now })
+
+    const existing = tx.externalLinks.findByExternal(workspaceId, provider, ISSUE_KIND, String(remote.number))
+    if (existing !== undefined) return { created: false, issueId: issue.id }
+
+    const memberIds = tx.issues.assignees(issue.id)
+    const projection = project(issue, memberIds, (memberId) => logins.get(memberId))
+    const remoteAt = Date.parse(remote.updatedAt)
+    tx.externalLinks.insert({
+      id: `XL-${issue.id}-${provider}`,
+      workspaceId,
+      entityKind: ISSUE_ENTITY_KIND,
+      entityId: issue.id,
+      provider,
+      kind: ISSUE_KIND,
+      externalId: String(remote.number),
+      url: remote.url,
+      state: { number: remote.number, updatedAt: remote.updatedAt, imported: true },
+      syncHash: projection.hash,
+      externalUpdatedAt: Number.isFinite(remoteAt) ? remoteAt : now(),
+      syncedAt: now(),
+      createdAt: now(),
+    })
+    return { created: true, issueId: issue.id }
+  })
+}
+
+/**
  * Poll GitHub for changes and separate echoes from external edits.
  * @param options - database, workspace, repo and client.
  * @param input - optional `since` ISO timestamp for the GitHub listing.
@@ -208,12 +326,14 @@ export async function pollInbound(
 
   let echoes = 0
   let conflicts = 0
-  let unknown = 0
+  let imported = 0
 
   for (const remote of remotes) {
     const link = db.read((tx) => tx.externalLinks.findByExternal(workspaceId, provider, ISSUE_KIND, String(remote.number)))
     if (link === undefined) {
-      unknown += 1
+      // Opened on GitHub: import it as a Matter work item and link it both ways.
+      const result = importRemoteIssue(options, remote)
+      if (result.created) imported += 1
       continue
     }
     if (link.syncHash === remoteHashOf(remote)) {
@@ -260,7 +380,11 @@ export async function pollInbound(
     if (recorded) conflicts += 1
   }
 
-  return { scanned: remotes.length, echoes, conflicts, unknown }
+  let watermark: string | undefined
+  for (const remote of remotes) {
+    if (watermark === undefined || remote.updatedAt > watermark) watermark = remote.updatedAt
+  }
+  return { scanned: remotes.length, echoes, conflicts, imported, watermark }
 }
 
 /**

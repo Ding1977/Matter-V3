@@ -6,7 +6,7 @@
 
 ## 类型定义
 
-`@matter/sync-github` 提供：`GitHubRepoSettings`（`owner` / `name`）、`GitHubClient`（`createIssue` / `updateIssue` / `getIssue` / `listIssues`）、`createGhCliClient({ command? })`（走本机已登录的 `gh`）、`syncOutbound` 与 `pollInbound`。迁移 v8 建 `external_link` 表，存储端口 `externalLinks` 按实体与远程对象双向唯一。
+`@matter/sync-github` 提供：`GitHubRepoSettings`（`owner` / `name`）、`GitHubClient`（`createIssue` / `updateIssue` / `getIssue` / `listIssues`）、`createGhCliClient({ command? })`（走本机已登录的 `gh`）、`syncOutbound`、`pollInbound` 与 `createSyncLoop`；`@matter/sync-github/host` 是 Cordis host 插件（`inject = ["matterDb"]`），配置里的 `repo` 必填、没有内置默认仓库。迁移 v8 建 `external_link` 表，存储端口 `externalLinks` 按实体与远程对象双向唯一，并支持按实体列出（`listForEntity`）；`external_identity` 增 `findByLogin`。
 
 ## 语义
 
@@ -20,12 +20,15 @@
 
 **状态映射。** `done → closed/completed`、`canceled → closed/not_planned`、`duplicate → closed/duplicate`，其余 `open`。
 
-**远端无 link 的 issue 计数为 unknown，不导入**（外部新建导入是后续切片）。
+**外部新建自动导入。** `pollInbound` 见到无 link 的远端 issue 时将其导入 Matter：解析 `kind/*`、`area/*`、`p0`–`p3` 与自由标签，按 `state` / `state_reason` 映射状态，body 去掉锚点块后作为 `md`，assignees 按 `external_identity` 的登录名反查成员（查不到的忽略）。导入后外链的 `syncHash` 取本地投影哈希、`externalUpdatedAt` 取远端时间戳：下一轮出站同步看到哈希已同步会跳过，不会把导入的 issue 推回覆盖。`requestId = github-import:<number>` 保证崩溃重放不重复建单。
+
+**读面 DTO 带外链。** `IssueDto.externalLinks`（`provider` / `kind` / `externalId` / `url`）在 `list` 与 `get` 填入；无外链时不出现该字段。
 
 ## 已知限制
 
-- 只做 issue 出站 + 轮询；PR 投影（官方 `ctx.forge`）与外部新建 Import 未做。
-- 没有常驻轮询器：`syncOutbound` 的 outbox 游标与 `pollInbound` 的 `since` 由调用方保存与传入。
+- PR 投影（官方 `ctx.forge`）未做。
+- 导入的 issue 把 `issueType` 固定为 `task`，不解析 GitHub 原生 Issue Type。
+- 常驻轮询由 `@matter/sync-github/host` 提供（默认 5 分钟）；游标在内存里，重启从 outbox 开头重放（靠投影哈希跳过未变项）。
 - assignees 原生通道不校验 GitHub 协作者权限，只看是否绑定了账号。
 - `external_link` 未接 `issue` 的读面 DTO：前端要显示 `#N` 链接需另接。
 - 未处理 milestone、issueType 原生字段、Sub-issues 父子的远端投射（标签与状态优先）。

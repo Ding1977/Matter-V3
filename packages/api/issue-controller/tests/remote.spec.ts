@@ -72,3 +72,46 @@ describe("IssueRemoteService error mapping", () => {
     db.close()
   })
 })
+
+describe("IssueRemoteService external links", () => {
+  it("exposes the GitHub mirror number and url on list and get", async () => {
+    const { db, remote } = host()
+    const created = await remote.create({ requestId: "r1", title: "有镜像", issueType: "task" })
+    db.transaction((tx) => {
+      tx.externalLinks.insert({
+        id: "XL-ISS-1-github",
+        workspaceId: actor.workspaceId,
+        entityKind: "issue",
+        entityId: created.id,
+        provider: "github",
+        kind: "issue",
+        externalId: "42",
+        url: "https://github.com/acme/mirror/issues/42",
+        syncHash: "h",
+        externalUpdatedAt: 1,
+        syncedAt: 1,
+        createdAt: 1,
+      })
+    })
+
+    const listed = await remote.list()
+    expect(listed[0]?.externalLinks).toEqual([{
+      provider: "github",
+      kind: "issue",
+      externalId: "42",
+      url: "https://github.com/acme/mirror/issues/42",
+    }])
+
+    const detail = await remote.get(created.id)
+    expect(detail.issue.externalLinks).toHaveLength(1)
+    expect(detail.issue.externalLinks?.[0]?.externalId).toBe("42")
+    db.close()
+  })
+
+  it("omits externalLinks when the item has none", async () => {
+    const { db, remote } = host()
+    await remote.create({ requestId: "r1", title: "无镜像", issueType: "task" })
+    expect((await remote.list())[0]).not.toHaveProperty("externalLinks")
+    db.close()
+  })
+})

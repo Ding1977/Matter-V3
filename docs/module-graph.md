@@ -36,6 +36,7 @@ graph LR
   _matter_presence["@matter/presence"]
   _matter_project["@matter/project"]
   _matter_project_controller["@matter/project-controller"]
+  _matter_realtime_controller["@matter/realtime-controller"]
   _matter_repo_docs["@matter/repo-docs"]
   _matter_storage["@matter/storage"]
   _matter_storage_sqlite["@matter/storage-sqlite"]
@@ -80,6 +81,11 @@ graph LR
   _matter_project_controller --> _matter_identity
   _matter_project_controller --> _matter_project
   _matter_project_controller --> _matter_storage
+  _matter_realtime_controller --> _matter_authorize
+  _matter_realtime_controller --> _matter_events
+  _matter_realtime_controller --> _matter_identity
+  _matter_realtime_controller --> _matter_storage
+  _matter_realtime_controller --> _matter_vocab
   _matter_ui_llm --> _matter_llm_controller
   _matter_ui_llm --> _matter_llm_ledger
   _matter_ui_matter --> _matter_issue_controller

@@ -1,0 +1,66 @@
+/**
+ * Remote surface for the realtime event stream.
+ *
+ * `follow` is a Typert stream method (`mode: "stream"`): the client opens the
+ * stream once and receives frames as they are written. The caller's role is read
+ * on every poll, not once at connect time, so a role change or removal takes
+ * effect on the next event instead of on the next reconnect.
+ *
+ * @module @matter/realtime-controller/remote
+ */
+
+import type { Context } from "@deepseek-ai/cordis"
+import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
+import { decide } from "@matter/authorize"
+import type { MatterEvent } from "@matter/events"
+import { identityOf, type CallerIdentity } from "./caller.ts"
+import type { EventFrameDto, FollowRequest } from "./dto.ts"
+import type { RealtimeService } from "./service.ts"
+
+/** Resolves who is calling, per invocation. */
+export type RealtimeCallerResolver = (invocation: Context["invocation"]) => CallerIdentity
+
+/** Remote namespace for the event stream. */
+export class RealtimeRemoteService extends TypertRemoteService {
+  /**
+   * @param ctx - owning context.
+   * @param service - stream orchestration.
+   * @param resolveCaller - principal resolver supplied by the host.
+   */
+  constructor(
+    ctx: Context,
+    private readonly service: RealtimeService,
+    private readonly resolveCaller: RealtimeCallerResolver,
+  ) {
+    super(ctx, "matterEvents")
+  }
+
+  /**
+   * Follow the event stream from a cursor.
+   *
+   * A caller whose role cannot view resources receives no frames at all: the
+   * filter is re-evaluated on every poll from the invocation's current principal.
+   * @param request - starting cursor.
+   * @param signal - subscription cancellation.
+   * @returns frames in sequence order.
+   */
+  @Remote({ mode: "stream" })
+  follow(request: FollowRequest, signal: AbortSignal): AsyncIterable<EventFrameDto> {
+    const since = Number.isFinite(request.since) ? request.since : 0
+    const resolve = (): CallerIdentity | undefined => {
+      try {
+        return this.resolveCaller(this.ctx.invocation)
+      } catch {
+        return undefined
+      }
+    }
+    const visible = (event: MatterEvent): boolean => {
+      // Read the principal on every event so a removal or a role change lands
+      // without waiting for the client to reconnect.
+      const caller = resolve()
+      if (caller === undefined) return false
+      return decide({ role: caller.role, action: "resource.view" }).allowed
+    }
+    return this.service.follow({ since, signal, visible })
+  }
+}

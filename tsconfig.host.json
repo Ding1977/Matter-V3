@@ -63,6 +63,9 @@
       ],
       "@deepseek-ai/dsh-typert-protocol": [
         "./packages/api/llm-controller/typert-protocol-shim.d.ts"
+      ],
+      "@matter/realtime-controller": [
+        "./packages/api/realtime-controller/src/index.ts"
       ]
     }
   },
@@ -124,6 +127,9 @@
     },
     {
       "path": "./packages/api/llm-accounting-controller"
+    },
+    {
+      "path": "./packages/api/realtime-controller"
     }
   ]
 }

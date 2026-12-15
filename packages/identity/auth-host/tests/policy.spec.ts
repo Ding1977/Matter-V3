@@ -12,7 +12,12 @@ function declaredEndpoints(name: string): readonly string[] {
   const file = join(import.meta.dirname, "..", "..", "..", "api", name, "src", "remote.ts")
   const source = readFileSync(file, "utf8")
   const namespace = /super\(ctx, "([^"]+)"\)/.exec(source)?.[1] ?? ""
-  return [...source.matchAll(/@Remote\("([^"]+)"\)/g)].map((match) => `${namespace}/${match[1] ?? ""}`)
+  // `@Remote("name")` and the stream form `@Remote({ mode: "stream" })`, whose
+  // method name is the endpoint.
+  const named = [...source.matchAll(/@Remote\("([^"]+)"\)/g)].map((match) => `${namespace}/${match[1] ?? ""}`)
+  const streams = [...source.matchAll(/@Remote\(\{\s*mode:\s*"stream"\s*\}\)\s*\n\s*(?:async\s+)?\*?([A-Za-z0-9_]+)/g)]
+    .map((match) => `${namespace}/${match[1] ?? ""}`)
+  return [...named, ...streams]
 }
 
 describe("Matter remote-access policy", () => {
@@ -21,6 +26,7 @@ describe("Matter remote-access policy", () => {
       ...declaredEndpoints("project-controller"),
       ...declaredEndpoints("issue-controller"),
       ...declaredEndpoints("document-controller"),
+      ...declaredEndpoints("realtime-controller"),
     ].sort()
     expect(declared.length).toBeGreaterThan(0)
     expect([...mappedEndpoints()].sort()).toEqual(declared)
@@ -46,6 +52,7 @@ describe("Matter remote-access policy", () => {
       "matterDocuments/getForEditor",
       "matterDocuments/list",
       "matterDocuments/tree",
+      "matterEvents/follow",
       "matterIssues/get",
       "matterIssues/getForEditor",
       "matterIssues/list",

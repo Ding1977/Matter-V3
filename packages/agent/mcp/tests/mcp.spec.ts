@@ -94,16 +94,16 @@ describe("mcp protocol", () => {
     host.db.close()
   })
 
-  it("lists five tools whose permission table covers every action", () => {
+  it("lists six tools whose permission table covers every action", () => {
     expect(tools().map((tool) => tool.name)).toEqual([
-      "matter_issue", "matter_project", "matter_doc", "matter_comment", "matter_timeline",
+      "matter_issue", "matter_project", "matter_doc", "matter_comment", "matter_timeline", "matter_watch",
     ])
     for (const tool of tools()) {
       expect(Object.keys(tool.permission).sort()).toEqual([...tool.actions].sort())
     }
     const host = createHost()
     const response = host.call({ jsonrpc: "2.0", id: 1, method: "tools/list" })
-    expect((response.result as { tools: { name: string }[] }).tools).toHaveLength(5)
+    expect((response.result as { tools: { name: string }[] }).tools).toHaveLength(6)
     host.db.close()
   })
 
@@ -197,6 +197,40 @@ describe("mcp tools", () => {
     })
     const contents = (response.result as { contents: { text: string }[] }).contents
     expect(JSON.parse(contents[0]?.text ?? "{}")).toMatchObject({ issue: { id: "ISS-1" } })
+    host.db.close()
+  })
+
+  it("polls the event stream with a cursor through matter_watch", () => {
+    const host = createHost()
+    host.db.transaction((tx) => {
+      tx.outbox.append({
+        type: "issue/changed", entityKind: "issue", entityId: "ISS-1", actorId: "USR-1", at: 10,
+      })
+      tx.outbox.append({
+        type: "issue/changed", entityKind: "issue", entityId: "ISS-2", actorId: "USR-1", at: 20,
+      })
+    })
+
+    const first = payloadOf(callTool(host, "matter_watch", { action: "poll", since: 0, limit: 1 }))
+    expect(first.isError).toBe(false)
+    expect(JSON.parse(first.text)).toMatchObject({
+      next: 1,
+      reset: false,
+      events: [{ seq: 1, type: "issue/changed", entity: { kind: "issue", id: "ISS-1" } }],
+    })
+
+    const second = payloadOf(callTool(host, "matter_watch", { action: "poll", since: 1 }))
+    const batch = JSON.parse(second.text) as { next: number; events: { seq: number; entity: { id: string } }[] }
+    expect(batch.next).toBe(2)
+    expect(batch.events.map((event) => event.entity.id)).toEqual(["ISS-2"])
+
+    const empty = payloadOf(callTool(host, "matter_watch", { action: "poll", since: 2 }))
+    expect(JSON.parse(empty.text)).toEqual({ events: [], next: 2, reset: false })
+
+    // A viewer holds resource.view, so polling is allowed; an unknown action is not.
+    host.setToken(host.tokens.viewer)
+    expect(payloadOf(callTool(host, "matter_watch", { action: "poll", since: 0 })).isError).toBe(false)
+    expect(payloadOf(callTool(host, "matter_watch", { action: "follow" })).text).toMatch(/unknown action/)
     host.db.close()
   })
 

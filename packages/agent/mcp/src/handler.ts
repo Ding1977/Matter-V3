@@ -20,7 +20,7 @@
 import { decide } from "@matter/authorize"
 import { createInteractionService } from "@matter/comment"
 import { createDocument, getDocument, listDocuments, updateDocumentContent } from "@matter/document"
-import { listTimeline } from "@matter/events"
+import { createEventStream, listTimeline } from "@matter/events"
 import { createIdentityService } from "@matter/identity"
 import { createIssue, getIssue, listIssues, setIssueStatus, updateIssue } from "@matter/issue"
 import { createProject, getProject, listProjects } from "@matter/project"
@@ -208,6 +208,15 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           subjectId: text("subjectId"),
           ...(typeof args["since"] === "number" ? { since: args["since"] } : {}),
         })
+      }
+      case "matter_watch": {
+        const since = typeof args["since"] === "number" && Number.isFinite(args["since"])
+          ? Math.max(0, args["since"])
+          : 0
+        const limit = typeof args["limit"] === "number" && Number.isFinite(args["limit"]) && args["limit"] > 0
+          ? Math.floor(args["limit"])
+          : 50
+        return createEventStream(db).poll({ since, limit })
       }
       default:
         throw new Error(`unknown tool: ${name}`)

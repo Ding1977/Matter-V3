@@ -1,9 +1,9 @@
 /**
- * The MCP tool surface: five resources, each addressed with an `action`.
+ * The MCP tool surface: six resources, each addressed with an `action`.
  *
  * Two-part addressing ("resource + action") is deliberate: an agent tool list with
  * one entry per operation grows into dozens of near-duplicates that the model has
- * to tell apart. Five tools with a closed action set keeps the vocabulary small
+ * to tell apart. Six tools with a closed action set keeps the vocabulary small
  * and makes the permission question one lookup per call.
  *
  * Every action declares which authorization action it needs, so the handler can
@@ -155,6 +155,23 @@ export function tools(): readonly ToolDefinition[] {
       actions: ["list"],
       permission: {
         list: "resource.view",
+      },
+    },
+    {
+      name: "matter_watch",
+      description: "Event stream: poll new events after a cursor.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...COMMON,
+          since: { type: "number" },
+          limit: { type: "number" },
+        },
+        required: ["action"],
+      },
+      actions: ["poll"],
+      permission: {
+        poll: "resource.view",
       },
     },
   ]

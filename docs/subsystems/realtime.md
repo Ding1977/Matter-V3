@@ -8,6 +8,8 @@
 
 事件类型与实体种类目前是字符串：客户端对未知 `type` / `kind` 必须忽略，服务端先发版不能让旧客户端白屏，所以出站口不做白名单。等传输层落地时它们进 `@matter/vocab` 的封闭联合，客户端据此收窄。
 
+`@matter/realtime-controller` 把事件流暴露成一个 Typert stream 方法：`matterEvents/follow(request: { since }, signal): AsyncIterable<EventFrameDto>`；每个 `follow` 是「读 outbox → 产出 → 睡 → 再读」的循环，没有订阅表，断开即停止轮询。每次事件判定都重读 `ctx.invocation` 的 principal，撤权在下一条事件生效。
+
 `@matter/presence` 提供内存态：`enter` / `leave` / `heartbeat` / `viewers` / `blockLock` / `sweep`，以及 `PRESENCE_TTL_MS`（60 秒）。它不依赖存储包，`verify-matter-presence-memory` 会在 presence 源码 import 存储或提到 `activity` 时判红。
 
 `@matter/comment` 提供评论、关注与通知：`createComment`（一层回复、mention 提取、自动关注、事务内写通知）、`listComments`、`deleteComment`（仅作者）、`watch` / `unwatch` / `listWatches`、`listNotifications` / `markRead` / `unreadCount`。迁移 v7 建三张表：`comment` / `watch` / `notification`。
@@ -46,7 +48,7 @@
 
 - 过滤谓词由调用方提供：`@matter/events` 不读 principal，也不认识角色；把 `decide` 接进 `poll` 的组装归传输层（P5c）。
 - 为什么不用 `remoteAccess.allows()`：它判定的是「当前 endpoint action 在该资源上是否允许」，Matter 的策略只给 `global` 一条 binding，于是 `allows({kind:"global"})` 对四个角色恒真、`allows({kind:"issue", id})` 恒假。它是开关而不是过滤器。
-- 传输层未接：Cordis Remote stream、SSE、MCP watch 三条通道都还没有。
+- 传输层只有 Remote stream；SSE 与 MCP watch 未做；轮询间隔 500ms（无服务端推送）。
 - 通知只写不推：没有实时推送、没有未读的 UI 订阅；偏好（站内开关）未做。
 - presence 没有传输层：heartbeat 与超时是纯内存逻辑，没有 WebSocket / stream 驱动。
 - 移除指派不会取消关注：取消订阅由成员自己决定。

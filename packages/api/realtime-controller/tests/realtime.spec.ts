@@ -1,0 +1,218 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Context } from "@deepseek-ai/cordis"
+import type { RemoteInvocation } from "@deepseek-ai/dsh-typert-protocol"
+import { afterEach, describe, expect, it } from "vitest"
+import { openMatterDb } from "@matter/storage-sqlite"
+import type { ActorContext, MatterDb } from "@matter/storage"
+import { RealtimeRemoteService, RealtimeService, type EventFrameDto } from "../src/index.ts"
+
+const dirs: string[] = []
+const OWNER: ActorContext = { kind: "owner", actorId: "owner", workspaceId: "WS-1" }
+
+/**
+ * Open a fresh database.
+ * @returns the handle.
+ */
+function host(): MatterDb {
+  const dir = mkdtempSync(join(tmpdir(), "matter-realtime-"))
+  dirs.push(dir)
+  return openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
+}
+
+/**
+ * Append one outbox event.
+ * @param db - database.
+ * @param index - event index for id/at.
+ * @param payload - event detail.
+ */
+function emit(db: MatterDb, index: number, payload?: unknown): void {
+  db.transaction((tx) => {
+    tx.outbox.append({
+      type: "issue/changed",
+      entityKind: "issue",
+      entityId: `ISS-${String(index)}`,
+      actorId: "USR-1",
+      at: index,
+      ...(payload === undefined ? {} : { payload }),
+    })
+  })
+}
+
+/**
+ * Collect frames until the stream ends.
+ * @param stream - async iterable.
+ * @returns frames.
+ */
+async function collect(stream: AsyncIterable<EventFrameDto>): Promise<EventFrameDto[]> {
+  const frames: EventFrameDto[] = []
+  for await (const frame of stream) frames.push(frame)
+  return frames
+}
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+describe("RealtimeService.follow", () => {
+  it("yields existing events from the cursor and stops when aborted", async () => {
+    const db = host()
+    emit(db, 1)
+    emit(db, 2)
+    const service = new RealtimeService(db)
+    const controller = new AbortController()
+    const frames: EventFrameDto[] = []
+    for await (const frame of service.follow({ since: 0, signal: controller.signal, pollMs: 5 })) {
+      frames.push(frame)
+      if (frames.length === 2) controller.abort()
+    }
+    expect(frames.map((frame) => frame.seq)).toEqual([1, 2])
+    expect(frames[0]).toMatchObject({ type: "issue/changed", entityKind: "issue", entityId: "ISS-1" })
+    db.close()
+  })
+
+  it("resumes after the last seen sequence", async () => {
+    const db = host()
+    emit(db, 1)
+    emit(db, 2)
+    const service = new RealtimeService(db)
+    const controller = new AbortController()
+    const frames: EventFrameDto[] = []
+    for await (const frame of service.follow({ since: 1, signal: controller.signal, pollMs: 5 })) {
+      frames.push(frame)
+      controller.abort()
+    }
+    expect(frames.map((frame) => frame.seq)).toEqual([2])
+    db.close()
+  })
+
+  it("delivers events written after the stream opened", async () => {
+    const db = host()
+    const service = new RealtimeService(db)
+    const controller = new AbortController()
+    const frames: EventFrameDto[] = []
+    const opening = collect(service.follow({ since: 0, signal: controller.signal, pollMs: 5 }))
+    setTimeout(() => { emit(db, 1) }, 10)
+    setTimeout(() => { controller.abort() }, 60)
+    frames.push(...await opening)
+    expect(frames.map((frame) => frame.seq)).toEqual([1])
+    db.close()
+  })
+
+  it("applies the visibility filter but still advances the cursor", async () => {
+    const db = host()
+    emit(db, 1)
+    emit(db, 2)
+    emit(db, 3)
+    const service = new RealtimeService(db)
+    const controller = new AbortController()
+    const frames: EventFrameDto[] = []
+    for await (const frame of service.follow({
+      since: 0,
+      signal: controller.signal,
+      pollMs: 5,
+      visible: (event) => event.entity.id !== "ISS-2",
+    })) {
+      frames.push(frame)
+      if (frames.length === 2) controller.abort()
+    }
+    expect(frames.map((frame) => frame.entityId)).toEqual(["ISS-1", "ISS-3"])
+    db.close()
+  })
+
+  it("emits one reset frame when the cursor fell below retention", async () => {
+    const db = host()
+    emit(db, 1)
+    emit(db, 2)
+    emit(db, 3)
+    db.transaction((tx) => { tx.outbox.prune(3) })
+    const service = new RealtimeService(db)
+    const controller = new AbortController()
+    const frames: EventFrameDto[] = []
+    for await (const frame of service.follow({ since: 1, signal: controller.signal, pollMs: 5, now: () => 999 })) {
+      frames.push(frame)
+      // After the reset the stream replays from the floor, then we stop.
+      if (frames.length >= 2) controller.abort()
+    }
+    expect(frames[0]).toMatchObject({ reset: true, type: "reset", seq: 0, at: 999 })
+    expect(frames.slice(1).some((frame) => !frame.reset)).toBe(true)
+    // Only one reset frame even though the loop keeps polling.
+    expect(frames.filter((frame) => frame.reset === true)).toHaveLength(1)
+    db.close()
+  })
+
+  it("serializes field changes as JSON text", async () => {
+    const db = host()
+    emit(db, 1, { status: "done" })
+    const service = new RealtimeService(db)
+    const controller = new AbortController()
+    const frames: EventFrameDto[] = []
+    for await (const frame of service.follow({ since: 0, signal: controller.signal, pollMs: 5 })) {
+      frames.push(frame)
+      controller.abort()
+    }
+    expect(JSON.parse(frames[0]?.fieldsJson ?? "{}")).toEqual({ status: { to: "done" } })
+    db.close()
+  })
+
+  it("returns immediately when the signal is already aborted", async () => {
+    const db = host()
+    emit(db, 1)
+    const service = new RealtimeService(db)
+    const controller = new AbortController()
+    controller.abort()
+    expect(await collect(service.follow({ since: 0, signal: controller.signal, pollMs: 5 }))).toEqual([])
+    db.close()
+  })
+})
+
+describe("RealtimeRemoteService.follow", () => {
+  /**
+   * Build one member invocation.
+   * @param memberId - account id.
+   * @param role - workspace role.
+   * @returns the invocation.
+   */
+  function invocationOf(memberId: string, role: "viewer" | "member"): RemoteInvocation {
+    const controller = new AbortController()
+    return {
+      request: { namespace: "matterEvents", method: "follow", args: {} },
+      service: "matterEvents",
+      peer: {
+        id: "peer-1",
+        principal: { kind: "matter-member", memberId, workspaceId: "WS-1", role },
+        ctx: undefined as never,
+        signal: controller.signal,
+      },
+      signal: controller.signal,
+    } as unknown as RemoteInvocation
+  }
+
+  it("publishes the namespace and streams events for a member principal", async () => {
+    const db = host()
+    emit(db, 1)
+    const ctx = new Context()
+    const remote = new RealtimeRemoteService(ctx, new RealtimeService(db), (invocation) => {
+      const principal = invocation?.peer.principal
+      if (principal?.kind === "matter-member") {
+        const member = principal as { memberId: string; workspaceId: string; role: "viewer" | "member" }
+        return {
+          actor: { kind: "member", actorId: member.memberId, workspaceId: member.workspaceId },
+          role: member.role,
+        }
+      }
+      return { actor: OWNER, role: "owner" }
+    })
+    const scoped = ctx.extend({ invocation: invocationOf("USR-2", "viewer") }).get("matterEvents") as RealtimeRemoteService
+    const controller = new AbortController()
+    const frames: EventFrameDto[] = []
+    for await (const frame of scoped.follow({ since: 0 }, controller.signal)) {
+      frames.push(frame)
+      controller.abort()
+    }
+    expect(frames.map((frame) => frame.seq)).toEqual([1])
+    expect(remote).toBeInstanceOf(RealtimeRemoteService)
+    db.close()
+  })
+})

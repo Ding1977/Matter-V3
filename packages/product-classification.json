@@ -38,6 +38,7 @@
     "@matter/presence": "internal",
     "@matter/repo-docs": "internal",
     "@matter/auth-host": "internal",
-    "@matter/mcp": "internal"
+    "@matter/mcp": "internal",
+    "@matter/realtime-controller": "internal"
   }
 }

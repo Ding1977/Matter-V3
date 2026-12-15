@@ -51,6 +51,10 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterDocuments/move": "document.write",
   "matterDocuments/rebuildMd": "document.write",
   "matterDocuments/delete": "entity.deleteAny",
+
+  // The realtime stream is a read: subscribing shows nothing the reader could
+  // not also list.
+  "matterEvents/follow": "resource.view",
 }
 
 /** Every endpoint the map covers, for tests and diagnostics. */

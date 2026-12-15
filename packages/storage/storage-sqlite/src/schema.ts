@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 7
+export const MATTER_SCHEMA_VERSION = 8
 
 /** One ordered layout change. */
 export interface Migration {
@@ -382,6 +382,37 @@ CREATE INDEX IF NOT EXISTS notification_member_idx ON notification (member_id, c
 CREATE INDEX IF NOT EXISTS notification_unread_idx ON notification (member_id) WHERE read_at IS NULL;
 `
 
+
+/**
+ * Layout version 8: external links.
+ *
+ * One row maps one Matter entity to one remote object (a GitHub issue today). The
+ * `sync_hash` is the fingerprint of the projection last written to the remote;
+ * inbound polling compares the remote's hash against it to tell an echo of our
+ * own write from a genuine external edit.
+ */
+const V8 = `
+CREATE TABLE IF NOT EXISTS external_link (
+  id                  TEXT PRIMARY KEY,
+  workspace_id        TEXT NOT NULL,
+  entity_kind         TEXT NOT NULL,
+  entity_id           TEXT NOT NULL,
+  provider            TEXT NOT NULL,
+  kind                TEXT NOT NULL,
+  external_id         TEXT NOT NULL,
+  url                 TEXT,
+  state_json          TEXT,
+  sync_hash           TEXT,
+  external_updated_at INTEGER,
+  synced_at           INTEGER NOT NULL,
+  created_at          INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS external_link_entity_idx
+  ON external_link (workspace_id, entity_kind, entity_id, provider, kind);
+CREATE UNIQUE INDEX IF NOT EXISTS external_link_external_idx
+  ON external_link (workspace_id, provider, kind, external_id);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -391,4 +422,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 5, sql: V5 },
   { version: 6, sql: V6 },
   { version: 7, sql: V7 },
+  { version: 8, sql: V8 },
 ]

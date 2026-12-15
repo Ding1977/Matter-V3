@@ -39,6 +39,7 @@
     "@matter/repo-docs": "internal",
     "@matter/auth-host": "internal",
     "@matter/mcp": "internal",
-    "@matter/realtime-controller": "internal"
+    "@matter/realtime-controller": "internal",
+    "@matter/sync-github": "internal"
   }
 }

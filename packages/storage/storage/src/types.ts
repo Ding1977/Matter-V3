@@ -249,6 +249,8 @@ export interface MatterTransaction {
   readonly watches: WatchStore
   /** Per-member notifications. */
   readonly notifications: NotificationStore
+  /** External system links (GitHub issues and later PRs). */
+  readonly externalLinks: ExternalLinkStore
 }
 
 /** One project row. */
@@ -1468,4 +1470,114 @@ export interface NotificationStore {
    * @returns unread count.
    */
   unreadCount(memberId: string): number
+}
+
+/** One link from a Matter entity to a remote object (a GitHub issue, later a PR). */
+export interface ExternalLinkRecord {
+  /** Link id. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Entity family the link belongs to. */
+  readonly entityKind: string
+  /** Entity id inside that family. */
+  readonly entityId: string
+  /** External system name, for example `github`. */
+  readonly provider: string
+  /** Kind of remote object, for example `issue` or `pr`. */
+  readonly kind: string
+  /** Remote object identity (the GitHub issue number as text). */
+  readonly externalId: string
+  /** Web URL of the remote object, when known. */
+  readonly url: string | undefined
+  /** Cached remote state snapshot, opaque to the storage layer. */
+  readonly state: Readonly<Record<string, unknown>> | undefined
+  /** Fingerprint of the projection last pushed; used to ignore echoes. */
+  readonly syncHash: string | undefined
+  /** Remote-side last update instant in epoch milliseconds. */
+  readonly externalUpdatedAt: number | undefined
+  /** Last successful sync instant in epoch milliseconds. */
+  readonly syncedAt: number
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** Fields accepted when inserting an external link. */
+export interface ExternalLinkInsert {
+  readonly id: string
+  readonly workspaceId: string
+  readonly entityKind: string
+  readonly entityId: string
+  readonly provider: string
+  readonly kind: string
+  readonly externalId: string
+  readonly url?: string
+  readonly state?: Readonly<Record<string, unknown>>
+  readonly syncHash?: string
+  readonly externalUpdatedAt?: number
+  readonly syncedAt: number
+  readonly createdAt: number
+}
+
+/** Fields accepted when refreshing an external link after a sync. */
+export interface ExternalLinkPatch {
+  readonly url?: string
+  readonly state?: Readonly<Record<string, unknown>>
+  readonly syncHash?: string
+  readonly externalUpdatedAt?: number
+  readonly syncedAt: number
+}
+
+/** External link persistence. */
+export interface ExternalLinkStore {
+  /**
+   * Insert one link.
+   * @param record - row fields.
+   */
+  insert(record: ExternalLinkInsert): void
+  /**
+   * Read the link for one Matter entity.
+   * @param workspaceId - owning workspace.
+   * @param entityKind - entity family.
+   * @param entityId - entity id.
+   * @param provider - external system name.
+   * @param kind - remote object kind.
+   * @returns the row, or `undefined`.
+   */
+  findByEntity(
+    workspaceId: string,
+    entityKind: string,
+    entityId: string,
+    provider: string,
+    kind: string,
+  ): ExternalLinkRecord | undefined
+  /**
+   * Read the link for one remote object.
+   * @param workspaceId - owning workspace.
+   * @param provider - external system name.
+   * @param kind - remote object kind.
+   * @param externalId - remote object identity.
+   * @returns the row, or `undefined`.
+   */
+  findByExternal(
+    workspaceId: string,
+    provider: string,
+    kind: string,
+    externalId: string,
+  ): ExternalLinkRecord | undefined
+  /**
+   * Refresh a link after a sync.
+   * @param id - link id.
+   * @param patch - fields to replace.
+   * @returns the updated row.
+   */
+  update(id: string, patch: ExternalLinkPatch): ExternalLinkRecord
+  /**
+   * List one workspace's links for one provider and kind.
+   * @param workspaceId - owning workspace.
+   * @param provider - external system name.
+   * @param kind - remote object kind.
+   * @returns rows in creation order.
+   */
+  list(workspaceId: string, provider: string, kind: string): readonly ExternalLinkRecord[]
 }

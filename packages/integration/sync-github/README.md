@@ -1,0 +1,50 @@
+# @matter/sync-github
+
+## Summary
+
+把 Matter 工单单向镜像到可配置的 GitHub 仓库：outbox 驱动出站创建与更新、`sync_hash` 回填与回声忽略、轮询记录外部改动。仓库与凭据都是配置项，包内不写死仓库也不存取 token。
+
+## Use this package
+
+```ts
+import { createGhCliClient, syncOutbound, pollInbound } from "@matter/sync-github"
+
+const client = createGhCliClient() // 走本机已登录的 gh
+const options = { db, workspaceId: "WS-1", repo: { owner: "acme", name: "mirror" }, client }
+
+let cursor = 0
+const out = await syncOutbound(options, { since: cursor })
+cursor = out.next
+
+const report = await pollInbound(options, { since: lastPollIso })
+```
+
+## Understand the implementation
+
+`projection.ts` 是唯一投影定义：状态映射、标签（`kind/*` / `area/*` / 优先级 / 自由标签）、正文锚点块与 `projectionHash`。原生 assignees 只放绑定了 GitHub 的成员，全部负责人在锚点块里。
+
+`sync.ts` 的 `syncOutbound` 读 outbox → 对每个 issue 算哈希 → 无 link 创建、哈希未变跳过、变了更新。`pollInbound` 拉远端列表，用同一哈希识别自己的写入回声；不同则记一条 `issue/external-conflict` activity，不改本地字段，同一远端 revision 只记一次。
+
+`client.ts` 的 `createGhCliClient` 用 `gh api` 并借助宿主已有登录；测试注入内存 client，两者实现同一个 `GitHubClient` 接口。
+
+## Model Experience
+
+#### What the model sees
+
+无。本包不产生提示词内容。
+
+#### Token effect
+
+无。
+
+#### KV Cache effect
+
+无。
+
+## Known Limitations and Deferred Work
+
+- 只做 issue 出站与轮询；PR 投影与外部新建 Import 未做。
+- 游标由调用方保存与传入，包里没有常驻轮询器。
+- 原生 assignees 不校验 GitHub 协作者权限。
+- 未投射 milestone、原生 issueType 与 Sub-issues 父子关系。
+- 并发写同一 issue 无冲突保护，假定单写者。

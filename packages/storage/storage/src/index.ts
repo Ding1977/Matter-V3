@@ -72,4 +72,8 @@ export type {
   NotificationRecord,
   NotificationInsert,
   NotificationStore,
+  ExternalLinkRecord,
+  ExternalLinkInsert,
+  ExternalLinkPatch,
+  ExternalLinkStore,
 } from "./types.ts"

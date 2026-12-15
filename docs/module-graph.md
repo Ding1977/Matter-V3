@@ -40,6 +40,7 @@ graph LR
   _matter_repo_docs["@matter/repo-docs"]
   _matter_storage["@matter/storage"]
   _matter_storage_sqlite["@matter/storage-sqlite"]
+  _matter_sync_github["@matter/sync-github"]
   _matter_ui_appearance["@matter/ui-appearance"]
   _matter_ui_llm["@matter/ui-llm"]
   _matter_ui_matter["@matter/ui-matter"]
@@ -101,6 +102,7 @@ graph LR
   _matter_identity --> _matter_authorize
   _matter_identity --> _matter_storage
   _matter_identity --> _matter_vocab
+  _matter_sync_github --> _matter_storage
   _matter_comment --> _matter_blocks
   _matter_comment --> _matter_storage
   _matter_events --> _matter_storage

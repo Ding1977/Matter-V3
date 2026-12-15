@@ -27,6 +27,8 @@ const report = await pollInbound(options, { since: lastPollIso })
 
 `loop.ts` 的 `createSyncLoop` 用一个定时器依次跑出站与轮询；`host.ts` 是 Cordis host 插件，`repo` 来自配置且必填。
 
+`pull-request.ts` 投影 `ctx.forge` 的 PR 快照到 `external_link(kind='pr')`（`owner/name#number` 为键，`pullRequestsForIssue` 按 closing issues 反查）；`forge-host.ts` 是 `inject = ["matterDb", "forge"]` 的 Cordis 插件，`syncForgePullRequests` 经 `listForViewer` + `fetchChecks` 拉取并投影。
+
 `client.ts` 的 `createGhCliClient` 用 `gh api` 并借助宿主已有登录；测试注入内存 client，两者实现同一个 `GitHubClient` 接口。
 
 ## Model Experience
@@ -45,7 +47,7 @@ const report = await pollInbound(options, { since: lastPollIso })
 
 ## Known Limitations and Deferred Work
 
-- PR 投影未做。
+- PR 投影只存快照，不驱动工单状态、不存 Diff 与审批分。
 - 导入的 issue `issueType` 固定 `task`，未解析原生 Issue Type。
 - 常驻轮询器游标在内存里。
 - 原生 assignees 不校验 GitHub 协作者权限。

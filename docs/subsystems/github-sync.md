@@ -24,10 +24,13 @@
 
 **读面 DTO 带外链。** `IssueDto.externalLinks`（`provider` / `kind` / `externalId` / `url`）在 `list` 与 `get` 填入；无外链时不出现该字段。
 
+**PR 快照只读投影。** `@matter/sync-github` 的 `pull-request.ts` 把 `ctx.forge` 的 `ChangeRequestSnapshot`（结构子集）投影成 `external_link(kind='pr')`：`entity_kind = 'pull_request'`，`entity_id` 与 `external_id` 都是 `owner/name#number`；`state_json` 含 `state` / `draft` / `checksRollup` / `checks` / `reviewDecision` / `mergeability` / `mergeReady` / `additions` / `deletions` / `unresolvedThreads` / `closingIssues` / `updatedAt`。同一快照重复投影 `unchanged`，状态变了 `updated`。`pullRequestsForIssue(db, options, issueId)` 经 issue 的 GitHub 外链编号匹配 `closingIssues`。`forge-host.ts` 是 Cordis 插件（`inject = ["matterDb", "forge"]`，仓库必填）：用 `ctx.forge.listForViewer` 列出相关 PR，再 `fetchChecks` 逐个投影；`fetchChecks` 失败计数不抛错。
+
 ## 已知限制
 
-- PR 投影（官方 `ctx.forge`）未做。
 - 导入的 issue 把 `issueType` 固定为 `task`，不解析 GitHub 原生 Issue Type。
+- PR 投影不回写：不改工单状态（PR 打开 / 请求评审 / 合并驱动状态机是下一片），也不存 Diff 正文与加权审批分。
+- PR 列表按 `listForViewer` 的 `involved` 过滤；没被登录用户参与的 PR 不在扫描范围。
 - 常驻轮询由 `@matter/sync-github/host` 提供（默认 5 分钟）；游标在内存里，重启从 outbox 开头重放（靠投影哈希跳过未变项）。
 - assignees 原生通道不校验 GitHub 协作者权限，只看是否绑定了账号。
 - `external_link` 未接 `issue` 的读面 DTO：前端要显示 `#N` 链接需另接。

@@ -2,7 +2,7 @@
 
 ## 职责
 
-把「谁能做什么」做成可判定的纯函数：角色 × 动作矩阵、列表可见性谓词、成员快照。这一页只写当前契约；登录、邀请、令牌与成员管理页面在后续切片。
+把「谁能做什么」做成可判定的纯函数：角色 × 动作矩阵、列表可见性谓词、成员快照。这一页只写当前契约；成员管理页面在后续切片。
 
 ## 类型定义
 
@@ -19,13 +19,16 @@
 
 调用者身份：`@matter/identity` 通过 `PrincipalMap` 声明 `matter-member`（`{ kind, memberId, workspaceId, role }`），并提供 `actorOfInvocation(invocation, fallback)`——三个控制器的 `CallerResolver` 接收 `ctx.invocation`，无调用信息或 `owner` 回退部署所有者，`matter-member` 映射为 `{ kind: "member", actorId, workspaceId }`，其它种类抛 `identity/unknown-principal`。
 
-认证 provider：`@matter/auth-host` 是 Cordis host 插件（`inject = ["connection.authentication", "matterDb", "remoteAccess"]`），做两件事：
-- 在 `connection.authentication` 上注册 `AuthenticationProvider`：读 `Authorization: Bearer <pat>`，经 `verifyPersonalToken` 与 `resolvePrincipal` 后建一个携带 `matter-member` principal 的 `Peer`；无凭证或验证失败返回 `undefined` 让下一个 provider 继续。它不读 Cookie。
+认证 provider：`@matter/auth-host` 是 Cordis host 插件（`inject = ["connection.authentication", "matterDb", "remoteAccess"]`），做三件事：
+- 在 `connection.authentication` 上注册 `AuthenticationProvider`：优先读 `Authorization: Bearer <pat>` 经 `verifyPersonalToken` 校验；没有 Bearer 时读 `matter_session` Cookie 经 `verifySession` 校验；再经 `resolvePrincipal` 建一个携带 `matter-member` principal 的 `Peer`。无凭证或验证失败返回 `undefined` 让下一个 provider 继续。
 - 在 `remoteAccess` 上注册 `matter-member` 策略：`ENDPOINT_ACTIONS` 把三个命名空间的每个 `@Remote` 端点映射到 P4a 的 `AuthorizationAction`，`bindings(principal)` 用 `decide` 过滤出该角色允许的端点，返回 `global` 资源上的一条 binding（Matter 方法不声明 `TypertResourceMap` 资源，所以调用只解析到 `global`）。有测试读三份 controller 源码核对端点无遗漏。
+- 有 `webServer` 时（`ctx.inject(["webServer"])`，无 webserver 的 CLI/Electron host 不受影响）注册浏览器登录路由，全部 `auth: "anonymous"` 由 Matter 自己验 Cookie：`POST /matter/auth/setup`（空库建 owner 并写会话 Cookie；非空库 409）、`POST /matter/auth/login`、`POST /matter/auth/logout`、`GET /matter/auth/me`、`POST /matter/auth/invites`、`POST /matter/auth/invites/accept`。
+
+Cookie 与 CSRF：`matter_session` 是 `HttpOnly; SameSite=Lax; Path=/`（webserver 为 HTTPS 时加 `Secure`）的会话令牌，值就是 `login` 签发、库里只存 sha256 的明文；`matter_csrf` 是 `SameSite=Lax` 可读的双提交令牌。已登录后的写路由（`logout`、`invites`）要求 `x-matter-csrf` 请求头与 `matter_csrf` Cookie 常量时间相等，否则 403。登出撤销会话并清空两个 Cookie。前后没有会话的 `setup` / `login` / `invites/accept` 靠 `SameSite=Lax` 与 JSON 请求体约束。
 
 认证原语：`createInvite` / `acceptInvite`（邀请兑换，一次性）、`login` / `verifySession` / `logout` / `logoutAll`（会话）、`createPersonalToken` / `verifyPersonalToken` / `revokePersonalToken`（PAT）。三者的明文都只出现在创建返回里，库里只有 `sha256`。
 
-存储侧有四个端口：`users`（账号）、`workspaces`（工作区 / 成员 / 邀请）、`sessions`（登录会话 / PAT）、`externalIdentities`（外部账号绑定）。迁移 v5 建七张表：`user` / `workspace` / `member` / `invite` / `auth_session` / `personal_token` / `external_identity`。
+存储侧有四个端口：`users`（账号，含 `count()` 供首次部署 guard）、`workspaces`（工作区 / 成员 / 邀请）、`sessions`（登录会话 / PAT）、`externalIdentities`（外部账号绑定）。迁移 v5 建七张表：`user` / `workspace` / `member` / `invite` / `auth_session` / `personal_token` / `external_identity`。
 
 `@matter/authorize` 提供三个面：
 
@@ -50,8 +53,7 @@
 
 ## 已知限制
 
-- 传输层未接：Cookie 下发、CSRF 双提交、Bearer 解析与网关鉴权在 P4c。
 - 没有密码重置与邮件发送；邀请链接由调用方送达。
-- 浏览器 Cookie 登录链路未做：需要 HTTP 响应写入 Cookie 与登录路由，归后续切片；当前只有 PAT Bearer。
+- 登录路由是 JSON API，不带浏览器 HTML 表单；前端登录页在后续切片。
 - 令牌 scope 不参与策略：`matter-member` 的 bindings 只看角色；PAT 的 scope 收窄未实现。
 - 矩阵只有「查看」一个粗粒度门；按项目成员与令牌 scope 的收窄在 P4b。

@@ -922,6 +922,11 @@ export interface UserStore {
    * @param updatedAt - write instant.
    */
   setStatus(id: string, status: string, updatedAt: number): void
+  /**
+   * Count accounts in the database, for the first-deployment guard.
+   * @returns total account count.
+   */
+  count(): number
 }
 
 /** One workspace. */

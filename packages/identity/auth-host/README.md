@@ -2,7 +2,7 @@
 
 ## Summary
 
-Cordis host 插件：在 DSH 的 `connection.authentication` 上注册 Bearer 认证 provider（有效 PAT → 携带 `matter-member` principal 的 Peer），并在 `remoteAccess` 上注册 `matter-member` 策略（角色 → 允许的 Remote 端点）。
+Cordis host 插件：在 DSH 的 `connection.authentication` 上注册认证 provider（有效 PAT 或 `matter_session` Cookie → 携带 `matter-member` principal 的 Peer），在 `remoteAccess` 上注册 `matter-member` 策略（角色 → 允许的 Remote 端点），有 `webServer` 时注册 `/matter/auth/*` 浏览器登录路由（setup / login / logout / me / invites，CSRF 双提交）。
 
 ## Use this package
 
@@ -14,11 +14,13 @@ export const inject = ["connection.authentication", "matterDb"]
 apply(ctx, { workspaceId: "WS-1" })
 ```
 
-调用方带 `Authorization: Bearer <personal-token>` 即可；验证失败或账号不在工作区时不放行。
+CLI / agent 调用方带 `Authorization: Bearer <personal-token>`；浏览器经 `/matter/auth/login` 拿到 `matter_session`（HttpOnly）与 `matter_csrf` Cookie。验证失败或账号不在工作区时不放行。
 
 ## Understand the implementation
 
-`authenticate(request)` 从两种 header 形态（Fetch `Headers` 与 node:http 记录）读 `authorization`，只认 `Bearer`。随后 `verifyPersonalToken` 校验令牌（过期、撤销、账号禁用都会被拒），`resolvePrincipal` 取该账号在配置工作区的角色；通过则 `new Peer(ctx, { principal: { kind: "matter-member", memberId, workspaceId, role } })`。
+`authenticate(request)` 从两种 header 形态（Fetch `Headers` 与 node:http 记录）读 `authorization`，只认 `Bearer`；没有 Bearer 时改读 `cookie` 里的 `matter_session`。PAT 走 `verifyPersonalToken`，Cookie 走 `verifySession`（过期、撤销、账号禁用都会被拒），再由 `resolvePrincipal` 取该账号在配置工作区的角色；通过则 `new Peer(ctx, { principal: { kind: "matter-member", memberId, workspaceId, role } })`。
+
+`routes.ts` 的 `createAuthRoutes` / `registerAuthRoutes` 定义六条路由：`POST /matter/auth/setup`（仅在 `users.count() === 0` 时建 owner，随后写 Cookie；已初始化返回 409）、`POST /matter/auth/login`、`POST /matter/auth/logout`、`GET /matter/auth/me`、`POST /matter/auth/invites`、`POST /matter/auth/invites/accept`。会话 Cookie 是 `matter_session`（`HttpOnly; SameSite=Lax; Path=/`，HTTPS 加 `Secure`），CSRF Cookie 是 `matter_csrf`，`logout` 与 `invites` 要求 `x-matter-csrf` 头与之常量时间相等；`invites` 走 `member.invite` 策略。`invites/accept` 带密码时直接登录并写会话 Cookie。
 
 插件卸载时撤销 provider 注册并 dispose 此前创建的每个 Peer。
 
@@ -46,7 +48,7 @@ Matter 的 Remote 方法不声明 `TypertResourceMap` 资源，所以网关把�
 
 ## Known Limitations and Deferred Work
 
-- 只支持 PAT Bearer；浏览器 Cookie 登录（登录路由、Cookie 写入、CSRF）未做。
+- 登录路由是 JSON API，没有浏览器 HTML 表单页或密码重置。
 - 令牌 scope 未参与策略：bindings 只看角色。
 - 策略不区分资源：所有调用都是 `global`，没有按 issue / document 细粒度授权。
 - 一个 provider 服务一个工作区（`config.workspaceId`）；多工作区需要按请求解析或注册多个。

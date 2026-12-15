@@ -1,14 +1,18 @@
 /**
- * Cordis host plugin: admit Matter personal-access tokens as Peers.
+ * Cordis host plugin: admit Matter personal-access tokens and browser sessions as
+ * Peers, and serve Matter's browser sign-in routes.
  *
  * Registers one `AuthenticationProvider` on `connection.authentication`. A request
- * carrying `Authorization: Bearer <pat>` is verified with `verifyPersonalToken`
- * and resolved to a workspace role with `resolvePrincipal`; on success the provider
- * mints a Peer whose principal is `matter-member`. Anything else returns `undefined`
- * so the next provider (DSH's own token login) still gets its turn.
+ * carrying `Authorization: Bearer <pat>` is verified with `verifyPersonalToken`;
+ * without a bearer header the provider reads the `matter_session` cookie and
+ * verifies it with `verifySession`. Either way the account is resolved to a
+ * workspace role with `resolvePrincipal`, and a match mints a Peer whose principal
+ * is `matter-member`. Anything else returns `undefined` so the next provider
+ * (DSH's own token login) still gets its turn.
  *
- * The provider never reads cookies: browser sessions need an HTTP response to set
- * one, which is a later slice. CLI and agent callers are the audience here.
+ * When the webserver is present the plugin also registers the `/matter/auth/*`
+ * routes (setup, login, logout, me, invites) from `routes.ts` for the browser to
+ * obtain and clear that cookie.
  *
  * @module @matter/auth-host
  */
@@ -18,6 +22,7 @@ import { Peer, type ConnectionAuthentication, type ConnectionTrustRequest } from
 import { createIdentityService, type IdentityService } from "@matter/identity"
 import type { MatterDb } from "@matter/storage"
 import { createMatterPolicy, type MatterPolicy } from "./policy.ts"
+import { SESSION_COOKIE, cookieOfHeaders, registerAuthRoutes, type WebServerLike } from "./routes.ts"
 
 /** Loader label. */
 export const name = "matter-auth-host"
@@ -31,6 +36,8 @@ export interface Config {
   readonly workspaceId?: string
   /** Clock override, mainly for tests. */
   readonly now?: () => number
+  /** Force the `Secure` cookie attribute; defaults to the webserver protocol. */
+  readonly secureCookie?: boolean
 }
 
 /**
@@ -91,18 +98,28 @@ export function apply(ctx: Context, config: Config = {}): void {
     "matter-auth-host: matter-member policy",
   )
 
+  /** Resolve a caller account through a PAT or a browser session cookie. */
+  const authenticateUserId = (headers: ConnectionTrustRequest["headers"]): string | undefined => {
+    const bearer = bearerOf(headers)
+    if (bearer !== undefined) {
+      const verified = identity.verifyPersonalToken({ token: bearer })
+      return verified?.userId
+    }
+    const cookie = cookieOfHeaders(headers, SESSION_COOKIE)
+    if (cookie === undefined) return undefined
+    return identity.verifySession({ token: cookie })?.userId
+  }
+
   const removeProvider = auth.register({
     authenticate(request) {
-      const token = bearerOf(request.headers)
-      if (token === undefined) return undefined
-      const verified = identity.verifyPersonalToken({ token })
-      if (verified === undefined) return undefined
-      const principal = identity.resolvePrincipal({ workspaceId, userId: verified.userId })
+      const userId = authenticateUserId(request.headers)
+      if (userId === undefined) return undefined
+      const principal = identity.resolvePrincipal({ workspaceId, userId })
       if (principal === undefined) return undefined
       const peer = new Peer(ctx, {
         principal: {
           kind: "matter-member",
-          memberId: verified.userId,
+          memberId: userId,
           workspaceId,
           role: principal.role,
         },
@@ -117,4 +134,23 @@ export function apply(ctx: Context, config: Config = {}): void {
     const created = peers.splice(0)
     for (const peer of created) void peer.dispose()
   }, "matter-auth-host: dispose peers")
+
+  // The routes need the webserver, but a host without one (CLI, Electron) still
+  // keeps the PAT provider above.
+  ctx.inject(["webServer"], (webCtx) => {
+    const webServer = (webCtx as { webServer?: WebServerLike }).webServer
+      ?? (webCtx.get("webServer") as WebServerLike | undefined)
+    if (webServer === undefined) return
+    const secureCookie = config.secureCookie ?? webServer.protocol === "https:"
+    webCtx.effect(() => {
+      const disposers = registerAuthRoutes({
+        db,
+        identity,
+        workspaceId,
+        secureCookie,
+        ...(config.now === undefined ? {} : { now: config.now }),
+      }, webServer)
+      return () => { for (const dispose of disposers) dispose() }
+    }, "matter-auth-host: auth routes")
+  })
 }

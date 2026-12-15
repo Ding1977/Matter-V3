@@ -152,6 +152,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         .run(status, updatedAt, id).changes)
       if (changes === 0) throw new StorageError("storage/not-found", `no user ${id}`)
     },
+    count: () => Number((prepare("SELECT COUNT(*) AS n FROM user").get() as { n?: number } | undefined)?.n ?? 0),
   }
 }
 

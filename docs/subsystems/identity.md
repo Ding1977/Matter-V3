@@ -19,7 +19,9 @@
 
 调用者身份：`@matter/identity` 通过 `PrincipalMap` 声明 `matter-member`（`{ kind, memberId, workspaceId, role }`），并提供 `actorOfInvocation(invocation, fallback)`——三个控制器的 `CallerResolver` 接收 `ctx.invocation`，无调用信息或 `owner` 回退部署所有者，`matter-member` 映射为 `{ kind: "member", actorId, workspaceId }`，其它种类抛 `identity/unknown-principal`。
 
-认证 provider：`@matter/auth-host` 是 Cordis host 插件（`inject = ["connection.authentication", "matterDb"]`），在 `connection.authentication` 上注册一个 `AuthenticationProvider`：读 `Authorization: Bearer <pat>`，经 `verifyPersonalToken` 与 `resolvePrincipal` 后建一个携带 `matter-member` principal 的 `Peer`；无凭证或验证失败返回 `undefined` 让下一个 provider 继续。它不读 Cookie。
+认证 provider：`@matter/auth-host` 是 Cordis host 插件（`inject = ["connection.authentication", "matterDb", "remoteAccess"]`），做两件事：
+- 在 `connection.authentication` 上注册 `AuthenticationProvider`：读 `Authorization: Bearer <pat>`，经 `verifyPersonalToken` 与 `resolvePrincipal` 后建一个携带 `matter-member` principal 的 `Peer`；无凭证或验证失败返回 `undefined` 让下一个 provider 继续。它不读 Cookie。
+- 在 `remoteAccess` 上注册 `matter-member` 策略：`ENDPOINT_ACTIONS` 把三个命名空间的每个 `@Remote` 端点映射到 P4a 的 `AuthorizationAction`，`bindings(principal)` 用 `decide` 过滤出该角色允许的端点，返回 `global` 资源上的一条 binding（Matter 方法不声明 `TypertResourceMap` 资源，所以调用只解析到 `global`）。有测试读三份 controller 源码核对端点无遗漏。
 
 认证原语：`createInvite` / `acceptInvite`（邀请兑换，一次性）、`login` / `verifySession` / `logout` / `logoutAll`（会话）、`createPersonalToken` / `verifyPersonalToken` / `revokePersonalToken`（PAT）。三者的明文都只出现在创建返回里，库里只有 `sha256`。
 
@@ -51,5 +53,5 @@
 - 传输层未接：Cookie 下发、CSRF 双提交、Bearer 解析与网关鉴权在 P4c。
 - 没有密码重置与邮件发送；邀请链接由调用方送达。
 - 浏览器 Cookie 登录链路未做：需要 HTTP 响应写入 Cookie 与登录路由，归后续切片；当前只有 PAT Bearer。
-- `ctx.remoteAccess.decide()` 的 Matter 策略（角色 → bindings）在 P4c3。
+- 令牌 scope 不参与策略：`matter-member` 的 bindings 只看角色；PAT 的 scope 收窄未实现。
 - 矩阵只有「查看」一个粗粒度门；按项目成员与令牌 scope 的收窄在 P4b。

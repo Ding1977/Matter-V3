@@ -1,0 +1,36 @@
+{
+  "name": "@matter/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "MCP server for Matter: stdio JSON-RPC tool surface with per-call PAT authorization.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/authorize": "workspace:*",
+    "@matter/blocks": "workspace:*",
+    "@matter/comment": "workspace:*",
+    "@matter/document": "workspace:*",
+    "@matter/events": "workspace:*",
+    "@matter/identity": "workspace:*",
+    "@matter/issue": "workspace:*",
+    "@matter/project": "workspace:*",
+    "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*"
+  },
+  "devDependencies": {
+    "@matter/storage-sqlite": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

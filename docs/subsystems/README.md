@@ -12,6 +12,7 @@
 | 身份与权限 | [`identity.md`](identity.md) | `packages/identity`、`packages/storage/vocab` |
 | 实时协作 | [`realtime.md`](realtime.md) | `packages/interaction`、`packages/storage` |
 | 仓库文档索引 | [`repo-docs.md`](repo-docs.md) | `packages/kb` |
+| MCP 工具面 | [`mcp.md`](mcp.md) | `packages/agent` |
 
 ## 页面模板
 

@@ -32,6 +32,7 @@ graph LR
   _matter_llm_price_upstream["@matter/llm-price-upstream"]
   _matter_llm_pricing["@matter/llm-pricing"]
   _matter_llm_serving["@matter/llm-serving"]
+  _matter_mcp["@matter/mcp"]
   _matter_presence["@matter/presence"]
   _matter_project["@matter/project"]
   _matter_project_controller["@matter/project-controller"]
@@ -42,6 +43,16 @@ graph LR
   _matter_ui_llm["@matter/ui-llm"]
   _matter_ui_matter["@matter/ui-matter"]
   _matter_vocab["@matter/vocab"]
+  _matter_mcp --> _matter_authorize
+  _matter_mcp --> _matter_blocks
+  _matter_mcp --> _matter_comment
+  _matter_mcp --> _matter_document
+  _matter_mcp --> _matter_events
+  _matter_mcp --> _matter_identity
+  _matter_mcp --> _matter_issue
+  _matter_mcp --> _matter_project
+  _matter_mcp --> _matter_storage
+  _matter_mcp --> _matter_vocab
   _matter_document_controller --> _matter_authorize
   _matter_document_controller --> _matter_blocks
   _matter_document_controller --> _matter_document

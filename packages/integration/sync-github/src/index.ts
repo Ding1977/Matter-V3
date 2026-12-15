@@ -43,6 +43,24 @@ export {
 } from "./loop.ts"
 
 export {
+  listPullRequests,
+  projectPullRequest,
+  pullRequestHash,
+  pullRequestKey,
+  pullRequestState,
+  pullRequestsForIssue,
+  PULL_REQUEST_ENTITY_KIND,
+  PULL_REQUEST_KIND,
+  syncPullRequests,
+  type ProjectPullRequestResult,
+  type PullRequestClosingIssue,
+  type PullRequestProjectionOptions,
+  type PullRequestSnapshot,
+  type PullRequestState,
+  type SyncPullRequestsReport,
+} from "./pull-request.ts"
+
+export {
   DEFAULT_PROVIDER,
   ISSUE_ENTITY_KIND,
   ISSUE_KIND,

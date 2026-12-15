@@ -1,0 +1,34 @@
+{
+  "name": "@matter/auth-host",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Cordis host plugin: admit Bearer personal tokens as matter-member Peers through DSH connection.authentication.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/identity": "workspace:*",
+    "@matter/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-client-connection": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
+    "@matter/storage-sqlite": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

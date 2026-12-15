@@ -1,0 +1,146 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Context } from "@deepseek-ai/cordis"
+import type { AuthenticationProvider, ConnectionTrustRequest } from "@deepseek-ai/dsh-client-connection"
+import { afterEach, describe, expect, it } from "vitest"
+import { createIdentityService, type IdentityService } from "@matter/identity"
+import { openMatterDb } from "@matter/storage-sqlite"
+import type { MatterDb } from "@matter/storage"
+import { apply } from "../src/index.ts"
+
+const dirs: string[] = []
+
+/** Registry stand-in that captures the provider the plugin registers. */
+interface FakeAuth {
+  readonly providers: AuthenticationProvider[]
+  register(provider: AuthenticationProvider): () => void
+}
+
+/**
+ * Host a plugin with a fake authentication registry.
+ * @returns the database, identity helper and the captured provider.
+ */
+function host(): {
+  readonly db: MatterDb
+  readonly identity: IdentityService
+  readonly ctx: Context
+  readonly provider: () => AuthenticationProvider | undefined
+} {
+  const dir = mkdtempSync(join(tmpdir(), "matter-auth-host-"))
+  dirs.push(dir)
+  const ctx = new Context()
+  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default", now: () => 1_000 })
+  const fake: FakeAuth = {
+    providers: [],
+    register(provider) {
+      fake.providers.push(provider)
+      return () => {
+        const index = fake.providers.indexOf(provider)
+        if (index >= 0) fake.providers.splice(index, 1)
+      }
+    },
+  }
+  ctx.provide("connection.authentication", fake as never)
+  ctx.provide("matterDb", db)
+  const identity = createIdentityService(db, { now: () => 1_000 })
+  apply(ctx, { workspaceId: "WS-1", now: () => 1_000 })
+  return { db, identity, ctx, provider: () => fake.providers[0] }
+}
+
+/**
+ * Seed an owner account and an active PAT for it.
+ * @param identity - identity service.
+ * @returns the plaintext token.
+ */
+function seedToken(identity: IdentityService): string {
+  const owner = identity.createOwner({
+    requestId: "setup", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W",
+    password: "s3cret",
+  })
+  return identity.createPersonalToken({ requestId: "pat-1", userId: owner.id, name: "CI", scopes: ["issue.write"] }).token
+}
+
+/**
+ * One request carrying headers.
+ * @param headers - plain object headers.
+ * @returns the trust request.
+ */
+function requestWith(headers: Record<string, string>): ConnectionTrustRequest {
+  return { headers }
+}
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+describe("matter-auth-host", () => {
+  it("registers exactly one provider", () => {
+    const { db, provider } = host()
+    expect(provider()).toBeDefined()
+    db.close()
+  })
+
+  it("ignores a request without a bearer header", () => {
+    const { db, provider } = host()
+    expect(provider()?.authenticate(requestWith({}))).toBeUndefined()
+    expect(provider()?.authenticate(requestWith({ authorization: "Basic abc" }))).toBeUndefined()
+    db.close()
+  })
+
+  it("admits a valid PAT as a matter-member Peer", () => {
+    const { db, identity, provider } = host()
+    const token = seedToken(identity)
+    const peer = provider()?.authenticate({ headers: new Headers({ authorization: `Bearer ${token}` }) })
+    expect(peer).toBeDefined()
+    expect(peer?.principal).toEqual({ kind: "matter-member", memberId: "USR-1", workspaceId: "WS-1", role: "owner" })
+    db.close()
+  })
+
+  it("rejects an unknown token", () => {
+    const { db, identity, provider } = host()
+    seedToken(identity)
+    expect(provider()?.authenticate(requestWith({ authorization: "Bearer nope" }))).toBeUndefined()
+    db.close()
+  })
+
+  it("stops admitting after the token is revoked", () => {
+    const { db, identity, provider } = host()
+    const token = seedToken(identity)
+    expect(provider()?.authenticate(requestWith({ authorization: `Bearer ${token}` }))).toBeDefined()
+    // Revoke directly through the same store the provider reads.
+    db.transaction((tx) => {
+      const tokenRow = tx.sessions.listTokens("USR-1")[0]
+      if (tokenRow !== undefined) tx.sessions.revokeToken(tokenRow.id, 2_000)
+    })
+    expect(provider()?.authenticate(requestWith({ authorization: `Bearer ${token}` }))).toBeUndefined()
+    db.close()
+  })
+
+  it("rejects a PAT whose account is not a member of the workspace", () => {
+    const ctxDir = mkdtempSync(join(tmpdir(), "matter-auth-host-nonmember-"))
+    dirs.push(ctxDir)
+    const ctx = new Context()
+    const db = openMatterDb({ file: join(ctxDir, "matter.sqlite"), workspaceId: "default", now: () => 1_000 })
+    const fake: FakeAuth = {
+      providers: [],
+      register(provider) {
+        fake.providers.push(provider)
+        return () => undefined
+      },
+    }
+    ctx.provide("connection.authentication", fake as never)
+    ctx.provide("matterDb", db)
+    const identity = createIdentityService(db, { now: () => 1_000 })
+    const stranger = identity.createOwner({
+      requestId: "other", email: "stranger@example.com", name: "Stranger",
+      workspaceSlug: "other", workspaceName: "Other", password: "pw",
+    })
+    const token = identity.createPersonalToken({ requestId: "p", userId: stranger.id, name: "CI", scopes: [] }).token
+    apply(ctx, { workspaceId: "default", now: () => 1_000 })
+    // The stranger belongs to WS-2, not the workspace this provider serves.
+    const admitted = fake.providers[0]?.authenticate(requestWith({ authorization: `Bearer ${token}` }))
+    expect(admitted === undefined).toBe(true)
+    db.close()
+  })
+})

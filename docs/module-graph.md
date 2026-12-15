@@ -4,6 +4,7 @@
 
 ```mermaid
 graph LR
+  _matter_auth_host["@matter/auth-host"]
   _matter_authorize["@matter/authorize"]
   _matter_blocks["@matter/blocks"]
   _matter_client_data["@matter/client-data"]
@@ -70,6 +71,8 @@ graph LR
   _matter_ui_llm --> _matter_llm_ledger
   _matter_ui_matter --> _matter_issue_controller
   _matter_ui_matter --> _matter_vocab
+  _matter_auth_host --> _matter_identity
+  _matter_auth_host --> _matter_storage
   _matter_authorize --> _matter_vocab
   _matter_identity --> _matter_authorize
   _matter_identity --> _matter_storage

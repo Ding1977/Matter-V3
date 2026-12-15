@@ -1216,6 +1216,13 @@ export interface ExternalIdentityStore {
    * @returns rows.
    */
   listForMember(memberId: string): readonly ExternalIdentityRecord[]
+  /**
+   * Resolve a provider-side login to the bound member.
+   * @param provider - provider name.
+   * @param login - provider-side login, compared case-insensitively.
+   * @returns the matched record, or `undefined`.
+   */
+  findByLogin(provider: string, login: string): ExternalIdentityRecord | undefined
 }
 
 /** One projected timeline entry. */
@@ -1580,4 +1587,12 @@ export interface ExternalLinkStore {
    * @returns rows in creation order.
    */
   list(workspaceId: string, provider: string, kind: string): readonly ExternalLinkRecord[]
+  /**
+   * List every link of one Matter entity across providers and kinds.
+   * @param workspaceId - owning workspace.
+   * @param entityKind - entity family.
+   * @param entityId - entity id.
+   * @returns rows in creation order.
+   */
+  listForEntity(workspaceId: string, entityKind: string, entityId: string): readonly ExternalLinkRecord[]
 }

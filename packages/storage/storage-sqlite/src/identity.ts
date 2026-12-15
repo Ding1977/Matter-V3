@@ -418,6 +418,12 @@ ON CONFLICT (provider, external_id) DO UPDATE SET
     listForMember: (memberId) => prepare(
       "SELECT * FROM external_identity WHERE member_id = ? ORDER BY provider ASC, external_id ASC",
     ).all(memberId).map((row) => externalIdentityRow(row as Record<string, unknown>)),
+    findByLogin: (provider, login) => {
+      const row = prepare(
+        "SELECT * FROM external_identity WHERE provider = ? AND lower(login) = lower(?) LIMIT 1",
+      ).get(provider, login)
+      return row === undefined ? undefined : externalIdentityRow(row as Record<string, unknown>)
+    },
   }
 }
 

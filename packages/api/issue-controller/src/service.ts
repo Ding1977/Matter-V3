@@ -27,6 +27,7 @@ import { StorageError, type ActorContext, type IssueRecord, type MatterDb } from
 import {
   toIssueDto,
   toIssueLinkDto,
+  type IssueExternalLinkDto,
   type CreateIssueRequest,
   type IssueDetailDto,
   type IssueDto,
@@ -62,10 +63,14 @@ export class IssueService {
    */
   list(caller: IssueCaller): readonly IssueDto[] {
     const workspaceId = caller.actor.workspaceId
-    return listIssues(this.db, workspaceId).map(record => ({
-      ...toIssueDto(record),
-      assignees: this.db.read(tx => tx.issues.assignees(record.id)),
-    }))
+    return listIssues(this.db, workspaceId).map(record => {
+      const externalLinks = this.externalLinksOf(workspaceId, record.id)
+      return {
+        ...toIssueDto(record),
+        assignees: this.db.read(tx => tx.issues.assignees(record.id)),
+        ...(externalLinks.length === 0 ? {} : { externalLinks }),
+      }
+    })
   }
 
   /**
@@ -76,11 +81,34 @@ export class IssueService {
    */
   get(caller: IssueCaller, issueId: string): IssueDetailDto {
     const view = getIssue(this.db, caller.actor.workspaceId, issueId)
+    const externalLinks = this.externalLinksOf(caller.actor.workspaceId, view.issue.id)
     return {
-      issue: toIssueDto(view.issue),
+      issue: {
+        ...toIssueDto(view.issue),
+        ...(externalLinks.length === 0 ? {} : { externalLinks }),
+      },
       assignees: view.assignees,
       links: view.links.map(link => toIssueLinkDto(link)),
     }
+  }
+
+  /**
+   * External links of one issue, in creation order.
+   * @param workspaceId - owning workspace.
+   * @param issueId - work-item id.
+   * @returns provider, kind, external id and url.
+   */
+  private externalLinksOf(workspaceId: string, issueId: string): readonly IssueExternalLinkDto[] {
+    return this.db.read((tx) => tx.externalLinks.listForEntity(
+      workspaceId,
+      "issue",
+      issueId,
+    )).map((link) => ({
+      provider: link.provider,
+      kind: link.kind,
+      externalId: link.externalId,
+      ...(link.url === undefined ? {} : { url: link.url }),
+    }))
   }
 
   /**

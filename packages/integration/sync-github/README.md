@@ -23,7 +23,9 @@ const report = await pollInbound(options, { since: lastPollIso })
 
 `projection.ts` 是唯一投影定义：状态映射、标签（`kind/*` / `area/*` / 优先级 / 自由标签）、正文锚点块与 `projectionHash`。原生 assignees 只放绑定了 GitHub 的成员，全部负责人在锚点块里。
 
-`sync.ts` 的 `syncOutbound` 读 outbox → 对每个 issue 算哈希 → 无 link 创建、哈希未变跳过、变了更新。`pollInbound` 拉远端列表，用同一哈希识别自己的写入回声；不同则记一条 `issue/external-conflict` activity，不改本地字段，同一远端 revision 只记一次。
+`sync.ts` 的 `syncOutbound` 读 outbox → 对每个 issue 算哈希 → 无 link 创建、哈希未变跳过、变了更新。`pollInbound` 拉远端列表，用同一哈希识别自己的写入回声；不同则记一条 `issue/external-conflict` activity，不改本地字段，同一远端 revision 只记一次。无 link 的远端 issue 会被导入为 Matter 工单并挂外链（`requestId = github-import:<number>`，幂等）。
+
+`loop.ts` 的 `createSyncLoop` 用一个定时器依次跑出站与轮询；`host.ts` 是 Cordis host 插件，`repo` 来自配置且必填。
 
 `client.ts` 的 `createGhCliClient` 用 `gh api` 并借助宿主已有登录；测试注入内存 client，两者实现同一个 `GitHubClient` 接口。
 
@@ -43,8 +45,9 @@ const report = await pollInbound(options, { since: lastPollIso })
 
 ## Known Limitations and Deferred Work
 
-- 只做 issue 出站与轮询；PR 投影与外部新建 Import 未做。
-- 游标由调用方保存与传入，包里没有常驻轮询器。
+- PR 投影未做。
+- 导入的 issue `issueType` 固定 `task`，未解析原生 Issue Type。
+- 常驻轮询器游标在内存里。
 - 原生 assignees 不校验 GitHub 协作者权限。
 - 未投射 milestone、原生 issueType 与 Sub-issues 父子关系。
 - 并发写同一 issue 无冲突保护，假定单写者。

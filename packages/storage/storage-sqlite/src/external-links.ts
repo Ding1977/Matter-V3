@@ -54,6 +54,12 @@ WHERE workspace_id = ? AND provider = ? AND kind = ?
 ORDER BY created_at ASC, id ASC
 `
 
+const LIST_FOR_ENTITY = `
+SELECT ${COLUMNS} FROM external_link
+WHERE workspace_id = ? AND entity_kind = ? AND entity_id = ?
+ORDER BY created_at ASC, id ASC
+`
+
 /**
  * Build the external-link repository.
  * @param prepare - statement cache accessor.
@@ -108,6 +114,8 @@ export function createExternalLinkStore(prepare: Prepare): ExternalLinkStore {
       return linkRow(row as Record<string, unknown>)
     },
     list: (workspaceId, provider, kind) => prepare(LIST).all(workspaceId, provider, kind)
+      .map((row) => linkRow(row as Record<string, unknown>)),
+    listForEntity: (workspaceId, entityKind, entityId) => prepare(LIST_FOR_ENTITY).all(workspaceId, entityKind, entityId)
       .map((row) => linkRow(row as Record<string, unknown>)),
   }
 }

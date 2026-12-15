@@ -9,6 +9,10 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./host": {
+      "types": "./src/host.ts",
+      "default": "./src/host.ts"
     }
   },
   "scripts": {
@@ -16,13 +20,18 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
-    "@matter/storage": "workspace:*"
+    "@matter/issue": "workspace:*",
+    "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*"
   },
   "devDependencies": {
-    "@matter/issue": "workspace:*",
+    "@deepseek-ai/cordis": "~4.2.0",
     "@matter/storage-sqlite": "workspace:*"
   },
   "engines": {
     "node": ">=24"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0"
   }
 }

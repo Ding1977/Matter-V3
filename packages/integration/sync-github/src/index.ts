@@ -35,6 +35,14 @@ export {
 } from "./projection.ts"
 
 export {
+  createSyncLoop,
+  DEFAULT_POLL_INTERVAL_MS,
+  type SyncLoop,
+  type SyncLoopOptions,
+  type SyncTick,
+} from "./loop.ts"
+
+export {
   DEFAULT_PROVIDER,
   ISSUE_ENTITY_KIND,
   ISSUE_KIND,

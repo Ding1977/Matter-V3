@@ -1,0 +1,353 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { createIssue, setAssignees, updateIssue } from "@matter/issue"
+import { openMatterDb } from "@matter/storage-sqlite"
+import type { ActorContext, MatterDb } from "@matter/storage"
+import {
+  ANCHOR_START,
+  bodyWithAnchor,
+  createGhCliClient,
+  fromRaw,
+  linkOfIssue,
+  labelsOf,
+  pollInbound,
+  project,
+  projectionHash,
+  remoteHashOf,
+  stateOf,
+  stripAnchor,
+  syncOutbound,
+  type GitHubClient,
+  type GitHubRepoSettings,
+  type RemoteIssue,
+  type RemoteIssueInput,
+} from "../src/index.ts"
+
+const dirs: string[] = []
+const actor: ActorContext = { kind: "owner", actorId: "USR-1", workspaceId: "WS-1" }
+
+/** Resolve one repo key for a fake store. */
+function repoKey(repo: GitHubRepoSettings): string {
+  return `${repo.owner}/${repo.name}`
+}
+
+/**
+ * In-memory GitHub whose stores are keyed by repository: syncing to two repos
+ * lands in two places, which is how "the repo is configuration" is observed.
+ */
+function createFakeGitHub(): {
+  readonly client: GitHubClient
+  readonly store: Map<string, Map<number, RemoteIssue>>
+  readonly calls: { readonly method: string; readonly repo: string }[]
+} {
+  const store = new Map<string, Map<number, RemoteIssue>>()
+  const calls: { readonly method: string; readonly repo: string }[] = []
+  let nextNumber = 1
+  let clock = 1_000
+
+  const bucket = (repo: GitHubRepoSettings): Map<number, RemoteIssue> => {
+    const key = repoKey(repo)
+    let map = store.get(key)
+    if (map === undefined) {
+      map = new Map()
+      store.set(key, map)
+    }
+    return map
+  }
+
+  const stamp = (): string => new Date(clock++).toISOString()
+
+  const client: GitHubClient = {
+    async createIssue(repo, input: RemoteIssueInput) {
+      calls.push({ method: "create", repo: repoKey(repo) })
+      const number = nextNumber++
+      const issue: RemoteIssue = {
+        number,
+        url: `https://github.com/${repoKey(repo)}/issues/${String(number)}`,
+        title: input.title,
+        body: input.body,
+        labels: [...input.labels],
+        assignees: [...input.assignees],
+        state: input.state,
+        ...(input.stateReason === undefined ? {} : { stateReason: input.stateReason }),
+        updatedAt: stamp(),
+      }
+      bucket(repo).set(number, issue)
+      return issue
+    },
+    async updateIssue(repo, number, input) {
+      calls.push({ method: "update", repo: repoKey(repo) })
+      const issue: RemoteIssue = {
+        number,
+        url: `https://github.com/${repoKey(repo)}/issues/${String(number)}`,
+        title: input.title,
+        body: input.body,
+        labels: [...input.labels],
+        assignees: [...input.assignees],
+        state: input.state,
+        ...(input.stateReason === undefined ? {} : { stateReason: input.stateReason }),
+        updatedAt: stamp(),
+      }
+      bucket(repo).set(number, issue)
+      return issue
+    },
+    async getIssue(repo, number) {
+      return bucket(repo).get(number)
+    },
+    async listIssues(repo) {
+      calls.push({ method: "list", repo: repoKey(repo) })
+      return [...bucket(repo).values()]
+    },
+  }
+  return { client, store, calls }
+}
+
+/**
+ * Open a database with identity bindings and one issue.
+ * @returns the handle.
+ */
+function host(): {
+  readonly db: MatterDb
+  readonly seed: () => { readonly issueId: string; readonly otherId: string }
+} {
+  const dir = mkdtempSync(join(tmpdir(), "matter-sync-github-"))
+  dirs.push(dir)
+  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
+  return {
+    db,
+    seed() {
+      db.transaction((tx) => {
+        tx.externalIdentities.upsert({ memberId: "USR-2", provider: "github", externalId: "42", login: "bob", verifiedAt: 1 })
+      })
+      const first = createIssue(db, actor, {
+        requestId: "r1",
+        title: "首个工单",
+        issueType: "task",
+        priority: "p1",
+        areas: ["api"],
+        labels: ["docs"],
+        assignees: ["USR-2", "USR-3"],
+      })
+      const second = createIssue(db, actor, { requestId: "r2", title: "第二个", issueType: "bug" })
+      return { issueId: first.id, otherId: second.id }
+    },
+  }
+}
+
+const REPO: GitHubRepoSettings = { owner: "acme", name: "mirror" }
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+describe("projection", () => {
+  it("maps Matter statuses to the GitHub state pair", () => {
+    expect(stateOf("done")).toEqual({ state: "closed", stateReason: "completed" })
+    expect(stateOf("canceled")).toEqual({ state: "closed", stateReason: "not_planned" })
+    expect(stateOf("duplicate")).toEqual({ state: "closed", stateReason: "duplicate" })
+    expect(stateOf("in_progress")).toEqual({ state: "open" })
+  })
+
+  it("builds kind, area, priority and free labels", () => {
+    const labels = labelsOf({
+      id: "ISS-1", workspaceId: "WS-1", title: "t", status: "todo", issueType: "task",
+      kind: "feature", priority: "p1", areas: ["api", "ui"], labels: ["docs"], sortKey: "1",
+      createdBy: "USR-1", rev: 1, contentRev: 1, createdAt: 0, updatedAt: 0,
+    })
+    expect(labels).toEqual(["area/api", "area/ui", "docs", "kind/feature", "p1"])
+  })
+
+  it("appends one anchor block and strips it again", () => {
+    const body = bodyWithAnchor("正文", ["USR-2", "USR-3"])
+    expect(body).toContain(ANCHOR_START)
+    expect(body).toContain("Matter assignees: USR-2, USR-3")
+    expect(stripAnchor(body)).toBe("正文")
+    expect(bodyWithAnchor(body, ["USR-2"])).toContain("Matter assignees: USR-2")
+    expect(bodyWithAnchor(body, ["USR-2"])).not.toContain("USR-3")
+  })
+
+  it("hashes the projection independent of anchor whitespace", () => {
+    const a = projectionHash({ title: "t", body: "b", labels: ["x"], assignees: ["a"], state: "open" })
+    const b = projectionHash({ title: "t", body: "b\n\n", labels: ["x", "x"], assignees: ["a", "a"], state: "open" })
+    expect(a).toBe(b)
+  })
+
+  it("produces a hash that round-trips through a remote snapshot", () => {
+    const issue = {
+      id: "ISS-1", workspaceId: "WS-1", title: "t", status: "todo", issueType: "task",
+      areas: [], labels: [], sortKey: "1", createdBy: "USR-1", rev: 1, contentRev: 1,
+      createdAt: 0, updatedAt: 0, md: "正文",
+    }
+    const { input, hash } = project(issue, ["USR-2"], () => "bob")
+    const remote: RemoteIssue = {
+      number: 1, url: "u", title: input.title, body: input.body, labels: [...input.labels],
+      assignees: [...input.assignees], state: input.state, updatedAt: "2026-01-01T00:00:00.000Z",
+    }
+    expect(remoteHashOf(remote)).toBe(hash)
+  })
+})
+
+describe("outbound sync", () => {
+  it("creates the mirror, fills the link, and skips an unchanged second run", async () => {
+    const { db, seed } = host()
+    const { issueId } = seed()
+    const fake = createFakeGitHub()
+    const options = { db, workspaceId: "WS-1", repo: REPO, client: fake.client, now: () => 5_000 }
+
+    const first = await syncOutbound(options)
+    expect(first).toMatchObject({ created: 2, updated: 0, skipped: 0, next: 2 })
+    const link = linkOfIssue({ db, workspaceId: "WS-1" }, issueId)
+    expect(link?.number).toBe(1)
+    expect(link?.url).toBe("https://github.com/acme/mirror/issues/1")
+
+    // Re-run from the returned cursor with a same-title update: projection unchanged → skipped.
+    updateIssue(db, actor, { issueId, baseRev: 1, patch: { title: "首个工单" } })
+    const second = await syncOutbound(options, { since: first.next })
+    expect(second.created).toBe(0)
+    expect(second.updated).toBe(0)
+    expect(second.skipped).toBe(1)
+    db.close()
+  })
+
+  it("updates the same issue when a field changes", async () => {
+    const { db, seed } = host()
+    const { issueId } = seed()
+    const fake = createFakeGitHub()
+    const options = { db, workspaceId: "WS-1", repo: REPO, client: fake.client, now: () => 5_000 }
+
+    const first = await syncOutbound(options)
+    const detail = db.read((tx) => tx.issues.get(issueId))
+    updateIssue(db, actor, { issueId, baseRev: detail?.rev ?? 1, patch: { title: "改名后" } })
+    const second = await syncOutbound(options, { since: first.next })
+    expect(second.updated).toBe(1)
+    expect(second.created).toBe(0)
+    expect([...fake.store.get("acme/mirror")?.values() ?? []].some((issue) => issue.title === "改名后")).toBe(true)
+    expect(fake.store.get("acme/mirror")?.size).toBe(2)
+    db.close()
+  })
+
+  it("projects bound assignees natively and lists everyone in the anchor block", async () => {
+    const { db, seed } = host()
+    const { issueId } = seed()
+    const fake = createFakeGitHub()
+    await syncOutbound({ db, workspaceId: "WS-1", repo: REPO, client: fake.client, now: () => 5_000 })
+    const link = linkOfIssue({ db, workspaceId: "WS-1" }, issueId)
+    const issue = link === undefined ? undefined : [...(fake.store.get("acme/mirror")?.values() ?? [])].find((item) => item.number === link.number)
+    // USR-2 is bound to @bob; USR-3 is not bound and still owns the work in Matter.
+    expect(issue?.assignees).toEqual(["bob"])
+    expect(issue?.body).toContain("Matter assignees: USR-2, USR-3")
+    db.close()
+  })
+
+  it("does not hard-code the repository: a different config lands elsewhere", async () => {
+    const { db, seed } = host()
+    seed()
+    const fake = createFakeGitHub()
+    await syncOutbound({ db, workspaceId: "WS-1", repo: { owner: "acme", name: "mirror" }, client: fake.client, now: () => 5_000 })
+    // Fresh workspace so both runs push the same issues to two different repos.
+    const otherDir = mkdtempSync(join(tmpdir(), "matter-sync-other-"))
+    dirs.push(otherDir)
+    const other = openMatterDb({ file: join(otherDir, "m.sqlite"), workspaceId: "WS-1" })
+    other.transaction((tx) => { tx.externalIdentities.upsert({ memberId: "USR-2", provider: "github", externalId: "42", login: "bob", verifiedAt: 1 }) })
+    createIssue(other, actor, { requestId: "o1", title: "另一端", issueType: "task" })
+    await syncOutbound({ db: other, workspaceId: "WS-1", repo: { owner: "other", name: "destination" }, client: fake.client, now: () => 5_000 })
+    expect(fake.store.has("acme/mirror")).toBe(true)
+    expect(fake.store.has("other/destination")).toBe(true)
+    expect(fake.calls.map((call) => call.repo)).toContain("other/destination")
+    db.close()
+    other.close()
+  })
+})
+
+describe("inbound poll", () => {
+  it("treats our own write as an echo: no conflict, no activity", async () => {
+    const { db, seed } = host()
+    seed()
+    const fake = createFakeGitHub()
+    const options = { db, workspaceId: "WS-1", repo: REPO, client: fake.client, now: () => 5_000 }
+    await syncOutbound(options)
+    const before = db.read((tx) => tx.activity.list("issue", "ISS-1", 100).length)
+
+    const report = await pollInbound(options)
+    expect(report).toMatchObject({ echoes: 2, conflicts: 0, unknown: 0 })
+    const after = db.read((tx) => tx.activity.list("issue", "ISS-1", 100).length)
+    expect(after).toBe(before)
+    db.close()
+  })
+
+  it("records one conflict per external edit and leaves Matter fields alone", async () => {
+    const { db, seed } = host()
+    const { issueId } = seed()
+    const fake = createFakeGitHub()
+    const options = { db, workspaceId: "WS-1", repo: REPO, client: fake.client, now: () => 5_000 }
+    await syncOutbound(options)
+
+    // Someone edits the issue in GitHub.
+    const bucket = fake.store.get("acme/mirror")
+    const current = bucket?.get(1)
+    bucket?.set(1, { ...(current as RemoteIssue), title: "GitHub 上改的", updatedAt: "2026-01-02T00:00:00.000Z" })
+
+    const first = await pollInbound(options)
+    expect(first.conflicts).toBe(1)
+    // Matter is the source of truth: the local title did not change.
+    expect(db.read((tx) => tx.issues.get(issueId))?.title).toBe("首个工单")
+    const conflicts = db.read((tx) => tx.activity.list("issue", issueId, 100).filter((row) => row.event === "issue/external-conflict"))
+    expect(conflicts).toHaveLength(1)
+    expect(conflicts[0]?.payload).toMatchObject({ number: 1, remoteTitle: "GitHub 上改的" })
+
+    // Polling again at the same remote revision does not append a second conflict.
+    const second = await pollInbound(options)
+    expect(second.conflicts).toBe(0)
+    db.close()
+  })
+
+  it("counts remote issues with no link as unknown", async () => {
+    const { db, seed } = host()
+    seed()
+    const fake = createFakeGitHub()
+    const options = { db, workspaceId: "WS-1", repo: REPO, client: fake.client, now: () => 5_000 }
+    await syncOutbound(options)
+    fake.store.get("acme/mirror")?.set(99, {
+      number: 99, url: "https://github.com/acme/mirror/issues/99", title: "外部新建", body: "", labels: [],
+      assignees: [], state: "open", updatedAt: "2026-01-03T00:00:00.000Z",
+    })
+    const report = await pollInbound(options)
+    expect(report.unknown).toBe(1)
+    db.close()
+  })
+})
+
+describe("gh CLI client mapping", () => {
+  it("maps a raw GitHub issue payload", () => {
+    const issue = fromRaw({
+      number: 7,
+      html_url: "https://github.com/acme/mirror/issues/7",
+      title: "t",
+      body: null,
+      state: "closed",
+      state_reason: "completed",
+      labels: [{ name: "p1" }, "docs"],
+      assignees: [{ login: "bob" }],
+      updated_at: "2026-01-01T00:00:00.000Z",
+    })
+    expect(issue).toEqual({
+      number: 7,
+      url: "https://github.com/acme/mirror/issues/7",
+      title: "t",
+      body: "",
+      labels: ["p1", "docs"],
+      assignees: ["bob"],
+      state: "closed",
+      stateReason: "completed",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    })
+  })
+
+  it("exposes a client factory whose command is configurable", () => {
+    const client = createGhCliClient({ command: "/nonexistent/gh-for-test" })
+    expect(typeof client.createIssue).toBe("function")
+    expect(typeof client.listIssues).toBe("function")
+  })
+})

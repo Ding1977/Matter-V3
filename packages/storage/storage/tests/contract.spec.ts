@@ -107,6 +107,13 @@ const TRANSACTION: MatterTransaction = {
     markRead: () => 0,
     unreadCount: () => 0,
   },
+  externalLinks: {
+    insert: () => undefined,
+    findByEntity: () => undefined,
+    findByExternal: () => undefined,
+    update: () => { throw new Error("unused") },
+    list: () => [],
+  },
 }
 
 describe("@matter/storage contracts", () => {

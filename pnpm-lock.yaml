@@ -503,6 +503,19 @@ importers:
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
 
+  packages/integration/sync-github:
+    dependencies:
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+    devDependencies:
+      '@matter/issue':
+        specifier: workspace:*
+        version: link:../../pm/issue
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
   packages/interaction/comment:
     dependencies:
       '@matter/blocks':

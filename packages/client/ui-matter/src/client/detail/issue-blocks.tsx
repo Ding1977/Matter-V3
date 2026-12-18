@@ -10,6 +10,7 @@ import { IssueBodyEditor } from "../editor/IssueBodyEditor.tsx"
 import { IssueLinks } from "../views/IssueLinks.tsx"
 import type { IssueDetailBlockContribution } from "./contract.ts"
 import { IssuePropertiesBlock } from "./IssuePropertiesBlock.tsx"
+import { IssueReferencesBlock } from "./IssueReferencesBlock.tsx"
 import { issueDetailSessionBlocks } from "./session-blocks.tsx"
 
 /** Issue detail blocks owned by the shell. */
@@ -63,6 +64,17 @@ export const issueDetailBuiltinBlocks: readonly IssueDetailBlockContribution[] =
         issueId={detail.issue.id}
         onDetailUpdated={onDetailUpdated}
       />
+    ),
+  },
+  {
+    id: "references",
+    scope: "issue",
+    order: 35,
+    title: (t) => t("detailTabReferences"),
+    group: (t) => t("detailGroupContent"),
+    available: ({ source }) => typeof source.getIssueReferences === "function",
+    render: ({ detail: { issue }, source, t }) => (
+      <IssueReferencesBlock key={issue.id} source={source} issueId={issue.id} t={t} />
     ),
   },
   ...issueDetailSessionBlocks,

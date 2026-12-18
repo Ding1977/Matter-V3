@@ -565,7 +565,10 @@ describe("IssueDetailView", () => {
     await flush()
 
     expect(container.textContent).toContain("工单看板按状态分栏")
-    expect(container.textContent).toContain("ISS-18")
+    const header = container.querySelector<HTMLElement>('[data-ui-template="header"]')
+    expect(header?.textContent).toContain("工单看板按状态分栏")
+    expect(header?.textContent).not.toContain("ISS-18")
+    expect(header?.querySelector("[data-status]")).toBeNull()
     expect(container.textContent).toContain("目标")
     expect(container.querySelector('[role="tablist"][aria-label="详情视图"]')).toBeTruthy()
     expect(Array.from(container.querySelectorAll("[data-detail-block]")).map((node) => node.getAttribute("data-detail-block"))).toEqual([

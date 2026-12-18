@@ -1,0 +1,215 @@
+/* Shared Matter right rail. Geometry and semantic roles follow DSH's
+   right-sidebar chrome; all colours, typography, radii and focus use theme
+   tokens. The only size declarations are layout/composition dimensions. */
+
+.frame {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.layout {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.layout[data-matter-rail-open="true"] {
+  grid-template-columns: minmax(0, 1fr) var(--matter-right-rail-width, 360px);
+}
+
+.main {
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-left: 0.5px solid var(--dsw-alias-border-l4);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+}
+
+.rail[hidden] { display: none; }
+
+/* The panel's only top edge: a 38px strip with 10px headroom and a 28px band. */
+.tabStrip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 10px 6px 0 10px;
+}
+
+.tabList {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.tabList::-webkit-scrollbar { display: none; }
+
+.tab {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-sizing: border-box;
+  min-width: 80px;
+  max-width: 170px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tabIcon { display: inline-flex; flex: none; align-items: center; }
+.tabTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tabActive {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-markdown-tag);
+}
+
+/* A lone, unclosable tab is the pane's quiet label, not a fake choice. */
+.tabQuiet {
+  min-width: 0;
+  max-width: none;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  cursor: default;
+}
+
+.collapseButton,
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.toggle[data-open="true"] { display: none; }
+
+.panelGlyph { display: block; flex: none; width: 15px; height: 15px; transform: scaleX(-1); }
+
+.tab:focus-visible,
+.collapseButton:focus-visible,
+.toggle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .tab:not(.tabQuiet):hover,
+  .collapseButton:hover,
+  .toggle:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+  .tab:not(.tabQuiet):hover { color: var(--dsw-alias-label-secondary); }
+  .tabActive:not(.tabQuiet):hover { color: var(--dsw-alias-label-primary); }
+  .collapseButton:hover,
+  .toggle:hover:not(:disabled) { color: var(--dsw-alias-label-secondary); }
+}
+
+.body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tabPanel { min-width: 0; }
+.tabPanel[hidden] { display: none; }
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 24px 16px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: center;
+}
+
+.emptyIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.emptyTitle { margin: 4px 0 0; color: var(--dsw-alias-label-primary); font: var(--dsw-font-base-strong-16); }
+.emptyBody { max-width: 260px; margin: 0; font: var(--dsw-font-xxs-12); }
+
+/* When push would leave main below the caller's baseline, cover it instead. */
+.frame[data-matter-rail-mode="overlay"] .layout[data-matter-rail-open="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.frame[data-matter-rail-mode="overlay"] .layout[data-matter-rail-open="true"] .rail {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    width: 100%;
+    border-left: 0;
+}
+/* Preserve the header corner's width while the overlay is showing. */
+.frame[data-matter-rail-mode="overlay"] .toggle[data-open="true"] {
+  display: inline-flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toggle, .collapseButton { transition: background-color 120ms ease-out, color 120ms ease-out; }
+}
+
+@media (pointer: coarse) {
+  .collapseButton, .toggle { min-width: 36px; min-height: 36px; }
+  .tab { min-height: 36px; }
+}

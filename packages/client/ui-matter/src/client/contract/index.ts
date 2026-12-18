@@ -31,8 +31,19 @@ import type {
   DocumentEditorDto,
   DocumentTreeNodeDto,
 } from "@matter/document-controller/types"
+import type {
+  DocumentReferencesDto,
+  DocumentReferencesAvailableDto,
+  IssueReferencesDto,
+  IssueReferencesAvailableDto,
+} from "@matter/references-controller/types"
 
 export type {
+  DocumentReferencesAvailableDto,
+  DocumentReferencesDto,
+  IssueReferencesAvailableDto,
+  IssueReferencesDto,
+
   CreateDocumentRequest,
   CreateIssueRequest,
   CreateProjectRequest,
@@ -149,6 +160,10 @@ export interface MatterIssueSource {
   getSessionTimeline?(sessionId: string): Promise<SessionTimelineDto | undefined>
   /** Open a session-scoped DSH resource tab (changes-review on the real host). */
   openSessionResource?(address: string): void
+  /** Read-only projected body and citations of one document as the current reader. */
+  getDocumentReferences?(documentId: string): Promise<DocumentReferencesDto>
+  /** Read-only projected body and citations of one work item as the current reader. */
+  getIssueReferences?(issueId: string): Promise<IssueReferencesDto>
 }
 
 /** Which implementation backs a source; the sample one is shown with a hint. */

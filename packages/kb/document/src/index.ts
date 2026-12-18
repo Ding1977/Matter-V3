@@ -12,6 +12,7 @@
 
 import { exportMarkdown, type Block } from "@matter/blocks"
 import { parseMarkdown } from "@matter/blocks/parse-md"
+import { clearDocumentEdges, refreshDocumentEdges } from "@matter/references"
 import {
   StorageError,
   type ActorContext,
@@ -205,6 +206,7 @@ export function createDocument(
     })
     tx.search.upsert({ entityKind: "document", entityId: id, title, body: stored.md ?? "" })
     tx.idempotency.put(CREATE_SCOPE, input.requestId, JSON.stringify(stored), now)
+    refreshDocumentEdges(tx, stored)
     return stored
   })
 }
@@ -317,6 +319,7 @@ export function updateDocumentContent(
       payload: { contentRev: updated.contentRev },
     })
     tx.search.upsert({ entityKind: "document", entityId: updated.id, title: updated.title, body: updated.md ?? "" })
+    refreshDocumentEdges(tx, updated)
     return updated
   })
 }
@@ -410,6 +413,7 @@ export function deleteDocument(
     for (const id of affected) {
       tx.documents.softDelete(id, now)
       tx.search.remove("document", id)
+      clearDocumentEdges(tx, actor.workspaceId, id)
     }
     tx.activity.append({
       entityKind: "document",
@@ -464,6 +468,7 @@ export function rebuildDocumentMd(
       uid: `${current.id}:rebuilt:${String(updated.contentRev)}`,
       payload: { contentRev: updated.contentRev },
     })
+    refreshDocumentEdges(tx, updated)
     return { changed: true, document: updated }
   })
 }

@@ -26,4 +26,13 @@ describe('verify-package-dependencies', () => {
   it('rejects an undeclared external import', () => {
     expect(checkDependencies(core, [core], ['zod'])[0]).toContain('without declaring')
   })
+
+  it('accepts a declared external subpath import', () => {
+    const withDev: PackageInfo = { ...core, manifest: { ...core.manifest, devDependencies: { zod: '4.0.0' } } }
+    expect(checkDependencies(withDev, [core, withDev], ['zod/mini'])).toEqual([])
+  })
+
+  it('rejects an undeclared scoped subpath import', () => {
+    expect(checkDependencies(core, [core], ['@demo/tools/client'])[0]).toContain('without declaring')
+  })
 })

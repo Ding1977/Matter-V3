@@ -31,11 +31,14 @@
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+  flex: 1 1 auto;
   flex-wrap: wrap;
 }
 .leading { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .title {
   margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: var(--dsw-font-markdown-h3-font-size);
   font-weight: 600;
   color: var(--dsw-alias-label-primary);

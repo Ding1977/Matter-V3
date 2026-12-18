@@ -1,19 +1,25 @@
 /**
- * Linked documents block content: stable document ids with their role chip.
- * When the source exposes document links, the block also lets the reader link
- * another workspace document and remove non-deliverable links; both refresh
- * the owning issue detail so revisions stay in sync.
+ * Linked documents block content: each linked document shows its title when
+ * the host projects it, the stable document id and its role chip. When the
+ * source exposes document links, the block also lets the reader link another
+ * workspace document and remove non-deliverable links; both refresh the owning
+ * issue detail so revisions stay in sync. When the source exposes the
+ * read-only references projection, a row can also expand the target document's
+ * projected body in place: the body is read on demand from the source, never
+ * copied into the issue, and re-read on refresh or on every expand.
  *
  * @module @matter/ui-matter/client/views/IssueLinks
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { DOCUMENT_LINK_ROLES } from "@matter/vocab"
+import type { DocumentReferencesDto } from "@matter/references-controller/types"
 import type { DocumentDto, IssueDetailDto, MatterIssueSource } from "../contract/index.ts"
 import { roleLabelKey } from "../domain/index.ts"
 import type { Translate } from "../locale.ts"
-import { CloseIcon, PlusIcon } from "./icons.tsx"
+import { ChevronIcon, CloseIcon, PlusIcon, RefreshIcon } from "./icons.tsx"
 import { Popover } from "./Popover.tsx"
+import { ProjectedBody } from "./ProjectedBody.tsx"
 import css from "./detail.module.css"
 
 /** Props of the linked-documents block. */
@@ -48,8 +54,187 @@ function hasLink(links: IssueDetailDto["links"], documentId: string, role: strin
   return links.some((link) => link.documentId === documentId && link.role === role)
 }
 
+/** Load state of one expanded linked document body. */
+type BodyState =
+  | { readonly status: "loading" }
+  | { readonly status: "ready"; readonly dto: DocumentReferencesDto }
+  | { readonly status: "error"; readonly message: string }
+
+/** Props of one linked-document row. */
+interface LinkedDocumentRowProps {
+  readonly link: IssueDetailDto["links"][number]
+  readonly t: Translate
+  readonly source?: MatterIssueSource
+  readonly canRemove: boolean
+  readonly busy: boolean
+  readonly onRemove: () => void
+}
+
 /**
- * Render linked documents and optional link/unlink controls.
+ * Render one linked document: title, id, role chip, optional remove control
+ * and, when the source offers the references projection, an expandable
+ * read-only body that always comes from a fresh source read.
+ *
+ * @param props - link row, dictionary, source and removal wiring.
+ * @returns the list item.
+ */
+function LinkedDocumentRow({ link, t, source, canRemove, busy, onRemove }: LinkedDocumentRowProps): ReactNode {
+  const readReferences = source?.getDocumentReferences
+  const expandable = readReferences !== undefined && source !== undefined
+  const [title, setTitle] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [body, setBody] = useState<BodyState | null>(null)
+  const alive = useRef(true)
+  const request = useRef(0)
+  const bodyId = useId()
+  const { documentId, role } = link
+
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+
+  // Titles come from the same reader-filtered projection; a failed title read
+  // stays quiet here because expanding surfaces the error with a retry.
+  useEffect(() => {
+    if (readReferences === undefined || source === undefined) return
+    let current = true
+    readReferences.call(source, documentId).then((dto) => {
+      if (current && dto.status === "ok") setTitle(dto.title)
+    }).catch(() => undefined)
+    return () => { current = false }
+  }, [readReferences, source, documentId])
+
+  const load = useCallback(async (): Promise<void> => {
+    if (readReferences === undefined || source === undefined) return
+    const seq = ++request.current
+    setBody({ status: "loading" })
+    try {
+      const dto = await readReferences.call(source, documentId)
+      if (!alive.current || seq !== request.current) return
+      if (dto.status === "ok") setTitle(dto.title)
+      setBody({ status: "ready", dto })
+    } catch (caught: unknown) {
+      if (!alive.current || seq !== request.current) return
+      setBody({ status: "error", message: caught instanceof Error ? caught.message : String(caught) })
+    }
+  }, [readReferences, source, documentId])
+
+  const toggle = (): void => {
+    if (expanded) {
+      // Invalidate any in-flight read so a late answer cannot reopen content.
+      request.current += 1
+      setExpanded(false)
+      setBody(null)
+      return
+    }
+    setExpanded(true)
+    void load()
+  }
+
+  const renderBody = (): ReactNode => {
+    if (body === null || body.status === "loading") {
+      return <p className={css.linkStatus} role="status" data-link-body-status="loading">{t("refsLoading")}</p>
+    }
+    if (body.status === "error") {
+      return (
+        <div className={css.linkError} role="alert" data-link-body-status="error">
+          <span>{t("refsLoadFailed")}：{body.message}</span>
+          <button type="button" className={css.linkRetry} onClick={() => { void load() }}>{t("refsRetry")}</button>
+        </div>
+      )
+    }
+    const dto = body.dto
+    if (dto.status === "unavailable") {
+      return <p className={css.linkStatus} role="status" data-link-body-status="unavailable">{t("projectionUnavailable")}</p>
+    }
+    if (dto.contentStatus === "source-unavailable") {
+      return (
+        <div className={css.linkError} role="alert" data-link-body-status="source-unavailable">
+          <span>{t("projectionSourceUnavailable")}</span>
+          <button type="button" className={css.linkRetry} onClick={() => { void load() }}>{t("refsRetry")}</button>
+        </div>
+      )
+    }
+    if (dto.nodes.length === 0) {
+      return <p className={css.linkStatus} data-link-body-status="empty">{t("docEmptyBody")}</p>
+    }
+    return (
+      <div data-link-body-status="ready">
+        <ProjectedBody nodes={dto.nodes} contentStatus={dto.contentStatus} t={t} />
+      </div>
+    )
+  }
+
+  // Refresh belongs to a readable body; an unavailable one is retried by reopening the row.
+  const ready = expanded && body !== null && body.status === "ready" && body.dto.status === "ok"
+
+  return (
+    <li className={css.linkRow} data-link-document={documentId} data-link-role={role}>
+      <div className={css.linkHead}>
+        {title !== null ? <span className={css.linkTitle}>{title}</span> : null}
+        <span className={css.linkId}>{documentId}</span>
+        <span className={css.roleChip}>{t(roleLabelKey(role))}</span>
+        {expandable
+          ? (
+            <button
+              type="button"
+              className={css.linkToggle}
+              aria-expanded={expanded}
+              aria-controls={bodyId}
+              data-link-toggle
+              onClick={toggle}
+            >
+              <ChevronIcon expanded={expanded} />
+              <span>{expanded ? t("refsCollapse") : t("refsExpand")}</span>
+            </button>
+          )
+          : null}
+        {canRemove
+          ? (
+            <button
+              type="button"
+              className={css.linkRemove}
+              aria-label={t("linkDocumentRemoveRole", { role: t(roleLabelKey(role)), id: documentId })}
+              title={t("linkDocumentRemove", { id: documentId })}
+              disabled={busy}
+              onClick={onRemove}
+            >
+              <CloseIcon />
+            </button>
+          )
+          : null}
+      </div>
+      {expanded
+        ? (
+          <div id={bodyId} className={css.linkBody} data-link-body>
+            {ready
+              ? (
+                <div className={css.linkBodyBar}>
+                  <button
+                    type="button"
+                    className={css.linkRefresh}
+                    data-link-refresh
+                    disabled={busy}
+                    onClick={() => { void load() }}
+                  >
+                    <RefreshIcon />
+                    <span>{t("refresh")}</span>
+                  </button>
+                </div>
+              )
+              : null}
+            {renderBody()}
+          </div>
+        )
+        : null}
+    </li>
+  )
+}
+
+/**
+ * Render linked documents with optional in-place read-only bodies and optional
+ * link/unlink controls.
  * @param props - links, dictionary, source, issue id and detail callback.
  * @returns the links block.
  */
@@ -216,24 +401,15 @@ export function IssueLinks({ links, t, source, issueId, onDetailUpdated }: Issue
             {links.map((link) => {
               const removable = canUnlink && link.role !== "deliverable"
               return (
-                <li key={`${link.documentId}:${link.role}`} className={css.linkRow} data-link-document={link.documentId} data-link-role={link.role}>
-                  <span className={css.linkId}>{link.documentId}</span>
-                  <span className={css.roleChip}>{t(roleLabelKey(link.role))}</span>
-                  {removable
-                    ? (
-                      <button
-                        type="button"
-                        className={css.linkRemove}
-                        aria-label={t("linkDocumentRemoveRole", { role: t(roleLabelKey(link.role)), id: link.documentId })}
-                        title={t("linkDocumentRemove", { id: link.documentId })}
-                        disabled={busy !== null}
-                        onClick={() => { void removeLink(link.documentId, link.role) }}
-                      >
-                        <CloseIcon />
-                      </button>
-                    )
-                    : null}
-                </li>
+                <LinkedDocumentRow
+                  key={`${link.documentId}:${link.role}`}
+                  link={link}
+                  t={t}
+                  source={source}
+                  canRemove={removable}
+                  busy={busy !== null}
+                  onRemove={() => { void removeLink(link.documentId, link.role) }}
+                />
               )
             })}
           </ul>

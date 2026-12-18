@@ -206,6 +206,10 @@ export async function runProfileCheck(): Promise<Report> {
     "      name: '@matter/document-controller/host'",
     "      config:",
     "        workspaceId: WS-1",
+    "    - id: matter-references-controller",
+    "      name: '@matter/references-controller/host'",
+    "      config:",
+    "        workspaceId: WS-1",
     "",
   ].join("\n"))
 
@@ -216,6 +220,7 @@ export async function runProfileCheck(): Promise<Report> {
     "api/project-controller",
     "api/issue-controller",
     "api/document-controller",
+    "api/references-controller",
   ]) {
     run(ELECTRON, [DSH_BIN, "plugin", "--profile", "web", "add", `link:${join(repo, "packages", pkg)}`], env)
   }

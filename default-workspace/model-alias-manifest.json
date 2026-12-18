@@ -1,0 +1,1105 @@
+{
+  "source": "~/.dsh/llm-catalog.json",
+  "rule": "default-workspace/model-display-spec.md",
+  "generatedAt": "2026-12-13T03:47:44.451Z",
+  "stats": {
+    "total": 136,
+    "changed": 59,
+    "unchanged": 77,
+    "badges": {
+      "Free": 9,
+      "Contributor": 5,
+      "Preview": 3
+    }
+  },
+  "entries": [
+    {
+      "provider": "commandcode",
+      "model": "amazon/ergo-1.0",
+      "upstreamName": "Ergo 1.0",
+      "alias": "Ergo 1.0",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4-flash",
+      "upstreamName": "DeepSeek V4 Flash (latest)",
+      "alias": "DeepSeek V4 Flash",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4-flash-fast",
+      "upstreamName": "DeepSeek V4 Flash Fast",
+      "alias": "DeepSeek V4 Flash Fast",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4-flash-vision-exp",
+      "upstreamName": "DeepSeek V4 Flash Vision (exp)",
+      "alias": "DeepSeek V4 Flash Vision",
+      "badge": "Preview",
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4-pro",
+      "upstreamName": "DeepSeek V4 Pro (latest)",
+      "alias": "DeepSeek V4 Pro",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "upstreamName": "DeepSeek V4.1 Flash (latest)",
+      "alias": "DeepSeek V4.1 Flash",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash-fast",
+      "upstreamName": "DeepSeek V4.1 Flash Fast (latest)",
+      "alias": "DeepSeek V4.1 Flash Fast",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash-ultrafast",
+      "upstreamName": "DeepSeek V4.1 Flash Ultrafast",
+      "alias": "DeepSeek V4.1 Flash Ultrafast",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "google/gemini-3.1-flash-lite",
+      "upstreamName": "Gemini 3.1 Flash Lite",
+      "alias": "Gemini 3.1 Flash Lite",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "google/gemini-3.5-flash",
+      "upstreamName": "Gemini 3.5 Flash",
+      "alias": "Gemini 3.5 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "google/gemini-3.5-flash-lite",
+      "upstreamName": "Gemini 3.5 Flash Lite",
+      "alias": "Gemini 3.5 Flash Lite",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "google/gemini-3.6-flash",
+      "upstreamName": "Gemini 3.6 Flash",
+      "alias": "Gemini 3.6 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "google/gemini-3.7-flash",
+      "upstreamName": "Gemini 3.7 Flash",
+      "alias": "Gemini 3.7 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "google/gemini-3.8-flash",
+      "upstreamName": "Gemini 3.8 Flash",
+      "alias": "Gemini 3.8 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "google/gemini-4-argon",
+      "upstreamName": "Gemini 4 Argon",
+      "alias": "Gemini 4 Argon",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "google/gemini-4-carbon",
+      "upstreamName": "Gemini 4 Carbon",
+      "alias": "Gemini 4 Carbon",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "google/gemini-4-neon",
+      "upstreamName": "Gemini 4 Neon",
+      "alias": "Gemini 4 Neon",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-5.3-codex",
+      "upstreamName": "GPT-5.3 Codex",
+      "alias": "GPT 5.3 Codex",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-5.4",
+      "upstreamName": "GPT-5.4",
+      "alias": "GPT 5.4",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-5.4-mini",
+      "upstreamName": "GPT-5.4 Mini",
+      "alias": "GPT 5.4 Mini",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-5.5",
+      "upstreamName": "GPT-5.5",
+      "alias": "GPT 5.5",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-5.6-luna",
+      "upstreamName": "GPT-5.6 Luna",
+      "alias": "GPT 5.6 Luna",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-5.6-sol",
+      "upstreamName": "GPT-5.6 Sol",
+      "alias": "GPT 5.6 Sol",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-5.6-terra",
+      "upstreamName": "GPT-5.6 Terra",
+      "alias": "GPT 5.6 Terra",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-6-astra",
+      "upstreamName": "GPT-6 Astra",
+      "alias": "GPT 6 Astra",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-6-luna",
+      "upstreamName": "GPT-6 Luna",
+      "alias": "GPT 6 Luna",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-6-sol",
+      "upstreamName": "GPT-6 Sol",
+      "alias": "GPT 6 Sol",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-6.1-sol",
+      "upstreamName": "GPT-6.1 Sol",
+      "alias": "GPT 6.1 Sol",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-6.1-terra",
+      "upstreamName": "GPT-6.1 Terra",
+      "alias": "GPT 6.1 Terra",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-6.2-astra",
+      "upstreamName": "GPT-6.2 Astra",
+      "alias": "GPT 6.2 Astra",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-6.2-sol",
+      "upstreamName": "GPT-6.2 Sol",
+      "alias": "GPT 6.2 Sol",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "gpt-6.3-astra",
+      "upstreamName": "GPT-6.3 Astra",
+      "alias": "GPT 6.3 Astra",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "inclusionai/ling-3.1-flash",
+      "upstreamName": "Ling 3.1 Flash",
+      "alias": "Ling 3.1 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "inclusionai/ling-3.1-flash-1019",
+      "upstreamName": "Ling 3.1 Flash 1019",
+      "alias": "Ling 3.1 Flash (1019)",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "meituan/LongCat-2.0",
+      "upstreamName": "LongCat 2.0",
+      "alias": "LongCat 2.0",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "meta/muse-ember",
+      "upstreamName": "Muse Ember",
+      "alias": "Muse Ember",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "meta/muse-ember-1.1",
+      "upstreamName": "Muse Ember 1.1",
+      "alias": "Muse Ember 1.1",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "meta/muse-ember-1.1:free",
+      "upstreamName": "Muse Ember 1.1",
+      "alias": "Muse Ember 1.1",
+      "badge": "Free",
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "meta/muse-spark-1.1",
+      "upstreamName": "Muse Spark 1.1",
+      "alias": "Muse Spark 1.1",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "meta/muse-spark-1.2",
+      "upstreamName": "Muse Spark 1.2",
+      "alias": "Muse Spark 1.2",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "meta/muse-spark-1.2-contributor",
+      "upstreamName": "Muse Spark 1.2 Contributor",
+      "alias": "Muse Spark 1.2",
+      "badge": "Contributor",
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "meta/muse-spark-1.3",
+      "upstreamName": "Muse Spark 1.3",
+      "alias": "Muse Spark 1.3",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "meta/muse-spark-1.3-contributor",
+      "upstreamName": "Muse Spark 1.3 Contributor",
+      "alias": "Muse Spark 1.3",
+      "badge": "Contributor",
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "meta/muse-spark-open",
+      "upstreamName": "Muse Spark Open",
+      "alias": "Muse Spark Open",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "meta/muse-wonder-1.0",
+      "upstreamName": "Muse Wonder",
+      "alias": "Muse Wonder",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "minimax/minimax-m3.1-flash",
+      "upstreamName": "MiniMax M3.1 Flash",
+      "alias": "MiniMax M3.1 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "minimax/minimax-m4",
+      "upstreamName": "MiniMax M4",
+      "alias": "MiniMax M4",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "upstreamName": "MiniMax M2.5",
+      "alias": "MiniMax M2.5",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "MiniMaxAI/MiniMax-M2.7",
+      "upstreamName": "MiniMax M2.7",
+      "alias": "MiniMax M2.7",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "MiniMaxAI/MiniMax-M3",
+      "upstreamName": "MiniMax M3",
+      "alias": "MiniMax M3",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "mistral/mistral-large-4",
+      "upstreamName": "Mistral Large 4",
+      "alias": "Mistral Large 4",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K2.5",
+      "upstreamName": "Kimi K2.5",
+      "alias": "Kimi K2.5",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K2.6",
+      "upstreamName": "Kimi K2.6",
+      "alias": "Kimi K2.6",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K2.7-Code",
+      "upstreamName": "Kimi K2.7 Code",
+      "alias": "Kimi K2.7 Code",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K2.7-Code-Highspeed",
+      "upstreamName": "Kimi K2.7 Code HighSpeed",
+      "alias": "Kimi K2.7 Code HighSpeed",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K3",
+      "upstreamName": "Kimi K3",
+      "alias": "Kimi K3",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K3.1-Pro",
+      "upstreamName": "Kimi K3.1 Pro",
+      "alias": "Kimi K3.1 Pro",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "upstreamName": "Nemotron 3 Ultra",
+      "alias": "Nemotron 3 Ultra",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "upstreamName": "Nemotron 3.5 Super VL",
+      "alias": "Nemotron 3.5 Super VL",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "ornith/ornith-1.5-122b",
+      "upstreamName": "Ornith 1.5 122B",
+      "alias": "Ornith 1.5 122B",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.6-Max-Preview",
+      "upstreamName": "Qwen 3.6 Max Preview",
+      "alias": "Qwen 3.6 Max",
+      "badge": "Preview",
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.6-Plus",
+      "upstreamName": "Qwen 3.6 Plus",
+      "alias": "Qwen 3.6 Plus",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.7-Flash",
+      "upstreamName": "Qwen 3.7 Flash",
+      "alias": "Qwen 3.7 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.7-Max",
+      "upstreamName": "Qwen 3.7 Max",
+      "alias": "Qwen 3.7 Max",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.7-Plus",
+      "upstreamName": "Qwen 3.7 Plus",
+      "alias": "Qwen 3.7 Plus",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-27B",
+      "upstreamName": "Qwen 3.8 27B",
+      "alias": "Qwen 3.8 27B",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-Flash",
+      "upstreamName": "Qwen 3.8 Flash",
+      "alias": "Qwen 3.8 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-Max",
+      "upstreamName": "Qwen 3.8 Max",
+      "alias": "Qwen 3.8 Max",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-Max-0902",
+      "upstreamName": "Qwen 3.8 Max 0902",
+      "alias": "Qwen 3.8 Max (0902)",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-Max-Prime",
+      "upstreamName": "Qwen 3.8 Max Prime",
+      "alias": "Qwen 3.8 Max Prime",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-Omni-Flash",
+      "upstreamName": "Qwen 3.8 Omni Flash",
+      "alias": "Qwen 3.8 Omni Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "Qwen/Qwen4-Max",
+      "upstreamName": "Qwen 4 Max",
+      "alias": "Qwen 4 Max",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "recursive/flint-v1.1:free",
+      "upstreamName": "Flint 1.1",
+      "alias": "Flint 1.1",
+      "badge": "Free",
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "reflection/beam-contributor:free",
+      "upstreamName": "Beam 1.0 Contributor",
+      "alias": "Beam 1.0",
+      "badge": "Free",
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "sakana/fugu-ultra",
+      "upstreamName": "Fugu Ultra",
+      "alias": "Fugu Ultra",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "stealth/crux-alpha:free",
+      "upstreamName": "Crux Alpha",
+      "alias": "Crux Alpha",
+      "badge": "Free",
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "stealth/glyph-cluster:free",
+      "upstreamName": "Glyph Cluster",
+      "alias": "Glyph Cluster",
+      "badge": "Free",
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "stepfun/Step-3.5-Flash",
+      "upstreamName": "Step 3.5 Flash",
+      "alias": "Step 3.5 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "stepfun/Step-3.7-Flash",
+      "upstreamName": "Step 3.7 Flash",
+      "alias": "Step 3.7 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "stepfun/Step-5",
+      "upstreamName": "Step 5",
+      "alias": "Step 5",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "subquadratic/subq-savant-1.4",
+      "upstreamName": "SubQ Savant 1.4",
+      "alias": "SubQ Savant 1.4",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "subquadratic/subq-savant-1.4:free",
+      "upstreamName": "SubQ Savant 1.4",
+      "alias": "SubQ Savant 1.4",
+      "badge": "Free",
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "tencent/hy3-paid",
+      "upstreamName": "Tencent Hy3",
+      "alias": "Hy3",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "tencent/hy4",
+      "upstreamName": "Tencent Hy4",
+      "alias": "Hy4",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "tencent/hy4-flash",
+      "upstreamName": "Tencent Hy4 Flash",
+      "alias": "Hy4 Flash",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "tencent/hy4-preview",
+      "upstreamName": "Tencent Hy4 Preview",
+      "alias": "Hy4",
+      "badge": "Preview",
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "thinkingmachines/inkling",
+      "upstreamName": "Inkling",
+      "alias": "Inkling",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "thinkingmachines/inkling-2-mini",
+      "upstreamName": "Inkling 2 Mini",
+      "alias": "Inkling 2 Mini",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "thinkingmachines/inkling-2-small",
+      "upstreamName": "Inkling 2 Small",
+      "alias": "Inkling 2 Small",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "thinkingmachines/inkling-small",
+      "upstreamName": "Inkling Small",
+      "alias": "Inkling Small",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "xai/grok-4.5",
+      "upstreamName": "Grok 4.5",
+      "alias": "Grok 4.5",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "xai/grok-4.6",
+      "upstreamName": "Grok 4.6",
+      "alias": "Grok 4.6",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "xai/grok-4.7",
+      "upstreamName": "Grok 4.7",
+      "alias": "Grok 4.7",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "xiaomi/mimo-v2.6-flash",
+      "upstreamName": "MiMo V2.6 Flash",
+      "alias": "MiMo V2.6 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "xiaomi/mimo-v2.6-pro",
+      "upstreamName": "MiMo V2.6 Pro",
+      "alias": "MiMo V2.6 Pro",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "xiaomi/mimo-v2.6-pro-ultraspeed",
+      "upstreamName": "MiMo V2.6 Pro UltraSpeed",
+      "alias": "MiMo V2.6 Pro UltraSpeed",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "commandcode",
+      "model": "z-ai/glm-5.3-flash",
+      "upstreamName": "GLM-5.3 Flash",
+      "alias": "GLM 5.3 Flash",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "z-ai/glm-5.3-flashx",
+      "upstreamName": "GLM-5.3 FlashX",
+      "alias": "GLM 5.3 FlashX",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5",
+      "upstreamName": "GLM-5",
+      "alias": "GLM 5",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5.1",
+      "upstreamName": "GLM-5.1",
+      "alias": "GLM 5.1",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5.2",
+      "upstreamName": "GLM-5.2",
+      "alias": "GLM 5.2",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5.2-Fast",
+      "upstreamName": "GLM-5.2 Fast",
+      "alias": "GLM 5.2 Fast",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5.3",
+      "upstreamName": "GLM-5.3",
+      "alias": "GLM 5.3",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5.4",
+      "upstreamName": "GLM-5.4",
+      "alias": "GLM 5.4",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "beam-contributor",
+      "upstreamName": "Beam Contributor",
+      "alias": "Beam",
+      "badge": "Contributor",
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "claude-haiku-5-5",
+      "upstreamName": "Claude Haiku 5.5",
+      "alias": "Claude Haiku 5.5",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "deepseek-v4-pro",
+      "upstreamName": "DeepSeek V4 Pro",
+      "alias": "DeepSeek V4 Pro",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "upstreamName": "DeepSeek V4.1 Flash 1017",
+      "alias": "DeepSeek V4.1 Flash",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash-fast",
+      "upstreamName": "DeepSeek V4.1 Flash Fast",
+      "alias": "DeepSeek V4.1 Flash Fast",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "gemini-4-argon",
+      "upstreamName": "Gemini 4 Argon",
+      "alias": "Gemini 4 Argon",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "glm-5.3",
+      "upstreamName": "GLM-5.3",
+      "alias": "GLM 5.3",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "glm-5.3-flash",
+      "upstreamName": "GLM-5.3-Flash",
+      "alias": "GLM 5.3 Flash",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "glm-5.4",
+      "upstreamName": "GLM-5.4",
+      "alias": "GLM 5.4",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "gpt-5.6-luna",
+      "upstreamName": "GPT-5.6 Luna",
+      "alias": "GPT 5.6 Luna",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "gpt-6-luna",
+      "upstreamName": "GPT-6 Luna",
+      "alias": "GPT 6 Luna",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "grok-4.7",
+      "upstreamName": "Grok 4.7",
+      "alias": "Grok 4.7",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "hy4",
+      "upstreamName": "Hy4",
+      "alias": "Hy4",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "hy4-flash",
+      "upstreamName": "Hy4 flash",
+      "alias": "Hy4 Flash",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "iceman-contributor-free",
+      "upstreamName": "Iceman Contributor Free",
+      "alias": "Iceman",
+      "badge": "Free",
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "kimi-k3",
+      "upstreamName": "Kimi K3",
+      "alias": "Kimi K3",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "kimi-k3.1-pro",
+      "upstreamName": "Kimi K3.1 Pro",
+      "alias": "Kimi K3.1 Pro",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "longcat-2.5",
+      "upstreamName": "LongCat-2.5",
+      "alias": "LongCat 2.5",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "mimo-v2.6-flash",
+      "upstreamName": "MiMo-V2.6-Flash",
+      "alias": "MiMo V2.6 Flash",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "mimo-v2.6-pro",
+      "upstreamName": "MiMo-V2.6-Pro",
+      "alias": "MiMo V2.6 Pro",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "minimax-m3",
+      "upstreamName": "MiniMax-M3",
+      "alias": "MiniMax M3",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "minimax-m3.1-flash",
+      "upstreamName": "MiniMax M3.1 Flash",
+      "alias": "MiniMax M3.1 Flash",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "minimax-m4",
+      "upstreamName": "MiniMax M4",
+      "alias": "MiniMax M4",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "muse-ember-1.1-free",
+      "upstreamName": "Muse Ember 1.1 Free",
+      "alias": "Muse Ember 1.1",
+      "badge": "Free",
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "muse-spark-1.2-contributor",
+      "upstreamName": "Muse Spark 1.2 Contributor",
+      "alias": "Muse Spark 1.2",
+      "badge": "Contributor",
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "muse-spark-1.3-contributor",
+      "upstreamName": "Muse Spark 1.3 Contributor",
+      "alias": "Muse Spark 1.3",
+      "badge": "Contributor",
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "qwen3.7-plus",
+      "upstreamName": "Qwen3.7 Plus",
+      "alias": "Qwen 3.7 Plus",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "qwen3.8-flash",
+      "upstreamName": "Qwen3.8 Flash",
+      "alias": "Qwen 3.8 Flash",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "qwen3.8-max",
+      "upstreamName": "Qwen3.8 Max",
+      "alias": "Qwen 3.8 Max",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "qwen4-max",
+      "upstreamName": "Qwen4 Max",
+      "alias": "Qwen 4 Max",
+      "badge": null,
+      "changed": true
+    },
+    {
+      "provider": "opencode-go",
+      "model": "step-5",
+      "upstreamName": "Step 5",
+      "alias": "Step 5",
+      "badge": null,
+      "changed": false
+    },
+    {
+      "provider": "opencode-go",
+      "model": "subq-savant-1.4-free",
+      "upstreamName": "SubQ Savant 1.4 Free",
+      "alias": "SubQ Savant 1.4",
+      "badge": "Free",
+      "changed": true
+    }
+  ]
+}

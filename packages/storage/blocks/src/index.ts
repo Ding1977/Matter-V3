@@ -22,6 +22,26 @@ export {
 } from "./ops.ts"
 export { exportMarkdown, hasChildren, inlineToMarkdown, type ExportMarkdownOptions } from "./export-md.ts"
 export {
+  extractBlockReferences,
+  inlinePlainText,
+  parseMatterReference,
+  type ExtractedReference,
+  type ReferenceOrigin,
+  type ReferenceTarget,
+} from "./references.ts"
+export {
+  extractMarkdownReferences,
+  headingSlugs,
+  linksInMarkdownLine,
+  parseLinkTarget,
+  readMarkdown,
+  resolveRepoPath,
+  type InlineMarkdownLink,
+  type MarkdownHeading,
+  type MarkdownReference,
+  type MarkdownTarget,
+} from "./markdown-references.ts"
+export {
   BASIC_BLOCK_TYPES,
   BLOCK_TYPES,
   BUSINESS_BLOCK_TYPES,

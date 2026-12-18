@@ -6,7 +6,7 @@
 
 ## 前置条件
 
-- 桌面端 `DeepSeek Harness.app` 自带 `dsh 0.3.0-rc.1`；记 `DSH_APP` 为应用内可执行文件，`DSH_BIN` 为 `Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js`。
+- 桌面端 `DeepSeek Harness.app` 自带 `dsh 0.3.0-rc.3`；记 `DSH_APP` 为应用内可执行文件，`DSH_BIN` 为 `Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js`。
 - 四个包已构建：`@matter/storage-sqlite` 与三个控制器。
 - 知道当前仓库绝对路径，用于 `link:` 安装。
 
@@ -31,7 +31,7 @@
    }
    ```
 
-3. 写 `profiles/web/cordis.patch.yml`，用 insert 追加四个条目；`name` 指向包的 `/host` 子路径，存储条目给出数据库绝对路径与 `workspaceId`：
+3. 写 `profiles/web/cordis.patch.yml`，用 insert 追加四个 Host 条目；`name` 指向包或 `/host` 子路径，存储条目给出数据库绝对路径与 `workspaceId`：
 
    ```yaml
    - insert:
@@ -46,13 +46,11 @@
          name: '@matter/issue-controller/host'
        - id: matter-document-controller
          name: '@matter/document-controller/host'
-       - id: matter-ui-matter
-         name: '@matter/ui-matter'
    ```
 
-   `@matter/ui-matter` 是客户端插件：`dsh.client` 声明让 dsh 把 `lib/client.js` 加进浏览器模块表，`apply` 在客户端注册右栏 tab。
+   `@matter/ui-matter` 是标准 bundle：包内 `cordis.patch.yml` 自带 `matter-ui-matter` 行，`dsh.client` 让浏览器加载 `lib/client.js` 并注册三个中央面板与右栏启动器；不要把 `matter-ui-matter` 再写进手写 patch。
 
-4. 把四个包装进 profile；`dsh` 会提示「declares no dsh.bundle」，这是预期，层由第 3 步的 patch 插入：
+4. 把四个 Host 包与 Matter 客户端 bundle 装进 profile；`dsh plugin add` 会读取 ui-matter 的 `dsh.bundle.patch`，并把 bundle 加入 profile 选择：
 
    ```sh
    dsh plugin --profile web add link:<repo>/packages/storage/storage-sqlite
@@ -91,9 +89,9 @@
 
 - `gateway/arguments-invalid` 且消息含 `unexpected "x"` → `args` 字段名与方法参数名不一致；改成 `request` 或去掉多余包裹。
 - 进程日志出现 `protects required token` 或 `/api` 始终 `401` → Cookie 没带或已过期，重新用启动 token 换一次。
-- 插件未激活 → 检查 `cordis.patch.yml` 的 `name` 是否带 `/host`，以及四个包是否真的 `link:` 进 profile。
-- 插件列表报 `cannot get property "x" without inject` → `apply` 用到的客户端服务必须写进 `inject`（例如 `locale`）。
-- 右栏 tab 看不到 → 面板只在打开的会话右侧出现；空态首页没有右栏入口。
+- 插件未激活 → 检查 `cordis.patch.yml` 的 `name` 是否带 `/host`，profile 的 `dsh.profile.bundles` 是否包含 `@matter/ui-matter`，以及五个包是否真的 `link:` 进 profile。
+- 插件列表报 `cannot get property "x" without inject` → `apply` 用到的客户端服务必须写进 `inject`（例如 `locale`、`layout`）。
+- 系统导航栏没有工单/项目/文档入口 → 检查 bundle 是否启用、客户端是否加载 `lib/client.js`；不要把手写 `matter-ui-matter` insert 与 bundle 同时保留。右栏引导页的 Matter 卡片只作启动器，点击后切到中央工单面板。
 
 ## 延伸
 

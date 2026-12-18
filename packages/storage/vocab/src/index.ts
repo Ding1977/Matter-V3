@@ -106,6 +106,26 @@ export const DOCUMENT_LINK_ROLES = [
 /** One document link role. */
 export type DocumentLinkRole = (typeof DOCUMENT_LINK_ROLES)[number]
 
+/**
+ * Outcome of resolving one content reference for a reader. The same set is used
+ * by the host projection, the API failure states and the client rendering:
+ * `ok` — the target is visible and the anchor resolves;
+ * `target-deleted` — the target row was soft-deleted;
+ * `anchor-invalid` — the target exists but the referenced block or heading did not survive;
+ * `unavailable` — the target is absent or the reader may not see it (never distinguished);
+ * `source-unavailable` — the target is visible but its content cannot be read right now.
+ */
+export const REFERENCE_STATES = [
+  "ok",
+  "target-deleted",
+  "anchor-invalid",
+  "unavailable",
+  "source-unavailable",
+] as const
+
+/** One content-reference resolution state. */
+export type ReferenceState = (typeof REFERENCE_STATES)[number]
+
 /** Deepest allowed document tree depth, counting the root folder as one. */
 export const MAX_DOCUMENT_DEPTH = 8
 
@@ -170,6 +190,7 @@ export const VOCABULARIES = {
   DOCUMENT_VISIBILITIES,
   REPO_DOCUMENT_LIFECYCLES,
   DOCUMENT_LINK_ROLES,
+  REFERENCE_STATES,
   MEMBER_ROLES,
   MEMBER_KINDS,
   RESOURCE_KINDS,

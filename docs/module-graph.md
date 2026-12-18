@@ -37,6 +37,8 @@ graph LR
   _matter_project["@matter/project"]
   _matter_project_controller["@matter/project-controller"]
   _matter_realtime_controller["@matter/realtime-controller"]
+  _matter_references["@matter/references"]
+  _matter_references_controller["@matter/references-controller"]
   _matter_repo_docs["@matter/repo-docs"]
   _matter_storage["@matter/storage"]
   _matter_storage_sqlite["@matter/storage-sqlite"]
@@ -44,6 +46,7 @@ graph LR
   _matter_ui_appearance["@matter/ui-appearance"]
   _matter_ui_llm["@matter/ui-llm"]
   _matter_ui_matter["@matter/ui-matter"]
+  _matter_ui_right_rail["@matter/ui-right-rail"]
   _matter_vocab["@matter/vocab"]
   _matter_mcp --> _matter_authorize
   _matter_mcp --> _matter_blocks
@@ -87,12 +90,19 @@ graph LR
   _matter_realtime_controller --> _matter_identity
   _matter_realtime_controller --> _matter_storage
   _matter_realtime_controller --> _matter_vocab
+  _matter_references_controller --> _matter_authorize
+  _matter_references_controller --> _matter_blocks
+  _matter_references_controller --> _matter_identity
+  _matter_references_controller --> _matter_storage
+  _matter_references_controller --> _matter_vocab
   _matter_ui_llm --> _matter_llm_controller
   _matter_ui_llm --> _matter_llm_ledger
   _matter_ui_matter --> _matter_blocks
   _matter_ui_matter --> _matter_document_controller
   _matter_ui_matter --> _matter_issue_controller
   _matter_ui_matter --> _matter_project_controller
+  _matter_ui_matter --> _matter_references_controller
+  _matter_ui_matter --> _matter_ui_right_rail
   _matter_ui_matter --> _matter_vocab
   _matter_auth_host --> _matter_authorize
   _matter_auth_host --> _matter_identity
@@ -109,9 +119,13 @@ graph LR
   _matter_comment --> _matter_storage
   _matter_events --> _matter_storage
   _matter_document --> _matter_blocks
+  _matter_document --> _matter_references
   _matter_document --> _matter_storage
   _matter_document --> _matter_vocab
+  _matter_references --> _matter_blocks
+  _matter_references --> _matter_storage
   _matter_repo_docs --> _matter_document
+  _matter_repo_docs --> _matter_references
   _matter_repo_docs --> _matter_storage
   _matter_llm_accounting --> _matter_llm_catalog_kit
   _matter_llm_accounting --> _matter_llm_pricing
@@ -129,6 +143,7 @@ graph LR
   _matter_llm_price_modelsdev --> _matter_llm_pricing
   _matter_llm_price_upstream --> _matter_llm_pricing
   _matter_issue --> _matter_blocks
+  _matter_issue --> _matter_references
   _matter_issue --> _matter_storage
   _matter_issue --> _matter_vocab
   _matter_project --> _matter_storage

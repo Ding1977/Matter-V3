@@ -1,27 +1,25 @@
 /**
  * Issue properties detail block. Renders every canonical property value as a
- * capsule; when the source exposes write methods the capsules open compact
- * editors and save with the issue's current revision.
+ * capsule; when the source exposes write methods the capsules open value
+ * pickers built on the official Menu and Input primitives and save with the
+ * issue's current revision.
  *
  * @module @matter/ui-matter/client/detail/IssuePropertiesBlock
  */
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
+import { Input, Menu } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
 import type { IssueDetailDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { priorityLabelKey, statusLabelKey, typeLabelKey } from "../domain/index.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
-import { Popover } from "../views/Popover.tsx"
 import {
   PersonCapsule,
   PriorityCapsuleIcon,
   PropertyCapsule,
   PropertyChipList,
   StatusCapsuleIcon,
-  priorityCapsuleTone,
-  statusCapsuleTone,
-  type CapsuleTone,
 } from "./PropertyCapsule.tsx"
 import css from "./property-editor.module.css"
 
@@ -44,144 +42,125 @@ function splitList(value: string): string[] {
   return value.split(/[,，\n]/).map((part) => part.trim()).filter((part) => part !== "")
 }
 
-interface PopoverApi {
+/** Error line inside an open property menu; retrying reloads the record. */
+function EditorError(props: {
+  readonly message: string
+  readonly t: Translate
   readonly busy: boolean
-  readonly open: boolean
-  readonly run: (action: () => Promise<void>) => void
-  readonly close: () => void
+  readonly onReload: () => void
+}): ReactNode {
+  const { message, t, busy, onReload } = props
+  return (
+    <div className={css.error} role="alert">
+      <span>{t("editorSaveFailed")}: {message}</span>
+      <button type="button" className={css.reloadBtn} disabled={busy} onClick={onReload}>
+        {t("editorReload")}
+      </button>
+    </div>
+  )
 }
 
-/** Popover shell shared by all property editors. */
-function PropertyPopover(props: {
-  readonly label: string
-  readonly trigger: ReactNode
-  readonly width: number
-  readonly t: Translate
-  readonly onReload: () => Promise<void>
-  readonly children: (api: PopoverApi) => ReactNode
-}): ReactNode {
-  const { label, trigger, width, t, onReload, children } = props
-  const [open, setOpen] = useState(false)
+/**
+ * Save/reload state shared by the value pickers. A successful write or reload
+ * closes the menu; a failure keeps it open with the error line.
+ */
+function usePropertyEditor(onReload: () => Promise<void>, onDone: () => void) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
   const run = (action: () => Promise<void>): void => {
     if (busy) return
     setBusy(true)
     setError(null)
     action().then(() => {
       setBusy(false)
-      setOpen(false)
+      onDone()
     }).catch((caught: unknown) => {
       setBusy(false)
       setError(messageOf(caught))
     })
   }
-
   const reload = (): void => {
     if (busy) return
     setBusy(true)
     setError(null)
     onReload().then(() => {
       setBusy(false)
-      setOpen(false)
+      onDone()
     }).catch((caught: unknown) => {
       setBusy(false)
       setError(messageOf(caught))
     })
   }
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (busy) return
-        setOpen(next)
-        if (!next) setError(null)
-      }}
-      label={t("editField", { field: label })}
-      width={width}
-      align="start"
-      trigger={(toggle) => (
-        <button
-          type="button"
-          className={css.trigger}
-          disabled={busy}
-          aria-label={t("editField", { field: label })}
-          onClick={() => {
-            if (busy) return
-            setError(null)
-            toggle()
-          }}
-        >
-          {trigger}
-        </button>
-      )}
-    >
-      <div className={css.editor}>
-        {error === null
-          ? null
-          : (
-            <div className={css.error} role="alert">
-              <span>{t("editorSaveFailed")}: {error}</span>
-              <button type="button" className={css.reloadBtn} disabled={busy} onClick={reload}>
-                {t("editorReload")}
-              </button>
-            </div>
-          )}
-        {children({ busy, open, run, close: () => { if (!busy) { setOpen(false); setError(null) } } })}
-      </div>
-    </Popover>
-  )
+  const clearError = (): void => { setError(null) }
+  return { busy, error, run, reload, clearError }
 }
 
+/** One selectable option of a choice menu. */
 interface ChoiceOption {
   readonly value: string
   readonly label: string
-  readonly tone: CapsuleTone
   readonly icon?: ReactNode
-  readonly current: boolean
 }
 
-/** Single-choice menu (status / priority / type). */
+/** Single-choice value picker: an official Menu of items (status / priority / type). */
 function ChoiceField(props: {
   readonly label: string
   readonly trigger: ReactNode
+  readonly current: string
   readonly options: readonly ChoiceOption[]
   readonly t: Translate
   readonly onReload: () => Promise<void>
   readonly onSave: (value: string) => Promise<void>
 }): ReactNode {
-  const { label, trigger, options, t, onReload, onSave } = props
+  const { label, trigger, current, options, t, onReload, onSave } = props
+  const [open, setOpen] = useState(false)
+  const editor = usePropertyEditor(onReload, () => { setOpen(false) })
+  const items = options.map((option) => ({
+    id: option.value,
+    label: option.label,
+    ...(option.icon === undefined ? {} : { icon: option.icon }),
+    disabled: editor.busy,
+  }))
   return (
-    <PropertyPopover label={label} trigger={trigger} width={220} t={t} onReload={onReload}>
-      {({ busy, run }) => (
-        <div className={css.options} role="listbox" aria-label={label}>
-          {options.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="option"
-              aria-selected={option.current}
-              className={css.option}
-              disabled={busy}
-              onClick={() => { run(() => onSave(option.value)) }}
-            >
-              <PropertyCapsule
-                label={option.label}
-                tone={option.tone}
-                {...(option.icon === undefined ? {} : { icon: option.icon })}
-              />
-              {option.current ? <span className={css.check} aria-hidden="true">✓</span> : null}
-            </button>
-          ))}
-        </div>
+    <Menu
+      open={open}
+      anchor={(
+        <button
+          type="button"
+          className={css.trigger}
+          disabled={editor.busy}
+          aria-label={t("editField", { field: label })}
+          onClick={() => {
+            if (editor.busy) return
+            editor.clearError()
+            setOpen((value) => !value)
+          }}
+        >
+          {trigger}
+        </button>
       )}
-    </PropertyPopover>
+      items={items}
+      selectedId={current}
+      onSelect={(id) => { editor.run(() => onSave(id)) }}
+      onClose={() => {
+        if (editor.busy) return
+        setOpen(false)
+        editor.clearError()
+      }}
+      portal
+      align="start"
+      side="bottom"
+      compact
+      autoFocus
+    >
+      {editor.error === null
+        ? null
+        : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
+    </Menu>
   )
 }
 
-/** Text/date form used by text, date and list fields. */
+/** Text / date / list value picker: an official Menu with one Input inside. */
 function TextFieldProps(props: {
   readonly label: string
   readonly trigger: ReactNode
@@ -193,69 +172,69 @@ function TextFieldProps(props: {
   readonly onSave: (value: string) => Promise<void>
 }): ReactNode {
   const { label, trigger, initial, kind, placeholder, t, onReload, onSave } = props
-  return (
-    <PropertyPopover label={label} trigger={trigger} width={260} t={t} onReload={onReload}>
-      {({ busy, open, run, close }) => (
-        <TextForm
-          label={label}
-          initial={initial}
-          kind={kind}
-          {...(placeholder === undefined ? {} : { placeholder })}
-          open={open}
-          busy={busy}
-          t={t}
-          onSave={(value) => { run(() => onSave(value)) }}
-          onClose={close}
-        />
-      )}
-    </PropertyPopover>
-  )
-}
-
-/** Controlled form body; resets the draft each time the popover opens. */
-function TextForm(props: {
-  readonly label: string
-  readonly initial: string
-  readonly kind: "text" | "date"
-  readonly placeholder?: string
-  readonly open: boolean
-  readonly busy: boolean
-  readonly t: Translate
-  readonly onSave: (value: string) => void
-  readonly onClose: () => void
-}): ReactNode {
-  const { label, initial, kind, placeholder, open, busy, t, onSave, onClose } = props
+  const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(initial)
-  useEffect(() => {
-    if (open) setDraft(initial)
-  }, [open, initial])
+  const editor = usePropertyEditor(onReload, () => { setOpen(false) })
+  const close = (): void => {
+    if (editor.busy) return
+    setOpen(false)
+    editor.clearError()
+  }
   return (
-    <form
-      className={css.form}
-      onSubmit={(event) => {
-        event.preventDefault()
-        onSave(draft)
-      }}
+    <Menu
+      open={open}
+      anchor={(
+        <button
+          type="button"
+          className={css.trigger}
+          disabled={editor.busy}
+          aria-label={t("editField", { field: label })}
+          onClick={() => {
+            if (editor.busy) return
+            editor.clearError()
+            setDraft(initial)
+            setOpen((value) => !value)
+          }}
+        >
+          {trigger}
+        </button>
+      )}
+      onClose={close}
+      portal
+      align="start"
+      side="bottom"
+      compact
     >
-      <input
-        className={css.input}
-        type={kind}
-        value={draft}
-        {...(placeholder === undefined ? {} : { placeholder })}
-        aria-label={label}
-        disabled={busy}
-        autoFocus
-        onChange={(event) => { setDraft(event.currentTarget.value) }}
-      />
-      <div className={css.actions}>
-        <button type="button" className={css.secondaryBtn} disabled={busy} onClick={onClose}>
-          {t("cancel")}
-        </button>
-        <button type="submit" className={css.primaryBtn} disabled={busy}>
-          {busy ? t("saving") : t("save")}
-        </button>
-      </div>
-    </form>
+      <form
+        className={css.form}
+        onSubmit={(event) => {
+          event.preventDefault()
+          editor.run(() => onSave(draft))
+        }}
+      >
+        <Input
+          className={css.input}
+          type={kind}
+          value={draft}
+          {...(placeholder === undefined ? {} : { placeholder })}
+          aria-label={label}
+          disabled={editor.busy}
+          autoFocus
+          onChange={(event) => { setDraft(event.currentTarget.value) }}
+        />
+        <div className={css.actions}>
+          <button type="button" className={css.secondaryBtn} disabled={editor.busy} onClick={close}>
+            {t("cancel")}
+          </button>
+          <button type="submit" className={css.primaryBtn} disabled={editor.busy}>
+            {editor.busy ? t("saving") : t("save")}
+          </button>
+        </div>
+      </form>
+      {editor.error === null
+        ? null
+        : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
+    </Menu>
   )
 }
 
@@ -324,14 +303,13 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
           <ChoiceField
             label={t("field_status")}
             trigger={statusValue}
+            current={issue.status}
             t={t}
             onReload={reload}
             options={ISSUE_STATUSES.map((status) => ({
               value: status,
               label: t(statusLabelKey(status)),
-              tone: statusCapsuleTone(status),
               icon: <StatusCapsuleIcon status={status} />,
-              current: status === issue.status,
             }))}
             onSave={async (value) => {
               const setStatus = source.setStatus
@@ -350,14 +328,13 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
           <ChoiceField
             label={t("field_priority")}
             trigger={priorityValue}
+            current={issue.priority ?? "none"}
             t={t}
             onReload={reload}
             options={ISSUE_PRIORITIES.map((priority) => ({
               value: priority,
               label: t(priorityLabelKey(priority)),
-              tone: priorityCapsuleTone(priority),
               icon: <PriorityCapsuleIcon priority={priority} />,
-              current: (issue.priority ?? "none") === priority,
             }))}
             onSave={(value) => savePatch({ priority: value === "none" ? null : value })}
           />
@@ -371,13 +348,12 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
           <ChoiceField
             label={t("field_type")}
             trigger={typeValue}
+            current={issue.issueType}
             t={t}
             onReload={reload}
             options={ISSUE_TYPES.map((type) => ({
               value: type,
               label: t(typeLabelKey(type)),
-              tone: "neutral",
-              current: type === issue.issueType,
             }))}
             onSave={(value) => savePatch({ issueType: value })}
           />

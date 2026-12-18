@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkCordisConfig } from './verify-cordis-config.ts'
+import { checkCordisConfig, normalizeRows } from './verify-cordis-config.ts'
 
 const names = new Set(['@demo/plugin'])
 
@@ -22,5 +22,11 @@ describe('verify-cordis-config', () => {
 
   it('rejects a non-object config', () => {
     expect(checkCordisConfig([{ id: 'demo', package: '@demo/plugin', config: 'x' }], names)[0]).toContain('config must be an object')
+  })
+
+  it('normalizes DSH bundle patch insert rows', () => {
+    const rows = normalizeRows([{ insert: [{ id: 'demo', name: '@demo/plugin', config: { enabled: true } }] }])
+    expect(rows).toEqual([{ id: 'demo', package: '@demo/plugin', config: { enabled: true } }])
+    expect(checkCordisConfig(rows ?? [], names)).toEqual([])
   })
 })

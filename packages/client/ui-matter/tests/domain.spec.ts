@@ -4,6 +4,9 @@ import {
   applyCompletedPolicy,
   applyIssueView,
   countIssues,
+  DETAIL_WIDTH_MAX,
+  DETAIL_WIDTH_MIN,
+  detailWidthGeometry,
   filterIssues,
   groupIssues,
   groupIssuesBy,
@@ -211,5 +214,27 @@ describe("markdownBlocks", () => {
 
   it("answers no blocks for blank markdown", () => {
     expect(markdownBlocks("  \n\n ")).toEqual([])
+  })
+})
+
+describe("detailWidthGeometry", () => {
+  it("draws the preference clamped to the content range before the room is measured", () => {
+    expect(detailWidthGeometry(undefined, 1200)).toEqual({ min: DETAIL_WIDTH_MIN, max: DETAIL_WIDTH_MAX, width: DETAIL_WIDTH_MAX })
+    expect(detailWidthGeometry(undefined, 100)).toEqual({ min: DETAIL_WIDTH_MIN, max: DETAIL_WIDTH_MAX, width: DETAIL_WIDTH_MIN })
+  })
+
+  it("caps the room at the content cap", () => {
+    expect(detailWidthGeometry(1400, 960)).toEqual({ min: 320, max: 960, width: 960 })
+  })
+
+  it("clamps the drawn width to the room without rewriting the preference", () => {
+    expect(detailWidthGeometry(600, 960)).toEqual({ min: 320, max: 600, width: 600 })
+    expect(detailWidthGeometry(600, 500)).toEqual({ min: 320, max: 600, width: 500 })
+    expect(detailWidthGeometry(600, 320)).toEqual({ min: 320, max: 600, width: 320 })
+  })
+
+  it("collapses the range when the room is narrower than the minimum", () => {
+    expect(detailWidthGeometry(280, 960)).toEqual({ min: 280, max: 280, width: 280 })
+    expect(detailWidthGeometry(0, 960)).toEqual({ min: 0, max: 0, width: 0 })
   })
 })

@@ -85,6 +85,11 @@ SELECT issue_id, document_id, role, created_by, created_at
 FROM document_link WHERE issue_id = ? ORDER BY created_at ASC, document_id ASC, role ASC
 `
 
+const LINK_LIST_BY_DOCUMENT = `
+SELECT issue_id, document_id, role, created_by, created_at
+FROM document_link WHERE document_id = ? ORDER BY created_at ASC, issue_id ASC, role ASC
+`
+
 /**
  * Build the work-item repository.
  * @param prepare - statement cache accessor.
@@ -201,6 +206,13 @@ export function createDocumentLinkStore(prepare: Prepare): DocumentLinkStore {
     },
     remove: (issueId, documentId, role) => Number(prepare(LINK_REMOVE).run(issueId, documentId, role).changes),
     list: (issueId) => prepare(LINK_LIST).all(issueId).map(row => ({
+      issueId: str(row, "issue_id"),
+      documentId: str(row, "document_id"),
+      role: str(row, "role"),
+      createdBy: str(row, "created_by"),
+      createdAt: num(row, "created_at"),
+    })),
+    listByDocument: (documentId) => prepare(LINK_LIST_BY_DOCUMENT).all(documentId).map(row => ({
       issueId: str(row, "issue_id"),
       documentId: str(row, "document_id"),
       role: str(row, "role"),

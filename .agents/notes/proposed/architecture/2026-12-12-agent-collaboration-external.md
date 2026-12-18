@@ -2,6 +2,8 @@
 
 Status: proposed
 
+> **部分修订。** [工单详情的需求生命周期与详情块插件规划](2026-12-15-issue-lifecycle-and-detail-plugins.md) 重新评估了 D3、D4 中 P6 不启用 `dsh-timeline` 的结论：提案在“不改 Agent 行为、不重复挂主任务面、两者分区块”的前提下，只读消费它的任务树投影与进度报告。其余决定继续有效；两篇都仍是 proposed，装配可行性按新笔记的验证门禁核对，原文与当时理由保留。
+
 ## Problem
 
 P1 只解决 Agent 上游；P5 只解决人之间的实时协作。Agent 与 Matter 的协作还没有落地：谁在哪个会话、当前 todo 是什么、交付物在哪、外部 Agent 如何接入、外部系统如何收到事件。

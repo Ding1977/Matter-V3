@@ -22,6 +22,8 @@ report.ids["docs/architecture.md"] // DOC-N
 
 仓库文档只存 `md` 与 `contentHash`，不写 `blocks_json`，也不调用 `parseMarkdown`。
 
+仓库文档的派生引用边由 [@matter/references](../references/README.md) 负责：同步末尾重建整个工作区的边，兜底对账过程中各文件已提交的写入。
+
 ## Model Experience
 
 #### What the model sees

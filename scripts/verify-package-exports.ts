@@ -26,7 +26,13 @@ export function checkPackageExports(pkg: PackageInfo, exists: (path: string) => 
       errors.push(`${pkg.rel}: export target ${JSON.stringify(target)} must stay inside the package`)
       continue
     }
-    if (!exists(join(pkg.dir, target))) errors.push(`${pkg.rel}: export target ${target} does not exist`)
+    if (target.includes('*')) {
+      if (!exists(join(pkg.dir, target.slice(0, target.indexOf('*'))))) {
+        errors.push(`${pkg.rel}: export target ${target} does not exist`)
+      }
+    } else if (!exists(join(pkg.dir, target))) {
+      errors.push(`${pkg.rel}: export target ${target} does not exist`)
+    }
   }
   const rootTargets = keys.includes('.') ? exportsTargets((exportsField as Record<string, unknown>)['.']) : []
   if (typeof pkg.manifest.main === 'string' && rootTargets.length > 0 && !rootTargets.includes(pkg.manifest.main)) {

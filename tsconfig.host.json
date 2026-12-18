@@ -19,6 +19,9 @@
       "@matter/document": [
         "./packages/kb/document/src/index.ts"
       ],
+      "@matter/references": [
+        "./packages/kb/references/src/index.ts"
+      ],
       "@matter/project": [
         "./packages/pm/project/src/index.ts"
       ],
@@ -66,6 +69,9 @@
       ],
       "@matter/realtime-controller": [
         "./packages/api/realtime-controller/src/index.ts"
+      ],
+      "@matter/references-controller": [
+        "./packages/api/references-controller/src/index.ts"
       ]
     }
   },
@@ -85,6 +91,9 @@
     },
     {
       "path": "./packages/kb/document"
+    },
+    {
+      "path": "./packages/kb/references"
     },
     {
       "path": "./packages/pm/project"
@@ -130,6 +139,9 @@
     },
     {
       "path": "./packages/api/realtime-controller"
+    },
+    {
+      "path": "./packages/api/references-controller"
     }
   ]
 }

@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 8
+export const MATTER_SCHEMA_VERSION = 9
 
 /** One ordered layout change. */
 export interface Migration {
@@ -382,7 +382,6 @@ CREATE INDEX IF NOT EXISTS notification_member_idx ON notification (member_id, c
 CREATE INDEX IF NOT EXISTS notification_unread_idx ON notification (member_id) WHERE read_at IS NULL;
 `
 
-
 /**
  * Layout version 8: external links.
  *
@@ -413,6 +412,37 @@ CREATE UNIQUE INDEX IF NOT EXISTS external_link_external_idx
   ON external_link (workspace_id, provider, kind, external_id);
 `
 
+/**
+ * Layout version 9: derived citation edges.
+ *
+ * `entity_edge` holds only what a read-only extraction produced from block trees
+ * and repository Markdown. It is not truth: rows can be deleted and rebuilt at
+ * any time, and the table has no user-facing write path. One row is one
+ * reference occurrence. The primary key includes both the locator (block id, or
+ * line in repository Markdown) and the occurrence ordinal, so two identical
+ * links in the same block or line stay two rows and rebuilding yields the same
+ * rows in the same order.
+ */
+const V9 = `
+CREATE TABLE IF NOT EXISTS entity_edge (
+  workspace_id TEXT NOT NULL,
+  source_kind  TEXT NOT NULL,
+  source_id    TEXT NOT NULL,
+  target_kind  TEXT NOT NULL,
+  target_id    TEXT NOT NULL,
+  anchor       TEXT NOT NULL DEFAULT '',
+  origin       TEXT NOT NULL,
+  locator      TEXT NOT NULL,
+  author_text  TEXT NOT NULL,
+  snippet      TEXT NOT NULL,
+  line         INTEGER NOT NULL DEFAULT 0,
+  ordinal      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (workspace_id, source_kind, source_id, locator, ordinal)
+) STRICT;
+CREATE INDEX IF NOT EXISTS entity_edge_target_idx ON entity_edge (workspace_id, target_kind, target_id);
+CREATE INDEX IF NOT EXISTS entity_edge_source_idx ON entity_edge (workspace_id, source_kind, source_id);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -423,4 +453,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 6, sql: V6 },
   { version: 7, sql: V7 },
   { version: 8, sql: V8 },
+  { version: 9, sql: V9 },
 ]

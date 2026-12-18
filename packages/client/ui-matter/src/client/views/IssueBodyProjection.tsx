@@ -1,7 +1,8 @@
 /**
- * Read-only Markdown projection of an issue body. Used when the source has no
- * block editor endpoints, while the block editor is loading, and as a fallback
- * for bodies containing block types outside the editable prose subset.
+ * Plain Markdown projection of a body: a lightweight fallback while the block
+ * editor is still loading, and the body source for a `MatterIssueSource` that
+ * offers no references projection. Sources that expose `getIssueReferences` /
+ * `getDocumentReferences` are rendered by `ProjectedBody` instead.
  *
  * @module @matter/ui-matter/client/views/IssueBodyProjection
  */

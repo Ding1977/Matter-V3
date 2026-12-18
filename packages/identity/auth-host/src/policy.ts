@@ -55,6 +55,11 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   // The realtime stream is a read: subscribing shows nothing the reader could
   // not also list.
   "matterEvents/follow": "resource.view",
+
+  // Reference reads expose a body and its citations; the service applies the
+  // document's own visibility on top of this endpoint gate.
+  "matterReferences/documentReferences": "resource.view",
+  "matterReferences/issueReferences": "resource.view",
 }
 
 /** Every endpoint the map covers, for tests and diagnostics. */

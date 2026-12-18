@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@matter/document": "workspace:*",
+    "@matter/references": "workspace:*",
     "@matter/storage": "workspace:*"
   },
   "devDependencies": {

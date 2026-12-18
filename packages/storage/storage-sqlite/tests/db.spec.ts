@@ -30,7 +30,7 @@ describe("openMatterDb ownership and layout", () => {
 
     const raw = new DatabaseSync(file, { readOnly: true })
     expect(Number(raw.prepare("PRAGMA application_id").get()?.application_id)).toBe(0x4d545233)
-    expect(Number(raw.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(8)
+    expect(Number(raw.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(9)
     const tables = raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()
       .map(row => String(row.name))
     expect(tables).toContain("activity")
@@ -47,6 +47,8 @@ describe("openMatterDb ownership and layout", () => {
     for (const table of ["comment", "watch", "notification"]) expect(tables).toContain(table)
     // Layout 8: external links.
     expect(tables).toContain("external_link")
+    // Layout 9: derived citation edges.
+    expect(tables).toContain("entity_edge")
     raw.close()
   })
 

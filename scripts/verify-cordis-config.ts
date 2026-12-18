@@ -41,6 +41,33 @@ function configFiles(pkg: PackageInfo): string[] {
   )
 }
 
+/** Normalize either the legacy `{ plugins: [...] }` config or a DSH bundle patch array. */
+export function normalizeRows(parsed: unknown): CordisPlugin[] | undefined {
+  if (Array.isArray(parsed)) {
+    const rows: CordisPlugin[] = []
+    for (const entry of parsed) {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+      const record = entry as Record<string, unknown>
+      const source = 'insert' in record && Array.isArray(record.insert) ? record.insert : [record]
+      for (const row of source) {
+        if (typeof row !== 'object' || row === null || Array.isArray(row)) continue
+        const item = row as Record<string, unknown>
+        rows.push({
+          id: item.id,
+          package: typeof item.package === 'string' ? item.package : item.name,
+          config: item.config,
+        })
+      }
+    }
+    return rows
+  }
+  if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+    const plugins = (parsed as { plugins?: unknown }).plugins
+    return Array.isArray(plugins) ? plugins as CordisPlugin[] : undefined
+  }
+  return undefined
+}
+
 /** Run the gate. */
 export function run(): never {
   const { packages } = loadCorpus(GATE)
@@ -52,12 +79,12 @@ export function run(): never {
   const names = new Set(packages.map(pkg => pkg.manifest.name ?? '').filter(Boolean))
   const violations: string[] = []
   for (const file of files) {
-    const parsed = parse(readFileSync(file, 'utf8')) as { plugins?: CordisPlugin[] }
-    if (!Array.isArray(parsed.plugins)) {
+    const rows = normalizeRows(parse(readFileSync(file, 'utf8')))
+    if (rows === undefined) {
       violations.push(`${file}: plugins must be an array`)
       continue
     }
-    for (const error of checkCordisConfig(parsed.plugins, names)) violations.push(`${file}: ${error}`)
+    for (const error of checkCordisConfig(rows, names)) violations.push(`${file}: ${error}`)
   }
   return report(GATE, violations)
 }

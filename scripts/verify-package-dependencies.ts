@@ -11,6 +11,12 @@ export function workspaceOwner(specifier: string, names: string[]): string | nul
   return sorted.find(name => specifier === name || specifier.startsWith(`${name}/`)) ?? null
 }
 
+/** Package name part of a bare module specifier, without its subpath. */
+export function packageNameOf(specifier: string): string {
+  const parts = specifier.split('/')
+  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0] ?? specifier
+}
+
 /** Validate declared dependencies against imports. */
 export function checkDependencies(
   pkg: PackageInfo,
@@ -30,7 +36,10 @@ export function checkDependencies(
       if (!(owner in declared)) errors.push(`uses workspace package ${owner} without declaring it`)
       continue
     }
-    if (!(specifier in declared) && !(specifier in (pkg.manifest.devDependencies ?? {}))) {
+    const packageName = packageNameOf(specifier)
+    const devDependencies = pkg.manifest.devDependencies ?? {}
+    if (!(specifier in declared) && !(packageName in declared)
+      && !(specifier in devDependencies) && !(packageName in devDependencies)) {
       errors.push(`imports ${specifier} without declaring it`)
     }
   }

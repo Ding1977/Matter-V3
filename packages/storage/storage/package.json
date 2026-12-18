@@ -16,7 +16,7 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-error": "0.3.0-rc.1"
+    "@deepseek-ai/dsh-error": ">=0.3.0-rc.1 <0.4.0"
   },
   "engines": {
     "node": ">=24"

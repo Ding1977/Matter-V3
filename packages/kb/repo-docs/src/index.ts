@@ -30,6 +30,7 @@ import {
   updateDocumentContent,
   updateDocumentMeta,
 } from "@matter/document"
+import { rebuildWorkspaceEdges } from "@matter/references"
 import type { ActorContext, DocumentRecord, MatterDb } from "@matter/storage"
 
 /** One Markdown file found in the repository. */
@@ -336,6 +337,12 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
     deleteDocument(db, actor, { documentId: row.id, mode: "cascade" }, { now })
     removed += 1
   }
+
+  // The sync is not one transaction across files; once it settles, the derived
+  // edges of the whole workspace are rebuilt from what is now stored.
+  db.transaction(tx => {
+    rebuildWorkspaceEdges(tx, workspaceId)
+  })
 
   return { created, updated, moved, removed, unchanged, ids }
 }

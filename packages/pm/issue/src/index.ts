@@ -12,6 +12,7 @@
 
 import { exportMarkdown, type Block } from "@matter/blocks"
 import { parseMarkdown } from "@matter/blocks/parse-md"
+import { clearIssueEdges, refreshIssueEdges } from "@matter/references"
 import {
   StorageError,
   type ActorContext,
@@ -175,6 +176,7 @@ export function createIssue(
     record(tx, actor, stored, now, "issue/created", input.requestId, { title, status, issueType })
     tx.search.upsert({ entityKind: "issue", entityId: id, title, body: stored.md ?? "" })
     tx.idempotency.put(CREATE_SCOPE, input.requestId, JSON.stringify(stored), now)
+    refreshIssueEdges(tx, stored)
     return stored
   })
 }
@@ -227,6 +229,7 @@ export function updateIssueContent(
       contentRev: updated.contentRev,
     })
     tx.search.upsert({ entityKind: "issue", entityId: updated.id, title: updated.title, body: updated.md ?? "" })
+    refreshIssueEdges(tx, updated)
     return updated
   })
 }
@@ -387,6 +390,7 @@ export function trashIssue(
     const issue = requireOwned(tx, actor.workspaceId, input.issueId)
     tx.issues.setDeleted(issue.id, now, now)
     tx.search.remove("issue", issue.id)
+    clearIssueEdges(tx, actor.workspaceId, issue.id)
     record(tx, actor, issue, now, "issue/trashed", `${issue.id}:trashed:${String(now)}`, {})
     return requireIssue(tx, issue.id)
   })
@@ -417,6 +421,7 @@ export function restoreIssue(
     const restored = requireIssue(tx, issue.id)
     tx.search.upsert({ entityKind: "issue", entityId: restored.id, title: restored.title, body: restored.md ?? "" })
     record(tx, actor, restored, now, "issue/restored", `${restored.id}:restored:${String(now)}`, {})
+    refreshIssueEdges(tx, restored)
     return restored
   })
 }

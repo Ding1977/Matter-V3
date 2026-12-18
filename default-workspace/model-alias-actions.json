@@ -1,0 +1,1092 @@
+{
+  "actions": [
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "amazon/ergo-1.0",
+      "edit": {
+        "alias": "Ergo 1.0"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4-flash",
+      "edit": {
+        "alias": "DeepSeek V4 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4-flash-fast",
+      "edit": {
+        "alias": "DeepSeek V4 Flash Fast"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4-flash-vision-exp",
+      "edit": {
+        "alias": "DeepSeek V4 Flash Vision"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4-pro",
+      "edit": {
+        "alias": "DeepSeek V4 Pro"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "edit": {
+        "alias": "DeepSeek V4.1 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash-fast",
+      "edit": {
+        "alias": "DeepSeek V4.1 Flash Fast"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash-ultrafast",
+      "edit": {
+        "alias": "DeepSeek V4.1 Flash Ultrafast"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "google/gemini-3.1-flash-lite",
+      "edit": {
+        "alias": "Gemini 3.1 Flash Lite"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "google/gemini-3.5-flash",
+      "edit": {
+        "alias": "Gemini 3.5 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "google/gemini-3.5-flash-lite",
+      "edit": {
+        "alias": "Gemini 3.5 Flash Lite"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "google/gemini-3.6-flash",
+      "edit": {
+        "alias": "Gemini 3.6 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "google/gemini-3.7-flash",
+      "edit": {
+        "alias": "Gemini 3.7 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "google/gemini-3.8-flash",
+      "edit": {
+        "alias": "Gemini 3.8 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "google/gemini-4-argon",
+      "edit": {
+        "alias": "Gemini 4 Argon"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "google/gemini-4-carbon",
+      "edit": {
+        "alias": "Gemini 4 Carbon"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "google/gemini-4-neon",
+      "edit": {
+        "alias": "Gemini 4 Neon"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-5.3-codex",
+      "edit": {
+        "alias": "GPT 5.3 Codex"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-5.4",
+      "edit": {
+        "alias": "GPT 5.4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-5.4-mini",
+      "edit": {
+        "alias": "GPT 5.4 Mini"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-5.5",
+      "edit": {
+        "alias": "GPT 5.5"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-5.6-luna",
+      "edit": {
+        "alias": "GPT 5.6 Luna"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-5.6-sol",
+      "edit": {
+        "alias": "GPT 5.6 Sol"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-5.6-terra",
+      "edit": {
+        "alias": "GPT 5.6 Terra"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-6-astra",
+      "edit": {
+        "alias": "GPT 6 Astra"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-6-luna",
+      "edit": {
+        "alias": "GPT 6 Luna"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-6-sol",
+      "edit": {
+        "alias": "GPT 6 Sol"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-6.1-sol",
+      "edit": {
+        "alias": "GPT 6.1 Sol"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-6.1-terra",
+      "edit": {
+        "alias": "GPT 6.1 Terra"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-6.2-astra",
+      "edit": {
+        "alias": "GPT 6.2 Astra"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-6.2-sol",
+      "edit": {
+        "alias": "GPT 6.2 Sol"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "gpt-6.3-astra",
+      "edit": {
+        "alias": "GPT 6.3 Astra"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "inclusionai/ling-3.1-flash",
+      "edit": {
+        "alias": "Ling 3.1 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "inclusionai/ling-3.1-flash-1019",
+      "edit": {
+        "alias": "Ling 3.1 Flash (1019)"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meituan/LongCat-2.0",
+      "edit": {
+        "alias": "LongCat 2.0"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meta/muse-ember",
+      "edit": {
+        "alias": "Muse Ember"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meta/muse-ember-1.1",
+      "edit": {
+        "alias": "Muse Ember 1.1"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meta/muse-ember-1.1:free",
+      "edit": {
+        "alias": "Muse Ember 1.1"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meta/muse-spark-1.1",
+      "edit": {
+        "alias": "Muse Spark 1.1"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meta/muse-spark-1.2",
+      "edit": {
+        "alias": "Muse Spark 1.2"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meta/muse-spark-1.2-contributor",
+      "edit": {
+        "alias": "Muse Spark 1.2"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meta/muse-spark-1.3",
+      "edit": {
+        "alias": "Muse Spark 1.3"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meta/muse-spark-1.3-contributor",
+      "edit": {
+        "alias": "Muse Spark 1.3"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meta/muse-spark-open",
+      "edit": {
+        "alias": "Muse Spark Open"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "meta/muse-wonder-1.0",
+      "edit": {
+        "alias": "Muse Wonder"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "minimax/minimax-m3.1-flash",
+      "edit": {
+        "alias": "MiniMax M3.1 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "minimax/minimax-m4",
+      "edit": {
+        "alias": "MiniMax M4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "MiniMaxAI/MiniMax-M2.5",
+      "edit": {
+        "alias": "MiniMax M2.5"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "MiniMaxAI/MiniMax-M2.7",
+      "edit": {
+        "alias": "MiniMax M2.7"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "MiniMaxAI/MiniMax-M3",
+      "edit": {
+        "alias": "MiniMax M3"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "mistral/mistral-large-4",
+      "edit": {
+        "alias": "Mistral Large 4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K2.5",
+      "edit": {
+        "alias": "Kimi K2.5"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K2.6",
+      "edit": {
+        "alias": "Kimi K2.6"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K2.7-Code",
+      "edit": {
+        "alias": "Kimi K2.7 Code"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K2.7-Code-Highspeed",
+      "edit": {
+        "alias": "Kimi K2.7 Code HighSpeed"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K3",
+      "edit": {
+        "alias": "Kimi K3"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "moonshotai/Kimi-K3.1-Pro",
+      "edit": {
+        "alias": "Kimi K3.1 Pro"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "edit": {
+        "alias": "Nemotron 3 Ultra"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "nvidia/nemotron-3.5-super-vl",
+      "edit": {
+        "alias": "Nemotron 3.5 Super VL"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "ornith/ornith-1.5-122b",
+      "edit": {
+        "alias": "Ornith 1.5 122B"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.6-Max-Preview",
+      "edit": {
+        "alias": "Qwen 3.6 Max"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.6-Plus",
+      "edit": {
+        "alias": "Qwen 3.6 Plus"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.7-Flash",
+      "edit": {
+        "alias": "Qwen 3.7 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.7-Max",
+      "edit": {
+        "alias": "Qwen 3.7 Max"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.7-Plus",
+      "edit": {
+        "alias": "Qwen 3.7 Plus"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-27B",
+      "edit": {
+        "alias": "Qwen 3.8 27B"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-Flash",
+      "edit": {
+        "alias": "Qwen 3.8 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-Max",
+      "edit": {
+        "alias": "Qwen 3.8 Max"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-Max-0902",
+      "edit": {
+        "alias": "Qwen 3.8 Max (0902)"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-Max-Prime",
+      "edit": {
+        "alias": "Qwen 3.8 Max Prime"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen3.8-Omni-Flash",
+      "edit": {
+        "alias": "Qwen 3.8 Omni Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "Qwen/Qwen4-Max",
+      "edit": {
+        "alias": "Qwen 4 Max"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "recursive/flint-v1.1:free",
+      "edit": {
+        "alias": "Flint 1.1"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "reflection/beam-contributor:free",
+      "edit": {
+        "alias": "Beam 1.0"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "sakana/fugu-ultra",
+      "edit": {
+        "alias": "Fugu Ultra"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "stealth/crux-alpha:free",
+      "edit": {
+        "alias": "Crux Alpha"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "stealth/glyph-cluster:free",
+      "edit": {
+        "alias": "Glyph Cluster"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "stepfun/Step-3.5-Flash",
+      "edit": {
+        "alias": "Step 3.5 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "stepfun/Step-3.7-Flash",
+      "edit": {
+        "alias": "Step 3.7 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "stepfun/Step-5",
+      "edit": {
+        "alias": "Step 5"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "subquadratic/subq-savant-1.4",
+      "edit": {
+        "alias": "SubQ Savant 1.4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "subquadratic/subq-savant-1.4:free",
+      "edit": {
+        "alias": "SubQ Savant 1.4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "tencent/hy3-paid",
+      "edit": {
+        "alias": "Hy3"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "tencent/hy4",
+      "edit": {
+        "alias": "Hy4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "tencent/hy4-flash",
+      "edit": {
+        "alias": "Hy4 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "tencent/hy4-preview",
+      "edit": {
+        "alias": "Hy4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "thinkingmachines/inkling",
+      "edit": {
+        "alias": "Inkling"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "thinkingmachines/inkling-2-mini",
+      "edit": {
+        "alias": "Inkling 2 Mini"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "thinkingmachines/inkling-2-small",
+      "edit": {
+        "alias": "Inkling 2 Small"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "thinkingmachines/inkling-small",
+      "edit": {
+        "alias": "Inkling Small"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "xai/grok-4.5",
+      "edit": {
+        "alias": "Grok 4.5"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "xai/grok-4.6",
+      "edit": {
+        "alias": "Grok 4.6"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "xai/grok-4.7",
+      "edit": {
+        "alias": "Grok 4.7"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "xiaomi/mimo-v2.6-flash",
+      "edit": {
+        "alias": "MiMo V2.6 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "xiaomi/mimo-v2.6-pro",
+      "edit": {
+        "alias": "MiMo V2.6 Pro"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "xiaomi/mimo-v2.6-pro-ultraspeed",
+      "edit": {
+        "alias": "MiMo V2.6 Pro UltraSpeed"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "z-ai/glm-5.3-flash",
+      "edit": {
+        "alias": "GLM 5.3 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "z-ai/glm-5.3-flashx",
+      "edit": {
+        "alias": "GLM 5.3 FlashX"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5",
+      "edit": {
+        "alias": "GLM 5"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5.1",
+      "edit": {
+        "alias": "GLM 5.1"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5.2",
+      "edit": {
+        "alias": "GLM 5.2"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5.2-Fast",
+      "edit": {
+        "alias": "GLM 5.2 Fast"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5.3",
+      "edit": {
+        "alias": "GLM 5.3"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "commandcode",
+      "model": "zai-org/GLM-5.4",
+      "edit": {
+        "alias": "GLM 5.4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "beam-contributor",
+      "edit": {
+        "alias": "Beam"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "claude-haiku-5-5",
+      "edit": {
+        "alias": "Claude Haiku 5.5"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "deepseek-v4-pro",
+      "edit": {
+        "alias": "DeepSeek V4 Pro"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "edit": {
+        "alias": "DeepSeek V4.1 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash-fast",
+      "edit": {
+        "alias": "DeepSeek V4.1 Flash Fast"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "gemini-4-argon",
+      "edit": {
+        "alias": "Gemini 4 Argon"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "glm-5.3",
+      "edit": {
+        "alias": "GLM 5.3"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "glm-5.3-flash",
+      "edit": {
+        "alias": "GLM 5.3 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "glm-5.4",
+      "edit": {
+        "alias": "GLM 5.4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "gpt-5.6-luna",
+      "edit": {
+        "alias": "GPT 5.6 Luna"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "gpt-6-luna",
+      "edit": {
+        "alias": "GPT 6 Luna"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "grok-4.7",
+      "edit": {
+        "alias": "Grok 4.7"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "hy4",
+      "edit": {
+        "alias": "Hy4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "hy4-flash",
+      "edit": {
+        "alias": "Hy4 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "iceman-contributor-free",
+      "edit": {
+        "alias": "Iceman"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "kimi-k3",
+      "edit": {
+        "alias": "Kimi K3"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "kimi-k3.1-pro",
+      "edit": {
+        "alias": "Kimi K3.1 Pro"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "longcat-2.5",
+      "edit": {
+        "alias": "LongCat 2.5"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "mimo-v2.6-flash",
+      "edit": {
+        "alias": "MiMo V2.6 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "mimo-v2.6-pro",
+      "edit": {
+        "alias": "MiMo V2.6 Pro"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "minimax-m3",
+      "edit": {
+        "alias": "MiniMax M3"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "minimax-m3.1-flash",
+      "edit": {
+        "alias": "MiniMax M3.1 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "minimax-m4",
+      "edit": {
+        "alias": "MiniMax M4"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "muse-ember-1.1-free",
+      "edit": {
+        "alias": "Muse Ember 1.1"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "muse-spark-1.2-contributor",
+      "edit": {
+        "alias": "Muse Spark 1.2"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "muse-spark-1.3-contributor",
+      "edit": {
+        "alias": "Muse Spark 1.3"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "qwen3.7-plus",
+      "edit": {
+        "alias": "Qwen 3.7 Plus"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "qwen3.8-flash",
+      "edit": {
+        "alias": "Qwen 3.8 Flash"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "qwen3.8-max",
+      "edit": {
+        "alias": "Qwen 3.8 Max"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "qwen4-max",
+      "edit": {
+        "alias": "Qwen 4 Max"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "step-5",
+      "edit": {
+        "alias": "Step 5"
+      }
+    },
+    {
+      "kind": "patch-overlay",
+      "provider": "opencode-go",
+      "model": "subq-savant-1.4-free",
+      "edit": {
+        "alias": "SubQ Savant 1.4"
+      }
+    }
+  ]
+}

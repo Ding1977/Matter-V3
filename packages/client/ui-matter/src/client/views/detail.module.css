@@ -1,6 +1,7 @@
 /*
- * Issue detail tab body: header/fields/body/aside rendered through the detail
- * template, wrapped in a scroll area sized to the right-sidebar pane.
+ * Issue detail body: the template rendered in a centred column whose width the
+ * two edge handles set, inside a scroll area sized to the right-sidebar pane.
+ * The inset is the page's (workspace.module.css `.pageRoot`), resolved there.
  */
 
 .root {
@@ -15,7 +16,41 @@
   font-size: var(--dsh-content-font-size, 14px);
 }
 
-.scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px 16px 24px; }
+.scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px var(--page-inset) 24px; }
+.root[data-matter-detail-embedded="true"] { height: auto; min-height: 0; background: transparent; }
+.root[data-matter-detail-embedded="true"] .scroll { overflow: visible; padding: 12px 16px 24px; }
+
+/* The detail column: width from the edge handles (the default fills up to the
+   cap), centred in the scroll area with its content left-aligned. `max-width`
+   is the floor for a width resolved before the scroll area was measured. */
+.column { position: relative; box-sizing: border-box; max-width: 100%; margin-inline: auto; }
+
+/* Edge drag handles, as the frame's column handle: an 8px hit strip each with
+   no visible pill at rest, centred on the column's edge. The dockkit divider's
+   1px grip fades in on hover and stays while dragging. The outer 4px of each
+   sits in the scroll area's inset, past the column and clear of the scrollbar. */
+.handle {
+  position: absolute; top: 0; bottom: 0; width: 8px;
+  z-index: 1; cursor: col-resize; touch-action: none;
+}
+.handleLeft { left: -4px; }
+.handleRight { right: -4px; }
+.handle::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to bottom, transparent, var(--dsw-alias-label-caption) 50%, transparent) center / 1px 100% no-repeat;
+  opacity: 0; transition: opacity 120ms ease-out;
+}
+@media (hover: hover) {
+  .handle:hover::after { opacity: 1; }
+}
+.handle[data-dragging]::after { opacity: 1; }
+.handle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px; border-radius: var(--dsw-radius-xs);
+}
+@media (prefers-reduced-motion: reduce) {
+  .handle::after { transition: none; }
+}
 
 .state {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
@@ -43,8 +78,10 @@
 .muted { margin: 0; font-size: 13px; color: var(--dsw-alias-label-tertiary); }
 
 .links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.linkRow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
-.linkId { color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }
+.linkRow { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; font-size: 12.5px; }
+.linkHead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.linkTitle { color: var(--dsw-alias-label-primary); font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
+.linkId { color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
 .roleChip {
   margin-left: auto; display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
   border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);
@@ -75,6 +112,34 @@
   .linkRemove:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-state-error-primary); opacity: 1; }
 }
 .linkRemove:disabled { opacity: .35; cursor: not-allowed; }
+.linkToggle {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; flex: none;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
+  color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; cursor: pointer;
+}
+@media (hover: hover) {
+  .linkToggle:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+}
+.linkToggle:focus-visible, .linkRefresh:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+.linkBody {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; box-sizing: border-box;
+  padding: 10px 12px; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.linkBodyBar { display: flex; justify-content: flex-end; }
+.linkRefresh {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
+  color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; cursor: pointer;
+}
+@media (hover: hover) {
+  .linkRefresh:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+}
+.linkRefresh:disabled { opacity: .5; cursor: not-allowed; }
+.linkStatus { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--dsw-alias-label-tertiary); }
 .linkForm { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
 .linkField { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .linkLabel { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 15px; }
@@ -99,5 +164,123 @@
 @media (pointer: coarse) {
   .linkAdd { min-height: 36px; padding: 0 10px; }
   .linkRemove { width: 32px; height: 32px; }
+  .linkToggle, .linkRefresh { min-height: 36px; padding: 0 10px; }
   .linkSelect, .linkSave { height: 38px; font-size: 16px; }
+}
+
+/* Read-only projected body (references DTO): one neutral style irrespective of
+   whether the host projected a hosted block tree or repository Markdown. */
+.projectedBody { display: flex; flex-direction: column; min-width: 0; }
+.heading4 { margin: 0 0 6px; font-size: 13px; font-weight: 500; line-height: 1.5; }
+.inlineLink { color: var(--dsw-alias-link, var(--dsw-alias-state-business-primary)); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.linkFallback { overflow-wrap: anywhere; }
+.mention { color: var(--dsw-alias-state-business-primary); font-weight: 500; }
+.inlineCode {
+  padding: 1px 4px; border-radius: var(--dsw-radius-xs, 3px);
+  background: var(--dsw-alias-markdown-inline-code, var(--dsw-alias-bg-layer-1));
+  font-family: var(--ds-font-family-code, monospace); font-size: 12px;
+}
+.todoRow { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; font-size: 13px; line-height: 1.7; }
+.todoRow input { flex: none; margin-top: 4px; }
+.quote {
+  margin: 0 0 12px; padding: 2px 0 2px 12px; border-left: 2px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 1.7;
+}
+.tableWrap { margin: 0 0 12px; overflow-x: auto; }
+.table { border-collapse: collapse; font-size: 12.5px; line-height: 1.6; }
+.tableHeadCell, .tableCell { padding: 5px 10px; border: 1px solid var(--dsw-alias-border-l2); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.tableHeadCell { background: var(--dsw-alias-bg-layer-1); font-weight: 500; }
+.divider { margin: 4px 0 12px; border: 0; border-top: 1px solid var(--dsw-alias-border-l2); }
+.figure { margin: 0 0 12px; display: flex; flex-direction: column; gap: 4px; }
+.image { max-width: 100%; height: auto; border-radius: var(--dsw-radius-sm); }
+.caption { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 1.5; }
+.callout {
+  margin: 0 0 12px; padding: 8px 12px; border-radius: var(--dsw-radius-sm);
+  border-left: 2px solid var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-bg-layer-1); font-size: 13px; line-height: 1.7;
+}
+.callout[data-tone="warn"] { border-left-color: var(--dsw-alias-state-warn-primary); }
+.callout[data-tone="success"] { border-left-color: var(--dsw-alias-state-success-primary); }
+.callout[data-tone="error"] { border-left-color: var(--dsw-alias-state-error-primary); }
+.toggle { margin: 0 0 10px; }
+.toggleTitle { font-size: 13px; line-height: 1.7; font-weight: 500; }
+.unsupported {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; margin: 0 0 10px;
+  padding: 6px 10px; border-radius: var(--dsw-radius-sm);
+  border: 1px dashed var(--dsw-alias-border-l2); font-size: 12.5px; line-height: 1.6;
+}
+.unsupportedBadge { color: var(--dsw-alias-label-tertiary); font-family: var(--ds-font-family-code, monospace); font-size: 11.5px; }
+.unsupportedText { color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.unavailableNotice {
+  margin: 0 0 10px; padding: 8px 12px; border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-state-error-primary);
+  font-size: 12.5px; line-height: 1.6;
+}
+
+/* Node-level focus for a located citation: the whole node is tinted and keeps
+   a quiet inset ring so bringing it into view reads as a state, not a jump. */
+.referenceFocus {
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-interactive-bg-hover);
+  box-shadow: 0 0 0 2px var(--dsw-alias-interactive-bg-hover);
+}
+pre.referenceFocus { overflow-x: auto; }
+hr.referenceFocus { background: transparent; }
+
+/* Reference lists under a document body and in the work-item references block. */
+.referenceBlock { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.referenceLists { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.referenceSection { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.referenceSectionTitle {
+  margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; font-weight: 500; letter-spacing: .01em;
+}
+.referenceItems { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; min-width: 0; }
+.referenceItem {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0; box-sizing: border-box;
+  padding: 8px 10px; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1); font-size: 12.5px; line-height: 1.6;
+}
+.referenceHead { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.referenceKind, .referenceTag {
+  display: inline-flex; align-items: center; flex: none; height: 18px; padding: 0 6px;
+  border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);
+  font-size: 11px; white-space: nowrap;
+}
+.referenceTag { margin-left: auto; }
+.referenceTitle { color: var(--dsw-alias-label-primary); font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+a.referenceTitle { text-decoration: none; }
+@media (hover: hover) {
+  a.referenceTitle:hover { text-decoration: underline; }
+}
+a.referenceTitle:focus-visible, .referenceSnippetButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px; border-radius: var(--dsw-radius-xs);
+}
+.referenceId { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.referenceStatus { color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 1.5; }
+.referenceSnippet {
+  margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 1.6;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.referenceSnippetButton {
+  display: block; width: 100%; max-width: 100%; box-sizing: border-box; margin: 0; padding: 6px 8px; text-align: left;
+  border: 0; border-left: 2px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);
+  font: inherit; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer;
+}
+@media (hover: hover) {
+  .referenceSnippetButton:hover { border-left-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-label-primary); }
+}
+.referenceMeta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0;
+  color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.referenceActions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-left: -6px; }
+.referenceJumpBody {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 2px; padding: 10px 12px;
+  border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+@media (pointer: coarse) {
+  .referenceSnippetButton { min-height: 36px; padding: 8px 10px; }
 }

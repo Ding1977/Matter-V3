@@ -1,0 +1,28 @@
+{
+  "name": "@matter/references",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Derived citation edges: turn block trees and repository Markdown into entity edges inside the caller's transaction.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/blocks": "workspace:*",
+    "@matter/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@matter/storage-sqlite": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

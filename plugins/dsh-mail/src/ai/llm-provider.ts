@@ -39,6 +39,7 @@ type ConfigureCallLike = (controls: JsonRecord, model: LlmModelMetadataLike) => 
 interface LlmRuntimeLike {
   listProviders(): readonly { id?: unknown; name?: unknown }[]
   listModels(provider: string): Promise<readonly { id?: unknown; name?: unknown }[]>
+  resolveModelInfo?(provider: string, model: string, signal?: AbortSignal): Promise<unknown>
   prepareCall(config: JsonRecord, signal?: AbortSignal, configure?: ConfigureCallLike): Promise<LlmPreparedCallLike>
 }
 
@@ -273,7 +274,10 @@ export function createLlmAiProvider(
 
   async function status(): Promise<AiProviderStatus> {
     try {
-      const route = await resolveRoute(getServices())
+      const services = getServices()
+      const route = await resolveRoute(services)
+      const { llm } = asRuntime(services)
+      if (typeof llm.resolveModelInfo === 'function') await llm.resolveModelInfo(route.provider, route.model)
       return { available: true, provider: route.provider, model: route.model }
     } catch {
       return { available: false }

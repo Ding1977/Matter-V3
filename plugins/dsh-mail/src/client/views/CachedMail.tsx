@@ -2,11 +2,12 @@ import clsx from 'clsx'
 import { useEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
 import {
   Archive, ChevronLeft, Download, FilePenLine, FileText, Folder, Forward, Inbox, Mail, MailOpen, Menu,
-  Paperclip, RefreshCw, Reply, ReplyAll, Search, Send, Settings, ShieldAlert, Sparkles, SquarePen, Star, Trash2, X,
+  ListChecks, Paperclip, RefreshCw, Reply, ReplyAll, Search, Send, Settings, ShieldAlert, Sparkles, SquarePen, Star, Trash2, X,
 } from 'lucide-react'
 import { AiPanel } from './AiPanel.tsx'
 import { Compose, type ComposeSeed } from './Compose.tsx'
 import { MailSettings } from './MailSettings.tsx'
+import { Review } from './Review.tsx'
 import { Overlay } from './overlay/Overlay.tsx'
 import { OverlayScrollBody } from './overlay/Overlay.tsx'
 import type { MailApi } from '../contract/api.ts'
@@ -20,7 +21,7 @@ type AccountChoice = { id: string; email: string; displayName?: string }
 type Folder = { id: string; path: string; role?: string | null; total?: number | null; unseen?: number | null }
 type Summary = { id: string; subject?: string; from?: unknown; to?: unknown; preview?: string; date?: string | null; internalDate?: string | null; hasAttachments?: boolean; seen?: boolean; flagged?: boolean }
 type Attachment = { id: string; filename: string; contentType?: string; size?: number; downloaded?: boolean; readable?: boolean; disposition?: string; contentId?: string | null }
-type Message = Summary & { bodyText?: string | null; bodyHtml?: string | null; cc?: unknown; folderPath?: string; attachments?: Attachment[]; remoteImagesBlocked?: number }
+type Message = Summary & { bodyText?: string | null; bodyHtml?: string | null; cc?: unknown; replyTo?: unknown; folderPath?: string; attachments?: Attachment[]; remoteImagesBlocked?: number }
 type Annotation = { id: string; kind: string; status: string; body?: unknown; createdAt?: string }
 type Preview = { filename?: string; contentType?: string; truncated?: boolean; dataBase64?: string }
 type Draft = { id: string; subject?: string; updatedAt?: string; to?: unknown; body?: string; cc?: unknown; bcc?: unknown; revision?: number; state?: string }
@@ -87,7 +88,7 @@ function ReadingSkeleton() {
 }
 
 /** Read cached content as text or host-sanitised HTML. Nothing else writes markup into the DOM. */
-export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy }: { api: MailApi; accounts: AccountChoice[]; accountsReady?: boolean; locale?: MailLocale; onBusy?: (busy: boolean) => void }) {
+export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy, onAccountsChanged }: { api: MailApi; accounts: AccountChoice[]; accountsReady?: boolean; locale?: MailLocale; onBusy?: (busy: boolean) => void; onAccountsChanged?: () => void }) {
   const [accountId, setAccountId] = useState('')
   const [folders, setFolders] = useState<Folder[]>([])
   const [folderId, setFolderId] = useState('')
@@ -95,6 +96,8 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const [showDrafts, setShowDrafts] = useState(false)
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [compose, setCompose] = useState<ComposeSeed | null>(null)
+  const [composeKey, setComposeKey] = useState(0)
+  const [reviewRequest, setReviewRequest] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [openDraft, setOpenDraft] = useState<Draft | null>(null)
   const [opened, setOpened] = useState<{ message: Message } | null>(null)
@@ -394,11 +397,13 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       }
       if (owned(token) && openedRef.current?.message.id === current.id) {
         setRemoteImages(old => ({ ...old, ...next }))
-        if (failures > 0) setError(`有 ${failures} 张远程图片未能加载，已保持阻止。`)
+        if (failures > 0) setError(`有 ${failures} 张远程图片未能加载。`)
       }
     } finally {
-      remoteLoadingRef.current = false
-      if (alive.current) setRemoteLoading(false)
+      if (owned(token) && openedRef.current?.message.id === current.id) {
+        remoteLoadingRef.current = false
+        if (alive.current) setRemoteLoading(false)
+      }
     }
   }
 
@@ -797,12 +802,14 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
           </div>
           {message.bodyHtml && blockedImages > 0
             ? <div className={styles.remoteNotice} role="note">
-              <span className={styles.remoteNoticeText}>{remoteLoading
-                ? '正在通过本机代理加载远程图片…'
-                : `已阻止 ${blockedImages} 个远程图片，不会自动加载外部资源。`}</span>
+              <span className={styles.remoteNoticeText}>{remotePolicy === 'block'
+                ? `已阻止 ${blockedImages} 个远程图片，不会自动加载外部资源。`
+                : remoteLoading
+                  ? '正在通过本机代理加载远程图片…'
+                  : `还有 ${blockedImages} 个远程图片未能加载。`}</span>
               {remotePolicy === 'block'
                 ? <Button variant="secondary" size="sm" icon={<Settings size={14} aria-hidden />} onClick={() => setSettingsOpen(true)}>设置</Button>
-                : !remoteLoading ? <span className={styles.remoteNoticeHint}>部分远程图片未能加载</span> : null}
+                : !remoteLoading ? <span className={styles.remoteNoticeHint}>可在设置中改为始终阻止</span> : null}
             </div>
             : null}
           {message.bodyHtml
@@ -843,17 +850,18 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     setAiOpen(false)
     const account = accountId || accounts[0]?.id
     if (!account) { setError('先添加一个邮箱账户。'); return }
+    setComposeKey(key => key + 1)
     if (kind === 'new') { setCompose({ kind: 'new', accountId: account, ...(draft?.body !== undefined ? { body: draft.body } : {}), ...(draft?.subject !== undefined ? { subject: draft.subject } : {}) }); return }
     const src = opened?.message
     if (!src) return
-    const replyTo = addresses(src.from)
-    const quoted = `\n\n----- 原文 -----\n${src.bodyText ?? ''}`
+    const replyTo = addresses(src.replyTo) || addresses(src.from)
     setCompose({
       kind, accountId: account, sourceMessageId: src.id,
       ...(kind === 'forward' ? {} : { to: replyTo }),
       ...(kind === 'reply_all' && src.cc ? { cc: addresses(src.cc) } : {}),
       subject: draft?.subject ?? (kind === 'forward' ? `转发：${src.subject ?? ''}` : `回复：${src.subject ?? ''}`),
-      body: draft?.body !== undefined ? `${draft.body}${quoted}` : quoted,
+      // The host appends the quoted original for reply/forward create requests.
+      body: draft?.body ?? '',
     })
   }
 
@@ -898,6 +906,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         <Search size={15} aria-hidden className={styles.searchIcon} />
         <input type="search" className={styles.search} value={search} onChange={e => setSearch(e.currentTarget.value)} placeholder="搜索邮件" aria-label="搜索邮件" />
       </div>
+      <IconButton className={styles.headIcon} label="发送审核" onClick={() => { setAiOpen(false); setReviewRequest('') }}><ListChecks size={16} aria-hidden /></IconButton>
       <IconButton className={styles.headIcon} label="设置" onClick={() => { setAiOpen(false); setSettingsOpen(true) }}><Settings size={16} aria-hidden /></IconButton>
       <IconButton className={styles.headIcon} label="刷新" busy={syncing} disabled={!accountId || loading} onClick={refresh}><RefreshCw size={17} aria-hidden /></IconButton>
     </header>
@@ -921,11 +930,24 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         onOpenDraft={draft => { setAiOpen(false); startCompose(draft.reply ? 'reply' : 'new', { body: draft.body, ...(draft.subject === undefined ? {} : { subject: draft.subject }) }) }}
       />
       : null}
-    {compose ? <Compose api={api} seed={compose} onClose={() => setCompose(null)} onBusy={b => onBusy?.(b)} onSentRequest={() => { setSearch(''); refresh() }} /> : null}
+    {compose ? <Compose key={composeKey} api={api} seed={compose} onClose={() => setCompose(null)} onBusy={b => onBusy?.(b)} onSentRequest={(requestId) => { setSearch(''); refresh(); if (requestId) setReviewRequest(requestId) }} /> : null}
+    {reviewRequest !== null ? <Overlay
+      open
+      onClose={() => { setReviewRequest(null); refresh() }}
+      label="发送审核"
+      title="发送审核"
+      closeLabel="关闭"
+      size="wide"
+    >
+      <OverlayScrollBody>
+        <Review api={api} {...(reviewRequest ? { initialRequest: reviewRequest } : {})} onBusy={b => onBusy?.(b)} />
+      </OverlayScrollBody>
+    </Overlay> : null}
     {settingsOpen ? <Overlay
       open
       onClose={() => {
         setSettingsOpen(false)
+        onAccountsChanged?.()
         api('settings/get', {}).then((value: { remoteImagePolicy?: string } | undefined) => {
           if (alive.current) setRemotePolicy(value?.remoteImagePolicy === 'allow' ? 'allow' : 'block')
         }).catch(() => undefined)
@@ -936,7 +958,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       size="wide"
     >
       <OverlayScrollBody>
-        <MailSettings api={api} locale={locale} embedded />
+        <MailSettings api={api} locale={locale} embedded onAccountsChanged={onAccountsChanged} />
       </OverlayScrollBody>
     </Overlay> : null}
   </div>

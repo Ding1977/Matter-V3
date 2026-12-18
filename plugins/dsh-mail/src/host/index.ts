@@ -33,39 +33,63 @@ function activate(ctx: RuntimeContext, rawConfig: MailHostConfig, overrides: Hos
   ctx.effect(() => {
     let resources: HostResources | undefined
     let closed = false
-    const undo: Array<() => unknown> = []
+    const serviceOf = (name: string): unknown => (ctx as unknown as { get(key: string): unknown }).get(name)
+    const liveCredentials = {
+      readRecord: (key: unknown) => {
+        const provider = serviceOf('credentials') as { readRecord?: (value: unknown) => Promise<unknown> } | undefined
+        if (!provider || typeof provider.readRecord !== 'function') throw new Error('The host credential store is unavailable.')
+        return provider.readRecord(key)
+      },
+      modifyRecord: (key: unknown, mutate: unknown) => {
+        const provider = serviceOf('credentials') as { modifyRecord?: (value: unknown, update: unknown) => Promise<unknown> } | undefined
+        if (!provider || typeof provider.modifyRecord !== 'function') throw new Error('The host credential store is unavailable.')
+        return provider.modifyRecord(key, mutate)
+      },
+      deleteRecord: (key: unknown) => {
+        const provider = serviceOf('credentials') as { deleteRecord?: (value: unknown) => Promise<unknown> } | undefined
+        if (!provider || typeof provider.deleteRecord !== 'function') throw new Error('The host credential store is unavailable.')
+        return provider.deleteRecord(key)
+      },
+    }
     const get = (): HostResources => {
       if (closed) throw new Error('The mail host is closed.')
       if (!resources) {
         const config = Config({ ...rawConfig } as HostConfig) as HostConfig
-        const serviceOf = (name: string): unknown => (ctx as unknown as { get(key: string): unknown }).get(name)
         const aiProvider = createLlmAiProvider(() => ({ llm: serviceOf('llm'), defaultModel: serviceOf('agentDefaultModel') }))
-        resources = createHostResources({ config, ...(overrides ? { overrides: { ...overrides, ...(overrides.aiProvider ? {} : { aiProvider }) } } : { overrides: { aiProvider } }), credentialsProvider: ctx.get('credentials') })
+        resources = createHostResources({
+          config,
+          ...(overrides ? { overrides: { ...overrides, ...(overrides.aiProvider ? {} : { aiProvider }) } } : { overrides: { aiProvider } }),
+          credentialsProvider: liveCredentials,
+        })
       }
       return resources
     }
-    const connection = (ctx.get('connection') as { fetch?: FetchRegistry } | undefined)?.fetch
-    if (connection && typeof connection.register === 'function') {
-      const authority = new Proxy({} as HostResources, {
-        get(_target, key): unknown {
-          if (key === 'config') return get().config
-          if (key === 'ownerActor') return get().ownerActor.bind(get())
-          if (key === 'invoke') return get().invoke.bind(get())
-          if (key === 'ai') return get().ai
-          return undefined
-        },
-      })
-      const routes = httpRoutes(authority)
-      const added: Array<() => void> = []
-      try {
-        for (const route of routes) added.push(connection.register.call(connection, route))
-      } catch (error) {
-        for (const off of added.reverse()) { try { off() } catch { /* registration failed; release the rest */ } }
-        throw error
-      }
-      undo.push(() => { for (const off of added.splice(0).reverse()) off() })
-    }
-    ctx.inject(['tools'], (scope) => {
+    ctx.inject(['connection'], (scope) => {
+      if (closed) return
+      scope.effect(() => {
+        const connection = (scope.get('connection') as { fetch?: FetchRegistry } | undefined)?.fetch
+        if (!connection || typeof connection.register !== 'function') return () => undefined
+        const authority = new Proxy({} as HostResources, {
+          get(_target, key): unknown {
+            if (key === 'config') return get().config
+            if (key === 'ownerActor') return get().ownerActor.bind(get())
+            if (key === 'invoke') return get().invoke.bind(get())
+            if (key === 'ai') return get().ai
+            return undefined
+          },
+        })
+        const routes = httpRoutes(authority)
+        const added: Array<() => void> = []
+        try {
+          for (const route of routes) added.push(connection.register.call(connection, route))
+        } catch (error) {
+          for (const off of added.reverse()) { try { off() } catch { /* registration failed; release the rest */ } }
+          throw error
+        }
+        return () => { for (const off of added.splice(0).reverse()) off() }
+      }, 'dsh-mail: http routes')
+    })
+  ctx.inject(['tools'], (scope) => {
       if (closed) return
       const tools = scope.get('tools') as ToolRegistryLike | undefined
       if (!tools || typeof tools.register !== 'function') return
@@ -89,8 +113,7 @@ function activate(ctx: RuntimeContext, rawConfig: MailHostConfig, overrides: Hos
     return async () => {
       if (closed) return
       closed = true
-      // Release subscriptions before draining mail work. The Cordis child fiber owns tool registrations.
-      for (const release of undo.splice(0).reverse()) { try { await release() } catch { /* resources must still close */ } }
+      // The Cordis child fibers own route and tool registrations; resources drain started calls.
       if (resources) await resources.dispose()
     }
   }, 'dsh-mail: mailbox authority')

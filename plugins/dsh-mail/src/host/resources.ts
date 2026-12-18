@@ -61,6 +61,7 @@ export class HostResources {
   private phase: ResourcePhase = 'active'
   private inflight = 0
   private readonly drained: Array<() => void> = []
+  private readonly shutdown = new AbortController()
   private queueRun: Promise<DeliveryJob[]> | null = null
   private closePromise: Promise<void> | null = null
 
@@ -92,6 +93,7 @@ export class HostResources {
         ...(overrides.now === undefined ? {} : { now: overrides.now }),
       })
       this.ai = new MailAiService({ mail: this.service, provider: overrides.aiProvider ?? new UnavailableAiProvider() })
+      try { this.service.pruneBodies() } catch { /* cache retention maintenance must not block activation */ }
     } catch (error) {
       try { store?.close() } catch { /* construction failed; do not mask the safe failure */ }
       throw error instanceof MailError ? error : new MailError('unavailable', 'Mail storage could not be initialized.')
@@ -113,11 +115,11 @@ export class HostResources {
   }
 
   /** Guard every host-originated service call so closing cannot race a newly started operation. */
-  invoke<T>(work: (service: MailService) => Promise<T>): Promise<T> {
+  invoke<T>(work: (service: MailService, signal: AbortSignal) => Promise<T>): Promise<T> {
     if (this.phase !== 'active') return Promise.reject(new MailError('unavailable', 'Mail is shutting down.'))
     this.inflight += 1
     let result: Promise<T>
-    try { result = work(this.service) } catch (error) { result = Promise.reject(error) }
+    try { result = work(this.service, this.shutdown.signal) } catch (error) { result = Promise.reject(error) }
     return result.finally(() => {
       this.inflight -= 1
       if (this.phase !== 'active' && this.inflight === 0) {
@@ -144,6 +146,7 @@ export class HostResources {
   dispose(): Promise<void> {
     if (this.closePromise) return this.closePromise
     if (this.phase === 'active') this.phase = 'closing'
+    if (!this.shutdown.signal.aborted) this.shutdown.abort()
     this.closePromise = (async () => {
       if (this.inflight > 0) await new Promise<void>(resolve => { this.drained.push(resolve) })
       if (this.phase !== 'closed') {

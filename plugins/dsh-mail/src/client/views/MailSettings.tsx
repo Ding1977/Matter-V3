@@ -12,10 +12,10 @@ import { Accounts } from './Accounts.tsx'
 import { Activity } from './Activity.tsx'
 import styles from './MailSettings.module.css'
 
-export type MailSettingsProps = { api?: MailApi; locale?: MailLocale; embedded?: boolean }
+export type MailSettingsProps = { api?: MailApi; locale?: MailLocale; embedded?: boolean; onAccountsChanged?: () => void }
 
 /** Render the settings surface with accounts and local limits in one column. */
-export function MailSettings({ api: injected, locale, embedded = false }: MailSettingsProps): React.ReactNode {
+export function MailSettings({ api: injected, locale, embedded = false, onAccountsChanged }: MailSettingsProps): React.ReactNode {
   const tr = mailTranslator(locale)
   const fallback = useRef<MailApi | null>(null)
   if (fallback.current === null) fallback.current = createApi()
@@ -26,7 +26,7 @@ export function MailSettings({ api: injected, locale, embedded = false }: MailSe
       <p className={styles.note}>{tr('settings.note', '账户、助手权限、本地缓存上限、远程图片策略与 AI 辅助。邮件正文在「邮件」页查看。')}</p>
     </header>}
     <section className={styles.block} aria-label={tr('settings.accounts', '邮箱账户')}>
-      <Accounts api={api} active />
+      <Accounts api={api} active onMutate={onAccountsChanged} />
     </section>
     <section className={styles.block} aria-label={tr('settings.local', '本地设置')}>
       <Activity api={api} />

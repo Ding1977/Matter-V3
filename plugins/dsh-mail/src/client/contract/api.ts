@@ -11,19 +11,21 @@ export class ApiError extends Error {
   }
 }
 
-export type MailApi = (method: string, input?: Record<string, unknown>) => Promise<any>
+export type MailApi = (method: string, input?: Record<string, unknown>, options?: { signal?: AbortSignal }) => Promise<any>
 export const defaultFetch: typeof fetch = (input, init) => globalThis.fetch(input, init)
 
 /** The host owns authentication and error prose. This adapter never rewrites a host fault. */
 export function createApi(fetchImpl: typeof fetch = defaultFetch): MailApi {
-  return async (method, input = {}) => {
+  return async (method, input = {}, options = {}) => {
     let response: Response
     try {
       response = await fetchImpl(`/api/mail/${method}`, {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+        ...(options.signal ? { signal: options.signal } : {}),
       })
     } catch {
+      if (options.signal?.aborted) throw new ApiError('请求已取消。', 'aborted', 0)
       throw new ApiError('无法连接邮件宿主。请检查连接后重试。', 'network', 0)
     }
     let text: string

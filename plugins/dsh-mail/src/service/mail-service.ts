@@ -20,7 +20,7 @@ import { SAFE_REMOTE_IMAGE_TYPE, blockedImageSources, secureFetchRemoteImage, ty
 
 /** MIME is produced by the host delivery runtime, never by HTTP or the model. */
 
-export type RemoteImageFetcher = (url: string) => Promise<RemoteImageResult>
+export type RemoteImageFetcher = (url: string, signal?: AbortSignal) => Promise<RemoteImageResult>
 
 export interface MailServiceDependencies {
   store: MailRepository
@@ -58,7 +58,7 @@ export class MailService {
     this.transport = deps.transport ?? null
     this.mime = deps.mime
     this.now = deps.now ?? (() => new Date().toISOString())
-    this.remoteImageFetcher = deps.remoteImageFetcher ?? (url => secureFetchRemoteImage(url))
+    this.remoteImageFetcher = deps.remoteImageFetcher ?? ((url, signal) => secureFetchRemoteImage(url, signal ? { signal } : {}))
     this.deliveryLeaseMs = typeof deps.deliveryLeaseMs === 'number' && Number.isFinite(deps.deliveryLeaseMs) && deps.deliveryLeaseMs > 0 ? deps.deliveryLeaseMs : 120_000
   }
 
@@ -521,7 +521,7 @@ export class MailService {
   }
 
   /** Fetch one remote image referenced by a cached message into memory only. */
-  async fetchRemoteImage(caller: Actor, messageId: string, rawUrl: string): Promise<{ contentType: string; size: number; bytes: Buffer }> {
+  async fetchRemoteImage(caller: Actor, messageId: string, rawUrl: string, signal?: AbortSignal): Promise<{ contentType: string; size: number; bytes: Buffer }> {
     const row = this.liveMessage(requireText(messageId, 'messageId', 80, true))
     await this.authorize(caller, row.account_id, 'read')
     const settings = this.store.settings()
@@ -531,7 +531,7 @@ export class MailService {
     if (!body?.body_html) throw new MailError('not_found', 'Message body is not cached.')
     // Never expose an open proxy: only URLs the sanitizer preserved in this message body may be fetched.
     if (!blockedImageSources(body.body_html).includes(rawUrl)) throw new MailError('invalid_request', 'Remote image is not referenced by this cached message.')
-    const fetched = await this.remoteImageFetcher(rawUrl)
+    const fetched = await this.remoteImageFetcher(rawUrl, signal)
     if (!fetched || !Buffer.isBuffer(fetched.bytes) || fetched.bytes.length === 0 || fetched.bytes.length > 2 * 1024 * 1024) throw new MailError('invalid_request', 'Remote image exceeds the size limit.')
     if (typeof fetched.contentType !== 'string' || !SAFE_REMOTE_IMAGE_TYPE.test(fetched.contentType)) throw new MailError('invalid_request', 'Remote response is not a supported image.')
     return { contentType: fetched.contentType, size: fetched.bytes.length, bytes: fetched.bytes }
@@ -1363,6 +1363,7 @@ export class MailService {
       this.store.writeSettings(next, caller, this.now())
       this.store.record(caller, 'settings.update', 'settings', 'cache', 'Updated local cache limits', null, this.now(), 'settings', 'settings.updated', 'cache')
     })
+    if (patch.retentionDays !== undefined) this.pruneBodies()
     return next
   }
 

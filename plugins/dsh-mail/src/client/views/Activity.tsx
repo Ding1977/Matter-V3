@@ -97,7 +97,7 @@ export function Activity({ api, onBusy }: { api: MailApi; onBusy?: (busy: boolea
     <Panel title="本地缓存设置" id="mail-settings-title">
       <Notify error={settingsError} notice={settingsNotice} onClose={() => { setSettingsError(''); setSettingsNotice('') }} />
       {settingsLoading && !settings ? <Spinner label="正在读取本地设置…" /> : settings ? <form onSubmit={saveSettings} className={ui.form} noValidate>
-        <Field label="远程图片显示" hint="只能在插件管理 → 邮件 中调整，邮件正文内没有解除阻止的入口。始终阻止：不显示也不请求；允许显示：仅通过本机内存代理读取，图片只留在内存、不写本地缓存。">
+        <Field label="远程图片显示" hint="可在插件管理 → 邮件设置区或邮件页设置弹窗调整；邮件正文内不提供解除阻止的按钮。始终阻止：不显示也不请求；允许显示：仅通过本机内存代理读取，图片只留在内存、不写本地缓存。">
           <Select value={remotePolicy} onChange={e => setRemotePolicy(e.currentTarget.value as RemoteImagePolicy)}>
             <option value="block">始终阻止</option>
             <option value="allow">允许通过本机代理显示</option>

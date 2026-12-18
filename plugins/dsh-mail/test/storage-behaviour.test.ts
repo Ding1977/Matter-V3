@@ -246,3 +246,16 @@ test('settings round-trip keeps the writable limits and leaves the derived one a
   )
   assert.equal((await service.getSettings(user)).retentionDays, 30, 'the refused write changes nothing')
 })
+
+test('changing retention prunes cached bodies older than the configured window', async t => {
+  const env = await withAccount(t)
+  env.service.applySyncPage(env.account.id, 'INBOX', '42', [{
+    folderPath: 'INBOX', uid: 11, uidValidity: '42', subject: '旧邮件', from: [{ name: 'A', address: 'a@example.com' }], to: [{ name: 'Dylan', address: 'dylan@example.com' }],
+    date: '2020-01-01T00:00:00.000Z', internalDate: '2020-01-01T00:00:00.000Z', preview: 'old', seen: true, flagged: false, hasAttachments: false,
+  }])
+  const row = env.store.get<{ id: string }>('SELECT id FROM messages WHERE uid = 11')!
+  env.service.storeHydratedBody(row.id, hydrated('11'))
+  assert.equal((await env.service.getCachedMessage(user, row.id)).message.bodyText, 'Please review the budget.')
+  await env.service.setSettings(user, { retentionDays: 1 })
+  assert.equal((await env.service.getCachedMessage(user, row.id)).message.bodyText, null)
+})

@@ -61,10 +61,11 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
   const revision = useRef(0)
   const requestId = useRef(rid())
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const savingRef = useRef<Promise<string | null> | null>(null)
+  const saveQueue = useRef<Promise<string | null>>(Promise.resolve(null))
+  const checkAbort = useRef<AbortController | null>(null)
   const alive = useRef(true)
 
-  useEffect(() => { alive.current = true; return () => { alive.current = false; if (timer.current) clearTimeout(timer.current) } }, [])
+  useEffect(() => { alive.current = true; return () => { alive.current = false; checkAbort.current?.abort(); if (timer.current) clearTimeout(timer.current) } }, [])
 
   const payload = (): Fields => ({
     to: splitAddressList(to),
@@ -86,6 +87,8 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
         if (!alive.current) return null
         draftId.current = created?.id ?? null
         revision.current = created?.revision ?? 1
+        // Reply/forward creation adds the server-owned quote once; reflect it locally when the user has not edited meanwhile.
+        if (typeof created?.body === 'string') setBody(old => old === fields.body ? created.body : old)
       } else {
         const updated = await api('drafts/update', {
           draftId: draftId.current, expectedRevision: revision.current, ...fields, requestId: `${requestId.current}-u${revision.current}`,
@@ -101,13 +104,12 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
     }
   }
 
-  /** Create the draft once, then keep updating the same row; concurrent saves serialize. */
-  const persist = async (): Promise<string | null> => {
-    if (savingRef.current) await savingRef.current
-    const run = saveFields(payload())
-    savingRef.current = run
-    try { return await run }
-    finally { if (savingRef.current === run) savingRef.current = null }
+  /** Create the draft once, then keep updating the same row; every save is serialized through one queue. */
+  const persist = (): Promise<string | null> => {
+    const fields = payload()
+    const run = saveQueue.current.catch(() => null).then(() => saveFields(fields))
+    saveQueue.current = run
+    return run
   }
 
   // Debounced autosave: one second after the last edit, not on initial mount.
@@ -123,6 +125,8 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
   const edit = (setter: (value: string) => void) => (value: string) => {
     setTouched(true)
     checkGen.current += 1
+    checkAbort.current?.abort()
+    checkAbort.current = null
     setChecking(false)
     setCheckResult(null)
     setCheckError('')
@@ -164,23 +168,30 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
   const checkDraft = async (): Promise<void> => {
     if (checking || sending) return
     const token = ++checkGen.current
+    checkAbort.current?.abort()
+    const controller = new AbortController()
+    checkAbort.current = controller
     setChecking(true)
     setCheckError('')
     setCheckResult(null)
     try {
       const id = await persist()
+      if (!alive.current || checkGen.current !== token) return
       if (!id) {
-        if (alive.current && checkGen.current === token) setCheckError('草稿尚未保存成功，请先处理保存问题再检查。')
+        setCheckError('草稿尚未保存成功，请先处理保存问题再检查。')
         return
       }
-      const response = await api('ai/action', { action: 'review_send', draftId: id }) as AiActionResponse
+      const response = await api('ai/action', { action: 'review_send', draftId: id }, { signal: controller.signal }) as AiActionResponse
       if (!alive.current || checkGen.current !== token) return
       if (response?.action !== 'review_send') throw new Error('AI 返回了无法识别的检查结果。')
       setCheckResult(response.result)
     } catch (e) {
       if (alive.current && checkGen.current === token) setCheckError(errorText(e))
     } finally {
-      if (alive.current && checkGen.current === token) setChecking(false)
+      if (alive.current && checkGen.current === token) {
+        if (checkAbort.current === controller) checkAbort.current = null
+        setChecking(false)
+      }
     }
   }
 

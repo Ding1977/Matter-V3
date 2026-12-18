@@ -16,7 +16,7 @@ import type { MailAiService } from '../service/ai-service.ts'
 /** HTTP is an owner-only surface. Caller identity never comes from a request body. */
 
 
-function ownerHandling(service: any, ai: MailAiService, caller: Actor, route: string, input: any): Promise<unknown> {
+function ownerHandling(service: any, ai: MailAiService, caller: Actor, route: string, input: any, signal: AbortSignal): Promise<unknown> {
   switch (route) {
     case '/api/mail/accounts/list': return service.listAccounts(caller)
     case '/api/mail/accounts/add': return service.addAccount(caller, input)
@@ -39,7 +39,7 @@ function ownerHandling(service: any, ai: MailAiService, caller: Actor, route: st
     case '/api/mail/messages/attachment': return readAttachment(service, caller, input.attachmentId)
     case '/api/mail/messages/attachment-file': return readAttachmentFile(service, caller, input.attachmentId)
     case '/api/mail/messages/inline-images': return service.readInlineImages(caller, input.messageId)
-    case '/api/mail/messages/remote-image': return readRemoteImage(service, caller, input.messageId, input.url)
+    case '/api/mail/messages/remote-image': return readRemoteImage(service, caller, input.messageId, input.url, signal)
     case '/api/mail/messages/update': return service.updateMessages(caller, omitUndefined(input), input.requestId)
     case '/api/mail/messages/trash': return service.trashMessages(caller, omitUndefined(input))
     case '/api/mail/annotations/list': return service.listAnnotations(caller, input.messageId)
@@ -63,7 +63,7 @@ function ownerHandling(service: any, ai: MailAiService, caller: Actor, route: st
     case '/api/mail/settings/get': return service.getSettings(caller)
     case '/api/mail/settings/set': return service.setSettings(caller, omitUndefined(input))
     case '/api/mail/ai/status': return ai.status(caller)
-    case '/api/mail/ai/action': return ai.act(caller, omitUndefined(input))
+    case '/api/mail/ai/action': return ai.act(caller, omitUndefined(input), signal)
     case '/api/mail/operations/list': return service.getOperations(caller, input.afterSeq, input.limit)
     case '/api/mail/changes/list': return service.getChanges(caller, input.afterSeq, input.limit)
     default: throw new MailError('not_found', 'Route not found.')
@@ -82,8 +82,8 @@ async function readAttachmentFile(service: any, caller: Actor, attachmentId: str
   return { filename: file.filename, contentType: file.contentType, size: file.size, dataBase64: file.bytes.toString('base64') }
 }
 
-async function readRemoteImage(service: any, caller: Actor, messageId: string, url: string): Promise<unknown> {
-  const image = await service.fetchRemoteImage(caller, messageId, url)
+async function readRemoteImage(service: any, caller: Actor, messageId: string, url: string, signal: AbortSignal): Promise<unknown> {
+  const image = await service.fetchRemoteImage(caller, messageId, url, signal)
   return { contentType: image.contentType, size: image.size, dataBase64: image.bytes.toString('base64') }
 }
 
@@ -199,10 +199,11 @@ export async function dispatchMail(request: Request, resources: HostResources, o
     const parsed = route!.schema!.safeParse(input)
     if (!parsed.success) return fail(new MailError('invalid_request', 'The request fields are invalid.'), false)
     const safe = parsed.data
-    const response = await resources.invoke(async service => {
+    const response = await resources.invoke(async (service, shutdownSignal) => {
       const caller = resources.ownerActor()
+      const signal = AbortSignal.any([request.signal, shutdownSignal])
       // Do not reflect secrets or credentials even if an unexpected MailError detail is returned by a dependency.
-      const result = await ownerHandling(service, resources.ai, caller, path, safe)
+      const result = await ownerHandling(service, resources.ai, caller, path, safe, signal)
       return result
     })
     return json(200, { ok: true, data: response })

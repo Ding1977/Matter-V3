@@ -96,19 +96,29 @@ test('registered host fetch routes expose AI through the activation proxy', asyn
     async status() { return { available: true, provider: 'fake', model: 'mini' } },
   }
   const routes: Array<{ path: string; methods: Array<'GET' | 'POST'>; requestBody: 'buffered'; fetch(request: Request): Promise<Response> }> = []
+  const cleanups: Array<() => unknown> = []
   let cleanup: unknown
   const credentials = new MemoryCredentialStore()
   const ctx = {
     effect(fn: () => unknown) { cleanup = fn() },
     get(name: string) {
-      if (name === 'connection') return { fetch: { register(route: typeof routes[number]) { routes.push(route); return () => undefined } } }
+      if (name === 'connection') return { fetch: { register(route: typeof routes[number]) { routes.push(route); return () => { const index = routes.indexOf(route); if (index >= 0) routes.splice(index, 1) } } } }
       if (name === 'credentials') return credentials
       return undefined
     },
-    inject() {},
+    inject(deps: string[], fn: (scope: { get(name: string): unknown; effect(cb: () => unknown, label?: string): void }) => void) {
+      if (!deps.includes('connection')) return
+      fn({
+        get: (name: string) => ctx.get(name),
+        effect: (cb: () => unknown) => { const off = cb(); if (typeof off === 'function') cleanups.push(off as () => unknown) },
+      })
+    },
   }
   activateWithResources(ctx as never, { credentials, operations: null, transport: null, aiProvider: provider }, { dataDir: dir })
-  t.after(async () => { if (typeof cleanup === 'function') await (cleanup as () => Promise<void>)() })
+  t.after(async () => {
+    for (const off of cleanups.splice(0).reverse()) off()
+    if (typeof cleanup === 'function') await (cleanup as () => Promise<void>)()
+  })
   const action = routes.find(route => route.path === '/api/mail/ai/action')
   const statusRoute = routes.find(route => route.path === '/api/mail/ai/status')
   assert.ok(action && statusRoute)

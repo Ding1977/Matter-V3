@@ -113,16 +113,19 @@ export function AiPanel({ api, messageId, onClose, onOpenDraft, onOpenSettings }
   const [question, setQuestion] = useState('')
   const alive = useRef(true)
   const generation = useRef(0)
+  const abort = useRef<AbortController | null>(null)
   useEffect(() => {
     alive.current = true
     let live = true
-    api('ai/status', {}).then((value: AiStatus | undefined) => {
+    const controller = new AbortController()
+    abort.current = controller
+    api('ai/status', {}, { signal: controller.signal }).then((value: AiStatus | undefined) => {
       if (!live || !alive.current) return
       if (value && typeof value === 'object') { setStatus(value); setStatusError('') }
     }).catch((e: unknown) => {
       if (live && alive.current) { setStatus(null); setStatusError(errorText(e)) }
     })
-    return () => { live = false; alive.current = false; generation.current += 1 }
+    return () => { live = false; alive.current = false; generation.current += 1; controller.abort(); if (abort.current === controller) abort.current = null }
   }, [api])
 
   const blocked = (status !== null && (!status.enabled || !status.available)) || statusError !== ''
@@ -131,16 +134,22 @@ export function AiPanel({ api, messageId, onClose, onOpenDraft, onOpenSettings }
   const run = async (action: AiAction, extra: Record<string, unknown> = {}): Promise<void> => {
     if (anyBusy || blocked) return
     const token = ++generation.current
+    abort.current?.abort()
+    const controller = new AbortController()
+    abort.current = controller
     setBusy(action)
     setError('')
     setResponse(null)
     try {
-      const value = await api('ai/action', { action, messageId, ...extra }) as AiActionResponse
+      const value = await api('ai/action', { action, messageId, ...extra }, { signal: controller.signal }) as AiActionResponse
       if (alive.current && generation.current === token) setResponse(value)
     } catch (e) {
       if (alive.current && generation.current === token) setError(errorText(e))
     } finally {
-      if (alive.current && generation.current === token) setBusy(null)
+      if (alive.current && generation.current === token) {
+        if (abort.current === controller) abort.current = null
+        setBusy(null)
+      }
     }
   }
 

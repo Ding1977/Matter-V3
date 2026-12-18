@@ -27,6 +27,8 @@ export function MailWorkspace({ api: injected, locale }: WorkspaceProps) {
   const api = injected ?? fallback.current
   const [accounts, setAccounts] = useState<AccountChoice[]>([])
   const [accountsReady, setAccountsReady] = useState(false)
+  const [accountsRevision, setAccountsRevision] = useState(0)
+  const reloadAccounts = useCallback(() => setAccountsRevision(n => n + 1), [])
   useEffect(() => {
     let live = true
     api('accounts/list')
@@ -34,7 +36,7 @@ export function MailWorkspace({ api: injected, locale }: WorkspaceProps) {
       .catch(() => undefined)
       .finally(() => { if (live) setAccountsReady(true) })
     return () => { live = false }
-  }, [api])
+  }, [api, accountsRevision])
   const [busy, setBusy] = useState(false)
   const busyTabs = useRef(new Set<Tab>())
   const [, setLocaleRevision] = useState(0)
@@ -56,7 +58,7 @@ export function MailWorkspace({ api: injected, locale }: WorkspaceProps) {
     <div className={styles.host} data-mail-workspace aria-busy={busy || undefined}>
       <h1 className={styles.srOnly}>{tr('workspace.title', '邮件')}</h1>
       {busy ? <div className={styles.busyNote} role="status">{tr('workspace.waitToClose', '正在处理操作，完成后再关闭')}</div> : null}
-      <CachedMail api={api} accounts={accounts} accountsReady={accountsReady} locale={locale} onBusy={busyFor('mail')} />
+      <CachedMail api={api} accounts={accounts} accountsReady={accountsReady} locale={locale} onBusy={busyFor('mail')} onAccountsChanged={reloadAccounts} />
     </div>
   </MailTheme>
 }

@@ -1,0 +1,13 @@
+/* The sidebar slot renders outside the themed surface, so this glyph owns its
+   own layout and active colour instead of relying on the workspace scope. */
+.glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: inherit;
+}
+
+.glyph[data-active] {
+  color: var(--dsw-alias-link);
+}

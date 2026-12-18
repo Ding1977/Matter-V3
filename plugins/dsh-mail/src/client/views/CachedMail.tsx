@@ -1,0 +1,945 @@
+import clsx from 'clsx'
+import { useEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
+import {
+  Archive, ChevronLeft, Download, FilePenLine, FileText, Folder, Forward, Inbox, Mail, MailOpen, Menu,
+  Paperclip, RefreshCw, Reply, ReplyAll, Search, Send, Settings, ShieldAlert, Sparkles, SquarePen, Star, Trash2, X,
+} from 'lucide-react'
+import { AiPanel } from './AiPanel.tsx'
+import { Compose, type ComposeSeed } from './Compose.tsx'
+import { MailSettings } from './MailSettings.tsx'
+import { Overlay } from './overlay/Overlay.tsx'
+import { OverlayScrollBody } from './overlay/Overlay.tsx'
+import type { MailApi } from '../contract/api.ts'
+import type { MailLocale } from '../domain/locale.ts'
+import { addresses, base64ToBlob, bytes, copy, decodePreview, errorText, rid, safeFileName, shortStamp, stamp } from '../domain/format.ts'
+import { Button, Field, InlineNote, Notify, Select, Submit, TextArea, IconButton, useBusyReport } from './ui.tsx'
+import ui from './ui.module.css'
+import styles from './CachedMail.module.css'
+
+type AccountChoice = { id: string; email: string; displayName?: string }
+type Folder = { id: string; path: string; role?: string | null; total?: number | null; unseen?: number | null }
+type Summary = { id: string; subject?: string; from?: unknown; to?: unknown; preview?: string; date?: string | null; internalDate?: string | null; hasAttachments?: boolean; seen?: boolean; flagged?: boolean }
+type Attachment = { id: string; filename: string; contentType?: string; size?: number; downloaded?: boolean; readable?: boolean; disposition?: string; contentId?: string | null }
+type Message = Summary & { bodyText?: string | null; bodyHtml?: string | null; cc?: unknown; folderPath?: string; attachments?: Attachment[]; remoteImagesBlocked?: number }
+type Annotation = { id: string; kind: string; status: string; body?: unknown; createdAt?: string }
+type Preview = { filename?: string; contentType?: string; truncated?: boolean; dataBase64?: string }
+type Draft = { id: string; subject?: string; updatedAt?: string; to?: unknown; body?: string; cc?: unknown; bcc?: unknown; revision?: number; state?: string }
+type FolderIcon = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>
+
+const kindLabel: Record<string, string> = { summary: '摘要', todo: '待办', question: '问题', note: '笔记' }
+const SYSTEM_ROLES = new Set(['inbox', 'drafts', 'sent', 'junk', 'trash', 'archive'])
+const SYSTEM_FOLDERS: Array<{ role: string; label: string; Icon: FolderIcon }> = [
+  { role: 'inbox', label: '收件箱', Icon: Inbox },
+  { role: 'sent', label: '已发送', Icon: Send },
+  { role: 'junk', label: '垃圾邮件', Icon: ShieldAlert },
+  { role: 'trash', label: '已删除', Icon: Trash2 },
+  { role: 'archive', label: '归档', Icon: Archive },
+]
+
+function ListSkeleton({ rows = 6 }: { rows?: number }) {
+  return <div role="status" aria-busy="true">
+    <span className={ui.srOnly}>正在加载邮件…</span>
+    <div className={styles.skeletonList} aria-hidden>
+      {Array.from({ length: rows }, (_, i) => <div key={i} className={styles.skeletonRow}>
+        <span className={styles.skeletonDot} />
+        <span className={styles.skeletonLines}>
+          <span className={clsx(styles.bone, styles.boneFrom)} />
+          <span className={clsx(styles.bone, styles.boneSubject)} />
+          <span className={clsx(styles.bone, styles.bonePreview)} />
+        </span>
+        <span className={clsx(styles.bone, styles.boneTime)} />
+      </div>)}
+    </div>
+  </div>
+}
+
+function FolderSkeleton({ rows = 7 }: { rows?: number }) {
+  return <div aria-hidden>
+    {Array.from({ length: rows }, (_, i) => <div key={i} className={styles.skeletonFolder}>
+      <span className={styles.skeletonFolderIcon} />
+      <span className={clsx(styles.skeletonFolderLabel, i % 3 === 1 && styles.skeletonFolderShort)} />
+      {i % 3 === 0 ? <span className={styles.skeletonFolderCount} /> : null}
+    </div>)}
+  </div>
+}
+
+function ReadingSkeleton() {
+  return <div role="status" aria-busy="true">
+    <span className={ui.srOnly}>正在加载邮件…</span>
+    <div className={styles.readingSkeleton} aria-hidden>
+      <span className={styles.skeletonSubject} />
+      <div className={styles.skeletonSender}>
+        <span className={styles.skeletonAvatar} />
+        <span className={styles.skeletonSenderLines}>
+          <span className={styles.skeletonSenderName} />
+          <span className={styles.skeletonSenderMeta} />
+        </span>
+      </div>
+      <div className={styles.skeletonParagraph}>
+        <span className={styles.skeletonLine} />
+        <span className={styles.skeletonLine} />
+        <span className={clsx(styles.skeletonLine, styles.skeletonLineMedium)} />
+        <span className={styles.skeletonLine} />
+        <span className={clsx(styles.skeletonLine, styles.skeletonLineShort)} />
+      </div>
+    </div>
+  </div>
+}
+
+/** Read cached content as text or host-sanitised HTML. Nothing else writes markup into the DOM. */
+export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy }: { api: MailApi; accounts: AccountChoice[]; accountsReady?: boolean; locale?: MailLocale; onBusy?: (busy: boolean) => void }) {
+  const [accountId, setAccountId] = useState('')
+  const [folders, setFolders] = useState<Folder[]>([])
+  const [folderId, setFolderId] = useState('')
+  const [messages, setMessages] = useState<Summary[]>([])
+  const [showDrafts, setShowDrafts] = useState(false)
+  const [drafts, setDrafts] = useState<Draft[]>([])
+  const [compose, setCompose] = useState<ComposeSeed | null>(null)
+  const [search, setSearch] = useState('')
+  const [openDraft, setOpenDraft] = useState<Draft | null>(null)
+  const [opened, setOpened] = useState<{ message: Message } | null>(null)
+  const [inlineImages, setInlineImages] = useState<Record<string, string>>({})
+  const [remoteImages, setRemoteImages] = useState<Record<string, string>>({})
+  const [remotePolicy, setRemotePolicy] = useState<'block' | 'allow'>('block')
+  const [remoteLoading, setRemoteLoading] = useState(false)
+  const [blockedImages, setBlockedImages] = useState(0)
+  const [annotations, setAnnotations] = useState<Annotation[]>([])
+  const [note, setNote] = useState('')
+  const [noteKind, setNoteKind] = useState('note')
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [syncingFolderId, setSyncingFolderId] = useState('')
+  const [busy, setBusyState] = useState('')
+  const [error, setError] = useState('')
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [aiOpen, setAiOpen] = useState(false)
+  const [mobilePane, setMobilePane] = useState<'folders' | 'list' | 'reading'>('list')
+  const alive = useRef(true)
+  const epoch = useRef(0)
+  const busyRef = useRef('')
+  const openedRef = useRef<{ message: Message } | null>(null)
+  openedRef.current = opened
+  const htmlBodyRef = useRef<HTMLDivElement>(null)
+  const accountRef = useRef('')
+  const folderRef = useRef('')
+  const syncSeq = useRef(0)
+  const syncingRef = useRef(false)
+  const pendingSync = useRef<{ account: string; folderId?: string; folderPath?: string } | null>(null)
+  const folderSyncedAt = useRef<Record<string, number>>({})
+  const showDraftsRef = useRef(false)
+  showDraftsRef.current = showDrafts
+  const remoteLoadingRef = useRef(false)
+  useEffect(() => { alive.current = true; return () => { alive.current = false; epoch.current++ } }, [])
+  useBusyReport(onBusy, busy === 'note')
+  useEffect(() => { if (!accountId && accounts[0]?.id) setAccountId(accounts[0].id) }, [accounts, accountId])
+  useEffect(() => {
+    let live = true
+    api('settings/get', {}).then((value: { remoteImagePolicy?: string } | undefined) => {
+      if (!live) return
+      setRemotePolicy(value?.remoteImagePolicy === 'allow' ? 'allow' : 'block')
+    }).catch(() => undefined)
+    return () => { live = false }
+  }, [api])
+
+  // Each snapshot of the reading surface is owned by a generation. Older replies cannot populate or clear it.
+  const fresh = (): number => ++epoch.current
+  const owned = (token: number): boolean => alive.current && epoch.current === token
+  const setBusy = (label: string, token = epoch.current) => { busyRef.current = label; if (alive.current && epoch.current === token) setBusyState(label) }
+  const clearReading = () => {
+    openedRef.current = null
+    setOpened(null)
+    setAiOpen(false)
+    setInlineImages({})
+    setRemoteImages(old => Object.keys(old).length > 0 ? {} : old)
+    setRemoteLoading(false)
+    remoteLoadingRef.current = false
+    setBlockedImages(0)
+    setAnnotations([])
+    setPreview(null)
+    setNote('')
+  }
+
+  const loadDrafts = (account: string) => {
+    api('drafts/list', { accountId: account, limit: 50 })
+      .then(page => { if (alive.current && accountRef.current === account) setDrafts(Array.isArray(page?.items) ? page.items : []) })
+      .catch(() => undefined)
+  }
+
+  /** Refresh the current folder's cached list without touching the reading pane or clearing rows. */
+  const reloadFolderQuietly = async (folder: Folder, seq: number): Promise<void> => {
+    const account = accountRef.current
+    try {
+      const page = await api('messages/list', { accountId: account, folderId: folder.id, limit: 30 })
+      if (!alive.current || syncSeq.current !== seq || accountRef.current !== account || folderRef.current !== folder.id) return
+      setMessages(Array.isArray(page?.items) ? page.items : [])
+    } catch (e) {
+      if (alive.current && syncSeq.current === seq && accountRef.current === account) setError(errorText(e))
+    }
+  }
+
+  /**
+   * Network sync runs after the local cache is already on screen. A folder target
+   * syncs that folder's newest page; an omitted target refreshes folders and the
+   * account's default inbox. Only one IMAP sync runs at a time; a newer click
+   * queues behind it.
+   */
+  const runSync = async (account: string, target?: { folderId?: string; folderPath?: string }): Promise<void> => {
+    if (!account || !alive.current) return
+    if (syncingRef.current) {
+      pendingSync.current = { account, ...target }
+      return
+    }
+    syncingRef.current = true
+    const seq = ++syncSeq.current
+    setSyncing(true)
+    setSyncingFolderId(target?.folderId ?? '')
+    try {
+      await api('accounts/sync', { accountId: account, ...(target?.folderPath ? { folderPath: target.folderPath } : {}) })
+      if (!alive.current || syncSeq.current !== seq || accountRef.current !== account) return
+      if (target?.folderPath) folderSyncedAt.current[target.folderPath] = Date.now()
+      const list: Folder[] = await api('folders/list', { accountId: account })
+      if (!alive.current || syncSeq.current !== seq || accountRef.current !== account) return
+      const nextFolders = Array.isArray(list) ? list : []
+      setFolders(nextFolders)
+      loadDrafts(account)
+      if (!showDraftsRef.current && folderRef.current) {
+        const folder = nextFolders.find(f => f.id === folderRef.current)
+        if (folder) await reloadFolderQuietly(folder, seq)
+      }
+    } catch (e) {
+      if (alive.current && syncSeq.current === seq && accountRef.current === account) setError(errorText(e))
+    } finally {
+      if (syncSeq.current === seq) {
+        syncingRef.current = false
+        if (alive.current) { setSyncing(false); setSyncingFolderId('') }
+        const pending = pendingSync.current
+        pendingSync.current = null
+        if (pending && alive.current && accountRef.current === pending.account) void runSync(pending.account, pending)
+      }
+    }
+  }
+
+  const syncFolderNow = (folder: Folder) => {
+    const account = accountRef.current
+    if (!account) return
+    // Stamp at queue time so repeated clicks while one sync is in flight do not queue duplicates.
+    folderSyncedAt.current[folder.path] = Date.now()
+    void runSync(account, { folderId: folder.id, folderPath: folder.path })
+  }
+
+  const maybeSyncFolder = (folder: Folder) => {
+    const stale = Date.now() - (folderSyncedAt.current[folder.path] ?? 0) > 60_000
+    if (stale) syncFolderNow(folder)
+  }
+
+  const loadAccount = async (next: string, token: number): Promise<void> => {
+    if (!alive.current || epoch.current !== token) return
+    const sameAccount = accountRef.current === next
+    accountRef.current = next
+    setAccountId(next)
+    if (!sameAccount) {
+      syncSeq.current += 1
+      syncingRef.current = false
+      pendingSync.current = null
+      folderSyncedAt.current = {}
+      setSyncing(false)
+      setSyncingFolderId('')
+      setFolders([])
+      folderRef.current = ''
+      setFolderId('')
+      setShowDrafts(false)
+      setOpenDraft(null)
+      setMessages([])
+      clearReading()
+    }
+    setError('')
+    if (!next) { setFolders([]); return }
+    setLoading(true)
+    setBusy('folders', token)
+    try {
+      // Local folders and cached messages render first; the network sync follows in the background.
+      const list: Folder[] = await api('folders/list', { accountId: next })
+      if (!owned(token)) return
+      const nextFolders = Array.isArray(list) ? list : []
+      setFolders(nextFolders)
+      loadDrafts(next)
+      const current = folderRef.current ? nextFolders.find(f => f.id === folderRef.current) : undefined
+      const first = current ?? nextFolders.find(f => f.role === 'inbox') ?? nextFolders[0]
+      if (first) await listFolder(first, true, false, false)
+      if (alive.current && accountRef.current === next) {
+        if (first) {
+          folderSyncedAt.current[first.path] = Date.now()
+          void runSync(next, { folderId: first.id, folderPath: first.path })
+        } else void runSync(next)
+      }
+    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
+  }
+
+  const listFolder = async (folder: Folder, force = false, keepError = false, preserveReading = false): Promise<void> => {
+    if (busyRef.current && !force) return
+    const token = fresh()
+    const account = accountRef.current
+    const sameFolder = folderRef.current === folder.id
+    setBusy('messages', token)
+    if (!keepError) setError('')
+    if (!(preserveReading && sameFolder)) clearReading()
+    setShowDrafts(false)
+    folderRef.current = folder.id
+    setFolderId(folder.id)
+    if (!preserveReading || !sameFolder) setMessages([])
+    setLoading(true)
+    try {
+      const page = await api('messages/list', { accountId: account, folderId: folder.id, limit: 30 })
+      if (owned(token)) setMessages(Array.isArray(page?.items) ? page.items : [])
+    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
+  }
+
+  useEffect(() => {
+    if (!accountId) return
+    const token = fresh()
+    void loadAccount(accountId, token)
+    // loadAccount is the single owner of an account snapshot; depending on it would restart the sync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId])
+
+  useEffect(() => {
+    if (!showDrafts || !accountId) return
+    let live = true
+    setLoading(true)
+    api('drafts/list', { accountId, limit: 50 })
+      .then(page => { if (live) setDrafts(Array.isArray(page?.items) ? page.items : []) })
+      .catch(() => { if (live) setDrafts([]) })
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [showDrafts, accountId, api])
+
+  const readAnnotations = async (messageId: string, token: number): Promise<boolean> => {
+    try {
+      const list = await api('annotations/list', { messageId })
+      if (owned(token)) setAnnotations(Array.isArray(list) ? list : [])
+      return true
+    } catch (e) {
+      if (owned(token)) { setError(errorText(e)); if (openedRef.current?.message.id !== messageId) setAnnotations([]) }
+      return false
+    }
+  }
+
+  const openMessage = async (id: string) => {
+    if (busyRef.current) return
+    const token = fresh()
+    setBusy('message', token)
+    setError('')
+    clearReading()
+    setLoading(true)
+    setMobilePane('reading')
+    try {
+      const result = await api('messages/get', { messageId: id })
+      if (!owned(token) || !result?.message?.id) return
+      openedRef.current = result
+      setOpened(result)
+      void loadInlineImages(result.message, token)
+      await readAnnotations(id, token)
+    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
+  }
+
+  /** Load cached cid: images locally; remote image URLs are never requested. */
+  const loadInlineImages = async (message: Message, token: number): Promise<void> => {
+    const hasInline = (message.attachments ?? []).some(a => a.disposition === 'inline' && a.contentId && a.contentType?.startsWith('image/'))
+    if (!message.bodyHtml || !hasInline) return
+    try {
+      const result = await api('messages/inline-images', { messageId: message.id }) as { images?: Array<{ contentId: string; contentType: string; dataBase64: string }> }
+      if (!owned(token)) return
+      const map: Record<string, string> = {}
+      for (const image of result?.images ?? []) {
+        if (typeof image.contentId !== 'string' || typeof image.dataBase64 !== 'string' || !image.contentType?.startsWith('image/')) continue
+        map[image.contentId.trim().toLowerCase()] = `data:${image.contentType};base64,${image.dataBase64}`
+      }
+      setInlineImages(map)
+    } catch { /* no cached inline bytes: keep the blocked placeholder */ }
+  }
+
+  /** Fetch remote images through the host memory proxy; images stay as in-memory data URLs only. */
+  const loadRemoteImages = async (): Promise<void> => {
+    const current = openedRef.current?.message
+    if (!current?.bodyHtml || remoteLoadingRef.current || remotePolicy !== 'allow') return
+    const root = htmlBodyRef.current
+    if (!root) return
+    const sources = [...new Set([...root.querySelectorAll<HTMLImageElement>('img[data-dsh-mail-blocked="image"]')]
+      .map(img => img.getAttribute('data-blocked-src')?.trim() ?? '')
+      .filter(src => /^https?:\/\//i.test(src) && !remoteImages[src]))].slice(0, 20)
+    if (sources.length === 0) return
+    const token = epoch.current
+    remoteLoadingRef.current = true
+    setRemoteLoading(true)
+    setError('')
+    let failures = 0
+    let total = 0
+    const next: Record<string, string> = {}
+    try {
+      for (const source of sources) {
+        if (!owned(token) || openedRef.current?.message.id !== current.id) return
+        try {
+          const result = await api('messages/remote-image', { messageId: current.id, url: source }) as { contentType?: string; size?: number; dataBase64?: string }
+          if (!owned(token) || openedRef.current?.message.id !== current.id) return
+          if (typeof result?.dataBase64 !== 'string' || !result.contentType?.startsWith('image/')) { failures += 1; continue }
+          const size = typeof result.size === 'number' ? result.size : Math.ceil(result.dataBase64.length * 0.75)
+          if (total + size > 8 * 1024 * 1024) { failures += 1; continue }
+          total += size
+          next[source] = `data:${result.contentType};base64,${result.dataBase64}`
+        } catch { failures += 1 }
+      }
+      if (owned(token) && openedRef.current?.message.id === current.id) {
+        setRemoteImages(old => ({ ...old, ...next }))
+        if (failures > 0) setError(`有 ${failures} 张远程图片未能加载，已保持阻止。`)
+      }
+    } finally {
+      remoteLoadingRef.current = false
+      if (alive.current) setRemoteLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    const root = htmlBodyRef.current
+    if (!root) return
+    const images = root.querySelectorAll<HTMLImageElement>('img[data-dsh-mail-blocked="image"]')
+    for (const img of images) {
+      const blockedSrc = img.getAttribute('data-blocked-src')?.trim() ?? ''
+      const match = /^cid:(.+)$/i.exec(blockedSrc)
+      let dataUrl: string | undefined
+      let remote = false
+      if (match?.[1]) {
+        let cid = match[1].trim()
+        try { cid = decodeURIComponent(cid) } catch { /* keep raw cid */ }
+        dataUrl = inlineImages[cid.toLowerCase()]
+      } else if (/^https?:\/\//i.test(blockedSrc)) {
+        dataUrl = remotePolicy === 'allow' ? remoteImages[blockedSrc] : undefined
+        remote = dataUrl !== undefined
+      }
+      if (!dataUrl) continue
+      img.setAttribute('src', dataUrl)
+      img.removeAttribute('data-blocked-src')
+      img.removeAttribute('data-dsh-mail-blocked')
+      img.setAttribute(remote ? 'data-dsh-mail-remote' : 'data-dsh-mail-inline', 'true')
+    }
+    setBlockedImages(root.querySelectorAll('img[data-dsh-mail-blocked="image"]').length)
+  }, [opened?.message.id, opened?.message.bodyHtml, inlineImages, remoteImages, remotePolicy])
+
+  useEffect(() => {
+    if (remotePolicy !== 'allow') setRemoteImages(old => Object.keys(old).length > 0 ? {} : old)
+  }, [remotePolicy])
+
+  useEffect(() => {
+    if (remotePolicy !== 'allow' || !opened?.message?.bodyHtml) return
+    void loadRemoteImages()
+    // Auto-load only when the message or policy changes; state updates after a load do not restart it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened?.message.id, opened?.message.bodyHtml, remotePolicy])
+
+  const addNote = async (event: FormEvent) => {
+    event.preventDefault()
+    const messageId = openedRef.current?.message.id
+    if (busyRef.current) return
+    if (!messageId || !note.trim()) { setError('请先输入批注内容。'); return }
+    const token = epoch.current
+    const body = note
+    setBusy('note', token)
+    setError('')
+    try {
+      await api('annotations/add', { messageId, kind: noteKind, body, anchor: { type: 'message' }, requestId: rid() })
+      if (!owned(token)) return
+      setNote('')
+      await readAnnotations(messageId, token)
+    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    finally { if (owned(token)) setBusy('', token) }
+  }
+
+  const setNoteStatus = async (id: string, status: 'open' | 'resolved') => {
+    const messageId = openedRef.current?.message.id
+    if (!messageId || busyRef.current) return
+    const token = epoch.current
+    setBusy('note', token)
+    setError('')
+    try { await api('annotations/status', { annotationId: id, status }); if (owned(token)) await readAnnotations(messageId, token) }
+    catch (e) { if (owned(token)) setError(errorText(e)) }
+    finally { if (owned(token)) setBusy('', token) }
+  }
+
+  const previewAttachment = async (attachment: Attachment) => {
+    if (busyRef.current) return
+    const token = epoch.current
+    const image = attachment.contentType?.startsWith('image/') === true
+    setBusy(`attachment-preview:${attachment.id}`, token)
+    setError('')
+    try {
+      if (image) {
+        if ((attachment.size ?? 0) > 8 * 1024 * 1024) {
+          if (owned(token)) setPreview({ filename: attachment.filename, contentType: attachment.contentType })
+          return
+        }
+        const result: Preview = await api('messages/attachment-file', { attachmentId: attachment.id })
+        if (owned(token)) setPreview(result)
+      } else {
+        const result: Preview = await api('messages/attachment', { attachmentId: attachment.id })
+        if (owned(token)) setPreview(result)
+      }
+    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    finally { if (owned(token)) setBusy('', token) }
+  }
+
+  const downloadAttachment = async (attachment: Attachment) => {
+    if (busyRef.current) return
+    const token = epoch.current
+    setBusy(`attachment-download:${attachment.id}`, token)
+    setError('')
+    try {
+      const file = await api('messages/attachment-file', { attachmentId: attachment.id }) as { filename?: string; contentType?: string; dataBase64?: string }
+      if (!owned(token) || typeof file?.dataBase64 !== 'string') return
+      const blob = base64ToBlob(file.dataBase64, file.contentType || attachment.contentType || 'application/octet-stream')
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = safeFileName(file.filename || attachment.filename)
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    finally { if (owned(token)) setBusy('', token) }
+  }
+
+  const updateMessage = async (patch: { seen?: boolean; flagged?: boolean }) => {
+    const current = openedRef.current
+    if (!current || busyRef.current) return
+    const token = epoch.current
+    const messageId = current.message.id
+    setBusy('message', token)
+    setError('')
+    try {
+      await api('messages/update', { messageIds: [messageId], ...patch, requestId: rid() })
+      if (!owned(token)) return
+      setMessages(old => old.map(item => item.id === messageId ? { ...item, ...patch } : item))
+      if (patch.seen === false) {
+        clearReading()
+        setMobilePane('list')
+      } else {
+        openedRef.current = { message: { ...current.message, ...patch } }
+        setOpened(openedRef.current)
+      }
+    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    finally { if (owned(token)) setBusy('', token) }
+  }
+
+  const message = opened?.message
+  const openingMessage = busy === 'message'
+  const readingLoading = openingMessage || (loading && folders.length === 0 && !message)
+
+  const paneHead = (title: ReactNode, meta?: ReactNode, actions?: ReactNode, back?: () => void, backLabel = '返回列表') => <div className={styles.paneHead}>
+    {back ? <IconButton className={clsx(styles.mobileOnly, styles.headIcon)} label={backLabel} onClick={back}><ChevronLeft size={18} aria-hidden /></IconButton> : null}
+    <div className={styles.paneTitleWrap}>
+      <h2 className={styles.paneTitle}>{title}</h2>
+      {meta ? <span className={styles.paneMeta}>{meta}</span> : null}
+    </div>
+    {actions ? <div className={styles.paneHeadActions}>{actions}</div> : null}
+  </div>
+
+  const accountPicker = accounts.length > 1
+    ? <div className={styles.accountBox}>
+      <span className={styles.accountLabel}>读取账户</span>
+      <select className={styles.accountSelect} value={accountId} onChange={e => { if (!busyRef.current) { setShowDrafts(false); setAccountId(e.currentTarget.value) } }} disabled={!!busy}>
+        {accounts.map(a => <option key={a.id} value={a.id}>{`${a.email}${a.displayName ? ' · ' + a.displayName : ''}`}</option>)}
+      </select>
+    </div>
+    : null
+
+  const previewImage = preview?.contentType?.startsWith('image/') === true
+  const attachmentPreview = preview ? <section className={styles.previewPanel} aria-label={`附件预览：${preview.filename ?? ''}`}>
+    <div className={ui.between}>
+      <h3 className={ui.cardTitle}>{`${previewImage ? '图片预览' : '文本预览'}：${preview.filename ?? ''}`}</h3>
+      <Button variant="ghost" size="sm" onClick={() => setPreview(null)}>关闭</Button>
+    </div>
+    {preview.truncated ? <InlineNote tone="warning">宿主只返回了被截断的预览，不是完整附件。</InlineNote> : null}
+    {previewImage
+      ? preview.dataBase64
+        ? <img className={styles.previewImage} src={`data:${preview.contentType};base64,${preview.dataBase64}`} alt={preview.filename || '附件图片'} />
+        : <p className={ui.muted}>图片超过内嵌预览上限，请下载后查看。</p>
+      : preview.dataBase64
+        ? (() => {
+          const decoded = decodePreview(preview.dataBase64)
+          return decoded.ok
+            ? <pre className={clsx(styles.plainBody, styles.monoBody)}>{decoded.text || '（空正文）'}</pre>
+            : <InlineNote tone="error">宿主返回的文本预览无法解码。</InlineNote>
+        })()
+        : <p className={ui.muted}>{preview.contentType?.startsWith('text/')
+          ? '宿主没有返回文本预览：附件可能尚未缓存，或不是可预览的文本。'
+          : `这是 ${preview.contentType || '未知类型'} 附件；宿主不提供内嵌预览，请下载查看。`}</p>}
+  </section> : null
+
+  const attachmentList = message?.attachments?.length ? <section className={styles.attachmentPanel} aria-labelledby="mail-cached-attachments-title">
+    <h3 id="mail-cached-attachments-title" className={ui.cardTitle}>{`附件（${message.attachments.length}）`}</h3>
+    <ul className={styles.attachmentList}>{message.attachments.map(a => {
+      const image = a.contentType?.startsWith('image/') === true
+      const canPreview = a.readable || image
+      return <li key={a.id} className={styles.attachmentRow}>
+        <span className={ui.min0}>
+          <strong className={ui.wrap}>{a.filename}</strong>
+          <span className={styles.attachmentMeta}>{`${a.contentType || '未知类型'} · ${bytes(a.size)}`}</span>
+        </span>
+        <span className={styles.attachmentActions}>
+          {canPreview ? <Button
+            variant="secondary"
+            size="sm"
+            busy={busy === `attachment-preview:${a.id}`}
+            disabled={!!busy || !a.downloaded}
+            icon={<FileText size={14} aria-hidden />}
+            title={a.downloaded ? (image ? '查看缓存图片' : '读取宿主本地缓存的文本预览') : '尚未缓存，需同步后才可预览'}
+            onClick={() => { void previewAttachment(a) }}
+          >{image ? '图片' : '预览'}</Button> : null}
+          {a.downloaded
+            ? <Button
+              variant="secondary"
+              size="sm"
+              busy={busy === `attachment-download:${a.id}`}
+              disabled={!!busy}
+              icon={<Download size={14} aria-hidden />}
+              title="下载附件原文件到本地"
+              onClick={() => { void downloadAttachment(a) }}
+            >下载</Button>
+            : <Button variant="secondary" size="sm" disabled icon={<Download size={14} aria-hidden />}>未缓存</Button>}
+        </span>
+      </li>
+    })}</ul>
+  </section> : null
+
+  const noteItems = annotations.map(a => <li key={a.id} className={styles.noteItem}>
+    <div className={styles.noteHead}>
+      <span className={ui.state}>{kindLabel[a.kind] || a.kind}</span>
+      <span className={ui.muted}>{a.status === 'resolved' ? '已解决' : a.status === 'open' ? '开放' : copy(a.status)}</span>
+    </div>
+    <pre className={styles.noteBody}>{copy(a.body)}</pre>
+    <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => { void setNoteStatus(a.id, a.status === 'resolved' ? 'open' : 'resolved') }}>
+      {a.status === 'resolved' ? '重新打开批注' : '标记为已解决'}
+    </Button>
+  </li>)
+
+  const annotationsPanel = <aside className={styles.annotations} aria-labelledby="mail-annotations-title">
+    <h3 id="mail-annotations-title" className={styles.annotationsTitle}>批注</h3>
+    <p className={styles.annotationHelp}>这里添加的是本地批注，不会写回邮件内容。</p>
+    {annotations.length === 0 ? <span className={ui.muted}>这封邮件还没有批注。</span> : <ul className={styles.noteList}>{noteItems}</ul>}
+    <form onSubmit={addNote} className={styles.noteForm}>
+      <Field label="批注类型">
+        <Select value={noteKind} onChange={e => setNoteKind(e.currentTarget.value)}>
+          {Object.entries(kindLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </Select>
+      </Field>
+      <Field label="批注内容"><TextArea rows={4} maxLength={8000} value={note} onChange={e => setNote(e.currentTarget.value)} /></Field>
+      <Submit busy={busy === 'note'} disabled={!!busy}>添加批注</Submit>
+    </form>
+  </aside>
+
+  const systemFolders = SYSTEM_FOLDERS
+    .map(meta => ({ ...meta, folder: folders.find(f => f.role === meta.role) }))
+    .filter((entry): entry is { role: string; label: string; Icon: FolderIcon; folder: Folder } => entry.folder !== undefined)
+  const otherFolders = folders.filter(f => !SYSTEM_ROLES.has(f.role ?? ''))
+  const folderLabel = (f: Folder) => {
+    const system = SYSTEM_FOLDERS.find(meta => meta.role === f.role)
+    return system?.label ?? f.path
+  }
+  const folderRow = (f: Folder) => {
+    const meta = SYSTEM_FOLDERS.find(entry => entry.role === f.role)
+    const Icon = meta?.Icon ?? Folder
+    const active = !showDrafts && folderId === f.id
+    const hasUnread = typeof f.unseen === 'number' && f.unseen > 0
+    return <button key={f.id} type="button" className={styles.folderItem} aria-current={active || undefined} disabled={!!busy}
+      onClick={() => { if (busyRef.current) return; setMobilePane('list'); void listFolder(f); maybeSyncFolder(f) }}>
+      <Icon size={16} aria-hidden className={styles.folderIcon} />
+      <span className={clsx(styles.folderName, hasUnread && styles.unreadFolder)}>{folderLabel(f)}</span>
+      {hasUnread ? <span className={clsx(styles.folderCount, styles.folderCountUnread)}>{f.unseen}</span> : null}
+    </button>
+  }
+
+  const folderMeta = accounts.length === 1 ? (accounts[0]?.email ?? '') : accounts.length > 1 ? '多账户' : ''
+  const folderPane = <aside className={clsx(styles.pane, styles.folderPane)} data-pane="folders">
+    {paneHead('邮箱', folderMeta)}
+    {accountPicker}
+    <div className={styles.paneScroll}>
+      {loading && folders.length === 0
+        ? <div role="status" aria-busy="true"><span className={ui.srOnly}>正在加载文件夹…</span><div className={styles.folderTree}><FolderSkeleton /></div></div>
+        : <nav className={styles.folderTree} aria-label="邮箱文件夹">
+          {systemFolders.filter(entry => entry.role === 'inbox').map(entry => folderRow(entry.folder))}
+          <button type="button" className={styles.folderItem} aria-current={showDrafts || undefined} disabled={!!busy}
+            onClick={() => { if (busyRef.current) return; setShowDrafts(true); setOpenDraft(null); clearReading(); setMobilePane('list') }}>
+            <FilePenLine size={16} aria-hidden className={styles.folderIcon} />
+            <span className={styles.folderName}>草稿</span>
+            {drafts.length ? <span className={styles.folderCount}>{drafts.length}</span> : null}
+          </button>
+          {systemFolders.filter(entry => entry.role !== 'inbox').map(entry => folderRow(entry.folder))}
+          {otherFolders.length ? <div className={styles.folderSep} role="separator" /> : null}
+          {otherFolders.map(folderRow)}
+        </nav>}
+      {!loading && folders.length === 0 ? <p className={styles.paneEmpty}>还没有文件夹。</p> : null}
+    </div>
+  </aside>
+
+  const needle = search.trim().toLowerCase()
+  const visibleMessages = needle === '' ? messages : messages.filter(m => {
+    const hay = [m.subject, m.preview, addresses(m.from), addresses(m.to)].filter(Boolean).join(' ').toLowerCase()
+    return hay.includes(needle)
+  })
+  const currentFolder = folders.find(f => f.id === folderId)
+  const listTitle = showDrafts ? '草稿' : currentFolder ? folderLabel(currentFolder) : '邮件'
+  const syncingCurrent = syncing && syncingFolderId !== '' && syncingFolderId === folderId
+  const listMeta = showDrafts
+    ? (loading && drafts.length === 0 ? '' : `${drafts.length} 封草稿`)
+    : syncingCurrent && messages.length === 0
+      ? '正在同步文件夹…'
+      : folderId && messages.length > 0
+        ? (needle ? `匹配 ${visibleMessages.length} / ${messages.length} 封` : `${messages.length} 封邮件`)
+        : ''
+
+  const listPane = showDrafts ? <section className={clsx(styles.pane, styles.listPane)} data-pane="list">
+    {paneHead('草稿', listMeta, undefined, () => setMobilePane('folders'), '返回文件夹')}
+    <div className={styles.listScroll}>
+      {loading && drafts.length === 0
+        ? <ListSkeleton rows={4} />
+        : drafts.length
+          ? <ul className={styles.rows} aria-label="草稿列表">
+            {drafts.map(d => <li key={d.id} className={styles.rowLi}>
+              <button type="button" className={styles.rowItem} aria-current={openDraft?.id === d.id || undefined} disabled={!!busy}
+                onClick={() => { if (busyRef.current) return; setOpenDraft(d); setMobilePane('reading') }}>
+                <span className={styles.rowTop}>
+                  <span className={styles.readSpacer} aria-hidden />
+                  <span className={styles.rowFrom}>{addresses(d.to) || '（无收件人）'}</span>
+                  <span className={styles.rowTime}>{shortStamp(d.updatedAt)}</span>
+                </span>
+                <span className={styles.rowSubjectLine}><span className={styles.rowSubject}>{d.subject || '（无主题）'}</span></span>
+              </button>
+            </li>)}
+          </ul>
+          : <p className={styles.paneEmpty}>还没有草稿。在「写邮件」里新建一封。</p>}
+    </div>
+  </section> : <section className={clsx(styles.pane, styles.listPane)} data-pane="list">
+    {paneHead(listTitle, listMeta, undefined, () => setMobilePane('folders'), '返回文件夹')}
+    <div className={styles.listScroll}>
+      {(loading || syncingCurrent) && messages.length === 0
+        ? <ListSkeleton />
+        : messages.length
+          ? <ul className={styles.rows} aria-label="缓存邮件列表">
+            {visibleMessages.map(m => <li key={m.id} className={styles.rowLi}>
+              <button type="button"
+                className={clsx(styles.rowItem, !m.seen && styles.unread)}
+                aria-current={opened?.message?.id === m.id || undefined}
+                disabled={!!busy}
+                onClick={() => { if (!busyRef.current) void openMessage(m.id) }}>
+                <span className={styles.rowTop}>
+                  {m.seen ? <span className={styles.readSpacer} aria-hidden /> : <span className={styles.unreadDot} aria-hidden />}
+                  <span className={styles.rowFrom}>{addresses(m.from) || '（未知发件人）'}</span>
+                  <span className={styles.rowTime}>{shortStamp(m.date || m.internalDate)}</span>
+                </span>
+                <span className={styles.rowSubjectLine}>
+                  <span className={styles.rowSubject}>{m.subject || '（无主题）'}</span>
+                  {m.flagged ? <Star size={14} aria-hidden className={clsx(styles.rowIcon, styles.rowIconFlagged)} /> : null}
+                  {m.hasAttachments ? <Paperclip size={14} aria-hidden className={styles.rowIcon} /> : null}
+                </span>
+                <span className={styles.rowPreview}>{m.preview || ''}</span>
+                {m.seen ? null : <span className={ui.srOnly}>未读</span>}
+              </button>
+            </li>)}
+          </ul>
+          : null}
+      {!loading && !syncingCurrent && !folderId && !showDrafts ? <p className={styles.paneEmpty}>选择一个文件夹。</p> : null}
+      {!loading && !syncingCurrent && folderId && messages.length > 0 && visibleMessages.length === 0 ? <p className={styles.paneEmpty}>没有匹配的邮件。</p> : null}
+      {!loading && !syncingCurrent && folderId && messages.length === 0 ? <p className={styles.paneEmpty}>这个文件夹没有缓存的邮件。</p> : null}
+    </div>
+  </section>
+
+  const draftOpen = showDrafts && openDraft !== null
+  const readingTitle = draftOpen ? '草稿' : '阅读'
+  const readingMeta = draftOpen && openDraft ? (addresses(openDraft.to) || '') : message ? (addresses(message.from) || '') : ''
+  const readingActions = draftOpen && openDraft
+    ? <IconButton className={styles.headIcon} label="关闭草稿" onClick={() => { setOpenDraft(null); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
+    : <>
+      <Button variant="secondary" size="sm" icon={<Sparkles size={14} aria-hidden />} disabled={!message || !!busy} aria-pressed={aiOpen || undefined} onClick={() => setAiOpen(open => !open)}>AI</Button>
+      <IconButton className={styles.headIcon} label="回复" disabled={!message || !!busy} onClick={() => { if (message) startCompose('reply') }}><Reply size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label="回复全部" disabled={!message || !!busy} onClick={() => { if (message) startCompose('reply_all') }}><ReplyAll size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label="转发" disabled={!message || !!busy} onClick={() => { if (message) startCompose('forward') }}><Forward size={16} aria-hidden /></IconButton>
+      <IconButton className={clsx(styles.headIcon, message?.flagged && styles.rowIconFlagged)} variant={message?.flagged ? 'primary' : 'ghost'} label={message?.flagged ? '取消旗标' : '添加旗标'} disabled={!message || !!busy} onClick={() => { void updateMessage({ flagged: !message?.flagged }) }}><Star size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label="标记为未读" disabled={!message || !!busy} onClick={() => { void updateMessage({ seen: false }) }}><MailOpen size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} variant="danger" label="删除" disabled={!message || !!busy} onClick={() => { if (message) void trashMessage(message.id) }}><Trash2 size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label="关闭阅读区" disabled={!message} onClick={() => { clearReading(); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
+    </>
+
+  const readingPane = <section className={clsx(styles.pane, styles.readingPane)} data-pane="reading" aria-label="阅读区">
+    {paneHead(readingTitle, readingMeta, readingActions, () => setMobilePane('list'), '返回列表')}
+    {draftOpen && openDraft
+      ? <div className={styles.readingScroll}><div className={styles.readingInner}>
+        <h2 className={styles.subject}>{openDraft.subject || '（无主题）'}</h2>
+        <dl className={styles.facts}>
+          <div><dt>收件人</dt><dd>{addresses(openDraft.to) || '（无）'}</dd></div>
+          <div><dt>抄送</dt><dd>{addresses(openDraft.cc) || '（无）'}</dd></div>
+          <div><dt>更新时间</dt><dd>{stamp(openDraft.updatedAt)}</dd></div>
+        </dl>
+        <pre className={clsx(styles.plainBody, styles.monoBody)}>{openDraft.body || '（空草稿）'}</pre>
+      </div></div>
+      : message
+        ? <div className={styles.readingScroll}><div className={styles.readingInner}>
+          <h2 className={styles.subject}>{message.subject || '（无主题）'}</h2>
+          <div className={styles.senderRow}>
+            <span className={styles.avatar} aria-hidden>{(addresses(message.from) || '?').slice(0, 1).toUpperCase()}</span>
+            <div className={styles.senderText}>
+              <span className={styles.senderName}>{addresses(message.from) || '（未知发件人）'}</span>
+              <span className={styles.senderMeta}>收件人：{addresses(message.to) || '（无）'}{message.cc ? `　抄送：${addresses(message.cc)}` : ''}</span>
+            </div>
+            <time className={styles.senderTime}>{stamp(message.date || message.internalDate)}</time>
+          </div>
+          {message.bodyHtml && blockedImages > 0
+            ? <div className={styles.remoteNotice} role="note">
+              <span className={styles.remoteNoticeText}>{remoteLoading
+                ? '正在通过本机代理加载远程图片…'
+                : `已阻止 ${blockedImages} 个远程图片，不会自动加载外部资源。`}</span>
+              {remotePolicy === 'block'
+                ? <Button variant="secondary" size="sm" icon={<Settings size={14} aria-hidden />} onClick={() => setSettingsOpen(true)}>设置</Button>
+                : !remoteLoading ? <span className={styles.remoteNoticeHint}>部分远程图片未能加载</span> : null}
+            </div>
+            : null}
+          {message.bodyHtml
+            // The host stores HTML after stripping scripts, frames and remote images; cached cid: images are resolved from local bytes only.
+            ? <div key={`${opened?.message.id}-${remotePolicy}`} ref={htmlBodyRef} className={styles.htmlBody} dangerouslySetInnerHTML={{ __html: message.bodyHtml }} />
+            : message.bodyText != null
+              ? <pre className={clsx(styles.plainBody, styles.monoBody)}>{message.bodyText || '（空正文）'}</pre>
+              : <p className={styles.paneEmpty}>正在加载正文…</p>}
+          {attachmentList}
+          {attachmentPreview}
+          {annotationsPanel}
+        </div></div>
+        : <div className={styles.readingScroll}><div className={styles.readingInner}>
+          {readingLoading
+            ? <ReadingSkeleton />
+            : <div className={styles.paneEmpty}><Mail size={24} aria-hidden /><span>从列表选择一封邮件。</span></div>}
+        </div></div>}
+  </section>
+
+  /** Move one message to the server's trash folder, then refresh the list. */
+  const trashMessage = async (id: string): Promise<void> => {
+    if (!accountId) return
+    const token = fresh()
+    setBusy('trash', token)
+    setError('')
+    try {
+      await api('messages/trash', { messageIds: [id], requestId: `trash-${id}-${Date.now()}` })
+      if (!owned(token)) return
+      clearReading()
+      setMobilePane('list')
+      const folder = folders.find(f => f.id === folderId)
+      if (folder) await listFolder(folder, true, true, false)
+    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
+  }
+
+  const startCompose = (kind: 'new' | 'reply' | 'reply_all' | 'forward', draft?: { subject?: string; body?: string }) => {
+    setAiOpen(false)
+    const account = accountId || accounts[0]?.id
+    if (!account) { setError('先添加一个邮箱账户。'); return }
+    if (kind === 'new') { setCompose({ kind: 'new', accountId: account, ...(draft?.body !== undefined ? { body: draft.body } : {}), ...(draft?.subject !== undefined ? { subject: draft.subject } : {}) }); return }
+    const src = opened?.message
+    if (!src) return
+    const replyTo = addresses(src.from)
+    const quoted = `\n\n----- 原文 -----\n${src.bodyText ?? ''}`
+    setCompose({
+      kind, accountId: account, sourceMessageId: src.id,
+      ...(kind === 'forward' ? {} : { to: replyTo }),
+      ...(kind === 'reply_all' && src.cc ? { cc: addresses(src.cc) } : {}),
+      subject: draft?.subject ?? (kind === 'forward' ? `转发：${src.subject ?? ''}` : `回复：${src.subject ?? ''}`),
+      body: draft?.body !== undefined ? `${draft.body}${quoted}` : quoted,
+    })
+  }
+
+  const refresh = () => {
+    if (!accountId || loading) return
+    if (showDrafts) {
+      setLoading(true)
+      setError('')
+      api('drafts/list', { accountId, limit: 50 })
+        .then(page => { if (alive.current) setDrafts(Array.isArray(page?.items) ? page.items : []) })
+        .catch(e => { if (alive.current) setError(errorText(e)) })
+        .finally(() => { if (alive.current) setLoading(false) })
+      return
+    }
+    if (currentFolder) { syncFolderNow(currentFolder); return }
+    const token = fresh()
+    void loadAccount(accountId, token)
+  }
+
+  const bootSkeleton = <div className={styles.threePane} data-mobile-pane={mobilePane}>
+    <aside className={clsx(styles.pane, styles.folderPane)}>
+      {paneHead('邮箱')}
+      <div className={styles.paneScroll}><div className={styles.folderTree}><FolderSkeleton /></div></div>
+    </aside>
+    <section className={clsx(styles.pane, styles.listPane)}>
+      {paneHead('邮件')}
+      <div className={styles.listScroll}><ListSkeleton /></div>
+    </section>
+    <section className={clsx(styles.pane, styles.readingPane)}>
+      {paneHead('阅读')}
+      <div className={styles.readingScroll}><div className={styles.readingInner}><ReadingSkeleton /></div></div>
+    </section>
+  </div>
+
+  return <div className={styles.page}>
+    <header className={styles.toolbar}>
+      <div className={styles.toolbarLeft}>
+        <IconButton className={clsx(styles.mobileOnly, styles.headIcon)} label="邮箱文件夹" onClick={() => setMobilePane('folders')}><Menu size={18} aria-hidden /></IconButton>
+        <Button variant="primary" size="md" icon={<SquarePen size={16} aria-hidden />} onClick={() => startCompose('new')} disabled={!accounts.length}>写邮件</Button>
+      </div>
+      <div className={styles.searchWrap}>
+        <Search size={15} aria-hidden className={styles.searchIcon} />
+        <input type="search" className={styles.search} value={search} onChange={e => setSearch(e.currentTarget.value)} placeholder="搜索邮件" aria-label="搜索邮件" />
+      </div>
+      <IconButton className={styles.headIcon} label="设置" onClick={() => { setAiOpen(false); setSettingsOpen(true) }}><Settings size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label="刷新" busy={syncing} disabled={!accountId || loading} onClick={refresh}><RefreshCw size={17} aria-hidden /></IconButton>
+    </header>
+    {error ? <div className={styles.notifyBar}><Notify error={error} notice="" onClose={() => setError('')} /></div> : null}
+    {!accountsReady
+      ? bootSkeleton
+      : !accounts.length
+        ? <div className={styles.paneEmpty}><Mail size={24} aria-hidden /><span>还没有邮箱账户，到「插件管理 → 邮件」设置区添加。</span></div>
+        : <div className={styles.threePane} data-mobile-pane={mobilePane}>
+          {folderPane}
+          {listPane}
+          {readingPane}
+        </div>}
+    {aiOpen && message
+      ? <AiPanel
+        key={message.id}
+        api={api}
+        messageId={message.id}
+        onClose={() => setAiOpen(false)}
+        onOpenSettings={() => { setAiOpen(false); setSettingsOpen(true) }}
+        onOpenDraft={draft => { setAiOpen(false); startCompose(draft.reply ? 'reply' : 'new', { body: draft.body, ...(draft.subject === undefined ? {} : { subject: draft.subject }) }) }}
+      />
+      : null}
+    {compose ? <Compose api={api} seed={compose} onClose={() => setCompose(null)} onBusy={b => onBusy?.(b)} onSentRequest={() => { setSearch(''); refresh() }} /> : null}
+    {settingsOpen ? <Overlay
+      open
+      onClose={() => {
+        setSettingsOpen(false)
+        api('settings/get', {}).then((value: { remoteImagePolicy?: string } | undefined) => {
+          if (alive.current) setRemotePolicy(value?.remoteImagePolicy === 'allow' ? 'allow' : 'block')
+        }).catch(() => undefined)
+      }}
+      label="邮件设置"
+      title="邮件设置"
+      closeLabel="关闭"
+      size="wide"
+    >
+      <OverlayScrollBody>
+        <MailSettings api={api} locale={locale} embedded />
+      </OverlayScrollBody>
+    </Overlay> : null}
+  </div>
+}
+
+export default CachedMail

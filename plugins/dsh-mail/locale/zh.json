@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "邮件",
+    "description": "DeepSeek Harness 内的本地邮件工作区，支持草稿、批注和确认后发送。",
+    "detail": "docs/DETAIL.md"
+  }
+}

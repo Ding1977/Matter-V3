@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mail">
+  <rect width="64" height="64" rx="15" fill="#264b68"/>
+  <rect x="12" y="18" width="40" height="29" rx="4" fill="#f3f6f8"/>
+  <path d="M14 23l18 14 18-14" fill="none" stroke="#264b68" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="47" cy="20" r="6" fill="#e6ad42" stroke="#264b68" stroke-width="2"/>
+</svg>

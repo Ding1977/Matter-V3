@@ -1,0 +1,41 @@
+/* Inline-editable title: the reading state is a button that looks like the
+   heading; the editing state is the official Input restyled to the same box. */
+
+.root { display: block; min-width: 0; max-width: 100%; }
+
+.titleButton {
+  display: block; max-width: 100%; margin: 0; padding: 0; border: 0; border-radius: var(--dsw-radius-sm);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: text;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.titleButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .titleButton:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+
+.form { display: flex; width: 100%; min-width: 0; }
+.inputWrap { display: block; width: 100%; min-width: 0; }
+
+/* Two-class descendant selectors beat the Input primitive's own single-class
+   geometry no matter which stylesheet the loader injects last. */
+.inputWrap .titleInput {
+  display: flex; width: 100%; height: auto; padding: 0; gap: 0;
+  border: 0; border-radius: 0; background: transparent;
+}
+.inputWrap .titleInput input {
+  font: inherit; font-size: inherit; line-height: inherit; color: inherit;
+}
+/* The primitive's border is gone in this inline shape, so the focused field
+   keeps a visible ring of its own. */
+.inputWrap .titleInput:focus-within {
+  box-shadow: 0 0 0 1px var(--dsw-alias-state-business-primary);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.error {
+  display: block; margin-top: 4px; color: var(--dsw-alias-state-error-primary);
+  font-size: 12px; font-weight: 400; line-height: 1.5; overflow-wrap: anywhere;
+}

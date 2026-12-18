@@ -85,6 +85,14 @@ export interface WorkspaceViewProps {
   readonly t: Translate
   /** Open one work item's detail tab in the right sidebar. */
   readonly onOpenIssue: (issue: IssueDto) => void
+  /** Render one fixed section without section tabs (central panels). */
+  readonly fixedSection?: MatterSection
+  /** Optional header title key; defaults to the workspace title. */
+  readonly titleKey?: string
+  /** Optional header intro key; defaults to the workspace intro. */
+  readonly introKey?: string
+  /** Optional controls placed at the end of the header row. */
+  readonly headerActions?: ReactNode
 }
 
 /** Load state of the work-item list. */
@@ -446,12 +454,18 @@ function EmptySection({ section, t }: { readonly section: MatterSection; readonl
  * @returns the workspace element.
  */
 export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
-  const { source, sourceKind, t, onOpenIssue } = props
-  const [section, setSection] = useState<MatterSection>("issues")
+  const { source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions } = props
+  const [sectionState, setSection] = useState<MatterSection>(fixedSection ?? "issues")
   const [viewState, setViewState] = useState<IssueViewState>(() => loadViewState(undefined, t("defaultViewName")))
   const [load, setLoad] = useState<Load>({ status: "loading" })
   const [reload, setReload] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
+
+  useEffect(() => {
+    if (fixedSection !== undefined) setSection(fixedSection)
+  }, [fixedSection])
+
+  const section = fixedSection ?? sectionState
 
   useEffect(() => {
     saveViewState(viewState)
@@ -473,32 +487,39 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   return (
     <div className={css.root} data-matter-view="workspace">
       <header className={css.header}>
-        <div className={css.heading}>
-          <h1 className={css.title}>{t("panel")}</h1>
-          <div className={css.introRow}>
-            <p className={css.intro}>{t("intro")}</p>
-            {sourceKind === "sample" ? <span className={css.sampleHint}>{t("sampleHint")}</span> : null}
+        <div className={css.headerBar}>
+          <div className={css.heading}>
+            <h1 className={css.title}>{t(titleKey ?? "panel")}</h1>
+            <div className={css.introRow}>
+              <p className={css.intro}>{t(introKey ?? "intro")}</p>
+              {sourceKind === "sample" ? <span className={css.sampleHint}>{t("sampleHint")}</span> : null}
+            </div>
           </div>
+          {headerActions === undefined ? null : <div className={css.headerActions}>{headerActions}</div>}
         </div>
-        <div className={css.tabsWrap}>
-          <div className={css.tabs} role="tablist" aria-label={t("tabsLabel")}>
-            {MATTER_SECTIONS.map((entry) => {
-              const selected = entry.id === section
-              return (
-                <button
-                  key={entry.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  className={selected ? `${css.tab} ${css.tabActive}` : css.tab}
-                  onClick={() => { setSection(entry.id) }}
-                >
-                  {t(entry.labelKey)}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        {fixedSection === undefined
+          ? (
+            <div className={css.tabsWrap}>
+              <div className={css.tabs} role="tablist" aria-label={t("tabsLabel")}>
+                {MATTER_SECTIONS.map((entry) => {
+                  const selected = entry.id === section
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      className={selected ? `${css.tab} ${css.tabActive}` : css.tab}
+                      onClick={() => { setSection(entry.id) }}
+                    >
+                      {t(entry.labelKey)}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )
+          : null}
       </header>
       <div className={css.body}>
         {section === "issues"

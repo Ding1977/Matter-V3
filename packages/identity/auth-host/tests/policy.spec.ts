@@ -27,6 +27,7 @@ describe("Matter remote-access policy", () => {
       ...declaredEndpoints("issue-controller"),
       ...declaredEndpoints("document-controller"),
       ...declaredEndpoints("realtime-controller"),
+      ...declaredEndpoints("references-controller"),
     ].sort()
     expect(declared.length).toBeGreaterThan(0)
     expect([...mappedEndpoints()].sort()).toEqual(declared)
@@ -58,6 +59,8 @@ describe("Matter remote-access policy", () => {
       "matterIssues/list",
       "matterProjects/get",
       "matterProjects/list",
+      "matterReferences/documentReferences",
+      "matterReferences/issueReferences",
     ])
   })
 

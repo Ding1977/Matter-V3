@@ -33,4 +33,15 @@ describe('verify-package-exports', () => {
   it('allows a private package without exports', () => {
     expect(checkPackageExports({ ...pkg, manifest: { name: '@demo/app', private: true } }, () => true)).toEqual([])
   })
+
+  it('accepts a glob export whose directory exists', () => {
+    const withGlob: PackageInfo = {
+      ...pkg,
+      manifest: {
+        ...pkg.manifest,
+        exports: { '.': { types: './lib/index.d.ts', import: './lib/index.js' }, './locale/*.json': './locale/*.json' },
+      },
+    }
+    expect(checkPackageExports(withGlob, path => path.startsWith('/p/app/locale') || path.startsWith('/p/app/lib'))).toEqual([])
+  })
 })

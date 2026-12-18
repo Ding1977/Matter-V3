@@ -380,3 +380,33 @@ export function markdownBlocks(markdown: string): readonly MarkdownBlock[] {
   }
   return blocks
 }
+
+/** Narrowest detail column, in CSS pixels: a label column and a value still read side by side. */
+export const DETAIL_WIDTH_MIN = 320
+/** Widest detail column, in CSS pixels: the plugin page's content cap. */
+export const DETAIL_WIDTH_MAX = 960
+/** Detail width before a user drags: fill up to the cap. */
+export const DETAIL_WIDTH_DEFAULT = DETAIL_WIDTH_MAX
+
+/** One detail column's resize bounds and the width drawn. */
+export interface DetailWidthGeometry {
+  readonly min: number
+  readonly max: number
+  readonly width: number
+}
+
+/**
+ * Fit the detail column to the room it has, as the Files navigator fits its
+ * row: the preference is clamped between the minimum and the room, capped at
+ * the content cap, and stays as asked for a wider pane later.
+ * @param available - the scroll area's content width in CSS pixels; `undefined` before it is measured.
+ * @param preference - the user's width preference.
+ * @returns resize bounds and the width drawn.
+ */
+export function detailWidthGeometry(available: number | undefined, preference: number): DetailWidthGeometry {
+  const preferred = Math.min(Math.max(preference, DETAIL_WIDTH_MIN), DETAIL_WIDTH_MAX)
+  if (available === undefined) return { min: DETAIL_WIDTH_MIN, max: DETAIL_WIDTH_MAX, width: preferred }
+  const max = Math.max(0, Math.min(available, DETAIL_WIDTH_MAX))
+  const min = Math.min(DETAIL_WIDTH_MIN, max)
+  return { min, max, width: Math.min(Math.max(preferred, min), max) }
+}

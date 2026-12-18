@@ -13,6 +13,7 @@ import type { Block } from "@matter/blocks"
 import type { IssueDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { IssueBodyProjection } from "../views/IssueBodyProjection.tsx"
+import { IssueReferenceBody } from "../views/IssueReferenceBody.tsx"
 import { BlockSideMenu } from "./BlockSideMenu.tsx"
 import { CompactFormattingToolbar } from "./CompactFormattingToolbar.tsx"
 import { bootBodyEditor, readBodyEditor } from "./editor.ts"
@@ -280,7 +281,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
           </div>
         )
         : null}
-      {!canEdit ? <IssueBodyProjection md={md} t={t} /> : null}
+      {!canEdit ? <IssueReferenceBody source={source} issueId={issueId} md={md} t={t} /> : null}
       {canEdit && load.status === "loading" ? <IssueBodyProjection md={md} t={t} /> : null}
       {canEdit && load.status === "error"
         ? (
@@ -298,7 +299,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       {canEdit && load.status === "unsupported"
         ? (
           <>
-            <IssueBodyProjection md={md} t={t} />
+            <IssueReferenceBody source={source} issueId={issueId} md={md} t={t} />
             <p className={css.notice} role="status">{t("editorUnsupportedBlocks")}</p>
           </>
         )

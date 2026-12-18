@@ -25,6 +25,8 @@ export type {
   DocumentStore,
   DocumentLinkRecord,
   DocumentLinkStore,
+  EntityEdgeRecord,
+  EntityEdgeStore,
   IssueInsert,
   IssuePatch,
   IssueRecord,

@@ -14,6 +14,7 @@
 import ISSUE_REMOTE from "@matter/issue-controller/remote"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import DOCUMENT_REMOTE from "@matter/document-controller/remote"
+import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import type {
   CreateIssueRequest,
   IssueDetailDto,
@@ -36,6 +37,7 @@ import type {
   DocumentEditorDto,
   DocumentTreeNodeDto,
 } from "@matter/document-controller/types"
+import type { DocumentReferencesDto, IssueReferencesDto } from "@matter/references-controller/types"
 import type { MatterIssueSource, MatterSourceHandle } from "./contract/index.ts"
 import { createSampleIssueSource } from "./sample.ts"
 
@@ -75,6 +77,12 @@ export interface MatterDocumentsNamespace {
   get(documentId: string): Promise<RemoteResult<DocumentDto>>
   getForEditor(documentId: string): Promise<RemoteResult<DocumentEditorDto>>
   create(request: CreateDocumentRequest): Promise<RemoteResult<DocumentDto>>
+}
+
+/** The generated `matterReferences` namespace surface this client reads. */
+export interface MatterReferencesNamespace {
+  documentReferences(documentId: string): Promise<RemoteResult<DocumentReferencesDto>>
+  issueReferences(issueId: string): Promise<RemoteResult<IssueReferencesDto>>
 }
 
 /** Minimal gateway surface the source mounts the generated contribution on. */
@@ -119,6 +127,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const issuesMounted = mount(ISSUE_REMOTE)
   const projectsMounted = mount(PROJECT_REMOTE)
   const documentsMounted = mount(DOCUMENT_REMOTE)
+  const referencesMounted = mount(REFERENCES_REMOTE)
 
   function namespace<T>(name: string): T {
     const found = ctx.get?.(name)
@@ -136,6 +145,10 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const documents = async (): Promise<MatterDocumentsNamespace> => {
     await documentsMounted
     return namespace<MatterDocumentsNamespace>("remote.matterDocuments")
+  }
+  const references = async (): Promise<MatterReferencesNamespace> => {
+    await referencesMounted
+    return namespace<MatterReferencesNamespace>("remote.matterReferences")
   }
 
   const source: MatterIssueSource = {
@@ -195,6 +208,12 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async createDocument(request) {
       return unwrap(await (await documents()).create(request))
+    },
+    async getDocumentReferences(documentId) {
+      return unwrap(await (await references()).documentReferences(documentId))
+    },
+    async getIssueReferences(issueId) {
+      return unwrap(await (await references()).issueReferences(issueId))
     },
   }
   return { kind: "remote", source }

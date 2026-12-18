@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
-import { createMatterSource, type MatterDocumentsNamespace, type MatterIssuesNamespace, type MatterProjectsNamespace } from "../src/client/source.ts"
+import REFERENCES_REMOTE from "@matter/references-controller/remote"
+import { createMatterSource, type MatterDocumentsNamespace, type MatterIssuesNamespace, type MatterProjectsNamespace, type MatterReferencesNamespace } from "../src/client/source.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import type { DocumentDto, IssueDetailDto, ProjectDto } from "../src/client/contract/index.ts"
 
@@ -235,6 +236,17 @@ describe("createMatterSource", () => {
       getForEditor: (documentId) => Promise.resolve(ok({ id: documentId, md: "## 正文", blocksJson: "[]", contentRev: 1 })),
       create: (request) => Promise.resolve(ok({ ...doc, id: "DOC-9", title: request.title })),
     }
+    const references: MatterReferencesNamespace = {
+      documentReferences: (documentId) => Promise.resolve(ok({
+        status: "ok", id: documentId, kind: "doc", source: "repo", title: "规范", visibility: "workspace",
+        contentStatus: "ok", nodes: [{ kind: "paragraph", inline: [{ kind: "text", text: "正文" }] }],
+        outgoing: [], incoming: [], deliverables: [],
+      })),
+      issueReferences: (issueId) => Promise.resolve(ok({
+        status: "ok", id: issueId, title: "工单", issueType: "feature", issueStatus: "in_progress",
+        contentStatus: "ok", nodes: [], outgoing: [], incoming: [], linkedDocuments: [],
+      })),
+    }
     const handle = createMatterSource({
       remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
       get: (name) => name === "remote.matterIssues"
@@ -243,10 +255,12 @@ describe("createMatterSource", () => {
           ? projects
           : name === "remote.matterDocuments"
             ? documents
-            : undefined,
+            : name === "remote.matterReferences"
+              ? references
+              : undefined,
     })
     expect(handle.kind).toBe("remote")
-    expect(mounted).toHaveLength(3)
+    expect(mounted).toHaveLength(4)
     const list = await handle.source.list()
     expect(list).toHaveLength(1)
     const got = await handle.source.get("ISS-18")
@@ -272,6 +286,11 @@ describe("createMatterSource", () => {
 
     await expect(handle.source.linkDocument?.({ issueId: "ISS-18", documentId: "DOC-3", role: "reference" })).resolves.toBeUndefined()
     await expect(handle.source.unlinkDocument?.({ issueId: "ISS-18", documentId: "DOC-3", role: "reference" })).resolves.toBe(true)
+
+    const docRefs = await handle.source.getDocumentReferences?.("DOC-3")
+    expect(docRefs).toMatchObject({ status: "ok", id: "DOC-3", source: "repo", contentStatus: "ok" })
+    const issueRefs = await handle.source.getIssueReferences?.("ISS-18")
+    expect(issueRefs).toMatchObject({ status: "ok", id: "ISS-18", issueStatus: "in_progress" })
   })
 
   it("throws the Remote error when a call fails", async () => {
@@ -291,6 +310,8 @@ describe("createMatterSource", () => {
       tree: bad,
       getForEditorDocument: bad,
       archive: bad,
+      documentReferences: bad,
+      issueReferences: bad,
     }
     const handle = createMatterSource({
       remote: { $mount: () => Promise.resolve() },
@@ -308,6 +329,8 @@ describe("createMatterSource", () => {
     await expect(handle.source.archiveProject?.({ projectId: "PRJ-1", baseRev: 1 })).rejects.toBe(failure)
     await expect(handle.source.documentTree?.()).rejects.toBe(failure)
     await expect(handle.source.createDocument?.({ requestId: "req-d", title: "失败", kind: "doc", source: "matter" })).rejects.toBe(failure)
+    await expect(handle.source.getDocumentReferences?.("DOC-3")).rejects.toBe(failure)
+    await expect(handle.source.getIssueReferences?.("ISS-18")).rejects.toBe(failure)
   })
 
   it("reports a missing namespace after the mount settles for each namespace", async () => {
@@ -318,6 +341,7 @@ describe("createMatterSource", () => {
     await expect(handle.source.list()).rejects.toThrow(/matterIssues Remote namespace is unavailable/)
     await expect(handle.source.listProjects?.()).rejects.toThrow(/matterProjects Remote namespace is unavailable/)
     await expect(handle.source.listDocuments?.()).rejects.toThrow(/matterDocuments Remote namespace is unavailable/)
+    await expect(handle.source.getDocumentReferences?.("DOC-3")).rejects.toThrow(/matterReferences Remote namespace is unavailable/)
   })
 
   it("propagates a failed mount to the first read of the affected namespace only", async () => {
@@ -335,6 +359,19 @@ describe("createMatterSource", () => {
       get: (name) => name === "remote.matterProjects" ? projects : name === "remote.matterIssues" ? namespace() : undefined,
     })
     await expect(handle.source.listProjects?.()).rejects.toBe(failure)
+    await expect(handle.source.list()).resolves.toHaveLength(1)
+  })
+
+  it("keeps work items readable when the references contribution fails to mount", async () => {
+    const failure = new Error("references mount failed")
+    const handle = createMatterSource({
+      remote: {
+        $mount: (contribution) => contribution === REFERENCES_REMOTE ? Promise.reject(failure) : Promise.resolve(),
+      },
+      get: (name) => name === "remote.matterIssues" ? namespace() : undefined,
+    })
+    await expect(handle.source.getDocumentReferences?.("DOC-3")).rejects.toBe(failure)
+    await expect(handle.source.getIssueReferences?.("ISS-18")).rejects.toBe(failure)
     await expect(handle.source.list()).resolves.toHaveLength(1)
   })
 })

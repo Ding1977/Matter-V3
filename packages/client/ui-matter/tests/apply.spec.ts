@@ -2,9 +2,15 @@ import { describe, expect, it } from "vitest"
 import TYPERT_REMOTE from "@matter/issue-controller/remote"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import DOCUMENT_REMOTE from "@matter/document-controller/remote"
+import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import {
   apply,
+  inject,
+  MATTER_DOCS_PANEL_ID,
+  MATTER_ISSUES_PANEL_ID,
   MATTER_KIND,
+  MATTER_PANEL_ORDERS,
+  MATTER_PROJECTS_PANEL_ID,
   MATTER_TAB_ID,
   type MatterClientContext,
   type SidebarRightTabDefinition,
@@ -17,6 +23,8 @@ interface Recorded {
   readonly id?: string
   readonly order?: number
   readonly label?: () => string
+  readonly locale?: string
+  readonly inject?: () => unknown
   readonly component: unknown
 }
 
@@ -26,13 +34,14 @@ function createClient(extra: Partial<MatterClientContext> = {}) {
   const slots: Recorded[] = []
   const effects: string[] = []
   const locales: string[] = []
+  const selected: (string | null)[] = []
   const ctx: MatterClientContext = {
     effect: (execute, label) => {
       if (label !== undefined) effects.push(label)
       execute()
     },
     slots: {
-      inject: (_name, callback) => { callback() },
+      inject: (_name, callback) => callback(),
       register: (definition, component) => {
         slots.push({ ...definition, component })
         return undefined
@@ -44,56 +53,82 @@ function createClient(extra: Partial<MatterClientContext> = {}) {
         return undefined
       },
     },
+    layout: {
+      panelInfo: { getSnapshot: () => ({ activePanelId: null }) },
+      selectPanel: (id) => { selected.push(id) },
+    },
     locale: {
       bind: () => (key) => key,
       register: (namespace) => { locales.push(namespace) },
     },
     ...extra,
   }
-  return { ctx, tabs, slots, effects, locales }
+  return { ctx, tabs, slots, effects, locales, selected }
 }
 
 describe("ui-matter client apply", () => {
-  it("registers exactly one right-sidebar page type named matter", () => {
+  it("declares layout as a required client service", () => {
+    expect(inject).toContain("layout")
+  })
+
+  it("registers three main panels for issues, projects and docs", () => {
+    const client = createClient()
+    apply(client.ctx)
+
+    const mains = client.slots.filter((slot) => slot.name === "main")
+    expect(mains.map((slot) => slot.key).sort()).toEqual([
+      MATTER_DOCS_PANEL_ID, MATTER_ISSUES_PANEL_ID, MATTER_PROJECTS_PANEL_ID,
+    ])
+    expect(mains.every((slot) => slot.locale === "matter.panel")).toBe(true)
+    expect(mains.every((slot) => typeof slot.component === "function")).toBe(true)
+    expect(mains.every((slot) => (slot.component as { prototype?: unknown }).prototype !== undefined)).toBe(true)
+  })
+
+  it("registers three system sidebar entries with matching ids and labels", () => {
+    const client = createClient()
+    apply(client.ctx)
+
+    const entries = client.slots.filter((slot) => slot.name === "sidebar.panellist")
+    expect(entries).toHaveLength(3)
+    expect(entries.map((slot) => slot.id).sort()).toEqual([
+      MATTER_DOCS_PANEL_ID, MATTER_ISSUES_PANEL_ID, MATTER_PROJECTS_PANEL_ID,
+    ])
+    expect(entries.find((slot) => slot.id === MATTER_ISSUES_PANEL_ID)?.order).toBe(MATTER_PANEL_ORDERS.issues)
+    expect(entries.find((slot) => slot.id === MATTER_PROJECTS_PANEL_ID)?.order).toBe(MATTER_PANEL_ORDERS.projects)
+    expect(entries.find((slot) => slot.id === MATTER_DOCS_PANEL_ID)?.order).toBe(MATTER_PANEL_ORDERS.docs)
+    expect(entries.find((slot) => slot.id === MATTER_ISSUES_PANEL_ID)?.label?.()).toBe("tab_issues")
+    expect(entries.find((slot) => slot.id === MATTER_PROJECTS_PANEL_ID)?.label?.()).toBe("tab_projects")
+    expect(entries.find((slot) => slot.id === MATTER_DOCS_PANEL_ID)?.label?.()).toBe("tab_docs")
+  })
+
+  it("keeps one right-sidebar tab type and contributes a launcher plus a legacy body", () => {
     const client = createClient()
     apply(client.ctx)
 
     expect(client.tabs).toHaveLength(1)
     expect(client.tabs[0]?.id).toBe(MATTER_TAB_ID)
     expect(client.tabs[0]?.kind).toBe(MATTER_KIND)
-    expect(MATTER_KIND).toBe("matter")
     expect(client.tabs[0]?.title("about:blank")).toBe("panel")
-  })
-
-  it("publishes one guide entry so a session can open the Matter page", () => {
-    const client = createClient()
-    apply(client.ctx)
-
     const guide = client.tabs[0]?.guide
     expect(guide).toHaveLength(1)
     expect(guide?.[0]?.id).toBe(MATTER_TAB_ID)
     expect(guide?.[0]?.order).toBe(20)
     expect(guide?.[0]?.title()).toBe("guideListTitle")
     expect(guide?.[0]?.description?.()).toBe("guideListDescription")
-  })
 
-  it("registers one pane body under the page type id and nothing else", () => {
-    const client = createClient()
-    apply(client.ctx)
+    const guideEntry = client.slots.find((slot) => slot.name === "sidebar.right.tab.guide.entry")
+    expect(guideEntry?.key).toBe(MATTER_TAB_ID)
+    const guideInject = guideEntry?.inject?.() as { onOpen?: () => void; translate?: (key: string) => string } | undefined
+    expect(guideInject?.translate?.("panel")).toBe("panel")
+    guideInject?.onOpen?.()
+    expect(client.selected).toEqual([MATTER_ISSUES_PANEL_ID])
 
-    expect(client.slots).toHaveLength(1)
-    expect(client.slots[0]?.name).toBe("sidebar.right.pane.tab")
-    expect(client.slots[0]?.key).toBe(MATTER_TAB_ID)
-  })
-
-  it("does not register a main panel, a sidebar entry or a title slot any more", () => {
-    const client = createClient()
-    apply(client.ctx)
-
-    const names = client.slots.map((entry) => entry.name)
-    expect(names).not.toContain("main")
-    expect(names).not.toContain("sidebar.panellist")
-    expect(names).not.toContain("sidebar.right.pane.tab.title")
+    const legacy = client.slots.find((slot) => slot.name === "sidebar.right.pane.tab")
+    expect(legacy?.key).toBe(MATTER_TAB_ID)
+    const legacyInject = legacy?.inject?.() as { onOpen?: () => void } | undefined
+    legacyInject?.onOpen?.()
+    expect(client.selected).toEqual([MATTER_ISSUES_PANEL_ID, MATTER_ISSUES_PANEL_ID])
+    expect(client.slots.map((slot) => slot.name)).not.toContain("sidebar.right.pane.tab.title")
   })
 
   it("wraps every registration in its own named effect", () => {
@@ -101,8 +136,16 @@ describe("ui-matter client apply", () => {
     apply(client.ctx)
 
     expect(client.effects).toEqual([
+      "ui-matter: locale dictionaries",
+      "ui-matter: issues main panel",
+      "ui-matter: issues sidebar entry",
+      "ui-matter: projects main panel",
+      "ui-matter: projects sidebar entry",
+      "ui-matter: docs main panel",
+      "ui-matter: docs sidebar entry",
       "ui-matter: matter tab type",
-      "ui-matter: matter tab body",
+      "ui-matter: guide launcher",
+      "ui-matter: legacy tab body",
     ])
   })
 
@@ -113,33 +156,55 @@ describe("ui-matter client apply", () => {
     expect(client.locales).toEqual(["matter.panel"])
   })
 
-  it("passes the component itself, not a thunk, to the slot registry", () => {
-    const client = createClient()
+  it("returns the locale registration as its effect's disposer so a re-apply does not collide", () => {
+    const owned = new Set<string>()
+    const cleanups: (() => void)[] = []
+    const client = createClient({
+      effect: (execute) => {
+        const dispose = execute()
+        if (typeof dispose === "function") cleanups.push(dispose as () => void)
+      },
+      locale: {
+        bind: () => (key) => key,
+        register: (namespace, dictionaries) => {
+          for (const locale of Object.keys(dictionaries)) {
+            if (owned.has(`${namespace}:${locale}`)) throw new Error(`locale namespace "${namespace}" already has locale "${locale}"`)
+          }
+          for (const locale of Object.keys(dictionaries)) owned.add(`${namespace}:${locale}`)
+          return () => {
+            for (const locale of Object.keys(dictionaries)) owned.delete(`${namespace}:${locale}`)
+          }
+        },
+      },
+    })
     apply(client.ctx)
-
-    const component = client.slots[0]?.component
-    expect(typeof component).toBe("function")
-    expect((component as { prototype?: unknown }).prototype).toBeDefined()
+    expect(owned.size).toBe(2)
+    expect(cleanups).toHaveLength(1)
+    cleanups[0]?.()
+    expect(owned.size).toBe(0)
+    expect(() => { apply(client.ctx) }).not.toThrow()
   })
 
-  it("mounts the generated matterIssues contribution when a gateway exists", () => {
+  it("mounts the four generated Remote contributions when a gateway exists", () => {
     const mounted: unknown[] = []
     const client = createClient({
       remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
     })
     apply(client.ctx)
 
-    expect(mounted).toHaveLength(3)
+    expect(mounted).toHaveLength(4)
     expect(mounted[0]).toBe(TYPERT_REMOTE)
     expect(mounted).toContain(PROJECT_REMOTE)
     expect(mounted).toContain(DOCUMENT_REMOTE)
+    expect(mounted).toContain(REFERENCES_REMOTE)
   })
 
-  it("applies without a gateway and still registers the page", () => {
+  it("applies without a gateway and still registers all three panels and entries", () => {
     const client = createClient()
     apply(client.ctx)
 
     expect(client.tabs).toHaveLength(1)
-    expect(client.slots).toHaveLength(1)
+    expect(client.slots.filter((slot) => slot.name === "main")).toHaveLength(3)
+    expect(client.slots.filter((slot) => slot.name === "sidebar.panellist")).toHaveLength(3)
   })
 })

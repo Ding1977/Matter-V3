@@ -13,8 +13,19 @@
     "./client": {
       "types": "./lib/client/index.d.ts",
       "default": "./lib/client.js"
-    }
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
+  "files": [
+    "lib",
+    "locale/*.json",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsc -b && node scripts/build-client.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
@@ -23,18 +34,24 @@
     "react": "^19.3.1"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "entry": "./src/client/index.ts",
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-ui-slots",
         "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-api-gateway"
       ]
@@ -53,6 +70,8 @@
     "@matter/document-controller": "workspace:*",
     "@matter/issue-controller": "workspace:*",
     "@matter/project-controller": "workspace:*",
+    "@matter/references-controller": "workspace:*",
+    "@matter/ui-right-rail": "workspace:*",
     "@matter/vocab": "workspace:*"
   }
 }

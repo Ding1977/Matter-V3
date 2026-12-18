@@ -233,6 +233,8 @@ export interface MatterTransaction {
   readonly issues: IssueStore
   /** Work item to document links. */
   readonly links: DocumentLinkStore
+  /** Derived citation edges. Tooling only: domains never write these by hand. */
+  readonly edges: EntityEdgeStore
   /** Accounts. */
   readonly users: UserStore
   /** Workspaces, memberships and invitations. */
@@ -802,7 +804,97 @@ export interface DocumentLinkStore {
    * @returns links in creation order.
    */
   list(issueId: string): readonly DocumentLinkRecord[]
+  /**
+   * List the links that point at one document.
+   * @param documentId - document id.
+   * @returns links in creation order.
+   */
+  listByDocument(documentId: string): readonly DocumentLinkRecord[]
 }
+
+/**
+ * One derived citation edge: a reference written in a source entity's content.
+ *
+ * Edges are not truth. They are derived from block trees or repository Markdown,
+ * can be rebuilt at will, and are never written by a user directly.
+ */
+export interface EntityEdgeRecord {
+  /** Workspace the source lives in. */
+  readonly workspaceId: string
+  /** Source entity family: `document` or `issue`. */
+  readonly sourceKind: string
+  /** Source entity id. */
+  readonly sourceId: string
+  /** Target kind: `document`, `issue`, or `url`. */
+  readonly targetKind: string
+  /** Target id for managed entities, or the normalized URL. */
+  readonly targetId: string
+  /** Heading anchor or fragment, empty when none. */
+  readonly anchor: string
+  /** How the reference was written. */
+  readonly origin: string
+  /** Source block id for block trees, or the source line for Markdown. */
+  readonly locator: string
+  /** Text the author wrote for the reference. */
+  readonly authorText: string
+  /** Fragment of the source around the reference. */
+  readonly snippet: string
+  /** One-based line in repository Markdown, `0` for block trees. */
+  readonly line: number
+  /** Zero-based occurrence index inside the source, so identical repeats stay distinct. */
+  readonly ordinal: number
+}
+
+/**
+ * Derived citation-edge persistence.
+ *
+ * Only the rebuilder writes edges. There is deliberately no add or remove port
+ * for callers; clearing and rebuilding is the only way to change them.
+ */
+export interface EntityEdgeStore {
+  /**
+   * Read every edge of one workspace in stable order.
+   * @param workspaceId - workspace id.
+   * @returns edges ordered by source then locator then target.
+   */
+  list(workspaceId: string): readonly EntityEdgeRecord[]
+  /**
+   * Read edges that point at one target.
+   * @param workspaceId - workspace id.
+   * @param targetKind - target kind.
+   * @param targetId - target id or URL.
+   * @returns edges ordered by source then locator then target.
+   */
+  listByTarget(workspaceId: string, targetKind: string, targetId: string): readonly EntityEdgeRecord[]
+  /**
+   * Read edges written by one source.
+   * @param workspaceId - workspace id.
+   * @param sourceKind - source family.
+   * @param sourceId - source id.
+   * @returns edges ordered by locator then target.
+   */
+  listBySource(workspaceId: string, sourceKind: string, sourceId: string): readonly EntityEdgeRecord[]
+  /**
+   * Drop every edge of one source in one workspace.
+   * @param workspaceId - workspace id.
+   * @param sourceKind - source family.
+   * @param sourceId - source id.
+   * @returns how many rows were removed.
+   */
+  clearSource(workspaceId: string, sourceKind: string, sourceId: string): number
+  /**
+   * Drop every edge of one workspace.
+   * @param workspaceId - workspace id.
+   * @returns how many rows were removed.
+   */
+  clearAll(workspaceId: string): number
+  /**
+   * Insert one derived edge.
+   * @param edge - derived edge record.
+   */
+  insert(edge: EntityEdgeRecord): void
+}
+
 
 /** Result of one online backup. */
 export interface BackupResult {  /** Absolute path of the written copy. */

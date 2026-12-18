@@ -12,6 +12,7 @@ import {
   MAX_DOCUMENT_DEPTH,
   PROJECT_HEALTHS,
   PROJECT_STATUSES,
+  REFERENCE_STATES,
   REPO_DOCUMENT_LIFECYCLES,
   VOCABULARIES,
   canonicalPriorityToDsh,
@@ -80,6 +81,17 @@ describe("@matter/vocab", () => {
       "upgrade-guide",
     ])
     expect(MAX_DOCUMENT_DEPTH).toBe(8)
+  })
+
+  it("pins the five content-reference states shared by host and clients", () => {
+    expect([...REFERENCE_STATES]).toEqual([
+      "ok",
+      "target-deleted",
+      "anchor-invalid",
+      "unavailable",
+      "source-unavailable",
+    ])
+    expect(VOCABULARIES.REFERENCE_STATES).toBe(REFERENCE_STATES)
   })
 
   it("keeps deliverable among the link roles so the close gate can find it", () => {

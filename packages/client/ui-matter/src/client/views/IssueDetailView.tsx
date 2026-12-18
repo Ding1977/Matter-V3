@@ -1,8 +1,9 @@
 /**
- * Issue detail tab body: loads one work item with its assignees and document
+ * Issue detail body: loads one work item with its assignees and document
  * links, then hands the resolved detail blocks to the display controller.
- * The container/template owns page geometry; the controller owns detail block
- * layout and the blocks themselves own their data and content.
+ * The container/template owns page geometry, plus the centred column whose
+ * width the two edge handles set; the controller owns detail block layout and
+ * the blocks themselves own their data and content.
  *
  * @module @matter/ui-matter/client/views/IssueDetailView
  */
@@ -12,11 +13,13 @@ import type { IssueDetailDto, IssueDto, MatterIssueSource } from "../contract/in
 import type { Translate } from "../locale.ts"
 import { DetailDisplayController } from "../detail/DetailDisplayController.tsx"
 import { issueDetailBuiltinBlocks } from "../detail/issue-blocks.tsx"
+import { IssueTitle } from "../detail/IssueTitle.tsx"
 import { snapshotDetailBlocks, subscribeDetailBlocks } from "../detail/registry.ts"
 import { resolveIssueDetailBlocks } from "../detail/resolve.ts"
 import { IssueDetailTemplate } from "../templates/index.ts"
-import { StatusDot } from "./WorkspaceView.tsx"
+import { WidthHandle } from "./WidthHandle.tsx"
 import css from "./detail.module.css"
+import { useDetailWidth } from "./useDetailWidth.ts"
 
 /** Props the detail tab body receives. */
 export interface IssueDetailViewProps {
@@ -26,6 +29,8 @@ export interface IssueDetailViewProps {
   readonly t: Translate
   /** Work item to show. */
   readonly issueId: string
+  /** Render inside the central right rail without the width handles. */
+  readonly embedded?: boolean
 }
 
 /** Load state of one detail read. */
@@ -45,10 +50,11 @@ function DetailState(props: { readonly t: Translate }): ReactNode {
  * @returns the detail element.
  */
 export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
-  const { source, t, issueId } = props
+  const { source, t, issueId, embedded = false } = props
   const [load, setLoad] = useState<DetailLoad>({ status: "loading" })
   const [reload, setReload] = useState(0)
   const registered = useSyncExternalStore(subscribeDetailBlocks, snapshotDetailBlocks, snapshotDetailBlocks)
+  const width = useDetailWidth()
 
   useEffect(() => {
     let alive = true
@@ -95,17 +101,47 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
     ...registered.filter((block) => block.scope === "issue" && !builtinIds.has(block.id)),
   ]
   const blocks = resolveIssueDetailBlocks(contributions, { detail: load.detail, source, t, onIssueUpdated, onDetailUpdated })
+  const saveTitle = async (title: string): Promise<void> => {
+    const update = source.updateIssue
+    if (update === undefined) throw new Error("issue update is unavailable")
+    const updated = await update.call(source, { issueId: issue.id, baseRev: issue.rev, patch: { title } })
+    onIssueUpdated(updated)
+  }
 
   return (
-    <div className={css.root} data-matter-detail={issue.id}>
-      <div className={css.scroll}>
-        <IssueDetailTemplate
-          title={issue.title}
-          leading={<StatusDot status={issue.status} />}
-          meta={issue.id}
-          body={<DetailDisplayController blocks={blocks} t={t} />}
-          containerProps={{ "data-matter-detail": "issue" }}
-        />
+    <div className={css.root} data-matter-detail={issue.id} data-matter-detail-embedded={embedded ? "true" : undefined}>
+      <div className={css.scroll} ref={width.scrollRef}>
+        <div className={css.column} style={embedded ? undefined : width.columnStyle} data-matter-detail-column="">
+          <IssueDetailTemplate
+            title={source.updateIssue === undefined
+              ? issue.title
+              : <IssueTitle value={issue.title} t={t} onSave={saveTitle} />}
+            body={<DetailDisplayController blocks={blocks} t={t} />}
+            containerProps={{ "data-matter-detail": "issue" }}
+          />
+          {!embedded && width.geometry.max > width.geometry.min
+            ? (
+              <>
+                <WidthHandle
+                  side="left"
+                  min={width.geometry.min}
+                  max={width.geometry.max}
+                  value={width.geometry.width}
+                  label={t("detailWidthLabelLeft")}
+                  onChange={width.setWidth}
+                />
+                <WidthHandle
+                  side="right"
+                  min={width.geometry.min}
+                  max={width.geometry.max}
+                  value={width.geometry.width}
+                  label={t("detailWidthLabelRight")}
+                  onChange={width.setWidth}
+                />
+              </>
+            )
+            : null}
+        </div>
       </div>
     </div>
   )

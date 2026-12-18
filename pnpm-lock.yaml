@@ -315,6 +315,49 @@ importers:
         specifier: ^24.0.0
         version: 24.19.4
 
+  packages/api/references-controller:
+    dependencies:
+      '@matter/authorize':
+        specifier: workspace:*
+        version: link:../../identity/authorize
+      '@matter/blocks':
+        specifier: workspace:*
+        version: link:../../storage/blocks
+      '@matter/identity':
+        specifier: workspace:*
+        version: link:../../identity/identity
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: ~4.2.0
+        version: 4.2.0
+      '@deepseek-ai/dsh-typert-generator':
+        specifier: 0.3.0-rc.2
+        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)
+      '@deepseek-ai/dsh-typert-protocol':
+        specifier: 0.3.0-rc.2
+        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0))
+      '@matter/document':
+        specifier: workspace:*
+        version: link:../../kb/document
+      '@matter/issue':
+        specifier: workspace:*
+        version: link:../../pm/issue
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.4
+
   packages/client/client-data:
     devDependencies:
       '@types/react':
@@ -398,6 +441,21 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
 
+  packages/client/ui-right-rail:
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.3)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+
   packages/client/ui-matter:
     dependencies:
       '@blocknote/core':
@@ -427,10 +485,19 @@ importers:
       '@matter/project-controller':
         specifier: workspace:*
         version: link:../../api/project-controller
+      '@matter/references-controller':
+        specifier: workspace:*
+        version: link:../../api/references-controller
+      '@matter/ui-right-rail':
+        specifier: workspace:*
+        version: link:../ui-right-rail
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab
     devDependencies:
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.3.0-rc.2
+        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
@@ -555,6 +622,9 @@ importers:
       '@matter/blocks':
         specifier: workspace:*
         version: link:../../storage/blocks
+      '@matter/references':
+        specifier: workspace:*
+        version: link:../references
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -566,11 +636,27 @@ importers:
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
 
+  packages/kb/references:
+    dependencies:
+      '@matter/blocks':
+        specifier: workspace:*
+        version: link:../../storage/blocks
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+    devDependencies:
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
   packages/kb/repo-docs:
     dependencies:
       '@matter/document':
         specifier: workspace:*
         version: link:../document
+      '@matter/references':
+        specifier: workspace:*
+        version: link:../references
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -684,6 +770,9 @@ importers:
       '@matter/blocks':
         specifier: workspace:*
         version: link:../../storage/blocks
+      '@matter/references':
+        specifier: workspace:*
+        version: link:../../kb/references
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -994,6 +1083,11 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ~4.2.0
       '@deepseek-ai/dsh-scope': 0.3.0-rc.1
+
+  '@deepseek-ai/dsh-client-ui-primitives@0.3.0-rc.2':
+    resolution: {integrity: sha512-G7cYNM09nSu5o85CNeKMH0qoJ/rx32is/TmQy8jqUjHa3a9mCO2EllvgqbfuvcvNNPWDnNQOyC21A5Q9VDd6NA==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.0
 
   '@deepseek-ai/dsh-client-ui-settings@0.3.0-rc.1':
     resolution: {integrity: sha512-LPVUyRVqYFweojAeJ18WDZnqsDZTFHiswfUSS6BPqzIG117odj6lRqSsW0wcuMoKi5VjQAgh3z1qE83eS33iFA==}
@@ -3757,6 +3851,10 @@ snapshots:
       '@deepseek-ai/dsh-scope': 0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)
       '@deepseek-ai/schemastery': 3.20.0
       zod: 4.6.6
+
+  '@deepseek-ai/dsh-client-ui-primitives@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.2.0
 
   '@deepseek-ai/dsh-client-ui-settings@0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)':
     dependencies:

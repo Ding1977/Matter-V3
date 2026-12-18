@@ -126,6 +126,7 @@
   .iconBtn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 }
 .viewerBody { font-size: 13px; line-height: 1.7; min-width: 0; overflow-wrap: anywhere; }
+.referenceArea { margin-top: 24px; padding-top: 16px; border-top: .5px solid var(--dsw-alias-border-l2); }
 
 /* Linked-document roles in the create dialog reuse the same chip language. */
 .chip {

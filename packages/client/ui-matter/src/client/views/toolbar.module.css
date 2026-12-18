@@ -5,7 +5,7 @@
 
 .toolbar {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
-  width: 100%; box-sizing: border-box; padding: 10px 16px 6px;
+  width: 100%; box-sizing: border-box; padding: 10px var(--page-inset) 6px;
 }
 .toolbarSearching .actions { flex: 1 1 100%; margin-left: 0; }
 .toolbarSearching .searchInline { flex: 1 1 auto; }
@@ -144,7 +144,7 @@
 @media (prefers-reduced-motion: reduce) {
   .viewTabWrap, .viewRemove, .viewAdd, .iconBtn { transition: none; }
 }
-@container matter-workspace (max-width: 480px) {
-  .toolbar { padding: 8px 12px 4px; }
+@container matter-page (max-width: 480px) {
+  .toolbar { padding-top: 8px; padding-bottom: 4px; }
   .count { font-size: 11.5px; }
 }

@@ -52,11 +52,32 @@ function buttonWithText(text: string, scope: ParentNode = document.body): HTMLBu
 }
 
 /** Open one sample issue with its property blocks assembled on the page. */
-async function openProperties(source: MatterIssueSource): Promise<void> {
+async function openProperties(source: MatterIssueSource, issueId = "ISS-21"): Promise<void> {
   await act(async () => {
-    root.render(<IssueDetailView source={source} t={t} issueId="ISS-21" />)
+    root.render(<IssueDetailView source={source} t={t} issueId={issueId} />)
   })
   await flush()
+}
+
+/** Find the value input inside the open property menu by its accessible label. */
+function inputByLabel(label: string): HTMLInputElement | undefined {
+  return Array.from(document.body.querySelectorAll<HTMLInputElement>("input"))
+    .find((input) => input.getAttribute("aria-label") === label)
+}
+
+/** Set one controlled input's value the way a user typing would. */
+async function type(input: HTMLInputElement, value: string): Promise<void> {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+}
+
+/** Submit the form that holds the given input. */
+async function submit(input: HTMLInputElement): Promise<void> {
+  await act(async () => {
+    input.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+  })
 }
 
 describe("editable issue properties", () => {
@@ -128,5 +149,54 @@ describe("editable issue properties", () => {
     await click(buttonWithText("重新加载"))
     await flush()
     expect(getCalls.length).toBeGreaterThan(0)
+  })
+
+  it("edits a text field through the Input inside the value menu", async () => {
+    const sample = createSampleIssueSource()
+    const patchCalls: unknown[] = []
+    const originalUpdate = sample.updateIssue
+    if (originalUpdate === undefined) throw new Error("sample updateIssue missing")
+    const source: MatterIssueSource = {
+      ...sample,
+      updateIssue: (request) => {
+        patchCalls.push(request)
+        return originalUpdate(request)
+      },
+    }
+    await openProperties(source)
+
+    await click(buttonByLabel(t("editField", { field: t("field_project") })))
+    const input = inputByLabel(t("field_project"))
+    expect(input).toBeTruthy()
+    await type(input as HTMLInputElement, "PRJ-1")
+    await submit(input as HTMLInputElement)
+    await flush()
+    expect(patchCalls[0]).toMatchObject({ issueId: "ISS-21", baseRev: 1, patch: { projectId: "PRJ-1" } })
+    expect(container.textContent).toContain("PRJ-1")
+  })
+
+  it("edits a date with the native date input inside the value menu", async () => {
+    const sample = createSampleIssueSource()
+    const patchCalls: unknown[] = []
+    const originalUpdate = sample.updateIssue
+    if (originalUpdate === undefined) throw new Error("sample updateIssue missing")
+    const source: MatterIssueSource = {
+      ...sample,
+      updateIssue: (request) => {
+        patchCalls.push(request)
+        return originalUpdate(request)
+      },
+    }
+    await openProperties(source, "ISS-18")
+
+    await click(buttonByLabel(t("editField", { field: t("field_due") })))
+    const input = inputByLabel(t("field_due"))
+    expect(input).toBeTruthy()
+    expect(input?.type).toBe("date")
+    await type(input as HTMLInputElement, "2026-12-25")
+    await submit(input as HTMLInputElement)
+    await flush()
+    expect(patchCalls[0]).toMatchObject({ issueId: "ISS-18", patch: { dueDate: "2026-12-25" } })
+    expect(container.textContent).toContain("2026-12-25")
   })
 })

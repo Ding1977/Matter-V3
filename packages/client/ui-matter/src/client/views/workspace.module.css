@@ -5,7 +5,19 @@
  * Geometry follows the approved design draft: title 20/500/28, tabs in a
  * SegmentedTabs-style container (4px inset, 34px tabs), list rows from the
  * shared list template. Colors and radii come from --dsw-* tokens only.
+ *
+ * Inset and cap follow the official plugin page (clamp(24px, 4vw, 48px) with a
+ * 960px centred column) but the unit is the page container, not the viewport:
+ * the right sidebar's width does not track the window. The page root is the
+ * container; each pane resolves the inset once (registered so the length, not
+ * the expression, inherits) and every column re-centres inside its scroll owner.
  */
+
+@property --page-inset {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 16px;
+}
 
 .root {
   display: flex;
@@ -17,12 +29,16 @@
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-family);
   font-size: var(--dsh-content-font-size, 14px);
-  container-type: inline-size;
-  container-name: matter-workspace;
 }
 
-.header { flex: none; padding: 16px 16px 0; }
+.header {
+  flex: none; box-sizing: border-box;
+  width: 100%; max-width: calc(var(--page-max) + 2 * var(--page-inset)); margin-inline: auto;
+  padding: 16px var(--page-inset) 0;
+}
 .heading { min-width: 0; }
+.headerBar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.headerActions { flex: none; display: flex; align-items: center; gap: 8px; }
 .title { margin: 0; font-size: 20px; font-weight: 500; line-height: 28px; }
 .introRow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
 .intro { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
@@ -47,7 +63,12 @@
 
 .body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .section { flex: 1 1 auto; min-height: 0; overflow: auto; padding-bottom: 16px; }
-.issuesPane { display: flex; flex-direction: column; gap: 12px; }
+/* The issues column: header cap and centring; the toolbar and the list template
+   inset by the page inset inside it. */
+.issuesPane {
+  display: flex; flex-direction: column; gap: 12px;
+  box-sizing: border-box; width: 100%; max-width: calc(var(--page-max) + 2 * var(--page-inset)); margin-inline: auto;
+}
 
 .sampleHint {
   display: inline-flex; align-items: center; gap: 5px; flex: none;
@@ -129,7 +150,9 @@
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 .skeleton {
-  display: flex; flex-direction: column; width: calc(100% + 32px); margin: 0 -16px;
+  /* Breaks out of the template state box (24px) so a row's first mark lands on the page inset. */
+  display: flex; flex-direction: column;
+  width: calc(100% + 64px - 2 * var(--page-inset)); margin-inline: calc(var(--page-inset) - 32px);
   animation: skeletonPulse 1.4s ease-in-out infinite;
 }
 .skeletonRow { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 8px; box-sizing: border-box; }
@@ -160,7 +183,7 @@
   .retry:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 
-.board { display: flex; align-items: flex-start; gap: 12px; padding: 4px 16px 8px; overflow-x: auto; }
+.board { display: flex; align-items: flex-start; gap: 12px; padding: 4px var(--page-inset) 8px; overflow-x: auto; }
 .boardCol { flex: 1 0 220px; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
 .boardHead { display: flex; align-items: center; gap: 8px; padding: 4px 2px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; }
 .boardCount { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
@@ -190,13 +213,20 @@
 .emptyBody { margin: 0; font-size: 13px; color: var(--dsw-alias-label-tertiary); }
 
 /* Single Matter page: workspace and detail share one page; the detail replaces
-   the workspace body and a back bar returns to it without losing its state. */
-.pageRoot { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--dsw-alias-bg-base); }
+   the workspace body and a back bar returns to it without losing its state.
+   The root is the page container; the panes resolve the inset against it. */
+.pageRoot {
+  --page-max: 960px;
+  display: flex; flex-direction: column; height: 100%; min-height: 0;
+  background: var(--dsw-alias-bg-base);
+  container: matter-page / inline-size;
+}
 .pagePane { flex: 1 1 auto; min-height: 0; }
 .pagePaneHidden { display: none; }
+.pagePane, .detailPane { --page-inset: clamp(24px, 4cqw, 48px); }
 .detailPane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .detailBody { flex: 1 1 auto; min-height: 0; }
-.backBar { flex: none; display: flex; align-items: center; padding: 12px 16px 0; }
+.backBar { flex: none; display: flex; align-items: center; padding: 12px var(--page-inset) 0; }
 .backBtn {
   display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px 0 4px;
   border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
@@ -213,16 +243,20 @@
   outline-offset: -2px;
 }
 
-@container matter-workspace (max-width: 480px) {
-  .header { padding: 12px 12px 0; }
+/* The official plugin page drops its inset to 20px under 768px; the same value
+   applies here by container width. The override lives on the panes because a
+   container query cannot style the container itself. */
+@container matter-page (max-width: 480px) {
+  .pagePane, .detailPane { --page-inset: 20px; }
+  .header { padding-top: 12px; }
   .tabsWrap { margin-top: 10px; }
-  .board { flex-direction: column; align-items: stretch; padding: 4px 12px 8px; }
+  .board { flex-direction: column; align-items: stretch; }
   .boardCol { flex: 0 0 auto; width: 100%; min-width: 0; }
   .empty { padding: 32px 16px; }
-  .backBar { padding: 10px 12px 0; }
+  .backBar { padding-top: 10px; }
 }
 
-@container matter-workspace (max-width: 360px) {
+@container matter-page (max-width: 360px) {
   .tab { padding: 0 10px; }
 }
 

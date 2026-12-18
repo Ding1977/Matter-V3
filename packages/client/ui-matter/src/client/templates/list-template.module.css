@@ -13,7 +13,6 @@
   box-sizing: border-box;
   /* 面板宽度跟容器走，不跟窗口走：右栏在宽屏上也只有 380px 左右。
      窄档规则放 @container，媒体查询只测窗口宽度，在这里永远不成立。 */
-  container-type: inline-size;
   color: var(--dsw-alias-label-primary);
   font-size: var(--dsh-content-font-size);
   container-type: inline-size;
@@ -50,8 +49,9 @@
 /* 工具位：业务工具条原样注入；模板只负责与列表的间距。 */
 .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
-/* 列表容器：单列、无卡片壳。左右内缩 8px 给行内 hover 圆角留边；
-   行自身再用 8px 内边距，文字与图标轴落在 16px，与页头内缩一致。 */
+/* 列表容器：单列、无卡片壳。行外缩「页面内缩 − 8px」给行内 hover 圆角留边，
+   行自身再用 8px 内边距，文字与图标轴落在页面内缩上，与页头一致；
+   `--page-inset` 由页面在容器上解析成像素后继承下来，无页面时取 16px。 */
 .list {
   display: flex;
   flex-direction: column;
@@ -61,7 +61,8 @@
 .rows {
   list-style: none;
   margin: 0;
-  padding: 0 8px;
+  padding-block: 0;
+  padding-inline: calc(var(--page-inset) - 8px);
   display: flex;
   flex-direction: column;
 }
@@ -231,10 +232,6 @@
 
 /* 容器窄（右栏、移动端全屏）时与 767px 视口档同样的折行；容器查询让桌面端
    窄右栏也能触发，而不再只取决于视口宽度。 */
-/* 窄容器下页面内缩是 12px：行外缩从 8 收到 4，使行内容轴仍是 12px。 */
-@container matter-list (max-width: 480px) {
-  .rows { padding: 0 4px; }
-}
 @container matter-list (max-width: 440px) {
   /* 标题保住 96px 下限：元信息放得下就仍在一行，放不下才整段折到第二行。 */
   .hit { flex-wrap: wrap; row-gap: 2px; }

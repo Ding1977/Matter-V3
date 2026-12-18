@@ -1,17 +1,22 @@
 /**
  * Documents section of the Matter workspace: renders the workspace document
  * tree from the document Remote namespace, creates folders and Matter or
- * repository documents, and opens a document's Markdown body for reading.
+ * repository documents, and opens a document's body for reading. A source that
+ * exposes `getDocumentReferences` is read through the host's read-only
+ * projection; otherwise the plain Markdown preview is used.
  *
  * @module @matter/ui-matter/client/views/DocsSection
  */
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import type { DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, MatterIssueSource } from "../contract/index.ts"
+import type { DocumentReferencesDto } from "@matter/references-controller/types"
 import type { Translate } from "../locale.ts"
 import { ChevronIcon, CloseIcon, DocIcon, FolderIcon, PlusIcon, RefreshIcon } from "./icons.tsx"
 import { DocumentCreateDialog } from "./DocumentCreateDialog.tsx"
 import { IssueBodyProjection } from "./IssueBodyProjection.tsx"
+import { ProjectedBody } from "./ProjectedBody.tsx"
+import { hasReferenceRows, ReferenceLists } from "./ReferenceLists.tsx"
 import css from "./knowledge.module.css"
 
 /** Props of the documents section. */
@@ -33,6 +38,11 @@ type BodyState =
   | { readonly status: "loading" }
   | { readonly status: "ready"; readonly md?: string }
   | { readonly status: "error"; readonly message: string }
+  | { readonly status: "references-available"; readonly dto: DtoFromReferences }
+  | { readonly status: "references-error"; readonly message: string }
+
+/** The host references projection for one document. */
+type DtoFromReferences = DocumentReferencesDto
 
 /** Flatten the tree into docs for counts and parent pickers. */
 function flatten(nodes: readonly DocumentTreeNodeDto[]): readonly DocumentDto[] {
@@ -63,6 +73,33 @@ function allFolderIds(nodes: readonly DocumentTreeNodeDto[]): ReadonlySet<string
 /** Short source badge label. */
 function sourceKey(source: string): string {
   return source === "repo" ? "docSource_repo" : "docSource_matter"
+}
+
+/**
+ * Render a document body from the host references projection.
+ *
+ * @param doc - the document whose title stays visible even when its body cannot be read.
+ * @param dto - the host outcome: unavailable, ok with a content status, or ok with nodes.
+ * @param t - dictionary lookup.
+ * @param retry - re-request the projection.
+ * @returns the rendered body or a visible, explainable state.
+ */
+function renderReferenceBody(doc: DocumentDto, dto: DocumentReferencesDto, t: Translate, retry: () => void): ReactNode {
+  if (dto.status === "unavailable") {
+    return <p className={css.notice} role="status" data-references-status="unavailable">{t("projectionUnavailable")}</p>
+  }
+  if (dto.contentStatus === "source-unavailable") {
+    return (
+      <div className={css.notice} role="alert" data-references-status="source-unavailable">
+        <span className={css.grow}>{t("projectionSourceUnavailable")} · {doc.title}</span>
+        <button type="button" className={css.btn} onClick={retry}>{t("retry")}</button>
+      </div>
+    )
+  }
+  if (dto.nodes.length === 0) {
+    return <p className={css.notice} data-references-status="empty">{t("docEmptyBody")}</p>
+  }
+  return <ProjectedBody nodes={dto.nodes} contentStatus={dto.contentStatus} t={t} />
 }
 
 /**
@@ -121,6 +158,18 @@ export function DocsSection({ source, t }: DocsSectionProps): ReactNode {
     }
     let alive = true
     setBody({ status: "loading" })
+    // A host that exposes the references surface is the authority on what this
+    // reader may see of the body: read the projection first, and fall back to
+    // the editable body only when the projection itself is not offered.
+    const readReferences = source.getDocumentReferences
+    if (readReferences !== undefined) {
+      readReferences.call(source, selectedDoc.id).then((dto) => {
+        if (alive) setBody({ status: "references-available", dto })
+      }).catch((error: unknown) => {
+        if (alive) setBody({ status: "references-error", message: error instanceof Error ? error.message : String(error) })
+      })
+      return () => { alive = false }
+    }
     const getForEditor = source.getDocumentForEditor
     const getDocument = source.getDocument
     const request: Promise<DocumentEditorDto | DocumentDto> = getForEditor !== undefined
@@ -296,16 +345,29 @@ export function DocsSection({ source, t }: DocsSectionProps): ReactNode {
                   )
                   : body === null || body.status === "loading"
                     ? <p className={css.notice} role="status">{t("loading")}</p>
-                    : body.status === "error"
+                    : body.status === "error" || body.status === "references-error"
                       ? (
                         <div className={`${css.notice} ${css.noticeError}`} role="alert">
                           <span className={css.grow}>{t("docBodyUnavailable")}：{body.message}</span>
                           <button type="button" className={css.btn} onClick={() => { setBodyReload((value) => value + 1) }}>{t("retry")}</button>
                         </div>
                       )
-                      : body.md === undefined || body.md.trim() === ""
-                        ? <p className={css.notice}>{t("docEmptyBody")}</p>
-                        : <IssueBodyProjection md={body.md} t={t} />}
+                      : body.status === "references-available"
+                        ? (
+                          <>
+                            {renderReferenceBody(selectedDoc, body.dto, t, () => { setBodyReload((value) => value + 1) })}
+                            {body.dto.status === "ok" && hasReferenceRows(body.dto)
+                              ? (
+                                <div className={css.referenceArea}>
+                                  <ReferenceLists dto={body.dto} source={source} t={t} />
+                                </div>
+                              )
+                              : null}
+                          </>
+                        )
+                        : body.md === undefined || body.md.trim() === ""
+                          ? <p className={css.notice}>{t("docEmptyBody")}</p>
+                          : <IssueBodyProjection md={body.md} t={t} />}
               </div>
             </div>
           )

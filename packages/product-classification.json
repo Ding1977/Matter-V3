@@ -31,15 +31,18 @@
     "@matter/document-controller": "internal",
     "@matter/client-data": "internal",
     "@matter/ui-matter": "internal",
+    "@matter/ui-right-rail": "internal",
     "@matter/authorize": "internal",
     "@matter/identity": "internal",
     "@matter/events": "internal",
     "@matter/comment": "internal",
     "@matter/presence": "internal",
     "@matter/repo-docs": "internal",
+    "@matter/references": "internal",
     "@matter/auth-host": "internal",
     "@matter/mcp": "internal",
     "@matter/realtime-controller": "internal",
+    "@matter/references-controller": "internal",
     "@matter/sync-github": "internal"
   }
 }

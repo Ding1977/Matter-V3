@@ -1,26 +1,22 @@
 /**
- * Client plugin body: registers Matter as ONE right-sidebar page.
+ * Client plugin body: registers Matter as three standard central panels.
  *
- * ## 一个 page 类型
+ * ## Seats
  *
- * - `matter`（id `matter-ui-matter`）：Matter 页。页内是工作区（头、分组标签、
- *   工单列表/看板、其它空状态段）与单条工单详情两个状态；点开工单在页内切到
- *   详情，返回列表不丢工作区状态。
- * - 通过右栏引导页的 `guide` 条目进入。
+ * - `main` keyed slots: `matter-issues`, `matter-projects`, `matter-docs`.
+ * - `sidebar.panellist` entries: the same three ids and labels, so the DSH
+ *   system sidebar selects the matching panel.
+ * - Right sidebar: the `matter` tab type remains for the guide card, whose
+ *   custom entry opens the central Issues panel; a light compatibility body
+ *   handles right-sidebar tabs saved before the migration.
  *
- * ## 为什么都在右栏
+ * ## Constraints
  *
- * 全局面板激活时官方把「在屏会话」置空，右栏整体隐藏且 `sidebarRight.openTab`
- * 抛 `no session surface is mounted`。因此 Matter 不注册主面板，只注册这个
- * 右栏页面类型；中栏是会话，右侧是 Matter。需要更多宽度时用右栏自带的展开。
+ * ① `sidebarRightTabs.register()` must be wrapped in its own `ctx.effect()`.
+ * ② `slots.register` second argument is the component itself, not a thunk.
+ * ③ pane/entry keys equal the tab definition id.
  *
- * ## 形态约束（真机验证得来，违反不报错）
- *
- * ① `sidebarRightTabs.register()` 必须包在自己的 `ctx.effect()` 里。
- * ② `slots.register` 第二参是组件本身，不是 thunk。
- * ③ pane key 必须等于 tab definition 的 `id`。
- *
- * 文案一律经 `t()` 取。
+ * Copy is always read through `t()`.
  *
  * @module @matter/ui-matter/client/apply
  */
@@ -29,16 +25,37 @@ import { createElement, type ReactNode } from "react"
 import { createTranslator, en, zh, type Translate } from "../locale.ts"
 import { createMatterSource } from "../source.ts"
 import { matterDetailBlocksService, type MatterDetailBlocksService } from "../detail/registry.ts"
-import { MatterPage } from "../views/MatterPage.tsx"
+import { MatterCentralPage, type MatterDomain } from "../views/MatterCentralPage.tsx"
+import {
+  DocsGlyph,
+  IssuesGlyph,
+  MatterGuideCard,
+  MatterMovedTab,
+  ProjectsGlyph,
+} from "../views/CentralChrome.tsx"
 
 /** Client services this plugin requires from the shell. */
-export const inject = ["slots", "sidebarRightTabs", "sidebarRight", "locale", "remote"] as const
+export const inject = ["slots", "sidebarRightTabs", "sidebarRight", "layout", "locale", "remote"] as const
 
-/** Right-sidebar tab type id; also the body slot key and the guide entry id. */
+/** Right-sidebar tab type id; also the compatibility slot key and guide entry id. */
 export const MATTER_TAB_ID = "matter-ui-matter"
 
-/** Right-sidebar tab kind and the name the page calls itself by. */
+/** Right-sidebar tab kind kept for saved records and the guide card. */
 export const MATTER_KIND = "matter"
+
+/** Central panel keys shared by `main` and `sidebar.panellist`. */
+export const MATTER_ISSUES_PANEL_ID = "matter-issues"
+/** Central Projects panel key. */
+export const MATTER_PROJECTS_PANEL_ID = "matter-projects"
+/** Central Docs panel key. */
+export const MATTER_DOCS_PANEL_ID = "matter-docs"
+
+/** Sidebar order values for the three entries. */
+export const MATTER_PANEL_ORDERS = {
+  issues: 15,
+  projects: 16,
+  docs: 17,
+} as const
 
 /** One guide capsule entry published by a tab type. */
 export interface SidebarRightGuideEntry {
@@ -63,7 +80,7 @@ export interface SidebarRightTabsRegistry {
 
 /** The slot registry surface this plugin uses. */
 export interface SlotRegistry {
-  inject(name: string, callback: () => unknown): void
+  inject(name: string, callback: () => unknown): unknown
   register(definition: {
     readonly name: string
     readonly key?: string
@@ -71,7 +88,16 @@ export interface SlotRegistry {
     readonly order?: number
     readonly label?: () => string
     readonly locale?: string
+    readonly inject?: () => unknown
   }, component: unknown): unknown
+}
+
+/** Minimal layout surface used to switch central panels. */
+export interface MatterLayoutService {
+  readonly panelInfo?: {
+    getSnapshot(): { readonly activePanelId: string | null }
+  }
+  selectPanel?(id: string | null): void
 }
 
 /** Minimal client context surface this plugin uses. */
@@ -82,6 +108,8 @@ export interface MatterClientContext {
   readonly sidebarRight?: {
     openResource(address: string, options?: Readonly<{ params?: Readonly<Record<string, unknown>> }>): void
   }
+  /** Official frame layout service; selects a global central panel. */
+  readonly layout?: MatterLayoutService
   readonly remote?: { $mount(contribution: unknown): Promise<unknown> }
   /** Publish the detail block registry for other client plugins. */
   provide?(name: "matterDetailBlocks", value: MatterDetailBlocksService): void
@@ -96,13 +124,25 @@ export interface MatterClientContext {
   }
 }
 
+/** Select one central panel when the layout service is mounted. */
+function openPanel(ctx: MatterClientContext, id: string): void {
+  ctx.layout?.selectPanel?.(id)
+}
+
 /**
- * Register the Matter right-sidebar page.
- * @param ctx - client context with the right-sidebar services and locale.
+ * Register the three Matter central panels, their system-sidebar entries and
+ * the right-sidebar launcher/compatibility entries.
+ * @param ctx - client context with the slot and right-sidebar services.
  */
 export function apply(ctx: MatterClientContext): void {
   ctx.provide?.("matterDetailBlocks", matterDetailBlocksService)
-  if (ctx.locale?.register !== undefined) ctx.locale.register("matter.panel", { zh, en })
+  // The locale registry throws when a namespace already holds a locale; the
+  // registration returns its own disposer, so it belongs to this plugin's
+  // effect scope like the registrations below. Otherwise a re-apply (page
+  // sync after a reload) fails on the leftover dictionaries.
+  if (ctx.locale?.register !== undefined) {
+    ctx.effect(() => ctx.locale?.register?.("matter.panel", { zh, en }), "ui-matter: locale dictionaries")
+  }
   const t: Translate = ctx.locale?.bind("matter.panel") ?? createTranslator()
   const handle = createMatterSource(ctx)
   const source = ctx.sidebarRight === undefined
@@ -110,13 +150,48 @@ export function apply(ctx: MatterClientContext): void {
     : {
       ...handle.source,
       openSessionResource: (address: string) => {
-        ctx.sidebarRight?.openResource(address)
+        // The official right sidebar has no mounted session surface while a
+        // central panel is active; do not throw from a central-panel click.
+        const active = ctx.layout?.panelInfo?.getSnapshot().activePanelId
+        if (active === undefined || active === null) ctx.sidebarRight?.openResource(address)
       },
     }
 
-  /** The page body: workspace or one work item's detail, both inside this page. */
-  function MatterBody(): ReactNode {
-    return createElement(MatterPage, { source, sourceKind: handle.kind, t })
+  const panels: readonly {
+    readonly domain: MatterDomain
+    readonly id: string
+    readonly labelKey: string
+    readonly order: number
+    readonly icon: () => ReactNode
+  }[] = [
+    { domain: "issues", id: MATTER_ISSUES_PANEL_ID, labelKey: "tab_issues", order: MATTER_PANEL_ORDERS.issues, icon: () => createElement(IssuesGlyph) },
+    { domain: "projects", id: MATTER_PROJECTS_PANEL_ID, labelKey: "tab_projects", order: MATTER_PANEL_ORDERS.projects, icon: () => createElement(ProjectsGlyph) },
+    { domain: "docs", id: MATTER_DOCS_PANEL_ID, labelKey: "tab_docs", order: MATTER_PANEL_ORDERS.docs, icon: () => createElement(DocsGlyph) },
+  ]
+
+  for (const panel of panels) {
+    const component = function MatterPanel(): ReactNode {
+      return createElement(MatterCentralPage, {
+        domain: panel.domain,
+        source,
+        sourceKind: handle.kind,
+        t,
+      })
+    }
+    ctx.effect(() => ctx.slots.inject("main", () => ctx.slots.register({
+      name: "main",
+      key: panel.id,
+      locale: "matter.panel",
+    }, component)), `ui-matter: ${panel.domain} main panel`)
+
+    const Icon = panel.icon
+    ctx.effect(() => ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({
+      name: "sidebar.panellist",
+      id: panel.id,
+      order: panel.order,
+      label: () => t(panel.labelKey),
+      locale: "matter.panel",
+    }, Icon)), `ui-matter: ${panel.domain} sidebar entry`)
   }
 
   ctx.effect(() => ctx.sidebarRightTabs.register({
@@ -131,9 +206,17 @@ export function apply(ctx: MatterClientContext): void {
     }],
   }), "ui-matter: matter tab type")
 
+  ctx.effect(() => ctx.slots.inject("sidebar.right.tab.guide.entry", () => ctx.slots.register({
+    name: "sidebar.right.tab.guide.entry",
+    key: MATTER_TAB_ID,
+    locale: "matter.panel",
+    inject: () => ({ translate: t, onOpen: () => openPanel(ctx, MATTER_ISSUES_PANEL_ID) }),
+  }, MatterGuideCard)), "ui-matter: guide launcher")
+
   ctx.effect(() => ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.register({
     name: "sidebar.right.pane.tab",
     key: MATTER_TAB_ID,
     locale: "matter.panel",
-  }, MatterBody)), "ui-matter: matter tab body")
+    inject: () => ({ translate: t, onOpen: () => openPanel(ctx, MATTER_ISSUES_PANEL_ID) }),
+  }, MatterMovedTab)), "ui-matter: legacy tab body")
 }

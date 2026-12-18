@@ -1,0 +1,418 @@
+/* Reusable three-column layout framework (left / main / right rail).
+   It owns only geometry, handles and rail chrome; business content arrives from
+   the host. Every colour, radius, font and focus ring uses the host theme. */
+
+.matter-layout-frame {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.matter-layout-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.matter-layout-frame[data-left-mode="push"] .matter-layout-grid {
+  grid-template-columns: var(--matter-left-width, 240px) minmax(0, 1fr);
+}
+
+.matter-layout-frame[data-right-mode="push"] .matter-layout-grid {
+  grid-template-columns: minmax(0, 1fr) var(--matter-right-width, 340px);
+}
+
+.matter-layout-frame[data-left-mode="push"][data-right-mode="push"] .matter-layout-grid {
+  grid-template-columns: var(--matter-left-width, 240px) minmax(0, 1fr) var(--matter-right-width, 340px);
+}
+
+.matter-layout-left,
+.matter-layout-right {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.matter-layout-left[hidden],
+.matter-layout-right[hidden] { display: none; }
+
+.matter-layout-left {
+  border-right: 0.5px solid var(--cal-border);
+  background: var(--cal-surface);
+}
+
+.matter-layout-right {
+  border-left: 0.5px solid var(--cal-border);
+  background: var(--cal-surface);
+}
+
+.matter-layout-main {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Narrow frames: the left sidebar becomes a drawer; an insufficiently wide
+   frame gives the right rail the full frame as an overlay. */
+.matter-layout-frame[data-left-mode="drawer"] .matter-layout-left {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  width: min(100%, var(--matter-left-width, 240px));
+  box-shadow: var(--cal-shadow);
+}
+
+.matter-layout-frame[data-right-mode="overlay"] .matter-layout-right,
+.matter-layout-frame[data-right-mode="fullscreen"] .matter-layout-right {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  width: 100%;
+  border-left: 0;
+}
+
+.matter-layout-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background: var(--dsw-alias-bg-mask-3);
+}
+
+.matter-layout-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.matter-layout-handle[data-side="left"] { right: -5px; }
+.matter-layout-handle[data-side="right"] { left: -5px; }
+
+.matter-layout-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background var(--cal-duration);
+}
+
+.matter-layout-handle:hover::after,
+.matter-layout-handle[data-dragging]::after {
+  background: var(--cal-border-strong);
+}
+
+.matter-layout-handle:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--cal-focus);
+  outline-offset: -3px;
+}
+
+.matter-layout-frame[data-dragging] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.matter-layout-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--cal-text-2);
+  cursor: pointer;
+}
+
+.matter-layout-toggle[data-open="true"] { display: none; }
+
+.matter-layout-toggle:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--cal-focus);
+  outline-offset: 2px;
+}
+
+/* Keep the header corner width while an overlay covers main. */
+.matter-layout-frame[data-right-mode="overlay"] .matter-layout-toggle[data-side="right"][data-open="true"],
+.matter-layout-frame[data-right-mode="fullscreen"] .matter-layout-toggle[data-side="right"][data-open="true"] {
+  display: inline-flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.matter-layout-glyph { display: block; flex: none; }
+.matter-layout-glyph[data-side="right"] { transform: scaleX(-1); }
+
+.matter-rail {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--cal-surface);
+  color: var(--cal-text);
+  font-size: 13px;
+}
+
+.matter-rail[hidden] { display: none; }
+
+.matter-rail-panes {
+  display: flex;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.matter-rail-pane-slot {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.matter-rail[data-split] .matter-rail-pane-slot[data-pane="0"] { flex: var(--matter-rail-split-a, 1) 1 0; }
+.matter-rail[data-split] .matter-rail-pane-slot[data-pane="1"] { flex: var(--matter-rail-split-b, 1) 1 0; }
+
+/* The panel's only top edge: a 38px strip with 10px headroom and a 28px band. */
+.matter-rail-strip {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 10px 6px 0 10px;
+}
+
+.matter-rail-tablist {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.matter-rail-tablist::-webkit-scrollbar { display: none; }
+.matter-rail-tablist:not(:empty) { border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
+
+.matter-rail-tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--cal-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.matter-rail-tab-icon { display: inline-flex; flex: none; align-items: center; }
+.matter-rail-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.matter-rail-tab.is-active {
+  color: var(--cal-accent);
+  background: transparent;
+}
+.matter-rail-tab.is-active:not(.is-quiet)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.matter-rail-tab.is-quiet {
+  min-width: 0;
+  max-width: none;
+  color: var(--cal-text);
+  background: transparent;
+  cursor: default;
+}
+
+.matter-rail-control,
+.matter-rail-split-handle {
+  border: 0;
+}
+
+.matter-rail-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--cal-text-2);
+  cursor: pointer;
+}
+
+.matter-rail-glyph { display: block; flex: none; }
+.matter-rail-control[aria-pressed="true"] { color: var(--cal-text); background: var(--cal-active); }
+
+.matter-rail-tab:focus-visible,
+.matter-rail-control:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--cal-focus);
+  outline-offset: 2px;
+}
+
+.matter-rail-pane {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+}
+
+.matter-rail-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.matter-rail-tabpanel { min-width: 0; }
+.matter-rail-tabpanel[hidden] { display: none; }
+
+.matter-rail-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 24px 16px;
+  color: var(--cal-text-2);
+  text-align: center;
+}
+
+.matter-rail-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--cal-surface-2);
+  color: var(--cal-text-2);
+}
+
+.matter-rail-empty-title { margin: 4px 0 0; color: var(--cal-text); font-size: 16px; font-weight: 500; }
+.matter-rail-empty-body { max-width: 260px; margin: 0; font-size: 12px; }
+
+.matter-rail-split-handle {
+  position: absolute;
+  top: 0;
+  right: -5px;
+  bottom: 0;
+  z-index: 5;
+  width: 10px;
+  padding: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.matter-rail-split-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--cal-border);
+  transition: background var(--cal-duration);
+}
+
+.matter-rail-split-handle:hover::after,
+.matter-rail-split-handle[data-dragging]::after { background: var(--cal-border-strong); }
+
+.matter-rail-split-handle:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--cal-focus);
+  outline-offset: -3px;
+}
+
+@container (max-width: 330px) {
+  .matter-rail-tablist { gap: 2px; }
+  .matter-rail-tab { padding: 0 6px; }
+  .matter-rail-tab-icon { display: none; }
+}
+
+@media (hover: hover) {
+  .matter-layout-toggle:hover:not(:disabled),
+  .matter-rail-control:hover {
+    background: var(--cal-hover);
+  }
+  .matter-layout-toggle:hover:not(:disabled),
+  .matter-rail-control:hover { color: var(--cal-text-2); }
+  .matter-rail-tab:not(.is-quiet):hover { background: transparent; color: var(--cal-text); }
+  .matter-rail-tab.is-active:hover { color: var(--cal-accent); }
+}
+
+@media (pointer: coarse) {
+  .matter-layout-toggle, .matter-rail-control { min-width: 36px; min-height: 36px; }
+  .matter-rail-tab { min-height: 36px; }
+  .matter-layout-handle, .matter-rail-split-handle { width: 16px; }
+  .matter-layout-handle[data-side="left"] { right: -8px; }
+  .matter-layout-handle[data-side="right"] { left: -8px; }
+  .matter-rail-split-handle { right: -8px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .matter-layout-toggle, .matter-rail-control { transition: background-color 120ms ease-out, color 120ms ease-out; }
+}

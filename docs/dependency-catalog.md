@@ -9,15 +9,15 @@
 | `@matter/blocks` | `mdast-util-from-markdown` (`^2.0.2`)<br>`mdast-util-gfm` (`^3.1.0`)<br>`micromark-extension-gfm` (`^3.0.0`)<br>`zod` (`4.6.6`) |
 | `@matter/client-data` | `react` (`^19.3.1`) |
 | `@matter/comment` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
-| `@matter/document` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
-| `@matter/document-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.2`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`zod` (`4.6.6`) |
+| `@matter/document` | `@matter/blocks` (`workspace:*`)<br>`@matter/references` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/document-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`zod` (`4.6.6`) |
 | `@matter/events` | `@matter/storage` (`workspace:*`) |
 | `@matter/identity` | `@matter/authorize` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
-| `@matter/issue` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
-| `@matter/issue-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.2`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`zod` (`4.6.6`) |
+| `@matter/issue` | `@matter/blocks` (`workspace:*`)<br>`@matter/references` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/issue-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`zod` (`4.6.6`) |
 | `@matter/llm-accounting` | `@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`) |
 | `@matter/llm-accounting-controller` | `@matter/llm-accounting` (`workspace:*`)<br>`@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`)<br>`@matter/llm-serving` (`workspace:*`) |
-| `@matter/llm-agent` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-attachment` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-error` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-llm` (`0.3.0-rc.1`) |
+| `@matter/llm-agent` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-attachment` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-error` (`>=0.3.0-rc.1 <0.4.0`)<br>`@deepseek-ai/dsh-llm` (`0.3.0-rc.1`) |
 | `@matter/llm-agent-host` | `@matter/llm-agent` (`workspace:*`)<br>`@matter/llm-agent-qoder` (`workspace:*`)<br>`@matter/llm-agent-trae` (`workspace:*`)<br>`@matter/llm-agent-workbuddy` (`workspace:*`) |
 | `@matter/llm-agent-qoder` | `@matter/llm-agent` (`workspace:*`) |
 | `@matter/llm-agent-trae` | `@matter/llm-agent` (`workspace:*`) |
@@ -25,7 +25,7 @@
 | `@matter/llm-balance` | - |
 | `@matter/llm-catalog` | `@matter/llm-catalog-kit` (`workspace:*`) |
 | `@matter/llm-catalog-kit` | - |
-| `@matter/llm-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.2`)<br>`@matter/llm-accounting` (`workspace:*`)<br>`@matter/llm-accounting-controller` (`workspace:*`)<br>`@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`)<br>`zod` (`4.6.6`) |
+| `@matter/llm-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/llm-accounting` (`workspace:*`)<br>`@matter/llm-accounting-controller` (`workspace:*`)<br>`@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`)<br>`zod` (`4.6.6`) |
 | `@matter/llm-e2e` | - |
 | `@matter/llm-ledger` | `@matter/llm-catalog-kit` (`workspace:*`) |
 | `@matter/llm-price-modelsdev` | `@matter/llm-pricing` (`workspace:*`) |
@@ -35,13 +35,16 @@
 | `@matter/mcp` | `@matter/authorize` (`workspace:*`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/comment` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/events` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/presence` | - |
 | `@matter/project` | `@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
-| `@matter/project-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.2`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`zod` (`4.6.6`) |
-| `@matter/realtime-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`0.3.0-rc.2`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/events` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
-| `@matter/repo-docs` | `@matter/document` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
-| `@matter/storage` | `@deepseek-ai/dsh-error` (`0.3.0-rc.1`) |
+| `@matter/project-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`zod` (`4.6.6`) |
+| `@matter/realtime-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/events` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/references` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
+| `@matter/references-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`zod` (`4.6.6`) |
+| `@matter/repo-docs` | `@matter/document` (`workspace:*`)<br>`@matter/references` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
+| `@matter/storage` | `@deepseek-ai/dsh-error` (`>=0.3.0-rc.1 <0.4.0`) |
 | `@matter/storage-sqlite` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@matter/storage` (`workspace:*`) |
 | `@matter/sync-github` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/ui-appearance` | `@deepseek-ai/schemastery` (`~3.20.0`)<br>`react` (`^19.3.1`) |
 | `@matter/ui-llm` | `@matter/llm-controller` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@uiw/react-heat-map` (`^2.3.5`)<br>`react` (`^19.3.1`)<br>`recharts` (`^3.11.3`) |
-| `@matter/ui-matter` | `@blocknote/core` (`0.57.0`)<br>`@blocknote/mantine` (`0.57.0`)<br>`@blocknote/react` (`0.57.0`)<br>`@mantine/core` (`8.3.11`)<br>`@mantine/hooks` (`8.3.11`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/document-controller` (`workspace:*`)<br>`@matter/issue-controller` (`workspace:*`)<br>`@matter/project-controller` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`react` (`^19.3.1`) |
+| `@matter/ui-matter` | `@blocknote/core` (`0.57.0`)<br>`@blocknote/mantine` (`0.57.0`)<br>`@blocknote/react` (`0.57.0`)<br>`@mantine/core` (`8.3.11`)<br>`@mantine/hooks` (`8.3.11`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/document-controller` (`workspace:*`)<br>`@matter/issue-controller` (`workspace:*`)<br>`@matter/project-controller` (`workspace:*`)<br>`@matter/references-controller` (`workspace:*`)<br>`@matter/ui-right-rail` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`react` (`^19.3.1`) |
+| `@matter/ui-right-rail` | `react` (`^19.3.1`) |
 | `@matter/vocab` | - |

@@ -55,7 +55,7 @@ flowchart LR
 
 ### D3 · 中央面板三栏布局
 
-前提是把 `@matter/ui-right-rail` 纳入主线：该包目前只存在于工作树 `dsh-724596fc-1c68`，提供不依赖 DSH 服务、只用 React 与主题 token 的 `RightRailLayout`、`RightRail`、`RightRailToggle`、`useRightRail`；`@matter/ui-workspace-hub` 已按同一套组件实现「左项目栏 + 中会话栏 + 右侧栏」。迁移先把该包及其测试带入当前分支并建立唯一归属，`@matter/ui-matter` 通过 workspace 依赖内联进客户端 bundle；不要复制第二份 RightRail 代码。
+前提是把 `@matter/ui-right-rail` 纳入主线：该包此前只存在于一个未合并的工作树，提供不依赖 DSH 服务、只用 React 与主题 token 的 `RightRailLayout`、`RightRail`、`RightRailToggle`、`useRightRail`；`@matter/ui-workspace-hub` 已按同一套组件实现「左项目栏 + 中会话栏 + 右侧栏」。迁移先把该包及其测试带入当前分支并建立唯一归属，`@matter/ui-matter` 通过 workspace 依赖内联进客户端 bundle；不要复制第二份 RightRail 代码。
 
 中央面板内部按可用宽度组织三栏：
 
@@ -108,7 +108,7 @@ flowchart LR
 
 | 阶段 | 范围 | 依赖 | 出口判据 |
 |---|---|---|---|
-| **M0 前置基线** | 把 `@matter/ui-right-rail` 与测试带入当前分支并登记包归属；核清实际 DSH 版本与相关槽契约；确定三个 `matter-*` 面板/导航标识、右栏 `matter-ui-matter` 兼容身份与中文新文案键；更新 `product-classification`、依赖目录与 workspace 类型路径 | 工作树 `dsh-724596fc-1c68` 的 `ui-right-rail` 可移植；目标桌面端可启动 | 当前分支可构建、类型检查与 `ui-matter` 测试通过；新增包有唯一归属；记录真实宿主版本与 `main` / `sidebar.panellist` / guide entry 的可注册证据 |
+| **M0 前置基线** | 把 `@matter/ui-right-rail` 与测试带入当前分支并登记包归属；核清实际 DSH 版本与相关槽契约；确定三个 `matter-*` 面板/导航标识、右栏 `matter-ui-matter` 兼容身份与中文新文案键；更新 `product-classification`、依赖目录与 workspace 类型路径 | 此前工作树的 `ui-right-rail` 可移植；目标桌面端可启动 | 当前分支可构建、类型检查与 `ui-matter` 测试通过；新增包有唯一归属；记录真实宿主版本与 `main` / `sidebar.panellist` / guide entry 的可注册证据 |
 | **M1 标准 bundle 封装** | 增加 `cordis.patch.yml`、`dsh.bundle.patch`、插件页 locale 元数据、图标、`files`、`engines.dsh`；在隔离 profile 用 bundle 装配替换手写 insert；不改 UI 席位 | M0；隔离 profile 可用 | Plugins 页能看到 Matter 标题、描述与图标并可启停/重装；旧右栏页面仍可打开；profile 无重复 Loader 行；构建产物体积与资源清单核对通过 |
 | **M2 三个中央面板与双入口** | 注册 `main` 三个 key `matter-issues` / `matter-projects` / `matter-docs` 与 `sidebar.panellist` 三条入口；`apply` 增加 `layout`；右栏引导卡片改为调用 `selectPanel("matter-issues")` 的自定义 launcher，保留过渡兼容页；三个中央面板先复用现有工单、项目、文档组件渲染 | M1；每个 `main` key 与 sidebar id 一一同步注册；工单/项目/文档三份现有组件可独立渲染 | 系统导航栏出现工单、项目、文档三条入口并各自打开对应中央面板；会话右栏 Matter 卡片点击切到工单面板；旧已保存右栏标签显示迁移入口并能打开工单面板；切回会话后右栏布局与 pin 偏好保留；旧视图配置仍可读 |
 | **M3 三栏布局落地** | 接入 `RightRailLayout`；工单左列视图/筛选 + 中列列表看板 + 右列详情；项目左列项目列表 + 中列概览/空态 + 右列项目信息；文档左列文档树 + 中列正文 + 右列文档信息；点工单行打开右栏详情并保留中列状态；移除整页详情切换、返回条、详情宽度拖拽；适配容器查询、overlay/inert、焦点与 390px 宽度 | M2；`ui-right-rail` 在主分支可构建；三栏目文案键齐 | 三个入口各自呈现三栏且互相切换不串状态；列表/看板点开工单只改变右栏，不卸载中列；收起右栏后再打开恢复选中工单与视图；390px 下右栏覆盖主区且主区 inert，无横向溢出；浅深色与键盘焦点可用；项目、文档现有行为不退化，不新增未接入的后端能力；详情模板、详情块与编辑器测试通过 |

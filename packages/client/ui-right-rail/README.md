@@ -33,6 +33,20 @@ const rail = useRightRail({ defaultWidth, minWidth, maxWidth, defaultTab })
 - `useRightRail` 每调用一次就是一个实例状态，无全局 registry/singleton。多个功能各自在自己的主面板包一层；不要嵌套在官方右侧栏 page（如当前 `@matter/ui-matter`）里。
 - 不支持（首版）：多 pane split、floating、tab 拖拽排序、add/close tab 管理、fullscreen 按钮、resizer。需要这些时应另设设计，不默认扩容本组件。
 
+## Model Experience
+
+#### What the model sees
+
+无。本包不产生提示词内容。
+
+#### Token effect
+
+无。
+
+#### KV Cache effect
+
+无。
+
 ## Known Limitations and Deferred Work
 
 - 只有组件交互测试与主页接入；目前仓库中仅 `ui-workspace-hub` 是 `main` 主面板消费者，其他功能需各自接入。

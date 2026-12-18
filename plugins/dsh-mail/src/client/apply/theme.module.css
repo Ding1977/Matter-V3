@@ -1,0 +1,45 @@
+/* The single themed surface owned by this plugin. Both elements must pass the
+   host slot's full height down to the mail workspace. */
+.scope {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-s-14);
+  font-family: var(--dsw-font-family);
+}
+
+.scope *,
+.scope *::before,
+.scope *::after {
+  box-sizing: border-box;
+}
+
+.surface {
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Inline plugin-detail settings size to their content instead of filling a page. */
+.autoScope {
+  height: auto;
+}
+
+.autoSurface {
+  flex: none;
+  height: auto;
+  min-height: 0;
+}
+
+.modalLayer {
+  display: contents;
+}

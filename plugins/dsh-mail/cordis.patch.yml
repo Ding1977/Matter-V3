@@ -1,0 +1,4 @@
+- insert:
+    - id: mail
+      name: '@local/dsh-mail'
+      config: {}

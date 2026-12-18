@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Mail",
+    "description": "A local mail workspace in DeepSeek Harness with drafts, annotations and confirmation before sending.",
+    "detail": "docs/DETAIL.md"
+  }
+}

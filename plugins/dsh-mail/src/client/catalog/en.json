@@ -1,0 +1,21 @@
+{
+  "workspace.title": "Mail",
+  "workspace.eyebrow": "DSH MAIL · LOCAL WORKSPACE",
+  "workspace.close": "Close",
+  "workspace.closeBusy": "A request is in progress. You can close when it finishes.",
+  "workspace.closeHint": "Close (Esc)",
+  "workspace.launcher": "Mail",
+  "workspace.localOnly": "Local cache · drafts are never sent",
+  "workspace.confirmPolicy": "You confirm every live connection and delivery",
+  "workspace.waitToClose": "An operation is in progress; you can close when it finishes.",
+  "tab.accounts": "Accounts & access",
+  "tab.drafts": "Draft",
+  "tab.review": "Send review",
+  "tab.mail": "Read-only mail",
+  "tab.activity": "Local settings & activity",
+  "panel.mail": "Mail",
+  "settings.title": "Mail settings",
+  "settings.note": "Accounts, assistant permissions, local cache limits, remote image policy and AI assistance. Read messages on the Mail page.",
+  "settings.accounts": "Mail accounts",
+  "settings.local": "Local settings"
+}

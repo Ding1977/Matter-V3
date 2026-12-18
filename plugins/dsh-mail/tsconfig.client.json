@@ -1,0 +1,38 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": []
+  },
+  "include": [
+    "src/client/contract/*.ts",
+    "src/client/contract/*.tsx",
+    "src/client/contract/env.d.ts",
+    "src/client/domain/*.ts",
+    "src/client/domain/*.tsx",
+    "src/client/apply/*.ts",
+    "src/client/apply/*.tsx",
+    "src/client/views/*.tsx",
+    "src/client/views/**/*.tsx",
+    "src/client/views/**/*.ts",
+    "src/client/apply/**/*.ts",
+    "src/client/apply/**/*.tsx"
+  ]
+}

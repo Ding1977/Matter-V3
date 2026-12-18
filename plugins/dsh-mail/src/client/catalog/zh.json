@@ -1,0 +1,21 @@
+{
+  "workspace.title": "邮件",
+  "workspace.eyebrow": "DSH MAIL · 本地邮件工作台",
+  "workspace.close": "关闭",
+  "workspace.closeBusy": "正在处理请求，完成后可关闭",
+  "workspace.closeHint": "关闭（Esc）",
+  "workspace.launcher": "邮件",
+  "workspace.localOnly": "本地缓存 · 草稿不发送",
+  "workspace.confirmPolicy": "真实连接与投递均由你明确确认",
+  "workspace.waitToClose": "正在处理操作，完成后再关闭",
+  "tab.accounts": "账户与授权",
+  "tab.drafts": "草稿",
+  "tab.review": "发送审核",
+  "tab.mail": "只读邮件",
+  "tab.activity": "本地设置与记录",
+  "panel.mail": "邮件",
+  "settings.title": "邮件设置",
+  "settings.note": "账户、助手权限、本地缓存上限、远程图片策略与 AI 辅助。邮件正文在「邮件」页查看。",
+  "settings.accounts": "邮箱账户",
+  "settings.local": "本地设置"
+}

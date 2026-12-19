@@ -61,31 +61,6 @@ export const ISSUE_INITIAL_STATUSES = ["backlog", "todo"] as const
 /** One normal initial work-item status. */
 export type IssueInitialStatus = (typeof ISSUE_INITIAL_STATUSES)[number]
 
-/** Canonical workflow action identifiers. They are guidance, never stored progress. */
-export const ISSUE_ACTIONS = [
-  "proposal",
-  "clarification",
-  "design",
-  "planning",
-  "execution",
-  "review",
-  "delivery",
-] as const
-
-/** One workflow action identifier. */
-export type IssueAction = (typeof ISSUE_ACTIONS)[number]
-
-/** Actions available while an issue is in each status; terminal states have none. */
-export const ISSUE_STATUS_ACTIONS: Readonly<Record<IssueStatus, readonly IssueAction[]>> = {
-  backlog: ["proposal", "clarification", "design", "planning"],
-  todo: ["proposal", "clarification", "design", "planning"],
-  in_progress: ["clarification", "design", "planning", "execution"],
-  in_review: ["clarification", "design", "planning", "review", "delivery"],
-  done: [],
-  canceled: [],
-  duplicate: [],
-}
-
 /** Work-item type, mapped one-to-one onto the native GitHub Issue Type. */
 export const ISSUE_TYPES = ["feature", "bug", "task"] as const
 
@@ -236,7 +211,6 @@ export type AuthorizationAction = (typeof AUTHORIZATION_ACTIONS)[number]
  */
 export const VOCABULARIES = {
   ISSUE_STATUSES,
-  ISSUE_ACTIONS,
   ISSUE_TYPES,
   ISSUE_PRIORITIES,
   PROJECT_STATUSES,

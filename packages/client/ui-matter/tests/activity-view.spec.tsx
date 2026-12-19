@@ -1,0 +1,226 @@
+// @vitest-environment jsdom
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { IssueActivityItemDto, IssueActivityPageDto, MatterIssueSource } from "../src/client/contract/index.ts"
+import { IssueActivityBlock } from "../src/client/detail/IssueActivityBlock.tsx"
+import {
+  ACTIVITY_EVENT_DESCRIPTORS,
+  activityActorOf,
+  describeActivityEvent,
+  formatActivityTime,
+  parseActivityPayload,
+} from "../src/client/detail/activity-events.ts"
+import {
+  activityKindRendererOf,
+  registerActivityKind,
+} from "../src/client/detail/activity-registry.tsx"
+import { createTranslator } from "../src/client/locale.ts"
+import { createSampleIssueSource } from "../src/client/sample.ts"
+import { installDomShims } from "./dom-env.ts"
+
+const t = createTranslator()
+let container: HTMLDivElement
+let root: Root
+
+function item(seq: number, eventType: string, payload?: Record<string, unknown>, extra: Partial<IssueActivityItemDto> = {}): IssueActivityItemDto {
+  return {
+    id: `matter:activity:${String(seq)}`,
+    source: "matter",
+    kind: "event",
+    eventType,
+    seq,
+    actorId: "owner",
+    at: Date.UTC(2026, 11, 19, 8, seq),
+    ...(payload === undefined ? {} : { payloadJson: JSON.stringify(payload) }),
+    ...extra,
+  }
+}
+
+beforeEach(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  installDomShims()
+  container = document.createElement("div")
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => { root.unmount() })
+  container.remove()
+  document.body.innerHTML = ""
+  vi.restoreAllMocks()
+})
+
+async function flush(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+}
+
+async function click(element: Element | null | undefined): Promise<void> {
+  expect(element).toBeTruthy()
+  await act(async () => { element?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+}
+
+describe("activity event descriptors and extension registry", () => {
+  it("describes every local issue activity event type and falls back for unknown future events", () => {
+    expect(Object.keys(ACTIVITY_EVENT_DESCRIPTORS).sort()).toEqual([
+      "issue/assigned", "issue/changed", "issue/content", "issue/created", "issue/external-conflict",
+      "issue/restored", "issue/status", "issue/trashed", "link/created", "link/removed",
+    ])
+    const status = describeActivityEvent(item(1, "issue/status", { fields: { status: { from: "todo", to: "in_progress" } } }), t)
+    expect(status).toMatchObject({ summary: t("activityChangedStatus"), iconKey: "status", tone: "business" })
+    expect(status.changes?.[0]).toMatchObject({ label: t("field_status"), from: t("status_todo"), to: t("status_in_progress"), rawFrom: "todo", rawTo: "in_progress" })
+    const done = describeActivityEvent(item(2, "issue/status", { fields: { status: { from: "in_review", to: "done" } } }), t)
+    expect(done.tone).toBe("success")
+    const title = describeActivityEvent(item(3, "issue/changed", { fields: { title: "Renamed issue" } }), t)
+    expect(title.summary).toBe("更新了标题")
+    expect(title.changes?.[0]).toMatchObject({ label: t("field_title"), to: "Renamed issue", kind: "plain" })
+    const fields = describeActivityEvent(item(4, "issue/changed", { fields: { title: "Renamed issue", areas: ["ui"] } }), t)
+    expect(fields.summary).toBe("更新了标题、领域")
+    const priority = describeActivityEvent(item(5, "issue/changed", { fields: { priority: "p1" } }), t)
+    expect(priority.changes?.[0]).toMatchObject({ kind: "priority", rawTo: "p1" })
+    const unknown = describeActivityEvent(item(6, "issue/future-event", { secret: "never displayed" }), t)
+    expect(unknown).toEqual({ summary: t("activityUnknown"), iconKey: "generic", tone: "neutral" })
+    expect(JSON.stringify(unknown)).not.toContain("future-event")
+  })
+
+  it("keeps malformed and non-object payloads harmless and resolves actor labels without guessing names", () => {
+    expect(parseActivityPayload({ payloadJson: "{broken" })).toEqual({})
+    expect(parseActivityPayload({ payloadJson: "[1,2]" })).toEqual({})
+    expect(parseActivityPayload({})).toEqual({})
+    expect(activityActorOf({ actorId: "owner" }, t)).toEqual({ label: t("activityActorOwner"), agent: false, system: false })
+    expect(activityActorOf({ actorId: "dsh:session-7" }, t)).toEqual({ label: t("activityActorAgent"), agent: true, system: false })
+    expect(activityActorOf({ actorId: "USR-77" }, t)).toEqual({ label: "USR-77", agent: false, system: false })
+    expect(formatActivityTime(Date.UTC(2026, 11, 19, 8, 5))).toBe("2026-12-19 08:05 UTC")
+    expect(formatActivityTime(Number.NaN)).toBe("—")
+  })
+
+  it("registers renderers by normalized kind and removes only its own registration", () => {
+    const original = activityKindRendererOf("event")
+    expect(original).toBeTypeOf("function")
+    const Custom = () => <span>custom-kind</span>
+    const dispose = registerActivityKind("custom-demo", Custom)
+    expect(activityKindRendererOf("custom-demo")).toBe(Custom)
+    const other = () => <span>other</span>
+    const disposeOther = registerActivityKind("custom-demo", other)
+    dispose()
+    expect(activityKindRendererOf("custom-demo")).toBe(other)
+    disposeOther()
+    expect(activityKindRendererOf("custom-demo")).toBeUndefined()
+    expect(activityKindRendererOf("event")).toBe(original)
+    expect(() => registerActivityKind("  ", other)).toThrow(/must not be blank/)
+  })
+})
+
+describe("IssueActivityBlock", () => {
+  it("renders newest-first compact events with status/priority icons, actor and time", async () => {
+    const sample = createSampleIssueSource()
+    const detail = await sample.get("ISS-18")
+    await act(async () => {
+      root.render(<IssueActivityBlock source={sample} issueId="ISS-18" t={t} />)
+    })
+    await flush()
+    expect(detail.issue.status).toBe("in_progress")
+    const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-activity-item]"))
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows[0]?.dataset["activityEvent"]).toBeTruthy()
+    expect(rows.some(row => row.dataset["activityIcon"] === "status" || row.dataset["activityIcon"] === "priority")).toBe(true)
+    expect(container.textContent).toContain(t("activityActorOwner"))
+    expect(container.textContent).toContain(t("activityChangedStatus"))
+    expect(container.querySelector('[data-activity-status="in_progress"]')).toBeTruthy()
+    expect(container.querySelectorAll("time").length).toBe(rows.length)
+  })
+
+  it("loads earlier pages on demand and appends without duplicates", async () => {
+    const sample = createSampleIssueSource()
+    const all = Array.from({ length: 12 }, (_, index) => item(12 - index, "issue/changed", { fields: { title: `T${String(12 - index)}` } }))
+    const calls: unknown[] = []
+    const pageOf = (request: { issueId: string; limit?: number; beforeSeq?: number }): IssueActivityPageDto => {
+      calls.push(request)
+      const filtered = request.beforeSeq === undefined ? all : all.filter(entry => entry.seq < request.beforeSeq!)
+      const limit = request.limit ?? 20
+      const page = filtered.slice(0, limit)
+      const oldest = page.at(-1)
+      return { items: page, ...(filtered.length > page.length && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}) }
+    }
+    const source: MatterIssueSource = { ...sample, getIssueActivity: (request) => Promise.resolve(pageOf(request)) }
+    await act(async () => { root.render(<IssueActivityBlock source={source} issueId="ISS-18" t={t} />) })
+    await flush()
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(8)
+    const older = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes(t("activityShowEarlier")))
+    await click(older)
+    await flush()
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(12)
+    expect(calls).toEqual([
+      { issueId: "ISS-18", limit: 8 },
+      { issueId: "ISS-18", limit: 8, beforeSeq: 5 },
+    ])
+    expect(container.textContent).not.toContain(t("activityShowEarlier"))
+  })
+
+  it("shows honest unavailable, empty, error and unsupported-kind states", async () => {
+    const sample = createSampleIssueSource()
+    const { getIssueActivity: _omitted, ...withoutActivity } = sample
+    void _omitted
+    await act(async () => { root.render(<IssueActivityBlock source={withoutActivity} issueId="ISS-21" t={t} />) })
+    await flush()
+    expect(container.querySelector('[data-activity-state="unavailable"]')?.textContent).toBe(t("activityUnavailable"))
+
+    const emptySource: MatterIssueSource = { ...sample, getIssueActivity: () => Promise.resolve({ items: [] }) }
+    await act(async () => { root.render(<IssueActivityBlock source={emptySource} issueId="ISS-21" t={t} />) })
+    await flush()
+    expect(container.querySelector('[data-activity-state="empty"]')?.textContent).toBe(t("activityEmpty"))
+
+    const failThenPass = vi.fn()
+      .mockRejectedValueOnce(new Error("activity source offline"))
+      .mockResolvedValueOnce({ items: [item(1, "issue/created")] })
+    const retrySource: MatterIssueSource = { ...sample, getIssueActivity: failThenPass }
+    await act(async () => { root.render(<IssueActivityBlock source={retrySource} issueId="ISS-21" t={t} />) })
+    await flush()
+    expect(container.querySelector('[data-activity-state="error"]')?.textContent).toContain("activity source offline")
+    const retry = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.trim() === t("retry"))
+    await click(retry)
+    await flush()
+    expect(failThenPass).toHaveBeenCalledTimes(2)
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(1)
+
+    const futureSource: MatterIssueSource = {
+      ...sample,
+      getIssueActivity: () => Promise.resolve({ items: [item(9, "future/kind", undefined, { kind: "future-kind" })] }),
+    }
+    await act(async () => { root.render(<IssueActivityBlock source={futureSource} issueId="ISS-21" t={t} />) })
+    await flush()
+    expect(container.textContent).toContain(t("activityUnsupportedKind"))
+  })
+
+  it("refreshes when an issue event invalidates the activity read", async () => {
+    const sample = createSampleIssueSource()
+    let listener: ((change: { kind: string; id: string }) => void) | undefined
+    let calls = 0
+    const source: MatterIssueSource = {
+      ...sample,
+      getIssueActivity: () => {
+        calls += 1
+        return Promise.resolve({ items: calls === 1 ? [item(1, "issue/created")] : [item(2, "issue/status", { fields: { status: { from: "backlog", to: "todo" } } }), item(1, "issue/created")] })
+      },
+      subscribeChanges: (next) => {
+        listener = next
+        return () => { listener = undefined }
+      },
+    }
+    await act(async () => { root.render(<IssueActivityBlock source={source} issueId="ISS-18" t={t} />) })
+    await flush()
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(1)
+    await act(async () => { listener?.({ kind: "issue", id: "ISS-18" }) })
+    await flush()
+    expect(calls).toBe(2)
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(2)
+    expect(container.textContent).toContain(t("activityChangedStatus"))
+    await act(async () => { listener?.({ kind: "issue", id: "ISS-OTHER" }) })
+    await flush()
+    expect(calls).toBe(2)
+  })
+})

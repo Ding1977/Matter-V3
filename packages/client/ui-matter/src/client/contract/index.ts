@@ -10,6 +10,9 @@
 
 import type {
   CreateIssueRequest,
+  GetIssueActivityRequest,
+  IssueActivityItemDto,
+  IssueActivityPageDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
@@ -50,6 +53,9 @@ export type {
   DocumentDto,
   DocumentEditorDto,
   DocumentTreeNodeDto,
+  GetIssueActivityRequest,
+  IssueActivityItemDto,
+  IssueActivityPageDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
@@ -118,6 +124,8 @@ export interface MatterIssueSource {
   list(): Promise<readonly IssueDto[]>
   /** One work item with its assignees and document links. */
   get(issueId: string): Promise<IssueDetailDto>
+  /** One issue's normalized activity page, newest first. */
+  getIssueActivity?(request: GetIssueActivityRequest): Promise<IssueActivityPageDto>
   /** Create one work item from the create dialog. */
   create(request: CreateIssueRequest): Promise<IssueDto>
   /** Read the editable block tree and its content revision. */

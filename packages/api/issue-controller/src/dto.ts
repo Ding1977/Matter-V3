@@ -8,8 +8,8 @@
  * @module @matter/issue-controller/dto
  */
 
-import type { DocumentLinkRecord, IssueRecord } from "@matter/storage"
-import { ISSUE_STATUS_ACTIONS, ISSUE_STATUS_TRANSITIONS, issueStatusOf, type IssueAction, type IssueStatus } from "@matter/vocab"
+import type { ActivityRow, DocumentLinkRecord, IssueRecord } from "@matter/storage"
+import { ISSUE_STATUS_TRANSITIONS, issueStatusOf, type IssueStatus } from "@matter/vocab"
 
 /** One work item as list and detail reads expose it. */
 export interface IssueDto {
@@ -59,8 +59,6 @@ export interface IssueDto {
   readonly updatedAt: number
   /** Derived statuses the current status may move to next; never stored. */
   readonly allowedTransitions?: readonly IssueStatus[]
-  /** Derived workflow actions available in the current status; never stored. */
-  readonly actions?: readonly IssueAction[]
   /** External system links (for example the mirrored GitHub issue); reads fill this. */
   readonly externalLinks?: readonly IssueExternalLinkDto[]
 }
@@ -83,6 +81,58 @@ export interface IssueLinkDto {
   readonly documentId: string
   /** Role the document plays. */
   readonly role: string
+}
+
+/** One normalized activity entry; source and kind are open so future adapters register more. */
+export interface IssueActivityItemDto {
+  /** Stable per-source item id. */
+  readonly id: string
+  /** Owning source, for example `matter`; external sources keep their own identity. */
+  readonly source: string
+  /** Normalized item kind, for example `event`, `comment`, `session`, `pull-request`. */
+  readonly kind: string
+  /** Source event name for `event` items; diagnostics and registry lookup only. */
+  readonly eventType: string
+  /** Source-local sequence for stable within-source ordering, when one exists. */
+  readonly seq: number
+  /** Acting principal id as recorded by the source. */
+  readonly actorId: string
+  /** Activity instant in epoch milliseconds. */
+  readonly at: number
+  /** Serialized detail payload; JSON text keeps arbitrary event fields across Typert. */
+  readonly payloadJson?: string
+}
+
+/** Request for one issue's activity page. */
+export interface GetIssueActivityRequest {
+  /** Work-item id. */
+  readonly issueId: string
+  /** Maximum items in this page; defaults to 20, capped at 100. */
+  readonly limit?: number
+  /** Exclusive source sequence cursor for older items. */
+  readonly beforeSeq?: number
+}
+
+/** One newest-first activity page. */
+export interface IssueActivityPageDto {
+  /** Items newest first. */
+  readonly items: readonly IssueActivityItemDto[]
+  /** Cursor for the next older page; absent when no older item remains. */
+  readonly nextBeforeSeq?: number
+}
+
+/** Project one local activity row onto the normalized wire item. */
+export function toIssueActivityDto(row: ActivityRow): IssueActivityItemDto {
+  return {
+    id: `matter:activity:${String(row.seq)}`,
+    source: "matter",
+    kind: "event",
+    eventType: row.event,
+    seq: row.seq,
+    actorId: row.actorId,
+    at: row.at,
+    ...(row.payload === undefined ? {} : { payloadJson: JSON.stringify(row.payload) }),
+  }
 }
 
 /** Detail read: the item plus its relations. */
@@ -227,7 +277,6 @@ export function toIssueDto(record: IssueRecord): IssueDto {
     title: record.title,
     status: record.status,
     allowedTransitions: [...ISSUE_STATUS_TRANSITIONS[status]],
-    actions: [...ISSUE_STATUS_ACTIONS[status]],
     issueType: record.issueType,
     areas: record.areas,
     labels: record.labels,

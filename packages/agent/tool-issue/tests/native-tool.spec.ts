@@ -36,14 +36,13 @@ describe("native DSH matter_issue tool", () => {
           readonly id: string
           readonly md: string
           readonly allowedTransitions: readonly string[]
-          readonly actions: readonly string[]
         }
         readonly assignees: readonly string[]
       }
       expect(detail.issue.id).toBe("ISS-1")
       expect(detail.issue.md).toContain("保留来源会话摘录")
       expect(detail.issue.allowedTransitions).toEqual(["todo", "canceled", "duplicate"])
-      expect(detail.issue.actions).toEqual(["proposal", "clarification", "design", "planning"])
+      expect(detail.issue).not.toHaveProperty("actions")
 
       const updated = await tool.execute({
         action: "update", issueId: "ISS-1", baseRev: 1, title: "从会话提炼需求并写入 Issue（含来源会话）", priority: "p1",

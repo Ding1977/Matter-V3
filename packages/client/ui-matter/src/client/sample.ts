@@ -7,20 +7,17 @@
  */
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
-import { DOCUMENT_LINK_ROLES, ISSUE_STATUS_ACTIONS, ISSUE_STATUS_TRANSITIONS, issueStatusOf, type IssueAction, type IssueStatus } from "@matter/vocab"
-import type { CreateDocumentRequest, CreateProjectRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, LinkDocumentRequest, MatterIssueSource, ProjectDto, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateProjectRequest } from "./contract/index.ts"
+import { DOCUMENT_LINK_ROLES, ISSUE_STATUS_TRANSITIONS, issueStatusOf, type IssueStatus } from "@matter/vocab"
+import type { CreateDocumentRequest, CreateProjectRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, LinkDocumentRequest, MatterIssueSource, ProjectDto, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateProjectRequest } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
 const CREATED = 1_765_000_000_000
 
-/** Derive the read-side workflow hint carried by host DTOs. */
-function workflowFields(status: string): { readonly allowedTransitions: readonly IssueStatus[]; readonly actions: readonly IssueAction[] } {
+/** Derive the status transitions carried by host DTOs. */
+function workflowFields(status: string): { readonly allowedTransitions: readonly IssueStatus[] } {
   const canonical = issueStatusOf(status) ?? "backlog"
-  return {
-    allowedTransitions: [...ISSUE_STATUS_TRANSITIONS[canonical]],
-    actions: [...ISSUE_STATUS_ACTIONS[canonical]],
-  }
+  return { allowedTransitions: [...ISSUE_STATUS_TRANSITIONS[canonical]] }
 }
 
 /** Build one sample work item. */
@@ -331,6 +328,43 @@ export function createSampleIssueSource(): MatterIssueSource {
     entry.id,
     sampleBlocksFromMd(entry.id, entry.md ?? ""),
   ]))
+  let activitySeq = 0
+  const activities = new Map<string, IssueActivityItemDto[]>()
+  const recordActivity = (
+    issueId: string,
+    eventType: string,
+    payload?: Readonly<Record<string, unknown>>,
+    at: number = Date.now(),
+    actorId = "owner",
+  ): void => {
+    activitySeq += 1
+    const item: IssueActivityItemDto = {
+      id: `matter:activity:${String(activitySeq)}`,
+      source: "matter",
+      kind: "event",
+      eventType,
+      seq: activitySeq,
+      actorId,
+      at,
+      ...(payload === undefined ? {} : { payloadJson: JSON.stringify(payload) }),
+    }
+    const list = activities.get(issueId)
+    if (list === undefined) activities.set(issueId, [item])
+    else list.push(item)
+  }
+  for (const entry of issues) {
+    recordActivity(entry.id, "issue/created", { title: entry.title, status: "backlog", issueType: entry.issueType }, CREATED + activitySeq)
+    if (entry.status !== "backlog") {
+      recordActivity(entry.id, "issue/status", { fields: { status: { from: "backlog", to: entry.status === "done" ? "in_review" : entry.status } } }, CREATED + 100 + activitySeq)
+      if (entry.status === "done") recordActivity(entry.id, "issue/status", { fields: { status: { from: "in_review", to: "done" } } }, CREATED + 200 + activitySeq)
+    }
+    if (entry.priority !== undefined && entry.priority !== "none") {
+      recordActivity(entry.id, "issue/changed", { fields: { priority: entry.priority } }, CREATED + 50 + activitySeq)
+    }
+    for (const link of LINKS[entry.id] ?? []) {
+      recordActivity(entry.id, "link/created", { documentId: link.documentId, role: link.role }, CREATED + 150 + activitySeq)
+    }
+  }
   const replaceIssue = (updated: IssueDto): void => {
     const index = issues.findIndex((entry) => entry.id === updated.id)
     if (index >= 0) issues[index] = updated
@@ -351,6 +385,18 @@ export function createSampleIssueSource(): MatterIssueSource {
       return detail === undefined
         ? Promise.reject(new Error(`sample source has no issue ${issueId}`))
         : Promise.resolve(detail)
+    },
+    getIssueActivity: (request: GetIssueActivityRequest): Promise<IssueActivityPageDto> => {
+      if (!details.has(request.issueId)) return Promise.reject(new Error(`sample source has no issue ${request.issueId}`))
+      const all = activities.get(request.issueId) ?? []
+      const filtered = request.beforeSeq === undefined ? all : all.filter(item => item.seq < request.beforeSeq!)
+      const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
+      const page = filtered.slice(Math.max(0, filtered.length - limit))
+      const oldest = page[0]
+      return Promise.resolve({
+        items: [...page].reverse(),
+        ...(filtered.length > page.length && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
+      })
     },
     create: (request) => {
       if (request.title.trim() === "") return Promise.reject(new Error("sample source: title is required"))
@@ -379,6 +425,7 @@ export function createSampleIssueSource(): MatterIssueSource {
       issues.push(created)
       details.set(created.id, { issue: created, assignees: request.assignees ?? [], links: [] })
       blocksById.set(created.id, sampleBlocksFromMd(created.id, created.md ?? ""))
+      recordActivity(created.id, "issue/created", { title: created.title, status: created.status, issueType: created.issueType })
       return Promise.resolve(created)
     },
     getForEditor: (issueId): Promise<IssueEditorDto> => {
@@ -421,6 +468,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         updatedAt: Date.now(),
       }
       replaceIssue(updated)
+      recordActivity(updated.id, "issue/content", { contentRev: updated.contentRev })
       return Promise.resolve(updated)
     },
     updateIssue: (request: UpdateIssueRequest): Promise<IssueDto> => {
@@ -446,6 +494,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         ...(patch.parentId === undefined ? {} : { parentId: patch.parentId ?? undefined }),
       }
       replaceIssue(updated)
+      recordActivity(updated.id, "issue/changed", { fields: patch })
       return Promise.resolve(updated)
     },
     setStatus: (request: SetStatusRequest): Promise<IssueDto> => {
@@ -479,6 +528,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         ...(target === "done" && request.noDeliverableReason !== undefined ? { noDeliverableReason: request.noDeliverableReason } : {}),
       }
       replaceIssue(updated)
+      recordActivity(updated.id, "issue/status", { fields: { status: { from: current, to: target } } })
       return Promise.resolve(updated)
     },
     setAssignees: (request: SetAssigneesRequest): Promise<readonly string[]> => {
@@ -488,6 +538,7 @@ export function createSampleIssueSource(): MatterIssueSource {
       const updated: IssueDto = { ...detail.issue, rev: detail.issue.rev + 1, updatedAt: Date.now(), assignees: memberIds }
       replaceIssue(updated)
       details.set(updated.id, { ...detail, issue: updated, assignees: memberIds })
+      recordActivity(updated.id, "issue/assigned", { assignees: memberIds })
       return Promise.resolve(memberIds)
     },
     listProjects: () => Promise.resolve(projects.map((entry) => ({ ...entry }))),
@@ -645,6 +696,7 @@ export function createSampleIssueSource(): MatterIssueSource {
       const nextDetail: IssueDetailDto = { ...detail, issue: updated, links: [...detail.links, { documentId: request.documentId, role: request.role }] }
       replaceIssue(updated)
       details.set(updated.id, nextDetail)
+      recordActivity(updated.id, "link/created", { documentId: request.documentId, role: request.role })
       return Promise.resolve()
     },
     unlinkDocument: (request: LinkDocumentRequest): Promise<boolean> => {
@@ -655,6 +707,7 @@ export function createSampleIssueSource(): MatterIssueSource {
       const updated: IssueDto = { ...detail.issue, rev: detail.issue.rev + 1, updatedAt: Date.now() }
       replaceIssue(updated)
       details.set(updated.id, { ...detail, issue: updated, links: remaining })
+      recordActivity(updated.id, "link/removed", { documentId: request.documentId, role: request.role })
       return Promise.resolve(true)
     },
     getIssueSessions: (issueId): Promise<readonly SessionLinkDto[]> => Promise.resolve(SESSIONS[issueId] ?? []),

@@ -35,6 +35,7 @@ function namespace(): MatterIssuesNamespace {
   return {
     list: () => Promise.resolve(ok([detail.issue])),
     get: (issueId) => Promise.resolve(ok({ ...detail, issue: { ...detail.issue, id: issueId } })),
+    getActivity: () => Promise.resolve(ok({ items: [] })),
     create: (request) => Promise.resolve(ok({ ...detail.issue, id: "ISS-99", title: request.title })),
     getForEditor: (issueId) => Promise.resolve(ok({ id: issueId, md: "正文", blocksJson: "[]", contentRev: 1 })),
     updateContent: (request) => Promise.resolve(ok({ ...detail.issue, md: request.md ?? detail.issue.md ?? "", contentRev: 2 })),
@@ -75,7 +76,8 @@ describe("sample source", () => {
     await source.get("ISS-1")
     await source.create({ requestId: "r1", title: "t", issueType: "task" })
     if (source.updateIssue === undefined || source.updateContent === undefined || source.setStatus === undefined
-      || source.setAssignees === undefined || source.unlinkDocument === undefined || source.getIssueReferences === undefined) {
+      || source.setAssignees === undefined || source.unlinkDocument === undefined || source.getIssueReferences === undefined
+      || source.getIssueActivity === undefined) {
       throw new Error("client-data source is missing optional methods")
     }
     await source.updateIssue({ issueId: "ISS-1", baseRev: 1, patch: { title: "new" } })
@@ -84,6 +86,7 @@ describe("sample source", () => {
     await source.setAssignees({ issueId: "ISS-1", memberIds: ["USR-2"] })
     await source.unlinkDocument({ issueId: "ISS-1", documentId: "DOC-1", role: "reference" })
     await source.getIssueReferences("ISS-1")
+    await source.getIssueActivity({ issueId: "ISS-1", limit: 8 })
     expect(calls).toEqual([
       { method: "matterIssues/get", args: { issueId: "ISS-1" } },
       { method: "matterIssues/create", args: { request: { requestId: "r1", title: "t", issueType: "task" } } },
@@ -93,6 +96,7 @@ describe("sample source", () => {
       { method: "matterIssues/setAssignees", args: { request: { issueId: "ISS-1", memberIds: ["USR-2"] } } },
       { method: "matterIssues/unlinkDocument", args: { request: { issueId: "ISS-1", documentId: "DOC-1", role: "reference" } } },
       { method: "matterReferences/issueReferences", args: { issueId: "ISS-1" } },
+      { method: "matterIssues/getActivity", args: { request: { issueId: "ISS-1", limit: 8 } } },
     ])
   })
 
@@ -331,6 +335,8 @@ describe("createMatterSource", () => {
     expect(docRefs).toMatchObject({ status: "ok", id: "DOC-3", source: "repo", contentStatus: "ok" })
     const issueRefs = await handle.source.getIssueReferences?.("ISS-18")
     expect(issueRefs).toMatchObject({ status: "ok", id: "ISS-18", issueStatus: "in_progress" })
+    const activity = await handle.source.getIssueActivity?.({ issueId: "ISS-18", limit: 8 })
+    expect(activity).toEqual({ items: [] })
   })
 
   it("throws the Remote error when a call fails", async () => {

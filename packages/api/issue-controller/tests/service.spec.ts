@@ -37,7 +37,7 @@ describe("IssueService", () => {
 
     expect(created).toMatchObject({ id: "ISS-1", status: "backlog", issueType: "feature", priority: "p1" })
     expect(created.allowedTransitions).toEqual(["todo", "canceled", "duplicate"])
-    expect(created.actions).toEqual(["proposal", "clarification", "design", "planning"])
+    expect(created).not.toHaveProperty("actions")
     const detail = service.get(caller, created.id)
     expect(detail.assignees).toEqual(["owner"])
     expect(detail.links).toEqual([])
@@ -117,6 +117,24 @@ describe("IssueService", () => {
       rev = service.setStatus(caller, { issueId: issue.id, baseRev: rev, status }).rev
     }
     expect(service.setStatus(caller, { issueId: issue.id, baseRev: rev, status: "done" }).status).toBe("done")
+    handle.close()
+  })
+
+  it("returns newest-first local activity pages with normalized detail and cursor", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const issue = service.create(caller, { requestId: "r1", title: "活动", issueType: "task" })
+    service.update(caller, { issueId: issue.id, baseRev: 1, patch: { title: "改名" } })
+    service.setStatus(caller, { issueId: issue.id, baseRev: 2, status: "todo" })
+    const latest = service.getActivity(caller, { issueId: issue.id, limit: 2 })
+    expect(latest.items.map(item => item.eventType)).toEqual(["issue/status", "issue/changed"])
+    expect(latest.items[0]).toMatchObject({ id: `matter:activity:${String(latest.items[0]?.seq ?? 0)}`, source: "matter", kind: "event", actorId: "owner" })
+    expect(JSON.parse(latest.items[0]?.payloadJson ?? "{}")).toEqual({ fields: { status: { from: "backlog", to: "todo" } } })
+    expect(latest.nextBeforeSeq).toBe(latest.items[1]?.seq)
+    const older = service.getActivity(caller, { issueId: issue.id, limit: 10, beforeSeq: latest.nextBeforeSeq })
+    expect(older.items.map(item => item.eventType)).toEqual(["issue/created"])
+    expect(older.nextBeforeSeq).toBeUndefined()
+    expect(() => service.getActivity(caller, { issueId: "ISS-404" })).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
     handle.close()
   })
 

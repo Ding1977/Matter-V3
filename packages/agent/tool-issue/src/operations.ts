@@ -19,7 +19,6 @@ import {
 } from "@matter/issue"
 import { StorageError, type ActorContext, type IssueRecord, type MatterDb } from "@matter/storage"
 import {
-  ISSUE_STATUS_ACTIONS,
   ISSUE_STATUS_TRANSITIONS,
   issueStatusOf,
   type IssuePriority,
@@ -172,7 +171,6 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
         issue: {
           ...summaryOf(view.issue),
           allowedTransitions: [...ISSUE_STATUS_TRANSITIONS[status]],
-          actions: [...ISSUE_STATUS_ACTIONS[status]],
           md: view.issue.md ?? "",
         },
         assignees: [...view.assignees],

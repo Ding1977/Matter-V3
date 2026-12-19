@@ -185,8 +185,12 @@ function unwrapVoid(result: RemoteResult<void>): void {
 
 /** Build the page port over the cached `@matter/client-data` service. */
 export function createClientDataSource(client: MatterDataClient): MatterIssueSource {
-  const read = <T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> => client.read<T>(method, args)
-  const write = <T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> => client.write<T>(method, args)
+  function read<T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> {
+    return client.read<T>(method, args)
+  }
+  function write<T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> {
+    return client.write<T>(method, args)
+  }
   return {
     list: () => read<readonly IssueDto[]>("matterIssues/list"),
     get: issueId => read<IssueDetailDto>("matterIssues/get", { issueId }),
@@ -217,6 +221,26 @@ function isMatterDataClient(value: unknown): value is MatterDataClient {
   if (typeof value !== "object" || value === null) return false
   const candidate = value as Partial<MatterDataClient>
   return typeof candidate.read === "function" && typeof candidate.write === "function"
+}
+
+/** Forward through the shared cache only after its Remote contribution is mounted. */
+function sharedDataClient(
+  shared: MatterDataClient,
+  readyFor: (method: string) => Promise<unknown>,
+): MatterDataClient {
+  async function read<T>(
+    method: string,
+    args?: Readonly<Record<string, unknown>>,
+    options?: Readonly<{ refresh?: boolean }>,
+  ): Promise<T> {
+    await readyFor(method)
+    return shared.read<T>(method, args, options)
+  }
+  async function write<T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> {
+    await readyFor(method)
+    return shared.write<T>(method, args)
+  }
+  return { read, write }
 }
 
 /** Build the source for this client context. */
@@ -466,16 +490,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   // contribution mount before forwarding a call through it.
   const dataClient: MatterDataClient = shared === undefined
     ? cache
-    : {
-      read: async <T>(method: string, args?: Readonly<Record<string, unknown>>, options?: Readonly<{ refresh?: boolean }>) => {
-        await readyFor(method)
-        return shared.read<T>(method, args, options)
-      },
-      write: async <T>(method: string, args?: Readonly<Record<string, unknown>>) => {
-        await readyFor(method)
-        return shared.write<T>(method, args)
-      },
-    }
+    : sharedDataClient(shared, readyFor)
   const baseSource = createClientDataSource(dataClient)
 
   const listeners = new Set<(change: MatterIssueChange) => void>()
@@ -485,11 +500,11 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const depend = (method: string, args: Readonly<Record<string, unknown>> | undefined, entity: string): void => {
     cache.depend?.(method, args, entity)
   }
-  const readIssue = async <T>(
+  async function readIssue<T>(
     method: string,
     args: Readonly<Record<string, unknown>>,
     read: () => Promise<T>,
-  ): Promise<T> => {
+  ): Promise<T> {
     const value = await read()
     depend(method, args, `issue:${String(args["issueId"])}`)
     return value
@@ -564,11 +579,11 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     abort.signal.addEventListener("abort", done, { once: true })
   })
 
-  const dispatch = cache.dispatch?.bind(cache)
+  const dispatchEvent = cache.dispatch?.bind(cache)
   const dispatchReset = cache.dispatchReset?.bind(cache)
   const cursor = cache.cursor?.bind(cache)
   const followEvents = async (): Promise<void> => {
-    if (dispatch === undefined || dispatchReset === undefined || cursor === undefined) return
+    if (dispatchEvent === undefined || dispatchReset === undefined || cursor === undefined) return
     const mounted = await new Promise<boolean>((resolve) => {
       if (disposed || abort.signal.aborted) {
         resolve(false)
@@ -609,7 +624,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
           }
           const event = eventOfFrame(frame)
           if (event === undefined) continue
-          dispatch(event)
+          dispatchEvent(event)
           emitChange({ kind: frame.entityKind, id: frame.entityId })
           retry = 0
           advanced = true

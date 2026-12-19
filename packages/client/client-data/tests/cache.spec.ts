@@ -137,6 +137,43 @@ describe("invalidation", () => {
     client.dispatch({ seq: 3, type: "a", entity: { kind: "issue", id: "2" } })
     expect(client.cursor()).toBe(9)
   })
+
+  it("invalidates list and detail reads registered for an entity kind when one issue changes", async () => {
+    const { transport } = createTransport({
+      "matterIssues/list": [],
+      "matterIssues/get": { id: "ISS-1" },
+    })
+    const client = createMatterClient(transport)
+    await client.read("matterIssues/list")
+    await client.read("matterIssues/get", { issueId: "ISS-1" })
+    client.depend("matterIssues/list", undefined, "issue:*")
+    client.depend("matterIssues/get", { issueId: "ISS-1" }, "issue:ISS-1")
+
+    client.dispatch({ seq: 3, type: "issue/status", entity: { kind: "issue", id: "ISS-1" } })
+
+    expect(client.peek("matterIssues/list").status).toBe("idle")
+    expect(client.peek("matterIssues/get", { issueId: "ISS-1" }).status).toBe("idle")
+  })
+
+  it("invalidates every read and resets the cursor after a stream reset", async () => {
+    const { transport } = createTransport({
+      "matterIssues/list": [],
+      "matterIssues/get": { id: "ISS-1" },
+      "matterProjects/list": [],
+    })
+    const client = createMatterClient(transport)
+    await client.read("matterIssues/list")
+    await client.read("matterIssues/get", { issueId: "ISS-1" })
+    await client.read("matterProjects/list")
+    client.dispatch({ seq: 5, type: "issue/status", entity: { kind: "issue", id: "ISS-1" } })
+
+    client.dispatchReset()
+
+    expect(client.peek("matterIssues/list").status).toBe("idle")
+    expect(client.peek("matterIssues/get", { issueId: "ISS-1" }).status).toBe("idle")
+    expect(client.peek("matterProjects/list").status).toBe("idle")
+    expect(client.cursor()).toBe(0)
+  })
 })
 
 describe("writes", () => {
@@ -154,6 +191,133 @@ describe("writes", () => {
 
     expect(client.peek("matterIssues/list").status).toBe("idle")
     expect(client.peek("matterProjects/list").status).toBe("ready")
+  })
+
+  it("invalidates references reads across a linkDocument write and returns fresh values", async () => {
+    let linked = false
+    const calls: string[] = []
+    const transport: MatterTransport = {
+      call: (method) => {
+        calls.push(method)
+        switch (method) {
+          case "matterReferences/issueReferences":
+            return Promise.resolve({ status: "ok", id: "ISS-1", linkedDocuments: linked ? [{ documentId: "DOC-1", role: "reference" }] : [] })
+          case "matterReferences/documentReferences":
+            return Promise.resolve({ status: "ok", id: "DOC-1", deliverables: linked ? [{ issueId: "ISS-1", role: "reference" }] : [] })
+          case "matterIssues/linkDocument":
+            linked = true
+            return Promise.resolve(undefined)
+          default:
+            return Promise.reject({ code: "gateway/bad-request", message: method })
+        }
+      },
+    }
+    const client = createMatterClient(transport)
+    await client.read("matterReferences/issueReferences", { issueId: "ISS-1" })
+    await client.read("matterReferences/documentReferences", { documentId: "DOC-1" })
+    expect(client.peek("matterReferences/issueReferences", { issueId: "ISS-1" }).status).toBe("ready")
+    expect(client.peek("matterReferences/documentReferences", { documentId: "DOC-1" }).status).toBe("ready")
+    const before = calls.length
+
+    await client.write("matterIssues/linkDocument", {
+      request: { issueId: "ISS-1", documentId: "DOC-1", role: "reference" },
+    })
+
+    expect(client.peek("matterReferences/issueReferences", { issueId: "ISS-1" }).status).toBe("idle")
+    expect(client.peek("matterReferences/documentReferences", { documentId: "DOC-1" }).status).toBe("idle")
+    const issueRefs = await client.read<{ linkedDocuments: unknown[] }>("matterReferences/issueReferences", { issueId: "ISS-1" })
+    const documentRefs = await client.read<{ deliverables: unknown[] }>("matterReferences/documentReferences", { documentId: "DOC-1" })
+    expect(issueRefs.linkedDocuments).toEqual([{ documentId: "DOC-1", role: "reference" }])
+    expect(documentRefs.deliverables).toEqual([{ issueId: "ISS-1", role: "reference" }])
+    expect(calls.slice(before)).toEqual([
+      "matterIssues/linkDocument",
+      "matterReferences/issueReferences",
+      "matterReferences/documentReferences",
+    ])
+  })
+
+  it("invalidates list and detail reads after a status write and returns fresh values", async () => {
+    let status = "todo"
+    const calls: string[] = []
+    const transport: MatterTransport = {
+      call: (method) => {
+        calls.push(method)
+        switch (method) {
+          case "matterIssues/list":
+            return Promise.resolve([{ id: "ISS-1", status }])
+          case "matterIssues/get":
+            return Promise.resolve({ issue: { id: "ISS-1", status }, assignees: [], links: [] })
+          case "matterIssues/setStatus":
+            status = "done"
+            return Promise.resolve({ id: "ISS-1", status })
+          case "matterProjects/list":
+            return Promise.resolve([{ id: "PRJ-1" }])
+          default:
+            return Promise.reject({ code: "gateway/bad-request", message: method })
+        }
+      },
+    }
+    const client = createMatterClient(transport)
+    await client.read("matterIssues/list")
+    await client.read("matterIssues/get", { issueId: "ISS-1" })
+    await client.read("matterProjects/list")
+    const before = calls.length
+
+    await client.write("matterIssues/setStatus", { request: { issueId: "ISS-1", baseRev: 1, status: "done" } })
+
+    expect(client.peek("matterIssues/list").status).toBe("idle")
+    expect(client.peek("matterIssues/get", { issueId: "ISS-1" }).status).toBe("idle")
+    expect(client.peek("matterProjects/list").status).toBe("ready")
+    expect(await client.read("matterIssues/list")).toEqual([{ id: "ISS-1", status: "done" }])
+    expect(await client.read("matterIssues/get", { issueId: "ISS-1" }))
+      .toEqual({ issue: { id: "ISS-1", status: "done" }, assignees: [], links: [] })
+    expect(calls.slice(before)).toEqual([
+      "matterIssues/setStatus",
+      "matterIssues/list",
+      "matterIssues/get",
+    ])
+  })
+
+  it("invalidates document references after a document write", async () => {
+    const { transport } = createTransport({
+      "matterReferences/documentReferences": { status: "ok", id: "DOC-1" },
+      "matterDocuments/create": { id: "DOC-2" },
+      "matterProjects/list": [],
+    })
+    const client = createMatterClient(transport)
+    await client.read("matterReferences/documentReferences", { documentId: "DOC-1" })
+    await client.read("matterProjects/list")
+
+    await client.write("matterDocuments/create", { request: { requestId: "r1", kind: "doc", source: "matter", title: "新文档" } })
+
+    expect(client.peek("matterReferences/documentReferences", { documentId: "DOC-1" }).status).toBe("idle")
+    expect(client.peek("matterProjects/list").status).toBe("ready")
+  })
+
+  it("does not settle a read that was already in flight when a write invalidates its key", async () => {
+    const pending: { resolve: (value: unknown) => void }[] = []
+    const client = createMatterClient({
+      call: (method) => {
+        if (method === "matterIssues/list") {
+          return new Promise((resolve) => { pending.push({ resolve }) })
+        }
+        return Promise.resolve(undefined)
+      },
+    })
+
+    const first = client.read("matterIssues/list")
+    await Promise.resolve()
+    expect(pending).toHaveLength(1)
+    await client.write("matterIssues/create", { request: { title: "new" } })
+    const second = client.read("matterIssues/list")
+    await Promise.resolve()
+    expect(pending).toHaveLength(2)
+
+    pending[1]?.resolve([{ id: "ISS-new" }])
+    expect(await second).toEqual([{ id: "ISS-new" }])
+    pending[0]?.resolve([{ id: "ISS-old" }])
+    await first
+    expect(client.peek("matterIssues/list")).toEqual({ status: "ready", value: [{ id: "ISS-new" }] })
   })
 })
 

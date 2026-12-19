@@ -379,6 +379,7 @@ export interface DraftRow {
   bcc_json: string
   subject: string
   body: string
+  blocks_json: string
   in_reply_to: string | null
   references_json: string
   created_by: 'user' | 'agent'

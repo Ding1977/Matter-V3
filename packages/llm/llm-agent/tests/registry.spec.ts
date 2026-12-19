@@ -130,4 +130,61 @@ describe("AgentRegistry", () => {
     expect(runtime.registered()).toEqual(["fake-a", "fake-b"])
     expect(registry.statuses().map((status) => status.registered)).toEqual([true, true])
   })
+
+  it("applies the allowlist to registered adapters while keeping catalog reads unfiltered", async () => {
+    const runtime = new FakeAgentRuntime()
+    const upstream = createFakeAgentUpstream({
+      models: [
+        { id: "m1", name: "M1", toolCall: true },
+        { id: "m2", name: "M2", toolCall: true },
+      ],
+    })
+    const registry = new AgentRegistry({
+      llm: runtime,
+      routes: [route()],
+      upstreams: [upstream],
+      mode: "live",
+    })
+    registry.setServedModels("fake-agent", ["m1"])
+    await registry.start()
+
+    expect((await runtime.listModels("fake-agent")).map((model) => model.id)).toEqual(["m1"])
+    expect((await registry.catalogModels("fake-agent")).map((model) => model.id)).toEqual(["m1", "m2"])
+    expect((await registry.resolveCatalogModel("fake-agent", "m2")).id).toBe("m2")
+
+    registry.setServedModels("fake-agent", ["m2", "m2"])
+    expect((await runtime.listModels("fake-agent")).map((model) => model.id)).toEqual(["m2"])
+
+    registry.setServedModels("unknown", ["m1"])
+    registry.setServedModels("fake-agent", undefined)
+    expect((await runtime.listModels("fake-agent")).map((model) => model.id)).toEqual(["m1", "m2"])
+    await expect(registry.catalogModels("unknown")).rejects.toMatchObject({
+      failure: { code: "NO_ADAPTER" },
+    })
+  })
+
+  it("drops a stored allowlist when its route is removed or disposed", async () => {
+    const runtime = new FakeAgentRuntime()
+    const registry = new AgentRegistry({
+      llm: runtime,
+      routes: [route()],
+      upstreams: [createFakeAgentUpstream({
+        models: [
+          { id: "m1", name: "M1", toolCall: true },
+          { id: "m2", name: "M2", toolCall: true },
+        ],
+      })],
+      mode: "live",
+    })
+    await registry.start()
+    registry.setServedModels("fake-agent", ["m1"])
+    await registry.reload([])
+    await registry.reload([route()])
+    expect((await runtime.listModels("fake-agent")).map((model) => model.id)).toEqual(["m1", "m2"])
+
+    registry.setServedModels("fake-agent", ["m1"])
+    registry.dispose()
+    await registry.start()
+    expect((await runtime.listModels("fake-agent")).map((model) => model.id)).toEqual(["m1", "m2"])
+  })
 })

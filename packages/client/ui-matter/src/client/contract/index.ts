@@ -21,15 +21,32 @@ import type {
   UpdateIssueRequest,
 } from "@matter/issue-controller/types"
 import type {
+  CreateMilestoneRequest,
   CreateProjectRequest,
+  CreateProjectUpdateRequest,
+  DeleteMilestoneRequest,
+  DeleteProjectUpdateRequest,
   ProjectDto,
+  ProjectMilestoneDto,
+  ProjectMilestoneEditorDto,
+  ProjectProgressDto,
+  ProjectUpdateDto,
+  ProjectUpdateEditorDto,
+  ReorderMilestonesRequest,
+  SetProjectMembersRequest,
+  UnarchiveProjectRequest,
+  UpdateMilestoneContentRequest,
+  UpdateMilestoneRequest,
   UpdateProjectRequest,
+  UpdateProjectUpdateRequest,
 } from "@matter/project-controller/types"
 import type {
   CreateDocumentRequest,
   DocumentDto,
   DocumentEditorDto,
   DocumentTreeNodeDto,
+  UpdateDocumentContentRequest,
+  UpdateDocumentRequest,
 } from "@matter/document-controller/types"
 import type {
   DocumentReferencesDto,
@@ -46,7 +63,11 @@ export type {
 
   CreateDocumentRequest,
   CreateIssueRequest,
+  CreateMilestoneRequest,
   CreateProjectRequest,
+  CreateProjectUpdateRequest,
+  DeleteMilestoneRequest,
+  DeleteProjectUpdateRequest,
   DocumentDto,
   DocumentEditorDto,
   DocumentTreeNodeDto,
@@ -56,11 +77,24 @@ export type {
   IssueLinkDto,
   LinkDocumentRequest,
   ProjectDto,
+  ProjectMilestoneDto,
+  ProjectMilestoneEditorDto,
+  ProjectProgressDto,
+  ProjectUpdateDto,
+  ProjectUpdateEditorDto,
+  ReorderMilestonesRequest,
   SetAssigneesRequest,
+  SetProjectMembersRequest,
   SetStatusRequest,
+  UnarchiveProjectRequest,
+  UpdateMilestoneContentRequest,
+  UpdateMilestoneRequest,
+  UpdateDocumentContentRequest,
+  UpdateDocumentRequest,
   UpdateIssueContentRequest,
   UpdateIssueRequest,
   UpdateProjectRequest,
+  UpdateProjectUpdateRequest,
 }
 
 /** Session-link role from the session_link contract. */
@@ -130,14 +164,42 @@ export interface MatterIssueSource {
   setStatus?(request: SetStatusRequest): Promise<IssueDto>
   /** Replace the assignee set; the returned ids are the canonical assignees. */
   setAssignees?(request: SetAssigneesRequest): Promise<readonly string[]>
-  /** All projects of the workspace. */
-  listProjects?(): Promise<readonly ProjectDto[]>
-  /** Create one project; the key is derived when omitted. */
+  /** Projects of the workspace; archived rows are hidden unless requested. */
+  listProjects?(options?: { readonly includeArchived?: boolean }): Promise<readonly ProjectDto[]>
+  /** Create one project and its overview document; the key is derived when omitted. */
   createProject?(request: CreateProjectRequest): Promise<ProjectDto>
   /** Update a project's metadata under its revision check. */
   updateProject?(request: UpdateProjectRequest): Promise<ProjectDto>
-  /** Move a project to archived under its revision check. */
+  /** Replace a project's roster under its revision check. */
+  setProjectMembers?(request: SetProjectMembersRequest): Promise<ProjectDto>
+  /** Archive a project; workflow status is preserved. */
   archiveProject?(request: { readonly projectId: string; readonly baseRev: number }): Promise<ProjectDto>
+  /** Restore an archived project. */
+  unarchiveProject?(request: UnarchiveProjectRequest): Promise<ProjectDto>
+  /** Live milestones of one project in manual order with derived progress/state. */
+  listMilestones?(projectId: string): Promise<readonly ProjectMilestoneDto[]>
+  /** Read one milestone's editable description. */
+  getMilestoneForEditor?(milestoneId: string): Promise<ProjectMilestoneEditorDto>
+  /** Create one milestone in a project. */
+  createMilestone?(request: CreateMilestoneRequest): Promise<ProjectMilestoneDto>
+  /** Update milestone title or target date under baseRev. */
+  updateMilestone?(request: UpdateMilestoneRequest): Promise<ProjectMilestoneDto>
+  /** Replace milestone description under baseContentRev. */
+  updateMilestoneContent?(request: UpdateMilestoneContentRequest): Promise<ProjectMilestoneDto>
+  /** Delete a milestone and clear linked work items. */
+  deleteMilestone?(request: DeleteMilestoneRequest): Promise<ProjectMilestoneDto>
+  /** Reorder all live milestones in one project. */
+  reorderMilestones?(request: ReorderMilestonesRequest): Promise<readonly ProjectMilestoneDto[]>
+  /** Live progress updates of one project, newest first with frozen snapshots. */
+  listUpdates?(projectId: string): Promise<readonly ProjectUpdateDto[]>
+  /** Read one update's editable description. */
+  getUpdateForEditor?(updateId: string): Promise<ProjectUpdateEditorDto>
+  /** Publish one progress update; the host freezes the progress snapshot. */
+  createUpdate?(request: CreateProjectUpdateRequest): Promise<ProjectUpdateDto>
+  /** Edit an update's health/body without changing its frozen snapshot. */
+  updateUpdate?(request: UpdateProjectUpdateRequest): Promise<ProjectUpdateDto>
+  /** Soft-delete one update. */
+  deleteUpdate?(request: DeleteProjectUpdateRequest): Promise<ProjectUpdateDto>
   /** All documents of the workspace as a flat list. */
   listDocuments?(): Promise<readonly DocumentDto[]>
   /** Root nodes of the workspace document tree. */
@@ -148,6 +210,10 @@ export interface MatterIssueSource {
   getDocumentForEditor?(documentId: string): Promise<DocumentEditorDto>
   /** Create one folder or document. */
   createDocument?(request: CreateDocumentRequest): Promise<DocumentDto>
+  /** Update document metadata under its revision check. */
+  updateDocument?(request: UpdateDocumentRequest): Promise<DocumentDto>
+  /** Replace document body through exactly one content channel. */
+  updateDocumentContent?(request: UpdateDocumentContentRequest): Promise<DocumentDto>
   /** Attach a document to a work item under one link role. */
   linkDocument?(request: LinkDocumentRequest): Promise<void>
   /** Detach a document link; resolves whether a link was removed. */
@@ -164,6 +230,14 @@ export interface MatterIssueSource {
   getDocumentReferences?(documentId: string): Promise<DocumentReferencesDto>
   /** Read-only projected body and citations of one work item as the current reader. */
   getIssueReferences?(issueId: string): Promise<IssueReferencesDto>
+  /** Subscribe to live entity invalidations from the remote event feed. */
+  subscribeChanges?(listener: (change: MatterIssueChange) => void): () => void
+}
+
+/** One entity invalidation delivered by a live Matter event. */
+export interface MatterIssueChange {
+  readonly kind: string
+  readonly id: string
 }
 
 /** Which implementation backs a source; the sample one is shown with a hint. */
@@ -173,6 +247,8 @@ export type MatterSourceKind = "remote" | "sample"
 export interface MatterSourceHandle {
   readonly kind: MatterSourceKind
   readonly source: MatterIssueSource
+  /** Stop live subscriptions when the client plugin unloads. */
+  readonly dispose?: () => void
 }
 
 /** Sections the workspace tab can show; only `issues` has a body yet. */

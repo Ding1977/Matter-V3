@@ -1,0 +1,22 @@
+/**
+ * Public editor entry for `@matter/ui-matter/editor`: the generic prose block
+ * editor and its pure mapping/style helpers. This subpath has no
+ * `@deepseek-ai/*` imports and no issue-domain contracts, so an independent
+ * plugin can consume it directly from source.
+ *
+ * @module @matter/ui-matter/editor
+ */
+
+export { BlockBodyEditor, type BlockBodyEditorProps } from "./BlockBodyEditor.tsx"
+export { bootBodyEditor, readBodyEditor } from "./editor.ts"
+export { installEditorStyles } from "./editor-styles.ts"
+export {
+  hostBlocksToOur,
+  isEditableHostBlocks,
+  ourBlocksToHost,
+  parseHostBlocks,
+} from "./host-bridge.ts"
+export { blockNoteSchema } from "./mapping/schema.ts"
+export type { BnBlock, BnEditor, BnPartialBlock } from "./mapping/schema.ts"
+export type { OurABlock, OurRich } from "./contract/types.ts"
+export type { OurMark } from "./contract/marks.ts"

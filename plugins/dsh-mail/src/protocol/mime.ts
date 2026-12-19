@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
+import { renderEmailHtml } from '@matter/blocks/render-html'
 import type { Account, SendSnapshot } from '../domain/types.ts'
+import { plainTextToBlocks } from '../domain/plain-blocks.ts'
 import { MailError } from '../domain/errors.ts'
 import type { MimeComposer } from '../domain/types.ts'
 
@@ -31,11 +33,16 @@ export class DraftMimeComposer implements MimeComposer {
       if (content.length !== a.size) throw new MailError('unavailable', 'An attachment changed before sending.')
       return { filename: basename(a.filename).replace(/[\r\n]/g, '_'), contentType: a.contentType, content }
     })
+    // A snapshot frozen before block trees existed derives paragraphs from its text body.
+    const frozen = Array.isArray(snapshot.blocks) ? snapshot.blocks : []
+    const blocks = frozen.length > 0 || text.trim() === '' ? frozen : plainTextToBlocks(text)
+    const html = renderEmailHtml(blocks, { title: (snapshot.subject ?? '').replace(/[\r\n]/g, ' ') })
     // Never copy arbitrary snapshot properties into headers. Reply headers are message ids only.
     const id = (value: string | null | undefined): string | undefined => value && /^<[^\r\n<>]+>$/.test(value) ? value : undefined
     const mail = {
       from, to, cc, bcc, subject: snapshot.subject.replace(/[\r\n^]/g, ' ') ?? '',
       text,
+      html,
       ...(attachments.length > 0 ? { attachments } : {}),
       messageId: rfcMessageId,
       ...(id(snapshot.inReplyTo) ? { inReplyTo: id(snapshot.inReplyTo) } : {}),

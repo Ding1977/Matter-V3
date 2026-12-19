@@ -16,6 +16,8 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
+    "@matter/blocks": "workspace:*",
+    "@matter/document": "workspace:*",
     "@matter/storage": "workspace:*",
     "@matter/vocab": "workspace:*"
   },

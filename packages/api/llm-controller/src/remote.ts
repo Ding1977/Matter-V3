@@ -259,7 +259,8 @@ export class LlmAdminService extends TypertRemoteService {
    * @param write - write facade.
    * @param refreshBalancesImpl - host balance refresh.
    * @param persistAvailabilityImpl - project the local model state into the
-   *   provider's official settings so selectors read the same list.
+   *   provider's official settings or registered agent adapter so selectors
+   *   read the same list.
    * @param refreshCatalogImpl - re-read the upstream model listing.
    * @param usageHistoryImpl - recorded upstream usage observations.
    * @param usageImpl - daily usage rows per provider and their source.
@@ -322,11 +323,16 @@ export class LlmAdminService extends TypertRemoteService {
     await this.persistAvailabilityImpl(provider)
   }
 
-  /** Recompute served ids. */
+  /** Recompute served ids and mirror availability to selectors. */
   @Remote("applyServing")
   async applyServing(provider?: string): Promise<void> {
     await this.ready
     this.write().applyServing(provider)
+    if (provider !== undefined) {
+      await this.persistAvailabilityImpl(provider)
+      return
+    }
+    for (const row of this.read().listProviders()) await this.persistAvailabilityImpl(row.provider)
   }
 
   /** Re-read the upstream model listing and reconcile the catalog. */

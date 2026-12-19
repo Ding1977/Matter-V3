@@ -67,6 +67,8 @@ export class AgentAdapter extends LlmAdapter {
   private readonly catalog: AgentCatalogCache
   private readonly retryPolicy: ResolvedRetryPolicy
   private readonly attachments: AttachmentStore | undefined
+  /** Model ids allowed by model settings; undefined means the whole catalog. */
+  private servedModels: ReadonlySet<string> | undefined
 
   /**
    * @param options - upstream, route id, and optional catalog cache.
@@ -116,12 +118,42 @@ export class AgentAdapter extends LlmAdapter {
     }
   }
 
-  /** Models the upstream currently advertises for its primary account. */
-  override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+  /**
+   * Restrict advertised and executable models to the model-settings allowlist.
+   * @param models - allowed model ids, or undefined to clear the restriction.
+   */
+  setServedModels(models: readonly string[] | undefined): void {
+    this.servedModels = models === undefined ? undefined : new Set(models)
+  }
+
+  private isModelServed(model: string): boolean {
+    return this.servedModels === undefined || this.servedModels.has(model)
+  }
+
+  private assertModelServed(model: string): void {
+    if (this.isModelServed(model)) return
+    throw new AgentFailureError({
+      code: "UNKNOWN_MODEL",
+      message: `agent model ${JSON.stringify(model)} is disabled in model settings`,
+    })
+  }
+
+  /**
+   * Read the upstream catalog independent of the model-settings allowlist.
+   * @param provider - one provider route owned by this adapter.
+   * @param signal - cancellation for the vendor listing request.
+   * @returns every upstream-advertised model.
+   */
+  async catalogModels(provider: string, signal?: AbortSignal): Promise<readonly LlmModelInfo[]> {
     this.assertProvider(provider)
     const account = this.primaryAccount()
-    const models = await this.catalog.models(account)
+    const models = await this.catalog.models(account, signal)
     return models.map((model) => toLlmModelInfo(this.provider, model))
+  }
+
+  /** Models the upstream currently advertises for its primary account. */
+  override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+    return (await this.catalogModels(provider)).filter((model) => this.isModelServed(model.id))
   }
 
   /** Exact-model metadata resolved from the current catalog. */
@@ -132,6 +164,23 @@ export class AgentAdapter extends LlmAdapter {
   ): Promise<LlmResolvedModelInfo> {
     this.assertProvider(provider)
     return (await this.resolveAgentModel(model, this.primaryAccount(), signal)).info
+  }
+
+  /**
+   * Resolve exact upstream model facts independent of the model-settings allowlist.
+   * @param provider - one provider route owned by this adapter.
+   * @param model - exact model id.
+   * @param signal - cancellation for the vendor listing request.
+   * @returns resolved model metadata from the upstream catalog.
+   */
+  async resolveCatalogModel(
+    provider: string,
+    model: string,
+    signal?: AbortSignal,
+  ): Promise<LlmResolvedModelInfo> {
+    this.assertProvider(provider)
+    const found = await this.findCatalogModel(model, this.primaryAccount(), signal)
+    return toResolvedModelInfo(this.provider, found)
   }
 
   /** Bind one model, account, and catalog generation to the next stream. */
@@ -220,6 +269,7 @@ export class AgentAdapter extends LlmAdapter {
     request: AgentChatRequest,
   ): AsyncIterable<StreamChunk> {
     this.assertRoute(options)
+    this.assertModelServed(resolved.model.id)
     if (options.model !== resolved.model.id) {
       throw new AgentFailureError({
         code: "INVALID_REQUEST",
@@ -254,6 +304,12 @@ export class AgentAdapter extends LlmAdapter {
     account: AgentAccount,
     signal?: AbortSignal,
   ): Promise<ResolvedAgentModel> {
+    const found = await this.findCatalogModel(model, account, signal)
+    this.assertModelServed(found.id)
+    return { model: found, info: toResolvedModelInfo(this.provider, found) }
+  }
+
+  private async findCatalogModel(model: string, account: AgentAccount, signal?: AbortSignal): Promise<AgentModel> {
     const models = await this.catalog.models(account, signal)
     const found = findAgentModel(models, model)
     if (found === undefined) {
@@ -262,7 +318,7 @@ export class AgentAdapter extends LlmAdapter {
         message: `agent upstream ${this.upstream.id} does not advertise ${JSON.stringify(model)}`,
       })
     }
-    return { model: found, info: toResolvedModelInfo(this.provider, found) }
+    return found
   }
 
   private primaryAccount(): AgentAccount {

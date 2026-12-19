@@ -383,10 +383,12 @@ describe("WorkspaceView", () => {
     await click(displayButton())
     await click(panelButton("看板"))
     expect(panel()).toBeTruthy()
+    expect(document.activeElement).toBe(panel())
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
     })
     expect(panel()).toBeNull()
+    expect(document.activeElement).toBe(displayButton())
     await click(displayButton())
     await click(panelButton("列表"))
     await click(panel()?.querySelector('button[role="switch"][aria-label="紧凑密度"]'))
@@ -466,6 +468,7 @@ describe("create work item", () => {
       list: () => sample.list(),
       get: (issueId) => sample.get(issueId),
       create,
+      listProjects: () => sample.listProjects!(),
     }
     const onOpenIssue = vi.fn()
     await act(async () => {
@@ -473,11 +476,14 @@ describe("create work item", () => {
     })
     await flush()
     await click(container.querySelector('button[aria-label="新建工单"]'))
+    await flush()
     const dialog = createDialog()
     await fill(dialog?.querySelector('input[aria-label="工单标题"]'), "新工单测试")
     await fill(dialog?.querySelector('textarea[aria-label="描述"]'), "描述正文")
     await choose(dialog?.querySelector<HTMLSelectElement>('select[aria-label="类型"]'), "bug")
     await choose(dialog?.querySelector<HTMLSelectElement>('select[aria-label="优先级"]'), "p0")
+    await choose(dialog?.querySelector<HTMLSelectElement>('select[aria-label="项目"]'), "PRJ-1")
+    await fill(dialog?.querySelector('input[aria-label="领域"]'), "pm, ui")
     await fill(dialog?.querySelector('input[aria-label="标签"]'), "界面, 列表")
     await fill(dialog?.querySelector('input[aria-label="截止"]'), "2026-12-25")
     const submit = dialog?.querySelector<HTMLButtonElement>('button[type="submit"]')
@@ -490,6 +496,8 @@ describe("create work item", () => {
       title: "新工单测试",
       issueType: "bug",
       priority: "p0",
+      projectId: "PRJ-1",
+      areas: ["pm", "ui"],
       labels: ["界面", "列表"],
       dueDate: "2026-12-25",
       md: "描述正文",

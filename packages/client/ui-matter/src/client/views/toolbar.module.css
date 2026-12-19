@@ -101,6 +101,7 @@
   color: var(--dsw-alias-label-primary);
 }
 .iconBtnActive { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+.iconBtnLabeled { width: auto; gap: 4px; padding: 0 8px; font: inherit; font-size: 12.5px; white-space: nowrap; }
 .activeDot {
   position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; corner-shape: round;
   background: var(--dsw-alias-state-business-primary);
@@ -136,6 +137,7 @@
 }
 @media (pointer: coarse) {
   .iconBtn { width: 36px; height: 36px; }
+  .iconBtnLabeled { width: auto; padding: 0 10px; }
   .viewAdd { width: 32px; height: 32px; }
   .viewTabWrap { height: 32px; }
   .searchField { height: 36px; }

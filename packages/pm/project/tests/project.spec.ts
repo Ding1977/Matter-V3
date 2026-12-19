@@ -38,9 +38,12 @@ describe("createProject", () => {
     }))
     expect(rows.activity).toHaveLength(1)
     expect(rows.activity[0]).toMatchObject({ event: "project/created", actorId: "mem-1" })
-    expect(rows.outbox).toHaveLength(1)
-    expect(rows.outbox[0]).toMatchObject({ type: "project/created", entityKind: "project", rev: 1 })
+    expect(rows.outbox).toHaveLength(2)
+    expect(rows.outbox.map(row => row.type)).toEqual(["document/created", "project/created"])
+    expect(rows.outbox.find(row => row.type === "project/created")).toMatchObject({ entityKind: "project", rev: 1 })
     expect(rows.hits.map(hit => hit.entityId)).toContain("PRJ-1")
+    expect(project.overviewDocumentId).toBe("DOC-1")
+    expect(project.labels).toEqual([])
     handle.close()
   })
 
@@ -52,7 +55,7 @@ describe("createProject", () => {
     expect(second.replayed).toBe(true)
     expect(second.project).toEqual(first.project)
     expect(handle.read(tx => tx.projects.list("ws-1"))).toHaveLength(1)
-    expect(handle.read(tx => tx.outbox.head())).toBe(1)
+    expect(handle.read(tx => tx.outbox.head())).toBe(2)
     handle.close()
   })
 
@@ -153,15 +156,20 @@ describe("updateProject", () => {
 })
 
 describe("archiveProject", () => {
-  it("archives by status and keeps the row readable", () => {
+  it("stamps archivedAt without changing workflow status and hides the row from the default list", () => {
     const handle = db()
-    const created = createProject(handle, actor, { requestId: "r", title: "归档项目" })
-    const archived = archiveProject(handle, actor, { projectId: created.project.id, baseRev: 1 })
+    const created = createProject(handle, actor, { requestId: "r", title: "归档项目", status: "active" }, { now: () => 1_000 })
+    const archived = archiveProject(handle, actor, { projectId: created.project.id, baseRev: 1 }, { now: () => 2_000 })
 
-    expect(archived.status).toBe("archived")
-    expect(getProject(handle, "ws-1", created.project.id).status).toBe("archived")
-    expect(handle.read(tx => tx.search.search("归档项目"))).toHaveLength(0)
+    expect(archived.status).toBe("active")
+    expect(archived.archivedAt).toBe(2_000)
+    expect(getProject(handle, "ws-1", created.project.id).archivedAt).toBe(2_000)
+    expect(listProjects(handle, "ws-1")).toEqual([])
+    expect(listProjects(handle, "ws-1", { includeArchived: true }).map(project => project.id)).toEqual(["PRJ-1"])
+    expect(handle.read(tx => tx.search.search("归档项目", { entityKind: "project" }))).toHaveLength(0)
     expect(() => archiveProject(handle, actor, { projectId: created.project.id, baseRev: 2 }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => updateProject(handle, actor, { projectId: created.project.id, baseRev: 2, patch: { title: "x" } }))
       .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     handle.close()
   })

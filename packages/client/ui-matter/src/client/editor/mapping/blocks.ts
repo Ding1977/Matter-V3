@@ -138,17 +138,21 @@ function pushListItemDeep(block: BnBlock, items: (readonly OurRich[])[]): void {
 }
 
 function foldList(blocks: readonly BnBlock[], start: number, kind: "bulletListItem" | "numberedListItem"): { block: OurABlock; next: number } {
+  const first = blocks[start]
+  if (first === undefined) throw new RangeError("list start is out of range")
   const items: (readonly OurRich[])[] = []
   let listStart: number | undefined
   let j = start
-  while (j < blocks.length && blocks[j].type === kind) {
-    pushListItemDeep(blocks[j], items)
+  let current: BnBlock | undefined = first
+  while (current !== undefined && current.type === kind) {
+    pushListItemDeep(current, items)
     if (kind === "numberedListItem" && j === start) {
-      listStart = propNum((blocks[j].props as Record<string, unknown>), "start")
+      listStart = propNum((current.props as Record<string, unknown>), "start")
     }
     j++
+    current = blocks[j]
   }
-  const id = blocks[start].id
+  const id = first.id
   if (kind === "bulletListItem") return { block: { id, type: "bulletList", items }, next: j }
   const ordered: OurABlock = listStart === undefined
     ? { id, type: "orderedList", items }
@@ -165,6 +169,7 @@ export function bnBlocksToOur(blocks: readonly BnBlock[]): OurABlock[] {
   const out: OurABlock[] = []
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i]
+    if (block === undefined) continue
     if (block.type === "bulletListItem" || block.type === "numberedListItem") {
       const folded = foldList(blocks, i, block.type)
       out.push(folded.block)

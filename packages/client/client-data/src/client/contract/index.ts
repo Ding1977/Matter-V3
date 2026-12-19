@@ -134,6 +134,11 @@ export interface MatterClient extends MatterReader, MatterWriter {
    */
   depend(method: string, args: Readonly<Record<string, unknown>> | undefined, entity: string): void
   /**
+   * Invalidate every read after a stream reset and restart the cursor.
+   * Dependencies remain registered for the next reads.
+   */
+  dispatchReset(): void
+  /**
    * Feed one event into the cache.
    * @param event - the event as received.
    */

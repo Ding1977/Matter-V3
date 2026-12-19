@@ -19,7 +19,16 @@ import { JsonLedgerRepository } from "@matter/llm-ledger"
 import { JsonAccountingStore, LlmAccounting } from "@matter/llm-accounting"
 import { priceBookVersion, quotePrice, type PriceBook } from "@matter/llm-pricing"
 import { fetchBalance, type BalanceFetchResult, type BalanceWindow } from "@matter/llm-balance"
-import { AgentCatalogSource, JsonCatalogStore, LlmCatalogBus, RuntimeCatalogSource, type AgentCatalogRead, type RuntimeCatalogRead } from "@matter/llm-catalog"
+import {
+  AgentCatalogSource,
+  JsonCatalogStore,
+  LlmCatalogBus,
+  RuntimeCatalogSource,
+  type AgentCatalogModel,
+  type AgentCatalogModelDetail,
+  type AgentCatalogRead,
+  type RuntimeCatalogRead,
+} from "@matter/llm-catalog"
 import { LlmAccountingController } from "@matter/llm-accounting-controller"
 import { PROVIDERS } from "./providers.ts"
 import {
@@ -80,6 +89,12 @@ export interface AgentUpstreamStatusLike {
 export interface LlmAgentLike {
   /** Current route statuses. */
   listUpstreams(): readonly AgentUpstreamStatusLike[]
+  /** Restrict one route to the models enabled in model settings; undefined clears the restriction. */
+  setServedModels?(provider: string, models: readonly string[] | undefined): void
+  /** Read one route's upstream catalog independent of the model-settings allowlist. */
+  catalogModels?(provider: string, signal?: AbortSignal): Promise<readonly AgentCatalogModel[]>
+  /** Resolve exact upstream model facts independent of the model-settings allowlist. */
+  resolveCatalogModel?(provider: string, model: string, signal?: AbortSignal): Promise<AgentCatalogModelDetail>
   /** Quota windows for one route. */
   quota(provider: string, signal?: AbortSignal): Promise<readonly AgentQuotaWindowLike[]>
   /** Per-model billing facts for one route; absent on older services. */
@@ -433,6 +448,25 @@ function enabledModelsOf(controller: LlmController, provider: string): readonly 
     })
 }
 
+/** Build the unfiltered agent catalog read, with older services falling back to runtime reads. */
+export function agentCatalogReadOf(
+  agentService: LlmAgentLike,
+  runtime: AgentCatalogRead,
+): AgentCatalogRead {
+  return {
+    listModels: async (provider) => (
+      agentService.catalogModels === undefined
+        ? runtime.listModels(provider)
+        : agentService.catalogModels(provider)
+    ),
+    resolveModelInfo: async (provider, model, signal) => (
+      agentService.resolveCatalogModel === undefined
+        ? runtime.resolveModelInfo(provider, model, signal)
+        : agentService.resolveCatalogModel(provider, model, signal)
+    ),
+  }
+}
+
 /** Publish the Remote service and build the domain behind it. */
 export function apply(ctx: Context): void {
   // The upstream chat-completions route needs its per-conversation routing
@@ -481,6 +515,12 @@ export function apply(ctx: Context): void {
   let usageByProvider: () => Readonly<Record<string, ProviderUsage>> = () => ({})
   let sampleUsage: () => Promise<void> = async () => undefined
   let settingsWrites: Promise<unknown> = Promise.resolve()
+  let agentServiceRef: LlmAgentLike | undefined
+  const agentProviders = new Set<string>()
+  const syncAgentServing = (provider: string): void => {
+    if (read === undefined || !agentProviders.has(provider)) return
+    agentServiceRef?.setServedModels?.(provider, enabledModelsOf(read, provider).map((model) => model.id))
+  }
   const serializeSettings = <T>(task: () => Promise<T>): Promise<T> => {
     const next = settingsWrites.then(task, task)
     settingsWrites = next.catch(() => undefined)
@@ -538,14 +578,15 @@ export function apply(ctx: Context): void {
       catalog.manage(provider.provider)
     }
     const agentService = await waitForAgentService(ctx)
+    agentServiceRef = agentService
     const agentRoutes = (agentService?.listUpstreams() ?? [])
       .filter((route) => route.registered && route.credential === "ready" && route.catalog === "ready")
-    const agentProviders = new Set(agentRoutes.map((route) => route.provider))
+    for (const route of agentRoutes) agentProviders.add(route.provider)
     const llmRuntime = ctx.get("llm") as RuntimeCatalogRead | undefined
     if (agentService !== undefined && llmRuntime !== undefined && agentRoutes.length > 0) {
       catalog.registerSource(new AgentCatalogSource({
         routes: agentRoutes.map((route) => ({ provider: route.provider })),
-        llm: llmRuntime as AgentCatalogRead,
+        llm: agentCatalogReadOf(agentService, llmRuntime),
       }))
       for (const route of agentRoutes) catalog.manage(route.provider)
     }
@@ -796,8 +837,10 @@ export function apply(ctx: Context): void {
     }
     // Recompute served/selectable from the persisted overlays after a sync.
     for (const provider of providers) writer.applyServing(provider.provider)
+    for (const route of agentRoutes) writer.applyServing(route.provider)
     read = controller
     write = writer
+    for (const route of agentRoutes) syncAgentServing(route.provider)
     refresh = refreshBalances
     refreshCatalog = async (provider: string): Promise<void> => {
       const synced = await syncProvider(provider)
@@ -808,6 +851,8 @@ export function apply(ctx: Context): void {
       }
       write?.applyServing(provider)
       if (agentProviders.has(provider)) {
+        syncAgentServing(provider)
+        ;(ctx as unknown as { emit(event: string): void }).emit("llm/adapters-updated")
         // A manual sync must also restate the agent price books; otherwise a
         // multiplier the vendor changed stays stale until the next restart.
         await writeAgentBooks(provider, requestSignal())
@@ -856,6 +901,11 @@ export function apply(ctx: Context): void {
     },
     () => refresh(),
     async (provider: string): Promise<void> => {
+      if (read !== undefined && agentProviders.has(provider)) {
+        syncAgentServing(provider)
+        ;(ctx as unknown as { emit(event: string): void }).emit("llm/adapters-updated")
+        return
+      }
       const settings = ctx.get("settings") as SettingsLike | undefined
       const route = PROVIDER_ROUTES.get(provider)
       if (settings === undefined || read === undefined || route === undefined) return

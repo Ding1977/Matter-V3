@@ -55,14 +55,15 @@ describe("IssueRemoteService error mapping", () => {
     db.close()
   })
 
-  it("maps the close-gate refusal to gateway/bad-request", async () => {
+  it("maps the close-gate refusal to issue/deliverable-required", async () => {
     const { db, remote } = host()
     const created = await remote.create({ requestId: "r1", title: "关门禁", issueType: "task" })
     const error = await remote.setStatus({ issueId: created.id, baseRev: 1, status: "done" })
-      .then(() => undefined, (thrown: RemoteError<"gateway/bad-request">) => thrown)
+      .then(() => undefined, (thrown: RemoteError<"issue/deliverable-required">) => thrown)
 
-    expect(error?.code).toBe("gateway/bad-request")
+    expect(error?.code).toBe("issue/deliverable-required")
     expect(error?.message).toContain("deliverable")
+    expect(error?.details).toEqual({ issueId: created.id })
 
     const doc = createDocument(db, actor, { requestId: "d1", kind: "doc", source: "matter", title: "交付" })
     await remote.linkDocument({ issueId: created.id, documentId: doc.id, role: "deliverable" })

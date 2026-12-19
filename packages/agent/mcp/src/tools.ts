@@ -15,6 +15,12 @@
  */
 
 import type { AuthorizationAction } from "@matter/vocab"
+import {
+  ISSUE_TOOL_ACTIONS,
+  ISSUE_TOOL_DESCRIPTION,
+  ISSUE_TOOL_PERMISSIONS,
+  issueToolMcpSchema,
+} from "@matter/tool-issue"
 
 /** Actions one tool accepts. */
 export type ToolAction = string
@@ -46,34 +52,14 @@ export function tools(): readonly ToolDefinition[] {
   return [
     {
       name: "matter_issue",
-      description: "Work items: list, get, create, update fields, or change status.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          ...COMMON,
-          issueId: { type: "string" },
-          title: { type: "string" },
-          issueType: { type: "string", enum: ["feature", "bug", "task"] },
-          status: { type: "string" },
-          priority: { type: "string" },
-          assignees: { type: "array", items: { type: "string" } },
-          requestId: { type: "string" },
-          baseRev: { type: "number" },
-        },
-        required: ["action"],
-      },
-      actions: ["list", "get", "create", "update", "status"],
-      permission: {
-        list: "resource.view",
-        get: "resource.view",
-        create: "issue.write",
-        update: "issue.write",
-        status: "issue.write",
-      },
+      description: ISSUE_TOOL_DESCRIPTION,
+      inputSchema: issueToolMcpSchema(),
+      actions: [...ISSUE_TOOL_ACTIONS],
+      permission: { ...ISSUE_TOOL_PERMISSIONS },
     },
     {
       name: "matter_project",
-      description: "Projects: list, get, or create.",
+      description: "Projects and milestones: plan metadata/roster, milestones with derived progress, archive/unarchive, and progress updates with frozen snapshots/health.",
       inputSchema: {
         type: "object",
         properties: {
@@ -82,14 +68,53 @@ export function tools(): readonly ToolDefinition[] {
           title: { type: "string" },
           key: { type: "string" },
           requestId: { type: "string" },
+          baseRev: { type: "number" },
+          status: { type: "string", enum: ["planned", "active", "paused", "completed", "canceled"] },
+          priority: { type: "string", enum: ["p0", "p1", "p2", "p3", "none"] },
+          leadId: { type: ["string", "null"] },
+          labels: { type: "array", items: { type: "string" } },
+          startDate: { type: ["string", "null"] },
+          startResolution: { type: ["string", "null"], enum: ["year", "half_year", "quarter", "month", "day", null] },
+          targetDate: { type: ["string", "null"] },
+          targetResolution: { type: ["string", "null"], enum: ["year", "half_year", "quarter", "month", "day", null] },
+          memberIds: { type: "array", items: { type: "string" } },
+          milestoneId: { type: "string" },
+          milestoneIds: { type: "array", items: { type: "string" } },
+          sortKey: { type: "string", description: "Optional milestone order key: a non-negative decimal integer rounded to ten digits." },
+          ids: { type: "array", items: { type: "string" } },
+          md: { type: "string" },
+          baseContentRev: { type: "number" },
+          updateId: { type: "string" },
+          health: { type: "string", enum: ["on-track", "at-risk", "off-track"] },
         },
         required: ["action"],
       },
-      actions: ["list", "get", "create"],
+      actions: [
+        "list", "get", "create", "update", "setMembers", "archive", "unarchive",
+        "listMilestones", "getMilestoneForEditor", "createMilestone", "updateMilestone",
+        "updateMilestoneContent", "deleteMilestone", "reorderMilestones",
+        "listUpdates", "getUpdateForEditor", "createUpdate", "updateUpdate", "deleteUpdate",
+      ],
       permission: {
         list: "resource.view",
         get: "resource.view",
         create: "project.create",
+        update: "project.write",
+        setMembers: "project.write",
+        archive: "project.archive",
+        unarchive: "project.archive",
+        listMilestones: "resource.view",
+        getMilestoneForEditor: "resource.view",
+        createMilestone: "project.write",
+        updateMilestone: "project.write",
+        updateMilestoneContent: "project.write",
+        deleteMilestone: "project.write",
+        reorderMilestones: "project.write",
+        listUpdates: "resource.view",
+        getUpdateForEditor: "resource.view",
+        createUpdate: "project.write",
+        updateUpdate: "project.write",
+        deleteUpdate: "project.write",
       },
     },
     {

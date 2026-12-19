@@ -2,11 +2,13 @@
 
 ## Summary
 
-Owns Matter's block tree: 28 block schemas, inline rich text with mentions, pure block operations including atomic split and merge, the canonical Markdown projection, and the Markdown parser that turns agent-written text back into blocks. `blocks_json` stores this tree as the truth for editor-owned documents; `md` is recomputed from it. Leaf schemas are strict objects, so a leaf that carries `children` fails validation instead of being silently dropped, and the parser and its `mdast` toolchain sit on a subpath so a browser bundle that only reads blocks never loads them.
+Owns Matter's block tree: 28 block schemas, inline rich text with mentions, pure block operations including atomic split and merge, the canonical Markdown projection, an email HTML renderer, and the Markdown parser that turns agent-written text back into blocks. `blocks_json` stores this tree as the truth for editor-owned documents; `md` and email HTML are render products recomputed from it. Leaf schemas are strict objects, so a leaf that carries `children` fails validation instead of being silently dropped, and the parser and its `mdast` toolchain sit on a subpath so a browser bundle that only reads blocks never loads them.
 
 ## Configuration
 
 None. The root entry exports the schemas, helpers (`countBlocks`, `walkBlocks`, `findBlock`, `structuralSignature`), the operations (`applyBlockOps`, `splitBlock`, `mergeBlocks`), and `exportMarkdown`. `@matter/blocks/parse-md` exports `parseMarkdown(markdown, { createBlockId, resolveMention })`: ids come from `<!--bk:id:type-->` comments or the allocator, and a bare `@handle` resolves through `resolveMention` or fails. Every operation is pure and returns a new tree.
+
+`@matter/blocks/render-html` exports `renderEmailHtml(blocks, options?)` with `EmailRenderOptions` and `EmailTheme`. It returns a complete neutral-light HTML document for email: table layout, inline `style` only, 600px centered container, no `<style>`, `<script>`, or `class`, all text, attributes and URLs escaped, links limited to absolute `http`/`https`/`mailto`/`tel`, images to absolute `http`/`https`/`cid:`, and colors validated against safe formats. Relative URLs become links only when `resolveUrl` resolves them and the result passes the same whitelist. All 28 block types are mapped: prose blocks and tables are fully laid out, callouts render as toned cards, containers expand their children, code-like blocks show monospace source, media blocks become link cards, and attachments, references and unknown blocks stay readable without dropping content. The renderer has no network or storage side effects and stays on a subpath so the root entry remains light.
 
 The parser accepts paragraphs, ATX headings, single-level bullet and ordered lists, task items, single-paragraph quotes, dividers, fenced code, images, GFM tables, and `matter://` reference links. It rejects nested lists, multi-paragraph quotes, GitHub alert callouts, `<details>` toggles, synced blocks, block-level `$$` math, raw HTML, inline images, and malformed id comments, naming the construct in the failure.
 
@@ -31,3 +33,4 @@ None. It emits no request content and does not affect message order or cache mar
 - Text is not escaped on export, so Markdown metacharacters inside paragraph text are reinterpreted on the way back in; the block tree can change even when the Markdown does not.
 - Block operations return a new tree and enforce block revisions; the transaction, `content_rev` bump, audit row, and outbox row belong to the domain packages.
 - `splitBlock` and `mergeBlocks` handle text-bearing blocks only; splitting a container is a domain decision made by inserting a sibling.
+- `renderEmailHtml` renders outbound email HTML only; it does not sanitize untrusted received HTML, fetch remote content, run scripts, embed attachments, or accept arbitrary CSS or class names.

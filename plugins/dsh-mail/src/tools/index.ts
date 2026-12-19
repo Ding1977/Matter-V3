@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { defineTool, type ToolDefinition, type ToolRunContext, type ParameterSchemaSpec as PS, type ValueSchemaSpec as VS, type StringValueSchemaSpec, type BooleanValueSchemaSpec, type IntegerValueSchemaSpec } from '@deepseek-ai/dsh-tools'
-import type { Actor, Draft, EmailAddress, SendRequestView } from '../domain/types.ts'
+import type { Actor, Draft, DraftSummary, EmailAddress, SendRequestView } from '../domain/types.ts'
 import type { MailService } from '../service/mail-service.ts'
 
 /**
@@ -23,7 +23,13 @@ function summary(m: any) {
 }
 function draft(d: Draft) {
   return { id: d.id, accountId: d.accountId, kind: d.kind, sourceMessageId: d.sourceMessageId, revision: d.revision, state: d.state,
-    from: d.from, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, body: d.body, inReplyTo: d.inReplyTo, references: d.references,
+    from: d.from, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, body: d.body, blocks: d.blocks, inReplyTo: d.inReplyTo, references: d.references,
+    attachments: d.attachments.map(a => ({ id: a.id, filename: a.filename, contentType: a.contentType, size: a.size })),
+    createdBy: d.createdBy, createdAt: d.createdAt, updatedAt: d.updatedAt }
+}
+function draftSummary(d: DraftSummary) {
+  return { id: d.id, accountId: d.accountId, kind: d.kind, sourceMessageId: d.sourceMessageId, revision: d.revision, state: d.state,
+    from: d.from, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, preview: d.preview, inReplyTo: d.inReplyTo, references: d.references,
     attachments: d.attachments.map(a => ({ id: a.id, filename: a.filename, contentType: a.contentType, size: a.size })),
     createdBy: d.createdBy, createdAt: d.createdAt, updatedAt: d.updatedAt }
 }
@@ -80,11 +86,17 @@ const attachmentItem = obj({ id: str(), filename: str(), contentType: str(), siz
 const draftItem = obj({
   id: str(), accountId: str(), kind: { type: 'string', enum: ['new', 'reply', 'reply_all', 'forward'] }, sourceMessageId: openJson,
   revision: integer(), state: { type: 'string', enum: ['open', 'sent', 'partial'] }, from: openJson, to: openJson, cc: openJson, bcc: openJson,
-  subject: str(), body: str(), inReplyTo: openJson, references: arr(str()), attachments: arr(attachmentItem),
+  subject: str(), body: str(), blocks: arr(openJson), inReplyTo: openJson, references: arr(str()), attachments: arr(attachmentItem),
+  createdBy: { type: 'string', enum: ['user', 'agent'] }, createdAt: str(), updatedAt: str(),
+})
+const draftSummaryItem = obj({
+  id: str(), accountId: str(), kind: { type: 'string', enum: ['new', 'reply', 'reply_all', 'forward'] }, sourceMessageId: openJson,
+  revision: integer(), state: { type: 'string', enum: ['open', 'sent', 'partial'] }, from: openJson, to: openJson, cc: openJson, bcc: openJson,
+  subject: str(), preview: str(), inReplyTo: openJson, references: arr(str()), attachments: arr(attachmentItem),
   createdBy: { type: 'string', enum: ['user', 'agent'] }, createdAt: str(), updatedAt: str(),
 })
 const pageMsg = obj({ items: arr(msgItem), nextCursor: openJson })
-const pageDraft = obj({ items: arr(draftItem), nextCursor: openJson })
+const pageDraftSummary = obj({ items: arr(draftSummaryItem), nextCursor: openJson })
 const draftResult = obj({ draft: draftItem, notice: str() })
 const messageUpdateResult = obj({ messages: arr(msgItem), notice: str() })
 const annotationResult = obj({ annotation: openJson })
@@ -230,13 +242,13 @@ export function createMailTools(service: MailService): ToolDefinition[] {
     name: 'mail_create_draft', description: 'Create a local new, reply, reply_all or forward draft from a cached message. requestId is required. This never sends; notify the user that the draft awaits review and confirmation.',
     parameters: {
       accountId: req(nameField()), kind: req({ type: 'string', enum: ['new', 'reply', 'reply_all', 'forward'] }), sourceMessageId: str(), to: stringArray(), cc: stringArray(), bcc: stringArray(),
-      subject: str(), body: str(), requestId: req(str()),
+      subject: str(), body: str(), blocks: arr(openJson), requestId: req(str()),
     },
     output: { schema: draftResult, render: (_a, value) => renderText(value) },
     execute: async (a: any, exec: ToolRunContext) => {
-      const check = parse(z.object({ accountId: id, kind: z.enum(['new', 'reply', 'reply_all', 'forward']), sourceMessageId: z.union([id, z.null()]).optional(), to: addressList.optional(), cc: addressList.optional(), bcc: addressList.optional(), subject: textSchema.max(998).optional(), body: textSchema.optional(), requestId: rid }).strict(), a) as any
+      const check = parse(z.object({ accountId: id, kind: z.enum(['new', 'reply', 'reply_all', 'forward']), sourceMessageId: z.union([id, z.null()]).optional(), to: addressList.optional(), cc: addressList.optional(), bcc: addressList.optional(), subject: textSchema.max(998).optional(), body: textSchema.optional(), blocks: z.array(z.unknown()).max(500).optional(), requestId: rid }).strict(), a) as any
       return execute(exec, async caller => {
-        const input: any = { accountId: check.accountId, kind: check.kind, requestId: check.requestId, ...(check.sourceMessageId === undefined ? {} : { sourceMessageId: check.sourceMessageId }), ...(check.to === undefined ? {} : { to: check.to }), ...(check.cc === undefined ? {} : { cc: check.cc }), ...(check.bcc === undefined ? {} : { bcc: check.bcc }), ...(check.subject === undefined ? {} : { subject: check.subject }), ...(check.body === undefined ? {} : { body: check.body }) }
+        const input: any = { accountId: check.accountId, kind: check.kind, requestId: check.requestId, ...(check.sourceMessageId === undefined ? {} : { sourceMessageId: check.sourceMessageId }), ...(check.to === undefined ? {} : { to: check.to }), ...(check.cc === undefined ? {} : { cc: check.cc }), ...(check.bcc === undefined ? {} : { bcc: check.bcc }), ...(check.subject === undefined ? {} : { subject: check.subject }), ...(check.body === undefined ? {} : { body: check.body }), ...(check.blocks === undefined ? {} : { blocks: check.blocks }) }
         return { draft: draft(await service.createDraft(caller, input)), notice: draftNotice }
       })
     },
@@ -244,13 +256,13 @@ export function createMailTools(service: MailService): ToolDefinition[] {
   const updateDraft = tool({
     name: 'mail_update_draft', description: 'Edit fields on the assistant\'s own draft with its current expectedRevision. Stale revisions fail instead of overwriting. No validation, clearing of recipients, or sending is offered; reread the draft afterwards.',
     parameters: {
-      draftId: req(nameField()), expectedRevision: req(integer()), to: stringArray(), cc: stringArray(), bcc: stringArray(), subject: str(), body: str(), requestId: str(),
+      draftId: req(nameField()), expectedRevision: req(integer()), to: stringArray(), cc: stringArray(), bcc: stringArray(), subject: str(), body: str(), blocks: arr(openJson), requestId: str(),
     },
     output: { schema: draftResult, render: (_a, value) => renderText(value) },
     execute: async (a: any, exec: ToolRunContext) => {
-      const check = parse(z.object({ draftId: id, expectedRevision: revisionNumber, to: addressList.min(1).optional(), cc: addressList.optional(), bcc: addressList.optional(), subject: textSchema.max(998).optional(), body: textSchema.optional(), requestId: rid.optional() }).strict().refine(v => v.to !== undefined || v.cc !== undefined || v.bcc !== undefined || v.subject !== undefined || v.body !== undefined, 'Nothing to update.'), a) as any
+      const check = parse(z.object({ draftId: id, expectedRevision: revisionNumber, to: addressList.min(1).optional(), cc: addressList.optional(), bcc: addressList.optional(), subject: textSchema.max(998).optional(), body: textSchema.optional(), blocks: z.array(z.unknown()).max(500).optional(), requestId: rid.optional() }).strict().refine(v => v.to !== undefined || v.cc !== undefined || v.bcc !== undefined || v.subject !== undefined || v.body !== undefined || v.blocks !== undefined, 'Nothing to update.'), a) as any
       return execute(exec, async caller => {
-        const input: any = { draftId: check.draftId, expectedRevision: check.expectedRevision, ...(check.to === undefined ? {} : { to: check.to }), ...(check.cc === undefined ? {} : { cc: check.cc }), ...(check.bcc === undefined ? {} : { bcc: check.bcc }), ...(check.subject === undefined ? {} : { subject: check.subject }), ...(check.body === undefined ? {} : { body: check.body }), ...(check.requestId === undefined ? {} : { requestId: check.requestId }) }
+        const input: any = { draftId: check.draftId, expectedRevision: check.expectedRevision, ...(check.to === undefined ? {} : { to: check.to }), ...(check.cc === undefined ? {} : { cc: check.cc }), ...(check.bcc === undefined ? {} : { bcc: check.bcc }), ...(check.subject === undefined ? {} : { subject: check.subject }), ...(check.body === undefined ? {} : { body: check.body }), ...(check.blocks === undefined ? {} : { blocks: check.blocks }), ...(check.requestId === undefined ? {} : { requestId: check.requestId }) }
         return { draft: draft(await service.updateDraft(caller, input)), notice: draftNotice }
       })
     },
@@ -265,15 +277,15 @@ export function createMailTools(service: MailService): ToolDefinition[] {
     },
   }) as unknown as ToolDefinition
   const listDrafts = tool({
-    name: 'mail_list_drafts', description: 'List the assistant\'s own editable drafts in the local cache. Never sends or fetches.',
+    name: 'mail_list_drafts', description: 'List the assistant\'s own editable drafts in the local cache as summaries with a plain-text preview. Use mail_get_draft for the full body and block tree. Never sends or fetches.',
     parameters: { accountId: str(), limit: integer(), cursor: str() },
-    output: { schema: pageDraft, render: (_a, value) => renderText(value) },
+    output: { schema: pageDraftSummary, render: (_a, value) => renderText(value) },
     execute: async (a: any, exec: ToolRunContext) => {
       const check = parse(listArgs, a) as any
       return execute(exec, async caller => {
         const q: any = { ...(check.accountId === undefined ? {} : { accountId: check.accountId }), ...(check.limit === undefined ? {} : { limit: check.limit }), ...(check.cursor === undefined ? {} : { cursor: check.cursor }) }
         const page = await service.listDrafts(caller, q)
-        return { items: page.items.map(draft), nextCursor: page.nextCursor }
+        return { items: page.items.map(draftSummary), nextCursor: page.nextCursor }
       })
     },
   }) as unknown as ToolDefinition

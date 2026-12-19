@@ -12,7 +12,7 @@ Status: implemented
 
 **宿主侧与浏览器侧同包，靠 `exports` 的两个子路径区分。** `.` 指向 `lib/index.js`（宿主），`./client` 指向 `lib/client.js`（浏览器）。两侧共用同一个 `MailService` 权威实例，界面和助手都不各自连 IMAP 或改库。
 
-**界面以 DSH 语义令牌、CSS Modules 与官方浮层为准，不引入组件库。** 视图样式按组件拆在各自 `*.module.css`，颜色、字体、圆角、阴影与滚动条都消费 `--dsw-*` 令牌；不 import Mantine 运行时，也不引入整包组件 CSS。构建时 esbuild 用 `local-css` 产出 CSS Modules 类名和样式表，`scripts/build.mjs` 把编译后的样式文本放在 `lib/client.js` 的模块入口里；`apply` 在自身的 `ctx.effect` 中安装一个 `<style>` 节点并在卸载时移除，不把全局样式写入模块加载副作用。
+**界面以 DSH 语义令牌、CSS Modules 与官方浮层为准，不引入组件库。** 视图样式按组件拆在各自 `*.module.css`，颜色、字体、圆角、阴影与滚动条都消费 `--dsw-*` 令牌；不引入整包组件 CSS。撰写与审核的正文编辑是唯一例外：复用 `@matter/ui-matter/editor` 的 `BlockBodyEditor`，BlockNote/Mantine vendor 样式随编辑器挂载注入文档 head（按引用计数在最后一个编辑器卸载时移除），局部适配规则限定在编辑器容器内，见 [邮件正文块树与编辑器复用](2026-12-19-mail-block-body-and-html.md)。构建时 esbuild 用 `local-css` 产出 CSS Modules 类名和样式表，`scripts/build.mjs` 把编译后的样式文本放在 `lib/client.js` 的模块入口里；`apply` 在自身的 `ctx.effect` 中安装一个 `<style>` 节点并在卸载时移除，不把全局样式写入模块加载副作用。
 
 **主题外壳负责把宿主高度传到底。** `MailTheme` 的 `.scope → .surface` 两层都保持 `height: 100%` 与 flex 列布局；页面内部的三栏、列表和阅读区只消费剩余高度并各自滚动，不再依赖宿主 slot 包装恰好给高。主题变化由宿主令牌自动传递，不读取 `body[data-ds-dark-theme]`，也不在组件 render 中注册 `MutationObserver`。
 
@@ -31,4 +31,4 @@ Status: implemented
 - 浏览器产物从约 837 KB 降到约 188 KB：Mantine 运行时、全量 CSS 与主题映射都不再进入产物；客户端样式文本约 40 KB。
 - 浮层的 Escape 与焦点行为由一份复制来的实现决定。升级 DSH 时如果官方改了这个钩子，需要重新对照一次；复制处已标注来源版本。
 - 界面控件仍需自写 DSH 规范的几何与状态，但不再需要维护一套组件库主题适配层。
-- 草稿编辑与发送审核的视图源码已按同一套 CSS Modules 基础重写，但尚未挂入邮件主界面；后续挂载时不需要再换样式体系。
+- 草稿编辑与发送审核的视图已挂入邮件主界面，外壳与其它控件仍按 CSS Modules 与 DSH 语义令牌实现；正文编辑改用复用编辑器，见 [邮件正文块树与编辑器复用](2026-12-19-mail-block-body-and-html.md)。

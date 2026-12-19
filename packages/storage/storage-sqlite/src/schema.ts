@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 9
+export const MATTER_SCHEMA_VERSION = 12
 
 /** One ordered layout change. */
 export interface Migration {
@@ -443,6 +443,82 @@ CREATE INDEX IF NOT EXISTS entity_edge_target_idx ON entity_edge (workspace_id, 
 CREATE INDEX IF NOT EXISTS entity_edge_source_idx ON entity_edge (workspace_id, source_kind, source_id);
 `
 
+/** Layout version 10: project v2 fields and roster. */
+const V10 = `
+ALTER TABLE project ADD COLUMN labels_json TEXT;
+ALTER TABLE project ADD COLUMN start_date TEXT;
+ALTER TABLE project ADD COLUMN start_resolution TEXT;
+ALTER TABLE project ADD COLUMN target_date TEXT;
+ALTER TABLE project ADD COLUMN target_resolution TEXT;
+ALTER TABLE project ADD COLUMN started_at INTEGER;
+ALTER TABLE project ADD COLUMN completed_at INTEGER;
+ALTER TABLE project ADD COLUMN canceled_at INTEGER;
+ALTER TABLE project ADD COLUMN archived_at INTEGER;
+ALTER TABLE project ADD COLUMN overview_document_id TEXT;
+
+UPDATE project SET archived_at = updated_at WHERE status = 'archived';
+
+CREATE INDEX IF NOT EXISTS project_archived_idx ON project (workspace_id, archived_at);
+
+CREATE TABLE IF NOT EXISTS project_member (
+  project_id TEXT NOT NULL,
+  member_id  TEXT NOT NULL,
+  added_by   TEXT NOT NULL,
+  added_at   INTEGER NOT NULL,
+  PRIMARY KEY (project_id, member_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS project_member_member_idx ON project_member (member_id, project_id);
+`
+
+/** Layout version 11: project milestones and the canonical issue reference. */
+const V11 = `
+CREATE TABLE IF NOT EXISTS project_milestone (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  project_id   TEXT NOT NULL,
+  title        TEXT NOT NULL,
+  blocks_json  TEXT,
+  md           TEXT,
+  content_rev  INTEGER NOT NULL,
+  rev          INTEGER NOT NULL,
+  sort_key     TEXT NOT NULL,
+  target_date  TEXT,
+  created_by   TEXT NOT NULL,
+  deleted_at   INTEGER,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS project_milestone_title_idx
+  ON project_milestone (project_id, title) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS project_milestone_project_idx
+  ON project_milestone (workspace_id, project_id, sort_key);
+
+ALTER TABLE issue ADD COLUMN milestone_id TEXT;
+CREATE INDEX IF NOT EXISTS issue_milestone_idx ON issue (project_id, milestone_id);
+`
+
+/** Layout version 12: project progress updates and health reports. */
+const V12 = `
+CREATE TABLE IF NOT EXISTS project_update (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  project_id   TEXT NOT NULL,
+  author_id    TEXT NOT NULL,
+  health       TEXT NOT NULL,
+  blocks_json  TEXT,
+  md           TEXT,
+  content_rev  INTEGER NOT NULL,
+  rev          INTEGER NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  edited_at    INTEGER,
+  deleted_at   INTEGER,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS project_update_project_idx
+  ON project_update (workspace_id, project_id, created_at DESC, id DESC);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -454,4 +530,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 7, sql: V7 },
   { version: 8, sql: V8 },
   { version: 9, sql: V9 },
+  { version: 10, sql: V10 },
+  { version: 11, sql: V11 },
+  { version: 12, sql: V12 },
 ]

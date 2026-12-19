@@ -1,11 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto'
+import type { Block } from '@matter/blocks'
 import { MailError } from '../domain/errors.ts'
+import { blocksToBody, preserveQuotedBlocks, resolveDraftBlocks, validateDraftBlocks } from '../domain/blocks.ts'
+import { draftBodyPreview } from '../domain/preview.ts'
+import { appendPlainTextBlocks } from '../domain/plain-blocks.ts'
 import {
   LIMITS, inferRole, invalid, isDraftKind, parseAddresses, parseAnchor, parseGrant, parseHost, parsePort, requireInteger as parseIntegerRule, requireBoolean, requireText as requireTextRule,
 } from '../domain/validate.ts'
 import type {
   Account, AccountInput, AccountSecrets, AccountView, Actor, Annotation, AnnotationInput, AttachmentMeta, Change, DeliveryJob,
-  DeliveryJobInternal, DeliveryRecipient, DeliveryTransport, Draft, DraftCreateInput, DraftKind, DraftUpdateInput, Folder, Grant, HydratedBody,
+  DeliveryJobInternal, DeliveryRecipient, DeliveryTransport, Draft, DraftCreateInput, DraftKind, DraftSummary, DraftUpdateInput, Folder, Grant, HydratedBody,
   IncomingMessage, MailOperations, MessageDetail, MessageListQuery, MessageOpenResult, MessageSummary, Operation, OperationPage,
   MimeComposer, Page, Permission, SearchQuery, SendRequestView, SendSnapshot, SyncFolder,
 } from '../domain/types.ts'
@@ -738,7 +742,11 @@ export class MailService {
     let cc = parseAddresses(input.cc, 'cc')
     let bcc = parseAddresses(input.bcc, 'bcc')
     let subject = input.subject === undefined ? undefined : requireText(input.subject, 'subject', LIMITS.subject)
-    let bodyPrefix = input.body === undefined ? '' : requireText(input.body, 'body', LIMITS.draftBody)
+    const inputBlocks = input.blocks === undefined ? undefined : validateDraftBlocks(input.blocks)
+    let bodyPrefix = inputBlocks !== undefined
+      ? blocksToBody(inputBlocks)
+      : (input.body === undefined ? '' : requireText(input.body, 'body', LIMITS.draftBody))
+    let composedBlocks: Block[] | undefined = inputBlocks
     let inReplyTo: string | null = null
     let references: string[] = []
     let sourceId: string | null = null
@@ -772,12 +780,20 @@ export class MailService {
       const original = this.bodyTextForQuote(source)
       const quote = quoteOriginal(detail, original)
       const omitted = kind === 'forward' && detail.attachments.length ? `\n[Original attachments not included: ${detail.attachments.map(a => safeFilename(a.filename)).join(', ')}]` : ''
-      if (bodyPrefix.length + quote.length + omitted.length > LIMITS.draftBody) invalid('The quoted original is too long for a draft')
-      bodyPrefix = bodyPrefix + (bodyPrefix ? '\n' : '') + quote + omitted
+      if (composedBlocks !== undefined) {
+        composedBlocks = validateDraftBlocks(appendPlainTextBlocks(composedBlocks, quote + omitted, 'quote'))
+        bodyPrefix = blocksToBody(composedBlocks)
+      } else {
+        if (bodyPrefix.length + quote.length + omitted.length > LIMITS.draftBody) invalid('The quoted original is too long for a draft')
+        bodyPrefix = bodyPrefix + (bodyPrefix ? '\n' : '') + quote + omitted
+      }
     }
     const id = randomBytes(16).toString('hex')
     const now = this.now()
-    const payload = { accountId, kind, sourceId, to, cc, bcc, subject: subject ?? '', body: bodyPrefix, inReplyTo, references }
+    const payload = {
+      accountId, kind, sourceId, to, cc, bcc, subject: subject ?? '', body: bodyPrefix, inReplyTo, references,
+      ...(composedBlocks === undefined ? {} : { blocks: composedBlocks }),
+    }
     return this.store.withTransaction(() => {
       const prior = this.replay(caller, 'draft.create', requestId, payload)
       if (prior) return this.draft((JSON.parse(prior) as { id: string }).id)
@@ -786,7 +802,8 @@ export class MailService {
       this.store.insertDraft({
         id, account_id: accountId, kind, source_message_id: sourceId, from_name: account.display_name || account.email,
         from_address: account.email, to_json: JSON.stringify(to), cc_json: JSON.stringify(cc), bcc_json: JSON.stringify(bcc),
-        subject: subject ?? '', body: bodyPrefix, in_reply_to: inReplyTo, references_json: JSON.stringify(references),
+        subject: subject ?? '', body: bodyPrefix, blocks_json: composedBlocks === undefined ? '[]' : JSON.stringify(composedBlocks),
+        in_reply_to: inReplyTo, references_json: JSON.stringify(references),
         created_by: caller.kind, created_by_id: caller.id, created_at: now, updated_at: now,
       })
       this.saveReplay(caller, 'draft.create', requestId, payload, { id }, now)
@@ -818,7 +835,17 @@ export class MailService {
     if (input.cc !== undefined) patch.cc_json = JSON.stringify(parseAddresses(input.cc, 'cc'))
     if (input.bcc !== undefined) patch.bcc_json = JSON.stringify(parseAddresses(input.bcc, 'bcc'))
     if (input.subject !== undefined) patch.subject = requireText(input.subject, 'subject', LIMITS.subject)
-    if (input.body !== undefined) patch.body = requireText(input.body, 'body', LIMITS.draftBody)
+    if (input.blocks !== undefined) {
+      const incoming = validateDraftBlocks(input.blocks)
+      const blocks = currentRow.kind === 'new'
+        ? incoming
+        : validateDraftBlocks(preserveQuotedBlocks(resolveDraftBlocks(currentRow.blocks_json, currentRow.body), incoming))
+      patch.blocks_json = JSON.stringify(blocks)
+      patch.body = blocksToBody(blocks)
+    } else if (input.body !== undefined) {
+      patch.body = requireText(input.body, 'body', LIMITS.draftBody)
+      patch.blocks_json = '[]'
+    }
     // Editing the subject/body/recipients by a human makes this an owner-authored draft.
     if (caller.kind === 'user' && currentRow.created_by === 'agent') patch.created_by = 'user'
     if (Object.keys(patch).length === 0) invalid('nothing to change')
@@ -900,6 +927,7 @@ export class MailService {
           id, account_id: source.account_id, kind: source.kind, source_message_id: source.source_message_id,
           from_name: source.from_name, from_address: source.from_address, to_json: source.to_json,
           cc_json: source.cc_json, bcc_json: source.bcc_json, subject: source.subject, body: source.body,
+          blocks_json: source.blocks_json,
           in_reply_to: source.in_reply_to, references_json: source.references_json,
           created_by: caller.kind, created_by_id: caller.id, created_at: now, updated_at: now,
         })
@@ -927,7 +955,7 @@ export class MailService {
     return this.draft(draftId)
   }
 
-  async listDrafts(caller: Actor, query: { accountId?: string; limit?: number; cursor?: string | null } = {}): Promise<Page<Draft>> {
+  async listDrafts(caller: Actor, query: { accountId?: string; limit?: number; cursor?: string | null } = {}): Promise<Page<DraftSummary>> {
     const limit = parseInteger(query.limit ?? 30, 'limit', 1, LIMITS.pageSize)
     const where = ["state = 'open'"]
     const params: Array<string | number> = []
@@ -940,7 +968,7 @@ export class MailService {
     const rows = this.store.listDraftRows(where, params)
     const page = rows.filter(row => caller.kind === 'user' || this.hasGrant(row.account_id, 'draft')).slice(0, limit)
     const last = page.at(-1)
-    return { items: page.map(r => this.draft(r.id)), nextCursor: rows.length > limit && last ? encodeCursor({ date: last.updated_at, id: last.id }) : null }
+    return { items: page.map(row => this.draftSummary(row)), nextCursor: rows.length > limit && last ? encodeCursor({ date: last.updated_at, id: last.id }) : null }
   }
 
   /** Attach host-supplied bytes to a user's draft. Agents cannot upload from paths. */
@@ -1034,7 +1062,7 @@ export class MailService {
       const snapshot: SendSnapshot = {
         draftId, revision: latest.revision, accountId: latest.account_id,
         from: { name: latest.from_name, address: latest.from_address },
-        to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, body: draft.body,
+        to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, body: draft.body, blocks: draft.blocks,
         inReplyTo: draft.inReplyTo, references: draft.references,
         attachments: attachments.map(a => ({ id: a.id, filename: a.filename, contentType: a.content_type, size: a.size, sha256: a.sha256, downloaded: true })),
       }
@@ -1449,6 +1477,7 @@ export class MailService {
     if (!same(snapshot.from, { name: draft.from_name, address: draft.from_address })) return false
     if (!same(snapshot.to, parseJson(draft.to_json, [])) || !same(snapshot.cc, parseJson(draft.cc_json, [])) || !same(snapshot.bcc, parseJson(draft.bcc_json, []))) return false
     if (snapshot.subject !== draft.subject || snapshot.body !== draft.body) return false
+    if (Array.isArray(snapshot.blocks) && !same(snapshot.blocks, resolveDraftBlocks(draft.blocks_json, draft.body))) return false
     if (snapshot.inReplyTo !== draft.in_reply_to || !same(snapshot.references, parseJson(draft.references_json, []))) return false
     if (snapshot.accountId !== draft.account_id) return false
     const stored = this.store.draftAttachments(draft.id)
@@ -1468,6 +1497,10 @@ export class MailService {
     const row = this.store.draftById(id)
     if (!row) throw new MailError('not_found', 'Draft was not found.')
     return toDraft(row, this.store.draftAttachments(id))
+  }
+
+  private draftSummary(row: DraftRow): DraftSummary {
+    return toDraftSummary(row, this.store.draftAttachments(row.id))
   }
 
   private annotation(id: string): Annotation {
@@ -1664,11 +1697,21 @@ function toMessageDetail(row: MessageRow): MessageDetail {
   }
 }
 
+function toDraftSummary(row: DraftRow, attachments: DraftAttachmentRow[]): DraftSummary {
+  return {
+    id: row.id, accountId: row.account_id, kind: row.kind, sourceMessageId: row.source_message_id, revision: row.revision, state: row.state,
+    from: { name: row.from_name, address: row.from_address }, to: parseJson(row.to_json, []), cc: parseJson(row.cc_json, []), bcc: parseJson(row.bcc_json, []),
+    subject: row.subject, preview: draftBodyPreview(row.body), inReplyTo: row.in_reply_to, references: parseJson(row.references_json, []),
+    attachments: attachments.map(a => ({ id: a.id, filename: a.filename, contentType: a.content_type, size: a.size })),
+    createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at,
+  }
+}
+
 function toDraft(row: DraftRow, attachments: DraftAttachmentRow[]): Draft {
   return {
     id: row.id, accountId: row.account_id, kind: row.kind, sourceMessageId: row.source_message_id, revision: row.revision, state: row.state,
     from: { name: row.from_name, address: row.from_address }, to: parseJson(row.to_json, []), cc: parseJson(row.cc_json, []), bcc: parseJson(row.bcc_json, []),
-    subject: row.subject, body: row.body, inReplyTo: row.in_reply_to, references: parseJson(row.references_json, []),
+    subject: row.subject, body: row.body, blocks: resolveDraftBlocks(row.blocks_json, row.body), inReplyTo: row.in_reply_to, references: parseJson(row.references_json, []),
     attachments: attachments.map(a => ({ id: a.id, filename: a.filename, contentType: a.content_type, size: a.size })),
     createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at,
   }

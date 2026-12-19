@@ -93,7 +93,7 @@ export const zh: Readonly<Record<string, string>> = {
   activityCreatedIssue: "创建了此工单",
   activityUpdatedIssue: "更新了工单",
   activityUpdatedPriority: "更新了优先级",
-  activityUpdatedFields: "更新了 {fields}",
+  activityUpdatedFields: "更新了{fields}",
   activityListSeparator: "、",
   activityUpdatedContent: "更新了正文",
   activityUpdatedAssignees: "更新了指派",

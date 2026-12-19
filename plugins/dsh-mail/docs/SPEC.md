@@ -126,6 +126,8 @@
 
 **校验**：服务层用 `@matter/blocks` 的 `parseBlockArray` 校验，非法输入返回 `invalid_request`（`blocks is invalid`）。单份草稿最多 500 个块、块 JSON 不超过 1,000,000 字符、嵌套深度不超过 8、派生 `body` 不超过 `LIMITS.draftBody`（500,000 字符）；错误文案分别为 `too many blocks`、`blocks are nested too deeply`、`blocks are too large`、`body is too long`。
 
+**列表载荷**：`drafts/list`（HTTP）与 `mail_list_drafts`（工具）返回 `DraftSummary` 投影：保留 `id`、`accountId`、`kind`、`sourceMessageId`、`revision`、`state`、`from`、`to`、`cc`、`bcc`、`subject`、`inReplyTo`、`references`、附件元信息、`createdBy`、`createdAt`、`updatedAt`，并增加 `preview`（由派生 `body` 折叠空白并截断到 280 字符的纯文本摘要）。列表不解析也不返回 `blocks_json`，不返回完整 `body`；完整 `blocks` 与 `body` 由 `drafts/get`、`mail_get_draft`、创建/更新/复制、附件变更与 Send 快照按需返回。客户端草稿列表只缓存摘要，打开草稿时调用 `drafts/get` 后经 `draftPreview` 渲染。
+
 **HTML 渲染**：`@matter/blocks/render-html` 导出零依赖纯函数 `renderEmailHtml(blocks, options?)`，直接遍历块树，不读 `md`，不产生网络或存储副作用。输出完整 HTML 文档：`<!DOCTYPE html>`、`meta charset`、`meta viewport`、`title`；table 布局，外层 `role="presentation"` 满宽表格居中放 600px 容器；只写内联 `style`，不输出 `<style>`、`<script>`、`class`，不引用外部样式、字体、iframe 或跟踪像素；默认中性浅底深字，不随 DSH 主题。选项均可选：`title`、受控 `theme` 颜色项、`resolveUrl`（相对地址解析后仍须通过协议白名单，否则只保留文字）。
 
 **块与内联映射**：28 种块全部有映射。段落 `<p>`、标题 `<h1>`–`<h6>`、列表、待办（☐/☑ 前缀）、引用、分隔线、代码块（等宽、`pre-wrap` 可换行）、图片（居中 `<img>`，可选说明）与表格（真正 `<table>` 内联边框）完整排版；`callout` 输出带色调提示卡片；`columns`、`toggle`、`syncedBlock` 顺序展开子块；`mermaid`、`math` 以等宽源码显示；`video`、`audio`、`pdf`、`bookmark`、`embed` 输出链接卡片；`attachment` 输出文件名与 MIME 类型（不内嵌附件字节、不生成链接）；`issueRef`、`docRef`、`view`、`template`、`toc`、`breadcrumb` 输出可读文字；未知块降级为纯文本段落。行内支持粗体、斜体、下划线、删除线、行内代码、受控文字颜色、链接、`mention` 纯文本、`hardBreak` 转 `<br>`。
@@ -134,7 +136,7 @@
 
 **发送与审核**：`requestSend` 同时冻结 `blocks` 与 `body`。新建待确认请求的内容摘要纳入 `blocks`，正文或块树任一变化都使旧审核失效；没有 `blocks` 属性的旧快照沿用原摘要与匹配规则，仍可正常确认或拒绝。`DraftMimeComposer` 传 `text: snapshot.body` 与 `html: renderEmailHtml(snapshot.blocks)`，产出 `multipart/alternative`；旧快照块为空时由 `body` 转段落块再渲染；附件与线程头逻辑不变。审核弹窗、当前草稿与草稿阅读区正文均显示渲染后的 HTML 预览（`sandbox=""` iframe），旧快照按纯文本派生。AI 检查与 AI 起草继续只读写 `body` 文本。
 
-**助手工具**：`mail_create_draft`、`mail_update_draft` 增加可选 `blocks`；`mail_get_draft`、`mail_list_drafts` 返回 `blocks`；只传 `body` 的旧调用行为不变。渲染器不新增块类型，不提供 CTA、邮件模板或拖拽页面搭建，HTML 产物不落库。
+**助手工具**：`mail_create_draft`、`mail_update_draft` 增加可选 `blocks`；`mail_get_draft` 返回完整 `blocks` 与 `body`；`mail_list_drafts` 返回含 `preview` 的摘要列表项（不含 `blocks` 与完整 `body`）；只传 `body` 的旧调用行为不变。渲染器不新增块类型，不提供 CTA、邮件模板或拖拽页面搭建，HTML 产物不落库。
 
 ## 6. 账号与登录
 

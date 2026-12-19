@@ -144,8 +144,13 @@ test('v4 migration keeps old text drafts readable and derives paragraph blocks o
     { type: 'text', text: '第一行' }, { type: 'hardBreak' }, { type: 'text', text: '第二行' },
   ])
   assert.equal(read.blocks[1]?.type, 'paragraph')
+
   const listed = await service.listDrafts(owner, {})
-  assert.deepEqual(listed.items.find(d => d.id === old.id)?.blocks, read.blocks)
+  const listedLegacy = listed.items.find(d => d.id === old.id)
+  assert.ok(listedLegacy)
+  assert.equal('blocks' in listedLegacy, false)
+  assert.equal('body' in listedLegacy, false)
+  assert.equal(listedLegacy.preview, '第一行 第二行 第二段')
 
   // Corrupt or absent stored trees also fall back to the text body instead of dropping content.
   assert.deepEqual(resolveDraftBlocks('[]', '一段'), plainTextToBlocks('一段'))
@@ -570,7 +575,14 @@ test('HTTP draft routes accept blocks, reject empty updates and return derived d
   const fetched = (await call('/api/mail/drafts/get', { draftId: created.id })).data
   assert.deepEqual(fetched.blocks, [P('p2', '仅更新块')])
   const listed = (await call('/api/mail/drafts/list', { accountId: account.id })).data
-  assert.deepEqual(listed.items.find((d: any) => d.id === created.id)?.blocks, [P('p2', '仅更新块')])
+  const listedItem = listed.items.find((d: any) => d.id === created.id)
+  assert.ok(listedItem)
+  assert.equal('blocks' in listedItem, false)
+  assert.equal('body' in listedItem, false)
+  assert.equal(listedItem.preview, '仅更新块')
+  assert.equal(listedItem.revision, 2)
+  assert.deepEqual(fetched.blocks, [P('p2', '仅更新块')])
+  assert.equal(fetched.body, '仅更新块')
 
   const missingFields = await call('/api/mail/drafts/update', { draftId: created.id, expectedRevision: 2 }, 400)
   assert.equal(missingFields.error.code, 'invalid_request')
@@ -610,7 +622,11 @@ test('draft tools expose, accept and return block trees while keeping body-only 
   const got = await get.execute({ draftId: created.draft.id }, exec()) as any
   assert.deepEqual(got.draft.blocks, blocks)
   const listed = await list.execute({ accountId: env.account.id }, exec()) as any
-  assert.deepEqual(listed.items.find((d: any) => d.id === created.draft.id)?.blocks, blocks)
+  const listedItem = listed.items.find((d: any) => d.id === created.draft.id)
+  assert.ok(listedItem)
+  assert.equal('blocks' in listedItem, false)
+  assert.equal('body' in listedItem, false)
+  assert.equal(listedItem.preview, '助手块树')
 
   const updated = await update.execute({
     draftId: created.draft.id, expectedRevision: 1, blocks: [P('p2', '更新块树')],

@@ -15,7 +15,7 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 ## 使用与数据
 
 - **账户与授权**：添加多个 IMAP / SMTP 邮箱，测试连接，设置助手的读、起草、整理、删除权限。添加本身不连接邮箱；测试连接会真实访问 IMAP 与 SMTP。
-- **草稿**：新建、修改、复制草稿，添加与移除附件。正文以块树 `blocks`（与 Matter 文档同一套 `Block[]` 契约）为真源，`body` 由 `exportMarkdown(blocks)` 派生纯文本；只传 `body` 的旧调用与旧草稿继续可用，读取/展示/发送时按空行分段派生段落块（段内换行转 `hardBreak`）。`blocks` 与 `body` 同时传入时以 `blocks` 为准。校验拒绝非法块树、超过 500 块、块 JSON 超过 1,000,000 字符、嵌套超过 8 层或派生 `body` 超过 500,000 字符。更新携带实际版本，冲突时提示重新载入，不静默覆盖。回复/转发草稿的原文引用块由服务端拥有并固定在末尾，更新省略或替换引用块时以服务端保存的为准；创建追加引用、更新保留引用后都会重新校验上述限制。
+- **草稿**：新建、修改、复制草稿，添加与移除附件。正文以块树 `blocks`（与 Matter 文档同一套 `Block[]` 契约）为真源，`body` 由 `exportMarkdown(blocks)` 派生纯文本；只传 `body` 的旧调用与旧草稿继续可用，读取/展示/发送时按空行分段派生段落块（段内换行转 `hardBreak`）。`blocks` 与 `body` 同时传入时以 `blocks` 为准。校验拒绝非法块树、超过 500 块、块 JSON 超过 1,000,000 字符、嵌套超过 8 层或派生 `body` 超过 500,000 字符。更新携带实际版本，冲突时提示重新载入，不静默覆盖。回复/转发草稿的原文引用块由服务端拥有并固定在末尾，更新省略或替换引用块时以服务端保存的为准；创建追加引用、更新保留引用后都会重新校验上述限制。`drafts/list` 与 `mail_list_drafts` 返回摘要投影：保留列表/预览字段与折叠截断的纯文本 `preview`，不含完整 `body` 与 `blocks`；打开、编辑、审核与发送通过 `drafts/get` 或完整草稿读取块树。
 - **发送审核**：撰写浮窗提交审核后自动打开发送审核弹窗，也可从邮件顶栏「发送审核」打开；查看宿主冻结的快照（发件人、收件人、抄送、密送、主题、正文 HTML 预览、附件元信息），确认入队或拒绝，并按需显式投递排队邮件。确认只建立投递任务，不是送达。快照同时冻结 `blocks` 与 `body`，新快照摘要纳入 `blocks`；正文或块树任一变化都会让旧审核失效；没有 `blocks` 的旧待确认请求沿用原摘要与匹配规则。
 - **排队投递**：显式点击后真实连接 SMTP，逐收件人记录结果。`accepted` 是服务器接收证据；`partial` 与 `failed` 不能统称成功。邮件以 `multipart/alternative` 发出：纯文本为 `snapshot.body`，HTML 由 `@matter/blocks/render-html` 的 `renderEmailHtml(blocks)` 现场生成（table 布局、全内联样式、600px 居中容器、绝对链接、所有文本/属性/URL 转义，链接仅 `http`/`https`/`mailto`/`tel`，图片仅 `http`/`https`/`cid:`）。HTML 不落库。
 - **结果不明**：到真实邮箱或服务商查证后，人工记录送达或未送达。只允许处理 `unknown` 的记录，不重发。
@@ -51,8 +51,8 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 | `mail_read_attachment` | 读已下载且可解析的附件文本 |
 | `mail_list_annotations` | 列出某封邮件的批注 |
 | `mail_add_annotation` | 以助手身份新增批注 |
-| `mail_list_drafts` | 列出草稿 |
-| `mail_get_draft` | 读某份草稿 |
+| `mail_list_drafts` | 列出草稿摘要（含 `preview`，不含完整正文与块树） |
+| `mail_get_draft` | 读取某份草稿的完整正文与块树 |
 | `mail_create_draft` | 新建草稿；带请求号防重复 |
 | `mail_update_draft` | 修改草稿；带版本号防覆盖 |
 | `mail_copy_draft` | 复制草稿 |
@@ -62,7 +62,7 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 
 权限按「账号 → 能做什么」授予，由服务端每次检查；刚添加的账号助手没有权限，开启后默认只读与起草，整理能力另外开启。权限范围不等于提示词约束：只读助手即使被要求删除，业务服务也会拒绝。
 
-`mail_create_draft`、`mail_update_draft` 接受可选 `blocks` 数组（与 `body` 同时传入时以 `blocks` 为准），`mail_get_draft`、`mail_list_drafts` 返回 `blocks`；只传 `body` 的旧调用保持原行为。AI 检查与 AI 起草仍只读写 `body` 纯文本。
+`mail_create_draft`、`mail_update_draft` 接受可选 `blocks` 数组（与 `body` 同时传入时以 `blocks` 为准），`mail_get_draft` 返回完整 `blocks` 与 `body`；`mail_list_drafts` 返回含 `preview` 的摘要列表项，不含 `blocks` 与完整 `body`，需要完整内容时调用 `mail_get_draft`。只传 `body` 的旧调用保持原行为。AI 检查与 AI 起草仍只读写 `body` 纯文本。
 
 助手**没有**确认发送或彻底删除的工具。`mail_request_send` 只建立待确认请求，确认与发送由本人在界面上完成。
 
@@ -139,7 +139,7 @@ client/apply ──► contract + domain + views
 npm run build      # esbuild 产出 lib/index.js 与 lib/client.js
 npm run typecheck  # 宿主侧 tsc --noEmit
 npm run typecheck:client  # 客户端 tsc --noEmit -p tsconfig.client.json
-npm run test       # node --test，173 个用例
+npm run test       # node --test，184 个用例
 npm run check      # 依次跑上面四项
 ```
 

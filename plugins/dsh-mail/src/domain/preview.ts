@@ -22,6 +22,15 @@ export interface DraftPreview {
   readonly empty: boolean
 }
 
+/** 列表摘要最大字符数，与消息预览上限一致。 */
+export const DRAFT_PREVIEW_CHARS = 280
+
+/** 把草稿派生纯文本压成单行列表摘要；完整正文与块树由完整草稿携带。 */
+export function draftBodyPreview(body: unknown): string {
+  if (typeof body !== 'string') return ''
+  return body.replace(/\s+/g, ' ').trim().slice(0, DRAFT_PREVIEW_CHARS)
+}
+
 /** 防御性解析存储/接口层传来的块树；缺失或非法时返回 null 以便退回纯文本。 */
 function storedBlocks(raw: unknown): Block[] | null {
   if (!Array.isArray(raw)) return null

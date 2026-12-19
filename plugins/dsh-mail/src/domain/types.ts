@@ -235,6 +235,29 @@ export interface Draft {
   updatedAt: string
 }
 
+/** 草稿列表投影：列表/预览字段与纯文本摘要，不含完整正文与块树；完整内容由 `getDraft` 返回。 */
+export interface DraftSummary {
+  id: string
+  accountId: string
+  kind: DraftKind
+  sourceMessageId: string | null
+  revision: number
+  state: DraftState
+  from: EmailAddress
+  to: EmailAddress[]
+  cc: EmailAddress[]
+  bcc: EmailAddress[]
+  subject: string
+  /** 派生正文的空白折叠摘要，长度有上限；不是完整正文。 */
+  preview: string
+  inReplyTo: string | null
+  references: string[]
+  attachments: DraftAttachment[]
+  createdBy: 'user' | 'agent'
+  createdAt: string
+  updatedAt: string
+}
+
 export interface DraftCreateInput {
   accountId: string
   kind: DraftKind

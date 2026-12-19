@@ -11,6 +11,7 @@ import { Review } from './Review.tsx'
 import { Overlay } from './overlay/Overlay.tsx'
 import { OverlayScrollBody } from './overlay/Overlay.tsx'
 import type { MailApi } from '../contract/api.ts'
+import { draftPreview } from '../../domain/preview.ts'
 import type { MailLocale } from '../domain/locale.ts'
 import { addresses, base64ToBlob, bytes, copy, decodePreview, errorText, rid, safeFileName, shortStamp, stamp } from '../domain/format.ts'
 import { Button, Field, InlineNote, Notify, Select, Submit, TextArea, IconButton, useBusyReport } from './ui.tsx'
@@ -24,7 +25,7 @@ type Attachment = { id: string; filename: string; contentType?: string; size?: n
 type Message = Summary & { bodyText?: string | null; bodyHtml?: string | null; cc?: unknown; replyTo?: unknown; folderPath?: string; attachments?: Attachment[]; remoteImagesBlocked?: number }
 type Annotation = { id: string; kind: string; status: string; body?: unknown; createdAt?: string }
 type Preview = { filename?: string; contentType?: string; truncated?: boolean; dataBase64?: string }
-type Draft = { id: string; subject?: string; updatedAt?: string; to?: unknown; body?: string; cc?: unknown; bcc?: unknown; revision?: number; state?: string }
+type Draft = { id: string; subject?: string; updatedAt?: string; to?: unknown; body?: string; blocks?: unknown; cc?: unknown; bcc?: unknown; revision?: number; state?: string }
 type FolderIcon = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>
 
 const kindLabel: Record<string, string> = { summary: '摘要', todo: '待办', question: '问题', note: '笔记' }
@@ -85,6 +86,13 @@ function ReadingSkeleton() {
       </div>
     </div>
   </div>
+}
+
+/** Draft bodies are block trees; render them through the same email HTML as sending. */
+function DraftBodyPreview({ draft }: { draft: Draft }) {
+  const preview = draftPreview(draft.blocks, draft.body, draft.subject)
+  if (preview.empty) return <p className={styles.paneEmpty}>（空草稿）</p>
+  return <iframe className={styles.draftPreview} sandbox="" srcDoc={preview.html} title="草稿正文渲染预览" />
 }
 
 /** Read cached content as text or host-sanitised HTML. Nothing else writes markup into the DOM. */
@@ -787,7 +795,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
           <div><dt>抄送</dt><dd>{addresses(openDraft.cc) || '（无）'}</dd></div>
           <div><dt>更新时间</dt><dd>{stamp(openDraft.updatedAt)}</dd></div>
         </dl>
-        <pre className={clsx(styles.plainBody, styles.monoBody)}>{openDraft.body || '（空草稿）'}</pre>
+        <DraftBodyPreview draft={openDraft} />
       </div></div>
       : message
         ? <div className={styles.readingScroll}><div className={styles.readingInner}>
@@ -930,7 +938,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         onOpenDraft={draft => { setAiOpen(false); startCompose(draft.reply ? 'reply' : 'new', { body: draft.body, ...(draft.subject === undefined ? {} : { subject: draft.subject }) }) }}
       />
       : null}
-    {compose ? <Compose key={composeKey} api={api} seed={compose} onClose={() => setCompose(null)} onBusy={b => onBusy?.(b)} onSentRequest={(requestId) => { setSearch(''); refresh(); if (requestId) setReviewRequest(requestId) }} /> : null}
+    {compose ? <Compose key={composeKey} api={api} seed={compose} locale={locale} onClose={() => setCompose(null)} onBusy={b => onBusy?.(b)} onSentRequest={(requestId) => { setSearch(''); refresh(); if (requestId) setReviewRequest(requestId) }} /> : null}
     {reviewRequest !== null ? <Overlay
       open
       onClose={() => { setReviewRequest(null); refresh() }}

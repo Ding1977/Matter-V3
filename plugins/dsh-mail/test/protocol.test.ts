@@ -6,7 +6,7 @@ import type { SendSnapshot, Account } from '../src/domain/types.ts'
 
 const account = { id: 'a1', email: 'dylan@example.com', displayName: 'Dylan', imapHost: 'imap.example.com', imapPort: 993, imapSecure: true, smtpHost: 'smtp.example.com', smtpPort: 465, smtpSecure: true, createdAt: '2026-12-16T00:00:00.000Z' } as Account
 function snapshot(extra: Partial<SendSnapshot> = {}): SendSnapshot {
-  return { draftId: 'd1', revision: 2, accountId: account.id, from: { name: 'Dylan', address: 'dylan@example.com' }, to: [{ name: 'Bob', address: 'bob@example.net' }], cc: [{ name: '', address: 'carol@example.net' }], bcc: [{ name: '', address: 'hidden@example.net' }], subject: 'Q4 报价', body: 'Hello Bob,\n这是正文。\n.on its own line', inReplyTo: '<parent@example.net>', references: ['<root@example.net>', '<parent@example.net>'], attachments: [], ...extra }
+  return { draftId: 'd1', revision: 2, accountId: account.id, from: { name: 'Dylan', address: 'dylan@example.com' }, to: [{ name: 'Bob', address: 'bob@example.net' }], cc: [{ name: '', address: 'carol@example.net' }], bcc: [{ name: '', address: 'hidden@example.net' }], subject: 'Q4 报价', body: 'Hello Bob,\n这是正文。\n.on its own line', blocks: [], inReplyTo: '<parent@example.net>', references: ['<root@example.net>', '<parent@example.net>'], attachments: [], ...extra }
 }
 
 test('MIME composition produces valid multipart text/attachments, keeps Bcc out of headers, and can be parsed back', async () => {

@@ -214,16 +214,14 @@
   white-space: pre-wrap;
 }
 
-.bodyText {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-s-14);
-  line-height: 1.7;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.bodyPreview {
+  display: block;
+  width: 100%;
+  height: 360px;
+  max-height: 60vh;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: #ffffff;
 }
 
 .facts {
@@ -360,5 +358,9 @@
 @media (max-width: 600px) {
   .facts {
     grid-template-columns: 1fr;
+  }
+
+  .bodyPreview {
+    height: 280px;
   }
 }

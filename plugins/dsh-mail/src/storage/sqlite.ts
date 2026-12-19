@@ -26,7 +26,7 @@ export class MailStore implements MailRepository {
 
   private migrate(): void {
     const version = Number((this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
-    if (version > 3) throw new Error('The mail database uses a newer schema version than this build supports.')
+    if (version > 4) throw new Error('The mail database uses a newer schema version than this build supports.')
     if (version < 1) this.tx(() => {
       this.db.exec(`
         CREATE TABLE accounts (
@@ -148,6 +148,13 @@ export class MailStore implements MailRepository {
         ALTER TABLE delivery_jobs ADD COLUMN outcome_source TEXT;
         UPDATE delivery_jobs SET outcome_source = 'legacy' WHERE status IN ('sent', 'partial', 'failed', 'unknown');
         PRAGMA user_version = 3;
+      `)
+    })
+    if (version < 4) this.tx(() => {
+      // Old drafts keep their text body; their block tree is derived on read until a block save writes it.
+      this.db.exec(`
+        ALTER TABLE drafts ADD COLUMN blocks_json TEXT NOT NULL DEFAULT '[]';
+        PRAGMA user_version = 4;
       `)
     })
   }
@@ -551,9 +558,9 @@ export class MailStore implements MailRepository {
   }
 
   insertDraft(row: DraftInsert): void {
-    this.run('INSERT INTO drafts (id, account_id, kind, source_message_id, from_name, from_address, to_json, cc_json, bcc_json, subject, body, in_reply_to, references_json, created_by, created_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    this.run('INSERT INTO drafts (id, account_id, kind, source_message_id, from_name, from_address, to_json, cc_json, bcc_json, subject, body, blocks_json, in_reply_to, references_json, created_by, created_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       row.id, row.account_id, row.kind, row.source_message_id, row.from_name, row.from_address, row.to_json, row.cc_json, row.bcc_json,
-      row.subject, row.body, row.in_reply_to, row.references_json, row.created_by, row.created_by_id, row.created_at, row.updated_at)
+      row.subject, row.body, row.blocks_json, row.in_reply_to, row.references_json, row.created_by, row.created_by_id, row.created_at, row.updated_at)
   }
 
   updateDraft(patch: DraftUpdatePatch): number {

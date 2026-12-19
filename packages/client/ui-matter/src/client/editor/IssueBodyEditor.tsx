@@ -19,6 +19,7 @@ import { CompactFormattingToolbar } from "./CompactFormattingToolbar.tsx"
 import { bootBodyEditor, readBodyEditor } from "./editor.ts"
 import { installEditorStyles } from "./editor-styles.ts"
 import { hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost, parseHostBlocks } from "./host-bridge.ts"
+import { useDocumentTheme } from "./document-theme.ts"
 import type { OurABlock } from "./contract/types.ts"
 import type { BnEditor } from "./mapping/schema.ts"
 import { zh } from "./zh-locale.ts"
@@ -62,18 +63,6 @@ const AUTOSAVE_DELAY_MS = 800
 /** Human-readable message for an unknown failure. */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-/** Track the DSH body dark-theme marker. */
-function useDocumentTheme(): "light" | "dark" {
-  const [dark, setDark] = useState(() => typeof document !== "undefined" && document.body.hasAttribute("data-ds-dark-theme"))
-  useEffect(() => {
-    const target = document.body
-    const observer = new MutationObserver(() => { setDark(target.hasAttribute("data-ds-dark-theme")) })
-    observer.observe(target, { attributes: true, attributeFilter: ["data-ds-dark-theme"] })
-    return () => { observer.disconnect() }
-  }, [])
-  return dark ? "dark" : "light"
 }
 
 /**
@@ -307,7 +296,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       {canEdit && load.status === "ready" && editor !== null
         ? (
           <>
-            <div id="matter-issue-body-editor" className={css.editorShell} aria-busy={saveState === "saving"}>
+            <div id="matter-issue-body-editor" data-matter-body-editor="issue" className={css.editorShell} aria-busy={saveState === "saving"}>
               {createElement(
                 BlockNoteView,
                 viewProps,

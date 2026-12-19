@@ -6,11 +6,9 @@ import {
   DOCUMENT_NODE_KINDS,
   DOCUMENT_SOURCES,
   DOCUMENT_VISIBILITIES,
-  ISSUE_ACTIONS,
   ISSUE_INITIAL_STATUSES,
   ISSUE_PRIORITIES,
   ISSUE_PROPERTY_KEYS,
-  ISSUE_STATUS_ACTIONS,
   ISSUE_STATUS_TRANSITIONS,
   ISSUE_GITHUB_FIELD_ALIGNMENT,
   ISSUE_STATUSES,
@@ -70,30 +68,17 @@ describe("@matter/vocab", () => {
     expect([...PROJECT_HEALTHS]).toEqual(["on-track", "at-risk", "off-track"])
   })
 
-  it("pins canonical workflow action identifiers and status availability", () => {
-    expect([...ISSUE_ACTIONS]).toEqual([
-      "proposal", "clarification", "design", "planning", "execution", "review", "delivery",
-    ])
+  it("pins the status transition table without project SOP action catalogs", () => {
     expect([...ISSUE_INITIAL_STATUSES]).toEqual(["backlog", "todo"])
     for (const status of ISSUE_STATUSES) {
       expect(Array.isArray(ISSUE_STATUS_TRANSITIONS[status]), status).toBe(true)
-      expect(Array.isArray(ISSUE_STATUS_ACTIONS[status]), status).toBe(true)
       for (const target of ISSUE_STATUS_TRANSITIONS[status]) expect(ISSUE_STATUSES).toContain(target)
-      for (const action of ISSUE_STATUS_ACTIONS[status]) expect(ISSUE_ACTIONS).toContain(action)
     }
     expect(ISSUE_STATUS_TRANSITIONS.done).toEqual(["backlog"])
     expect(ISSUE_STATUS_TRANSITIONS.canceled).toEqual(["backlog"])
     expect(ISSUE_STATUS_TRANSITIONS.duplicate).toEqual(["backlog"])
-    expect(ISSUE_STATUS_ACTIONS.done).toEqual([])
-    expect(ISSUE_STATUS_ACTIONS.canceled).toEqual([])
-    expect(ISSUE_STATUS_ACTIONS.duplicate).toEqual([])
-    for (const action of ISSUE_ACTIONS) {
-      expect(ISSUE_STATUSES.some(status => ISSUE_STATUS_ACTIONS[status].includes(action)), action).toBe(true)
-    }
-    expect(ISSUE_STATUS_ACTIONS.in_progress).toContain("execution")
-    expect(ISSUE_STATUS_ACTIONS.in_review).toEqual(expect.arrayContaining(["review", "delivery"]))
-    expect(ISSUE_STATUS_ACTIONS.backlog).not.toContain("execution")
-    expect(VOCABULARIES.ISSUE_ACTIONS).toBe(ISSUE_ACTIONS)
+    expect(VOCABULARIES).not.toHaveProperty("ISSUE_ACTIONS")
+    expect(VOCABULARIES).not.toHaveProperty("ISSUE_STATUS_ACTIONS")
   })
 
   it("narrows unknown stored status values without guessing", () => {

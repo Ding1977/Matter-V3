@@ -2,13 +2,15 @@
 
 Status: proposed
 
+> **部分撤回（2026-12-19，用户裁决）：** 七动作目录、状态可用性映射、证据快照和详情动作块是本项目自己的研发流程与 SOP，不是通用工单标准。它们不进入 Matter 产品 UI、公共词表、DTO 或工具提示，仅属于项目规范与 skill 的方法论范围。实现上已删除 `ISSUE_ACTIONS` / `ISSUE_STATUS_ACTIONS`、`IssueAction`、DTO/tool `actions`、样例 `actions`、`IssueActionsBlock` 及其样式、locale 和测试；保留工单状态词表、严格转换、交付门禁、规范事件与活动投影。下文 D3 / D6 / D9 中原先要求把七动作产品化的部分以及 D10 / D12 中的动作块展示均不再生效，保留原始理由仅作决策记录。
+
 ## Problem
 
 Matter 工单已有 `backlog / todo / in_progress / in_review / done / canceled / duplicate` 七个状态，但状态目前几乎只是一个可任意改写的字段：除了进入 `done` 时要求交付物链接或理由，任何状态之间都能直接跳转；同状态重复写入也会推进 revision；`issue/status` 的 outbox payload 是裸的 `{ from, to }`，经 `@matter/events` 包装后不是稳定的 `fields.status`。状态变化因此既不能约束下一步能做什么，也不能让消费者可靠地按“状态变化”路由。
 
 同时，“提案 / 澄清 / 方案设计 / 规划 / 执行 / 评审 / 交付”在 [工单详情的需求生命周期与详情块插件规划](2026-12-15-issue-lifecycle-and-detail-plugins.md) 里被定成只读材料目录。材料聚合仍然必要，但它只回答“现在有什么”，没有回答“这个状态下谁该做什么、做完通过什么、下一步是谁”。DSH 的研发规范已经提供了各类动作的做法与机器门禁，forge 的旧流程规范提供了“状态是关卡、动作发生在状态内”的结构参考；但 forge 的 Lead / builder 分工、estimate 档位、任务书、施工图与工作树字段属于 forge 自己的研发组织方式，不能整体搬进 Matter，更不能把 DSH 的 skill 变成新的强制审批。
 
-本提案要补的是：在 Matter 单一事实源里，让状态成为流程门禁，让七阶段成为状态内的可执行动作，让 DSH 规范与 skill 成为动作的执行协议；状态变化在本地事务里留下规范事件，下游只按事件与当前聚合做幂等变化。GitHub Projects 对应的是 Matter 的项目，本期不接、不映射，也不为细状态新增 GitHub label。
+本提案的现行范围是：在 Matter 单一事实源里，让状态成为流程门禁，让状态变化在本地事务里留下规范事件，下游只按事件与当前聚合做幂等变化；七阶段动作目录当初一并提出，随后按用户裁决撤回产品化，只属于本项目规范与 skill 的方法论。GitHub Projects 对应的是 Matter 的项目，本期不接、不映射，也不为细状态新增 GitHub label。
 
 ## Decision
 
@@ -85,7 +87,7 @@ flowchart LR
 
 `in_progress` 首次进入时在同一事务内初始化空的 `startDate`；已有值不覆盖，之后每次进入也不重写。除此之外，状态转换不自动改负责人、不自动建任务、不自动写文档、不自动关单、不删除链接。
 
-### D3 · 七阶段是状态内的动作，不是第二套状态机
+### D3 · 七阶段方法论不产品化（原“状态内动作”提案已撤回）
 
 七个阶段成为动作目录：动作是实际工作，可在允许的状态里反复做；它不存储在工单上，也不自动推进状态。完成一个动作不等于通过关卡，有关卡的转换仍由显式命令完成。不是每张单都要依次做齐七个动作，适用性由工作类型与 DSH skill 触发条件决定。
 
@@ -115,7 +117,7 @@ flowchart LR
 
 - **前期塑造动作贯穿非终态。** `proposal` 在建单时形成；`clarification` / `design` / `planning` 可在任何非终态发生并在评审反馈后继续；它们不因做了一次就打勾，也不自动改变状态。状态真正独占的是 `execution`、`review`、`delivery` 三关。`done` 后没有工作动作，只读留档；需要继续则显式重开。
 - **动作不自动产生状态转换。** 写了方案文档不等于决定已采纳，开了 PR 不等于进入 `in_review`，评审通过文本不等于可以 `done`；反过来，状态也不会自动补出材料。只有“开始执行”“提交评审”“要求修改”“验收交付”等显式命令才改状态，且必须过 D2 与 D4。
-- **详情动作块只显示动作与证据快照，不定义“进展”。** 当前状态允许的动作目录、可用性与已有证据快照分开展示（“已有材料 / 尚未产出 / 暂不可读”）；它不是历史、不评完成度。每个真实入口指向已有现场：建单、正文/评论、文档、会话、PR/评审页；已接的交付 / 重开调用 domain 状态命令，未接的现场不造样例。块自己不写库、不造动作引擎、不保存“已完成阶段”。真正的“进展”是系统活动，定义见 D10。
+- **动作目录与证据快照撤回，不再产品化。** 七动作及“已有什么材料”的判断是当前项目的方法论，不能作为通用 Matter 工单字段、详情块或 API 展示。产品只保留 `allowedTransitions` 与显式 `setStatus`；何时开始、如何评审、哪些材料算充分由项目规范与 skill 指导人及 Agent，原文见本笔记与 DSH 规范。真正的“进展”是系统活动，定义见 D10。
 
 ### D4 · 区分 Matter 本地硬门禁与 DSH 执行规范
 
@@ -167,18 +169,18 @@ GitHub Projects 完全不进这张图。Matter 的 `project` 是自己的工作�
 
 ### D6 · 状态驱动读取面与入口
 
-- **一张纯目录表供宿主与界面共用。** `@matter/vocab` 增加 `ISSUE_STATUS_TRANSITIONS` 与 `ISSUE_ACTIONS` / `ISSUE_STATUS_ACTIONS` 纯常量（动作只作流程提示，不持久化）；`@matter/issue` 用同一转移表兜底校验。两者关系由测试覆盖：每个状态有转移定义、每个动作有适用状态、终态无工作动作、转换表目标都在词表内。
-- **读面返回派生建议，不新增存储。** 工单详情服务 / DTO 可以带 `allowedTransitions` 与 `actions` 投影，由当前状态从 vocab 表纯计算；工具 `matter_issue/get` 可返回同样提示，让 Agent 在改状态前先知道允许目标与下一步动作入口，减少无效写入。没有新表、新列、迁移或缓存字段。
-- **skill 不进稳定投影。** `actions` 只带动作 ID、定义与入口类型，不带硬编码 skill 名、skill 路径或“已具备 skill 指引”布尔值；DSH skill 清单随仓库与版本变化，宿主要提示时另行只读提供，不改 Matter 词表。
-- **界面只做渲染与发起。** 属性里的状态胶囊只给合法目标；不合法的目标不出现，若要解释原因则显示当前状态而不是伪造禁用状态。动作块把“可用动作”与“证据快照”并排，不充当历史活动流：已接的交付 / 重开才经 `MatterIssueSource.setStatus` 调用域；未接会话 / PR 现场不显示样例。界面不通过材料存在推断动作已完成，也不把它当进展。进展应由 D10 的活动投影呈现。
+- **只共享状态与合法转换。** `@matter/vocab` 保留 `ISSUE_STATUS_TRANSITIONS`；`@matter/issue` 用同一转移表兜底校验。`ISSUE_ACTIONS` / `ISSUE_STATUS_ACTIONS` 及动作类型已移除。
+- **读面只返回合法目标。** 工单 DTO 与 `matter_issue/get` 仅带 `allowedTransitions`，由当前状态从 vocab 纯计算；不再返回 `actions`、动作定义或下一步 SOP 建议。没有新表、新列、迁移或缓存字段。
+- **SOP 不进入产品契约。** 七动作、skill 触发、证据是否足够属于项目规范与 skill；产品不存 skill 名、动作状态或阶段完成度。
+- **界面只提供真实状态入口。** 属性里的状态胶囊只列合法目标；终态仅显式确认重开到 `backlog`，交付由 `setStatus("done")` 经域门禁裁决。详情不再有动作块；进展由 D10 的活动投影呈现。
 - **Agent 工具仍以域为准。** `matter_issue/status` 的最短路径是 `get` 读允许目标 → 显式 `status` 带当前 `baseRev`；工具描述提示按 DSH 规范执行动作，但不把 skill 名或文本输出当作状态条件。viewer 写入仍在 `decide` 被拒，原生工具与 MCP 共用同一契约与权限表。
 
 ### D7 · 落地切片与可验证出口
 
 | 切片 | 范围 | 可验收出口 |
 |---|---|---|
-| S1 状态机与规范事件 | `@matter/vocab` 纯表与动作目录；`@matter/issue` 转换/门禁/no-op/`startDate`/规范 payload；新建缺省改落 `backlog`；重开只回 `backlog`；controller 与新错误码；tool 透出错误 | 非法跳转、同状态、过期修订、viewer 拒写、无交付物关闭的负向用例全部有可观察结果；outbox / activity 的 `fields.status.from/to` 正确且失败无残留 |
-| S2 入口与展示 | 状态选择器只列合法目标；详情动作块展示当前状态动作、可用性与证据快照（不定义进展）；读面带派生 allowedTransitions/actions；文档与本地化 | 真机打开真实工单：不同状态下可用动作不同；已接的交付 / 重开落到真实域，未接会话 / PR 入口诚实记为不可用；完成动作不自动改状态，显式交付仍被门禁裁决；不出现样例冒充证据；历史进展由后续 activity 块按 D10 接入 |
+| S1 状态机与规范事件 | `@matter/vocab` 状态与转移表；`@matter/issue` 转换/门禁/no-op/`startDate`/规范 payload；新建缺省改落 `backlog`；重开只回 `backlog`；controller 与新错误码；tool 透出错误 | 非法跳转、同状态、过期修订、viewer 拒写、无交付物关闭的负向用例全部有可观察结果；outbox / activity 的 `fields.status.from/to` 正确且失败无残留 |
+| S2 入口与展示 | 状态选择器只列合法目标；详情只保留属性、真实来源块、活动与时间线；读面仅带合法 allowedTransitions；不含动作目录、证据快照或 SOP 文案 | 真机不同状态只出现合法目标；终态仅确认后重开回 `backlog`，交付经状态入口触发门禁；详情不出现动作块或项目 SOP；活动块按 D10 接入 |
 | S3 下游与后续适配 | 实时消费者按规范字段消费；`sync-github` 验证细状态 skip、关闭与重开同步；前端缓存事件失效已接入 `matterEvents/follow`（ISS-14）并单测 / 真机接线；forge / GitHub PR 适配器由 T10 裁决决定不默认启用（ISS-16 已取消） | 细状态互转不 PATCH GitHub、`done/canceled/duplicate` 与重开按 hash 同步；外部冲突不改本地状态；事件只使依赖读取失效、reset 全量重读、断线按游标续流并随插件销毁；未启用权威 PR 适配器时不宣称自动驱动 |
 
 必须覆盖的变异与边界：删除转换表校验必须让非法跳转用例变红；去掉 `done` 交付物 / 理由判定必须让关闭失败用例变红；把同状态写成推进 rev 必须变红；把 payload 改回裸 `{ from, to }` 必须让事件字段断言变红；把 `startDate` 初始化写到已存在日期上必须变红。真机验证至少走一条真实工单：从允许状态开始执行 → `in_progress` 首次自动填开始日期 → 显式提交评审 → 退回返工 → 验收交付，并在 Matter 页面与本地库看到同一状态与事件。
@@ -238,20 +240,20 @@ GitHub Projects 完全不进这张图。Matter 的 `project` 是自己的工作�
 skill 与本方案的冲突和处置：
 
 1. **触发方式冲突：按改动面，不按状态。** DSH skill 的 description 以任务或产物为触发条件；没有 skill 订阅 `matter_issue/status`，也没有证据表明按 `backlog / in_progress / in_review` 加载 skill 会得到正确覆盖。处置：Matter 状态只决定可用动作与入口，skill 仍由 Agent 按 DSH 自身规则与任务面选择；状态机不自动加载、不强制完成、不记录“skill 已执行”。
-2. **多对多，不能硬编码一一映射。** `dsh-client-ui-ux` 同时指导 UI 设计、执行与评审；`dsh-error-handling` 同时指导失败路径设计与评审；`dsh-doc-writing` 可横跨澄清、方案、执行、评审与交付文档；`dsh-pre-push-checks` 既在提审前自检，也会在返工推送前重跑；`dsh-find-simplifications` 可出现在提案、方案与评审。处置：动作目录与 skill 目录解耦；`@matter/vocab`、域与 DTO 只保存动作 ID / 可用性与定义，不保存 skill 名作为契约或持久化值；需要给用户提示时由宿主按部署仓库的指引另行提供，不写进 Matter 通用状态机。
+2. **多对多，不能硬编码一一映射。** `dsh-client-ui-ux`、`dsh-error-handling`、`dsh-doc-writing`、`dsh-pre-push-checks` 与 `dsh-find-simplifications` 都跨多个研发动作按改动面触发。处置：SOP 与 skill 各自留在其归属范围，不把动作 ID、映射表或 skill 名写进产品词表、DTO、数据库或 UI；用户裁决后，连动作目录本身也不属于 Matter 通用产品。
 3. **把评审指导当审批结论会冲突。** `dsh-code-review` 自述为 guidance not complete checklist；`dsh-pre-push-checks` 自述选最小证据且 CI 拥有穷尽覆盖；加权 approval 是独立 GitHub 规则。处置：动作 `review` 的完成证据看权威评审记录、检查与审批规则；skill 被加载或审查者写了报告不等于通过；Matter 不复算、不解析文本。
 4. **缺口不能靠改名或硬塞邻接 skill 填平。** 把 `dsh-doc-writing` 标成澄清 skill、把 `dsh-archive-agent-notes` 标成设计 skill、把 `dsh-pr-description` / `dsh-merging-stacked-prs` 标成交付 skill，会让模型在错误时机拿到不匹配的指令，并掩盖真实无指引的事实。处置：方案不新增 Matter 内“平行动作 skill”或假 coverage；动作入口如没有专用 skill，就不显示 skill 指引，仅给动作定义与仓库现有规范 / 模板入口（例如提案用 Issue 模板，非代码评审由负责人按验收标准验收）。
-5. **skill 缺口不妨碍状态机落地，但限制承诺。** Matter 可以实现动作目录、可用状态、域门禁与规范事件；不能承诺“每个动作都有 DSH skill 指导”或“加载某个 skill 就能通过 `review` / `delivery`”。若后续要补 DSH skill，归 DSH 仓库另案评估，优先考虑澄清、方案设计、规划与通用交付收口；本提案不修改 DSH skill，也不要求 DSH 仓为 Matter 状态机新增技能。
+5. **skill 缺口不妨碍状态机落地，但限制产品承诺。** Matter 只保留状态、合法转换、本地门禁与规范事件。七动作目录是当前项目的 SOP，已撤回产品化；不承诺每个动作都有 DSH skill，也不要求 DSH 仓为 Matter 状态机新增技能。
 
 ### D10 · “进展”是系统活动的派生读取，不新增持久概念
 
 评估后把动作与进展彻底分开：
 
-- **动作是能力，不是进展。** `ISSUE_ACTIONS` / `ISSUE_STATUS_ACTIONS` 回答“现在允许做什么、从哪里进入”；动作没有完成度、不存储被执行次数。详情块标题改为“动作”，展示能力目录与证据快照（有材料 / 尚未产出 / 暂不可读）仅作参考，不能计分、不能换算百分比、不能推导阶段通过。
+- **撤回动作目录与证据快照产品化。** 七动作及其证据判断是本项目流程与 SOP，不是通用工单的“当前能力”，也不能计分、换算百分比或推导阶段通过。它们不属于 Matter 产品 UI、词表或 API，应留在项目规范与 skill。状态只提供合法目标，进展只读真实活动。
 - **进展是系统已经发生的活动。** 一条进展事实必须是具体来源的明确活动记录：Matter 本地 `activity` / `outbox`（创建、字段与正文变更、状态转换、指派、文档关联等，与业务写入同事务）；后续可接入 DSH 会话的任务树 / 待办 / 评审投影与 GitHub / forge 的 PR / 检查快照（显式关联后只读）。定义上包含来源 owner、活动类型、关联对象（issue / 文档 / 会话 / PR）、actor、发生时间、规范化摘要或字段 patch、可回查引用；不从正文关键词、材料有没有或动作卡片猜。
 - **不新增持久领域概念。** 不新增 `progress` / `stage` 表、列、枚举或写接口，也不把阶段完成度存进工单或 `props_json`。现有 `activity` 是本地事实日志，`outbox` 是事务发布流，`timeline_entry` 可由 `activity` 重建；它们已经承载“发生过什么”。外部系统的活动仍归 DSH / GitHub / forge，Matter 不复制 transcript 或 diff。
 - **如需新的读取面，只加派生视图。** 若 UI 以后要按工单聚合“进展”，由宿主新增只读的 `IssueActivityView`（或在旧详情规划中落 `activity` 块）合并已有来源并按来源类型分区：Matter 活动、DSH 执行活动、PR / 评审活动各归其源、各标更新时间与可读状态（空 / 有记录 / 暂不可读），不合成一份新的权威历史。读取视图可以缓存或复用 timeline 投影，但没有写入端，也不成为状态机输入；DTO 名称若需要可叫 `IssueProgressView`，语义始终是活动列表而非阶段完成度。
-- **当前交付与未接项。** 动作块只显示能力与证据快照，不等同于进展；真正的活动块见 D12，当前已接入 Matter 本地 `activity` 事实与 Remote，不分页复制内容。DSH 会话 / 评审与 GitHub / forge PR 外部来源仍未接入真实 Remote，保持独立后续；在此之前页面只显示本地真实活动，不伪造外部时间线。GitHub Project Status 仍未接入，不作为活动来源。
+- **当前交付与未接项。** 详情只保留真实活动块（D12），不复存在动作块；当前已接入 Matter 本地 `activity` 事实与 Remote，不复制内容。DSH 会话 / 评审与 GitHub / forge PR 外部来源仍未接入真实 Remote，保持独立后续；不伪造外部时间线。GitHub Project Status 仍未接入，不作为活动来源。
 
 ### D11 · DSH 冲突裁决：当前范围不接双轨，保持 Matter 本地主源
 
@@ -261,11 +263,11 @@ T10 / Matter ISS-15 对 D8 未闭合冲突作出当前范围的产品裁决，�
 2. **完成门禁：`done` 只表示 Matter 本地验收与交付记录齐全。** `in_review → done` 强制 `deliverable` 链接或 `noDeliverableReason`；不要求也不复算 DSH 独立评审、加权审批、CI 或合并。DSH 的 PR / review / checks 仍归 GitHub / forge，只能作为只读外部证据，不得在 Matter 存 `approved` 字段或把本地 `done` 当作 DSH 合规证明。
 3. **PR / forge 自动转换：当前不采用。** 不实现权威 PR/forge 适配器，不把 DSH Project workflow 信号转发为 Matter 命令；T11（ISS-16）据此取消，未来若需要自动驱动必须重开并提交新的适配提案（带幂等键、权威快照、合法转换映射、人类覆盖与系统 actor 规则），不在本状态机内偷跑。外部 PR/merge 默认不自动改本地状态，人工或工具显式动作才走 `setIssueStatus`。
 4. **字段口径：维持本仓已确认的 label 对齐，不接 DSH 原生字段。** 沿用 `ISSUE_GITHUB_FIELD_ALIGNMENT`：`issueType` → `enhancement/bug/task` 标签、`priority` → `priority/p0-p3`、`areas` → `area/*`；`kind/startDate/dueDate/projectId` Matter-only，`milestone/parentId` deferred，`assignees` 双通道。当前 DSH 官方仓的原生 Issue Type / Project Priority 口径与之不同，明确记录为上游兼容差异；不为对齐它改现有已确认字段矩阵或新增 label，需对接官方仓时另立字段适配任务。
-5. **skill 缺口：Matter 不新增平行 skill。** 通用提案/澄清/方案设计/规划/交付收口缺口按 D9 归 DSH 仓另案；七动作目录仍是 Matter 自己的流程能力提示，不声称每个动作都有 DSH skill 或由状态自动加载。
+5. **skill 缺口：Matter 不新增平行 skill。** 通用提案/澄清/方案设计/规划/交付收口缺口按 D9 归项目规范仓另案；七动作目录仅作为本项目方法论记录，不再作为 Matter 产品提示，不声称每个动作都有 DSH skill 或由状态自动加载。
 
 ### D12 · 活动前端表达：参考 Linear / Forge 的紧凑时间线，以声明表与 kind 注册表扩展
 
-活动块（`activity`）与动作块分离，数据走只读 `matterIssues/getActivity`：先读 Matter 本地 `activity` 真源并规范化为 `{ source: "matter", kind: "event", eventType, seq, actorId, at, payloadJson }`，按最新在上分页；`beforeSeq` 页游标，不建新表、不复制 transcript / diff。`payloadJson` 保留事件细节供描述表消费，未知事件不直接吐出英文原名。
+活动块（`activity`）是独立详情块，不展示项目 SOP 或动作目录；数据走只读 `matterIssues/getActivity`：先读 Matter 本地 `activity` 真源并规范化为 `{ source: "matter", kind: "event", eventType, seq, actorId, at, payloadJson }`，按最新在上分页；`beforeSeq` 页游标，不建新表、不复制 transcript / diff。`payloadJson` 保留事件细节供描述表消费，未知事件不直接吐出英文原名。
 
 前端参考 Linear 与 Forge `activity-stream` 的信息结构：紧凑单列时间线、24px 节点圆与连线、状态 / 优先级专属图标与 tone、`from → to` 胶囊、actor 与确定性时间、显式空 / 错 / 暂不可读 / 旧页加载态、显示更早活动；视觉完全使用 Matter 的 DSH 语义令牌与现有图标 / CSS Module，不复制 Forge 的组件、事件词表或硬编码操作者。评论 composer 槽位与 DSH / PR 富条目待对应域接通后再扩展。
 
@@ -291,7 +293,7 @@ T10 / Matter ISS-15 对 D8 未闭合冲突作出当前范围的产品裁决，�
 正向：
 
 - 工单状态第一次有明确含义与边界：任何客户端、工具或 Agent 都不能再绕过跳关，`in_progress`、`in_review`、`done` 分别对应执行、独立评审与验收交付；状态事件有稳定的 `fields.status.from/to`，审计、实时流与 GitHub 投影共用同一事实。
-- 七阶段从展示目录升级为可执行动作目录：人和 Agent 在任意非终态都能 `clarification`、`design`、`planning`，真正 `execution`、`review`、`delivery` 有清楚的状态与 DSH skill 指引；不新增第二组状态、工具执行引擎或持久“阶段完成度”。
+- 工单状态与合法转换成为共享产品契约；七动作目录与证据快照不进入产品，项目流程与 skill 指引留在规范文档，不新增第二组状态、工具执行引擎或持久“阶段完成度”。
 - 在 DSH 执行规范层对齐其轻量原则：不强制 estimate、任务书、每单 ADR 或所有 skill；只在触发面调用相应规范，但运行时的 GitHub Project 状态与自动化不作为已对齐范围。GitHub 仍只做粗粒度镜像，不需要 Projects 权限或新 label。
 - 本地转换与事件规范化不需要数据库 schema 迁移，现有交付物门禁与 outbox / sync-github 幂等模型继续复用。
 
@@ -299,6 +301,6 @@ T10 / Matter ISS-15 对 D8 未闭合冲突作出当前范围的产品裁决，�
 
 - 严格转换会拒绝过去可用的捷径（例如 `todo` 直接 `done`、`backlog` 直接 `in_progress`）；需要同步所有调用方与测试，并接受存量单保持原状态、只约束未来转换。
 - DSH 的检查、评审、审批与文档门禁不由 Matter 域强制，所以 Matter 不能宣称“关闭即代表所有 DSH 检查通过”，只能出示本地门禁结果与外部证据入口；若要硬拦截外部条件，必须另接权威适配器。
-- 动作目录只提示可用工作，不保证动作已做或材料齐全；UI 与 Agent 仍需按证据区分“尚未产出”与“暂不可读”，不能把空目录伪装成完成度。
-- DSH skill 并非每个动作都有，且按改动面触发；动作目录只提示工作与入口，不承诺所有动作有 skill 指引，也不能把邻接 skill 冒充专用 skill。缺口不影响 Matter 状态机实现，但影响后续 Agent 自动化的预期边界。
+- 动作目录与证据快照撤回后，产品不展示“尚未产出 / 暂不可读”等项目判断；是否具备材料由项目规范与 skill 自行核对，Matter 只出示真实来源事实。
+- DSH skill 并非每个动作都有，且按改动面触发；本项目的动作目录不代表通用标准，也不能把邻接 skill 冒充专用 skill。缺口不影响 Matter 状态机实现，只限制该项目后续承诺的边界。
 - 后续若接 PR 事件适配器，需要单独设计 idempotency、系统 actor 与外部快照过期处理；本期未实现前，相关自动化保持不可用而不是半真半假地运行。

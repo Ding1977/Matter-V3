@@ -2,7 +2,7 @@
 
 ## Summary
 
-Shared `matter_issue` tool contract, local-first work-item operations, and the DSH native host adapter. It is the single owner of actions, parameter schemas, permission mapping, model-facing summaries, and the Cordis `tools` registration used by in-session agents.
+Shared `matter_issue` tool contract, local-first work-item operations, and the DSH native host adapter. It owns tool operations, parameter schemas, permission mapping, model-facing summaries, and the Cordis `tools` registration used by in-session agents.
 
 ## Use this package
 
@@ -23,7 +23,7 @@ An in-session DSH host mounts the Cordis plugin entry:
         workspaceId: default
 ```
 
-`role` defaults to `owner` for local single-user hosts; every action must pass the shared permission map through `decide` before it reaches the work-item domain. Tool calls write local SQLite and outbox first; GitHub mirroring is asynchronous. `matter_issue/get` includes derived `allowedTransitions` and `actions` (action IDs and definitions only, no skill names). Illegal status skips surface `issue/transition-invalid` with details; the close gate still runs only after the review gate.
+`role` defaults to `owner` for local single-user hosts; every action must pass the shared permission map through `decide` before it reaches the work-item domain. Tool calls write local SQLite and outbox first; GitHub mirroring is asynchronous. `matter_issue/get` includes derived `allowedTransitions` only. Illegal status skips surface `issue/transition-invalid` with details; the close gate still runs only after the review gate.
 
 ## Understand the implementation
 

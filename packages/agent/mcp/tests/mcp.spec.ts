@@ -190,14 +190,15 @@ describe("mcp tools", () => {
 
     const got = payloadOf(callTool(host, "matter_issue", { action: "get", issueId: "ISS-1" }))
     expect(got.isError).toBe(false)
-    expect(JSON.parse(got.text)).toMatchObject({
+    const gotIssue = JSON.parse(got.text) as { issue: Record<string, unknown> }
+    expect(gotIssue).toMatchObject({
       issue: {
         id: "ISS-1",
         md: "## 背景\n\n真实需求正文",
         allowedTransitions: ["todo", "canceled", "duplicate"],
-        actions: ["proposal", "clarification", "design", "planning"],
       },
     })
+    expect(gotIssue.issue).not.toHaveProperty("actions")
 
     const updated = payloadOf(callTool(host, "matter_issue", {
       action: "update", issueId: "ISS-1", baseRev: 1, priority: "p1", projectId: "PRJ-1",

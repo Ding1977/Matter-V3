@@ -29,7 +29,7 @@
 
 **`matter_watch` 复用事件流游标。** `action: "poll"` 调 `createEventStream(db).poll({ since, limit })` 返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50；权限是 `resource.view`，viewer 可拉取。游标过期按 `reset: true` 返回，调用方全量刷新。
 
-**`matter_issue/get` 的摘要包含由当前状态派生的 `allowedTransitions` / `actions`（只含动作 ID 与定义）；`status` 非法跳转返回 `issue/transition-invalid` 并带 `{ issueId, from, to, allowed }`，同状态为 no-op。
+**`matter_issue/get` 的摘要只包含由当前状态派生的 `allowedTransitions`；项目 SOP 动作目录不进入产品 DTO 或工具返回。`status` 非法跳转返回 `issue/transition-invalid` 并带 `{ issueId, from, to, allowed }`，同状态为 no-op。
 
 **`matter_issue` 是本地优先工具面。** `@matter/tool-issue` 拥有参数/权限契约与 `runIssueAction`：统一处理参数校验、本地 `createIssue` / `updateIssue` / `updateIssueContent` / `setIssueStatus`、outbox 与模型摘要；MCP handler 只做 PAT 鉴权与权限判定，DSH native host 只做 `ToolRunContext` 身份、schema 与工具注册。两端不直写数据库、不等待 GitHub。
 

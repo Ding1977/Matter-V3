@@ -7,20 +7,17 @@
  */
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
-import { DOCUMENT_LINK_ROLES, ISSUE_STATUS_ACTIONS, ISSUE_STATUS_TRANSITIONS, issueStatusOf, type IssueAction, type IssueStatus } from "@matter/vocab"
+import { DOCUMENT_LINK_ROLES, ISSUE_STATUS_TRANSITIONS, issueStatusOf, type IssueStatus } from "@matter/vocab"
 import type { CreateDocumentRequest, CreateProjectRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, LinkDocumentRequest, MatterIssueSource, ProjectDto, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateProjectRequest } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
 const CREATED = 1_765_000_000_000
 
-/** Derive the read-side workflow hint carried by host DTOs. */
-function workflowFields(status: string): { readonly allowedTransitions: readonly IssueStatus[]; readonly actions: readonly IssueAction[] } {
+/** Derive the status transitions carried by host DTOs. */
+function workflowFields(status: string): { readonly allowedTransitions: readonly IssueStatus[] } {
   const canonical = issueStatusOf(status) ?? "backlog"
-  return {
-    allowedTransitions: [...ISSUE_STATUS_TRANSITIONS[canonical]],
-    actions: [...ISSUE_STATUS_ACTIONS[canonical]],
-  }
+  return { allowedTransitions: [...ISSUE_STATUS_TRANSITIONS[canonical]] }
 }
 
 /** Build one sample work item. */

@@ -37,7 +37,7 @@ describe("IssueService", () => {
 
     expect(created).toMatchObject({ id: "ISS-1", status: "backlog", issueType: "feature", priority: "p1" })
     expect(created.allowedTransitions).toEqual(["todo", "canceled", "duplicate"])
-    expect(created.actions).toEqual(["proposal", "clarification", "design", "planning"])
+    expect(created).not.toHaveProperty("actions")
     const detail = service.get(caller, created.id)
     expect(detail.assignees).toEqual(["owner"])
     expect(detail.links).toEqual([])

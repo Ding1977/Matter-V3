@@ -9,7 +9,7 @@
  */
 
 import type { ActivityRow, DocumentLinkRecord, IssueRecord } from "@matter/storage"
-import { ISSUE_STATUS_ACTIONS, ISSUE_STATUS_TRANSITIONS, issueStatusOf, type IssueAction, type IssueStatus } from "@matter/vocab"
+import { ISSUE_STATUS_TRANSITIONS, issueStatusOf, type IssueStatus } from "@matter/vocab"
 
 /** One work item as list and detail reads expose it. */
 export interface IssueDto {
@@ -59,8 +59,6 @@ export interface IssueDto {
   readonly updatedAt: number
   /** Derived statuses the current status may move to next; never stored. */
   readonly allowedTransitions?: readonly IssueStatus[]
-  /** Derived workflow actions available in the current status; never stored. */
-  readonly actions?: readonly IssueAction[]
   /** External system links (for example the mirrored GitHub issue); reads fill this. */
   readonly externalLinks?: readonly IssueExternalLinkDto[]
 }
@@ -279,7 +277,6 @@ export function toIssueDto(record: IssueRecord): IssueDto {
     title: record.title,
     status: record.status,
     allowedTransitions: [...ISSUE_STATUS_TRANSITIONS[status]],
-    actions: [...ISSUE_STATUS_ACTIONS[status]],
     issueType: record.issueType,
     areas: record.areas,
     labels: record.labels,

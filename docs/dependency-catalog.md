@@ -36,7 +36,7 @@
 | `@matter/presence` | - |
 | `@matter/project` | `@matter/blocks` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/project-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`zod` (`4.6.6`) |
-| `@matter/realtime-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/events` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/realtime-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/events` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`zod` (`4.6.6`) |
 | `@matter/references` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
 | `@matter/references-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`zod` (`4.6.6`) |
 | `@matter/repo-docs` | `@matter/document` (`workspace:*`)<br>`@matter/references` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |

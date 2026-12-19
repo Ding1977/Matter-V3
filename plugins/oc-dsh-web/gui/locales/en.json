@@ -1,0 +1,11 @@
+{
+  "plugin.title": "DSH Web",
+  "command.open": "Open DSH Web",
+  "command.description": "Start DSH Web if needed, capture its login token and open it in the built-in browser",
+  "command.group": "DSH Web",
+  "error.browserUnavailable": "The built-in browser is not available in this build",
+  "error.openFailed": "Could not open DSH Web in the built-in browser",
+  "error.startFailed": "DSH Web failed to start",
+  "error.startFailedDetail": "DSH Web failed to start: {{reason}}",
+  "error.syncFailed": "Syncing the DSH Web profile failed; starting with the existing profile"
+}

@@ -1,0 +1,8 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "dsh-web"
+name = "DSH Web"
+version = "0.1.0"
+contract = "1.22"
+description = "Launch DSH Web, capture its startup token and open it in OpenCode's built-in browser."
+entry = "init.js"
+capabilities = ["process", "embeds"]

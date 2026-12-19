@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Block } from '@matter/blocks'
 import { MailError } from '../domain/errors.ts'
-import { blocksToBody, resolveDraftBlocks, validateDraftBlocks } from '../domain/blocks.ts'
+import { blocksToBody, preserveQuotedBlocks, resolveDraftBlocks, validateDraftBlocks } from '../domain/blocks.ts'
 import { appendPlainTextBlocks } from '../domain/plain-blocks.ts'
 import {
   LIMITS, inferRole, invalid, isDraftKind, parseAddresses, parseAnchor, parseGrant, parseHost, parsePort, requireInteger as parseIntegerRule, requireBoolean, requireText as requireTextRule,
@@ -780,7 +780,7 @@ export class MailService {
       const quote = quoteOriginal(detail, original)
       const omitted = kind === 'forward' && detail.attachments.length ? `\n[Original attachments not included: ${detail.attachments.map(a => safeFilename(a.filename)).join(', ')}]` : ''
       if (composedBlocks !== undefined) {
-        composedBlocks = appendPlainTextBlocks(composedBlocks, quote + omitted, 'quote')
+        composedBlocks = validateDraftBlocks(appendPlainTextBlocks(composedBlocks, quote + omitted, 'quote'))
         bodyPrefix = blocksToBody(composedBlocks)
       } else {
         if (bodyPrefix.length + quote.length + omitted.length > LIMITS.draftBody) invalid('The quoted original is too long for a draft')
@@ -835,7 +835,10 @@ export class MailService {
     if (input.bcc !== undefined) patch.bcc_json = JSON.stringify(parseAddresses(input.bcc, 'bcc'))
     if (input.subject !== undefined) patch.subject = requireText(input.subject, 'subject', LIMITS.subject)
     if (input.blocks !== undefined) {
-      const blocks = validateDraftBlocks(input.blocks)
+      const incoming = validateDraftBlocks(input.blocks)
+      const blocks = currentRow.kind === 'new'
+        ? incoming
+        : validateDraftBlocks(preserveQuotedBlocks(resolveDraftBlocks(currentRow.blocks_json, currentRow.body), incoming))
       patch.blocks_json = JSON.stringify(blocks)
       patch.body = blocksToBody(blocks)
     } else if (input.body !== undefined) {

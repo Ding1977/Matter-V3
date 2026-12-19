@@ -12,6 +12,7 @@ import { LIMITS, invalid, requireText } from './validate.ts'
 import { plainTextToBlocks } from './plain-blocks.ts'
 
 export { appendPlainTextBlocks, plainTextToBlocks, type PlainTextBlocksOptions } from './plain-blocks.ts'
+export { isBlankBlocks, preserveQuotedBlocks, QUOTE_BLOCK_PREFIX } from './block-guards.ts'
 
 /** 单份草稿块树的硬限制。 */
 export const DRAFT_BLOCK_LIMITS = {

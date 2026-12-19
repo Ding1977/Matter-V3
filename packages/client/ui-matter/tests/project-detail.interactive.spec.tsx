@@ -61,6 +61,51 @@ function buttonWith(text: string, within: ParentNode | null = container): HTMLBu
     .find((button) => button.textContent?.includes(text) === true || button.getAttribute("aria-label") === text)
 }
 
+/** Find a button by exact accessible label. */
+function buttonByLabel(label: string, within: ParentNode | null = container): HTMLButtonElement | undefined {
+  return Array.from((within ?? container).querySelectorAll("button")).find(button => button.getAttribute("aria-label") === label)
+}
+
+/** Find one property row inside the project property fields block. */
+function propertyRow(detail: ParentNode, key: string): HTMLElement {
+  const row = detail.querySelector<HTMLElement>(`[data-ui-template="fields"] [data-prop="${key}"]`)
+  expect(row).toBeTruthy()
+  return row!
+}
+
+/** Find the input in the currently open property picker popover. */
+function menuInput(label: string): HTMLInputElement {
+  const input = Array.from(document.body.querySelectorAll<HTMLInputElement>("input")).find(entry => entry.getAttribute("aria-label") === label)
+  expect(input).toBeTruthy()
+  return input!
+}
+
+/** Submit the form that owns a value input. */
+async function submitForm(input: HTMLInputElement): Promise<void> {
+  await act(async () => {
+    input.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+  })
+}
+
+/** Pick one option from an open property choice menu. */
+async function chooseOption(option: string): Promise<void> {
+  const buttons = Array.from(document.body.querySelectorAll("button"))
+  const target = buttons.find(button => button.textContent?.trim() === option)
+    ?? buttons.find(button => button.getAttribute("aria-label") === option)
+  await click(target)
+  await flush()
+}
+
+/** Edit one text-typed property capsule through its picker input. */
+async function editTextProperty(detail: ParentNode, key: string, label: string, value: string): Promise<void> {
+  await click(propertyRow(detail, key).querySelector(`button[aria-label="${t("editField", { field: label })}"]`))
+  await flush()
+  const input = menuInput(label)
+  await setValue(input, value)
+  await submitForm(input)
+  await flush()
+}
+
 async function render(source: MatterIssueSource): Promise<void> {
   await act(async () => {
     root.render(<MatterCentralPage domain="projects" source={source} sourceKind="sample" t={t} />)
@@ -115,63 +160,116 @@ describe("project list and detail rail", () => {
     expect(after?.rev).toBe(1)
   })
 
-  it("saves metadata, roster and labels under baseRev and refreshes the list through onChanged", async () => {
+  it("edits the title inline and properties through shared capsule pickers under baseRev, refreshing the list", async () => {
     const source = createSampleIssueSource()
     await render(source)
     await click(buttonWith("Matter 客户端 v2"))
     await flush()
     const detail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
-    await setValue(detail.querySelector<HTMLInputElement>('input[name="project-detail-title"]'), "Matter 交付工作台")
-    await setValue(detail.querySelector<HTMLSelectElement>('select[name="project-detail-status"]'), "completed")
-    await setValue(detail.querySelector<HTMLSelectElement>('select[name="project-detail-priority"]'), "p0")
-    await setValue(detail.querySelector<HTMLInputElement>('input[name="project-detail-labels"]'), "平台, 增长, 平台")
-    await setValue(detail.querySelector<HTMLInputElement>('input[name="project-detail-members"]'), "我, 小帮手")
-    await setValue(detail.querySelector<HTMLInputElement>('input[name="project-detail-target"]'), "2027-06-30")
-    await setValue(detail.querySelector<HTMLSelectElement>('select[name="project-detail-target-resolution"]'), "quarter")
+    // Exactly one property surface, built from the same DetailFields + local Popover/native picker language as issues.
+    expect(detail.querySelectorAll('[data-ui-template="fields"]')).toHaveLength(1)
+    expect(detail.querySelector('[data-detail-block="properties"] [data-ui-template="fields"]')).toBeTruthy()
+    expect(detail.querySelector('[data-detail-block="attributes"]')).toBeNull()
+
+    // Inline title uses the shared IssueTitle control (native input) instead of a form field.
+    await click(buttonByLabel(t("editField", { field: t("field_title") }), detail))
     await flush()
-    await click(buttonWith("保存属性", detail))
+    const titleInput = menuInput(t("field_title"))
+    await setValue(titleInput, "Matter 交付工作台")
+    await submitForm(titleInput)
     await flush()
-    expect(detail.textContent).toContain("已保存项目属性")
+    expect(detail.textContent).toContain(t("projectUpdated"))
+    expect((await source.listProjects?.({ includeArchived: true }))?.find(entry => entry.id === "PRJ-1")?.title).toBe("Matter 交付工作台")
+    expect(container.querySelector('[data-matter-list="projects"] [data-project-id="PRJ-1"]')?.textContent).toContain("Matter 交付工作台")
+
+    // Status and priority use the shared choice-menu value pickers.
+    await click(propertyRow(detail, "status").querySelector("button"))
+    await flush()
+    await chooseOption(t("projectStatus_completed"))
+    expect(propertyRow(detail, "status").textContent).toContain(t("projectStatus_completed"))
+    await click(propertyRow(detail, "priority").querySelector("button"))
+    await flush()
+    await chooseOption(t("priority_p0"))
+    expect(propertyRow(detail, "priority").textContent).toContain(t("priority_p0"))
+
+    // Text/list capsules use the native input inside the shared local Popover.
+    await editTextProperty(detail, "labels", t("field_labels"), "平台, 增长, 平台")
+    await editTextProperty(detail, "members", t("projectMembers"), "小帮手")
+
+    // Date capsules use a native date input; changing granularity uses a choice-menu option.
+    await click(propertyRow(detail, "target").querySelector("button"))
+    await flush()
+    const targetInput = menuInput(t("projectEnd"))
+    expect(targetInput.type).toBe("date")
+    await setValue(targetInput, "2027-06-30")
+    await submitForm(targetInput)
+    await flush()
+    expect(propertyRow(detail, "targetResolution")).toBeTruthy()
+    await click(propertyRow(detail, "targetResolution").querySelector("button"))
+    await flush()
+    await chooseOption(t("projectResolution_quarter"))
+
+    // Changing the lead adds it to the roster through the roster port under the updated revision.
+    await editTextProperty(detail, "lead", t("projectLead"), "新负责人")
+
+    expect(detail.textContent).toContain(t("projectUpdated"))
     const saved = (await source.listProjects?.({ includeArchived: true }))?.find(entry => entry.id === "PRJ-1")
     expect(saved).toMatchObject({
       title: "Matter 交付工作台",
       status: "completed",
       priority: "p0",
       labels: ["平台", "增长"],
-      memberIds: ["我", "小帮手"],
+      leadId: "新负责人",
+      // Roster edits keep the old lead in the set; a new lead is added automatically.
+      memberIds: ["小帮手", "我", "新负责人"],
       targetDate: "2027-06-30",
       targetResolution: "quarter",
     })
-    expect(saved?.rev).toBe(3)
+    expect(saved?.rev).toBe(10)
     expect(saved?.completedAt).toBeTypeOf("number")
-    expect(container.querySelector('[data-matter-list="projects"] [data-project-id="PRJ-1"]')?.textContent).toContain("Matter 交付工作台")
     expect(container.querySelector('[data-matter-list="projects"] [data-project-id="PRJ-1"]')?.textContent).toContain("已完成")
+    expect(propertyRow(detail, "members").textContent).toContain("小帮手")
   })
 
-  it("archives without changing workflow status, makes fields read-only, and restores", async () => {
+  it("derives health and keeps read-only fields as capsules without edit triggers", async () => {
     const source = createSampleIssueSource()
     await render(source)
     await click(buttonWith("Matter 客户端 v2"))
     await flush()
     const detail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
-    await click(buttonWith("归档项目", detail))
+    expect(propertyRow(detail, "health").textContent).toContain(t("projectView_unreported"))
+    expect(propertyRow(detail, "health").querySelector("button")).toBeNull()
+  })
+
+  it("archives without changing workflow status, renders read-only properties, and restores", async () => {
+    const source = createSampleIssueSource()
+    await render(source)
+    await click(buttonWith("Matter 客户端 v2"))
+    await flush()
+    const detail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
+    expect(propertyRow(detail, "status").querySelector("button")).toBeTruthy()
+    await click(buttonWith(t("projectArchive"), detail))
     await flush()
     expect(detail.getAttribute("data-archived")).toBe("true")
-    expect(detail.textContent).toContain("项目已归档，属性与概览只读")
-    expect(detail.querySelector<HTMLInputElement>('input[name="project-detail-title"]')?.disabled).toBe(true)
+    expect(detail.textContent).toContain(t("projectArchivedNotice"))
+    const fields = detail.querySelector('[data-detail-block="properties"] [data-ui-template="fields"]')
+    expect(fields).toBeTruthy()
+    expect(fields?.querySelectorAll("button")).toHaveLength(0)
+    expect(buttonByLabel(t("editField", { field: t("field_title") }), detail)).toBeUndefined()
     expect(detail.querySelector<HTMLTextAreaElement>('textarea[name="project-overview"]')?.disabled).toBe(true)
     const archived = (await source.listProjects?.({ includeArchived: true }))?.find(entry => entry.id === "PRJ-1")
     expect(archived).toMatchObject({ status: "active" })
     expect(archived?.archivedAt).toBeTypeOf("number")
     expect(container.querySelector('[data-matter-list="projects"] [data-project-id="PRJ-1"]')).toBeNull()
 
-    await click(buttonWith("恢复项目", detail))
+    await click(buttonWith(t("projectUnarchive"), detail))
     await flush()
     expect(detail.getAttribute("data-archived")).toBe("false")
     const restored = (await source.listProjects?.({ includeArchived: true }))?.find(entry => entry.id === "PRJ-1")
     expect(restored?.archivedAt).toBeUndefined()
     expect(restored?.status).toBe("active")
-    expect(detail.querySelector<HTMLInputElement>('input[name="project-detail-title"]')?.disabled).toBe(false)
+    expect(buttonByLabel(t("editField", { field: t("field_status") }), detail)).toBeTruthy()
+    expect(buttonByLabel(t("editField", { field: t("field_title") }), detail)).toBeTruthy()
   })
 
   it("creates, edits, reorders and deletes milestones inside the project rail with derived progress", async () => {
@@ -355,8 +453,9 @@ describe("project list and detail rail", () => {
     expect(detail.querySelector('[data-detail-view="default"]')).toBeTruthy()
     expect(detail.querySelector('[role="tablist"][aria-label="详情视图"]')).toBeTruthy()
     expect(Array.from(detail.querySelectorAll("[data-detail-block]")).map(node => node.getAttribute("data-detail-block"))).toEqual([
-      "progress", "milestones", "overview", "updates", "attributes",
+      "properties", "progress", "milestones", "overview", "updates",
     ])
+    expect(detail.querySelectorAll('[data-ui-template="fields"]')).toHaveLength(1)
     expect(detail.querySelector('[data-ui-template="detail"]')).toBeTruthy()
 
     // Clone a named project detail view through the shared controller, like an issue detail view.

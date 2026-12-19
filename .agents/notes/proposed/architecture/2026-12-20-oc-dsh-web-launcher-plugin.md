@@ -1,4 +1,4 @@
-# Agent Note: OpenCode DSH Web 自动打开插件
+# Agent Note: OpenCode Matter v3 自动打开插件
 
 Status: proposed
 
@@ -10,16 +10,17 @@ DSH 的架构边界来自 `apps/desktop/README.md`：Desktop 独占 `$DSH_HOME/p
 
 ## Decision
 
-新增独立插件包 [`plugins/oc-dsh-web`](../../../../plugins/oc-dsh-web/README.md)，只实现 OpenCode GUI 窗口半（`entry = "init.js"`），不并入 `plugins/oc-matter`，也不引入服务端部分或 Matter 依赖。
+新增独立插件包 [`plugins/oc-dsh-web`](../../../../plugins/oc-dsh-web/README.md)（包名 `@matter/matter-v3`，显示名 `Matter v3`，清单 id 仍为 `dsh-web` 以保持信任与插件数据目录），只实现 OpenCode GUI 窗口半（`entry = "init.js"`），不并入 `plugins/oc-matter`，也不引入服务端部分或 Matter 依赖。
 
 ### 进程与令牌
 
 - `plugin.toml` 声明 `id = "dsh-web"`、`contract = "1.22"`、`capabilities = ["process", "embeds"]`：`Process` 启动 / 监督子进程，`Browser` 打开会话侧栏内置浏览器；首次加载需要用户批准能力。
 - 窗口加载时默认 `autoStart`：用宿主 `Process.Spawn` 执行 `dshApp dshBin web --no-open --port 0 ...extraArgs`，环境加 `ELECTRON_RUN_AS_NODE=1` 和可选 `DSH_HOME`。子进程运行的是应用的 Electron Node 模式，不依赖系统 Node。
 - 监听 `ProcessHandle.Output` 的 stdout，清除 ANSI 后匹配 `https?://...?token=...`；令牌 URL 只保存在插件闭包内存里，不写配置、Store、日志或 Toast。`baseUrlOf` 用纯字符串解析去掉 `token` 参数（不使用窗口环境不一定提供的 `URL` 全局）。
-- 拿到令牌后，仅当窗口处于会话路由（`App.Route().kind === "session"`）时调用 `Browser.OpenAsync({ url })`；宿主对第三方插件的 `Browser.OpenAsync` 只接受当前会话页面，首页 / 新建草稿 / 设置页及其他会话会返回 `null`。没有会话路由时用 120 秒内的按秒轮询等待，同时监听 `Sessions.RoutedChanged` 与 `App.RouteChanged`；`OpenAsync` 返回 `null` 也在该窗口内重试。同一窗口用 `preparing` 标志和 `opened` 标志避免并发同步 / 重复启动 / 重复打开标签页。进程退出后清空令牌，下次菜单或 `/dsh-web` 重新启动。
-- 插件在会话侧栏的 `AddMenuItem("session.panel")` 中注册「打开 DSH Web」（图标 `globe`），显式把点击所在的 `sessionId` 传给 `Browser.OpenAsync`；同时注册 `/dsh-web` 命令复用已有进程或重新启动。`ctx.Disposing` 时取消等待任务并 `Kill()` 子进程，宿主也会在插件卸载 / 退出时回收。
-- 插件只影响当前路由会话的内置浏览器，不调用系统浏览器；`autoOpen: false` 时只启动并等待 `/dsh-web`。
+- 拿到令牌后，仅当窗口处于会话路由（`App.Route().kind === "session"`）时调用 `Browser.OpenAsync({ url })`；宿主对第三方插件的 `Browser.OpenAsync` 只接受当前会话页面，首页 / 新建草稿 / 设置页及其他会话会返回 `null`。没有会话路由时用 120 秒内的按秒轮询等待，同时监听 `Sessions.RoutedChanged` 与 `App.RouteChanged`；`OpenAsync` 返回 `null` 也在该窗口内重试。同一窗口用 `preparing` 标志和 `opened` 标志避免并发同步 / 重复启动 / 重复打开标签页。进程退出后清空令牌，下次菜单或 `/matter-v3` 重新启动。
+- 插件在会话侧栏的 `AddMenuItem("session.panel")` 中注册「打开 Matter v3」（图标 `globe`），显式把点击所在的 `sessionId` 传给 `Browser.OpenAsync`；同时注册 `/matter-v3` 命令复用已有进程或重新启动。`ctx.Disposing` 时取消等待任务并 `Kill()` 子进程，宿主也会在插件卸载 / 退出时回收。
+- 插件只影响当前路由会话的内置浏览器，不调用系统浏览器；`autoOpen: false` 时只启动并等待 `/matter-v3`。
+- DSH Web / Desktop 挂载的 `@matter/ui-appearance` Host 入口经 `webserver/index-inject` 注入脚本，把浏览器标签标题固定为 `Matter v3`（覆盖客户端 `DocumentTitle` 写入的产品标题）；不改变 DSH 的内容或路由。
 
 ### 桌面配置白名单同步
 

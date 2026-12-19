@@ -163,6 +163,10 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
       return false;
     }
     const spec = explicitSessionId === void 0 ? { url: target } : { url: target, sessionId: explicitSessionId };
+    try {
+      Browser.Prepare(60);
+    } catch {
+    }
     opening = true;
     task.spawn(async () => {
       try {
@@ -336,7 +340,7 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     keywords: "dsh deepseek harness web browser \u6D4F\u89C8\u5668",
     section: "navigation",
     requiresSession: true,
-    slash: { name: "dsh-web" },
+    slash: { name: "matter-v3" },
     run() {
       openManually();
     }

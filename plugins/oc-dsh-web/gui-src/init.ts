@@ -1,10 +1,10 @@
 /**
- * Window-half entry for the DSH Web launcher.
+ * Window-half entry for Matter v3 (DSH Web launcher).
  *
  * On window load it runs the profile sync script, starts the bundled DSH Web
  * process via the host process service, watches stdout for the tokenized entry
  * URL and opens that URL once in the session's built-in browser tab. The token
- * stays in memory only. The session's side-panel menu and the `/dsh-web`
+ * stays in memory only. The session's side-panel menu and the `/matter-v3`
  * command open or reuse the running server manually.
  *
  * @module @matter/oc-dsh-web/init
@@ -69,6 +69,11 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     const spec: BrowserOpenSpec =
       explicitSessionId === undefined ? { url: target } : { url: target, sessionId: explicitSessionId }
+    try {
+      Browser.Prepare(60)
+    } catch {
+      // Preparing the engine is advisory; OpenAsync still reports availability.
+    }
     opening = true
     task.spawn(async () => {
       try {
@@ -254,7 +259,7 @@ module.exports = plugin.defineWindow((ctx) => {
     keywords: "dsh deepseek harness web browser 浏览器",
     section: "navigation",
     requiresSession: true,
-    slash: { name: "dsh-web" },
+    slash: { name: "matter-v3" },
     run() {
       openManually()
     },

@@ -1,11 +1,11 @@
 {
-  "plugin.title": "DSH Web",
-  "command.open": "打开 DSH Web",
-  "command.description": "按需启动 DSH Web，自动获取登录令牌并在内置浏览器打开",
-  "command.group": "DSH Web",
+  "plugin.title": "Matter v3",
+  "command.open": "打开 Matter v3",
+  "command.description": "按需启动 DSH Web，自动获取登录令牌并在内置浏览器打开 Matter v3",
+  "command.group": "Matter v3",
   "error.browserUnavailable": "当前构建没有可用的内置浏览器",
-  "error.openFailed": "无法在内置浏览器打开 DSH Web",
-  "error.startFailed": "DSH Web 启动失败",
-  "error.startFailedDetail": "DSH Web 启动失败：{{reason}}",
-  "error.syncFailed": "同步 DSH Web 配置失败，将沿用现有配置启动"
+  "error.openFailed": "无法在内置浏览器打开 Matter v3",
+  "error.startFailed": "Matter v3 启动失败",
+  "error.startFailedDetail": "Matter v3 启动失败：{{reason}}",
+  "error.syncFailed": "同步 Matter v3 配置失败，将沿用现有配置启动"
 }

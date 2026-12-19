@@ -35,6 +35,9 @@ function declarations(tokens: ThemeTokenOverrides, scheme: "light" | "dark"): st
 /** Marker that lets the Client remove the pre-application style after it applies the live layer. */
 export const BOOT_STYLE_MARKER = "/*ui-appearance:boot*/"
 
+/** Product title pinned into the browser tab for Matter V3. */
+export const PRODUCT_TITLE = "Matter v3"
+
 const cache = new Map<string, readonly AppearanceIndexInjection[]>()
 
 /**
@@ -65,7 +68,22 @@ export function bootAppearanceInjections(themeId: string): readonly AppearanceIn
   const style = Object.keys(tokens).length === 0
     ? ""
     : `${BOOT_STYLE_MARKER}html body{${declarations(tokens, "light")}}html body[data-ds-dark-theme]{${declarations(tokens, "dark")}}`
-  const script = `(() => { document.documentElement.dataset.uiAppearanceTheme = ${JSON.stringify(resolved)} })()`
+  const script = `(() => {
+  const title = ${JSON.stringify(PRODUCT_TITLE)};
+  document.documentElement.dataset.uiAppearanceTheme = ${JSON.stringify(resolved)};
+  const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, "title");
+  if (descriptor !== undefined && typeof descriptor.get === "function" && typeof descriptor.set === "function") {
+    try {
+      Object.defineProperty(Document.prototype, "title", {
+        configurable: true,
+        enumerable: descriptor.enumerable,
+        get() { return title; },
+        set() { descriptor.set.call(this, title); },
+      });
+    } catch {}
+  }
+  document.title = title;
+})()`
   const rows: AppearanceIndexInjection[] = [
     ...(style.length === 0 ? [] : [{ kind: "style" as const, text: style }]),
     { kind: "script" as const, placement: "body" as const, text: script },

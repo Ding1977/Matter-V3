@@ -1,12 +1,12 @@
-# @matter/oc-dsh-web
+# Matter v3
 
-OpenCode Desktop 的轻量 GUI 插件：启动 DeepSeek Harness（DSH）Web，读取它打印的一次性登录令牌 URL，并自动在会话侧栏的内置浏览器打开。它也可以把 DSH 桌面端的 profile 配置按白名单同步到 DSH Web 使用的 `profiles/web`。
+OpenCode Desktop 的轻量 GUI 插件（包名 `@matter/matter-v3`，目录 `plugins/oc-dsh-web/`，清单 id 沿用 `dsh-web`）：启动 DeepSeek Harness（DSH）Web 并在会话侧栏的内置浏览器打开 Matter v3，同时把桌面端的 profile 配置按白名单同步到 DSH Web 使用的 `profiles/web`。浏览器标签标题由同步 profile 里的 `@matter/ui-appearance` 固定为 `Matter v3`。
 
 ## 它能做什么
 
 - **自动启动 DSH Web**：插件在窗口加载时默认启动 DSH，使用应用自带的 Electron 以 Node 模式运行内置 `bin.js web --no-open --port 0`，端口由系统分配，避免和已有的 Web 进程冲突。
 - **自动打开内置浏览器**：只从子进程 stdout 中读取 `dsh web: http://…/?token=…` 这一行；令牌只留在插件内存中，拿到带令牌的 URL 后在会话侧栏的内置浏览器里打开一次，不写入配置、Store、日志或 Toast。启动早期或窗口停在首页 / 新建草稿时，会等 `App.Route()` 切到会话路由；`Browser.OpenAsync` 对第三方插件偶尔返回 `null` 时按秒重试，最多 120 秒。首次打开后 DSH Web 用该令牌换取会话 Cookie。
-- **侧栏菜单与命令入口**：会话侧栏「＋ / 新标签」菜单里有一项「打开 DSH Web」，命令面板与斜杠命令 `/dsh-web` 也可触发；首次自动打开失败时手动补开带令牌地址，之后打开不带令牌的根地址。进程随插件卸载或热重载被宿主回收；进程退出后再次触发入口会重新启动并获取新令牌。
+- **侧栏菜单与命令入口**：会话侧栏「＋ / 新标签」菜单里有一项「打开 Matter v3」，命令面板与斜杠命令 `/matter-v3` 也可触发；首次自动打开失败时手动补开带令牌地址，之后打开不带令牌的根地址。进程随插件卸载或热重载被宿主回收；进程退出后再次触发入口会重新启动并获取新令牌。
 - **桌面配置白名单同步**：默认在启动 DSH Web 前，把桌面端 `profiles/desktop` 中适用于 Web 的 bundle 与配置同步到 `profiles/web`，保留 Web 自己的基础层，排除 `@deepseek-ai/dsh-desktop-host` 等桌面壳专用项；详见下文。
 - **固有共享**：DSH Desktop 与 DSH Web 使用同一个 `DSH_HOME`（默认 `~/.dsh`），所以会话、工作区、账号、附件等产品数据自然共享，不需要同步。
 
@@ -70,7 +70,7 @@ plugins/oc-dsh-web/
 │   └── locales/             中英文词典
 ├── gui-src/
 │   ├── core.ts              options 解析、进程参数、令牌 URL 提取、根 URL 去除令牌
-│   ├── init.ts              defineWindow：同步、启动、监听 stdout、打开内置浏览器、/dsh-web 命令
+│   ├── init.ts              defineWindow：同步、启动、监听 stdout、打开内置浏览器、/matter-v3 命令
 │   └── env.d.ts             构建时内嵌脚本的类型声明
 ├── scripts/
 │   ├── build-gui.mjs        esbuild 打包 gui/init.js
@@ -97,9 +97,9 @@ npm run sync       # 手动执行一次桌面 → Web 配置同步
 
 ## 已知限制
 
-- 窗口不在会话页面（首页 / 新建草稿 / 设置页）时，第三方插件调用 `Browser.OpenAsync` 会被宿主拒绝并返回 `null`；自动打开会等待切到会话后再开，超过 120 秒则需用侧栏菜单或 `/dsh-web` 手动打开。
+- 窗口不在会话页面（首页 / 新建草稿 / 设置页）时，第三方插件调用 `Browser.OpenAsync` 会被宿主拒绝并返回 `null`；自动打开会等待切到会话后再开，超过 120 秒则需用侧栏菜单或 `/matter-v3` 手动打开。
 - 只针对 macOS 与本机 DSH 应用路径验证；其他平台需要配置 `dshApp` / `dshBin` 并重新验证。
 - 窗口半按窗口执行：打开多个 OpenCode 窗口会各自启动一个 DSH Web 进程（端口互不冲突）。单窗口使用不受影响。
-- `dsh web` 的登录令牌只在启动行打印一次；如果 `Browser.OpenAsync` 持续失败或进程退出，需要 `/dsh-web`（或侧栏菜单）重启 DSH Web 进程获取新令牌（当前实现会等待并发，避免同一窗口重复启动）。
+- `dsh web` 的登录令牌只在启动行打印一次；如果 `Browser.OpenAsync` 持续失败或进程退出，需要 `/matter-v3`（或侧栏菜单）重启 DSH Web 进程获取新令牌（当前实现会等待并发，避免同一窗口重复启动）。
 - 同步是“桌面配置快照到 Web”的单向覆盖；Web 侧对 bundle 或 `cordis.patch.yml` 的手工修改会在下次同步时被覆盖（会保留 `.bak-oc-dsh-web` 备份）。
 - 同步后 DSH Web 中的桌面专用配置段是否生效取决于 DSH 自身；本插件只负责 bundle 白名单、依赖和配置文件的搬运。

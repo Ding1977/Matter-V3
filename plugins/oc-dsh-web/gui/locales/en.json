@@ -1,11 +1,11 @@
 {
-  "plugin.title": "DSH Web",
-  "command.open": "Open DSH Web",
-  "command.description": "Start DSH Web if needed, capture its login token and open it in the built-in browser",
-  "command.group": "DSH Web",
+  "plugin.title": "Matter v3",
+  "command.open": "Open Matter v3",
+  "command.description": "Start DSH Web if needed, capture its login token and open Matter v3 in the built-in browser",
+  "command.group": "Matter v3",
   "error.browserUnavailable": "The built-in browser is not available in this build",
-  "error.openFailed": "Could not open DSH Web in the built-in browser",
-  "error.startFailed": "DSH Web failed to start",
-  "error.startFailedDetail": "DSH Web failed to start: {{reason}}",
-  "error.syncFailed": "Syncing the DSH Web profile failed; starting with the existing profile"
+  "error.openFailed": "Could not open Matter v3 in the built-in browser",
+  "error.startFailed": "Matter v3 failed to start",
+  "error.startFailedDetail": "Matter v3 failed to start: {{reason}}",
+  "error.syncFailed": "Syncing the Matter v3 profile failed; starting with the existing profile"
 }

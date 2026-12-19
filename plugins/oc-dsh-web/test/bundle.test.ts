@@ -122,6 +122,7 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
     },
     Browser: {
       Available: () => true,
+      Prepare: () => undefined,
       OpenAsync: async (spec: AnyRecord) => {
         browserCalls.push(spec)
         return { id: "tab-1" }

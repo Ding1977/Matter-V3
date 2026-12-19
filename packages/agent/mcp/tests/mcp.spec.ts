@@ -190,7 +190,14 @@ describe("mcp tools", () => {
 
     const got = payloadOf(callTool(host, "matter_issue", { action: "get", issueId: "ISS-1" }))
     expect(got.isError).toBe(false)
-    expect(JSON.parse(got.text)).toMatchObject({ issue: { id: "ISS-1", md: "## 背景\n\n真实需求正文" } })
+    expect(JSON.parse(got.text)).toMatchObject({
+      issue: {
+        id: "ISS-1",
+        md: "## 背景\n\n真实需求正文",
+        allowedTransitions: ["todo", "canceled", "duplicate"],
+        actions: ["proposal", "clarification", "design", "planning"],
+      },
+    })
 
     const updated = payloadOf(callTool(host, "matter_issue", {
       action: "update", issueId: "ISS-1", baseRev: 1, priority: "p1", projectId: "PRJ-1",
@@ -214,11 +221,24 @@ describe("mcp tools", () => {
     host.db.close()
   })
 
-  it("creates a close-gate refusal as a routed tool error", () => {
+  it("routes illegal skips and close-gate refusal as tool errors", () => {
     const host = createHost()
     callTool(host, "matter_issue", { action: "create", requestId: "r1", title: "关门禁", issueType: "task" })
-    const refused = payloadOf(callTool(host, "matter_issue", {
+    const skipped = payloadOf(callTool(host, "matter_issue", {
       action: "status", issueId: "ISS-1", baseRev: 1, status: "done",
+    }))
+    expect(skipped.isError).toBe(true)
+    expect(skipped.text).toMatch(/cannot transition from backlog to done/)
+    let rev = 1
+    for (const status of ["todo", "in_progress", "in_review"]) {
+      const moved = payloadOf(callTool(host, "matter_issue", {
+        action: "status", issueId: "ISS-1", baseRev: rev, status,
+      }))
+      expect(moved.isError).toBe(false)
+      rev = (JSON.parse(moved.text) as { rev: number }).rev
+    }
+    const refused = payloadOf(callTool(host, "matter_issue", {
+      action: "status", issueId: "ISS-1", baseRev: rev, status: "done",
     }))
     expect(refused.isError).toBe(true)
     expect(refused.text).toMatch(/deliverable/)

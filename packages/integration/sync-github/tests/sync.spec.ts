@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { createIssue, setAssignees, updateIssue } from "@matter/issue"
+import { createIssue, setAssignees, setIssueStatus, updateIssue } from "@matter/issue"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { ActorContext, MatterDb } from "@matter/storage"
 import {
@@ -213,6 +213,42 @@ describe("outbound sync", () => {
     expect(second.created).toBe(0)
     expect(second.updated).toBe(0)
     expect(second.skipped).toBe(1)
+    db.close()
+  })
+
+  it("skips fine-grained open statuses and syncs terminal close and reopen by projection hash", async () => {
+    const { db, seed } = host()
+    const fake = createFakeGitHub()
+    const options = { db, workspaceId: actor.workspaceId, repo: REPO, client: fake.client }
+    const { issueId } = seed()
+    const created = await syncOutbound(options)
+    expect(created.created).toBe(2)
+    expect(fake.calls.filter(call => call.method === "update")).toHaveLength(0)
+    let cursor = created.next
+    let rev = 1
+    for (const status of ["todo", "in_progress", "in_review"] as const) {
+      const moved = setIssueStatus(db, actor, { issueId, baseRev: rev, status }, { now: () => Date.UTC(2026, 11, 19) })
+      rev = moved.rev
+      const report = await syncOutbound(options, { since: cursor })
+      expect(report.updated).toBe(0)
+      expect(report.skipped).toBe(1)
+      cursor = report.next
+    }
+    expect(fake.calls.filter(call => call.method === "update")).toHaveLength(0)
+    expect(fake.store.get(repoKey(REPO))?.get(1)?.state).toBe("open")
+
+    const done = setIssueStatus(db, actor, { issueId, baseRev: rev, status: "done", noDeliverableReason: "关闭回归" })
+    const closed = await syncOutbound(options, { since: cursor })
+    expect(closed.updated).toBe(1)
+    cursor = closed.next
+    expect(fake.store.get(repoKey(REPO))?.get(1)).toMatchObject({ state: "closed", stateReason: "completed" })
+
+    const reopened = setIssueStatus(db, actor, { issueId, baseRev: done.rev, status: "backlog" })
+    expect(reopened.status).toBe("backlog")
+    const openAgain = await syncOutbound(options, { since: cursor })
+    expect(openAgain.updated).toBe(1)
+    expect(fake.store.get(repoKey(REPO))?.get(1)?.state).toBe("open")
+    expect(fake.calls.filter(call => call.method === "update")).toHaveLength(2)
     db.close()
   })
 

@@ -2,11 +2,11 @@
 
 ## Summary
 
-Owns the work-item domain: readable `ISS-<n>` ids, the fields the GitHub mirror needs (type, priority, `kind` and `area` labels, milestone, dates), a block-tree body with a Markdown projection, any number of assignees, document links with a role, trash and restore, and the close gate that refuses `done` until a `deliverable` link or a recorded no-deliverable reason exists. Every write runs in one transaction that also appends the audit row and the outbox row.
+Owns work items: readable `ISS-<n>` ids, GitHub-aligned fields, a block-tree body with Markdown projection, assignees, document links, strict seven-status transitions, trash and restore, and the `done` gate requiring a `deliverable` link or recorded no-deliverable reason. Every write runs in one transaction with audit and outbox rows.
 
 ## Configuration
 
-None. `createIssue` takes a `requestId` and writes fields plus body in one call; `updateIssue` / `setIssueStatus` take `baseRev`; `updateIssueContent` takes `baseContentRev` and exactly one channel; `setAssignees` replaces the set; `linkDocument` / `unlinkDocument` take a role from the shared vocabulary.
+None. `createIssue` takes a `requestId` and defaults to `backlog` (normal creates accept only initial `backlog` or `todo`; historical imports may seed terminal states); `updateIssue` / `setIssueStatus` take `baseRev`; `setIssueStatus` permits only `ISSUE_STATUS_TRANSITIONS`, treats same-status writes as no-ops, fills empty `startDate` on first `in_progress`, and lets terminal states reopen only to `backlog`; `updateIssueContent` takes `baseContentRev` and exactly one channel; `setAssignees` replaces the set; `linkDocument` / `unlinkDocument` take a role from the shared vocabulary.
 
 ## Model Experience
 
@@ -24,7 +24,8 @@ None. It emits no request content and does not affect message ordering or cache 
 
 ## Known Limitations and Deferred Work
 
-- The close gate accepts any single `deliverable` link; review rounds and multi-document acceptance criteria are not modelled.
+- The close gate accepts any single `deliverable` link; review rounds and multi-document acceptance criteria are not modelled. The domain enforces local transitions and the close gate only; DSH reviews, CI, and weighted approval stay external evidence.
+- Imported historical GitHub issues may materialize a terminal state directly; ordinary creates accept only `backlog` or `todo`.
 - Assignees are stored as member ids with no role distinction; "lead" versus "participant" belongs to the identity stage.
 - Block-level operations (`applyBlockOps`, `splitBlock`, `mergeBlocks`) are not wired into the domain yet; the body is written through `updateIssueContent`.
 - Cycle and module membership, saved views, and intake are out of this stage.

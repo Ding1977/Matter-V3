@@ -30,7 +30,9 @@ describe("IssueRemoteService error mapping", () => {
     expect(ctx.reflect.get("matterIssues")).toBeInstanceOf(IssueRemoteService)
 
     const created = await remote.create({ requestId: "r1", title: "线上", issueType: "task", md: "正文" })
-    expect(created).toMatchObject({ id: "ISS-1", status: "todo" })
+    expect(created).toMatchObject({ id: "ISS-1", status: "backlog" })
+    expect(created.allowedTransitions).toEqual(["todo", "canceled", "duplicate"])
+    expect(created.actions).toEqual(["proposal", "clarification", "design", "planning"])
     expect(created).not.toHaveProperty("blocks")
     expect((await remote.list())).toHaveLength(1)
     db.close()
@@ -55,10 +57,24 @@ describe("IssueRemoteService error mapping", () => {
     db.close()
   })
 
-  it("maps the close-gate refusal to issue/deliverable-required", async () => {
+  it("maps an illegal skip to issue/transition-invalid with allowed targets", async () => {
+    const { db, remote } = host()
+    const created = await remote.create({ requestId: "r1", title: "跳关", issueType: "task" })
+    const error = await remote.setStatus({ issueId: created.id, baseRev: created.rev, status: "in_progress" })
+      .then(() => undefined, (thrown: RemoteError<"issue/transition-invalid">) => thrown)
+    expect(error?.code).toBe("issue/transition-invalid")
+    expect(error?.details).toEqual({ issueId: created.id, from: "backlog", to: "in_progress", allowed: ["todo", "canceled", "duplicate"] })
+    db.close()
+  })
+
+  it("maps the close-gate refusal to issue/deliverable-required after the review gate", async () => {
     const { db, remote } = host()
     const created = await remote.create({ requestId: "r1", title: "关门禁", issueType: "task" })
-    const error = await remote.setStatus({ issueId: created.id, baseRev: 1, status: "done" })
+    let rev = created.rev
+    for (const status of ["todo", "in_progress", "in_review"] as const) {
+      rev = (await remote.setStatus({ issueId: created.id, baseRev: rev, status })).rev
+    }
+    const error = await remote.setStatus({ issueId: created.id, baseRev: rev, status: "done" })
       .then(() => undefined, (thrown: RemoteError<"issue/deliverable-required">) => thrown)
 
     expect(error?.code).toBe("issue/deliverable-required")
@@ -68,6 +84,7 @@ describe("IssueRemoteService error mapping", () => {
     const doc = createDocument(db, actor, { requestId: "d1", kind: "doc", source: "matter", title: "交付" })
     await remote.linkDocument({ issueId: created.id, documentId: doc.id, role: "deliverable" })
     const detail = await remote.get(created.id)
+    expect(detail.issue.actions).toEqual(["clarification", "design", "planning", "review", "delivery"])
     const closed = await remote.setStatus({ issueId: created.id, baseRev: detail.issue.rev, status: "done" })
     expect(closed.status).toBe("done")
     db.close()

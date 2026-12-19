@@ -2,7 +2,7 @@
 
 ## Summary
 
-Holds the state vocabularies Matter's host domains and browser client must agree on: work-item status, type, and priority; project status and health; document source, node kind, visibility, and repository Note lifecycle; the document link roles; and the maximum document depth. The module has no imports, so a client bundle can read these values without pulling a domain package and its `node:sqlite` dependency into the browser.
+Holds the state vocabularies Matter's host domains and browser client must agree on: work-item status, the strict transition table, canonical workflow action identifiers and status availability, type, and priority; project status and health; document source, node kind, visibility, and repository Note lifecycle; the document link roles; and the maximum document depth. `ISSUE_STATUS_TRANSITIONS`, `ISSUE_ACTIONS`, `ISSUE_STATUS_ACTIONS`, and `issueStatusOf` are the shared read-side action and transition vocabulary: actions are guidance only, never stored progress. The module has no imports, so a client bundle can read these values without pulling a domain package and its `node:sqlite` dependency into the browser.
 
 ## Configuration
 

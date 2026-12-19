@@ -28,6 +28,13 @@ declare module "@deepseek-ai/dsh-typert-protocol" {
     "issue/not-found": { readonly issueId: string }
     /** Closing a work item needs a deliverable link or a no-deliverable reason. */
     "issue/deliverable-required": { readonly issueId: string }
+    /** The current status cannot move directly to the requested status. */
+    "issue/transition-invalid": {
+      readonly issueId: string
+      readonly from: string
+      readonly to: string
+      readonly allowed: readonly string[]
+    }
   }
 }
 
@@ -201,6 +208,17 @@ function remoteErrorOf(error: unknown): unknown {
     if (error.code === "storage/invalid-request") {
       const detail = error.cause !== null && typeof error.cause === "object" ? error.cause : {}
       const issueId = Reflect.get(detail, "issueId")
+      const from = Reflect.get(detail, "from")
+      const to = Reflect.get(detail, "to")
+      const allowed = Reflect.get(detail, "allowed")
+      if (typeof issueId === "string" && typeof from === "string" && typeof to === "string" && Array.isArray(allowed)) {
+        return new RemoteError("issue/transition-invalid", error.message, {
+          issueId,
+          from,
+          to,
+          allowed: allowed.filter((entry): entry is string => typeof entry === "string"),
+        })
+      }
       if (Reflect.get(detail, "role") === "deliverable" && typeof issueId === "string") {
         return new RemoteError("issue/deliverable-required", error.message, { issueId })
       }

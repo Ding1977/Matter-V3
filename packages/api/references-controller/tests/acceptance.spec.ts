@@ -578,7 +578,7 @@ describe("R1.8 引用验收：工单、关联提案与仓库规范连成一条�
     const { gate, tier, plan, target, proposal, item } = seed(w)
 
     const issueView = okIssue(w.service.issueReferences(OWNER_CALLER, item.id))
-    expect(issueView).toMatchObject({ status: "ok", id: ISS_ITEM, title: ISSUE_TITLE, issueType: "task", issueStatus: "todo", contentStatus: "ok" })
+    expect(issueView).toMatchObject({ status: "ok", id: ISS_ITEM, title: ISSUE_TITLE, issueType: "task", issueStatus: "backlog", contentStatus: "ok" })
     expect(issueView.nodeLocators).toEqual([
       { locator: "blk-issue-heading", line: 0 },
       { locator: "blk-issue-intro", line: 0 },
@@ -651,7 +651,7 @@ describe("R1.8 引用验收：工单、关联提案与仓库规范连成一条�
     expect(proposalView.incoming).toEqual([
       { sourceKind: "issue", sourceId: ISS_ITEM, sourceTitle: ISSUE_TITLE, origin: "link", anchor: "blk-proposal-links", locator: "blk-issue-targets", line: 0, ordinal: 1, authorText: "提案的引用段落", snippet: ISSUE_TARGETS_SNIPPET },
     ])
-    const deliverable = { issueId: ISS_ITEM, role: "proposal", title: ISSUE_TITLE, issueType: "task", issueStatus: "todo" }
+    const deliverable = { issueId: ISS_ITEM, role: "proposal", title: ISSUE_TITLE, issueType: "task", issueStatus: "backlog" }
     expect(proposalView.deliverables).toEqual([deliverable])
 
     const gateView = okDoc(w.service.documentReferences(OWNER_CALLER, gate.id))
@@ -918,9 +918,10 @@ describe("R1.8 引用验收：改源跟随", () => {
     const renamedIssue = updateIssue(w.db, OWNER, { issueId: item.id, baseRev: beforeMetaIssue.rev, patch: { title: "新工单标题（实时）" } })
     expect(renamedIssue.title).toBe("新工单标题（实时）")
     expect(renamedIssue.contentRev).toBe(beforeMetaIssue.contentRev)
-    const openedAfterIssueRename = setIssueStatus(w.db, OWNER, { issueId: item.id, baseRev: renamedIssue.rev, status: "in_progress" })
+    const readyAfterIssueRename = setIssueStatus(w.db, OWNER, { issueId: item.id, baseRev: renamedIssue.rev, status: "todo" })
+    const openedAfterIssueRename = setIssueStatus(w.db, OWNER, { issueId: item.id, baseRev: readyAfterIssueRename.rev, status: "in_progress" })
     expect(openedAfterIssueRename.status).toBe("in_progress")
-    expect(openedAfterIssueRename.rev).toBe(renamedIssue.rev + 1)
+    expect(openedAfterIssueRename.rev).toBe(renamedIssue.rev + 2)
     const deliverablesAfterRename = okDoc(w.service.documentReferences(OWNER_CALLER, proposal.id)).deliverables
     expect(deliverablesAfterRename).toEqual([{ issueId: ISS_ITEM, role: "proposal", title: "新工单标题（实时）", issueType: "task", issueStatus: "in_progress" }])
     const gateAfterRename = okDoc(w.service.documentReferences(OWNER_CALLER, gate.id))
@@ -1025,14 +1026,14 @@ describe("R1.8 引用验收：目标删除、恢复与失锚", () => {
     ])
     const targetAfterRestore = okDoc(w.service.documentReferences(OWNER_CALLER, target.id))
     expect(edgeAt(targetAfterRestore, "blk-target-issueref", 0)).toEqual(originalIssueRef)
-    expect(targetAfterRestore.deliverables).toEqual([{ issueId: ISS_ITEM, role: "spec", title: ISSUE_TITLE, issueType: "task", issueStatus: "todo" }])
+    expect(targetAfterRestore.deliverables).toEqual([{ issueId: ISS_ITEM, role: "spec", title: ISSUE_TITLE, issueType: "task", issueStatus: "backlog" }])
     // Incoming citations to the restored item come back from its live sources (the deleted proposal remains hidden).
     expect(targetAfterRestore.incoming).toHaveLength(1)
     expect(targetAfterRestore.incoming[0]).toMatchObject({ sourceKind: "issue", sourceId: ISS_ITEM })
     const gateAfterRestore = okDoc(w.service.documentReferences(OWNER_CALLER, gate.id))
     expect(incomingAt(gateAfterRestore, "blk-issue-intro", 0)?.sourceTitle).toBe(ISSUE_TITLE)
     expect(incomingAt(gateAfterRestore, "blk-issue-intro", 1)?.authorText).toBe("缺失的门禁小节")
-    expect(gateAfterRestore.deliverables).toEqual([{ issueId: ISS_ITEM, role: "reference", title: ISSUE_TITLE, issueType: "task", issueStatus: "todo" }])
+    expect(gateAfterRestore.deliverables).toEqual([{ issueId: ISS_ITEM, role: "reference", title: ISSUE_TITLE, issueType: "task", issueStatus: "backlog" }])
     const edgesAfterRestore = w.db.read(tx => tx.edges.listBySource(WORKSPACE, "issue", item.id))
     expectEdgesMatchOutgoing(edgesAfterRestore, restoredIssue.outgoing)
     expect(w.db.read(tx => tx.edges.list(WORKSPACE)).every(edge => !edge.sourceId.startsWith("ISS-") || edge.sourceId === ISS_ITEM)).toBe(true)
@@ -1211,7 +1212,7 @@ describe("R1.8 引用验收：权限与真实身份", () => {
       expect(publicView.incoming).toEqual([
         { sourceKind: "issue", sourceId: item.id, sourceTitle: PUBLIC_ISSUE_TITLE, origin: "link", anchor: "", locator: "iss-pub-blk", line: 0, ordinal: 1, authorText: "公开规范", snippet: "工单引用 私有方案 与 公开规范。" },
       ])
-      expect(publicView.deliverables).toEqual([{ issueId: item.id, role: "reference", title: PUBLIC_ISSUE_TITLE, issueType: "task", issueStatus: "todo" }])
+      expect(publicView.deliverables).toEqual([{ issueId: item.id, role: "reference", title: PUBLIC_ISSUE_TITLE, issueType: "task", issueStatus: "backlog" }])
       expect(JSON.stringify(publicView)).not.toContain(SECRET_TITLE)
       expect(JSON.stringify(publicView)).not.toContain(SECRET_BODY)
 
@@ -1387,7 +1388,7 @@ describe("R1.8 引用验收：坏正文与取不到", () => {
       { targetKind: "document", targetId: healthyDoc.id, anchor: "", origin: "link", locator: "broken-blk", line: 0, ordinal: 0, authorText: "健康目标", snippet: "旧正文 健康目标 与 旧的不存在目标", status: "ok", targetTitle: "健康目标文档" },
       { targetKind: "document", targetId: "DOC-9999", anchor: "", origin: "link", locator: "broken-blk", line: 0, ordinal: 1, authorText: "旧的不存在目标", snippet: "旧正文 健康目标 与 旧的不存在目标", status: "unavailable" },
     ])
-    expect(brokenDocView.deliverables).toEqual([{ issueId: brokenIssue.id, role: "reference", title: "损坏正文的工单", issueType: "task", issueStatus: "todo" }])
+    expect(brokenDocView.deliverables).toEqual([{ issueId: brokenIssue.id, role: "reference", title: "损坏正文的工单", issueType: "task", issueStatus: "backlog" }])
     expect(brokenDocView.incoming).toEqual([expect.objectContaining({ sourceKind: "document", sourceId: probeDoc.id, authorText: "坏文档", snippet: "查看 坏文档 与 坏工单 和 健康目标。" })])
     await expect(remoteFor(w, issueToken(w, w.ownerId).token).documentReferences(brokenDoc.id)).resolves.toEqual(brokenDocView)
 
@@ -1397,7 +1398,7 @@ describe("R1.8 引用验收：坏正文与取不到", () => {
     expect(brokenIssueView.nodes).toEqual([])
     expect(brokenIssueView.nodeLocators).toEqual([])
     expect(brokenIssueView.title).toBe("损坏正文的工单")
-    expect(brokenIssueView.issueStatus).toBe("todo")
+    expect(brokenIssueView.issueStatus).toBe("backlog")
     expect(brokenIssueView.outgoing).toEqual([{ targetKind: "document", targetId: healthyDoc.id, anchor: "", origin: "link", locator: "broken-iss-blk", line: 0, ordinal: 0, authorText: "健康目标", snippet: "旧工单 健康目标", status: "ok", targetTitle: "健康目标文档" }])
     expect(brokenIssueView.linkedDocuments).toEqual([{ documentId: brokenDoc.id, role: "reference", title: "损坏正文的托管文档", kind: "doc", source: "matter" }])
     expect(brokenIssueView.incoming).toEqual([

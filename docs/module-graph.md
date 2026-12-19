@@ -75,6 +75,7 @@ graph LR
   _matter_issue_controller --> _matter_identity
   _matter_issue_controller --> _matter_issue
   _matter_issue_controller --> _matter_storage
+  _matter_issue_controller --> _matter_vocab
   _matter_llm_accounting_controller --> _matter_llm_pricing
   _matter_llm_accounting_controller --> _matter_llm_catalog
   _matter_llm_accounting_controller --> _matter_llm_accounting

@@ -31,6 +31,61 @@ export const ISSUE_STATUSES = [
 /** One work-item status. */
 export type IssueStatus = (typeof ISSUE_STATUSES)[number]
 
+/**
+ * Narrow a raw value to a canonical issue status.
+ * @param value - stored or wire value.
+ * @returns the canonical status, or undefined when unknown.
+ */
+export function issueStatusOf(value: unknown): IssueStatus | undefined {
+  return typeof value === "string" ? ISSUE_STATUSES.find(candidate => candidate === value) : undefined
+}
+
+/**
+ * Allowed status transitions. Backlog is the intake/reopen bucket, todo is
+ * ready-to-start, the three active gates execute, review and deliver, and
+ * terminal states reopen only to backlog.
+ */
+export const ISSUE_STATUS_TRANSITIONS: Readonly<Record<IssueStatus, readonly IssueStatus[]>> = {
+  backlog: ["todo", "canceled", "duplicate"],
+  todo: ["backlog", "in_progress", "canceled", "duplicate"],
+  in_progress: ["todo", "in_review", "canceled", "duplicate"],
+  in_review: ["in_progress", "done", "canceled", "duplicate"],
+  done: ["backlog"],
+  canceled: ["backlog"],
+  duplicate: ["backlog"],
+}
+
+/** Statuses a normal user or agent create may start in. */
+export const ISSUE_INITIAL_STATUSES = ["backlog", "todo"] as const
+
+/** One normal initial work-item status. */
+export type IssueInitialStatus = (typeof ISSUE_INITIAL_STATUSES)[number]
+
+/** Canonical workflow action identifiers. They are guidance, never stored progress. */
+export const ISSUE_ACTIONS = [
+  "proposal",
+  "clarification",
+  "design",
+  "planning",
+  "execution",
+  "review",
+  "delivery",
+] as const
+
+/** One workflow action identifier. */
+export type IssueAction = (typeof ISSUE_ACTIONS)[number]
+
+/** Actions available while an issue is in each status; terminal states have none. */
+export const ISSUE_STATUS_ACTIONS: Readonly<Record<IssueStatus, readonly IssueAction[]>> = {
+  backlog: ["proposal", "clarification", "design", "planning"],
+  todo: ["proposal", "clarification", "design", "planning"],
+  in_progress: ["clarification", "design", "planning", "execution"],
+  in_review: ["clarification", "design", "planning", "review", "delivery"],
+  done: [],
+  canceled: [],
+  duplicate: [],
+}
+
 /** Work-item type, mapped one-to-one onto the native GitHub Issue Type. */
 export const ISSUE_TYPES = ["feature", "bug", "task"] as const
 
@@ -181,6 +236,7 @@ export type AuthorizationAction = (typeof AUTHORIZATION_ACTIONS)[number]
  */
 export const VOCABULARIES = {
   ISSUE_STATUSES,
+  ISSUE_ACTIONS,
   ISSUE_TYPES,
   ISSUE_PRIORITIES,
   PROJECT_STATUSES,

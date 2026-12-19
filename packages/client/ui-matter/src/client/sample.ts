@@ -7,12 +7,21 @@
  */
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
-import { DOCUMENT_LINK_ROLES } from "@matter/vocab"
+import { DOCUMENT_LINK_ROLES, ISSUE_STATUS_ACTIONS, ISSUE_STATUS_TRANSITIONS, issueStatusOf, type IssueAction, type IssueStatus } from "@matter/vocab"
 import type { CreateDocumentRequest, CreateProjectRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, LinkDocumentRequest, MatterIssueSource, ProjectDto, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateProjectRequest } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
 const CREATED = 1_765_000_000_000
+
+/** Derive the read-side workflow hint carried by host DTOs. */
+function workflowFields(status: string): { readonly allowedTransitions: readonly IssueStatus[]; readonly actions: readonly IssueAction[] } {
+  const canonical = issueStatusOf(status) ?? "backlog"
+  return {
+    allowedTransitions: [...ISSUE_STATUS_TRANSITIONS[canonical]],
+    actions: [...ISSUE_STATUS_ACTIONS[canonical]],
+  }
+}
 
 /** Build one sample work item. */
 function issue(
@@ -30,6 +39,7 @@ function issue(
     projectId: PROJECT,
     title,
     status,
+    ...workflowFields(status),
     issueType,
     priority,
     areas: [],
@@ -350,7 +360,8 @@ export function createSampleIssueSource(): MatterIssueSource {
         workspaceId: WORKSPACE,
         ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
         title: request.title,
-        status: "todo",
+        status: "backlog",
+        ...workflowFields("backlog"),
         issueType: request.issueType,
         ...(request.kind === undefined ? {} : { kind: request.kind }),
         priority: request.priority ?? "none",
@@ -440,13 +451,32 @@ export function createSampleIssueSource(): MatterIssueSource {
     setStatus: (request: SetStatusRequest): Promise<IssueDto> => {
       const detail = details.get(request.issueId)
       if (detail === undefined) return Promise.reject(new Error(`sample source has no issue ${request.issueId}`))
+      const current = issueStatusOf(detail.issue.status)
+      const target = issueStatusOf(request.status)
+      if (current === undefined || target === undefined) return Promise.reject(new Error("sample source: unknown status"))
       if (detail.issue.rev !== request.baseRev) return Promise.reject(new Error("issue/conflict: stale revision"))
+      if (current === target) return Promise.resolve(detail.issue)
+      const allowed = ISSUE_STATUS_TRANSITIONS[current]
+      if (!allowed.includes(target)) {
+        return Promise.reject(Object.assign(new Error(`sample source: transition ${current} -> ${target} is invalid`), {
+          code: "issue/transition-invalid",
+          details: { issueId: request.issueId, from: current, to: target, allowed: [...allowed] },
+        }))
+      }
+      if (target === "done" && !(detail.links.some(link => link.role === "deliverable") || detail.issue.noDeliverableReason !== undefined || request.noDeliverableReason !== undefined)) {
+        return Promise.reject(Object.assign(new Error("sample source: deliverable or reason is required"), {
+          code: "issue/deliverable-required",
+          details: { issueId: request.issueId },
+        }))
+      }
       const updated: IssueDto = {
         ...detail.issue,
-        status: request.status,
+        status: target,
+        ...workflowFields(target),
         rev: detail.issue.rev + 1,
         updatedAt: Date.now(),
-        ...(request.noDeliverableReason === undefined ? {} : { noDeliverableReason: request.noDeliverableReason }),
+        ...(target === "in_progress" && detail.issue.startDate === undefined ? { startDate: new Date().toISOString().slice(0, 10) } : {}),
+        ...(target === "done" && request.noDeliverableReason !== undefined ? { noDeliverableReason: request.noDeliverableReason } : {}),
       }
       replaceIssue(updated)
       return Promise.resolve(updated)

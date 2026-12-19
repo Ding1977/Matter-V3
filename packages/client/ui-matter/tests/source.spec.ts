@@ -97,7 +97,7 @@ describe("sample source", () => {
   it("creates a work item that appears in the list and detail reads", async () => {
     const source = createSampleIssueSource()
     const created = await source.create({ requestId: "req-1", title: "新建的工单", issueType: "task", priority: "p2", md: "正文" })
-    expect(created).toMatchObject({ title: "新建的工单", status: "todo", issueType: "task", priority: "p2", md: "正文" })
+    expect(created).toMatchObject({ title: "新建的工单", status: "backlog", issueType: "task", priority: "p2", md: "正文" })
     expect((await source.list()).some((entry) => entry.id === created.id)).toBe(true)
     const detail = await source.get(created.id)
     expect(detail.issue.title).toBe("新建的工单")

@@ -193,6 +193,9 @@ importers:
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
       zod:
         specifier: 4.6.6
         version: 4.6.6

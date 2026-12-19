@@ -29,14 +29,21 @@ describe("native DSH matter_issue tool", () => {
         areas: ["pm"],
         md: "## 需求\n\n保留来源会话摘录，不复制 transcript。",
       }, exec) as { readonly id: string; readonly status: string }
-      expect(created).toMatchObject({ id: "ISS-1", status: "todo" })
+      expect(created).toMatchObject({ id: "ISS-1", status: "backlog" })
 
       const detail = await tool.execute({ action: "get", issueId: "ISS-1" }, exec) as {
-        readonly issue: { readonly id: string; readonly md: string }
+        readonly issue: {
+          readonly id: string
+          readonly md: string
+          readonly allowedTransitions: readonly string[]
+          readonly actions: readonly string[]
+        }
         readonly assignees: readonly string[]
       }
       expect(detail.issue.id).toBe("ISS-1")
       expect(detail.issue.md).toContain("保留来源会话摘录")
+      expect(detail.issue.allowedTransitions).toEqual(["todo", "canceled", "duplicate"])
+      expect(detail.issue.actions).toEqual(["proposal", "clarification", "design", "planning"])
 
       const updated = await tool.execute({
         action: "update", issueId: "ISS-1", baseRev: 1, title: "从会话提炼需求并写入 Issue（含来源会话）", priority: "p1",
@@ -49,7 +56,17 @@ describe("native DSH matter_issue tool", () => {
       expect(content).toMatchObject({ contentRev: 2 })
       expect(content.md).toContain("人工确认")
 
-      const refused = await tool.execute({ action: "status", issueId: "ISS-1", baseRev: 2, status: "done" }, exec)
+      const skipped = await tool.execute({ action: "status", issueId: "ISS-1", baseRev: 2, status: "done" }, exec)
+        .then(() => undefined, (error: unknown) => error)
+      expect(skipped).toBeInstanceOf(Error)
+      expect(skipped).toMatchObject({ name: "IssueTransitionError", code: "issue/transition-invalid" })
+
+      let rev = updated.rev
+      for (const status of ["todo", "in_progress", "in_review"] as const) {
+        const moved = await tool.execute({ action: "status", issueId: "ISS-1", baseRev: rev, status }, exec) as { readonly rev: number }
+        rev = moved.rev
+      }
+      const refused = await tool.execute({ action: "status", issueId: "ISS-1", baseRev: rev, status: "done" }, exec)
         .then(() => undefined, (error: unknown) => error)
       expect(refused).toBeInstanceOf(Error)
       expect((refused as Error).message).toContain("deliverable")

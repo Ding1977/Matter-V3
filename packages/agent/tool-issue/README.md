@@ -23,7 +23,7 @@ An in-session DSH host mounts the Cordis plugin entry:
         workspaceId: default
 ```
 
-`role` defaults to `owner` for local single-user hosts; every action must pass the shared permission map through `decide` before it reaches the work-item domain. Tool calls write local SQLite and outbox first; GitHub mirroring is asynchronous.
+`role` defaults to `owner` for local single-user hosts; every action must pass the shared permission map through `decide` before it reaches the work-item domain. Tool calls write local SQLite and outbox first; GitHub mirroring is asynchronous. `matter_issue/get` includes derived `allowedTransitions` and `actions` (action IDs and definitions only, no skill names). Illegal status skips surface `issue/transition-invalid` with details; the close gate still runs only after the review gate.
 
 ## Understand the implementation
 

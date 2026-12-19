@@ -25,6 +25,7 @@ import {
   DOCUMENT_LINK_ROLES,
   ISSUE_PRIORITIES,
   ISSUE_STATUSES,
+  ISSUE_STATUS_TRANSITIONS,
   ISSUE_TYPES,
   type DocumentLinkRole,
   type IssuePriority,
@@ -53,8 +54,10 @@ export interface CreateIssueInput {
   readonly projectId?: string
   /** Parent work item, when nested. */
   readonly parentId?: string
-  /** Initial status; defaults to `todo`. */
+  /** Initial status; defaults to `backlog` for normal creates. */
   readonly status?: IssueStatus
+  /** System import may materialize a historical terminal state without a transition. */
+  readonly imported?: boolean
   /** `kind/*` label value. */
   readonly kind?: string
   /** Priority. */
@@ -133,7 +136,10 @@ export function createIssue(
 ): IssueRecord {
   const title = requireTitle(input.title)
   const issueType = requireType(input.issueType)
-  const status = input.status === undefined ? "todo" : requireStatus(input.status)
+  const status = input.status === undefined ? "backlog" : requireStatus(input.status)
+  if (input.imported !== true && status !== "backlog" && status !== "todo") {
+    throw invalid(`issue can only start in backlog or todo, got ${status}`)
+  }
   const priority = input.priority === undefined ? undefined : requirePriority(input.priority)
   const now = (options.now ?? Date.now)()
   if (input.requestId.trim() === "") throw invalid("requestId must not be blank")
@@ -346,6 +352,15 @@ export function setIssueStatus(
   const now = (options.now ?? Date.now)()
   return db.transaction(tx => {
     const current = requireOwned(tx, actor.workspaceId, input.issueId)
+    if (status === current.status) return current
+    const allowed = ISSUE_STATUS_TRANSITIONS[requireStatus(current.status)]
+    if (!allowed.includes(status)) {
+      throw new StorageError(
+        "storage/invalid-request",
+        `issue ${current.id} cannot transition from ${current.status} to ${status}; allowed: ${allowed.join(", ")}`,
+        { cause: { issueId: current.id, from: current.status, to: status, allowed: [...allowed] } },
+      )
+    }
     const links = tx.links.list(current.id)
     const reason = input.noDeliverableReason?.trim()
     if (status === "done") {
@@ -359,13 +374,16 @@ export function setIssueStatus(
         )
       }
     }
+    const startDate = status === "in_progress" && current.startDate === undefined
+      ? new Date(now).toISOString().slice(0, 10)
+      : undefined
     const updated = tx.issues.update(current.id, input.baseRev, {
       status,
-      ...(reason === undefined ? {} : { noDeliverableReason: reason }),
+      ...(startDate === undefined ? {} : { startDate }),
+      ...(status === "done" && reason !== undefined ? { noDeliverableReason: reason } : {}),
     }, now)
     record(tx, actor, updated, now, "issue/status", `${updated.id}:status:${String(updated.rev)}`, {
-      from: current.status,
-      to: updated.status,
+      fields: { status: { from: current.status, to: updated.status } },
     })
     return updated
   })

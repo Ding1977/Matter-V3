@@ -10,6 +10,7 @@ import { IssueBodyEditor } from "../editor/IssueBodyEditor.tsx"
 import { IssueLinks } from "../views/IssueLinks.tsx"
 import type { IssueDetailBlockContribution } from "./contract.ts"
 import { IssuePropertiesBlock } from "./IssuePropertiesBlock.tsx"
+import { IssueProgressBlock } from "./IssueProgressBlock.tsx"
 import { IssueReferencesBlock } from "./IssueReferencesBlock.tsx"
 import { issueDetailSessionBlocks } from "./session-blocks.tsx"
 
@@ -28,6 +29,21 @@ export const issueDetailBuiltinBlocks: readonly IssueDetailBlockContribution[] =
         t={t}
         onIssueUpdated={onIssueUpdated}
         onDetailUpdated={onDetailUpdated}
+      />
+    ),
+  },
+  {
+    id: "progress",
+    scope: "issue",
+    order: 15,
+    title: (t) => t("detailTabProgress"),
+    group: (t) => t("detailGroupOverview"),
+    render: ({ detail, source, t, onIssueUpdated }) => (
+      <IssueProgressBlock
+        source={source}
+        detail={detail}
+        t={t}
+        onIssueUpdated={onIssueUpdated}
       />
     ),
   },

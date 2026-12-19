@@ -241,6 +241,7 @@ function importRemoteIssue(
       title: remote.title.trim() === "" ? `GitHub #${String(remote.number)}` : remote.title,
       issueType: parsed.issueType ?? "task",
       status: statusOf(remote),
+      imported: true,
       md: stripAnchor(remote.body),
       ...(parsed.kind === undefined ? {} : { kind: parsed.kind }),
       ...(parsed.areas.length === 0 ? {} : { areas: parsed.areas }),

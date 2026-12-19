@@ -1,10 +1,11 @@
 /**
  * Window-half entry for the DSH Web launcher.
  *
- * On window load it optionally runs the profile sync script, starts the
- * bundled DSH Web process via the host process service, watches stdout for the
- * tokenized entry URL and opens that URL once in the routed session's built-in
- * browser tab. The token stays in memory only.
+ * On window load it runs the profile sync script, starts the bundled DSH Web
+ * process via the host process service, watches stdout for the tokenized entry
+ * URL and opens that URL once in the session's built-in browser tab. The token
+ * stays in memory only. The session's side-panel menu and the `/dsh-web`
+ * command open or reuse the running server manually.
  *
  * @module @matter/oc-dsh-web/init
  */
@@ -16,6 +17,7 @@ declare const module: { exports: unknown }
 
 const OUTPUT_BUFFER_LIMIT = 8192
 const SYNC_SCRIPT_FILE = "sync-web-profile.mjs"
+const AUTO_OPEN_WAIT_ATTEMPTS = 240
 
 module.exports = plugin.defineWindow((ctx) => {
   const I18n = ctx.GetService("I18n")
@@ -35,9 +37,16 @@ module.exports = plugin.defineWindow((ctx) => {
   let opening = false
   let failedShown = false
   let outputBuffer = ""
+  let autoOpenTask: TaskHandle | null = null
 
   function showError(message: string): void {
     Toast.Error(I18n.T("plugin.title"), message)
+  }
+
+  function routedSessionId(): string | null {
+    const session = Sessions.Routed()
+    if (session === null || session === undefined || session.id === "") return null
+    return session.id
   }
 
   async function ensureSyncScript(): Promise<string | null> {
@@ -49,22 +58,23 @@ module.exports = plugin.defineWindow((ctx) => {
     return `${dir}/${SYNC_SCRIPT_FILE}`
   }
 
-  function tryOpen(useBase: boolean, notify: boolean): boolean {
+  function tryOpen(useBase: boolean, notify: boolean, explicitSessionId?: string): boolean {
     if (disposed || opening || tokenUrl === null) return false
-    const session = Sessions.Routed()
-    if (session === null || session === undefined || session.id === "") return false
+    if (explicitSessionId === undefined && routedSessionId() === null) return false
     const target = useBase && baseUrl !== null ? baseUrl : tokenUrl
     if (!Browser.Available()) {
       if (notify) showError(I18n.T("error.browserUnavailable"))
       return false
     }
+    const spec: BrowserOpenSpec =
+      explicitSessionId === undefined ? { url: target } : { url: target, sessionId: explicitSessionId }
     opening = true
     task.spawn(async () => {
       try {
-        const tab = await Browser.OpenAsync({ url: target, sessionId: session.id })
+        const tab = await Browser.OpenAsync(spec)
         if (tab !== null && tab !== undefined) {
           opened = true
-        } else if (notify || !opened) {
+        } else if (notify) {
           showError(I18n.T("error.openFailed"))
         }
       } catch {
@@ -76,9 +86,40 @@ module.exports = plugin.defineWindow((ctx) => {
     return true
   }
 
+  function scheduleAutoOpen(): void {
+    if (!options.autoOpen || disposed || tokenUrl === null || opened || autoOpenTask !== null) return
+    autoOpenTask = task.spawn(async () => {
+      try {
+        for (let attempt = 0; attempt < AUTO_OPEN_WAIT_ATTEMPTS; attempt++) {
+          if (disposed || tokenUrl === null || opened || !options.autoOpen) break
+          if (routedSessionId() !== null) {
+            tryOpen(false, true)
+            break
+          }
+          await task.wait(0.5)
+        }
+      } catch {
+        // task.wait rejects when disposal cancels the wait.
+      } finally {
+        autoOpenTask = null
+      }
+    })
+  }
+
+  function cancelAutoOpen(): void {
+    if (autoOpenTask === null) return
+    try {
+      task.cancel(autoOpenTask)
+    } catch {
+      // The pending wait may already be cancelled by host disposal.
+    }
+    autoOpenTask = null
+  }
+
   function startWeb(): void {
     if (disposed) return
     if (proc !== null && proc.Running()) return
+    cancelAutoOpen()
     tokenUrl = null
     baseUrl = null
     opened = false
@@ -101,11 +142,12 @@ module.exports = plugin.defineWindow((ctx) => {
       outputBuffer = ""
       tokenUrl = found
       baseUrl = baseUrlOf(found)
-      if (options.autoOpen) tryOpen(false, false)
+      scheduleAutoOpen()
     })
     handle.Exited.Connect(exit => {
       if (handle !== proc) return
       proc = null
+      cancelAutoOpen()
       const hadToken = tokenUrl !== null
       tokenUrl = null
       baseUrl = null
@@ -151,15 +193,36 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
+  function openManually(sessionId?: string): void {
+    if (disposed || preparing || opening) return
+    if (tokenUrl === null) {
+      if (proc === null || !proc.Running()) {
+        task.spawn(async () => {
+          await prepareAndStart()
+        })
+      }
+      return
+    }
+    if (!opened) {
+      if (!tryOpen(false, true, sessionId)) showError(I18n.T("error.openFailed"))
+      return
+    }
+    if (!tryOpen(true, true, sessionId)) showError(I18n.T("error.openFailed"))
+  }
+
   ctx.Disposing.Connect(() => {
     disposed = true
+    cancelAutoOpen()
     const handle = proc
     proc = null
     if (handle !== null && handle.Running()) handle.Kill()
   })
 
   Sessions.RoutedChanged.Connect(() => {
-    if (!disposed && tokenUrl !== null && !opened && options.autoOpen) tryOpen(false, false)
+    scheduleAutoOpen()
+  })
+  App.RouteChanged.Connect(() => {
+    scheduleAutoOpen()
   })
 
   if (options.autoStart) {
@@ -168,29 +231,29 @@ module.exports = plugin.defineWindow((ctx) => {
     })
   }
 
+  ctx.AddMenuItem({
+    menu: "session.panel",
+    id: "open",
+    title: I18n.T("command.open"),
+    description: I18n.T("command.description"),
+    icon: "globe",
+    order: 31,
+    run(sessionId) {
+      openManually(sessionId)
+    },
+  })
+
   ctx.AddCommand({
     id: "open",
     title: I18n.T("command.open"),
     description: I18n.T("command.description"),
     group: I18n.T("command.group"),
+    keywords: "dsh deepseek harness web browser 浏览器",
     section: "navigation",
     requiresSession: true,
     slash: { name: "dsh-web" },
     run() {
-      if (preparing) return
-      if (tokenUrl === null) {
-        if (proc === null || !proc.Running()) {
-          task.spawn(async () => {
-            await prepareAndStart()
-          })
-        }
-        return
-      }
-      if (!opened) {
-        if (!tryOpen(false, true)) showError(I18n.T("error.openFailed"))
-        return
-      }
-      if (!tryOpen(true, true)) showError(I18n.T("error.openFailed"))
+      openManually()
     },
   })
 })

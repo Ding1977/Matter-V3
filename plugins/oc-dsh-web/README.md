@@ -5,8 +5,8 @@ OpenCode Desktop 的轻量 GUI 插件：启动 DeepSeek Harness（DSH）Web，�
 ## 它能做什么
 
 - **自动启动 DSH Web**：插件在窗口加载时默认启动 DSH，使用应用自带的 Electron 以 Node 模式运行内置 `bin.js web --no-open --port 0`，端口由系统分配，避免和已有的 Web 进程冲突。
-- **自动登录内置浏览器**：只从子进程 stdout 中读取 `dsh web: http://…/?token=…` 这一行；令牌只留在插件内存中，拿到带令牌的 URL 后在当前路由会话的内置浏览器里打开一次，不写入配置、Store、日志或 Toast。首次打开后 DSH Web 用该令牌换取会话 Cookie。
-- **手动打开 / 复用**：命令面板或斜杠命令 `/dsh-web` 可直接复用已有进程；首次自动打开失败时可手动补开，之后打开不带令牌的根地址。进程随插件卸载或热重载被宿主回收；进程退出后再次触发命令会重新启动并获取新令牌。
+- **自动打开内置浏览器**：只从子进程 stdout 中读取 `dsh web: http://…/?token=…` 这一行；令牌只留在插件内存中，拿到带令牌的 URL 后在会话侧栏的内置浏览器里打开一次，不写入配置、Store、日志或 Toast。启动早期还没有路由会话时会等待，并在路由变化或短轮询发现会话后补开。首次打开后 DSH Web 用该令牌换取会话 Cookie。
+- **侧栏菜单与命令入口**：会话侧栏「＋ / 新标签」菜单里有一项「打开 DSH Web」，命令面板与斜杠命令 `/dsh-web` 也可触发；首次自动打开失败时手动补开带令牌地址，之后打开不带令牌的根地址。进程随插件卸载或热重载被宿主回收；进程退出后再次触发入口会重新启动并获取新令牌。
 - **桌面配置白名单同步**：默认在启动 DSH Web 前，把桌面端 `profiles/desktop` 中适用于 Web 的 bundle 与配置同步到 `profiles/web`，保留 Web 自己的基础层，排除 `@deepseek-ai/dsh-desktop-host` 等桌面壳专用项；详见下文。
 - **固有共享**：DSH Desktop 与 DSH Web 使用同一个 `DSH_HOME`（默认 `~/.dsh`），所以会话、工作区、账号、附件等产品数据自然共享，不需要同步。
 
@@ -81,7 +81,7 @@ plugins/oc-dsh-web/
 - 插件只实现窗口半（`entry = "init.js"`），没有服务端部分，也不需要 `src/` 或 `server-rpc`。
 - 进程参数固定为 `[dshBin, "web", "--no-open", "--port", "<port>", ...extraArgs]`；环境注入 `ELECTRON_RUN_AS_NODE=1`，不通过 Shell 拼接。
 - 子进程 stdout 缓冲最多保留 8192 字符，去除 ANSI 转义后匹配带 `token` 的 HTTP(S) URL；重复输出不会重复打开标签页。
-- `Browser.OpenAsync({ url, sessionId })` 只作用于当前 `Sessions.Routed()` 会话；没有路由会话时等待 `Sessions.RoutedChanged`。
+- 自动打开监听 `Sessions.RoutedChanged` 与 `App.RouteChanged`，并在拿到令牌后最多等 120 秒让路由会话出现；只调用一次 `Browser.OpenAsync`，默认交给宿主打开在当前路由会话（菜单项显式传入点击所在的 `sessionId`）。
 
 ## 开发与验证
 

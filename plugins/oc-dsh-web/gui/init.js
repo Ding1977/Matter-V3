@@ -118,6 +118,7 @@ function baseUrlOf(tokenUrl) {
 // gui-src/init.ts
 var OUTPUT_BUFFER_LIMIT = 8192;
 var SYNC_SCRIPT_FILE = "sync-web-profile.mjs";
+var AUTO_OPEN_WAIT_ATTEMPTS = 240;
 module.exports = import_plugin.default.defineWindow((ctx) => {
   const I18n = ctx.GetService("I18n");
   const App = ctx.GetService("App");
@@ -135,8 +136,14 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
   let opening = false;
   let failedShown = false;
   let outputBuffer = "";
+  let autoOpenTask = null;
   function showError(message) {
     Toast.Error(I18n.T("plugin.title"), message);
+  }
+  function routedSessionId() {
+    const session = Sessions.Routed();
+    if (session === null || session === void 0 || session.id === "") return null;
+    return session.id;
   }
   async function ensureSyncScript() {
     if (options.syncScript !== void 0) return options.syncScript;
@@ -146,22 +153,22 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     const dir = App.PluginDataDir().replace(/[\\/]+$/, "");
     return `${dir}/${SYNC_SCRIPT_FILE}`;
   }
-  function tryOpen(useBase, notify) {
+  function tryOpen(useBase, notify, explicitSessionId) {
     if (disposed || opening || tokenUrl === null) return false;
-    const session = Sessions.Routed();
-    if (session === null || session === void 0 || session.id === "") return false;
+    if (explicitSessionId === void 0 && routedSessionId() === null) return false;
     const target = useBase && baseUrl !== null ? baseUrl : tokenUrl;
     if (!Browser.Available()) {
       if (notify) showError(I18n.T("error.browserUnavailable"));
       return false;
     }
+    const spec = explicitSessionId === void 0 ? { url: target } : { url: target, sessionId: explicitSessionId };
     opening = true;
     task.spawn(async () => {
       try {
-        const tab = await Browser.OpenAsync({ url: target, sessionId: session.id });
+        const tab = await Browser.OpenAsync(spec);
         if (tab !== null && tab !== void 0) {
           opened = true;
-        } else if (notify || !opened) {
+        } else if (notify) {
           showError(I18n.T("error.openFailed"));
         }
       } catch {
@@ -172,9 +179,36 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     });
     return true;
   }
+  function scheduleAutoOpen() {
+    if (!options.autoOpen || disposed || tokenUrl === null || opened || autoOpenTask !== null) return;
+    autoOpenTask = task.spawn(async () => {
+      try {
+        for (let attempt = 0; attempt < AUTO_OPEN_WAIT_ATTEMPTS; attempt++) {
+          if (disposed || tokenUrl === null || opened || !options.autoOpen) break;
+          if (routedSessionId() !== null) {
+            tryOpen(false, true);
+            break;
+          }
+          await task.wait(0.5);
+        }
+      } catch {
+      } finally {
+        autoOpenTask = null;
+      }
+    });
+  }
+  function cancelAutoOpen() {
+    if (autoOpenTask === null) return;
+    try {
+      task.cancel(autoOpenTask);
+    } catch {
+    }
+    autoOpenTask = null;
+  }
   function startWeb() {
     if (disposed) return;
     if (proc !== null && proc.Running()) return;
+    cancelAutoOpen();
     tokenUrl = null;
     baseUrl = null;
     opened = false;
@@ -197,11 +231,12 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
       outputBuffer = "";
       tokenUrl = found;
       baseUrl = baseUrlOf(found);
-      if (options.autoOpen) tryOpen(false, false);
+      scheduleAutoOpen();
     });
     handle.Exited.Connect((exit) => {
       if (handle !== proc) return;
       proc = null;
+      cancelAutoOpen();
       const hadToken = tokenUrl !== null;
       tokenUrl = null;
       baseUrl = null;
@@ -245,43 +280,62 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
       preparing = false;
     }
   }
+  function openManually(sessionId) {
+    if (disposed || preparing || opening) return;
+    if (tokenUrl === null) {
+      if (proc === null || !proc.Running()) {
+        task.spawn(async () => {
+          await prepareAndStart();
+        });
+      }
+      return;
+    }
+    if (!opened) {
+      if (!tryOpen(false, true, sessionId)) showError(I18n.T("error.openFailed"));
+      return;
+    }
+    if (!tryOpen(true, true, sessionId)) showError(I18n.T("error.openFailed"));
+  }
   ctx.Disposing.Connect(() => {
     disposed = true;
+    cancelAutoOpen();
     const handle = proc;
     proc = null;
     if (handle !== null && handle.Running()) handle.Kill();
   });
   Sessions.RoutedChanged.Connect(() => {
-    if (!disposed && tokenUrl !== null && !opened && options.autoOpen) tryOpen(false, false);
+    scheduleAutoOpen();
+  });
+  App.RouteChanged.Connect(() => {
+    scheduleAutoOpen();
   });
   if (options.autoStart) {
     task.spawn(async () => {
       await prepareAndStart();
     });
   }
+  ctx.AddMenuItem({
+    menu: "session.panel",
+    id: "open",
+    title: I18n.T("command.open"),
+    description: I18n.T("command.description"),
+    icon: "globe",
+    order: 31,
+    run(sessionId) {
+      openManually(sessionId);
+    }
+  });
   ctx.AddCommand({
     id: "open",
     title: I18n.T("command.open"),
     description: I18n.T("command.description"),
     group: I18n.T("command.group"),
+    keywords: "dsh deepseek harness web browser \u6D4F\u89C8\u5668",
     section: "navigation",
     requiresSession: true,
     slash: { name: "dsh-web" },
     run() {
-      if (preparing) return;
-      if (tokenUrl === null) {
-        if (proc === null || !proc.Running()) {
-          task.spawn(async () => {
-            await prepareAndStart();
-          });
-        }
-        return;
-      }
-      if (!opened) {
-        if (!tryOpen(false, true)) showError(I18n.T("error.openFailed"));
-        return;
-      }
-      if (!tryOpen(true, true)) showError(I18n.T("error.openFailed"));
+      openManually();
     }
   });
 });

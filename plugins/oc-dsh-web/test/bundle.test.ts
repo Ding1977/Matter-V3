@@ -41,7 +41,7 @@ function loadBundle(pluginModule: AnyRecord): AnyRecord {
 }
 
 async function flush(): Promise<void> {
-  await new Promise<void>(resolve => setTimeout(resolve, 0))
+  await new Promise<void>(resolve => setTimeout(resolve, 5))
   await new Promise<void>(resolve => setTimeout(resolve, 0))
 }
 
@@ -54,7 +54,7 @@ function withTask(callback: () => Promise<void>): () => Promise<void> {
         return { cancel: () => undefined }
       },
       cancel: () => undefined,
-      wait: () => Promise.resolve(0),
+      wait: () => new Promise<number>(resolve => setTimeout(() => resolve(0), 0)),
     }
     try {
       await callback()
@@ -72,11 +72,13 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
   const browserCalls: AnyRecord[] = []
   const toasts: AnyRecord[] = []
   const commands: AnyRecord[] = []
+  const menuItems: AnyRecord[] = []
   const appFiles = new Map<string, string>()
   const output = signal<[string, string]>()
   const exited = signal<[AnyRecord]>()
   const disposed = signal<[unknown]>()
   const routedChanged = signal<[unknown]>()
+  const routeChanged = signal<[unknown]>()
   let routed: AnyRecord | null = { id: "session-1" }
   let closed = false
   const handle: AnyRecord = {
@@ -99,6 +101,7 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
     },
     App: {
       PluginDataDir: () => DATA_DIR,
+      RouteChanged: routeChanged,
       WriteDataFileAsync: async (relPath: string, content: string) => {
         appFiles.set(relPath, content)
         return { ok: true }
@@ -142,6 +145,10 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
       commands.push(spec)
       return { Withdraw: () => undefined }
     },
+    AddMenuItem: (spec: AnyRecord) => {
+      menuItems.push(spec)
+      return { Withdraw: () => undefined }
+    },
   }
   return {
     ctx,
@@ -150,11 +157,13 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
     browserCalls,
     toasts,
     commands,
+    menuItems,
     appFiles,
     output,
     exited,
     disposed,
     routedChanged,
+    routeChanged,
     setRouted: (value: AnyRecord | null) => {
       routed = value
     },
@@ -185,7 +194,7 @@ test(
     await flush()
     assert.equal(h.browserCalls.length, 1)
     assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:53908/?token=tok-1")
-    assert.equal(h.browserCalls[0]?.sessionId, "session-1")
+    assert.equal(h.browserCalls[0]?.sessionId, undefined)
 
     // Duplicate output and routed-session changes do not open extra tabs.
     h.output.emit("stdout", "dsh web: http://127.0.0.1:53908/?token=tok-1\n")
@@ -199,6 +208,17 @@ test(
     await flush()
     assert.equal(h.browserCalls.length, 2)
     assert.equal(h.browserCalls[1]?.url, "http://127.0.0.1:53908/")
+
+    // The session side-panel menu opens in the session it was invoked from.
+    assert.equal(h.menuItems.length, 1)
+    assert.equal(h.menuItems[0]?.menu, "session.panel")
+    assert.equal(h.menuItems[0]?.id, "open")
+    assert.equal(h.menuItems[0]?.icon, "globe")
+    h.menuItems[0]?.run?.("session-2")
+    await flush()
+    assert.equal(h.browserCalls.length, 3)
+    assert.equal(h.browserCalls[2]?.url, "http://127.0.0.1:53908/")
+    assert.equal(h.browserCalls[2]?.sessionId, "session-2")
 
     assert.equal(h.isHandleRunning(), true)
     h.disposed.emit(undefined)
@@ -241,8 +261,27 @@ test(
     h.routedChanged.emit(undefined)
     await flush()
     assert.equal(h.browserCalls.length, 1)
-    assert.equal(h.browserCalls[0]?.sessionId, "session-9")
     assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6000/?token=tok-2")
+    assert.equal(h.browserCalls[0]?.sessionId, undefined)
+  }),
+)
+
+test(
+  "menu item opens the token URL in its session when autoOpen is off",
+  withTask(async () => {
+    const compiled = loadBundle({ defineWindow: (setup: (ctx: AnyRecord) => void) => ({ setup }) })
+    const h = harness({ autoStart: true, autoOpen: false, port: 0 })
+    compiled.setup(h.ctx)
+    await flush()
+    h.output.emit("stdout", "dsh web: http://127.0.0.1:6100/?token=tok-3\n")
+    await flush()
+    assert.equal(h.browserCalls.length, 0)
+    assert.equal(h.menuItems.length, 1)
+    h.menuItems[0]?.run?.("session-7")
+    await flush()
+    assert.equal(h.browserCalls.length, 1)
+    assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6100/?token=tok-3")
+    assert.equal(h.browserCalls[0]?.sessionId, "session-7")
   }),
 )
 

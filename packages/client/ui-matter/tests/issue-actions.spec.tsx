@@ -3,7 +3,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MatterIssueSource, SetStatusRequest } from "../src/client/contract/index.ts"
-import { IssueProgressBlock } from "../src/client/detail/IssueProgressBlock.tsx"
+import { IssueActionsBlock } from "../src/client/detail/IssueActionsBlock.tsx"
 import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import { installDomShims } from "./dom-env.ts"
@@ -38,26 +38,26 @@ function buttonWithText(text: string): HTMLButtonElement | undefined {
   return Array.from(container.querySelectorAll("button")).find(button => button.textContent?.trim().includes(text))
 }
 
-describe("IssueProgressBlock", () => {
+describe("IssueActionsBlock", () => {
   it("shows the canonical action catalog, status availability and evidence state", async () => {
     const sample = createSampleIssueSource()
     const detail = await sample.get("ISS-21")
     await act(async () => {
-      root.render(<IssueProgressBlock source={sample} detail={detail} t={t} onIssueUpdated={() => undefined} />)
+      root.render(<IssueActionsBlock source={sample} detail={detail} t={t} onIssueUpdated={() => undefined} />)
     })
     await flush()
-    const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-progress-action]"))
-    expect(rows.map(row => row.dataset["progressAction"])).toEqual([
+    const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-issue-action]"))
+    expect(rows.map(row => row.dataset["issueAction"])).toEqual([
       "proposal", "clarification", "design", "planning", "execution", "review", "delivery",
     ])
-    const availability = Object.fromEntries(rows.map(row => [row.dataset["progressAction"], row.dataset["actionAvailable"]]))
+    const availability = Object.fromEntries(rows.map(row => [row.dataset["issueAction"], row.dataset["actionAvailable"]]))
     expect(availability).toMatchObject({
       proposal: "true", clarification: "true", design: "true", planning: "true",
       execution: "false", review: "false", delivery: "false",
     })
-    expect(rows[0]?.dataset["material"]).toBe("present")
-    expect(rows[3]?.dataset["material"]).toBe("missing")
-    expect(buttonWithText(t("progressReopenAction"))).toBeUndefined()
+    expect(rows[0]?.dataset["evidence"]).toBe("present")
+    expect(rows[3]?.dataset["evidence"]).toBe("missing")
+    expect(buttonWithText(t("actionReopen"))).toBeUndefined()
     expect(container.textContent).toContain("方案设计")
   })
 
@@ -75,10 +75,10 @@ describe("IssueProgressBlock", () => {
       },
     }
     await act(async () => {
-      root.render(<IssueProgressBlock source={source} detail={detail} t={t} onIssueUpdated={() => undefined} />)
+      root.render(<IssueActionsBlock source={source} detail={detail} t={t} onIssueUpdated={() => undefined} />)
     })
     await flush()
-    const delivery = buttonWithText(t("progressDeliveryAction"))
+    const delivery = buttonWithText(t("actionDeliveryCta"))
     expect(delivery).toBeTruthy()
     await act(async () => { delivery?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await flush()
@@ -104,7 +104,7 @@ describe("IssueProgressBlock", () => {
     let updatedStatus = ""
     await act(async () => {
       root.render(
-        <IssueProgressBlock
+        <IssueActionsBlock
           source={source}
           detail={detail}
           t={t}
@@ -113,7 +113,7 @@ describe("IssueProgressBlock", () => {
       )
     })
     await flush()
-    const reopen = buttonWithText(t("progressReopenAction"))
+    const reopen = buttonWithText(t("actionReopen"))
     expect(reopen).toBeTruthy()
     await act(async () => { reopen?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await flush()

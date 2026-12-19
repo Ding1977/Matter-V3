@@ -1,26 +1,26 @@
 /**
- * Workflow progress block: current status actions plus explicit material evidence.
+ * Workflow actions block: current status capabilities plus explicit evidence. Progress itself is system activity and is not stored or inferred here.
  * It renders the shared action catalog and calls the existing domain status port
  * only for delivery and terminal reopen; it never persists stage progress.
  *
- * @module @matter/ui-matter/client/detail/IssueProgressBlock
+ * @module @matter/ui-matter/client/detail/IssueActionsBlock
  */
 
 import { useEffect, useState, type ReactNode } from "react"
 import { ISSUE_ACTIONS, ISSUE_STATUS_ACTIONS, issueStatusOf, type IssueAction, type IssueStatus } from "@matter/vocab"
 import type { IssueDetailDto, MatterIssueSource, SessionLinkDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
-import css from "./issue-progress.module.css"
+import css from "./issue-actions.module.css"
 
-/** Props for the workflow progress block. */
-export interface IssueProgressBlockProps {
+/** Props for the workflow actions block. */
+export interface IssueActionsBlockProps {
   readonly source: MatterIssueSource
   readonly detail: IssueDetailDto
   readonly t: Translate
   readonly onIssueUpdated: (issue: IssueDetailDto["issue"]) => void
 }
 
-type Material = "present" | "missing" | "unavailable"
+type Evidence = "present" | "missing" | "unavailable"
 
 type SessionRead =
   | { readonly status: "unavailable" }
@@ -35,9 +35,9 @@ function actionLabel(action: IssueAction, t: Translate): string {
 /**
  * Render current-state actions and evidence that already exists for each action.
  * @param props - source, detail and dictionary.
- * @returns workflow progress content.
+ * @returns workflow actions content.
  */
-export function IssueProgressBlock({ source, detail, t, onIssueUpdated }: IssueProgressBlockProps): ReactNode {
+export function IssueActionsBlock({ source, detail, t, onIssueUpdated }: IssueActionsBlockProps): ReactNode {
   const { issue, links } = detail
   const status = issueStatusOf(issue.status)
   const available = issue.actions ?? (status === undefined ? [] : ISSUE_STATUS_ACTIONS[status])
@@ -75,7 +75,7 @@ export function IssueProgressBlock({ source, detail, t, onIssueUpdated }: IssueP
   }, [source, issue.id, readSessions, readReviews])
 
   const hasLinks = (...roles: string[]): boolean => links.some(link => roles.includes(link.role))
-  const materialOf = (action: IssueAction): Material => {
+  const evidenceOf = (action: IssueAction): Evidence => {
     switch (action) {
       case "proposal":
         return issue.title.trim() === "" ? "missing" : "present"
@@ -119,24 +119,24 @@ export function IssueProgressBlock({ source, detail, t, onIssueUpdated }: IssueP
     }
   }
 
-  const materialClass = (material: Material): string => material === "present"
-    ? `${css.material} ${css.materialPresent}`
-    : material === "unavailable" ? `${css.material} ${css.materialUnavailable}` : `${css.material} ${css.materialMissing}`
+  const evidenceClass = (evidence: Evidence): string => evidence === "present"
+    ? `${css.evidence} ${css.evidencePresent}`
+    : evidence === "unavailable" ? `${css.evidence} ${css.evidenceUnavailable}` : `${css.evidence} ${css.evidenceMissing}`
 
   return (
-    <div className={css.root} data-issue-progress="">
-      <div className={css.actionList} data-progress-actions="">
+    <div className={css.root} data-issue-actions="">
+      <div className={css.actionList} data-issue-action-list="">
         {ISSUE_ACTIONS.map((action) => {
           const usable = available.includes(action)
-          const material = materialOf(action)
+          const evidence = evidenceOf(action)
           const isDelivery = action === "delivery" && usable && status === "in_review"
           return (
             <div
               key={action}
               className={usable ? css.row : `${css.row} ${css.rowUnavailable}`}
-              data-progress-action={action}
+              data-issue-action={action}
               data-action-available={usable ? "true" : "false"}
-              data-material={material}
+              data-evidence={evidence}
             >
               <div className={css.actionMain}>
                 <span className={css.actionName}>{actionLabel(action, t)}</span>
@@ -144,14 +144,14 @@ export function IssueProgressBlock({ source, detail, t, onIssueUpdated }: IssueP
                 <span className={css.actionDesc}>{t(`actionDesc_${action}`)}</span>
               </div>
               <div className={css.meta}>
-                <span className={css.availability}>{usable ? t("progressAvailable") : t("progressUnavailable")}</span>
-                <span className={materialClass(material)}>
-                  {t(material === "present" ? "progressMaterialPresent" : material === "missing" ? "progressMaterialMissing" : "progressMaterialUnavailable")}
+                <span className={css.availability}>{usable ? t("actionAvailable") : t("actionUnavailable")}</span>
+                <span className={evidenceClass(evidence)}>
+                  {t(evidence === "present" ? "evidencePresent" : evidence === "missing" ? "evidenceMissing" : "evidenceUnavailable")}
                 </span>
                 {isDelivery
                   ? (
                     <button type="button" className={css.primaryBtn} disabled={busy} onClick={() => { void changeStatus("done") }}>
-                      {t("progressDeliveryAction")}
+                      {t("actionDeliveryCta")}
                     </button>
                   )
                   : null}
@@ -163,9 +163,9 @@ export function IssueProgressBlock({ source, detail, t, onIssueUpdated }: IssueP
       {terminal
         ? (
           <div className={css.terminalRow}>
-            <span>{t("progressTerminalHint")}</span>
+            <span>{t("actionTerminalHint")}</span>
             <button type="button" className={css.secondaryBtn} disabled={busy || source.setStatus === undefined} onClick={() => { void changeStatus("backlog") }}>
-              {t("progressReopenAction")}
+              {t("actionReopen")}
             </button>
           </div>
         )

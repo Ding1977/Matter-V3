@@ -1,4 +1,4 @@
-/* Workflow progress block: action guidance and evidence states. */
+/* Workflow actions block: capability guidance and evidence states, never historical progress. */
 
 .root { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 
@@ -20,13 +20,13 @@
 .meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; }
 .availability { color: var(--dsw-alias-label-secondary); font-size: 11px; }
 
-.material {
+.evidence {
   display: inline-flex; align-items: center; height: 20px; padding: 0 6px;
   border-radius: 999px; corner-shape: round; font-size: 11px; white-space: nowrap;
 }
-.materialPresent { color: var(--dsw-alias-state-business-primary, var(--dsw-alias-label-primary)); background: var(--dsw-alias-interactive-bg-active); }
-.materialMissing { color: var(--dsw-alias-label-tertiary); border: 0.5px dashed var(--dsw-alias-border-l2); }
-.materialUnavailable { color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-layer-2); }
+.evidencePresent { color: var(--dsw-alias-state-business-primary, var(--dsw-alias-label-primary)); background: var(--dsw-alias-interactive-bg-active); }
+.evidenceMissing { color: var(--dsw-alias-label-tertiary); border: 0.5px dashed var(--dsw-alias-border-l2); }
+.evidenceUnavailable { color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-layer-2); }
 
 .terminalRow {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;

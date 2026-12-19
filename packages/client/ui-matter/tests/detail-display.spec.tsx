@@ -103,7 +103,7 @@ describe("IssueDetailView display controller", () => {
     await flush()
     expect(container.querySelectorAll("[role=tablist]")).toHaveLength(1)
     expect(container.querySelector('[role=tablist][aria-label="详情视图"]')).toBeTruthy()
-    expect(Array.from(container.querySelectorAll("[data-detail-block]")).map((node) => node.getAttribute("data-detail-block"))).toEqual(["properties", "progress", "body", "links"])
+    expect(Array.from(container.querySelectorAll("[data-detail-block]")).map((node) => node.getAttribute("data-detail-block"))).toEqual(["properties", "actions", "body", "links"])
     expect(container.textContent).toContain("状态")
     expect(container.textContent).toContain("正文内容")
 
@@ -134,7 +134,7 @@ describe("IssueDetailView display controller", () => {
     }
 
     expect(viewTabs()).toEqual(["默认视图"])
-    expect(blockOrder()).toEqual(["properties", "progress", "body", "links"])
+    expect(blockOrder()).toEqual(["properties", "actions", "body", "links"])
     expect(viewTablist().querySelector('button[aria-label^="删除视图"]')).toBeNull()
     const plus = blockByLabel("新建视图")
     expect(plus).toBeTruthy()
@@ -158,7 +158,7 @@ describe("IssueDetailView display controller", () => {
     await click(hideBody ?? undefined)
     await flush()
     expect(hideBody?.getAttribute("aria-checked")).toBe("false")
-    expect(blockOrder()).toEqual(["properties", "progress", "links"])
+    expect(blockOrder()).toEqual(["properties", "actions", "links"])
     expect(container.querySelector('[data-detail-block="body"]')).toBeNull()
 
     const dragHandle = blockByLabel("拖动排序 关联文档")
@@ -172,21 +172,21 @@ describe("IssueDetailView display controller", () => {
       dropRow?.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }))
     })
     await flush()
-    expect(blockOrder()).toEqual(["links", "properties", "progress"])
+    expect(blockOrder()).toEqual(["links", "properties", "actions"])
 
     await click(buttonWith("显示", document.body))
     await flush()
     await click(Array.from(viewTablist().querySelectorAll('[role="tab"]')).find((node) => node.textContent?.trim() === "默认视图"))
     await flush()
-    expect(blockOrder()).toEqual(["properties", "progress", "body", "links"])
+    expect(blockOrder()).toEqual(["properties", "actions", "body", "links"])
 
     await click(Array.from(viewTablist().querySelectorAll('[role="tab"]')).find((node) => node.textContent?.trim() === "我的视图"))
     await flush()
-    expect(blockOrder()).toEqual(["links", "properties", "progress"])
+    expect(blockOrder()).toEqual(["links", "properties", "actions"])
     const stored = readDetailViewsState(window.localStorage)
     expect(stored.views).toHaveLength(2)
     expect(stored.views[1]?.hidden).toEqual(["body"])
-    expect(stored.views[1]?.order).toEqual(["links", "properties", "progress", "body"])
+    expect(stored.views[1]?.order).toEqual(["links", "properties", "actions", "body"])
 
     const customTab = Array.from(viewTablist().querySelectorAll('[role="tab"]')).find((node) => node.textContent?.trim() === "我的视图")
     await act(async () => { customTab?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })) })

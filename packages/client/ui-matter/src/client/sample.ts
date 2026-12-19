@@ -8,7 +8,7 @@
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
 import { DOCUMENT_LINK_ROLES } from "@matter/vocab"
-import type { CreateDocumentRequest, CreateProjectRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, LinkDocumentRequest, MatterIssueSource, ProjectDto, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateProjectRequest } from "./contract/index.ts"
+import type { CreateDocumentRequest, CreateProjectRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateProjectRequest } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
@@ -202,6 +202,13 @@ const SAMPLE_PROJECTS: readonly ProjectDto[] = [
     status: "active",
     priority: "p1",
     leadId: "我",
+    labels: ["客户端"],
+    memberIds: ["我"],
+    overviewDocumentId: "DOC-3",
+    startDate: "2026-12-01",
+    startResolution: "day",
+    targetDate: "2027-01-15",
+    targetResolution: "day",
     rev: 1,
     createdAt: CREATED,
     updatedAt: CREATED,
@@ -250,7 +257,7 @@ const SAMPLE_DOCUMENTS: readonly DocumentDto[] = [
   document("DOC-1", "产品设计", "folder", "matter", { projectId: undefined }),
   document("DOC-2", "客户端", "folder", "matter", { parentId: "DOC-1", path: "/DOC-1/DOC-2", projectId: undefined }),
   document("DOC-3", "Matter 右栏交互规格", "doc", "matter", {
-    parentId: "DOC-2", path: "/DOC-1/DOC-2/DOC-3", projectId: undefined,
+    parentId: "DOC-2", path: "/DOC-1/DOC-2/DOC-3", projectId: PROJECT,
     md: "## 右栏\nMatter 作为右栏页面类型挂载，列表、详情与显示配置都在右栏内完成。\n\n- 列表支持搜索、筛选与保存视图\n- 详情支持属性胶囊、斜杠命令与块编辑器\n- 窄栏保持单列可读",
   }),
   document("DOC-4", "决策记录", "folder", "matter", { projectId: undefined }),
@@ -312,7 +319,15 @@ export function createSampleIssueSource(): MatterIssueSource {
     }, 0)
     return `DOC-${String(highest + 1)}`
   }
-  const issues: IssueDto[] = SAMPLE_ISSUES.map((entry) => ({ ...entry, assignees: ASSIGNEES[entry.id] ?? [] }))
+  const SAMPLE_ISSUE_MILESTONES: Readonly<Record<string, string>> = {
+    "ISS-18": "MIL-1", "ISS-21": "MIL-1", "ISS-19": "MIL-1",
+    "ISS-11": "MIL-2", "ISS-9": "MIL-2", "ISS-6": "MIL-2",
+  }
+  const issues: IssueDto[] = SAMPLE_ISSUES.map((entry) => ({
+    ...entry,
+    assignees: ASSIGNEES[entry.id] ?? [],
+    ...(SAMPLE_ISSUE_MILESTONES[entry.id] === undefined ? {} : { milestoneId: SAMPLE_ISSUE_MILESTONES[entry.id] }),
+  }))
   const details = new Map<string, IssueDetailDto>(issues.map((entry) => [
     entry.id,
     { issue: entry, assignees: ASSIGNEES[entry.id] ?? [], links: LINKS[entry.id] ?? [] },
@@ -326,6 +341,143 @@ export function createSampleIssueSource(): MatterIssueSource {
     if (index >= 0) issues[index] = updated
     const detail = details.get(updated.id)
     if (detail !== undefined) details.set(updated.id, { ...detail, issue: updated })
+  }
+  const progressFor = (projectId: string): ProjectProgressDto => {
+    const progress: ProjectProgressDto = {
+      total: 0, scope: 0, completed: 0, started: 0, unstarted: 0, excluded: 0, canceled: 0, duplicate: 0, progress: null,
+    }
+    let completed = 0
+    let started = 0
+    let unstarted = 0
+    let canceled = 0
+    let duplicate = 0
+    let total = 0
+    for (const issue of issues) {
+      if (issue.projectId !== projectId) continue
+      total += 1
+      if (issue.status === "done") completed += 1
+      else if (issue.status === "canceled") canceled += 1
+      else if (issue.status === "duplicate") duplicate += 1
+      else if (issue.status === "in_progress" || issue.status === "in_review") started += 1
+      else unstarted += 1
+    }
+    const scope = completed + started + unstarted
+    return {
+      ...progress, total, scope, completed, started, unstarted, canceled, duplicate,
+      excluded: canceled + duplicate, progress: scope > 0 ? completed / scope : null,
+    }
+  }
+  const projectView = (entry: ProjectDto): ProjectDto => {
+    const latest = updateRecords
+      .filter(update => update.projectId === entry.id && update.deletedAt === undefined)
+      .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))[0]
+    return {
+      ...entry,
+      labels: entry.labels ?? [],
+      memberIds: entry.memberIds ?? [],
+      progress: progressFor(entry.id),
+      ...(latest === undefined ? {} : { health: latest.health, healthUpdatedAt: latest.createdAt }),
+    }
+  }
+  const milestoneBodies = new Map<string, readonly Block[]>([
+    ["MIL-1", sampleBlocksFromMd("mil-1", "## 发布前检查\n- 核心流程通过验收\n- 文档与交付物已归档")],
+    ["MIL-2", sampleBlocksFromMd("mil-2", "## 知识库接入\n- 仓库文档索引可用")],
+  ])
+  const milestoneRecords: ProjectMilestoneDto[] = [
+    {
+      id: "MIL-1", workspaceId: WORKSPACE, projectId: PROJECT, title: "Beta 发布",
+      md: "## 发布前检查\n- 核心流程通过验收\n- 文档与交付物已归档",
+      rev: 1, contentRev: 1, sortKey: "0000001000", targetDate: "2027-01-15",
+      state: "open", progress: { total: 0, scope: 0, completed: 0, started: 0, unstarted: 0, excluded: 0, canceled: 0, duplicate: 0, progress: null },
+      createdBy: "我", createdAt: CREATED, updatedAt: CREATED,
+    },
+    {
+      id: "MIL-2", workspaceId: WORKSPACE, projectId: PROJECT, title: "知识库上线",
+      md: "## 知识库接入\n- 仓库文档索引可用",
+      rev: 1, contentRev: 1, sortKey: "0000002000", targetDate: "2026-12-01",
+      state: "open", progress: { total: 0, scope: 0, completed: 0, started: 0, unstarted: 0, excluded: 0, canceled: 0, duplicate: 0, progress: null },
+      createdBy: "我", createdAt: CREATED + 1000, updatedAt: CREATED + 1000,
+    },
+  ]
+  const milestoneRequests = new Map<string, ProjectMilestoneDto>()
+  const milestoneToday = (): string => new Date().toISOString().slice(0, 10)
+  const milestoneProgressFor = (projectId: string, milestoneId: string): ProjectProgressDto => {
+    let total = 0
+    let completed = 0
+    let started = 0
+    let unstarted = 0
+    let canceled = 0
+    let duplicate = 0
+    for (const issue of issues) {
+      if (issue.projectId !== projectId || issue.milestoneId !== milestoneId) continue
+      total += 1
+      if (issue.status === "done") completed += 1
+      else if (issue.status === "canceled") canceled += 1
+      else if (issue.status === "duplicate") duplicate += 1
+      else if (issue.status === "in_progress" || issue.status === "in_review") started += 1
+      else unstarted += 1
+    }
+    const scope = completed + started + unstarted
+    return {
+      total, scope, completed, started, unstarted, excluded: canceled + duplicate, canceled, duplicate,
+      progress: scope > 0 ? completed / scope : null,
+    }
+  }
+  const milestoneView = (entry: ProjectMilestoneDto): ProjectMilestoneDto => {
+    const progress = milestoneProgressFor(entry.projectId, entry.id)
+    const state = progress.scope > 0 && progress.completed === progress.scope
+      ? "done"
+      : entry.targetDate !== undefined && entry.targetDate < milestoneToday()
+        ? "overdue"
+        : "open"
+    return { ...entry, progress, state }
+  }
+  const nextMilestoneId = (): string => {
+    const highest = milestoneRecords.reduce((max, entry) => {
+      const match = /^MIL-(\d+)$/.exec(entry.id)
+      return match === null ? max : Math.max(max, Number(match[1]))
+    }, 0)
+    return `MIL-${String(highest + 1)}`
+  }
+  const updateRecords: Array<ProjectUpdateDto & { readonly deletedAt?: number }> = []
+  const updateBodies = new Map<string, readonly Block[]>()
+  const updateRequests = new Map<string, ProjectUpdateDto>()
+  const nextUpdateId = (): string => {
+    const highest = updateRecords.reduce((max, entry) => {
+      const match = /^PUP-(\d+)$/.exec(entry.id)
+      return match === null ? max : Math.max(max, Number(match[1]))
+    }, 0)
+    return `PUP-${String(highest + 1)}`
+  }
+  const countsFrom = (progress: ProjectProgressDto): ProjectUpdateDto["snapshot"]["counts"] => ({
+    total: progress.total, scope: progress.scope, completed: progress.completed, started: progress.started,
+    unstarted: progress.unstarted, excluded: progress.excluded, canceled: progress.canceled, duplicate: progress.duplicate,
+  })
+  const updateSnapshot = (projectId: string, now: number): ProjectUpdateDto["snapshot"] => {
+    const project = projects.find(entry => entry.id === projectId)
+    const progress = progressFor(projectId)
+    const milestones = milestoneRecords.filter(entry => entry.projectId === projectId).map((entry) => {
+      const view = milestoneView(entry)
+      return {
+        id: entry.id, title: entry.title, state: view.state, progress: view.progress.progress,
+        counts: countsFrom(view.progress),
+        ...(entry.targetDate === undefined ? {} : { targetDate: entry.targetDate }),
+      }
+    })
+    return {
+      schema: 1,
+      capturedAt: now,
+      counts: countsFrom(progress),
+      progress: progress.progress,
+      milestones,
+      plan: {
+        status: project?.status ?? "planned",
+        ...(project?.priority === undefined ? {} : { priority: project.priority }),
+        ...(project?.targetDate === undefined ? {} : { targetDate: project.targetDate }),
+        ...(project?.targetResolution === undefined ? {} : { targetResolution: project.targetResolution }),
+        ...(project?.leadId === undefined ? {} : { leadId: project.leadId }),
+      },
+    }
   }
   const nextId = (): string => {
     const highest = issues.reduce((max, entry) => {
@@ -357,6 +509,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         areas: request.areas ?? [],
         labels: request.labels ?? [],
         ...(request.milestone === undefined ? {} : { milestone: request.milestone }),
+        ...(request.milestoneId === undefined ? {} : { milestoneId: request.milestoneId }),
         ...(request.dueDate === undefined ? {} : { dueDate: request.dueDate }),
         ...(request.md === undefined ? {} : { md: request.md }),
         assignees: request.assignees ?? [],
@@ -418,10 +571,19 @@ export function createSampleIssueSource(): MatterIssueSource {
       if (detail.issue.rev !== request.baseRev) return Promise.reject(new Error("issue/conflict: stale revision"))
       const issue = detail.issue
       const patch = request.patch
+      const nextProjectId = patch.projectId === undefined ? issue.projectId : patch.projectId ?? undefined
+      const nextMilestoneId = patch.milestoneId === undefined
+        ? nextProjectId === issue.projectId ? issue.milestoneId : undefined
+        : patch.milestoneId ?? undefined
+      if (nextMilestoneId !== undefined) {
+        const target = milestoneRecords.find(entry => entry.id === nextMilestoneId)
+        if (target === undefined || target.projectId !== nextProjectId) return Promise.reject(new Error("milestone does not belong to the issue project"))
+      }
       const updated: IssueDto = {
         ...issue,
         rev: issue.rev + 1,
         updatedAt: Date.now(),
+        ...(nextMilestoneId === undefined ? { milestoneId: undefined } : { milestoneId: nextMilestoneId }),
         ...(patch.title === undefined ? {} : { title: patch.title }),
         ...(patch.issueType === undefined ? {} : { issueType: patch.issueType }),
         ...(patch.kind === undefined ? {} : { kind: patch.kind ?? undefined }),
@@ -429,6 +591,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         ...(patch.areas === undefined ? {} : { areas: patch.areas }),
         ...(patch.labels === undefined ? {} : { labels: patch.labels }),
         ...(patch.milestone === undefined ? {} : { milestone: patch.milestone ?? undefined }),
+        ...(patch.milestoneId === undefined && nextProjectId === issue.projectId ? {} : {}),
         ...(patch.startDate === undefined ? {} : { startDate: patch.startDate ?? undefined }),
         ...(patch.dueDate === undefined ? {} : { dueDate: patch.dueDate ?? undefined }),
         ...(patch.projectId === undefined ? {} : { projectId: patch.projectId ?? undefined }),
@@ -460,12 +623,14 @@ export function createSampleIssueSource(): MatterIssueSource {
       details.set(updated.id, { ...detail, issue: updated, assignees: memberIds })
       return Promise.resolve(memberIds)
     },
-    listProjects: () => Promise.resolve(projects.map((entry) => ({ ...entry }))),
+    listProjects: (options) => Promise.resolve(projects
+      .filter((entry) => options?.includeArchived === true || (entry.archivedAt === undefined && entry.status !== "archived"))
+      .map((entry) => projectView({ ...entry }))),
     createProject: (request: CreateProjectRequest): Promise<ProjectDto> => {
       const title = request.title.trim()
       if (title === "") return Promise.reject(new Error("sample source: title is required"))
       const repeat = projectRequests.get(request.requestId)
-      if (repeat !== undefined) return Promise.resolve({ ...repeat })
+      if (repeat !== undefined) return Promise.resolve(projectView({ ...repeat }))
       const now = Date.now()
       const key = (request.key ?? `PRJ${String(projects.length + 1)}`).trim()
       if (key === "") return Promise.reject(new Error("sample source: key must not be blank"))
@@ -473,52 +638,363 @@ export function createSampleIssueSource(): MatterIssueSource {
       if (request.priority !== undefined && !["p0", "p1", "p2", "p3", "none"].includes(request.priority)) {
         return Promise.reject(new Error(`sample source: unknown priority ${request.priority}`))
       }
+      const id = nextProjectId()
+      const overviewId = nextDocumentId()
+      const overview: DocumentDto = {
+        id: overviewId, workspaceId: WORKSPACE, projectId: id, kind: "doc", source: "matter",
+        path: `/${overviewId}`, title, visibility: "inherit", md: "", rev: 1, contentRev: 1,
+        createdAt: now, updatedAt: now,
+      }
+      documents.push(overview)
+      documentBlocks.set(overviewId, [])
+      const status = request.status ?? "planned"
       const created: ProjectDto = {
-        id: nextProjectId(),
+        id,
         workspaceId: WORKSPACE,
         key,
         title,
-        status: "planned",
+        status,
+        labels: request.labels ?? [],
+        memberIds: request.members ?? [],
+        overviewDocumentId: overviewId,
+        progress: progressFor(id),
         ...(request.priority === undefined ? {} : { priority: request.priority }),
         ...(request.leadId === undefined ? {} : { leadId: request.leadId }),
         ...(request.dshWorkspaceId === undefined ? {} : { dshWorkspaceId: request.dshWorkspaceId }),
+        ...(request.startDate === undefined ? {} : {
+          startDate: request.startDate,
+          startResolution: request.startResolution ?? "day",
+        }),
+        ...(request.targetDate === undefined ? {} : {
+          targetDate: request.targetDate,
+          targetResolution: request.targetResolution ?? "day",
+        }),
+        ...(status === "active" ? { startedAt: now } : {}),
+        ...(status === "completed" ? { completedAt: now } : {}),
+        ...(status === "canceled" ? { canceledAt: now } : {}),
         rev: 1,
         createdAt: now,
         updatedAt: now,
       }
       projects.push(created)
       projectRequests.set(request.requestId, created)
-      return Promise.resolve({ ...created })
+      return Promise.resolve(projectView({ ...created }))
     },
     updateProject: (request: UpdateProjectRequest): Promise<ProjectDto> => {
       const index = projects.findIndex((entry) => entry.id === request.projectId)
       if (index < 0) return Promise.reject(new Error(`sample source has no project ${request.projectId}`))
       const current = projects[index]!
       if (current.rev !== request.baseRev) return Promise.reject(new Error("project/conflict: stale revision"))
+      if (current.archivedAt !== undefined || current.status === "archived") return Promise.reject(new Error("sample source: project is archived"))
       const patch = request.patch
       const title = patch.title === undefined ? current.title : patch.title.trim()
       if (title === "") return Promise.reject(new Error("sample source: title is required"))
+      const now = Date.now()
+      const nextStatus = patch.status ?? current.status
       const updated: ProjectDto = {
         ...current,
         title,
+        status: nextStatus,
         ...(patch.priority === undefined ? {} : patch.priority === null ? { priority: undefined } : { priority: patch.priority }),
         ...(patch.leadId === undefined ? {} : patch.leadId === null ? { leadId: undefined } : { leadId: patch.leadId }),
         ...(patch.dshWorkspaceId === undefined ? {} : patch.dshWorkspaceId === null ? { dshWorkspaceId: undefined } : { dshWorkspaceId: patch.dshWorkspaceId }),
+        ...(patch.labels === undefined ? {} : { labels: [...new Set(patch.labels.map(value => value.trim()).filter(value => value !== ""))] }),
+        ...(patch.startDate === undefined ? {} : patch.startDate === null ? { startDate: undefined, startResolution: undefined } : { startDate: patch.startDate, startResolution: patch.startResolution ?? "day" }),
+        ...(patch.startDate === undefined && patch.startResolution !== undefined ? patch.startResolution === null ? { startResolution: "day" } : { startResolution: patch.startResolution } : {}),
+        ...(patch.targetDate === undefined ? {} : patch.targetDate === null ? { targetDate: undefined, targetResolution: undefined } : { targetDate: patch.targetDate, targetResolution: patch.targetResolution ?? "day" }),
+        ...(patch.targetDate === undefined && patch.targetResolution !== undefined ? patch.targetResolution === null ? { targetResolution: "day" } : { targetResolution: patch.targetResolution } : {}),
+        ...(nextStatus === "active" && current.status !== "active" && current.startedAt === undefined ? { startedAt: now } : {}),
+        ...(nextStatus === "completed" && current.status !== "completed" ? { completedAt: now, canceledAt: undefined } : {}),
+        ...(nextStatus === "canceled" && current.status !== "canceled" ? { canceledAt: now, completedAt: undefined } : {}),
+        ...(!["completed", "canceled"].includes(nextStatus) ? { completedAt: undefined, canceledAt: undefined } : {}),
+        rev: current.rev + 1,
+        updatedAt: now,
+      }
+      projects[index] = updated
+      return Promise.resolve(projectView({ ...updated }))
+    },
+    setProjectMembers: (request): Promise<ProjectDto> => {
+      const index = projects.findIndex((entry) => entry.id === request.projectId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no project ${request.projectId}`))
+      const current = projects[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("project/conflict: stale revision"))
+      if (current.leadId !== undefined && !request.memberIds.includes(current.leadId)) {
+        return Promise.reject(new Error(`sample source: project lead ${current.leadId} must stay in the roster`))
+      }
+      const updated: ProjectDto = {
+        ...current,
+        memberIds: [...new Set(request.memberIds)],
         rev: current.rev + 1,
         updatedAt: Date.now(),
       }
       projects[index] = updated
-      return Promise.resolve({ ...updated })
+      return Promise.resolve(projectView({ ...updated }))
     },
     archiveProject: (request: { readonly projectId: string; readonly baseRev: number }): Promise<ProjectDto> => {
       const index = projects.findIndex((entry) => entry.id === request.projectId)
       if (index < 0) return Promise.reject(new Error(`sample source has no project ${request.projectId}`))
       const current = projects[index]!
-      if (current.status === "archived") return Promise.reject(new Error("project/conflict: already archived"))
+      if (current.archivedAt !== undefined || current.status === "archived") return Promise.reject(new Error("project/conflict: already archived"))
       if (current.rev !== request.baseRev) return Promise.reject(new Error("project/conflict: stale revision"))
-      const updated: ProjectDto = { ...current, status: "archived", rev: current.rev + 1, updatedAt: Date.now() }
+      const now = Date.now()
+      const updated: ProjectDto = { ...current, archivedAt: now, rev: current.rev + 1, updatedAt: now }
       projects[index] = updated
+      return Promise.resolve(projectView({ ...updated }))
+    },
+    unarchiveProject: (request): Promise<ProjectDto> => {
+      const index = projects.findIndex((entry) => entry.id === request.projectId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no project ${request.projectId}`))
+      const current = projects[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("project/conflict: stale revision"))
+      if (request.status !== undefined && !["planned", "active", "paused", "completed", "canceled"].includes(request.status)) {
+        return Promise.reject(new Error(`sample source: unknown project status ${request.status}`))
+      }
+      if (current.status === "archived" && request.status === undefined) {
+        return Promise.reject(new Error("sample source: legacy archived project needs a status"))
+      }
+      const updated: ProjectDto = {
+        ...current,
+        archivedAt: undefined,
+        ...(request.status === undefined ? {} : { status: request.status }),
+        rev: current.rev + 1,
+        updatedAt: Date.now(),
+      }
+      projects[index] = updated
+      return Promise.resolve(projectView({ ...updated }))
+    },
+    listMilestones: (projectId: string): Promise<readonly ProjectMilestoneDto[]> => Promise.resolve(
+      milestoneRecords.filter(entry => entry.projectId === projectId).map(milestoneView),
+    ),
+    getMilestoneForEditor: (milestoneId: string): Promise<ProjectMilestoneEditorDto> => {
+      const found = milestoneRecords.find(entry => entry.id === milestoneId)
+      if (found === undefined) return Promise.reject(new Error(`sample source has no milestone ${milestoneId}`))
+      return Promise.resolve({
+        id: found.id,
+        md: found.md ?? "",
+        blocksJson: JSON.stringify(milestoneBodies.get(found.id) ?? []),
+        contentRev: found.contentRev,
+      })
+    },
+    createMilestone: (request: CreateMilestoneRequest): Promise<ProjectMilestoneDto> => {
+      const title = request.title.trim()
+      if (title === "") return Promise.reject(new Error("sample source: milestone title is required"))
+      const repeat = milestoneRequests.get(request.requestId)
+      if (repeat !== undefined) return Promise.resolve(milestoneView(repeat))
+      if (milestoneRecords.some(entry => entry.projectId === request.projectId && entry.title === title)) {
+        return Promise.reject(new Error(`sample source: milestone title ${title} is already used in this project`))
+      }
+      if (!projects.some(entry => entry.id === request.projectId)) return Promise.reject(new Error(`sample source has no project ${request.projectId}`))
+      if (request.targetDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(request.targetDate)) {
+        return Promise.reject(new Error("sample source: targetDate must use YYYY-MM-DD"))
+      }
+      if (request.md !== undefined && request.blocksJson !== undefined) return Promise.reject(new Error("sample source: either md or blocksJson"))
+      const now = Date.now()
+      const id = nextMilestoneId()
+      let blocks: readonly Block[] = []
+      let md = ""
+      if (request.blocksJson !== undefined) {
+        try {
+          blocks = parseBlockArray(JSON.parse(request.blocksJson))
+        } catch (error: unknown) {
+          return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+        }
+        md = exportMarkdown(blocks)
+      } else {
+        md = request.md ?? ""
+        blocks = sampleBlocksFromMd(id.toLowerCase(), md)
+      }
+      const last = milestoneRecords.filter(entry => entry.projectId === request.projectId).at(-1)
+      if (request.sortKey !== undefined && !/^\d{1,10}$/.test(request.sortKey.trim())) {
+        throw new Error("milestone sortKey must be a non-negative decimal integer with at most 10 digits")
+      }
+      const sortKey = request.sortKey === undefined
+        ? String((last === undefined ? 0 : Number(last.sortKey)) + 1000).padStart(10, "0")
+        : String(Number(request.sortKey.trim())).padStart(10, "0")
+      const created: ProjectMilestoneDto = {
+        id, workspaceId: WORKSPACE, projectId: request.projectId, title, md, rev: 1, contentRev: 1, sortKey,
+        state: "open", progress: progressFor(request.projectId),
+        createdBy: "我", createdAt: now, updatedAt: now,
+        ...(request.targetDate === undefined ? {} : { targetDate: request.targetDate }),
+      }
+      milestoneBodies.set(id, blocks)
+      milestoneRecords.push(created)
+      milestoneRequests.set(request.requestId, created)
+      return Promise.resolve(milestoneView(created))
+    },
+    updateMilestone: (request: UpdateMilestoneRequest): Promise<ProjectMilestoneDto> => {
+      const index = milestoneRecords.findIndex(entry => entry.id === request.milestoneId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no milestone ${request.milestoneId}`))
+      const current = milestoneRecords[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("project-milestone/conflict: stale revision"))
+      const title = request.patch.title === undefined ? current.title : request.patch.title.trim()
+      if (title === "") return Promise.reject(new Error("sample source: milestone title is required"))
+      if (title !== current.title && milestoneRecords.some(entry => entry.id !== current.id && entry.projectId === current.projectId && entry.title === title)) {
+        return Promise.reject(new Error(`sample source: milestone title ${title} is already used in this project`))
+      }
+      const targetDate = request.patch.targetDate === undefined ? current.targetDate : request.patch.targetDate ?? undefined
+      const updated: ProjectMilestoneDto = {
+        ...current, title, targetDate, rev: current.rev + 1, updatedAt: Date.now(),
+        ...(request.patch.targetDate === null ? { targetDate: undefined } : {}),
+      }
+      milestoneRecords[index] = updated
+      return Promise.resolve(milestoneView(updated))
+    },
+    updateMilestoneContent: (request: UpdateMilestoneContentRequest): Promise<ProjectMilestoneDto> => {
+      const index = milestoneRecords.findIndex(entry => entry.id === request.milestoneId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no milestone ${request.milestoneId}`))
+      const current = milestoneRecords[index]!
+      if (current.contentRev !== request.baseContentRev) return Promise.reject(new Error("project-milestone/conflict: stale content revision"))
+      if ((request.md === undefined) === (request.blocksJson === undefined)) return Promise.reject(new Error("sample source: exactly one content channel is required"))
+      let blocks: readonly Block[]
+      let md: string
+      if (request.blocksJson !== undefined) {
+        try {
+          blocks = parseBlockArray(JSON.parse(request.blocksJson))
+        } catch (error: unknown) {
+          return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+        }
+        md = exportMarkdown(blocks)
+      } else {
+        md = request.md ?? ""
+        blocks = sampleBlocksFromMd(current.id.toLowerCase(), md)
+      }
+      milestoneBodies.set(current.id, blocks)
+      const updated: ProjectMilestoneDto = { ...current, md, contentRev: current.contentRev + 1, updatedAt: Date.now() }
+      milestoneRecords[index] = updated
+      return Promise.resolve(milestoneView(updated))
+    },
+    deleteMilestone: (request: DeleteMilestoneRequest): Promise<ProjectMilestoneDto> => {
+      const index = milestoneRecords.findIndex(entry => entry.id === request.milestoneId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no milestone ${request.milestoneId}`))
+      const current = milestoneRecords[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("project-milestone/conflict: stale revision"))
+      milestoneRecords.splice(index, 1)
+      milestoneBodies.delete(current.id)
+      for (const issue of issues) {
+        if (issue.milestoneId !== current.id) continue
+        replaceIssue({ ...issue, milestoneId: undefined, rev: issue.rev + 1, updatedAt: Date.now() })
+      }
+      return Promise.resolve(milestoneView({ ...current, rev: current.rev + 1 }))
+    },
+    reorderMilestones: (request: ReorderMilestonesRequest): Promise<readonly ProjectMilestoneDto[]> => {
+      const live = milestoneRecords.filter(entry => entry.projectId === request.projectId)
+      if (request.ids.length !== live.length || new Set(request.ids).size !== request.ids.length || request.ids.some(id => !live.some(entry => entry.id === id))) {
+        return Promise.reject(new Error("sample source: reorder must list every live milestone exactly once"))
+      }
+      const now = Date.now()
+      const ordered = request.ids.map((id, position) => {
+        const entry = live.find(candidate => candidate.id === id)!
+        return {
+          ...entry,
+          sortKey: String((position + 1) * 1000).padStart(10, "0"),
+          rev: entry.rev + 1,
+          updatedAt: now,
+        }
+      })
+      for (const updated of ordered) {
+        const index = milestoneRecords.findIndex(entry => entry.id === updated.id)
+        if (index >= 0) milestoneRecords[index] = updated
+      }
+      milestoneRecords.sort((a, b) => a.projectId === b.projectId ? a.sortKey.localeCompare(b.sortKey) : a.projectId.localeCompare(b.projectId))
+      return Promise.resolve(ordered.map(milestoneView))
+    },
+    listUpdates: (projectId: string): Promise<readonly ProjectUpdateDto[]> => Promise.resolve(
+      updateRecords
+        .filter(entry => entry.projectId === projectId && entry.deletedAt === undefined)
+        .slice()
+        .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
+        .map(entry => ({ ...entry })),
+    ),
+    getUpdateForEditor: (updateId: string): Promise<ProjectUpdateEditorDto> => {
+      const found = updateRecords.find(entry => entry.id === updateId && entry.deletedAt === undefined)
+      if (found === undefined) return Promise.reject(new Error(`sample source has no project update ${updateId}`))
+      return Promise.resolve({
+        id: found.id, md: found.md ?? "", blocksJson: JSON.stringify(updateBodies.get(found.id) ?? []), contentRev: found.contentRev,
+      })
+    },
+    createUpdate: (request: CreateProjectUpdateRequest): Promise<ProjectUpdateDto> => {
+      if (!["on-track", "at-risk", "off-track"].includes(request.health)) return Promise.reject(new Error(`sample source: unknown health ${request.health}`))
+      const repeat = updateRequests.get(request.requestId)
+      if (repeat !== undefined) return Promise.resolve({ ...repeat })
+      const project = projects.find(entry => entry.id === request.projectId)
+      if (project === undefined) return Promise.reject(new Error(`sample source has no project ${request.projectId}`))
+      if (project.archivedAt !== undefined || project.status === "archived") return Promise.reject(new Error("sample source: project is archived"))
+      if (request.md !== undefined && request.blocksJson !== undefined) return Promise.reject(new Error("sample source: either md or blocksJson"))
+      const now = Date.now()
+      const id = nextUpdateId()
+      let blocks: readonly Block[] = []
+      let md = ""
+      if (request.blocksJson !== undefined) {
+        try {
+          blocks = parseBlockArray(JSON.parse(request.blocksJson))
+        } catch (error: unknown) {
+          return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+        }
+        md = exportMarkdown(blocks)
+      } else {
+        md = request.md ?? ""
+        blocks = sampleBlocksFromMd(id.toLowerCase(), md)
+      }
+      const created: ProjectUpdateDto = {
+        id, workspaceId: WORKSPACE, projectId: request.projectId, authorId: "我", health: request.health,
+        md, rev: 1, contentRev: 1, snapshot: updateSnapshot(request.projectId, now), createdAt: now, updatedAt: now,
+      }
+      updateBodies.set(id, blocks)
+      updateRecords.push(created)
+      updateRequests.set(request.requestId, created)
+      return Promise.resolve({ ...created })
+    },
+    updateUpdate: (request: UpdateProjectUpdateRequest): Promise<ProjectUpdateDto> => {
+      const index = updateRecords.findIndex(entry => entry.id === request.updateId && entry.deletedAt === undefined)
+      if (index < 0) return Promise.reject(new Error(`sample source has no project update ${request.updateId}`))
+      const current = updateRecords[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("project-update/conflict: stale revision"))
+      if (request.health !== undefined && !["on-track", "at-risk", "off-track"].includes(request.health)) {
+        return Promise.reject(new Error(`sample source: unknown health ${request.health}`))
+      }
+      if (request.md !== undefined && request.blocksJson !== undefined) return Promise.reject(new Error("sample source: either md or blocksJson"))
+      const hasContent = request.md !== undefined || request.blocksJson !== undefined
+      if (request.health === undefined && !hasContent) return Promise.reject(new Error("sample source: update carries no change"))
+      if (hasContent && request.baseContentRev === undefined) return Promise.reject(new Error("sample source: baseContentRev is required"))
+      if (hasContent && current.contentRev !== request.baseContentRev) return Promise.reject(new Error("project-update/conflict: stale content revision"))
+      let blocks = updateBodies.get(current.id) ?? []
+      let md = current.md ?? ""
+      if (hasContent) {
+        if (request.blocksJson !== undefined) {
+          try {
+            blocks = parseBlockArray(JSON.parse(request.blocksJson))
+          } catch (error: unknown) {
+            return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+          }
+          md = exportMarkdown(blocks)
+        } else {
+          md = request.md ?? ""
+          blocks = sampleBlocksFromMd(current.id.toLowerCase(), md)
+        }
+        updateBodies.set(current.id, blocks)
+      }
+      const now = Date.now()
+      const updated: ProjectUpdateDto & { readonly deletedAt?: number } = {
+        ...current,
+        ...(request.health === undefined ? {} : { health: request.health }),
+        md,
+        rev: request.health === undefined ? current.rev : current.rev + 1,
+        contentRev: hasContent ? current.contentRev + 1 : current.contentRev,
+        editedAt: now,
+        updatedAt: now,
+      }
+      updateRecords[index] = updated
       return Promise.resolve({ ...updated })
+    },
+    deleteUpdate: (request: DeleteProjectUpdateRequest): Promise<ProjectUpdateDto> => {
+      const index = updateRecords.findIndex(entry => entry.id === request.updateId && entry.deletedAt === undefined)
+      if (index < 0) return Promise.reject(new Error(`sample source has no project update ${request.updateId}`))
+      const current = updateRecords[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("project-update/conflict: stale revision"))
+      const now = Date.now()
+      const deleted: ProjectUpdateDto & { readonly deletedAt?: number } = { ...current, deletedAt: now, rev: current.rev + 1, updatedAt: now }
+      updateRecords[index] = deleted
+      return Promise.resolve({ ...deleted })
     },
     listDocuments: () => Promise.resolve(documents.map((entry) => ({ ...entry }))),
     documentTree: () => Promise.resolve(sampleDocumentTree(documents.map((entry) => ({ ...entry })))),
@@ -600,6 +1076,52 @@ export function createSampleIssueSource(): MatterIssueSource {
       if (md !== undefined) documentBlocks.set(id, sampleDocumentBlocks(id, md))
       documentRequests.set(request.requestId, created)
       return Promise.resolve({ ...created })
+    },
+    updateDocument: (request: UpdateDocumentRequest): Promise<DocumentDto> => {
+      const index = documents.findIndex((entry) => entry.id === request.documentId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no document ${request.documentId}`))
+      const current = documents[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("document/conflict: stale revision"))
+      const title = request.patch.title === undefined ? current.title : request.patch.title.trim()
+      if (title === "") return Promise.reject(new Error("sample source: title is required"))
+      const updated: DocumentDto = {
+        ...current,
+        title,
+        ...(request.patch.status === undefined ? {} : { status: request.patch.status ?? undefined }),
+        ...(request.patch.visibility === undefined ? {} : { visibility: request.patch.visibility }),
+        rev: current.rev + 1,
+        updatedAt: Date.now(),
+      }
+      documents[index] = updated
+      return Promise.resolve({ ...updated })
+    },
+    updateDocumentContent: (request: UpdateDocumentContentRequest): Promise<DocumentDto> => {
+      const index = documents.findIndex((entry) => entry.id === request.documentId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no document ${request.documentId}`))
+      const current = documents[index]!
+      if (current.kind !== "doc") return Promise.reject(new Error(`document ${current.id} is a folder and carries no content`))
+      if (current.source !== "matter") return Promise.reject(new Error("document/invalid: repository documents are read-only here"))
+      if (current.contentRev !== request.baseContentRev) return Promise.reject(new Error("document/conflict: stale contentRevision"))
+      if ((request.md === undefined) === (request.blocksJson === undefined)) {
+        return Promise.reject(new Error("document/invalid: one content channel is required"))
+      }
+      let blocks: readonly Block[]
+      let md: string
+      if (request.blocksJson !== undefined) {
+        try {
+          blocks = parseBlockArray(JSON.parse(request.blocksJson))
+        } catch (error: unknown) {
+          return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+        }
+        md = exportMarkdown(blocks)
+      } else {
+        md = request.md ?? ""
+        blocks = sampleDocumentBlocks(current.id, md)
+      }
+      documentBlocks.set(current.id, blocks)
+      const updated: DocumentDto = { ...current, md, contentRev: current.contentRev + 1, updatedAt: Date.now() }
+      documents[index] = updated
+      return Promise.resolve({ ...updated })
     },
     linkDocument: (request: LinkDocumentRequest): Promise<void> => {
       const detail = details.get(request.issueId)

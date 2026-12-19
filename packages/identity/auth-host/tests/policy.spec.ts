@@ -40,6 +40,9 @@ describe("Matter remote-access policy", () => {
 
   it("gives a member every read and write but not the delete family", () => {
     const member = allowedEndpoints("member")
+    expect(member).toContain("matterProjects/update")
+    expect(member).toContain("matterProjects/setMembers")
+    expect(member).toContain("matterProjects/unarchive")
     expect(member).toContain("matterIssues/create")
     expect(member).toContain("matterDocuments/move")
     expect(member).not.toContain("matterIssues/trash")
@@ -58,7 +61,11 @@ describe("Matter remote-access policy", () => {
       "matterIssues/getForEditor",
       "matterIssues/list",
       "matterProjects/get",
+      "matterProjects/getMilestoneForEditor",
+      "matterProjects/getUpdateForEditor",
       "matterProjects/list",
+      "matterProjects/listMilestones",
+      "matterProjects/listUpdates",
       "matterReferences/documentReferences",
       "matterReferences/issueReferences",
     ])

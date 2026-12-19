@@ -45,6 +45,27 @@ describe("ProjectRemoteService error mapping", () => {
     db.close()
   })
 
+  it("reports the current content revision for stale milestone and project-update bodies", async () => {
+    const { db, remote } = host()
+    const project = await remote.create({ requestId: "r1", title: "内容冲突" })
+    const milestone = await remote.createMilestone({ requestId: "m1", projectId: project.id, title: "Beta" })
+    await remote.updateMilestoneContent({ milestoneId: milestone.id, baseContentRev: 1, md: "第二版" })
+    const milestoneError = await remote.updateMilestoneContent({ milestoneId: milestone.id, baseContentRev: 1, md: "过期" })
+      .then(() => undefined, (thrown: RemoteError<"project-milestone/conflict">) => thrown)
+    expect(milestoneError?.code).toBe("project-milestone/conflict")
+    expect(milestoneError?.details).toMatchObject({ milestoneId: milestone.id, rev: 2 })
+    expect(milestoneError?.message).toContain("contentRev 2, not 1")
+
+    const update = await remote.createUpdate({ requestId: "u1", projectId: project.id, health: "on-track" })
+    await remote.updateUpdate({ updateId: update.id, baseRev: 1, baseContentRev: 1, md: "第二版" })
+    const updateError = await remote.updateUpdate({ updateId: update.id, baseRev: 2, baseContentRev: 1, md: "过期" })
+      .then(() => undefined, (thrown: RemoteError<"project-update/conflict">) => thrown)
+    expect(updateError?.code).toBe("project-update/conflict")
+    expect(updateError?.details).toMatchObject({ updateId: update.id, rev: 2 })
+    expect(updateError?.message).toContain("contentRev 2, not 1")
+    db.close()
+  })
+
   it("maps a missing row to project/not-found", async () => {
     const { db, remote } = host()
     const error = await remote.get("PRJ-404")

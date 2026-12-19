@@ -137,8 +137,14 @@ describe("sample source", () => {
     expect(updated).toMatchObject({ title: "改名", priority: "p0", rev: 2 })
     await expect(source.updateProject?.({ projectId: created!.id, baseRev: 1, patch: { title: "过期" } })).rejects.toThrow(/conflict/)
     const archived = await source.archiveProject?.({ projectId: created!.id, baseRev: 2 })
-    expect(archived?.status).toBe("archived")
+    expect(archived?.status).toBe("planned")
+    expect(archived?.archivedAt).toBeTypeOf("number")
+    expect((await source.listProjects?.())?.some((entry) => entry.id === created?.id)).toBe(false)
+    expect((await source.listProjects?.({ includeArchived: true }))?.some((entry) => entry.id === created?.id)).toBe(true)
     await expect(source.archiveProject?.({ projectId: created!.id, baseRev: 3 })).rejects.toThrow(/already archived/)
+    const restored = await source.unarchiveProject?.({ projectId: created!.id, baseRev: 3 })
+    expect(restored?.archivedAt).toBeUndefined()
+    expect(restored?.status).toBe("planned")
   })
 
   it("lists sample documents as a tree and creates folders and docs", async () => {

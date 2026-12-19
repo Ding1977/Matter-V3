@@ -46,6 +46,9 @@ import {
 } from "./identity.ts"
 import { createDocumentLinkStore, createIssueStore } from "./issues.ts"
 import { createProjectStore } from "./projects.ts"
+import { createProjectMemberStore } from "./project-members.ts"
+import { createProjectMilestoneStore } from "./project-milestones.ts"
+import { createProjectUpdateStore } from "./project-updates.ts"
 import { createExternalLinkStore } from "./external-links.ts"
 import { createCommentStore, createNotificationStore, createWatchStore } from "./interaction.ts"
 import { createTimelineStore } from "./timeline.ts"
@@ -359,6 +362,9 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   }
 
   const projects = createProjectStore(prepare)
+  const projectMembers = createProjectMemberStore(prepare)
+  const projectMilestones = createProjectMilestoneStore(prepare)
+  const projectUpdates = createProjectUpdateStore(prepare)
   const documents = createDocumentStore(prepare)
   const issues = createIssueStore(prepare)
   const links = createDocumentLinkStore(prepare)
@@ -373,7 +379,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const notifications = createNotificationStore(prepare)
   const externalLinks = createExternalLinkStore(prepare)
   const transaction: MatterTransaction = {
-    sequences, idempotency, activity, outbox, search, projects, documents, issues, links, edges,
+    sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates, documents, issues, links, edges,
     users, workspaces, sessions, externalIdentities, timeline, comments, watches, notifications, externalLinks,
   }
 
@@ -466,6 +472,7 @@ function migrate(db: DatabaseSync, options: MatterDbOptions): void {
     db.exec("BEGIN IMMEDIATE")
     try {
       db.exec(migration.sql)
+      if (migration.version === 11) migrateLegacyMilestones(db)
       db.prepare(
         "INSERT INTO matter_meta (singleton, version) VALUES (1, ?) ON CONFLICT (singleton) DO UPDATE SET version = excluded.version",
       ).run(migration.version)
@@ -474,6 +481,54 @@ function migrate(db: DatabaseSync, options: MatterDbOptions): void {
       db.exec("ROLLBACK")
       throw error
     }
+  }
+}
+
+/**
+ * Backfill project-owned milestones from the legacy `issue.milestone` text.
+ *
+ * Runs inside the version-11 migration transaction. With a project, each
+ * distinct trimmed title becomes one milestone in that project and its issues
+ * get `milestone_id` with the legacy text cleared. Issues without a project
+ * keep their free text as a read-only external marker.
+ * @param db - connection mid-migration.
+ */
+function migrateLegacyMilestones(db: DatabaseSync): void {
+  const groups = db.prepare(`
+    SELECT workspace_id, project_id, trim(milestone) AS title,
+           MIN(created_by) AS created_by, MIN(created_at) AS created_at
+    FROM issue
+    WHERE milestone IS NOT NULL AND trim(milestone) <> '' AND project_id IS NOT NULL
+    GROUP BY workspace_id, project_id, trim(milestone)
+    ORDER BY workspace_id, project_id, MIN(created_at), trim(milestone)
+  `).all()
+  if (groups.length === 0) return
+  const next = db.prepare(SEQUENCE_NEXT)
+  const insert = db.prepare(`
+    INSERT INTO project_milestone (
+      id, workspace_id, project_id, title, blocks_json, md, content_rev, rev,
+      sort_key, target_date, created_by, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, '[]', '', 1, 1, ?, NULL, ?, ?, ?)
+  `)
+  const link = db.prepare(`
+    UPDATE issue SET milestone_id = ?, milestone = NULL
+    WHERE workspace_id = ? AND project_id = ? AND trim(milestone) = ?
+  `)
+  const positions = new Map<string, number>()
+  for (const group of groups) {
+    const workspaceId = String(Reflect.get(group, "workspace_id"))
+    const projectId = String(Reflect.get(group, "project_id"))
+    const title = String(Reflect.get(group, "title"))
+    const createdBy = String(Reflect.get(group, "created_by"))
+    const createdAt = Number(Reflect.get(group, "created_at"))
+    const key = `${workspaceId}\u0000${projectId}`
+    const position = (positions.get(key) ?? 0) + 1
+    positions.set(key, position)
+    const sequence = Number(Reflect.get(next.get(workspaceId, "milestone") ?? {}, "next_val"))
+    const id = `MIL-${String(sequence)}`
+    const sortKey = String(position * 1000).padStart(10, "0")
+    insert.run(id, workspaceId, projectId, title, sortKey, createdBy, createdAt, createdAt)
+    link.run(id, workspaceId, projectId, title)
   }
 }
 

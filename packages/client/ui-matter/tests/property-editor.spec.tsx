@@ -199,4 +199,33 @@ describe("editable issue properties", () => {
     expect(patchCalls[0]).toMatchObject({ issueId: "ISS-18", patch: { dueDate: "2026-12-25" } })
     expect(container.textContent).toContain("2026-12-25")
   })
+
+  it("links a project milestone by id through the same-project picker", async () => {
+    const sample = createSampleIssueSource()
+    const calls: Array<{ readonly issueId: string; readonly baseRev: number; readonly patch: Readonly<Record<string, unknown>> }> = []
+    const updateIssue = sample.updateIssue
+    if (updateIssue === undefined) throw new Error("sample updateIssue missing")
+    const source: MatterIssueSource = {
+      ...sample,
+      updateIssue: (request) => {
+        calls.push({ issueId: request.issueId, baseRev: request.baseRev, patch: request.patch as Readonly<Record<string, unknown>> })
+        return updateIssue(request)
+      },
+    }
+    await openProperties(source)
+    await flush()
+    await click(buttonByLabel(t("editField", { field: t("field_milestone") })))
+    await flush()
+    await click(buttonWithText("知识库上线"))
+    await flush()
+    expect(calls).toEqual([{ issueId: "ISS-21", baseRev: 1, patch: { milestoneId: "MIL-2" } }])
+    expect(container.textContent).toContain("知识库上线")
+
+    await click(buttonByLabel(t("editField", { field: t("field_milestone") })))
+    await flush()
+    await click(buttonWithText(t("field_noMilestone")))
+    await flush()
+    expect(calls[1]).toEqual({ issueId: "ISS-21", baseRev: 2, patch: { milestoneId: null } })
+    expect((await source.get("ISS-21")).issue.milestoneId).toBeUndefined()
+  })
 })

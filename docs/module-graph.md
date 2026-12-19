@@ -82,6 +82,7 @@ graph LR
   _matter_llm_controller --> _matter_llm_ledger
   _matter_llm_controller --> _matter_llm_pricing
   _matter_llm_controller --> _matter_llm_catalog_kit
+  _matter_project_controller --> _matter_blocks
   _matter_project_controller --> _matter_identity
   _matter_project_controller --> _matter_project
   _matter_project_controller --> _matter_storage
@@ -146,6 +147,8 @@ graph LR
   _matter_issue --> _matter_references
   _matter_issue --> _matter_storage
   _matter_issue --> _matter_vocab
+  _matter_project --> _matter_blocks
+  _matter_project --> _matter_document
   _matter_project --> _matter_storage
   _matter_project --> _matter_vocab
   _matter_storage_sqlite --> _matter_storage

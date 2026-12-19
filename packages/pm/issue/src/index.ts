@@ -17,6 +17,7 @@ import {
   StorageError,
   type ActorContext,
   type DocumentLinkRecord,
+  type IssuePatch,
   type IssueRecord,
   type MatterDb,
   type MatterTransaction,
@@ -31,6 +32,9 @@ import {
   type IssueStatus,
   type IssueType,
 } from "@matter/vocab"
+
+/** Mutable working copy of a storage issue patch while domain validation runs. */
+type MutableIssuePatch = { -readonly [K in keyof IssuePatch]: IssuePatch[K] }
 
 /** Clock override. */
 export type Clock = () => number
@@ -63,8 +67,10 @@ export interface CreateIssueInput {
   readonly areas?: readonly string[]
   /** Remaining labels. */
   readonly labels?: readonly string[]
-  /** Milestone name. */
+  /** Legacy free-text milestone marker; canonical new writes use milestoneId. */
   readonly milestone?: string
+  /** Project-owned milestone reference; must belong to the same project. */
+  readonly milestoneId?: string
   /** Start date as an ISO date. */
   readonly startDate?: string
   /** Due date as an ISO date. */
@@ -98,8 +104,10 @@ export interface IssueFieldsPatch {
   readonly areas?: readonly string[]
   /** Replacement remaining labels. */
   readonly labels?: readonly string[]
-  /** Milestone; `null` clears it. */
+  /** Legacy milestone text; `null` clears it. */
   readonly milestone?: string | null
+  /** Project milestone reference; `null` clears it. */
+  readonly milestoneId?: string | null
   /** Due date; `null` clears it. */
   readonly dueDate?: string | null
   /** Project scope; `null` clears it. */
@@ -137,11 +145,16 @@ export function createIssue(
   const priority = input.priority === undefined ? undefined : requirePriority(input.priority)
   const now = (options.now ?? Date.now)()
   if (input.requestId.trim() === "") throw invalid("requestId must not be blank")
+  if (input.milestoneId !== undefined && input.milestone !== undefined) throw invalid("issue accepts either milestoneId or legacy milestone, not both")
   const content = initialContent(input)
 
   return db.transaction(tx => {
     const cached = tx.idempotency.get(CREATE_SCOPE, input.requestId)
     if (cached !== undefined) return JSON.parse(cached) as IssueRecord
+    if (input.milestoneId !== undefined) {
+      if (input.projectId === undefined) throw invalid("issue needs a project before it can join a project milestone")
+      assertMilestoneJoinable(tx, actor.workspaceId, input.projectId, input.milestoneId)
+    }
 
     const sequence = tx.sequences.next("issue")
     const id = `ISS-${String(sequence)}`
@@ -161,6 +174,7 @@ export function createIssue(
       ...(input.areas === undefined ? {} : { areas: input.areas }),
       ...(input.labels === undefined ? {} : { labels: input.labels }),
       ...(input.milestone === undefined ? {} : { milestone: input.milestone }),
+      ...(input.milestoneId === undefined ? {} : { milestoneId: input.milestoneId }),
       ...(input.startDate === undefined ? {} : { startDate: input.startDate }),
       ...(input.dueDate === undefined ? {} : { dueDate: input.dueDate }),
       ...(content.md === undefined ? {} : { md: content.md }),
@@ -197,8 +211,15 @@ export function updateIssue(
 ): IssueRecord {
   const now = (options.now ?? Date.now)()
   return db.transaction(tx => {
-    requireOwned(tx, actor.workspaceId, input.issueId)
+    const current = requireOwned(tx, actor.workspaceId, input.issueId)
     const patch = normalizePatch(input.patch)
+    const projectChanged = patch.projectId !== undefined && (patch.projectId ?? undefined) !== current.projectId
+    if (projectChanged && patch.milestoneId === undefined) patch.milestoneId = null
+    if (patch.milestoneId !== undefined && patch.milestoneId !== null) {
+      const nextProjectId = patch.projectId === undefined ? current.projectId : patch.projectId ?? undefined
+      if (nextProjectId === undefined) throw invalid("issue needs a project before it can join a project milestone")
+      assertMilestoneJoinable(tx, actor.workspaceId, nextProjectId, patch.milestoneId)
+    }
     const updated = tx.issues.update(input.issueId, input.baseRev, patch, now)
     record(tx, actor, updated, now, "issue/changed", `${updated.id}:changed:${String(updated.rev)}`, { fields: patch })
     tx.search.upsert({ entityKind: "issue", entityId: updated.id, title: updated.title, body: updated.md ?? "" })
@@ -485,11 +506,28 @@ function initialContent(input: CreateIssueInput): { md?: string; blocks?: readon
 }
 
 /**
+ * Validate that a milestone belongs to the same workspace and project and is live.
+ * @param tx - transaction handle.
+ * @param workspaceId - acting workspace.
+ * @param projectId - final project of the work item.
+ * @param milestoneId - candidate milestone to join.
+ */
+function assertMilestoneJoinable(tx: MatterTransaction, workspaceId: string, projectId: string, milestoneId: string): void {
+  const milestone = tx.projectMilestones.get(milestoneId)
+  if (milestone === undefined || milestone.workspaceId !== workspaceId || milestone.deletedAt !== undefined) {
+    throw new StorageError("storage/not-found", `no milestone ${milestoneId}`)
+  }
+  if (milestone.projectId !== projectId) {
+    throw invalid(`milestone ${milestoneId} belongs to project ${milestone.projectId}, not ${projectId}`)
+  }
+}
+
+/**
  * Normalize and validate a field patch.
  * @param patch - caller patch.
  * @returns the storage patch.
  */
-function normalizePatch(patch: IssueFieldsPatch): Parameters<MatterTransaction["issues"]["update"]>[2] {
+function normalizePatch(patch: IssueFieldsPatch): MutableIssuePatch {
   const normalized = {
     ...(patch.title === undefined ? {} : { title: requireTitle(patch.title) }),
     ...(patch.issueType === undefined ? {} : { issueType: requireType(patch.issueType) }),
@@ -503,6 +541,7 @@ function normalizePatch(patch: IssueFieldsPatch): Parameters<MatterTransaction["
     ...(patch.areas === undefined ? {} : { areas: patch.areas }),
     ...(patch.labels === undefined ? {} : { labels: patch.labels }),
     ...(patch.milestone === undefined ? {} : { milestone: patch.milestone }),
+    ...(patch.milestoneId === undefined ? {} : { milestoneId: patch.milestoneId }),
     ...(patch.dueDate === undefined ? {} : { dueDate: patch.dueDate }),
     ...(patch.projectId === undefined ? {} : { projectId: patch.projectId }),
     ...(patch.parentId === undefined ? {} : { parentId: patch.parentId }),

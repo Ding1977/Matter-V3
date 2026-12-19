@@ -2,22 +2,66 @@
  * Project orchestration used by the Remote surface.
  *
  * The service owns no storage and no rules: it calls the project domain inside
- * the caller's database and lets domain failures travel unchanged. Every method
- * takes the acting principal explicitly, so the same logic is testable without a
- * Cordis context and no per-call state lives on the instance.
+ * the caller's database and lets domain failures travel unchanged. Progress and
+ * roster are joined onto the DTO here so every caller sees the same derived
+ * read model. Every method takes the acting principal explicitly, so the same
+ * logic is testable without a Cordis context and no per-call state lives on the
+ * instance.
  *
  * @module @matter/project-controller/service
  */
 
+import { parseBlockArray } from "@matter/blocks"
 import {
   archiveProject,
   createProject,
+  createProjectMilestone,
+  createProjectUpdate,
+  deleteProjectMilestone,
+  deleteProjectUpdate,
+  getLatestProjectUpdate,
   getProject,
+  getProjectMilestone,
+  getProjectMilestoneProgress,
+  getProjectProgress,
+  getProjectUpdate,
+  listProjectMembers,
+  listProjectMilestones,
+  listProjectUpdates,
   listProjects,
+  milestoneState,
+  reorderProjectMilestones,
+  setProjectMembers,
+  unarchiveProject,
   updateProject,
+  updateProjectMilestone,
+  updateProjectMilestoneContent,
+  updateProjectUpdate,
 } from "@matter/project"
-import type { ActorContext, MatterDb, ProjectRecord } from "@matter/storage"
-import { toProjectDto, type CreateProjectRequest, type ProjectDto, type UpdateProjectRequest } from "./dto.ts"
+import { StorageError, type ActorContext, type MatterDb, type ProjectMilestoneRecord, type ProjectRecord, type ProjectUpdateRecord } from "@matter/storage"
+import {
+  toProjectDto,
+  toProjectMilestoneDto,
+  toProjectUpdateDto,
+  type ArchiveProjectRequest,
+  type CreateProjectRequest,
+  type ProjectDto,
+  type ProjectMilestoneDto,
+  type ProjectMilestoneEditorDto,
+  type CreateMilestoneRequest,
+  type CreateProjectUpdateRequest,
+  type DeleteMilestoneRequest,
+  type DeleteProjectUpdateRequest,
+  type ProjectUpdateDto,
+  type ProjectUpdateEditorDto,
+  type UpdateProjectUpdateRequest,
+  type ReorderMilestonesRequest,
+  type SetProjectMembersRequest,
+  type UpdateMilestoneContentRequest,
+  type UpdateMilestoneRequest,
+  type UnarchiveProjectRequest,
+  type UpdateProjectRequest,
+} from "./dto.ts"
 
 /** The acting principal for one call, resolved from the transport. */
 export interface ProjectCaller {
@@ -39,10 +83,11 @@ export class ProjectService {
   /**
    * List the caller's workspace projects.
    * @param caller - acting principal.
-   * @returns projects in creation order.
+   * @param options - archived projects are hidden unless `includeArchived` is true.
+   * @returns projects in creation order with roster and derived progress.
    */
-  list(caller: ProjectCaller): readonly ProjectDto[] {
-    return listProjects(this.db, caller.actor.workspaceId).map(record => toProjectDto(record))
+  list(caller: ProjectCaller, options: { readonly includeArchived?: boolean } = {}): readonly ProjectDto[] {
+    return listProjects(this.db, caller.actor.workspaceId, options).map(record => this.dto(caller, record))
   }
 
   /**
@@ -52,55 +97,300 @@ export class ProjectService {
    * @returns the project.
    */
   get(caller: ProjectCaller, projectId: string): ProjectDto {
-    return toProjectDto(getProject(this.db, caller.actor.workspaceId, projectId))
+    return this.dto(caller, getProject(this.db, caller.actor.workspaceId, projectId))
   }
 
   /**
-   * Create a project.
+   * Create a project and its overview document.
    * @param caller - acting principal.
-   * @param input - request id, title, and optional fields.
+   * @param input - title, request id and optional fields.
    * @returns the created project.
    */
   create(caller: ProjectCaller, input: CreateProjectRequest): ProjectDto {
-    const domainInput = {
+    const result = createProject(this.db, caller.actor, {
       requestId: input.requestId,
       title: input.title,
       ...(input.key === undefined ? {} : { key: input.key }),
+      ...(input.status === undefined ? {} : { status: input.status as never }),
       ...(input.priority === undefined ? {} : { priority: input.priority as never }),
       ...(input.leadId === undefined ? {} : { leadId: input.leadId }),
       ...(input.dshWorkspaceId === undefined ? {} : { dshWorkspaceId: input.dshWorkspaceId }),
-    }
-    return toProjectDto(createProject(this.db, caller.actor, domainInput, this.options()).project)
+      ...(input.labels === undefined ? {} : { labels: input.labels }),
+      ...(input.startDate === undefined ? {} : { startDate: input.startDate }),
+      ...(input.startResolution === undefined ? {} : { startResolution: input.startResolution as never }),
+      ...(input.targetDate === undefined ? {} : { targetDate: input.targetDate }),
+      ...(input.targetResolution === undefined ? {} : { targetResolution: input.targetResolution as never }),
+      ...(input.members === undefined ? {} : { members: input.members }),
+    }, this.options())
+    return this.dto(caller, result.project)
   }
 
   /**
-   * Update a project.
+   * Update project metadata.
    * @param caller - acting principal.
-   * @param input - project id, revision, and patch.
+   * @param input - project id, revision and patch.
    * @returns the updated project.
    */
   update(caller: ProjectCaller, input: UpdateProjectRequest): ProjectDto {
-    const domainInput = {
+    const record = updateProject(this.db, caller.actor, {
       projectId: input.projectId,
       baseRev: input.baseRev,
       patch: {
         ...(input.patch.title === undefined ? {} : { title: input.patch.title }),
+        ...(input.patch.status === undefined ? {} : { status: input.patch.status as never }),
         ...(input.patch.priority === undefined ? {} : { priority: input.patch.priority as never }),
         ...(input.patch.leadId === undefined ? {} : { leadId: input.patch.leadId }),
         ...(input.patch.dshWorkspaceId === undefined ? {} : { dshWorkspaceId: input.patch.dshWorkspaceId }),
+        ...(input.patch.labels === undefined ? {} : { labels: input.patch.labels }),
+        ...(input.patch.startDate === undefined ? {} : { startDate: input.patch.startDate }),
+        ...(input.patch.startResolution === undefined ? {} : { startResolution: input.patch.startResolution as never }),
+        ...(input.patch.targetDate === undefined ? {} : { targetDate: input.patch.targetDate }),
+        ...(input.patch.targetResolution === undefined ? {} : { targetResolution: input.patch.targetResolution as never }),
       },
-    }
-    return toProjectDto(updateProject(this.db, caller.actor, domainInput, this.options()))
+    }, this.options())
+    return this.dto(caller, record)
   }
 
   /**
-   * Archive a project.
+   * Replace the roster under the project revision check.
+   * @param caller - acting principal.
+   * @param input - project id, revision and next members.
+   * @returns the updated project.
+   */
+  setMembers(caller: ProjectCaller, input: SetProjectMembersRequest): ProjectDto {
+    const record = setProjectMembers(this.db, caller.actor, {
+      projectId: input.projectId,
+      baseRev: input.baseRev,
+      memberIds: input.memberIds,
+    }, this.options())
+    return this.dto(caller, record)
+  }
+
+  /**
+   * Archive a project; workflow status is preserved.
    * @param caller - acting principal.
    * @param input - project id and revision.
    * @returns the archived project.
    */
-  archive(caller: ProjectCaller, input: { readonly projectId: string; readonly baseRev: number }): ProjectDto {
-    return toProjectDto(archiveProject(this.db, caller.actor, input, this.options()))
+  archive(caller: ProjectCaller, input: ArchiveProjectRequest): ProjectDto {
+    return this.dto(caller, archiveProject(this.db, caller.actor, input, this.options()))
+  }
+
+  /**
+   * Restore an archived project.
+   * @param caller - acting principal.
+   * @param input - project id, revision and optional legacy status choice.
+   * @returns the restored project.
+   */
+  unarchive(caller: ProjectCaller, input: UnarchiveProjectRequest): ProjectDto {
+    const record = unarchiveProject(this.db, caller.actor, {
+      projectId: input.projectId,
+      baseRev: input.baseRev,
+      ...(input.status === undefined ? {} : { status: input.status as never }),
+    }, this.options())
+    return this.dto(caller, record)
+  }
+
+  /**
+   * List live milestones of one project in manual order.
+   * @param caller - acting principal.
+   * @param projectId - owning project.
+   * @returns milestones with derived progress and state.
+   */
+  listMilestones(caller: ProjectCaller, projectId: string): readonly ProjectMilestoneDto[] {
+    return listProjectMilestones(this.db, caller.actor.workspaceId, projectId).map(record => this.milestoneDto(record))
+  }
+
+  /**
+   * Create one project milestone.
+   * @param caller - acting principal.
+   * @param request - request id, project, title and optional plan/body.
+   * @returns the created milestone.
+   */
+  createMilestone(caller: ProjectCaller, request: CreateMilestoneRequest): ProjectMilestoneDto {
+    return this.milestoneDto(createProjectMilestone(this.db, caller.actor, {
+      requestId: request.requestId,
+      projectId: request.projectId,
+      title: request.title,
+      ...(request.targetDate === undefined ? {} : { targetDate: request.targetDate }),
+      ...(request.sortKey === undefined ? {} : { sortKey: request.sortKey }),
+      ...(request.md === undefined ? {} : { md: request.md }),
+      ...(request.blocksJson === undefined ? {} : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }),
+    }, this.options()))
+  }
+
+  /**
+   * Read one milestone's editable description.
+   * @param caller - acting principal.
+   * @param milestoneId - milestone id.
+   * @returns Markdown, serialized blocks and content revision.
+   */
+  getMilestoneForEditor(caller: ProjectCaller, milestoneId: string): ProjectMilestoneEditorDto {
+    const record = getProjectMilestone(this.db, caller.actor.workspaceId, milestoneId)
+    return {
+      id: record.id,
+      md: record.md ?? "",
+      blocksJson: JSON.stringify(record.blocks ?? []),
+      contentRev: record.contentRev,
+    }
+  }
+
+  /**
+   * Update milestone title or target date under `baseRev`.
+   * @param caller - acting principal.
+   * @param request - milestone id, baseRev and patch.
+   * @returns the updated milestone.
+   */
+  updateMilestone(caller: ProjectCaller, request: UpdateMilestoneRequest): ProjectMilestoneDto {
+    return this.milestoneDto(updateProjectMilestone(this.db, caller.actor, {
+      milestoneId: request.milestoneId,
+      baseRev: request.baseRev,
+      patch: {
+        ...(request.patch.title === undefined ? {} : { title: request.patch.title }),
+        ...(request.patch.targetDate === undefined ? {} : { targetDate: request.patch.targetDate }),
+      },
+    }, this.options()))
+  }
+
+  /**
+   * Replace milestone description under `baseContentRev`.
+   * @param caller - acting principal.
+   * @param request - milestone id, baseContentRev and exactly one body channel.
+   * @returns the updated milestone.
+   */
+  updateMilestoneContent(caller: ProjectCaller, request: UpdateMilestoneContentRequest): ProjectMilestoneDto {
+    if ((request.md === undefined) === (request.blocksJson === undefined)) {
+      throw new StorageError("storage/invalid-request", "milestone content needs exactly one of md or blocksJson")
+    }
+    const channel = request.blocksJson === undefined
+      ? { md: request.md ?? "" }
+      : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }
+    return this.milestoneDto(updateProjectMilestoneContent(this.db, caller.actor, {
+      milestoneId: request.milestoneId,
+      baseContentRev: request.baseContentRev,
+      channel,
+    }, this.options()))
+  }
+
+  /**
+   * Delete a milestone and clear linked work items.
+   * @param caller - acting principal.
+   * @param request - milestone id and baseRev.
+   * @returns the deleted milestone row.
+   */
+  deleteMilestone(caller: ProjectCaller, request: DeleteMilestoneRequest): ProjectMilestoneDto {
+    return this.milestoneDto(deleteProjectMilestone(this.db, caller.actor, request, this.options()))
+  }
+
+  /**
+   * Reorder every live milestone in one project.
+   * @param caller - acting principal.
+   * @param request - project id and complete id order.
+   * @returns milestones in the new order.
+   */
+  reorderMilestones(caller: ProjectCaller, request: ReorderMilestonesRequest): readonly ProjectMilestoneDto[] {
+    return reorderProjectMilestones(this.db, caller.actor, request, this.options())
+      .map(record => this.milestoneDto(record))
+  }
+
+  /**
+   * List live progress updates of one project, newest first.
+   * @param caller - acting principal.
+   * @param projectId - owning project.
+   * @returns update DTOs with frozen snapshots.
+   */
+  listUpdates(caller: ProjectCaller, projectId: string): readonly ProjectUpdateDto[] {
+    return listProjectUpdates(this.db, caller.actor.workspaceId, projectId).map(toProjectUpdateDto)
+  }
+
+  /**
+   * Read one update's editable body.
+   * @param caller - acting principal.
+   * @param updateId - update id.
+   * @returns Markdown, serialized blocks and content revision.
+   */
+  getUpdateForEditor(caller: ProjectCaller, updateId: string): ProjectUpdateEditorDto {
+    const record = getProjectUpdate(this.db, caller.actor.workspaceId, updateId)
+    return {
+      id: record.id,
+      md: record.md ?? "",
+      blocksJson: JSON.stringify(record.blocks ?? []),
+      contentRev: record.contentRev,
+    }
+  }
+
+  /**
+   * Publish one progress update, freezing current progress in its transaction.
+   * @param caller - author principal.
+   * @param request - request id, project, health and optional body.
+   * @returns the created update.
+   */
+  createUpdate(caller: ProjectCaller, request: CreateProjectUpdateRequest): ProjectUpdateDto {
+    return toProjectUpdateDto(createProjectUpdate(this.db, caller.actor, {
+      requestId: request.requestId,
+      projectId: request.projectId,
+      health: request.health as never,
+      ...(request.md === undefined ? {} : { md: request.md }),
+      ...(request.blocksJson === undefined ? {} : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }),
+    }, this.options()))
+  }
+
+  /**
+   * Edit an update's health and/or body; its frozen snapshot stays unchanged.
+   * @param caller - author or owner principal.
+   * @param request - update id, base revisions and optional edits.
+   * @returns the updated update.
+   */
+  updateUpdate(caller: ProjectCaller, request: UpdateProjectUpdateRequest): ProjectUpdateDto {
+    if (request.md !== undefined && request.blocksJson !== undefined) {
+      throw new StorageError("storage/invalid-request", "project update edit accepts either md or blocksJson, not both")
+    }
+    return toProjectUpdateDto(updateProjectUpdate(this.db, caller.actor, {
+      updateId: request.updateId,
+      baseRev: request.baseRev,
+      ...(request.health === undefined ? {} : { health: request.health as never }),
+      ...(request.baseContentRev === undefined ? {} : { baseContentRev: request.baseContentRev }),
+      ...(request.md === undefined ? {} : { md: request.md }),
+      ...(request.blocksJson === undefined ? {} : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }),
+    }, this.options()))
+  }
+
+  /**
+   * Soft-delete one progress update.
+   * @param caller - author or owner principal.
+   * @param request - update id and baseRev.
+   * @returns the deleted update.
+   */
+  deleteUpdate(caller: ProjectCaller, request: DeleteProjectUpdateRequest): ProjectUpdateDto {
+    return toProjectUpdateDto(deleteProjectUpdate(this.db, caller.actor, request, this.options()))
+  }
+
+  /**
+   * Build the derived milestone view (progress plus done/overdue/open state).
+   * @param record - stored milestone.
+   * @returns wire DTO.
+   */
+  private milestoneDto(record: ProjectMilestoneRecord): ProjectMilestoneDto {
+    const progress = getProjectMilestoneProgress(this.db, record.workspaceId, record)
+    const today = new Date((this.now ?? Date.now)()).toISOString().slice(0, 10)
+    return toProjectMilestoneDto(record, progress, milestoneState(record, progress, today))
+  }
+
+  /**
+   * Build the derived view of one stored project for this caller's workspace.
+   * @param caller - acting principal.
+   * @param record - stored project row.
+   * @returns wire DTO with roster and progress.
+   */
+  private dto(caller: ProjectCaller, record: ProjectRecord): ProjectDto {
+    const memberIds = listProjectMembers(this.db, caller.actor.workspaceId, record.id)
+    const progress = getProjectProgress(this.db, caller.actor.workspaceId, record.id)
+    const latest = getLatestProjectUpdate(this.db, caller.actor.workspaceId, record.id)
+    return toProjectDto(record, {
+      memberIds,
+      progress,
+      ...(latest === undefined ? {} : { health: latest.health, healthUpdatedAt: latest.createdAt }),
+    })
   }
 
   /**

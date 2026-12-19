@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { ActorContext, MatterDb } from "@matter/storage"
-import { ProjectService, toProjectDto } from "../src/index.ts"
+import { ProjectService, emptyProgress, toProjectDto } from "../src/index.ts"
 
 const dirs: string[] = []
 const actor: ActorContext = { kind: "owner", actorId: "owner", workspaceId: "ws-1" }
@@ -34,7 +34,13 @@ describe("ProjectService", () => {
     expect(updated).toMatchObject({ title: "改名", rev: 2 })
 
     const archived = service.archive(caller, { projectId: created.id, baseRev: 2 })
-    expect(archived.status).toBe("archived")
+    expect(archived.status).toBe("planned")
+    expect(archived.archivedAt).toBeTypeOf("number")
+    expect(service.list(caller)).toEqual([])
+    expect(service.list(caller, { includeArchived: true })).toHaveLength(1)
+    const restored = service.unarchive(caller, { projectId: created.id, baseRev: 3 })
+    expect(restored.archivedAt).toBeUndefined()
+    expect(service.list(caller)).toHaveLength(1)
     handle.close()
   })
 
@@ -64,11 +70,11 @@ describe("ProjectService", () => {
   it("projects a stored record deterministically", () => {
     const dto = toProjectDto({
       id: "PRJ-9", workspaceId: "ws-1", key: "K", title: "T", status: "active",
-      rev: 3, createdAt: 1, updatedAt: 2,
+      labels: [], rev: 3, createdAt: 1, updatedAt: 2,
     })
     expect(dto).toEqual({
-      id: "PRJ-9", workspaceId: "ws-1", key: "K", title: "T", status: "active",
-      rev: 3, createdAt: 1, updatedAt: 2,
+      id: "PRJ-9", workspaceId: "ws-1", key: "K", title: "T", status: "active", labels: [],
+      memberIds: [], progress: emptyProgress(), rev: 3, createdAt: 1, updatedAt: 2,
     })
   })
 })

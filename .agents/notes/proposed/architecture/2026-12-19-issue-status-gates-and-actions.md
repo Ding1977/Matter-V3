@@ -251,7 +251,7 @@ skill 与本方案的冲突和处置：
 - **进展是系统已经发生的活动。** 一条进展事实必须是具体来源的明确活动记录：Matter 本地 `activity` / `outbox`（创建、字段与正文变更、状态转换、指派、文档关联等，与业务写入同事务）；后续可接入 DSH 会话的任务树 / 待办 / 评审投影与 GitHub / forge 的 PR / 检查快照（显式关联后只读）。定义上包含来源 owner、活动类型、关联对象（issue / 文档 / 会话 / PR）、actor、发生时间、规范化摘要或字段 patch、可回查引用；不从正文关键词、材料有没有或动作卡片猜。
 - **不新增持久领域概念。** 不新增 `progress` / `stage` 表、列、枚举或写接口，也不把阶段完成度存进工单或 `props_json`。现有 `activity` 是本地事实日志，`outbox` 是事务发布流，`timeline_entry` 可由 `activity` 重建；它们已经承载“发生过什么”。外部系统的活动仍归 DSH / GitHub / forge，Matter 不复制 transcript 或 diff。
 - **如需新的读取面，只加派生视图。** 若 UI 以后要按工单聚合“进展”，由宿主新增只读的 `IssueActivityView`（或在旧详情规划中落 `activity` 块）合并已有来源并按来源类型分区：Matter 活动、DSH 执行活动、PR / 评审活动各归其源、各标更新时间与可读状态（空 / 有记录 / 暂不可读），不合成一份新的权威历史。读取视图可以缓存或复用 timeline 投影，但没有写入端，也不成为状态机输入；DTO 名称若需要可叫 `IssueProgressView`，语义始终是活动列表而非阶段完成度。
-- **当前交付与未接项。** 本 PR 已改名并实现的是动作块：它不等同于进展块，不宣称显示历史；旧提案规划的 `activity` / 执行 / 评审 / PR 现场读取仍未接入真实 Remote，保持独立后续（D7 S3 / Matter ISS-14 起），在此之前页面只显示真实动作与证据快照，不伪造活动。GitHub Project Status 仍未接入，不作为活动来源。
+- **当前交付与未接项。** 动作块只显示能力与证据快照，不等同于进展；真正的活动块见 D12，当前已接入 Matter 本地 `activity` 事实与 Remote，不分页复制内容。DSH 会话 / 评审与 GitHub / forge PR 外部来源仍未接入真实 Remote，保持独立后续；在此之前页面只显示本地真实活动，不伪造外部时间线。GitHub Project Status 仍未接入，不作为活动来源。
 
 ### D11 · DSH 冲突裁决：当前范围不接双轨，保持 Matter 本地主源
 
@@ -262,6 +262,18 @@ T10 / Matter ISS-15 对 D8 未闭合冲突作出当前范围的产品裁决，�
 3. **PR / forge 自动转换：当前不采用。** 不实现权威 PR/forge 适配器，不把 DSH Project workflow 信号转发为 Matter 命令；T11（ISS-16）据此取消，未来若需要自动驱动必须重开并提交新的适配提案（带幂等键、权威快照、合法转换映射、人类覆盖与系统 actor 规则），不在本状态机内偷跑。外部 PR/merge 默认不自动改本地状态，人工或工具显式动作才走 `setIssueStatus`。
 4. **字段口径：维持本仓已确认的 label 对齐，不接 DSH 原生字段。** 沿用 `ISSUE_GITHUB_FIELD_ALIGNMENT`：`issueType` → `enhancement/bug/task` 标签、`priority` → `priority/p0-p3`、`areas` → `area/*`；`kind/startDate/dueDate/projectId` Matter-only，`milestone/parentId` deferred，`assignees` 双通道。当前 DSH 官方仓的原生 Issue Type / Project Priority 口径与之不同，明确记录为上游兼容差异；不为对齐它改现有已确认字段矩阵或新增 label，需对接官方仓时另立字段适配任务。
 5. **skill 缺口：Matter 不新增平行 skill。** 通用提案/澄清/方案设计/规划/交付收口缺口按 D9 归 DSH 仓另案；七动作目录仍是 Matter 自己的流程能力提示，不声称每个动作都有 DSH skill 或由状态自动加载。
+
+### D12 · 活动前端表达：参考 Linear / Forge 的紧凑时间线，以声明表与 kind 注册表扩展
+
+活动块（`activity`）与动作块分离，数据走只读 `matterIssues/getActivity`：先读 Matter 本地 `activity` 真源并规范化为 `{ source: "matter", kind: "event", eventType, seq, actorId, at, payloadJson }`，按最新在上分页；`beforeSeq` 页游标，不建新表、不复制 transcript / diff。`payloadJson` 保留事件细节供描述表消费，未知事件不直接吐出英文原名。
+
+前端参考 Linear 与 Forge `activity-stream` 的信息结构：紧凑单列时间线、24px 节点圆与连线、状态 / 优先级专属图标与 tone、`from → to` 胶囊、actor 与确定性时间、显式空 / 错 / 暂不可读 / 旧页加载态、显示更早活动；视觉完全使用 Matter 的 DSH 语义令牌与现有图标 / CSS Module，不复制 Forge 的组件、事件词表或硬编码操作者。评论 composer 槽位与 DSH / PR 富条目待对应域接通后再扩展。
+
+扩展分三层，新增情况不改容器：
+
+- **事件描述表**（`activity-events.ts`）：`ACTIVITY_EVENT_DESCRIPTORS` 登记每个事件类型的本地化文案、图标键、tone 与字段胶囊格式；当前覆盖本地工单全部事件，测试固定列表，未知类型使用本地化通用句。
+- **kind 渲染注册表**（`activity-registry.tsx`）：规范化 `kind` 选择渲染件，核心注册 `event`，并公开 `registerActivityKind(kind, renderer)` 返回 disposer；新来源只需先归一化为条目再注册 kind，未注册 kind 显式显示“不支持”而不静默丢失，不按事件名写巨型分支。
+- **视图与分页**：同一行渲染由描述表数据驱动；时间线密度 / 收起 / 排序变化属于视图配置，未来 cards 变体只换呈现，不改变事件真源。事件到达经现有 `subscribeChanges` 使活动块重读最新页；reset 同理。
 
 ## Alternatives considered
 

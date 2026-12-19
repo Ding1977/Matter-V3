@@ -91,6 +91,21 @@ describe("IssueRemoteService error mapping", () => {
   })
 })
 
+describe("IssueRemoteService activity", () => {
+  it("serves normalized activity pages and maps a missing issue", async () => {
+    const { db, remote } = host()
+    const created = await remote.create({ requestId: "r1", title: "活动 Remote", issueType: "task" })
+    const page = await remote.getActivity({ issueId: created.id, limit: 5 })
+    expect(page.items).toHaveLength(1)
+    expect(page.items[0]).toMatchObject({ source: "matter", kind: "event", eventType: "issue/created", seq: 1 })
+    expect(page.nextBeforeSeq).toBeUndefined()
+    const missing = await remote.getActivity({ issueId: "ISS-404" })
+      .then(() => undefined, (thrown: RemoteError<"issue/not-found">) => thrown)
+    expect(missing?.code).toBe("issue/not-found")
+    db.close()
+  })
+})
+
 describe("IssueRemoteService external links", () => {
   it("exposes the GitHub mirror number and url on list and get", async () => {
     const { db, remote } = host()

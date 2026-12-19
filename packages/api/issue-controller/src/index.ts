@@ -5,9 +5,13 @@
  */
 
 export {
+  toIssueActivityDto,
   toIssueDto,
   toIssueLinkDto,
   type CreateIssueRequest,
+  type GetIssueActivityRequest,
+  type IssueActivityItemDto,
+  type IssueActivityPageDto,
   type IssueDetailDto,
   type IssueDto,
   type IssueEditorDto,

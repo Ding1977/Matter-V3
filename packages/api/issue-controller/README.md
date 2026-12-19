@@ -2,11 +2,11 @@
 
 ## Summary
 
-`IssueService` exposes `list` / `get` / `getForEditor` / `create` / `update` / `updateContent` / `setAssignees` / `setStatus` / `linkDocument` / `unlinkDocument` / `trash` / `restore`; `IssueRemoteService` binds them to the `matterIssues` Remote namespace and maps failures to `issue/conflict`, `issue/not-found`, `issue/deliverable-required`, and `issue/transition-invalid` (details `{ issueId, from, to, allowed }`). Issue DTOs also derive `allowedTransitions` and `actions` from `@matter/vocab` for the current status; these are read hints, never stored fields, and contain no skill names. The block tree crosses the boundary as serialized text on `getForEditor`.
+`IssueService` exposes `list` / `get` / `getActivity` / `getForEditor` / `create` / `update` / `updateContent` / `setAssignees` / `setStatus` / `linkDocument` / `unlinkDocument` / `trash` / `restore`; `IssueRemoteService` binds them to `matterIssues`, maps stable issue failure codes, derives status-read hints, and serves normalized paged local activity. Reads carry Markdown only; the block tree crosses only on `getForEditor`.
 
 ## Configuration
 
-None. Construct the service with a `MatterDb` and hand the Remote service a caller resolver; `apply`-style host mounting arrives with the host assembly stage.
+None. Construct the service with a `MatterDb` and hand the Remote service a caller resolver; `apply`-style host mounting arrives with the host assembly stage. Failure codes include `issue/conflict`, `issue/not-found`, `issue/deliverable-required`, and `issue/transition-invalid` (`{ issueId, from, to, allowed }`). Issue DTOs derive `allowedTransitions` / `actions` from `@matter/vocab` as read hints, never stored fields or skill names. `getActivity` maps existing `activity` rows newest first into `{ source, kind, eventType, seq, actorId, at, payloadJson }` items with `beforeSeq` pagination and adds no table.
 
 ## Model Experience
 

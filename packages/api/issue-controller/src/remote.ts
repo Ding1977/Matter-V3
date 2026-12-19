@@ -9,6 +9,8 @@ import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typer
 import { StorageError, type ActorContext } from "@matter/storage"
 import type {
   CreateIssueRequest,
+  GetIssueActivityRequest,
+  IssueActivityPageDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
@@ -77,6 +79,11 @@ export class IssueRemoteService extends TypertRemoteService {
    * @param issueId - work-item id.
    * @returns Markdown, serialized blocks, and the content revision.
    */
+  @Remote("getActivity")
+  async getActivity(request: GetIssueActivityRequest): Promise<IssueActivityPageDto> {
+    return translate(() => this.service.getActivity({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
   @Remote("getForEditor")
   async getForEditor(issueId: string): Promise<IssueEditorDto> {
     return translate(() => this.service.getForEditor({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))

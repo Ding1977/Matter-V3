@@ -15,7 +15,7 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 ## 使用与数据
 
 - **账户与授权**：添加多个 IMAP / SMTP 邮箱，测试连接，设置助手的读、起草、整理、删除权限。添加本身不连接邮箱；测试连接会真实访问 IMAP 与 SMTP。
-- **草稿**：新建、修改、复制草稿，添加与移除附件。正文以块树 `blocks`（与 Matter 文档同一套 `Block[]` 契约）为真源，`body` 由 `exportMarkdown(blocks)` 派生纯文本；只传 `body` 的旧调用与旧草稿继续可用，读取/展示/发送时按空行分段派生段落块（段内换行转 `hardBreak`）。`blocks` 与 `body` 同时传入时以 `blocks` 为准。校验拒绝非法块树、超过 500 块、块 JSON 超过 1,000,000 字符、嵌套超过 8 层或派生 `body` 超过 500,000 字符。更新携带实际版本，冲突时提示重新载入，不静默覆盖。
+- **草稿**：新建、修改、复制草稿，添加与移除附件。正文以块树 `blocks`（与 Matter 文档同一套 `Block[]` 契约）为真源，`body` 由 `exportMarkdown(blocks)` 派生纯文本；只传 `body` 的旧调用与旧草稿继续可用，读取/展示/发送时按空行分段派生段落块（段内换行转 `hardBreak`）。`blocks` 与 `body` 同时传入时以 `blocks` 为准。校验拒绝非法块树、超过 500 块、块 JSON 超过 1,000,000 字符、嵌套超过 8 层或派生 `body` 超过 500,000 字符。更新携带实际版本，冲突时提示重新载入，不静默覆盖。回复/转发草稿的原文引用块由服务端拥有并固定在末尾，更新省略或替换引用块时以服务端保存的为准；创建追加引用、更新保留引用后都会重新校验上述限制。
 - **发送审核**：撰写浮窗提交审核后自动打开发送审核弹窗，也可从邮件顶栏「发送审核」打开；查看宿主冻结的快照（发件人、收件人、抄送、密送、主题、正文 HTML 预览、附件元信息），确认入队或拒绝，并按需显式投递排队邮件。确认只建立投递任务，不是送达。快照同时冻结 `blocks` 与 `body`，新快照摘要纳入 `blocks`；正文或块树任一变化都会让旧审核失效；没有 `blocks` 的旧待确认请求沿用原摘要与匹配规则。
 - **排队投递**：显式点击后真实连接 SMTP，逐收件人记录结果。`accepted` 是服务器接收证据；`partial` 与 `failed` 不能统称成功。邮件以 `multipart/alternative` 发出：纯文本为 `snapshot.body`，HTML 由 `@matter/blocks/render-html` 的 `renderEmailHtml(blocks)` 现场生成（table 布局、全内联样式、600px 居中容器、绝对链接、所有文本/属性/URL 转义，链接仅 `http`/`https`/`mailto`/`tel`，图片仅 `http`/`https`/`cid:`）。HTML 不落库。
 - **结果不明**：到真实邮箱或服务商查证后，人工记录送达或未送达。只允许处理 `unknown` 的记录，不重发。
@@ -35,7 +35,7 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 - 不支持 POP3、OAuth 登录、Exchange 本地部署、多账号统一收件箱与移动端原生应用。
 - AI 辅助依赖 DSH 当前配置的 LLM 服务；没有可用模型或插件设置关闭 AI 时，邮件页显示明确错误，不会发起请求。模型输出只作为建议展示，不自动改草稿、批注、旗标或发送队列。
 - 部分后端能力尚无完整界面：草稿删除、邮件搜索、标记与移动、线程视图、操作变更增量列表。
-- 界面遵循 DSH Web styling：语义令牌、CSS Modules、无障碍状态与窄屏布局；撰写正文是例外，直接复用 `@matter/ui-matter/editor` 的通用 `BlockBodyEditor`（BlockNote 0.57.0 + Mantine，与 Matter 文档同版本、同块映射、同主题桥接），编辑器样式随插件作用域注入。界面结构参考 Apple Mail、Gmail 与 Outlook 的三栏邮件形态；邮件页提供邮箱视图、撰写浮窗与发送审核弹窗，独立的草稿编辑视图源码保留但尚未挂入主界面。
+- 界面遵循 DSH Web styling：语义令牌、CSS Modules、无障碍状态与窄屏布局；撰写正文是例外，直接复用 `@matter/ui-matter/editor` 的通用 `BlockBodyEditor`（BlockNote 0.57.0 + Mantine，与 Matter 文档同版本、同块映射、同主题桥接），vendor 样式随编辑器挂载注入文档 head（按引用计数在最后一个编辑器卸载时移除），只有局部适配规则限定在编辑器容器内。界面结构参考 Apple Mail、Gmail 与 Outlook 的三栏邮件形态；邮件页提供邮箱视图、撰写浮窗与发送审核弹窗，独立的草稿编辑视图源码保留但尚未挂入主界面。
 
 ### 助手工具
 
@@ -131,7 +131,7 @@ client/apply ──► contract + domain + views
 
 以上都在 `apply` 内用 `ctx.effect` 注册并返回清理函数。缺少某个服务时插件保持不激活，不抛错。
 
-导航入口与页面主体是两个槽位、同一个 panel id：侧栏负责列出「邮件」，主区域负责渲染页面，邮件因此住在应用框架里而不是盖在上面。界面只用 DSH 语义令牌与 CSS Modules；唯一例外是撰写/审核正文复用 `@matter/ui-matter/editor` 的 `BlockBodyEditor`，其 BlockNote/Mantine 样式随插件打包并限制在编辑器范围内，不引入其它组件库，也不铺到邮件其它视图。确认框的浮层复制官方 `useModalLayer`，只有最上层处理 Escape 与 Tab。为什么这样选，见 [.agents/notes](.agents/notes/implemented/architecture/2026-12-17-package-shape-and-ui-foundation.md) 与[正文块树与编辑器复用](.agents/notes/implemented/architecture/2026-12-19-mail-block-body-and-html.md)。
+导航入口与页面主体是两个槽位、同一个 panel id：侧栏负责列出「邮件」，主区域负责渲染页面，邮件因此住在应用框架里而不是盖在上面。界面只用 DSH 语义令牌与 CSS Modules；唯一例外是撰写/审核正文复用 `@matter/ui-matter/editor` 的 `BlockBodyEditor`，其 BlockNote/Mantine vendor 样式随编辑器挂载注入文档 head（跨打包副本按引用计数，最后一个编辑器卸载时移除），局部适配规则限定在编辑器容器，不引入其它组件库，也不为邮件其它视图写样式。确认框的浮层复制官方 `useModalLayer`，只有最上层处理 Escape 与 Tab。为什么这样选，见 [.agents/notes](.agents/notes/implemented/architecture/2026-12-17-package-shape-and-ui-foundation.md) 与[正文块树与编辑器复用](.agents/notes/implemented/architecture/2026-12-19-mail-block-body-and-html.md)。
 
 ## 开发验证
 

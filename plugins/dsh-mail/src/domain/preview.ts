@@ -9,6 +9,7 @@
  */
 import { parseBlockArray, type Block } from '@matter/blocks'
 import { renderEmailHtml } from '@matter/blocks/render-html'
+import { isBlankBlocks } from './block-guards.ts'
 import { plainTextToBlocks } from './plain-blocks.ts'
 
 /** 可供界面渲染的正文预览。 */
@@ -51,6 +52,6 @@ export function draftPreview(blocksRaw: unknown, body: unknown, title?: unknown)
   return {
     blocks,
     html: renderEmailHtml(blocks, { title: safeTitle }),
-    empty: blocks.length === 0,
+    empty: isBlankBlocks(blocks),
   }
 }

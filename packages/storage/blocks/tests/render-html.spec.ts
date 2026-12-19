@@ -194,4 +194,26 @@ describe("renderEmailHtml", () => {
     expect(html).toContain("&lt;script&gt;x&lt;/script&gt;")
     expect(html).not.toContain("<script>x</script>")
   })
+
+  it("falls back to heading level 1 for non-finite levels", () => {
+    const html = renderEmailHtml([
+      { id: "nan", rev: 1, type: "heading", level: Number.NaN, inline: inline("非有限标题") },
+      { id: "inf", rev: 1, type: "heading", level: Number.POSITIVE_INFINITY, inline: inline("无穷标题") },
+    ] as unknown as Block[])
+    expect(html).toContain("<h1")
+    expect(html).toContain("非有限标题")
+    expect(html).toContain("无穷标题")
+    expect(html).not.toContain("NaN")
+    expect(html).not.toContain("Infinity")
+  })
+
+  it("labels a pdf link with its file name rather than the full URL", () => {
+    const html = renderEmailHtml([
+      { id: "pdf", rev: 1, type: "pdf", url: "https://example.test/files/report.pdf?download=1#page=2", page: 3 },
+      { id: "pdf-query", rev: 1, type: "pdf", url: "?download=1" },
+    ])
+    expect(html).toContain(">report.pdf</a>")
+    expect(html).toContain("Page 3")
+    expect(html).toContain(">PDF</span>")
+  })
 })

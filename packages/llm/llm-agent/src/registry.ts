@@ -9,12 +9,19 @@
  * @module @matter/llm-agent/registry
  */
 
-import type { AdapterRegistrationHandle, LlmAdapter, LlmProviderInfo } from "@deepseek-ai/dsh-llm"
+import type {
+  AdapterRegistrationHandle,
+  LlmAdapter,
+  LlmModelInfo,
+  LlmProviderInfo,
+  LlmResolvedModelInfo,
+} from "@deepseek-ai/dsh-llm"
 import type { AttachmentStore } from "@deepseek-ai/dsh-attachment"
 import type { AgentUpstream } from "./contract.ts"
 import { AgentAdapter } from "./adapter.ts"
 import { AgentCatalogCache, AgentCatalogError, findAgentModel } from "./catalog.ts"
 import { AgentDiagnosticSink, type AgentDiagnostic, type AgentDiagnosticCode } from "./diagnostics.ts"
+import { AgentFailureError } from "./failure.ts"
 import { validateAgentUpstream } from "./validate.ts"
 
 /** Whether the registry may mount adapters. */
@@ -93,6 +100,8 @@ export class AgentRegistry {
   private readonly upstreams: Map<string, AgentUpstream>
   private readonly caches = new Map<string, AgentCatalogCache>()
   private readonly handles = new Map<string, AdapterRegistrationHandle>()
+  private readonly adapters = new Map<string, AgentAdapter>()
+  private readonly servedByProvider = new Map<string, readonly string[]>()
   private readonly statusByProvider = new Map<string, AgentUpstreamStatus>()
   private routes: readonly AgentRouteDescriptor[]
   private started = false
@@ -129,6 +138,44 @@ export class AgentRegistry {
     return this.sink.list()
   }
 
+  /**
+   * Apply the model-settings allowlist to one configured route.
+   * @param provider - route id; unknown ids are ignored.
+   * @param models - allowed model ids, or undefined to clear the restriction.
+   */
+  setServedModels(provider: string, models: readonly string[] | undefined): void {
+    if (!this.routes.some((route) => route.provider === provider)) return
+    if (models === undefined) this.servedByProvider.delete(provider)
+    else this.servedByProvider.set(provider, [...new Set(models)])
+    this.adapters.get(provider)?.setServedModels(models)
+  }
+
+  /**
+   * Read one registered route's upstream catalog independent of the
+   * model-settings allowlist.
+   * @param provider - registered route id.
+   * @param signal - cancellation for the vendor listing request.
+   * @returns every model the adapter advertises upstream.
+   */
+  async catalogModels(provider: string, signal?: AbortSignal): Promise<readonly LlmModelInfo[]> {
+    return this.registeredAdapter(provider).catalogModels(provider, signal)
+  }
+
+  /**
+   * Resolve exact upstream model facts independent of the model-settings allowlist.
+   * @param provider - registered route id.
+   * @param model - exact model id.
+   * @param signal - cancellation for the vendor listing request.
+   * @returns resolved facts from the upstream catalog.
+   */
+  async resolveCatalogModel(
+    provider: string,
+    model: string,
+    signal?: AbortSignal,
+  ): Promise<LlmResolvedModelInfo> {
+    return this.registeredAdapter(provider).resolveCatalogModel(provider, model, signal)
+  }
+
   /** Record one diagnostic from a caller that owns a later operation. */
   report(level: AgentDiagnostic["level"], code: AgentDiagnosticCode, message: string, provider?: string): void {
     this.sink.add(level, code, message, provider)
@@ -146,7 +193,15 @@ export class AgentRegistry {
       if (route === undefined || (before !== undefined && before.upstream !== route.upstream)) {
         handle()
         this.handles.delete(provider)
+        this.adapters.delete(provider)
         this.statusByProvider.delete(provider)
+      }
+    }
+    for (const provider of [...this.servedByProvider.keys()]) {
+      const route = next.get(provider)
+      const before = previous.get(provider)
+      if (route === undefined || (before !== undefined && before.upstream !== route.upstream)) {
+        this.servedByProvider.delete(provider)
       }
     }
     this.routes = routes
@@ -158,8 +213,19 @@ export class AgentRegistry {
   dispose(): void {
     for (const handle of this.handles.values()) handle()
     this.handles.clear()
+    this.adapters.clear()
+    this.servedByProvider.clear()
     this.statusByProvider.clear()
     this.started = false
+  }
+
+  private registeredAdapter(provider: string): AgentAdapter {
+    const adapter = this.adapters.get(provider)
+    if (adapter !== undefined) return adapter
+    throw new AgentFailureError({
+      code: "NO_ADAPTER",
+      message: `agent route ${provider} is not registered`,
+    })
   }
 
   private async apply(route: AgentRouteDescriptor): Promise<void> {
@@ -187,8 +253,11 @@ export class AgentRegistry {
         ...(route.displayName === undefined ? {} : { displayName: route.displayName }),
         ...(this.options.attachments === undefined ? {} : { attachments: this.options.attachments }),
       })
+      const served = this.servedByProvider.get(route.provider)
+      if (served !== undefined) adapter.setServedModels(served)
       const handle = this.options.llm.registerAdapter([route.provider], adapter)
       this.handles.set(route.provider, handle)
+      this.adapters.set(route.provider, adapter)
       this.statusByProvider.set(route.provider, { ...inspected.status, registered: true })
     } catch (error) {
       this.sink.add(
@@ -373,5 +442,6 @@ export class AgentRegistry {
     if (handle === undefined) return
     handle()
     this.handles.delete(provider)
+    this.adapters.delete(provider)
   }
 }

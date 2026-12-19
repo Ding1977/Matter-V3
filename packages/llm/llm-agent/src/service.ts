@@ -8,6 +8,7 @@
  * @module @matter/llm-agent/service
  */
 
+import type { LlmModelInfo, LlmResolvedModelInfo } from "@deepseek-ai/dsh-llm"
 import type { AgentAccount, AgentQuotaWindow, AgentTokenCost, AgentUpstream } from "./contract.ts"
 import type { AgentDiagnostic } from "./diagnostics.ts"
 import type { AgentRegistry, AgentRouteDescriptor, AgentUpstreamStatus } from "./registry.ts"
@@ -102,6 +103,41 @@ export class LlmAgentService {
       )
     }
     return windows
+  }
+
+  /**
+   * Apply model-settings availability to one configured route.
+   * @param provider - route id; unknown ids are ignored.
+   * @param models - allowed model ids, or undefined to clear the restriction.
+   */
+  setServedModels(provider: string, models: readonly string[] | undefined): void {
+    this.registry.setServedModels(provider, models)
+  }
+
+  /**
+   * Read one registered route's upstream catalog independent of the
+   * model-settings allowlist.
+   * @param provider - registered route id.
+   * @param signal - cancellation for the vendor listing request.
+   * @returns every model the adapter advertises upstream.
+   */
+  async catalogModels(provider: string, signal?: AbortSignal): Promise<readonly LlmModelInfo[]> {
+    return this.registry.catalogModels(provider, signal)
+  }
+
+  /**
+   * Resolve exact upstream model facts independent of the model-settings allowlist.
+   * @param provider - registered route id.
+   * @param model - exact model id.
+   * @param signal - cancellation for the vendor listing request.
+   * @returns resolved facts from the upstream catalog.
+   */
+  async resolveCatalogModel(
+    provider: string,
+    model: string,
+    signal?: AbortSignal,
+  ): Promise<LlmResolvedModelInfo> {
+    return this.registry.resolveCatalogModel(provider, model, signal)
   }
 
   /** Replace the configured routes and re-run registration preflight. */

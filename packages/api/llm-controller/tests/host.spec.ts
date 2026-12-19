@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { AgentCatalogRead } from "@matter/llm-catalog"
 import { describe, expect, it } from "vitest"
-import { writeOfficialModels } from "../src/host.ts"
+import { agentCatalogReadOf, writeOfficialModels, type LlmAgentLike } from "../src/host.ts"
 
 interface SettingsCall {
   readonly ns: string
@@ -47,6 +48,54 @@ function harness(home: string): {
   } as unknown as Parameters<typeof writeOfficialModels>[0]
   return { ctx, settings, writes, mutates }
 }
+
+describe("agent catalog read", () => {
+  const runtime: AgentCatalogRead = {
+    listModels: async () => [{ provider: "fake-agent", id: "runtime-model", name: "Runtime Model" }],
+    resolveModelInfo: async () => ({
+      provider: "fake-agent",
+      id: "runtime-model",
+      name: "Runtime Model",
+      context: { contextWindow: 1_000 },
+    }),
+  }
+
+  it("prefers full catalog reads from the agent service over the filtered runtime", async () => {
+    const agentService: LlmAgentLike = {
+      listUpstreams: () => [],
+      catalogModels: async () => [
+        { provider: "fake-agent", id: "blocked-model", name: "Blocked Model" },
+        { provider: "fake-agent", id: "enabled-model", name: "Enabled Model" },
+      ],
+      resolveCatalogModel: async (_provider, model) => ({
+        provider: "fake-agent",
+        id: model,
+        name: "Blocked Model",
+        context: { contextWindow: 2_000 },
+      }),
+      quota: async () => [],
+    }
+    const read = agentCatalogReadOf(agentService, runtime)
+
+    expect((await read.listModels("fake-agent")).map((model) => model.id)).toEqual(["blocked-model", "enabled-model"])
+    await expect(read.resolveModelInfo("fake-agent", "blocked-model")).resolves.toMatchObject({
+      id: "blocked-model",
+      context: { contextWindow: 2_000 },
+    })
+  })
+
+  it("falls back to the runtime for an older agent service", async () => {
+    const read = agentCatalogReadOf({
+      listUpstreams: () => [],
+      quota: async () => [],
+    }, runtime)
+
+    expect((await read.listModels("fake-agent")).map((model) => model.id)).toEqual(["runtime-model"])
+    await expect(read.resolveModelInfo("fake-agent", "runtime-model")).resolves.toMatchObject({
+      id: "runtime-model",
+    })
+  })
+})
 
 describe("host route projection", () => {
   it("writes reasoning and multimodal facts into the official route", async () => {

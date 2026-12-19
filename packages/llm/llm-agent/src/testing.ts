@@ -12,6 +12,7 @@ import assert from "node:assert/strict"
 import type {
   AdapterRegistrationHandle,
   LlmAdapter,
+  LlmModelInfo,
   LlmProviderInfo,
   StreamChunk,
 } from "@deepseek-ai/dsh-llm"
@@ -168,6 +169,12 @@ export class FakeAgentUpstream implements AgentUpstream {
 /** In-memory `LlmRuntime` substitute for registry tests. */
 export class FakeAgentRuntime {
   private readonly adapters = new Map<string, LlmAdapter>()
+
+  /** List models through the registered adapter. */
+  async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+    const adapter = this.adapters.get(provider)
+    return adapter === undefined ? [] : [...await adapter.listModels(provider)]
+  }
 
   /** Register one adapter batch, mimicking the runtime's all-or-nothing check. */
   registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle {

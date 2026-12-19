@@ -94,4 +94,23 @@ describe("LlmAgentService", () => {
     await expect(service.quota("other")).resolves.toEqual([])
     expect(service.diagnostics().map((entry) => entry.code)).toContain("quota-failed")
   })
+
+  it("applies the allowlist while keeping catalog reads unfiltered", async () => {
+    const upstream = createFakeAgentUpstream({
+      models: [
+        { id: "m1", name: "M1", toolCall: true },
+        { id: "m2", name: "M2", toolCall: true },
+      ],
+    })
+    const { service, runtime } = await fixture(upstream)
+
+    service.setServedModels("fake-agent", ["m1"])
+    expect((await runtime.listModels("fake-agent")).map((model) => model.id)).toEqual(["m1"])
+    expect((await service.catalogModels("fake-agent")).map((model) => model.id)).toEqual(["m1", "m2"])
+    expect((await service.resolveCatalogModel("fake-agent", "m2")).id).toBe("m2")
+
+    service.setServedModels("other", ["m1"])
+    service.setServedModels("fake-agent", undefined)
+    expect((await runtime.listModels("fake-agent")).map((model) => model.id)).toEqual(["m1", "m2"])
+  })
 })

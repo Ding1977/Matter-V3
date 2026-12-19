@@ -4,8 +4,8 @@ import {
   mergeHomeSearchResults, searchHomeCandidates, summarizeTimeline, summarizeWorktreeCheck,
 } from "../src/client/model.ts"
 import type {
-  ChangeRequestStateView, SessionListStateView, SessionStatusMap, SessionSummaryView, TimelineTree, TimelineViewLike,
-  WorkspaceSnapshotView,
+  ChangeRequestStateView, SessionListStateView, SessionStatusMap, SessionSummaryView, TimelineTask, TimelineTree,
+  TimelineViewLike, WorkspaceSnapshotView,
 } from "../src/client/types.ts"
 
 function session(id: string, patch: Partial<SessionSummaryView> = {}): SessionSummaryView {
@@ -17,6 +17,56 @@ function workspace(id: string, sessionIds: string[], title = id): WorkspaceSnaps
 }
 
 describe("Home read model", () => {
+  it("keeps a done leaf's done share and reports every leaf breakdown", () => {
+    const tasks: TimelineTask[] = [
+      { id: "done", parent: null, title: "Done", status: "done", done: [1, 1], timeShare: 1, updatedAt: 1 },
+      { id: "active", parent: null, title: "Active", status: "active", done: [1, 4], timeShare: 1, updatedAt: 2 },
+      { id: "blocked", parent: null, title: "Blocked", status: "blocked", done: [0, 1], timeShare: 1, updatedAt: 3 },
+      { id: "pending", parent: null, title: "Pending", status: "pending", done: [0, 1], timeShare: 1, updatedAt: 4 },
+    ]
+    const measured = measureTimeline(tasks)
+    expect(measured.get("done")).toEqual({
+      progress: 1,
+      status: "done",
+      parts: {
+        done: { fraction: 1, leaves: 1 },
+        active: { fraction: 0, leaves: 0 },
+        pending: { fraction: 0, leaves: 0 },
+        blocked: { fraction: 0, leaves: 0 },
+      },
+    })
+    expect(measured.get("active")).toEqual({
+      progress: 0.25,
+      status: "active",
+      parts: {
+        done: { fraction: 0.25, leaves: 0 },
+        active: { fraction: 0.75, leaves: 1 },
+        pending: { fraction: 0, leaves: 0 },
+        blocked: { fraction: 0, leaves: 0 },
+      },
+    })
+    expect(measured.get("blocked")).toEqual({
+      progress: 0,
+      status: "blocked",
+      parts: {
+        done: { fraction: 0, leaves: 0 },
+        active: { fraction: 0, leaves: 0 },
+        pending: { fraction: 0, leaves: 0 },
+        blocked: { fraction: 1, leaves: 1 },
+      },
+    })
+    expect(measured.get("pending")).toEqual({
+      progress: 0,
+      status: "pending",
+      parts: {
+        done: { fraction: 0, leaves: 0 },
+        active: { fraction: 0, leaves: 0 },
+        pending: { fraction: 1, leaves: 1 },
+        blocked: { fraction: 0, leaves: 0 },
+      },
+    })
+  })
+
   it("measures a weighted task tree including blocked leaves", () => {
     const tree: TimelineTree = {
       id: "t",
@@ -269,8 +319,8 @@ describe("Home read model", () => {
     })
   })
 
-  it("summarizes Forge checkout without calling branch-scope changes uncommitted", () => {
-    const check = summarizeWorktreeCheck({
+  it("ignores nonexistent Forge untracked and omitted fields", () => {
+    const raw: unknown = {
       checkout: { state: "ready", checkout: { branch: "dsh-demo", linked: true } },
       local: {
         base: "main", omitted: 2,
@@ -280,11 +330,14 @@ describe("Home read model", () => {
         ],
       },
       worktree: { missing: null, restoration: null, creation: null, failure: null },
-    })
+    }
+    const check = summarizeWorktreeCheck(raw)
     expect(check).toMatchObject({
       state: "ready", checkout: "ready", checkoutBranch: "dsh-demo",
-      fileCount: 2, additions: 4, deletions: 1, untracked: 1, omitted: 2, base: "main",
+      fileCount: 2, additions: 4, deletions: 1, base: "main",
     })
+    expect(check).not.toHaveProperty("untracked")
+    expect(check).not.toHaveProperty("omitted")
     const missing = summarizeWorktreeCheck({
       checkout: { state: "ready", checkout: { branch: "dsh-demo" } },
       worktree: { missing: { branchExists: true }, restoration: null },

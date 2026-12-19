@@ -655,8 +655,6 @@ function WorktreeCheckDetail(props: { readonly check: WorktreeCheckView; readonl
           ? tr(dict, "detail.worktreeNoChanges")
           : tr(dict, "detail.worktreeChanges", { count: check.fileCount, add: check.additions ?? 0, del: check.deletions ?? 0 })}
       </p>
-      {(check.untracked ?? 0) > 0 && <p className={css.detailMeta}>{tr(dict, "detail.worktreeUntracked", { count: check.untracked ?? 0 })}</p>}
-      {(check.omitted ?? 0) > 0 && <p className={css.detailMeta}>{tr(dict, "detail.worktreeOmitted", { count: check.omitted ?? 0 })}</p>}
     </>
   )
 }
@@ -723,7 +721,7 @@ export interface SessionCardProps {
   readonly worktreeCheck?: WorktreeCheckView
   readonly projectName: string
   readonly detailId?: string
-  /** True while the selected session's right rail is expanded. */
+  /** True while this session's target right-rail tab is active and open. */
   readonly panelOpen?: boolean
   readonly homePath?: string
   readonly menuTarget?: SessionMenuTarget
@@ -1370,6 +1368,11 @@ export function HomePage(props: HomePageProps) {
   const localeSnapshot = useSyncExternalStore(runtime.subscribeLocale, runtime.getLocaleSnapshot, runtime.getLocaleSnapshot)
   const shortcuts = useSyncExternalStore(runtime.subscribeShortcuts, runtime.getShortcuts, runtime.getShortcuts)
   const jobsSnapshot = useSyncExternalStore(runtime.subscribeJobs, runtime.getJobsSnapshot, runtime.getJobsSnapshot)
+  const optionalServiceRevision = useSyncExternalStore(
+    runtime.subscribeOptionalServices,
+    runtime.getOptionalServiceRevision,
+    runtime.getOptionalServiceRevision,
+  )
   const contextMenu = props.useContextMenu?.()
   const renderFactorySlot = props.renderFactorySlot
   const sessionAccess = props.useSessionAccess ?? NO_SESSION_ACCESS
@@ -1509,7 +1512,7 @@ export function HomePage(props: HomePageProps) {
 
   useEffect(() => () => { refreshRequest.current += 1 }, [])
 
-  useEffect(() => runtime.subscribeForgeChangeRequests(setForgeStates), [runtime, refreshNonce])
+  useEffect(() => runtime.subscribeForgeChangeRequests(setForgeStates), [runtime, refreshNonce, optionalServiceRevision])
 
   const allVisibleIds = useMemo(
     () => model.groups.flatMap(group => group.sessions.map(session => session.id)),
@@ -1613,7 +1616,7 @@ export function HomePage(props: HomePageProps) {
       }
     }
     return () => { for (const cleanup of cleanups) cleanup() }
-  }, [visibleJobsKey, runtime])
+  }, [visibleJobsKey, runtime, optionalServiceRevision])
 
   const displayGroups = useMemo(() => groupSessionsByTime(visibleSessions, now), [visibleSessions, now])
   const projectNames = useMemo(() => {
@@ -2017,6 +2020,8 @@ export function HomePage(props: HomePageProps) {
                       {!collapsed && (
                         <div className={css.sessionList} role="list" aria-label={tr(dict, "summary.sessionsHeading")}>
                           {group.sessions.map(session => {
+                            const hasTimeline = session.timelineView !== null || liveTimeline[session.id] !== undefined
+                            const targetTab = hasTimeline ? TIMELINE_TAB_ID : OVERVIEW_TAB_ID
                             const cardOwner = {
                               session,
                               selected: selectedSessionId === session.id,
@@ -2026,7 +2031,7 @@ export function HomePage(props: HomePageProps) {
                               worktreeCheck: worktreeChecks[session.id],
                               projectName: projectNames.get(session.workspaceId) ?? tr(dict, "group.ungrouped"),
                               detailId: rail.panelId,
-                              panelOpen: rail.open,
+                              panelOpen: rail.open && rail.activeTabId === targetTab,
                               homePath,
                               ...(session.blank === true ? {} : {
                                 menuTarget: {
@@ -2039,7 +2044,7 @@ export function HomePage(props: HomePageProps) {
                               onPinToggle: () => { togglePin(session) },
                               onArchiveToggle: () => { toggleArchive(session) },
                               onOpen: () => { runtime.openSession(session.id) },
-                              onSelect: () => { activateSession(session.id, session.timelineView !== null ? TIMELINE_TAB_ID : OVERVIEW_TAB_ID) },
+                              onSelect: () => { activateSession(session.id, targetTab) },
                             }
                             return props.renderSlot !== undefined
                               ? <Fragment key={session.id}>{props.renderSlot("workspaceHub.session.card", cardOwner)}</Fragment>

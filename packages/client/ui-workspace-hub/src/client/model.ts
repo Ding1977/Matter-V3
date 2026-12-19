@@ -171,9 +171,10 @@ export function measureTimeline(tasks: readonly TimelineTask[]): ReadonlyMap<str
       if (nested !== undefined) return { task, value: nested }
       const progress = task.status === "done" ? 1 : Math.max(0, Math.min(1, task.done[0] / task.done[1]))
       const parts = emptyParts()
+      const remainder = remainderState(task.status)
       parts.done.fraction = progress
-      parts[task.status === "done" ? "done" : remainderState(task.status)].fraction = 1 - progress
-      parts[task.status === "done" ? "done" : remainderState(task.status)].leaves = 1
+      parts[remainder].fraction = 1 - progress
+      parts[task.status === "done" ? "done" : remainder].leaves = 1
       const value: TimelineMeasure = { progress, status: task.status, parts }
       result.set(task.id, value)
       return { task, value }
@@ -351,8 +352,7 @@ export function summarizeWorktreeCheck(raw: unknown): WorktreeCheckView {
     }
     readonly local?: {
       readonly base?: string | null
-      readonly files?: readonly { readonly additions?: number; readonly deletions?: number; readonly untracked?: boolean }[]
-      readonly omitted?: number
+      readonly files?: readonly { readonly additions?: number; readonly deletions?: number }[]
     } | null
     readonly worktree?: {
       readonly missing?: unknown
@@ -394,9 +394,7 @@ export function summarizeWorktreeCheck(raw: unknown): WorktreeCheckView {
       fileCount: visible.length,
       additions: visible.reduce((sum, file) => sum + (file.additions ?? 0), 0),
       deletions: visible.reduce((sum, file) => sum + (file.deletions ?? 0), 0),
-      untracked: visible.filter(file => file.untracked === true).length,
     }),
-    ...(local?.omitted !== undefined ? { omitted: local.omitted } : {}),
     checkedAt: Date.now(),
   }
 }

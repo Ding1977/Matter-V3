@@ -25,6 +25,8 @@ function runtime(locale = "zh"): HomeRuntime {
     subscribeJobs: () => () => {},
     watchJobRows: () => () => {},
     subscribeForgeChangeRequests: () => () => {},
+    getOptionalServiceRevision: () => 0,
+    subscribeOptionalServices: () => () => {},
     startWorktreeCheck: () => () => {},
   }
 }

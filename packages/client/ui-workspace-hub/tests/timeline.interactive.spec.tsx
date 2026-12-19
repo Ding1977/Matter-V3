@@ -62,6 +62,15 @@ function view(): TimelineViewLike {
       {
         id: "a2", target: { kind: "report", report: "r1" }, text: "Report note", createdAt: 45, reply: null,
       },
+      {
+        id: "a3", target: { kind: "task", tree: "t1", task: "child" }, text: "Child note", createdAt: 46, reply: null,
+      },
+      {
+        id: "a4", target: { kind: "report", report: "r1" }, text: "Report follow-up", createdAt: 47, reply: null,
+      },
+      {
+        id: "a5", target: { kind: "report", report: "r2" }, text: "Second report note", createdAt: 48, reply: null,
+      },
     ],
     error: null,
   }
@@ -117,6 +126,69 @@ describe("Timeline read view", () => {
     const back = container.querySelector<HTMLButtonElement>("button[aria-label='返回']")!
     await act(async () => { back.click() })
     expect(container.querySelector("[role=tabpanel]")).not.toBeNull()
+  })
+
+  it("renders a done leaf with a full-width done segment and no empty remainder", async () => {
+    const doneView: TimelineViewLike = {
+      trees: [{
+        id: "t1",
+        title: "Done tree",
+        tasks: [
+          { id: "done", parent: null, title: "Finished task", status: "done", done: [1, 1], timeShare: 1, updatedAt: 1 },
+        ],
+      }],
+      activeTreeId: "t1",
+      reports: [],
+      annotations: [],
+      error: null,
+    }
+    await act(async () => {
+      root.render(<TimelinePanel view={doneView} state="ready" dict={dict} locale="zh" />)
+    })
+    const taskRow = container.querySelector<HTMLButtonElement>("button[data-task-id='done']")!.parentElement!
+    const taskDone = taskRow.querySelectorAll<HTMLElement>("[data-part='done']")
+    expect(taskDone).toHaveLength(1)
+    expect(taskDone[0]!.style.width).toBe("100%")
+    expect(taskRow.querySelectorAll("[data-part]")).toHaveLength(1)
+    expect(taskRow.textContent).toContain("100.00%")
+    const overall = container.querySelector<HTMLElement>("[role=progressbar]")!
+    expect(overall.getAttribute("aria-valuenow")).toBe("100")
+    expect(overall.querySelectorAll("[data-part]")).toHaveLength(1)
+    expect(overall.querySelector<HTMLElement>("[data-part='done']")?.style.width).toBe("100%")
+  })
+
+  it("counts only the discussions visible for the open task or report detail", async () => {
+    await act(async () => {
+      root.render(<TimelinePanel view={view()} state="ready" dict={dict} locale="zh" />)
+    })
+    const rootTaskButton = [...container.querySelectorAll<HTMLButtonElement>("button")]
+      .find(button => button.textContent?.includes("Root task"))!
+    await act(async () => { rootTaskButton.click() })
+    const taskDetail = container.querySelector<HTMLElement>("article[aria-label='详情']")!
+    const taskDiscussionHeading = [...taskDetail.querySelectorAll("h3")]
+      .find(heading => heading.textContent?.startsWith("讨论"))!
+    expect(taskDiscussionHeading.querySelector("span")?.textContent).toBe("1")
+    expect(taskDetail.querySelectorAll("article")).toHaveLength(1)
+    expect(taskDetail.textContent).toContain("Task question")
+    expect(taskDetail.textContent).not.toContain("Child note")
+    expect(taskDetail.textContent).not.toContain("Report note")
+    expect(taskDetail.textContent).not.toContain("Report follow-up")
+    await act(async () => { taskDetail.querySelector<HTMLButtonElement>("button[aria-label='返回']")!.click() })
+
+    await act(async () => { container.querySelector<HTMLButtonElement>("button[data-tab='reports']")!.click() })
+    const firstReportButton = [...container.querySelectorAll<HTMLButtonElement>("button")]
+      .find(button => button.textContent?.includes("First report"))!
+    await act(async () => { firstReportButton.click() })
+    const reportDetail = container.querySelector<HTMLElement>("article[data-level]")!
+    const reportDiscussionHeading = [...reportDetail.querySelectorAll("h3")]
+      .find(heading => heading.textContent?.startsWith("讨论"))!
+    expect(reportDiscussionHeading.querySelector("span")?.textContent).toBe("2")
+    expect(reportDetail.querySelectorAll("article")).toHaveLength(2)
+    expect(reportDetail.textContent).toContain("Report note")
+    expect(reportDetail.textContent).toContain("Report follow-up")
+    expect(reportDetail.textContent).not.toContain("Task question")
+    expect(reportDetail.textContent).not.toContain("Child note")
+    expect(reportDetail.textContent).not.toContain("Second report note")
   })
 
   it("reveals the ghost scrollbar thumb only during active scrolling", async () => {

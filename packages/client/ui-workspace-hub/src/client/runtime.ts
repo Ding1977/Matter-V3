@@ -61,6 +61,10 @@ export interface HomeRuntime {
   readonly subscribeJobs: (listener: () => void) => () => void
   readonly watchJobRows: (sessionId: string) => () => void
   readonly subscribeForgeChangeRequests: (listener: (states: ChangeRequestMap) => void) => () => void
+  /** Monotonic revision of optional jobs/Forge attachment; changes on arrival, departure or replacement. */
+  readonly getOptionalServiceRevision: () => number
+  /** Subscribe to optional jobs/Forge attachment changes. */
+  readonly subscribeOptionalServices: (listener: () => void) => () => void
   /** Open one Session's existing Forge panel stream while its row is expanded. */
   readonly startWorktreeCheck: (sessionId: string, listener: (check: WorktreeCheckView) => void) => () => void
   /** Follow one Session's live Timeline projection while the right-rail Timeline tab is open. */
@@ -68,8 +72,7 @@ export interface HomeRuntime {
 }
 
 const NO_JOBS: JobsSnapshotLike = { rows: {} }
-
-function noop(): void {}
+const EMPTY_CHANGE_REQUESTS: ChangeRequestMap = new Map()
 
 function noCleanup(): void {}
 
@@ -78,37 +81,77 @@ function noCleanup(): void {}
  * so optional services can be attached by Cordis before the page is opened.
  */
 export function createRuntime(ctx: any): HomeRuntime {
-  const jobsRef: { current?: JobsClientLike } = {}
-  const forgeRef: { current?: ForgePanelRemoteLike } = {}
-  try {
-    if (typeof ctx.inject === "function") {
-      ctx.inject(["jobs"], (scope: any) => {
-        jobsRef.current = scope.jobs as JobsClientLike
-        scope.effect?.(() => () => {
-          if (jobsRef.current === scope.jobs) jobsRef.current = undefined
-        }, "ui-workspace-hub: optional jobs")
-      })
-    }
-  } catch {
-    // Older/minimal profiles may not expose the jobs service.
+  let jobs: JobsClientLike | undefined
+  let forge: ForgePanelRemoteLike | undefined
+  let optionalServiceRevision = 0
+  const optionalServiceListeners = new Set<() => void>()
+
+  const notifyOptionalServices = (): void => {
+    optionalServiceRevision += 1
+    for (const listener of [...optionalServiceListeners]) listener()
   }
-  try {
-    if (typeof ctx.inject === "function") {
-      // Forge is optional, and its nested Remote namespace is a Cordis
-      // service of its own. Hold it only while this plugin is active.
-      ctx.inject(["remote.forgePanel"], (scope: any) => {
-        const panel = scope.remote?.forgePanel as ForgePanelRemoteLike | undefined
-        if (panel !== undefined && typeof panel.changeRequestStates === "function") {
-          forgeRef.current = panel
+
+  const inject = typeof ctx.inject === "function" ? ctx.inject.bind(ctx) : undefined
+  if (inject !== undefined) {
+    // jobs and Forge are optional. Each inject callback is its own plugin
+    // lifetime: the service arrives, is replaced, or is cleaned up with scope.
+    inject(["jobs"], (scope: any) => {
+      const next = scope.jobs as JobsClientLike | undefined
+      if (next !== undefined && jobs !== next) {
+        jobs = next
+        notifyOptionalServices()
+      }
+      scope.effect?.(() => () => {
+        if (next !== undefined && jobs === next) {
+          jobs = undefined
+          notifyOptionalServices()
         }
-        scope.effect?.(() => () => {
-          if (forgeRef.current === panel) forgeRef.current = undefined
-        }, "ui-workspace-hub: optional Forge panel")
-      })
-    }
-  } catch {
-    // Forge is optional. Absence is a normal state for the Home panel.
+      }, "ui-workspace-hub: optional jobs")
+    })
+    // Forge is optional, and its nested Remote namespace is a Cordis service
+    // of its own. Hold it only while this plugin is active.
+    inject(["remote.forgePanel"], (scope: any) => {
+      const panel = scope.remote?.forgePanel as ForgePanelRemoteLike | undefined
+      const next = panel !== undefined && typeof panel.changeRequestStates === "function" ? panel : undefined
+      if (next !== undefined && forge !== next) {
+        forge = next
+        notifyOptionalServices()
+      }
+      scope.effect?.(() => () => {
+        if (next !== undefined && forge === next) {
+          forge = undefined
+          notifyOptionalServices()
+        }
+      }, "ui-workspace-hub: optional Forge panel")
+    })
   }
+
+  // Follow the currently attached jobs service, including attachments that
+  // appear or disappear after a React subscriber mounted.
+  const subscribeJobs = (listener: () => void): (() => void) => {
+    let observed: JobsClientLike | undefined
+    let stopState: (() => void) | undefined
+    const follow = (notify: boolean): void => {
+      if (observed === jobs) {
+        if (notify) listener()
+        return
+      }
+      stopState?.()
+      stopState = undefined
+      observed = jobs
+      if (observed !== undefined) stopState = observed.state.subscribe(listener)
+      if (notify) listener()
+    }
+    follow(false)
+    const onOptionalServices = (): void => { follow(true) }
+    optionalServiceListeners.add(onOptionalServices)
+    return () => {
+      optionalServiceListeners.delete(onOptionalServices)
+      stopState?.()
+      stopState = undefined
+    }
+  }
+
   return {
     getLocaleSnapshot: () => ctx.locale.getSnapshot() as LocaleSnapshotLike,
     subscribeLocale: listener => ctx.locale.subscribe(listener) as () => void,
@@ -169,12 +212,20 @@ export function createRuntime(ctx: any): HomeRuntime {
         hasMore: result.value.hasMore,
       }
     },
-    getJobsSnapshot: () => jobsRef.current?.state.getSnapshot() ?? NO_JOBS,
-    subscribeJobs: listener => jobsRef.current?.state.subscribe(listener) ?? noop,
-    watchJobRows: sessionId => jobsRef.current?.watchRows(sessionId) ?? noCleanup,
+    getJobsSnapshot: () => jobs?.state.getSnapshot() ?? NO_JOBS,
+    subscribeJobs,
+    watchJobRows: sessionId => jobs?.watchRows(sessionId) ?? noCleanup,
+    getOptionalServiceRevision: () => optionalServiceRevision,
+    subscribeOptionalServices: listener => {
+      optionalServiceListeners.add(listener)
+      return () => { optionalServiceListeners.delete(listener) }
+    },
     subscribeForgeChangeRequests: listener => {
-      const panel = forgeRef.current
-      if (panel === undefined) return noCleanup
+      const panel = forge
+      if (panel === undefined) {
+        listener(EMPTY_CHANGE_REQUESTS)
+        return noCleanup
+      }
       const controller = new AbortController()
       let states = new Map<string, ChangeRequestStateView>()
       void (async () => {
@@ -197,7 +248,7 @@ export function createRuntime(ctx: any): HomeRuntime {
       return () => controller.abort()
     },
     startWorktreeCheck: (sessionId, listener) => {
-      const panel = forgeRef.current
+      const panel = forge
       if (panel === undefined || typeof panel.follow !== "function") return noCleanup
       const controller = new AbortController()
       let reference: { ready: Promise<{ session: { getSnapshot(): { openState?: string; openError?: unknown } } }>; release(): void } | undefined

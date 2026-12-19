@@ -17,7 +17,10 @@ export const SHORTCUT_ID = "workspace-hub.toggle"
 /** Sidebar placement: after Plugins, before Automations. */
 export const PANEL_ORDER = 5
 
-export const inject = ["slots", "locale", "layout", "shortcuts", "sessions", "uiWorkspace", "remote", "contextMenus", "workspaces"]
+export const inject = [
+  "slots", "locale", "layout", "shortcuts", "sessions", "uiSession", "uiSession.sessionStatus",
+  "uiWorkspace", "remote", "contextMenus", "workspaces",
+]
 
 function message(ctx: any, key: "nav.title" | "shortcut.openLabel"): string {
   return translate(dictionaryFor(ctx.locale.getSnapshot().active), key)

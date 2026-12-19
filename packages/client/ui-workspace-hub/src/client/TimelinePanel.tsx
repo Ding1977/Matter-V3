@@ -408,7 +408,7 @@ function TaskDetail(props: {
         )}
         <section className={css.section}>
           <h3 className={css.sectionTitle}>
-            {tr(dict, "timeline.discussions")} <span className={css.count}>{(props.view.annotations ?? []).length}</span>
+            {tr(dict, "timeline.discussions")} <span className={css.count}>{annotations.length}</span>
           </h3>
           <DiscussionList
             annotations={annotations.slice().sort((left, right) => right.createdAt - left.createdAt)}
@@ -565,7 +565,7 @@ function ReportDetail(props: {
         )}
         <section className={css.section}>
           <h3 className={css.sectionTitle}>
-            {tr(dict, "timeline.discussions")} <span className={css.count}>{(props.view.annotations ?? []).length}</span>
+            {tr(dict, "timeline.discussions")} <span className={css.count}>{annotations.length}</span>
           </h3>
           <DiscussionList
             annotations={annotations.slice().sort((left, right) => right.createdAt - left.createdAt)}

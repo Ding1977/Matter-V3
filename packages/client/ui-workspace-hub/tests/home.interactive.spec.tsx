@@ -59,12 +59,17 @@ function runtime(): HomeRuntime {
     subscribeJobs: subscribe,
     watchJobRows: () => () => {},
     subscribeForgeChangeRequests: () => () => {},
+    getOptionalServiceRevision: () => 0,
+    subscribeOptionalServices: subscribe,
     startWorktreeCheck: () => () => {},
   }
 }
 
-function renderHome(): void {
-  const sessions: SessionListStateView = {
+function renderHome(overrides: {
+  readonly sessions?: SessionListStateView
+  readonly workspaces?: WorkspaceSnapshotView
+} = {}): void {
+  const sessions: SessionListStateView = overrides.sessions ?? {
     ids: ["s1"], phase: "ready",
     byId: {
       s1: {
@@ -74,7 +79,7 @@ function renderHome(): void {
     },
     projectionsBySession: { s1: { state: "ready", values: {} } },
   }
-  const workspaces: WorkspaceSnapshotView = {
+  const workspaces: WorkspaceSnapshotView = overrides.workspaces ?? {
     items: [{ workspaceId: "w1", title: "Matter", path: "/tmp/matter", sessionIds: ["s1"] }],
     archivedSessionIds: [], pinnedSessionIds: [], phase: "ready",
   }
@@ -132,5 +137,102 @@ describe("HomePage refresh feedback", () => {
     await act(async () => { second.resolve(); await Promise.resolve() })
     expect(buttonWithText("刷新").disabled).toBe(false)
     expect(container.querySelector("[role=alert]")).toBeNull()
+  })
+})
+
+function cardFor(title: string): HTMLElement {
+  const titleButton = [...container.querySelectorAll<HTMLButtonElement>("button")]
+    .find(button => button.textContent?.trim() === title)
+  const card = titleButton?.closest<HTMLElement>("[role=listitem]")
+  if (card === null || card === undefined) throw new Error(`Missing card ${title}`)
+  return card
+}
+
+function expandButtonFor(title: string): HTMLButtonElement {
+  const button = cardFor(title).querySelector<HTMLButtonElement>("[data-cell='expand-timeline'] button")
+  if (button === null) throw new Error(`Missing expand button for ${title}`)
+  return button
+}
+
+function railTab(label: string): HTMLButtonElement {
+  const tab = [...container.querySelectorAll<HTMLButtonElement>("[role=tab]")]
+    .find(button => button.textContent?.trim() === label)
+  if (tab === undefined) throw new Error(`Missing right-rail tab ${label}`)
+  return tab
+}
+
+describe("HomePage Timeline expand button", () => {
+  it("shows expanded only while the open rail is on the Timeline tab", async () => {
+    const sessions: SessionListStateView = {
+      ids: ["s1", "s2"],
+      phase: "ready",
+      byId: {
+        s1: {
+          id: "s1", displayTitle: "Has timeline", updatedAt: 20, running: false, blank: false, projectionValues: {},
+        },
+        s2: {
+          id: "s2", displayTitle: "No timeline", updatedAt: 10, running: false, blank: false, projectionValues: {},
+        },
+      },
+      projectionsBySession: {
+        s1: {
+          state: "ready",
+          values: {
+            timeline: {
+              activeTreeId: "t1",
+              trees: [{
+                id: "t1",
+                title: "Ship",
+                tasks: [
+                  { id: "done", parent: null, title: "Write tests", status: "done", done: [1, 1], timeShare: 1, updatedAt: 1 },
+                ],
+              }],
+              reports: [],
+            },
+          },
+        },
+        s2: { state: "ready", values: {} },
+      },
+    }
+    const workspaces: WorkspaceSnapshotView = {
+      items: [{ workspaceId: "w1", title: "Matter", path: "/tmp/matter", sessionIds: ["s1", "s2"] }],
+      archivedSessionIds: [], pinnedSessionIds: [], phase: "ready",
+    }
+    await act(async () => { renderHome({ sessions, workspaces }) })
+
+    const timelineCardButton = expandButtonFor("Has timeline")
+    expect(timelineCardButton.getAttribute("aria-expanded")).toBe("false")
+    expect(timelineCardButton.getAttribute("aria-label")).toBe("展开时间线侧栏 Has timeline")
+
+    await act(async () => { timelineCardButton.click() })
+    expect(timelineCardButton.getAttribute("aria-expanded")).toBe("true")
+    expect(timelineCardButton.getAttribute("aria-label")).toBe("收起时间线侧栏 Has timeline")
+    expect(railTab("时间线").getAttribute("aria-selected")).toBe("true")
+
+    await act(async () => { railTab("会话面板").click() })
+    expect(railTab("会话面板").getAttribute("aria-selected")).toBe("true")
+    expect(timelineCardButton.getAttribute("aria-expanded")).toBe("false")
+    expect(timelineCardButton.getAttribute("aria-label")).toBe("展开时间线侧栏 Has timeline")
+
+    await act(async () => { timelineCardButton.click() })
+    expect(timelineCardButton.getAttribute("aria-expanded")).toBe("true")
+    expect(railTab("时间线").getAttribute("aria-selected")).toBe("true")
+
+    await act(async () => { timelineCardButton.click() })
+    expect(timelineCardButton.getAttribute("aria-expanded")).toBe("false")
+    expect(timelineCardButton.getAttribute("aria-label")).toBe("展开时间线侧栏 Has timeline")
+    expect(container.querySelector("[data-matter-right-rail]")?.hasAttribute("hidden")).toBe(true)
+
+    const overviewCardButton = expandButtonFor("No timeline")
+    await act(async () => { overviewCardButton.click() })
+    expect(overviewCardButton.getAttribute("aria-expanded")).toBe("true")
+    expect(overviewCardButton.getAttribute("aria-label")).toBe("收起时间线侧栏 No timeline")
+    expect(railTab("会话面板").getAttribute("aria-selected")).toBe("true")
+    expect(container.querySelector("[data-matter-right-rail]")?.hasAttribute("hidden")).toBe(false)
+
+    await act(async () => { overviewCardButton.click() })
+    expect(container.querySelector("[data-matter-right-rail]")?.hasAttribute("hidden")).toBe(true)
+    expect(overviewCardButton.getAttribute("aria-expanded")).toBe("false")
+    expect(overviewCardButton.getAttribute("aria-label")).toBe("展开时间线侧栏 No timeline")
   })
 })

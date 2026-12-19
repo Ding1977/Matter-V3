@@ -79,12 +79,35 @@ describe("Home plugin registration", () => {
     expect(client.commands.has(SHORTCUT_ID)).toBe(true)
   })
 
-  it("declares an explicit inject face without optional Forge or Timeline", () => {
+  it("declares an explicit inject face with Session hooks but without optional Forge or Timeline", () => {
     expect(inject).toEqual([
-      "slots", "locale", "layout", "shortcuts", "sessions", "uiWorkspace", "remote", "contextMenus", "workspaces",
+      "slots", "locale", "layout", "shortcuts", "sessions", "uiSession", "uiSession.sessionStatus",
+      "uiWorkspace", "remote", "contextMenus", "workspaces",
     ])
+    expect(inject).toContain("uiSession")
+    expect(inject).toContain("uiSession.sessionStatus")
     expect(inject).not.toContain("remote.forgePanel")
     expect(inject).not.toContain("jobs")
+  })
+
+  it("propagates errors raised while wiring optional services", () => {
+    const jobsFailure = new Error("jobs wiring failed")
+    const jobsCtx: any = {
+      inject: (_services: readonly string[], callback: (scope: any) => void) => {
+        callback({ get jobs(): never { throw jobsFailure } })
+      },
+    }
+    expect(() => createRuntime(jobsCtx)).toThrow(jobsFailure)
+
+    const forgeFailure = new Error("forge wiring failed")
+    const forgeCtx: any = {
+      inject: (services: readonly string[], callback: (scope: any) => void) => {
+        if (services.length === 1 && services[0] === "remote.forgePanel") {
+          callback({ get remote(): never { throw forgeFailure } })
+        }
+      },
+    }
+    expect(() => createRuntime(forgeCtx)).toThrow(forgeFailure)
   })
 
   it("registers a conflict-free shortcut profile and toggles the central panel", () => {

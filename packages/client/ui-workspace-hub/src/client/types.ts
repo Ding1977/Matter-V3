@@ -271,8 +271,6 @@ export interface WorktreeCheckView {
   readonly fileCount?: number
   readonly additions?: number
   readonly deletions?: number
-  readonly untracked?: number
-  readonly omitted?: number
   readonly base?: string | null
   readonly checkedAt?: number
 }

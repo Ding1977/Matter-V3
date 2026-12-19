@@ -61,6 +61,8 @@ function runtime(overrides: Partial<HomeRuntime> = {}): HomeRuntime {
     subscribeJobs: subscribe,
     watchJobRows: () => () => {},
     subscribeForgeChangeRequests: () => () => {},
+    getOptionalServiceRevision: () => 0,
+    subscribeOptionalServices: subscribe,
     startWorktreeCheck: () => () => {},
     ...overrides,
   }

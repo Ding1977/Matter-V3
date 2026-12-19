@@ -34,6 +34,8 @@ export interface DetailDisplayControllerProps {
   readonly blocks: readonly ResolvedDetailBlock[]
   /** Dictionary lookup. */
   readonly t: Translate
+  /** Optional namespaced store; issue details keep the default key. */
+  readonly storageKey?: string
 }
 
 /** Localized display name for a view. */
@@ -49,11 +51,12 @@ function viewName(view: DetailViewConfig, t: Translate): string {
  */
 function renderBlock(block: ResolvedDetailBlock): ReactNode {
   return (
-    <div className={css.block} key={block.id} data-detail-block={block.id}>
+    <div className={css.block} key={block.id} data-detail-block={block.id} {...(block.attrs ?? {})}>
       <div className={css.blockHead}>
         {block.icon === undefined ? null : <span className={css.blockIcon}>{block.icon}</span>}
         <h2 className={css.blockTitle}>{block.title}</h2>
       </div>
+      {block.action === undefined ? null : <div className={css.blockAction}>{block.action}</div>}
       <div className={css.blockContent}>{block.content}</div>
     </div>
   )
@@ -65,8 +68,8 @@ function renderBlock(block: ResolvedDetailBlock): ReactNode {
  * @returns controller element.
  */
 export function DetailDisplayController(props: DetailDisplayControllerProps): ReactNode {
-  const { blocks, t } = props
-  const [viewsState, setViewsState] = useState(() => readDetailViewsState())
+  const { blocks, t, storageKey } = props
+  const [viewsState, setViewsState] = useState(() => readDetailViewsState(undefined, storageKey))
   const [menuOpen, setMenuOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState("")
@@ -81,7 +84,7 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
   const orderedBlocks = orderedDetailViewBlocks(blocks, activeView)
   const visibleBlocks = visibleDetailViewBlocks(blocks, activeView)
 
-  useEffect(() => { writeDetailViewsState(viewsState) }, [viewsState])
+  useEffect(() => { writeDetailViewsState(viewsState, undefined, storageKey) }, [viewsState, storageKey])
 
   useEffect(() => {
     if (editingId === null) return

@@ -188,6 +188,19 @@ export function BoardIcon({ className }: GlyphProps): ReactNode {
 }
 
 /**
+ * Render the timeline view-type glyph.
+ * @param props - optional class.
+ * @returns the glyph.
+ */
+export function TimelineIcon({ className }: GlyphProps): ReactNode {
+  return (
+    <svg {...stroke} className={className}>
+      <path d="M3 4.5h4M7 8h4.5M5.5 11.5h5M2 2v12" />
+    </svg>
+  )
+}
+
+/**
  * Render a square with a pencil for the new-work-item action.
  * @param props - optional class.
  * @returns the glyph.

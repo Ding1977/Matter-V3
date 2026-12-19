@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@matter/document": "workspace:*",
+    "@matter/project": "workspace:*",
     "@matter/storage-sqlite": "workspace:*"
   }
 }

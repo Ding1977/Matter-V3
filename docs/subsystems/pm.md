@@ -12,10 +12,10 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 |---|---|
 | `MatterDb`、`MatterTransaction`、`ActorContext`、`StorageError`、`ProjectRecord`、`DocumentRecord`、`IssueRecord`、`DocumentLinkRecord` | `@matter/storage` |
 | `Block`、`RichText`、`InlineNode`、`BlockOp`、`exportMarkdown`、`parseMarkdown`、`renderEmailHtml` | `@matter/blocks` |
-| `CreateProjectInput`、`UpdateProjectInput` | `@matter/project` |
+| `CreateProjectInput`、`UpdateProjectInput`、`SetProjectMembersInput`、`UnarchiveProjectInput`、`CreateProjectMilestoneInput`、`CreateProjectUpdateInput` | `@matter/project` |
 | `CreateDocumentInput`、`ContentChannel`、`DocumentTreeNode` | `@matter/document` |
 | `CreateIssueInput`、`IssueFieldsPatch`、`ContentChannel` | `@matter/issue` |
-| `ProjectDto`、`IssueDto`、`IssueEditorDto`、`DocumentDto`、`DocumentEditorDto` | 三个控制器包 |
+| `ProjectDto`、`ProjectMilestoneDto`、`ProjectUpdateDto`、`IssueDto`、`IssueEditorDto`、`DocumentDto`、`DocumentEditorDto` | 三个控制器包 |
 
 状态、类型、优先级、文档来源、节点种类、可见性、Note 生命周期与 10 种交付物角色都来自 `@matter/vocab`，不在这里重复取值。
 
@@ -28,6 +28,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 - **关单门禁**：工单进入 `done` 必须存在 `deliverable` 链接，或已记录「无交付物」理由。
 - **幂等**：创建与块操作按 `requestId` 去重，重放返回首次结果。
 - **读面契约**：列表与详情只回 `md`；块树只在 `getForEditor` 以序列化文本返回。
+- **项目**：新增 `project.write`；归档正交，里程碑/更新见 README。
 
 ## 生成的 Cordis API
 
@@ -35,9 +36,9 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 ## 客户端插件
 
-`@matter/ui-matter` 是标准 dsh bundle 客户端插件：包内 `cordis.patch.yml` 经 `dsh.bundle.patch` 插入 `matter-ui-matter` 行，`dsh.client` 声明入口与注入面，插件页显示来自 `locale/*.json` 与 `icon.svg`。`apply` 注册三个中央面板（`main` key 与 `sidebar.panellist` id 同为 `matter-issues` / `matter-projects` / `matter-docs`，对应工单、项目、文档），各包一层 `ctx.effect`；`MatterCentralPage` 共用可选右栏框架，工单选中后才打开右侧详情栏，项目与文档隐藏第三栏。右栏保留 `matter-ui-matter` 页面类型：引导页 Matter 卡片跳到 `matter-issues`，旧右栏标签显示过渡页。文案走 `matter.panel` 字典；数据经 `MatterIssueSource` 端口（有网关走 `matterIssues.list/get`，否则样例源）。布局按容器宽度自适应，最小验收 390px。
+`@matter/ui-matter` 是标准 dsh bundle 客户端插件：包内 `cordis.patch.yml` 经 `dsh.bundle.patch` 插入 `matter-ui-matter` 行，`dsh.client` 声明入口与注入面，插件页显示来自 `locale/*.json` 与 `icon.svg`。`apply` 注册三个中央面板（`main` key 与 `sidebar.panellist` id 同为 `matter-issues` / `matter-projects` / `matter-docs`，对应工单、项目、文档），各包一层 `ctx.effect`；`MatterCentralPage` 共用可选右栏框架，工单与项目选中后打开右侧详情栏，文档隐藏第三栏。右栏保留 `matter-ui-matter` 页面类型：引导页 Matter 卡片跳到 `matter-issues`，旧右栏标签显示过渡页。文案走 `matter.panel` 字典；数据经 `MatterIssueSource` 端口（有网关走 `matterIssues.list/get`，否则样例源）。布局按容器宽度自适应，最小验收 390px。
 
-列表几何归 `templates/list-template.tsx`：页头、行高（normal 44 / compact 32）、分组头、三态位置与 `data-ui-template` 锚点；变体只填 `leading` / `title` / `trailing` / `action` 插槽。当前右栏页的列表变体以状态点、编号与标题、优先级胶囊填充行插槽；P3.5c 的 `cells.tsx` 与 `issue-icons.tsx` 仍保留为独立导出。样式是 CSS Module，构建时由仓根 `scripts/build-client-bundle.mjs` 作用域化（每个样式表一个六字符前缀，如 `OnJcLZ_root`），产物形状对齐官方客户端包：`window.__ModuleLoader__.load({ id, factory, meta: () => ({ stylesheets }) })`，dsh 的 renderer 读 `meta().stylesheets[path].text()` 注入 `<style>`。
+列表几何归 `templates/list-template.tsx`：页头、行高（normal 44 / compact 32）、分组头、三态位置与 `data-ui-template` 锚点；变体只填 `leading` / `title` / `trailing` / `action` 插槽。工单与项目列表共用 `ListToolbar`、`ListTemplate` 与 `BoardView`，详情共用 `IssueDetailTemplate` 与 `DetailDisplayController`；`cells.tsx` 与 `issue-icons.tsx` 仍为独立导出。样式是 CSS Module，构建时由仓根 `scripts/build-client-bundle.mjs` 作用域化（每个样式表一个六字符前缀，如 `OnJcLZ_root`），产物形状对齐官方客户端包：`window.__ModuleLoader__.load({ id, factory, meta: () => ({ stylesheets }) })`，dsh 的 renderer 读 `meta().stylesheets[path].text()` 注入 `<style>`。
 
 `tsc -b` 只出声明与 `lib/client/*.js`；浏览器 bundle 是 `node scripts/build-client.mjs` 的产物，不进 `tsc` 的视线。
 
@@ -45,7 +46,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 - 列表可见性只覆盖文档的 `private`：`DocumentService` 接受一个由 host 组装的谓词（owner 全见，成员按 `document.viewPrivate` / `resource.view` 判定），`list` 与 `tree` 都过滤。工单与项目没有 `visibility` 字段，因此不做逐条过滤。
 - 私有文档的授权来自「无授权」：`decide` 的 `granted` 恒为 `false`，逐资源授权表还没建。
-- 列表读面未分页，过滤与计数随客户端数据层补齐。
+- 列表未分页；更新提醒、ACL 与外链待补；个人视图仅存本机。
 - `comment`、`external_link` 与仓库文档索引只在 schema 预留，业务分别在实时协作与外部集成阶段落地。
 - 仓库文档的 Git 扫描、搬家识别与在线建议修改归后续插件。
-- 当前右栏页有网关时走 `matterIssues.list/get`，否则使用样例源；远程路径尚未在真实 host profile 里验证，列表尚无筛选与排序，看板不支持拖动。
+- 有网关走 Remote 读面，否则样例源；看板不支持拖动。

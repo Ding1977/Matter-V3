@@ -227,6 +227,12 @@ export interface MatterTransaction {
   readonly search: SearchStore
   /** Projects. */
   readonly projects: ProjectStore
+  /** Project roster members. */
+  readonly projectMembers: ProjectMemberStore
+  /** Project milestones. */
+  readonly projectMilestones: ProjectMilestoneStore
+  /** Project progress updates (health reports). */
+  readonly projectUpdates: ProjectUpdateStore
   /** Documents. */
   readonly documents: DocumentStore
   /** Work items. */
@@ -265,7 +271,7 @@ export interface ProjectRecord {
   readonly key: string
   /** Display title. */
   readonly title: string
-  /** Lifecycle status. */
+  /** Workflow status: planned, active, paused, completed or canceled; legacy rows may still say archived. */
   readonly status: string
   /** Priority, when set. */
   readonly priority?: string
@@ -273,6 +279,26 @@ export interface ProjectRecord {
   readonly leadId?: string
   /** DSH workspace directory this project groups, when linked. */
   readonly dshWorkspaceId?: string
+  /** Flat project labels; empty when unlabeled. */
+  readonly labels: readonly string[]
+  /** Planned start as a civil date; coarse periods store their first day. */
+  readonly startDate?: string
+  /** Resolution of startDate; default day when a date is present without one. */
+  readonly startResolution?: string
+  /** Planned target as a civil date; coarse periods store their first day. */
+  readonly targetDate?: string
+  /** Resolution of targetDate; default day when a date is present without one. */
+  readonly targetResolution?: string
+  /** First instant the project entered active, epoch ms. */
+  readonly startedAt?: number
+  /** Instant the project entered completed, cleared when leaving it. */
+  readonly completedAt?: number
+  /** Instant the project entered canceled, cleared when leaving it. */
+  readonly canceledAt?: number
+  /** Instant the project was archived; archive is visibility, not a workflow status. */
+  readonly archivedAt?: number
+  /** Matter document backing the project overview, once created. */
+  readonly overviewDocumentId?: string
   /** Optimistic-lock revision, starting at 1. */
   readonly rev: number
   /** Fields without a column. */
@@ -295,25 +321,45 @@ export interface ProjectInsert {
   readonly key: string
   /** Display title. */
   readonly title: string
-  /** Lifecycle status. */
+  /** Workflow status. */
   readonly status: string
   /** Priority, when set. */
   readonly priority?: string
   /** Project lead member id, when assigned. */
   readonly leadId?: string
-  /** Linked DSH workspace directory, when any. */
+  /** Linked DSH workspace, when any. */
   readonly dshWorkspaceId?: string
+  /** Flat project labels. */
+  readonly labels?: readonly string[]
+  /** Planned start civil date. */
+  readonly startDate?: string
+  /** Start date resolution. */
+  readonly startResolution?: string
+  /** Planned target civil date. */
+  readonly targetDate?: string
+  /** Target date resolution. */
+  readonly targetResolution?: string
+  /** First active instant. */
+  readonly startedAt?: number
+  /** Completion instant. */
+  readonly completedAt?: number
+  /** Cancellation instant. */
+  readonly canceledAt?: number
+  /** Archive instant. */
+  readonly archivedAt?: number
+  /** Overview document pointer. */
+  readonly overviewDocumentId?: string
   /** Fields without a column. */
   readonly props?: unknown
   /** Creation instant. */
   readonly createdAt: number
 }
 
-/** Mutable fields on a project. */
+/** Mutable fields on a project. `null` clears a nullable scalar; `labels` replaces the array. */
 export interface ProjectPatch {
   /** New title. */
   readonly title?: string
-  /** New status. */
+  /** New workflow status. */
   readonly status?: string
   /** New priority; `null` clears it. */
   readonly priority?: string | null
@@ -321,6 +367,26 @@ export interface ProjectPatch {
   readonly leadId?: string | null
   /** New linked DSH workspace; `null` clears it. */
   readonly dshWorkspaceId?: string | null
+  /** Replacement labels; empty array clears. */
+  readonly labels?: readonly string[]
+  /** New start date; `null` clears date and resolution. */
+  readonly startDate?: string | null
+  /** New start resolution; `null` resets to day when a date exists. */
+  readonly startResolution?: string | null
+  /** New target date; `null` clears date and resolution. */
+  readonly targetDate?: string | null
+  /** New target resolution; `null` resets to day when a date exists. */
+  readonly targetResolution?: string | null
+  /** First active instant; `null` clears. */
+  readonly startedAt?: number | null
+  /** Completion instant; `null` clears. */
+  readonly completedAt?: number | null
+  /** Cancellation instant; `null` clears. */
+  readonly canceledAt?: number | null
+  /** Archive instant; `null` unarchives. */
+  readonly archivedAt?: number | null
+  /** Overview document pointer; `null` clears. */
+  readonly overviewDocumentId?: string | null
   /** Replacement extension fields. */
   readonly props?: unknown
 }
@@ -341,10 +407,10 @@ export interface ProjectStore {
   /**
    * List a workspace's projects in creation order.
    * @param workspaceId - owning workspace.
-   * @param options - include soft-deleted rows.
+   * @param options - include soft-deleted rows and/or archived rows; archived rows are included unless `includeArchived` is explicitly false.
    * @returns rows.
    */
-  list(workspaceId: string, options?: { readonly includeDeleted?: boolean }): readonly ProjectRecord[]
+  list(workspaceId: string, options?: { readonly includeDeleted?: boolean; readonly includeArchived?: boolean }): readonly ProjectRecord[]
   /**
    * Apply a patch under a revision check.
    * @param id - project id.
@@ -357,6 +423,166 @@ export interface ProjectStore {
   update(id: string, baseRev: number, patch: ProjectPatch, updatedAt: number): ProjectRecord
 }
 
+/** One project roster row; membership is an audience, never an authorization grant. */
+export interface ProjectMemberRecord {
+  /** Owning project. */
+  readonly projectId: string
+  /** Workspace member (account) id. */
+  readonly memberId: string
+  /** Actor that added the member. */
+  readonly addedBy: string
+  /** Addition instant, epoch ms. */
+  readonly addedAt: number
+}
+
+/** Roster persistence for projects. */
+export interface ProjectMemberStore {
+  /**
+   * List one project's roster in addition order.
+   * @param projectId - owning project.
+   * @returns member rows.
+   */
+  list(projectId: string): readonly ProjectMemberRecord[]
+  /**
+   * Replace the whole roster in one transaction (delete removed, insert added).
+   * @param projectId - owning project.
+   * @param memberIds - next member set.
+   * @param addedBy - actor performing the change.
+   * @param at - write instant.
+   */
+  replace(projectId: string, memberIds: readonly string[], addedBy: string, at: number): void
+}
+
+/** One project milestone row. */
+export interface ProjectMilestoneRecord {
+  /** Milestone id, `MIL-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Owning project. */
+  readonly projectId: string
+  /** Display title, unique among a project's live milestones. */
+  readonly title: string
+  /** Description block tree truth. */
+  readonly blocks?: unknown
+  /** Description Markdown projection. */
+  readonly md?: string
+  /** Description revision, independent from metadata rev. */
+  readonly contentRev: number
+  /** Metadata revision. */
+  readonly rev: number
+  /** Manual order key inside the project. */
+  readonly sortKey: string
+  /** Optional target civil date, day precision. */
+  readonly targetDate?: string
+  /** Creator member id. */
+  readonly createdBy: string
+  /** Soft-delete instant. */
+  readonly deletedAt?: number
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+}
+
+/** Fields accepted when inserting a milestone. */
+export interface ProjectMilestoneInsert {
+  readonly id: string
+  readonly workspaceId: string
+  readonly projectId: string
+  readonly title: string
+  readonly blocks?: unknown
+  readonly md?: string
+  readonly sortKey: string
+  readonly targetDate?: string
+  readonly createdBy: string
+  readonly createdAt: number
+}
+
+/** Mutable milestone metadata; `null` clears a nullable field. */
+export interface ProjectMilestonePatch {
+  readonly title?: string
+  readonly targetDate?: string | null
+}
+
+/** Milestone persistence. */
+export interface ProjectMilestoneStore {
+  /** Insert one milestone with rev=1 and contentRev=1. */
+  insert(record: ProjectMilestoneInsert): void
+  /** Read one row including soft-deleted. */
+  get(id: string): ProjectMilestoneRecord | undefined
+  /** List one project's milestones in sort order; live rows only unless `includeDeleted`. */
+  list(workspaceId: string, projectId: string, options?: { readonly includeDeleted?: boolean }): readonly ProjectMilestoneRecord[]
+  /** Update title/targetDate under `rev`. */
+  update(id: string, baseRev: number, patch: ProjectMilestonePatch, updatedAt: number): ProjectMilestoneRecord
+  /** Replace description content under `contentRev`. */
+  updateContent(id: string, baseContentRev: number, content: { readonly md: string; readonly blocks?: unknown }, updatedAt: number): ProjectMilestoneRecord
+  /** Soft-delete or restore under `rev`. */
+  softDelete(id: string, baseRev: number, deletedAt: number | null, updatedAt: number): ProjectMilestoneRecord
+  /** Rewrite order keys for all ids in one project, bumping each row's rev. */
+  reorder(projectId: string, ids: readonly string[], updatedAt: number): void
+}
+
+/** One project progress update row. */
+export interface ProjectUpdateRecord {
+  /** Update id, `PUP-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Owning project. */
+  readonly projectId: string
+  /** Author member id. */
+  readonly authorId: string
+  /** Reported health: on-track, at-risk or off-track. */
+  readonly health: string
+  /** Description block tree truth. */
+  readonly blocks?: unknown
+  /** Markdown projection. */
+  readonly md?: string
+  /** Description revision. */
+  readonly contentRev: number
+  /** Metadata revision. */
+  readonly rev: number
+  /** Frozen progress snapshot captured when the report was first published. */
+  readonly snapshot: unknown
+  /** Last edit instant, when edited after creation. */
+  readonly editedAt?: number
+  /** Soft-delete instant. */
+  readonly deletedAt?: number
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+}
+
+/** Fields accepted when inserting a published project update. */
+export interface ProjectUpdateInsert {
+  readonly id: string
+  readonly workspaceId: string
+  readonly projectId: string
+  readonly authorId: string
+  readonly health: string
+  readonly blocks?: unknown
+  readonly md?: string
+  readonly snapshot: unknown
+  readonly createdAt: number
+}
+
+/** Project update persistence. */
+export interface ProjectUpdateStore {
+  /** Insert one update with rev=1 and contentRev=1. */
+  insert(record: ProjectUpdateInsert): void
+  /** Read one row including soft-deleted. */
+  get(id: string): ProjectUpdateRecord | undefined
+  /** List one project's updates, newest first; live rows only unless `includeDeleted`. */
+  list(workspaceId: string, projectId: string, options?: { readonly includeDeleted?: boolean }): readonly ProjectUpdateRecord[]
+  /** Change reported health under `rev`, recording `editedAt`. */
+  updateHealth(id: string, baseRev: number, health: string, editedAt: number, updatedAt: number): ProjectUpdateRecord
+  /** Replace body content under `contentRev`, recording `editedAt`. */
+  updateContent(id: string, baseContentRev: number, content: { readonly md: string; readonly blocks?: unknown }, editedAt: number, updatedAt: number): ProjectUpdateRecord
+  /** Soft-delete under `rev`. */
+  softDelete(id: string, baseRev: number, deletedAt: number, updatedAt: number): ProjectUpdateRecord
+}
 
 /** One document tree node. */
 export interface DocumentRecord {
@@ -588,8 +814,10 @@ export interface IssueRecord {
   readonly areas: readonly string[]
   /** Remaining label values. */
   readonly labels: readonly string[]
-  /** Milestone name, when set. */
+  /** Legacy free-text milestone marker kept read-only for rows without a project. */
   readonly milestone?: string
+  /** Project-owned milestone reference, valid only when it belongs to the same project. */
+  readonly milestoneId?: string
   /** Start date as an ISO date. */
   readonly startDate?: string
   /** Due date as an ISO date. */
@@ -648,8 +876,10 @@ export interface IssueInsert {
   readonly areas?: readonly string[]
   /** Remaining labels. */
   readonly labels?: readonly string[]
-  /** Milestone. */
+  /** Legacy free-text milestone marker. */
   readonly milestone?: string
+  /** Project-owned milestone reference. */
+  readonly milestoneId?: string
   /** Start date. */
   readonly startDate?: string
   /** Due date. */
@@ -680,8 +910,10 @@ export interface IssuePatch {
   readonly areas?: readonly string[]
   /** Replacement remaining labels. */
   readonly labels?: readonly string[]
-  /** New milestone; `null` clears it. */
+  /** New legacy milestone text; `null` clears it. */
   readonly milestone?: string | null
+  /** New project milestone reference; `null` clears it. */
+  readonly milestoneId?: string | null
   /** New due date; `null` clears it. */
   readonly dueDate?: string | null
   /** New project scope; `null` clears it. */

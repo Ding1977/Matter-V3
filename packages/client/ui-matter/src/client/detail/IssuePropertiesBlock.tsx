@@ -7,10 +7,10 @@
  * @module @matter/ui-matter/client/detail/IssuePropertiesBlock
  */
 
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Input, Menu } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
-import type { IssueDetailDto, MatterIssueSource } from "../contract/index.ts"
+import type { IssueDetailDto, MatterIssueSource, ProjectMilestoneDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { priorityLabelKey, statusLabelKey, typeLabelKey } from "../domain/index.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
@@ -257,6 +257,24 @@ function TagCapsules(props: { readonly tags: readonly string[]; readonly t: Tran
 export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNode {
   const { source, detail, t, onIssueUpdated, onDetailUpdated } = props
   const { issue, assignees } = detail
+  const [milestones, setMilestones] = useState<readonly ProjectMilestoneDto[]>([])
+  const projectId = issue.projectId
+  const milestoneId = issue.milestoneId
+
+  useEffect(() => {
+    let alive = true
+    const listMilestones = source.listMilestones
+    if (listMilestones === undefined || projectId === undefined) {
+      setMilestones([])
+      return
+    }
+    listMilestones.call(source, projectId).then((entries) => {
+      if (alive) setMilestones(entries)
+    }).catch(() => {
+      if (alive) setMilestones([])
+    })
+    return () => { alive = false }
+  }, [source, projectId, milestoneId])
 
   const reload = async (): Promise<void> => {
     onDetailUpdated(await source.get(issue.id))
@@ -418,15 +436,27 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
     },
     {
       key: "milestone", label: t("field_milestone"),
-      value: patchEditable
-        ? (
-          <TextFieldProps
-            label={t("field_milestone")} trigger={textValue(issue.milestone)} initial={issue.milestone ?? ""} kind="text"
-            t={t} onReload={reload}
-            onSave={(value) => savePatch({ milestone: value.trim() === "" ? null : value.trim() })}
-          />
-        )
-        : textValue(issue.milestone),
+      value: (() => {
+        const current = milestones.find(entry => entry.id === issue.milestoneId)
+        const shown = current?.title ?? issue.milestone
+        if (patchEditable && issue.projectId !== undefined && source.listMilestones !== undefined) {
+          return (
+            <ChoiceField
+              label={t("field_milestone")}
+              trigger={textValue(current?.title)}
+              current={current?.id ?? ""}
+              t={t}
+              onReload={reload}
+              options={[
+                { value: "", label: t("field_noMilestone") },
+                ...milestones.map(entry => ({ value: entry.id, label: entry.title })),
+              ]}
+              onSave={(value) => savePatch({ milestoneId: value === "" ? null : value })}
+            />
+          )
+        }
+        return issue.milestoneId !== undefined && current === undefined ? textValue(undefined) : textValue(shown)
+      })(),
     },
     {
       key: "labels", label: t("field_labels"),

@@ -1,0 +1,362 @@
+// @vitest-environment jsdom
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { createTranslator } from "../src/client/locale.ts"
+import { createSampleIssueSource } from "../src/client/sample.ts"
+import type { MatterIssueSource } from "../src/client/contract/index.ts"
+import { PROJECT_VIEW_STORAGE_KEY } from "../src/client/project-views.ts"
+import { installDomShims } from "./dom-env.ts"
+import { MatterCentralPage } from "../src/client/views/MatterCentralPage.tsx"
+
+const t = createTranslator()
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  installDomShims()
+  window.localStorage.clear()
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => { root.unmount() })
+  container.remove()
+})
+
+async function flush(): Promise<void> {
+  await act(async () => {
+    for (let index = 0; index < 8; index += 1) await Promise.resolve()
+  })
+}
+
+async function click(element: Element | null | undefined): Promise<void> {
+  expect(element).toBeTruthy()
+  await act(async () => {
+    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  })
+}
+
+async function setValue(element: Element | null | undefined, value: string): Promise<void> {
+  expect(element).toBeTruthy()
+  if (!(element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement)) return
+  const prototype = element instanceof HTMLTextAreaElement
+    ? HTMLTextAreaElement.prototype
+    : element instanceof HTMLSelectElement
+      ? HTMLSelectElement.prototype
+      : HTMLInputElement.prototype
+  const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set
+  await act(async () => {
+    setter?.call(element, value)
+    element.dispatchEvent(new Event("input", { bubbles: true }))
+    element.dispatchEvent(new Event("change", { bubbles: true }))
+  })
+}
+
+function buttonWith(text: string, within: ParentNode | null = container): HTMLButtonElement | undefined {
+  return Array.from((within ?? container).querySelectorAll("button"))
+    .find((button) => button.textContent?.includes(text) === true || button.getAttribute("aria-label") === text)
+}
+
+function projectRows(): Element[] {
+  return Array.from(container.querySelectorAll('[data-matter-list="projects"] [data-project-id]'))
+}
+
+function tabNames(): string[] {
+  return Array.from(container.querySelectorAll('[role="tablist"][aria-label="项目视图"] [role="tab"]')).map(tab => tab.textContent ?? "")
+}
+
+/** The open toolbar popover (portaled outside the page container). */
+function dialog(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[role="dialog"]')
+}
+
+/** A button inside the open toolbar popover by visible label. */
+function panelButton(text: string): HTMLButtonElement | undefined {
+  return Array.from(dialog()?.querySelectorAll("button") ?? [])
+    .find(button => button.textContent?.trim() === text)
+}
+
+/** Shared toolbar display trigger. */
+function displayButton(): HTMLButtonElement | null {
+  return container.querySelector<HTMLButtonElement>('button[aria-label="显示"]')
+}
+
+/** Shared toolbar filter trigger, including its active-count label. */
+function filterButton(): HTMLButtonElement | null {
+  return container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"][aria-label^="筛选"]')
+}
+
+async function render(source: MatterIssueSource): Promise<void> {
+  await act(async () => {
+    root.render(<MatterCentralPage domain="projects" source={source} sourceKind="sample" t={t} />)
+  })
+  await flush()
+}
+
+describe("project workspace views reuse the shared list framework", () => {
+  it("uses ListTemplate, the shared board and ListToolbar's display popover to switch list, board and timeline", async () => {
+    await render(createSampleIssueSource())
+    const list = container.querySelector('[data-ui-template="list"][data-matter-list="projects"]')
+    expect(list).toBeTruthy()
+    expect(container.querySelector('[role="tablist"][aria-label="项目视图"] [role="tab"]')?.textContent).toBe("全部项目")
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+    expect(container.querySelector("[data-project-board]")).toBeNull()
+
+    await click(displayButton())
+    await flush()
+    expect(dialog()?.querySelector("[data-project-display]")).toBeTruthy()
+    await click(panelButton("看板"))
+    await flush()
+    const board = container.querySelector("[data-project-board]")
+    expect(board).toBeTruthy()
+    // Same BoardView/workspace classes are used by the issue board.
+    expect(board?.className).toContain("board")
+    const columns = Array.from(container.querySelectorAll("[data-project-group]"))
+    expect(columns).toHaveLength(1)
+    expect(columns[0]?.textContent).toContain("全部项目")
+    expect(columns[0]?.querySelectorAll("[data-project-id]")).toHaveLength(2)
+    expect(container.querySelector('[data-project-board] [data-project-id="PRJ-1"]')?.textContent).toContain("44%")
+
+    await setValue(dialog()?.querySelector('select[aria-label="分组"]'), "status")
+    await flush()
+    expect(Array.from(container.querySelectorAll("[data-project-group]")).map(group => group.getAttribute("data-project-group"))).toEqual(["planned", "active"])
+    expect(container.querySelector('[data-project-group="active"] [data-project-id="PRJ-1"]')).toBeTruthy()
+
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(dialog()).toBeNull()
+    expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
+    const timelineRows = Array.from(container.querySelectorAll("[data-project-timeline] [data-project-id]"))
+    expect(timelineRows.map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+    expect(container.textContent).toContain("未排期")
+    expect(container.textContent).toContain("2027-01-15")
+
+    // Selecting from board/timeline still opens the same shared project detail rail.
+    await click(timelineRows.find(row => row.getAttribute("data-project-id") === "PRJ-1"))
+    await flush()
+    expect(container.querySelector('[data-matter-project-detail="PRJ-1"]')).toBeTruthy()
+    expect(container.querySelector<HTMLElement>("[data-matter-right-rail]")?.hidden).toBe(false)
+  })
+
+  it("filters from the shared filter popover and search field, persists the active view, and clears back to all projects", async () => {
+    const source = createSampleIssueSource()
+    await render(source)
+    await click(container.querySelector('button[aria-label="搜索"]'))
+    await flush()
+    await setValue(container.querySelector('input[name="project-view-query"]'), "DOCS")
+    await flush()
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-2"])
+
+    // The shared search control clears and closes in one action, exactly like issues.
+    await click(container.querySelector('button[aria-label="清除搜索"]'))
+    await flush()
+    expect(container.querySelector('input[name="project-view-query"]')).toBeNull()
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+
+    await click(filterButton())
+    await flush()
+    expect(dialog()?.querySelector('[data-project-filters]')).toBeTruthy()
+    await setValue(dialog()?.querySelector('select[name="project-filter-status"]'), "active")
+    await flush()
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1"])
+    expect(filterButton()?.getAttribute("aria-label")).toBe("筛选（1 条）")
+    await setValue(dialog()?.querySelector('select[name="project-filter-status"]'), "all")
+    await setValue(dialog()?.querySelector('select[name="project-filter-health"]'), "at-risk")
+    await flush()
+    expect(projectRows()).toHaveLength(0)
+    expect(container.querySelector("[data-project-no-matches]")?.textContent).toContain("没有符合条件的项目")
+    const stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as { views?: Array<{ filters?: { health?: string } }> }
+    expect(stored.views?.[0]?.filters?.health).toBe("at-risk")
+
+    await click(buttonWith("清除筛选", dialog()))
+    await flush()
+    expect(projectRows()).toHaveLength(2)
+    await click(filterButton())
+    await flush()
+    expect(dialog()).toBeNull()
+
+    // Create an at-risk project update through the shared detail controller, then filter by reported health.
+    await click(buttonWith("Matter 客户端 v2"))
+    await flush()
+    const detail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
+    await click(buttonWith("写进展", detail))
+    await flush()
+    const form = detail.querySelector('[data-update-form="create"]')
+    await setValue(form?.querySelector('select[name="update-health"]'), "at-risk")
+    await click(buttonWith("发布更新", form ?? detail))
+    await flush()
+    await click(filterButton())
+    await flush()
+    await setValue(dialog()?.querySelector('select[name="project-filter-health"]'), "at-risk")
+    await flush()
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1"])
+    expect(projectRows()[0]?.textContent).toContain("有风险")
+  })
+
+  it("hides archived projects by default and reveals them through the shared display switch", async () => {
+    const source = createSampleIssueSource()
+    await source.archiveProject?.({ projectId: "PRJ-2", baseRev: 1 })
+    await render(source)
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1"])
+    expect(container.textContent).toContain("1 个项目")
+    await click(displayButton())
+    await flush()
+    const toggle = dialog()?.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="含归档"]')
+    expect(toggle?.getAttribute("aria-checked")).toBe("false")
+    await click(toggle)
+    await flush()
+    expect(toggle?.getAttribute("aria-checked")).toBe("true")
+    await click(displayButton())
+    await flush()
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+    expect(projectRows()[1]?.textContent).toContain("已归档")
+    expect(container.textContent).toContain("2 个项目")
+    const stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as { views?: Array<{ showArchived?: boolean }> }
+    expect(stored.views?.[0]?.showArchived).toBe(true)
+  })
+
+  it("creates, renames, configures, persists and deletes a personal saved view through the shared toolbar", async () => {
+    const source = createSampleIssueSource()
+    await render(source)
+    expect(tabNames()).toEqual(["全部项目"])
+
+    // Shared clone-as-view enters inline naming immediately, like issues.
+    await click(buttonWith("新建视图"))
+    await flush()
+    const newName = container.querySelector<HTMLInputElement>('[role="tablist"][aria-label="项目视图"] input[aria-label="视图名称"]')
+    expect(newName?.value).toBe("视图 2")
+    await setValue(newName, "发布看板")
+    await act(async () => {
+      newName?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    })
+    await flush()
+    expect(tabNames()).toEqual(["全部项目", "发布看板"])
+    expect(container.querySelectorAll('[role="tablist"][aria-label="项目视图"] [role="tab"]')[1]?.getAttribute("aria-selected")).toBe("true")
+    let stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as { activeId: string; views: Array<{ id: string; name: string; type: string; groupBy: string; showArchived: boolean }> }
+    expect(stored.views).toHaveLength(2)
+    expect(stored.activeId).not.toBe("all-projects")
+
+    await click(displayButton())
+    await flush()
+    await click(panelButton("看板"))
+    await setValue(dialog()?.querySelector('select[aria-label="分组"]'), "priority")
+    await setValue(dialog()?.querySelector('select[aria-label="排序"]'), "priority")
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(container.querySelector("[data-project-board]")).toBeTruthy()
+    expect(Array.from(container.querySelectorAll("[data-project-group]")).map(group => group.getAttribute("data-project-group"))).toEqual(["p1", "p2"])
+
+    const activeTab = container.querySelectorAll('[role="tablist"][aria-label="项目视图"] [role="tab"]')[1]
+    await act(async () => {
+      activeTab?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))
+    })
+    await flush()
+    const renameInput = container.querySelector('input[aria-label="视图名称"]')
+    expect(renameInput).toBeTruthy()
+    await setValue(renameInput, "发布计划")
+    await act(async () => {
+      renameInput?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    })
+    await flush()
+    expect(tabNames()).toEqual(["全部项目", "发布计划"])
+    stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as typeof stored
+    expect(stored.views[1]).toMatchObject({ name: "发布计划", type: "board", groupBy: "priority", sort: "priority", showArchived: false })
+
+    // Switch back to built-in list, then return to the saved board view.
+    await click(Array.from(container.querySelectorAll('[role="tablist"][aria-label="项目视图"] [role="tab"]'))[0])
+    await flush()
+    expect(container.querySelector("[data-ui-template='list'][data-matter-list='projects']")).toBeTruthy()
+    await click(Array.from(container.querySelectorAll('[role="tablist"][aria-label="项目视图"] [role="tab"]'))[1])
+    await flush()
+    expect(container.querySelector("[data-project-board]")).toBeTruthy()
+    expect(Array.from(container.querySelectorAll("[data-project-group]")).map(group => group.getAttribute("data-project-group"))).toEqual(["p1", "p2"])
+
+    // A fresh mount re-reads the persisted personal view and its active tab.
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await render(source)
+    expect(tabNames()).toEqual(["全部项目", "发布计划"])
+    expect(container.querySelector("[data-project-board]")).toBeTruthy()
+    expect(container.querySelectorAll('[role="tablist"][aria-label="项目视图"] [role="tab"]')[1]?.getAttribute("aria-selected")).toBe("true")
+
+    await click(buttonWith("删除视图：发布计划"))
+    await flush()
+    expect(tabNames()).toEqual(["全部项目"])
+    expect(container.querySelector("[data-matter-list='projects']")).toBeTruthy()
+    expect(container.querySelectorAll('[role="tablist"][aria-label="项目视图"] [role="tab"]')[0]?.getAttribute("aria-selected")).toBe("true")
+    expect(buttonWith("删除视图：全部项目")).toBeUndefined()
+    stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as typeof stored
+    expect(stored.views).toHaveLength(1)
+    expect(stored.activeId).toBe("all-projects")
+  })
+
+  it("keeps shared toolbar default view names collision-free after deletes", async () => {
+    await render(createSampleIssueSource())
+    const acceptDefaultName = async (): Promise<HTMLInputElement | null> => {
+      const input = container.querySelector<HTMLInputElement>('[role="tablist"][aria-label="项目视图"] input[aria-label="视图名称"]')
+      await act(async () => {
+        input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+      })
+      await flush()
+      return input
+    }
+    await click(buttonWith("新建视图"))
+    await flush()
+    expect((await acceptDefaultName())?.value).toBe("视图 2")
+    expect(tabNames()).toEqual(["全部项目", "视图 2"])
+    await click(buttonWith("新建视图"))
+    await flush()
+    expect((await acceptDefaultName())?.value).toBe("视图 3")
+    expect(tabNames()).toEqual(["全部项目", "视图 2", "视图 3"])
+    await click(buttonWith("删除视图：视图 2"))
+    await flush()
+    expect(tabNames()).toEqual(["全部项目", "视图 3"])
+    await click(buttonWith("新建视图"))
+    await flush()
+    expect((await acceptDefaultName())?.value).toBe("视图 4")
+    expect(tabNames()).toEqual(["全部项目", "视图 3", "视图 4"])
+  })
+
+  it("hides New project when the source only offers read methods", async () => {
+    const readOnly: MatterIssueSource = { ...createSampleIssueSource() }
+    delete readOnly.createProject
+    await render(readOnly)
+    expect(container.querySelector('[data-matter-action="create-project"]')).toBeNull()
+    expect(buttonWith("新建项目")).toBeUndefined()
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+  })
+
+  it("sorts descending and toggles compact list density from the shared display popover", async () => {
+    await render(createSampleIssueSource())
+    await click(displayButton())
+    await flush()
+    await setValue(dialog()?.querySelector('select[aria-label="排序"]'), "priority")
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+    await click(displayButton())
+    await flush()
+    expect(dialog()?.querySelector('button[aria-label="升序"]')).toBeTruthy()
+    await click(dialog()?.querySelector('button[aria-label="升序"]'))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-2", "PRJ-1"])
+    expect(container.querySelector('[data-ui-template="list"][data-density="normal"]')).toBeTruthy()
+    await click(displayButton())
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="紧凑密度"]'))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(container.querySelector('[data-ui-template="list"][data-matter-list="projects"]')?.getAttribute("data-density")).toBe("compact")
+  })
+})

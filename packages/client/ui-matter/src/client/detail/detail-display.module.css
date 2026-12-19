@@ -153,7 +153,8 @@
 
 .pageBlocks { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.blockHead { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.blockHead { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; }
+.blockAction { display: inline-flex; align-items: center; margin-left: auto; }
 .blockIcon { display: inline-flex; align-items: center; color: var(--dsw-alias-label-secondary); }
 .blockTitle {
   margin: 0; color: var(--dsw-alias-label-secondary);

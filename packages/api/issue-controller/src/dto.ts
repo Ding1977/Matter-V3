@@ -34,8 +34,10 @@ export interface IssueDto {
   readonly areas: readonly string[]
   /** Remaining labels. */
   readonly labels: readonly string[]
-  /** Milestone, when set. */
+  /** Legacy free-text milestone marker, when present. */
   readonly milestone?: string
+  /** Project-owned milestone reference, when linked. */
+  readonly milestoneId?: string
   /** Start date, when set. */
   readonly startDate?: string
   /** Due date, when set. */
@@ -120,8 +122,10 @@ export interface CreateIssueRequest {
   readonly areas?: readonly string[]
   /** Remaining labels. */
   readonly labels?: readonly string[]
-  /** Milestone. */
+  /** Legacy free-text milestone marker. */
   readonly milestone?: string
+  /** Project-owned milestone reference. */
+  readonly milestoneId?: string
   /** Start date as an ISO date. */
   readonly startDate?: string
   /** Due date. */
@@ -156,8 +160,10 @@ export interface UpdateIssueRequest {
     readonly areas?: readonly string[]
     /** Replacement labels. */
     readonly labels?: readonly string[]
-    /** New milestone. */
+    /** New legacy milestone marker. */
     readonly milestone?: string | null
+    /** New project milestone reference; `null` clears it. */
+    readonly milestoneId?: string | null
     /** New due date. */
     readonly dueDate?: string | null
     /** New project scope. */
@@ -232,6 +238,7 @@ export function toIssueDto(record: IssueRecord): IssueDto {
     ...(record.kind === undefined ? {} : { kind: record.kind }),
     ...(record.priority === undefined ? {} : { priority: record.priority }),
     ...(record.milestone === undefined ? {} : { milestone: record.milestone }),
+    ...(record.milestoneId === undefined ? {} : { milestoneId: record.milestoneId }),
     ...(record.startDate === undefined ? {} : { startDate: record.startDate }),
     ...(record.dueDate === undefined ? {} : { dueDate: record.dueDate }),
     ...(record.noDeliverableReason === undefined ? {} : { noDeliverableReason: record.noDeliverableReason }),

@@ -10,6 +10,7 @@ import {
   ISSUE_STATUSES,
   ISSUE_TYPES,
   MAX_DOCUMENT_DEPTH,
+  PROJECT_DATE_RESOLUTIONS,
   PROJECT_HEALTHS,
   PROJECT_STATUSES,
   REFERENCE_STATES,
@@ -59,7 +60,8 @@ describe("@matter/vocab", () => {
     ])
     expect([...ISSUE_TYPES]).toEqual(["feature", "bug", "task"])
     expect([...ISSUE_PRIORITIES]).toEqual(["p0", "p1", "p2", "p3", "none"])
-    expect([...PROJECT_STATUSES]).toEqual(["planned", "active", "paused", "completed", "archived"])
+    expect([...PROJECT_STATUSES]).toEqual(["planned", "active", "paused", "completed", "canceled"])
+    expect([...PROJECT_DATE_RESOLUTIONS]).toEqual(["year", "half_year", "quarter", "month", "day"])
     expect([...PROJECT_HEALTHS]).toEqual(["on-track", "at-risk", "off-track"])
   })
 

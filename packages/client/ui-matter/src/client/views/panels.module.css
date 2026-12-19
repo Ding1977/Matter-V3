@@ -33,6 +33,14 @@
   outline-offset: -1px;
 }
 .rowSelect { width: 142px; max-width: 62%; }
+.rowInput {
+  width: 142px; max-width: 62%; height: 28px; box-sizing: border-box; padding: 0 6px;
+  border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: 12px;
+}
+.rowInput::placeholder { color: var(--dsw-alias-label-tertiary); }
+.rowInput:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: -1px; }
 .range { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .sortSelect { width: 118px; max-width: 100%; }
 .dirBtn {
@@ -66,6 +74,7 @@
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 2px;
   border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-module-platform);
 }
+.viewTypeGridThree { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .viewTypeBtn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 28px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent;

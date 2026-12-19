@@ -16,9 +16,10 @@ import {
   type RightRailLabels,
   type RightRailTab,
 } from "@matter/ui-right-rail"
-import type { IssueDto, MatterIssueSource, MatterSourceKind } from "../contract/index.ts"
+import type { IssueDto, MatterIssueSource, MatterSourceKind, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { IssueDetailView } from "./IssueDetailView.tsx"
+import { ProjectDetailView } from "./ProjectDetailView.tsx"
 import { WorkspaceView } from "./WorkspaceView.tsx"
 import css from "./central.module.css"
 
@@ -53,6 +54,15 @@ const DOMAIN_CONFIG: Readonly<Record<MatterDomain, { readonly titleKey: string; 
 export function MatterCentralPage(props: MatterCentralPageProps): ReactNode {
   const { domain, source, sourceKind, t } = props
   const config = DOMAIN_CONFIG[domain]
+  if (domain === "projects") {
+    return (
+      <div className={css.centralRoot} data-matter-page="projects">
+        <div className={css.centralPane}>
+          <MatterProjectsPage source={source} sourceKind={sourceKind} t={t} config={config} />
+        </div>
+      </div>
+    )
+  }
   if (domain !== "issues") {
     return (
       <div className={css.centralRoot} data-matter-page={domain}>
@@ -76,6 +86,74 @@ export function MatterCentralPage(props: MatterCentralPageProps): ReactNode {
         <MatterIssuesPage source={source} sourceKind={sourceKind} t={t} config={config} />
       </div>
     </div>
+  )
+}
+
+/** Projects page: list in the main column, one project's detail in the optional rail. */
+function MatterProjectsPage(props: {
+  readonly source: MatterIssueSource
+  readonly sourceKind: MatterSourceKind
+  readonly t: Translate
+  readonly config: { readonly titleKey: string; readonly introKey: string }
+}): ReactNode {
+  const { source, sourceKind, t, config } = props
+  const rail = useRightRail({
+    defaultOpen: false,
+    defaultTab: "detail",
+    defaultWidth: 420,
+    minWidth: 340,
+    maxWidth: 560,
+    storageKey: "matter.central.rail.v1",
+  })
+  const [selected, setSelected] = useState<ProjectDto | undefined>(undefined)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const labels: RightRailLabels = {
+    expandAria: t("detailRailExpand"),
+    collapseAria: t("detailRailCollapse"),
+    tabsAria: t("detailRailTabs"),
+  }
+  const tabs: readonly RightRailTab[] = selected === undefined
+    ? []
+    : [{
+      id: "detail",
+      title: selected.title.trim() === "" ? selected.key : selected.title,
+      content: (
+        <ProjectDetailView
+          key={selected.id}
+          source={source}
+          t={t}
+          projectId={selected.id}
+          onChanged={(updated) => {
+            setSelected(updated)
+            setRefreshKey(value => value + 1)
+          }}
+        />
+      ),
+    }]
+  const openProject = (project: ProjectDto): void => {
+    setSelected(project)
+    rail.openTab("detail")
+  }
+  return (
+    <RightRailLayout
+      rail={rail}
+      minMainWidth={390}
+      railElement={<RightRail rail={rail} tabs={tabs} labels={labels} ariaLabel={t("detailRailTabs")} />}
+    >
+      <WorkspaceView
+        source={source}
+        sourceKind={sourceKind}
+        t={t}
+        onOpenIssue={() => undefined}
+        fixedSection="projects"
+        titleKey={config.titleKey}
+        introKey={config.introKey}
+        onOpenProject={openProject}
+        {...(selected === undefined ? {} : { selectedProjectId: selected.id })}
+        projectsRefreshKey={refreshKey}
+        headerActions={selected === undefined ? undefined : <RightRailToggle rail={rail} labels={labels} />}
+      />
+    </RightRailLayout>
   )
 }
 

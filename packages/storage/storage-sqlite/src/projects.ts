@@ -16,12 +16,19 @@ export type Prepare = (sql: string) => StatementSync
 
 const COLUMNS = `
   id, workspace_id, key, title, status, priority, lead_id, dsh_workspace_id,
+  labels_json, start_date, start_resolution, target_date, target_resolution,
+  started_at, completed_at, canceled_at, archived_at, overview_document_id,
   rev, props_json, deleted_at, created_at, updated_at
 `
 
 const INSERT = `
-INSERT INTO project (id, workspace_id, key, title, status, priority, lead_id, dsh_workspace_id, rev, props_json, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+INSERT INTO project (
+  id, workspace_id, key, title, status, priority, lead_id, dsh_workspace_id,
+  labels_json, start_date, start_resolution, target_date, target_resolution,
+  started_at, completed_at, canceled_at, archived_at, overview_document_id,
+  rev, props_json, created_at, updated_at
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
 `
 
 const GET = `SELECT ${COLUMNS} FROM project WHERE id = ?`
@@ -32,10 +39,18 @@ const LIST_LIVE = `
 SELECT ${COLUMNS} FROM project WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at ASC, id ASC
 `
 
+const LIST_ACTIVE = `
+SELECT ${COLUMNS} FROM project
+WHERE workspace_id = ? AND deleted_at IS NULL AND archived_at IS NULL
+ORDER BY created_at ASC, id ASC
+`
+
 const WRITE = `
 UPDATE project
-SET title = ?, status = ?, priority = ?, lead_id = ?, dsh_workspace_id = ?, props_json = ?,
-    rev = rev + 1, updated_at = ?
+SET title = ?, status = ?, priority = ?, lead_id = ?, dsh_workspace_id = ?, labels_json = ?,
+    start_date = ?, start_resolution = ?, target_date = ?, target_resolution = ?,
+    started_at = ?, completed_at = ?, canceled_at = ?, archived_at = ?, overview_document_id = ?,
+    props_json = ?, rev = rev + 1, updated_at = ?
 WHERE id = ? AND rev = ?
 `
 
@@ -56,6 +71,16 @@ export function createProjectStore(prepare: Prepare): ProjectStore {
         record.priority ?? null,
         record.leadId ?? null,
         record.dshWorkspaceId ?? null,
+        JSON.stringify(record.labels ?? []),
+        record.startDate ?? null,
+        record.startDate === undefined ? null : record.startResolution ?? "day",
+        record.targetDate ?? null,
+        record.targetDate === undefined ? null : record.targetResolution ?? "day",
+        record.startedAt ?? null,
+        record.completedAt ?? null,
+        record.canceledAt ?? null,
+        record.archivedAt ?? null,
+        record.overviewDocumentId ?? null,
         serialize(record.props),
         record.createdAt,
         record.createdAt,
@@ -68,7 +93,9 @@ export function createProjectStore(prepare: Prepare): ProjectStore {
     list: (workspaceId, options) => {
       const rows = options?.includeDeleted === true
         ? prepare(LIST).all(workspaceId)
-        : prepare(LIST_LIVE).all(workspaceId)
+        : options?.includeArchived === false
+          ? prepare(LIST_ACTIVE).all(workspaceId)
+          : prepare(LIST_LIVE).all(workspaceId)
       return rows.map(row => projectRow(row))
     },
     update: (id, baseRev, patch, updatedAt) => {
@@ -81,6 +108,16 @@ export function createProjectStore(prepare: Prepare): ProjectStore {
         next.priority ?? null,
         next.leadId ?? null,
         next.dshWorkspaceId ?? null,
+        JSON.stringify(next.labels),
+        next.startDate ?? null,
+        next.startDate === undefined ? null : next.startResolution ?? "day",
+        next.targetDate ?? null,
+        next.targetDate === undefined ? null : next.targetResolution ?? "day",
+        next.startedAt ?? null,
+        next.completedAt ?? null,
+        next.canceledAt ?? null,
+        next.archivedAt ?? null,
+        next.overviewDocumentId ?? null,
         serialize(next.props),
         updatedAt,
         id,
@@ -111,6 +148,8 @@ function requireProject(prepare: Prepare, id: string): ProjectRecord {
  * @returns the row to write.
  */
 function merge(current: ProjectRecord, patch: ProjectPatch): ProjectRecord {
+  const start = mergeDate("startDate", "startResolution", current.startDate, current.startResolution, patch.startDate, patch.startResolution)
+  const target = mergeDate("targetDate", "targetResolution", current.targetDate, current.targetResolution, patch.targetDate, patch.targetResolution)
   return {
     ...current,
     ...(patch.title === undefined ? {} : { title: patch.title }),
@@ -126,8 +165,72 @@ function merge(current: ProjectRecord, patch: ProjectPatch): ProjectRecord {
       : patch.dshWorkspaceId === null
         ? { dshWorkspaceId: undefined }
         : { dshWorkspaceId: patch.dshWorkspaceId }),
+    ...(patch.labels === undefined ? {} : { labels: [...patch.labels] }),
+    ...start,
+    ...target,
+    ...mergeInstant("startedAt", current.startedAt, patch.startedAt),
+    ...mergeInstant("completedAt", current.completedAt, patch.completedAt),
+    ...mergeInstant("canceledAt", current.canceledAt, patch.canceledAt),
+    ...mergeInstant("archivedAt", current.archivedAt, patch.archivedAt),
+    ...(patch.overviewDocumentId === undefined
+      ? {}
+      : patch.overviewDocumentId === null
+        ? { overviewDocumentId: undefined }
+        : { overviewDocumentId: patch.overviewDocumentId }),
     ...(patch.props === undefined ? {} : { props: patch.props }),
   }
+}
+
+/**
+ * Merge one plan date and its resolution.
+ * @param dateKey - record key for the date.
+ * @param resolutionKey - record key for the resolution.
+ * @param currentDate - stored date.
+ * @param currentResolution - stored resolution.
+ * @param patchDate - requested date (`null` clears both).
+ * @param patchResolution - requested resolution (`null` resets to day when a date exists).
+ * @returns partial record fields to overwrite.
+ */
+function mergeDate(
+  dateKey: "startDate" | "targetDate",
+  resolutionKey: "startResolution" | "targetResolution",
+  currentDate: string | undefined,
+  currentResolution: string | undefined,
+  patchDate: string | null | undefined,
+  patchResolution: string | null | undefined,
+): Partial<ProjectRecord> {
+  if (patchDate === null) {
+    return { [dateKey]: undefined, [resolutionKey]: undefined } as unknown as Partial<ProjectRecord>
+  }
+  if (patchDate === undefined) {
+    if (patchResolution === undefined) return {}
+    if (currentDate === undefined) {
+      return currentResolution === undefined
+        ? {}
+        : ({ [resolutionKey]: undefined } as unknown as Partial<ProjectRecord>)
+    }
+    const resolution = patchResolution === null ? "day" : patchResolution
+    return { [resolutionKey]: resolution } as unknown as Partial<ProjectRecord>
+  }
+  const resolution = patchResolution === null || patchResolution === undefined ? "day" : patchResolution
+  return { [dateKey]: patchDate, [resolutionKey]: resolution } as unknown as Partial<ProjectRecord>
+}
+
+/**
+ * Merge one nullable instant.
+ * @param key - record key.
+ * @param current - stored instant.
+ * @param patch - requested instant; `null` clears.
+ * @returns partial record.
+ */
+function mergeInstant<K extends "startedAt" | "completedAt" | "canceledAt" | "archivedAt">(
+  key: K,
+  current: number | undefined,
+  patch: number | null | undefined,
+): Partial<Pick<ProjectRecord, K>> {
+  if (patch === undefined) return {}
+  const value = patch === null ? undefined : patch
+  return (value === current ? {} : { [key]: value }) as Partial<Pick<ProjectRecord, K>>
 }
 
 /**
@@ -153,22 +256,57 @@ function projectRow(row: Record<string, unknown>): ProjectRecord {
   const priority = optionalStr(row, "priority")
   const leadId = optionalStr(row, "lead_id")
   const dshWorkspaceId = optionalStr(row, "dsh_workspace_id")
+  const startDate = optionalStr(row, "start_date")
+  const startResolution = optionalStr(row, "start_resolution")
+  const targetDate = optionalStr(row, "target_date")
+  const targetResolution = optionalStr(row, "target_resolution")
+  const startedAt = optionalNum(row, "started_at")
+  const completedAt = optionalNum(row, "completed_at")
+  const canceledAt = optionalNum(row, "canceled_at")
+  const archivedAt = optionalNum(row, "archived_at")
+  const overviewDocumentId = optionalStr(row, "overview_document_id")
   const props = optionalStr(row, "props_json")
   const deletedAt = optionalNum(row, "deleted_at")
+  const labels = parseLabels(optionalStr(row, "labels_json"))
   return {
     id: str(row, "id"),
     workspaceId: str(row, "workspace_id"),
     key: str(row, "key"),
     title: str(row, "title"),
     status: str(row, "status"),
+    labels,
     rev: num(row, "rev"),
     createdAt: num(row, "created_at"),
     updatedAt: num(row, "updated_at"),
     ...(priority === undefined ? {} : { priority }),
     ...(leadId === undefined ? {} : { leadId }),
     ...(dshWorkspaceId === undefined ? {} : { dshWorkspaceId }),
+    ...(startDate === undefined ? {} : { startDate }),
+    ...(startResolution === undefined ? {} : { startResolution }),
+    ...(targetDate === undefined ? {} : { targetDate }),
+    ...(targetResolution === undefined ? {} : { targetResolution }),
+    ...(startedAt === undefined ? {} : { startedAt }),
+    ...(completedAt === undefined ? {} : { completedAt }),
+    ...(canceledAt === undefined ? {} : { canceledAt }),
+    ...(archivedAt === undefined ? {} : { archivedAt }),
+    ...(overviewDocumentId === undefined ? {} : { overviewDocumentId }),
     ...(props === undefined ? {} : { props: JSON.parse(props) }),
     ...(deletedAt === undefined ? {} : { deletedAt }),
+  }
+}
+
+/**
+ * Parse stored labels, ignoring malformed legacy payloads.
+ * @param raw - JSON column.
+ * @returns string labels.
+ */
+function parseLabels(raw: string | undefined): readonly string[] {
+  if (raw === undefined) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === "string") : []
+  } catch {
+    return []
   }
 }
 

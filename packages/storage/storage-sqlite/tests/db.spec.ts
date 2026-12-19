@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { openMatterDb } from "../src/index.ts"
+import { MATTER_APPLICATION_ID, MIGRATIONS, openMatterDb } from "../src/index.ts"
 
 const dirs: string[] = []
 
@@ -30,7 +30,7 @@ describe("openMatterDb ownership and layout", () => {
 
     const raw = new DatabaseSync(file, { readOnly: true })
     expect(Number(raw.prepare("PRAGMA application_id").get()?.application_id)).toBe(0x4d545233)
-    expect(Number(raw.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(9)
+    expect(Number(raw.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(12)
     const tables = raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()
       .map(row => String(row.name))
     expect(tables).toContain("activity")
@@ -76,17 +76,22 @@ describe("openMatterDb ownership and layout", () => {
   it("writes a safety copy before upgrading an existing database", () => {
     const dir = tempDir()
     const file = join(dir, "matter.sqlite")
-    open(file).close()
-
     const raw = new DatabaseSync(file)
-    raw.exec("UPDATE matter_meta SET version = 0 WHERE singleton = 1")
+    raw.exec(`PRAGMA application_id = ${String(MATTER_APPLICATION_ID)}`)
+    raw.exec("BEGIN IMMEDIATE")
+    for (const migration of MIGRATIONS.filter(entry => entry.version <= 10)) raw.exec(migration.sql)
+    raw.exec("INSERT INTO matter_meta (singleton, version) VALUES (1, 10)")
+    raw.exec("COMMIT")
     raw.close()
 
     const db = open(file)
     db.close()
-    const backups = readdirSync(dir).filter(name => name.startsWith("matter-pre-migration-v0-"))
+    const backups = readdirSync(dir).filter(name => name.startsWith("matter-pre-migration-v10-"))
     expect(backups).toHaveLength(1)
     expect(existsSync(join(dir, backups[0] ?? ""))).toBe(true)
+    const upgraded = new DatabaseSync(file, { readOnly: true })
+    expect(Number(upgraded.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(12)
+    upgraded.close()
   })
 })
 
@@ -346,5 +351,49 @@ describe("clock", () => {
     expect(spy).not.toHaveBeenCalled()
     spy.mockRestore()
     db.close()
+  })
+})
+
+describe("layout version 11 legacy milestone migration", () => {
+  it("backfills project-owned milestones from issue text and leaves projectless markers read-only", () => {
+    const dir = tempDir()
+    const file = join(dir, "matter.sqlite")
+    const raw = new DatabaseSync(file)
+    raw.exec(`PRAGMA application_id = ${String(MATTER_APPLICATION_ID)}`)
+    raw.exec("BEGIN IMMEDIATE")
+    for (const migration of MIGRATIONS.filter(entry => entry.version <= 10)) raw.exec(migration.sql)
+    raw.exec("INSERT INTO matter_meta (singleton, version) VALUES (1, 10)")
+    raw.prepare("INSERT INTO project (id, workspace_id, key, title, status, rev, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, 1)")
+      .run("PRJ-1", "ws-1", "ONE", "One", "active")
+    const issue = raw.prepare("INSERT INTO issue (id, workspace_id, project_id, title, status, issue_type, milestone, sort_key, created_by, rev, content_rev, created_at, updated_at) VALUES (?, 'ws-1', ?, ?, 'todo', 'task', ?, ?, 'mem-1', 1, 1, ?, 1)")
+    issue.run("ISS-1", "PRJ-1", "A", " Beta ", "a", 10)
+    issue.run("ISS-2", "PRJ-1", "B", "Beta", "b", 30)
+    issue.run("ISS-3", "PRJ-1", "C", "Alpha", "c", 20)
+    issue.run("ISS-4", null, "D", "External", "d", 5)
+    issue.run("ISS-5", "PRJ-1", "E", null, "e", 40)
+    raw.exec("COMMIT")
+    raw.close()
+
+    const db = open(file)
+    db.close()
+    const upgraded = new DatabaseSync(file, { readOnly: true })
+    expect(Number(upgraded.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(12)
+    const milestones = upgraded.prepare("SELECT id, workspace_id, project_id, title, sort_key, blocks_json, md, rev, content_rev, created_by, created_at FROM project_milestone ORDER BY sort_key").all()
+      .map(row => ({ ...row }))
+    expect(milestones).toEqual([
+      { id: "MIL-1", workspace_id: "ws-1", project_id: "PRJ-1", title: "Beta", sort_key: "0000001000", blocks_json: "[]", md: "", rev: 1, content_rev: 1, created_by: "mem-1", created_at: 10 },
+      { id: "MIL-2", workspace_id: "ws-1", project_id: "PRJ-1", title: "Alpha", sort_key: "0000002000", blocks_json: "[]", md: "", rev: 1, content_rev: 1, created_by: "mem-1", created_at: 20 },
+    ])
+    const issues = upgraded.prepare("SELECT id, project_id, milestone, milestone_id FROM issue ORDER BY id").all()
+      .map(row => ({ ...row }))
+    expect(issues).toEqual([
+      { id: "ISS-1", project_id: "PRJ-1", milestone: null, milestone_id: "MIL-1" },
+      { id: "ISS-2", project_id: "PRJ-1", milestone: null, milestone_id: "MIL-1" },
+      { id: "ISS-3", project_id: "PRJ-1", milestone: null, milestone_id: "MIL-2" },
+      { id: "ISS-4", project_id: null, milestone: "External", milestone_id: null },
+      { id: "ISS-5", project_id: "PRJ-1", milestone: null, milestone_id: null },
+    ])
+    expect({ ...upgraded.prepare("SELECT next_val FROM id_sequence WHERE workspace_id = 'ws-1' AND entity_kind = 'milestone'").get() }).toEqual({ next_val: 2 })
+    upgraded.close()
   })
 })

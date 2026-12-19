@@ -32,6 +32,7 @@
     "@matter/client-data": "internal",
     "@matter/ui-matter": "internal",
     "@matter/ui-right-rail": "internal",
+    "@matter/ui-workspace-hub": "internal",
     "@matter/authorize": "internal",
     "@matter/identity": "internal",
     "@matter/events": "internal",

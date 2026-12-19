@@ -2,14 +2,20 @@
  * Compose window for a new message, a reply, or a forward.
  *
  * It floats over the mailbox instead of replacing the three columns, so the
- * mailbox stays visible while writing. Edits save to the local draft on a short
- * debounce; sending always goes through the confirmation request, never straight
- * to the queue.
+ * mailbox stays visible while writing. Body content is a Matter block tree
+ * edited with the shared BlockNote editor; edits save to the local draft on a
+ * short debounce. Sending always goes through the confirmation request, never
+ * straight to the queue.
  */
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles, X } from 'lucide-react'
+import { BlockBodyEditor, isEditableHostBlocks } from '@matter/ui-matter/editor'
+import { renderEmailHtml } from '@matter/blocks/render-html'
+import type { Block } from '@matter/blocks'
 import type { MailApi } from '../contract/api.ts'
 import type { AiActionResponse, AiReviewResult } from '../contract/ai.ts'
+import type { MailLocale } from '../domain/locale.ts'
+import { plainTextToBlocks } from '../../domain/plain-blocks.ts'
 import { errorText, rid, splitAddressList } from '../domain/format.ts'
 import { Button, IconButton } from './ui.tsx'
 import styles from './Compose.module.css'
@@ -28,27 +34,39 @@ export interface ComposeSeed {
 export interface ComposeProps {
   readonly api: MailApi
   readonly seed: ComposeSeed
+  readonly locale?: MailLocale
   readonly onClose: () => void
   readonly onBusy?: (busy: boolean) => void
   readonly onSentRequest?: (requestId: string) => void
 }
 
 type Status = 'idle' | 'saving' | 'saved' | 'error'
-type Fields = { to: string[]; cc: string[]; bcc: string[]; subject: string; body: string }
+type Fields = { to: string[]; cc: string[]; bcc: string[]; subject: string; blocks: Block[] }
+
+/** Pick the BlockNote UI dictionary from the host locale snapshot. */
+function editorLocale(locale?: MailLocale): 'zh' | 'en' {
+  const snapshot = locale?.getSnapshot?.()
+  const active = snapshot?.active ?? snapshot?.locale
+  return typeof active === 'string' && active.toLowerCase().startsWith('en') ? 'en' : 'zh'
+}
 
 /**
  * Render the compose window.
- * @param props - api, pre-filled seed and close callback.
+ * @param props - api, pre-filled seed, host locale and close callback.
  * @returns the floating editor.
  */
-export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposeProps): React.ReactNode {
+export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: ComposeProps): React.ReactNode {
   const [to, setTo] = useState(seed.to ?? '')
   const [cc, setCc] = useState(seed.cc ?? '')
   const [bcc, setBcc] = useState('')
   const [showCc, setShowCc] = useState((seed.cc ?? '') !== '')
   const [showBcc, setShowBcc] = useState(false)
   const [subject, setSubject] = useState(seed.subject ?? '')
-  const [body, setBody] = useState(seed.body ?? '')
+  const [blocks, setBlocks] = useState<Block[]>(() =>
+    plainTextToBlocks(seed.body ?? '', { idPrefix: 'draft' })
+  )
+  const blocksRef = useRef(blocks)
+  blocksRef.current = blocks
   const [touched, setTouched] = useState(false)
   const [status, setStatus] = useState<Status>('idle')
   const [error, setError] = useState('')
@@ -72,7 +90,7 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
     cc: splitAddressList(cc),
     bcc: splitAddressList(bcc),
     subject,
-    body,
+    blocks,
   })
 
   const saveFields = async (fields: Fields): Promise<string | null> => {
@@ -87,8 +105,12 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
         if (!alive.current) return null
         draftId.current = created?.id ?? null
         revision.current = created?.revision ?? 1
-        // Reply/forward creation adds the server-owned quote once; reflect it locally when the user has not edited meanwhile.
-        if (typeof created?.body === 'string') setBody(old => old === fields.body ? created.body : old)
+        // Reply/forward creation appends the server-owned quote once; reflect
+        // the merged tree only when the user has not edited body meanwhile.
+        if (seed.kind !== 'new' && Array.isArray(created?.blocks) && blocksRef.current === fields.blocks) {
+          const returned = created.blocks as Block[]
+          if (JSON.stringify(returned) !== JSON.stringify(fields.blocks)) setBlocks(returned)
+        }
       } else {
         const updated = await api('drafts/update', {
           draftId: draftId.current, expectedRevision: revision.current, ...fields, requestId: `${requestId.current}-u${revision.current}`,
@@ -120,9 +142,9 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
     return () => { if (timer.current) { clearTimeout(timer.current); timer.current = null } }
     // The latest field values are captured by this render's persist closure.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [to, cc, bcc, subject, body, touched])
+  }, [to, cc, bcc, subject, blocks, touched])
 
-  const edit = (setter: (value: string) => void) => (value: string) => {
+  const markEdited = () => {
     setTouched(true)
     checkGen.current += 1
     checkAbort.current?.abort()
@@ -130,7 +152,16 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
     setChecking(false)
     setCheckResult(null)
     setCheckError('')
+  }
+
+  const edit = (setter: (value: string) => void) => (value: string) => {
+    markEdited()
     setter(value)
+  }
+
+  const editBlocks = (next: readonly Block[]) => {
+    markEdited()
+    setBlocks([...next])
   }
 
   const flushClose = async (): Promise<void> => {
@@ -195,6 +226,8 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
     }
   }
 
+  const editable = isEditableHostBlocks(blocks)
+  const readonlyPreviewHtml = editable ? '' : renderEmailHtml(blocks, { title: subject.replace(/[\r\n]/g, ' ') })
   const label = seed.kind === 'forward' ? '转发' : seed.kind === 'new' ? '新邮件' : seed.kind === 'reply_all' ? '回复全部' : '回复'
   return <section className={styles.window} aria-label={label}>
     <header className={styles.head}>
@@ -221,7 +254,20 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
         <input id="mail-compose-subject" className={styles.rowInput} value={subject} onChange={e => edit(setSubject)(e.currentTarget.value)} disabled={sending} autoComplete="off" />
       </div>
       <div className={styles.bodyRow}>
-        <textarea className={styles.body} value={body} onChange={e => edit(setBody)(e.currentTarget.value)} disabled={sending} placeholder="正文…" aria-label="正文" />
+        {editable
+          ? <div className={styles.bodyEditorScroll}>
+            <BlockBodyEditor
+              blocks={blocks}
+              onChange={editBlocks}
+              locale={editorLocale(locale)}
+              editable={!sending}
+              ariaLabel="正文"
+            />
+          </div>
+          : <div className={styles.bodyReadonly}>
+            <p className={styles.bodyReadonlyNote}>此正文含当前编辑器不支持的块，正文区以只读 HTML 预览显示；收件人与主题仍可编辑。</p>
+            <iframe className={styles.bodyPreview} sandbox="" srcDoc={readonlyPreviewHtml} title="正文只读 HTML 预览" />
+          </div>}
       </div>
       {checking || checkError || checkResult ? <section className={styles.aiCheck} aria-label="发送前检查">
         <div className={styles.aiHead}>

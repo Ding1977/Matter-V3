@@ -20,21 +20,21 @@ import {
 /** Inline-page adaptation: no side-menu gutter, borderless surface, natural heading spacing. */
 const EDITOR_LOCAL_STYLE_ID = "matter-body-editor-local"
 const editorLocalCss = `
-#matter-issue-body-editor .bn-container {
+:is(#matter-issue-body-editor, [data-matter-body-editor]) .bn-container {
   background: transparent;
 }
-#matter-issue-body-editor .bn-editor {
+:is(#matter-issue-body-editor, [data-matter-body-editor]) .bn-editor {
   padding-inline: 12px 0;
   padding-block: 4px;
   min-height: 96px;
 }
-#matter-issue-body-editor .bn-block-content[data-content-type="heading"] {
+:is(#matter-issue-body-editor, [data-matter-body-editor]) .bn-block-content[data-content-type="heading"] {
   padding-top: 2px;
 }
-#matter-issue-body-editor .bn-side-menu {
+:is(#matter-issue-body-editor, [data-matter-body-editor]) .bn-side-menu {
   height: 24px;
 }
-#matter-issue-body-editor .matter-body-side-menu {
+:is(#matter-issue-body-editor, [data-matter-body-editor]) .matter-body-side-menu {
   width: 24px;
 }
 `

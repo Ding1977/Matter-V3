@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { useEffect, useRef, useState } from 'react'
 import { FileClock, ListChecks, MailCheck, RefreshCw, ShieldAlert } from 'lucide-react'
 import type { MailApi } from '../contract/api.ts'
+import { draftPreview, type DraftPreview } from '../../domain/preview.ts'
 import { addresses, bytes, copy, errorText, isConflict, stamp, who } from '../domain/format.ts'
 import {
   Button, ConfirmDialog, Empty, Field, InlineNote, Input, Notify, Panel, Spinner, State, useBusyReport, type ConfirmState,
@@ -14,7 +15,7 @@ type Request = {
   jobId?: string | null; failure?: string | null; createdAt?: string; updatedAt?: string; snapshot?: Snapshot | null
 }
 type Snapshot = {
-  subject?: string; from?: unknown; to?: unknown; cc?: unknown; bcc?: unknown; body?: unknown
+  subject?: string; from?: unknown; to?: unknown; cc?: unknown; bcc?: unknown; body?: unknown; blocks?: unknown
   attachments?: { id: string; filename: string; contentType?: string; size?: number; sha256?: string }[]
 }
 type Job = {
@@ -24,6 +25,12 @@ type Job = {
 }
 const recipientLabel: Record<string, string> = { accepted: 'SMTP 已接收（DATA 2xx）', rejected: 'SMTP 已拒绝', not_sent: '尚未发送', uncertain: '不确定' }
 
+/** Render the same HTML that the send composer will produce, inside a script-less sandbox. */
+function EmailPreview({ preview, title }: { preview: DraftPreview; title: string }) {
+  if (preview.empty) return <p className={ui.muted}>（空正文）</p>
+  return <iframe className={styles.bodyPreview} sandbox="" srcDoc={preview.html} title={title} />
+}
+
 export function Review({ api, initialRequest, onBusy }: { api: MailApi; initialRequest?: string; onBusy?: (busy: boolean) => void }) {
   const [requests, setRequests] = useState<Request[]>([])
   const [selectedId, setSelectedIdState] = useState(initialRequest || '')
@@ -32,7 +39,7 @@ export function Review({ api, initialRequest, onBusy }: { api: MailApi; initialR
   const [busy, setBusyState] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [draft, setDraft] = useState<{ revision: number; state: string; subject?: string; body?: string } | null>(null)
+  const [draft, setDraft] = useState<{ revision: number; state: string; subject?: string; body?: string; blocks?: unknown } | null>(null)
   const [queueLimit, setQueueLimit] = useState('5')
   const [ranJobs, setRanJobs] = useState<Job[]>([])
   const [confirm, setConfirm] = useState<ConfirmState>(null)
@@ -180,6 +187,7 @@ export function Review({ api, initialRequest, onBusy }: { api: MailApi; initialR
   }
 
   const snap = selected?.snapshot
+  const snapPreview = snap ? draftPreview(snap.blocks, snap.body, snap.subject) : null
   const evidence = selected?.jobId ? <Panel title="投递证据" id="mail-delivery-title" aside={<Button variant="secondary" size="sm" icon={<RefreshCw size={14} aria-hidden />} busy={busy === '刷新状态'} disabled={!!busy} onClick={() => { void refreshJob() }}>刷新此任务</Button>}>
     {!job ? <Spinner label="正在读取投递任务…" /> : <div className={styles.evidence}>
       <div className={styles.evidenceHead}>
@@ -228,8 +236,8 @@ export function Review({ api, initialRequest, onBusy }: { api: MailApi; initialR
       </dl>
       <h4 className={styles.sectionLabel}>主题</h4>
       <p className={styles.frozenSubject}>{snap.subject || '（无主题）'}</p>
-      <h4 className={styles.sectionLabel}>正文（纯文本原文）</h4>
-      <pre className={styles.bodyText}>{copy(snap.body) || '（空正文）'}</pre>
+      <h4 className={styles.sectionLabel}>正文（HTML 预览）</h4>
+      {snapPreview ? <EmailPreview preview={snapPreview} title="冻结正文渲染预览" /> : null}
       <h4 className={styles.sectionLabel}>{`附件（${snap.attachments?.length || 0}）`}</h4>
       {snap.attachments?.length
         ? <ul className={styles.plainList}>{snap.attachments.map(a => <li key={a.id}>
@@ -250,7 +258,8 @@ export function Review({ api, initialRequest, onBusy }: { api: MailApi; initialR
       </div>
       <p className={ui.muted}>{`当前版本 ${draft.revision} · 状态 ${draft.state}。此区域不是审核对象。`}</p>
       <p className={styles.frozenSubject}>{draft.subject || '（无主题）'}</p>
-      <pre className={styles.bodyText}>{draft.body || '（空正文）'}</pre>
+      <h4 className={styles.sectionLabel}>当前草稿正文（HTML 预览）</h4>
+      <EmailPreview preview={draftPreview(draft.blocks, draft.body, draft.subject)} title="当前草稿正文渲染预览" />
     </section> : null}
     {evidence}
     {selected.failure ? <InlineNote tone="warning">{`宿主记录：${copy(selected.failure)}`}</InlineNote> : null}

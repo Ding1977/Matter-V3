@@ -11,7 +11,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 | 类型 | 出处 |
 |---|---|
 | `MatterDb`、`MatterTransaction`、`ActorContext`、`StorageError`、`ProjectRecord`、`DocumentRecord`、`IssueRecord`、`DocumentLinkRecord` | `@matter/storage` |
-| `Block`、`RichText`、`InlineNode`、`BlockOp`、`exportMarkdown`、`parseMarkdown` | `@matter/blocks` |
+| `Block`、`RichText`、`InlineNode`、`BlockOp`、`exportMarkdown`、`parseMarkdown`、`renderEmailHtml` | `@matter/blocks` |
 | `CreateProjectInput`、`UpdateProjectInput` | `@matter/project` |
 | `CreateDocumentInput`、`ContentChannel`、`DocumentTreeNode` | `@matter/document` |
 | `CreateIssueInput`、`IssueFieldsPatch`、`ContentChannel` | `@matter/issue` |

@@ -552,6 +552,17 @@
 .htmlBody ul,
 .htmlBody ol { margin: 0 0 12px; padding-left: 22px; }
 
+.draftPreview {
+  display: block;
+  width: 100%;
+  height: 520px;
+  max-height: 65vh;
+  margin-top: 4px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: #ffffff;
+}
+
 .plainBody {
   margin: 4px 0 0;
   padding: 0;
@@ -1021,5 +1032,9 @@
 
   .senderTime {
     display: none;
+  }
+
+  .draftPreview {
+    height: 320px;
   }
 }

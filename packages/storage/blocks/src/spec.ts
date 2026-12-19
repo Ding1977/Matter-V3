@@ -28,7 +28,7 @@ export type Mark = z.infer<typeof markSchema>
 
 /** One inline node. Block-level nodes are not representable here. */
 export type InlineNode =
-  | { type: "text"; text: string; marks?: readonly Mark[] }
+  | { type: "text"; text: string; marks?: readonly Mark[] | undefined }
   | { type: "mention"; memberId: string; label: string }
   | { type: "link"; href: string; children: InlineNode[] }
   | { type: "code"; text: string }

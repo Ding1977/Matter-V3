@@ -13,6 +13,10 @@
     "./parse-md": {
       "types": "./src/parse-md.ts",
       "default": "./src/parse-md.ts"
+    },
+    "./render-html": {
+      "types": "./src/render-html.ts",
+      "default": "./src/render-html.ts"
     }
   },
   "scripts": {

@@ -35,6 +35,43 @@ function request(extra: Record<string, unknown> = {}) {
 }
 
 describe("AgentAdapter", () => {
+  it("filters advertised and executable models through setServedModels", async () => {
+    const { adapter } = fixture({
+      models: [
+        { id: "fake-large", name: "Fake Large", toolCall: true },
+        { id: "fake-small", name: "Fake Small", toolCall: true },
+      ],
+    })
+    expect((await adapter.listModels("fake-agent")).map((model) => model.id)).toEqual(["fake-large", "fake-small"])
+
+    adapter.setServedModels(["fake-large"])
+    expect((await adapter.listModels("fake-agent")).map((model) => model.id)).toEqual(["fake-large"])
+    await expect(adapter.resolveModel("fake-agent", "fake-small")).rejects.toMatchObject({
+      failure: { code: "UNKNOWN_MODEL", message: expect.stringContaining("disabled in model settings") },
+    })
+    await expect(adapter.prepareCall("fake-agent", "fake-small")).rejects.toMatchObject({
+      failure: { code: "UNKNOWN_MODEL" },
+    })
+    expect(finishOf(await collectChunks(adapter.stream(request({ model: "fake-small" })))).reason).toMatchObject({
+      kind: "error",
+      failure: { code: "UNKNOWN_MODEL" },
+    })
+
+    const prepared = await adapter.prepareCall("fake-agent", "fake-large")
+    adapter.setServedModels([])
+    expect(await adapter.listModels("fake-agent")).toEqual([])
+    expect(finishOf(await collectChunks(prepared.stream(request()))).reason).toMatchObject({
+      kind: "error",
+      failure: { code: "UNKNOWN_MODEL" },
+    })
+
+    expect((await adapter.catalogModels("fake-agent")).map((model) => model.id)).toEqual(["fake-large", "fake-small"])
+    expect((await adapter.resolveCatalogModel("fake-agent", "fake-small")).id).toBe("fake-small")
+
+    adapter.setServedModels(undefined)
+    expect((await adapter.listModels("fake-agent")).map((model) => model.id)).toEqual(["fake-large", "fake-small"])
+  })
+
   it("projects a text response into the DSH chunk order", async () => {
     const { adapter } = fixture({ response: TEXT_RESPONSE })
     const chunks = await collectChunks(adapter.stream(request()))

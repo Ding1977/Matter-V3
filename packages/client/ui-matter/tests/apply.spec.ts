@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import TYPERT_REMOTE from "@matter/issue-controller/remote"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import DOCUMENT_REMOTE from "@matter/document-controller/remote"
+import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import {
   apply,
@@ -185,18 +186,20 @@ describe("ui-matter client apply", () => {
     expect(() => { apply(client.ctx) }).not.toThrow()
   })
 
-  it("mounts the four generated Remote contributions when a gateway exists", () => {
+  it("mounts the five generated Remote contributions when a gateway exists", () => {
     const mounted: unknown[] = []
     const client = createClient({
       remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
     })
     apply(client.ctx)
 
-    expect(mounted).toHaveLength(4)
+    expect(mounted).toHaveLength(5)
     expect(mounted[0]).toBe(TYPERT_REMOTE)
     expect(mounted).toContain(PROJECT_REMOTE)
     expect(mounted).toContain(DOCUMENT_REMOTE)
+    expect(mounted).toContain(REALTIME_REMOTE)
     expect(mounted).toContain(REFERENCES_REMOTE)
+    expect(client.effects).toContain("ui-matter: live event feed")
   })
 
   it("applies without a gateway and still registers all three panels and entries", () => {

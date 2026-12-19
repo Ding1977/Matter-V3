@@ -214,6 +214,30 @@ describe("mcp tools", () => {
     host.db.close()
   })
 
+  it("accepts schema-nullable fields as absent when creating a work item", () => {
+    const host = createHost()
+    const created = payloadOf(callTool(host, "matter_issue", {
+      action: "create",
+      requestId: "null-r1",
+      title: "空字段创建",
+      issueType: "task",
+      priority: null,
+      kind: null,
+      projectId: null,
+      parentId: null,
+      milestone: null,
+      startDate: null,
+      dueDate: null,
+    }))
+    expect(created.isError).toBe(false)
+    const issue = JSON.parse(created.text) as Record<string, unknown>
+    expect(issue).toMatchObject({ id: "ISS-1", status: "todo" })
+    for (const key of ["priority", "kind", "projectId", "parentId", "milestone", "startDate", "dueDate"]) {
+      expect(issue).not.toHaveProperty(key)
+    }
+    host.db.close()
+  })
+
   it("creates a close-gate refusal as a routed tool error", () => {
     const host = createHost()
     callTool(host, "matter_issue", { action: "create", requestId: "r1", title: "关门禁", issueType: "task" })

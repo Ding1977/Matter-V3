@@ -19,6 +19,8 @@ import {
 } from "@matter/issue"
 import type { ActorContext, IssueRecord, MatterDb } from "@matter/storage"
 import type { IssuePriority, IssueStatus, IssueType } from "@matter/vocab"
+import { ToolArgsError } from "@deepseek-ai/dsh-tools"
+import { ToolIssueError } from "./errors.ts"
 
 /** Identity and clock context for one tool action. */
 export interface IssueOperationContext {
@@ -57,25 +59,30 @@ export interface IssueToolSummary {
   readonly noDeliverableReason?: string
 }
 
+/** Build an invalid-argument failure for the `matter_issue` surface. */
+function invalidArgs(message: string): ToolArgsError {
+  return new ToolArgsError([message])
+}
+
 /** One selected argument. */
 function optionalText(args: IssueToolArgs, key: string): string | undefined {
   const value = args[key]
   if (value === undefined) return undefined
-  if (typeof value !== "string") throw new Error(`matter_issue needs a string ${key}`)
+  if (typeof value !== "string") throw invalidArgs(`matter_issue needs a string ${key}`)
   return value
 }
 
 /** One required string argument. */
 function text(args: IssueToolArgs, key: string): string {
   const value = optionalText(args, key)
-  if (value === undefined) throw new Error(`matter_issue needs ${key}`)
+  if (value === undefined) throw invalidArgs(`matter_issue needs ${key}`)
   return value
 }
 
 /** One required finite number argument. */
 function number(args: IssueToolArgs, key: string): number {
   const value = args[key]
-  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`matter_issue needs a numeric ${key}`)
+  if (typeof value !== "number" || !Number.isFinite(value)) throw invalidArgs(`matter_issue needs a numeric ${key}`)
   return value
 }
 
@@ -83,7 +90,7 @@ function number(args: IssueToolArgs, key: string): number {
 function optionalNumber(args: IssueToolArgs, key: string): number | undefined {
   const value = args[key]
   if (value === undefined) return undefined
-  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`matter_issue needs a numeric ${key}`)
+  if (typeof value !== "number" || !Number.isFinite(value)) throw invalidArgs(`matter_issue needs a numeric ${key}`)
   return value
 }
 
@@ -92,7 +99,7 @@ function optionalStrings(args: IssueToolArgs, key: string): readonly string[] | 
   const value = args[key]
   if (value === undefined) return undefined
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    throw new Error(`matter_issue needs ${key} as an array of strings`)
+    throw invalidArgs(`matter_issue needs ${key} as an array of strings`)
   }
   return value as string[]
 }
@@ -102,7 +109,15 @@ function patchText(args: IssueToolArgs, key: string): string | null | undefined 
   const value = args[key]
   if (value === undefined) return undefined
   if (value === null) return null
-  if (typeof value !== "string") throw new Error(`matter_issue needs ${key} as a string or null`)
+  if (typeof value !== "string") throw invalidArgs(`matter_issue needs ${key} as a string or null`)
+  return value
+}
+
+/** One nullable create field: the contract accepts `null` as not supplied. */
+function createOptionalText(args: IssueToolArgs, key: string): string | undefined {
+  const value = args[key]
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== "string") throw invalidArgs(`matter_issue needs ${key} as a string or null`)
   return value
 }
 
@@ -178,19 +193,26 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
       const assignees = optionalStrings(args, "assignees")
       const md = optionalText(args, "md")
       const status = optionalText(args, "status")
+      const projectId = createOptionalText(args, "projectId")
+      const parentId = createOptionalText(args, "parentId")
+      const kind = createOptionalText(args, "kind")
+      const priority = createOptionalText(args, "priority")
+      const milestone = createOptionalText(args, "milestone")
+      const startDate = createOptionalText(args, "startDate")
+      const dueDate = createOptionalText(args, "dueDate")
       const issue = createIssue(db, actor, {
         requestId: requestId === undefined || requestId === "" ? randomUUID() : requestId,
         title: text(args, "title"),
         issueType: text(args, "issueType") as IssueType,
-        ...(optionalText(args, "projectId") === undefined ? {} : { projectId: text(args, "projectId") }),
-        ...(optionalText(args, "parentId") === undefined ? {} : { parentId: text(args, "parentId") }),
-        ...(optionalText(args, "kind") === undefined ? {} : { kind: text(args, "kind") }),
-        ...(optionalText(args, "priority") === undefined ? {} : { priority: text(args, "priority") as IssuePriority }),
+        ...(projectId === undefined ? {} : { projectId }),
+        ...(parentId === undefined ? {} : { parentId }),
+        ...(kind === undefined ? {} : { kind }),
+        ...(priority === undefined ? {} : { priority: priority as IssuePriority }),
         ...(areas === undefined ? {} : { areas }),
         ...(labels === undefined ? {} : { labels }),
-        ...(optionalText(args, "milestone") === undefined ? {} : { milestone: text(args, "milestone") }),
-        ...(optionalText(args, "startDate") === undefined ? {} : { startDate: text(args, "startDate") }),
-        ...(optionalText(args, "dueDate") === undefined ? {} : { dueDate: text(args, "dueDate") }),
+        ...(milestone === undefined ? {} : { milestone }),
+        ...(startDate === undefined ? {} : { startDate }),
+        ...(dueDate === undefined ? {} : { dueDate }),
         ...(assignees === undefined ? {} : { assignees }),
         ...(status === undefined ? {} : { status: status as IssueStatus }),
         ...(md === undefined ? {} : { md }),
@@ -201,12 +223,12 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
       const patch: Record<string, unknown> = {}
       const title = patchText(args, "title")
       if (title !== undefined) {
-        if (title === null) throw new Error("matter_issue needs title as a string")
+        if (title === null) throw invalidArgs("matter_issue needs title as a string")
         patch["title"] = title
       }
       const issueType = patchText(args, "issueType")
       if (issueType !== undefined) {
-        if (issueType === null) throw new Error("matter_issue needs issueType as a string")
+        if (issueType === null) throw invalidArgs("matter_issue needs issueType as a string")
         patch["issueType"] = issueType as IssueType
       }
       const kind = patchText(args, "kind")
@@ -227,7 +249,7 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
       if (projectId !== undefined) patch["projectId"] = projectId
       const parentId = patchText(args, "parentId")
       if (parentId !== undefined) patch["parentId"] = parentId
-      if (Object.keys(patch).length === 0) throw new Error("matter_issue update needs at least one field to change")
+      if (Object.keys(patch).length === 0) throw invalidArgs("matter_issue update needs at least one field to change")
       const issue = updateIssue(db, actor, {
         issueId: text(args, "issueId"),
         baseRev: number(args, "baseRev"),
@@ -254,6 +276,9 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
       return summaryOf(issue)
     }
     default:
-      throw new Error(`unknown action for matter_issue: ${action === "" ? "(missing)" : action}`)
+      throw new ToolIssueError(
+        "TOOL_ISSUE_UNKNOWN_ACTION",
+        `unknown action for matter_issue: ${action === "" ? "(missing)" : action}`,
+      )
   }
 }

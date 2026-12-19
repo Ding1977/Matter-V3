@@ -44,6 +44,16 @@ export function IssueReferenceBody({ source, issueId, md, t }: IssueReferenceBod
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
+    const subscribe = source.subscribeChanges
+    if (subscribe === undefined) return
+    return subscribe((change) => {
+      if (change.kind === "reset" || change.kind === "issue" || change.kind === "document") {
+        setReload((value) => value + 1)
+      }
+    })
+  }, [source])
+
+  useEffect(() => {
     if (read === undefined) return
     let alive = true
     setState({ status: "loading" })

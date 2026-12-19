@@ -44,6 +44,16 @@ export function IssueReferencesBlock({ source, issueId, t }: IssueReferencesBloc
   const request = useRef(0)
 
   useEffect(() => {
+    const subscribe = source.subscribeChanges
+    if (subscribe === undefined) return
+    return subscribe((change) => {
+      if (change.kind === "reset" || change.kind === "issue" || change.kind === "document") {
+        setReload((value) => value + 1)
+      }
+    })
+  }, [source])
+
+  useEffect(() => {
     alive.current = true
     return () => {
       alive.current = false

@@ -31,6 +31,8 @@
 
 **`matter_issue` 是本地优先工具面。** `@matter/tool-issue` 拥有参数/权限契约与 `runIssueAction`：统一处理参数校验、本地 `createIssue` / `updateIssue` / `updateIssueContent` / `setIssueStatus`、outbox 与模型摘要；MCP handler 只做 PAT 鉴权与权限判定，DSH native host 只做 `ToolRunContext` 身份、schema 与工具注册。两端不直写数据库、不等待 GitHub。
 
+**原生工具的失败带稳定身份。** 手工参数校验用 `ToolArgsError`（`INVALID_ARGS`），未知动作与越权用 `ToolIssueError`（`TOOL_ISSUE_UNKNOWN_ACTION` / `TOOL_ISSUE_PERMISSION_DENIED`），取消用 `AbortError`（`ABORTED`）；跨 `dsh-error` 实例的域失败在 native host 边界归一化，保留原 `name`、`code` 与 `cause` 进入 `tool/result.error.info`。
+
 ## 已知限制
 
 - 只有 stdio；Streamable HTTP 未做。

@@ -15,6 +15,8 @@ import ISSUE_REMOTE from "@matter/issue-controller/remote"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import DOCUMENT_REMOTE from "@matter/document-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
+import REALTIME_REMOTE from "@matter/realtime-controller/remote"
+import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import type {
   CreateIssueRequest,
   IssueDetailDto,
@@ -38,14 +40,19 @@ import type {
   DocumentTreeNodeDto,
 } from "@matter/document-controller/types"
 import { createMatterClient } from "@matter/client-data/cache"
+import type { MatterEntityKind, MatterEvent } from "@matter/client-data/cache"
 import type { DocumentReferencesDto, IssueReferencesDto } from "@matter/references-controller/types"
-import type { MatterIssueSource, MatterSourceHandle } from "./contract/index.ts"
+import type { MatterIssueChange, MatterIssueSource, MatterSourceHandle } from "./contract/index.ts"
 import { createSampleIssueSource } from "./sample.ts"
 
 /** Minimal `matterData` service shape published by `@matter/client-data/client`. */
 export interface MatterDataClient {
   read<T>(method: string, args?: Readonly<Record<string, unknown>>, options?: Readonly<{ refresh?: boolean }>): Promise<T>
   write<T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T>
+  depend?(method: string, args: Readonly<Record<string, unknown>> | undefined, entity: string): void
+  dispatch?(event: MatterEvent): void
+  dispatchReset?(): void
+  cursor?(): number
 }
 
 /** One Remote outcome, as the generated client returns it. */
@@ -90,6 +97,36 @@ export interface MatterDocumentsNamespace {
 export interface MatterReferencesNamespace {
   documentReferences(documentId: string): Promise<RemoteResult<DocumentReferencesDto>>
   issueReferences(issueId: string): Promise<RemoteResult<IssueReferencesDto>>
+}
+
+/** Generated `matterEvents` namespace surface used by the live invalidation feed. */
+export interface MatterEventsNamespace {
+  follow(request: FollowRequest, signal?: AbortSignal): AsyncIterable<EventFrameDto>
+}
+
+/** Convert one wire frame into the cache event shape; malformed field JSON is ignored. */
+function eventOfFrame(frame: EventFrameDto): MatterEvent | undefined {
+  if (frame.reset === true || frame.type === "reset") return undefined
+  let fields: MatterEvent["fields"]
+  if (typeof frame.fieldsJson === "string") {
+    try {
+      const parsed: unknown = JSON.parse(frame.fieldsJson)
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+        fields = parsed as Readonly<Record<string, { readonly from: unknown; readonly to: unknown }>>
+      }
+    } catch {
+      fields = undefined
+    }
+  }
+  return {
+    seq: frame.seq,
+    type: frame.type,
+    entity: { kind: frame.entityKind as MatterEntityKind, id: frame.entityId },
+    ...(frame.rev === undefined ? {} : { rev: frame.rev }),
+    ...(fields === undefined ? {} : { fields }),
+    ...(frame.ids === undefined ? {} : { ids: frame.ids }),
+    ...(frame.invalidate === undefined ? {} : { invalidate: frame.invalidate }),
+  }
 }
 
 /** Minimal gateway surface the source mounts the generated contribution on. */
@@ -143,6 +180,13 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
   }
 }
 
+/** Accept the shared cache service published by `@matter/client-data`. */
+function isMatterDataClient(value: unknown): value is MatterDataClient {
+  if (typeof value !== "object" || value === null) return false
+  const candidate = value as Partial<MatterDataClient>
+  return typeof candidate.read === "function" && typeof candidate.write === "function"
+}
+
 /** Build the source for this client context. */
 export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandle {
   const remote = ctx.remote
@@ -164,6 +208,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const projectsMounted = mount(PROJECT_REMOTE)
   const documentsMounted = mount(DOCUMENT_REMOTE)
   const referencesMounted = mount(REFERENCES_REMOTE)
+  const realtimeMounted = mount(REALTIME_REMOTE)
 
   function namespace<T>(name: string): T {
     const found = ctx.get?.(name)
@@ -187,7 +232,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     return namespace<MatterReferencesNamespace>("remote.matterReferences")
   }
 
-  const source: MatterIssueSource = {
+  const rawSource: MatterIssueSource = {
     async list() {
       return unwrap(await (await issues()).list())
     },
@@ -260,30 +305,224 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async call(method, args) {
       const request = args?.["request"]
       switch (method) {
-        case "matterIssues/list": return source.list()
-        case "matterIssues/get": return source.get(String(args?.["issueId"]))
-        case "matterIssues/create": return source.create(request as CreateIssueRequest)
-        case "matterIssues/getForEditor": return source.getForEditor!(String(args?.["issueId"]))
-        case "matterIssues/updateContent": return source.updateContent!(request as UpdateIssueContentRequest)
-        case "matterIssues/update": return source.updateIssue!(request as UpdateIssueRequest)
-        case "matterIssues/setStatus": return source.setStatus!(request as SetStatusRequest)
-        case "matterIssues/setAssignees": return source.setAssignees!(request as SetAssigneesRequest)
-        case "matterIssues/linkDocument": return source.linkDocument!(request as LinkDocumentRequest)
-        case "matterIssues/unlinkDocument": return source.unlinkDocument!(request as LinkDocumentRequest)
-        case "matterProjects/list": return source.listProjects!()
-        case "matterProjects/create": return source.createProject!(request as CreateProjectRequest)
-        case "matterProjects/update": return source.updateProject!(request as UpdateProjectRequest)
-        case "matterProjects/archive": return source.archiveProject!(request as { readonly projectId: string; readonly baseRev: number })
-        case "matterDocuments/list": return source.listDocuments!()
-        case "matterDocuments/tree": return source.documentTree!()
-        case "matterDocuments/get": return source.getDocument!(String(args?.["documentId"]))
-        case "matterDocuments/getForEditor": return source.getDocumentForEditor!(String(args?.["documentId"]))
-        case "matterDocuments/create": return source.createDocument!(request as CreateDocumentRequest)
-        case "matterReferences/documentReferences": return source.getDocumentReferences!(String(args?.["documentId"]))
-        case "matterReferences/issueReferences": return source.getIssueReferences!(String(args?.["issueId"]))
+        case "matterIssues/list": return rawSource.list()
+        case "matterIssues/get": return rawSource.get(String(args?.["issueId"]))
+        case "matterIssues/create": return rawSource.create(request as CreateIssueRequest)
+        case "matterIssues/getForEditor": return rawSource.getForEditor!(String(args?.["issueId"]))
+        case "matterIssues/updateContent": return rawSource.updateContent!(request as UpdateIssueContentRequest)
+        case "matterIssues/update": return rawSource.updateIssue!(request as UpdateIssueRequest)
+        case "matterIssues/setStatus": return rawSource.setStatus!(request as SetStatusRequest)
+        case "matterIssues/setAssignees": return rawSource.setAssignees!(request as SetAssigneesRequest)
+        case "matterIssues/linkDocument": return rawSource.linkDocument!(request as LinkDocumentRequest)
+        case "matterIssues/unlinkDocument": return rawSource.unlinkDocument!(request as LinkDocumentRequest)
+        case "matterProjects/list": return rawSource.listProjects!()
+        case "matterProjects/create": return rawSource.createProject!(request as CreateProjectRequest)
+        case "matterProjects/update": return rawSource.updateProject!(request as UpdateProjectRequest)
+        case "matterProjects/archive": return rawSource.archiveProject!(request as { readonly projectId: string; readonly baseRev: number })
+        case "matterDocuments/list": return rawSource.listDocuments!()
+        case "matterDocuments/tree": return rawSource.documentTree!()
+        case "matterDocuments/get": return rawSource.getDocument!(String(args?.["documentId"]))
+        case "matterDocuments/getForEditor": return rawSource.getDocumentForEditor!(String(args?.["documentId"]))
+        case "matterDocuments/create": return rawSource.createDocument!(request as CreateDocumentRequest)
+        case "matterReferences/documentReferences": return rawSource.getDocumentReferences!(String(args?.["documentId"]))
+        case "matterReferences/issueReferences": return rawSource.getIssueReferences!(String(args?.["issueId"]))
         default: throw new Error(`matter client transport: unknown method ${method}`)
       }
     },
   }
-  return { kind: "remote", source: createClientDataSource(createMatterClient(transport)) }
+
+  // Prefer the shared matterData cache so other client plugins and this UI see
+  // the same invalidation; fall back to a private cache when it is unavailable.
+  let sharedCandidate: unknown
+  try {
+    sharedCandidate = ctx.get?.("matterData")
+  } catch {
+    sharedCandidate = undefined
+  }
+  const shared = isMatterDataClient(sharedCandidate) ? sharedCandidate : undefined
+  const cache: MatterDataClient = shared ?? createMatterClient(transport)
+  const readyFor = (method: string): Promise<unknown> => {
+    switch (method.split("/")[0]) {
+      case "matterIssues": return issuesMounted
+      case "matterProjects": return projectsMounted
+      case "matterDocuments": return documentsMounted
+      case "matterReferences": return referencesMounted
+      default: return Promise.resolve()
+    }
+  }
+  // The shared cache calls the shell gateway directly, so wait for this plugin's
+  // contribution mount before forwarding a call through it.
+  const dataClient: MatterDataClient = shared === undefined
+    ? cache
+    : {
+      read: async <T>(method: string, args?: Readonly<Record<string, unknown>>, options?: Readonly<{ refresh?: boolean }>) => {
+        await readyFor(method)
+        return shared.read<T>(method, args, options)
+      },
+      write: async <T>(method: string, args?: Readonly<Record<string, unknown>>) => {
+        await readyFor(method)
+        return shared.write<T>(method, args)
+      },
+    }
+  const baseSource = createClientDataSource(dataClient)
+
+  const listeners = new Set<(change: MatterIssueChange) => void>()
+  const emitChange = (change: MatterIssueChange): void => {
+    for (const listener of [...listeners]) listener(change)
+  }
+  const depend = (method: string, args: Readonly<Record<string, unknown>> | undefined, entity: string): void => {
+    cache.depend?.(method, args, entity)
+  }
+  const readIssue = async <T>(
+    method: string,
+    args: Readonly<Record<string, unknown>>,
+    read: () => Promise<T>,
+  ): Promise<T> => {
+    const value = await read()
+    depend(method, args, `issue:${String(args["issueId"])}`)
+    return value
+  }
+
+  const source: MatterIssueSource = {
+    ...baseSource,
+    async list() {
+      const issues = await baseSource.list()
+      depend("matterIssues/list", undefined, "issue:*")
+      return issues
+    },
+    async get(issueId) {
+      return readIssue("matterIssues/get", { issueId }, () => baseSource.get(issueId))
+    },
+    async getForEditor(issueId) {
+      return readIssue("matterIssues/getForEditor", { issueId }, () => baseSource.getForEditor!(issueId))
+    },
+    async listProjects() {
+      const projects = await baseSource.listProjects!()
+      depend("matterProjects/list", undefined, "project:*")
+      return projects
+    },
+    async listDocuments() {
+      const documents = await baseSource.listDocuments!()
+      depend("matterDocuments/list", undefined, "document:*")
+      return documents
+    },
+    async documentTree() {
+      const roots = await baseSource.documentTree!()
+      depend("matterDocuments/tree", undefined, "document:*")
+      return roots
+    },
+    async getDocument(documentId) {
+      const document = await baseSource.getDocument!(documentId)
+      depend("matterDocuments/get", { documentId }, `document:${documentId}`)
+      return document
+    },
+    async getDocumentForEditor(documentId) {
+      const document = await baseSource.getDocumentForEditor!(documentId)
+      depend("matterDocuments/getForEditor", { documentId }, `document:${documentId}`)
+      return document
+    },
+    async getDocumentReferences(documentId) {
+      const dto = await baseSource.getDocumentReferences!(documentId)
+      depend("matterReferences/documentReferences", { documentId }, "document:*")
+      depend("matterReferences/documentReferences", { documentId }, "issue:*")
+      return dto
+    },
+    async getIssueReferences(issueId) {
+      const dto = await baseSource.getIssueReferences!(issueId)
+      depend("matterReferences/issueReferences", { issueId }, "issue:*")
+      depend("matterReferences/issueReferences", { issueId }, "document:*")
+      return dto
+    },
+    subscribeChanges(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+  }
+
+  const abort = new AbortController()
+  let disposed = false
+  const wait = (ms: number): Promise<void> => new Promise((resolve) => {
+    if (disposed || abort.signal.aborted) { resolve(); return }
+    const done = (): void => {
+      clearTimeout(timer)
+      abort.signal.removeEventListener("abort", done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    abort.signal.addEventListener("abort", done, { once: true })
+  })
+
+  const dispatch = cache.dispatch?.bind(cache)
+  const dispatchReset = cache.dispatchReset?.bind(cache)
+  const cursor = cache.cursor?.bind(cache)
+  const followEvents = async (): Promise<void> => {
+    if (dispatch === undefined || dispatchReset === undefined || cursor === undefined) return
+    const mounted = await new Promise<boolean>((resolve) => {
+      if (disposed || abort.signal.aborted) {
+        resolve(false)
+        return
+      }
+      const onAbort = (): void => { done(false) }
+      const done = (ready: boolean): void => {
+        abort.signal.removeEventListener("abort", onAbort)
+        resolve(ready)
+      }
+      abort.signal.addEventListener("abort", onAbort, { once: true })
+      void realtimeMounted.then(() => { done(true) }, () => { done(false) })
+    })
+    if (!mounted || disposed) return
+    let events: MatterEventsNamespace
+    try {
+      events = namespace<MatterEventsNamespace>("remote.matterEvents")
+    } catch {
+      // Realtime host is optional: pages stay usable on one-shot reads and write invalidation.
+      return
+    }
+    if (typeof events.follow !== "function") return
+    let connected = false
+    let retry = 0
+    while (!disposed) {
+      let advanced = false
+      try {
+        const stream = events.follow({ since: cursor() }, abort.signal)
+        for await (const frame of stream) {
+          if (disposed) break
+          connected = true
+          if (frame.reset === true || frame.type === "reset") {
+            dispatchReset()
+            emitChange({ kind: "reset", id: "" })
+            retry = 0
+            advanced = true
+            continue
+          }
+          const event = eventOfFrame(frame)
+          if (event === undefined) continue
+          dispatch(event)
+          emitChange({ kind: frame.entityKind, id: frame.entityId })
+          retry = 0
+          advanced = true
+        }
+      } catch {
+        if (disposed) break
+      }
+      if (disposed) break
+      // A namespace that never accepted the stream is treated as "not mounted";
+      // an established stream that disconnected reconnects from the cache cursor.
+      if (!connected && !advanced) return
+      const delay = Math.min(5_000, 250 * 2 ** retry)
+      retry += 1
+      await wait(delay)
+    }
+  }
+  void followEvents().catch(() => undefined)
+
+  return {
+    kind: "remote",
+    source,
+    dispose: () => {
+      disposed = true
+      abort.abort()
+      listeners.clear()
+    },
+  }
 }

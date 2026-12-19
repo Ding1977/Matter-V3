@@ -135,6 +135,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: ~4.2.0
         version: 4.2.0
+      '@deepseek-ai/dsh-error':
+        specifier: 0.3.0-rc.3
+        version: 0.3.0-rc.3(@deepseek-ai/cordis@4.2.0)
       '@deepseek-ai/dsh-tools':
         specifier: 0.3.0-rc.3
         version: 0.3.0-rc.3(94db4dfe9d1cf52f347398af9ceca146)
@@ -500,6 +503,9 @@ importers:
       '@matter/project-controller':
         specifier: workspace:*
         version: link:../../api/project-controller
+      '@matter/realtime-controller':
+        specifier: workspace:*
+        version: link:../../api/realtime-controller
       '@matter/references-controller':
         specifier: workspace:*
         version: link:../../api/references-controller

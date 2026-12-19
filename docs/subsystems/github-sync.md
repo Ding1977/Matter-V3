@@ -12,7 +12,7 @@
 
 **出站是 outbox 的投影。** `syncOutbound` 从调用方持有的游标读 outbox，逐个 issue 计算投影哈希；无 link 则 `createIssue` 并写 link，有 link 且哈希未变则跳过，变了才 `updateIssue`。跳过意味着重跑不会二次写。
 
-**防环靠投影哈希，不靠时间戳。** `projectionHash` 覆盖 title、body（去掉锚点块后）、排序去重后的 labels、原生 assignees 与 state/state_reason。`pollInbound` 用同一函数哈希远端：等于 link 的 `sync_hash` 就是自己的写入回声（不产生 activity；也不二次写）。
+**防环靠投影哈希，不靠时间戳。** `projectionHash` 覆盖 title、body（去掉锚点块后）、排序去重后的 labels、原生 assignees 与 state/state_reason。`link.sync_hash` 是最近确认的远端快照指纹：出站写入后是投影哈希，导入后是远端原状哈希。`syncOutbound` 比较本地投影哈希与 `sync_hash`，一致跳过、不一致更新；`pollInbound` 比较远端哈希与 `sync_hash`，一致就是回声（不产生 activity；也不二次写）。
 
 **Matter 是主源。** 远端哈希与 `sync_hash` 不同即外部改动：记一条 `issue/external-conflict` activity，不覆盖本地字段；同一远端 revision 只记一次。
 
@@ -20,7 +20,7 @@
 
 **状态映射。** `done → closed/completed`、`canceled → closed/not_planned`、`duplicate → closed/duplicate`，其余 `open`。
 
-**外部新建自动导入。** `pollInbound` 见到无 link 的远端 issue 时将其导入 Matter：解析类型标签（`enhancement` / `bug` / `task` → `feature` / `bug` / `task`）、`area/*`、`priority/p0`–`priority/p3` 与自由标签，按 `state` / `state_reason` 映射状态，body 去掉锚点块后作为 `md`，assignees 按 `external_identity` 的登录名反查成员（查不到的忽略）。旧格式的 `kind/*` 与 `p0`–`p3` 只在导入时兼容识别，不再出站。导入后外链的 `syncHash` 取本地投影哈希、`externalUpdatedAt` 取远端时间戳：下一轮出站同步看到哈希已同步会跳过，不会把导入的 issue 推回覆盖。`requestId = github-import:<number>` 保证崩溃重放不重复建单。
+**外部新建自动导入。** `pollInbound` 见到无 link 的远端 issue 时将其导入 Matter：解析类型标签（`enhancement` / `bug` / `task` → `feature` / `bug` / `task`）、`area/*`、`priority/p0`–`priority/p3` 与自由标签，按 `state` / `state_reason` 映射状态，body 去掉锚点块后作为 `md`，assignees 按 `external_identity` 的登录名反查成员（查不到的忽略）。旧格式的 `kind/*` 与 `p0`–`p3` 只在导入时兼容识别，不再出站。导入后外链的 `syncHash` 取远端原状哈希、`externalUpdatedAt` 取远端时间戳：远端未改时后续轮询仍判为回声，即使本地解析出的规范标签与远端原标签不同（旧标签或无类型标签导入）。下一轮出站比较本地投影与 `syncHash`：规范投影已等价的导入跳过；旧标签或无类型标签的导入更新远端为规范标签并回填投影哈希，之后轮询仍为回声。`requestId = github-import:<number>` 保证崩溃重放不重复建单。
 
 **读面 DTO 带外链。** `IssueDto.externalLinks`（`provider` / `kind` / `externalId` / `url`）在 `list` 与 `get` 填入；无外链时不出现该字段。
 

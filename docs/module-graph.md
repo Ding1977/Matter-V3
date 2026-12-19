@@ -109,6 +109,7 @@ graph LR
   _matter_ui_matter --> _matter_document_controller
   _matter_ui_matter --> _matter_issue_controller
   _matter_ui_matter --> _matter_project_controller
+  _matter_ui_matter --> _matter_realtime_controller
   _matter_ui_matter --> _matter_references_controller
   _matter_ui_matter --> _matter_ui_right_rail
   _matter_ui_matter --> _matter_vocab

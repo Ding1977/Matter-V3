@@ -383,10 +383,12 @@ describe("WorkspaceView", () => {
     await click(displayButton())
     await click(panelButton("看板"))
     expect(panel()).toBeTruthy()
+    expect(document.activeElement).toBe(panel())
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
     })
     expect(panel()).toBeNull()
+    expect(document.activeElement).toBe(displayButton())
     await click(displayButton())
     await click(panelButton("列表"))
     await click(panel()?.querySelector('button[role="switch"][aria-label="紧凑密度"]'))

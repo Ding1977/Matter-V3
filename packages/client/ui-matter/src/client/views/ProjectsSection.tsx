@@ -54,6 +54,14 @@ export function ProjectsSection({ source, t }: ProjectsSectionProps): ReactNode 
   const canCreate = typeof source.createProject === "function"
 
   useEffect(() => {
+    const subscribe = source.subscribeChanges
+    if (subscribe === undefined) return
+    return subscribe((change) => {
+      if (change.kind === "reset" || change.kind === "project") setReload((value) => value + 1)
+    })
+  }, [source])
+
+  useEffect(() => {
     if (listProjects === undefined) {
       setLoad({ status: "error", message: t("projectNoPort") })
       return

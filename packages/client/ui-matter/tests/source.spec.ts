@@ -1,9 +1,27 @@
 import { describe, expect, it } from "vitest"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
-import { createClientDataSource, createMatterSource, type MatterDocumentsNamespace, type MatterIssuesNamespace, type MatterProjectsNamespace, type MatterReferencesNamespace } from "../src/client/source.ts"
+import REALTIME_REMOTE from "@matter/realtime-controller/remote"
+import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
+import {
+  createClientDataSource,
+  createMatterSource,
+  type MatterDocumentsNamespace,
+  type MatterEventsNamespace,
+  type MatterIssuesNamespace,
+  type MatterProjectsNamespace,
+  type MatterReferencesNamespace,
+  type RemoteCapableContext,
+} from "../src/client/source.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
-import type { DocumentDto, IssueDetailDto, ProjectDto } from "../src/client/contract/index.ts"
+import type {
+  DocumentDto,
+  DocumentReferencesDto,
+  IssueDetailDto,
+  IssueDto,
+  IssueReferencesDto,
+  ProjectDto,
+} from "../src/client/contract/index.ts"
 
 /** One Remote result wrapper matching the generated client. */
 function ok<T>(value: T): { ok: true; value: T } {
@@ -42,6 +60,302 @@ function namespace(): MatterIssuesNamespace {
     linkDocument: () => Promise.resolve(ok(undefined)),
     unlinkDocument: () => Promise.resolve(ok(true)),
   }
+}
+
+/** Mutable Remote fixture whose reads reflect the latest write. */
+function createRemoteFixture() {
+  const calls: string[] = []
+  const state = { title: "工单", status: "todo", linked: false, rev: 1 }
+  const currentIssue = (overrides: Partial<IssueDto> = {}): IssueDto => ({
+    id: "ISS-18",
+    workspaceId: "default",
+    title: state.title,
+    status: state.status,
+    issueType: "feature",
+    priority: "p1",
+    areas: [],
+    labels: [],
+    rev: state.rev,
+    contentRev: state.rev,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  })
+  const detail = (issueId: string): IssueDetailDto => ({
+    issue: currentIssue({ id: issueId }),
+    assignees: [],
+    links: state.linked ? [{ documentId: "DOC-3", role: "reference" }] : [],
+  })
+  const issueReferences = (issueId: string): IssueReferencesDto => ({
+    status: "ok",
+    id: issueId,
+    title: state.title,
+    issueType: "feature",
+    issueStatus: state.status,
+    contentStatus: "ok",
+    nodes: [],
+    outgoing: [],
+    incoming: [],
+    linkedDocuments: state.linked
+      ? [{ documentId: "DOC-3", role: "reference", title: "规格", kind: "doc", source: "matter" }]
+      : [],
+  })
+  const documentReferences = (documentId: string): DocumentReferencesDto => ({
+    status: "ok",
+    id: documentId,
+    kind: "doc",
+    source: "matter",
+    title: "规格",
+    visibility: "inherit",
+    contentStatus: "ok",
+    nodes: [],
+    outgoing: [],
+    incoming: [],
+    deliverables: state.linked
+      ? [{ issueId: "ISS-18", role: "reference", title: state.title, issueType: "feature", issueStatus: state.status }]
+      : [],
+  })
+  const issues: MatterIssuesNamespace = {
+    list: () => {
+      calls.push("matterIssues/list")
+      return Promise.resolve(ok([currentIssue()]))
+    },
+    get: (issueId) => {
+      calls.push("matterIssues/get")
+      return Promise.resolve(ok(detail(issueId)))
+    },
+    create: (request) => {
+      calls.push("matterIssues/create")
+      state.title = request.title
+      state.rev += 1
+      return Promise.resolve(ok(currentIssue({ id: "ISS-99", title: request.title })))
+    },
+    getForEditor: (issueId) => {
+      calls.push("matterIssues/getForEditor")
+      return Promise.resolve(ok({ id: issueId, md: "正文", blocksJson: "[]", contentRev: state.rev }))
+    },
+    updateContent: (request) => {
+      calls.push("matterIssues/updateContent")
+      state.rev += 1
+      return Promise.resolve(ok(currentIssue({ id: request.issueId, md: request.md ?? "" })))
+    },
+    update: (request) => {
+      calls.push("matterIssues/update")
+      state.rev += 1
+      if (typeof request.patch.title === "string") state.title = request.patch.title
+      return Promise.resolve(ok(currentIssue({ id: request.issueId })))
+    },
+    setStatus: (request) => {
+      calls.push("matterIssues/setStatus")
+      state.status = request.status
+      state.rev += 1
+      return Promise.resolve(ok(currentIssue({ id: request.issueId, status: request.status })))
+    },
+    setAssignees: (request) => {
+      calls.push("matterIssues/setAssignees")
+      return Promise.resolve(ok(request.memberIds))
+    },
+    linkDocument: () => {
+      calls.push("matterIssues/linkDocument")
+      state.linked = true
+      state.rev += 1
+      return Promise.resolve(ok(undefined))
+    },
+    unlinkDocument: () => {
+      calls.push("matterIssues/unlinkDocument")
+      const removed = state.linked
+      state.linked = false
+      if (removed) state.rev += 1
+      return Promise.resolve(ok(removed))
+    },
+  }
+  const projects: MatterProjectsNamespace = {
+    list: () => {
+      calls.push("matterProjects/list")
+      return Promise.resolve(ok([]))
+    },
+    create: () => Promise.resolve(ok({} as ProjectDto)),
+    update: () => Promise.resolve(ok({} as ProjectDto)),
+    archive: () => Promise.resolve(ok({} as ProjectDto)),
+  }
+  const documents: MatterDocumentsNamespace = {
+    tree: () => {
+      calls.push("matterDocuments/tree")
+      return Promise.resolve(ok([]))
+    },
+    list: () => {
+      calls.push("matterDocuments/list")
+      return Promise.resolve(ok([]))
+    },
+    get: (documentId) => Promise.resolve(ok({ id: documentId } as DocumentDto)),
+    getForEditor: (documentId) => Promise.resolve(ok({ id: documentId, md: "", blocksJson: "[]", contentRev: 1 })),
+    create: () => Promise.resolve(ok({} as DocumentDto)),
+  }
+  const references: MatterReferencesNamespace = {
+    documentReferences: (documentId) => {
+      calls.push("matterReferences/documentReferences")
+      return Promise.resolve(ok(documentReferences(documentId)))
+    },
+    issueReferences: (issueId) => {
+      calls.push("matterReferences/issueReferences")
+      return Promise.resolve(ok(issueReferences(issueId)))
+    },
+  }
+  const ctx: RemoteCapableContext = {
+    remote: { $mount: () => Promise.resolve() },
+    get: (name) => name === "remote.matterIssues"
+      ? issues
+      : name === "remote.matterProjects"
+        ? projects
+        : name === "remote.matterDocuments"
+          ? documents
+          : name === "remote.matterReferences"
+            ? references
+            : undefined,
+  }
+  return { state, calls, issues, projects, documents, references, ctx }
+}
+
+/** One controllable event stream, so tests decide when frames arrive. */
+interface ControlledStream {
+  readonly stream: AsyncIterable<EventFrameDto>
+  push(frame: EventFrameDto): void
+  end(): void
+  fail(error: unknown): void
+}
+
+/** Build an async iterable whose frames are pushed by the test. */
+function createControlledStream(): ControlledStream {
+  const queue: EventFrameDto[] = []
+  const waiters: {
+    resolve: (result: IteratorResult<EventFrameDto>) => void
+    reject: (error: unknown) => void
+  }[] = []
+  let ended = false
+  let failure: unknown
+  const stream: AsyncIterable<EventFrameDto> = {
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => {
+          const frame = queue.shift()
+          if (frame !== undefined) return Promise.resolve({ done: false, value: frame } as IteratorResult<EventFrameDto>)
+          if (failure !== undefined) {
+            const error = failure
+            failure = undefined
+            return Promise.reject(error)
+          }
+          if (ended) return Promise.resolve({ done: true, value: undefined } as IteratorResult<EventFrameDto>)
+          return new Promise<IteratorResult<EventFrameDto>>((resolve, reject) => { waiters.push({ resolve, reject }) })
+        },
+        return: () => {
+          ended = true
+          for (const waiter of waiters.splice(0)) waiter.resolve({ done: true, value: undefined } as IteratorResult<EventFrameDto>)
+          return Promise.resolve({ done: true, value: undefined } as IteratorResult<EventFrameDto>)
+        },
+      }
+    },
+  }
+  return {
+    stream,
+    push(frame) {
+      const waiter = waiters.shift()
+      if (waiter !== undefined) waiter.resolve({ done: false, value: frame } as IteratorResult<EventFrameDto>)
+      else queue.push(frame)
+    },
+    end() {
+      ended = true
+      for (const waiter of waiters.splice(0)) waiter.resolve({ done: true, value: undefined } as IteratorResult<EventFrameDto>)
+    },
+    fail(error) {
+      const waiter = waiters.shift()
+      if (waiter !== undefined) waiter.reject(error)
+      else failure = error
+    },
+  }
+}
+
+/** End a fake stream when the source aborts its signal. */
+function withAbort(stream: AsyncIterable<EventFrameDto>, signal: AbortSignal | undefined): AsyncIterable<EventFrameDto> {
+  if (signal === undefined) return stream
+  return {
+    [Symbol.asyncIterator]() {
+      const iterator = stream[Symbol.asyncIterator]()
+      return {
+        next: () => {
+          if (signal.aborted) return Promise.resolve({ done: true, value: undefined } as IteratorResult<EventFrameDto>)
+          return new Promise<IteratorResult<EventFrameDto>>((resolve, reject) => {
+            const onAbort = (): void => { resolve({ done: true, value: undefined } as IteratorResult<EventFrameDto>) }
+            signal.addEventListener("abort", onAbort, { once: true })
+            iterator.next().then((result) => {
+              signal.removeEventListener("abort", onAbort)
+              resolve(result)
+            }, (error: unknown) => {
+              signal.removeEventListener("abort", onAbort)
+              reject(error)
+            })
+          })
+        },
+        return: () => iterator.return?.() ?? Promise.resolve({ done: true, value: undefined } as IteratorResult<EventFrameDto>),
+      }
+    },
+  }
+}
+
+/** An idle stream used when the test queued fewer streams than reconnects. */
+function abortOnly(signal: AbortSignal | undefined): AsyncIterable<EventFrameDto> {
+  return {
+    [Symbol.asyncIterator]: () => ({
+      next: () => signal === undefined
+        ? new Promise<IteratorResult<EventFrameDto>>(() => undefined)
+        : signal.aborted
+          ? Promise.resolve({ done: true, value: undefined } as IteratorResult<EventFrameDto>)
+          : new Promise<IteratorResult<EventFrameDto>>((resolve) => {
+            signal.addEventListener("abort", () => {
+              resolve({ done: true, value: undefined } as IteratorResult<EventFrameDto>)
+            }, { once: true })
+          }),
+      return: () => Promise.resolve({ done: true, value: undefined } as IteratorResult<EventFrameDto>),
+    }),
+  }
+}
+
+/** Fake matterEvents namespace recording each follow request. */
+function createEventFeed() {
+  const calls: { request: FollowRequest; signal?: AbortSignal }[] = []
+  const streams: ControlledStream[] = []
+  const events: MatterEventsNamespace = {
+    follow: (request, signal) => {
+      calls.push(signal === undefined ? { request } : { request, signal })
+      const controlled = streams.shift()
+      return controlled === undefined ? abortOnly(signal) : withAbort(controlled.stream, signal)
+    },
+  }
+  return { calls, streams, events }
+}
+
+/** One wire event frame. */
+function frameOf(
+  seq: number,
+  kind: string,
+  id: string,
+  type = `${kind}/changed`,
+  extra: Partial<EventFrameDto> = {},
+): EventFrameDto {
+  return { seq, type, entityKind: kind, entityId: id, at: 1, ...extra }
+}
+
+/** Poll until a test condition holds. */
+async function waitFor(check: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error("timed out waiting for condition")
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
+
+/** Let queued microtasks and the fake stream deliver a frame. */
+async function settle(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 20))
 }
 
 describe("sample source", () => {
@@ -298,7 +612,8 @@ describe("createMatterSource", () => {
               : undefined,
     })
     expect(handle.kind).toBe("remote")
-    expect(mounted).toHaveLength(4)
+    expect(mounted).toHaveLength(5)
+    expect(mounted).toContain(REALTIME_REMOTE)
     const list = await handle.source.list()
     expect(list).toHaveLength(1)
     const got = await handle.source.get("ISS-18")
@@ -411,5 +726,279 @@ describe("createMatterSource", () => {
     await expect(handle.source.getDocumentReferences?.("DOC-3")).rejects.toBe(failure)
     await expect(handle.source.getIssueReferences?.("ISS-18")).rejects.toBe(failure)
     await expect(handle.source.list()).resolves.toHaveLength(1)
+  })
+})
+
+describe("remote cache invalidation", () => {
+  it("returns fresh issue and document references after link and unlink writes", async () => {
+    const fixture = createRemoteFixture()
+    const handle = createMatterSource(fixture.ctx)
+    try {
+      expect((await handle.source.getIssueReferences!("ISS-18")).status).toBe("ok")
+      expect((await handle.source.getDocumentReferences!("DOC-3")).status).toBe("ok")
+      expect((await handle.source.getIssueReferences!("ISS-18"))).toMatchObject({ linkedDocuments: [] })
+      expect((await handle.source.getDocumentReferences!("DOC-3"))).toMatchObject({ deliverables: [] })
+
+      const beforeLink = fixture.calls.length
+      await handle.source.linkDocument!({ issueId: "ISS-18", documentId: "DOC-3", role: "reference" })
+
+      expect((await handle.source.getIssueReferences!("ISS-18"))).toMatchObject({
+        linkedDocuments: [{ documentId: "DOC-3", role: "reference" }],
+      })
+      expect((await handle.source.getDocumentReferences!("DOC-3"))).toMatchObject({
+        deliverables: [{ issueId: "ISS-18", role: "reference" }],
+      })
+      expect(fixture.calls.slice(beforeLink)).toEqual([
+        "matterIssues/linkDocument",
+        "matterReferences/issueReferences",
+        "matterReferences/documentReferences",
+      ])
+
+      const beforeUnlink = fixture.calls.length
+      await expect(handle.source.unlinkDocument!({ issueId: "ISS-18", documentId: "DOC-3", role: "reference" })).resolves.toBe(true)
+
+      expect((await handle.source.getIssueReferences!("ISS-18"))).toMatchObject({ linkedDocuments: [] })
+      expect((await handle.source.getDocumentReferences!("DOC-3"))).toMatchObject({ deliverables: [] })
+      expect(fixture.calls.slice(beforeUnlink)).toEqual([
+        "matterIssues/unlinkDocument",
+        "matterReferences/issueReferences",
+        "matterReferences/documentReferences",
+      ])
+    } finally {
+      handle.dispose?.()
+    }
+  })
+
+  it("returns fresh list, detail, and references reads after a status write", async () => {
+    const fixture = createRemoteFixture()
+    const handle = createMatterSource(fixture.ctx)
+    try {
+      expect((await handle.source.list()).map((issue) => issue.status)).toEqual(["todo"])
+      expect((await handle.source.get("ISS-18")).issue.status).toBe("todo")
+      expect((await handle.source.getIssueReferences!("ISS-18")).status).toBe("ok")
+      expect(await handle.source.getIssueReferences!("ISS-18")).toMatchObject({ issueStatus: "todo" })
+
+      const beforeWrite = fixture.calls.length
+      await handle.source.setStatus!({ issueId: "ISS-18", baseRev: 1, status: "done" })
+
+      expect((await handle.source.list()).map((issue) => issue.status)).toEqual(["done"])
+      expect((await handle.source.get("ISS-18")).issue.status).toBe("done")
+      expect(await handle.source.getIssueReferences!("ISS-18")).toMatchObject({ issueStatus: "done" })
+      expect(fixture.calls.slice(beforeWrite)).toEqual([
+        "matterIssues/setStatus",
+        "matterIssues/list",
+        "matterIssues/get",
+        "matterReferences/issueReferences",
+      ])
+    } finally {
+      handle.dispose?.()
+    }
+  })
+
+  it("forwards reads, writes, dependencies, and live events through the shared matterData service", async () => {
+    const fixture = createRemoteFixture()
+    const feed = createEventFeed()
+    const first = createControlledStream()
+    feed.streams.push(first)
+    const reads: { method: string; args?: Readonly<Record<string, unknown>> }[] = []
+    const writes: { method: string; args?: Readonly<Record<string, unknown>> }[] = []
+    const deps: { method: string; args: Readonly<Record<string, unknown>> | undefined; entity: string }[] = []
+    const dispatched: unknown[] = []
+    let resets = 0
+    let sharedCursor = 0
+    const shared = {
+      read: async <T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> => {
+        reads.push(args === undefined ? { method } : { method, args })
+        if (method === "matterIssues/list" || method === "matterProjects/list") return [] as T
+        if (method === "matterIssues/get") return {} as T
+        if (method === "matterReferences/issueReferences") return { status: "ok", id: "ISS-18" } as T
+        if (method === "matterReferences/documentReferences") return { status: "ok", id: "DOC-3" } as T
+        return undefined as T
+      },
+      write: async <T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> => {
+        writes.push(args === undefined ? { method } : { method, args })
+        return true as T
+      },
+      depend: (method: string, args: Readonly<Record<string, unknown>> | undefined, entity: string): void => {
+        deps.push(args === undefined ? { method, args: undefined, entity } : { method, args, entity })
+      },
+      dispatch: (event: { seq: number }): void => {
+        dispatched.push(event)
+        if (event.seq > sharedCursor) sharedCursor = event.seq
+      },
+      dispatchReset: (): void => {
+        resets += 1
+        sharedCursor = 0
+      },
+      cursor: (): number => sharedCursor,
+    }
+    const ctx: RemoteCapableContext = {
+      remote: { $mount: () => Promise.resolve() },
+      get: (name) => name === "matterData"
+        ? shared
+        : name === "remote.matterEvents"
+          ? feed.events
+          : fixture.ctx.get?.(name),
+    }
+    const handle = createMatterSource(ctx)
+    try {
+      await waitFor(() => feed.calls.length === 1)
+      await handle.source.list()
+      await handle.source.get("ISS-18")
+      await handle.source.getIssueReferences!("ISS-18")
+      await handle.source.getDocumentReferences!("DOC-3")
+      await handle.source.listProjects!()
+      await handle.source.linkDocument!({ issueId: "ISS-18", documentId: "DOC-3", role: "reference" })
+
+      expect(fixture.calls).toEqual([])
+      expect(reads.map((call) => call.method)).toEqual([
+        "matterIssues/list",
+        "matterIssues/get",
+        "matterReferences/issueReferences",
+        "matterReferences/documentReferences",
+        "matterProjects/list",
+      ])
+      expect(writes).toEqual([{
+        method: "matterIssues/linkDocument",
+        args: { request: { issueId: "ISS-18", documentId: "DOC-3", role: "reference" } },
+      }])
+      expect(deps).toContainEqual({ method: "matterIssues/list", args: undefined, entity: "issue:*" })
+      expect(deps).toContainEqual({ method: "matterIssues/get", args: { issueId: "ISS-18" }, entity: "issue:ISS-18" })
+      expect(deps).toContainEqual({ method: "matterReferences/issueReferences", args: { issueId: "ISS-18" }, entity: "issue:*" })
+      expect(deps).toContainEqual({ method: "matterReferences/issueReferences", args: { issueId: "ISS-18" }, entity: "document:*" })
+      expect(deps).toContainEqual({ method: "matterReferences/documentReferences", args: { documentId: "DOC-3" }, entity: "document:*" })
+      expect(deps).toContainEqual({ method: "matterReferences/documentReferences", args: { documentId: "DOC-3" }, entity: "issue:*" })
+      expect(deps).toContainEqual({ method: "matterProjects/list", args: undefined, entity: "project:*" })
+
+      const changes: { kind: string; id: string }[] = []
+      const off = handle.source.subscribeChanges!((change) => { changes.push(change) })
+      first.push(frameOf(7, "issue", "ISS-18", "issue/status"))
+      await waitFor(() => changes.length === 1)
+      expect(changes[0]).toEqual({ kind: "issue", id: "ISS-18" })
+      expect(dispatched).toHaveLength(1)
+      expect(dispatched[0]).toMatchObject({ seq: 7, entity: { kind: "issue", id: "ISS-18" } })
+
+      first.push(frameOf(0, "", "", "reset", { reset: true }))
+      await waitFor(() => changes.length === 2)
+      expect(changes[1]).toEqual({ kind: "reset", id: "" })
+      expect(resets).toBe(1)
+      expect(sharedCursor).toBe(0)
+      off()
+    } finally {
+      handle.dispose?.()
+    }
+    expect(feed.calls[0]?.signal?.aborted).toBe(true)
+  })
+
+  it("dispatches live events to cached reads and stops notifying after unsubscribe", async () => {
+    const fixture = createRemoteFixture()
+    const feed = createEventFeed()
+    const first = createControlledStream()
+    feed.streams.push(first)
+    const ctx: RemoteCapableContext = {
+      ...fixture.ctx,
+      get: (name) => name === "remote.matterEvents" ? feed.events : fixture.ctx.get?.(name),
+    }
+    const handle = createMatterSource(ctx)
+    try {
+      await waitFor(() => feed.calls.length === 1)
+      await handle.source.list()
+      await handle.source.get("ISS-18")
+      await handle.source.getIssueReferences!("ISS-18")
+      await handle.source.listProjects!()
+      expect(fixture.calls).toEqual([
+        "matterIssues/list",
+        "matterIssues/get",
+        "matterReferences/issueReferences",
+        "matterProjects/list",
+      ])
+
+      const changes: { kind: string; id: string }[] = []
+      const off = handle.source.subscribeChanges!((change) => { changes.push(change) })
+      first.push(frameOf(7, "issue", "ISS-18", "issue/status"))
+      await waitFor(() => changes.length === 1)
+      expect(changes[0]).toEqual({ kind: "issue", id: "ISS-18" })
+
+      const afterEvent = fixture.calls.length
+      await handle.source.list()
+      await handle.source.get("ISS-18")
+      await handle.source.getIssueReferences!("ISS-18")
+      await handle.source.listProjects!()
+      expect(fixture.calls.slice(afterEvent)).toEqual([
+        "matterIssues/list",
+        "matterIssues/get",
+        "matterReferences/issueReferences",
+      ])
+
+      off()
+      first.push(frameOf(8, "issue", "ISS-19", "issue/status"))
+      await settle()
+      expect(changes).toHaveLength(1)
+      const afterUnsubscribe = fixture.calls.length
+      await handle.source.list()
+      expect(fixture.calls.slice(afterUnsubscribe)).toEqual(["matterIssues/list"])
+    } finally {
+      handle.dispose?.()
+    }
+    expect(feed.calls[0]?.signal?.aborted).toBe(true)
+  })
+
+  it("applies a reset, reconnects from the cursor, and aborts the stream on dispose", async () => {
+    const fixture = createRemoteFixture()
+    const feed = createEventFeed()
+    const first = createControlledStream()
+    const second = createControlledStream()
+    feed.streams.push(first, second)
+    const ctx: RemoteCapableContext = {
+      ...fixture.ctx,
+      get: (name) => name === "remote.matterEvents" ? feed.events : fixture.ctx.get?.(name),
+    }
+    const handle = createMatterSource(ctx)
+    const changes: { kind: string; id: string }[] = []
+    try {
+      await waitFor(() => feed.calls.length === 1)
+      expect(feed.calls[0]?.request).toEqual({ since: 0 })
+      await handle.source.list()
+      await handle.source.get("ISS-18")
+      await handle.source.getIssueReferences!("ISS-18")
+      await handle.source.listProjects!()
+      handle.source.subscribeChanges!((change) => { changes.push(change) })
+
+      first.push(frameOf(7, "issue", "ISS-18", "issue/status"))
+      await waitFor(() => changes.length === 1)
+      expect(changes[0]).toEqual({ kind: "issue", id: "ISS-18" })
+      await handle.source.list()
+      await handle.source.get("ISS-18")
+      await handle.source.getIssueReferences!("ISS-18")
+
+      first.fail(new Error("stream dropped"))
+      await waitFor(() => feed.calls.length === 2)
+      expect(feed.calls[1]?.request).toEqual({ since: 7 })
+
+      second.push(frameOf(0, "", "", "reset", { reset: true }))
+      await waitFor(() => changes.length === 2)
+      expect(changes[1]).toEqual({ kind: "reset", id: "" })
+
+      const afterReset = fixture.calls.length
+      await handle.source.list()
+      await handle.source.get("ISS-18")
+      await handle.source.getIssueReferences!("ISS-18")
+      await handle.source.listProjects!()
+      expect(fixture.calls.slice(afterReset)).toEqual([
+        "matterIssues/list",
+        "matterIssues/get",
+        "matterReferences/issueReferences",
+        "matterProjects/list",
+      ])
+
+      second.end()
+      await waitFor(() => feed.calls.length === 3)
+      expect(feed.calls[2]?.request).toEqual({ since: 0 })
+      handle.dispose?.()
+      expect(feed.calls[2]?.signal?.aborted).toBe(true)
+      expect(feed.calls[0]?.signal?.aborted).toBe(true)
+    } finally {
+      handle.dispose?.()
+    }
   })
 })

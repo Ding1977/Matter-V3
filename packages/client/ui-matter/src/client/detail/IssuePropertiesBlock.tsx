@@ -7,7 +7,7 @@
  * @module @matter/ui-matter/client/detail/IssuePropertiesBlock
  */
 
-import { useState, type ReactNode } from "react"
+import { useCallback, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
 import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
 import type { IssueDetailDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
@@ -102,7 +102,12 @@ interface ChoiceOption {
   readonly icon?: ReactNode
 }
 
-/** Single-choice value picker: an official Menu of items (status / priority / type). */
+/** Enabled options of an open choice menu, in DOM order. */
+function enabledOptions(menu: HTMLElement): HTMLButtonElement[] {
+  return Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)'))
+}
+
+/** Single-choice value picker for status, priority and type; the checked item receives focus on open. */
 function ChoiceField(props: {
   readonly label: string
   readonly trigger: ReactNode
@@ -115,6 +120,22 @@ function ChoiceField(props: {
   const { label, trigger, current, options, t, onReload, onSave } = props
   const [open, setOpen] = useState(false)
   const editor = usePropertyEditor(onReload, () => { setOpen(false) })
+  const focusMenuOnMount = useCallback((menu: HTMLDivElement | null) => {
+    if (menu === null) return
+    const items = enabledOptions(menu)
+    const target = items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0]
+    target?.focus({ preventScroll: true })
+  }, [])
+  const moveMenuFocus = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+    const items = enabledOptions(event.currentTarget)
+    if (items.length === 0) return
+    event.preventDefault()
+    const step = event.key === "ArrowDown" ? 1 : -1
+    const current = items.findIndex((item) => item === document.activeElement)
+    const start = current < 0 ? (step > 0 ? -1 : 0) : current
+    items[(start + step + items.length) % items.length]?.focus({ preventScroll: true })
+  }
   return (
     <Popover
       open={open}
@@ -144,7 +165,7 @@ function ChoiceField(props: {
         </button>
       )}
     >
-      <div className={css.menu} role="menu" aria-label={label}>
+      <div ref={focusMenuOnMount} className={css.menu} role="menu" aria-label={label} onKeyDown={moveMenuFocus}>
         {options.map((option) => (
           <button
             key={option.value}
@@ -167,7 +188,7 @@ function ChoiceField(props: {
   )
 }
 
-/** Text / date / list value picker: an official Menu with one Input inside. */
+/** Text / date / list value picker; its native input takes focus when the picker opens. */
 function TextFieldProps(props: {
   readonly label: string
   readonly trigger: ReactNode

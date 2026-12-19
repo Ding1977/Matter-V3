@@ -11,8 +11,8 @@
       "default": "./src/index.ts"
     },
     "./host": {
-      "types": "./lib/host.d.ts",
-      "default": "./lib/host.js"
+      "types": "./src/host.ts",
+      "default": "./src/host.ts"
     }
   },
   "scripts": {
@@ -27,10 +27,12 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-error": ">=0.3.0-rc.1 <0.4.0",
     "@deepseek-ai/dsh-tools": ">=0.3.0-rc.2 <0.4.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-error": "0.3.0-rc.3",
     "@deepseek-ai/dsh-tools": "0.3.0-rc.3",
     "@matter/storage-sqlite": "workspace:*"
   },

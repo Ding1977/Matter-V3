@@ -341,6 +341,95 @@ describe("inbound poll", () => {
     expect(push.skipped).toBe(1)
     db.close()
   })
+
+  it("keeps an imported legacy-label issue an echo after a remote update, then converges it on outbound", async () => {
+    const { db } = host()
+    const fake = createFakeGitHub()
+    const options = { db, workspaceId: "WS-1", repo: REPO, client: fake.client, now: () => 5_000 }
+    const original: RemoteIssue = {
+      number: 21, url: "https://github.com/acme/mirror/issues/21", title: "旧标签导入", body: "旧正文",
+      labels: ["kind/feature", "p2", "area/ui", "docs"], assignees: [], state: "open",
+      updatedAt: "2026-01-03T00:00:00.000Z",
+    }
+    const bucket = new Map<number, RemoteIssue>([[21, original]])
+    fake.store.set("acme/mirror", bucket)
+
+    const first = await pollInbound(options)
+    expect(first).toMatchObject({ scanned: 1, echoes: 0, conflicts: 0, imported: 1 })
+    const imported = db.read((tx) => tx.issues.list("WS-1").find((issue) => issue.title === "旧标签导入"))
+    expect(imported).toMatchObject({
+      issueType: "task", kind: "feature", priority: "p2", areas: ["ui"], labels: ["docs"],
+      status: "todo", md: "旧正文",
+    })
+    const issueId = imported?.id ?? ""
+    const linkOf = () => db.read((tx) => tx.externalLinks.findByEntity("WS-1", "issue", issueId, "github", "issue"))
+    expect(issueId).not.toBe("")
+    expect(linkOf()?.syncHash).toBe(remoteHashOf(original))
+    expect(bucket.get(21)?.labels).toEqual(original.labels)
+
+    // Comments or other remote edits bump updatedAt without changing the labels we echo.
+    bucket.set(21, { ...original, updatedAt: "2026-01-04T00:00:00.000Z" })
+    const second = await pollInbound(options)
+    expect(second).toMatchObject({ scanned: 1, echoes: 1, conflicts: 0, imported: 0 })
+    expect(db.read((tx) => tx.issues.list("WS-1"))).toHaveLength(1)
+    const conflicts = db.read((tx) => tx.activity.list("issue", issueId, 100)
+      .filter((row) => row.event === "issue/external-conflict"))
+    expect(conflicts).toHaveLength(0)
+
+    // The local projection uses canonical labels, so the next outbound replaces the legacy ones.
+    const push = await syncOutbound(options)
+    expect(push).toMatchObject({ created: 0, updated: 1, skipped: 0 })
+    const converged = bucket.get(21)
+    expect(converged?.labels).toEqual(["area/ui", "docs", "priority/p2", "task"])
+    expect(linkOf()?.syncHash).toBe(remoteHashOf(converged as RemoteIssue))
+
+    bucket.set(21, { ...(converged as RemoteIssue), updatedAt: "2026-01-05T00:00:00.000Z" })
+    const third = await pollInbound(options)
+    expect(third).toMatchObject({ scanned: 1, echoes: 1, conflicts: 0, imported: 0 })
+    db.close()
+  })
+
+  it("keeps an imported issue without a type label an echo after a remote update, and adds task on outbound", async () => {
+    const { db } = host()
+    const fake = createFakeGitHub()
+    const options = { db, workspaceId: "WS-1", repo: REPO, client: fake.client, now: () => 5_000 }
+    const original: RemoteIssue = {
+      number: 32, url: "https://github.com/acme/mirror/issues/32", title: "无类型导入", body: "无类型正文",
+      labels: ["area/api", "docs"], assignees: [], state: "open", updatedAt: "2026-01-03T00:00:00.000Z",
+    }
+    const bucket = new Map<number, RemoteIssue>([[32, original]])
+    fake.store.set("acme/mirror", bucket)
+
+    const first = await pollInbound(options)
+    expect(first).toMatchObject({ scanned: 1, echoes: 0, conflicts: 0, imported: 1 })
+    const imported = db.read((tx) => tx.issues.list("WS-1").find((issue) => issue.title === "无类型导入"))
+    expect(imported).toMatchObject({
+      issueType: "task", areas: ["api"], labels: ["docs"], status: "todo", md: "无类型正文",
+    })
+    expect(imported?.kind).toBeUndefined()
+    expect(imported?.priority).toBeUndefined()
+    const issueId = imported?.id ?? ""
+    const linkOf = () => db.read((tx) => tx.externalLinks.findByEntity("WS-1", "issue", issueId, "github", "issue"))
+    expect(issueId).not.toBe("")
+    expect(linkOf()?.syncHash).toBe(remoteHashOf(original))
+
+    bucket.set(32, { ...original, updatedAt: "2026-01-04T00:00:00.000Z" })
+    const second = await pollInbound(options)
+    expect(second).toMatchObject({ scanned: 1, echoes: 1, conflicts: 0, imported: 0 })
+    expect(db.read((tx) => tx.activity.list("issue", issueId, 100)
+      .filter((row) => row.event === "issue/external-conflict"))).toHaveLength(0)
+
+    const push = await syncOutbound(options)
+    expect(push).toMatchObject({ created: 0, updated: 1, skipped: 0 })
+    const converged = bucket.get(32)
+    expect(converged?.labels).toEqual(["area/api", "docs", "task"])
+    expect(linkOf()?.syncHash).toBe(remoteHashOf(converged as RemoteIssue))
+
+    bucket.set(32, { ...(converged as RemoteIssue), updatedAt: "2026-01-05T00:00:00.000Z" })
+    const third = await pollInbound(options)
+    expect(third).toMatchObject({ scanned: 1, echoes: 1, conflicts: 0, imported: 0 })
+    db.close()
+  })
 })
 
 describe("gh CLI client mapping", () => {

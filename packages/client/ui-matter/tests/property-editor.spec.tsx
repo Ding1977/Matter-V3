@@ -41,6 +41,15 @@ async function click(element: Element | null | undefined): Promise<void> {
   await act(async () => { element?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
 }
 
+/** Dispatch one keydown on the focused element so document listeners receive it. */
+async function pressKey(key: string): Promise<void> {
+  const target = document.activeElement
+  expect(target).toBeTruthy()
+  await act(async () => {
+    target?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+  })
+}
+
 /** Find a button by accessible label in the issue container or portal. */
 function buttonByLabel(label: string, scope: ParentNode = container): HTMLButtonElement | undefined {
   return Array.from(scope.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === label)
@@ -168,11 +177,37 @@ describe("editable issue properties", () => {
     await click(buttonByLabel(t("editField", { field: t("field_project") })))
     const input = inputByLabel(t("field_project"))
     expect(input).toBeTruthy()
+    expect(document.activeElement).toBe(input)
     await type(input as HTMLInputElement, "PRJ-1")
     await submit(input as HTMLInputElement)
     await flush()
     expect(patchCalls[0]).toMatchObject({ issueId: "ISS-21", baseRev: 1, patch: { projectId: "PRJ-1" } })
     expect(container.textContent).toContain("PRJ-1")
+  })
+
+  it("opens the status menu on its checked option, walks with arrow keys and returns focus on Escape", async () => {
+    await openProperties(createSampleIssueSource())
+    const trigger = buttonByLabel(t("editField", { field: t("field_status") }))
+    expect(trigger).toBeTruthy()
+    await click(trigger)
+    const menu = document.body.querySelector<HTMLElement>(`[role="menu"][aria-label="${t("field_status")}"]`)
+    expect(menu).toBeTruthy()
+    const items = Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])
+    expect(items.length).toBeGreaterThan(1)
+    const checked = items.findIndex((item) => item.getAttribute("aria-checked") === "true")
+    expect(checked).toBeGreaterThanOrEqual(0)
+    expect(document.activeElement).toBe(items[checked])
+
+    await pressKey("ArrowDown")
+    expect(document.activeElement).toBe(items[(checked + 1) % items.length])
+    await pressKey("ArrowUp")
+    expect(document.activeElement).toBe(items[checked])
+    await pressKey("ArrowUp")
+    expect(document.activeElement).toBe(items[(checked - 1 + items.length) % items.length])
+
+    await pressKey("Escape")
+    expect(document.body.querySelector('[role="menu"]')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 
   it("renders the GitHub issue number and outbound link from externalLinks", async () => {
@@ -224,6 +259,7 @@ describe("editable issue properties", () => {
     const input = inputByLabel(t("field_due"))
     expect(input).toBeTruthy()
     expect(input?.type).toBe("date")
+    expect(document.activeElement).toBe(input)
     await type(input as HTMLInputElement, "2026-12-25")
     await submit(input as HTMLInputElement)
     await flush()

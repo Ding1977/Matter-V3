@@ -74,6 +74,7 @@
     "@matter/document-controller": "workspace:*",
     "@matter/issue-controller": "workspace:*",
     "@matter/project-controller": "workspace:*",
+    "@matter/realtime-controller": "workspace:*",
     "@matter/references-controller": "workspace:*",
     "@matter/ui-right-rail": "workspace:*",
     "@matter/vocab": "workspace:*"

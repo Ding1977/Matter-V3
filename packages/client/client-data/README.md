@@ -15,13 +15,13 @@ const cache = apply(ctx)
 const state = await cache.read<IssueDto[]>("matterIssues/list", {})
 ```
 
-A page reads through the seam and renders `QueryState`: `idle`, `loading`, `ready`, or `error`. It calls `depend` for each entity the read displays, so an event about that entity invalidates the read without the page subscribing to anything. Writes go through `write`, which invalidates the reads of the same namespace; `optimistic` returns a rollback the caller must run when the write fails.
+A page reads through the seam and renders `QueryState`: `idle`, `loading`, `ready`, or `error`. It calls `depend` for each entity the read displays, so an event about that entity invalidates the read without the page subscribing to anything. Writes go through `write`, which invalidates the reads of the written namespace and the reference reads derived from work-item or document writes; `optimistic` returns a rollback the caller must run when the write fails.
 
 ## Understand the implementation
 
 Three layers with one-way imports: `contract/` declares `MatterTransport`, `MatterClient`, `MatterEvent`, and the query state union; `domain/cache.ts` holds the pure cache and takes a transport; `apply/` supplies that transport from `ctx.remote`.
 
-The cache keys a read by method plus a sorted, JSON-serialized parameter string, so two call sites with equal parameters share one entry. Concurrent reads of one key merge into a single in-flight call. A failed call settles as `error` and never as an empty result. Invalidation is per key, not per table: events address one entity, and unknown event types are ignored so a newer Host cannot blank an older client.
+The cache keys a read by method plus a sorted, JSON-serialized parameter string, so two call sites with equal parameters share one entry. Concurrent reads of one key merge into a single in-flight call. A failed call settles as `error` and never as an empty result. Invalidation is per key, not per table: `dispatch` matches entity keys and `kind:*` dependencies, honors batched `ids`, and ignores unknown event types so a newer Host cannot blank an older client. `dispatchReset` invalidates every read and resets the cursor; an invalidation drops an in-flight result from settling the cache.
 
 ## Model Experience
 
@@ -39,7 +39,7 @@ None.
 
 ## Known Limitations and Deferred Work
 
-- The event feed is not connected: `dispatch` accepts events, but nothing subscribes to the Host stream yet, so invalidation is driven by writes only.
+- The `@matter/client-data/client` plugin itself does not subscribe to the Host stream; `@matter/ui-matter`'s remote source connects `matterEvents/follow` into the cache it reads through. A standalone `matterData` consumer without that feed still gets write invalidation only.
 - No persistence: a reload starts with an empty cache and `cursor()` returns `0`.
 - Optimistic patches only apply to a key that already holds a settled value; a patch against `idle` is a no-op rather than a queued mutation.
 - Retry and backoff are not implemented; a failed read stays failed until a caller asks for a refresh.

@@ -27,6 +27,7 @@ import {
   issueToolPermissionOf,
   type IssueToolAction,
 } from "./contract.ts"
+import { normalizeToolIssueFailure, ToolIssueAbortError, ToolIssueError } from "./errors.ts"
 import { runIssueAction } from "./operations.ts"
 
 /** Loader label. */
@@ -89,28 +90,39 @@ export function createMatterIssueTool(options: MatterIssueToolOptions): ToolDefi
       render: (_args, value) => [{ type: "text", text: JSON.stringify(value, null, 2) }],
     },
     execute: async (rawArgs, exec) => {
-      if (exec.signal.aborted) throw new Error("matter_issue aborted before start")
+      if (exec.signal.aborted) throw new ToolIssueAbortError("matter_issue aborted before start")
       const args = rawArgs !== null && typeof rawArgs === "object" ? rawArgs as Record<string, unknown> : {}
       const action = typeof args["action"] === "string" ? args["action"] : ""
       if (!ISSUE_TOOL_ACTIONS.includes(action as IssueToolAction)) {
-        throw new Error(`unknown action for matter_issue: ${action === "" ? "(missing)" : action}`)
+        throw new ToolIssueError(
+          "TOOL_ISSUE_UNKNOWN_ACTION",
+          `unknown action for matter_issue: ${action === "" ? "(missing)" : action}`,
+        )
       }
       const permission = issueToolPermissionOf(action)
       const role = options.role ?? "owner"
       if (!decide({ role, action: permission }).allowed) {
-        throw new Error(`forbidden: role ${role} may not call matter_issue/${action} (${permission})`)
+        throw new ToolIssueError(
+          "TOOL_ISSUE_PERMISSION_DENIED",
+          `forbidden: role ${role} may not call matter_issue/${action} (${permission})`,
+        )
       }
       const sessionId = (exec.agent as { readonly id?: unknown } | undefined)?.id
       const actorId = typeof sessionId === "string" && sessionId.length > 0
         ? `dsh:${sessionId}`
         : options.actorId ?? "agent-tool"
-      const result = runIssueAction({
-        db: options.db,
-        workspaceId: options.workspaceId,
-        actor: { kind: "service", actorId, workspaceId: options.workspaceId },
-        ...(options.now === undefined ? {} : { now: options.now }),
-      }, action, args)
-      if (exec.signal.aborted) throw new Error("matter_issue aborted")
+      let result: unknown
+      try {
+        result = runIssueAction({
+          db: options.db,
+          workspaceId: options.workspaceId,
+          actor: { kind: "service", actorId, workspaceId: options.workspaceId },
+          ...(options.now === undefined ? {} : { now: options.now }),
+        }, action, args)
+      } catch (error) {
+        throw normalizeToolIssueFailure(error)
+      }
+      if (exec.signal.aborted) throw new ToolIssueAbortError("matter_issue aborted")
       return result
     },
   })

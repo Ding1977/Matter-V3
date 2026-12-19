@@ -164,6 +164,14 @@ export interface MatterIssueSource {
   getDocumentReferences?(documentId: string): Promise<DocumentReferencesDto>
   /** Read-only projected body and citations of one work item as the current reader. */
   getIssueReferences?(issueId: string): Promise<IssueReferencesDto>
+  /** Subscribe to live entity invalidations from the remote event feed. */
+  subscribeChanges?(listener: (change: MatterIssueChange) => void): () => void
+}
+
+/** One entity invalidation delivered by a live Matter event. */
+export interface MatterIssueChange {
+  readonly kind: string
+  readonly id: string
 }
 
 /** Which implementation backs a source; the sample one is shown with a hint. */
@@ -173,6 +181,8 @@ export type MatterSourceKind = "remote" | "sample"
 export interface MatterSourceHandle {
   readonly kind: MatterSourceKind
   readonly source: MatterIssueSource
+  /** Stop live subscriptions when the client plugin unloads. */
+  readonly dispose?: () => void
 }
 
 /** Sections the workspace tab can show; only `issues` has a body yet. */

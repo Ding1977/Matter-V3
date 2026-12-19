@@ -30,3 +30,24 @@ export {
 } from "./tools.ts"
 
 export { serveStdio, type StdioLike } from "./serve.ts"
+
+export {
+  runIssueAction,
+  summaryOf,
+  type IssueOperationContext,
+  type IssueToolArgs,
+  type IssueToolSummary,
+} from "./issue-operations.ts"
+
+export {
+  ISSUE_TOOL_ACTIONS,
+  ISSUE_TOOL_DESCRIPTION,
+  ISSUE_TOOL_PARAMETERS,
+  ISSUE_TOOL_PERMISSIONS,
+  issueToolDshParameters,
+  issueToolMcpSchema,
+  issueToolPermissionOf,
+  type IssueToolAction,
+  type IssueToolParameterSpec,
+  type IssueToolParameterType,
+} from "./issue-tool-contract.ts"

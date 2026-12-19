@@ -123,22 +123,23 @@ describe("@matter/vocab", () => {
     expect(issueStatusFromGithub("closed", "unknown")).toBeUndefined()
   })
 
-  it("round-trips kind, area, priority and plain labels through GitHub labels", () => {
+  it("round-trips issue type, area, priority and plain labels through GitHub labels", () => {
     const labels = githubIssueLabelsOf({
-      kind: "bug", areas: ["pm", "client"], priority: "P1", labels: ["docs", "docs"],
+      issueType: "feature", areas: ["pm", "client"], priority: "P1", labels: ["docs", "docs"],
     })
-    expect(labels).toEqual(["kind/bug", "area/pm", "area/client", "p1", "docs"])
+    expect(labels).toEqual(["enhancement", "area/pm", "area/client", "priority/p1", "docs"])
     expect(splitGithubIssueLabels(labels)).toEqual({
-      kind: "bug",
+      issueType: "feature",
       areas: ["pm", "client"],
       priority: "p1",
       labels: ["docs"],
     })
-    expect(splitGithubIssueLabels(["kind/a", "kind/b", "area/x", "p2", "p3", "custom"])).toEqual({
+    expect(splitGithubIssueLabels(["bug", "kind/a", "kind/b", "area/x", "priority/p2", "priority/p3", "p3", "custom"])).toEqual({
+      issueType: "bug",
       kind: "a",
       areas: ["x"],
       priority: "p2",
-      labels: ["kind/b", "p3", "custom"],
+      labels: ["kind/b", "priority/p3", "p3", "custom"],
     })
   })
 })

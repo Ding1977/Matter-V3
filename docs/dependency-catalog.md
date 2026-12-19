@@ -32,7 +32,7 @@
 | `@matter/llm-price-upstream` | `@matter/llm-pricing` (`workspace:*`) |
 | `@matter/llm-pricing` | - |
 | `@matter/llm-serving` | - |
-| `@matter/mcp` | `@matter/authorize` (`workspace:*`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/comment` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/events` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/mcp` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-tools` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/comment` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/events` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/storage-sqlite` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/presence` | - |
 | `@matter/project` | `@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/project-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`zod` (`4.6.6`) |

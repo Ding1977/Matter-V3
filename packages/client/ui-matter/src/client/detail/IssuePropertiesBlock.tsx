@@ -294,6 +294,33 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
     : <PropertyCapsule label={value} />
   const labelsValue = <TagCapsules tags={issue.labels} t={t} />
   const areasValue = <TagCapsules tags={issue.areas} t={t} />
+  const githubLinks = (issue.externalLinks ?? []).filter((link) => link.provider === "github" && link.kind === "issue")
+  const githubValue = githubLinks.length === 0
+    ? <PropertyCapsule label={t("noValue")} empty dot={false} />
+    : (
+      <PropertyChipList>
+        {githubLinks.map((link) => {
+          const label = `#${link.externalId}`
+          const title = t("openGithubIssue", { number: link.externalId })
+          return link.url === undefined
+            ? <PropertyCapsule key={link.externalId} label={label} dot={false} />
+            : (
+              <a
+                key={link.externalId}
+                className={css.externalLink}
+                href={link.url}
+                target="_blank"
+                rel="noreferrer noopener"
+                aria-label={title}
+                title={title}
+                data-external-issue="github"
+              >
+                <PropertyCapsule label={label} dot={false} />
+              </a>
+            )
+        })}
+      </PropertyChipList>
+    )
 
   const fields: TemplateField[] = [
     {
@@ -403,6 +430,10 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
           />
         )
         : dateValue(issue.dueDate),
+    },
+    {
+      key: "github", label: t("field_github"),
+      value: githubValue,
     },
     {
       key: "project", label: t("field_project"),

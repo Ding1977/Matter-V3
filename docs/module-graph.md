@@ -57,6 +57,7 @@ graph LR
   _matter_mcp --> _matter_issue
   _matter_mcp --> _matter_project
   _matter_mcp --> _matter_storage
+  _matter_mcp --> _matter_storage_sqlite
   _matter_mcp --> _matter_vocab
   _matter_document_controller --> _matter_authorize
   _matter_document_controller --> _matter_blocks

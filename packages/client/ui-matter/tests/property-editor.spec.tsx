@@ -175,6 +175,37 @@ describe("editable issue properties", () => {
     expect(container.textContent).toContain("PRJ-1")
   })
 
+  it("renders the GitHub issue number and outbound link from externalLinks", async () => {
+    const sample = createSampleIssueSource()
+    const originalGet = sample.get
+    const source: MatterIssueSource = {
+      ...sample,
+      get: async (issueId) => {
+        const detail = await originalGet(issueId)
+        return {
+          ...detail,
+          issue: {
+            ...detail.issue,
+            externalLinks: [{
+              provider: "github",
+              kind: "issue",
+              externalId: "42",
+              url: "https://github.com/Ding1977/Matter-V3/issues/42",
+            }],
+          },
+        }
+      },
+    }
+    await openProperties(source)
+    const link = container.querySelector<HTMLAnchorElement>('a[data-external-issue="github"]')
+    expect(link).toBeTruthy()
+    expect(link?.textContent).toContain("#42")
+    expect(link?.getAttribute("href")).toBe("https://github.com/Ding1977/Matter-V3/issues/42")
+    expect(link?.getAttribute("target")).toBe("_blank")
+    expect(link?.getAttribute("rel")).toContain("noreferrer")
+    expect(container.textContent).toContain(t("field_github"))
+  })
+
   it("edits a date with the native date input inside the value menu", async () => {
     const sample = createSampleIssueSource()
     const patchCalls: unknown[] = []

@@ -27,7 +27,7 @@
 
 import { createIssue } from "@matter/issue"
 import { StorageError, type ActorContext, type MatterDb, type MatterTransaction } from "@matter/storage"
-import type { IssuePriority, IssueStatus } from "@matter/vocab"
+import { splitGithubIssueLabels, type IssueStatus } from "@matter/vocab"
 import { project, remoteHashOf, stripAnchor, type GitHubRepoSettings, type RemoteIssue } from "./projection.ts"
 import type { GitHubClient } from "./client.ts"
 
@@ -194,39 +194,6 @@ export async function syncOutbound(
 }
 
 /**
- * Split GitHub labels back into Matter's kind / area / priority / free labels.
- * @param labels - GitHub label names.
- * @returns parsed fields.
- */
-function parseLabels(labels: readonly string[]): {
-  readonly kind: string | undefined
-  readonly areas: readonly string[]
-  readonly priority: IssuePriority | undefined
-  readonly rest: readonly string[]
-} {
-  let kind: string | undefined
-  const areas: string[] = []
-  let priority: IssuePriority | undefined
-  const rest: string[] = []
-  for (const label of labels) {
-    if (label.startsWith("kind/")) {
-      kind = label.slice("kind/".length)
-      continue
-    }
-    if (label.startsWith("area/")) {
-      areas.push(label.slice("area/".length))
-      continue
-    }
-    if (/^p[0-3]$/.test(label)) {
-      priority = label as IssuePriority
-      continue
-    }
-    rest.push(label)
-  }
-  return { kind, areas, priority, rest }
-}
-
-/**
  * Map a GitHub state pair back onto a Matter status.
  * @param remote - remote issue.
  * @returns Matter status.
@@ -268,17 +235,17 @@ function importRemoteIssue(
       logins.set(identity.memberId, identity.login ?? login)
       if (!assignees.includes(identity.memberId)) assignees.push(identity.memberId)
     }
-    const parsed = parseLabels(remote.labels)
+    const parsed = splitGithubIssueLabels(remote.labels)
     const issue = createIssue(db, actor, {
       requestId: `github-import:${String(remote.number)}`,
       title: remote.title.trim() === "" ? `GitHub #${String(remote.number)}` : remote.title,
-      issueType: "task",
+      issueType: parsed.issueType ?? "task",
       status: statusOf(remote),
       md: stripAnchor(remote.body),
       ...(parsed.kind === undefined ? {} : { kind: parsed.kind }),
       ...(parsed.areas.length === 0 ? {} : { areas: parsed.areas }),
       ...(parsed.priority === undefined ? {} : { priority: parsed.priority }),
-      ...(parsed.rest.length === 0 ? {} : { labels: parsed.rest }),
+      ...(parsed.labels.length === 0 ? {} : { labels: parsed.labels }),
       ...(assignees.length === 0 ? {} : { assignees }),
     }, { now })
 

@@ -150,13 +150,18 @@ describe("projection", () => {
     expect(stateOf("in_progress")).toEqual({ state: "open" })
   })
 
-  it("builds kind, area, priority and free labels", () => {
+  it("builds issue-type, area, priority and free labels from existing GitHub labels", () => {
     const labels = labelsOf({
       id: "ISS-1", workspaceId: "WS-1", title: "t", status: "todo", issueType: "task",
       kind: "feature", priority: "p1", areas: ["api", "ui"], labels: ["docs"], sortKey: "1",
       createdBy: "USR-1", rev: 1, contentRev: 1, createdAt: 0, updatedAt: 0,
     })
-    expect(labels).toEqual(["area/api", "area/ui", "docs", "kind/feature", "p1"])
+    expect(labels).toEqual(["area/api", "area/ui", "docs", "priority/p1", "task"])
+    expect(labelsOf({
+      id: "ISS-2", workspaceId: "WS-1", title: "t", status: "todo", issueType: "feature",
+      areas: [], labels: [], sortKey: "2", createdBy: "USR-1", rev: 1, contentRev: 1,
+      createdAt: 0, updatedAt: 0, priority: "none",
+    })).toEqual(["enhancement"])
   })
 
   it("appends one anchor block and strips it again", () => {
@@ -311,7 +316,7 @@ describe("inbound poll", () => {
     await syncOutbound(options)
     fake.store.get("acme/mirror")?.set(99, {
       number: 99, url: "https://github.com/acme/mirror/issues/99", title: "外部新建", body: "外部正文",
-      labels: ["kind/feature", "area/cli", "p2", "docs"], assignees: [], state: "closed",
+      labels: ["enhancement", "area/ui", "priority/p2", "docs"], assignees: [], state: "closed",
       stateReason: "completed", updatedAt: "2026-01-03T00:00:00.000Z",
     })
     const first = await pollInbound(options)
@@ -320,7 +325,7 @@ describe("inbound poll", () => {
     // The imported work item carries the parsed fields and owns the link.
     const imported = db.read((tx) => tx.issues.list("WS-1")).find((issue) => issue.title === "外部新建")
     expect(imported).toBeDefined()
-    expect(imported).toMatchObject({ kind: "feature", areas: ["cli"], priority: "p2", labels: ["docs"], status: "done" })
+    expect(imported).toMatchObject({ issueType: "feature", areas: ["ui"], priority: "p2", labels: ["docs"], status: "done" })
     expect(imported?.md).toBe("外部正文")
     expect(linkOfIssue({ db, workspaceId: "WS-1" }, imported?.id ?? "")?.number).toBe(99)
 
@@ -347,7 +352,7 @@ describe("gh CLI client mapping", () => {
       body: null,
       state: "closed",
       state_reason: "completed",
-      labels: [{ name: "p1" }, "docs"],
+      labels: [{ name: "priority/p1" }, "docs"],
       assignees: [{ login: "bob" }],
       updated_at: "2026-01-01T00:00:00.000Z",
     })
@@ -356,7 +361,7 @@ describe("gh CLI client mapping", () => {
       url: "https://github.com/acme/mirror/issues/7",
       title: "t",
       body: "",
-      labels: ["p1", "docs"],
+      labels: ["priority/p1", "docs"],
       assignees: ["bob"],
       state: "closed",
       stateReason: "completed",

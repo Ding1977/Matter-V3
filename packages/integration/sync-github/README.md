@@ -21,7 +21,7 @@ const report = await pollInbound(options, { since: lastPollIso })
 
 ## Understand the implementation
 
-`projection.ts` 是唯一投影定义：状态映射、标签（`kind/*` / `area/*` / 优先级 / 自由标签）、正文锚点块与 `projectionHash`。原生 assignees 只放绑定了 GitHub 的成员，全部负责人在锚点块里。
+`projection.ts` 是唯一投影定义：状态映射、标签（仓库现有的 `enhancement` / `bug` / `task`、`area/*`、`priority/p0`–`priority/p3` 与自由标签）、正文锚点块与 `projectionHash`。`kind` 在仓库没有 `kind/*` 标签时不投射，保留在 Matter 侧。原生 assignees 只放绑定了 GitHub 的成员，全部负责人在锚点块里。
 
 `sync.ts` 的 `syncOutbound` 读 outbox → 对每个 issue 算哈希 → 无 link 创建、哈希未变跳过、变了更新。`pollInbound` 拉远端列表，用同一哈希识别自己的写入回声；不同则记一条 `issue/external-conflict` activity，不改本地字段，同一远端 revision 只记一次。无 link 的远端 issue 会被导入为 Matter 工单并挂外链（`requestId = github-import:<number>`，幂等）。
 

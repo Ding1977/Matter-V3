@@ -10,9 +10,10 @@
 
 | 导出 | 契约 |
 |---|---|
-| `tools()` | 六个工具：`matter_issue` / `matter_project` / `matter_doc` / `matter_comment` / `matter_timeline` / `matter_watch`，各带 `inputSchema`、封闭 `actions` 与 `permission` 表 |
+| `tools()` | 六个工具：`matter_issue` / `matter_project` / `matter_doc` / `matter_comment` / `matter_timeline` / `matter_watch`，各带 `inputSchema`、封闭 `actions` 与 `permission` 表；`matter_issue` 含 `list / get / create / update / updateContent / status`，支持完整需求的元数据、正文与状态 |
 | `createMcpHandler({ db, workspaceId, resolveToken, now? })` | 处理 `initialize` / `tools/list` / `tools/call` / `resources/list` / `resources/read`，返回 JSON-RPC 响应 |
-| `serveStdio(options, streams?)` | 行分隔 JSON 的 stdin/stdout 循环 |
+| `serveStdio(options, streams?)` | 行分隔 JSON 的 stdin/stdout 循环；`cli.ts` 在环境变量 `MATTER_DB` / `MATTER_WORKSPACE_ID` / `MATTER_TOKEN` 下提供可运行入口 |
+| `@matter/mcp/host` | DSH 会话内原生 `matter_issue` 工具插件：注入 `matterDb` 与 `tools`，actor 取 `exec.agent.id`（`dsh:<sessionId>`），用配置 workspace/role；与 MCP 共用 `issue-tool-contract.ts` 参数与权限表，动作先过 `decide` |
 
 工具是二段式：`{ action, ...参数 }`。资源 URI 模板：`matter://issue/{id}`、`matter://doc/{id}`、`matter://timeline/{kind}/{id}`。
 
@@ -28,10 +29,13 @@
 
 **`matter_watch` 复用事件流游标。** `action: "poll"` 调 `createEventStream(db).poll({ since, limit })` 返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50；权限是 `resource.view`，viewer 可拉取。游标过期按 `reset: true` 返回，调用方全量刷新。
 
+**`matter_issue` 是本地优先工具面。** `issue-operations.ts` 统一处理参数校验、本地 `createIssue` / `updateIssue` / `updateIssueContent` / `setIssueStatus`、outbox 与模型摘要；MCP handler 只做 PAT 鉴权与权限判定，DSH native host 只做 `ToolRunContext` 身份、schema 与工具注册。两端不直写数据库、不等待 GitHub。
+
 ## 已知限制
 
 - 只有 stdio；Streamable HTTP 未做。
-- 令牌只在进程启动时经 `resolveToken` 读取，未提供 HTTP header 入口。
-- 工具面覆盖 6 个资源的 14 个动作；`matter_session` 与 `matter_todo` 等 P6 后续资源未实现。
+- CLI 令牌只在进程启动时从 `MATTER_TOKEN` 读取，未提供 HTTP header 入口。
+- 工具面覆盖 6 个资源的 18 个动作；`matter_session` 与 `matter_todo` 等 P6 后续资源未实现；会话溯源尚未落 `session_link`。
+- 原生 DSH 工具暂以 `service / dsh:<sessionId>` 写入配置 workspace，尚未映射到 Matter member；动作已按共享权限表经 `decide` 鉴权，role 来自插件配置（默认 owner）。
 - `matter_watch` 只有同步 `poll`，没有流式 `follow`。
 - 没有 MCP 的 prompts 与 sampling 能力。

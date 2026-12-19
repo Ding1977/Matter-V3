@@ -9,7 +9,18 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./host": {
+      "types": "./lib/host.d.ts",
+      "default": "./lib/host.js"
+    },
+    "./cli": {
+      "types": "./src/cli.ts",
+      "default": "./src/cli.ts"
     }
+  },
+  "bin": {
+    "matter-mcp": "./src/cli.ts"
   },
   "scripts": {
     "build": "tsc -b",
@@ -25,10 +36,16 @@
     "@matter/issue": "workspace:*",
     "@matter/project": "workspace:*",
     "@matter/storage": "workspace:*",
+    "@matter/storage-sqlite": "workspace:*",
     "@matter/vocab": "workspace:*"
   },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.2 <0.4.0"
+  },
   "devDependencies": {
-    "@matter/storage-sqlite": "workspace:*"
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.3"
   },
   "engines": {
     "node": ">=24"

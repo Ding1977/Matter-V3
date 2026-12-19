@@ -20,7 +20,7 @@
 
 **状态映射。** `done → closed/completed`、`canceled → closed/not_planned`、`duplicate → closed/duplicate`，其余 `open`。
 
-**外部新建自动导入。** `pollInbound` 见到无 link 的远端 issue 时将其导入 Matter：解析 `kind/*`、`area/*`、`p0`–`p3` 与自由标签，按 `state` / `state_reason` 映射状态，body 去掉锚点块后作为 `md`，assignees 按 `external_identity` 的登录名反查成员（查不到的忽略）。导入后外链的 `syncHash` 取本地投影哈希、`externalUpdatedAt` 取远端时间戳：下一轮出站同步看到哈希已同步会跳过，不会把导入的 issue 推回覆盖。`requestId = github-import:<number>` 保证崩溃重放不重复建单。
+**外部新建自动导入。** `pollInbound` 见到无 link 的远端 issue 时将其导入 Matter：解析类型标签（`enhancement` / `bug` / `task` → `feature` / `bug` / `task`）、`area/*`、`priority/p0`–`priority/p3` 与自由标签，按 `state` / `state_reason` 映射状态，body 去掉锚点块后作为 `md`，assignees 按 `external_identity` 的登录名反查成员（查不到的忽略）。旧格式的 `kind/*` 与 `p0`–`p3` 只在导入时兼容识别，不再出站。导入后外链的 `syncHash` 取本地投影哈希、`externalUpdatedAt` 取远端时间戳：下一轮出站同步看到哈希已同步会跳过，不会把导入的 issue 推回覆盖。`requestId = github-import:<number>` 保证崩溃重放不重复建单。
 
 **读面 DTO 带外链。** `IssueDto.externalLinks`（`provider` / `kind` / `externalId` / `url`）在 `list` 与 `get` 填入；无外链时不出现该字段。
 
@@ -28,11 +28,12 @@
 
 ## 已知限制
 
-- 导入的 issue 把 `issueType` 固定为 `task`，不解析 GitHub 原生 Issue Type。
+- 导入的 issue 从类型标签解析 `issueType`；没有类型标签时回落 `task`，不解析 GitHub 原生 Issue Type。
 - PR 投影不回写：不改工单状态（PR 打开 / 请求评审 / 合并驱动状态机是下一片），也不存 Diff 正文与加权审批分。
 - PR 列表按 `listForViewer` 的 `involved` 过滤；没被登录用户参与的 PR 不在扫描范围。
 - 常驻轮询由 `@matter/sync-github/host` 提供（默认 5 分钟）；游标在内存里，重启从 outbox 开头重放（靠投影哈希跳过未变项）。
 - assignees 原生通道不校验 GitHub 协作者权限，只看是否绑定了账号。
 - `external_link` 未接 `issue` 的读面 DTO：前端要显示 `#N` 链接需另接。
+- `kind` 暂不投射到 GitHub 标签（仓库现有标签没有 `kind/*`），保留在 Matter 工单字段中。
 - 未处理 milestone、issueType 原生字段、Sub-issues 父子的远端投射（标签与状态优先）。
 - 并发写同一 issue 无冲突保护：同步假定单写者。

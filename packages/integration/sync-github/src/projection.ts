@@ -32,6 +32,7 @@
  */
 
 import { createHash } from "node:crypto"
+import { githubIssueLabelsOf } from "@matter/vocab"
 import type { IssueRecord } from "@matter/storage"
 
 /** Configurable repository identity; nothing in the package hard-codes one. */
@@ -96,17 +97,20 @@ export function isClosed(state: string, stateReason: string | undefined): boolea
 }
 
 /**
- * Labels the projection owns: `kind/*`, `area/*`, `p0`–`p3`, and free labels.
+ * Labels the projection owns, using the repository's existing GitHub labels:
+ * issue type (`enhancement` / `bug` / `task`), `area/*`,
+ * `priority/p0`–`priority/p3`, and free labels. `kind` stays Matter-only while
+ * the repository has no `kind/*` label.
  * @param issue - Matter work item.
  * @returns sorted, deduplicated label list.
  */
 export function labelsOf(issue: IssueRecord): readonly string[] {
-  const out = new Set<string>()
-  if (issue.kind !== undefined && issue.kind.trim() !== "") out.add(`kind/${issue.kind}`)
-  for (const area of issue.areas) out.add(`area/${area}`)
-  if (issue.priority !== undefined && issue.priority !== "none") out.add(issue.priority)
-  for (const label of issue.labels) out.add(label)
-  return [...out].sort()
+  return [...new Set(githubIssueLabelsOf({
+    issueType: issue.issueType,
+    areas: issue.areas,
+    priority: issue.priority,
+    labels: issue.labels,
+  }))].sort()
 }
 
 /**

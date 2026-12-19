@@ -15,6 +15,12 @@
  */
 
 import type { AuthorizationAction } from "@matter/vocab"
+import {
+  ISSUE_TOOL_ACTIONS,
+  ISSUE_TOOL_DESCRIPTION,
+  ISSUE_TOOL_PERMISSIONS,
+  issueToolMcpSchema,
+} from "./issue-tool-contract.ts"
 
 /** Actions one tool accepts. */
 export type ToolAction = string
@@ -46,30 +52,10 @@ export function tools(): readonly ToolDefinition[] {
   return [
     {
       name: "matter_issue",
-      description: "Work items: list, get, create, update fields, or change status.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          ...COMMON,
-          issueId: { type: "string" },
-          title: { type: "string" },
-          issueType: { type: "string", enum: ["feature", "bug", "task"] },
-          status: { type: "string" },
-          priority: { type: "string" },
-          assignees: { type: "array", items: { type: "string" } },
-          requestId: { type: "string" },
-          baseRev: { type: "number" },
-        },
-        required: ["action"],
-      },
-      actions: ["list", "get", "create", "update", "status"],
-      permission: {
-        list: "resource.view",
-        get: "resource.view",
-        create: "issue.write",
-        update: "issue.write",
-        status: "issue.write",
-      },
+      description: ISSUE_TOOL_DESCRIPTION,
+      inputSchema: issueToolMcpSchema(),
+      actions: [...ISSUE_TOOL_ACTIONS],
+      permission: { ...ISSUE_TOOL_PERMISSIONS },
     },
     {
       name: "matter_project",

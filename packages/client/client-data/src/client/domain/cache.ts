@@ -18,6 +18,8 @@ import type {
   ReadOptions,
 } from "../contract/index.ts"
 
+export type { MatterClient, MatterEntityKind, MatterEvent } from "../contract/index.ts"
+
 /** One cached entry: its last settled state plus the readers waiting on it. */
 interface Entry {
   state: QueryState<unknown>
@@ -26,6 +28,8 @@ interface Entry {
   /** Keys that this read depends on, used by invalidation. */
   deps: Set<string>
   inflight?: Promise<unknown>
+  /** Invalidations bump this so a read that started earlier cannot settle stale data. */
+  generation: number
   listeners: Set<() => void>
 }
 
@@ -79,7 +83,7 @@ export function createMatterClient(transport: MatterTransport): MatterClient {
     const id = idOf(key)
     const existing = entries.get(id)
     if (existing !== undefined) return existing
-    const created: Entry = { state: { status: "idle" }, deps: new Set(), listeners: new Set() }
+    const created: Entry = { state: { status: "idle" }, deps: new Set(), generation: 0, listeners: new Set() }
     entries.set(id, created)
     return created
   }
@@ -101,7 +105,9 @@ export function createMatterClient(transport: MatterTransport): MatterClient {
     const entry = entries.get(id)
     if (entry === undefined) return
     entry.settled = undefined
-    if (entry.state.status === "ready") entry.state = { status: "idle" }
+    entry.generation += 1
+    entry.inflight = undefined
+    if (entry.state.status !== "idle") entry.state = { status: "idle" }
     emit(entry)
   }
 
@@ -127,14 +133,18 @@ export function createMatterClient(transport: MatterTransport): MatterClient {
     const refresh = options?.refresh === true
     if (!refresh && entry.state.status === "ready") return entry.state.value as T
     if (entry.inflight !== undefined) return entry.inflight as Promise<T>
+    const generation = entry.generation
     setState(entry, { status: "loading" })
     const pending = transport.call(method, args).then((value) => {
+      if (entry.generation !== generation) return value
       entry.inflight = undefined
       setState(entry, { status: "ready", value })
       return value
     }).catch((cause: unknown) => {
-      entry.inflight = undefined
-      setState(entry, { status: "error", error: toMatterError(cause) })
+      if (entry.generation === generation) {
+        entry.inflight = undefined
+        setState(entry, { status: "error", error: toMatterError(cause) })
+      }
       throw cause
     })
     entry.inflight = pending
@@ -176,9 +186,19 @@ export function createMatterClient(transport: MatterTransport): MatterClient {
     },
     dispatch(event: MatterEvent): void {
       if (event.seq > cursor) cursor = event.seq
-      const entity = `${event.entity.kind}:${event.entity.id}`
-      for (const id of byEntity.get(entity) ?? []) invalidate(id)
+      const kind = event.entity.kind
+      const entities = new Set<string>([`${kind}:${event.entity.id}`, `${kind}:*`])
+      for (const id of event.ids ?? []) {
+        entities.add(id.includes(":") ? id : `${kind}:${id}`)
+      }
+      for (const entity of entities) {
+        for (const id of byEntity.get(entity) ?? []) invalidate(id)
+      }
       for (const id of event.invalidate ?? []) invalidate(id)
+    },
+    dispatchReset(): void {
+      for (const [id] of entries) invalidate(id)
+      cursor = 0
     },
     depend(method, args, entity) {
       depend(idOf(keyOf(method, args)), entity)
@@ -191,8 +211,25 @@ export function createMatterClient(transport: MatterTransport): MatterClient {
   /** Invalidate every read whose method matches a write's resource. */
   function invalidateResource(method: string): void {
     const namespace = method.split("/")[0] ?? method
+    const affected = new Set<string>([namespace, ...(RELATED_READ_NAMESPACES[namespace] ?? [])])
     for (const [id] of entries) {
-      if (id.startsWith(`${namespace}/`)) invalidate(id)
+      for (const prefix of affected) {
+        if (id.startsWith(`${prefix}/`)) {
+          invalidate(id)
+          break
+        }
+      }
     }
   }
+}
+
+/**
+ * Reads that project entities written by another namespace.
+ * Work-item and document writes change the references projection (links,
+ * titles, citation targets), even though its Remote method sits under
+ * `matterReferences`.
+ */
+const RELATED_READ_NAMESPACES: Readonly<Record<string, readonly string[]>> = {
+  matterIssues: ["matterReferences"],
+  matterDocuments: ["matterReferences"],
 }

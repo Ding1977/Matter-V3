@@ -1,0 +1,42 @@
+{
+  "name": "@matter/tool-issue",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Shared matter_issue tool contract, local-first operations, and the DSH native tool host adapter.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./host": {
+      "types": "./src/host.ts",
+      "default": "./src/host.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/authorize": "workspace:*",
+    "@matter/issue": "workspace:*",
+    "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-error": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.2 <0.4.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-error": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.3",
+    "@matter/storage-sqlite": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

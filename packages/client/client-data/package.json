@@ -13,6 +13,10 @@
     "./client": {
       "types": "./lib/client/index.d.ts",
       "default": "./lib/client.js"
+    },
+    "./cache": {
+      "types": "./src/client/domain/cache.ts",
+      "default": "./src/client/domain/cache.ts"
     }
   },
   "scripts": {

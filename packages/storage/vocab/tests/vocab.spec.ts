@@ -7,6 +7,8 @@ import {
   DOCUMENT_SOURCES,
   DOCUMENT_VISIBILITIES,
   ISSUE_PRIORITIES,
+  ISSUE_PROPERTY_KEYS,
+  ISSUE_GITHUB_FIELD_ALIGNMENT,
   ISSUE_STATUSES,
   ISSUE_TYPES,
   MAX_DOCUMENT_DEPTH,
@@ -125,22 +127,38 @@ describe("@matter/vocab", () => {
     expect(issueStatusFromGithub("closed", "unknown")).toBeUndefined()
   })
 
-  it("round-trips kind, area, priority and plain labels through GitHub labels", () => {
+  it("decides GitHub ownership for every canonical issue property key", () => {
+    expect(Object.keys(ISSUE_GITHUB_FIELD_ALIGNMENT).sort()).toEqual([...ISSUE_PROPERTY_KEYS].sort())
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.issueType).toBe("projected-label")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.priority).toBe("projected-label")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.areas).toBe("projected-label")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.kind).toBe("matter-only")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.milestone).toBe("deferred")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.milestoneId).toBe("matter-only")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.startDate).toBe("matter-only")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.dueDate).toBe("matter-only")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.parentId).toBe("deferred")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.projectId).toBe("matter-only")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.assignees).toBe("projected-dual")
+  })
+
+  it("round-trips issue type, area, priority and plain labels through GitHub labels", () => {
     const labels = githubIssueLabelsOf({
-      kind: "bug", areas: ["pm", "client"], priority: "P1", labels: ["docs", "docs"],
+      issueType: "feature", areas: ["pm", "client"], priority: "P1", labels: ["docs", "docs"],
     })
-    expect(labels).toEqual(["kind/bug", "area/pm", "area/client", "p1", "docs"])
+    expect(labels).toEqual(["enhancement", "area/pm", "area/client", "priority/p1", "docs"])
     expect(splitGithubIssueLabels(labels)).toEqual({
-      kind: "bug",
+      issueType: "feature",
       areas: ["pm", "client"],
       priority: "p1",
       labels: ["docs"],
     })
-    expect(splitGithubIssueLabels(["kind/a", "kind/b", "area/x", "p2", "p3", "custom"])).toEqual({
+    expect(splitGithubIssueLabels(["bug", "kind/a", "kind/b", "area/x", "priority/p2", "priority/p3", "p3", "custom"])).toEqual({
+      issueType: "bug",
       kind: "a",
       areas: ["x"],
       priority: "p2",
-      labels: ["kind/b", "p3", "custom"],
+      labels: ["kind/b", "priority/p3", "p3", "custom"],
     })
   })
 })

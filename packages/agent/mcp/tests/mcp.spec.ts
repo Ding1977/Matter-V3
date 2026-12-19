@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { createIdentityService } from "@matter/identity"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { MatterDb } from "@matter/storage"
+import { ISSUE_TOOL_ACTIONS, issueToolMcpSchema } from "@matter/tool-issue"
 import { createMcpHandler, tools, type JsonRpcRequest, type JsonRpcResponse } from "../src/index.ts"
 
 const dirs: string[] = []
@@ -98,6 +99,9 @@ describe("mcp protocol", () => {
     expect(tools().map((tool) => tool.name)).toEqual([
       "matter_issue", "matter_project", "matter_doc", "matter_comment", "matter_timeline", "matter_watch",
     ])
+    const issue = tools()[0]
+    expect(issue?.actions).toEqual([...ISSUE_TOOL_ACTIONS])
+    expect(issue?.inputSchema).toEqual(issueToolMcpSchema())
     for (const tool of tools()) {
       expect(Object.keys(tool.permission).sort()).toEqual([...tool.actions].sort())
     }
@@ -171,13 +175,77 @@ describe("mcp tools", () => {
   it("creates, reads and lists a work item as the owner", () => {
     const host = createHost()
     const created = payloadOf(callTool(host, "matter_issue", {
-      action: "create", requestId: "r1", title: "MCP 建的单", issueType: "task",
+      action: "create",
+      requestId: "r1",
+      title: "MCP 建的单",
+      issueType: "feature",
+      priority: "p2",
+      areas: ["pm"],
+      labels: ["docs"],
+      md: "## 背景\n\n真实需求正文",
     }))
     expect(created.isError).toBe(false)
-    expect((JSON.parse(created.text) as { id: string }).id).toBe("ISS-1")
+    const issue = JSON.parse(created.text) as { id: string; issueType: string; priority: string; areas: string[] }
+    expect(issue).toMatchObject({ id: "ISS-1", issueType: "feature", priority: "p2", areas: ["pm"] })
 
-    expect(payloadOf(callTool(host, "matter_issue", { action: "get", issueId: "ISS-1" })).isError).toBe(false)
+    const got = payloadOf(callTool(host, "matter_issue", { action: "get", issueId: "ISS-1" }))
+    expect(got.isError).toBe(false)
+    expect(JSON.parse(got.text)).toMatchObject({ issue: { id: "ISS-1", md: "## 背景\n\n真实需求正文" } })
+
+    const updated = payloadOf(callTool(host, "matter_issue", {
+      action: "update", issueId: "ISS-1", baseRev: 1, priority: "p1", projectId: "PRJ-1",
+    }))
+    expect(updated.isError).toBe(false)
+    expect(JSON.parse(updated.text)).toMatchObject({ id: "ISS-1", priority: "p1", projectId: "PRJ-1" })
+
+    const content = payloadOf(callTool(host, "matter_issue", {
+      action: "updateContent", issueId: "ISS-1", baseContentRev: 1, md: "## 验收\n\n已补充",
+    }))
+    expect(content.isError).toBe(false)
+    expect(JSON.parse(content.text)).toMatchObject({ id: "ISS-1", md: "## 验收\n\n已补充" })
+
+    const filtered = payloadOf(callTool(host, "matter_issue", { action: "list", query: "真实需求" }))
+    expect(filtered.isError).toBe(false)
+    expect(JSON.parse(filtered.text)).toHaveLength(0)
+    const byTitle = payloadOf(callTool(host, "matter_issue", { action: "list", query: "MCP" }))
+    expect(byTitle.isError).toBe(false)
+    expect(JSON.parse(byTitle.text)).toHaveLength(1)
     expect(payloadOf(callTool(host, "matter_issue", { action: "list" })).isError).toBe(false)
+    host.db.close()
+  })
+
+  it("accepts schema-nullable fields as absent when creating a work item", () => {
+    const host = createHost()
+    const created = payloadOf(callTool(host, "matter_issue", {
+      action: "create",
+      requestId: "null-r1",
+      title: "空字段创建",
+      issueType: "task",
+      priority: null,
+      kind: null,
+      projectId: null,
+      parentId: null,
+      milestone: null,
+      startDate: null,
+      dueDate: null,
+    }))
+    expect(created.isError).toBe(false)
+    const issue = JSON.parse(created.text) as Record<string, unknown>
+    expect(issue).toMatchObject({ id: "ISS-1", status: "todo" })
+    for (const key of ["priority", "kind", "projectId", "parentId", "milestone", "startDate", "dueDate"]) {
+      expect(issue).not.toHaveProperty(key)
+    }
+    host.db.close()
+  })
+
+  it("creates a close-gate refusal as a routed tool error", () => {
+    const host = createHost()
+    callTool(host, "matter_issue", { action: "create", requestId: "r1", title: "关门禁", issueType: "task" })
+    const refused = payloadOf(callTool(host, "matter_issue", {
+      action: "status", issueId: "ISS-1", baseRev: 1, status: "done",
+    }))
+    expect(refused.isError).toBe(true)
+    expect(refused.text).toMatch(/deliverable/)
     host.db.close()
   })
 

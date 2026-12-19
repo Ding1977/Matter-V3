@@ -9,7 +9,14 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./cli": {
+      "types": "./src/cli.ts",
+      "default": "./src/cli.ts"
     }
+  },
+  "bin": {
+    "matter-mcp": "./src/cli.ts"
   },
   "scripts": {
     "build": "tsc -b",
@@ -25,10 +32,9 @@
     "@matter/issue": "workspace:*",
     "@matter/project": "workspace:*",
     "@matter/storage": "workspace:*",
+    "@matter/tool-issue": "workspace:*",
+    "@matter/storage-sqlite": "workspace:*",
     "@matter/vocab": "workspace:*"
-  },
-  "devDependencies": {
-    "@matter/storage-sqlite": "workspace:*"
   },
   "engines": {
     "node": ">=24"

@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { ISSUE_PRIORITIES, ISSUE_TYPES } from "@matter/vocab"
-import type { CreateIssueRequest, IssueDto, MatterIssueSource } from "../contract/index.ts"
+import type { CreateIssueRequest, IssueDto, MatterIssueSource, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { priorityLabelKey, typeLabelKey } from "../domain/index.ts"
 import { CloseIcon, PlusIcon, PriorityIcon } from "./icons.tsx"
@@ -41,8 +41,8 @@ function newRequestId(): string {
   return `create-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-/** Parse comma-separated labels into the wire array. */
-function parseLabels(raw: string): readonly string[] {
+/** Parse comma-separated values into a wire array. */
+function parseList(raw: string): readonly string[] {
   return raw.split(/[,，]/).map((part) => part.trim()).filter((part) => part !== "")
 }
 
@@ -60,6 +60,9 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
   const [issueType, setIssueType] = useState("task")
   const [priority, setPriority] = useState("none")
   const [labels, setLabels] = useState("")
+  const [areas, setAreas] = useState("")
+  const [projectId, setProjectId] = useState("")
+  const [projects, setProjects] = useState<readonly ProjectDto[]>([])
   const [dueDate, setDueDate] = useState("")
   const [createMore, setCreateMore] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -79,6 +82,14 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
       if (previousFocus?.isConnected === true) previousFocus.focus({ preventScroll: true })
     }
   }, [])
+
+  useEffect(() => {
+    let alive = true
+    source.listProjects?.().then((entries) => {
+      if (alive) setProjects(entries)
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [source])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -110,6 +121,8 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
     setTitle("")
     setDescription("")
     setLabels("")
+    setAreas("")
+    setProjectId("")
     setDueDate("")
     setError(null)
     requestIdRef.current = newRequestId()
@@ -124,7 +137,9 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
       title: trimmed,
       issueType,
       ...(priority === "none" ? {} : { priority }),
-      ...(parseLabels(labels).length === 0 ? {} : { labels: parseLabels(labels) }),
+      ...(parseList(labels).length === 0 ? {} : { labels: parseList(labels) }),
+      ...(parseList(areas).length === 0 ? {} : { areas: parseList(areas) }),
+      ...(projectId === "" ? {} : { projectId }),
       ...(dueDate.trim() === "" ? {} : { dueDate: dueDate.trim() }),
       ...(description.trim() === "" ? {} : { md: description }),
     }
@@ -238,6 +253,36 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
                   <option key={value} value={value}>{t(priorityLabelKey(value))}</option>
                 ))}
               </select>
+            </label>
+            {projects.length === 0
+              ? null
+              : (
+                <label className={css.propertyPill}>
+                  <span className={css.propertyPrefix}>{t("field_project")}</span>
+                  <select
+                    className={css.propertySelect}
+                    aria-label={t("field_project")}
+                    value={projectId}
+                    disabled={busy}
+                    onChange={(event) => { setProjectId(event.target.value) }}
+                  >
+                    <option value="">{t("docProjectUnbound")}</option>
+                    {projects.map((project) => (
+                      <option key={project.id} value={project.id}>{project.title}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            <label className={`${css.propertyPill} ${css.propertyPillGrow}`}>
+              <span className={css.propertyPrefix}>{t("field_areas")}</span>
+              <input
+                className={`${css.propertyInput} ${css.propertyGrowInput}`}
+                value={areas}
+                placeholder={t("createLabelsPlaceholder")}
+                aria-label={t("field_areas")}
+                disabled={busy}
+                onChange={(event) => { setAreas(event.target.value) }}
+              />
             </label>
             <label className={`${css.propertyPill} ${css.propertyPillGrow}`}>
               <span className={css.propertyPrefix}>{t("field_labels")}</span>

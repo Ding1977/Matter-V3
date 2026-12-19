@@ -1,0 +1,38 @@
+{
+  "name": "@matter/oc-matter",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "OpenCode Desktop plugin: Matter work items, changes and links inside OpenCode.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./rpc": "./src/rpc.ts",
+    "./gui-experimental": "./gui/plugin.toml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "gui",
+    "README.md",
+    "LICENSE",
+    "package.json"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build-gui.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p gui/tsconfig.json",
+    "test": "node --import tsx --test test/*.test.ts",
+    "check": "npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.6.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -10,10 +10,11 @@
  */
 
 import type { Context } from "@deepseek-ai/cordis"
-import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
+import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
+import { MatterRemoteError } from "@matter/matter-http-client"
 import type { CallerIdentity } from "./caller.ts"
 import type { DocumentReferencesDto, IssueReferencesDto } from "./dto.ts"
-import type { ReferencesService } from "./service.ts"
+import type { ReferencesBackend } from "./service.ts"
 
 /** Resolves who is calling, per invocation; `undefined` when the principal is unknown. */
 export type ReferencesCallerResolver = (invocation: Context["invocation"]) => CallerIdentity | undefined
@@ -27,7 +28,7 @@ export class ReferencesRemoteService extends TypertRemoteService {
    */
   constructor(
     ctx: Context,
-    private readonly service: ReferencesService,
+    private readonly service: ReferencesBackend,
     private readonly resolveCaller: ReferencesCallerResolver,
   ) {
     super(ctx, "matterReferences")
@@ -40,7 +41,7 @@ export class ReferencesRemoteService extends TypertRemoteService {
    */
   @Remote("documentReferences")
   async documentReferences(documentId: string): Promise<DocumentReferencesDto> {
-    return this.service.documentReferences(this.caller(), documentId)
+    return translate(() => this.service.documentReferences(this.caller(), documentId))
   }
 
   /**
@@ -50,7 +51,7 @@ export class ReferencesRemoteService extends TypertRemoteService {
    */
   @Remote("issueReferences")
   async issueReferences(issueId: string): Promise<IssueReferencesDto> {
-    return this.service.issueReferences(this.caller(), issueId)
+    return translate(() => this.service.issueReferences(this.caller(), issueId))
   }
 
   private caller(): CallerIdentity | undefined {
@@ -59,5 +60,21 @@ export class ReferencesRemoteService extends TypertRemoteService {
     } catch {
       return undefined
     }
+  }
+}
+
+/**
+ * Run one read and map a transport failure onto a Remote failure.
+ * @param run - read operation.
+ * @returns its result.
+ */
+async function translate<T>(run: () => T | Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    if (error instanceof MatterRemoteError) {
+      return Promise.reject(new RemoteError(error.code as never, error.message, (error.details ?? {}) as never))
+    }
+    throw error
   }
 }

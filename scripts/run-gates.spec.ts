@@ -102,6 +102,7 @@ describe('run-gates graphs', () => {
       'matter-credential-storage',
       'matter-revocation',
       'matter-presence-memory',
+      'matter-standalone-isolation',
     ])
   })
 

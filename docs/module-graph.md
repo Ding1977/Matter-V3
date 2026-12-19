@@ -32,6 +32,8 @@ graph LR
   _matter_llm_price_upstream["@matter/llm-price-upstream"]
   _matter_llm_pricing["@matter/llm-pricing"]
   _matter_llm_serving["@matter/llm-serving"]
+  _matter_matter_http_client["@matter/matter-http-client"]
+  _matter_matter_server["@matter/matter-server"]
   _matter_mcp["@matter/mcp"]
   _matter_presence["@matter/presence"]
   _matter_project["@matter/project"]
@@ -64,10 +66,12 @@ graph LR
   _matter_document_controller --> _matter_identity
   _matter_document_controller --> _matter_storage
   _matter_document_controller --> _matter_vocab
+  _matter_document_controller --> _matter_matter_http_client
   _matter_issue_controller --> _matter_blocks
   _matter_issue_controller --> _matter_identity
   _matter_issue_controller --> _matter_issue
   _matter_issue_controller --> _matter_storage
+  _matter_issue_controller --> _matter_matter_http_client
   _matter_llm_accounting_controller --> _matter_llm_pricing
   _matter_llm_accounting_controller --> _matter_llm_catalog
   _matter_llm_accounting_controller --> _matter_llm_accounting
@@ -82,20 +86,34 @@ graph LR
   _matter_llm_controller --> _matter_llm_ledger
   _matter_llm_controller --> _matter_llm_pricing
   _matter_llm_controller --> _matter_llm_catalog_kit
+  _matter_matter_server --> _matter_authorize
+  _matter_matter_server --> _matter_document_controller
+  _matter_matter_server --> _matter_identity
+  _matter_matter_server --> _matter_issue_controller
+  _matter_matter_server --> _matter_mcp
+  _matter_matter_server --> _matter_project_controller
+  _matter_matter_server --> _matter_realtime_controller
+  _matter_matter_server --> _matter_references_controller
+  _matter_matter_server --> _matter_storage
+  _matter_matter_server --> _matter_storage_sqlite
+  _matter_matter_server --> _matter_vocab
   _matter_project_controller --> _matter_blocks
   _matter_project_controller --> _matter_identity
   _matter_project_controller --> _matter_project
   _matter_project_controller --> _matter_storage
+  _matter_project_controller --> _matter_matter_http_client
   _matter_realtime_controller --> _matter_authorize
   _matter_realtime_controller --> _matter_events
   _matter_realtime_controller --> _matter_identity
   _matter_realtime_controller --> _matter_storage
   _matter_realtime_controller --> _matter_vocab
+  _matter_realtime_controller --> _matter_matter_http_client
   _matter_references_controller --> _matter_authorize
   _matter_references_controller --> _matter_blocks
   _matter_references_controller --> _matter_identity
   _matter_references_controller --> _matter_storage
   _matter_references_controller --> _matter_vocab
+  _matter_references_controller --> _matter_matter_http_client
   _matter_ui_llm --> _matter_llm_controller
   _matter_ui_llm --> _matter_llm_ledger
   _matter_ui_matter --> _matter_blocks

@@ -1,23 +1,25 @@
 /**
  * Cordis host entry for the document Remote surface.
  *
+ * Local mode (default) injects `matterDb` and applies the local role visibility
+ * predicate. Remote mode (`remote: { url, tokenEnv? }`) opens no database; the
+ * standalone service applies visibility from the configured token's role.
+ *
  * @module @matter/document-controller/host
  */
 
 import type { Context } from "@deepseek-ai/cordis"
 import { decide } from "@matter/authorize"
 import { actorOfInvocation } from "@matter/identity"
+import { createMatterHttpClient } from "@matter/matter-http-client"
 import type { ActorContext, DocumentRecord, MatterDb } from "@matter/storage"
 import type { MemberRole } from "@matter/vocab"
 import { DocumentRemoteService } from "./remote.ts"
-import { DocumentService } from "./service.ts"
+import { DocumentRemoteBackend } from "./remote-backend.ts"
+import { DocumentService, type DocumentBackend } from "./service.ts"
 
 /**
- * Read the workspace role a non-owner actor carries.
- *
- * `ActorContext` deliberately holds only ids, so the role is looked up through the
- * membership cache the identity service fills; until that lookup is wired here the
- * caller is treated as a plain `member`.
+ * Read the workspace role a non-owner local actor carries.
  * @param actor - acting principal.
  * @returns the role, or `undefined` for an actor that is not a member.
  */
@@ -30,43 +32,58 @@ function roleOf(actor: ActorContext): MemberRole | undefined {
 /** Loader label. */
 export const name = "matter-document-controller"
 
-/** Services required before this plugin may mount. */
-export const inject = ["matterDb"] as const
+/** Services required before this plugin may mount; local `matterDb` is resolved lazily. */
+export const inject = [] as const
+
+/** Remote backend selection. */
+export interface RemoteBackendConfig {
+  /** Base URL of the standalone Matter data service, for example `http://192.168.3.153:3211`. */
+  readonly url: string
+  /** Environment variable holding the personal token; defaults to `MATTER_TOKEN`. */
+  readonly tokenEnv?: string
+}
 
 /** Deployment choices for the controller. */
 export interface Config {
-  /** Workspace every call acts in; defaults to `default`. */
+  /** Workspace every local call acts in; defaults to `default`. */
   readonly workspaceId?: string
+  /** When set, forward to the standalone service instead of opening a local database. */
+  readonly remote?: RemoteBackendConfig
 }
 
 /**
  * Publish the document Remote service.
  * @param ctx - owning context.
- * @param config - workspace override.
+ * @param config - workspace, remote backend or both.
  */
 export function apply(ctx: Context, config: Config = {}): void {
-  const db = ctx.get("matterDb") as MatterDb
-  const owner: ActorContext = { kind: "owner", actorId: "owner", workspaceId: config.workspaceId ?? "default" }
-
-  /**
-   * Who may read one document.
-   *
-   * The deployment owner sees everything. A member is admitted by the role matrix:
-   * `document.viewPrivate` for a private node, `resource.view` otherwise. The grant
-   * flag is `false` for now — per-resource grants need a table the identity stage
-   * has not built, and passing `true` would make the check meaningless.
-   */
-  const visibility = (actor: ActorContext, document: DocumentRecord): boolean => {
-    if (actor.kind === "owner") return true
-    const role = roleOf(actor)
-    if (role === undefined) return false
-    const action = document.visibility === "private" ? "document.viewPrivate" : "resource.view"
-    return decide({ role, action }).allowed
+  const workspaceId = config.workspaceId ?? "default"
+  const owner: ActorContext = { kind: "owner", actorId: "owner", workspaceId }
+  const mount = (backend: DocumentBackend): void => {
+    void new DocumentRemoteService(ctx, backend, (invocation) => actorOfInvocation(invocation, owner))
   }
-
-  void new DocumentRemoteService(
-    ctx,
-    new DocumentService(db, undefined, visibility),
-    (invocation) => actorOfInvocation(invocation, owner),
-  )
+  if (config.remote !== undefined) {
+    const tokenEnv = config.remote.tokenEnv ?? "MATTER_TOKEN"
+    const client = createMatterHttpClient({ baseUrl: config.remote.url, token: () => process.env[tokenEnv] })
+    mount(new DocumentRemoteBackend(client))
+    return
+  }
+  const mountLocal = (db: MatterDb): void => {
+    const visibility = (actor: ActorContext, document: DocumentRecord): boolean => {
+      if (actor.kind === "owner") return true
+      const role = roleOf(actor)
+      if (role === undefined) return false
+      const action = document.visibility === "private" ? "document.viewPrivate" : "resource.view"
+      return decide({ role, action }).allowed
+    }
+    mount(new DocumentService(db, undefined, visibility))
+  }
+  const db = ctx.get("matterDb") as MatterDb | undefined
+  if (db !== undefined) {
+    mountLocal(db)
+    return
+  }
+  ctx.inject(["matterDb"], (dbCtx) => {
+    mountLocal(dbCtx.get("matterDb") as MatterDb)
+  })
 }

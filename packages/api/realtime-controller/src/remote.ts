@@ -10,12 +10,13 @@
  */
 
 import type { Context } from "@deepseek-ai/cordis"
-import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
+import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
+import { MatterRemoteError } from "@matter/matter-http-client"
 import { decide } from "@matter/authorize"
 import type { MatterEvent } from "@matter/events"
 import { identityOf, type CallerIdentity } from "./caller.ts"
 import type { EventFrameDto, FollowRequest } from "./dto.ts"
-import type { RealtimeService } from "./service.ts"
+import type { RealtimeBackend } from "./service.ts"
 
 /** Resolves who is calling, per invocation. */
 export type RealtimeCallerResolver = (invocation: Context["invocation"]) => CallerIdentity
@@ -29,7 +30,7 @@ export class RealtimeRemoteService extends TypertRemoteService {
    */
   constructor(
     ctx: Context,
-    private readonly service: RealtimeService,
+    private readonly service: RealtimeBackend,
     private readonly resolveCaller: RealtimeCallerResolver,
   ) {
     super(ctx, "matterEvents")
@@ -61,6 +62,18 @@ export class RealtimeRemoteService extends TypertRemoteService {
       if (caller === undefined) return false
       return decide({ role: caller.role, action: "resource.view" }).allowed
     }
-    return this.service.follow({ since, signal, visible })
+    return wrapStream(this.service.follow({ since, signal, visible }))
+  }
+}
+
+/** Re-throw a transport failure with its stable Remote code. */
+async function *wrapStream(source: AsyncIterable<EventFrameDto>): AsyncIterable<EventFrameDto> {
+  try {
+    for await (const frame of source) yield frame
+  } catch (error) {
+    if (error instanceof MatterRemoteError) {
+      throw new RemoteError(error.code as never, error.message, (error.details ?? {}) as never)
+    }
+    throw error
   }
 }

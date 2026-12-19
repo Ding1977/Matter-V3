@@ -10,6 +10,7 @@
  * @module @matter/references-controller/service
  */
 
+import type { AsyncBackend } from "@matter/matter-http-client"
 import { decide } from "@matter/authorize"
 import { findBlock, parseBlockArray, readMarkdown, type Block } from "@matter/blocks"
 import type {
@@ -41,6 +42,9 @@ interface ResolvedTarget {
 }
 
 /** Read-only reference orchestration over one database handle. */
+/** Backend port the Remote surface depends on; implemented by the local service and the HTTP adapter. */
+export type ReferencesBackend = AsyncBackend<Pick<ReferencesService, keyof ReferencesService>>
+
 export class ReferencesService {
   /**
    * @param db - database handle.

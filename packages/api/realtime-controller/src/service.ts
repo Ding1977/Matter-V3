@@ -34,6 +34,9 @@ export interface FollowOptions {
 }
 
 /** Real-time orchestration over one database handle. */
+/** Backend port the Remote surface depends on; implemented by the local service and the HTTP adapter. */
+export type RealtimeBackend = Pick<RealtimeService, "follow">
+
 export class RealtimeService {
   /**
    * @param db - database handle.

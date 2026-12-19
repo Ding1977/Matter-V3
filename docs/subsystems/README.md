@@ -13,6 +13,7 @@
 | 实时协作 | [`realtime.md`](realtime.md) | `packages/interaction`、`packages/storage` |
 | 仓库文档索引 | [`repo-docs.md`](repo-docs.md) | `packages/kb` |
 | MCP 工具面 | [`mcp.md`](mcp.md) | `packages/agent` |
+| 独立数据服务 | [`standalone-server.md`](standalone-server.md) | `packages/api/matter-server`、`packages/api/matter-http-client` |
 | GitHub 同步 | [`github-sync.md`](github-sync.md) | `packages/integration` |
 
 ## 页面模板

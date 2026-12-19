@@ -17,7 +17,6 @@
  * @module @matter/events/shape
  */
 
-import { HarnessError } from "@deepseek-ai/dsh-error"
 import type { OutboxRow } from "@matter/storage"
 
 /** Every failure the event layer can report. */
@@ -30,14 +29,19 @@ export type EventErrorCode =
   | "event/patch-unknown-key"
 
 /** Event-layer failure carrying a stable code. */
-export class EventError extends HarnessError {
+export class EventError extends Error {
+  /** Stable machine-routable failure code; route on this, never parse the message. */
+  readonly code: EventErrorCode
+
   /**
    * @param code - stable failure code.
    * @param message - human-readable detail; never parsed.
    * @param options - standard error options.
    */
   constructor(code: EventErrorCode, message: string, options?: ErrorOptions) {
-    super(message, code, options)
+    super(message, options)
+    this.code = code
+    this.name = new.target.name
   }
 }
 

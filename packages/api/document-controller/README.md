@@ -8,6 +8,10 @@
 
 None. Construct the service with a `MatterDb` and hand the Remote service a caller resolver; `apply`-style host mounting arrives with the host assembly stage.
 
+## Remote backend
+
+`apply(ctx, config)` defaults to local mode (resolves `matterDb` and applies the role visibility predicate). With `config.remote = { url, tokenEnv? }` it opens no database and mounts `DocumentRemoteBackend` over `@matter/matter-http-client`; the standalone service applies document visibility from the configured token's role. `./service` and `./errors` subpaths expose the service port and wire failure map.
+
 ## Model Experience
 
 #### What the model sees

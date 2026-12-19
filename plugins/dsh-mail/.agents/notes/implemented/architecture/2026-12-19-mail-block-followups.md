@@ -25,4 +25,3 @@ Status: implemented
 
 - 保存行为由 `plugins/dsh-mail/test/draft-save.test.ts` 与 `test/blocks.test.ts` 的回归用例覆盖（在途编辑保留、幂等槽位、409 重绑、发送重试、关闭屏障、引用保留与超限拒绝、空正文判定）；样式跨副本与空文档等价由 `packages/client/ui-matter/tests/block-body-editor.spec.tsx` 覆盖。
 - 仍需在真实界面中验收关闭竞态、AI 检查期间编辑和引用回灌的交互表现（本修复只到纯逻辑与组件测试层）。
-- 已知未处理项：`drafts/list` 仍返回完整 `blocks` 载荷，列表接口体积偏大，留待后续按需裁剪。

@@ -26,6 +26,7 @@ type Message = Summary & { bodyText?: string | null; bodyHtml?: string | null; c
 type Annotation = { id: string; kind: string; status: string; body?: unknown; createdAt?: string }
 type Preview = { filename?: string; contentType?: string; truncated?: boolean; dataBase64?: string }
 type Draft = { id: string; subject?: string; updatedAt?: string; to?: unknown; body?: string; blocks?: unknown; cc?: unknown; bcc?: unknown; revision?: number; state?: string }
+type DraftSummary = Omit<Draft, 'body' | 'blocks'> & { preview?: string }
 type FolderIcon = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>
 
 const kindLabel: Record<string, string> = { summary: '摘要', todo: '待办', question: '问题', note: '笔记' }
@@ -102,7 +103,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const [folderId, setFolderId] = useState('')
   const [messages, setMessages] = useState<Summary[]>([])
   const [showDrafts, setShowDrafts] = useState(false)
-  const [drafts, setDrafts] = useState<Draft[]>([])
+  const [drafts, setDrafts] = useState<DraftSummary[]>([])
   const [compose, setCompose] = useState<ComposeSeed | null>(null)
   const [composeKey, setComposeKey] = useState(0)
   const [reviewRequest, setReviewRequest] = useState<string | null>(null)
@@ -357,6 +358,25 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
   }
 
+  /** Draft list rows are summaries; the reading pane fetches the full draft before rendering its body. */
+  const openDraftById = async (id: string) => {
+    if (busyRef.current) return
+    const token = fresh()
+    setBusy('draft', token)
+    setError('')
+    clearReading()
+    setOpenDraft(null)
+    setMobilePane('reading')
+    try {
+      const result = await api('drafts/get', { draftId: id }) as Draft
+      if (!owned(token)) return
+      if (result?.id !== id) throw new Error('草稿响应与请求不一致。')
+      setOpenDraft(result)
+    } catch (e) {
+      if (owned(token)) { setError(errorText(e)); setMobilePane('list') }
+    } finally { if (owned(token)) setBusy('', token) }
+  }
+
   /** Load cached cid: images locally; remote image URLs are never requested. */
   const loadInlineImages = async (message: Message, token: number): Promise<void> => {
     const hasInline = (message.attachments ?? []).some(a => a.disposition === 'inline' && a.contentId && a.contentType?.startsWith('image/'))
@@ -548,7 +568,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
 
   const message = opened?.message
   const openingMessage = busy === 'message'
-  const readingLoading = openingMessage || (loading && folders.length === 0 && !message)
+  const readingLoading = openingMessage || busy === 'draft' || (loading && folders.length === 0 && !message)
 
   const paneHead = (title: ReactNode, meta?: ReactNode, actions?: ReactNode, back?: () => void, backLabel = '返回列表') => <div className={styles.paneHead}>
     {back ? <IconButton className={clsx(styles.mobileOnly, styles.headIcon)} label={backLabel} onClick={back}><ChevronLeft size={18} aria-hidden /></IconButton> : null}
@@ -722,7 +742,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
           ? <ul className={styles.rows} aria-label="草稿列表">
             {drafts.map(d => <li key={d.id} className={styles.rowLi}>
               <button type="button" className={styles.rowItem} aria-current={openDraft?.id === d.id || undefined} disabled={!!busy}
-                onClick={() => { if (busyRef.current) return; setOpenDraft(d); setMobilePane('reading') }}>
+                onClick={() => { if (busyRef.current) return; void openDraftById(d.id) }}>
                 <span className={styles.rowTop}>
                   <span className={styles.readSpacer} aria-hidden />
                   <span className={styles.rowFrom}>{addresses(d.to) || '（无收件人）'}</span>

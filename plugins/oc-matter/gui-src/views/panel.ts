@@ -155,7 +155,6 @@ function ViewToolbar(env: ViewEnv): UiNode {
           variant: "filter",
           placeholder: tt(env, "issue.searchPlaceholder"),
           clearable: active.filters.query !== "",
-          size: "small",
           grow: 1,
           minW: 120,
         }),

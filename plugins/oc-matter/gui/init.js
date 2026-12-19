@@ -2034,7 +2034,6 @@ function TitleBlock(env, issue) {
         key: "detail-title-field",
         editor: asHostEditor(controller.editors.title),
         w: "full",
-        size: "normal",
         placeholder: tt(env, "issue.titlePlaceholder"),
         onSubmit: () => {
           void controller.saveTitleEdit();
@@ -2787,7 +2786,6 @@ function ViewToolbar(env) {
           variant: "filter",
           placeholder: tt(env, "issue.searchPlaceholder"),
           clearable: active.filters.query !== "",
-          size: "small",
           grow: 1,
           minW: 120
         }),

@@ -61,7 +61,6 @@ function TitleBlock(env: ViewEnv, issue: IssueDto): UiNode {
         key: "detail-title-field",
         editor: asHostEditor(controller.editors.title),
         w: "full",
-        size: "normal",
         placeholder: tt(env, "issue.titlePlaceholder"),
         onSubmit: () => {
           void controller.saveTitleEdit()

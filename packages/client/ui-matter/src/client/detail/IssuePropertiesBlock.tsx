@@ -38,7 +38,7 @@ function messageOf(error: unknown): string {
 }
 
 /** Split comma/Chinese-comma/newline separated list input. */
-function splitList(value: string): string[] {
+export function splitList(value: string): string[] {
   return value.split(/[,，\n]/).map((part) => part.trim()).filter((part) => part !== "")
 }
 
@@ -108,7 +108,7 @@ function enabledOptions(menu: HTMLElement): HTMLButtonElement[] {
 }
 
 /** Single-choice value picker for status, priority and type; the checked item receives focus on open. */
-function ChoiceField(props: {
+export function ChoiceField(props: {
   readonly label: string
   readonly trigger: ReactNode
   readonly current: string
@@ -189,7 +189,7 @@ function ChoiceField(props: {
 }
 
 /** Text / date / list value picker; its native input takes focus when the picker opens. */
-function TextFieldProps(props: {
+export function TextFieldProps(props: {
   readonly label: string
   readonly trigger: ReactNode
   readonly initial: string
@@ -274,7 +274,7 @@ function TextFieldProps(props: {
 }
 
 /** One tag/list capsule row trigger. */
-function TagCapsules(props: { readonly tags: readonly string[]; readonly t: Translate }): ReactNode {
+export function TagCapsules(props: { readonly tags: readonly string[]; readonly t: Translate }): ReactNode {
   const { tags, t } = props
   if (tags.length === 0) return <PropertyCapsule label={t("noValue")} empty dot={false} />
   return (

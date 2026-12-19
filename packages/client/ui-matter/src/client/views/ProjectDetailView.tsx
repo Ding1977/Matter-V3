@@ -1,21 +1,21 @@
 /**
- * Project detail rail: loads one project from the source and renders it through
- * the shared detail template. Overview long-form content is a Matter document
- * edited through the document port under its own `contentRev`; project metadata
- * is edited through the project port under `rev`. The two writers never share a
- * conflict domain.
+ * Project detail rail: loads one project and renders it through the shared
+ * detail template + display controller used by issue details. Properties are
+ * one capsule-based detail block backed by the same pickers as issues; overview
+ * content remains a Matter document under its own `contentRev`.
  *
  * @module @matter/ui-matter/client/views/ProjectDetailView
  */
 
 import { useEffect, useState, type ReactNode } from "react"
-import { ISSUE_PRIORITIES, PROJECT_DATE_RESOLUTIONS, PROJECT_STATUSES } from "@matter/vocab"
 import type { MatterIssueSource, ProjectDto, ProjectMilestoneDto, ProjectProgressDto, ProjectUpdateDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { DetailDisplayController } from "../detail/DetailDisplayController.tsx"
 import type { ResolvedDetailBlock } from "../detail/contract.ts"
+import { IssueTitle } from "../detail/IssueTitle.tsx"
 import { PROJECT_DETAIL_VIEWS_STORAGE_KEY } from "../detail/layout.ts"
-import { IssueDetailTemplate, type TemplateField } from "../templates/index.ts"
+import { ProjectPropertiesBlock } from "../detail/ProjectPropertiesBlock.tsx"
+import { IssueDetailTemplate } from "../templates/index.ts"
 import css from "./project-detail.module.css"
 
 /** Props the project detail rail receives. */
@@ -28,20 +28,6 @@ export interface ProjectDetailViewProps {
   readonly projectId: string
   /** Called after a successful project write so the list can refresh. */
   readonly onChanged?: (project: ProjectDto) => void
-}
-
-/** Editable project metadata mirrored into form controls. */
-interface ProjectForm {
-  title: string
-  status: string
-  priority: string
-  leadId: string
-  labels: string
-  startDate: string
-  startResolution: string
-  targetDate: string
-  targetResolution: string
-  members: string
 }
 
 /** Overview editor load state. */
@@ -86,32 +72,6 @@ const EMPTY_PROGRESS: ProjectProgressDto = {
   total: 0, scope: 0, completed: 0, started: 0, unstarted: 0, excluded: 0, canceled: 0, duplicate: 0, progress: null,
 }
 
-/** Build form values from one project. */
-function formOf(project: ProjectDto): ProjectForm {
-  return {
-    title: project.title,
-    status: PROJECT_STATUSES.includes(project.status as never) ? project.status : "planned",
-    priority: project.priority ?? "none",
-    leadId: project.leadId ?? "",
-    labels: (project.labels ?? []).join(", "),
-    startDate: project.startDate ?? "",
-    startResolution: project.startResolution ?? "day",
-    targetDate: project.targetDate ?? "",
-    targetResolution: project.targetResolution ?? "day",
-    members: (project.memberIds ?? []).join(", "),
-  }
-}
-
-/** Split a comma-separated form value into trimmed unique entries. */
-function splitList(value: string): readonly string[] {
-  const out: string[] = []
-  for (const raw of value.split(/[,，]/)) {
-    const item = raw.trim()
-    if (item !== "" && !out.includes(item)) out.push(item)
-  }
-  return out
-}
-
 /** Human error message. */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -153,11 +113,10 @@ function ProgressBlock({ progress, t }: { readonly progress: ProjectProgressDto;
 export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
   const { source, t, projectId, onChanged } = props
   const [load, setLoad] = useState<ProjectState>({ status: "loading" })
-  const [form, setForm] = useState<ProjectForm | undefined>(undefined)
   const [overview, setOverview] = useState<OverviewState>({ status: "none" })
   const [reload, setReload] = useState(0)
   const [notice, setNotice] = useState<{ readonly kind: "error" | "success"; readonly text: string } | undefined>(undefined)
-  const [busy, setBusy] = useState<"attributes" | "overview" | "archive" | "milestone" | "update" | undefined>(undefined)
+  const [busy, setBusy] = useState<"overview" | "archive" | "milestone" | "update" | undefined>(undefined)
   const [milestones, setMilestones] = useState<readonly ProjectMilestoneDto[]>([])
   const [milestoneError, setMilestoneError] = useState<string | undefined>(undefined)
   const [milestoneForm, setMilestoneForm] = useState<MilestoneForm | undefined>(undefined)
@@ -183,7 +142,6 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
         return
       }
       setLoad({ status: "ready", project: found })
-      setForm(formOf(found))
       setMilestoneForm(undefined)
       setMilestoneError(undefined)
       if (source.listMilestones === undefined) {
@@ -240,55 +198,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
 
   const accept = (updated: ProjectDto): void => {
     setLoad({ status: "ready", project: updated })
-    setForm(formOf(updated))
     onChanged?.(updated)
-  }
-
-  const saveAttributes = async (): Promise<void> => {
-    if (busy !== undefined || project === undefined || form === undefined) return
-    if (source.updateProject === undefined) {
-      setNotice({ kind: "error", text: t("projectNoPort") })
-      return
-    }
-    setBusy("attributes")
-    setNotice(undefined)
-    const leadId = form.leadId.trim()
-    const memberIds = new Set(splitList(form.members))
-    if (leadId !== "") memberIds.add(leadId)
-    try {
-      const updated = await source.updateProject({
-        projectId: project.id,
-        baseRev: project.rev,
-        patch: {
-          title: form.title,
-          status: form.status,
-          priority: form.priority === "none" ? null : form.priority,
-          leadId: leadId === "" ? null : leadId,
-          labels: splitList(form.labels),
-          startDate: form.startDate === "" ? null : form.startDate,
-          startResolution: form.startDate === "" ? null : form.startResolution,
-          targetDate: form.targetDate === "" ? null : form.targetDate,
-          targetResolution: form.targetDate === "" ? null : form.targetResolution,
-        },
-      })
-      let final = updated
-      if (source.setProjectMembers !== undefined) {
-        try {
-          final = await source.setProjectMembers({ projectId: updated.id, baseRev: updated.rev, memberIds: [...memberIds] })
-        } catch (error: unknown) {
-          // Metadata already committed; sync the rail to its new rev so a retry
-          // does not keep posting the stale baseRev.
-          accept(updated)
-          throw error
-        }
-      }
-      accept(final)
-      setNotice({ kind: "success", text: t("projectUpdated") })
-    } catch (error: unknown) {
-      setNotice({ kind: "error", text: messageOf(error) })
-    } finally {
-      setBusy(undefined)
-    }
   }
 
   const saveOverview = async (): Promise<void> => {
@@ -330,7 +240,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
         updated = await source.unarchiveProject({
           projectId: project.id,
           baseRev: project.rev,
-          ...(project.status === "archived" ? { status: form?.status ?? "planned" } : {}),
+          ...(project.status === "archived" ? { status: "planned" } : {}),
         })
       } else {
         if (source.archiveProject === undefined) throw new Error(t("projectNoPort"))
@@ -567,7 +477,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
     }
   }
 
-  if (load.status !== "ready" || project === undefined || form === undefined) {
+  if (load.status !== "ready" || project === undefined) {
     return (
       <div className={css.root} data-matter-project-detail={projectId} data-state={load.status}>
         <IssueDetailTemplate
@@ -587,17 +497,6 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
 
   const archived = project.archivedAt !== undefined || project.status === "archived"
   const progress = project.progress ?? EMPTY_PROGRESS
-  const setField = <K extends keyof ProjectForm>(key: K, value: ProjectForm[K]): void => {
-    setForm(current => current === undefined ? current : { ...current, [key]: value })
-  }
-  const fields: readonly TemplateField[] = [
-    { key: "status", label: t("field_status"), value: t(`projectStatus_${project.status}`) },
-    { key: "priority", label: t("field_priority"), value: project.priority === undefined || project.priority === "none" ? t("noValue") : t(`priority_${project.priority}`) },
-    { key: "lead", label: t("projectLead"), value: project.leadId ?? t("unassigned") },
-    { key: "target", label: t("projectEnd"), value: project.targetDate ?? t("projectNoDate") },
-    { key: "health", label: t("projectHealth"), value: project.health === undefined ? t("projectNoHealth") : t(`health_${project.health}`) },
-    { key: "revision", label: t("projectRevision"), value: String(project.rev) },
-  ]
   const dirtyOverview = overview.status === "ready" && overview.md !== overview.savedMd
 
   const milestoneAction = source.listMilestones !== undefined && !archived && milestoneForm === undefined
@@ -637,7 +536,38 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
     )
     : undefined
 
+  const archiveAction = (
+    <button
+      type="button"
+      className={`${css.btn} ${css.btnCompact} ${archived ? css.btnPrimary : css.btnDanger}`}
+      disabled={busy !== undefined}
+      onClick={() => { void toggleArchive() }}
+    >
+      {archived ? t("projectUnarchive") : t("projectArchive")}
+    </button>
+  )
+  const handleProjectChange = (updated: ProjectDto, saved: boolean): void => {
+    accept(updated)
+    if (saved) setNotice({ kind: "success", text: t("projectUpdated") })
+  }
+
   const blocks: readonly ResolvedDetailBlock[] = [
+    {
+      id: "properties",
+      title: t("detailTabProperties"),
+      order: 5,
+      attrs: { "data-project-attributes": "" },
+      action: archiveAction,
+      content: (
+        <ProjectPropertiesBlock
+          source={source}
+          project={project}
+          t={t}
+          archived={archived}
+          onProjectChange={handleProjectChange}
+        />
+      ),
+    },
     {
       id: "progress",
       title: t("projectProgress"),
@@ -907,100 +837,27 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
         </>
       ),
     },
-    {
-      id: "attributes",
-      title: t("projectAttributes"),
-      order: 50,
-      attrs: { "data-project-attributes": "" },
-      content: (
-        <>
-
-  <label className={css.field}>
-    <span className={css.label}>{t("projectTitle")}</span>
-    <input className={css.input} name="project-detail-title" value={form.title} disabled={busy !== undefined || archived} onChange={(event) => { setField("title", event.target.value) }} />
-  </label>
-  <div className={css.row}>
-    <label className={css.field}>
-      <span className={css.label}>{t("field_status")}</span>
-      <select className={css.select} name="project-detail-status" value={form.status} disabled={busy !== undefined || archived} onChange={(event) => { setField("status", event.target.value) }}>
-        {PROJECT_STATUSES.map(status => <option key={status} value={status}>{t(`projectStatus_${status}`)}</option>)}
-      </select>
-    </label>
-    <label className={css.field}>
-      <span className={css.label}>{t("field_priority")}</span>
-      <select className={css.select} name="project-detail-priority" value={form.priority} disabled={busy !== undefined || archived} onChange={(event) => { setField("priority", event.target.value) }}>
-        {ISSUE_PRIORITIES.map(priority => <option key={priority} value={priority}>{t(`priority_${priority}`)}</option>)}
-      </select>
-    </label>
-  </div>
-  <label className={css.field}>
-    <span className={css.label}>{t("projectLead")}</span>
-    <input className={css.input} name="project-detail-lead" value={form.leadId} placeholder={t("projectLeadPlaceholder")} disabled={busy !== undefined || archived} onChange={(event) => { setField("leadId", event.target.value) }} />
-  </label>
-  <label className={css.field}>
-    <span className={css.label}>{t("field_labels")}</span>
-    <input className={css.input} name="project-detail-labels" value={form.labels} placeholder={t("projectLabelsPlaceholder")} disabled={busy !== undefined || archived} onChange={(event) => { setField("labels", event.target.value) }} />
-  </label>
-  <div className={css.row}>
-    <label className={`${css.field} ${css.fieldNarrow}`}>
-      <span className={css.label}>{t("projectMembers")}</span>
-      <input className={css.input} name="project-detail-members" value={form.members} placeholder={t("projectMembersPlaceholder")} disabled={busy !== undefined || archived} onChange={(event) => { setField("members", event.target.value) }} />
-    </label>
-  </div>
-  <div className={css.row}>
-    <label className={css.field}>
-      <span className={css.label}>{t("projectStart")}</span>
-      <input type="date" className={css.input} name="project-detail-start" value={form.startDate} disabled={busy !== undefined || archived} onChange={(event) => { setField("startDate", event.target.value) }} />
-    </label>
-    <label className={`${css.field} ${css.fieldNarrow}`}>
-      <span className={css.label}>{t("projectResolution")}</span>
-      <select className={css.select} name="project-detail-start-resolution" value={form.startResolution} disabled={busy !== undefined || archived || form.startDate === ""} onChange={(event) => { setField("startResolution", event.target.value) }}>
-        {PROJECT_DATE_RESOLUTIONS.map(value => <option key={value} value={value}>{t(`projectResolution_${value}`)}</option>)}
-      </select>
-    </label>
-  </div>
-  <div className={css.row}>
-    <label className={css.field}>
-      <span className={css.label}>{t("projectEnd")}</span>
-      <input type="date" className={css.input} name="project-detail-target" value={form.targetDate} disabled={busy !== undefined || archived} onChange={(event) => { setField("targetDate", event.target.value) }} />
-    </label>
-    <label className={`${css.field} ${css.fieldNarrow}`}>
-      <span className={css.label}>{t("projectResolution")}</span>
-      <select className={css.select} name="project-detail-target-resolution" value={form.targetResolution} disabled={busy !== undefined || archived || form.targetDate === ""} onChange={(event) => { setField("targetResolution", event.target.value) }}>
-        {PROJECT_DATE_RESOLUTIONS.map(value => <option key={value} value={value}>{t(`projectResolution_${value}`)}</option>)}
-      </select>
-    </label>
-  </div>
-  <div className={css.actions}>
-    <button
-      type="button"
-      className={`${css.btn} ${css.btnDanger}`}
-      disabled={busy !== undefined}
-      onClick={() => { void toggleArchive() }}
-    >
-      {archived ? t("projectUnarchive") : t("projectArchive")}
-    </button>
-    <button
-      type="button"
-      className={`${css.btn} ${css.btnPrimary}`}
-      disabled={busy !== undefined || archived || source.updateProject === undefined}
-      onClick={() => { void saveAttributes() }}
-    >
-      {busy === "attributes" ? t("saving") : t("projectSaveAttributes")}
-    </button>
-  </div>
-  <p className={css.muted}>{t("projectRevisionHint").replace("{rev}", String(project.rev))}</p>
-        </>
-      ),
-    },
   ]
 
   return (
     <div className={css.root} data-matter-project-detail={projectId} data-state="ready" data-archived={archived ? "true" : "false"}>
       <IssueDetailTemplate
-        title={project.title}
+        title={archived || source.updateProject === undefined
+          ? project.title
+          : (
+            <IssueTitle
+              value={project.title}
+              t={t}
+              onSave={async (title) => {
+                const updateProject = source.updateProject
+                if (updateProject === undefined) throw new Error(t("projectNoPort"))
+                const updated = await updateProject.call(source, { projectId: project.id, baseRev: project.rev, patch: { title } })
+                accept(updated)
+                setNotice({ kind: "success", text: t("projectUpdated") })
+              }}
+            />
+          )}
         meta={`${project.key} · ${t(`projectStatus_${project.status}`)}`}
-        fields={fields}
         body={(
           <div className={css.stack}>
             {archived ? <p className={`${css.notice} ${css.readonlyNotice}`} role="status">{t("projectArchivedNotice")}</p> : null}

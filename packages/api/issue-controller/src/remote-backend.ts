@@ -9,6 +9,8 @@ import type {
   CreateIssuePropertyRequest,
   CreateIssueRequest,
   DeleteIssuePropertyRequest,
+  GetIssueActivityRequest,
+  IssueActivityPageDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
@@ -39,6 +41,10 @@ export class IssueRemoteBackend implements IssueBackend {
 
   get(_caller: IssueCaller, issueId: string): Promise<IssueDetailDto> {
     return this.call("get", { issueId })
+  }
+
+  getActivity(_caller: IssueCaller, request: GetIssueActivityRequest): Promise<IssueActivityPageDto> {
+    return this.call("getActivity", { request })
   }
 
   getForEditor(_caller: IssueCaller, issueId: string): Promise<IssueEditorDto> {

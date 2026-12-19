@@ -92,7 +92,7 @@ describe("IssueReferencesBlock in the detail page", () => {
   it("is offered only when the source serves issue references and sits between links and review", async () => {
     const getIssueReferences = vi.fn(async () => issueRefs())
     await renderDetail(withIssueRefs({ getIssueReferences }))
-    expect(blockIds()).toEqual(["properties", "body", "links", "references", "review", "timeline"])
+    expect(blockIds()).toEqual(["properties", "body", "links", "references", "review", "activity", "timeline"])
     const block = referencesBlock()!
     expect(block.querySelector("h2")?.textContent).toBe("引用与关联")
     expect(getIssueReferences).toHaveBeenCalledWith("ISS-18")
@@ -101,7 +101,7 @@ describe("IssueReferencesBlock in the detail page", () => {
     expect(block.querySelector('[data-projection-body="true"]')).toBeNull()
     expect(block.textContent).not.toContain("工单正文")
     // The body block is still present above the links and references blocks.
-    expect(blockIds()).toEqual(["properties", "body", "links", "references", "review", "timeline"])
+    expect(blockIds()).toEqual(["properties", "body", "links", "references", "review", "activity", "timeline"])
     expect(block.querySelector("[data-reference-lists]")).toBeTruthy()
     // Outgoing citations, incoming citations and linked documents are listed as separate groups, not drawn as a graph.
     expect(Array.from(block.querySelectorAll("[data-references-section]")).map((node) => node.getAttribute("data-references-section"))).toEqual(["outgoing", "incoming", "linked"])
@@ -120,7 +120,7 @@ describe("IssueReferencesBlock in the detail page", () => {
 
   it("keeps the previous block order when the source has no issue references port", async () => {
     await renderDetail(createSampleIssueSource())
-    expect(blockIds()).toEqual(["properties", "body", "links", "review", "timeline"])
+    expect(blockIds()).toEqual(["properties", "body", "links", "review", "activity", "timeline"])
     expect(referencesBlock()).toBeNull()
   })
 

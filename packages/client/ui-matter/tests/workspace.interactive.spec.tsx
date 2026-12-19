@@ -650,7 +650,7 @@ describe("IssueDetailView", () => {
     expect(container.textContent).toContain("目标")
     expect(container.querySelector('[role="tablist"][aria-label="详情视图"]')).toBeTruthy()
     expect(Array.from(container.querySelectorAll("[data-detail-block]")).map((node) => node.getAttribute("data-detail-block"))).toEqual([
-      "properties", "body", "links", "review", "timeline",
+      "properties", "body", "links", "review", "activity", "timeline",
     ])
     expect(container.textContent).toContain("进行中")
     expect(container.textContent).toContain("我")

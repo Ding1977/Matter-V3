@@ -22,6 +22,7 @@ import {
   createDocumentSchema,
   createIssuePropertySchema,
   createIssueSchema,
+  getIssueActivitySchema,
   createMilestoneSchema,
   createProjectSchema,
   createProjectUpdateSchema,
@@ -185,6 +186,8 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
     endpoint("matterIssues", "get", issueIdArgs, (ctx, args) => issueService.get(callerOf(ctx), args.issueId)),
     endpoint("matterIssues", "getForEditor", issueIdArgs, (ctx, args) =>
       issueService.getForEditor(callerOf(ctx), args.issueId)),
+    endpoint("matterIssues", "getActivity", requestArgs(getIssueActivitySchema), (ctx, args) =>
+      issueService.getActivity(callerOf(ctx), args.request)),
     endpoint("matterIssues", "create", requestArgs(createIssueSchema), (ctx, args) =>
       issueService.create(callerOf(ctx), args.request)),
     endpoint("matterIssues", "update", requestArgs(updateIssueSchema), (ctx, args) =>

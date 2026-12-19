@@ -21,6 +21,9 @@ import type {
   CreateIssuePropertyRequest,
   CreateIssueRequest,
   DeleteIssuePropertyRequest,
+  GetIssueActivityRequest,
+  IssueActivityItemDto,
+  IssueActivityPageDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
@@ -86,6 +89,7 @@ interface RemoteResult<T> {
 export interface MatterIssuesNamespace {
   list(): Promise<RemoteResult<readonly IssueDto[]>>
   get(issueId: string): Promise<RemoteResult<IssueDetailDto>>
+  getActivity(request: GetIssueActivityRequest): Promise<RemoteResult<IssueActivityPageDto>>
   create(request: CreateIssueRequest): Promise<RemoteResult<IssueDto>>
   getForEditor(issueId: string): Promise<RemoteResult<IssueEditorDto>>
   updateContent(request: UpdateIssueContentRequest): Promise<RemoteResult<IssueDto>>
@@ -202,6 +206,7 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
   return {
     list: () => read<readonly IssueDto[]>("matterIssues/list"),
     get: issueId => read<IssueDetailDto>("matterIssues/get", { issueId }),
+    getIssueActivity: request => read<IssueActivityPageDto>("matterIssues/getActivity", { request }),
     create: request => write<IssueDto>("matterIssues/create", { request }),
     getForEditor: issueId => read<IssueEditorDto>("matterIssues/getForEditor", { issueId }),
     updateContent: request => write<IssueDto>("matterIssues/updateContent", { request }),
@@ -306,6 +311,9 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async get(issueId) {
       return unwrap(await (await issues()).get(issueId))
+    },
+    async getIssueActivity(request) {
+      return unwrap(await (await issues()).getActivity(request))
     },
     async create(request) {
       return unwrap(await (await issues()).create(request))
@@ -475,6 +483,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       switch (method) {
         case "matterIssues/list": return rawSource.list()
         case "matterIssues/get": return rawSource.get(String(args?.["issueId"]))
+        case "matterIssues/getActivity": return rawSource.getIssueActivity!(request as GetIssueActivityRequest)
         case "matterIssues/create": return rawSource.create(request as CreateIssueRequest)
         case "matterIssues/getForEditor": return rawSource.getForEditor!(String(args?.["issueId"]))
         case "matterIssues/updateContent": return rawSource.updateContent!(request as UpdateIssueContentRequest)
@@ -555,6 +564,11 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async get(issueId) {
       return readIssue("matterIssues/get", { issueId }, () => baseSource.get(issueId))
+    },
+    async getIssueActivity(request) {
+      const page = await baseSource.getIssueActivity!(request)
+      depend("matterIssues/getActivity", { request }, `issue:${request.issueId}`)
+      return page
     },
     async getForEditor(issueId) {
       return readIssue("matterIssues/getForEditor", { issueId }, () => baseSource.getForEditor!(issueId))

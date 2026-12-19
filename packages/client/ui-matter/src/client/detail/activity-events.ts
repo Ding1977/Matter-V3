@@ -1,0 +1,238 @@
+/**
+ * Declarative description table for local activity event types. Event names,
+ * localized prose, icon keys and tones live here; renderers are selected by
+ * normalized item kind. New host event types must add one descriptor.
+ *
+ * @module @matter/ui-matter/client/detail/activity-events
+ */
+
+import type { IssueActivityItemDto } from "../contract/index.ts"
+import { priorityLabelKey, statusLabelKey, typeLabelKey } from "../domain/index.ts"
+import type { Translate } from "../locale.ts"
+
+/** Icon keys the activity renderer knows how to draw. */
+export type ActivityIconKey =
+  | "created" | "status" | "priority" | "pencil" | "content" | "assignee" | "link"
+  | "trash" | "restore" | "conflict" | "generic"
+
+/** Semantic tone for the timeline node. */
+export type ActivityTone = "neutral" | "business" | "success" | "warning" | "danger" | "muted"
+
+/** One field change pill: status and priority receive their canonical icons. */
+export interface ActivityChangeView {
+  readonly label: string
+  readonly from?: string
+  readonly to?: string
+  /** Raw canonical values for icons when the display text is localized. */
+  readonly rawFrom?: string
+  readonly rawTo?: string
+  readonly kind?: "status" | "priority" | "plain"
+}
+
+/** Rendered meaning of one event descriptor. */
+export interface ActivityDescription {
+  readonly summary: string
+  readonly iconKey: ActivityIconKey
+  readonly tone: ActivityTone
+  readonly changes?: readonly ActivityChangeView[]
+  readonly detail?: string
+}
+
+/** One descriptor row. */
+export interface ActivityEventDescriptor {
+  readonly describe: (payload: ActivityPayload, t: Translate) => ActivityDescription
+}
+
+type ActivityPayload = Readonly<Record<string, unknown>>
+
+const FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
+  title: "field_title",
+  priority: "field_priority",
+  startDate: "field_start",
+  dueDate: "field_due",
+  projectId: "field_project",
+  milestone: "field_milestone",
+  labels: "field_labels",
+  areas: "field_areas",
+  assignees: "field_assignees",
+  kind: "activityFieldKind",
+  issueType: "field_type",
+  status: "field_status",
+  parentId: "activityFieldParent",
+}
+
+/** Parse serialized detail JSON; malformed text degrades to an empty payload. */
+export function parseActivityPayload(item: Pick<IssueActivityItemDto, "payloadJson">): ActivityPayload {
+  if (item.payloadJson === undefined) return {}
+  try {
+    const parsed: unknown = JSON.parse(item.payloadJson)
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as ActivityPayload
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+function recordOf(value: unknown): ActivityPayload {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as ActivityPayload : {}
+}
+
+function stringOf(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined
+}
+
+function statusPair(payload: ActivityPayload): { from?: string; to?: string } | undefined {
+  const status = recordOf(recordOf(payload["fields"])["status"])
+  const from = stringOf(status["from"]) ?? stringOf(payload["from"])
+  const to = stringOf(status["to"]) ?? stringOf(payload["to"])
+  return to === undefined ? undefined : { ...(from === undefined ? {} : { from }), to }
+}
+
+function fieldLabel(field: string, t: Translate): string {
+  const key = FIELD_LABEL_KEYS[field]
+  return key === undefined ? field : t(key)
+}
+
+function fieldValueLabel(field: string, value: unknown, t: Translate): string {
+  if (value === undefined || value === null || value === "") return t("noValue")
+  if (field === "issueType" && typeof value === "string") return t(typeLabelKey(value))
+  if (field === "priority" && typeof value === "string") return t(priorityLabelKey(value))
+  if (field === "status" && typeof value === "string") return t(statusLabelKey(value))
+  if (Array.isArray(value)) return value.map(item => String(item)).join(", ")
+  return String(value)
+}
+
+function statusDescription(
+  summary: string,
+  pair: { from?: string; to?: string } | undefined,
+  t: Translate,
+): ActivityDescription {
+  if (pair === undefined) return { summary, iconKey: "status", tone: "business" }
+  return {
+    summary,
+    iconKey: "status",
+    tone: pair.to === "done" ? "success" : pair.to === "canceled" || pair.to === "duplicate" ? "muted" : "business",
+    changes: [{
+      label: t("field_status"),
+      ...(pair.from === undefined ? {} : { from: t(statusLabelKey(pair.from)) }),
+      to: t(statusLabelKey(pair.to ?? "")),
+      ...(pair.from === undefined ? {} : { rawFrom: pair.from }),
+      rawTo: pair.to ?? "",
+      kind: "status",
+    }],
+  }
+}
+
+/** Single source of event → localized prose / icon / tone for current local events. */
+export const ACTIVITY_EVENT_DESCRIPTORS: Readonly<Record<string, ActivityEventDescriptor>> = {
+  "issue/created": {
+    describe: (payload, t) => {
+      const status = stringOf(payload["status"])
+      return {
+        summary: t("activityCreatedIssue"),
+        iconKey: "created",
+        tone: "neutral",
+        ...(status === undefined ? {} : { detail: `${t("field_status")} · ${t(statusLabelKey(status))}` }),
+      }
+    },
+  },
+  "issue/changed": {
+    describe: (payload, t) => {
+      const fields = recordOf(payload["fields"])
+      const keys = Object.keys(fields)
+      if (keys.length === 0) return { summary: t("activityUpdatedIssue"), iconKey: "pencil", tone: "neutral" }
+      if (keys.length === 1 && keys[0] === "priority") {
+        return {
+          summary: t("activityUpdatedPriority"),
+          iconKey: "priority",
+          tone: "neutral",
+          changes: [{
+            label: t("field_priority"),
+            to: fieldValueLabel("priority", fields["priority"], t),
+            ...(typeof fields["priority"] === "string" ? { rawTo: fields["priority"] } : {}),
+            kind: "priority",
+          }],
+        }
+      }
+      const labels = keys.map(key => fieldLabel(key, t)).join(t("activityListSeparator"))
+      return {
+        summary: t("activityUpdatedFields", { fields: labels }),
+        iconKey: "pencil",
+        tone: "neutral",
+        ...(keys.length <= 3
+          ? { changes: keys.map(key => ({ label: fieldLabel(key, t), to: fieldValueLabel(key, fields[key], t), kind: "plain" as const })) }
+          : {}),
+      }
+    },
+  },
+  "issue/content": { describe: (_payload, t) => ({ summary: t("activityUpdatedContent"), iconKey: "content", tone: "neutral" }) },
+  "issue/assigned": {
+    describe: (payload, t) => {
+      const assignees = payload["assignees"]
+      const names = Array.isArray(assignees) ? assignees.map(entry => String(entry)).join(", ") : t("unassigned")
+      return {
+        summary: t("activityUpdatedAssignees"),
+        iconKey: "assignee",
+        tone: "neutral",
+        changes: [{ label: t("field_assignees"), to: names }],
+      }
+    },
+  },
+  "link/created": {
+    describe: (payload, t) => {
+      const documentId = stringOf(payload["documentId"])
+      const role = stringOf(payload["role"])
+      return {
+        summary: t("activityLinkedDocument"),
+        iconKey: "link",
+        tone: "neutral",
+        ...(documentId === undefined ? {} : { detail: role === undefined ? documentId : `${documentId} · ${role}` }),
+      }
+    },
+  },
+  "link/removed": {
+    describe: (payload, t) => {
+      const documentId = stringOf(payload["documentId"])
+      const role = stringOf(payload["role"])
+      return {
+        summary: t("activityUnlinkedDocument"),
+        iconKey: "link",
+        tone: "muted",
+        ...(documentId === undefined ? {} : { detail: role === undefined ? documentId : `${documentId} · ${role}` }),
+      }
+    },
+  },
+  "issue/status": {
+    describe: (payload, t) => statusDescription(t("activityChangedStatus"), statusPair(payload), t),
+  },
+  "issue/trashed": { describe: (_payload, t) => ({ summary: t("activityTrashedIssue"), iconKey: "trash", tone: "muted" }) },
+  "issue/restored": { describe: (_payload, t) => ({ summary: t("activityRestoredIssue"), iconKey: "restore", tone: "success" }) },
+  "issue/external-conflict": {
+    describe: (_payload, t) => ({ summary: t("activityExternalConflict"), iconKey: "conflict", tone: "warning" }),
+  },
+}
+
+/** Describe one normalized event item, including a localized fallback for unknown event types. */
+export function describeActivityEvent(item: IssueActivityItemDto, t: Translate): ActivityDescription {
+  const descriptor = ACTIVITY_EVENT_DESCRIPTORS[item.eventType]
+  if (descriptor === undefined) return { summary: t("activityUnknown"), iconKey: "generic", tone: "neutral" }
+  return descriptor.describe(parseActivityPayload(item), t)
+}
+
+/** Actor presentation; never guesses a person's name from an opaque id. */
+export function activityActorOf(item: Pick<IssueActivityItemDto, "actorId">, t: Translate): { label: string; agent: boolean; system: boolean } {
+  if (item.actorId === "owner") return { label: t("activityActorOwner"), agent: false, system: false }
+  if (item.actorId.startsWith("dsh:")) return { label: t("activityActorAgent"), agent: true, system: false }
+  if (item.actorId === "sync" || item.actorId === "system") return { label: t("activityActorSystem"), agent: false, system: true }
+  return { label: item.actorId, agent: false, system: false }
+}
+
+/** Deterministic UTC display for an activity timestamp. */
+export function formatActivityTime(at: number): string {
+  if (!Number.isFinite(at)) return "—"
+  const date = new Date(at)
+  if (Number.isNaN(date.getTime())) return "—"
+  const pad = (value: number): string => String(value).padStart(2, "0")
+  return `${String(date.getUTCFullYear())}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`
+}

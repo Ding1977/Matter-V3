@@ -4,7 +4,7 @@
  * themselves and delegate validation, local-first writes, outbox events, and
  * model-facing projections here so the two surfaces cannot drift.
  *
- * @module @matter/mcp/issue-operations
+ * @module @matter/tool-issue/operations
  */
 
 import { randomUUID } from "node:crypto"

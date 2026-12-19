@@ -7,6 +7,8 @@ import {
   DOCUMENT_SOURCES,
   DOCUMENT_VISIBILITIES,
   ISSUE_PRIORITIES,
+  ISSUE_PROPERTY_KEYS,
+  ISSUE_GITHUB_FIELD_ALIGNMENT,
   ISSUE_STATUSES,
   ISSUE_TYPES,
   MAX_DOCUMENT_DEPTH,
@@ -121,6 +123,20 @@ describe("@matter/vocab", () => {
     expect(issueStatusFromGithub("closed", "not_planned")).toBe("canceled")
     expect(issueStatusFromGithub("closed", "duplicate")).toBe("duplicate")
     expect(issueStatusFromGithub("closed", "unknown")).toBeUndefined()
+  })
+
+  it("decides GitHub ownership for every canonical issue property key", () => {
+    expect(Object.keys(ISSUE_GITHUB_FIELD_ALIGNMENT).sort()).toEqual([...ISSUE_PROPERTY_KEYS].sort())
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.issueType).toBe("projected-label")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.priority).toBe("projected-label")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.areas).toBe("projected-label")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.kind).toBe("matter-only")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.milestone).toBe("deferred")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.startDate).toBe("matter-only")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.dueDate).toBe("matter-only")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.parentId).toBe("deferred")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.projectId).toBe("matter-only")
+    expect(ISSUE_GITHUB_FIELD_ALIGNMENT.assignees).toBe("projected-dual")
   })
 
   it("round-trips issue type, area, priority and plain labels through GitHub labels", () => {

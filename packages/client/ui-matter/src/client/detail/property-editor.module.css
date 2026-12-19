@@ -1,5 +1,25 @@
-/* Capsule property triggers; the value pickers themselves are the official
-   Menu (popup card) with official Input inside. */
+/* Capsule property triggers; the pickers use the local Popover portal with
+   native controls from this package. */
+
+.menu { display: flex; flex-direction: column; gap: 2px; padding: 4px; }
+.option {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  min-height: 28px; padding: 0 8px; box-sizing: border-box;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
+  color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px;
+  text-align: left; cursor: pointer;
+}
+.option:disabled { opacity: 0.5; cursor: wait; }
+.option:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+@media (hover: hover) {
+  .option:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+}
+.optionSelected { background: var(--dsw-alias-bg-layer-1); font-weight: 500; }
+.optionIcon { display: inline-flex; align-items: center; flex: none; }
+.menu .error { margin: 4px 0 0; }
 
 .trigger {
   display: inline-flex; align-items: center; max-width: 100%;
@@ -28,8 +48,14 @@
 
 /* The text/date picker's body: a fixed-width form so the card (width: max-content)
    grows to it without fighting the Menu's own min-width rules. */
-.form { display: flex; flex-direction: column; gap: 8px; width: 236px; box-sizing: border-box; padding: 4px; }
-.input { width: 100%; }
+.form { display: flex; flex-direction: column; gap: 8px; width: 236px; box-sizing: border-box; padding: 8px; }
+.input {
+  width: 100%; height: 30px; padding: 0 8px; box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: 12px; outline: none;
+}
+.input:focus-visible { border-color: var(--dsw-alias-state-business-primary); }
 .actions { display: flex; justify-content: flex-end; gap: 6px; }
 .primaryBtn, .secondaryBtn {
   height: 28px; padding: 0 10px; border: 0; border-radius: var(--dsw-radius-sm);

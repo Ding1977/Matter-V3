@@ -37,9 +37,16 @@ import type {
   DocumentEditorDto,
   DocumentTreeNodeDto,
 } from "@matter/document-controller/types"
+import { createMatterClient } from "@matter/client-data/cache"
 import type { DocumentReferencesDto, IssueReferencesDto } from "@matter/references-controller/types"
 import type { MatterIssueSource, MatterSourceHandle } from "./contract/index.ts"
 import { createSampleIssueSource } from "./sample.ts"
+
+/** Minimal `matterData` service shape published by `@matter/client-data/client`. */
+export interface MatterDataClient {
+  read<T>(method: string, args?: Readonly<Record<string, unknown>>, options?: Readonly<{ refresh?: boolean }>): Promise<T>
+  write<T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T>
+}
 
 /** One Remote outcome, as the generated client returns it. */
 interface RemoteResult<T> {
@@ -105,6 +112,35 @@ function unwrap<T>(result: RemoteResult<T>): T {
 /** Unwrap one void Remote result, where success carries no value. */
 function unwrapVoid(result: RemoteResult<void>): void {
   if (result.ok !== true) throw asError(result.error, "matter: remote call failed")
+}
+
+/** Build the page port over the cached `@matter/client-data` service. */
+export function createClientDataSource(client: MatterDataClient): MatterIssueSource {
+  const read = <T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> => client.read<T>(method, args)
+  const write = <T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> => client.write<T>(method, args)
+  return {
+    list: () => read<readonly IssueDto[]>("matterIssues/list"),
+    get: issueId => read<IssueDetailDto>("matterIssues/get", { issueId }),
+    create: request => write<IssueDto>("matterIssues/create", { request }),
+    getForEditor: issueId => read<IssueEditorDto>("matterIssues/getForEditor", { issueId }),
+    updateContent: request => write<IssueDto>("matterIssues/updateContent", { request }),
+    updateIssue: request => write<IssueDto>("matterIssues/update", { request }),
+    setStatus: request => write<IssueDto>("matterIssues/setStatus", { request }),
+    setAssignees: request => write<readonly string[]>("matterIssues/setAssignees", { request }),
+    linkDocument: async request => { await write<void>("matterIssues/linkDocument", { request }) },
+    unlinkDocument: request => write<boolean>("matterIssues/unlinkDocument", { request }),
+    listProjects: () => read<readonly ProjectDto[]>("matterProjects/list"),
+    createProject: request => write<ProjectDto>("matterProjects/create", { request }),
+    updateProject: request => write<ProjectDto>("matterProjects/update", { request }),
+    archiveProject: request => write<ProjectDto>("matterProjects/archive", { request }),
+    listDocuments: () => read<readonly DocumentDto[]>("matterDocuments/list"),
+    documentTree: () => read<readonly DocumentTreeNodeDto[]>("matterDocuments/tree"),
+    getDocument: documentId => read<DocumentDto>("matterDocuments/get", { documentId }),
+    getDocumentForEditor: documentId => read<DocumentEditorDto>("matterDocuments/getForEditor", { documentId }),
+    createDocument: request => write<DocumentDto>("matterDocuments/create", { request }),
+    getDocumentReferences: documentId => read<DocumentReferencesDto>("matterReferences/documentReferences", { documentId }),
+    getIssueReferences: issueId => read<IssueReferencesDto>("matterReferences/issueReferences", { issueId }),
+  }
 }
 
 /** Build the source for this client context. */
@@ -216,5 +252,38 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       return unwrap(await (await references()).issueReferences(issueId))
     },
   }
-  return { kind: "remote", source }
+
+  // The page port is backed by the shared @matter/client-data cache. The
+  // transport below is the only place that knows the generated Remote
+  // namespaces; pages and ports never reach the gateway directly.
+  const transport: { call(method: string, args?: Readonly<Record<string, unknown>>): Promise<unknown> } = {
+    async call(method, args) {
+      const request = args?.["request"]
+      switch (method) {
+        case "matterIssues/list": return source.list()
+        case "matterIssues/get": return source.get(String(args?.["issueId"]))
+        case "matterIssues/create": return source.create(request as CreateIssueRequest)
+        case "matterIssues/getForEditor": return source.getForEditor!(String(args?.["issueId"]))
+        case "matterIssues/updateContent": return source.updateContent!(request as UpdateIssueContentRequest)
+        case "matterIssues/update": return source.updateIssue!(request as UpdateIssueRequest)
+        case "matterIssues/setStatus": return source.setStatus!(request as SetStatusRequest)
+        case "matterIssues/setAssignees": return source.setAssignees!(request as SetAssigneesRequest)
+        case "matterIssues/linkDocument": return source.linkDocument!(request as LinkDocumentRequest)
+        case "matterIssues/unlinkDocument": return source.unlinkDocument!(request as LinkDocumentRequest)
+        case "matterProjects/list": return source.listProjects!()
+        case "matterProjects/create": return source.createProject!(request as CreateProjectRequest)
+        case "matterProjects/update": return source.updateProject!(request as UpdateProjectRequest)
+        case "matterProjects/archive": return source.archiveProject!(request as { readonly projectId: string; readonly baseRev: number })
+        case "matterDocuments/list": return source.listDocuments!()
+        case "matterDocuments/tree": return source.documentTree!()
+        case "matterDocuments/get": return source.getDocument!(String(args?.["documentId"]))
+        case "matterDocuments/getForEditor": return source.getDocumentForEditor!(String(args?.["documentId"]))
+        case "matterDocuments/create": return source.createDocument!(request as CreateDocumentRequest)
+        case "matterReferences/documentReferences": return source.getDocumentReferences!(String(args?.["documentId"]))
+        case "matterReferences/issueReferences": return source.getIssueReferences!(String(args?.["issueId"]))
+        default: throw new Error(`matter client transport: unknown method ${method}`)
+      }
+    },
+  }
+  return { kind: "remote", source: createClientDataSource(createMatterClient(transport)) }
 }

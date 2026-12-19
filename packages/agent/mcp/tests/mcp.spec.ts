@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { createIdentityService } from "@matter/identity"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { MatterDb } from "@matter/storage"
+import { ISSUE_TOOL_ACTIONS, issueToolMcpSchema } from "@matter/tool-issue"
 import { createMcpHandler, tools, type JsonRpcRequest, type JsonRpcResponse } from "../src/index.ts"
 
 const dirs: string[] = []
@@ -98,6 +99,9 @@ describe("mcp protocol", () => {
     expect(tools().map((tool) => tool.name)).toEqual([
       "matter_issue", "matter_project", "matter_doc", "matter_comment", "matter_timeline", "matter_watch",
     ])
+    const issue = tools()[0]
+    expect(issue?.actions).toEqual([...ISSUE_TOOL_ACTIONS])
+    expect(issue?.inputSchema).toEqual(issueToolMcpSchema())
     for (const tool of tools()) {
       expect(Object.keys(tool.permission).sort()).toEqual([...tool.actions].sort())
     }

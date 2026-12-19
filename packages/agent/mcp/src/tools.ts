@@ -20,7 +20,7 @@ import {
   ISSUE_TOOL_DESCRIPTION,
   ISSUE_TOOL_PERMISSIONS,
   issueToolMcpSchema,
-} from "./issue-tool-contract.ts"
+} from "@matter/tool-issue"
 
 /** Actions one tool accepts. */
 export type ToolAction = string

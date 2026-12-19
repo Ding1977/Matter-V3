@@ -1,6 +1,6 @@
 /**
- * Inline issue title: the heading is a button until clicked, then the official
- * Input edits it. Enter or blur saves, Escape cancels, and an empty or
+ * Inline issue title: the heading is a button until clicked, then a native
+ * input edits it in place. Enter or blur saves, Escape cancels, and an empty or
  * unchanged draft closes without a write. A failed save keeps the editor open
  * with its error line.
  *
@@ -8,7 +8,6 @@
  */
 
 import { useRef, useState, type ReactNode } from "react"
-import { Input } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import type { Translate } from "../locale.ts"
 import css from "./issue-title.module.css"
 
@@ -77,29 +76,27 @@ export function IssueTitle(props: IssueTitleProps): ReactNode {
               save()
             }}
           >
-            <span className={css.inputWrap}>
-              <Input
-                className={css.titleInput}
-                value={draft}
-                autoFocus
-                disabled={busy}
-                aria-label={t("field_title")}
-                onChange={(event) => { setDraft(event.currentTarget.value) }}
-                onKeyDown={(event) => {
-                  if (event.key !== "Escape") return
-                  event.preventDefault()
-                  skipBlur.current = true
-                  close()
-                }}
-                onBlur={() => {
-                  if (skipBlur.current) {
-                    skipBlur.current = false
-                    return
-                  }
-                  save()
-                }}
-              />
-            </span>
+            <input
+              className={css.titleInput}
+              value={draft}
+              autoFocus
+              disabled={busy}
+              aria-label={t("field_title")}
+              onChange={(event) => { setDraft(event.currentTarget.value) }}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return
+                event.preventDefault()
+                skipBlur.current = true
+                close()
+              }}
+              onBlur={() => {
+                if (skipBlur.current) {
+                  skipBlur.current = false
+                  return
+                }
+                save()
+              }}
+            />
           </form>
         )
         : (

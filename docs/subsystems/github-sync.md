@@ -26,6 +26,8 @@
 
 **PR 快照只读投影。** `@matter/sync-github` 的 `pull-request.ts` 把 `ctx.forge` 的 `ChangeRequestSnapshot`（结构子集）投影成 `external_link(kind='pr')`：`entity_kind = 'pull_request'`，`entity_id` 与 `external_id` 都是 `owner/name#number`；`state_json` 含 `state` / `draft` / `checksRollup` / `checks` / `reviewDecision` / `mergeability` / `mergeReady` / `additions` / `deletions` / `unresolvedThreads` / `closingIssues` / `updatedAt`。同一快照重复投影 `unchanged`，状态变了 `updated`。`pullRequestsForIssue(db, options, issueId)` 经 issue 的 GitHub 外链编号匹配 `closingIssues`。`forge-host.ts` 是 Cordis 插件（`inject = ["matterDb", "forge"]`，仓库必填）：用 `ctx.forge.listForViewer` 列出相关 PR，再 `fetchChecks` 逐个投影；`fetchChecks` 失败计数不抛错。
 
+**字段归属矩阵。** `@matter/vocab` 的 `ISSUE_GITHUB_FIELD_ALIGNMENT` 逐项决定每个 `ISSUE_PROPERTY_KEYS` 的 GitHub 归属：`title/status` 投射原生字段，`issueType/priority/areas/labels` 用仓库现有 label，`assignees` 双通道；`kind/startDate/dueDate/projectId` 保留 Matter-only，`milestone/parentId` 标为 deferred（尚无投射）。`kind` 不产生 `kind/*` 出站 label，旧格式只在导入兼容。
+
 ## 已知限制
 
 - 导入的 issue 从类型标签解析 `issueType`；没有类型标签时回落 `task`，不解析 GitHub 原生 Issue Type。
@@ -33,7 +35,7 @@
 - PR 列表按 `listForViewer` 的 `involved` 过滤；没被登录用户参与的 PR 不在扫描范围。
 - 常驻轮询由 `@matter/sync-github/host` 提供（默认 5 分钟）；游标在内存里，重启从 outbox 开头重放（靠投影哈希跳过未变项）。
 - assignees 原生通道不校验 GitHub 协作者权限，只看是否绑定了账号。
-- `external_link` 未接 `issue` 的读面 DTO：前端要显示 `#N` 链接需另接。
+- `external_link` 快照已随 `IssueDto.externalLinks` 返回给客户端；前端详情属性块渲染 `provider=github, kind=issue` 的 `#N` 链接。
 - `kind` 暂不投射到 GitHub 标签（仓库现有标签没有 `kind/*`），保留在 Matter 工单字段中。
 - 未处理 milestone、issueType 原生字段、Sub-issues 父子的远端投射（标签与状态优先）。
 - 并发写同一 issue 无冲突保护：同步假定单写者。

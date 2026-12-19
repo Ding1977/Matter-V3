@@ -27,7 +27,7 @@ import { createProject, getProject, listProjects } from "@matter/project"
 import type { ActorContext, MatterDb } from "@matter/storage"
 import type { AuthorizationAction, MemberRole } from "@matter/vocab"
 import { permissionOf, toolOf, tools } from "./tools.ts"
-import { runIssueAction } from "./issue-operations.ts"
+import { runIssueAction } from "@matter/tool-issue"
 import type { Block } from "@matter/blocks"
 
 /** One JSON-RPC request. */

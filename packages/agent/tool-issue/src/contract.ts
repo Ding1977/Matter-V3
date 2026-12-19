@@ -6,7 +6,7 @@
  * Action permissions and required fields live here once so drift is a test
  * failure, not a runtime surprise.
  *
- * @module @matter/mcp/issue-tool-contract
+ * @module @matter/tool-issue/contract
  */
 
 import type { AuthorizationAction } from "@matter/vocab"

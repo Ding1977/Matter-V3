@@ -7,7 +7,7 @@
  * comes from the DSH execution context (`exec.agent.id`), never from model
  * arguments; workspace comes from plugin configuration.
  *
- * @module @matter/mcp/host
+ * @module @matter/tool-issue/host
  */
 
 import type { Context } from "@deepseek-ai/cordis"
@@ -26,11 +26,11 @@ import {
   issueToolDshParameters,
   issueToolPermissionOf,
   type IssueToolAction,
-} from "./issue-tool-contract.ts"
-import { runIssueAction } from "./issue-operations.ts"
+} from "./contract.ts"
+import { runIssueAction } from "./operations.ts"
 
 /** Loader label. */
-export const name = "matter-mcp"
+export const name = "matter-tool-issue"
 
 /** Services required before this plugin may mount. */
 export const inject = ["matterDb"] as const
@@ -141,6 +141,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     scope.effect(() => {
       const off = registry.register(definition)
       return typeof off === "function" ? off as () => void : () => undefined
-    }, "matter-mcp: issue tool")
+    }, "matter-tool-issue: issue tool")
   })
 }

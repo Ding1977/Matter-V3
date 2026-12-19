@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
-import { createMatterSource, type MatterDocumentsNamespace, type MatterIssuesNamespace, type MatterProjectsNamespace, type MatterReferencesNamespace } from "../src/client/source.ts"
+import { createClientDataSource, createMatterSource, type MatterDocumentsNamespace, type MatterIssuesNamespace, type MatterProjectsNamespace, type MatterReferencesNamespace } from "../src/client/source.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import type { DocumentDto, IssueDetailDto, ProjectDto } from "../src/client/contract/index.ts"
 
@@ -54,6 +54,44 @@ describe("sample source", () => {
     expect(detail.issue.id).toBe("ISS-18")
     expect(detail.assignees.length).toBeGreaterThan(0)
     expect(detail.links.length).toBeGreaterThan(0)
+  })
+
+  it("maps every source method onto named client-data calls", async () => {
+    const calls: { method: string; args?: Readonly<Record<string, unknown>> }[] = []
+    const data = {
+      read: async <T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> => {
+        calls.push(args === undefined ? { method } : { method, args })
+        if (method === "matterIssues/get") return { assignees: ["USR-2"], issue: { id: "ISS-1" }, links: [] } as T
+        return [] as T
+      },
+      write: async <T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> => {
+        calls.push(args === undefined ? { method } : { method, args })
+        return (method === "matterIssues/unlinkDocument" ? true : {}) as T
+      },
+    }
+    const source = createClientDataSource(data)
+    await source.get("ISS-1")
+    await source.create({ requestId: "r1", title: "t", issueType: "task" })
+    if (source.updateIssue === undefined || source.updateContent === undefined || source.setStatus === undefined
+      || source.setAssignees === undefined || source.unlinkDocument === undefined || source.getIssueReferences === undefined) {
+      throw new Error("client-data source is missing optional methods")
+    }
+    await source.updateIssue({ issueId: "ISS-1", baseRev: 1, patch: { title: "new" } })
+    await source.updateContent({ issueId: "ISS-1", baseContentRev: 1, md: "body" })
+    await source.setStatus({ issueId: "ISS-1", baseRev: 1, status: "in_progress" })
+    await source.setAssignees({ issueId: "ISS-1", memberIds: ["USR-2"] })
+    await source.unlinkDocument({ issueId: "ISS-1", documentId: "DOC-1", role: "reference" })
+    await source.getIssueReferences("ISS-1")
+    expect(calls).toEqual([
+      { method: "matterIssues/get", args: { issueId: "ISS-1" } },
+      { method: "matterIssues/create", args: { request: { requestId: "r1", title: "t", issueType: "task" } } },
+      { method: "matterIssues/update", args: { request: { issueId: "ISS-1", baseRev: 1, patch: { title: "new" } } } },
+      { method: "matterIssues/updateContent", args: { request: { issueId: "ISS-1", baseContentRev: 1, md: "body" } } },
+      { method: "matterIssues/setStatus", args: { request: { issueId: "ISS-1", baseRev: 1, status: "in_progress" } } },
+      { method: "matterIssues/setAssignees", args: { request: { issueId: "ISS-1", memberIds: ["USR-2"] } } },
+      { method: "matterIssues/unlinkDocument", args: { request: { issueId: "ISS-1", documentId: "DOC-1", role: "reference" } } },
+      { method: "matterReferences/issueReferences", args: { issueId: "ISS-1" } },
+    ])
   })
 
   it("creates a work item that appears in the list and detail reads", async () => {

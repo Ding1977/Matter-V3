@@ -221,6 +221,39 @@ export const ISSUE_PROPERTY_KEYS = [
 export type IssuePropertyKey = (typeof ISSUE_PROPERTY_KEYS)[number]
 
 /**
+ * Outcome of one GitHub Issue field alignment decision. `projected` maps to a
+ * native field or existing label, `matter-only` stays local by design, and
+ * `deferred` is a planned Git-side projection not implemented yet.
+ */
+export type IssuePropertyGithubAlignment =
+  | "projected"
+  | "projected-label"
+  | "projected-dual"
+  | "matter-only"
+  | "deferred"
+
+/**
+ * Field ownership matrix for GitHub Issue mirroring. It covers every canonical
+ * issue property key so adding a field without a decision fails the vocab
+ * contract test.
+ */
+export const ISSUE_GITHUB_FIELD_ALIGNMENT: Readonly<Record<IssuePropertyKey, IssuePropertyGithubAlignment>> = {
+  title: "projected",
+  status: "projected",
+  issueType: "projected-label",
+  priority: "projected-label",
+  kind: "matter-only",
+  areas: "projected-label",
+  labels: "projected-label",
+  milestone: "deferred",
+  startDate: "matter-only",
+  dueDate: "matter-only",
+  projectId: "matter-only",
+  parentId: "deferred",
+  assignees: "projected-dual",
+}
+
+/**
  * Normalize a priority written by Matter, GitHub labels, or DSH issue docs.
  * DSH frontmatter uses P0–P3 while Matter values and GitHub label suffixes use p0–p3.
  * @param value - raw priority value.

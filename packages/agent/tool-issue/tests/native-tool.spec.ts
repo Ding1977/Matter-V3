@@ -7,8 +7,7 @@ import { Context } from "@deepseek-ai/cordis"
 import { describe, expect, it } from "vitest"
 import { openMatterDb } from "@matter/storage-sqlite"
 import { apply, createMatterIssueTool } from "../src/host.ts"
-import { ISSUE_TOOL_ACTIONS, ISSUE_TOOL_PARAMETERS } from "../src/issue-tool-contract.ts"
-import { tools } from "../src/tools.ts"
+import { ISSUE_TOOL_ACTIONS, ISSUE_TOOL_PARAMETERS, issueToolMcpSchema } from "../src/contract.ts"
 
 describe("native DSH matter_issue tool", () => {
   it("creates, reads, updates and changes status locally using the session actor", async () => {
@@ -92,9 +91,7 @@ describe("native DSH matter_issue tool", () => {
     const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
     try {
       const native = projectToolSchema(createMatterIssueTool({ db, workspaceId: "WS-1" }), false)
-      const mcp = tools().find((tool) => tool.name === "matter_issue")
-      expect(mcp).toBeDefined()
-      const mcpSchema = mcp?.inputSchema as {
+      const mcpSchema = issueToolMcpSchema() as {
         readonly properties: Record<string, unknown>
         readonly required: readonly string[]
       }
@@ -110,7 +107,8 @@ describe("native DSH matter_issue tool", () => {
       )
       expect([...(nativeSchema.required ?? [])].sort()).toEqual(["action"])
       expect([...mcpSchema.required].sort()).toEqual(["action"])
-      expect(mcp?.actions).toEqual([...ISSUE_TOOL_ACTIONS])
+      const actionSchema = nativeSchema.properties["action"] as { enum?: readonly string[] }
+      expect(actionSchema.enum).toEqual([...ISSUE_TOOL_ACTIONS])
       expect(native.name).toBe("matter_issue")
     } finally {
       db.close()

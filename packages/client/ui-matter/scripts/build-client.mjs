@@ -8,18 +8,13 @@
 
 import { buildClientBundle } from "../../../../scripts/build-client-bundle.mjs"
 
-// The generated matterIssues Remote imports `@deepseek-ai/dsh-typert-protocol/remote-info`,
-// which the browser module loader does not provide; inline every dependency but React
-// (the same shape ui-llm uses for its generated Remote).
-// The official primitives (Menu, Input) come from the host's client module
-// table, like the official plugins do; everything else stays inlined.
+// Everything stays inlined except React itself; the package no longer imports
+// any official Harness client packages.
 const report = await buildClientBundle(".", {
   external: [
     "react",
     "react-dom",
     "react-dom/client",
-    "@deepseek-ai/dsh-client-ui-primitives",
-    "@deepseek-ai/dsh-client-ui-primitives/*",
   ],
 })
 console.log(

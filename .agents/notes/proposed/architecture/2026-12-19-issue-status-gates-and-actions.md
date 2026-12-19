@@ -160,7 +160,7 @@ setIssueStatus(issueId, baseRev, target, noDeliverableReason?)
 | 实时流（Remote follow / SSE / MCP `matter_watch`） | 从 outbox 按 seq 推送规范事件；以后客户端缓存可只失效对应工单 | 游标推进，断线重连由现有流处理；不建第二套分发总线 |
 | `@matter/sync-github` | 对 `issue` 的 outbox 事件重算完整 GitHub 投影；只读当前 issue，不拿历史 payload 覆盖 | 投影 hash 相同则跳过，不相同才 PATCH；细状态都映射 GitHub `open`，所以 `backlog / todo / in_progress / in_review` 互转不会产生 GitHub 更新，只有 `done` / `canceled` / `duplicate` 的关闭原因与重开为 `open` 才真正同步。这是预期镜像，不是失败 |
 | GitHub 回站 | 外部修改仍只记 `issue/external-conflict`，不自动改本地状态；无 Webhook 时只在轮询时发现 | 保持 Matter 主源与已有防回声 hash；不接 GitHub Projects，不新增状态 label |
-| 前端与 `@matter/client-data` | 状态选择器只列当前状态允许目标；写后按返回 DTO / 重新读取更新；以后接事件流时按 sequencer 失效 | 不在客户端乐观写入非法状态；不缓存第二份状态机；当前未接订阅时以写后刷新为准 |
+| 前端与 `@matter/client-data` | 状态选择器只列当前状态允许目标；写后按返回 DTO / 重新读取更新；`ui-matter` 远程源独占订阅 `matterEvents/follow`，按 `issue:*` 失效列表、按 `issue:<id>` 失效对应详情，reset 调 `dispatchReset` 全量失效并复位游标，断线按缓存游标退避重连；页面经 `subscribeChanges` 重读 | 事件只触发失效/重读，不把 payload 当新状态写回；缓存与页面不保存第二套状态机；缺少实时 host 时退回一次性读取与写后失效，不伪造推送 |
 | forge / GitHub PR 事件适配器（后续，不在本期） | 若接入，作为显式命令调用域：PR 打开 / 重开可请求开始或提交评审，请求评审可请求进入 `in_review`，changes requested 请求退回 `in_progress`，merged 仅在本地交付门禁通过时请求 `done` | 适配器不直接写库、不绕过转换表；每条命令带幂等键与权威快照，冲突或门禁失败留给域裁决；本期不实现、不把它宣称为自动状态同步 |
 
 GitHub Projects 完全不进这张图。Matter 的 `project` 是自己的工作范围；GitHub Projects 不映射、不读写 ProjectV2 的 Status / Priority / Start Date，也不把细状态伪装成 label。
@@ -179,7 +179,7 @@ GitHub Projects 完全不进这张图。Matter 的 `project` 是自己的工作�
 |---|---|---|
 | S1 状态机与规范事件 | `@matter/vocab` 纯表与动作目录；`@matter/issue` 转换/门禁/no-op/`startDate`/规范 payload；新建缺省改落 `backlog`；重开只回 `backlog`；controller 与新错误码；tool 透出错误 | 非法跳转、同状态、过期修订、viewer 拒写、无交付物关闭的负向用例全部有可观察结果；outbox / activity 的 `fields.status.from/to` 正确且失败无残留 |
 | S2 入口与展示 | 状态选择器只列合法目标；详情动作块展示当前状态动作、可用性与证据快照（不定义进展）；读面带派生 allowedTransitions/actions；文档与本地化 | 真机打开真实工单：不同状态下可用动作不同；已接的交付 / 重开落到真实域，未接会话 / PR 入口诚实记为不可用；完成动作不自动改状态，显式交付仍被门禁裁决；不出现样例冒充证据；历史进展由后续 activity 块按 D10 接入 |
-| S3 下游与后续适配 | 实时消费者按规范字段消费；`sync-github` 验证细状态 skip、关闭与重开同步；前端缓存事件失效按现有能力推进；forge / GitHub PR 适配器另立提案或任务 | 细状态互转不 PATCH GitHub、`done/canceled/duplicate` 与重开按 hash 同步；外部冲突不改本地状态；PR 适配器未实现前不假装自动驱动 |
+| S3 下游与后续适配 | 实时消费者按规范字段消费；`sync-github` 验证细状态 skip、关闭与重开同步；前端缓存事件失效已接入 `matterEvents/follow`（ISS-14）并单测 / 真机接线；forge / GitHub PR 适配器由 T10 裁决决定不默认启用（ISS-16 已取消） | 细状态互转不 PATCH GitHub、`done/canceled/duplicate` 与重开按 hash 同步；外部冲突不改本地状态；事件只使依赖读取失效、reset 全量重读、断线按游标续流并随插件销毁；未启用权威 PR 适配器时不宣称自动驱动 |
 
 必须覆盖的变异与边界：删除转换表校验必须让非法跳转用例变红；去掉 `done` 交付物 / 理由判定必须让关闭失败用例变红；把同状态写成推进 rev 必须变红；把 payload 改回裸 `{ from, to }` 必须让事件字段断言变红；把 `startDate` 初始化写到已存在日期上必须变红。真机验证至少走一条真实工单：从允许状态开始执行 → `in_progress` 首次自动填开始日期 → 显式提交评审 → 退回返工 → 验收交付，并在 Matter 页面与本地库看到同一状态与事件。
 
@@ -252,6 +252,16 @@ skill 与本方案的冲突和处置：
 - **不新增持久领域概念。** 不新增 `progress` / `stage` 表、列、枚举或写接口，也不把阶段完成度存进工单或 `props_json`。现有 `activity` 是本地事实日志，`outbox` 是事务发布流，`timeline_entry` 可由 `activity` 重建；它们已经承载“发生过什么”。外部系统的活动仍归 DSH / GitHub / forge，Matter 不复制 transcript 或 diff。
 - **如需新的读取面，只加派生视图。** 若 UI 以后要按工单聚合“进展”，由宿主新增只读的 `IssueActivityView`（或在旧详情规划中落 `activity` 块）合并已有来源并按来源类型分区：Matter 活动、DSH 执行活动、PR / 评审活动各归其源、各标更新时间与可读状态（空 / 有记录 / 暂不可读），不合成一份新的权威历史。读取视图可以缓存或复用 timeline 投影，但没有写入端，也不成为状态机输入；DTO 名称若需要可叫 `IssueProgressView`，语义始终是活动列表而非阶段完成度。
 - **当前交付与未接项。** 本 PR 已改名并实现的是动作块：它不等同于进展块，不宣称显示历史；旧提案规划的 `activity` / 执行 / 评审 / PR 现场读取仍未接入真实 Remote，保持独立后续（D7 S3 / Matter ISS-14 起），在此之前页面只显示真实动作与证据快照，不伪造活动。GitHub Project Status 仍未接入，不作为活动来源。
+
+### D11 · DSH 冲突裁决：当前范围不接双轨，保持 Matter 本地主源
+
+T10 / Matter ISS-15 对 D8 未闭合冲突作出当前范围的产品裁决，取代 D8 中“待另案裁决”的状态；日后若接入 DSH 仓需新建提案或显式重开决策，不把本裁决读作两套运行时已经对齐：
+
+1. **状态主源：Matter 本地唯一。** `issue.status` 是 Matter 工作区内工单流转唯一可写主源，`backlog / todo / in_progress / in_review / done / canceled / duplicate` 不映射、不读写 GitHub ProjectV2 Status / Priority / Start Date，也不自动同步 DSH `Issue lifecycle` 的 Project automation。GitHub 仅保留既有 `open/closed` 与关闭原因的异步镜像。若目标仓启用 DSH Issue lifecycle，其 Project 状态是外部独立看板，不能写回 Matter，Matter 也不声称更新它；接入前需停用/隔离该 automation 或另立适配提案。
+2. **完成门禁：`done` 只表示 Matter 本地验收与交付记录齐全。** `in_review → done` 强制 `deliverable` 链接或 `noDeliverableReason`；不要求也不复算 DSH 独立评审、加权审批、CI 或合并。DSH 的 PR / review / checks 仍归 GitHub / forge，只能作为只读外部证据，不得在 Matter 存 `approved` 字段或把本地 `done` 当作 DSH 合规证明。
+3. **PR / forge 自动转换：当前不采用。** 不实现权威 PR/forge 适配器，不把 DSH Project workflow 信号转发为 Matter 命令；T11（ISS-16）据此取消，未来若需要自动驱动必须重开并提交新的适配提案（带幂等键、权威快照、合法转换映射、人类覆盖与系统 actor 规则），不在本状态机内偷跑。外部 PR/merge 默认不自动改本地状态，人工或工具显式动作才走 `setIssueStatus`。
+4. **字段口径：维持本仓已确认的 label 对齐，不接 DSH 原生字段。** 沿用 `ISSUE_GITHUB_FIELD_ALIGNMENT`：`issueType` → `enhancement/bug/task` 标签、`priority` → `priority/p0-p3`、`areas` → `area/*`；`kind/startDate/dueDate/projectId` Matter-only，`milestone/parentId` deferred，`assignees` 双通道。当前 DSH 官方仓的原生 Issue Type / Project Priority 口径与之不同，明确记录为上游兼容差异；不为对齐它改现有已确认字段矩阵或新增 label，需对接官方仓时另立字段适配任务。
+5. **skill 缺口：Matter 不新增平行 skill。** 通用提案/澄清/方案设计/规划/交付收口缺口按 D9 归 DSH 仓另案；七动作目录仍是 Matter 自己的流程能力提示，不声称每个动作都有 DSH skill 或由状态自动加载。
 
 ## Alternatives considered
 

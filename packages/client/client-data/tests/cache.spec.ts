@@ -131,6 +131,37 @@ describe("invalidation", () => {
     expect(client.peek("matterIssues/list").status).toBe("idle")
   })
 
+  it("invalidates list reads registered for an entity kind when one issue changes", async () => {
+    const { transport } = createTransport({ "matterIssues/list": [], "matterIssues/get": { id: "ISS-1" } })
+    const client = createMatterClient(transport)
+    await client.read("matterIssues/list")
+    await client.read("matterIssues/get", { issueId: "ISS-1" })
+    client.depend("matterIssues/list", undefined, "issue:*")
+    client.depend("matterIssues/get", { issueId: "ISS-1" }, "issue:ISS-1")
+
+    client.dispatch({ seq: 3, type: "issue/status", entity: { kind: "issue", id: "ISS-1" } })
+    expect(client.peek("matterIssues/list").status).toBe("idle")
+    expect(client.peek("matterIssues/get", { issueId: "ISS-1" }).status).toBe("idle")
+  })
+
+  it("invalidates every read and resets the cursor after a stream reset", async () => {
+    const { transport } = createTransport({
+      "matterIssues/list": [],
+      "matterIssues/get": { id: "ISS-1" },
+      "matterProjects/list": [],
+    })
+    const client = createMatterClient(transport)
+    await client.read("matterIssues/list")
+    await client.read("matterIssues/get", { issueId: "ISS-1" })
+    await client.read("matterProjects/list")
+    client.dispatch({ seq: 5, type: "issue/status", entity: { kind: "issue", id: "ISS-1" } })
+    client.dispatchReset()
+    expect(client.peek("matterIssues/list").status).toBe("idle")
+    expect(client.peek("matterIssues/get", { issueId: "ISS-1" }).status).toBe("idle")
+    expect(client.peek("matterProjects/list").status).toBe("idle")
+    expect(client.cursor()).toBe(0)
+  })
+
   it("keeps the highest cursor across out-of-order events", async () => {
     const client = createMatterClient({ call: () => Promise.resolve(undefined) })
     client.dispatch({ seq: 9, type: "a", entity: { kind: "issue", id: "1" } })

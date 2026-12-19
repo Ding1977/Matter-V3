@@ -79,6 +79,7 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
   const disposed = signal<[unknown]>()
   const routedChanged = signal<[unknown]>()
   const routeChanged = signal<[unknown]>()
+  let route: AnyRecord = { kind: "session", sessionId: "session-1" }
   let routed: AnyRecord | null = { id: "session-1" }
   let closed = false
   const handle: AnyRecord = {
@@ -101,6 +102,7 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
     },
     App: {
       PluginDataDir: () => DATA_DIR,
+      Route: () => route,
       RouteChanged: routeChanged,
       WriteDataFileAsync: async (relPath: string, content: string) => {
         appFiles.set(relPath, content)
@@ -152,6 +154,7 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
   }
   return {
     ctx,
+    services,
     spawned,
     runCalls,
     browserCalls,
@@ -166,6 +169,10 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
     routeChanged,
     setRouted: (value: AnyRecord | null) => {
       routed = value
+      route = value === null ? { kind: "home" } : { kind: "session", sessionId: value.id }
+    },
+    setRoute: (value: AnyRecord) => {
+      route = value
     },
     isHandleRunning: () => !closed,
   }
@@ -282,6 +289,34 @@ test(
     assert.equal(h.browserCalls.length, 1)
     assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6100/?token=tok-3")
     assert.equal(h.browserCalls[0]?.sessionId, "session-7")
+  }),
+)
+
+test(
+  "auto-open waits for a session route and retries a null open result",
+  withTask(async () => {
+    const compiled = loadBundle({ defineWindow: (setup: (ctx: AnyRecord) => void) => ({ setup }) })
+    const h = harness()
+    h.setRoute({ kind: "settings" })
+    h.setRouted(null)
+    let attempts = 0
+    const open = h.services.Browser.OpenAsync
+    h.services.Browser.OpenAsync = async (spec: AnyRecord) => {
+      attempts++
+      if (attempts < 3) return null
+      return open(spec)
+    }
+    compiled.setup(h.ctx)
+    await flush()
+    h.output.emit("stdout", "dsh web: http://127.0.0.1:6200/?token=tok-4\n")
+    await flush()
+    assert.equal(attempts, 0, "no open attempt outside a session route")
+    h.setRouted({ id: "session-11" })
+    h.routedChanged.emit(undefined)
+    await new Promise(resolve => setTimeout(resolve, 30))
+    assert.equal(attempts, 3)
+    assert.equal(h.browserCalls.length, 1)
+    assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6200/?token=tok-4")
   }),
 )
 

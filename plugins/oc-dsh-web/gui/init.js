@@ -140,10 +140,11 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
   function showError(message) {
     Toast.Error(I18n.T("plugin.title"), message);
   }
-  function routedSessionId() {
-    const session = Sessions.Routed();
-    if (session === null || session === void 0 || session.id === "") return null;
-    return session.id;
+  function activeRouteSessionId() {
+    const route = App.Route();
+    if (route === null || route === void 0 || route.kind !== "session") return null;
+    const sessionId = route.sessionId;
+    return typeof sessionId === "string" && sessionId !== "" ? sessionId : null;
   }
   async function ensureSyncScript() {
     if (options.syncScript !== void 0) return options.syncScript;
@@ -155,7 +156,7 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
   }
   function tryOpen(useBase, notify, explicitSessionId) {
     if (disposed || opening || tokenUrl === null) return false;
-    if (explicitSessionId === void 0 && routedSessionId() === null) return false;
+    if (activeRouteSessionId() === null) return false;
     const target = useBase && baseUrl !== null ? baseUrl : tokenUrl;
     if (!Browser.Available()) {
       if (notify) showError(I18n.T("error.browserUnavailable"));
@@ -185,9 +186,11 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
       try {
         for (let attempt = 0; attempt < AUTO_OPEN_WAIT_ATTEMPTS; attempt++) {
           if (disposed || tokenUrl === null || opened || !options.autoOpen) break;
-          if (routedSessionId() !== null) {
-            tryOpen(false, true);
-            break;
+          if (activeRouteSessionId() !== null) {
+            tryOpen(false, false);
+            await task.wait(1);
+            if (opened) break;
+            continue;
           }
           await task.wait(0.5);
         }

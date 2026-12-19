@@ -116,7 +116,7 @@ export function DetailFields(props: { readonly fields?: readonly TemplateField[]
   return (
     <dl className={css.fields} data-ui-template="fields">
       {fields.map((field) => (
-        <div className={css.fieldRow} key={field.key} data-interactive={field.interactive === true ? "true" : "false"}>
+        <div className={css.fieldRow} key={field.key} data-prop={field.key} data-interactive={field.interactive === true ? "true" : "false"}>
           <dt className={css.fieldLabel}>{field.label}</dt>
           <dd className={css.fieldValue}>{field.value ?? <span className={css.fieldEmpty}>—</span>}</dd>
         </div>

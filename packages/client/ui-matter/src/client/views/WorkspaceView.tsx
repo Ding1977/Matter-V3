@@ -14,6 +14,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import type {
   IssueDto,
   MatterIssueSource,
+  ProjectDto,
   MatterSection,
   MatterSourceKind,
 } from "../contract/index.ts"
@@ -24,18 +25,23 @@ import {
   groupIssuesBy,
   labelTone,
   priorityLabelKey,
-  priorityTone,
   sortIssues,
   statusLabelKey,
   typeLabelKey,
   type IssueGroup,
-  type PriorityTone,
 } from "../domain/index.ts"
 import {
   EMPTY_FILTER,
+  addView,
+  deleteView,
+  isDisplayDefault,
   loadViewState,
   patchView,
+  renameView,
+  resetDisplay,
   saveViewState,
+  selectView,
+  updateActiveView,
   type DisplayProperties,
   type IssueGroupBy,
   type IssueViewConfig,
@@ -43,7 +49,10 @@ import {
 } from "../views.ts"
 import { ListTemplate, type TemplateGroup, type TemplateListState, type TemplateRow } from "../templates/index.ts"
 import { ListToolbar } from "./ListToolbar.tsx"
+import { FilterPanel } from "./FilterPanel.tsx"
+import { DisplayPanel } from "./DisplayPanel.tsx"
 import { IssueCreateDialog } from "./IssueCreateDialog.tsx"
+import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ProjectsSection } from "./ProjectsSection.tsx"
 import { DocsSection } from "./DocsSection.tsx"
 import { PersonAvatar } from "../detail/PropertyCapsule.tsx"
@@ -67,14 +76,6 @@ export const EMPTY_SECTION_BODY: Partial<Record<MatterSection, string>> = {
   members: "empty_members_body",
 }
 
-/** Tone class for a priority chip. */
-const PRIORITY_CLASS: Readonly<Record<PriorityTone, string | undefined>> = {
-  high: css.prioHigh,
-  medium: css.prioMedium,
-  low: css.prioLow,
-  none: undefined,
-}
-
 /** Props the workspace tab body receives. */
 export interface WorkspaceViewProps {
   /** Read source for work items. */
@@ -93,6 +94,14 @@ export interface WorkspaceViewProps {
   readonly introKey?: string
   /** Optional controls placed at the end of the header row. */
   readonly headerActions?: ReactNode
+  /** Open one project from the projects list into the detail rail. */
+  readonly onOpenProject?: (project: ProjectDto) => void
+  /** Selected project id highlighted in the projects list. */
+  readonly selectedProjectId?: string
+  /** Bump to refresh the project list after a detail write. */
+  readonly projectsRefreshKey?: number
+  /** Include archived projects in the projects list. */
+  readonly includeArchivedProjects?: boolean
 }
 
 /** Load state of the work-item list. */
@@ -256,67 +265,6 @@ function ListSkeleton({ label, rows = 5 }: { readonly label: string; readonly ro
   )
 }
 
-/** One board column. */
-function BoardColumn(props: {
-  readonly group: IssueGroup
-  readonly groupBy: IssueGroupBy
-  readonly t: Translate
-  readonly onOpenIssue: (issue: IssueDto) => void
-}): ReactNode {
-  const { group, groupBy, t, onOpenIssue } = props
-  return (
-    <section className={css.boardCol} data-group={group.key}>
-      <div className={css.boardHead}>
-        <GroupMark groupBy={groupBy} value={group.key} />
-        <span>{groupLabel(groupBy, group.key, t)}</span>
-        <span className={css.boardCount}>{group.issues.length}</span>
-      </div>
-      {group.issues.map((issue) => {
-        const toneClass = PRIORITY_CLASS[priorityTone(issue.priority)]
-        return (
-          <button
-            key={issue.id}
-            type="button"
-            className={css.card}
-            data-issue-id={issue.id}
-            onClick={() => { onOpenIssue(issue) }}
-          >
-            <span className={css.cardTitle}>{issue.title}</span>
-            <span className={css.cardMeta}>
-              <span className={css.cardId}><StatusDot status={issue.status} />{issue.id}</span>
-              {toneClass === undefined
-                ? null
-                : <span className={`${css.prio} ${toneClass}`}>{t(priorityLabelKey(issue.priority))}</span>}
-            </span>
-          </button>
-        )
-      })}
-    </section>
-  )
-}
-
-/** Board view of the grouped work items. */
-function Board(props: {
-  readonly groups: readonly IssueGroup[]
-  readonly groupBy: IssueGroupBy
-  readonly t: Translate
-  readonly onOpenIssue: (issue: IssueDto) => void
-}): ReactNode {
-  return (
-    <div className={css.board}>
-      {props.groups.map((group) => (
-        <BoardColumn
-          key={group.key === "" ? "all" : group.key}
-          group={group}
-          groupBy={props.groupBy}
-          t={props.t}
-          onOpenIssue={props.onOpenIssue}
-        />
-      ))}
-    </div>
-  )
-}
-
 /** Work-items section: toolbar plus list or board, with loading/empty/error. */
 function IssuesSection(props: {
   readonly load: Load
@@ -352,14 +300,48 @@ function IssuesSection(props: {
   }
   const emptyNode = noMatches ? <NoMatchesBox t={t} onClear={clearFilters} /> : <EmptyBox t={t} />
   const errorMessage = load.status === "error" ? load.message : undefined
+  const patch = (update: Partial<Omit<IssueViewConfig, "id" | "name" | "builtin">>): void => {
+    onViewStateChange((current) => patchView(current, current.activeId, update))
+  }
   const toolbar = (
     <ListToolbar
       viewState={viewState}
       activeView={activeView}
       onChangeViewState={onViewStateChange}
+      actions={{
+        update: (state, viewId, update) => ({
+          ...state,
+          views: state.views.map((view) => (view.id === viewId ? update(view) : view)),
+        }),
+        rename: renameView,
+        remove: deleteView,
+        select: selectView,
+        add: (state, from, format) => addView(state, from, format),
+      }}
       count={count}
       searchable={total !== undefined && total > 0}
-      onCreate={onCreate}
+      filter={{
+        count: activeView.filter.conditions.length,
+        panel: (
+          <FilterPanel
+            filter={activeView.filter}
+            onChange={(filter) => { patch({ filter }) }}
+            t={t}
+          />
+        ),
+      }}
+      display={{
+        changed: !isDisplayDefault(activeView),
+        panel: (
+          <DisplayPanel
+            view={activeView}
+            onPatch={patch}
+            onReset={() => { onViewStateChange((current) => updateActiveView(current, resetDisplay)) }}
+            t={t}
+          />
+        ),
+      }}
+      create={{ label: t("createIssue"), onClick: onCreate }}
       t={t}
     />
   )
@@ -375,7 +357,34 @@ function IssuesSection(props: {
       const groups = groupIssuesBy(sorted, activeView.groupBy, activeView.showEmptyGroups)
       body = groups.length === 0
         ? <div className={css.stateBox}>{emptyNode}</div>
-        : <Board groups={groups} groupBy={activeView.groupBy} t={t} onOpenIssue={onOpenIssue} />
+        : (
+          <BoardView
+            columns={groups.map((group): BoardColumnModel => ({
+              key: group.key,
+              label: groupLabel(activeView.groupBy, group.key, t),
+              icon: <GroupMark groupBy={activeView.groupBy} value={group.key} />,
+              count: group.issues.length,
+              cards: group.issues.map((issue) => ({
+                key: issue.id,
+                title: issue.title,
+                meta: (
+                  <span className={css.cardMeta}>
+                    <span className={css.cardId}><StatusDot status={issue.status} />{issue.id}</span>
+                    {issue.priority === undefined || issue.priority === "none"
+                      ? null
+                      : <span className={css.issueType}>{t(priorityLabelKey(issue.priority))}</span>}
+                  </span>
+                ),
+                attrs: { "data-issue-id": issue.id },
+              })),
+              attrs: { "data-group": group.key },
+            }))}
+            onOpen={(key) => {
+              const issue = load.issues.find((entry) => entry.id === key)
+              if (issue !== undefined) onOpenIssue(issue)
+            }}
+          />
+        )
     }
   } else {
     const groups: TemplateGroup[] | undefined = activeView.groupBy === "none"
@@ -454,7 +463,10 @@ function EmptySection({ section, t }: { readonly section: MatterSection; readonl
  * @returns the workspace element.
  */
 export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
-  const { source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions } = props
+  const {
+    source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions,
+    onOpenProject, selectedProjectId, projectsRefreshKey, includeArchivedProjects,
+  } = props
   const [sectionState, setSection] = useState<MatterSection>(fixedSection ?? "issues")
   const [viewState, setViewState] = useState<IssueViewState>(() => loadViewState(undefined, t("defaultViewName")))
   const [load, setLoad] = useState<Load>({ status: "loading" })
@@ -543,7 +555,16 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
             />
           )
           : section === "projects"
-            ? <ProjectsSection source={source} t={t} />
+            ? (
+              <ProjectsSection
+                source={source}
+                t={t}
+                {...(onOpenProject === undefined ? {} : { onOpenProject })}
+                {...(selectedProjectId === undefined ? {} : { selectedProjectId })}
+                {...(projectsRefreshKey === undefined ? {} : { refreshKey: projectsRefreshKey })}
+                {...(includeArchivedProjects === undefined ? {} : { includeArchived: includeArchivedProjects })}
+              />
+            )
             : section === "docs"
               ? <DocsSection source={source} t={t} />
               : <EmptySection section={section} t={t} />}

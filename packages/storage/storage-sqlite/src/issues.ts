@@ -25,7 +25,7 @@ type Prepare = (sql: string) => StatementSync
 
 const COLUMNS = `
   id, workspace_id, project_id, parent_id, title, status, issue_type, kind, priority,
-  areas_json, labels_json, milestone, start_date, due_date, sort_key, created_by,
+  areas_json, labels_json, milestone, milestone_id, start_date, due_date, sort_key, created_by,
   no_deliverable_reason, rev, content_rev, props_json, md, blocks_json, deleted_at,
   created_at, updated_at
 `
@@ -33,9 +33,9 @@ const COLUMNS = `
 const INSERT = `
 INSERT INTO issue (
   id, workspace_id, project_id, parent_id, title, status, issue_type, kind, priority,
-  areas_json, labels_json, milestone, start_date, due_date, sort_key, created_by,
+  areas_json, labels_json, milestone, milestone_id, start_date, due_date, sort_key, created_by,
   rev, content_rev, props_json, md, blocks_json, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
 `
 
 const GET = `SELECT ${COLUMNS} FROM issue WHERE id = ?`
@@ -50,7 +50,7 @@ ORDER BY created_at ASC, id ASC
 const WRITE_META = `
 UPDATE issue
 SET title = ?, status = ?, issue_type = ?, start_date = ?, kind = ?, priority = ?, areas_json = ?,
-    labels_json = ?, milestone = ?, due_date = ?, project_id = ?, parent_id = ?, sort_key = ?,
+    labels_json = ?, milestone = ?, milestone_id = ?, due_date = ?, project_id = ?, parent_id = ?, sort_key = ?,
     no_deliverable_reason = ?, props_json = ?, rev = rev + 1, updated_at = ?
 WHERE id = ? AND rev = ?
 `
@@ -111,6 +111,7 @@ export function createIssueStore(prepare: Prepare): IssueStore {
         JSON.stringify(record.areas ?? []),
         JSON.stringify(record.labels ?? []),
         record.milestone ?? null,
+        record.milestoneId ?? null,
         record.startDate ?? null,
         record.dueDate ?? null,
         record.sortKey,
@@ -146,6 +147,7 @@ export function createIssueStore(prepare: Prepare): IssueStore {
         JSON.stringify(next.areas),
         JSON.stringify(next.labels),
         next.milestone ?? null,
+        next.milestoneId ?? null,
         next.dueDate ?? null,
         next.projectId ?? null,
         next.parentId ?? null,
@@ -252,6 +254,7 @@ function mergeIssue(current: IssueRecord, patch: IssuePatch): IssueRecord {
     ...(patch.areas === undefined ? {} : { areas: patch.areas }),
     ...(patch.labels === undefined ? {} : { labels: patch.labels }),
     ...(patch.milestone === undefined ? {} : patch.milestone === null ? { milestone: undefined } : { milestone: patch.milestone }),
+    ...(patch.milestoneId === undefined ? {} : patch.milestoneId === null ? { milestoneId: undefined } : { milestoneId: patch.milestoneId }),
     ...(patch.dueDate === undefined ? {} : patch.dueDate === null ? { dueDate: undefined } : { dueDate: patch.dueDate }),
     ...(patch.projectId === undefined ? {} : patch.projectId === null ? { projectId: undefined } : { projectId: patch.projectId }),
     ...(patch.parentId === undefined ? {} : patch.parentId === null ? { parentId: undefined } : { parentId: patch.parentId }),
@@ -290,6 +293,7 @@ function issueRow(row: Record<string, unknown>): IssueRecord {
   const kind = optionalStr(row, "kind")
   const priority = optionalStr(row, "priority")
   const milestone = optionalStr(row, "milestone")
+  const milestoneId = optionalStr(row, "milestone_id")
   const startDate = optionalStr(row, "start_date")
   const dueDate = optionalStr(row, "due_date")
   const noDeliverableReason = optionalStr(row, "no_deliverable_reason")
@@ -316,6 +320,7 @@ function issueRow(row: Record<string, unknown>): IssueRecord {
     ...(kind === undefined ? {} : { kind }),
     ...(priority === undefined ? {} : { priority }),
     ...(milestone === undefined ? {} : { milestone }),
+    ...(milestoneId === undefined ? {} : { milestoneId }),
     ...(startDate === undefined ? {} : { startDate }),
     ...(dueDate === undefined ? {} : { dueDate }),
     ...(noDeliverableReason === undefined ? {} : { noDeliverableReason }),

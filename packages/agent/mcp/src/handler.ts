@@ -23,7 +23,31 @@ import { createDocument, getDocument, listDocuments, updateDocumentContent } fro
 import { createEventStream, listTimeline } from "@matter/events"
 import { createIdentityService } from "@matter/identity"
 import { getIssue } from "@matter/issue"
-import { createProject, getProject, listProjects } from "@matter/project"
+import {
+  archiveProject,
+  createProject,
+  createProjectMilestone,
+  createProjectUpdate,
+  deleteProjectMilestone,
+  deleteProjectUpdate,
+  getProject,
+  getProjectMilestone,
+  getProjectMilestoneProgress,
+  getProjectProgress,
+  getProjectUpdate,
+  listProjectMembers,
+  listProjectMilestones,
+  listProjectUpdates,
+  listProjects,
+  milestoneState,
+  reorderProjectMilestones,
+  setProjectMembers,
+  unarchiveProject,
+  updateProject,
+  updateProjectMilestone,
+  updateProjectMilestoneContent,
+  updateProjectUpdate,
+} from "@matter/project"
 import type { ActorContext, MatterDb } from "@matter/storage"
 import type { AuthorizationAction, MemberRole } from "@matter/vocab"
 import { permissionOf, toolOf, tools } from "./tools.ts"
@@ -140,13 +164,130 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         }, action, args)
       }
       case "matter_project": {
-        if (action === "list") return listProjects(db, workspaceId)
-        if (action === "get") return getProject(db, workspaceId, text("projectId"))
-        return createProject(db, caller.actor, {
-          requestId: text("requestId"),
-          title: text("title"),
-          ...(optionalText("key") === undefined ? {} : { key: text("key") }),
-        }, { now })
+        const model = (record: ReturnType<typeof getProject>) => ({
+          ...record,
+          memberIds: listProjectMembers(db, workspaceId, record.id),
+          progress: getProjectProgress(db, workspaceId, record.id),
+        })
+        if (action === "list") return listProjects(db, workspaceId, { includeArchived: false }).map(model)
+        if (action === "get") return model(getProject(db, workspaceId, text("projectId")))
+        if (action === "create") {
+          const labels = Array.isArray(args["labels"]) ? args["labels"].map(String) : undefined
+          return model(createProject(db, caller.actor, {
+            requestId: text("requestId"),
+            title: text("title"),
+            ...(optionalText("key") === undefined ? {} : { key: text("key") }),
+            ...(optionalText("status") === undefined ? {} : { status: text("status") as never }),
+            ...(optionalText("priority") === undefined ? {} : { priority: text("priority") as never }),
+            ...(optionalText("leadId") === undefined ? {} : { leadId: text("leadId") }),
+            ...(labels === undefined ? {} : { labels }),
+            ...(optionalText("startDate") === undefined ? {} : { startDate: text("startDate") }),
+            ...(optionalText("startResolution") === undefined ? {} : { startResolution: text("startResolution") as never }),
+            ...(optionalText("targetDate") === undefined ? {} : { targetDate: text("targetDate") }),
+            ...(optionalText("targetResolution") === undefined ? {} : { targetResolution: text("targetResolution") as never }),
+          }, { now }).project)
+        }
+        if (action === "update") {
+          const patch: Record<string, unknown> = {}
+          for (const key of ["title", "status", "priority", "leadId", "startDate", "startResolution", "targetDate", "targetResolution"]) {
+            if (args[key] === null || typeof args[key] === "string") patch[key] = args[key]
+          }
+          if (Array.isArray(args["labels"])) patch["labels"] = args["labels"].map(String)
+          return model(updateProject(db, caller.actor, {
+            projectId: text("projectId"),
+            baseRev: number("baseRev"),
+            patch: patch as never,
+          }, { now }))
+        }
+        if (action === "setMembers") {
+          if (!Array.isArray(args["memberIds"])) throw new Error("matter_project/setMembers needs an array memberIds")
+          return model(setProjectMembers(db, caller.actor, {
+            projectId: text("projectId"),
+            baseRev: number("baseRev"),
+            memberIds: args["memberIds"].map(String),
+          }, { now }))
+        }
+        if (action === "archive") {
+          return model(archiveProject(db, caller.actor, {
+            projectId: text("projectId"),
+            baseRev: number("baseRev"),
+          }, { now }))
+        }
+        if (action === "unarchive") {
+          return model(unarchiveProject(db, caller.actor, {
+            projectId: text("projectId"),
+            baseRev: number("baseRev"),
+            ...(optionalText("status") === undefined ? {} : { status: text("status") as never }),
+          }, { now }))
+        }
+        const milestoneModel = (record: ReturnType<typeof getProjectMilestone>) => {
+          const progress = getProjectMilestoneProgress(db, workspaceId, record)
+          const today = new Date(now()).toISOString().slice(0, 10)
+          return { ...record, progress, state: milestoneState(record, progress, today) }
+        }
+        if (action === "listMilestones") {
+          return listProjectMilestones(db, workspaceId, text("projectId")).map(milestoneModel)
+        }
+        if (action === "getMilestoneForEditor") {
+          const record = getProjectMilestone(db, workspaceId, text("milestoneId"))
+          return { id: record.id, md: record.md ?? "", blocksJson: JSON.stringify(record.blocks ?? []), contentRev: record.contentRev }
+        }
+        if (action === "createMilestone") {
+          return milestoneModel(createProjectMilestone(db, caller.actor, {
+            requestId: text("requestId"),
+            projectId: text("projectId"),
+            title: text("title"),
+            ...(optionalText("targetDate") === undefined ? {} : { targetDate: text("targetDate") }),
+            ...(optionalText("sortKey") === undefined ? {} : { sortKey: text("sortKey") }),
+            ...(optionalText("md") === undefined ? {} : { md: text("md") }),
+          }, { now }))
+        }
+        if (action === "updateMilestone") {
+          const patch: { title?: string; targetDate?: string | null } = {}
+          if (typeof args["title"] === "string") patch.title = args["title"]
+          if (args["targetDate"] === null || typeof args["targetDate"] === "string") patch.targetDate = args["targetDate"]
+          return milestoneModel(updateProjectMilestone(db, caller.actor, {
+            milestoneId: text("milestoneId"), baseRev: number("baseRev"), patch: patch as never,
+          }, { now }))
+        }
+        if (action === "updateMilestoneContent") {
+          return milestoneModel(updateProjectMilestoneContent(db, caller.actor, {
+            milestoneId: text("milestoneId"),
+            baseContentRev: number("baseContentRev"),
+            channel: { md: text("md") },
+          }, { now }))
+        }
+        if (action === "deleteMilestone") {
+          return milestoneModel(deleteProjectMilestone(db, caller.actor, {
+            milestoneId: text("milestoneId"), baseRev: number("baseRev"),
+          }, { now }))
+        }
+        if (action === "reorderMilestones") {
+          if (!Array.isArray(args["ids"])) throw new Error("matter_project/reorderMilestones needs an array ids")
+          return reorderProjectMilestones(db, caller.actor, {
+            projectId: text("projectId"), ids: args["ids"].map(String),
+          }, { now }).map(milestoneModel)
+        }
+        if (action === "listUpdates") return listProjectUpdates(db, workspaceId, text("projectId"))
+        if (action === "getUpdateForEditor") {
+          const record = getProjectUpdate(db, workspaceId, text("updateId"))
+          return { id: record.id, md: record.md ?? "", blocksJson: JSON.stringify(record.blocks ?? []), contentRev: record.contentRev }
+        }
+        if (action === "createUpdate") {
+          return createProjectUpdate(db, caller.actor, {
+            requestId: text("requestId"), projectId: text("projectId"), health: text("health") as never,
+            ...(optionalText("md") === undefined ? {} : { md: text("md") }),
+          }, { now })
+        }
+        if (action === "updateUpdate") {
+          return updateProjectUpdate(db, caller.actor, {
+            updateId: text("updateId"), baseRev: number("baseRev"),
+            ...(optionalText("health") === undefined ? {} : { health: text("health") as never }),
+            ...(optionalText("md") === undefined ? {} : { md: text("md") }),
+            ...(typeof args["baseContentRev"] === "number" ? { baseContentRev: number("baseContentRev") } : {}),
+          }, { now })
+        }
+        return deleteProjectUpdate(db, caller.actor, { updateId: text("updateId"), baseRev: number("baseRev") }, { now })
       }
       case "matter_doc": {
         if (action === "tree") return listDocuments(db, workspaceId)

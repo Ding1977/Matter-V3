@@ -13,7 +13,7 @@
 | `MEMBER_ROLES` | `owner` / `admin` / `member` / `viewer` |
 | `MEMBER_KINDS` | `human` / `agent`（只用于显示与审计，**不参与授权**） |
 | `RESOURCE_KINDS` | `workspace` / `project` / `issue` / `document` / `session` |
-| `AUTHORIZATION_ACTIONS` | `<资源>.<动作>` 形式，共 14 条 |
+| `AUTHORIZATION_ACTIONS` | `<资源>.<动作>` 形式，共 15 条；含 `project.create` / `project.write` / `project.archive` |
 
 `@matter/identity` 提供域操作与两个哈希接缝：`createOwner` / `createWorkspace` / `addMember` / `setRole` / `removeMember` / `listMembers` / `resolvePrincipal` / `authenticate`，以及 `PasswordHasher`（当前 scrypt 实现，记录算法与参数）与 `hashToken`。
 
@@ -21,7 +21,7 @@
 
 认证 provider：`@matter/auth-host` 是 Cordis host 插件（`inject = ["connection.authentication", "matterDb", "remoteAccess"]`），做三件事：
 - 在 `connection.authentication` 上注册 `AuthenticationProvider`：优先读 `Authorization: Bearer <pat>` 经 `verifyPersonalToken` 校验；没有 Bearer 时读 `matter_session` Cookie 经 `verifySession` 校验；再经 `resolvePrincipal` 建一个携带 `matter-member` principal 的 `Peer`。无凭证或验证失败返回 `undefined` 让下一个 provider 继续。
-- 在 `remoteAccess` 上注册 `matter-member` 策略：`ENDPOINT_ACTIONS` 把三个命名空间的每个 `@Remote` 端点映射到 P4a 的 `AuthorizationAction`，`bindings(principal)` 用 `decide` 过滤出该角色允许的端点，返回 `global` 资源上的一条 binding（Matter 方法不声明 `TypertResourceMap` 资源，所以调用只解析到 `global`）。有测试读三份 controller 源码核对端点无遗漏。
+- 在 `remoteAccess` 上注册 `matter-member` 策略：`ENDPOINT_ACTIONS` 把各控制器命名空间的每个 `@Remote` 端点映射到 P4a 的 `AuthorizationAction`（`matterProjects/update` 与 `setMembers` 用 `project.write`，`archive` 与 `unarchive` 用 `project.archive`），`bindings(principal)` 用 `decide` 过滤出该角色允许的端点，返回 `global` 资源上的一条 binding（Matter 方法不声明 `TypertResourceMap` 资源，所以调用只解析到 `global`）。有测试读三份 controller 源码核对端点无遗漏。
 - 有 `webServer` 时（`ctx.inject(["webServer"])`，无 webserver 的 CLI/Electron host 不受影响）注册浏览器登录路由，全部 `auth: "anonymous"` 由 Matter 自己验 Cookie：`POST /matter/auth/setup`（空库建 owner 并写会话 Cookie；非空库 409）、`POST /matter/auth/login`、`POST /matter/auth/logout`、`GET /matter/auth/me`、`POST /matter/auth/invites`、`POST /matter/auth/invites/accept`。
 
 Cookie 与 CSRF：`matter_session` 是 `HttpOnly; SameSite=Lax; Path=/`（webserver 为 HTTPS 时加 `Secure`）的会话令牌，值就是 `login` 签发、库里只存 sha256 的明文；`matter_csrf` 是 `SameSite=Lax` 可读的双提交令牌。已登录后的写路由（`logout`、`invites`）要求 `x-matter-csrf` 请求头与 `matter_csrf` Cookie 常量时间相等，否则 403。登出撤销会话并清空两个 Cookie。前后没有会话的 `setup` / `login` / `invites/accept` 靠 `SameSite=Lax` 与 JSON 请求体约束。

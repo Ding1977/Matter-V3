@@ -48,7 +48,40 @@ const TRANSACTION: MatterTransaction = {
     insert: () => undefined,
     get: () => undefined,
     list: () => [],
-    update: () => ({ id: "PRJ-1", workspaceId: "ws", key: "K", title: "t", status: "planned", rev: 2, createdAt: 0, updatedAt: 0 }),
+    update: () => ({ id: "PRJ-1", workspaceId: "ws", key: "K", title: "t", status: "planned", labels: [], rev: 2, createdAt: 0, updatedAt: 0 }),
+  },
+  projectMembers: {
+    list: () => [],
+    replace: () => undefined,
+  },
+  projectMilestones: {
+    insert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+    update: () => {
+      throw new Error("not implemented")
+    },
+    updateContent: () => {
+      throw new Error("not implemented")
+    },
+    softDelete: () => {
+      throw new Error("not implemented")
+    },
+    reorder: () => undefined,
+  },
+  projectUpdates: {
+    insert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+    updateHealth: () => {
+      throw new Error("not implemented")
+    },
+    updateContent: () => {
+      throw new Error("not implemented")
+    },
+    softDelete: () => {
+      throw new Error("not implemented")
+    },
   },
   users: {
     insert: () => undefined,

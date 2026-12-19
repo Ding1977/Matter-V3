@@ -80,7 +80,7 @@ export async function runHostSmoke(): Promise<SmokeReport> {
       }
     }
 
-    const root = tree[0]
+    const root = tree.find(node => node.children.length > 0) ?? tree[0]
     return {
       context: "cordis Context + openMatterDb + three Remote services",
       namespaces: ["matterProjects", "matterIssues", "matterDocuments"],

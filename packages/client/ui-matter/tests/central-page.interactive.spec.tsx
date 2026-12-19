@@ -87,12 +87,24 @@ describe("MatterCentralPage", () => {
     expect(container.querySelector('[data-matter-detail="ISS-18"]')).toBeTruthy()
   })
 
-  it("renders projects and docs without a third column or section tabs", async () => {
+  it("opens a selected project in the detail rail and renders docs without a third column", async () => {
     await render("projects")
     expect(container.querySelector('[data-matter-page="projects"]')).toBeTruthy()
-    expect(container.querySelector("[data-matter-right-rail]")).toBeNull()
-    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0)
+    expect(container.querySelector<HTMLElement>("[data-matter-right-rail]")?.hidden).toBe(true)
+    const tabs = Array.from(container.querySelectorAll('[role="tab"]'))
+    expect(tabs).toHaveLength(1)
+    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true")
+    expect(tabs[0]?.textContent).toBe("全部项目")
     expect(container.textContent).toContain("Matter 客户端 v2")
+
+    await click(buttonWith("Matter 客户端 v2"))
+    await flush()
+    expect(container.querySelector<HTMLElement>("[data-matter-right-rail]")?.hidden).toBe(false)
+    expect(container.querySelector('[data-matter-project-detail="PRJ-1"]')).toBeTruthy()
+    expect(container.querySelector('[data-matter-project-detail]')?.textContent).toContain("项目概览")
+    await click(buttonWith("收起详情栏"))
+    await flush()
+    expect(container.querySelector<HTMLElement>("[data-matter-right-rail]")?.hidden).toBe(true)
 
     await render("docs")
     expect(container.querySelector('[data-matter-page="docs"]')).toBeTruthy()

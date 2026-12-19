@@ -43,11 +43,23 @@ export const ISSUE_PRIORITIES = ["p0", "p1", "p2", "p3", "none"] as const
 /** One work-item priority. */
 export type IssuePriority = (typeof ISSUE_PRIORITIES)[number]
 
-/** Project status. */
-export const PROJECT_STATUSES = ["planned", "active", "paused", "completed", "archived"] as const
+/**
+ * Project workflow status. `archived` is no longer a status: rows written before
+ * layout version 10 keep reading it as a legacy value until they are unarchived.
+ */
+export const PROJECT_STATUSES = ["planned", "active", "paused", "completed", "canceled"] as const
 
-/** One project status. */
+/** One project workflow status. */
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number]
+
+/**
+ * Confidence / granularity of a project plan date. The stored civil date is the
+ * period's first day; the resolution keeps display and range queries honest.
+ */
+export const PROJECT_DATE_RESOLUTIONS = ["year", "half_year", "quarter", "month", "day"] as const
+
+/** One project plan date resolution. */
+export type ProjectDateResolution = (typeof PROJECT_DATE_RESOLUTIONS)[number]
 
 /** Project health, shown beside the status without changing it. */
 export const PROJECT_HEALTHS = ["on-track", "at-risk", "off-track"] as const
@@ -160,6 +172,7 @@ export const AUTHORIZATION_ACTIONS = [
   "member.invite",
   "member.remove",
   "project.create",
+  "project.write",
   "project.archive",
   "issue.write",
   "document.write",
@@ -184,6 +197,7 @@ export const VOCABULARIES = {
   ISSUE_TYPES,
   ISSUE_PRIORITIES,
   PROJECT_STATUSES,
+  PROJECT_DATE_RESOLUTIONS,
   PROJECT_HEALTHS,
   DOCUMENT_SOURCES,
   DOCUMENT_NODE_KINDS,
@@ -210,6 +224,7 @@ export const ISSUE_PROPERTY_KEYS = [
   "areas",
   "labels",
   "milestone",
+  "milestoneId",
   "startDate",
   "dueDate",
   "projectId",
@@ -246,6 +261,7 @@ export const ISSUE_GITHUB_FIELD_ALIGNMENT: Readonly<Record<IssuePropertyKey, Iss
   areas: "projected-label",
   labels: "projected-label",
   milestone: "deferred",
+  milestoneId: "matter-only",
   startDate: "matter-only",
   dueDate: "matter-only",
   projectId: "matter-only",

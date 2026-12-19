@@ -288,6 +288,9 @@ importers:
 
   packages/api/project-controller:
     dependencies:
+      '@matter/blocks':
+        specifier: workspace:*
+        version: link:../../storage/blocks
       '@matter/identity':
         specifier: workspace:*
         version: link:../../identity/identity
@@ -816,12 +819,21 @@ importers:
       '@matter/document':
         specifier: workspace:*
         version: link:../../kb/document
+      '@matter/project':
+        specifier: workspace:*
+        version: link:../project
       '@matter/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
 
   packages/pm/project:
     dependencies:
+      '@matter/blocks':
+        specifier: workspace:*
+        version: link:../../storage/blocks
+      '@matter/document':
+        specifier: workspace:*
+        version: link:../../kb/document
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage

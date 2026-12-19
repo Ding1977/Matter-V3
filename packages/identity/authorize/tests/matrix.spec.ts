@@ -14,6 +14,7 @@ const NOTE_MATRIX: Readonly<Record<AuthorizationAction, Readonly<Record<MemberRo
   "member.invite": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
   "member.remove": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
   "project.create": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
+  "project.write": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
   "project.archive": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
   "issue.write": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
   "document.write": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },

@@ -11,6 +11,9 @@ import type { ResolvedDetailBlock } from "./contract.ts"
 /** Versioned localStorage key for named detail views. */
 export const DETAIL_VIEWS_STORAGE_KEY = "matter.ui-matter.detail-views.v1"
 
+/** Project details keep their own view set so hiding blocks never affects issues. */
+export const PROJECT_DETAIL_VIEWS_STORAGE_KEY = "matter.ui-matter.project-detail-views.v1"
+
 /** Stable id of the built-in default detail view. */
 export const DEFAULT_DETAIL_VIEW_ID = "default"
 
@@ -81,13 +84,17 @@ function normalizeView(value: unknown): DetailViewConfig | undefined {
  * Read persisted named views with safe fallbacks.
  * Invalid JSON, missing state and storage errors all fall back to the default view.
  * @param storage - storage to read; defaults to window.localStorage.
+ * @param storageKey - namespaced key; resource pages keep their own view store.
  * @returns normalized view state containing exactly one built-in default view.
  */
-export function readDetailViewsState(storage?: Pick<Storage, "getItem">): DetailViewsState {
+export function readDetailViewsState(
+  storage?: Pick<Storage, "getItem">,
+  storageKey: string = DETAIL_VIEWS_STORAGE_KEY,
+): DetailViewsState {
   let parsed: unknown
   try {
     const source = storage ?? (typeof window === "undefined" ? undefined : window.localStorage)
-    const raw = source?.getItem(DETAIL_VIEWS_STORAGE_KEY)
+    const raw = source?.getItem(storageKey)
     if (typeof raw === "string" && raw !== "") parsed = JSON.parse(raw)
   } catch {
     return defaultViewsState()
@@ -117,11 +124,16 @@ export function readDetailViewsState(storage?: Pick<Storage, "getItem">): Detail
  * Persist named views; storage failures are ignored.
  * @param state - state to store.
  * @param storage - storage to write; defaults to window.localStorage.
+ * @param storageKey - namespaced key matching the reader.
  */
-export function writeDetailViewsState(state: DetailViewsState, storage?: Pick<Storage, "setItem">): void {
+export function writeDetailViewsState(
+  state: DetailViewsState,
+  storage?: Pick<Storage, "setItem">,
+  storageKey: string = DETAIL_VIEWS_STORAGE_KEY,
+): void {
   try {
     const target = storage ?? (typeof window === "undefined" ? undefined : window.localStorage)
-    target?.setItem(DETAIL_VIEWS_STORAGE_KEY, JSON.stringify(state))
+    target?.setItem(storageKey, JSON.stringify(state))
   } catch {
     // View preferences are best-effort; private storage failures must not break the page.
   }

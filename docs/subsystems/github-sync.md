@@ -26,7 +26,7 @@
 
 **PR 快照只读投影。** `@matter/sync-github` 的 `pull-request.ts` 把 `ctx.forge` 的 `ChangeRequestSnapshot`（结构子集）投影成 `external_link(kind='pr')`：`entity_kind = 'pull_request'`，`entity_id` 与 `external_id` 都是 `owner/name#number`；`state_json` 含 `state` / `draft` / `checksRollup` / `checks` / `reviewDecision` / `mergeability` / `mergeReady` / `additions` / `deletions` / `unresolvedThreads` / `closingIssues` / `updatedAt`。同一快照重复投影 `unchanged`，状态变了 `updated`。`pullRequestsForIssue(db, options, issueId)` 经 issue 的 GitHub 外链编号匹配 `closingIssues`。`forge-host.ts` 是 Cordis 插件（`inject = ["matterDb", "forge"]`，仓库必填）：用 `ctx.forge.listForViewer` 列出相关 PR，再 `fetchChecks` 逐个投影；`fetchChecks` 失败计数不抛错。
 
-**字段归属矩阵。** `@matter/vocab` 的 `ISSUE_GITHUB_FIELD_ALIGNMENT` 逐项决定每个 `ISSUE_PROPERTY_KEYS` 的 GitHub 归属：`title/status` 投射原生字段，`issueType/priority/areas/labels` 用仓库现有 label，`assignees` 双通道；`kind/startDate/dueDate/projectId` 保留 Matter-only，`milestone/parentId` 标为 deferred（尚无投射）。`kind` 不产生 `kind/*` 出站 label，旧格式只在导入兼容。
+**字段归属矩阵。** `@matter/vocab` 的 `ISSUE_GITHUB_FIELD_ALIGNMENT` 逐项决定每个 `ISSUE_PROPERTY_KEYS` 的 GitHub 归属：`title/status` 投射原生字段，`issueType/priority/areas/labels` 用仓库现有 label，`assignees` 双通道；`kind/startDate/dueDate/projectId/milestoneId` 保留 Matter-only，`milestone/parentId` 标为 deferred（尚无投射）。`kind` 不产生 `kind/*` 出站 label，旧格式只在导入兼容。
 
 ## 已知限制
 

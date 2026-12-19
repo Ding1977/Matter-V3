@@ -29,15 +29,31 @@ import type {
   UpdateIssueRequest,
 } from "@matter/issue-controller/types"
 import type {
+  CreateMilestoneRequest,
   CreateProjectRequest,
+  CreateProjectUpdateRequest,
+  DeleteMilestoneRequest,
+  DeleteProjectUpdateRequest,
   ProjectDto,
+  ProjectMilestoneDto,
+  ProjectMilestoneEditorDto,
+  ProjectUpdateDto,
+  ProjectUpdateEditorDto,
+  ReorderMilestonesRequest,
+  SetProjectMembersRequest,
+  UnarchiveProjectRequest,
+  UpdateMilestoneContentRequest,
+  UpdateMilestoneRequest,
   UpdateProjectRequest,
+  UpdateProjectUpdateRequest,
 } from "@matter/project-controller/types"
 import type {
   CreateDocumentRequest,
   DocumentDto,
   DocumentEditorDto,
   DocumentTreeNodeDto,
+  UpdateDocumentContentRequest,
+  UpdateDocumentRequest,
 } from "@matter/document-controller/types"
 import { createMatterClient } from "@matter/client-data/cache"
 import type { MatterEntityKind, MatterEvent } from "@matter/client-data/cache"
@@ -78,10 +94,24 @@ export interface MatterIssuesNamespace {
 
 /** The generated `matterProjects` namespace surface this client reads. */
 export interface MatterProjectsNamespace {
-  list(): Promise<RemoteResult<readonly ProjectDto[]>>
+  list(options?: { readonly includeArchived?: boolean }): Promise<RemoteResult<readonly ProjectDto[]>>
   create(request: CreateProjectRequest): Promise<RemoteResult<ProjectDto>>
   update(request: UpdateProjectRequest): Promise<RemoteResult<ProjectDto>>
+  setMembers?(request: SetProjectMembersRequest): Promise<RemoteResult<ProjectDto>>
   archive(request: { readonly projectId: string; readonly baseRev: number }): Promise<RemoteResult<ProjectDto>>
+  unarchive?(request: UnarchiveProjectRequest): Promise<RemoteResult<ProjectDto>>
+  listMilestones?(projectId: string): Promise<RemoteResult<readonly ProjectMilestoneDto[]>>
+  getMilestoneForEditor?(milestoneId: string): Promise<RemoteResult<ProjectMilestoneEditorDto>>
+  createMilestone?(request: CreateMilestoneRequest): Promise<RemoteResult<ProjectMilestoneDto>>
+  updateMilestone?(request: UpdateMilestoneRequest): Promise<RemoteResult<ProjectMilestoneDto>>
+  updateMilestoneContent?(request: UpdateMilestoneContentRequest): Promise<RemoteResult<ProjectMilestoneDto>>
+  deleteMilestone?(request: DeleteMilestoneRequest): Promise<RemoteResult<ProjectMilestoneDto>>
+  reorderMilestones?(request: ReorderMilestonesRequest): Promise<RemoteResult<readonly ProjectMilestoneDto[]>>
+  listUpdates?(projectId: string): Promise<RemoteResult<readonly ProjectUpdateDto[]>>
+  getUpdateForEditor?(updateId: string): Promise<RemoteResult<ProjectUpdateEditorDto>>
+  createUpdate?(request: CreateProjectUpdateRequest): Promise<RemoteResult<ProjectUpdateDto>>
+  updateUpdate?(request: UpdateProjectUpdateRequest): Promise<RemoteResult<ProjectUpdateDto>>
+  deleteUpdate?(request: DeleteProjectUpdateRequest): Promise<RemoteResult<ProjectUpdateDto>>
 }
 
 /** The generated `matterDocuments` namespace surface this client reads. */
@@ -91,6 +121,8 @@ export interface MatterDocumentsNamespace {
   get(documentId: string): Promise<RemoteResult<DocumentDto>>
   getForEditor(documentId: string): Promise<RemoteResult<DocumentEditorDto>>
   create(request: CreateDocumentRequest): Promise<RemoteResult<DocumentDto>>
+  update?(request: UpdateDocumentRequest): Promise<RemoteResult<DocumentDto>>
+  updateContent?(request: UpdateDocumentContentRequest): Promise<RemoteResult<DocumentDto>>
 }
 
 /** The generated `matterReferences` namespace surface this client reads. */
@@ -263,8 +295,8 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async unlinkDocument(request) {
       return unwrap(await (await issues()).unlinkDocument(request))
     },
-    async listProjects() {
-      return unwrap(await (await projects()).list())
+    async listProjects(options) {
+      return unwrap(await (await projects()).list(options ?? {}))
     },
     async createProject(request) {
       return unwrap(await (await projects()).create(request))
@@ -272,8 +304,78 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async updateProject(request) {
       return unwrap(await (await projects()).update(request))
     },
+    async setProjectMembers(request) {
+      const ns = await projects()
+      if (ns.setMembers === undefined) throw new Error("matterProjects.setMembers Remote method is unavailable")
+      return unwrap(await ns.setMembers(request))
+    },
     async archiveProject(request) {
       return unwrap(await (await projects()).archive(request))
+    },
+    async unarchiveProject(request) {
+      const ns = await projects()
+      if (ns.unarchive === undefined) throw new Error("matterProjects.unarchive Remote method is unavailable")
+      return unwrap(await ns.unarchive(request))
+    },
+    async listMilestones(projectId) {
+      const ns = await projects()
+      if (ns.listMilestones === undefined) throw new Error("matterProjects.listMilestones Remote method is unavailable")
+      return unwrap(await ns.listMilestones(projectId))
+    },
+    async getMilestoneForEditor(milestoneId) {
+      const ns = await projects()
+      if (ns.getMilestoneForEditor === undefined) throw new Error("matterProjects.getMilestoneForEditor Remote method is unavailable")
+      return unwrap(await ns.getMilestoneForEditor(milestoneId))
+    },
+    async createMilestone(request) {
+      const ns = await projects()
+      if (ns.createMilestone === undefined) throw new Error("matterProjects.createMilestone Remote method is unavailable")
+      return unwrap(await ns.createMilestone(request))
+    },
+    async updateMilestone(request) {
+      const ns = await projects()
+      if (ns.updateMilestone === undefined) throw new Error("matterProjects.updateMilestone Remote method is unavailable")
+      return unwrap(await ns.updateMilestone(request))
+    },
+    async updateMilestoneContent(request) {
+      const ns = await projects()
+      if (ns.updateMilestoneContent === undefined) throw new Error("matterProjects.updateMilestoneContent Remote method is unavailable")
+      return unwrap(await ns.updateMilestoneContent(request))
+    },
+    async deleteMilestone(request) {
+      const ns = await projects()
+      if (ns.deleteMilestone === undefined) throw new Error("matterProjects.deleteMilestone Remote method is unavailable")
+      return unwrap(await ns.deleteMilestone(request))
+    },
+    async reorderMilestones(request) {
+      const ns = await projects()
+      if (ns.reorderMilestones === undefined) throw new Error("matterProjects.reorderMilestones Remote method is unavailable")
+      return unwrap(await ns.reorderMilestones(request))
+    },
+    async listUpdates(projectId) {
+      const ns = await projects()
+      if (ns.listUpdates === undefined) throw new Error("matterProjects.listUpdates Remote method is unavailable")
+      return unwrap(await ns.listUpdates(projectId))
+    },
+    async getUpdateForEditor(updateId) {
+      const ns = await projects()
+      if (ns.getUpdateForEditor === undefined) throw new Error("matterProjects.getUpdateForEditor Remote method is unavailable")
+      return unwrap(await ns.getUpdateForEditor(updateId))
+    },
+    async createUpdate(request) {
+      const ns = await projects()
+      if (ns.createUpdate === undefined) throw new Error("matterProjects.createUpdate Remote method is unavailable")
+      return unwrap(await ns.createUpdate(request))
+    },
+    async updateUpdate(request) {
+      const ns = await projects()
+      if (ns.updateUpdate === undefined) throw new Error("matterProjects.updateUpdate Remote method is unavailable")
+      return unwrap(await ns.updateUpdate(request))
+    },
+    async deleteUpdate(request) {
+      const ns = await projects()
+      if (ns.deleteUpdate === undefined) throw new Error("matterProjects.deleteUpdate Remote method is unavailable")
+      return unwrap(await ns.deleteUpdate(request))
     },
     async listDocuments() {
       return unwrap(await (await documents()).list())
@@ -289,6 +391,16 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async createDocument(request) {
       return unwrap(await (await documents()).create(request))
+    },
+    async updateDocument(request) {
+      const ns = await documents()
+      if (ns.update === undefined) throw new Error("matterDocuments.update Remote method is unavailable")
+      return unwrap(await ns.update(request))
+    },
+    async updateDocumentContent(request) {
+      const ns = await documents()
+      if (ns.updateContent === undefined) throw new Error("matterDocuments.updateContent Remote method is unavailable")
+      return unwrap(await ns.updateContent(request))
     },
     async getDocumentReferences(documentId) {
       return unwrap(await (await references()).documentReferences(documentId))

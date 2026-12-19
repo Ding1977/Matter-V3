@@ -72,4 +72,8 @@ export interface ResolvedDetailBlock {
   readonly defaultActive?: boolean
   /** Rendered block content. */
   readonly content: ReactNode
+  /** Optional block-level action shown beside the controller-owned title. */
+  readonly action?: ReactNode
+  /** Optional DOM anchors for machine checks and business selectors. */
+  readonly attrs?: Readonly<Record<string, string>>
 }

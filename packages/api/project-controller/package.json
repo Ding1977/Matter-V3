@@ -33,6 +33,7 @@
     "generate:typert": "node scripts/generate-typert.mjs"
   },
   "dependencies": {
+    "@matter/blocks": "workspace:*",
     "@matter/identity": "workspace:*",
     "@matter/project": "workspace:*",
     "@matter/storage": "workspace:*",

@@ -38,7 +38,7 @@ const PROPERTIES: readonly { readonly id: DisplayProperty; readonly labelKey: st
 ]
 
 /** Small accessible switch for boolean display options. */
-function Switch(props: {
+export function Switch(props: {
   readonly checked: boolean
   readonly label: string
   readonly onChange: (next: boolean) => void

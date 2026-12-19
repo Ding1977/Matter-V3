@@ -1,59 +1,145 @@
 /**
- * List toolbar: saved custom views on the left; search, filter and display
- * actions on the right. The list/board shape switch lives in the display
- * panel, while filter and display open anchored panels with their full
- * settings. View tabs support select, double-click rename, hover delete and
- * clone-as-new-view.
+ * Shared list toolbar: saved views on the left; search, filter, display and
+ * optional record actions on the right. Issues and projects both render this
+ * component; each record domain supplies its own view store operations and
+ * panel content, while tabs, inline search, anchored popovers and action
+ * geometry stay in one place.
  *
  * @module @matter/ui-matter/client/views/ListToolbar
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { Translate } from "../locale.ts"
-import {
-  addView,
-  deleteView,
-  isDisplayDefault,
-  patchView,
-  renameView,
-  resetDisplay,
-  selectView,
-  updateActiveView,
-  type IssueFilter,
-  type IssueViewConfig,
-  type IssueViewState,
-} from "../views.ts"
-import { DisplayPanel } from "./DisplayPanel.tsx"
-import { FilterPanel } from "./FilterPanel.tsx"
 import { Popover } from "./Popover.tsx"
 import { CloseIcon, ComposeIcon, FilterIcon, PlusIcon, SearchIcon, SlidersIcon } from "./icons.tsx"
 import css from "./toolbar.module.css"
 
-/** Props the list toolbar receives. */
-export interface ListToolbarProps {
+/** Minimal saved-view shape owned by a list toolbar. */
+export interface ToolbarView {
+  readonly id: string
+  readonly name: string
+  readonly builtin?: boolean
+  readonly query: string
+}
+
+/** Saved views plus the active view id. */
+export interface ToolbarViewState<TView extends ToolbarView> {
+  readonly views: readonly TView[]
+  readonly activeId: string
+}
+
+/** Pure view-store operations injected by the owning record domain. */
+export interface ToolbarViewActions<TView extends ToolbarView, TState extends ToolbarViewState<TView>> {
+  /** Replace one view through an updater. */
+  readonly update: (state: TState, viewId: string, update: (view: TView) => TView) => TState
+  /** Rename one view; blank names are rejected by the owner. */
+  readonly rename: (state: TState, viewId: string, name: string) => TState
+  /** Delete one user view; built-in views are protected by the owner. */
+  readonly remove: (state: TState, viewId: string) => TState
+  /** Select an existing view. */
+  readonly select: (state: TState, viewId: string) => TState
+  /** Clone a view, activate it and return it so the toolbar can start inline naming. */
+  readonly add: (state: TState, from: TView, format: (index: number) => string) => { readonly state: TState; readonly view: TView }
+}
+
+/** Filter button and panel content supplied by the record domain. */
+export interface ListToolbarFilter {
+  /** Number of active conditions shown in the trigger label and indicator. */
+  readonly count: number
+  /** Inputs for the shared filter popover. */
+  readonly panel: ReactNode
+  /** Accessible trigger label; defaults to the shared dictionary. */
+  readonly label?: string
+  /** Popover width. */
+  readonly width?: number
+}
+
+/** Display button and panel content supplied by the record domain. */
+export interface ListToolbarDisplay {
+  /** Whether any display setting differs from the domain default. */
+  readonly changed: boolean
+  /** Inputs for the shared display popover. */
+  readonly panel: ReactNode
+  /** Accessible trigger label. */
+  readonly label?: string
+  /** Popover width. */
+  readonly width?: number
+}
+
+/** Primary create action at the end of the toolbar. */
+export interface ListToolbarCreate {
+  /** Visible label and accessible name. */
+  readonly label: string
+  /** Optional icon. */
+  readonly icon?: ReactNode
+  /** Render the label beside the icon; false keeps an icon-only button. */
+  readonly showLabel?: boolean
+  /** Extra DOM anchors for the button. */
+  readonly attrs?: Readonly<Record<string, string>>
+  readonly onClick: () => void
+}
+
+/** Props of the shared list toolbar. */
+export interface ListToolbarProps<
+  TView extends ToolbarView = ToolbarView,
+  TState extends ToolbarViewState<TView> = ToolbarViewState<TView>,
+> {
   /** Saved views and the active view id. */
-  readonly viewState: IssueViewState
+  readonly viewState: TState
   /** Active view derived from {@link viewState}. */
-  readonly activeView: IssueViewConfig
+  readonly activeView: TView
   /** Update the saved-view store. */
-  readonly onChangeViewState: (updater: (current: IssueViewState) => IssueViewState) => void
-  /** Visible work-item count; hidden while loading. */
+  readonly onChangeViewState: (updater: (current: TState) => TState) => void
+  /** Domain-owned view store operations. */
+  readonly actions: ToolbarViewActions<TView, TState>
+  /** Visible record count; hidden while loading. */
   readonly count?: number
+  /** Format the count; defaults to the issue-work-item dictionary string. */
+  readonly formatCount?: (count: number) => string
   /** Whether the current data can be searched. */
   readonly searchable: boolean
-  /** Open the create-work-item dialog. */
-  readonly onCreate?: () => void
+  /** Override search trigger/input labels for another record domain. */
+  readonly searchLabel?: string
+  /** Override search placeholder. */
+  readonly searchPlaceholder?: string
+  /** Override clear-search label. */
+  readonly clearSearchLabel?: string
+  /** Optional input name for stable domain anchors. */
+  readonly searchInputName?: string
+  /** Accessible name of the view tab list. */
+  readonly viewsLabel?: string
+  /** Optional filter configuration; omitted hides the filter button. */
+  readonly filter?: ListToolbarFilter
+  /** Optional display configuration; omitted hides the display button. */
+  readonly display?: ListToolbarDisplay
+  /** Optional record-specific actions placed before the create button. */
+  readonly extraActions?: ReactNode
+  /** Primary create action; omitted hides the create button. */
+  readonly create?: ListToolbarCreate
   /** Dictionary lookup. */
   readonly t: Translate
 }
 
+/** Default icon-only create action used by the work-item list. */
+const DEFAULT_CREATE_ICON = <ComposeIcon />
+
 /**
- * Render the list toolbar with view tabs and the three right-side actions.
- * @param props - view store, active view, count and dictionary.
+ * Render the shared list toolbar with view tabs and anchored panels.
+ * @param props - view store, domain actions, slots and dictionary.
  * @returns the toolbar element.
  */
-export function ListToolbar(props: ListToolbarProps): ReactNode {
-  const { viewState, activeView, onChangeViewState, count, searchable, onCreate, t } = props
+export function ListToolbar<
+  TView extends ToolbarView,
+  TState extends ToolbarViewState<TView> = ToolbarViewState<TView>,
+>(props: ListToolbarProps<TView, TState>): ReactNode {
+  const {
+    viewState, activeView, onChangeViewState, actions, count, formatCount, searchable,
+    t, filter, display, extraActions, create,
+  } = props
+  const searchLabel = props.searchLabel ?? t("searchLabel")
+  const searchPlaceholder = props.searchPlaceholder ?? t("searchPlaceholder")
+  const clearSearchLabel = props.clearSearchLabel ?? t("clearSearch")
+  const viewsLabel = props.viewsLabel ?? t("viewsLabel")
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState("")
   const [searchExpanded, setSearchExpanded] = useState(false)
@@ -81,50 +167,51 @@ export function ListToolbar(props: ListToolbarProps): ReactNode {
     wasSearchOpen.current = searchOpen
   }, [searchOpen])
 
-  const patch = (next: Partial<Omit<IssueViewConfig, "id" | "name" | "builtin">>): void => {
-    onChangeViewState((current) => patchView(current, current.activeId, next))
+  const patchActive = (update: (view: TView) => TView): void => {
+    onChangeViewState((current) => actions.update(current, current.activeId, update))
   }
-  const startRename = (view: IssueViewConfig): void => {
+  const startRename = (view: TView): void => {
     setEditingId(view.id)
     setDraft(view.name)
   }
   const commitRename = (): void => {
     if (editingId === null) return
     const name = draft.trim()
-    if (name !== "") onChangeViewState((current) => renameView(current, editingId, name))
+    if (name !== "") onChangeViewState((current) => actions.rename(current, editingId, name))
     setEditingId(null)
   }
   const createView = (): void => {
-    const next = addView(viewState, activeView, (index) => t("viewNamePattern", { n: index }))
+    const next = actions.add(viewState, activeView, (index) => t("viewNamePattern", { n: index }))
     onChangeViewState(() => next.state)
     setEditingId(next.view.id)
     setDraft(next.view.name)
   }
   const removeView = (id: string): void => {
     setEditingId((current) => (current === id ? null : current))
-    onChangeViewState((current) => deleteView(current, id))
+    onChangeViewState((current) => actions.remove(current, id))
   }
   const chooseView = (id: string): void => {
     setEditingId(null)
     setFilterOpen(false)
     setDisplayOpen(false)
     setSearchExpanded(false)
-    onChangeViewState((current) => selectView(current, id))
+    onChangeViewState((current) => actions.select(current, id))
   }
   const closeSearch = (): void => {
     setSearchExpanded(false)
-    if (activeView.query !== "") patch({ query: "" })
+    if (activeView.query !== "") patchActive((view) => ({ ...view, query: "" }))
   }
 
-  const filterCount = activeView.filter.conditions.length
-  const filterLabel = filterCount > 0 ? t("filterActive", { count: filterCount }) : t("filterLabel")
-  const displayChanged = !isDisplayDefault(activeView)
+  const filterCount = filter?.count ?? 0
+  const filterLabel = filter?.label ?? (filterCount > 0 ? t("filterActive", { count: filterCount }) : t("filterLabel"))
+  const displayChanged = display?.changed === true
+  const displayLabel = display?.label ?? t("displayLabel")
   const className = searchOpen ? `${css.toolbar} ${css.toolbarSearching}` : css.toolbar
 
   return (
     <div className={className}>
       <div className={css.viewBar}>
-        <div className={css.viewTabs} role="tablist" aria-label={t("viewsLabel")}>
+        <div className={css.viewTabs} role="tablist" aria-label={viewsLabel}>
           {viewState.views.map((view) => {
             const active = view.id === viewState.activeId
             if (editingId === view.id) {
@@ -189,7 +276,9 @@ export function ListToolbar(props: ListToolbarProps): ReactNode {
           <PlusIcon />
         </button>
       </div>
-      {count === undefined ? null : <span className={css.count}>{t("countIssues", { count })}</span>}
+      {count === undefined
+        ? null
+        : <span className={css.count}>{formatCount === undefined ? t("countIssues", { count }) : formatCount(count)}</span>}
       <div className={css.actions}>
         {showSearch
           ? searchOpen
@@ -200,21 +289,22 @@ export function ListToolbar(props: ListToolbarProps): ReactNode {
                   <input
                     ref={searchRef}
                     type="search"
+                    name={props.searchInputName}
                     className={css.searchInput}
                     value={activeView.query}
-                    placeholder={t("searchPlaceholder")}
-                    aria-label={t("searchPlaceholder")}
+                    placeholder={searchPlaceholder}
+                    aria-label={searchPlaceholder}
                     autoComplete="off"
                     spellCheck={false}
-                    onChange={(event) => { patch({ query: event.target.value }) }}
+                    onChange={(event) => { patchActive((view) => ({ ...view, query: event.target.value })) }}
                     onKeyDown={(event) => { if (event.key === "Escape") closeSearch() }}
                   />
                 </div>
                 <button
                   type="button"
                   className={css.iconBtn}
-                  aria-label={t("clearSearch")}
-                  title={t("clearSearch")}
+                  aria-label={clearSearchLabel}
+                  title={clearSearchLabel}
                   onClick={closeSearch}
                 >
                   <CloseIcon />
@@ -225,79 +315,81 @@ export function ListToolbar(props: ListToolbarProps): ReactNode {
               <button
                 ref={searchButtonRef}
                 type="button"
-                className={css.iconBtn}
-                aria-label={t("searchLabel")}
-                title={t("searchLabel")}
+                className={searchOpen ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
+                aria-label={searchLabel}
+                title={searchLabel}
                 onClick={() => { setSearchExpanded(true) }}
               >
                 <SearchIcon />
               </button>
             )
           : null}
-        <Popover
-          open={filterOpen}
-          onOpenChange={(open) => { setFilterOpen(open); if (open) setDisplayOpen(false) }}
-          label={t("filterLabel")}
-          width={344}
-          trigger={(toggle) => (
-            <button
-              type="button"
-              className={filterCount > 0 ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
-              aria-label={filterLabel}
-              title={filterLabel}
-              aria-haspopup="dialog"
-              aria-expanded={filterOpen}
-              onClick={toggle}
+        {filter === undefined
+          ? null
+          : (
+            <Popover
+              open={filterOpen}
+              onOpenChange={(open) => { setFilterOpen(open); if (open) setDisplayOpen(false) }}
+              label={filterLabel}
+              width={filter.width ?? 344}
+              trigger={(toggle) => (
+                <button
+                  type="button"
+                  className={filterCount > 0 ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
+                  aria-label={filterLabel}
+                  title={filterLabel}
+                  aria-haspopup="dialog"
+                  aria-expanded={filterOpen}
+                  onClick={toggle}
+                >
+                  <FilterIcon />
+                  {filterCount > 0 ? <span className={css.activeDot} aria-hidden="true" /> : null}
+                </button>
+              )}
             >
-              <FilterIcon />
-              {filterCount > 0 ? <span className={css.activeDot} aria-hidden="true" /> : null}
-            </button>
+              {filter.panel}
+            </Popover>
           )}
-        >
-          <FilterPanel
-            filter={activeView.filter}
-            onChange={(filter: IssueFilter) => { patch({ filter }) }}
-            t={t}
-          />
-        </Popover>
-        <Popover
-          open={displayOpen}
-          onOpenChange={(open) => { setDisplayOpen(open); if (open) setFilterOpen(false) }}
-          label={t("displayLabel")}
-          width={344}
-          trigger={(toggle) => (
-            <button
-              type="button"
-              className={displayChanged ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
-              aria-label={t("displayLabel")}
-              title={t("displayLabel")}
-              aria-haspopup="dialog"
-              aria-expanded={displayOpen}
-              onClick={toggle}
+        {display === undefined
+          ? null
+          : (
+            <Popover
+              open={displayOpen}
+              onOpenChange={(open) => { setDisplayOpen(open); if (open) setFilterOpen(false) }}
+              label={displayLabel}
+              width={display.width ?? 344}
+              trigger={(toggle) => (
+                <button
+                  type="button"
+                  className={displayChanged ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
+                  aria-label={displayLabel}
+                  title={displayLabel}
+                  aria-haspopup="dialog"
+                  aria-expanded={displayOpen}
+                  onClick={toggle}
+                >
+                  <SlidersIcon />
+                  {displayChanged ? <span className={css.activeDot} aria-hidden="true" /> : null}
+                </button>
+              )}
             >
-              <SlidersIcon />
-              {displayChanged ? <span className={css.activeDot} aria-hidden="true" /> : null}
-            </button>
+              {display.panel}
+            </Popover>
           )}
-        >
-          <DisplayPanel
-            view={activeView}
-            onPatch={patch}
-            onReset={() => { onChangeViewState((current) => updateActiveView(current, resetDisplay)) }}
-            t={t}
-          />
-        </Popover>
-        {onCreate === undefined
+        {extraActions}
+        {create === undefined
           ? null
           : (
             <button
               type="button"
-              className={css.iconBtn}
-              aria-label={t("createIssue")}
-              title={t("createIssue")}
-              onClick={onCreate}
+              className={create.showLabel === true ? `${css.iconBtn} ${css.iconBtnLabeled}` : css.iconBtn}
+              aria-label={create.label}
+              title={create.label}
+              onClick={create.onClick}
+              {...(create.attrs ?? {})}
             >
-              <ComposeIcon />
+              {create.icon ?? DEFAULT_CREATE_ICON}
+              {create.showLabel === true ? <span>{create.label}</span> : null}
             </button>
           )}
       </div>

@@ -9,6 +9,7 @@
  */
 import { parseBlockArray, type Block } from '@matter/blocks'
 import { renderEmailHtml } from '@matter/blocks/render-html'
+import { isBlankBlocks } from './block-guards.ts'
 import { plainTextToBlocks } from './plain-blocks.ts'
 
 /** 可供界面渲染的正文预览。 */
@@ -19,6 +20,15 @@ export interface DraftPreview {
   readonly html: string
   /** 正文为空（没有块也没有文本）。 */
   readonly empty: boolean
+}
+
+/** 列表摘要最大字符数，与消息预览上限一致。 */
+export const DRAFT_PREVIEW_CHARS = 280
+
+/** 把草稿派生纯文本压成单行列表摘要；完整正文与块树由完整草稿携带。 */
+export function draftBodyPreview(body: unknown): string {
+  if (typeof body !== 'string') return ''
+  return body.replace(/\s+/g, ' ').trim().slice(0, DRAFT_PREVIEW_CHARS)
 }
 
 /** 防御性解析存储/接口层传来的块树；缺失或非法时返回 null 以便退回纯文本。 */
@@ -51,6 +61,6 @@ export function draftPreview(blocksRaw: unknown, body: unknown, title?: unknown)
   return {
     blocks,
     html: renderEmailHtml(blocks, { title: safeTitle }),
-    empty: blocks.length === 0,
+    empty: isBlankBlocks(blocks),
   }
 }

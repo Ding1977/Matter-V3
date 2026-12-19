@@ -299,7 +299,7 @@ function renderBlock(block: Block, ctx: RenderContext): string {
     case "paragraph":
       return `<p style="${paragraphStyle(theme)}">${renderInline(block.inline, ctx)}</p>`
     case "heading": {
-      const level = Math.min(6, Math.max(1, Math.round(block.level)))
+      const level = Number.isFinite(block.level) ? Math.min(6, Math.max(1, Math.round(block.level))) : 1
       return `<h${level} style="${headingStyle(level, theme)}">${renderInline(block.inline, ctx)}</h${level}>`
     }
     case "bulletList":
@@ -345,8 +345,11 @@ function renderBlock(block: Block, ctx: RenderContext): string {
       return renderLinkCard(block.caption !== undefined && block.caption !== "" ? block.caption : "Video", block.url, ctx)
     case "audio":
       return renderLinkCard(block.caption !== undefined && block.caption !== "" ? block.caption : "Audio", block.url, ctx)
-    case "pdf":
-      return renderLinkCard(block.url, block.url, ctx, block.page === undefined ? undefined : `Page ${block.page}`)
+    case "pdf": {
+      const path = block.url.replace(/[?#].*$/, "")
+      const label = path.split(/[\\/]/).filter(Boolean).pop() ?? ""
+      return renderLinkCard(label === "" ? "PDF" : label, block.url, ctx, block.page === undefined ? undefined : `Page ${block.page}`)
+    }
     case "bookmark":
       return renderLinkCard(block.caption !== undefined && block.caption !== "" ? block.caption : block.url, block.url, ctx)
     case "attachment":

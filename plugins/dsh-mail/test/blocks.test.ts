@@ -14,7 +14,7 @@ import { MailService } from '../src/service/mail-service.ts'
 import { MailError } from '../src/domain/errors.ts'
 import { DraftMimeComposer } from '../src/protocol/mime.ts'
 import { contentDigest } from '../src/protocol/content-digest.ts'
-import { DRAFT_BLOCK_LIMITS, plainTextToBlocks, resolveDraftBlocks, validateDraftBlocks } from '../src/domain/blocks.ts'
+import { DRAFT_BLOCK_LIMITS, isBlankBlocks, plainTextToBlocks, resolveDraftBlocks, validateDraftBlocks } from '../src/domain/blocks.ts'
 import { draftPreview } from '../src/domain/preview.ts'
 import { createHostResources } from '../src/host/resources.ts'
 import { dispatchMail } from '../src/host/http.ts'
@@ -144,8 +144,13 @@ test('v4 migration keeps old text drafts readable and derives paragraph blocks o
     { type: 'text', text: '第一行' }, { type: 'hardBreak' }, { type: 'text', text: '第二行' },
   ])
   assert.equal(read.blocks[1]?.type, 'paragraph')
+
   const listed = await service.listDrafts(owner, {})
-  assert.deepEqual(listed.items.find(d => d.id === old.id)?.blocks, read.blocks)
+  const listedLegacy = listed.items.find(d => d.id === old.id)
+  assert.ok(listedLegacy)
+  assert.equal('blocks' in listedLegacy, false)
+  assert.equal('body' in listedLegacy, false)
+  assert.equal(listedLegacy.preview, '第一行 第二行 第二段')
 
   // Corrupt or absent stored trees also fall back to the text body instead of dropping content.
   assert.deepEqual(resolveDraftBlocks('[]', '一段'), plainTextToBlocks('一段'))
@@ -263,6 +268,66 @@ test('reply and forward append the source quote after user blocks and keep body 
   })
   assert.ok(legacyReply.body.includes('Please review the budget.'))
   assert.deepEqual(legacyReply.blocks, plainTextToBlocks(legacyReply.body))
+
+  // Updates that omit or replace the server-owned quote keep the stored quote at the end.
+  const originalQuote = draft.blocks.filter(block => block.id.startsWith('quote-'))
+  assert.ok(originalQuote.length > 0)
+  const userEdit = [P('p1', '收到，我来看看'), H('h1', '补充标题', 2)]
+  const updated = await env.service.updateDraft(owner, {
+    draftId: draft.id, expectedRevision: draft.revision,
+    blocks: userEdit, requestId: 'reply-edit',
+  })
+  assert.deepEqual(updated.blocks, [...userEdit, ...originalQuote])
+  assert.equal(updated.body, exportMarkdown(updated.blocks))
+  assert.ok(updated.body.startsWith('收到，我来看看'))
+
+  const firstQuote = originalQuote[0]!
+  const tamperedQuote: Block = {
+    id: firstQuote.id, rev: 9, type: 'paragraph', inline: [{ type: 'text', text: '被篡改的引用' }],
+  }
+  const replaced = await env.service.updateDraft(owner, {
+    draftId: draft.id, expectedRevision: updated.revision,
+    blocks: [...userEdit, tamperedQuote], requestId: 'reply-edit-quote',
+  })
+  assert.deepEqual(replaced.blocks, [...userEdit, ...originalQuote])
+  assert.equal(replaced.body.includes('被篡改的引用'), false)
+})
+
+test('re-appending the quote after a reply edit is revalidated against block limits', async t => {
+  const env = await readyAccount(t)
+  const msgId = await seedMessage(env)
+  const base = await env.service.createDraft(owner, {
+    accountId: env.account.id, kind: 'reply', sourceMessageId: msgId,
+    blocks: [P('p1', '正文')], requestId: 'reply-limit-base',
+  })
+  const quoteCount = base.blocks.filter(block => block.id.startsWith('quote-')).length
+  assert.ok(quoteCount > 0)
+  const tooManyUserBlocks = Array.from(
+    { length: DRAFT_BLOCK_LIMITS.maxBlocks - quoteCount + 1 },
+    (_, index) => P(`limit-${index}`, 'x'),
+  )
+
+  const countBefore = env.store.get<{ n: number }>('SELECT count(*) AS n FROM drafts')!.n
+  await assert.rejects(
+    env.service.createDraft(owner, {
+      accountId: env.account.id, kind: 'reply', sourceMessageId: msgId,
+      blocks: tooManyUserBlocks, requestId: 'reply-limit-create',
+    }),
+    isInvalid('too many blocks'),
+  )
+  assert.equal(env.store.get<{ n: number }>('SELECT count(*) AS n FROM drafts')!.n, countBefore)
+
+  // The incoming tree fits by itself, but keeping the stored quote pushes it over the limit.
+  await assert.rejects(
+    env.service.updateDraft(owner, {
+      draftId: base.id, expectedRevision: base.revision,
+      blocks: tooManyUserBlocks, requestId: 'reply-limit-update',
+    }),
+    isInvalid('too many blocks'),
+  )
+  const unchanged = await env.service.getDraft(owner, base.id)
+  assert.equal(unchanged.revision, base.revision)
+  assert.deepEqual(unchanged.blocks, base.blocks)
 })
 
 test('invalid or oversized block trees are rejected without creating or mutating drafts', async t => {
@@ -458,6 +523,15 @@ test('draft preview renders stored blocks or falls back to paragraph blocks from
   assert.deepEqual(empty.blocks, [])
   assert.ok(empty.html.startsWith('<!DOCTYPE html>'))
 
+  // The editor's blank document is one empty paragraph, not only an empty array.
+  const blankParagraph = draftPreview([P('p1', '')], '', '空段落')
+  assert.equal(blankParagraph.empty, true)
+  assert.equal(blankParagraph.blocks.length, 1)
+  assert.equal(isBlankBlocks([]), true)
+  assert.equal(isBlankBlocks([P('p1', '')]), true)
+  assert.equal(isBlankBlocks([P('p1', ''), P('p2', '')]), false)
+  assert.equal(isBlankBlocks([P('p1', '正文')]), false)
+
   const corrupt = draftPreview([{ id: 'bad' }], '正文仍在', '')
   assert.deepEqual(corrupt.blocks, plainTextToBlocks('正文仍在'))
   assert.ok(corrupt.html.includes('正文仍在'))
@@ -501,7 +575,14 @@ test('HTTP draft routes accept blocks, reject empty updates and return derived d
   const fetched = (await call('/api/mail/drafts/get', { draftId: created.id })).data
   assert.deepEqual(fetched.blocks, [P('p2', '仅更新块')])
   const listed = (await call('/api/mail/drafts/list', { accountId: account.id })).data
-  assert.deepEqual(listed.items.find((d: any) => d.id === created.id)?.blocks, [P('p2', '仅更新块')])
+  const listedItem = listed.items.find((d: any) => d.id === created.id)
+  assert.ok(listedItem)
+  assert.equal('blocks' in listedItem, false)
+  assert.equal('body' in listedItem, false)
+  assert.equal(listedItem.preview, '仅更新块')
+  assert.equal(listedItem.revision, 2)
+  assert.deepEqual(fetched.blocks, [P('p2', '仅更新块')])
+  assert.equal(fetched.body, '仅更新块')
 
   const missingFields = await call('/api/mail/drafts/update', { draftId: created.id, expectedRevision: 2 }, 400)
   assert.equal(missingFields.error.code, 'invalid_request')
@@ -541,7 +622,11 @@ test('draft tools expose, accept and return block trees while keeping body-only 
   const got = await get.execute({ draftId: created.draft.id }, exec()) as any
   assert.deepEqual(got.draft.blocks, blocks)
   const listed = await list.execute({ accountId: env.account.id }, exec()) as any
-  assert.deepEqual(listed.items.find((d: any) => d.id === created.draft.id)?.blocks, blocks)
+  const listedItem = listed.items.find((d: any) => d.id === created.draft.id)
+  assert.ok(listedItem)
+  assert.equal('blocks' in listedItem, false)
+  assert.equal('body' in listedItem, false)
+  assert.equal(listedItem.preview, '助手块树')
 
   const updated = await update.execute({
     draftId: created.draft.id, expectedRevision: 1, blocks: [P('p2', '更新块树')],

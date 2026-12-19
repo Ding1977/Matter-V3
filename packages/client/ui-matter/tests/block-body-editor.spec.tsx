@@ -6,6 +6,13 @@ import { parseBlockArray, type Block } from "@matter/blocks"
 import { BlockBodyEditor } from "../src/client/editor/BlockBodyEditor.tsx"
 import { installDomShims } from "./dom-env.ts"
 
+const STYLE_REGISTRY = Symbol.for("@matter/ui-matter/editor-styles")
+
+/** Drop the shared style ownership registry between isolated tests. */
+function clearStyleRegistry(): void {
+  delete (globalThis as unknown as Record<symbol, unknown>)[STYLE_REGISTRY]
+}
+
 /** Parse a valid host block list for editor props. */
 function hostBlocks(raw: unknown[]): readonly Block[] {
   return parseBlockArray(raw)
@@ -49,6 +56,8 @@ beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   installDomShims()
   installEditorGeometry()
+  clearStyleRegistry()
+  document.head.innerHTML = ""
   container = document.createElement("div")
   document.body.append(container)
   root = createRoot(container)
@@ -58,6 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  clearStyleRegistry()
   document.head.innerHTML = ""
   document.body.removeAttribute("data-ds-dark-theme")
 })
@@ -102,6 +112,72 @@ describe("BlockBodyEditor", () => {
     await act(async () => { root.unmount() })
     expect(document.head.querySelectorAll("style[data-plugin]").length).toBe(0)
     root = createRoot(container)
+  })
+
+  it("shares editor style ownership across module copies and interleaved unmounts", async () => {
+    document.head.innerHTML = ""
+    clearStyleRegistry()
+    vi.resetModules()
+    const copyA = await import("../src/client/editor/editor-styles.ts")
+    vi.resetModules()
+    const copyB = await import("../src/client/editor/editor-styles.ts")
+    expect(copyA.installEditorStyles).not.toBe(copyB.installEditorStyles)
+
+    const disposeA = copyA.installEditorStyles()
+    const disposeB = copyB.installEditorStyles()
+    const tags = Array.from(document.head.querySelectorAll("style[data-plugin]"))
+    expect(tags.length).toBeGreaterThan(0)
+
+    // The copy that created the tags unmounts first; the other copy still uses them.
+    disposeA()
+    expect(Array.from(document.head.querySelectorAll("style[data-plugin]"))).toEqual(tags)
+    disposeA()
+    expect(Array.from(document.head.querySelectorAll("style[data-plugin]"))).toEqual(tags)
+
+    // Only the last owner from the other module copy removes the shared tags.
+    disposeB()
+    expect(document.head.querySelectorAll("style[data-plugin]").length).toBe(0)
+    disposeB()
+    expect(document.head.querySelectorAll("style[data-plugin]").length).toBe(0)
+  })
+
+  it("treats an empty tree and a single empty paragraph as one blank document", async () => {
+    const onChange = vi.fn()
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={[]} onChange={onChange} />)
+    })
+    const blockNode = container.querySelector(".bn-block-outer, .bn-block, .bn-block-content")
+    expect(blockNode).toBeTruthy()
+    await act(async () => {
+      root.render(
+        <BlockBodyEditor
+          blocks={hostBlocks([{ id: "empty", rev: 1, type: "paragraph", inline: [] }])}
+          onChange={onChange}
+        />,
+      )
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
+    })
+    expect(container.querySelector(".bn-block-outer, .bn-block, .bn-block-content")).toBe(blockNode)
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={[]} onChange={onChange} />)
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
+    })
+    expect(container.querySelector(".bn-block-outer, .bn-block, .bn-block-content")).toBe(blockNode)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("keeps one editor instance when the locale prop changes", async () => {
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={sampleBlocks()} onChange={() => undefined} locale="zh" />)
+    })
+    const editorNode = container.querySelector(".bn-editor")
+    expect(editorNode).toBeTruthy()
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={sampleBlocks()} onChange={() => undefined} locale="en" />)
+    })
+    expect(container.querySelector(".bn-editor")).toBe(editorNode)
+    expect(container.textContent).toContain("第一段")
   })
 
   it("emits host blocks after a document edit", async () => {

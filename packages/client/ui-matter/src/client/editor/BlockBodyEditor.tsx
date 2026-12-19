@@ -49,8 +49,25 @@ export interface BlockBodyEditorProps {
   readonly onBlur?: () => void
 }
 
+/** True for an empty tree or a single empty paragraph (an empty editor document). */
+function isBlankHostBlocks(blocks: readonly Block[]): boolean {
+  if (blocks.length === 0) return true
+  if (blocks.length !== 1) return false
+  const block = blocks[0]
+  return block !== undefined && block.type === "paragraph" && block.inline.every((node) => node.type === "text" && node.text === "")
+}
+
+/** True for an empty or single empty-paragraph editor-side block list. */
+function isBlankOurBlocks(blocks: readonly OurABlock[]): boolean {
+  if (blocks.length === 0) return true
+  if (blocks.length !== 1) return false
+  const block = blocks[0]
+  return block !== undefined && block.type === "paragraph" && block.rich.every((run) => run.text === "")
+}
+
 /** Stable content key for an editor-side block list, ignoring rev and read-back defaults. */
 function ourContentKey(blocks: readonly OurABlock[]): string {
+  if (isBlankOurBlocks(blocks)) return "[]"
   return JSON.stringify(blocks.map((block) => normalizeOurBlock(block)))
 }
 
@@ -100,6 +117,7 @@ function normalizeRich(rich: readonly { readonly text: string; readonly marks: r
 
 /** Stable content key for a host block list, ignoring rev and default read-back fields. */
 function hostContentKey(blocks: readonly Block[]): string {
+  if (isBlankHostBlocks(blocks)) return "[]"
   return JSON.stringify(blocks.map((block) => normalizeHostBlock(block)))
 }
 
@@ -164,18 +182,20 @@ export function BlockBodyEditor(props: BlockBodyEditorProps): ReactNode {
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
 
-  const dictionary = locale === "en" ? enDictionary : zh
+  // 词典在创建时固定，窗口生命周期内只保留一个编辑器实例；调用方切换
+  // locale 时用 `key` 重新挂载组件，不重建遗留实例。
+  const initialDictionary = useRef(locale === "en" ? enDictionary : zh)
   const editor = useMemo(() => {
-    return bootBodyEditor(hostBlocksToOur(blocksRef.current), dictionary as unknown as Record<string, unknown>)
-  }, [locale]) as BnEditor
+    return bootBodyEditor(hostBlocksToOur(blocksRef.current), initialDictionary.current as unknown as Record<string, unknown>)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []) as BnEditor
 
   const previousHostRef = useRef<readonly Block[]>(blocks)
   const lastKnownHostKeyRef = useRef(hostContentKey(blocks))
   const lastKnownOurKeyRef = useRef(ourContentKey(hostBlocksToOur(blocks)))
 
   useEffect(() => {
-    // A locale change or remount builds a fresh editor; realign the
-    // comparison baseline with the content it was booted from.
+    // Realign the comparison baseline with the content the editor was booted from.
     previousHostRef.current = blocksRef.current
     lastKnownHostKeyRef.current = hostContentKey(blocksRef.current)
     lastKnownOurKeyRef.current = ourContentKey(hostBlocksToOur(blocksRef.current))

@@ -1,0 +1,46 @@
+/* Workflow actions block: capability guidance and evidence states, never historical progress. */
+
+.root { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+.actionList { display: flex; flex-direction: column; gap: 4px; }
+
+.row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px 12px; min-width: 0; padding: 6px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+}
+.rowUnavailable { opacity: 0.58; background: transparent; }
+
+.actionMain { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; flex: 1 1 220px; }
+.actionName { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 500; }
+.actionId { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-font-mono, ui-monospace, monospace); font-size: 11px; }
+.actionDesc { flex: 1 1 180px; min-width: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.45; }
+
+.meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; }
+.availability { color: var(--dsw-alias-label-secondary); font-size: 11px; }
+
+.evidence {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 6px;
+  border-radius: 999px; corner-shape: round; font-size: 11px; white-space: nowrap;
+}
+.evidencePresent { color: var(--dsw-alias-state-business-primary, var(--dsw-alias-label-primary)); background: var(--dsw-alias-interactive-bg-active); }
+.evidenceMissing { color: var(--dsw-alias-label-tertiary); border: 0.5px dashed var(--dsw-alias-border-l2); }
+.evidenceUnavailable { color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-layer-2); }
+
+.terminalRow {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 8px; border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary); font-size: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.primaryBtn, .secondaryBtn {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 8px;
+  border-radius: var(--dsw-radius-sm); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
+}
+.primaryBtn { border: 0; color: var(--dsw-alias-label-on-business, white); background: var(--dsw-alias-state-business-primary); }
+.secondaryBtn { border: 0.5px dashed var(--dsw-alias-border-l2); color: var(--dsw-alias-label-primary); background: transparent; }
+.primaryBtn:disabled, .secondaryBtn:disabled { opacity: 0.55; cursor: default; }
+
+.error { margin: 0; color: var(--dsw-alias-state-error-primary, #b42318); font-size: 12px; line-height: 1.45; }

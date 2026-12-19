@@ -117,7 +117,7 @@ describe("ReferencesRemoteService", () => {
     expect(await member("admin").documentReferences(ids.secret)).toMatchObject({ status: "ok", title: "私有方案" })
     expect(await member("viewer", "WS-2").documentReferences(ids.shared)).toEqual({ status: "unavailable" })
     expect(await member("viewer", "WS-2").issueReferences(ids.item)).toEqual({ status: "unavailable" })
-    expect(await member("viewer").issueReferences(ids.item)).toMatchObject({ status: "ok", title: "工单", issueStatus: "todo" })
+    expect(await member("viewer").issueReferences(ids.item)).toMatchObject({ status: "ok", title: "工单", issueStatus: "backlog" })
     // The owner principal and a bare in-process call both see the private document.
     expect(await scoped(ctx, invocationWith({ kind: "owner" })).documentReferences(ids.secret)).toMatchObject({ status: "ok" })
     expect(await scoped(ctx, invocationWith(undefined)).documentReferences(ids.secret)).toMatchObject({ status: "ok" })

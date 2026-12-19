@@ -57,6 +57,16 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
   const width = useDetailWidth()
 
   useEffect(() => {
+    const subscribe = source.subscribeChanges
+    if (subscribe === undefined) return
+    return subscribe((change) => {
+      if (change.kind === "reset" || (change.kind === "issue" && change.id === issueId)) {
+        setReload((value) => value + 1)
+      }
+    })
+  }, [source, issueId])
+
+  useEffect(() => {
     let alive = true
     setLoad({ status: "loading" })
     source.get(issueId).then((detail) => {

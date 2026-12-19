@@ -114,7 +114,7 @@ describe("visibility", () => {
       const view = service.issueReferences(roleCaller(role), i.id)
       expect(view.status).toBe("ok")
       if (view.status !== "ok") continue
-      expect(view).toMatchObject({ id: i.id, title: "实现引用", issueType: "task", issueStatus: "todo", contentStatus: "ok" })
+      expect(view).toMatchObject({ id: i.id, title: "实现引用", issueType: "task", issueStatus: "backlog", contentStatus: "ok" })
     }
     expect(service.issueReferences(undefined, i.id)).toEqual({ status: "unavailable" })
     expect(service.issueReferences(roleCaller("member", "WS-2"), i.id)).toEqual({ status: "unavailable" })
@@ -460,7 +460,7 @@ describe("document_link relations stay separate from body citations", () => {
     const memberDoc = service.documentReferences(roleCaller("viewer"), spec.id)
     expect(memberDoc.status).toBe("ok")
     if (memberDoc.status === "ok") {
-      expect(memberDoc.deliverables).toEqual([{ issueId: i.id, role: "spec", title: "交付任务", issueType: "feature", issueStatus: "todo" }])
+      expect(memberDoc.deliverables).toEqual([{ issueId: i.id, role: "spec", title: "交付任务", issueType: "feature", issueStatus: "backlog" }])
       // A document_link is not a body citation and contributes no outgoing/incoming edge.
       expect(memberDoc.outgoing).toEqual([])
       expect(memberDoc.incoming).toEqual([])

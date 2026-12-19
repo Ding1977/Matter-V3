@@ -6,8 +6,12 @@ import {
   DOCUMENT_NODE_KINDS,
   DOCUMENT_SOURCES,
   DOCUMENT_VISIBILITIES,
+  ISSUE_ACTIONS,
+  ISSUE_INITIAL_STATUSES,
   ISSUE_PRIORITIES,
   ISSUE_PROPERTY_KEYS,
+  ISSUE_STATUS_ACTIONS,
+  ISSUE_STATUS_TRANSITIONS,
   ISSUE_GITHUB_FIELD_ALIGNMENT,
   ISSUE_STATUSES,
   ISSUE_TYPES,
@@ -22,6 +26,7 @@ import {
   githubIssueStateOf,
   githubIssueTypeOf,
   issueStatusFromGithub,
+  issueStatusOf,
   issueTypeFromGithub,
   normalizeIssuePriority,
   splitGithubIssueLabels,
@@ -63,6 +68,38 @@ describe("@matter/vocab", () => {
     expect([...ISSUE_PRIORITIES]).toEqual(["p0", "p1", "p2", "p3", "none"])
     expect([...PROJECT_STATUSES]).toEqual(["planned", "active", "paused", "completed", "archived"])
     expect([...PROJECT_HEALTHS]).toEqual(["on-track", "at-risk", "off-track"])
+  })
+
+  it("pins canonical workflow action identifiers and status availability", () => {
+    expect([...ISSUE_ACTIONS]).toEqual([
+      "proposal", "clarification", "design", "planning", "execution", "review", "delivery",
+    ])
+    expect([...ISSUE_INITIAL_STATUSES]).toEqual(["backlog", "todo"])
+    for (const status of ISSUE_STATUSES) {
+      expect(Array.isArray(ISSUE_STATUS_TRANSITIONS[status]), status).toBe(true)
+      expect(Array.isArray(ISSUE_STATUS_ACTIONS[status]), status).toBe(true)
+      for (const target of ISSUE_STATUS_TRANSITIONS[status]) expect(ISSUE_STATUSES).toContain(target)
+      for (const action of ISSUE_STATUS_ACTIONS[status]) expect(ISSUE_ACTIONS).toContain(action)
+    }
+    expect(ISSUE_STATUS_TRANSITIONS.done).toEqual(["backlog"])
+    expect(ISSUE_STATUS_TRANSITIONS.canceled).toEqual(["backlog"])
+    expect(ISSUE_STATUS_TRANSITIONS.duplicate).toEqual(["backlog"])
+    expect(ISSUE_STATUS_ACTIONS.done).toEqual([])
+    expect(ISSUE_STATUS_ACTIONS.canceled).toEqual([])
+    expect(ISSUE_STATUS_ACTIONS.duplicate).toEqual([])
+    for (const action of ISSUE_ACTIONS) {
+      expect(ISSUE_STATUSES.some(status => ISSUE_STATUS_ACTIONS[status].includes(action)), action).toBe(true)
+    }
+    expect(ISSUE_STATUS_ACTIONS.in_progress).toContain("execution")
+    expect(ISSUE_STATUS_ACTIONS.in_review).toEqual(expect.arrayContaining(["review", "delivery"]))
+    expect(ISSUE_STATUS_ACTIONS.backlog).not.toContain("execution")
+    expect(VOCABULARIES.ISSUE_ACTIONS).toBe(ISSUE_ACTIONS)
+  })
+
+  it("narrows unknown stored status values without guessing", () => {
+    expect(issueStatusOf("in_progress")).toBe("in_progress")
+    expect(issueStatusOf("blocked")).toBeUndefined()
+    expect(issueStatusOf(undefined)).toBeUndefined()
   })
 
   it("pins the document vocabularies including all ten link roles", () => {

@@ -55,7 +55,7 @@ SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` /
 - 过滤谓词由调用方提供：`@matter/events` 不读 principal，也不认识角色；把 `decide` 接进 `poll` 的组装归传输层（P5c）。
 - 为什么不用 `remoteAccess.allows()`：它判定的是「当前 endpoint action 在该资源上是否允许」，Matter 的策略只给 `global` 一条 binding，于是 `allows({kind:"global"})` 对四个角色恒真、`allows({kind:"issue", id})` 恒假。它是开关而不是过滤器。
 - 传输层是轮询式的（默认 500ms，SSE 每 15s 一条 `: ping` 心跳），没有服务端推送 hub。
-- SSE 只读；没有断线自动重连的客户端封装。
+- SSE 只读；通用客户端自动重连封装未提供。`@matter/ui-matter` 的远程源独占订阅 `matterEvents/follow`，负责按实体失效缓存、reset 全量失效与断线按游标重连，插件卸载时 abort；其他客户端仍需自建。
 - MCP `matter_watch` 只有 `poll`（同步 JSON-RPC）；没有 MCP 流式 `follow`。
 - 通知只写不推：没有实时推送、没有未读的 UI 订阅；偏好（站内开关）未做。
 - presence 没有传输层：heartbeat 与超时是纯内存逻辑，没有 WebSocket / stream 驱动。

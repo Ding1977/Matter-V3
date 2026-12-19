@@ -9,6 +9,7 @@
  */
 
 import type { DocumentLinkRecord, IssueRecord } from "@matter/storage"
+import { ISSUE_STATUS_ACTIONS, ISSUE_STATUS_TRANSITIONS, issueStatusOf, type IssueAction, type IssueStatus } from "@matter/vocab"
 
 /** One work item as list and detail reads expose it. */
 export interface IssueDto {
@@ -56,6 +57,10 @@ export interface IssueDto {
   readonly createdAt: number
   /** Last write instant. */
   readonly updatedAt: number
+  /** Derived statuses the current status may move to next; never stored. */
+  readonly allowedTransitions?: readonly IssueStatus[]
+  /** Derived workflow actions available in the current status; never stored. */
+  readonly actions?: readonly IssueAction[]
   /** External system links (for example the mirrored GitHub issue); reads fill this. */
   readonly externalLinks?: readonly IssueExternalLinkDto[]
 }
@@ -215,11 +220,14 @@ export interface LinkDocumentRequest {
  * @returns the wire value.
  */
 export function toIssueDto(record: IssueRecord): IssueDto {
+  const status = issueStatusOf(record.status) ?? "backlog"
   return {
     id: record.id,
     workspaceId: record.workspaceId,
     title: record.title,
     status: record.status,
+    allowedTransitions: [...ISSUE_STATUS_TRANSITIONS[status]],
+    actions: [...ISSUE_STATUS_ACTIONS[status]],
     issueType: record.issueType,
     areas: record.areas,
     labels: record.labels,

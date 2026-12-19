@@ -13,7 +13,7 @@ function visible(value: string): boolean {
 
 /** Find user-visible literals in one client source file. */
 export function checkClientUiText(file: string, text: string): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX)
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const errors: string[] = []
   const visit = (node: ts.Node): void => {
     if (ts.isJsxText(node) && visible(node.text.trim())) {

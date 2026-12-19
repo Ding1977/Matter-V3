@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
-import { createClientDataSource, createMatterSource, type MatterDocumentsNamespace, type MatterIssuesNamespace, type MatterProjectsNamespace, type MatterReferencesNamespace } from "../src/client/source.ts"
+import REALTIME_REMOTE from "@matter/realtime-controller/remote"
+import { createClientDataSource, createMatterSource, type MatterDocumentsNamespace, type MatterEventsNamespace, type MatterIssuesNamespace, type MatterProjectsNamespace, type MatterReferencesNamespace } from "../src/client/source.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import type { DocumentDto, IssueDetailDto, ProjectDto } from "../src/client/contract/index.ts"
+import type { EventFrameDto } from "@matter/realtime-controller/types"
 
 /** One Remote result wrapper matching the generated client. */
 function ok<T>(value: T): { ok: true; value: T } {
@@ -97,7 +99,7 @@ describe("sample source", () => {
   it("creates a work item that appears in the list and detail reads", async () => {
     const source = createSampleIssueSource()
     const created = await source.create({ requestId: "req-1", title: "新建的工单", issueType: "task", priority: "p2", md: "正文" })
-    expect(created).toMatchObject({ title: "新建的工单", status: "todo", issueType: "task", priority: "p2", md: "正文" })
+    expect(created).toMatchObject({ title: "新建的工单", status: "backlog", issueType: "task", priority: "p2", md: "正文" })
     expect((await source.list()).some((entry) => entry.id === created.id)).toBe(true)
     const detail = await source.get(created.id)
     expect(detail.issue.title).toBe("新建的工单")
@@ -298,7 +300,7 @@ describe("createMatterSource", () => {
               : undefined,
     })
     expect(handle.kind).toBe("remote")
-    expect(mounted).toHaveLength(4)
+    expect(mounted).toHaveLength(5)
     const list = await handle.source.list()
     expect(list).toHaveLength(1)
     const got = await handle.source.get("ISS-18")
@@ -411,5 +413,160 @@ describe("createMatterSource", () => {
     await expect(handle.source.getDocumentReferences?.("DOC-3")).rejects.toBe(failure)
     await expect(handle.source.getIssueReferences?.("ISS-18")).rejects.toBe(failure)
     await expect(handle.source.list()).resolves.toHaveLength(1)
+  })
+})
+
+
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10))
+
+function controlledEvents(): {
+  readonly ns: MatterEventsNamespace
+  emit(frame: EventFrameDto): void
+} {
+  const queue: EventFrameDto[] = []
+  let wake: (() => void) | undefined
+  const ns: MatterEventsNamespace = {
+    follow: () => (async function* () {
+      for (;;) {
+        const next = queue.shift()
+        if (next !== undefined) {
+          yield next
+          continue
+        }
+        await new Promise<void>((resolve) => { wake = resolve })
+      }
+    })(),
+  }
+  return {
+    ns,
+    emit(frame) {
+      queue.push(frame)
+      wake?.()
+      wake = undefined
+    },
+  }
+}
+
+describe("live issue events", () => {
+  it("invalidates only affected issue reads, refreshes lists, and notifies change subscribers", async () => {
+    const base = namespace()
+    let listCalls = 0
+    const getCalls: string[] = []
+    const issuesNs: MatterIssuesNamespace = {
+      ...base,
+      list: () => { listCalls += 1; return base.list() },
+      get: (issueId) => { getCalls.push(issueId); return base.get(issueId) },
+    }
+    const events = controlledEvents()
+    const handle = createMatterSource({
+      remote: { $mount: () => Promise.resolve() },
+      get: (name) => name === "remote.matterIssues" ? issuesNs : name === "remote.matterEvents" ? events.ns : undefined,
+    })
+    try {
+      await handle.source.list()
+      await handle.source.get("ISS-18")
+      await handle.source.get("ISS-2")
+      expect(listCalls).toBe(1)
+      expect(getCalls).toEqual(["ISS-18", "ISS-2"])
+      const changes: { kind: string; id: string }[] = []
+      const off = handle.source.subscribeChanges?.((change) => { changes.push(change) })
+      events.emit({ seq: 1, type: "issue/status", entityKind: "issue", entityId: "ISS-18", rev: 2, at: 1 })
+      events.emit({ seq: 2, type: "issue/status", entityKind: "issue", entityId: "ISS-404", rev: 2, at: 2 })
+      await tick()
+      await tick()
+      expect(changes).toEqual([{ kind: "issue", id: "ISS-18" }, { kind: "issue", id: "ISS-404" }])
+      // Unrelated detail stays cached; list and changed detail reload once.
+      await handle.source.get("ISS-2")
+      expect(getCalls).toEqual(["ISS-18", "ISS-2"])
+      await handle.source.get("ISS-18")
+      expect(getCalls).toEqual(["ISS-18", "ISS-2", "ISS-18"])
+      await handle.source.list()
+      expect(listCalls).toBe(2)
+      off?.()
+      handle.dispose?.()
+    } finally {
+      handle.dispose?.()
+    }
+  })
+
+  it("clears cached reads and notifies reset consumers when the stream falls behind retention", async () => {
+    const base = namespace()
+    let getCalls = 0
+    const got: string[] = []
+    const issuesNs: MatterIssuesNamespace = {
+      ...base,
+      get: (issueId) => { getCalls += 1; got.push(issueId); return base.get(issueId) },
+    }
+    const events = controlledEvents()
+    const handle = createMatterSource({
+      remote: { $mount: () => Promise.resolve() },
+      get: (name) => name === "remote.matterIssues" ? issuesNs : name === "remote.matterEvents" ? events.ns : undefined,
+    })
+    try {
+      const changes: { kind: string; id: string }[] = []
+      await handle.source.list()
+      await handle.source.get("ISS-18")
+      expect(getCalls).toBe(1)
+      const off = handle.source.subscribeChanges?.((change) => { changes.push(change) })
+      events.emit({ seq: 0, type: "reset", entityKind: "", entityId: "", at: 1, reset: true })
+      await tick()
+      await tick()
+      expect(changes).toEqual([{ kind: "reset", id: "" }])
+      await handle.source.get("ISS-18")
+      expect(getCalls).toBe(2)
+      await handle.source.list()
+      off?.()
+      handle.dispose?.()
+    } finally {
+      handle.dispose?.()
+    }
+  })
+
+  it("reconnects from the last applied cursor after an established stream disconnects", async () => {
+    const base = namespace()
+    const cursors: number[] = []
+    let attempt = 0
+    const eventsNs: MatterEventsNamespace = {
+      follow: (request) => {
+        cursors.push(request.since)
+        attempt += 1
+        const current = attempt
+        return (async function* () {
+          if (current === 1) {
+            yield { seq: 5, type: "issue/status", entityKind: "issue", entityId: "ISS-18", rev: 2, at: 5 }
+            throw new Error("stream disconnected")
+          }
+          yield { seq: 6, type: "issue/status", entityKind: "issue", entityId: "ISS-18", rev: 3, at: 6 }
+        })()
+      },
+    }
+    const handle = createMatterSource({
+      remote: { $mount: () => Promise.resolve() },
+      get: (name) => name === "remote.matterIssues" ? base : name === "remote.matterEvents" ? eventsNs : undefined,
+    })
+    try {
+      await tick()
+      await new Promise((resolve) => setTimeout(resolve, 320))
+      expect(cursors).toEqual([0, 5])
+      expect(attempt).toBeGreaterThanOrEqual(2)
+      handle.dispose?.()
+    } finally {
+      handle.dispose?.()
+    }
+  })
+
+  it("stops cleanly when the realtime host namespace is not mounted", async () => {
+    const handle = createMatterSource({
+      remote: { $mount: () => Promise.resolve() },
+      get: (name) => name === "remote.matterIssues" ? namespace() : undefined,
+    })
+    try {
+      await handle.source.list()
+      await tick()
+      expect(await handle.source.list()).toHaveLength(1)
+      handle.dispose?.()
+    } finally {
+      handle.dispose?.()
+    }
   })
 })

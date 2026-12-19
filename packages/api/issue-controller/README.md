@@ -2,7 +2,7 @@
 
 ## Summary
 
-`IssueService` exposes `list` / `get` / `getForEditor` / `create` / `update` / `updateContent` / `setAssignees` / `setStatus` / `linkDocument` / `unlinkDocument` / `trash` / `restore`; `IssueRemoteService` binds them to the `matterIssues` Remote namespace and maps failures to `issue/conflict`, `issue/not-found`, and `issue/deliverable-required`. Reads carry Markdown only; the block tree crosses the boundary as serialized text on `getForEditor`.
+`IssueService` exposes `list` / `get` / `getForEditor` / `create` / `update` / `updateContent` / `setAssignees` / `setStatus` / `linkDocument` / `unlinkDocument` / `trash` / `restore`; `IssueRemoteService` binds them to the `matterIssues` Remote namespace and maps failures to `issue/conflict`, `issue/not-found`, `issue/deliverable-required`, and `issue/transition-invalid` (details `{ issueId, from, to, allowed }`). Issue DTOs also derive `allowedTransitions` and `actions` from `@matter/vocab` for the current status; these are read hints, never stored fields, and contain no skill names. The block tree crosses the boundary as serialized text on `getForEditor`.
 
 ## Configuration
 

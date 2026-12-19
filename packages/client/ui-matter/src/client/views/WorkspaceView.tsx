@@ -472,6 +472,14 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   }, [viewState])
 
   useEffect(() => {
+    const subscribe = source.subscribeChanges
+    if (subscribe === undefined) return
+    return subscribe((change) => {
+      if (change.kind === "issue" || change.kind === "reset") setReload((value) => value + 1)
+    })
+  }, [source])
+
+  useEffect(() => {
     let alive = true
     setLoad({ status: "loading" })
     source.list().then((issues) => {

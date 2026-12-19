@@ -25,7 +25,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 - **双 revision**：元数据用 `rev`，正文用 `contentRev`，块用块级 `rev`；改名不阻塞改正文。
 - **双源正文**：`source = matter` 以块树为真相、`md` 为投影；`source = repo` 以 Git 文件为真相、`blocks_json` 恒空。
 - **稳定路径**：文档 `path` 由稳定 id 组成，移动时同事务重写整棵子树；成环与超过 8 层直接拒绝。
-- **关单门禁**：工单进入 `done` 必须存在 `deliverable` 链接，或已记录「无交付物」理由。
+- **状态与关单**：按 `ISSUE_STATUS_TRANSITIONS` 转换，新建默认 `backlog`，终态重开回 `backlog`；`done` 需 `deliverable` 链接或无交付物理由。详见 `@matter/issue` README。
 - **幂等**：创建与块操作按 `requestId` 去重，重放返回首次结果。
 - **读面契约**：列表与详情只回 `md`；块树只在 `getForEditor` 以序列化文本返回。
 

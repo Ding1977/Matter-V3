@@ -177,8 +177,13 @@ export function createMatterClient(transport: MatterTransport): MatterClient {
     dispatch(event: MatterEvent): void {
       if (event.seq > cursor) cursor = event.seq
       const entity = `${event.entity.kind}:${event.entity.id}`
-      for (const id of byEntity.get(entity) ?? []) invalidate(id)
+      const keys = new Set<string>([...(byEntity.get(entity) ?? []), ...(byEntity.get(`${event.entity.kind}:*`) ?? [])])
+      for (const id of keys) invalidate(id)
       for (const id of event.invalidate ?? []) invalidate(id)
+    },
+    dispatchReset(): void {
+      for (const [id] of entries) invalidate(id)
+      cursor = 0
     },
     depend(method, args, entity) {
       depend(idOf(keyOf(method, args)), entity)

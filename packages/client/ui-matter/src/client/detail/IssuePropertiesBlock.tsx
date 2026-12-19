@@ -8,7 +8,7 @@
  */
 
 import { useState, type ReactNode } from "react"
-import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
+import { ISSUE_PRIORITIES, ISSUE_STATUS_TRANSITIONS, ISSUE_TYPES, issueStatusOf } from "@matter/vocab"
 import type { IssueDetailDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { priorityLabelKey, statusLabelKey, typeLabelKey } from "../domain/index.ts"
@@ -283,7 +283,10 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
     onIssueUpdated(updated)
   }
 
-  const statusEditable = source.setStatus !== undefined
+  const currentStatus = issueStatusOf(issue.status)
+  const statusTargets = currentStatus === undefined ? [] : ISSUE_STATUS_TRANSITIONS[currentStatus]
+  const statusTerminal = currentStatus === "done" || currentStatus === "canceled" || currentStatus === "duplicate"
+  const statusEditable = source.setStatus !== undefined && statusTargets.length > 0
   const assigneesEditable = source.setAssignees !== undefined
 
   const statusValue = (
@@ -347,7 +350,7 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
             current={issue.status}
             t={t}
             onReload={reload}
-            options={ISSUE_STATUSES.map((status) => ({
+            options={statusTargets.map((status) => ({
               value: status,
               label: t(statusLabelKey(status)),
               icon: <StatusCapsuleIcon status={status} />,
@@ -355,6 +358,7 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
             onSave={async (value) => {
               const setStatus = source.setStatus
               if (setStatus === undefined) throw new Error("status update is unavailable")
+              if (statusTerminal && typeof globalThis.confirm === "function" && !globalThis.confirm(t("confirmReopenIssue"))) return
               const updated = await setStatus.call(source, { issueId: issue.id, baseRev: issue.rev, status: value })
               onIssueUpdated(updated)
             }}

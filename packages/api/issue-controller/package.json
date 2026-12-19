@@ -37,6 +37,7 @@
     "@matter/identity": "workspace:*",
     "@matter/issue": "workspace:*",
     "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*",
     "zod": "4.6.6"
   },
   "peerDependencies": {

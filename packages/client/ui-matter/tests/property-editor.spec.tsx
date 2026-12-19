@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MatterIssueSource, SetStatusRequest } from "../src/client/contract/index.ts"
 import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
@@ -96,15 +96,48 @@ describe("editable issue properties", () => {
     await openProperties(source)
 
     await click(buttonByLabel(t("editField", { field: t("field_status") })))
+    expect(buttonWithText("已完成", document.body)).toBeUndefined()
     await click(buttonWithText("进行中"))
     await flush()
     expect(calls).toEqual([{ issueId: "ISS-21", baseRev: 1, status: "in_progress" }])
     expect(container.textContent).toContain("进行中")
 
     await click(buttonByLabel(t("editField", { field: t("field_status") })))
-    await click(buttonWithText("已完成"))
+    expect(buttonWithText("已完成", document.body)).toBeUndefined()
+    await click(buttonWithText("评审中"))
     await flush()
-    expect(calls[1]).toEqual({ issueId: "ISS-21", baseRev: 2, status: "done" })
+    expect(calls[1]).toEqual({ issueId: "ISS-21", baseRev: 2, status: "in_review" })
+    expect(container.textContent).toContain("评审中")
+  })
+
+  it("offers only backlog from a terminal status and confirms reopen", async () => {
+    const sample = createSampleIssueSource()
+    const calls: SetStatusRequest[] = []
+    const setStatus = sample.setStatus
+    if (setStatus === undefined) throw new Error("sample setStatus missing")
+    const source: MatterIssueSource = {
+      ...sample,
+      setStatus: (request) => {
+        calls.push(request)
+        return setStatus(request)
+      },
+    }
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    Object.defineProperty(globalThis, "confirm", { configurable: true, writable: true, value: confirm })
+    await openProperties(source, "ISS-11")
+    expect(container.textContent).toContain("已完成")
+    await click(buttonByLabel(t("editField", { field: t("field_status") })))
+    expect(buttonWithText("待排期", document.body)).toBeTruthy()
+    expect(buttonWithText("待办", document.body)).toBeUndefined()
+    expect(buttonWithText("进行中", document.body)).toBeUndefined()
+    await click(buttonWithText("待排期", document.body))
+    await flush()
+    expect(calls).toHaveLength(0)
+    await click(buttonByLabel(t("editField", { field: t("field_status") })))
+    await click(buttonWithText("待排期", document.body))
+    await flush()
+    expect(calls).toEqual([{ issueId: "ISS-11", baseRev: 1, status: "backlog" }])
+    expect(container.textContent).toContain("待排期")
   })
 
   it("updates priority fields and reloads the detail after a conflict", async () => {

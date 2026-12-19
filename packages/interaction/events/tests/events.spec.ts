@@ -51,6 +51,17 @@ describe("event shape", () => {
     expect(event.patch).toEqual({ fields: { title: { from: "a", to: "b" } }, invalidate: ["issue:ISS-1"] })
   })
 
+  it("keeps a canonical issue/status transition patch stable for consumers", () => {
+    const event = eventOf(row({
+      type: "issue/status",
+      rev: 4,
+      payload: { fields: { status: { from: "todo", to: "in_progress" } } },
+    }))
+    expect(event.type).toBe("issue/status")
+    expect(event.rev).toBe(4)
+    expect(event.patch).toEqual({ fields: { status: { from: "todo", to: "in_progress" } } })
+  })
+
   it("merges batch ids into the patch", () => {
     const event = eventOf(row({ ids: ["ISS-1", "ISS-2"], payload: { status: "done" } }))
     expect(event.patch?.ids).toEqual(["ISS-1", "ISS-2"])

@@ -17,8 +17,15 @@ import {
   updateIssueContent,
   type IssueFieldsPatch,
 } from "@matter/issue"
-import type { ActorContext, IssueRecord, MatterDb } from "@matter/storage"
-import type { IssuePriority, IssueStatus, IssueType } from "@matter/vocab"
+import { StorageError, type ActorContext, type IssueRecord, type MatterDb } from "@matter/storage"
+import {
+  ISSUE_STATUS_ACTIONS,
+  ISSUE_STATUS_TRANSITIONS,
+  issueStatusOf,
+  type IssuePriority,
+  type IssueStatus,
+  type IssueType,
+} from "@matter/vocab"
 
 /** Identity and clock context for one tool action. */
 export interface IssueOperationContext {
@@ -160,8 +167,14 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
     }
     case "get": {
       const view = getIssue(db, workspaceId, text(args, "issueId"))
+      const status = issueStatusOf(view.issue.status) ?? "backlog"
       return {
-        issue: { ...summaryOf(view.issue), md: view.issue.md ?? "" },
+        issue: {
+          ...summaryOf(view.issue),
+          allowedTransitions: [...ISSUE_STATUS_TRANSITIONS[status]],
+          actions: [...ISSUE_STATUS_ACTIONS[status]],
+          md: view.issue.md ?? "",
+        },
         assignees: [...view.assignees],
         links: view.links.map((link) => ({
           documentId: link.documentId,
@@ -245,12 +258,34 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
     }
     case "status": {
       const reason = optionalText(args, "noDeliverableReason")
-      const issue = setIssueStatus(db, actor, {
-        issueId: text(args, "issueId"),
-        baseRev: number(args, "baseRev"),
-        status: text(args, "status") as IssueStatus,
-        ...(reason === undefined ? {} : { noDeliverableReason: reason }),
-      }, options)
+      let issue: IssueRecord
+      try {
+        issue = setIssueStatus(db, actor, {
+          issueId: text(args, "issueId"),
+          baseRev: number(args, "baseRev"),
+          status: text(args, "status") as IssueStatus,
+          ...(reason === undefined ? {} : { noDeliverableReason: reason }),
+        }, options)
+      } catch (error) {
+        if (error instanceof StorageError && error.code === "storage/invalid-request"
+          && error.cause !== null && typeof error.cause === "object") {
+          const detail = error.cause as Record<string, unknown>
+          if (typeof detail["issueId"] === "string" && typeof detail["from"] === "string"
+            && typeof detail["to"] === "string" && Array.isArray(detail["allowed"])) {
+            throw Object.assign(new Error(error.message, { cause: error }), {
+              name: "IssueTransitionError",
+              code: "issue/transition-invalid",
+              details: {
+                issueId: detail["issueId"],
+                from: detail["from"],
+                to: detail["to"],
+                allowed: detail["allowed"],
+              },
+            })
+          }
+        }
+        throw error
+      }
       return summaryOf(issue)
     }
     default:

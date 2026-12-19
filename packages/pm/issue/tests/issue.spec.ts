@@ -24,6 +24,13 @@ let counter = 0
 const actor: ActorContext = { kind: "member", actorId: "mem-1", workspaceId: "ws-1" }
 const request = () => `req-${String(++counter)}`
 
+/** Walk a fresh issue through the legal gates up to in_review. */
+function walkToReview(handle: MatterDb, issueId: string, baseRev: number): ReturnType<typeof setIssueStatus> {
+  let current = setIssueStatus(handle, actor, { issueId, baseRev, status: "todo" })
+  current = setIssueStatus(handle, actor, { issueId, baseRev: current.rev, status: "in_progress" })
+  return setIssueStatus(handle, actor, { issueId, baseRev: current.rev, status: "in_review" })
+}
+
 function db(): MatterDb {
   const dir = mkdtempSync(join(tmpdir(), "matter-issue-"))
   dirs.push(dir)
@@ -48,7 +55,7 @@ describe("createIssue", () => {
     })
 
     expect(issue.id).toBe("ISS-1")
-    expect(issue.status).toBe("todo")
+    expect(issue.status).toBe("backlog")
     expect(issue.md).toBe("## 背景\n\n正文")
     expect(issue.blocks).toHaveLength(2)
 
@@ -139,11 +146,81 @@ describe("assignees", () => {
   })
 })
 
+describe("status transitions and gates", () => {
+  it("starts normal creates in backlog, allows explicit ready todo, and rejects non-initial active states", () => {
+    const handle = db()
+    const first = createIssue(handle, actor, { requestId: request(), title: "a", issueType: "task" })
+    expect(first.status).toBe("backlog")
+    const ready = createIssue(handle, actor, { requestId: request(), title: "b", issueType: "task", status: "todo" })
+    expect(ready.status).toBe("todo")
+    expect(() => createIssue(handle, actor, {
+      requestId: request(), title: "c", issueType: "task", status: "in_progress",
+    })).toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    handle.close()
+  })
+
+  it("rejects skips without writing activity or outbox", () => {
+    const handle = db()
+    const issue = createIssue(handle, actor, { requestId: request(), title: "跳关", issueType: "task" })
+    const before = handle.read(tx => ({ head: tx.outbox.head(), activities: tx.activity.list("issue", issue.id, 100).length }))
+    expect(() => setIssueStatus(handle, actor, { issueId: issue.id, baseRev: issue.rev, status: "in_progress" }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    const after = handle.read(tx => ({ head: tx.outbox.head(), activities: tx.activity.list("issue", issue.id, 100).length, stored: tx.issues.get(issue.id) }))
+    expect(after.head).toBe(before.head)
+    expect(after.activities).toBe(before.activities)
+    expect(after.stored?.rev).toBe(issue.rev)
+    handle.close()
+  })
+
+  it("treats a repeated status write as a no-op even with a stale revision", () => {
+    const handle = db()
+    const issue = createIssue(handle, actor, { requestId: request(), title: "同态", issueType: "task" })
+    const head = handle.read(tx => tx.outbox.head())
+    const same = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: 999, status: "backlog" })
+    expect(same.rev).toBe(issue.rev)
+    expect(handle.read(tx => tx.outbox.head())).toBe(head)
+    handle.close()
+  })
+
+  it("writes canonical status events and fills startDate once on first in_progress", () => {
+    const handle = db()
+    const issue = createIssue(handle, actor, { requestId: request(), title: "开工", issueType: "task" })
+    const ready = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: issue.rev, status: "todo" })
+    const started = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: ready.rev, status: "in_progress" }, { now: () => Date.UTC(2026, 11, 19, 8) })
+    expect(started.startDate).toBe("2026-12-19")
+    const rows = handle.read(tx => tx.outbox.since(0)).filter(row => row.type === "issue/status")
+    expect(rows.at(-1)?.payload).toEqual({ fields: { status: { from: "todo", to: "in_progress" } } })
+    const activities = handle.read(tx => tx.activity.list("issue", issue.id, 100)).filter(row => row.event === "issue/status")
+    expect(activities.at(-1)?.payload).toEqual({ fields: { status: { from: "todo", to: "in_progress" } } })
+    const back = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: started.rev, status: "todo" }, { now: () => Date.UTC(2027, 0, 1) })
+    const again = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: back.rev, status: "in_progress" }, { now: () => Date.UTC(2027, 1, 1) })
+    expect(again.startDate).toBe("2026-12-19")
+    handle.close()
+  })
+
+  it("preserves explicit startDate and only permits terminal reopen to backlog", () => {
+    const handle = db()
+    const issue = createIssue(handle, actor, { requestId: request(), title: "重开", issueType: "task", status: "todo", startDate: "2026-12-01" })
+    const started = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: issue.rev, status: "in_progress" }, { now: () => Date.UTC(2026, 11, 19) })
+    expect(started.startDate).toBe("2026-12-01")
+    const review = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: started.rev, status: "in_review" })
+    const done = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: review.rev, status: "done", noDeliverableReason: "无交付物" })
+    expect(done.status).toBe("done")
+    expect(() => setIssueStatus(handle, actor, { issueId: issue.id, baseRev: done.rev, status: "todo" }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    const reopened = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: done.rev, status: "backlog" })
+    expect(reopened.status).toBe("backlog")
+    expect(reopened.noDeliverableReason).toBe("无交付物")
+    handle.close()
+  })
+})
+
 describe("close gate", () => {
   it("refuses to close without a deliverable or a recorded reason", () => {
     const handle = db()
     const issue = createIssue(handle, actor, { requestId: request(), title: "a", issueType: "task" })
-    expect(() => setIssueStatus(handle, actor, { issueId: issue.id, baseRev: 1, status: "done" }))
+    const review = walkToReview(handle, issue.id, issue.rev)
+    expect(() => setIssueStatus(handle, actor, { issueId: issue.id, baseRev: review.rev, status: "done" }))
       .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     handle.close()
   })
@@ -152,9 +229,10 @@ describe("close gate", () => {
     const handle = db()
     const issue = createIssue(handle, actor, { requestId: request(), title: "a", issueType: "task" })
     const doc = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "交付" })
-    linkDocument(handle, actor, { issueId: issue.id, documentId: doc.id, role: "deliverable" })
-
-    const closed = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: 2, status: "done" })
+    const linked = linkDocument(handle, actor, { issueId: issue.id, documentId: doc.id, role: "deliverable" })
+    const review = walkToReview(handle, issue.id, issue.rev + 1)
+    void linked
+    const closed = setIssueStatus(handle, actor, { issueId: issue.id, baseRev: review.rev, status: "done" })
     expect(closed.status).toBe("done")
     handle.close()
   })
@@ -162,8 +240,9 @@ describe("close gate", () => {
   it("closes once a no-deliverable reason is recorded, and rejects a non-deliverable role", () => {
     const handle = db()
     const first = createIssue(handle, actor, { requestId: request(), title: "a", issueType: "task" })
+    const firstReview = walkToReview(handle, first.id, first.rev)
     const closed = setIssueStatus(handle, actor, {
-      issueId: first.id, baseRev: 1, status: "done", noDeliverableReason: "只改配置，无文档产出",
+      issueId: first.id, baseRev: firstReview.rev, status: "done", noDeliverableReason: "只改配置，无文档产出",
     })
     expect(closed.status).toBe("done")
     expect(closed.noDeliverableReason).toBe("只改配置，无文档产出")
@@ -171,7 +250,8 @@ describe("close gate", () => {
     const second = createIssue(handle, actor, { requestId: request(), title: "b", issueType: "task" })
     const doc = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "参考" })
     linkDocument(handle, actor, { issueId: second.id, documentId: doc.id, role: "reference" })
-    expect(() => setIssueStatus(handle, actor, { issueId: second.id, baseRev: 1, status: "done" }))
+    const secondReview = walkToReview(handle, second.id, second.rev + 1)
+    expect(() => setIssueStatus(handle, actor, { issueId: second.id, baseRev: secondReview.rev, status: "done" }))
       .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     handle.close()
   })
@@ -184,9 +264,10 @@ describe("close gate", () => {
 
     const doc = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "交付" })
     linkDocument(handle, actor, { issueId: issue.id, documentId: doc.id, role: "deliverable" })
+    const review = walkToReview(handle, issue.id, issue.rev + 1)
     expect(unlinkDocument(handle, actor, { issueId: issue.id, documentId: doc.id, role: "deliverable" })).toBe(true)
     expect(unlinkDocument(handle, actor, { issueId: issue.id, documentId: doc.id, role: "deliverable" })).toBe(false)
-    expect(() => setIssueStatus(handle, actor, { issueId: issue.id, baseRev: 1, status: "done" }))
+    expect(() => setIssueStatus(handle, actor, { issueId: issue.id, baseRev: review.rev + 1, status: "done" }))
       .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     handle.close()
   })

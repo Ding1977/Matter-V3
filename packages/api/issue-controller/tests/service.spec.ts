@@ -35,7 +35,9 @@ describe("IssueService", () => {
       md: "## 背景",
     })
 
-    expect(created).toMatchObject({ id: "ISS-1", status: "todo", issueType: "feature", priority: "p1" })
+    expect(created).toMatchObject({ id: "ISS-1", status: "backlog", issueType: "feature", priority: "p1" })
+    expect(created.allowedTransitions).toEqual(["todo", "canceled", "duplicate"])
+    expect(created.actions).toEqual(["proposal", "clarification", "design", "planning"])
     const detail = service.get(caller, created.id)
     expect(detail.assignees).toEqual(["owner"])
     expect(detail.links).toEqual([])
@@ -99,7 +101,7 @@ describe("IssueService", () => {
     handle.close()
   })
 
-  it("enforces the close gate through the wire surface", () => {
+  it("enforces transitions and the close gate through the wire surface", () => {
     const handle = db()
     const service = new IssueService(handle)
     const issue = service.create(caller, { requestId: "r1", title: "a", issueType: "task" })
@@ -110,10 +112,11 @@ describe("IssueService", () => {
     const doc = createDocument(handle, actor, { requestId: "d1", kind: "doc", source: "matter", title: "交付" })
     service.linkDocument(caller, { issueId: issue.id, documentId: doc.id, role: "deliverable" })
     expect(service.get(caller, issue.id).links).toEqual([{ documentId: doc.id, role: "deliverable" }])
-
-    const overview = service.get(caller, issue.id)
-    const closed = service.setStatus(caller, { issueId: issue.id, baseRev: overview.issue.rev, status: "done" })
-    expect(closed.status).toBe("done")
+    let rev = service.get(caller, issue.id).issue.rev
+    for (const status of ["todo", "in_progress", "in_review"] as const) {
+      rev = service.setStatus(caller, { issueId: issue.id, baseRev: rev, status }).rev
+    }
+    expect(service.setStatus(caller, { issueId: issue.id, baseRev: rev, status: "done" }).status).toBe("done")
     handle.close()
   })
 

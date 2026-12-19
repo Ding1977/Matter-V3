@@ -15,7 +15,7 @@ const cache = apply(ctx)
 const state = await cache.read<IssueDto[]>("matterIssues/list", {})
 ```
 
-A page reads through the seam and renders `QueryState`: `idle`, `loading`, `ready`, or `error`. It calls `depend` for each entity the read displays, so an event about that entity invalidates the read without the page subscribing to anything. Writes go through `write`, which invalidates the reads of the same namespace; `optimistic` returns a rollback the caller must run when the write fails.
+A page reads through the seam and renders `QueryState`: `idle`, `loading`, `ready`, or `error`. It calls `depend` for each entity the read displays (or `issue:*` for a list), so an event about that entity invalidates only dependent reads. `dispatch` applies one event, `dispatchReset` invalidates every read and resets the cursor, and writes go through `write`, which invalidates the reads of the same namespace; `optimistic` returns a rollback the caller must run when the write fails.
 
 ## Understand the implementation
 
@@ -39,7 +39,7 @@ None.
 
 ## Known Limitations and Deferred Work
 
-- The event feed is not connected: `dispatch` accepts events, but nothing subscribes to the Host stream yet, so invalidation is driven by writes only.
+- `apply` still assumes `ctx.remote.call` and does not attach the event feed; the supported fixture is `@matter/ui-matter` remote source, which mounts `matterEvents/follow`, calls `dispatch` / `dispatchReset`, reconnects from the cache cursor, disposes with the plugin, and notifies page subscribers.
 - No persistence: a reload starts with an empty cache and `cursor()` returns `0`.
 - Optimistic patches only apply to a key that already holds a settled value; a patch against `idle` is a no-op rather than a queued mutation.
 - Retry and backoff are not implemented; a failed read stays failed until a caller asks for a refresh.

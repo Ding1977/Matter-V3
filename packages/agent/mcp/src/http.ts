@@ -39,6 +39,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
+    connection: "close",
   })
   res.end(JSON.stringify(body))
 }
@@ -125,7 +126,7 @@ export function createMcpHttpHandler(options: McpHttpOptions): McpHttpHandler {
     const handler = createMcpHandler({ db, workspaceId, now, resolveToken: () => token })
     if (!("id" in request) || request.id === undefined) {
       handler(request)
-      res.writeHead(202, { "cache-control": "no-store" })
+      res.writeHead(202, { "cache-control": "no-store", connection: "close" })
       res.end()
       return
     }

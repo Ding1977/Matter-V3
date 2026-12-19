@@ -55,6 +55,7 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
+    connection: "close",
   })
   res.end(JSON.stringify(body))
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useEffect } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   RightRail, RightRailLayout, RightRailToggle, useRightRail,
   railNeedsOverlay,
@@ -194,6 +194,36 @@ describe("Matter RightRail", () => {
     expect(latestRail?.open).toBe(false)
     await click(container.querySelector<HTMLButtonElement>("[data-right-rail-toggle]")!)
     expect(tabByText("Details").getAttribute("aria-selected")).toBe("true")
+  })
+
+  it("marks its scroll containers while scrolling and clears the reveal after the idle window", async () => {
+    vi.useFakeTimers()
+    try {
+      await act(async () => { root.render(<Probe tabs={tabs} options={{ defaultOpen: true }} />) })
+      const main = container.querySelector<HTMLElement>("[data-matter-right-rail-frame] > div > div")!
+      const rail = container.querySelector<HTMLElement>("[data-matter-right-rail]")!
+      const body = rail.children[1] as HTMLElement
+      expect(main.dataset.scrolling).toBeUndefined()
+      expect(body.dataset.scrolling).toBeUndefined()
+
+      await act(async () => { main.dispatchEvent(new Event("scroll")) })
+      expect(main.dataset.scrolling).toBe("true")
+      await act(async () => { vi.advanceTimersByTime(899) })
+      expect(main.dataset.scrolling).toBe("true")
+      await act(async () => { vi.advanceTimersByTime(1) })
+      expect(main.dataset.scrolling).toBeUndefined()
+
+      await act(async () => { body.dispatchEvent(new Event("scroll")) })
+      expect(body.dataset.scrolling).toBe("true")
+      await act(async () => { vi.advanceTimersByTime(500) })
+      await act(async () => { body.dispatchEvent(new Event("scroll")) })
+      await act(async () => { vi.advanceTimersByTime(500) })
+      expect(body.dataset.scrolling).toBe("true")
+      await act(async () => { vi.advanceTimersByTime(400) })
+      expect(body.dataset.scrolling).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("supports a single quiet tab and keeps the collapse button outside the tab list", async () => {

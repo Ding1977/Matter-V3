@@ -1,8 +1,32 @@
 import {
   useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
-  type CSSProperties, type KeyboardEvent, type ReactNode,
+  type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react"
 import css from "./RightRail.module.css"
+
+/**
+ * Mark an overflow container as actively scrolling for a short idle window.
+ * Ghost scrollbar styles reveal their thumb only while `[data-scrolling]` is set
+ * (or when keyboard focus is inside), so resting pages stay clean.
+ */
+export function useGhostScrollbar<T extends HTMLElement>(idleMs = 900): { readonly ref: RefObject<T | null>; readonly onScroll: () => void } {
+  const ref = useRef<T>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (timer.current !== null) clearTimeout(timer.current)
+  }, [])
+  const onScroll = useCallback(() => {
+    const element = ref.current
+    if (element === null) return
+    element.dataset.scrolling = "true"
+    if (timer.current !== null) clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      timer.current = null
+      delete element.dataset.scrolling
+    }, idleMs)
+  }, [idleMs])
+  return { ref, onScroll }
+}
 
 /** All visible copy and accessible names come from the consuming feature. */
 export interface RightRailLabels {
@@ -171,6 +195,7 @@ export function railNeedsOverlay(
  */
 export function RightRailLayout(props: RightRailLayoutProps) {
   const frameRef = useRef<HTMLDivElement>(null)
+  const mainScroll = useGhostScrollbar<HTMLDivElement>()
   const [frameWidth, setFrameWidth] = useState(0)
   const minMainWidth = props.minMainWidth ?? DEFAULT_MIN_MAIN_WIDTH
 
@@ -204,6 +229,8 @@ export function RightRailLayout(props: RightRailLayoutProps) {
     >
       <div className={css.layout} data-matter-rail-open={props.rail.open ? "true" : "false"}>
         <div
+          ref={mainScroll.ref}
+          onScroll={mainScroll.onScroll}
           className={cx(css.main, props.mainClassName)}
           inert={coverMain ? true : undefined}
           aria-hidden={coverMain ? true : undefined}
@@ -262,6 +289,7 @@ export interface RightRailProps {
 export function RightRail(props: RightRailProps) {
   const { rail, tabs, labels } = props
   const baseId = useId()
+  const bodyScroll = useGhostScrollbar<HTMLDivElement>()
   const tabRefs = useRef(new Map<string, HTMLButtonElement>())
   const collapseRef = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(rail.open)
@@ -358,7 +386,7 @@ export function RightRail(props: RightRailProps) {
           <PanelGlyph />
         </button>
       </div>
-      <div className={css.body}>
+      <div ref={bodyScroll.ref} onScroll={bodyScroll.onScroll} className={css.body}>
         {activeTab === undefined ? (
           <div className={css.empty}>
             <span className={css.emptyIcon} aria-hidden="true"><PanelGlyph size={24} /></span>

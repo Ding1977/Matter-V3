@@ -48,6 +48,7 @@ graph LR
   _matter_ui_llm["@matter/ui-llm"]
   _matter_ui_matter["@matter/ui-matter"]
   _matter_ui_right_rail["@matter/ui-right-rail"]
+  _matter_ui_workspace_hub["@matter/ui-workspace-hub"]
   _matter_vocab["@matter/vocab"]
   _matter_mcp --> _matter_authorize
   _matter_mcp --> _matter_blocks
@@ -114,6 +115,7 @@ graph LR
   _matter_ui_matter --> _matter_references_controller
   _matter_ui_matter --> _matter_ui_right_rail
   _matter_ui_matter --> _matter_vocab
+  _matter_ui_workspace_hub --> _matter_ui_right_rail
   _matter_auth_host --> _matter_authorize
   _matter_auth_host --> _matter_identity
   _matter_auth_host --> _matter_storage

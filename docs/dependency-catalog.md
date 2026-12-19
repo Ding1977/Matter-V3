@@ -48,4 +48,5 @@
 | `@matter/ui-llm` | `@matter/llm-controller` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@uiw/react-heat-map` (`^2.3.5`)<br>`react` (`^19.3.1`)<br>`recharts` (`^3.11.3`) |
 | `@matter/ui-matter` | `@blocknote/core` (`0.57.0`)<br>`@blocknote/mantine` (`0.57.0`)<br>`@blocknote/react` (`0.57.0`)<br>`@mantine/core` (`8.3.11`)<br>`@mantine/hooks` (`8.3.11`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/client-data` (`workspace:*`)<br>`@matter/document-controller` (`workspace:*`)<br>`@matter/issue-controller` (`workspace:*`)<br>`@matter/project-controller` (`workspace:*`)<br>`@matter/realtime-controller` (`workspace:*`)<br>`@matter/references-controller` (`workspace:*`)<br>`@matter/ui-right-rail` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`react` (`^19.3.1`) |
 | `@matter/ui-right-rail` | `react` (`^19.3.1`) |
+| `@matter/ui-workspace-hub` | `@matter/ui-right-rail` (`workspace:*`)<br>`react` (`^19.3.1`) |
 | `@matter/vocab` | - |

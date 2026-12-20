@@ -386,4 +386,16 @@ describe("mcp agent channel", () => {
     expect(JSON.parse(completed.text)).toMatchObject({ handoff: { status: "completed", resultMessageId: "MSG-3" }, message: { kind: "result", bodyMd: "checked" } })
     host.db.close()
   })
+
+  it("filters channel and handoff events out of matter_watch for non-participants", () => {
+    const host = createHost()
+    expect(payloadOf(callTool(host, "matter_channel", { action: "create", requestId: "watch-ch", name: "private" })).isError).toBe(false)
+    const ownerPoll = payloadOf(callTool(host, "matter_watch", { action: "poll", since: 0 }))
+    expect(JSON.parse(ownerPoll.text).events.map((e: { type: string }) => e.type)).toEqual(["channel/created"])
+    host.setToken(host.tokens.viewer)
+    const viewerPoll = JSON.parse(payloadOf(callTool(host, "matter_watch", { action: "poll", since: 0 })).text)
+    expect(viewerPoll.events).toEqual([])
+    expect(viewerPoll.next).toBeGreaterThan(0)
+    host.db.close()
+  })
 })

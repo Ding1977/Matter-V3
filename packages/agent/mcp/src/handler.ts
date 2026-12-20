@@ -400,7 +400,26 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         const limit = typeof args["limit"] === "number" && Number.isFinite(args["limit"]) && args["limit"] > 0
           ? Math.floor(args["limit"])
           : 50
-        return createEventStream(db).poll({ since, limit })
+        const memberId = caller.actor.actorId
+        const visible = (event: { readonly type: string; readonly entity: { readonly kind: string; readonly id: string } }): boolean => {
+          // Channel/Handoff events are visible only to current channel participants.
+          // Non-channel events retain the legacy resource.view behavior.
+          if (event.entity.kind === "channel") return db.read(tx => tx.channelParticipants.get(event.entity.id, memberId) !== undefined)
+          if (event.entity.kind === "message") {
+            return db.read((tx) => {
+              const message = tx.channelMessages.get(event.entity.id)
+              return message !== undefined && tx.channelParticipants.get(message.channelId, memberId) !== undefined
+            })
+          }
+          if (event.entity.kind === "handoff") {
+            return db.read((tx) => {
+              const handoff = tx.channelHandoffs.get(event.entity.id)
+              return handoff !== undefined && tx.channelParticipants.get(handoff.channelId, memberId) !== undefined
+            })
+          }
+          return true
+        }
+        return createEventStream(db).poll({ since, limit, visible })
       }
       default:
         throw new Error(`unknown tool: ${name}`)

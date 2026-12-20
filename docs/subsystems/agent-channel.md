@@ -41,6 +41,6 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 ## 已知限制
 
 - 只有本机 stdio MCP；没有远程 Streamable HTTP、TLS 终端或常驻 worker 调度器。
-- PAT scope 对 `matter_channel` 已收紧；其他工具与更细资源 scope 仍沿用既有约定。实时过滤已覆盖 Remote stream 与 SSE 的频道事件，MCP `matter_watch` 的通用 outbox 轮询仍需调用方自行按参与者过滤或后续统一。
+- PAT scope 对 `matter_channel` 已收紧；其他工具与更细资源 scope 仍沿用既有约定。实时过滤已覆盖 Remote stream、SSE 与 MCP `matter_watch/poll`：频道/消息/Handoff 帧只发给当前 participant，隐藏帧仍推进游标。
 - 没有频道 UI、Issue/Document 可选关联、附件或消息编辑/撤回。
 - Participant 的账户存在性由上层认证接口承担责任；纯领域字符串调用不做账户表查询。

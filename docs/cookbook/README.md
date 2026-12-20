@@ -9,6 +9,7 @@
 | [创建与回收 Git 工作树](worktree-workflow.md) | 每个任务一个独立 checkout，可安全回收 |
 | [在隔离 profile 里验证 Matter Remote](matter-host-smoke.md) | 一个挂着三个 Remote 命名空间的 `dsh` 进程，可经 `/api` 调用 |
 | [在真实 profile 上验证权限矩阵](matter-permission-check.md) | 三个非 owner 成员的 PAT 走 `/api`，越权被拒、撤权生效 |
+| [在本机验证 Agent Channel 真实 Worker 往返](agent-channel-live-smoke.md) | 真实 Matter HTTP Host + 独立 Worker PAT驱动 DSH ACP / OpenCode CLI 完成一条 Handoff |
 
 ## 模板
 

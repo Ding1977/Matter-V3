@@ -13,7 +13,8 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "smoke:live": "tsx scripts/live-smoke.ts"
   },
   "dependencies": {
     "@matter/agent-channel": "workspace:*",

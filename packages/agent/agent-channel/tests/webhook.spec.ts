@@ -338,7 +338,7 @@ describe("Agent Channel webhook registration", () => {
     expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1, delivered: 0 })
     const first = channel.listWebhookDeliveries(OWNER, channelId)[0]!
     expect(first).toMatchObject({ eventType: "channel/message", status: "dead", attemptCount: 1, lastHttpStatus: 400, lastError: "http_400" })
-    expect(channel.listWebhooks(OWNER, channelId)).toEqual([{ ...webhook, enabled: false, updatedAt: now() }])
+    expect(channel.listWebhooks(OWNER, channelId)).toEqual([{ ...webhook, enabled: false, consecutiveFailures: 1, updatedAt: now() }])
     const disabledWakeup = db.read(tx => tx.outbox.since(0, 200)).filter(event => event.type === "channel/webhook-disabled")
     expect(disabledWakeup).toHaveLength(1)
     expect(disabledWakeup[0]?.payload).toMatchObject({ channelId, webhookId: webhook.id, enabled: false, reason: "dead_delivery", deliveryId: first.id, eventType: "channel/message", attemptCount: 1, lastHttpStatus: 400, lastError: "http_400" })
@@ -357,7 +357,7 @@ describe("Agent Channel webhook registration", () => {
     expectCode(() => channel.setWebhookEnabled(OWNER, channelId, webhook.id, "true" as never), "channel/invalid-request")
     advance(1)
     const enabledView = channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)
-    expect(enabledView).toMatchObject({ id: webhook.id, enabled: true, updatedAt: now() })
+    expect(enabledView).toMatchObject({ id: webhook.id, enabled: true, consecutiveFailures: 0, updatedAt: now() })
     expect(enabledView).not.toHaveProperty("secret")
     const enabledWakeup = db.read(tx => tx.outbox.since(0, 200)).filter(event => event.type === "channel/webhook-enabled")
     expect(enabledWakeup).toHaveLength(1)
@@ -374,9 +374,53 @@ describe("Agent Channel webhook registration", () => {
     const all = channel.listWebhookDeliveries(OWNER, channelId)
     expect(all).toHaveLength(2)
     expect(all[1]).toMatchObject({ eventType: "channel/message", status: "dead", attemptCount: 1, lastHttpStatus: 400 })
-    expect(channel.listWebhooks(OWNER, channelId)).toEqual([{ ...webhook, enabled: false, updatedAt: now() }])
+    expect(channel.listWebhooks(OWNER, channelId)).toEqual([{ ...webhook, enabled: false, consecutiveFailures: 1, updatedAt: now() }])
     expect(db.read(tx => tx.outbox.since(0, 200)).filter(event => event.type === "channel/webhook-disabled")).toHaveLength(2)
     expectCode(() => channel.replayWebhookDelivery(OWNER, channelId, all[1]!.id), "webhook/invalid-state")
+    db.close()
+  })
+
+  it("honors a per-channel terminal-failure threshold, resets the streak on delivery, and disables only at the configured streak", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    expectCode(() => channel.createChannel(OWNER, { requestId: "bad-threshold", name: "bad threshold", policy: { webhookFailureThreshold: 0 } }), "channel/invalid-request")
+    expectCode(() => channel.createChannel(OWNER, { requestId: "bad-threshold-fraction", name: "bad threshold fraction", policy: { webhookFailureThreshold: 1.5 } }), "channel/invalid-request")
+    const scoped = channel.createChannel(OWNER, { requestId: "threshold-three", name: "threshold three", policy: { webhookFailureThreshold: 3 } })
+    expect(JSON.parse(scoped.policyJson)).toMatchObject({ webhookFailureThreshold: 3 })
+    const { webhook, signingSecret } = channel.registerWebhook(OWNER, { channelId: scoped.id, url: "https://receiver.example/flaky", events: ["channel/message"] })
+    expect(webhook.consecutiveFailures).toBe(0)
+    const statuses = [400, 204, 400, 400, 400]
+    let calls = 0
+    const fakeFetch = (async () => { const status = statuses[calls++] ?? 400; return new Response(null, { status }) }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 5, retryBaseMs: 100, timeoutMs: 1_000 })
+    const view = () => channel.listWebhooks(OWNER, scoped.id)[0]!
+    // Threshold 3: first dead increments, delivered resets, next three consecutive dead terminate service.
+    channel.postMessage(OWNER, { requestId: "threshold-message-1", channelId: scoped.id, bodyMd: "SENSITIVE-THRESHOLD-BODY-1" })
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1 })
+    expect(view()).toMatchObject({ id: webhook.id, enabled: true, consecutiveFailures: 1 })
+    expect(channel.listWebhookDeliveries(OWNER, scoped.id)[0]).toMatchObject({ status: "dead", attemptCount: 1, lastHttpStatus: 400 })
+    channel.postMessage(OWNER, { requestId: "threshold-message-2", channelId: scoped.id, bodyMd: "SENSITIVE-THRESHOLD-BODY-2" })
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, delivered: 1, dead: 0 })
+    expect(view()).toMatchObject({ enabled: true, consecutiveFailures: 0 })
+    expect(channel.listWebhookDeliveries(OWNER, scoped.id)[1]).toMatchObject({ status: "delivered", attemptCount: 1, lastHttpStatus: 204 })
+    expect(db.read(tx => tx.outbox.since(0, 300)).filter(event => event.type === "channel/webhook-disabled")).toHaveLength(0)
+    advance(10)
+    for (let streak = 1; streak <= 3; streak += 1) {
+      channel.postMessage(OWNER, { requestId: `threshold-dead-${String(streak)}`, channelId: scoped.id, bodyMd: `SENSITIVE-THRESHOLD-DEAD-${String(streak)}` })
+      expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1, delivered: 0 })
+      expect(view()).toMatchObject({ enabled: streak < 3, consecutiveFailures: streak, updatedAt: now() })
+    }
+    expect(calls).toBe(5)
+    const disabledWakeups = db.read(tx => tx.outbox.since(0, 300)).filter(event => event.type === "channel/webhook-disabled")
+    expect(disabledWakeups).toHaveLength(1)
+    expect(disabledWakeups[0]?.payload).toMatchObject({ channelId: scoped.id, webhookId: webhook.id, enabled: false, reason: "dead_delivery", consecutiveFailures: 3, threshold: 3, deliveryId: channel.listWebhookDeliveries(OWNER, scoped.id).at(-1)?.id, lastHttpStatus: 400, lastError: "http_400" })
+    expect(JSON.stringify(disabledWakeups)).not.toContain(signingSecret)
+    expect(JSON.stringify(disabledWakeups)).not.toContain("SENSITIVE-THRESHOLD")
+    // Disabled at threshold: a new business event is not scanned/sent until explicit owner enable resets the streak.
+    channel.postMessage(OWNER, { requestId: "threshold-while-disabled", channelId: scoped.id, bodyMd: "SENSITIVE-THRESHOLD-DISABLED" })
+    expect(await dispatcher.tick(now())).toMatchObject({ scanned: 0, enqueued: 0, delivered: 0, dead: 0 })
+    expect(calls).toBe(5)
+    expect(channel.listWebhookDeliveries(OWNER, scoped.id)).toHaveLength(5)
+    expect(channel.setWebhookEnabled(OWNER, scoped.id, webhook.id, true)).toMatchObject({ enabled: true, consecutiveFailures: 0, updatedAt: now() })
     db.close()
   })
 

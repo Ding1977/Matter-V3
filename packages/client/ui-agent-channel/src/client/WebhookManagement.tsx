@@ -13,6 +13,8 @@ export interface WebhookSubscriptionView {
   readonly url: string
   readonly events: readonly string[]
   readonly enabled: boolean
+  /** Consecutive terminal dead deliveries; visible governance metadata, never content or signing material. */
+  readonly consecutiveFailures?: number
 }
 
 /** Minimal delivery projection needed by the native management view; never includes payload or signing secret. */
@@ -146,7 +148,7 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
       </div>
     </section>}
     {webhooks.length === 0 ? <p>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} data-webhook-subscription={hook.id} data-webhook-enabled={hook.enabled ? "true" : "false"} style={{ ...row, padding: "4px 0" }}>
-      <span>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}</span>
+      <span>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}{(hook.consecutiveFailures ?? 0) > 0 ? ` · 连续终态失败 ${String(hook.consecutiveFailures)}` : ""}</span>
       {!hook.enabled && <button style={button} type="button" disabled={mutating} data-webhook-enable={hook.id} onClick={() => { void enable(hook.id) }}>{togglingId === hook.id ? "正在启用…" : `重新启用 ${hook.id}`}</button>}
       {confirmRotationId === hook.id
         ? <>

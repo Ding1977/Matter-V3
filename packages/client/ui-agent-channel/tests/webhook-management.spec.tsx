@@ -189,13 +189,13 @@ describe("native webhook management controls", () => {
   })
 
   it("shows stop state and invokes only the owner enable callback for an auto-disabled subscription", async () => {
-    const disabled = { ...hook, enabled: false }
-    const onSetEnabled = vi.fn(async (_id: string, _enabled: boolean) => ({ ...disabled, enabled: true }))
+    const disabled = { ...hook, enabled: false, consecutiveFailures: 3 }
+    const onSetEnabled = vi.fn(async (_id: string, _enabled: boolean) => ({ ...disabled, enabled: true, consecutiveFailures: 0 }))
     await act(async () => {
       root.render(createElement(WebhookManagement, { webhooks: [disabled], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onSetEnabled, onRemove: async () => true }))
     })
     expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.getAttribute("data-webhook-enabled")).toBe("false")
-    expect(container.querySelector("[data-webhook-subscription=WHK-1] span")?.textContent).toBe(`${hook.id} · ${hook.url} · 事件 channel/message · 停用`)
+    expect(container.querySelector("[data-webhook-subscription=WHK-1] span")?.textContent).toBe(`${hook.id} · ${hook.url} · 事件 channel/message · 停用 · 连续终态失败 3`)
     expect(onSetEnabled).not.toHaveBeenCalled()
     await act(async () => { button("重新启用 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await until(() => {

@@ -29,6 +29,14 @@ export function signWebhookPayload(secret: string, timestamp: number, rawBody: s
   return createHmac("sha256", secret).update(`${String(timestamp)}.${rawBody}`).digest("hex")
 }
 
+function webhookFailureThreshold(policyJson: string | undefined): number {
+  if (policyJson === undefined) return 1
+  try {
+    const raw = JSON.parse(policyJson) as { readonly webhookFailureThreshold?: unknown }
+    return typeof raw.webhookFailureThreshold === "number" && Number.isSafeInteger(raw.webhookFailureThreshold) && raw.webhookFailureThreshold > 0 ? raw.webhookFailureThreshold : 1
+  } catch { return 1 }
+}
+
 function subscribeEvent(record: ChannelWebhookRecord, event: OutboxRow): boolean {
   if (event.payload === null || typeof event.payload !== "object") return false
   // Dispatcher/replay telemetry describes deliveries and must never be delivered as a new event to wildcard subscribers (self-amplification).
@@ -162,20 +170,27 @@ export class ChannelWebhookDispatcher {
           retried += 1
         }
         tx.channelWebhooks.updateDelivery(updated)
-        // A terminal dead letter trips the fail-closed circuit once; retryable failures keep the subscription enabled until exhausted.
-        if (updated.status === "dead") {
-          const subscription = tx.channelWebhooks.getSubscription(delivery.subscriptionId)
-          if (subscription?.enabled === true) {
-            tx.channelWebhooks.setSubscriptionEnabled(subscription.id, false, time)
-            tx.outbox.append({
-              type: "channel/webhook-disabled", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,
-              payload: {
-                channelId: updated.channelId, webhookId: subscription.id, enabled: false, reason: "dead_delivery", by: "system:webhook-dispatcher", at: time,
-                deliveryId: updated.id, eventType: updated.eventType, attemptCount: updated.attemptCount,
-                ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
-                ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
-              },
-            })
+        // Delivered resets the consecutive terminal-dead streak; a dead letter increments it and trips the configured fail-closed threshold.
+        const subscription = tx.channelWebhooks.getSubscription(delivery.subscriptionId)
+        if (subscription?.enabled === true) {
+          if (updated.status === "delivered") {
+            if (subscription.consecutiveFailures > 0) tx.channelWebhooks.updateSubscriptionHealth(subscription.id, true, 0, time)
+          } else if (updated.status === "dead") {
+            const consecutiveFailures = subscription.consecutiveFailures + 1
+            const threshold = webhookFailureThreshold(tx.agentChannels.get(updated.channelId)?.policyJson)
+            const disable = consecutiveFailures >= threshold
+            tx.channelWebhooks.updateSubscriptionHealth(subscription.id, !disable, consecutiveFailures, time)
+            if (disable) {
+              tx.outbox.append({
+                type: "channel/webhook-disabled", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,
+                payload: {
+                  channelId: updated.channelId, webhookId: subscription.id, enabled: false, reason: "dead_delivery", by: "system:webhook-dispatcher", at: time,
+                  deliveryId: updated.id, eventType: updated.eventType, attemptCount: updated.attemptCount, consecutiveFailures, threshold,
+                  ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
+                  ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
+                },
+              })
+            }
           }
         }
         // Delivery-state changes wake native/SSE subscribers; only identifiers and bounded status metadata, never payload/body or signing secret.

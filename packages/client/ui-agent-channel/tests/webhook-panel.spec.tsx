@@ -175,7 +175,7 @@ describe("native channel panel webhook administration wiring", () => {
   })
 
   it("reflects an auto-disabled subscription from GET and re-enables it only through owner MCP", async () => {
-    let webhooks: any[] = [{ id: "WHK-10", workspaceId: "WS-1", channelId: "CHN-1", url: "https://receiver.example/disabled", events: ["channel/message"], enabled: false, createdBy: "USR-1", createdAt: 90, updatedAt: 100 }]
+    let webhooks: any[] = [{ id: "WHK-10", workspaceId: "WS-1", channelId: "CHN-1", url: "https://receiver.example/disabled", events: ["channel/message"], enabled: false, consecutiveFailures: 1, createdBy: "USR-1", createdAt: 90, updatedAt: 100 }]
     const actions: { action: string; args: Record<string, unknown> }[] = []
     const writes: { path: string; init?: RequestInit }[] = []
     const fetchImpl = vi.fn(async (inputArg: string | URL | Request, init?: RequestInit) => {
@@ -192,7 +192,7 @@ describe("native channel panel webhook administration wiring", () => {
         let result: unknown
         if (action === "setWebhookEnabled") {
           if (args["channelId"] !== "CHN-1" || args["webhookId"] !== "WHK-10" || args["enabled"] !== true) throw new Error("unexpected enable arguments")
-          webhooks = webhooks.map(hook => hook.id === "WHK-10" ? { ...hook, enabled: true, updatedAt: 101 } : hook); result = webhooks[0]
+          webhooks = webhooks.map(hook => hook.id === "WHK-10" ? { ...hook, enabled: true, consecutiveFailures: 0, updatedAt: 101 } : hook); result = webhooks[0]
         } else throw new Error(`unexpected action ${action}`)
         return json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(result) }] } })
       }
@@ -205,7 +205,7 @@ describe("native channel panel webhook administration wiring", () => {
     await act(async () => { button("CHN-1 · Auto Disabled").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await until(() => {
       expect(container.querySelector("[data-webhook-subscription=WHK-10]")?.getAttribute("data-webhook-enabled")).toBe("false")
-      expect(container.querySelector("[data-webhook-subscription=WHK-10] span")?.textContent).toContain("停用")
+      expect(container.querySelector("[data-webhook-subscription=WHK-10] span")?.textContent).toContain("停用 · 连续终态失败 1")
       expect(button("重新启用 WHK-10")).toBeTruthy()
       expect(container.querySelector("[data-webhook-delivery=WHK-10\\:1]")?.getAttribute("data-status")).toBe("dead")
       expect(container.querySelector("[data-webhook-replay]")).not.toBeNull()

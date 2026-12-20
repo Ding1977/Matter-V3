@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 18
+export const MATTER_SCHEMA_VERSION = 19
 
 /** One ordered layout change. */
 export interface Migration {
@@ -669,6 +669,11 @@ ALTER TABLE agent_channel_webhook_delivery ADD COLUMN replay_count INTEGER NOT N
 ALTER TABLE agent_channel_webhook_delivery ADD COLUMN last_replayed_at INTEGER;
 `
 
+/** Layout version 19: consecutive terminal delivery failures for configurable webhook auto-disable. */
+const V19 = `
+ALTER TABLE agent_channel_webhook ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -689,4 +694,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 16, sql: V16 },
   { version: 17, sql: V17 },
   { version: 18, sql: V18 },
+  { version: 19, sql: V19 },
 ]

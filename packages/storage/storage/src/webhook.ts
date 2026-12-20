@@ -16,6 +16,8 @@ export interface ChannelWebhookRecord {
   readonly createdBy: string
   readonly createdAt: number
   readonly updatedAt: number
+  /** Consecutive terminal dead deliveries since the latest delivered result or explicit enable. */
+  readonly consecutiveFailures: number
 }
 
 /** One at-least-once delivery attempt stream for a subscription/outbox pair. */
@@ -50,6 +52,7 @@ export interface ChannelWebhookStore {
   setSubscriptionCursor(id: string, scannedSeq: number, updatedAt: number): void
   rotateSubscriptionSecret(id: string, secret: string, updatedAt: number): boolean
   setSubscriptionEnabled(id: string, enabled: boolean, updatedAt: number): boolean
+  updateSubscriptionHealth(id: string, enabled: boolean, consecutiveFailures: number, updatedAt: number): boolean
   removeSubscription(workspaceId: string, channelId: string, id: string): boolean
   insertDelivery(record: ChannelWebhookDeliveryRecord): void
   getDelivery(id: string): ChannelWebhookDeliveryRecord | undefined

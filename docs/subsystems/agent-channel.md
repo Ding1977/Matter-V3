@@ -48,5 +48,5 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 - `@matter/mcp/http` 提供认证的 `/mcp` JSON 响应模式与 `channel.work` scope 的 worker RPC；尚无 SSE 推送/TLS 终止或真实跨机验收。`ChannelScheduler` 提供周期回收/放出，但不含 OS 守护安装或主从选主。
 - PAT scope 对 `matter_channel` 已收紧；其他工具与更细资源 scope 仍沿用既有约定。实时过滤已覆盖 Remote stream、SSE 与 MCP `matter_watch/poll`：频道/消息/Handoff 帧只发给当前 participant，隐藏帧仍推进游标。
-- 服务端读模型/HTTP GET 接口已实现并有 loopback 测试，但没有可部署的频道前端面板/浏览器真机验收；只在输入中给出页面/视图模型不算完成。附件或消息编辑/撤回仍未支持；可按 Handoff 显式提升/引用单个 Issue/Document，没有通用多对多关联表或项目状态同步。
+- 服务端读模型/HTTP GET 接口已实现并有 loopback 测试，`GET /channels` 提供自包含参考面板 HTML（PAT 存 sessionStorage，调用 HTTP 读模型与 `matter_channel` 动作发送/请求/取消/重试），但没有并入桌面插件树或完成真实浏览器真机验收；只在输入中给出页面/视图模型不算完成。附件或消息编辑/撤回仍未支持；可按 Handoff 显式提升/引用单个 Issue/Document，没有通用多对多关联表或项目状态同步。
 - Participant 的账户存在性由上层认证接口承担责任；纯领域字符串调用不做账户表查询。

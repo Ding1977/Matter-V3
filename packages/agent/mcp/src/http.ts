@@ -12,6 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAgentChannelService, ChannelError, type ChannelMember } from "@matter/agent-channel"
 import { createIdentityService } from "@matter/identity"
 import type { MatterDb } from "@matter/storage"
+import { CHANNEL_PANEL_HTML } from "./channel-panel.ts"
 import { createMcpHandler, type JsonRpcRequest } from "./index.ts"
 
 export type HttpHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>
@@ -75,6 +76,11 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
   return async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://matter.invalid")
+      if (req.method === "GET" && url.pathname === "/channels") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" })
+        res.end(CHANNEL_PANEL_HTML)
+        return
+      }
       const isPost = req.method === "POST" && (url.pathname === "/mcp" || url.pathname === "/api/v1/agent-worker")
       const isReadModel = req.method === "GET" && (url.pathname === "/api/v1/agent-channels" || url.pathname.startsWith("/api/v1/agent-channels/"))
       if (!isPost && !isReadModel) {

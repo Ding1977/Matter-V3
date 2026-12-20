@@ -37,3 +37,5 @@ export {
   type HttpHandler,
   type MatterHttpOptions,
 } from "./http.ts"
+
+export { CHANNEL_PANEL_HTML } from "./channel-panel.ts"

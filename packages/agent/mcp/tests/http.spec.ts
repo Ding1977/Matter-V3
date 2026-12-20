@@ -98,6 +98,14 @@ describe("Matter authenticated HTTP surfaces", () => {
     const malformed = await fetch(h.base + "/mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${h.owner}` }, body: "{" })
     expect(malformed.status).toBe(400)
     expect((await fetch(h.base + "/elsewhere", { method: "POST" })).status).toBe(404)
+    const panel = await fetch(h.base + "/channels")
+    expect(panel.status).toBe(200)
+    expect(panel.headers.get("content-type")).toContain("text/html")
+    const html = await panel.text()
+    expect(html).toContain("Agent Channels")
+    expect(html).toContain("/api/v1/agent-channels")
+    expect(html).toContain("sessionStorage")
+    expect(html).not.toContain("matter.sqlite")
   })
 
   it("serves channel list, detail, handoff state, cursor and paginated message read models over GET", async () => {

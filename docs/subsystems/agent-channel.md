@@ -40,6 +40,8 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **Worker 凭据。** `resolveWorkerToken` 支持环境变量或 macOS Keychain（`security find-generic-password -w`，service/account 分开配置）；PAT 只存在于进程内存，不写配置/argv/outbox。读取器单测已覆盖，但生产 launchd/keychain 写入轮换和真机守护尚未验收。
 
+**守护配置。** `parseWorkerDaemonConfig` 只接受 PAT 引用（envVar 或 Keychain service/account）并拒绝字面量；`runWorkerDaemon` 解析凭据后构造远程 Worker 持续到取消；`renderLaunchdPlist` 输出拒绝 secret 环境的用户 LaunchAgent XML。实际 plist 安装、launchctl 启动、Keychain 写入/轮换与跨机生产验收仍未完成。
+
 **Worker 循环。** `@matter/agent-channel-worker` 提供运行时无关的 `ChannelWorker.runOnce/run`：以已认证 member 读 `inbox`、`accept`、定时 `heartbeat`、把 `ChannelWorkerRuntime.execute` 返回文本写为 result 消息并 `complete`。`WorkerTaskError.retryable` 显式标记重试；未知异常默认不重试，避免重复副作用。`RemoteWorkerChannelClient` 是 `WorkerChannelClient` 的 fetch 实现：每请求带独立 `channel.work` PAT 调 `/api/v1/agent-worker`，把 HTTP 失败映射为稳定 `RemoteWorkerRpcError.code/status` 并对 `readMessages` 组装 Worker 需要的分页形状。`ChannelScheduler` 周期调用 `recoverExpired` / `releaseDue` 回收过期租约并放出到期重试。`DshAcpRuntime` 为每个 Handoff 启动专用 `dsh --profile acp` 子进程并用 ACP `initialize/session/new/session/prompt` 执行、处理一次性权限与取消；当前仅经模拟子进程测试，`OpenCodeCliRuntime` 用专用 session 调 `opencode run` 的文本 stdout 并固定模型/agent/cwd，默认不自动批准工具。两者目前仅经模拟子进程测试，真实跨机验收仍未完成。
 
 ## 生成的 Cordis API

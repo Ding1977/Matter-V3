@@ -187,3 +187,12 @@ export {
   type KeychainTokenRef,
   type WorkerTokenSource,
 } from "./credentials.ts"
+
+export {
+  createDaemonWorker,
+  parseWorkerDaemonConfig,
+  renderLaunchdPlist,
+  runWorkerDaemon,
+  type LaunchdWorkerSpec,
+  type WorkerDaemonConfig,
+} from "./daemon.ts"

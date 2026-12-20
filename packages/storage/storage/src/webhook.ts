@@ -48,6 +48,7 @@ export interface ChannelWebhookStore {
   listSubscriptions(workspaceId: string, channelId: string): readonly ChannelWebhookRecord[]
   listEnabledSubscriptions(): readonly ChannelWebhookRecord[]
   setSubscriptionCursor(id: string, scannedSeq: number, updatedAt: number): void
+  rotateSubscriptionSecret(id: string, secret: string, updatedAt: number): boolean
   removeSubscription(workspaceId: string, channelId: string, id: string): boolean
   insertDelivery(record: ChannelWebhookDeliveryRecord): void
   getDelivery(id: string): ChannelWebhookDeliveryRecord | undefined

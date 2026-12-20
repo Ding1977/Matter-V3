@@ -533,6 +533,7 @@ export interface AgentChannelService {
   /** Register an owner-managed signed webhook; the random signing secret is returned only in this result. */
   registerWebhook(actor: ChannelMember, input: RegisterWebhookInput): { readonly webhook: ChannelWebhookView; readonly signingSecret: string }
   listWebhooks(actor: ChannelMember, channelId: string): readonly ChannelWebhookView[]
+  rotateWebhookSecret(actor: ChannelMember, channelId: string, webhookId: string): { readonly webhook: ChannelWebhookView; readonly signingSecret: string }
   removeWebhook(actor: ChannelMember, channelId: string, webhookId: string): boolean
   listWebhookDeliveries(actor: ChannelMember, channelId: string): readonly ChannelWebhookDeliveryView[]
   /** Requeue a terminal dead delivery under the same delivery id/event while its subscription exists. */
@@ -929,6 +930,24 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         requireChannel(tx, channelId, workspaceId)
         participant(tx, channelId, actor.memberId)
         return tx.channelWebhooks.listSubscriptions(workspaceId, channelId).map(webhookView)
+      })
+    },
+
+    rotateWebhookSecret(actor, channelId, webhookId) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireChannel(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        const existing = tx.channelWebhooks.getSubscription(webhookId)
+        if (existing === undefined || existing.workspaceId !== workspaceId || existing.channelId !== channelId) {
+          throw new ChannelError("webhook/not-found", `no webhook subscription ${webhookId} in ${channelId}`)
+        }
+        const at = now()
+        const secret = `whsec_${randomBytes(32).toString("base64url")}`
+        if (!tx.channelWebhooks.rotateSubscriptionSecret(webhookId, secret, at)) throw new ChannelError("webhook/invalid-state", `webhook subscription ${webhookId} could not be rotated`)
+        const updated: ChannelWebhookRecord = { ...existing, secret, updatedAt: at }
+        // Only the returned signed view carries the new one-time secret; no secret enters outbox payloads or read models.
+        return { webhook: webhookView(updated), signingSecret: secret }
       })
     },
 

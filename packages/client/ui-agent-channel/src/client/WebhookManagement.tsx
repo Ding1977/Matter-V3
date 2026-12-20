@@ -43,6 +43,7 @@ export interface WebhookManagementProps {
   readonly deliveries: readonly WebhookDeliveryView[]
   readonly onReplay: (deliveryId: string) => void
   readonly onRegister: (draft: RegisterWebhookDraft) => Promise<WebhookRegistrationResult>
+  readonly onRotate: (webhookId: string) => Promise<WebhookRegistrationResult>
   readonly onRemove: (webhookId: string) => Promise<boolean>
 }
 
@@ -67,19 +68,21 @@ interface SecretNotice {
  * Inventory comes from GET reads; actions go through the owner-authorized MCP handler.
  * Signing secrets never enter browser storage, status text, URLs or logs.
  */
-export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, onRemove }: WebhookManagementProps): ReactNode {
+export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, onRotate, onRemove }: WebhookManagementProps): ReactNode {
   const [url, setUrl] = useState("")
   const [eventsInput, setEventsInput] = useState("*")
   const [registering, setRegistering] = useState(false)
   const [confirmRemovalId, setConfirmRemovalId] = useState<string | null>(null)
   const [removingId, setRemovingId] = useState<string | null>(null)
+  const [confirmRotationId, setConfirmRotationId] = useState<string | null>(null)
+  const [rotatingId, setRotatingId] = useState<string | null>(null)
   const [secret, setSecret] = useState<SecretNotice | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const mutating = registering || removingId !== null
+  const mutating = registering || removingId !== null || rotatingId !== null
 
   const register = async (event: { preventDefault: () => void }): Promise<void> => {
     event.preventDefault()
-    if (registering || removingId !== null) return
+    if (mutating) return
     if (url.trim() === "") { setError("Webhook URL 不能为空"); return }
     const draft: RegisterWebhookDraft = { url: url.trim(), events: parseWebhookEvents(eventsInput) }
     setRegistering(true); setError(null)
@@ -91,8 +94,19 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
     } catch (cause) { setError(messageOf(cause)) } finally { setRegistering(false) }
   }
 
+  const rotate = async (webhookId: string): Promise<void> => {
+    if (mutating) return
+    setRotatingId(webhookId); setError(null)
+    try {
+      const result = await onRotate(webhookId)
+      if (result === null || typeof result !== "object" || typeof result.webhook?.id !== "string" || result.webhook.id === "" || typeof result.signingSecret !== "string" || result.signingSecret === "") throw new Error("轮换响应缺少订阅标识或一次性签名密钥")
+      setSecret({ id: result.webhook.id, url: typeof result.webhook.url === "string" ? result.webhook.url : "", signingSecret: result.signingSecret })
+      setConfirmRotationId(null)
+    } catch (cause) { setError(messageOf(cause)) } finally { setRotatingId(null) }
+  }
+
   const remove = async (webhookId: string): Promise<void> => {
-    if (registering || removingId !== null) return
+    if (mutating) return
     setRemovingId(webhookId); setError(null)
     try {
       const removed = await onRemove(webhookId)
@@ -121,13 +135,20 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
     </section>}
     {webhooks.length === 0 ? <p>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} data-webhook-subscription={hook.id} style={{ ...row, padding: "4px 0" }}>
       <span>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}</span>
+      {confirmRotationId === hook.id
+        ? <>
+          <button style={button} type="button" disabled={mutating} data-webhook-confirm-rotate={hook.id} onClick={() => { void rotate(hook.id) }}>{rotatingId === hook.id ? "正在轮换…" : `确认轮换 ${hook.id}`}</button>
+          <button style={button} type="button" disabled={mutating} onClick={() => setConfirmRotationId(null)}>取消轮换</button>
+          <span role="note">旧签名密钥立即不再用于后续投递；订阅、投递记录与人工重放账本保留，不重放历史消息。</span>
+        </>
+        : <button style={button} type="button" disabled={mutating} data-webhook-rotate={hook.id} onClick={() => { setConfirmRotationId(hook.id); setConfirmRemovalId(null); setError(null) }}>轮换签名密钥 {hook.id}</button>}
       {confirmRemovalId === hook.id
         ? <>
           <button style={button} type="button" disabled={mutating} data-webhook-confirm-remove={hook.id} onClick={() => { void remove(hook.id) }}>{removingId === hook.id ? "正在删除…" : `确认删除 ${hook.id}`}</button>
           <button style={button} type="button" disabled={mutating} onClick={() => setConfirmRemovalId(null)}>取消删除</button>
           <span role="note">将同时删除该订阅的投递记录，无法恢复。</span>
         </>
-        : <button style={button} type="button" disabled={mutating} data-webhook-remove={hook.id} onClick={() => { setConfirmRemovalId(hook.id); setError(null) }}>删除订阅 {hook.id}</button>}
+        : <button style={button} type="button" disabled={mutating} data-webhook-remove={hook.id} onClick={() => { setConfirmRemovalId(hook.id); setConfirmRotationId(null); setError(null) }}>删除订阅 {hook.id}</button>}
     </div>)}
     {deliveries.map(delivery => <div key={delivery.id} data-webhook-delivery={delivery.id} data-status={delivery.status} style={{ ...row, padding: "4px 0" }}>
       <span>{delivery.id} · {delivery.eventType} · {delivery.status} · attempt {String(delivery.attemptCount)}{(delivery.replayCount ?? 0) > 0 ? ` · 人工重放 ${String(delivery.replayCount)}` : ""}{delivery.lastHttpStatus === undefined ? "" : ` · HTTP ${String(delivery.lastHttpStatus)}`}{delivery.lastError === undefined ? "" : ` · ${delivery.lastError}`}</span>

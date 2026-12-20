@@ -31,6 +31,7 @@ it("renders hook inventory and exposes replay only for dead deliveries, invoking
       ],
       onReplay: id => replayed.push(id),
       onRegister: async () => { throw new Error("must not register") },
+      onRotate: async () => { throw new Error("must not rotate") },
       onRemove: async () => { throw new Error("must not remove") },
     }))
   })
@@ -60,6 +61,7 @@ it("renders an empty webhook inventory without replay controls", async () => {
     webhooks: [], deliveries: [],
     onReplay: () => { throw new Error("must not replay") },
     onRegister: async () => { throw new Error("must not register") },
+    onRotate: async () => { throw new Error("must not rotate") },
     onRemove: async () => { throw new Error("must not remove") },
   })) })
   expect(container.textContent).toContain("尚无订阅")

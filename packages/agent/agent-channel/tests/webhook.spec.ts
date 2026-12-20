@@ -251,4 +251,84 @@ describe("Agent Channel webhook registration", () => {
     expect(deliveryOf(secondDead.id)).toMatchObject({ status: "dead", replayCount: 1, lastReplayedAt: now() })
     db.close()
   })
+
+  it("rotates only the signing secret for an existing subscription, returns it once, and preserves delivery/replay history", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    const { webhook, signingSecret: oldSecret } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/rotate", events: ["channel/message"] })
+    channel.postMessage(OWNER, { requestId: "rotate-message-1", channelId, bodyMd: "SENSITIVE-ROTATION-BODY-1" })
+    let responseStatus = 400
+    const calls: RequestInit[] = []
+    const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => { calls.push(init ?? {}); return new Response(null, { status: responseStatus }) }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 3, retryBaseMs: 100, timeoutMs: 1_000 })
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1 })
+    const dead = channel.listWebhookDeliveries(OWNER, channelId)[0]!
+    expect(dead).toMatchObject({ status: "dead", attemptCount: 1, replayCount: 0 })
+    const replayed = channel.replayWebhookDelivery(OWNER, channelId, dead.id)
+    expect(replayed).toMatchObject({ replayCount: 1, lastReplayedAt: now() })
+    responseStatus = 204
+    expect(await dispatcher.tick(now())).toMatchObject({ delivered: 1, dead: 0 })
+    const historyBefore = channel.listWebhookDeliveries(OWNER, channelId)
+    expect(historyBefore[0]).toMatchObject({ status: "delivered", attemptCount: 1, replayCount: 1, lastReplayedAt: replayed.lastReplayedAt })
+    const startSeqBefore = db.read(tx => tx.channelWebhooks.getSubscription(webhook.id)?.startSeq)
+    const scannedBefore = db.read(tx => tx.channelWebhooks.getSubscription(webhook.id)?.lastScannedSeq)
+    const headBeforeRotation = db.read(tx => tx.outbox.head())
+    advance(1)
+    expectCode(() => channel.rotateWebhookSecret(WORKER, channelId, webhook.id), "channel/forbidden")
+    expectCode(() => channel.rotateWebhookSecret(OWNER, channelId, "missing-webhook"), "webhook/not-found")
+    const rotated = channel.rotateWebhookSecret(OWNER, channelId, webhook.id)
+    expect(rotated.webhook).toMatchObject({ id: webhook.id, workspaceId: "WS-1", channelId, url: webhook.url, events: ["channel/message"], enabled: true, createdBy: OWNER.memberId, updatedAt: now() })
+    expect(rotated.webhook).not.toHaveProperty("secret")
+    expect(rotated.webhook).not.toHaveProperty("signingSecret")
+    expect(rotated.signingSecret).toMatch(/^whsec_[A-Za-z0-9_-]+$/)
+    expect(rotated.signingSecret).not.toBe(oldSecret)
+    expect(db.read(tx => tx.channelWebhooks.getSubscription(webhook.id)?.secret)).toBe(rotated.signingSecret)
+    expect(db.read(tx => tx.channelWebhooks.getSubscription(webhook.id)?.startSeq)).toBe(startSeqBefore)
+    expect(db.read(tx => tx.channelWebhooks.getSubscription(webhook.id)?.lastScannedSeq)).toBe(scannedBefore)
+    expect(db.read(tx => tx.outbox.head())).toBe(headBeforeRotation)
+    expect(channel.listWebhookDeliveries(OWNER, channelId)).toEqual(historyBefore)
+    expect(JSON.stringify(channel.listWebhooks(OWNER, channelId))).not.toContain(rotated.signingSecret)
+    expect(JSON.stringify(channel.listWebhookDeliveries(OWNER, channelId))).not.toContain(rotated.signingSecret)
+
+    // A new event after rotation is signed only with the replacement; the previous secret no longer authenticates it.
+    channel.postMessage(OWNER, { requestId: "rotate-message-2", channelId, bodyMd: "SENSITIVE-ROTATION-BODY-2" })
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, delivered: 1 })
+    expect(calls).toHaveLength(3)
+    const rotatedInit = calls[2]!
+    const headers = rotatedInit.headers as Record<string, string>
+    const rawBody = String(rotatedInit.body)
+    const timestamp = Number(headers["matter-timestamp"])
+    expect(headers["matter-signature"]).toBe(`t=${String(timestamp)},v1=${signWebhookPayload(rotated.signingSecret, timestamp, rawBody)}`)
+    expect(headers["matter-signature"]).not.toBe(`t=${String(timestamp)},v1=${signWebhookPayload(oldSecret, timestamp, rawBody)}`)
+    expect(JSON.stringify(rotatedInit)).not.toContain(rotated.signingSecret)
+    expect(rawBody).not.toContain("SENSITIVE-ROTATION-BODY-2")
+    expect(rawBody).not.toContain(rotated.signingSecret)
+    const historyAfter = channel.listWebhookDeliveries(OWNER, channelId)
+    expect(historyAfter).toHaveLength(2)
+    expect(historyAfter[0]).toEqual(historyBefore[0])
+    expect(historyAfter[1]).toMatchObject({ eventType: "channel/message", status: "delivered", attemptCount: 1, lastHttpStatus: 204 })
+    expectCode(() => channel.rotateWebhookSecret(OWNER, "CHN-404", webhook.id), "channel/not-found")
+    db.close()
+  })
+
+  it("never feeds internal webhook-delivery telemetry back into wildcard subscriptions", async () => {
+    const { db, channel, channelId, now } = setup()
+    const { webhook } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/wildcard" })
+    expect(channel.listWebhooks(OWNER, channelId)[0]?.events).toEqual(["*"])
+    channel.postMessage(OWNER, { requestId: "wildcard-message", channelId, bodyMd: "one real event" })
+    const calls: RequestInit[] = []
+    const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => { calls.push(init ?? {}); return new Response(null, { status: 204 }) }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 3, retryBaseMs: 100, timeoutMs: 1_000 })
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, delivered: 1 })
+    const deliveries = channel.listWebhookDeliveries(OWNER, channelId)
+    expect(deliveries).toHaveLength(1)
+    expect(deliveries[0]).toMatchObject({ subscriptionId: webhook.id, eventType: "channel/message", status: "delivered" })
+    const telemetry = db.read(tx => tx.outbox.since(0, 200)).filter(event => event.type === "channel/webhook-delivery")
+    expect(telemetry.length).toBeGreaterThan(0)
+    expect(telemetry.every(event => (event.payload as { channelId?: unknown }).channelId === channelId)).toBe(true)
+    // The disposition wakeup exists, but neither it nor any future webhook-* telemetry becomes a new outbound delivery.
+    for (let tick = 0; tick < 3; tick += 1) expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 0, delivered: 0 })
+    expect(calls).toHaveLength(1)
+    expect(channel.listWebhookDeliveries(OWNER, channelId)).toHaveLength(1)
+    db.close()
+  })
 })

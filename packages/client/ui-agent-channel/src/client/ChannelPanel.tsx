@@ -167,6 +167,16 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
     } catch (error) { fail(error, auth.kind); throw error }
   }
 
+  const rotateWebhookSecret = async (webhookId: string): Promise<WebhookRegistrationResult> => {
+    if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
+    try {
+      const result = await channelAction(base, auth, "rotateWebhookSecret", { channelId: selected, webhookId }) as WebhookRegistrationResult
+      setRevision(value => value + 1)
+      setStatus(`已轮换 ${webhookId} 签名密钥；新密钥只显示一次，旧密钥不再用于后续投递`)
+      return result
+    } catch (error) { fail(error, auth.kind); throw error }
+  }
+
   const removeWebhook = async (webhookId: string): Promise<boolean> => {
     if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
     try {
@@ -258,7 +268,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
           <p>游标：read {String(detail.cursor.lastReadSeq)} / ack {String(detail.cursor.lastAckedSeq)}</p>
           <p>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
           <p>显式用量账本：{detail.usage?.length ?? 0} 条 · Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
-          <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onRegister={registerWebhook} onRemove={removeWebhook} />
+          <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onRemove={removeWebhook} />
           <div style={row}><button style={button} onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>暂停新 Handoff</button><button style={button} onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>恢复运行</button></div>
           <h3 style={heading}>消息</h3>
           {messages.map(message => <div key={message.id} style={{ padding: "5px 0", borderBottom: "1px solid var(--border, #ddd)" }}>{message.seq} · {message.kind} · {message.senderId}: {message.bodyMd}</div>)}

@@ -31,6 +31,8 @@ export function signWebhookPayload(secret: string, timestamp: number, rawBody: s
 
 function subscribeEvent(record: ChannelWebhookRecord, event: OutboxRow): boolean {
   if (event.payload === null || typeof event.payload !== "object") return false
+  // Dispatcher/replay telemetry describes deliveries and must never be delivered as a new event to wildcard subscribers (self-amplification).
+  if (event.type.startsWith("channel/webhook-")) return false
   if ((event.payload as Record<string, unknown>)["channelId"] !== record.channelId) return false
   return record.events.includes("*") || record.events.includes(event.type)
 }

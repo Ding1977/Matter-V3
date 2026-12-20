@@ -364,6 +364,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           ...(Array.isArray(args["events"]) ? { events: args["events"] as string[] } : {}),
         })
         if (action === "listWebhooks") return channels.listWebhooks(who, text("channelId"))
+        if (action === "rotateWebhookSecret") return channels.rotateWebhookSecret(who, text("channelId"), text("webhookId"))
         if (action === "removeWebhook") return channels.removeWebhook(who, text("channelId"), text("webhookId"))
         if (action === "listWebhookDeliveries") return channels.listWebhookDeliveries(who, text("channelId"))
         if (action === "replayWebhookDelivery") return channels.replayWebhookDelivery(who, text("channelId"), text("deliveryId"))

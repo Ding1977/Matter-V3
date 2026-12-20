@@ -70,6 +70,10 @@ describe("native channel panel webhook administration wiring", () => {
           if (args["url"] !== "https://receiver.example/new" || JSON.stringify(args["events"]) !== JSON.stringify(["channel/message", "handoff/queued"])) throw new Error("unexpected register draft")
           const view = { id: "WHK-9", workspaceId: "WS-1", channelId: "CHN-1", url: args["url"], events: args["events"], enabled: true, createdBy: "USR-1", createdAt: 100, updatedAt: 100 }
           webhooks.push(view); result = { webhook: view, signingSecret: "whsec_ephemeral-browser-only-secret" }
+        } else if (action === "rotateWebhookSecret") {
+          if (args["webhookId"] !== "WHK-9" || webhooks.length !== 1) throw new Error("unexpected rotation target")
+          webhooks = webhooks.map(hook => hook.id === args["webhookId"] ? { ...hook, updatedAt: 101 } : hook)
+          result = { webhook: webhooks[0], signingSecret: "whsec_rotated-browser-only-secret" }
         } else if (action === "removeWebhook") {
           webhooks = webhooks.filter(hook => hook.id !== args["webhookId"]); result = true
         } else throw new Error(`unexpected action ${action}`)
@@ -124,6 +128,30 @@ describe("native channel panel webhook administration wiring", () => {
       expect(container.querySelector("[data-webhook-signing-secret]")).toBeNull()
       expect(container.textContent).not.toContain(secretValue)
     })
+
+    const secret2 = "whsec_rotated-browser-only-secret"
+    await act(async () => { button("轮换签名密钥 WHK-9").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    expect(actions.filter(action => action.action === "rotateWebhookSecret")).toHaveLength(0)
+    expect(container.querySelector("[data-webhook-confirm-rotate=WHK-9]")).not.toBeNull()
+    expect(container.textContent).toContain("旧签名密钥立即不再用于后续投递")
+    expect(container.textContent).toContain("订阅、投递记录与人工重放账本保留")
+    await act(async () => { button("取消轮换").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    expect(actions.filter(action => action.action === "rotateWebhookSecret")).toHaveLength(0)
+    expect(container.querySelector("[data-webhook-signing-secret]")).toBeNull()
+    await act(async () => { button("轮换签名密钥 WHK-9").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await act(async () => { button("确认轮换 WHK-9").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(actions.filter(action => action.action === "rotateWebhookSecret")).toEqual([{ action: "rotateWebhookSecret", args: { channelId: "CHN-1", webhookId: "WHK-9" } }])
+      expect(container.querySelector("[data-webhook-signing-secret=WHK-9]")).not.toBeNull()
+      expect(input("Webhook 签名密钥 WHK-9").value).toBe(secret2)
+      expect(container.textContent).toContain("WHK-9 · https://receiver.example/new · 事件 channel/message, handoff/queued · 启用")
+    })
+    expect(container.textContent).not.toContain(secret2)
+    expect(container.textContent).not.toContain(secretValue)
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+    await act(async () => { button("隐藏签名密钥").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(container.querySelector("[data-webhook-signing-secret]")).toBeNull() })
 
     await act(async () => { button("删除订阅 WHK-9").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     expect(actions.filter(action => action.action === "removeWebhook")).toHaveLength(0)

@@ -50,7 +50,7 @@ describe("native webhook management controls", () => {
     await act(async () => {
       root.render(createElement(WebhookManagement, {
         webhooks: [], deliveries: [], onReplay: () => { throw new Error("must not replay") },
-        onRegister: async draft => { drafts.push(draft); return result }, onRemove: async () => false,
+        onRegister: async draft => { drafts.push(draft); return result }, onRotate: async () => { throw new Error("must not rotate") }, onRemove: async () => false,
       }))
     })
     expect(input("Webhook URL").type).toBe("url")
@@ -91,7 +91,7 @@ describe("native webhook management controls", () => {
   it("shows callback refusals and keeps the draft editable without revealing any secret", async () => {
     const onRegister = vi.fn(async () => { throw new Error("webhook URL must use https or loopback http") })
     await act(async () => {
-      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister, onRemove: async () => false }))
+      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister, onRotate: async () => { throw new Error("must not rotate") }, onRemove: async () => false }))
     })
     await act(async () => {
       typeInto(input("Webhook URL"), "http://receiver.example/not-loopback")
@@ -117,7 +117,7 @@ describe("native webhook management controls", () => {
     const removed: string[] = []
     const onRemove = vi.fn(async (id: string) => { removed.push(id); return true })
     await act(async () => {
-      root.render(createElement(WebhookManagement, { webhooks: [hook, { ...hook, id: "WHK-2", url: "https://receiver.example/two" }], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRemove }))
+      root.render(createElement(WebhookManagement, { webhooks: [hook, { ...hook, id: "WHK-2", url: "https://receiver.example/two" }], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onRemove }))
     })
     await act(async () => { button("删除订阅 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     expect(onRemove).not.toHaveBeenCalled()
@@ -142,7 +142,7 @@ describe("native webhook management controls", () => {
 
   it("surfaces removal failures while retaining the subscription and its inventory", async () => {
     await act(async () => {
-      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRemove: async () => { throw new Error("forbidden: only a channel owner may remove this webhook") } }))
+      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onRemove: async () => { throw new Error("forbidden: only a channel owner may remove this webhook") } }))
     })
     await act(async () => { button("删除订阅 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await act(async () => { button("确认删除 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
@@ -151,5 +151,40 @@ describe("native webhook management controls", () => {
       expect(button("确认删除 WHK-1").disabled).toBe(false)
       expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.textContent).toContain(hook.url)
     })
+  })
+
+  it("requires confirmation before rotating the one-time signing secret and replaces the notice with the new value", async () => {
+    const rotatedResult: WebhookRegistrationResult = { webhook: { id: "WHK-1", url: hook.url, events: hook.events, enabled: true }, signingSecret: "whsec_replacement-one-time-secret" }
+    const onRotate = vi.fn(async (_id: string) => rotatedResult)
+    await act(async () => {
+      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate, onRemove: async () => true }))
+    })
+    expect(button("轮换签名密钥 WHK-1")).toBeTruthy()
+    expect(onRotate).not.toHaveBeenCalled()
+    await act(async () => { button("轮换签名密钥 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    expect(onRotate).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("旧签名密钥立即不再用于后续投递")
+    expect(container.textContent).toContain("订阅、投递记录与人工重放账本保留")
+    expect(button("确认轮换 WHK-1")).toBeTruthy()
+    await act(async () => { button("取消轮换").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    expect(onRotate).not.toHaveBeenCalled()
+    expect(container.querySelector("[data-webhook-confirm-rotate]")).toBeNull()
+    expect(button("轮换签名密钥 WHK-1")).toBeTruthy()
+    expect(container.querySelector("[data-webhook-signing-secret]")).toBeNull()
+
+    await act(async () => { button("轮换签名密钥 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await act(async () => { button("确认轮换 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(onRotate).toHaveBeenCalledTimes(1)
+      expect(onRotate).toHaveBeenCalledWith("WHK-1")
+      expect(container.querySelector("[data-webhook-signing-secret=WHK-1]")).not.toBeNull()
+      expect(input("Webhook 签名密钥 WHK-1").value).toBe(rotatedResult.signingSecret)
+      expect(container.querySelector("[data-webhook-confirm-rotate]")).toBeNull()
+      expect(button("轮换签名密钥 WHK-1").disabled).toBe(false)
+    })
+    expect(container.textContent).toContain("签名密钥只显示一次")
+    expect(container.textContent).not.toContain(rotatedResult.signingSecret)
+    expect(container.textContent).not.toContain(result.signingSecret)
+    expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.textContent).toContain(hook.url)
   })
 })

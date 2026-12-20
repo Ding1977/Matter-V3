@@ -32,4 +32,5 @@ No model prompts, tools or context are added. This is a human UI bundle.
 ## Known Limitations
 
 - The panel is native React but still authenticates with a manually entered PAT held only in component memory; it is not SSO and does not survive remount. Cross-origin deployments need CORS or a reverse proxy that preserves SSE streaming (`text/event-stream`, no buffering); the staging loopback bridge is not a production trust solution.
+- The Webhook management section is a testable native React component (`WebhookManagement`) listing subscriptions and deliveries with per-attempt HTTP/error state. jsdom interactive tests render it with React hooks and confirm only `dead` rows expose a replay button, clicking invokes `onReplay` with that exact delivery id, and pending/delivered rows have no replay control; an empty inventory shows `尚无订阅`.
 - 新原生 React/SSE 面板已在隔离打包 Electron 与第二独立浏览器（Rune 打开同一打包进程提供的 DSH Web URL）中完成真实双向同步与重连走查：见 staged cookbook。持久暂存边缘代理目前是 loopback HTTP + staging tunnel，不是正式受信 HTTPS/VPN；自动后端多读者/重连测试和双实机客户端证据已有，但仍缺 SSO/Matter Remote gateway 与跨机器正式网络信任。

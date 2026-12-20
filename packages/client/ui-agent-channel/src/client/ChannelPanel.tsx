@@ -52,6 +52,24 @@ async function channelAction(base: string, token: string, action: string, args: 
   return JSON.parse(payload.result.content[0].text) as unknown
 }
 
+export interface WebhookManagementProps {
+  readonly webhooks: readonly { readonly id: string; readonly url: string; readonly events: readonly string[]; readonly enabled: boolean }[]
+  readonly deliveries: readonly { readonly id: string; readonly eventType: string; readonly status: string; readonly attemptCount: number; readonly lastHttpStatus?: number; readonly lastError?: string }[]
+  readonly onReplay: (deliveryId: string) => void
+}
+
+/** Native webhook inventory with explicit replay action only for terminal dead letters. */
+export function WebhookManagement({ webhooks, deliveries, onReplay }: WebhookManagementProps): ReactNode {
+  return <div data-webhook-management="true">
+    <h3 style={heading}>Webhook 管理</h3>
+    {webhooks.length === 0 ? <p>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} style={{ padding: "4px 0" }}>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}</div>)}
+    {deliveries.map(delivery => <div key={delivery.id} data-webhook-delivery={delivery.id} data-status={delivery.status} style={{ ...row, padding: "4px 0" }}>
+      <span>{delivery.id} · {delivery.eventType} · {delivery.status} · attempt {String(delivery.attemptCount)}{delivery.lastHttpStatus === undefined ? "" : ` · HTTP ${String(delivery.lastHttpStatus)}`}{delivery.lastError === undefined ? "" : ` · ${delivery.lastError}`}</span>
+      {delivery.status === "dead" && <button style={button} onClick={() => onReplay(delivery.id)}>重放死信 {delivery.id}</button>}
+    </div>)}
+  </div>
+}
+
 /** Native React channel panel: API origin comes from Host config; PAT stays only in this component's memory. */
 export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode {
   const [base] = useState(() => configuredApiBase(src))
@@ -130,12 +148,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
           <p>游标：read {String(detail.cursor.lastReadSeq)} / ack {String(detail.cursor.lastAckedSeq)}</p>
           <p>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
           <p>显式用量账本：{detail.usage?.length ?? 0} 条 · Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
-          <h3 style={heading}>Webhook 管理</h3>
-          {(detail.webhooks?.length ?? 0) === 0 ? <p>尚无订阅</p> : detail.webhooks.map((hook: any) => <div key={hook.id} style={{ padding: "4px 0" }}>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}</div>)}
-          {detail.webhookDeliveries?.map((delivery: any) => <div key={delivery.id} style={{ ...row, padding: "4px 0" }}>
-            <span>{delivery.id} · {delivery.eventType} · {delivery.status} · attempt {String(delivery.attemptCount)}{delivery.lastHttpStatus === undefined ? "" : ` · HTTP ${String(delivery.lastHttpStatus)}`}{delivery.lastError === undefined ? "" : ` · ${delivery.lastError}`}</span>
-            {delivery.status === "dead" && <button style={button} onClick={() => act("replayWebhookDelivery", { channelId: selected, deliveryId: delivery.id }, "死信已重新排队")}>重放死信 {delivery.id}</button>}
-          </div>)}
+          <WebhookManagement webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} />
           <div style={row}><button style={button} onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>暂停新 Handoff</button><button style={button} onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>恢复运行</button></div>
           <h3 style={heading}>消息</h3>
           {messages.map(message => <div key={message.id} style={{ padding: "5px 0", borderBottom: "1px solid var(--border, #ddd)" }}>{message.seq} · {message.kind} · {message.senderId}: {message.bodyMd}</div>)}

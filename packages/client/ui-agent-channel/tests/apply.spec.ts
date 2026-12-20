@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest"
-import { act } from "react"
+import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { apply, inject, PANEL_ID } from "../src/client/index.ts"
-import { ChannelPanel, configuredApiBase, normalizePanelUrl, RUNTIME_CONFIG_GLOBAL } from "../src/client/ChannelPanel.tsx"
+import { ChannelPanel, configuredApiBase, normalizePanelUrl, RUNTIME_CONFIG_GLOBAL, WebhookManagement } from "../src/client/ChannelPanel.tsx"
 import { apply as applyHost, normalizePanelUrl as normalizeHostPanelUrl } from "../src/index.ts"
 
 it("declares the slots service dependency required by its apply function", () => {
@@ -16,6 +16,45 @@ it("registers central panel and sidebar entry with the same id", () => {
   apply(ctx)
   expect(main).toEqual([{ name: "main", key: PANEL_ID }])
   expect(side[0]).toMatchObject({ name: "sidebar.panellist", id: PANEL_ID, order: 6 })
+})
+
+it("renders hook inventory and exposes replay only for dead deliveries, invoking callback with delivery id", async () => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  const container = document.createElement("div"); document.body.append(container); const root = createRoot(container); const replayed: string[] = []
+  await act(async () => {
+    root.render(createElement(WebhookManagement, {
+      webhooks: [{ id: "WHK-1", url: "https://receiver.example/hook", events: ["channel/message"], enabled: true }],
+      deliveries: [
+        { id: "WHK-1:7", eventType: "channel/message", status: "pending", attemptCount: 2, lastHttpStatus: 503, lastError: "http_503" },
+        { id: "WHK-1:8", eventType: "handoff/queued", status: "dead", attemptCount: 5, lastHttpStatus: 400, lastError: "http_400" },
+        { id: "WHK-1:9", eventType: "handoff/completed", status: "delivered", attemptCount: 1, lastHttpStatus: 204 },
+      ],
+      onReplay: id => replayed.push(id),
+    }))
+  })
+  const text = container.textContent ?? ""
+  expect(text).toContain("WHK-1 · https://receiver.example/hook · 事件 channel/message · 启用")
+  expect(text).toContain("WHK-1:7 · channel/message · pending · attempt 2 · HTTP 503 · http_503")
+  expect(text).toContain("WHK-1:8 · handoff/queued · dead · attempt 5 · HTTP 400 · http_400")
+  expect(text).toContain("WHK-1:9 · handoff/completed · delivered · attempt 1 · HTTP 204")
+  expect(container.querySelectorAll("[data-webhook-delivery]")).toHaveLength(3)
+  const buttons = [...container.querySelectorAll("[data-webhook-management] button")]
+  expect(buttons).toHaveLength(1)
+  expect(buttons[0]?.textContent).toBe("重放死信 WHK-1:8")
+  expect(container.querySelector('[data-webhook-delivery="WHK-1:7"] button')).toBeNull()
+  expect(container.querySelector('[data-webhook-delivery="WHK-1:9"] button')).toBeNull()
+  await act(async () => { buttons[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+  expect(replayed).toEqual(["WHK-1:8"])
+  await act(async () => root.unmount()); container.remove()
+})
+
+it("renders an empty webhook inventory without replay controls", async () => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  const container = document.createElement("div"); document.body.append(container); const root = createRoot(container)
+  await act(async () => { root.render(createElement(WebhookManagement, { webhooks: [], deliveries: [], onReplay: () => { throw new Error("must not replay") } })) })
+  expect(container.textContent).toContain("尚无订阅")
+  expect(container.querySelectorAll("button")).toHaveLength(0)
+  await act(async () => root.unmount()); container.remove()
 })
 
 it("exposes a native React component entry with no iframe or browser-storage credential code", () => {

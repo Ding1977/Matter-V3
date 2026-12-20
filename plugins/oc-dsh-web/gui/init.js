@@ -123,9 +123,10 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
   const I18n = ctx.GetService("I18n");
   const App = ctx.GetService("App");
   const Process = ctx.GetService("Process");
-  const Browser = ctx.GetService("Browser");
+  const Contracts = ctx.GetService("Contracts");
   const Sessions = ctx.GetService("Sessions");
   const Toast = ctx.GetService("Toast");
+  const BrowserContract = Contracts.Use("browser");
   const options = normalizeOptions(ctx.options);
   let disposed = false;
   let preparing = false;
@@ -134,10 +135,10 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
   let baseUrl = null;
   let openedOnce = false;
   const openedSessions = /* @__PURE__ */ new Set();
-  let opening = false;
   let failedShown = false;
   let outputBuffer = "";
-  let autoOpenTask = null;
+  let autoOpening = false;
+  let autoOpenGeneration = 0;
   function showError(message) {
     Toast.Error(I18n.T("plugin.title"), message);
   }
@@ -156,68 +157,54 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     return `${dir}/${SYNC_SCRIPT_FILE}`;
   }
   function tryOpen(useBase, notify, explicitSessionId) {
-    if (disposed || opening || tokenUrl === null) return false;
+    if (disposed || tokenUrl === null) return false;
     const routeSessionId = activeRouteSessionId();
     if (routeSessionId === null) return false;
     const targetSessionId = explicitSessionId ?? routeSessionId;
     const target = useBase && baseUrl !== null ? baseUrl : tokenUrl;
-    if (!Browser.Available()) {
+    const contract = BrowserContract.Get();
+    if (contract === null || contract === void 0) {
       if (notify) showError(I18n.T("error.browserUnavailable"));
       return false;
     }
-    const spec = { url: target };
+    if (!contract.attached(targetSessionId)) return false;
     try {
-      Browser.Prepare(60);
+      contract.open(targetSessionId, target);
+      openedOnce = true;
+      openedSessions.add(targetSessionId);
+      return true;
     } catch {
+      if (notify) showError(I18n.T("error.openFailed"));
+      return false;
     }
-    opening = true;
-    task.spawn(async () => {
-      try {
-        const tab = await Browser.OpenAsync(spec);
-        if (tab !== null && tab !== void 0) {
-          openedOnce = true;
-          openedSessions.add(targetSessionId);
-        } else if (notify) {
-          showError(I18n.T("error.openFailed"));
-        }
-      } catch {
-        showError(I18n.T("error.openFailed"));
-      } finally {
-        opening = false;
-      }
-    });
-    return true;
   }
   function scheduleAutoOpen() {
-    if (!options.autoOpen || disposed || tokenUrl === null || autoOpenTask !== null) return;
+    if (!options.autoOpen || disposed || tokenUrl === null || autoOpening) return;
     const currentSessionId = activeRouteSessionId();
     if (currentSessionId !== null && openedSessions.has(currentSessionId)) return;
-    autoOpenTask = task.spawn(async () => {
+    const generation = ++autoOpenGeneration;
+    autoOpening = true;
+    task.spawn(async () => {
       try {
         for (let attempt = 0; attempt < AUTO_OPEN_WAIT_ATTEMPTS; attempt++) {
-          if (disposed || tokenUrl === null || !options.autoOpen) break;
+          if (disposed || generation !== autoOpenGeneration || tokenUrl === null || !options.autoOpen) break;
           const sessionId = activeRouteSessionId();
           if (sessionId !== null && !openedSessions.has(sessionId)) {
-            tryOpen(openedOnce, false);
+            if (tryOpen(openedOnce, false)) break;
             await task.wait(1);
-            if (openedSessions.has(sessionId)) break;
             continue;
           }
           await task.wait(0.5);
         }
       } catch {
       } finally {
-        autoOpenTask = null;
+        if (generation === autoOpenGeneration) autoOpening = false;
       }
     });
   }
   function cancelAutoOpen() {
-    if (autoOpenTask === null) return;
-    try {
-      task.cancel(autoOpenTask);
-    } catch {
-    }
-    autoOpenTask = null;
+    autoOpenGeneration++;
+    autoOpening = false;
   }
   function startWeb() {
     if (disposed) return;
@@ -227,7 +214,6 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     baseUrl = null;
     openedOnce = false;
     openedSessions.clear();
-    opening = false;
     failedShown = false;
     outputBuffer = "";
     const handle = Process.Spawn({
@@ -297,7 +283,7 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     }
   }
   function openManually(sessionId) {
-    if (disposed || preparing || opening) return;
+    if (disposed || preparing) return;
     if (tokenUrl === null) {
       if (proc === null || !proc.Running()) {
         task.spawn(async () => {

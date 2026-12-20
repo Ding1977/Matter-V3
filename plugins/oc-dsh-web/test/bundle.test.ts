@@ -82,6 +82,15 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
   let route: AnyRecord = { kind: "session", sessionId: "session-1" }
   let routed: AnyRecord | null = { id: "session-1" }
   let closed = false
+  const browserContract: AnyRecord = {
+    attached: (session: unknown) => typeof session === "string" && routed !== null && session === routed.id,
+    canOpen: () => true,
+    open: (session: string, url: string) => {
+      browserCalls.push({ url, sessionId: session })
+    },
+    openFile: () => undefined,
+    experimental: { open: () => "btab", close: () => true },
+  }
   const handle: AnyRecord = {
     Id: 7,
     Running: () => !closed,
@@ -120,13 +129,10 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
         return { ok: true, stdout: "synced\n", stderr: "", timedOut: false }
       },
     },
-    Browser: {
-      Available: () => true,
-      Prepare: () => undefined,
-      OpenAsync: async (spec: AnyRecord) => {
-        browserCalls.push(spec)
-        return { id: "tab-1" }
-      },
+    Contracts: {
+      Use: (id: string) => ({
+        Get: () => (id === "browser" ? browserContract : null),
+      }),
     },
     Sessions: {
       Routed: () => routed,
@@ -156,6 +162,7 @@ function harness(options: AnyRecord = { autoStart: true, autoOpen: true, port: 0
   return {
     ctx,
     services,
+    browserContract,
     spawned,
     runCalls,
     browserCalls,
@@ -202,7 +209,7 @@ test(
     await flush()
     assert.equal(h.browserCalls.length, 1)
     assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:53908/?token=tok-1")
-    assert.equal(h.browserCalls[0]?.sessionId, undefined)
+    assert.equal(h.browserCalls[0]?.sessionId, "session-1")
 
     // Duplicate output and routed-session changes do not open extra tabs.
     h.output.emit("stdout", "dsh web: http://127.0.0.1:53908/?token=tok-1\n")
@@ -216,18 +223,18 @@ test(
     await flush()
     assert.equal(h.browserCalls.length, 2)
     assert.equal(h.browserCalls[1]?.url, "http://127.0.0.1:53908/")
-    assert.equal(h.browserCalls[1]?.sessionId, undefined)
+    assert.equal(h.browserCalls[1]?.sessionId, "session-1")
 
     // The session side-panel menu opens in the session it was invoked from.
     assert.equal(h.menuItems.length, 1)
     assert.equal(h.menuItems[0]?.menu, "session.panel")
     assert.equal(h.menuItems[0]?.id, "open")
     assert.equal(h.menuItems[0]?.icon, "globe")
-    h.menuItems[0]?.run?.("session-2")
+    h.menuItems[0]?.run?.("session-1")
     await flush()
     assert.equal(h.browserCalls.length, 3)
     assert.equal(h.browserCalls[2]?.url, "http://127.0.0.1:53908/")
-    assert.equal(h.browserCalls[2]?.sessionId, undefined)
+    assert.equal(h.browserCalls[2]?.sessionId, "session-1")
 
     assert.equal(h.isHandleRunning(), true)
     h.disposed.emit(undefined)
@@ -243,14 +250,14 @@ test(
     compiled.setup(custom.ctx)
     await flush()
     assert.equal(custom.runCalls[0]?.args?.[0], "/tmp/custom-sync.mjs")
-    assert.equal(custom.appFiles.size, 0)
+    assert.equal(custom.appFiles.has("sync-web-profile.mjs"), false)
     assert.equal(custom.spawned.length, 1)
 
     const skipped = harness({ syncProfile: false, autoStart: true, autoOpen: false })
     compiled.setup(skipped.ctx)
     await flush()
     assert.equal(skipped.runCalls.length, 0)
-    assert.equal(skipped.appFiles.size, 0)
+    assert.equal(skipped.appFiles.has("sync-web-profile.mjs"), false)
     assert.equal(skipped.spawned.length, 1)
   }),
 )
@@ -271,7 +278,7 @@ test(
     await flush()
     assert.equal(h.browserCalls.length, 1)
     assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6000/?token=tok-2")
-    assert.equal(h.browserCalls[0]?.sessionId, undefined)
+    assert.equal(h.browserCalls[0]?.sessionId, "session-9")
   }),
 )
 
@@ -286,12 +293,14 @@ test(
     await flush()
     assert.equal(h.browserCalls.length, 1)
     assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6300/?token=tok-5")
+    assert.equal(h.browserCalls[0]?.sessionId, "session-1")
 
     h.setRouted({ id: "session-2" })
     h.routeChanged.emit(undefined)
     await flush()
     assert.equal(h.browserCalls.length, 2)
     assert.equal(h.browserCalls[1]?.url, "http://127.0.0.1:6300/")
+    assert.equal(h.browserCalls[1]?.sessionId, "session-2")
 
     h.setRouted({ id: "session-1" })
     h.routeChanged.emit(undefined)
@@ -311,11 +320,12 @@ test(
     await flush()
     assert.equal(h.browserCalls.length, 0)
     assert.equal(h.menuItems.length, 1)
+    h.setRouted({ id: "session-7" })
     h.menuItems[0]?.run?.("session-7")
     await flush()
     assert.equal(h.browserCalls.length, 1)
     assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6100/?token=tok-3")
-    assert.equal(h.browserCalls[0]?.sessionId, undefined)
+    assert.equal(h.browserCalls[0]?.sessionId, "session-7")
   }),
 )
 
@@ -327,11 +337,11 @@ test(
     h.setRoute({ kind: "settings" })
     h.setRouted(null)
     let attempts = 0
-    const open = h.services.Browser.OpenAsync
-    h.services.Browser.OpenAsync = async (spec: AnyRecord) => {
+    const open = h.browserContract.open
+    h.browserContract.open = (session: string, url: string) => {
       attempts++
-      if (attempts < 3) return null
-      return open(spec)
+      if (attempts < 3) throw new Error("browser not ready")
+      open(session, url)
     }
     compiled.setup(h.ctx)
     await flush()
@@ -344,7 +354,7 @@ test(
     assert.equal(attempts, 3)
     assert.equal(h.browserCalls.length, 1)
     assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6200/?token=tok-4")
-    assert.equal(h.browserCalls[0]?.sessionId, undefined)
+    assert.equal(h.browserCalls[0]?.sessionId, "session-11")
   }),
 )
 

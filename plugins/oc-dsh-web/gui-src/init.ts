@@ -23,9 +23,10 @@ module.exports = plugin.defineWindow((ctx) => {
   const I18n = ctx.GetService("I18n")
   const App = ctx.GetService("App")
   const Process = ctx.GetService("Process")
-  const Browser = ctx.GetService("Browser")
+  const Contracts = ctx.GetService("Contracts")
   const Sessions = ctx.GetService("Sessions")
   const Toast = ctx.GetService("Toast")
+  const BrowserContract = Contracts.Use("browser")
 
   const options = normalizeOptions(ctx.options)
   let disposed = false
@@ -35,10 +36,10 @@ module.exports = plugin.defineWindow((ctx) => {
   let baseUrl: string | null = null
   let openedOnce = false
   const openedSessions = new Set<string>()
-  let opening = false
   let failedShown = false
   let outputBuffer = ""
-  let autoOpenTask: TaskHandle | null = null
+  let autoOpening = false
+  let autoOpenGeneration = 0
 
   function showError(message: string): void {
     Toast.Error(I18n.T("plugin.title"), message)
@@ -61,53 +62,42 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function tryOpen(useBase: boolean, notify: boolean, explicitSessionId?: string): boolean {
-    if (disposed || opening || tokenUrl === null) return false
+    if (disposed || tokenUrl === null) return false
     const routeSessionId = activeRouteSessionId()
     if (routeSessionId === null) return false
     const targetSessionId = explicitSessionId ?? routeSessionId
     const target = useBase && baseUrl !== null ? baseUrl : tokenUrl
-    if (!Browser.Available()) {
+    const contract = BrowserContract.Get()
+    if (contract === null || contract === undefined) {
       if (notify) showError(I18n.T("error.browserUnavailable"))
       return false
     }
-    const spec: BrowserOpenSpec = { url: target }
+    if (!contract.attached(targetSessionId)) return false
     try {
-      Browser.Prepare(60)
+      contract.open(targetSessionId, target)
+      openedOnce = true
+      openedSessions.add(targetSessionId)
+      return true
     } catch {
-      // Preparing the engine is advisory; OpenAsync still reports availability.
+      if (notify) showError(I18n.T("error.openFailed"))
+      return false
     }
-    opening = true
-    task.spawn(async () => {
-      try {
-        const tab = await Browser.OpenAsync(spec)
-        if (tab !== null && tab !== undefined) {
-          openedOnce = true
-          openedSessions.add(targetSessionId)
-        } else if (notify) {
-          showError(I18n.T("error.openFailed"))
-        }
-      } catch {
-        showError(I18n.T("error.openFailed"))
-      } finally {
-        opening = false
-      }
-    })
-    return true
   }
 
   function scheduleAutoOpen(): void {
-    if (!options.autoOpen || disposed || tokenUrl === null || autoOpenTask !== null) return
+    if (!options.autoOpen || disposed || tokenUrl === null || autoOpening) return
     const currentSessionId = activeRouteSessionId()
     if (currentSessionId !== null && openedSessions.has(currentSessionId)) return
-    autoOpenTask = task.spawn(async () => {
+    const generation = ++autoOpenGeneration
+    autoOpening = true
+    task.spawn(async () => {
       try {
         for (let attempt = 0; attempt < AUTO_OPEN_WAIT_ATTEMPTS; attempt++) {
-          if (disposed || tokenUrl === null || !options.autoOpen) break
+          if (disposed || generation !== autoOpenGeneration || tokenUrl === null || !options.autoOpen) break
           const sessionId = activeRouteSessionId()
           if (sessionId !== null && !openedSessions.has(sessionId)) {
-            tryOpen(openedOnce, false)
+            if (tryOpen(openedOnce, false)) break
             await task.wait(1)
-            if (openedSessions.has(sessionId)) break
             continue
           }
           await task.wait(0.5)
@@ -115,19 +105,14 @@ module.exports = plugin.defineWindow((ctx) => {
       } catch {
         // task.wait rejects when disposal cancels the wait.
       } finally {
-        autoOpenTask = null
+        if (generation === autoOpenGeneration) autoOpening = false
       }
     })
   }
 
   function cancelAutoOpen(): void {
-    if (autoOpenTask === null) return
-    try {
-      task.cancel(autoOpenTask)
-    } catch {
-      // The pending wait may already be cancelled by host disposal.
-    }
-    autoOpenTask = null
+    autoOpenGeneration++
+    autoOpening = false
   }
 
   function startWeb(): void {
@@ -138,7 +123,6 @@ module.exports = plugin.defineWindow((ctx) => {
     baseUrl = null
     openedOnce = false
     openedSessions.clear()
-    opening = false
     failedShown = false
     outputBuffer = ""
     const handle = Process.Spawn({
@@ -210,7 +194,7 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function openManually(sessionId?: string): void {
-    if (disposed || preparing || opening) return
+    if (disposed || preparing) return
     if (tokenUrl === null) {
       if (proc === null || !proc.Running()) {
         task.spawn(async () => {

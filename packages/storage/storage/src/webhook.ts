@@ -18,6 +18,10 @@ export interface ChannelWebhookRecord {
   readonly updatedAt: number
   /** Consecutive terminal dead deliveries since the latest delivered result or explicit enable. */
   readonly consecutiveFailures: number
+  /** Failed automatic recovery probes since the subscription was auto-disabled. */
+  readonly probeFailures: number
+  /** Next domain time for an automatic recovery probe; absent when disabled for manual control or probes are not configured. */
+  readonly nextProbeAt?: number
 }
 
 /** One at-least-once delivery attempt stream for a subscription/outbox pair. */
@@ -53,6 +57,8 @@ export interface ChannelWebhookStore {
   rotateSubscriptionSecret(id: string, secret: string, updatedAt: number): boolean
   setSubscriptionEnabled(id: string, enabled: boolean, updatedAt: number): boolean
   updateSubscriptionHealth(id: string, enabled: boolean, consecutiveFailures: number, updatedAt: number): boolean
+  updateSubscriptionProbe(id: string, probeFailures: number, nextProbeAt: number | undefined, updatedAt: number): boolean
+  listDueProbeSubscriptions(at: number, limit: number): readonly ChannelWebhookRecord[]
   updateSubscriptionConfig(id: string, url: string, events: readonly string[], updatedAt: number): boolean
   removeSubscription(workspaceId: string, channelId: string, id: string): boolean
   insertDelivery(record: ChannelWebhookDeliveryRecord): void

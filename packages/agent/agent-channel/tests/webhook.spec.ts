@@ -476,6 +476,93 @@ describe("Agent Channel webhook registration", () => {
     db.close()
   })
 
+  it("auto-probes a disabled subscription on its policy interval, signs the probe, keeps it disabled on failed probe, and re-enables only after a 2xx", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    expectCode(() => channel.updatePolicy(OWNER, { channelId, policy: { webhookProbeIntervalMs: -1 } }), "channel/invalid-request")
+    expect(JSON.parse(channel.updatePolicy(OWNER, { channelId, policy: { webhookFailureThreshold: 1, webhookProbeIntervalMs: 1000 } }).policyJson)).toMatchObject({ webhookFailureThreshold: 1, webhookProbeIntervalMs: 1000 })
+    const { webhook, signingSecret } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/probe", events: ["channel/message"] })
+    expect(channel.listWebhooks(OWNER, channelId)[0]).toMatchObject({ enabled: true, consecutiveFailures: 0, probeFailures: 0 })
+    expect(channel.listWebhooks(OWNER, channelId)[0]).not.toHaveProperty("nextProbeAt")
+    channel.postMessage(OWNER, { requestId: "probe-business-1", channelId, bodyMd: "SENSITIVE-PROBE-BUSINESS" })
+    const statuses = [400, 503, 400, 204, 204]
+    const requests: { url: string; init: RequestInit; body: Record<string, any>; signatureValid: boolean }[] = []
+    const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, any>
+      const headers = init?.headers as Record<string, string>
+      const timestamp = Number(headers["matter-timestamp"])
+      const expected = `t=${String(timestamp)},v1=${signWebhookPayload(signingSecret, timestamp, String(init?.body))}`
+      requests.push({ url: String(input), init: init ?? {}, body, signatureValid: headers["matter-signature"] === expected })
+      return new Response(null, { status: statuses[requests.length - 1] ?? 500 })
+    }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 3, retryBaseMs: 100, timeoutMs: 1_000 })
+    const view = () => channel.listWebhooks(OWNER, channelId)[0]!
+    const firstAt = now()
+    expect(await dispatcher.tick(firstAt)).toMatchObject({ enqueued: 1, dead: 1, probesAttempted: 0, probesSucceeded: 0, probesFailed: 0 })
+    expect(view()).toMatchObject({ id: webhook.id, enabled: false, consecutiveFailures: 1, probeFailures: 0, nextProbeAt: firstAt + 1000 })
+    const attempted = channel.listWebhookDeliveries(OWNER, channelId)
+    expect(attempted).toHaveLength(1)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatchObject({ url: webhook.url, body: { type: "channel/message" }, signatureValid: true })
+
+    // Probe is not due before the interval; a failed TLS/HTTP probe increments its own streak and schedules the next attempt without changing business deliveries or enabling.
+    expect(await dispatcher.tick(firstAt)).toMatchObject({ probesAttempted: 0, probesSucceeded: 0, probesFailed: 0 })
+    advance(999)
+    expect(await dispatcher.tick(now())).toMatchObject({ probesAttempted: 0 })
+    advance(1)
+    expect(await dispatcher.tick(now())).toMatchObject({ probesAttempted: 1, probesSucceeded: 0, probesFailed: 1 })
+    expect(requests).toHaveLength(2)
+    const probe1 = requests[1]!
+    expect(probe1.url).toBe(webhook.url)
+    expect(probe1.init.method).toBe("POST")
+    expect(probe1.signatureValid).toBe(true)
+    expect(probe1.init.headers).toMatchObject({ "matter-event-type": "webhook/probe", "matter-delivery-attempt": "1" })
+    expect(probe1.body).toMatchObject({ id: `probe:${webhook.id}:${String(now())}:1`, type: "webhook/probe", channelId, createdAt: now(), data: { probe: true, attempt: 1 } })
+    expect(JSON.stringify(probe1.body)).not.toContain("SENSITIVE-PROBE-BUSINESS")
+    expect(JSON.stringify(probe1.body)).not.toContain(signingSecret)
+    expect(view()).toMatchObject({ enabled: false, consecutiveFailures: 1, probeFailures: 1, nextProbeAt: now() + 1000 })
+    expect(channel.listWebhookDeliveries(OWNER, channelId)).toEqual(attempted)
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true, consecutiveFailures: 0, probeFailures: 0 })
+    expect(view()).not.toHaveProperty("nextProbeAt")
+    // Manually disabling is not auto-probed (nextProbeAt stays absent even when interval is configured).
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, false)).toMatchObject({ enabled: false, probeFailures: 0 })
+    expect(view()).not.toHaveProperty("nextProbeAt")
+    expect(await dispatcher.tick(now() + 5000)).toMatchObject({ probesAttempted: 0 })
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
+
+    const failedProbeWakeups = db.read(tx => tx.outbox.since(0, 300)).filter(event => event.type === "channel/webhook-probe-failed")
+    expect(failedProbeWakeups).toHaveLength(1)
+    expect(failedProbeWakeups[0]?.payload).toMatchObject({ channelId, webhookId: webhook.id, enabled: false, probeAttempt: 1, probeFailures: 1, reason: "probe_failed", lastHttpStatus: 503, lastError: "http_503", nextProbeAt: 3000 })
+    expect(JSON.stringify(failedProbeWakeups)).not.toContain(signingSecret)
+
+    // Re-arm by another real terminal dead, fail no more probes; the next due 2xx automatically re-enables and the next business event is delivered normally.
+    channel.postMessage(OWNER, { requestId: "probe-business-2", channelId, bodyMd: "SENSITIVE-PROBE-BUSINESS-2" })
+    advance(1)
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1, delivered: 0, probesAttempted: 0 })
+    expect(view()).toMatchObject({ enabled: false, consecutiveFailures: 1, probeFailures: 0, nextProbeAt: now() + 1000 })
+    advance(1000)
+    expect(await dispatcher.tick(now())).toMatchObject({ probesAttempted: 1, probesSucceeded: 1, probesFailed: 0 })
+    expect(requests).toHaveLength(4)
+    const probe2 = requests[3]!
+    expect(probe2.signatureValid).toBe(true)
+    expect(probe2.init.headers).toMatchObject({ "matter-event-type": "webhook/probe", "matter-delivery-attempt": "1" })
+    expect(probe2.body).toMatchObject({ type: "webhook/probe", data: { probe: true, attempt: 1 } })
+    expect(view()).toMatchObject({ enabled: true, consecutiveFailures: 0, probeFailures: 0, updatedAt: now() })
+    expect(view()).not.toHaveProperty("nextProbeAt")
+    const recovered = db.read(tx => tx.outbox.since(0, 300)).filter(event => event.type === "channel/webhook-enabled")
+    expect(recovered.at(-1)?.payload).toMatchObject({ channelId, webhookId: webhook.id, enabled: true, consecutiveFailures: 0, probeFailures: 0, probeAttempt: 1, reason: "probe_succeeded" })
+    expect(JSON.stringify(recovered)).not.toContain(signingSecret)
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 0 })
+    channel.postMessage(OWNER, { requestId: "probe-business-3", channelId, bodyMd: "after probe recovery" })
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, delivered: 1, dead: 0, probesAttempted: 0 })
+    expect(requests).toHaveLength(5)
+    expect(requests[4]?.body.type).toBe("channel/message")
+    expect(requests[4]?.signatureValid).toBe(true)
+    const deliveries = channel.listWebhookDeliveries(OWNER, channelId)
+    expect(deliveries.map(d => [d.status, d.attemptCount, d.lastHttpStatus])).toEqual([["dead", 1, 400], ["dead", 1, 400], ["delivered", 1, 204]])
+    expect(view()).toMatchObject({ enabled: true, consecutiveFailures: 0, probeFailures: 0 })
+    db.close()
+  })
+
   it("never feeds internal webhook-delivery telemetry back into wildcard subscriptions", async () => {
     const { db, channel, channelId, now } = setup()
     const { webhook } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/wildcard" })

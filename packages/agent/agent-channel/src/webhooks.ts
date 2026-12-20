@@ -22,6 +22,9 @@ export interface ChannelWebhookTickResult {
   readonly retried: number
   readonly dead: number
   readonly skipped: number
+  readonly probesAttempted: number
+  readonly probesSucceeded: number
+  readonly probesFailed: number
 }
 
 /** HMAC-SHA256 v1 signature over `${timestamp}.${rawBody}`. */
@@ -35,6 +38,14 @@ function webhookFailureThreshold(policyJson: string | undefined): number {
     const raw = JSON.parse(policyJson) as { readonly webhookFailureThreshold?: unknown }
     return typeof raw.webhookFailureThreshold === "number" && Number.isSafeInteger(raw.webhookFailureThreshold) && raw.webhookFailureThreshold > 0 ? raw.webhookFailureThreshold : 1
   } catch { return 1 }
+}
+
+function webhookProbeInterval(policyJson: string | undefined): number {
+  if (policyJson === undefined) return 0
+  try {
+    const raw = JSON.parse(policyJson) as { readonly webhookProbeIntervalMs?: unknown }
+    return typeof raw.webhookProbeIntervalMs === "number" && Number.isSafeInteger(raw.webhookProbeIntervalMs) && raw.webhookProbeIntervalMs > 0 ? raw.webhookProbeIntervalMs : 0
+  } catch { return 0 }
 }
 
 function subscribeEvent(record: ChannelWebhookRecord, event: OutboxRow): boolean {
@@ -181,11 +192,15 @@ export class ChannelWebhookDispatcher {
             const disable = consecutiveFailures >= threshold
             tx.channelWebhooks.updateSubscriptionHealth(subscription.id, !disable, consecutiveFailures, time)
             if (disable) {
+              const probeInterval = webhookProbeInterval(tx.agentChannels.get(updated.channelId)?.policyJson)
+              const nextProbeAt = probeInterval > 0 ? time + probeInterval : undefined
+              tx.channelWebhooks.updateSubscriptionProbe(subscription.id, 0, nextProbeAt, time)
               tx.outbox.append({
                 type: "channel/webhook-disabled", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,
                 payload: {
                   channelId: updated.channelId, webhookId: subscription.id, enabled: false, reason: "dead_delivery", by: "system:webhook-dispatcher", at: time,
                   deliveryId: updated.id, eventType: updated.eventType, attemptCount: updated.attemptCount, consecutiveFailures, threshold,
+                  ...(nextProbeAt === undefined ? {} : { nextProbeAt }),
                   ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
                   ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
                 },
@@ -208,7 +223,73 @@ export class ChannelWebhookDispatcher {
         })
       })
     }
-    return { ...queued, delivered, retried, dead, skipped }
+    let probesAttempted = 0
+    let probesSucceeded = 0
+    let probesFailed = 0
+    const dueProbes = this.db.read(tx => tx.channelWebhooks.listDueProbeSubscriptions(time, this.maxDeliveriesPerTick))
+    for (const listed of dueProbes) {
+      const current = this.db.read(tx => tx.channelWebhooks.getSubscription(listed.id))
+      if (current === undefined || current.enabled || current.nextProbeAt === undefined || current.nextProbeAt > time) continue
+      probesAttempted += 1
+      const probeAttempt = current.probeFailures + 1
+      const timestamp = Math.floor(time / 1_000)
+      const probeId = `probe:${current.id}:${String(time)}:${String(probeAttempt)}`
+      // Synthetic signed health probe uses the current subscription URL/secret; it never enters the business delivery/usage ledger.
+      const rawBody = JSON.stringify({ id: probeId, type: "webhook/probe", channelId: current.channelId, createdAt: time, data: { probe: true, attempt: probeAttempt } })
+      const signature = signWebhookPayload(current.secret, timestamp, rawBody)
+      let httpStatus: number | undefined
+      let errorCode: string | undefined
+      let success = false
+      const controller = new AbortController()
+      const timer = setTimeout(() => { controller.abort() }, this.timeoutMs)
+      if (typeof timer.unref === "function") timer.unref()
+      try {
+        const response = await this.fetchImpl(current.url, {
+          method: "POST", redirect: "manual", signal: controller.signal,
+          headers: {
+            "content-type": "application/json", "user-agent": "Matter-Agent-Channel-Webhook/1",
+            "matter-webhook-id": probeId, "matter-event-type": "webhook/probe", "matter-delivery-attempt": String(probeAttempt),
+            "matter-timestamp": String(timestamp), "matter-signature": `t=${String(timestamp)},v1=${signature}`,
+          },
+          body: rawBody,
+        })
+        httpStatus = response.status
+        try { await response.body?.cancel() } catch {}
+        success = httpStatus >= 200 && httpStatus < 300
+        if (!success) errorCode = `http_${String(httpStatus)}`
+      } catch (error: unknown) {
+        errorCode = error instanceof Error && error.name === "AbortError" ? "probe_timeout" : "probe_transport_failed"
+      } finally { clearTimeout(timer) }
+      this.db.transaction((tx) => {
+        const latest = tx.channelWebhooks.getSubscription(listed.id)
+        if (latest === undefined || latest.enabled || latest.nextProbeAt === undefined) return
+        if (success) {
+          tx.channelWebhooks.updateSubscriptionHealth(latest.id, true, 0, time)
+          tx.channelWebhooks.updateSubscriptionProbe(latest.id, 0, undefined, time)
+          probesSucceeded += 1
+          tx.outbox.append({
+            type: "channel/webhook-enabled", entityKind: "channel", entityId: latest.channelId, actorId: "system:webhook-dispatcher", at: time,
+            payload: { channelId: latest.channelId, webhookId: latest.id, enabled: true, consecutiveFailures: 0, probeFailures: 0, probeAttempt, reason: "probe_succeeded", by: "system:webhook-dispatcher", at: time },
+          })
+        } else {
+          const probeFailures = latest.probeFailures + 1
+          const interval = webhookProbeInterval(tx.agentChannels.get(latest.channelId)?.policyJson)
+          const nextProbeAt = interval > 0 ? time + interval : undefined
+          tx.channelWebhooks.updateSubscriptionProbe(latest.id, probeFailures, nextProbeAt, time)
+          probesFailed += 1
+          tx.outbox.append({
+            type: "channel/webhook-probe-failed", entityKind: "channel", entityId: latest.channelId, actorId: "system:webhook-dispatcher", at: time,
+            payload: {
+              channelId: latest.channelId, webhookId: latest.id, enabled: false, probeAttempt, probeFailures, reason: "probe_failed", by: "system:webhook-dispatcher", at: time,
+              ...(nextProbeAt === undefined ? {} : { nextProbeAt }),
+              ...(httpStatus === undefined ? {} : { lastHttpStatus: httpStatus }),
+              ...(errorCode === undefined ? {} : { lastError: errorCode }),
+            },
+          })
+        }
+      })
+    }
+    return { ...queued, delivered, retried, dead, skipped, probesAttempted, probesSucceeded, probesFailed }
   }
 
   /** Periodic Host maintenance loop; one dispatcher per database avoids duplicate concurrent scans/sends. */

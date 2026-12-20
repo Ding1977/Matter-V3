@@ -191,13 +191,13 @@ describe("native webhook management controls", () => {
   })
 
   it("shows stop state and invokes only the owner enable callback for an auto-disabled subscription", async () => {
-    const disabled = { ...hook, enabled: false, consecutiveFailures: 3 }
+    const disabled = { ...hook, enabled: false, consecutiveFailures: 3, probeFailures: 1, nextProbeAt: 1234 }
     const onSetEnabled = vi.fn(async (_id: string, _enabled: boolean) => ({ ...disabled, enabled: true, consecutiveFailures: 0 }))
     await act(async () => {
       root.render(createElement(WebhookManagement, { webhooks: [disabled], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onUpdate: async () => { throw new Error("must not update") }, onSetEnabled, onRemove: async () => true }))
     })
     expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.getAttribute("data-webhook-enabled")).toBe("false")
-    expect(container.querySelector("[data-webhook-subscription=WHK-1] span")?.textContent).toBe(`${hook.id} · ${hook.url} · 事件 channel/message · 停用 · 连续终态失败 3`)
+    expect(container.querySelector("[data-webhook-subscription=WHK-1] span")?.textContent).toBe(`${hook.id} · ${hook.url} · 事件 channel/message · 停用 · 连续终态失败 3 · 探测失败 1 · 自动探测待执行`)
     expect(onSetEnabled).not.toHaveBeenCalled()
     await act(async () => { button("重新启用 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await until(() => {
@@ -235,13 +235,15 @@ describe("native webhook management controls", () => {
     expect(input("Webhook 自动停用阈值").value).toBe("3")
     expect(input("Webhook 重放冷却毫秒").value).toBe("5000")
     expect(input("Webhook 重放次数上限").value).toBe("1")
+    expect(input("Webhook 自动探测间隔毫秒").value).toBe("0")
     await act(async () => {
       typeInto(input("Webhook 自动停用阈值"), "2")
       typeInto(input("Webhook 重放冷却毫秒"), "0")
       typeInto(input("Webhook 重放次数上限"), "0")
+      typeInto(input("Webhook 自动探测间隔毫秒"), "2500")
       button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true }))
     })
-    await until(() => { expect(invokedUpdate(onUpdate)).toEqual({ webhookFailureThreshold: 2, webhookReplayCooldownMs: 0, webhookMaxReplays: 0 }); expect(button("更新 Webhook 治理策略").disabled).toBe(false) })
+    await until(() => { expect(invokedUpdate(onUpdate)).toEqual({ webhookFailureThreshold: 2, webhookReplayCooldownMs: 0, webhookMaxReplays: 0, webhookProbeIntervalMs: 2500 }); expect(button("更新 Webhook 治理策略").disabled).toBe(false) })
     expect(updates).toHaveLength(1)
 
     const rejection = vi.fn(async () => { throw new Error("forbidden: only a channel owner may update policy") })
@@ -249,6 +251,7 @@ describe("native webhook management controls", () => {
     expect(input("Webhook 自动停用阈值").value).toBe("1")
     expect(input("Webhook 重放冷却毫秒").value).toBe("60000")
     expect(input("Webhook 重放次数上限").value).toBe("3")
+    expect(input("Webhook 自动探测间隔毫秒").value).toBe("0")
     await act(async () => { typeInto(input("Webhook 自动停用阈值"), "0"); button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await until(() => { expect(container.querySelector("[data-webhook-policy-error]")?.textContent).toBe("自动停用阈值 必须是不小于 1 的整数") })
     expect(rejection).not.toHaveBeenCalled()

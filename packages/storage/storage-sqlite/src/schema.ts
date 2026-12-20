@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 19
+export const MATTER_SCHEMA_VERSION = 20
 
 /** One ordered layout change. */
 export interface Migration {
@@ -674,6 +674,12 @@ const V19 = `
 ALTER TABLE agent_channel_webhook ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0;
 `
 
+/** Layout version 20: automatic recovery probe schedule/accounting for disabled webhook subscriptions. */
+const V20 = `
+ALTER TABLE agent_channel_webhook ADD COLUMN probe_failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE agent_channel_webhook ADD COLUMN next_probe_at INTEGER;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -695,4 +701,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 17, sql: V17 },
   { version: 18, sql: V18 },
   { version: 19, sql: V19 },
+  { version: 20, sql: V20 },
 ]

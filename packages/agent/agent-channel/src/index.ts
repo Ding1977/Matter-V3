@@ -92,6 +92,8 @@ export interface ChannelPolicy {
   readonly webhookReplayCooldownMs?: number
   /** Non-negative lifetime cap on owner-authorized replays of one delivery; defaults to WEBHOOK_MAX_REPLAYS. */
   readonly webhookMaxReplays?: number
+  /** Automatic recovery probe interval for an auto-disabled webhook in milliseconds; 0 (default) disables probing. */
+  readonly webhookProbeIntervalMs?: number
 }
 
 /** Explicit usage metrics reported for one execution attempt. Omitted metrics stay unknown, never assumed zero. */
@@ -111,6 +113,7 @@ export const DEFAULT_CHANNEL_POLICY: ChannelPolicy = {
   webhookFailureThreshold: 1,
   webhookReplayCooldownMs: WEBHOOK_REPLAY_COOLDOWN_MS,
   webhookMaxReplays: WEBHOOK_MAX_REPLAYS,
+  webhookProbeIntervalMs: 0,
 }
 
 const MAX_BODY = 65_536
@@ -132,7 +135,7 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
       const candidate = raw[key]
       return typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0 ? candidate : undefined
     }
-    const nonNegative = (key: "webhookReplayCooldownMs" | "webhookMaxReplays"): number | undefined => {
+    const nonNegative = (key: "webhookReplayCooldownMs" | "webhookMaxReplays" | "webhookProbeIntervalMs"): number | undefined => {
       const candidate = raw[key]
       return typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0 ? candidate : undefined
     }
@@ -157,6 +160,7 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
       webhookFailureThreshold: webhookFailureThreshold ?? DEFAULT_CHANNEL_POLICY.webhookFailureThreshold ?? 1,
       webhookReplayCooldownMs: nonNegative("webhookReplayCooldownMs") ?? DEFAULT_CHANNEL_POLICY.webhookReplayCooldownMs ?? WEBHOOK_REPLAY_COOLDOWN_MS,
       webhookMaxReplays: nonNegative("webhookMaxReplays") ?? DEFAULT_CHANNEL_POLICY.webhookMaxReplays ?? WEBHOOK_MAX_REPLAYS,
+      webhookProbeIntervalMs: nonNegative("webhookProbeIntervalMs") ?? 0,
     }
   } catch {
     return DEFAULT_CHANNEL_POLICY
@@ -187,7 +191,7 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer when provided`)
     }
   }
-  for (const key of ["webhookReplayCooldownMs", "webhookMaxReplays"] as const) {
+  for (const key of ["webhookReplayCooldownMs", "webhookMaxReplays", "webhookProbeIntervalMs"] as const) {
     const value = merged[key]
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a non-negative integer when provided`)
@@ -210,6 +214,7 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
     webhookFailureThreshold: merged.webhookFailureThreshold ?? DEFAULT_CHANNEL_POLICY.webhookFailureThreshold ?? 1,
     webhookReplayCooldownMs: merged.webhookReplayCooldownMs ?? DEFAULT_CHANNEL_POLICY.webhookReplayCooldownMs ?? WEBHOOK_REPLAY_COOLDOWN_MS,
     webhookMaxReplays: merged.webhookMaxReplays ?? DEFAULT_CHANNEL_POLICY.webhookMaxReplays ?? WEBHOOK_MAX_REPLAYS,
+    webhookProbeIntervalMs: merged.webhookProbeIntervalMs ?? 0,
   }
 }
 
@@ -311,7 +316,9 @@ function recordAttemptUsage(tx: MatterTransaction, channel: AgentChannelRecord, 
 
 const webhookView = (record: ChannelWebhookRecord): ChannelWebhookView => ({
   id: record.id, workspaceId: record.workspaceId, channelId: record.channelId, url: record.url, events: record.events,
-  enabled: record.enabled, consecutiveFailures: record.consecutiveFailures, createdBy: record.createdBy, createdAt: record.createdAt, updatedAt: record.updatedAt,
+  enabled: record.enabled, consecutiveFailures: record.consecutiveFailures, probeFailures: record.probeFailures,
+  ...(record.nextProbeAt === undefined ? {} : { nextProbeAt: record.nextProbeAt }),
+  createdBy: record.createdBy, createdAt: record.createdAt, updatedAt: record.updatedAt,
 })
 
 const webhookDeliveryView = (delivery: ChannelWebhookDeliveryRecord): ChannelWebhookDeliveryView => ({
@@ -527,6 +534,10 @@ export interface ChannelWebhookView {
   readonly enabled: boolean
   /** Number of consecutive terminal dead deliveries; reset by a delivered result or explicit re-enable. */
   readonly consecutiveFailures: number
+  /** Failed automatic recovery probes while disabled. */
+  readonly probeFailures: number
+  /** Scheduled next recovery probe domain time when an auto-disabled subscription has probing configured. */
+  readonly nextProbeAt?: number
   readonly createdBy: string
   readonly createdAt: number
   readonly updatedAt: number
@@ -962,7 +973,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         const secret = `whsec_${randomBytes(32).toString("base64url")}`
         const record: ChannelWebhookRecord = {
           id: `WHK-${String(tx.sequences.next("agent_channel_webhook"))}`, workspaceId, channelId: channel.id, url, events, secret,
-          enabled: true, startSeq: head, lastScannedSeq: head, createdBy: actor.memberId, createdAt: at, updatedAt: at, consecutiveFailures: 0,
+          enabled: true, startSeq: head, lastScannedSeq: head, createdBy: actor.memberId, createdAt: at, updatedAt: at, consecutiveFailures: 0, probeFailures: 0,
         }
         tx.channelWebhooks.insertSubscription(record)
         return { webhook: webhookView(record), signingSecret: secret }
@@ -1023,7 +1034,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         channelOwner(tx, input.channelId, channel.workspaceId, actor.memberId)
         const patch = input.policy as Record<string, unknown>
         if (patch === null || typeof patch !== "object" || Array.isArray(patch)) throw new ChannelError("channel/invalid-request", "policy patch must be an object")
-        const allowed = new Set<string>(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs", "maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookReplayCooldownMs", "webhookMaxReplays"])
+        const allowed = new Set<string>(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs", "maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookReplayCooldownMs", "webhookMaxReplays", "webhookProbeIntervalMs"])
         const required = new Set(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs"])
         const merged: Record<string, unknown> = { ...policyOf(channel) }
         const changed: string[] = []
@@ -1059,10 +1070,12 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (existing.enabled === enabled) return webhookView(existing)
         const at = now()
         const consecutiveFailures = enabled ? 0 : existing.consecutiveFailures
+        const probeFailures = enabled ? 0 : existing.probeFailures
         if (!tx.channelWebhooks.updateSubscriptionHealth(webhookId, enabled, consecutiveFailures, at)) throw new ChannelError("webhook/invalid-state", `webhook subscription ${webhookId} could not change state`)
-        const updated: ChannelWebhookRecord = { ...existing, enabled, consecutiveFailures, updatedAt: at }
+        if (!tx.channelWebhooks.updateSubscriptionProbe(webhookId, probeFailures, undefined, at)) throw new ChannelError("webhook/invalid-state", `webhook subscription ${webhookId} could not change probe state`)
+        const updated: ChannelWebhookRecord = { ...existing, enabled, consecutiveFailures, probeFailures, nextProbeAt: undefined, updatedAt: at }
         emit(tx, enabled ? "channel/webhook-enabled" : "channel/webhook-disabled", "channel", channelId, actor.memberId, at, {
-          channelId, webhookId, enabled, consecutiveFailures, reason: "manual", by: actor.memberId, at,
+          channelId, webhookId, enabled, consecutiveFailures, probeFailures, reason: "manual", by: actor.memberId, at,
         })
         return webhookView(updated)
       })

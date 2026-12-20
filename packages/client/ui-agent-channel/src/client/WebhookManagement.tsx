@@ -15,6 +15,8 @@ export interface WebhookSubscriptionView {
   readonly enabled: boolean
   /** Consecutive terminal dead deliveries; visible governance metadata, never content or signing material. */
   readonly consecutiveFailures?: number
+  readonly probeFailures?: number
+  readonly nextProbeAt?: number
 }
 
 /** Minimal delivery projection needed by the native management view; never includes payload or signing secret. */
@@ -174,7 +176,7 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
         <button style={button} type="button" disabled={mutating} onClick={() => setEditingId(null)}>取消编辑</button>
         <span role="note">仅改目标 URL/事件过滤；ID、secret、enabled、失败streak、已有投递与重放账本保留。后续新扫描事件按新过滤，已入队/重试投递会发往新URL。</span>
       </> : <>
-        <span>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}{(hook.consecutiveFailures ?? 0) > 0 ? ` · 连续终态失败 ${String(hook.consecutiveFailures)}` : ""}</span>
+        <span>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}{(hook.consecutiveFailures ?? 0) > 0 ? ` · 连续终态失败 ${String(hook.consecutiveFailures)}` : ""}{(hook.probeFailures ?? 0) > 0 ? ` · 探测失败 ${String(hook.probeFailures)}` : ""}{!hook.enabled && hook.nextProbeAt !== undefined ? " · 自动探测待执行" : ""}</span>
         <button style={{ ...button }} type="button" disabled={mutating} data-webhook-edit={hook.id} onClick={() => startEdit(hook)}>编辑订阅 {hook.id}</button>
       </>}
       {!hook.enabled && <button style={button} type="button" disabled={mutating} data-webhook-enable={hook.id} onClick={() => { void enable(hook.id) }}>{togglingId === hook.id ? "正在启用…" : `重新启用 ${hook.id}`}</button>}
@@ -204,6 +206,7 @@ export interface WebhookGovernancePolicy {
   readonly webhookFailureThreshold: number
   readonly webhookReplayCooldownMs: number
   readonly webhookMaxReplays: number
+  readonly webhookProbeIntervalMs: number
 }
 
 export interface WebhookPolicyEditorProps {
@@ -225,6 +228,7 @@ export function WebhookPolicyEditor({ policyJson, onUpdate }: WebhookPolicyEdito
   const [threshold, setThreshold] = useState(() => policyNumber(policyJson, "webhookFailureThreshold", 1))
   const [cooldown, setCooldown] = useState(() => policyNumber(policyJson, "webhookReplayCooldownMs", 60000))
   const [maxReplays, setMaxReplays] = useState(() => policyNumber(policyJson, "webhookMaxReplays", 3))
+  const [probeInterval, setProbeInterval] = useState(() => policyNumber(policyJson, "webhookProbeIntervalMs", 0))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const save = async (event: { preventDefault: () => void }): Promise<void> => {
@@ -240,6 +244,7 @@ export function WebhookPolicyEditor({ policyJson, onUpdate }: WebhookPolicyEdito
         webhookFailureThreshold: integer(threshold, "自动停用阈值", 1),
         webhookReplayCooldownMs: integer(cooldown, "重放冷却毫秒", 0),
         webhookMaxReplays: integer(maxReplays, "重放次数上限", 0),
+        webhookProbeIntervalMs: integer(probeInterval, "自动探测间隔毫秒", 0),
       }
       setSaving(true); setError(null)
       await onUpdate(values)
@@ -252,8 +257,9 @@ export function WebhookPolicyEditor({ policyJson, onUpdate }: WebhookPolicyEdito
     <label>自动停用阈值 <input aria-label="Webhook 自动停用阈值" type="number" min={1} step={1} value={threshold} onChange={event => setThreshold(event.target.value)} style={{ width: 80 }} /></label>
     <label>重放冷却 ms <input aria-label="Webhook 重放冷却毫秒" type="number" min={0} step={1} value={cooldown} onChange={event => setCooldown(event.target.value)} style={{ width: 110 }} /></label>
     <label>重放次数上限 <input aria-label="Webhook 重放次数上限" type="number" min={0} step={1} value={maxReplays} onChange={event => setMaxReplays(event.target.value)} style={{ width: 80 }} /></label>
+    <label>自动探测间隔 ms <input aria-label="Webhook 自动探测间隔毫秒" type="number" min={0} step={1} value={probeInterval} onChange={event => setProbeInterval(event.target.value)} style={{ width: 110 }} /></label>
     <button style={button} type="submit" disabled={saving}>{saving ? "正在更新策略…" : "更新 Webhook 治理策略"}</button>
-    <span style={{ opacity: 0.75 }}>阈值按连续终态失败计；冷却 0/上限 0 分别禁用等待/人工重放。仅 owner 可改。</span>
+    <span style={{ opacity: 0.75 }}>阈值按连续终态失败计；冷却/上限 0 分别禁用等待/人工重放；自动探测间隔 0 关闭（默认），正值仅探测自动停用的订阅并经签名健康检查成功后恢复。仅 owner 可改。</span>
     {error !== null && <p role="alert" data-webhook-policy-error="true" style={{ ...errorStyle, width: "100%" }}>{error}</p>}
   </form>
 }

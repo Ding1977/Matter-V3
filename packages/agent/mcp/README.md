@@ -2,7 +2,7 @@
 
 ## Summary
 
-Matter 的 MCP 传输/协议适配：七个 MCP 工具（issue / project / doc / comment / timeline / channel / watch）的 stdio JSON-RPC 服务、OpenCode 可用的 CLI 入口；`matter_issue` 的共享契约与操作由 `@matter/tool-issue` 拥有，`matter_channel` 调 `@matter/agent-channel` 领域。`@matter/mcp/http` 提供每请求 PAT 鉴权的 `/mcp` JSON 模式与仅限 `channel.work` scope 的 `/api/v1/agent-worker` 受限租约 RPC，并可配置 `allowedOrigins` 做 CORS 预检/响应头；`GET /api/v1/agent-channels...` 提供频道读模型（列表、参与者、`pausedAt`/Handoff 状态与根/深度、`usage` 显式账本、不含 secret 的 `webhooks` 与 `webhookDeliveries` 投递状态列表、游标、消息分页），认证 `GET /api/v1/agent-channels/events` 经 Bearer PAT + `channel.read` scope + participant 过滤推送频道事件流，`GET /channels` 是自包含参考浏览器面板。
+Matter 的 MCP 传输/协议适配：七个 MCP 工具（issue / project / doc / comment / timeline / channel / watch）的 stdio JSON-RPC 服务、OpenCode 可用的 CLI 入口；`matter_issue` 的共享契约与操作由 `@matter/tool-issue` 拥有，`matter_channel` 调 `@matter/agent-channel` 领域。`@matter/mcp/http` 提供每请求 PAT 鉴权的 `/mcp` JSON 模式与仅限 `channel.work` scope 的 `/api/v1/agent-worker` 受限租约 RPC，并复用 `@matter/auth-host` `/matter/auth/*` 同源 Matter 登录会话：`matter_session` HttpOnly cookie 可认证读模型/SSE 与带 `x-matter-csrf` 的 `/mcp` 写操作，Worker RPC 仍拒 cookie 会话。可配置 `allowedOrigins` 做 CORS 预检/响应头（精确 origin 支持 credentials，`*` 不支持）；`GET /api/v1/agent-channels...` 提供频道读模型（列表、参与者、`pausedAt`/Handoff 状态与根/深度、`usage` 显式账本、不含 secret 的 `webhooks` 与 `webhookDeliveries` 投递状态列表、游标、消息分页），认证 `GET /api/v1/agent-channels/events` 经 Bearer PAT + `channel.read` scope + participant 过滤推送频道事件流，`GET /channels` 是自包含参考浏览器面板。
 
 ## Use this package
 

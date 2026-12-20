@@ -46,6 +46,7 @@ graph LR
   _matter_storage_sqlite["@matter/storage-sqlite"]
   _matter_sync_github["@matter/sync-github"]
   _matter_tool_issue["@matter/tool-issue"]
+  _matter_ui_agent_channel["@matter/ui-agent-channel"]
   _matter_ui_appearance["@matter/ui-appearance"]
   _matter_ui_llm["@matter/ui-llm"]
   _matter_ui_matter["@matter/ui-matter"]

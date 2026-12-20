@@ -1,0 +1,3 @@
+- insert:
+    - id: ui-workspace-hub
+      name: '@matter/ui-workspace-hub'

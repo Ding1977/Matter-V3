@@ -121,6 +121,19 @@ export function DocsSection({ source, t }: DocsSectionProps): ReactNode {
   const canCreate = typeof source.createDocument === "function"
 
   useEffect(() => {
+    const subscribe = source.subscribeChanges
+    if (subscribe === undefined) return
+    return subscribe((change) => {
+      if (change.kind === "reset" || change.kind === "document") {
+        setReload((value) => value + 1)
+        setBodyReload((value) => value + 1)
+      } else if (change.kind === "issue") {
+        setBodyReload((value) => value + 1)
+      }
+    })
+  }, [source])
+
+  useEffect(() => {
     if (documentTree === undefined) {
       setState({ status: "error", message: t("docNoPort") })
       return

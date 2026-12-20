@@ -46,7 +46,8 @@
     "@matter/identity": "workspace:*",
     "@matter/storage": "workspace:*",
     "@matter/vocab": "workspace:*",
-    "@matter/matter-http-client": "workspace:*"
+    "@matter/matter-http-client": "workspace:*",
+    "zod": "4.6.6"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",

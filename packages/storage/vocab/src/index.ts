@@ -236,8 +236,42 @@ export const ISSUE_PROPERTY_KEYS = [
 export type IssuePropertyKey = (typeof ISSUE_PROPERTY_KEYS)[number]
 
 /**
+ * Outcome of one GitHub Issue field alignment decision. `projected` maps to a
+ * native field or existing label, `matter-only` stays local by design, and
+ * `deferred` is a planned Git-side projection not implemented yet.
+ */
+export type IssuePropertyGithubAlignment =
+  | "projected"
+  | "projected-label"
+  | "projected-dual"
+  | "matter-only"
+  | "deferred"
+
+/**
+ * Field ownership matrix for GitHub Issue mirroring. It covers every canonical
+ * issue property key so adding a field without a decision fails the vocab
+ * contract test.
+ */
+export const ISSUE_GITHUB_FIELD_ALIGNMENT: Readonly<Record<IssuePropertyKey, IssuePropertyGithubAlignment>> = {
+  title: "projected",
+  status: "projected",
+  issueType: "projected-label",
+  priority: "projected-label",
+  kind: "matter-only",
+  areas: "projected-label",
+  labels: "projected-label",
+  milestone: "deferred",
+  milestoneId: "matter-only",
+  startDate: "matter-only",
+  dueDate: "matter-only",
+  projectId: "matter-only",
+  parentId: "deferred",
+  assignees: "projected-dual",
+}
+
+/**
  * Normalize a priority written by Matter, GitHub labels, or DSH issue docs.
- * DSH frontmatter uses P0–P3 while GitHub labels and Matter use p0–p3.
+ * DSH frontmatter uses P0–P3 while Matter values and GitHub label suffixes use p0–p3.
  * @param value - raw priority value.
  * @returns the canonical priority, or undefined for unknown values.
  */
@@ -316,26 +350,27 @@ export function issueStatusFromGithub(state: unknown, stateReason?: unknown): Is
 }
 
 /**
- * Compose the GitHub issue labels from canonical Matter fields.
- * @param input - canonical kind/areas/priority/labels.
+ * Compose the GitHub issue labels from canonical Matter fields using the labels
+ * this repository already defines: the issue-type labels (`enhancement` /
+ * `bug` / `task`), `area/*`, `priority/p0`–`priority/p3`, and free labels.
+ * @param input - canonical issueType/areas/priority/labels.
  * @returns unique labels in deterministic order.
  */
 export function githubIssueLabelsOf(input: {
-  readonly kind?: string
+  readonly issueType?: string
   readonly areas?: readonly string[]
   readonly labels?: readonly string[]
   readonly priority?: string
 }): string[] {
   const out: string[] = []
-  if (input.kind !== undefined && input.kind !== "") {
-    out.push(input.kind.startsWith("kind/") ? input.kind : `kind/${input.kind}`)
-  }
+  const typeLabel = githubIssueTypeLabelOf(input.issueType)
+  if (typeLabel !== undefined) out.push(typeLabel)
   for (const area of input.areas ?? []) {
     if (area === "") continue
     out.push(area.startsWith("area/") ? area : `area/${area}`)
   }
   const priority = normalizeIssuePriority(input.priority)
-  if (priority !== undefined && priority !== "none") out.push(priority)
+  if (priority !== undefined && priority !== "none") out.push(`priority/${priority}`)
   for (const label of input.labels ?? []) {
     if (label !== "") out.push(label)
   }
@@ -343,21 +378,61 @@ export function githubIssueLabelsOf(input: {
 }
 
 /**
- * Split GitHub issue labels into canonical kind/areas/priority and plain labels.
+ * Map a canonical issue type to the label this repository already uses on
+ * GitHub issues. `feature` uses GitHub's default `enhancement` label so no new
+ * label is required.
+ * @param type - canonical issue type.
+ * @returns existing label name, or undefined for an unknown type.
+ */
+export function githubIssueTypeLabelOf(type: string | undefined): string | undefined {
+  if (type === "feature") return "enhancement"
+  if (type === "bug") return "bug"
+  if (type === "task") return "task"
+  return undefined
+}
+
+/**
+ * Map an existing GitHub issue label back to the canonical issue type.
+ * @param label - GitHub label name.
+ * @returns canonical issue type, or undefined for a non-type label.
+ */
+export function issueTypeFromGithubLabel(label: unknown): IssueType | undefined {
+  if (typeof label !== "string") return undefined
+  const normalized = label.trim().toLowerCase()
+  if (normalized === "enhancement") return "feature"
+  if (normalized === "bug") return "bug"
+  if (normalized === "task") return "task"
+  return undefined
+}
+
+/**
+ * Split GitHub issue labels into canonical issueType/kind/areas/priority and
+ * plain labels. The type labels are the repository's existing `enhancement` /
+ * `bug` / `task`; `priority/p0`–`priority/p3` are the repository's priority
+ * labels. Legacy `p0`–`p3` and `kind/*` labels remain accepted on import for
+ * compatibility, but are not emitted by the projection.
  * @param labels - GitHub labels.
  * @returns canonical split.
  */
 export function splitGithubIssueLabels(labels: readonly string[]): {
+  readonly issueType?: IssueType
   readonly kind?: string
   readonly areas: readonly string[]
   readonly priority?: IssuePriority
   readonly labels: readonly string[]
 } {
+  let issueType: IssueType | undefined
   let kind: string | undefined
   let priority: IssuePriority | undefined
   const areas: string[] = []
   const rest: string[] = []
   for (const label of labels) {
+    const type = issueTypeFromGithubLabel(label)
+    if (type !== undefined) {
+      if (issueType === undefined) issueType = type
+      else rest.push(label)
+      continue
+    }
     if (label.startsWith("kind/") && label.length > 5 && kind === undefined) {
       kind = label.slice(5)
       continue
@@ -366,7 +441,8 @@ export function splitGithubIssueLabels(labels: readonly string[]): {
       areas.push(label.slice(5))
       continue
     }
-    const normalized = normalizeIssuePriority(label)
+    const priorityValue = label.startsWith("priority/") ? label.slice("priority/".length) : label
+    const normalized = normalizeIssuePriority(priorityValue)
     if (normalized !== undefined && normalized !== "none" && priority === undefined) {
       priority = normalized
       continue
@@ -374,6 +450,7 @@ export function splitGithubIssueLabels(labels: readonly string[]): {
     rest.push(label)
   }
   return {
+    ...(issueType === undefined ? {} : { issueType }),
     ...(kind === undefined ? {} : { kind }),
     areas,
     ...(priority === undefined ? {} : { priority }),

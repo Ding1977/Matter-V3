@@ -1,19 +1,19 @@
 /**
  * Issue properties detail block. Renders every canonical property value as a
- * capsule; when the source exposes write methods the capsules open value
- * pickers built on the official Menu and Input primitives and save with the
- * issue's current revision.
+ * capsule; when the source exposes write methods the capsules open local
+ * value pickers (Popover + native controls) and save with the issue's current
+ * revision.
  *
  * @module @matter/ui-matter/client/detail/IssuePropertiesBlock
  */
 
-import { useEffect, useState, type ReactNode } from "react"
-import { Input, Menu } from "@deepseek-ai/dsh-client-ui-primitives/client"
+import { useCallback, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
 import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
 import type { IssueDetailDto, MatterIssueSource, ProjectMilestoneDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { priorityLabelKey, statusLabelKey, typeLabelKey } from "../domain/index.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
+import { Popover } from "../views/Popover.tsx"
 import {
   PersonCapsule,
   PriorityCapsuleIcon,
@@ -38,7 +38,7 @@ function messageOf(error: unknown): string {
 }
 
 /** Split comma/Chinese-comma/newline separated list input. */
-function splitList(value: string): string[] {
+export function splitList(value: string): string[] {
   return value.split(/[,，\n]/).map((part) => part.trim()).filter((part) => part !== "")
 }
 
@@ -102,8 +102,13 @@ interface ChoiceOption {
   readonly icon?: ReactNode
 }
 
-/** Single-choice value picker: an official Menu of items (status / priority / type). */
-function ChoiceField(props: {
+/** Enabled options of an open choice menu, in DOM order. */
+function enabledOptions(menu: HTMLElement): HTMLButtonElement[] {
+  return Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)'))
+}
+
+/** Single-choice value picker for status, priority and type; the checked item receives focus on open. */
+export function ChoiceField(props: {
   readonly label: string
   readonly trigger: ReactNode
   readonly current: string
@@ -115,53 +120,76 @@ function ChoiceField(props: {
   const { label, trigger, current, options, t, onReload, onSave } = props
   const [open, setOpen] = useState(false)
   const editor = usePropertyEditor(onReload, () => { setOpen(false) })
-  const items = options.map((option) => ({
-    id: option.value,
-    label: option.label,
-    ...(option.icon === undefined ? {} : { icon: option.icon }),
-    disabled: editor.busy,
-  }))
+  const focusMenuOnMount = useCallback((menu: HTMLDivElement | null) => {
+    if (menu === null) return
+    const items = enabledOptions(menu)
+    const target = items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0]
+    target?.focus({ preventScroll: true })
+  }, [])
+  const moveMenuFocus = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+    const items = enabledOptions(event.currentTarget)
+    if (items.length === 0) return
+    event.preventDefault()
+    const step = event.key === "ArrowDown" ? 1 : -1
+    const current = items.findIndex((item) => item === document.activeElement)
+    const start = current < 0 ? (step > 0 ? -1 : 0) : current
+    items[(start + step + items.length) % items.length]?.focus({ preventScroll: true })
+  }
   return (
-    <Menu
+    <Popover
       open={open}
-      anchor={(
+      onOpenChange={(next) => {
+        if (editor.busy) return
+        setOpen(next)
+        if (!next) editor.clearError()
+      }}
+      label={label}
+      width={220}
+      align="start"
+      trigger={(toggle) => (
         <button
           type="button"
           className={css.trigger}
           disabled={editor.busy}
           aria-label={t("editField", { field: label })}
+          aria-haspopup="menu"
+          aria-expanded={open}
           onClick={() => {
             if (editor.busy) return
             editor.clearError()
-            setOpen((value) => !value)
+            toggle()
           }}
         >
           {trigger}
         </button>
       )}
-      items={items}
-      selectedId={current}
-      onSelect={(id) => { editor.run(() => onSave(id)) }}
-      onClose={() => {
-        if (editor.busy) return
-        setOpen(false)
-        editor.clearError()
-      }}
-      portal
-      align="start"
-      side="bottom"
-      compact
-      autoFocus
     >
-      {editor.error === null
-        ? null
-        : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
-    </Menu>
+      <div ref={focusMenuOnMount} className={css.menu} role="menu" aria-label={label} onKeyDown={moveMenuFocus}>
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="menuitemradio"
+            aria-checked={option.value === current}
+            disabled={editor.busy}
+            className={option.value === current ? `${css.option} ${css.optionSelected}` : css.option}
+            onClick={() => { editor.run(() => onSave(option.value)) }}
+          >
+            {option.icon === undefined ? null : <span className={css.optionIcon} aria-hidden="true">{option.icon}</span>}
+            <span>{option.label}</span>
+          </button>
+        ))}
+        {editor.error === null
+          ? null
+          : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
+      </div>
+    </Popover>
   )
 }
 
-/** Text / date / list value picker: an official Menu with one Input inside. */
-function TextFieldProps(props: {
+/** Text / date / list value picker; its native input takes focus when the picker opens. */
+export function TextFieldProps(props: {
   readonly label: string
   readonly trigger: ReactNode
   readonly initial: string
@@ -181,29 +209,36 @@ function TextFieldProps(props: {
     editor.clearError()
   }
   return (
-    <Menu
+    <Popover
       open={open}
-      anchor={(
+      onOpenChange={(next) => {
+        if (next) {
+          setOpen(true)
+          return
+        }
+        close()
+      }}
+      label={label}
+      width={236}
+      align="start"
+      trigger={(toggle) => (
         <button
           type="button"
           className={css.trigger}
           disabled={editor.busy}
           aria-label={t("editField", { field: label })}
+          aria-haspopup="dialog"
+          aria-expanded={open}
           onClick={() => {
             if (editor.busy) return
             editor.clearError()
             setDraft(initial)
-            setOpen((value) => !value)
+            toggle()
           }}
         >
           {trigger}
         </button>
       )}
-      onClose={close}
-      portal
-      align="start"
-      side="bottom"
-      compact
     >
       <form
         className={css.form}
@@ -212,7 +247,7 @@ function TextFieldProps(props: {
           editor.run(() => onSave(draft))
         }}
       >
-        <Input
+        <input
           className={css.input}
           type={kind}
           value={draft}
@@ -234,12 +269,12 @@ function TextFieldProps(props: {
       {editor.error === null
         ? null
         : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
-    </Menu>
+    </Popover>
   )
 }
 
 /** One tag/list capsule row trigger. */
-function TagCapsules(props: { readonly tags: readonly string[]; readonly t: Translate }): ReactNode {
+export function TagCapsules(props: { readonly tags: readonly string[]; readonly t: Translate }): ReactNode {
   const { tags, t } = props
   if (tags.length === 0) return <PropertyCapsule label={t("noValue")} empty dot={false} />
   return (
@@ -312,6 +347,33 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
     : <PropertyCapsule label={value} />
   const labelsValue = <TagCapsules tags={issue.labels} t={t} />
   const areasValue = <TagCapsules tags={issue.areas} t={t} />
+  const githubLinks = (issue.externalLinks ?? []).filter((link) => link.provider === "github" && link.kind === "issue")
+  const githubValue = githubLinks.length === 0
+    ? <PropertyCapsule label={t("noValue")} empty dot={false} />
+    : (
+      <PropertyChipList>
+        {githubLinks.map((link) => {
+          const label = `#${link.externalId}`
+          const title = t("openGithubIssue", { number: link.externalId })
+          return link.url === undefined
+            ? <PropertyCapsule key={link.externalId} label={label} dot={false} />
+            : (
+              <a
+                key={link.externalId}
+                className={css.externalLink}
+                href={link.url}
+                target="_blank"
+                rel="noreferrer noopener"
+                aria-label={title}
+                title={title}
+                data-external-issue="github"
+              >
+                <PropertyCapsule label={label} dot={false} />
+              </a>
+            )
+        })}
+      </PropertyChipList>
+    )
 
   const fields: TemplateField[] = [
     {
@@ -421,6 +483,10 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
           />
         )
         : dateValue(issue.dueDate),
+    },
+    {
+      key: "github", label: t("field_github"),
+      value: githubValue,
     },
     {
       key: "project", label: t("field_project"),

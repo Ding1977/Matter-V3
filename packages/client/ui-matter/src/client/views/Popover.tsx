@@ -5,7 +5,8 @@
  * containers and overflow rules on the Matter pane cannot clip it. It aligns
  * to the trigger's end edge, clamps inside the viewport, flips above the
  * trigger when below runs out of room, closes on outside pointerdown or
- * Escape, and returns focus to the trigger on Escape.
+ * Escape, and returns focus to the trigger on Escape. Opening focuses the
+ * panel unless focus is already inside it (an autofocused input or menu item).
  *
  * @module @matter/ui-matter/client/views/Popover
  */
@@ -107,7 +108,10 @@ export function Popover(props: PopoverProps): ReactNode {
   }, [open, onOpenChange])
 
   useEffect(() => {
-    if (open && position !== null) panelRef.current?.focus({ preventScroll: true })
+    if (!open || position === null) return
+    const panel = panelRef.current
+    if (panel === null || panel.contains(document.activeElement)) return
+    panel.focus({ preventScroll: true })
   }, [open, position])
 
   return (

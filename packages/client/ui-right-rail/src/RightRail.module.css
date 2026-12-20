@@ -33,6 +33,55 @@
   overscroll-behavior: contain;
 }
 
+/* Ghost scrollbars: transparent track and thumb at rest; the thumb surfaces
+   while the scroll container is active ([data-scrolling]) or keyboard focus is
+   inside. WebKit uses the scrollbar pseudo-elements; Firefox uses the standard
+   color properties behind the same feature gate as ui-theme's scrollbar skin. */
+.main::-webkit-scrollbar,
+.body::-webkit-scrollbar {
+  width: var(--dsh-scrollbar-width, 5px);
+  height: var(--dsh-scrollbar-width, 5px);
+}
+.main::-webkit-scrollbar-track,
+.body::-webkit-scrollbar-track {
+  margin-block: var(--dsh-scrollbar-track-margin, 0px);
+  background: transparent;
+}
+.main::-webkit-scrollbar-thumb,
+.body::-webkit-scrollbar-thumb {
+  border: var(--dsh-scrollbar-thumb-border, 0px) solid transparent;
+  border-radius: 999px;
+  background-color: transparent;
+  background-clip: content-box;
+}
+.main::-webkit-scrollbar-corner,
+.body::-webkit-scrollbar-corner { background: transparent; }
+.main[data-scrolling]::-webkit-scrollbar-thumb,
+.body[data-scrolling]::-webkit-scrollbar-thumb,
+.main:focus-within::-webkit-scrollbar-thumb,
+.body:focus-within::-webkit-scrollbar-thumb {
+  background-color: var(--dsh-scrollbar-thumb, var(--dsw-alias-scrollbar-bg-l1));
+}
+@media (hover: hover) {
+  .main::-webkit-scrollbar-thumb:hover,
+  .body::-webkit-scrollbar-thumb:hover {
+    background-color: var(--dsh-scrollbar-thumb-hover, var(--dsw-alias-scrollbar-hover-l1));
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  .main,
+  .body {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .main[data-scrolling],
+  .body[data-scrolling],
+  .main:focus-within,
+  .body:focus-within {
+    scrollbar-color: var(--dsh-scrollbar-thumb, var(--dsw-alias-scrollbar-bg-l1)) transparent;
+  }
+}
+
 .rail {
   display: flex;
   flex-direction: column;

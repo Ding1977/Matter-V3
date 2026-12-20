@@ -145,6 +145,10 @@ export function apply(ctx: MatterClientContext): void {
   }
   const t: Translate = ctx.locale?.bind("matter.panel") ?? createTranslator()
   const handle = createMatterSource(ctx)
+  if (handle.dispose !== undefined) {
+    const dispose = handle.dispose
+    ctx.effect(() => dispose, "ui-matter: live event feed")
+  }
   const source = ctx.sidebarRight === undefined
     ? handle.source
     : {

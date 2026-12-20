@@ -5,29 +5,32 @@
  *
  * `syncOutbound` reads the outbox cursor the caller holds, collects the issue ids
  * that moved, and projects each one. A member of the outbox with a link is
- * updated; one without is created. The projection is hashed before the call and
- * the hash stored on the link: skipping an unchanged projection means a retry
- * after a crash cannot double-write.
+ * updated; one without is created. The projection is hashed before the call; an
+ * outbound write stores that hash on the link, and a later run skips a projection
+ * whose hash already matches the recorded remote snapshot. A retry after a crash
+ * therefore cannot double-write.
  *
  * ## Inbound: an echo is not an edit
  *
  * `pollInbound` reads remote issues and hashes their owned fields with the same
- * projection function. A remote whose hash equals the stored `sync_hash` is our own
- * write coming back — it produces no activity and no second write. A remote whose
- * hash differs has been edited outside Matter; per the note, Matter is the source
- * of truth, so the poller records one conflict activity and does **not** overwrite
- * local fields. The push back to GitHub happens on the next outbound sync of that
- * issue (the local state is authoritative).
+ * projection function. `sync_hash` is the fingerprint of the remote snapshot last
+ * acknowledged: the pushed projection after an outbound write, or the remote issue
+ * as read when it was imported. A remote whose hash equals it produces no activity
+ * and no second write — it is either our own write or the imported snapshot. A
+ * remote whose hash differs has been edited outside Matter; per the note, Matter
+ * is the source of truth, so the poller records one conflict activity and does
+ * **not** overwrite local fields. The push back to GitHub happens on the next
+ * outbound sync of that issue (the local state is authoritative).
  *
- * Remote issues with no link are not created locally: importing issues opened on
- * GitHub is a separate slice.
+ * Remote issues with no link are imported as new Matter issues by `pollInbound`
+ * (`importRemoteIssue`), recording the remote snapshot's hash on the link.
  *
  * @module @matter/sync-github/sync
  */
 
 import { createIssue } from "@matter/issue"
 import { StorageError, type ActorContext, type MatterDb, type MatterTransaction } from "@matter/storage"
-import type { IssuePriority, IssueStatus } from "@matter/vocab"
+import { splitGithubIssueLabels, type IssueStatus } from "@matter/vocab"
 import { project, remoteHashOf, stripAnchor, type GitHubRepoSettings, type RemoteIssue } from "./projection.ts"
 import type { GitHubClient } from "./client.ts"
 
@@ -64,7 +67,7 @@ export interface OutboundReport {
   readonly created: number
   /** Issues updated on GitHub. */
   readonly updated: number
-  /** Issues whose projection was unchanged since the last push. */
+  /** Issues whose projection already matched the recorded remote snapshot. */
   readonly skipped: number
   /** Outbox cursor to pass to the next run. */
   readonly next: number
@@ -74,7 +77,7 @@ export interface OutboundReport {
 export interface InboundReport {
   /** Remote issues inspected. */
   readonly scanned: number
-  /** Remote snapshots that matched the stored projection hash (our own writes). */
+  /** Remote snapshots that matched the stored sync hash (own writes or imported baselines). */
   readonly echoes: number
   /** Remote edits outside Matter, each recorded once as an activity conflict. */
   readonly conflicts: number
@@ -170,7 +173,7 @@ export async function syncOutbound(
     }
 
     if (link.syncHash === projection.hash) {
-      // The projection matches what we last pushed: nothing to send.
+      // The projection already matches the recorded remote snapshot: nothing to send.
       skipped += 1
       continue
     }
@@ -194,39 +197,6 @@ export async function syncOutbound(
 }
 
 /**
- * Split GitHub labels back into Matter's kind / area / priority / free labels.
- * @param labels - GitHub label names.
- * @returns parsed fields.
- */
-function parseLabels(labels: readonly string[]): {
-  readonly kind: string | undefined
-  readonly areas: readonly string[]
-  readonly priority: IssuePriority | undefined
-  readonly rest: readonly string[]
-} {
-  let kind: string | undefined
-  const areas: string[] = []
-  let priority: IssuePriority | undefined
-  const rest: string[] = []
-  for (const label of labels) {
-    if (label.startsWith("kind/")) {
-      kind = label.slice("kind/".length)
-      continue
-    }
-    if (label.startsWith("area/")) {
-      areas.push(label.slice("area/".length))
-      continue
-    }
-    if (/^p[0-3]$/.test(label)) {
-      priority = label as IssuePriority
-      continue
-    }
-    rest.push(label)
-  }
-  return { kind, areas, priority, rest }
-}
-
-/**
  * Map a GitHub state pair back onto a Matter status.
  * @param remote - remote issue.
  * @returns Matter status.
@@ -241,10 +211,14 @@ function statusOf(remote: RemoteIssue): IssueStatus {
 /**
  * Import one GitHub issue that has no Matter link yet.
  *
- * The imported issue's link records the local projection hash, so the outbound
- * sync that follows the created `issue/created` event sees the projection as
- * already pushed and skips it instead of writing back. `externalUpdatedAt` takes
- * the remote timestamp so the next poll recognizes the snapshot as known.
+ * The imported issue's link records the hash of the remote snapshot, not the local
+ * projection. A poll before any outbound update therefore still recognizes the
+ * unchanged remote as an echo even when the parsed fields project different labels
+ * (legacy `kind/*`, `p0`–`p3` or no type label). Outbound then compares the local
+ * projection with that hash: an equivalent projection is skipped, while a divergent
+ * one is updated so GitHub converges to the projection and `sync_hash` becomes the
+ * projection hash. `externalUpdatedAt` takes the remote timestamp so the next poll
+ * recognizes the snapshot as known.
  * @param options - sync options carrying database, workspace and actor id.
  * @param remote - remote issue as GitHub reports it.
  * @returns whether a new issue was created and its id.
@@ -260,33 +234,29 @@ function importRemoteIssue(
   const actor: ActorContext = { kind: "service", actorId, workspaceId }
 
   return db.transaction((tx) => {
-    const logins = new Map<string, string>()
     const assignees: string[] = []
     for (const login of new Set(remote.assignees)) {
       const identity = tx.externalIdentities.findByLogin(provider, login)
       if (identity === undefined) continue
-      logins.set(identity.memberId, identity.login ?? login)
       if (!assignees.includes(identity.memberId)) assignees.push(identity.memberId)
     }
-    const parsed = parseLabels(remote.labels)
+    const parsed = splitGithubIssueLabels(remote.labels)
     const issue = createIssue(db, actor, {
       requestId: `github-import:${String(remote.number)}`,
       title: remote.title.trim() === "" ? `GitHub #${String(remote.number)}` : remote.title,
-      issueType: "task",
+      issueType: parsed.issueType ?? "task",
       status: statusOf(remote),
       md: stripAnchor(remote.body),
       ...(parsed.kind === undefined ? {} : { kind: parsed.kind }),
       ...(parsed.areas.length === 0 ? {} : { areas: parsed.areas }),
       ...(parsed.priority === undefined ? {} : { priority: parsed.priority }),
-      ...(parsed.rest.length === 0 ? {} : { labels: parsed.rest }),
+      ...(parsed.labels.length === 0 ? {} : { labels: parsed.labels }),
       ...(assignees.length === 0 ? {} : { assignees }),
     }, { now })
 
     const existing = tx.externalLinks.findByExternal(workspaceId, provider, ISSUE_KIND, String(remote.number))
     if (existing !== undefined) return { created: false, issueId: issue.id }
 
-    const memberIds = tx.issues.assignees(issue.id)
-    const projection = project(issue, memberIds, (memberId) => logins.get(memberId))
     const remoteAt = Date.parse(remote.updatedAt)
     tx.externalLinks.insert({
       id: `XL-${issue.id}-${provider}`,
@@ -298,7 +268,7 @@ function importRemoteIssue(
       externalId: String(remote.number),
       url: remote.url,
       state: { number: remote.number, updatedAt: remote.updatedAt, imported: true },
-      syncHash: projection.hash,
+      syncHash: remoteHashOf(remote),
       externalUpdatedAt: Number.isFinite(remoteAt) ? remoteAt : now(),
       syncedAt: now(),
       createdAt: now(),

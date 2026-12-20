@@ -194,7 +194,7 @@ test("gateway proxies a real matter-server REST flow and SSE cursor", { timeout:
       request: { issueId: String(second["id"]), baseRev: Number(second["rev"]), status: "done" },
     })
     assert.equal(blocked.ok, false)
-    if (!blocked.ok) assert.equal(blocked.error.code, "gateway/bad-request")
+    if (!blocked.ok) assert.equal(blocked.error.code, "issue/deliverable-required")
     const closedWithReason = await gateway.call("matterIssues", "setStatus", {
       request: { issueId: String(second["id"]), baseRev: Number(second["rev"]), status: "done", noDeliverableReason: "No archived output" },
     })

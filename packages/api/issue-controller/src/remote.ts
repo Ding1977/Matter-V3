@@ -28,6 +28,8 @@ declare module "@deepseek-ai/dsh-typert-protocol" {
     "issue/conflict": { readonly issueId: string; readonly rev: number }
     /** No work item carries that id in this workspace. */
     "issue/not-found": { readonly issueId: string }
+    /** Closing a work item needs a deliverable link or a no-deliverable reason. */
+    "issue/deliverable-required": { readonly issueId: string }
   }
 }
 

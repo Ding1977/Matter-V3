@@ -22,7 +22,7 @@ import { createInteractionService } from "@matter/comment"
 import { createDocument, getDocument, listDocuments, updateDocumentContent } from "@matter/document"
 import { createEventStream, listTimeline } from "@matter/events"
 import { createIdentityService } from "@matter/identity"
-import { createIssue, getIssue, listIssues, setIssueStatus, updateIssue } from "@matter/issue"
+import { getIssue } from "@matter/issue"
 import {
   archiveProject,
   createProject,
@@ -51,6 +51,7 @@ import {
 import type { ActorContext, MatterDb } from "@matter/storage"
 import type { AuthorizationAction, MemberRole } from "@matter/vocab"
 import { permissionOf, toolOf, tools } from "./tools.ts"
+import { runIssueAction } from "@matter/tool-issue"
 import type { Block } from "@matter/blocks"
 
 /** One JSON-RPC request. */
@@ -155,30 +156,12 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
 
     switch (name) {
       case "matter_issue": {
-        if (action === "list") return listIssues(db, workspaceId)
-        if (action === "get") return getIssue(db, workspaceId, text("issueId"))
-        if (action === "create") {
-          return createIssue(db, caller.actor, {
-            requestId: text("requestId"),
-            title: text("title"),
-            issueType: text("issueType") as "feature" | "bug" | "task",
-            ...(optionalText("priority") === undefined ? {} : { priority: optionalText("priority") as never }),
-          }, { now })
-        }
-        if (action === "update") {
-          const patch: Record<string, unknown> = {}
-          if (typeof args["title"] === "string") patch["title"] = args["title"]
-          return updateIssue(db, caller.actor, {
-            issueId: text("issueId"),
-            baseRev: number("baseRev"),
-            patch: patch as never,
-          }, { now })
-        }
-        return setIssueStatus(db, caller.actor, {
-          issueId: text("issueId"),
-          baseRev: number("baseRev"),
-          status: text("status") as never,
-        }, { now })
+        return runIssueAction({
+          db,
+          workspaceId,
+          actor: caller.actor,
+          ...(options.now === undefined ? {} : { now: options.now }),
+        }, action, args)
       }
       case "matter_project": {
         const model = (record: ReturnType<typeof getProject>) => ({

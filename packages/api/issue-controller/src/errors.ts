@@ -36,5 +36,13 @@ export function issueFailureOf(error: unknown): IssueFailure | undefined {
     }
   }
   if (error.code === "storage/not-found") return { code: "issue/not-found", message: error.message, details: { issueId: "" } }
+  if (error.code === "storage/invalid-request") {
+    const cause = error.cause
+    const detail = cause !== null && typeof cause === "object" ? cause : {}
+    const issueId = Reflect.get(detail, "issueId")
+    if (Reflect.get(detail, "role") === "deliverable" && typeof issueId === "string") {
+      return { code: "issue/deliverable-required", message: error.message, details: { issueId } }
+    }
+  }
   return { code: "gateway/bad-request", message: error.message, details: {} }
 }

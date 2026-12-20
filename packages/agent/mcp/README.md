@@ -2,7 +2,7 @@
 
 ## Summary
 
-Matter 的 MCP 传输/协议适配：七个 MCP 工具（issue / project / doc / comment / timeline / channel / watch）的 stdio JSON-RPC 服务、OpenCode 可用的 CLI 入口；`matter_issue` 的共享契约与操作由 `@matter/tool-issue` 拥有，`matter_channel` 调 `@matter/agent-channel` 领域。`@matter/mcp/http` 提供每请求 PAT 鉴权的 `/mcp` JSON 模式与仅限 `channel.work` scope 的 `/api/v1/agent-worker` 受限租约 RPC，并复用 `@matter/auth-host` `/matter/auth/*` 同源 Matter 登录会话：`matter_session` HttpOnly cookie 可认证读模型/SSE 与带 `x-matter-csrf` 的 `/mcp` 写操作，Worker RPC 仍拒 cookie 会话。可配置 `allowedOrigins` 做 CORS 预检/响应头（精确 origin 支持 credentials，`*` 不支持）；`GET /api/v1/agent-channels...` 提供频道读模型（列表、参与者、`pausedAt`/Handoff 状态与根/深度、`usage` 显式账本、不含 secret 的 `webhooks` 与 `webhookDeliveries` 投递状态列表、游标、消息分页），认证 `GET /api/v1/agent-channels/events` 经 Bearer PAT + `channel.read` scope + participant 过滤推送频道事件流，`GET /channels` 是自包含参考浏览器面板。
+Matter 的 MCP 传输/协议适配：七个 MCP 工具（issue / project / doc / comment / timeline / channel / watch）的 stdio JSON-RPC 服务、OpenCode 可用的 CLI 入口；`matter_issue` 的共享契约与操作由 `@matter/tool-issue` 拥有，`matter_channel` 调 `@matter/agent-channel` 领域。`@matter/mcp/http` 提供每请求 PAT 鉴权的 `/mcp` JSON 模式与仅限 `channel.work` scope 的 `/api/v1/agent-worker` 受限租约 RPC，并复用 `@matter/auth-host` `/matter/auth/*` 同源 Matter 登录会话：`matter_session` HttpOnly cookie 可认证读模型/SSE 与带 `x-matter-csrf` 的 `/mcp` 写操作，Worker RPC 仍拒 cookie 会话。可配置 `allowedOrigins` 做 CORS 预检/响应头（精确 origin 支持 credentials，`*` 不支持）；`GET /api/v1/agent-channels...` 提供频道读模型（列表、参与者、`pausedAt`/Handoff 状态与根/深度、`usage` 显式账本、不含 secret 的 `webhooks` 与 `webhookDeliveries` 投递状态列表、游标、消息分页），认证 `GET /api/v1/agent-channels/events` 接受 Bearer PAT（非空 scopes 需 `channel.read`）或已验证的 Matter session cookie，并按 participant 过滤推送频道事件流；`GET /channels` 是旧的自包含参考浏览器面板。
 
 ## Use this package
 
@@ -58,7 +58,7 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 ## Known Limitations and Deferred Work
 
 - HTTP `/mcp` 是 Streamable HTTP 的 JSON 响应模式（单 POST 单 JSON-RPC），尚无 SSE 推送/GET 流/会话恢复；`createMatterHttpServer` 为明文未绑定 server，`createMatterHttpsServer({key,cert})` 可由部署方传入 PEM 直接终止 TLS，证书签发/轮换/保密和绑定由部署层负责。
-- `matter_channel` 只含模型安全动作；`/api/v1/agent-worker` 是独立 `channel.work` scope 的受限租约 RPC。`GET /channels` 是自包含参考面板，可经 `@matter/ui-agent-channel` 的可配置 URL iframe 嵌入 DSH；尚未成为原生 React/Remote 实时面板，且仍需用户手工输入 PAT。
+- `matter_channel` 只含模型安全动作；`/api/v1/agent-worker` 是独立 `channel.work` scope 的受限租约 RPC，只接受 Bearer PAT，拒绝浏览器 cookie 会话。`GET /channels` 仍是自包含参考面板；当前 DSH 原生 React/SSE 面板由 `@matter/ui-agent-channel` 提供，支持同主机 auth-host 账号 cookie 会话（写操作要 CSRF）及手工内存 PAT 回退，不含外部 SSO/Matter Remote gateway。
 - CLI 令牌来自环境变量 `MATTER_TOKEN`，没有 HTTP header 入口；每次请求仍要有效 PAT。
 - `matter_session` / `matter_todo` 等资源未实现；来源会话尚未落 `session_link`。
 - `@matter/mcp` 只负责 MCP 传输/handler/stdio CLI；原生工具注册在 `@matter/tool-issue/host`。

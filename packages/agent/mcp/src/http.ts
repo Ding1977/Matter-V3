@@ -110,6 +110,36 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         workspaceId: options.workspaceId,
         ...(options.now === undefined ? {} : { now: options.now }),
       })
+      if (req.method === "GET" && url.pathname === "/api/v1/agent-channels/events") {
+        const rawSince = Number(url.searchParams.get("since") ?? "0")
+        let cursor = Number.isFinite(rawSince) && rawSince > 0 ? Math.floor(rawSince) : 0
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform",
+          connection: "keep-alive", "x-accel-buffering": "no",
+        })
+        res.write(`retry: 1000\nevent: ready\ndata: ${JSON.stringify({ since: cursor })}\n\n`)
+        let ticks = 0
+        const tick = (): void => {
+          if (res.destroyed) return
+          const rows = options.db.read(tx => tx.outbox.since(cursor, 200))
+          for (const row of rows) {
+            cursor = Math.max(cursor, row.seq)
+            if (!row.type.startsWith("channel/") && !row.type.startsWith("handoff/")) continue
+            const payload = row.payload !== null && typeof row.payload === "object" ? row.payload as Record<string, unknown> : {}
+            const channelId = typeof payload["channelId"] === "string" ? payload["channelId"] : undefined
+            if (channelId === undefined) continue
+            const visible = options.db.read(tx => tx.channelParticipants.get(channelId, member.memberId) !== undefined)
+            if (!visible) continue
+            res.write(`id: ${String(row.seq)}\nevent: channel-event\ndata: ${JSON.stringify({ seq: row.seq, type: row.type, channelId, at: row.at, payload })}\n\n`)
+          }
+          if (++ticks % 15 === 0) res.write(": keepalive\n\n")
+        }
+        tick()
+        const timer = setInterval(tick, 250)
+        if (typeof timer.unref === "function") timer.unref()
+        req.once("close", () => clearInterval(timer))
+        return
+      }
       if (isReadModel) {
         // Model/UI-facing read model: non-empty PAT scopes need channel.read,
         // then the domain enforces participant membership on every resource.

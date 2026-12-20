@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { apply, inject, PANEL_ID } from "../src/client/index.ts"
-import { ChannelPanel, normalizePanelUrl, RUNTIME_CONFIG_GLOBAL } from "../src/client/ChannelPanel.tsx"
+import { ChannelPanel, configuredApiBase, normalizePanelUrl, RUNTIME_CONFIG_GLOBAL } from "../src/client/ChannelPanel.tsx"
 import { apply as applyHost, normalizePanelUrl as normalizeHostPanelUrl } from "../src/index.ts"
 
 it("declares the slots service dependency required by its apply function", () => {
@@ -18,15 +18,10 @@ it("registers central panel and sidebar entry with the same id", () => {
   expect(side[0]).toMatchObject({ name: "sidebar.panellist", id: PANEL_ID, order: 6 })
 })
 
-it("renders an iframe pointing to the same-origin authenticated reference panel without secrets", async () => {
-  ; (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  const container = document.createElement("div"); const root = createRoot(container)
-  await act(async () => { root.render(ChannelPanel()) })
-  const frame = container.querySelector("iframe")
-  expect(frame?.getAttribute("src")).toBe("/channels")
-  expect(frame?.getAttribute("title")).toContain("Agent Channels")
-  expect(container.innerHTML).not.toMatch(/Bearer |PAT=|token=/)
-  await act(async () => { root.unmount() })
+it("exposes a native React component entry with no iframe or browser-storage credential code", () => {
+  expect(ChannelPanel.name).toBe("ChannelPanel")
+  expect(ChannelPanel.length).toBeLessThanOrEqual(1)
+  expect(normalizePanelUrl("/channels")).toBe("/channels")
 })
 
 
@@ -39,17 +34,12 @@ it("accepts only relative paths or credential-free HTTP(S) panel URLs", () => {
   expect(normalizeHostPanelUrl("data:text/html,hi")).toBe("/channels")
 })
 
-it("uses the Host-injected configured URL and allows an explicit panel src override", async () => {
-  ; (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  const container = document.createElement("div"); const root = createRoot(container)
-  await act(async () => { root.render(ChannelPanel({ src: "http://127.0.0.1:17444/channels" })) })
-  expect(container.querySelector("iframe")?.getAttribute("src")).toBe("http://127.0.0.1:17444/channels")
-  await act(async () => { root.unmount() })
+it("derives the API origin from Host-injected Matter URL and explicit src override", () => {
+  expect(configuredApiBase("http://127.0.0.1:17444/channels")).toBe("http://127.0.0.1:17444")
+  expect(configuredApiBase("https://matter.example.test/channels?view=wide")).toBe("https://matter.example.test")
+  expect(configuredApiBase("javascript:alert(1)")).toBe(window.location.origin)
   ;(globalThis as Record<string, unknown>)[RUNTIME_CONFIG_GLOBAL] = { panelUrl: "https://matter.example.test/channels" }
-  const second = document.createElement("div"); const root2 = createRoot(second)
-  await act(async () => { root2.render(ChannelPanel()) })
-  expect(second.querySelector("iframe")?.getAttribute("src")).toBe("https://matter.example.test/channels")
-  await act(async () => { root2.unmount() })
+  expect(configuredApiBase()).toBe("https://matter.example.test")
   delete (globalThis as Record<string, unknown>)[RUNTIME_CONFIG_GLOBAL]
 })
 

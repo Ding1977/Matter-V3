@@ -172,7 +172,7 @@ type SidebarSlotEntry = {
   children?: Record<string, unknown>;
 };
 
-function hideRepeatedSidebarPanels(ctx: ClientContext): void {
+export function hideRepeatedSidebarPanels(ctx: ClientContext): void {
   const { slots } = ctx;
   if (typeof slots.entries !== 'function' || typeof slots.entriesOfSlot !== 'function') return;
 

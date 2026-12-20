@@ -10,11 +10,11 @@
 
 | 类型 | 字段与不变量 |
 |---|---|
-| `AgentChannelRecord` | `id`（`CHN-n`）、workspace、名称、可选用途、JSON `policy`、创建者、可选 `pausedAt` 与归档时刻。`policy` 提供 `leaseMs / maxAttempts / retryBaseMs / retryCapMs`，可选成对的 `maxRequestsPerWindow / requestWindowMs` 以及 `maxRequestDepth / maxTokensPerChain / maxToolCallsPerChain`。 |
+| `AgentChannelRecord` | `id`（`CHN-n`）、workspace、名称、可选用途、JSON `policy`、创建者、可选 `pausedAt` 与归档时刻。`policy` 提供 `leaseMs / maxAttempts / retryBaseMs / retryCapMs`，可选成对的 `maxRequestsPerWindow / requestWindowMs` 以及 `maxRequestDepth / maxTokensPerChain / maxToolCallsPerChain / maxCostMicrosPerChain`。 |
 | `ChannelParticipantRecord` | `(channelId, memberId)` 唯一，频道角色 `owner / worker / observer`，独立于 workspace role。 |
 | `ChannelMessageRecord` | 频道内唯一递增 `seq`；`kind` 为 `message / request / reply / result`；正文 `bodyMd` 最长 65,536 UTF-8 字节；可选 `replyToMessageId` 与根 `requestMessageId`。只追加。 |
 | `ChannelHandoffRecord` | 引用 `requestMessageId`；记录 `rootRequestMessageId`（根请求，legacy fallback 为 requestMessageId）、`chainDepth`（根为 1）、requester/assignee、`status`、`attemptCount / maxAttempts`、`leaseVersion / leaseExpiresAt / availableAt`、`resultMessageId`、错误码与终端时刻。正文不在该记录中。可选 `linkedIssueId / linkedDocumentId` 仅保存显式引用。 |
-| `ChannelUsageRecord` | 每次 Handoff attempt 的显式遥测账本：`handoffId+attemptCount` 主键、channel/root、可选 `tokenUnits`、可选 `toolCalls`、`source`、`recordedAt`。缺失指标为未知而非 0，重复结算幂等不重复记账。 |
+| `ChannelUsageRecord` | 每次 Handoff attempt 的显式遥测账本：`handoffId+attemptCount` 主键、channel/root、可选 `tokenUnits`、可选 `toolCalls`、可选 `costMicros`（整数微美元）、`source`、`recordedAt`。缺失指标为未知而非 0，重复结算幂等不重复记账。 |
 | `ChannelCursorRecord` | 每 `(channelId, memberId)` 的 `lastReadSeq` 与 `lastAckedSeq`，仅前进不回退。 |
 
 Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / canceled`。`leased` 由 `leaseVersion` 举证；`retry_wait` 带 `availableAt`；`completed / failed / dead / canceled` 为终态。
@@ -33,7 +33,7 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **请求预算。** `policy.maxRequestsPerWindow` 与 `policy.requestWindowMs` 可选且必须成对正整数；默认无限制。每次 `requestHandoff` 或手动 `retry` 创建新 Handoff 前，按频道统计 `createdAt > at - requestWindowMs` 的 Handoff 数（包含所有状态与重试新建），达到上限返回 `channel/rate-limited`（HTTP 映射 429）且不写消息、不消耗 Handoff 序号；同 requestId 幂等重放先返回原结果。此预算只约束新投递，不限制普通消息，也不是 token/费用/调用深度限制。
 
-**深度与显式用量账本。** `requestHandoff.replyToMessageId` 可引用同频道消息；算法沿 `replyToMessageId` 找到父链上的 Handoff（legacy 结果回退用 `requestMessageId`），新请求继承根并令 `chainDepth=parent+1`；回复普通消息且父链无 Handoff 时作为新根 depth1。结果消息同时记录 `replyToMessageId=其请求消息` 和 `requestMessageId=链根`。超过 `maxRequestDepth` 在写消息前返回 `channel/depth-exceeded`（HTTP 409）；手动 retry 保持原根与深度。`complete/fail` 的 `usage.tokenUnits/toolCalls` 必须为非负安全整数；`complete` 在配置对应链预算时缺指标返回 `channel/usage-required`。每 attempt 追加一行账本并按根汇总；累计 token 或 tools 达到上限后新嵌套 request、手动 retry 或 queued `accept` 返回 `channel/budget-exhausted`（HTTP 409），首次跨限写 `channel/budget-exhausted` 摘要（仅 ID/数值/上限）。已开始的一次尝试仍可完成并如实记账，因此可超出上限一个执行窗口；失败可报已知部分。`tokenUnits` 单位由适配器 `source` 声明：OpenCode JSON step token 字段之和；DSH ACP `usage_update.used` 上下文高水位，二者不是统一计费金额。
+**深度与显式用量账本。** `requestHandoff.replyToMessageId` 可引用同频道消息；算法沿 `replyToMessageId` 找到父链上的 Handoff（legacy 结果回退用 `requestMessageId`），新请求继承根并令 `chainDepth=parent+1`；回复普通消息且父链无 Handoff 时作为新根 depth1。结果消息同时记录 `replyToMessageId=其请求消息` 和 `requestMessageId=链根`。超过 `maxRequestDepth` 在写消息前返回 `channel/depth-exceeded`（HTTP 409）；手动 retry 保持原根与深度。`complete/fail` 的 `usage.tokenUnits/toolCalls/costMicros` 必须为非负安全整数；`complete` 在配置对应链预算时缺指标返回 `channel/usage-required`。每 attempt 追加一行账本并按根汇总；累计 token 或 tools 达到上限后新嵌套 request、手动 retry 或 queued `accept` 返回 `channel/budget-exhausted`（HTTP 409），首次跨限写 `channel/budget-exhausted` 摘要（仅 ID/数值/上限）。已开始的一次尝试仍可完成并如实记账，因此可超出上限一个执行窗口；失败可报已知部分。`costMicros` 是 provider 报告的美元成本乘 1,000,000 后四舍五入的整数；OpenCode 汇总每步 `step_finish.cost` 后统一取整，DSH ACP 没有成本字段时不报。token/context 高水位与费用都不是统一账单或跨币种换算，缺失值不估算。
 
 **授权分两层。** `@matter/authorize` 的 `channel.read / channel.post / channel.manage` 先按 workspace 角色判定；领域再要求 participant。observer 只读，worker 可发消息/接单，owner 管理频道。`member.kind` 不参与判定。频道内写入资格不依赖如 `comment.write` 的通用动作。
 

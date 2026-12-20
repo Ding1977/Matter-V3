@@ -334,6 +334,44 @@ export function moveDetailViewProperty(
 }
 
 /**
+ * Move one visible property next to another visible property by drag-drop.
+ * Dropping downward places the source after the target; dropping upward places it before.
+ * @param view - view configuration.
+ * @param defaultKeys - property keys in registration order.
+ * @param sourceKey - dragged property key.
+ * @param targetKey - drop target property key.
+ * @returns updated view (unchanged for equal or unknown keys).
+ */
+export function reorderDetailViewProperty(
+  view: DetailViewConfig,
+  defaultKeys: readonly string[],
+  sourceKey: string,
+  targetKey: string,
+): DetailViewConfig {
+  if (sourceKey === targetKey) return view
+  const order = orderedPropertyKeys(defaultKeys, view.properties)
+  const hidden = new Set(view.properties?.hidden ?? [])
+  const isVisible = (key: string): boolean => order.includes(key) && !hidden.has(key)
+  if (!isVisible(sourceKey) || !isVisible(targetKey)) return view
+  const sourceIndex = order.indexOf(sourceKey)
+  const targetIndex = order.indexOf(targetKey)
+  if (sourceIndex < 0 || targetIndex < 0) return view
+  const next = [...order]
+  const [moved] = next.splice(sourceIndex, 1)
+  if (moved === undefined) return view
+  const afterRemoval = next.indexOf(targetKey)
+  const insertAt = sourceIndex < targetIndex ? afterRemoval + 1 : afterRemoval
+  next.splice(insertAt, 0, moved)
+  return {
+    ...view,
+    properties: {
+      order: next,
+      hidden: view.properties?.hidden === undefined ? [] : [...view.properties.hidden],
+    },
+  }
+}
+
+/**
  * Toggle one property's visibility in this view.
  * @param view - view configuration.
  * @param key - property key to hide or show.

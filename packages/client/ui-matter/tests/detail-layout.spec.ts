@@ -15,6 +15,7 @@ import {
   removeDetailView,
   renameDetailView,
   reorderDetailViewBlock,
+  reorderDetailViewProperty,
   resetDetailViewProperties,
   toggleDetailViewBlock,
   toggleDetailViewProperty,
@@ -163,6 +164,23 @@ describe("detail property layout", () => {
     const back = moveDetailViewProperty(moved, KEYS, "labels", 1)
     expect(visiblePropertyKeys(KEYS, back.properties)).toEqual(["status", "priority", "labels"])
     expect(back.properties?.hidden).toEqual(["type"])
+  })
+
+  it("reorders visible properties by drop direction while retaining hidden keys", () => {
+    const hidden = toggleDetailViewProperty(builtinDetailView(), "type")
+    const dropUp = reorderDetailViewProperty(hidden, KEYS, "labels", "status")
+    expect(dropUp.properties).toEqual({ order: ["labels", "status", "priority", "type"], hidden: ["type"] })
+    expect(visiblePropertyKeys(KEYS, dropUp.properties)).toEqual(["labels", "status", "priority"])
+
+    const dropDown = reorderDetailViewProperty(hidden, KEYS, "status", "priority")
+    expect(dropDown.properties).toEqual({ order: ["priority", "status", "type", "labels"], hidden: ["type"] })
+    expect(visiblePropertyKeys(KEYS, dropDown.properties)).toEqual(["priority", "status", "labels"])
+
+    const skipHidden = reorderDetailViewProperty(hidden, KEYS, "status", "labels")
+    expect(visiblePropertyKeys(KEYS, skipHidden.properties)).toEqual(["priority", "labels", "status"])
+    expect(reorderDetailViewProperty(hidden, KEYS, "status", "type")).toBe(hidden)
+    expect(reorderDetailViewProperty(hidden, KEYS, "status", "status")).toBe(hidden)
+    expect(reorderDetailViewProperty(hidden, KEYS, "missing", "priority")).toBe(hidden)
   })
 
   it("copies property layout into custom views and normalizes persisted layouts", () => {

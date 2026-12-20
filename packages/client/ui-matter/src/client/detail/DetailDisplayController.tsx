@@ -21,6 +21,7 @@ import {
   removeDetailView,
   renameDetailView,
   reorderDetailViewBlock,
+  reorderDetailViewProperty,
   resetDetailViewProperties,
   toggleDetailViewBlock,
   toggleDetailViewProperty,
@@ -178,6 +179,9 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
     hasCustom: hasCustomPropertyLayout(activeView),
     move: (key: string, delta: -1 | 1, allKeys: readonly string[]): void => {
       updateActiveProperties((view) => moveDetailViewProperty(view, allKeys, key, delta))
+    },
+    reorder: (sourceKey: string, targetKey: string, allKeys: readonly string[]): void => {
+      updateActiveProperties((view) => reorderDetailViewProperty(view, allKeys, sourceKey, targetKey))
     },
     toggle: (key: string): void => {
       updateActiveProperties((view) => toggleDetailViewProperty(view, key))

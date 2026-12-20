@@ -248,4 +248,47 @@ describe("detail property management", () => {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
     }
   })
+
+  it("reorders properties by dragging the drag handle and with handle arrow keys", async () => {
+    await openIssue()
+    const handle = container.querySelector<HTMLButtonElement>('[data-property-drag-handle="status"]')
+    expect(handle?.getAttribute("draggable")).toBe("true")
+    expect(handle?.getAttribute("aria-label")).toBe(t("propertyDragHandle", { field: t("field_status") }))
+    const target = container.querySelector<HTMLElement>('[data-property-row-label="priority"]')
+
+    const data = new Map<string, string>()
+    const dataTransfer = {
+      effectAllowed: "none",
+      dropEffect: "none",
+      get types() { return [...data.keys()] },
+      setData: (type: string, value: string) => { data.set(type, value) },
+      getData: (type: string) => data.get(type) ?? "",
+    }
+    const drag = async (element: Element | null, type: string): Promise<void> => {
+      expect(element).toBeTruthy()
+      await act(async () => {
+        const event = new Event(type, { bubbles: true, cancelable: true })
+        Object.defineProperty(event, "dataTransfer", { value: dataTransfer })
+        element?.dispatchEvent(event)
+      })
+    }
+
+    await drag(handle, "dragstart")
+    expect(dataTransfer.getData("application/x-matter-property")).toBe("status")
+    expect(container.querySelector('[data-property-row-label="status"]')?.getAttribute("data-property-dragging")).toBe("true")
+
+    await drag(target, "dragover")
+    expect(target?.getAttribute("data-property-drop-target")).toBe("true")
+    await drag(target, "drop")
+    expect(fieldKeys().slice(0, 3)).toEqual(["priority", "status", "type"])
+    expect(readDetailViewsState().views[0]?.properties?.order?.slice(0, 3)).toEqual(["priority", "status", "type"])
+    await drag(handle, "dragend")
+
+    // Focused handle arrow keys move the property without opening the menu.
+    await act(async () => {
+      handle?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }))
+    })
+    expect(fieldKeys().slice(0, 3)).toEqual(["priority", "type", "status"])
+    expect(menu()).toBeNull()
+  })
 })

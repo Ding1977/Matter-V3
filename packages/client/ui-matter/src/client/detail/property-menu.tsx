@@ -1,11 +1,12 @@
 /**
  * Property row label and its two-layer management control.
  *
- * The label (drag glyph + type glyph + name) opens a first-layer menu anchored
- * to the row; 「编辑属性」 and 「属性是否可见」 open the second-layer cascade
- * panel on the right (stacked below when the viewport has no side room). The
- * active detail view owns property order and visibility; no rename, type
- * change, duplicate or delete actions exist for fixed business fields.
+ * The drag handle reorders rows (drag onto another row, or ArrowUp/ArrowDown
+ * while focused); the label (type glyph + name) opens a first-layer menu
+ * anchored to the row; 「编辑属性」 and 「属性是否可见」 open the second-layer
+ * cascade panel on the right (stacked below when the viewport has no side
+ * room). The active detail view owns property order and visibility; no rename,
+ * type change, duplicate or delete actions exist for fixed business fields.
  *
  * @module @matter/ui-matter/client/detail/property-menu
  */
@@ -16,6 +17,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react"
@@ -61,6 +63,7 @@ interface MenuGeometry {
   readonly panel?: CascadePanelGeometry
 }
 
+const PROPERTY_DRAG_MIME = "application/x-matter-property"
 const MENU_WIDTH = 204
 const EDIT_PANEL_WIDTH = 288
 const VISIBILITY_PANEL_WIDTH = 252
@@ -71,6 +74,14 @@ const ESTIMATED_MENU_HEIGHT = 236
 /** Clamp a coordinate to the viewport margin range. */
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max))
+}
+
+/** Whether an in-flight drag carries one property row key. */
+function canDropPropertyDrag(event: ReactDragEvent<HTMLElement>, draggingSelf: boolean): boolean {
+  if (draggingSelf) return true
+  const types = event.dataTransfer?.types
+  if (types === undefined || types === null) return false
+  return Array.from(types).includes(PROPERTY_DRAG_MIME)
 }
 
 /**
@@ -109,6 +120,8 @@ function PropertyMenu(props: PropertyRowMenuProps & {
   const canMoveDown = visibleIndex >= 0 && visibleIndex < visibleKeys.length - 1
 
   const [open, setOpen] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [dropTarget, setDropTarget] = useState(false)
   const [section, setSection] = useState<CascadeSection | null>(null)
   const [panelFocusTick, setPanelFocusTick] = useState(0)
   const [geometry, setGeometry] = useState<MenuGeometry | null>(null)
@@ -279,29 +292,90 @@ function PropertyMenu(props: PropertyRowMenuProps & {
   }
 
   const label = t("propertyActions", { field: info.name })
+  const toggleMenu = (): void => {
+    if (open) close(false)
+    else {
+      setSection(null)
+      setOpen(true)
+    }
+  }
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={css.trigger}
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        data-property-menu-trigger={info.key}
-        onClick={() => {
-          if (open) close(false)
-          else {
-            setSection(null)
-            setOpen(true)
-          }
+      <span
+        className={css.labelRoot}
+        data-property-row-label={info.key}
+        data-property-dragging={dragging ? "true" : undefined}
+        data-property-drop-target={dropTarget ? "true" : undefined}
+        onDragOver={(event) => {
+          if (!canDropPropertyDrag(event, dragging)) return
+          event.preventDefault()
+          if (event.dataTransfer !== null && event.dataTransfer !== undefined) event.dataTransfer.dropEffect = "move"
+          if (!dropTarget) setDropTarget(true)
+        }}
+        onDragLeave={(event) => {
+          const next = event.relatedTarget
+          if (next instanceof Node && event.currentTarget.contains(next)) return
+          setDropTarget(false)
+        }}
+        onDrop={(event) => {
+          if (!canDropPropertyDrag(event, dragging)) return
+          event.preventDefault()
+          const source = event.dataTransfer?.getData(PROPERTY_DRAG_MIME)
+            || event.dataTransfer?.getData("text/plain")
+            || ""
+          setDropTarget(false)
+          setDragging(false)
+          if (source === "" || source === info.key || !allKeys.includes(source)) return
+          layout.reorder(source, info.key, allKeys)
+          close(false)
         }}
       >
-        <GripVertical size={12} strokeWidth={1.5} className={css.handle} aria-hidden="true" />
-        <span className={css.typeIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
-        <span className={css.triggerName}>{info.name}</span>
-      </button>
+        <button
+          type="button"
+          className={css.handleButton}
+          draggable
+          data-property-drag-handle={info.key}
+          aria-label={t("propertyDragHandle", { field: info.name })}
+          title={t("propertyDragHandle", { field: info.name })}
+          onClick={toggleMenu}
+          onDragStart={(event) => {
+            const dataTransfer = event.dataTransfer
+            if (dataTransfer !== null && dataTransfer !== undefined) {
+              dataTransfer.effectAllowed = "move"
+              dataTransfer.setData(PROPERTY_DRAG_MIME, info.key)
+              dataTransfer.setData("text/plain", info.key)
+            }
+            setDragging(true)
+            setDropTarget(false)
+            if (open) close(false)
+          }}
+          onDragEnd={() => {
+            setDragging(false)
+            setDropTarget(false)
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
+            event.preventDefault()
+            layout.move(info.key, event.key === "ArrowUp" ? -1 : 1, allKeys)
+          }}
+        >
+          <GripVertical size={12} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+        <button
+          ref={triggerRef}
+          type="button"
+          className={css.trigger}
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          data-property-menu-trigger={info.key}
+          onClick={toggleMenu}
+        >
+          <span className={css.typeIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+          <span className={css.triggerName}>{info.name}</span>
+        </button>
+      </span>
       {open && geometry !== null
         ? createPortal(
           <>

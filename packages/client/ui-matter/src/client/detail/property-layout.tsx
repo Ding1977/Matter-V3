@@ -18,6 +18,8 @@ export interface DetailPropertyLayoutValue {
   readonly hasCustom: boolean
   /** Move one visible property one visible step; `allKeys` is registration order. */
   readonly move: (key: string, delta: -1 | 1, allKeys: readonly string[]) => void
+  /** Move one visible property next to another by drag-drop; `allKeys` is registration order. */
+  readonly reorder: (sourceKey: string, targetKey: string, allKeys: readonly string[]) => void
   /** Toggle one property's visibility in the active view. */
   readonly toggle: (key: string) => void
   /** Restore registration order and visibility for the active view. */

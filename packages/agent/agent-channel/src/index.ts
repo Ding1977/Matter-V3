@@ -861,3 +861,5 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
     },
   }
 }
+
+export { ChannelScheduler, createChannelScheduler, type ChannelSchedulerOptions } from "./maintenance.ts"

@@ -6,6 +6,7 @@
  */
 
 import type { ReactNode } from "react"
+import { Funnel } from "lucide-react"
 
 /** Shared attributes of the 14px status and priority marks. */
 const markSvg = {
@@ -36,17 +37,38 @@ const stroke = {
 }
 
 /**
+ * Use a glyph from DSH's theme icon sprite, exactly as the official
+ * product-icon components do. The theme remains free to replace the symbol.
+ * Official 28px icon buttons draw 16px icons.
+ * @param props - sprite name (without the `dsw-icon-` prefix and `-regular` suffix), size and class.
+ * @returns the icon element.
+ */
+export function DswIcon(props: {
+  readonly name: string
+  readonly size?: number
+  readonly className?: string
+}): ReactNode {
+  const id = `dsw-icon-${props.name}-regular`
+  return (
+    <svg
+      width={props.size ?? 16}
+      height={props.size ?? 16}
+      className={props.className}
+      data-icon={id}
+      aria-hidden="true"
+    >
+      <use href={`#${id}`} />
+    </svg>
+  )
+}
+
+/**
  * Render a circular refresh arrow.
  * @param props - optional class.
  * @returns the glyph.
  */
 export function RefreshIcon({ className }: GlyphProps): ReactNode {
-  return (
-    <svg {...stroke} className={className}>
-      <path d="M13.2 8a5.2 5.2 0 1 1-1.52-3.68" />
-      <path d="M13.2 2.8v3h-3" />
-    </svg>
-  )
+  return <DswIcon name="refresh-outline" className={className} />
 }
 
 /**
@@ -55,11 +77,7 @@ export function RefreshIcon({ className }: GlyphProps): ReactNode {
  * @returns the glyph.
  */
 export function PlusIcon({ className }: GlyphProps): ReactNode {
-  return (
-    <svg {...stroke} className={className}>
-      <path d="M8 3v10M3 8h10" />
-    </svg>
-  )
+  return <DswIcon name="plus-outline" className={className} />
 }
 
 /**
@@ -68,12 +86,7 @@ export function PlusIcon({ className }: GlyphProps): ReactNode {
  * @returns the glyph.
  */
 export function SearchIcon({ className }: GlyphProps): ReactNode {
-  return (
-    <svg {...stroke} className={className}>
-      <circle cx="7" cy="7" r="4.2" />
-      <path d="m10.2 10.2 3 3" />
-    </svg>
-  )
+  return <DswIcon name="search-outline" className={className} />
 }
 
 /**
@@ -82,39 +95,27 @@ export function SearchIcon({ className }: GlyphProps): ReactNode {
  * @returns the glyph.
  */
 export function CloseIcon({ className }: GlyphProps): ReactNode {
-  return (
-    <svg {...stroke} className={className}>
-      <path d="m4 4 8 8M12 4l-8 8" />
-    </svg>
-  )
+  return <DswIcon name="close-outline" className={className} />
 }
 
 /**
- * Render a funnel for the filter trigger.
+ * Render the filter trigger glyph. DSH's theme sprite has no filter/funnel
+ * symbol, so use Lucide's Funnel at the shared 16px slot with a 1.5 stroke
+ * (renders as the same 1px stroke as the 16-box theme symbols).
  * @param props - optional class.
  * @returns the glyph.
  */
 export function FilterIcon({ className }: GlyphProps): ReactNode {
-  return (
-    <svg {...stroke} className={className}>
-      <path d="M2.5 3h11l-4.2 5v4.4l-2.6.9V8L2.5 3Z" />
-    </svg>
-  )
+  return <Funnel size={16} strokeWidth={1.5} className={className} aria-hidden="true" />
 }
 
 /**
- * Render sliders for the display trigger.
+ * Render the display trigger glyph.
  * @param props - optional class.
  * @returns the glyph.
  */
 export function SlidersIcon({ className }: GlyphProps): ReactNode {
-  return (
-    <svg {...stroke} className={className}>
-      <path d="M2.5 5h3M8.5 5h5M2.5 11h5M10.5 11h3" />
-      <circle cx="7" cy="5" r="1.5" />
-      <circle cx="9" cy="11" r="1.5" />
-    </svg>
-  )
+  return <DswIcon name="sliders-two-outline" className={className} />
 }
 
 /**
@@ -149,11 +150,7 @@ export function ArrowDownIcon({ className }: GlyphProps): ReactNode {
  * @returns the glyph.
  */
 export function TrashIcon({ className }: GlyphProps): ReactNode {
-  return (
-    <svg {...stroke} className={className}>
-      <path d="M3 4.5h10M6 4.5V3h4v1.5M5 4.5l.6 8h4.8l.6-8M7 7v3M9 7v3" />
-    </svg>
-  )
+  return <DswIcon name="trash-outline" className={className} />
 }
 
 /**
@@ -206,12 +203,7 @@ export function TimelineIcon({ className }: GlyphProps): ReactNode {
  * @returns the glyph.
  */
 export function ComposeIcon({ className }: GlyphProps): ReactNode {
-  return (
-    <svg {...stroke} className={className}>
-      <path d="M9.5 2.5H4A1.5 1.5 0 0 0 2.5 4v8A1.5 1.5 0 0 0 4 13.5h8a1.5 1.5 0 0 0 1.5-1.5V7.5" />
-      <path d="m11.8 2.3 1.9 1.9-6 6-2.3.4.4-2.3 6-6Z" />
-    </svg>
-  )
+  return <DswIcon name="edit-outline" className={className} />
 }
 
 /**

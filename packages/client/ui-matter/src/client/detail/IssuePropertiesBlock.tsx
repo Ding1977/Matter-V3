@@ -15,12 +15,12 @@ import { priorityLabelKey, statusLabelKey, typeLabelKey } from "../domain/index.
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
 import { Popover } from "../views/Popover.tsx"
 import {
+  Capsule,
+  CapsuleList,
   PersonCapsule,
   PriorityCapsuleIcon,
-  PropertyCapsule,
-  PropertyChipList,
   StatusCapsuleIcon,
-} from "./PropertyCapsule.tsx"
+} from "../components/Capsule.tsx"
 import css from "./property-editor.module.css"
 
 /** Props for the issue properties block. */
@@ -276,11 +276,11 @@ export function TextFieldProps(props: {
 /** One tag/list capsule row trigger. */
 export function TagCapsules(props: { readonly tags: readonly string[]; readonly t: Translate }): ReactNode {
   const { tags, t } = props
-  if (tags.length === 0) return <PropertyCapsule label={t("noValue")} empty dot={false} />
+  if (tags.length === 0) return <Capsule label={t("noValue")} empty dot={false} />
   return (
-    <PropertyChipList>
-      {tags.map((tag) => <PropertyCapsule key={tag} label={tag} />)}
-    </PropertyChipList>
+    <CapsuleList>
+      {tags.map((tag) => <Capsule key={tag} label={tag} />)}
+    </CapsuleList>
   )
 }
 
@@ -326,37 +326,37 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
   const assigneesEditable = source.setAssignees !== undefined
 
   const statusValue = (
-    <PropertyCapsule
+    <Capsule
       label={t(statusLabelKey(issue.status))}
       icon={<StatusCapsuleIcon status={issue.status} />}
     />
   )
   const priorityLabel = issue.priority === undefined ? t("noValue") : t(priorityLabelKey(issue.priority))
   const priorityValue = issue.priority === undefined
-    ? <PropertyCapsule label={priorityLabel} empty />
-    : <PropertyCapsule label={priorityLabel} icon={<PriorityCapsuleIcon priority={issue.priority} />} />
-  const typeValue = <PropertyCapsule label={t(typeLabelKey(issue.issueType))} />
+    ? <Capsule label={priorityLabel} empty />
+    : <Capsule label={priorityLabel} icon={<PriorityCapsuleIcon priority={issue.priority} />} />
+  const typeValue = <Capsule label={t(typeLabelKey(issue.issueType))} />
   const assigneesValue = assignees.length === 0
-    ? <PropertyCapsule label={t("unassigned")} empty />
-    : <PropertyChipList>{assignees.map((name) => <PersonCapsule key={name} label={name} />)}</PropertyChipList>
+    ? <Capsule label={t("unassigned")} empty />
+    : <CapsuleList>{assignees.map((name) => <PersonCapsule key={name} label={name} />)}</CapsuleList>
   const dateValue = (value: string | undefined): ReactNode => value === undefined
-    ? <PropertyCapsule label={t("noValue")} empty dot={false} />
-    : <PropertyCapsule label={value} dot={false} />
+    ? <Capsule label={t("noValue")} empty dot={false} />
+    : <Capsule label={value} dot={false} />
   const textValue = (value: string | undefined): ReactNode => value === undefined
-    ? <PropertyCapsule label={t("noValue")} empty />
-    : <PropertyCapsule label={value} />
+    ? <Capsule label={t("noValue")} empty />
+    : <Capsule label={value} />
   const labelsValue = <TagCapsules tags={issue.labels} t={t} />
   const areasValue = <TagCapsules tags={issue.areas} t={t} />
   const githubLinks = (issue.externalLinks ?? []).filter((link) => link.provider === "github" && link.kind === "issue")
   const githubValue = githubLinks.length === 0
-    ? <PropertyCapsule label={t("noValue")} empty dot={false} />
+    ? <Capsule label={t("noValue")} empty dot={false} />
     : (
-      <PropertyChipList>
+      <CapsuleList>
         {githubLinks.map((link) => {
           const label = `#${link.externalId}`
           const title = t("openGithubIssue", { number: link.externalId })
           return link.url === undefined
-            ? <PropertyCapsule key={link.externalId} label={label} dot={false} />
+            ? <Capsule key={link.externalId} label={label} dot={false} />
             : (
               <a
                 key={link.externalId}
@@ -368,11 +368,11 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
                 title={title}
                 data-external-issue="github"
               >
-                <PropertyCapsule label={label} dot={false} />
+                <Capsule label={label} dot={false} />
               </a>
             )
         })}
-      </PropertyChipList>
+      </CapsuleList>
     )
 
   const fields: TemplateField[] = [

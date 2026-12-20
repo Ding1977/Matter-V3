@@ -53,38 +53,52 @@ async function render(domain: MatterDomain): Promise<void> {
 }
 
 describe("MatterCentralPage", () => {
-  it("shows the issues list without the detail rail until an issue is selected", async () => {
+  it("shows the issues list without any right rail", async () => {
     await render("issues")
     expect(container.querySelector('[data-matter-page="issues"]')).toBeTruthy()
     expect(container.textContent).toContain("ISS-18")
-    const rail = container.querySelector<HTMLElement>("[data-matter-right-rail]")
-    expect(rail?.hidden).toBe(true)
-    expect(container.querySelector('button[aria-label="打开详情栏"]')).toBeNull()
+    expect(container.querySelector("[data-matter-right-rail]")).toBeNull()
+    expect(container.querySelector("[data-matter-detail-view]")).toBeNull()
   })
 
-  it("opens the selected issue in the optional right rail and keeps the workspace mounted", async () => {
+  it("opens the selected issue as a full page in the main panel and returns to the same list", async () => {
     await render("issues")
     const workspaceRoot = container.querySelector('[data-matter-view="workspace"]')
     await click(buttonWith("ISS-18"))
     await flush()
-    expect(container.querySelector<HTMLElement>('[data-matter-right-rail]')?.hidden).toBe(false)
+    expect(container.querySelector("[data-matter-right-rail]")).toBeNull()
+    expect(container.querySelector('[data-matter-detail-view="open"]')).toBeTruthy()
     expect(container.querySelector('[data-matter-detail="ISS-18"]')).toBeTruthy()
     expect(container.querySelector('[data-matter-detail-column]')).toBeTruthy()
-    expect(container.querySelector('[data-matter-detail-embedded="true"]')).toBeTruthy()
+    expect(container.querySelector('[data-matter-detail-embedded="true"]')).toBeNull()
+    expect(container.textContent).toContain("返回列表")
+    // The list stays mounted but hidden while the detail page is open.
     expect(container.querySelector('[data-matter-view="workspace"]')).toBe(workspaceRoot)
-    expect(container.textContent).not.toContain("返回列表")
-    // The detail column does not draw the old width handles inside the rail.
-    expect(container.querySelector('[role="separator"]')).toBeNull()
+    expect(container.querySelector('[data-matter-workspace-pane]')?.className).toContain("pagePaneHidden")
+    expect(container.querySelector('[data-matter-list="issues"]')).toBeTruthy()
 
-    await click(buttonWith("收起详情栏"))
+    await click(buttonWith("返回列表"))
     await flush()
-    expect(container.querySelector<HTMLElement>('[data-matter-right-rail]')?.hidden).toBe(true)
+    expect(container.querySelector("[data-matter-detail-view]")).toBeNull()
+    expect(container.querySelector('[data-matter-detail="ISS-18"]')).toBeNull()
+    expect(container.querySelector('[data-matter-workspace-pane]')?.className).not.toContain("pagePaneHidden")
     expect(container.querySelector('[data-matter-view="workspace"]')).toBe(workspaceRoot)
-    // Reopening from the header toggle restores the selected issue.
-    await click(buttonWith("打开详情栏"))
+    expect(container.querySelector('[data-matter-list="issues"]')).toBeTruthy()
+  })
+
+  it("navigates from a board card to the full-page issue detail", async () => {
+    await render("issues")
+    await click(buttonWith("显示"))
+    const board = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      .find((button) => button.textContent?.trim() === "看板")
+    await click(board)
+    await click(buttonWith("显示"))
+    const card = container.querySelector<HTMLButtonElement>('button[data-issue-id="ISS-11"]')
+    expect(card).toBeTruthy()
+    await click(card)
     await flush()
-    expect(container.querySelector<HTMLElement>('[data-matter-right-rail]')?.hidden).toBe(false)
-    expect(container.querySelector('[data-matter-detail="ISS-18"]')).toBeTruthy()
+    expect(container.querySelector('[data-matter-detail-view="open"]')).toBeTruthy()
+    expect(container.querySelector('[data-matter-detail="ISS-11"]')).toBeTruthy()
   })
 
   it("opens a selected project in the detail rail and renders docs without a third column", async () => {
@@ -94,7 +108,7 @@ describe("MatterCentralPage", () => {
     const tabs = Array.from(container.querySelectorAll('[role="tab"]'))
     expect(tabs).toHaveLength(1)
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true")
-    expect(tabs[0]?.textContent).toBe("全部项目")
+    expect(tabs[0]?.textContent).toBe("全部项目 2")
     expect(container.textContent).toContain("Matter 客户端 v2")
 
     await click(buttonWith("Matter 客户端 v2"))

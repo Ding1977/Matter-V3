@@ -515,8 +515,11 @@ export const blockNoteGeometryOverrideCss = `
  * ------------------------------------------------------------------------- */
 .bn-root[data-color-scheme="light"] .bn-toolbar,
 .bn-root[data-color-scheme="dark"] .bn-toolbar {
-  border-radius: var(--dsw-radius-md);
-  padding: 4px;
+  align-items: center;
+  gap: 2px;
+  border-radius: 999px;
+  corner-shape: round;
+  padding: 4px 6px;
   /* 两侧留边（ISS-2377 L3）：BN 的浮动层是 shift() 无 padding（贴边就是 0），工具条按选区居中，
    * 480 档实测左 24 / 右 0 —— 右缘与圆角贴死视口。两件事一起做才有对称留边：
    *   ① margin-inline: 24px —— 让浮动层测到的盒子比工具条本身宽 48（左右各 24）；
@@ -531,19 +534,24 @@ export const blockNoteGeometryOverrideCss = `
 }
 .bn-root[data-color-scheme="light"] .bn-toolbar button,
 .bn-root[data-color-scheme="dark"] .bn-toolbar button {
+  width: auto;
+  min-width: 28px;
   height: 28px;
   min-height: 28px;
+  padding: 0 5px;
   /* 滚动容器里不许 flex 收缩：一缩按钮就小于 28px 点击目标。 */
   flex: 0 0 auto;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: 999px;
+  corner-shape: round;
   font-size: var(--dsw-font-markdown-small-font-size);
   background: transparent;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
 }
 @media (hover: hover) {
   .bn-root[data-color-scheme="light"] .bn-toolbar button:hover,
   .bn-root[data-color-scheme="dark"] .bn-toolbar button:hover {
-    background: var(--dsw-alias-button-floating-hover);
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
   }
 }
 /* Active/pressed: fill from the ghost pair, foreground from the label token so

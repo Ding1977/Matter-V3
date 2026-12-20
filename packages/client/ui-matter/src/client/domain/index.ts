@@ -208,6 +208,8 @@ export function sortIssues(
   const factor = direction === "desc" ? -1 : 1
   if (sort === "priority") {
     sorted.sort((left, right) => factor * ((PRIORITY_ORDER[left.priority ?? "none"] ?? 4) - (PRIORITY_ORDER[right.priority ?? "none"] ?? 4)))
+  } else if (sort === "created") {
+    sorted.sort((left, right) => factor * (left.createdAt - right.createdAt))
   } else if (sort === "updated") {
     sorted.sort((left, right) => factor * (left.updatedAt - right.updatedAt))
   } else if (sort === "due") {

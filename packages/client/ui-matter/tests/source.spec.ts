@@ -874,7 +874,7 @@ describe("remote cache invalidation", () => {
       expect(deps).toContainEqual({ method: "matterReferences/issueReferences", args: { issueId: "ISS-18" }, entity: "document:*" })
       expect(deps).toContainEqual({ method: "matterReferences/documentReferences", args: { documentId: "DOC-3" }, entity: "document:*" })
       expect(deps).toContainEqual({ method: "matterReferences/documentReferences", args: { documentId: "DOC-3" }, entity: "issue:*" })
-      expect(deps).toContainEqual({ method: "matterProjects/list", args: undefined, entity: "project:*" })
+      expect(deps).toContainEqual({ method: "matterProjects/list", args: { options: {} }, entity: "project:*" })
 
       const changes: { kind: string; id: string }[] = []
       const off = handle.source.subscribeChanges!((change) => { changes.push(change) })

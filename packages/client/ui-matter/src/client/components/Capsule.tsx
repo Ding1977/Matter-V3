@@ -1,25 +1,26 @@
 /**
- * Property value capsules (Linear-style): white/layer surface, hairline border,
+ * Shared capsule components (Linear-style): layer surface, hairline border,
  * 999px radius with round corner shape, small type, optional semantic dot or
- * person avatar. Used for every issue property value.
+ * person avatar. Detail property rows and list rows read the same component
+ * and stylesheet so every capsule stays one visual system.
  *
- * @module @matter/ui-matter/client/detail/PropertyCapsule
+ * @module @matter/ui-matter/client/components/Capsule
  */
 
 import type { ReactNode } from "react"
 import { labelTone } from "../domain/index.ts"
 import { PriorityIcon, StatusIcon } from "../views/icons.tsx"
-import css from "./property-values.module.css"
+import css from "./capsule.module.css"
 
 /** Semantic dot tone for a capsule. */
 export type CapsuleTone = "neutral" | "success" | "info" | "warning" | "danger"
 
 /**
- * One property capsule.
+ * One capsule tag/value.
  * @param props - label, tone, optional dot and empty state.
  * @returns capsule element.
  */
-export function PropertyCapsule(props: {
+export function Capsule(props: {
   readonly label: string
   readonly tone?: CapsuleTone
   readonly dot?: boolean
@@ -105,7 +106,7 @@ export function PersonCapsule(props: { readonly label: string }): ReactNode {
  * @param props - chips.
  * @returns wrapping chip row.
  */
-export function PropertyChipList(props: { readonly children: ReactNode }): ReactNode {
+export function CapsuleList(props: { readonly children: ReactNode }): ReactNode {
   return <span className={css.chips}>{props.children}</span>
 }
 

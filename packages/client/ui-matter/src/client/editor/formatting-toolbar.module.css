@@ -1,0 +1,85 @@
+/* Lightweight floating formatting toolbar menus and triggers (DSH tokens only). */
+
+.menu {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 188px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-menu-surface-fill, var(--dsw-alias-bg-layer-2));
+  -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-prominent);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+}
+
+/* Raise specificity past Mantine's menu-row defaults without touching other menus. */
+.menu :is(.item):is(.item):is(.item) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  margin: 0;
+  padding: 5px 8px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu :is(.item):is(.item):is(.item):hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.menu :is(.item):is(.item):is(.item) [data-position="left"] {
+  margin: 0;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.itemIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.itemIcon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.separator {
+  height: 0.5px;
+  margin: 4px 6px;
+  background: var(--dsw-alias-border-l1);
+}
+
+.triggerIcon {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.aa {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}

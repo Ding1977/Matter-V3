@@ -16,8 +16,10 @@ import { createElement, useCallback, useEffect, useMemo, useRef, type ReactNode 
 import { BlockNoteView } from "@blocknote/mantine"
 import { FormattingToolbarController, SideMenuController } from "@blocknote/react"
 import type { Block } from "@matter/blocks"
+import { AnnotationProvider } from "./annotation.tsx"
 import { BlockSideMenu } from "./BlockSideMenu.tsx"
 import { CompactFormattingToolbar } from "./CompactFormattingToolbar.tsx"
+import { MatterSlashMenuController } from "./slash-menu.tsx"
 import { bootBodyEditor, readBodyEditor } from "./editor.ts"
 import { installEditorStyles } from "./editor-styles.ts"
 import { hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost } from "./host-bridge.ts"
@@ -47,6 +49,8 @@ export interface BlockBodyEditorProps {
   readonly ariaLabel?: string
   /** Called when focus leaves the editor shell. */
   readonly onBlur?: () => void
+  /** Optional host context included in prompts sent to the Conversation window. */
+  readonly annotationContext?: string
 }
 
 /** True for an empty tree or a single empty paragraph (an empty editor document). */
@@ -172,6 +176,7 @@ export function BlockBodyEditor(props: BlockBodyEditorProps): ReactNode {
     className,
     ariaLabel,
     onBlur,
+    annotationContext,
   } = props
 
   useEffect(() => installEditorStyles(), [])
@@ -242,6 +247,7 @@ export function BlockBodyEditor(props: BlockBodyEditorProps): ReactNode {
     theme,
     sideMenu: false,
     formattingToolbar: false,
+    slashMenu: false,
     onChange: () => { handleChange() },
   }
 
@@ -256,12 +262,21 @@ export function BlockBodyEditor(props: BlockBodyEditorProps): ReactNode {
       onBlur={handleBlur}
     >
       {createElement(
-        BlockNoteView,
-        viewProps,
-        createElement(FormattingToolbarController, {
-          formattingToolbar: CompactFormattingToolbar,
-        }),
-        createElement(SideMenuController, { sideMenu: BlockSideMenu as never }),
+        AnnotationProvider,
+        {
+          editor,
+          ...(id === undefined ? {} : { storageKey: `matter.ui-matter.annotations.${id}` }),
+          ...(annotationContext === undefined ? {} : { contextLabel: annotationContext }),
+        },
+        createElement(
+          BlockNoteView,
+          viewProps,
+          createElement(FormattingToolbarController, {
+            formattingToolbar: CompactFormattingToolbar,
+          }),
+          createElement(SideMenuController, { sideMenu: BlockSideMenu as never }),
+          createElement(MatterSlashMenuController),
+        ),
       )}
     </div>
   )

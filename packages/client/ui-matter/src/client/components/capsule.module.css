@@ -1,4 +1,4 @@
-/* Property value capsules, matching the v2 detail capsule geometry. */
+/* Shared capsule component styles: detail property values and list row labels use one geometry. */
 
 .capsule, .personCapsule {
   display: inline-flex; align-items: center; gap: 8px;

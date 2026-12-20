@@ -8,6 +8,13 @@
  */
 
 export { BlockBodyEditor, type BlockBodyEditorProps } from "./BlockBodyEditor.tsx"
+export {
+  getAnnotationSessionBridge,
+  setAnnotationSessionBridge,
+  type AnnotationDraftInput,
+  type AnnotationSessionBridge,
+  type AnnotationSessionResult,
+} from "./annotation-session.ts"
 export { bootBodyEditor, readBodyEditor } from "./editor.ts"
 export { installEditorStyles } from "./editor-styles.ts"
 export {

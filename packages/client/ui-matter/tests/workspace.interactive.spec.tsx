@@ -106,14 +106,33 @@ function panel(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="dialog"]')
 }
 
-/** Set a select value inside the open panel. */
-async function choose(element: HTMLSelectElement | null | undefined, value: string): Promise<void> {
-  expect(element).toBeTruthy()
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")?.set
-    setter?.call(element, value)
-    element?.dispatchEvent(new Event("change", { bubbles: true }))
-  })
+/** Choose one option from an official-Menu select inside the open panel. */
+async function chooseMenu(trigger: Element | null | undefined, option: string): Promise<void> {
+  expect(trigger).toBeTruthy()
+  await click(trigger)
+  await flush()
+  const item = Array.from(document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+    .find((button) => button.textContent?.trim() === option)
+  expect(item, `menu option ${option}`).toBeTruthy()
+  await click(item)
+  await flush()
+}
+
+/** Add one tag value through a create-dialog tag menu. */
+async function addTagValue(trigger: Element | null | undefined, value: string): Promise<void> {
+  if (document.querySelector('[role="searchbox"], [role="menu"]') === null) {
+    await click(trigger)
+    await flush()
+  }
+  const search = document.querySelector<HTMLInputElement>('[role="searchbox"], [data-search-field] input')
+  expect(search).toBeTruthy()
+  await fill(search, value)
+  await flush()
+  const item = Array.from(document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+    .find((button) => button.textContent?.trim().includes(value))
+  expect(item, `tag menu option ${value}`).toBeTruthy()
+  await click(item)
+  await flush()
 }
 
 /** View tabs in the toolbar (excludes the workspace section tabs). */
@@ -168,7 +187,7 @@ describe("WorkspaceView", () => {
     await click(tabWith("项目"))
     await flush()
     expect(container.textContent).toContain("Matter 客户端 v2")
-    expect(container.textContent).toContain("2 个项目")
+    expect(container.querySelector("[data-view-count]")?.textContent).toBe("2")
     expect(container.textContent).not.toContain("ISS-18")
 
     await click(tabWith("文档"))
@@ -243,6 +262,9 @@ describe("WorkspaceView", () => {
     expect(row?.querySelector('[title="进行中"]')).toBeTruthy()
     expect(row?.textContent).toContain("2026-12-18")
     expect(row?.textContent).toContain("功能")
+    expect(row?.querySelector('[data-issue-time="created"]')?.textContent).toMatch(/^\d{1,2}\/\d{1,2}$/)
+    expect(row?.querySelector('[data-issue-time="updated"]')?.textContent).toMatch(/^\d{1,2}\/\d{1,2}$/)
+    expect(row?.querySelector('[data-issue-time="created"]')?.getAttribute("title")).toContain("创建时间")
   })
 
   it("collapses and reopens a status group from its header", async () => {
@@ -270,13 +292,13 @@ describe("WorkspaceView", () => {
     await type(input, "看板")
     expect(container.textContent).toContain("工单看板按状态分栏")
     expect(container.textContent).not.toContain("会话标签条接 session_link")
-    expect(container.textContent).toContain("1 条工单")
+    expect(container.querySelector("[data-view-count]")?.textContent).toBe("1")
 
     await type(input, "zzz")
     expect(container.textContent).toContain("没有符合条件的工单")
     await click(buttonWith("清除搜索与筛选"))
     expect(container.textContent).toContain("会话标签条接 session_link")
-    expect(container.textContent).toContain("9 条工单")
+    expect(container.querySelector("[data-view-count]")?.textContent).toBe("9")
 
     await click(container.querySelector('button[aria-label="清除搜索"]'))
     expect(container.querySelector('input[type="search"]')).toBeNull()
@@ -310,7 +332,7 @@ describe("WorkspaceView", () => {
     await act(async () => {
       nameInput?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
     })
-    expect(viewTabs().map((tab) => tab.textContent)).toEqual(["全部工单", "我的看板"])
+    expect(viewTabs().map((tab) => tab.textContent)).toEqual(["全部工单", "我的看板 9"])
     expect(viewTabs()[1]?.getAttribute("aria-selected")).toBe("true")
 
     await click(displayButton())
@@ -333,11 +355,11 @@ describe("WorkspaceView", () => {
       root.render(<WorkspaceView source={createSampleIssueSource()} sourceKind="remote" t={t} onOpenIssue={() => undefined} />)
     })
     await flush()
-    expect(viewTabs().map((tab) => tab.textContent)).toEqual(["全部工单", "我的看板"])
+    expect(viewTabs().map((tab) => tab.textContent)).toEqual(["全部工单", "我的看板 9"])
     expect(container.querySelectorAll("button[data-issue-id]").length).toBeGreaterThan(0)
 
     await click(container.querySelector('button[aria-label="删除视图：我的看板"]'))
-    expect(viewTabs().map((tab) => tab.textContent)).toEqual(["全部工单"])
+    expect(viewTabs().map((tab) => tab.textContent)).toEqual(["全部工单 9"])
     expect(container.querySelector('[data-matter-list="issues"]')).toBeTruthy()
   })
 
@@ -349,15 +371,15 @@ describe("WorkspaceView", () => {
     await click(container.querySelector('button[aria-label="筛选"]'))
     expect(panel()).toBeTruthy()
     await click(panelButton("添加条件"))
-    const field = panel()?.querySelector<HTMLSelectElement>('select[aria-label="筛选字段"]')
-    expect(field?.value).toBe("status")
-    await choose(panel()?.querySelector<HTMLSelectElement>('select[aria-label="筛选值"]'), "in_progress")
-    expect(container.textContent).toContain("2 条工单")
+    const field = panel()?.querySelector<HTMLButtonElement>('button[aria-label="筛选字段"]')
+    expect(field?.textContent).toContain("状态")
+    await chooseMenu(panel()?.querySelector('button[aria-label="筛选值"]'), "进行中")
+    expect(container.querySelector("[data-view-count]")?.textContent).toBe("2")
     expect(container.textContent).not.toContain("会话标签条接 session_link")
     expect(container.querySelector('button[aria-label="筛选（1 条）"]')).toBeTruthy()
 
     await click(panelButton("清空"))
-    expect(container.textContent).toContain("9 条工单")
+    expect(container.querySelector("[data-view-count]")?.textContent).toBe("9")
     await click(container.querySelector('button[aria-label="筛选"]'))
     expect(panel()).toBeNull()
   })
@@ -372,7 +394,7 @@ describe("WorkspaceView", () => {
     await click(container.querySelector('button[aria-label^="筛选"]'))
     expect(container.textContent).toContain("没有符合条件的工单")
     await click(buttonWith("清除搜索与筛选"))
-    expect(container.textContent).toContain("9 条工单")
+    expect(container.querySelector("[data-view-count]")?.textContent).toBe("9")
   })
 
   it("changes and resets display settings from the display panel", async () => {
@@ -394,8 +416,10 @@ describe("WorkspaceView", () => {
     await click(panel()?.querySelector('button[role="switch"][aria-label="紧凑密度"]'))
     await click(panel()?.querySelector('button[role="switch"][aria-label="显示空分组"]'))
     await click(panelButton("类型"))
-    await choose(panel()?.querySelector<HTMLSelectElement>('select[aria-label="排序"]'), "priority")
-    await choose(panel()?.querySelector<HTMLSelectElement>('select[aria-label="分组"]'), "priority")
+    await click(panelButton("创建时间"))
+    await click(panelButton("更新时间"))
+    await chooseMenu(panel()?.querySelector('button[aria-label="排序"]'), "优先级")
+    await chooseMenu(panel()?.querySelector('button[aria-label="分组"]'), "优先级")
     await click(displayButton())
 
     const list = container.querySelector('[data-matter-list="issues"]')
@@ -404,6 +428,8 @@ describe("WorkspaceView", () => {
     expect(rowButtons()).toHaveLength(9)
     expect(rowButtons()[0]?.textContent).toContain("ISS-21")
     expect(rowButtons()[0]?.textContent).not.toContain("功能")
+    expect(rowButtons()[0]?.querySelector('[data-issue-time="created"]')).toBeNull()
+    expect(rowButtons()[0]?.querySelector('[data-issue-time="updated"]')).toBeNull()
     expect(container.textContent).toContain("高")
     expect(container.textContent).toContain("紧急")
 
@@ -412,6 +438,8 @@ describe("WorkspaceView", () => {
     await click(displayButton())
     expect(container.querySelector('[data-matter-list="issues"]')?.getAttribute("data-density")).toBe("normal")
     expect(rowButtons()[0]?.textContent).toContain("功能")
+    expect(rowButtons()[0]?.querySelector('[data-issue-time="created"]')).toBeTruthy()
+    expect(rowButtons()[0]?.querySelector('[data-issue-time="updated"]')).toBeTruthy()
     expect(container.querySelector('button[aria-label="显示"]')?.outerHTML).not.toContain("activeDot")
   })
 })
@@ -454,9 +482,39 @@ describe("create work item", () => {
     const title = dialog?.querySelector<HTMLInputElement>('input[aria-label="工单标题"]')
     expect(document.activeElement).toBe(title)
     expect(dialog?.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true)
+    const expand = dialog?.querySelector<HTMLButtonElement>('button[aria-label="展开"]')
+    expect(expand?.getAttribute("aria-pressed")).toBe("false")
+    await click(expand)
+    expect(dialog?.querySelector('button[aria-label="收起"]')?.getAttribute("aria-pressed")).toBe("true")
 
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    })
+    expect(createDialog()).toBeNull()
+  })
+
+  it("keeps the create dialog open when Escape closes an open search menu", async () => {
+    await act(async () => {
+      root.render(<WorkspaceView source={createSampleIssueSource()} sourceKind="sample" t={t} onOpenIssue={() => undefined} />)
+    })
+    await flush()
+    await click(container.querySelector('button[aria-label="新建工单"]'))
+    const dialog = createDialog()
+    await fill(dialog?.querySelector('input[aria-label="工单标题"]'), "保留草稿")
+    await click(dialog?.querySelector('button[aria-label="类型"]'))
+    await flush()
+    const search = document.querySelector<HTMLInputElement>('[role="searchbox"]')
+    expect(search).toBeTruthy()
+    await fill(search, "不存在的类型")
+    await flush()
+    await act(async () => {
+      search?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+    })
+    await flush()
+    expect(createDialog()).toBeTruthy()
+    expect(createDialog()?.querySelector<HTMLInputElement>('input[aria-label="工单标题"]')?.value).toBe("保留草稿")
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
     })
     expect(createDialog()).toBeNull()
   })
@@ -480,12 +538,22 @@ describe("create work item", () => {
     const dialog = createDialog()
     await fill(dialog?.querySelector('input[aria-label="工单标题"]'), "新工单测试")
     await fill(dialog?.querySelector('textarea[aria-label="描述"]'), "描述正文")
-    await choose(dialog?.querySelector<HTMLSelectElement>('select[aria-label="类型"]'), "bug")
-    await choose(dialog?.querySelector<HTMLSelectElement>('select[aria-label="优先级"]'), "p0")
-    await choose(dialog?.querySelector<HTMLSelectElement>('select[aria-label="项目"]'), "PRJ-1")
-    await fill(dialog?.querySelector('input[aria-label="领域"]'), "pm, ui")
-    await fill(dialog?.querySelector('input[aria-label="标签"]'), "界面, 列表")
-    await fill(dialog?.querySelector('input[aria-label="截止"]'), "2026-12-25")
+    await chooseMenu(dialog?.querySelector('button[aria-label="类型"]'), "缺陷")
+    await chooseMenu(dialog?.querySelector('button[aria-label="优先级"]'), "紧急")
+    await chooseMenu(dialog?.querySelector('button[aria-label="项目"]'), "Matter 客户端 v2")
+    await addTagValue(dialog?.querySelector('button[aria-label="领域"]'), "pm")
+    await addTagValue(dialog?.querySelector('button[aria-label="领域"]'), "ui")
+    await click(dialog?.querySelector('button[aria-label="领域"]'))
+    await addTagValue(dialog?.querySelector('button[aria-label="标签"]'), "界面")
+    await addTagValue(dialog?.querySelector('button[aria-label="标签"]'), "列表")
+    await click(dialog?.querySelector('button[aria-label="标签"]'))
+    await click(dialog?.querySelector('button[aria-label="截止"]'))
+    await flush()
+    const dueDay = document.querySelector<HTMLButtonElement>('[role="dialog"]:not([aria-modal="true"]) button[data-date]')
+    const dueValue = dueDay?.getAttribute("data-date")
+    expect(dueValue).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    await click(dueDay)
+    await flush()
     const submit = dialog?.querySelector<HTMLButtonElement>('button[type="submit"]')
     expect(submit?.disabled).toBe(false)
     await nativeClick(submit)
@@ -499,7 +567,7 @@ describe("create work item", () => {
       projectId: "PRJ-1",
       areas: ["pm", "ui"],
       labels: ["界面", "列表"],
-      dueDate: "2026-12-25",
+      dueDate: dueValue,
       md: "描述正文",
     })
     expect(onOpenIssue).toHaveBeenCalledWith(expect.objectContaining({ title: "新工单测试" }))
@@ -545,8 +613,10 @@ describe("create work item", () => {
     await flush()
     await click(container.querySelector('button[aria-label="新建工单"]'))
     const dialog = createDialog()
-    const more = dialog?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+    const more = dialog?.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="连续创建"]')
+    expect(more?.getAttribute("aria-checked")).toBe("false")
     await nativeClick(more)
+    expect(more?.getAttribute("aria-checked")).toBe("true")
     await fill(dialog?.querySelector('input[aria-label="工单标题"]'), "连续 1")
     await nativeClick(dialog?.querySelector<HTMLButtonElement>('button[type="submit"]'))
     await flush()

@@ -36,7 +36,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 ## 客户端插件
 
-`@matter/ui-matter` 是标准 dsh bundle 客户端插件：包内 `cordis.patch.yml` 经 `dsh.bundle.patch` 插入 `matter-ui-matter` 行，`dsh.client` 声明入口与注入面，插件页显示来自 `locale/*.json` 与 `icon.svg`。`apply` 注册三个中央面板（`main` key 与 `sidebar.panellist` id 同为 `matter-issues` / `matter-projects` / `matter-docs`，对应工单、项目、文档），各包一层 `ctx.effect`；`MatterCentralPage` 共用可选右栏框架，工单与项目选中后打开右侧详情栏，文档隐藏第三栏。右栏保留 `matter-ui-matter` 页面类型：引导页 Matter 卡片跳到 `matter-issues`，旧右栏标签显示过渡页。文案走 `matter.panel` 字典；数据经 `MatterIssueSource` 端口（有网关走 `matterIssues.list/get`，否则样例源）。布局按容器宽度自适应，最小验收 390px。
+`@matter/ui-matter` 是标准 dsh bundle 客户端插件：包内 `cordis.patch.yml` 经 `dsh.bundle.patch` 插入 `matter-ui-matter` 行，`dsh.client` 声明入口与注入面，插件页显示来自 `locale/*.json` 与 `icon.svg`。`apply` 注册三个中央面板（`main` key 与 `sidebar.panellist` id 同为 `matter-issues` / `matter-projects` / `matter-docs`，对应工单、项目、文档），各包一层 `ctx.effect`；`MatterCentralPage` 共用中央面板外壳，工单点击跳转主面板整页详情，项目打开右侧详情栏，文档隐藏第三栏。右栏保留 `matter-ui-matter` 页面类型：引导页 Matter 卡片跳到 `matter-issues`，旧右栏标签显示过渡页。文案走 `matter.panel` 字典；数据经 `MatterIssueSource` 端口（有网关走 `matterIssues.list/get`，否则样例源）。布局按容器宽度自适应，最小验收 390px。
 
 列表几何归 `templates/list-template.tsx`：页头、行高（normal 44 / compact 32）、分组头、三态位置与 `data-ui-template` 锚点；变体只填 `leading` / `title` / `trailing` / `action` 插槽。工单与项目列表共用 `ListToolbar`、`ListTemplate` 与 `BoardView`，详情共用 `IssueDetailTemplate` 与 `DetailDisplayController`；`cells.tsx` 与 `issue-icons.tsx` 仍为独立导出。样式是 CSS Module，构建时由仓根 `scripts/build-client-bundle.mjs` 作用域化（每个样式表一个六字符前缀，如 `OnJcLZ_root`），产物形状对齐官方客户端包：`window.__ModuleLoader__.load({ id, factory, meta: () => ({ stylesheets }) })`，dsh 的 renderer 读 `meta().stylesheets[path].text()` 注入 `<style>`。
 

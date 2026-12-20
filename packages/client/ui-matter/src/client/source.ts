@@ -202,7 +202,7 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     setAssignees: request => write<readonly string[]>("matterIssues/setAssignees", { request }),
     linkDocument: async request => { await write<void>("matterIssues/linkDocument", { request }) },
     unlinkDocument: request => write<boolean>("matterIssues/unlinkDocument", { request }),
-    listProjects: () => read<readonly ProjectDto[]>("matterProjects/list"),
+    listProjects: options => read<readonly ProjectDto[]>("matterProjects/list", { options: options ?? {} }),
     createProject: request => write<ProjectDto>("matterProjects/create", { request }),
     updateProject: request => write<ProjectDto>("matterProjects/update", { request }),
     archiveProject: request => write<ProjectDto>("matterProjects/archive", { request }),
@@ -451,7 +451,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIssues/setAssignees": return rawSource.setAssignees!(request as SetAssigneesRequest)
         case "matterIssues/linkDocument": return rawSource.linkDocument!(request as LinkDocumentRequest)
         case "matterIssues/unlinkDocument": return rawSource.unlinkDocument!(request as LinkDocumentRequest)
-        case "matterProjects/list": return rawSource.listProjects!()
+        case "matterProjects/list": return rawSource.listProjects!(args?.["options"] as { readonly includeArchived?: boolean } | undefined)
         case "matterProjects/create": return rawSource.createProject!(request as CreateProjectRequest)
         case "matterProjects/update": return rawSource.updateProject!(request as UpdateProjectRequest)
         case "matterProjects/archive": return rawSource.archiveProject!(request as { readonly projectId: string; readonly baseRev: number })
@@ -523,9 +523,10 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async getForEditor(issueId) {
       return readIssue("matterIssues/getForEditor", { issueId }, () => baseSource.getForEditor!(issueId))
     },
-    async listProjects() {
-      const projects = await baseSource.listProjects!()
-      depend("matterProjects/list", undefined, "project:*")
+    async listProjects(options) {
+      const requestOptions = options ?? {}
+      const projects = await baseSource.listProjects!(requestOptions)
+      depend("matterProjects/list", { options: requestOptions }, "project:*")
       return projects
     },
     async listDocuments() {

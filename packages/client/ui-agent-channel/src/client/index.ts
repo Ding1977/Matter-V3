@@ -3,6 +3,8 @@ import { ChannelPanel } from "./ChannelPanel.tsx"
 
 export const PANEL_ID = "agent-channels"
 export const PANEL_ORDER = 6
+/** Cordis must provide the slot registry before this browser plugin applies. */
+export const inject = ["slots"] as const
 
 function ChannelIcon(props: { size?: number; active?: boolean }): ReactNode {
   const size = props.size ?? 18

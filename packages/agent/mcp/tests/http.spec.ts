@@ -2,10 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AddressInfo } from "node:net"
+import { execFileSync } from "node:child_process"
+import { request as httpsRequest } from "node:https"
 import { afterEach, describe, expect, it } from "vitest"
 import { createIdentityService } from "@matter/identity"
 import { openMatterDb } from "@matter/storage-sqlite"
-import { createMatterHttpServer } from "../src/http.ts"
+import { createMatterHttpServer, createMatterHttpsServer } from "../src/http.ts"
 
 const dirs: string[] = []
 const servers: ReturnType<typeof createMatterHttpServer>[] = []
@@ -139,5 +141,34 @@ describe("Matter authenticated HTTP surfaces", () => {
     expect((await get("/api/v1/agent-channels", undefined)).status).toBe(401)
     expect((await get("/api/v1/agent-channels/CHN-404", h.owner)).status).toBe(404)
     expect((await get("/api/v1/agent-channels/CHN-1/messages?limit=0", h.owner)).status).toBe(400)
+  })
+})
+
+
+describe("Matter HTTPS server", () => {
+  it("terminates TLS itself and serves authenticated read API over HTTPS with deployment PEM", async () => {
+    const h = await host()
+    const certDir = mkdtempSync(join(tmpdir(), "matter-tls-"))
+    dirs.push(certDir)
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(certDir, "key.pem"), "-out", join(certDir, "cert.pem"), "-days", "1", "-subj", "/CN=localhost"], { stdio: "ignore" })
+    const fs = await import("node:fs")
+    const httpsServer = createMatterHttpsServer({ db: h.db, workspaceId: "WS-1", key: fs.readFileSync(join(certDir, "key.pem")), cert: fs.readFileSync(join(certDir, "cert.pem")) })
+    servers.push(httpsServer)
+    await new Promise<void>(resolve => httpsServer.listen(0, "127.0.0.1", resolve))
+    const port = (httpsServer.address() as AddressInfo).port
+    const call = (token: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = httpsRequest({ hostname: "127.0.0.1", port, path: "/api/v1/agent-channels", method: "GET", rejectUnauthorized: false, headers: { authorization: `Bearer ${token}` } }, (res) => {
+        let body = ""; res.setEncoding("utf8"); res.on("data", chunk => { body += chunk }); res.on("end", () => resolve({ status: res.statusCode ?? 0, body }))
+      })
+      req.on("error", reject); req.end()
+    })
+    const ok = await call(h.owner)
+    expect(ok.status).toBe(200)
+    expect(JSON.parse(ok.body)).toEqual({ ok: true, result: { channels: [] } })
+    const noAuth = await new Promise<number>((resolve, reject) => {
+      const req = httpsRequest({ hostname: "127.0.0.1", port, path: "/api/v1/agent-channels", method: "GET", rejectUnauthorized: false }, res => { res.resume(); resolve(res.statusCode ?? 0) })
+      req.on("error", reject); req.end()
+    })
+    expect(noAuth).toBe(401)
   })
 })

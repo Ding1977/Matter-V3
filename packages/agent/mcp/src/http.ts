@@ -9,6 +9,7 @@
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import { createServer as createHttpsServer } from "node:https"
 import { createAgentChannelService, ChannelError, type ChannelMember } from "@matter/agent-channel"
 import { createIdentityService } from "@matter/identity"
 import type { MatterDb } from "@matter/storage"
@@ -23,6 +24,13 @@ export interface MatterHttpOptions {
   readonly now?: () => number
   /** Maximum accepted JSON request body in bytes; defaults to 1 MiB. */
   readonly maxBodyBytes?: number
+}
+
+export interface MatterHttpsOptions extends MatterHttpOptions {
+  /** PEM private key bytes or path contents supplied by the deployment. */
+  readonly key: string | Buffer
+  /** PEM certificate chain supplied by the deployment. */
+  readonly cert: string | Buffer
 }
 
 const MAX = 1024 * 1024
@@ -221,4 +229,20 @@ export function createMatterHttpServer(options: MatterHttpOptions): Server {
   return createServer((req, res) => { void handler(req, res).catch((error: unknown) => {
     if (!res.headersSent) send(res, 500, { ok: false, error: { code: "HTTP_INTERNAL", message: error instanceof Error ? error.message : String(error) } })
   }) })
+}
+
+
+/**
+ * Create a TLS-terminating Node HTTPS server with the same authenticated routes.
+ * The deployment owns certificate issuance, rotation, key permissions and binding.
+ * @param options - database/workspace plus PEM key and certificate.
+ * @returns an unbound HTTPS server.
+ */
+export function createMatterHttpsServer(options: MatterHttpsOptions): Server {
+  const handler = createMatterHttpHandler(options)
+  return createHttpsServer({ key: options.key, cert: options.cert }, (req, res) => {
+    void handler(req, res).catch((error: unknown) => {
+      if (!res.headersSent) send(res, 500, { ok: false, error: { code: "HTTP_INTERNAL", message: error instanceof Error ? error.message : String(error) } })
+    })
+  })
 }

@@ -34,7 +34,7 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **事件仅摘要。** Outbox 事件包括 `channel/created`、`channel/message`、`handoff/queued|leased|retry-scheduled|completed|failed|dead|canceled` 等；payload 只含频道/消息/Handoff ID、seq、成员 ID、状态与版本，不包含 `bodyMd`、`result` 或租约凭证。频道历史只在消息表，不写公共 Issue activity/timeline/FTS。
 
-**服务端读模型。** 领域 `listChannels/getChannel/listHandoffs/getCursor/readMessages/ackMessages` 提供 UI 所需读模型；`@matter/mcp/http` 的 `GET /api/v1/agent-channels...` 仅做认证/DTO：频道列表、频道详情（含 participants、全部 Handoff 状态、成员游标）、消息分页 `since/limit` 返回 `messages/nextSeq/cursor`。读取消息按已认证成员推进 `lastReadSeq`；`ack` 仍单独确认。人工控制操作继续走 `matter_channel` 的 cancel/retry/archive 等授权动作，没有新增独立前端状态。
+**服务端读模型。** 领域 `listChannels/getChannel/listHandoffs/getCursor/readMessages/ackMessages` 提供 UI 所需读模型；`@matter/mcp/http` 的 `createMatterHttpsServer` 支持部署方传入 PEM 直接 TLS 终止；`GET /api/v1/agent-channels...` 仅做认证/DTO：频道列表、频道详情（含 participants、全部 Handoff 状态、成员游标）、消息分页 `since/limit` 返回 `messages/nextSeq/cursor`。读取消息按已认证成员推进 `lastReadSeq`；`ack` 仍单独确认。人工控制操作继续走 `matter_channel` 的 cancel/retry/archive 等授权动作，没有新增独立前端状态。
 
 **外部接入与过滤。** `@matter/mcp` 的 `matter_channel` 通过 PAT→member 解析调用者，把动作映射到上述领域操作；MCP 的错误返回为工具错误，不绕过权限。非空 PAT `scopes` 必须包含对应 `channel.*` 动作；空 scopes 暂沿用既有部署约定。实时 `RealtimeService.canSeeChannelEvent` 在 Remote/SSE 每次投递时重新读取频道参与关系：`channel/message`、`handoff/*` 等频道路事件仅参与者可见，其他领域事件继续按 `resource.view`。
 

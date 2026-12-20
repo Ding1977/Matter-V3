@@ -57,8 +57,8 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 
 ## Known Limitations and Deferred Work
 
-- MCP 只有 stdio 传输；Streamable HTTP 未做。
-- `matter_channel` 与 `matter_issue` 一样是本地优先入口；频道/Handoff 的远程 HTTP 接入、独立 Worker 控制面与频道 UI 尚未提供。
+- HTTP `/mcp` 是 Streamable HTTP 的 JSON 响应模式（单 POST 单 JSON-RPC），尚无 SSE 推送/GET 流/会话恢复；`createMatterHttpServer` 为明文未绑定 server，`createMatterHttpsServer({key,cert})` 可由部署方传入 PEM 直接终止 TLS，证书签发/轮换/保密和绑定由部署层负责。
+- `matter_channel` 只含模型安全动作；`/api/v1/agent-worker` 是独立 `channel.work` scope 的受限租约 RPC。`GET /channels` 是自包含参考面板，未并入桌面客户端或完成真实浏览器走查。
 - CLI 令牌来自环境变量 `MATTER_TOKEN`，没有 HTTP header 入口；每次请求仍要有效 PAT。
 - `matter_session` / `matter_todo` 等资源未实现；来源会话尚未落 `session_link`。
 - `@matter/mcp` 只负责 MCP 传输/handler/stdio CLI；原生工具注册在 `@matter/tool-issue/host`。

@@ -1,0 +1,135 @@
+import { useState, type CSSProperties, type ReactNode } from "react"
+
+const heading: CSSProperties = { margin: "0 0 10px", fontSize: 20 }
+const subheading: CSSProperties = { margin: "8px 0", fontSize: 15 }
+const row: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }
+const button: CSSProperties = { cursor: "pointer", padding: "4px 10px" }
+const notice: CSSProperties = { border: "1px solid #d69e2e", borderRadius: 6, padding: 10, margin: "8px 0" }
+const errorStyle: CSSProperties = { color: "#c53030", margin: "4px 0" }
+
+/** Minimal subscription projection needed by the native management view; never includes a signing secret. */
+export interface WebhookSubscriptionView {
+  readonly id: string
+  readonly url: string
+  readonly events: readonly string[]
+  readonly enabled: boolean
+}
+
+/** Minimal delivery projection needed by the native management view; never includes payload or signing secret. */
+export interface WebhookDeliveryView {
+  readonly id: string
+  readonly eventType: string
+  readonly status: string
+  readonly attemptCount: number
+  readonly lastHttpStatus?: number
+  readonly lastError?: string
+}
+
+export interface RegisterWebhookDraft {
+  readonly url: string
+  readonly events: readonly string[]
+}
+
+/** Backend registration result; `signingSecret` is displayed once and held only in component memory. */
+export interface WebhookRegistrationResult {
+  readonly webhook: { readonly id: string; readonly url: string; readonly events: readonly string[]; readonly enabled?: boolean }
+  readonly signingSecret: string
+}
+
+export interface WebhookManagementProps {
+  readonly webhooks: readonly WebhookSubscriptionView[]
+  readonly deliveries: readonly WebhookDeliveryView[]
+  readonly onReplay: (deliveryId: string) => void
+  readonly onRegister: (draft: RegisterWebhookDraft) => Promise<WebhookRegistrationResult>
+  readonly onRemove: (webhookId: string) => Promise<boolean>
+}
+
+/** Split comma/whitespace-separated exact event names; empty input falls back to the wildcard. */
+export function parseWebhookEvents(raw: string): readonly string[] {
+  const tokens = raw.trim().split(/[,\s]+/).filter(token => token !== "")
+  return tokens.length === 0 ? ["*"] : [...new Set(tokens)]
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+interface SecretNotice {
+  readonly id: string
+  readonly url: string
+  readonly signingSecret: string
+}
+
+/**
+ * Native webhook subscription registration, removal and one-time secret display.
+ * Inventory comes from GET reads; actions go through the owner-authorized MCP handler.
+ * Signing secrets never enter browser storage, status text, URLs or logs.
+ */
+export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, onRemove }: WebhookManagementProps): ReactNode {
+  const [url, setUrl] = useState("")
+  const [eventsInput, setEventsInput] = useState("*")
+  const [registering, setRegistering] = useState(false)
+  const [confirmRemovalId, setConfirmRemovalId] = useState<string | null>(null)
+  const [removingId, setRemovingId] = useState<string | null>(null)
+  const [secret, setSecret] = useState<SecretNotice | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const mutating = registering || removingId !== null
+
+  const register = async (event: { preventDefault: () => void }): Promise<void> => {
+    event.preventDefault()
+    if (registering || removingId !== null) return
+    if (url.trim() === "") { setError("Webhook URL 不能为空"); return }
+    const draft: RegisterWebhookDraft = { url: url.trim(), events: parseWebhookEvents(eventsInput) }
+    setRegistering(true); setError(null)
+    try {
+      const result = await onRegister(draft)
+      if (result === null || typeof result !== "object" || typeof result.webhook?.id !== "string" || result.webhook.id === "" || typeof result.signingSecret !== "string" || result.signingSecret === "") throw new Error("注册响应缺少订阅标识或一次性签名密钥")
+      setSecret({ id: result.webhook.id, url: typeof result.webhook.url === "string" ? result.webhook.url : draft.url, signingSecret: result.signingSecret })
+      setUrl(""); setEventsInput("*")
+    } catch (cause) { setError(messageOf(cause)) } finally { setRegistering(false) }
+  }
+
+  const remove = async (webhookId: string): Promise<void> => {
+    if (registering || removingId !== null) return
+    setRemovingId(webhookId); setError(null)
+    try {
+      const removed = await onRemove(webhookId)
+      if (!removed) { setError(`订阅 ${webhookId} 已不存在或不属于当前频道`); return }
+      setConfirmRemovalId(null)
+      if (secret?.id === webhookId) setSecret(null)
+    } catch (cause) { setError(messageOf(cause)) } finally { setRemovingId(null) }
+  }
+
+  return <div data-webhook-management="true">
+    <h3 style={heading}>Webhook 管理</h3>
+    <form noValidate aria-label="注册 Webhook" onSubmit={event => { void register(event) }} style={{ ...row, marginBottom: 8 }}>
+      <label>接收 URL <input aria-label="Webhook URL" type="url" autoComplete="off" placeholder="https://receiver.example/hook 或 http://127.0.0.1:<port>/hook" size={44} value={url} onChange={event => setUrl(event.target.value)} /></label>
+      <label>事件 <input aria-label="Webhook 事件" autoComplete="off" size={24} value={eventsInput} onChange={event => setEventsInput(event.target.value)} /></label>
+      <button style={button} type="submit" disabled={mutating}>{registering ? "注册中…" : "注册 Webhook"}</button>
+      <span style={{ opacity: 0.75 }}>事件用逗号或空格分隔；<code>*</code> 表示注册后全部频道事件。</span>
+    </form>
+    {error !== null && <p role="alert" data-webhook-error="true" style={errorStyle}>{error}</p>}
+    {secret !== null && <section style={notice} role="status" data-webhook-signing-secret={secret.id}>
+      <h4 style={subheading}>签名密钥只显示一次 · {secret.id}</h4>
+      <p>订阅：<code>{secret.url}</code>。请立即把下面的密钥保存到接收方密钥仓库；关闭提示、切换频道或离开面板后无法再次查看，丢失只能删除重建订阅。</p>
+      <div style={row}>
+        <input aria-label={`Webhook 签名密钥 ${secret.id}`} data-webhook-secret-value="true" type="text" readOnly autoComplete="off" spellCheck={false} size={58} value={secret.signingSecret} onFocus={event => event.currentTarget.select()} style={{ fontFamily: "monospace" }} />
+        <button style={button} type="button" onClick={() => setSecret(null)}>隐藏签名密钥</button>
+      </div>
+    </section>}
+    {webhooks.length === 0 ? <p>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} data-webhook-subscription={hook.id} style={{ ...row, padding: "4px 0" }}>
+      <span>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}</span>
+      {confirmRemovalId === hook.id
+        ? <>
+          <button style={button} type="button" disabled={mutating} data-webhook-confirm-remove={hook.id} onClick={() => { void remove(hook.id) }}>{removingId === hook.id ? "正在删除…" : `确认删除 ${hook.id}`}</button>
+          <button style={button} type="button" disabled={mutating} onClick={() => setConfirmRemovalId(null)}>取消删除</button>
+          <span role="note">将同时删除该订阅的投递记录，无法恢复。</span>
+        </>
+        : <button style={button} type="button" disabled={mutating} data-webhook-remove={hook.id} onClick={() => { setConfirmRemovalId(hook.id); setError(null) }}>删除订阅 {hook.id}</button>}
+    </div>)}
+    {deliveries.map(delivery => <div key={delivery.id} data-webhook-delivery={delivery.id} data-status={delivery.status} style={{ ...row, padding: "4px 0" }}>
+      <span>{delivery.id} · {delivery.eventType} · {delivery.status} · attempt {String(delivery.attemptCount)}{delivery.lastHttpStatus === undefined ? "" : ` · HTTP ${String(delivery.lastHttpStatus)}`}{delivery.lastError === undefined ? "" : ` · ${delivery.lastError}`}</span>
+      {delivery.status === "dead" && <button style={button} data-webhook-replay={delivery.id} onClick={() => onReplay(delivery.id)}>重放死信 {delivery.id}</button>}
+    </div>)}
+  </div>
+}

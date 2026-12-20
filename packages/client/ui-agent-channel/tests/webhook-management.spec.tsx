@@ -1,0 +1,155 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { WebhookManagement, parseWebhookEvents, type RegisterWebhookDraft, type WebhookRegistrationResult } from "../src/client/WebhookManagement.tsx"
+
+; (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const hook = { id: "WHK-1", url: "https://receiver.example/hook", events: ["channel/message"], enabled: true }
+const result: WebhookRegistrationResult = { webhook: { id: "WHK-9", url: "https://receiver.example/new", events: ["channel/message", "handoff/queued"], enabled: true }, signingSecret: "whsec_test-only-one-time-secret" }
+let container: HTMLDivElement
+let root: Root
+beforeEach(() => { container = document.createElement("div"); document.body.append(container); root = createRoot(container) })
+afterEach(async () => { await act(async () => { root.unmount() }); container.remove(); vi.restoreAllMocks() })
+
+async function until(assertion: () => void, timeoutMs = 1000): Promise<void> {
+  const start = Date.now()
+  for (;;) {
+    try { assertion(); return } catch (error) {
+      if (Date.now() - start > timeoutMs) throw error
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
+    }
+  }
+}
+function button(text: string): HTMLButtonElement {
+  const found = [...container.querySelectorAll("button")].find(candidate => candidate.textContent?.trim() === text)
+  if (!(found instanceof HTMLButtonElement)) throw new Error(`missing button ${text}`)
+  return found
+}
+function input(label: string): HTMLInputElement {
+  const found = container.querySelector(`[aria-label=${JSON.stringify(label)}]`)
+  if (!(found instanceof HTMLInputElement)) throw new Error(`missing input ${label}`)
+  return found
+}
+function typeInto(element: HTMLInputElement, value: string): void {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, value)
+  element.dispatchEvent(new Event("input", { bubbles: true }))
+}
+
+describe("native webhook management controls", () => {
+  it("parses comma/whitespace event filters, defaults to wildcard, removes duplicates", () => {
+    expect(parseWebhookEvents("")).toEqual(["*"])
+    expect(parseWebhookEvents("  ,  ")).toEqual(["*"])
+    expect(parseWebhookEvents("*")).toEqual(["*"])
+    expect(parseWebhookEvents("channel/message, handoff/queued channel/message")).toEqual(["channel/message", "handoff/queued"])
+  })
+
+  it("registers through the callback, reveals the signing secret once in read-only text, hides it, and resets the form", async () => {
+    const drafts: RegisterWebhookDraft[] = []
+    await act(async () => {
+      root.render(createElement(WebhookManagement, {
+        webhooks: [], deliveries: [], onReplay: () => { throw new Error("must not replay") },
+        onRegister: async draft => { drafts.push(draft); return result }, onRemove: async () => false,
+      }))
+    })
+    expect(input("Webhook URL").type).toBe("url")
+    expect(input("Webhook 事件").value).toBe("*")
+    expect(container.textContent).toContain("Webhook 管理")
+    expect(container.querySelector("[data-webhook-signing-secret]")).toBeNull()
+    await act(async () => {
+      typeInto(input("Webhook URL"), "  https://receiver.example/new  ")
+      typeInto(input("Webhook 事件"), "channel/message, handoff/queued")
+      button("注册 Webhook").dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    await until(() => {
+      expect(container.querySelector("[data-webhook-signing-secret]")).not.toBeNull()
+      expect(input("Webhook 签名密钥 WHK-9").value).toBe(result.signingSecret)
+      expect(input("Webhook URL").value).toBe("")
+      expect(input("Webhook 事件").value).toBe("*")
+    })
+    expect(drafts).toEqual([{ url: "https://receiver.example/new", events: ["channel/message", "handoff/queued"] }])
+    const notice = container.querySelector("[data-webhook-signing-secret]")!
+    expect(notice.getAttribute("data-webhook-signing-secret")).toBe("WHK-9")
+    expect(notice.textContent).toContain("签名密钥只显示一次")
+    expect(notice.textContent).toContain("关闭提示、切换频道或离开面板后无法再次查看")
+    expect(notice.textContent).not.toContain(result.signingSecret)
+    expect(container.textContent).not.toContain(result.signingSecret)
+    const secretInput = input("Webhook 签名密钥 WHK-9")
+    expect(secretInput.type).toBe("text")
+    expect(secretInput.readOnly).toBe(true)
+    expect(secretInput.getAttribute("autocomplete")).toBe("off")
+    expect(secretInput.getAttribute("data-webhook-secret-value")).toBe("true")
+    await act(async () => { button("隐藏签名密钥").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(container.querySelector("[data-webhook-signing-secret]")).toBeNull()
+      expect(container.querySelector(`[aria-label="Webhook 签名密钥 WHK-9"]`)).toBeNull()
+      expect(container.textContent).not.toContain("签名密钥只显示一次")
+    })
+  })
+
+  it("shows callback refusals and keeps the draft editable without revealing any secret", async () => {
+    const onRegister = vi.fn(async () => { throw new Error("webhook URL must use https or loopback http") })
+    await act(async () => {
+      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister, onRemove: async () => false }))
+    })
+    await act(async () => {
+      typeInto(input("Webhook URL"), "http://receiver.example/not-loopback")
+      typeInto(input("Webhook 事件"), "channel/message")
+      button("注册 Webhook").dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    await until(() => {
+      expect(container.querySelector("[data-webhook-error]")?.textContent).toBe("webhook URL must use https or loopback http")
+      expect(button("注册 Webhook").disabled).toBe(false)
+    })
+    expect(onRegister).toHaveBeenCalledWith({ url: "http://receiver.example/not-loopback", events: ["channel/message"] })
+    expect(input("Webhook URL").value).toBe("http://receiver.example/not-loopback")
+    expect(input("Webhook 事件").value).toBe("channel/message")
+    expect(container.querySelector("[data-webhook-signing-secret]")).toBeNull()
+    expect(container.querySelector("[data-webhook-delivery]")).toBeNull()
+
+    await act(async () => { typeInto(input("Webhook URL"), "  "); button("注册 Webhook").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(container.querySelector("[data-webhook-error]")?.textContent).toBe("Webhook URL 不能为空") })
+    expect(onRegister).toHaveBeenCalledTimes(1)
+  })
+
+  it("requires an explicit second confirmation before deleting a subscription and cancels safely", async () => {
+    const removed: string[] = []
+    const onRemove = vi.fn(async (id: string) => { removed.push(id); return true })
+    await act(async () => {
+      root.render(createElement(WebhookManagement, { webhooks: [hook, { ...hook, id: "WHK-2", url: "https://receiver.example/two" }], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRemove }))
+    })
+    await act(async () => { button("删除订阅 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    expect(onRemove).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("将同时删除该订阅的投递记录，无法恢复")
+    expect(button("确认删除 WHK-1")).toBeTruthy()
+    await act(async () => { button("取消删除").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    expect(onRemove).not.toHaveBeenCalled()
+    expect(container.querySelector("[data-webhook-confirm-remove]")).toBeNull()
+    expect(button("删除订阅 WHK-1")).toBeTruthy()
+
+    await act(async () => { button("删除订阅 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await act(async () => { button("确认删除 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(onRemove).toHaveBeenCalledTimes(1)
+      expect(onRemove).toHaveBeenCalledWith("WHK-1")
+      expect(container.querySelector("[data-webhook-confirm-remove]")).toBeNull()
+      expect(button("删除订阅 WHK-1")).toBeTruthy()
+    })
+    expect(removed).toEqual(["WHK-1"])
+    expect(container.querySelector("[data-webhook-remove=WHK-2]")).not.toBeNull()
+  })
+
+  it("surfaces removal failures while retaining the subscription and its inventory", async () => {
+    await act(async () => {
+      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRemove: async () => { throw new Error("forbidden: only a channel owner may remove this webhook") } }))
+    })
+    await act(async () => { button("删除订阅 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await act(async () => { button("确认删除 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(container.querySelector("[data-webhook-error]")?.textContent).toBe("forbidden: only a channel owner may remove this webhook")
+      expect(button("确认删除 WHK-1").disabled).toBe(false)
+      expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.textContent).toContain(hook.url)
+    })
+  })
+})

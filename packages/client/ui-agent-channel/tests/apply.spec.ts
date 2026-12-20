@@ -30,6 +30,8 @@ it("renders hook inventory and exposes replay only for dead deliveries, invoking
         { id: "WHK-1:9", eventType: "handoff/completed", status: "delivered", attemptCount: 1, lastHttpStatus: 204 },
       ],
       onReplay: id => replayed.push(id),
+      onRegister: async () => { throw new Error("must not register") },
+      onRemove: async () => { throw new Error("must not remove") },
     }))
   })
   const text = container.textContent ?? ""
@@ -38,9 +40,12 @@ it("renders hook inventory and exposes replay only for dead deliveries, invoking
   expect(text).toContain("WHK-1:8 · handoff/queued · dead · attempt 5 · HTTP 400 · http_400")
   expect(text).toContain("WHK-1:9 · handoff/completed · delivered · attempt 1 · HTTP 204")
   expect(container.querySelectorAll("[data-webhook-delivery]")).toHaveLength(3)
-  const buttons = [...container.querySelectorAll("[data-webhook-management] button")]
+  const buttons = [...container.querySelectorAll("[data-webhook-replay]")]
   expect(buttons).toHaveLength(1)
   expect(buttons[0]?.textContent).toBe("重放死信 WHK-1:8")
+  expect(container.querySelector("[data-webhook-subscription=\"WHK-1\"]")).not.toBeNull()
+  expect(container.querySelector("[data-webhook-remove=\"WHK-1\"]")?.textContent).toBe("删除订阅 WHK-1")
+  expect(container.querySelector("[data-webhook-register], [aria-label=\"注册 Webhook\"]")).not.toBeNull()
   expect(container.querySelector('[data-webhook-delivery="WHK-1:7"] button')).toBeNull()
   expect(container.querySelector('[data-webhook-delivery="WHK-1:9"] button')).toBeNull()
   await act(async () => { buttons[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
@@ -51,9 +56,17 @@ it("renders hook inventory and exposes replay only for dead deliveries, invoking
 it("renders an empty webhook inventory without replay controls", async () => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   const container = document.createElement("div"); document.body.append(container); const root = createRoot(container)
-  await act(async () => { root.render(createElement(WebhookManagement, { webhooks: [], deliveries: [], onReplay: () => { throw new Error("must not replay") } })) })
+  await act(async () => { root.render(createElement(WebhookManagement, {
+    webhooks: [], deliveries: [],
+    onReplay: () => { throw new Error("must not replay") },
+    onRegister: async () => { throw new Error("must not register") },
+    onRemove: async () => { throw new Error("must not remove") },
+  })) })
   expect(container.textContent).toContain("尚无订阅")
-  expect(container.querySelectorAll("button")).toHaveLength(0)
+  expect(container.querySelector("[data-webhook-signing-secret]")).toBeNull()
+  expect(container.querySelectorAll("[data-webhook-replay], [data-webhook-remove], [data-webhook-confirm-remove]")).toHaveLength(0)
+  expect(container.querySelectorAll("[data-webhook-management] button")).toHaveLength(1)
+  expect(container.querySelector("[data-webhook-management] button")?.textContent).toBe("注册 Webhook")
   await act(async () => root.unmount()); container.remove()
 })
 

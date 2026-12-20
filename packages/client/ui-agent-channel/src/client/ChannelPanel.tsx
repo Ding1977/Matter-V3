@@ -5,6 +5,10 @@ import {
   type ChannelAuth, type MatterSessionUser,
 } from "./channel-auth.ts"
 import { runChannelEventStream } from "./channel-stream.ts"
+import { WebhookManagement, type RegisterWebhookDraft, type WebhookRegistrationResult } from "./WebhookManagement.tsx"
+
+export { WebhookManagement } from "./WebhookManagement.tsx"
+export type { WebhookDeliveryView, WebhookManagementProps, WebhookRegistrationResult, WebhookSubscriptionView, RegisterWebhookDraft } from "./WebhookManagement.tsx"
 
 /** Global populated by the Host plugin's index injection before the client boots. */
 export const RUNTIME_CONFIG_GLOBAL = "__MATTER_UI_AGENT_CHANNEL_CONFIG__"
@@ -41,24 +45,6 @@ const heading: CSSProperties = { margin: "0 0 10px", fontSize: 20 }
 const row: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }
 const card: CSSProperties = { border: "1px solid var(--border, #ccc)", borderRadius: 8, padding: 10, marginBottom: 10 }
 const button: CSSProperties = { cursor: "pointer", padding: "4px 10px" }
-
-export interface WebhookManagementProps {
-  readonly webhooks: readonly { readonly id: string; readonly url: string; readonly events: readonly string[]; readonly enabled: boolean }[]
-  readonly deliveries: readonly { readonly id: string; readonly eventType: string; readonly status: string; readonly attemptCount: number; readonly lastHttpStatus?: number; readonly lastError?: string }[]
-  readonly onReplay: (deliveryId: string) => void
-}
-
-/** Native webhook inventory with explicit replay action only for terminal dead letters. */
-export function WebhookManagement({ webhooks, deliveries, onReplay }: WebhookManagementProps): ReactNode {
-  return <div data-webhook-management="true">
-    <h3 style={heading}>Webhook 管理</h3>
-    {webhooks.length === 0 ? <p>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} style={{ padding: "4px 0" }}>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}</div>)}
-    {deliveries.map(delivery => <div key={delivery.id} data-webhook-delivery={delivery.id} data-status={delivery.status} style={{ ...row, padding: "4px 0" }}>
-      <span>{delivery.id} · {delivery.eventType} · {delivery.status} · attempt {String(delivery.attemptCount)}{delivery.lastHttpStatus === undefined ? "" : ` · HTTP ${String(delivery.lastHttpStatus)}`}{delivery.lastError === undefined ? "" : ` · ${delivery.lastError}`}</span>
-      {delivery.status === "dead" && <button style={button} onClick={() => onReplay(delivery.id)}>重放死信 {delivery.id}</button>}
-    </div>)}
-  </div>
-}
 
 /**
  * Native React channel panel. API origin comes from Host config.
@@ -171,6 +157,26 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
     try { await channelAction(base, auth, action, args); setRevision(value => value + 1); setStatus(message) } catch (error) { fail(error, auth.kind) }
   }
 
+  const registerWebhook = async (draft: RegisterWebhookDraft): Promise<WebhookRegistrationResult> => {
+    if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
+    try {
+      const result = await channelAction(base, auth, "registerWebhook", { channelId: selected, url: draft.url, events: [...draft.events] }) as WebhookRegistrationResult
+      setRevision(value => value + 1)
+      setStatus(`已注册 ${result.webhook.id}；签名密钥只显示一次，请立即保存`)
+      return result
+    } catch (error) { fail(error, auth.kind); throw error }
+  }
+
+  const removeWebhook = async (webhookId: string): Promise<boolean> => {
+    if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
+    try {
+      const removed = Boolean(await channelAction(base, auth, "removeWebhook", { channelId: selected, webhookId }))
+      setRevision(value => value + 1)
+      setStatus(removed ? `已删除订阅 ${webhookId} 及其投递记录` : `订阅 ${webhookId} 已不存在`)
+      return removed
+    } catch (error) { fail(error, auth.kind); throw error }
+  }
+
   const switchMode = (next: "session" | "pat"): void => {
     if (next === mode || busy) return
     setAuth(null); setUser(null); setChannels([]); setSelected(null); setDetail(null); setMessages([])
@@ -252,7 +258,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
           <p>游标：read {String(detail.cursor.lastReadSeq)} / ack {String(detail.cursor.lastAckedSeq)}</p>
           <p>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
           <p>显式用量账本：{detail.usage?.length ?? 0} 条 · Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
-          <WebhookManagement webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} />
+          <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onRegister={registerWebhook} onRemove={removeWebhook} />
           <div style={row}><button style={button} onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>暂停新 Handoff</button><button style={button} onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>恢复运行</button></div>
           <h3 style={heading}>消息</h3>
           {messages.map(message => <div key={message.id} style={{ padding: "5px 0", borderBottom: "1px solid var(--border, #ddd)" }}>{message.seq} · {message.kind} · {message.senderId}: {message.bodyMd}</div>)}

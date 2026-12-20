@@ -379,6 +379,9 @@ export const zh = {
     }
   },
   "formatting_toolbar": {
+    "text_style": { "tooltip": "\u6587\u672c\u6837\u5f0f" },
+    "list": { "tooltip": "\u5217\u8868" },
+    "more": { "tooltip": "\u66f4\u591a" },
     "bold": {
       "tooltip": "\u52a0\u7c97",
       "secondary_tooltip": "Mod+B"
@@ -475,7 +478,7 @@ export const zh = {
       "tooltip": "\u5408\u5e76\u5355\u5143\u683c"
     },
     "comment": {
-      "tooltip": "\u6dfb\u52a0\u8bc4\u8bba"
+      "tooltip": "\u6dfb\u52a0\u6279\u6ce8"
     }
   },
   "file_panel": {
@@ -515,6 +518,20 @@ export const zh = {
       "title_placeholder": "\u7f16\u8f91\u6807\u9898",
       "url_placeholder": "\u7f16\u8f91\u94fe\u63a5\u5730\u5740"
     }
+  },
+  "annotation": {
+    "placeholder": "\u6dfb\u52a0\u6279\u6ce8\u2026",
+    "send": "\u53d1\u9001\u6279\u6ce8",
+    "resolve": "\u89e3\u51b3",
+    "delete": "\u5220\u9664\u6279\u6ce8",
+    "close": "\u5173\u95ed",
+    "promptLabel": "\u6279\u6ce8",
+    "sessionSending": "\u6b63\u5728\u586b\u5165\u4f1a\u8bdd\u8f93\u5165\u6846\u2026",
+    "sessionSent": "\u5df2\u586b\u5165\u4f1a\u8bdd\u8f93\u5165\u6846",
+    "sessionFailed": "\u586b\u5165\u4f1a\u8bdd\u8f93\u5165\u6846\u5931\u8d25",
+    "sessionUnavailable": "\u6ca1\u6709\u53ef\u7528\u7684\u4f1a\u8bdd\u7a97\u53e3",
+    "openSession": "\u6253\u5f00\u4f1a\u8bdd",
+    "retrySend": "\u91cd\u8bd5"
   },
   "comments": {
     "edited": "\u5df2\u7f16\u8f91",

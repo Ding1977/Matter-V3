@@ -14,12 +14,12 @@ import type { Translate } from "../locale.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
 import { ChoiceField, TagCapsules, TextFieldProps, splitList } from "./IssuePropertiesBlock.tsx"
 import {
+  Capsule,
+  CapsuleList,
   PersonCapsule,
   PriorityCapsuleIcon,
-  PropertyCapsule,
-  PropertyChipList,
   type CapsuleTone,
-} from "./PropertyCapsule.tsx"
+} from "../components/Capsule.tsx"
 
 /** Props of the project properties block. */
 export interface ProjectPropertiesBlockProps {
@@ -129,27 +129,27 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
   const labels = project.labels ?? []
   const members = project.memberIds ?? []
   const priorityValue = project.priority === undefined || project.priority === "none"
-    ? <PropertyCapsule label={t("noValue")} empty />
-    : <PropertyCapsule label={t(`priority_${project.priority}`)} icon={<PriorityCapsuleIcon priority={project.priority} />} />
+    ? <Capsule label={t("noValue")} empty />
+    : <Capsule label={t(`priority_${project.priority}`)} icon={<PriorityCapsuleIcon priority={project.priority} />} />
   const statusValue = (
-    <PropertyCapsule
+    <Capsule
       label={t(`projectStatus_${project.status}`)}
       tone={projectStatusTone(project.status)}
     />
   )
   const leadValue = project.leadId === undefined || project.leadId === ""
-    ? <PropertyCapsule label={t("unassigned")} empty />
+    ? <Capsule label={t("unassigned")} empty />
     : <PersonCapsule label={project.leadId} />
   const labelsValue = <TagCapsules tags={labels} t={t} />
   const membersValue = members.length === 0
-    ? <PropertyCapsule label={t("unassigned")} empty />
-    : <PropertyChipList>{members.map(member => <PersonCapsule key={member} label={member} />)}</PropertyChipList>
+    ? <Capsule label={t("unassigned")} empty />
+    : <CapsuleList>{members.map(member => <PersonCapsule key={member} label={member} />)}</CapsuleList>
   const dateValue = (value: string | undefined): ReactNode => value === undefined
-    ? <PropertyCapsule label={t("projectNoDate")} dot={false} empty />
-    : <PropertyCapsule label={value} dot={false} />
+    ? <Capsule label={t("projectNoDate")} dot={false} empty />
+    : <Capsule label={value} dot={false} />
   const resolutionOptions = PROJECT_DATE_RESOLUTIONS.map(value => ({ value, label: t(`projectResolution_${value}`) }))
   const resolutionValue = (value: string | undefined): ReactNode => (
-    <PropertyCapsule label={t(`projectResolution_${value ?? "day"}`)} />
+    <Capsule label={t(`projectResolution_${value ?? "day"}`)} />
   )
 
   const fields: TemplateField[] = [
@@ -315,8 +315,8 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
     {
       key: "health", label: t("projectHealth"),
       value: project.health === undefined
-        ? <PropertyCapsule label={t("projectView_unreported")} empty dot={false} />
-        : <PropertyCapsule label={t(`health_${project.health}`)} tone={healthTone(project.health)} />,
+        ? <Capsule label={t("projectView_unreported")} empty dot={false} />
+        : <Capsule label={t(`health_${project.health}`)} tone={healthTone(project.health)} />,
     },
   ]
 

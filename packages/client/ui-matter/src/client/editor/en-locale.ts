@@ -341,6 +341,9 @@ export const en = {
     }
   },
   "formatting_toolbar": {
+    "text_style": { "tooltip": "Text style" },
+    "list": { "tooltip": "List" },
+    "more": { "tooltip": "More" },
     "bold": {
       "tooltip": "Bold",
       "secondary_tooltip": "Mod+B"
@@ -437,7 +440,7 @@ export const en = {
       "tooltip": "Merge cells"
     },
     "comment": {
-      "tooltip": "Add comment"
+      "tooltip": "Add annotation"
     }
   },
   "file_panel": {
@@ -477,6 +480,20 @@ export const en = {
       "title_placeholder": "Edit title",
       "url_placeholder": "Edit URL"
     }
+  },
+  "annotation": {
+    "placeholder": "Add annotation…",
+    "send": "Send annotation",
+    "resolve": "Resolve",
+    "delete": "Delete annotation",
+    "close": "Close",
+    "promptLabel": "Annotation",
+    "sessionSending": "Adding to conversation input…",
+    "sessionSent": "Added to conversation input",
+    "sessionFailed": "Failed to add to conversation input",
+    "sessionUnavailable": "No conversation window available",
+    "openSession": "Open conversation",
+    "retrySend": "Retry"
   },
   "comments": {
     "edited": "edited",

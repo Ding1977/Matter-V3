@@ -44,6 +44,7 @@ export const issueDetailBuiltinBlocks: readonly IssueDetailBlockContribution[] =
         heading={false}
         source={source}
         issueId={issue.id}
+        annotationContext={`${issue.id} ${issue.title}`}
         md={issue.md}
         t={t}
         onSaved={onIssueUpdated}

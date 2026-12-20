@@ -46,6 +46,7 @@ import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ListToolbar } from "./ListToolbar.tsx"
 import { ProjectDisplayPanel, ProjectFilterPanel } from "./ProjectViewPanels.tsx"
 import { PlusIcon, PriorityIcon, RefreshIcon } from "./icons.tsx"
+import { Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { ProjectCreateDialog } from "./ProjectCreateDialog.tsx"
 import css from "./knowledge.module.css"
 import toolbarCss from "./toolbar.module.css"
@@ -307,9 +308,11 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
         ),
       }}
       extraActions={(
-        <button type="button" className={toolbarCss.iconBtn} aria-label={t("refresh")} title={t("refresh")} onClick={retry}>
-          <RefreshIcon />
-        </button>
+        <Tooltip side="bottom" portal label={t("refresh")}>
+          <button type="button" className={toolbarCss.iconBtn} aria-label={t("refresh")} onClick={retry}>
+            <RefreshIcon />
+          </button>
+        </Tooltip>
       )}
       {...(canCreate
         ? {

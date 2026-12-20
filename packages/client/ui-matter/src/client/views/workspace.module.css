@@ -119,13 +119,12 @@
 .labelDot[data-tone="5"] { background: var(--dsw-alias-label-tertiary); }
 .labelText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .labelMore { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; white-space: nowrap; }
-.dueDate {
+.dueDate, .timestamp {
   color: var(--dsw-alias-label-tertiary); font-size: var(--dsw-font-markdown-small-font-size);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .assignees { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 .assigneeMore { color: var(--dsw-alias-label-tertiary); font-size: 11px; }
-.issueType { color: var(--dsw-alias-label-tertiary); font-size: var(--dsw-font-markdown-small-font-size); white-space: nowrap; }
 
 .prio { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; corner-shape: round; white-space: nowrap; }
 .prioHigh { background: var(--dsw-alias-state-warn-tertiary); color: var(--dsw-alias-state-warn-label); }

@@ -18,10 +18,12 @@ import {
 } from "@matter/ui-right-rail"
 import type { IssueDto, MatterIssueSource, MatterSourceKind, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
+import { ChevronLeftIcon } from "./icons.tsx"
 import { IssueDetailView } from "./IssueDetailView.tsx"
 import { ProjectDetailView } from "./ProjectDetailView.tsx"
 import { WorkspaceView } from "./WorkspaceView.tsx"
 import css from "./central.module.css"
+import workspaceCss from "./workspace.module.css"
 
 /** One of the three central Matter panels. */
 export type MatterDomain = "issues" | "projects" | "docs"
@@ -45,9 +47,9 @@ const DOMAIN_CONFIG: Readonly<Record<MatterDomain, { readonly titleKey: string; 
 }
 
 /**
- * Render one central Matter page inside the shared optional-rail frame.
- * Issues open their selected work item in the right rail; projects and docs
- * need no third column today and render without one.
+ * Render one central Matter page. Issues navigate to a full-page detail inside
+ * the central pane; projects open their selected project in the optional right
+ * rail; docs need no third column today.
  * @param props - domain, source, source kind and dictionary.
  * @returns the page element.
  */
@@ -157,7 +159,7 @@ function MatterProjectsPage(props: {
   )
 }
 
-/** Issues page with a detail rail that appears only once an issue is selected. */
+/** Issues page: the list stays mounted while a full-page detail replaces it. */
 function MatterIssuesPage(props: {
   readonly source: MatterIssueSource
   readonly sourceKind: MatterSourceKind
@@ -165,55 +167,43 @@ function MatterIssuesPage(props: {
   readonly config: { readonly titleKey: string; readonly introKey: string }
 }): ReactNode {
   const { source, sourceKind, t, config } = props
-  const rail = useRightRail({
-    defaultOpen: false,
-    defaultTab: "detail",
-    defaultWidth: 380,
-    minWidth: 320,
-    maxWidth: 520,
-    storageKey: "matter.central.rail.v1",
-  })
   const [selected, setSelected] = useState<IssueDto | undefined>(undefined)
-  const labels: RightRailLabels = {
-    expandAria: t("detailRailExpand"),
-    collapseAria: t("detailRailCollapse"),
-    tabsAria: t("detailRailTabs"),
-  }
-  const tabs: readonly RightRailTab[] = selected === undefined
-    ? []
-    : [{
-      id: "detail",
-      title: selected.title.trim() === "" ? t("untitledIssue") : selected.title,
-      content: (
-        <IssueDetailView
-          key={selected.id}
-          embedded
-          source={source}
-          t={t}
-          issueId={selected.id}
-        />
-      ),
-    }]
-  const openIssue = (issue: IssueDto): void => {
-    setSelected(issue)
-    rail.openTab("detail")
-  }
   return (
-    <RightRailLayout
-      rail={rail}
-      minMainWidth={390}
-      railElement={<RightRail rail={rail} tabs={tabs} labels={labels} ariaLabel={t("detailRailTabs")} />}
-    >
-      <WorkspaceView
-        source={source}
-        sourceKind={sourceKind}
-        t={t}
-        onOpenIssue={openIssue}
-        fixedSection="issues"
-        titleKey={config.titleKey}
-        introKey={config.introKey}
-        headerActions={selected === undefined ? undefined : <RightRailToggle rail={rail} labels={labels} />}
-      />
-    </RightRailLayout>
+    <div className={workspaceCss.pageRoot}>
+      <div
+        className={selected === undefined ? workspaceCss.pagePane : `${workspaceCss.pagePane} ${workspaceCss.pagePaneHidden}`}
+        data-matter-workspace-pane=""
+      >
+        <WorkspaceView
+          source={source}
+          sourceKind={sourceKind}
+          t={t}
+          onOpenIssue={(issue) => { setSelected(issue) }}
+          fixedSection="issues"
+          titleKey={config.titleKey}
+          introKey={config.introKey}
+        />
+      </div>
+      {selected === undefined
+        ? null
+        : (
+          <div className={workspaceCss.detailPane} data-matter-detail-view="open">
+            <div className={workspaceCss.backBar}>
+              <button
+                type="button"
+                className={workspaceCss.backBtn}
+                aria-label={t("backToList")}
+                onClick={() => { setSelected(undefined) }}
+              >
+                <ChevronLeftIcon />
+                {t("backToList")}
+              </button>
+            </div>
+            <div className={workspaceCss.detailBody}>
+              <IssueDetailView key={selected.id} source={source} t={t} issueId={selected.id} />
+            </div>
+          </div>
+        )}
+    </div>
   )
 }

@@ -81,6 +81,13 @@ describe("view store", () => {
     expect(reset.query).toBe("看板")
     expect(isDisplayDefault(reset)).toBe(true)
 
+    const hiddenTime = updateActiveView(renamed, (view) => ({
+      ...view,
+      properties: { ...view.properties, created: false },
+    }))
+    expect(isDisplayDefault(hiddenTime.views[1]!)).toBe(false)
+    expect(isDisplayDefault(resetDisplay(hiddenTime.views[1]!))).toBe(true)
+
     expect(selectView(patched, BUILTIN_VIEW_ID).activeId).toBe(BUILTIN_VIEW_ID)
     expect(selectView(patched, "missing").activeId).toBe(patched.activeId)
   })
@@ -125,7 +132,7 @@ describe("view store", () => {
     expect(custom.type).toBe("list")
     expect(custom.groupBy).toBe("status")
     expect(custom.compact).toBe(true)
-    expect(custom.properties).toEqual({ labels: true, due: false, type: true })
+    expect(custom.properties).toEqual({ labels: true, due: false, type: true, created: true, updated: true })
     expect(custom.filter).toEqual({ logic: "or", conditions: [{ field: "status", op: "is", value: "todo" }] })
   })
 

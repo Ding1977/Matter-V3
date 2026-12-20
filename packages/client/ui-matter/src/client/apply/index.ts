@@ -25,6 +25,11 @@ import { createElement, type ReactNode } from "react"
 import { createTranslator, en, zh, type Translate } from "../locale.ts"
 import { createMatterSource } from "../source.ts"
 import { matterDetailBlocksService, type MatterDetailBlocksService } from "../detail/registry.ts"
+import {
+  createMatterAnnotationSessionBridge,
+  setAnnotationSessionBridge,
+  type MatterSessionContext,
+} from "../editor/annotation-session.ts"
 import { MatterCentralPage, type MatterDomain } from "../views/MatterCentralPage.tsx"
 import {
   DocsGlyph,
@@ -35,7 +40,9 @@ import {
 } from "../views/CentralChrome.tsx"
 
 /** Client services this plugin requires from the shell. */
-export const inject = ["slots", "sidebarRightTabs", "sidebarRight", "layout", "locale", "remote"] as const
+export const inject = [
+  "slots", "sidebarRightTabs", "sidebarRight", "layout", "locale", "remote", "sessions", "uiSession",
+] as const
 
 /** Right-sidebar tab type id; also the compatibility slot key and guide entry id. */
 export const MATTER_TAB_ID = "matter-ui-matter"
@@ -101,7 +108,7 @@ export interface MatterLayoutService {
 }
 
 /** Minimal client context surface this plugin uses. */
-export interface MatterClientContext {
+export interface MatterClientContext extends MatterSessionContext {
   readonly slots: SlotRegistry
   readonly sidebarRightTabs: SidebarRightTabsRegistry
   /** Official right-sidebar service; opens session-scoped resources such as changes-review. */
@@ -143,6 +150,12 @@ export function apply(ctx: MatterClientContext): void {
   if (ctx.locale?.register !== undefined) {
     ctx.effect(() => ctx.locale?.register?.("matter.panel", { zh, en }), "ui-matter: locale dictionaries")
   }
+  const annotationBridge = createMatterAnnotationSessionBridge({
+    ...(ctx.sessions === undefined ? {} : { sessions: ctx.sessions }),
+    ...(ctx.uiSession === undefined ? {} : { uiSession: ctx.uiSession }),
+    ...(ctx.get === undefined ? {} : { get: (name: string) => ctx.get?.(name) }),
+  })
+  ctx.effect(() => setAnnotationSessionBridge(annotationBridge), "ui-matter: annotation session bridge")
   const t: Translate = ctx.locale?.bind("matter.panel") ?? createTranslator()
   const handle = createMatterSource(ctx)
   if (handle.dispose !== undefined) {

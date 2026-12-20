@@ -138,6 +138,7 @@ describe("ui-matter client apply", () => {
 
     expect(client.effects).toEqual([
       "ui-matter: locale dictionaries",
+      "ui-matter: annotation session bridge",
       "ui-matter: issues main panel",
       "ui-matter: issues sidebar entry",
       "ui-matter: projects main panel",
@@ -180,7 +181,7 @@ describe("ui-matter client apply", () => {
     })
     apply(client.ctx)
     expect(owned.size).toBe(2)
-    expect(cleanups).toHaveLength(1)
+    expect(cleanups).toHaveLength(2)
     cleanups[0]?.()
     expect(owned.size).toBe(0)
     expect(() => { apply(client.ctx) }).not.toThrow()

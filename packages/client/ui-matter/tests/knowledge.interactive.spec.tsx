@@ -112,7 +112,7 @@ describe("WorkspaceView projects section", () => {
     await click(tabWith("项目"))
     await flush()
     expect(source.listProjects).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain("2 个项目")
+    expect(container.querySelector("[data-view-count]")?.textContent).toBe("2")
     const rows = container.querySelectorAll('[data-matter-list="projects"] [data-project-id]')
     expect(rows).toHaveLength(2)
     expect(rows[0].textContent).toContain("MATTER")

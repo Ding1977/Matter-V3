@@ -1,11 +1,14 @@
 /**
  * Filter builder panel: a logic mode (all/any) and a list of conditions with
- * field / operator / value controls plus add and clear actions.
+ * field / operator / value controls plus add and clear actions. Dropdowns use
+ * the official DSH Menu primitive, text values use Input, and actions use the
+ * official Button / Tooltip primitives.
  *
  * @module @matter/ui-matter/client/views/FilterPanel
  */
 
 import type { ReactNode } from "react"
+import { Button, Input, Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
 import type { Translate } from "../locale.ts"
 import { priorityLabelKey, statusLabelKey, typeLabelKey } from "../domain/index.ts"
@@ -23,6 +26,7 @@ import {
   type IssueFilter,
 } from "../views.ts"
 import { CloseIcon, PlusIcon, TrashIcon } from "./icons.tsx"
+import { SelectMenu } from "./SelectMenu.tsx"
 import css from "./panels.module.css"
 
 /** Props the filter panel receives. */
@@ -72,17 +76,19 @@ export function FilterPanel({ filter, onChange, t }: FilterPanelProps): ReactNod
   return (
     <div className={css.panel}>
       <div className={css.section}>
-        <label className={css.logicRow}>
+        <div className={css.logicRow}>
           <span className={css.logicLabel}>{t("filterLogicLabel")}</span>
-          <select
-            className={`${css.select} ${css.logicSelect}`}
+          <SelectMenu
+            label={t("filterLogicLabel")}
             value={filter.logic}
-            onChange={(event) => { onChange({ ...filter, logic: event.target.value as FilterLogic }) }}
-          >
-            <option value="and">{t("filterLogicAnd")}</option>
-            <option value="or">{t("filterLogicOr")}</option>
-          </select>
-        </label>
+            options={[
+              { value: "and", label: t("filterLogicAnd") },
+              { value: "or", label: t("filterLogicOr") },
+            ]}
+            onChange={(value) => { onChange({ ...filter, logic: value as FilterLogic }) }}
+            className={css.logicSelect}
+          />
+        </div>
         {filter.conditions.length === 0
           ? <p className={css.hint}>{t("filterNoConditions")}</p>
           : (
@@ -93,69 +99,61 @@ export function FilterPanel({ filter, onChange, t }: FilterPanelProps): ReactNod
                 const valueless = isValueless(condition.op)
                 return (
                   <div className={css.filterRow} key={index}>
-                    <select
-                      className={`${css.filterSelect}`}
-                      aria-label={t("filterField")}
+                    <SelectMenu
+                      label={t("filterField")}
                       value={condition.field}
-                      onChange={(event) => {
-                        const field = event.target.value as FilterField
+                      options={FILTER_FIELDS.map((field) => ({ value: field, label: t(fieldLabelKey(field)) }))}
+                      onChange={(value) => {
+                        const field = value as FilterField
                         patchCondition(index, { field, op: defaultFilterOp(field), value: "" })
                       }}
-                    >
-                      {FILTER_FIELDS.map((field) => (
-                        <option key={field} value={field}>{t(fieldLabelKey(field))}</option>
-                      ))}
-                    </select>
-                    <select
-                      className={`${css.filterSelect}`}
-                      aria-label={t("filterOp")}
+                      className={css.filterSelect}
+                    />
+                    <SelectMenu
+                      label={t("filterOp")}
                       value={condition.op}
-                      onChange={(event) => {
-                        const op = event.target.value as FilterOp
+                      options={filterOpsFor(condition.field).map((op) => ({ value: op, label: t(filterOpLabelKey(op)) }))}
+                      onChange={(value) => {
+                        const op = value as FilterOp
                         patchCondition(index, isValueless(op) ? { op, value: "" } : { op })
                       }}
-                    >
-                      {filterOpsFor(condition.field).map((op) => (
-                        <option key={op} value={op}>{t(filterOpLabelKey(op))}</option>
-                      ))}
-                    </select>
+                      className={css.filterSelect}
+                    />
                     {valueless
-                      ? <span />
+                      ? <span className={css.valueSpacer} aria-hidden="true" />
                       : kind === "select"
                         ? (
-                          <select
-                            className={`${css.filterSelect}`}
-                            aria-label={t("filterValue")}
+                          <SelectMenu
+                            label={t("filterValue")}
                             value={condition.value ?? ""}
-                            onChange={(event) => { patchCondition(index, { value: event.target.value }) }}
-                          >
-                            <option value="">{t("chooseOption")}</option>
-                            {options.map((option) => (
-                              <option key={option.value} value={option.value}>{option.label}</option>
-                            ))}
-                          </select>
+                            options={[{ value: "", label: t("chooseOption") }, ...options]}
+                            onChange={(value) => { patchCondition(index, { value }) }}
+                            className={css.filterSelect}
+                          />
                         )
                         : (
-                          <input
+                          <Input
                             type="text"
-                            className={`${css.filterInput}`}
+                            className={css.filterInput}
                             aria-label={t("filterValue")}
                             value={condition.value ?? ""}
                             placeholder={kind === "labels" ? t("field_labels") : t("filterValuePlaceholder")}
-                            onChange={(event) => { patchCondition(index, { value: event.target.value }) }}
+                            onChange={(event) => { patchCondition(index, { value: event.currentTarget.value }) }}
                           />
                         )}
-                    <button
-                      type="button"
-                      className={css.removeBtn}
-                      aria-label={t("filterRemoveCondition")}
-                      title={t("filterRemoveCondition")}
-                      onClick={() => {
-                        onChange({ ...filter, conditions: filter.conditions.filter((_, current) => current !== index) })
-                      }}
-                    >
-                      <TrashIcon />
-                    </button>
+                    <Tooltip side="bottom" portal label={t("filterRemoveCondition")}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={css.removeBtn}
+                        aria-label={t("filterRemoveCondition")}
+                        icon={<TrashIcon />}
+                        onClick={() => {
+                          onChange({ ...filter, conditions: filter.conditions.filter((_, current) => current !== index) })
+                        }}
+                      />
+                    </Tooltip>
                   </div>
                 )
               })}
@@ -163,16 +161,26 @@ export function FilterPanel({ filter, onChange, t }: FilterPanelProps): ReactNod
           )}
       </div>
       <div className={css.panelFooter}>
-        <button type="button" className={css.addBtn} onClick={addCondition}>
-          <PlusIcon />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          icon={<PlusIcon />}
+          onClick={addCondition}
+        >
           {t("filterAddCondition")}
-        </button>
+        </Button>
         {filter.conditions.length > 0
           ? (
-            <button type="button" className={css.clearBtn} onClick={clear}>
-              <CloseIcon />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              icon={<CloseIcon />}
+              onClick={clear}
+            >
               {t("filterClear")}
-            </button>
+            </Button>
           )
           : null}
       </div>

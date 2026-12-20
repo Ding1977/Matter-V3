@@ -19,7 +19,7 @@ A page reads through the seam and renders `QueryState`: `idle`, `loading`, `read
 
 ## Understand the implementation
 
-Three layers with one-way imports: `contract/` declares `MatterTransport`, `MatterClient`, `MatterEvent`, and the query state union; `domain/cache.ts` holds the pure cache and takes a transport; `apply/` supplies that transport from `ctx.remote`.
+Three layers with one-way imports: `contract/` declares `MatterTransport`, `MatterClient`, `MatterEvent`, and the query state union; `domain/cache.ts` holds the pure cache and takes a transport; `apply/` supplies that transport from `ctx.remote`, preferring a legacy string-dispatch `call` and otherwise invoking the mounted namespace object (`gateway.<namespace>` or `ctx.get("remote.<namespace>")`) and unwrapping the generated `{ ok, value, error }` envelope.
 
 The cache keys a read by method plus a sorted, JSON-serialized parameter string, so two call sites with equal parameters share one entry. Concurrent reads of one key merge into a single in-flight call. A failed call settles as `error` and never as an empty result. Invalidation is per key, not per table: `dispatch` matches entity keys and `kind:*` dependencies, honors batched `ids`, and ignores unknown event types so a newer Host cannot blank an older client. `dispatchReset` invalidates every read and resets the cursor; an invalidation drops an in-flight result from settling the cache.
 

@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react"
+import { Capsule, PersonAvatar, PriorityCapsuleIcon } from "../components/Capsule.tsx"
 import type {
   IssueDto,
   MatterIssueSource,
@@ -55,7 +56,6 @@ import { IssueCreateDialog } from "./IssueCreateDialog.tsx"
 import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ProjectsSection } from "./ProjectsSection.tsx"
 import { DocsSection } from "./DocsSection.tsx"
-import { PersonAvatar } from "../detail/PropertyCapsule.tsx"
 import { EmptySectionIcon, PriorityIcon, StatusIcon } from "./icons.tsx"
 import css from "./workspace.module.css"
 
@@ -119,6 +119,35 @@ export function StatusDot({ status }: { readonly status: string }): ReactNode {
   return <span className={css.dot} data-status={status} aria-hidden="true" />
 }
 
+/** Cache full date formatters per UI language. */
+const fullDateFormatters = new Map<string, Intl.DateTimeFormat>()
+
+/** Resolve the UI date locale from the active dictionary. */
+function dateLocale(t: Translate): string {
+  return t("editorLocale") === "en" ? "en-US" : "zh-CN"
+}
+
+/** Format a timestamp as a compact M/D label, e.g. 8/12 or 12/15. */
+function formatShortDate(ms: number): string {
+  if (!Number.isFinite(ms)) return ""
+  const date = new Date(ms)
+  return `${String(date.getMonth() + 1)}/${String(date.getDate())}`
+}
+
+/** Format the full timestamp for the hover title. */
+function formatFullDate(ms: number, t: Translate): string {
+  if (!Number.isFinite(ms)) return ""
+  const locale = dateLocale(t)
+  let formatter = fullDateFormatters.get(locale)
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+    })
+    fullDateFormatters.set(locale, formatter)
+  }
+  return formatter.format(new Date(ms))
+}
+
 /** Build one list-template row from a work item (priority, id, status, title). */
 function rowOf(issue: IssueDto, t: Translate, properties: DisplayProperties): TemplateRow {
   const labels = issue.labels ?? []
@@ -154,7 +183,31 @@ function rowOf(issue: IssueDto, t: Translate, properties: DisplayProperties): Te
     )
   }
   if (properties.type) {
-    trailing.push(<span key="type" className={css.issueType}>{t(typeLabelKey(issue.issueType))}</span>)
+    trailing.push(<Capsule key="type" label={t(typeLabelKey(issue.issueType))} />)
+  }
+  if (properties.created) {
+    trailing.push(
+      <span
+        key="created"
+        className={css.timestamp}
+        data-issue-time="created"
+        title={`${t("field_created")}: ${formatFullDate(issue.createdAt, t)}`}
+      >
+        {formatShortDate(issue.createdAt)}
+      </span>,
+    )
+  }
+  if (properties.updated) {
+    trailing.push(
+      <span
+        key="updated"
+        className={css.timestamp}
+        data-issue-time="updated"
+        title={`${t("field_updated")}: ${formatFullDate(issue.updatedAt, t)}`}
+      >
+        {formatShortDate(issue.updatedAt)}
+      </span>,
+    )
   }
   return {
     key: issue.id,
@@ -372,7 +425,12 @@ function IssuesSection(props: {
                     <span className={css.cardId}><StatusDot status={issue.status} />{issue.id}</span>
                     {issue.priority === undefined || issue.priority === "none"
                       ? null
-                      : <span className={css.issueType}>{t(priorityLabelKey(issue.priority))}</span>}
+                      : (
+                        <Capsule
+                          label={t(priorityLabelKey(issue.priority))}
+                          icon={<PriorityCapsuleIcon priority={issue.priority} />}
+                        />
+                      )}
                   </span>
                 ),
                 attrs: { "data-issue-id": issue.id },

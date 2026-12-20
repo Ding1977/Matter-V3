@@ -18,13 +18,13 @@ await worker.run(stop.signal)
 
 ## Understand the implementation
 
-`runOnce` 取 inbox 的第一条可用 Handoff 并 `accept`；竞态失败跳过。任务正文从 request message 读取，不复制到 Worker 配置。运行期间定时调用 `heartbeat(member, handoffId, leaseVersion)`；`runtime.execute` 得到结果后以确定性的 requestId 调 `complete`，异常按 `WorkerTaskError.retryable` 分类后调 `fail`。未知异常默认 `retryable=false`，避免把可能已经产生副作用的失败自动重跑。
+`runOnce` 取 inbox 的第一条可用 Handoff 并 `accept`；竞态失败跳过。任务正文从 request message 读取，不复制到 Worker 配置。运行期间定时调用 `heartbeat(member, handoffId, leaseVersion)`：间隔取配置 `heartbeatMs` 与已接受租约窗口 `leaseExpiresAt - updatedAt` 的一半两者较小值（至少 1ms），因此频道租约比配置周期短时仍会在到期前至少续租两次；`runtime.execute` 得到结果后以确定性的 requestId 调 `complete`，异常按 `WorkerTaskError.retryable` 分类后调 `fail`。未知异常默认 `retryable=false`，避免把可能已经产生副作用的失败自动重跑。
 
 `run(signal)` 循环轮询，空队列等待 `pollMs`；领域结算/连接异常通过 `onError` 报告后继续，直到 signal 中止。`ChannelScheduler.tick(time?)` 由 `@matter/agent-channel` 拥有并从本包保留同名导出，依次调用 `recoverExpired` 与 `releaseDue`；Host 组合运行其周期循环，Worker 自身不拥有租约或重试队列，领域事务仍是唯一正确性来源。
 
 `resolveWorkerToken({ envVar, keychain: { service, account } })` 从环境变量或 macOS Keychain 读取独立 `channel.work` PAT；Keychain 入口先找 `envVar`，再调用 `/usr/bin/security find-generic-password -s <service> -a <account> -w`，令牌不在 argv（读取命令的 `-w` 无值）、配置文件或日志中。写条目由部署方执行；读取器不写/轮换 Keychain。`envVar` 允许 supervisor 从受保护的运行时环境注入，包装脚本如把值落到磁盘 secret 文件则是部署方的过渡方案，安全等级低于 Keychain。
 
-`parseWorkerDaemonConfig` / `runWorkerDaemon` 读取不含 PAT 字面量的 JSON 配置（只允许 `token.envVar` 或 `token.keychain` 引用），按 runtime 构造远程 Worker 并运行到信号取消。`renderLaunchdPlist` 生成用户 LaunchAgent plist XML，拒绝把 token/secret 放进环境变量；部署层负责安装到 `~/Library/LaunchAgents`、`launchctl bootstrap`、凭据写入/轮换与多实例治理。`scripts/agent-channel/worker.ts` 是 bundle 前的守护入口，`scripts/agent-channel/host.ts` 是单 Host TLS 与维护循环的部署组合。
+`parseWorkerDaemonConfig` / `runWorkerDaemon` 读取不含 PAT 字面量的 JSON 配置（只允许 `token.envVar` 或 `token.keychain` 引用），按 runtime 构造远程 Worker 并运行到信号取消。`renderLaunchdPlist` 生成用户 LaunchAgent plist XML，拒绝把 token/secret 放进环境变量；部署层负责安装到 `~/Library/LaunchAgents`、`launchctl bootstrap`、凭据写入/轮换与多实例治理。`scripts/agent-channel/worker.ts` 是 bundle 前的守护入口，`scripts/agent-channel/host.ts` 是单 Host TLS 与维护循环的部署组合，`rotate-worker-pat.ts` 是本机 Host + DSH Worker 的 Keychain PAT 两阶段轮换 runner。
 
 `smoke:tools`（`scripts/live-tool-smoke.ts`）按 `MATTER_TOOL_SMOKE_RUNTIME=opencode|dsh` 与 `MATTER_TOOL_SMOKE_MODE=write|retry|deny` 执行真实模型工具写入、注入一次可重试失败或 DSH 越界默认拒绝，只用于临时目录与本机。`scripts/live-remote-retry-smoke.ts` 是远程测试客户端：从环境读取 owner 与 worker PAT，经真实 HTTP(S) RPC 让已认证 member 接单，先注入一次 `WorkerTaskError(retryable=true)`，等待 Host 调度器放出到期 `retry_wait`，再用真实 OpenCode/DSH 执行工具写入并验证 attempt 2；运行前须暂停同 member 的常驻 Worker，令牌不落日志。
 
@@ -36,6 +36,6 @@ await worker.run(stop.signal)
 
 - DSH ACP 与 OpenCode CLI 适配器已有模拟子进程单测和真实模型工具/回复路径验收，但协议细节仍绑定已验证的 CLI/ACP 版本；升级后须重跑真实冒烟。适配器不提供持久交互式人工审批台：DSH 默认 `permission:"deny"` 拒绝越界工具，OpenCode 默认不传 `--auto`，`allow-once` 是显式放宽策略。
 - 失败只在 `WorkerTaskError.retryable=true` 时自动重试；未知异常和传输层 RPC 失败默认不重跑模型任务。租约过期回收与 `retry_wait` 放出依赖 Host 的 `ChannelScheduler`，本包不包含主从选主或多实例调度器治理。
-- Keychain/daemon 配置/LaunchAgent 渲染与远程 RPC 已有单测和真实本机/双机路径；Air 与 mini 实例均实际由 launchd 从登录 Keychain 读取 Host 签发的独立 PAT。mini 在本机解锁登录钥匙串后，经 `gui/<uid>` 域的一次性 LaunchAgent 写入并核对，原 `worker.env` 已清除，Worker 重启后读取 Keychain 完成真实任务。完整轮换自动化（签发新 PAT、更新 Keychain、重启、撤销旧 PAT）、正式受信公网 TLS/VPN 和无人值守登录恢复属于部署层待收口项。
+- Keychain/daemon 配置/LaunchAgent 渲染与远程 RPC 已有单测和真实本机/双机路径；Air 与 mini 实例均实际由 launchd 从登录 Keychain 读取 Host 签发的独立 PAT。mini 在本机解锁登录钥匙串后，经 `gui/<uid>` 域的一次性 LaunchAgent 写入并核对，原 `worker.env` 已清除，Worker 重启后读取 Keychain 完成真实任务。`scripts/agent-channel/rotate-worker-pat.ts` 的两阶段轮换已实际执行：mini DSH PAT `PAT-3→PAT-4`，新旧并存时均 RPC 200，重启用新 PAT 完成任务后撤销旧 PAT，旧值变为 RPC 401、新值仍 200，新值写回原 Keychain account 并删除临时 account。该 runner 目前面向本机 Host 的 DSH Worker 配置；Air OpenCode 等多实例通用编排、正式受信公网 TLS/VPN 和无人值守登录恢复仍属部署层收口项。
 - `RemoteWorkerChannelClient` 只支持 Bearer HTTP(S)（默认 30 秒 RPC 超时、无传输重试）；TLS 根由 Node 运行时或部署环境提供，代理/隧道拓扑由部署层负责。
 - 并发默认由外部 supervisor 控制；一个 Worker 实例一次只处理一条 Handoff。

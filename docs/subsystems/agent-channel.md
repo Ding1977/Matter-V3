@@ -38,11 +38,11 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **外部接入与过滤。** `@matter/mcp` 的 `matter_channel` 通过 PAT→member 解析调用者，把动作映射到上述领域操作；MCP 的错误返回为工具错误，不绕过权限。非空 PAT `scopes` 必须包含对应 `channel.*` 动作；空 scopes 暂沿用既有部署约定。实时 `RealtimeService.canSeeChannelEvent` 在 Remote/SSE 每次投递时重新读取频道参与关系：`channel/message`、`handoff/*` 等频道路事件仅参与者可见，其他领域事件继续按 `resource.view`。
 
-**Worker 凭据。** `resolveWorkerToken` 支持环境变量或 macOS Keychain（`security find-generic-password -w`，service/account 分开配置）；PAT 只存在于进程内存，不写配置/argv/outbox。读取器单测已覆盖，但生产 launchd/keychain 写入轮换和真机守护尚未验收。
+**Worker 凭据。** `resolveWorkerToken` 支持 `envVar` 或 macOS Keychain（`/usr/bin/security find-generic-password -s <service> -a <account> -w`）；PAT 只存在于进程内存，不写配置/argv/outbox。Air Worker 已实际由 launchd 启动并从登录 Keychain 读取 Host 签发的独立 `channel.work` PAT；mini 因非交互 Keychain 拒绝写入，过渡部署由 0600 `worker.env` 经包装 shell 注入环境，安全等级低于 Keychain，写入/轮换自动化尚未完成。
 
-**守护配置。** `parseWorkerDaemonConfig` 只接受 PAT 引用（envVar 或 Keychain service/account）并拒绝字面量；`runWorkerDaemon` 解析凭据后构造远程 Worker 持续到取消；`renderLaunchdPlist` 输出拒绝 secret 环境的用户 LaunchAgent XML。实际 plist 安装、launchctl 启动、Keychain 写入/轮换与跨机生产验收仍未完成。
+**守护配置。** `parseWorkerDaemonConfig` 只接受 PAT 引用（`envVar` 或 Keychain service/account）并拒绝字面量；`runWorkerDaemon` 解析凭据后构造远程 Worker 持续到取消；`renderLaunchdPlist` 输出拒绝 secret 环境的用户 LaunchAgent XML。`scripts/agent-channel/host.ts` 与 `worker.ts` 是可由 esbuild 打包的部署入口；launchd bootstrap、重启恢复与运维仍由部署层负责。正式公网证书/VPN、mini Keychain 写入轮换和整机无人值守重启尚未验收。
 
-**Worker 循环。** `@matter/agent-channel-worker` 提供运行时无关的 `ChannelWorker.runOnce/run`：以已认证 member 读 `inbox`、`accept`、定时 `heartbeat`、把 `ChannelWorkerRuntime.execute` 返回文本写为 result 消息并 `complete`。`WorkerTaskError.retryable` 显式标记重试；未知异常默认不重试，避免重复副作用。`RemoteWorkerChannelClient` 是 `WorkerChannelClient` 的 fetch 实现：每请求带独立 `channel.work` PAT 调 `/api/v1/agent-worker`，把 HTTP 失败映射为稳定 `RemoteWorkerRpcError.code/status` 并对 `readMessages` 组装 Worker 需要的分页形状。`ChannelScheduler` 周期调用 `recoverExpired` / `releaseDue` 回收过期租约并放出到期重试。`DshAcpRuntime` 为每个 Handoff 启动专用 `dsh --profile acp` 子进程并用 ACP `initialize/session/new/session/prompt` 执行、处理一次性权限与取消；当前仅经模拟子进程测试，`OpenCodeCliRuntime` 用专用 session 调 `opencode run` 的文本 stdout 并固定模型/agent/cwd，默认不自动批准工具。两者目前仅经模拟子进程测试，真实跨机验收仍未完成。
+**Worker 循环。** `@matter/agent-channel-worker` 提供运行时无关的 `ChannelWorker.runOnce/run`：以已认证 member 读 `inbox`、`accept`、定时 `heartbeat`、把 `ChannelWorkerRuntime.execute` 返回文本写为 result 消息并 `complete`。`WorkerTaskError.retryable` 显式标记重试；未知异常默认不重试，避免重复副作用。`RemoteWorkerChannelClient` 是 `WorkerChannelClient` 的 fetch 实现：每请求带独立 `channel.work` PAT 调 `/api/v1/agent-worker`，把 HTTP 失败映射为稳定 `RemoteWorkerRpcError.code/status` 并对 `readMessages` 组装 Worker 需要的分页形状。领域包导出 `ChannelScheduler` / `createChannelScheduler`（worker 包保留同名再导出）；Host 组合必须在单进程周期调用其 `run` 或 `tick`，依次执行 `recoverExpired` / `releaseDue` 回收过期租约并放出到期重试。Worker 自身只轮询和接单，不拥有维护队列。`DshAcpRuntime` 为每个 Handoff 启动专用 `dsh --profile acp` 子进程并用 ACP `initialize/session/new/session/prompt` 执行、处理一次性权限与取消；`OpenCodeCliRuntime` 用专用 session 调 `opencode run` 的文本 stdout 并固定模型/agent/cwd，默认不自动批准工具。两者有模拟子进程单测，并已在真实本机及 Air↔mini 守护/远程路径验证回复、工具写入、DSH 越界拒绝与注入可重试失败后的 attempt 2。
 
 ## 生成的 Cordis API
 
@@ -50,7 +50,7 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 ## 已知限制
 
-- `@matter/mcp/http` 提供认证的 `/mcp` JSON 响应模式与 `channel.work` scope 的 worker RPC；尚无 SSE 推送/TLS 终止或真实跨机验收。`ChannelScheduler` 提供周期回收/放出，但不含 OS 守护安装或主从选主。
+- `@matter/mcp/http` 提供认证的 `/mcp` JSON 响应模式、`channel.work` scope 的 worker RPC、GET 读模型，`createMatterHttpsServer` 支持调用方 PEM 终止 TLS；跨机阶段部署经 SSH 隧道复用该 TLS endpoint，正式受信公网 HTTPS/VPN 与证书轮换不在本包自动完成。`ChannelScheduler` 提供周期回收/放出，但需 Host 组合实际运行，不含 OS 守护安装或主从选主。
 - PAT scope 对 `matter_channel` 已收紧；其他工具与更细资源 scope 仍沿用既有约定。实时过滤已覆盖 Remote stream、SSE 与 MCP `matter_watch/poll`：频道/消息/Handoff 帧只发给当前 participant，隐藏帧仍推进游标。
-- 服务端读模型/HTTP GET 接口已实现并有 loopback 测试，`GET /channels` 提供自包含参考面板 HTML（PAT 存 sessionStorage，调用 HTTP 读模型与 `matter_channel` 动作发送/请求/取消/重试），已通过独立浏览器走查；`@matter/ui-agent-channel` 提供只含同源 iframe 的 DSH 客户端 bundle 与 jsdom 测试，但尚未安装进运行中的 DSH Desktop profile，也未完成桌面 WebView 真机验收；只在输入中给出页面/视图模型不算完成。附件或消息编辑/撤回仍未支持；可按 Handoff 显式提升/引用单个 Issue/Document，没有通用多对多关联表或项目状态同步。
+- 服务端读模型/HTTP GET 接口已实现并有 loopback 测试，`GET /channels` 提供自包含参考面板 HTML（PAT 存 sessionStorage，调用 HTTP 读模型与 `matter_channel` 动作发送/请求/取消/重试）。`@matter/ui-agent-channel` 是 DSH bundle：Host `Config.panelUrl` 只接受同源相对路径或无凭据 HTTP(S) URL，经 `webserver/index-inject` 注入非秘密配置；客户端声明 `inject=["slots"]`，注册 `main` key 与 `sidebar.panellist` 并嵌入配置的 `/channels` iframe，不在插件内保存消息、状态或 PAT。独立浏览器、隔离 DSH web profile 与真实 Chromium 帧的走查证明加载、发送及人工取消控件可用；原生 React 频道组件、实时订阅、SSO、附件与消息编辑/撤回仍未支持。可按 Handoff 显式提升/引用单个 Issue/Document，没有通用多对多关联表或项目状态同步。
 - Participant 的账户存在性由上层认证接口承担责任；纯领域字符串调用不做账户表查询。

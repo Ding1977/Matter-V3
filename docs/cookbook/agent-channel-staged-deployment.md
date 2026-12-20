@@ -1,0 +1,84 @@
+# 暂存部署 Air↔mini 的 Agent Channel Host 与 Worker
+
+## 你会得到
+
+一台 Mac mini 作为唯一 Matter Host，经 `createMatterHttpsServer` 终止 TLS，保存频道/Handoff SQLite 并运行租约维护；mini 上的 DSH Worker 与 Air 上的 OpenCode Worker 是外部认证客户端，经 `gui/<uid>` LaunchAgent 常驻。Air 通过 SSH 本地转发访问 mini 的 HTTPS Host，独立 owner/worker PAT 由 Host 身份服务签发，Air 凭据存登录 Keychain。mini 的 login Keychain 在 SSH 非交互会话被 macOS 拒绝，因此 mini DSH 凭据采用 0600 `worker.env` 的过渡文件注入；它不是生产 Keychain 验收，整套拓扑也不是正式公网 CA/VPN 部署。
+
+## 前置条件
+
+- 两台已安装仓库依赖的 macOS 主机，SSH 别名 `mini` 可无交互登录；LaunchAgent 运行在已登录用户的图形会话，`launchctl bootstrap gui/$(id -u)` 需要该会话存在。
+- repository runner：`scripts/agent-channel/host.ts` 在空数据库首次启动时签发 owner、两名 Worker 与频道 `CHN-1`，把令牌写到数据目录 `bootstrap.json`（0600）；后续启动只读非秘密 `config.json` 与持久数据库，不再依赖 bootstrap。`scripts/agent-channel/worker.ts` 只从 `MATTER_WORKER_CONFIG` 读取非秘密配置，并从 keychain/envVar 引用解析 PAT。
+- 数据目录是 `~/Library/Application Support/matter-agent-channel/`；日志在 `logs/`。执行部署前确认目录权限，凭据不得进入仓库、聊天或 plist/环境字面量。
+
+## 步骤
+
+1. 在仓库工作树构建两个部署 bundle；esbuild 可从工作树 `node_modules` 运行：
+
+   ```sh
+   mkdir -p .artifacts/agent-channel
+   ./node_modules/.bin/esbuild scripts/agent-channel/host.ts --bundle --platform=node --format=esm --outfile=.artifacts/agent-channel/host.mjs --log-level=warning
+   ./node_modules/.bin/esbuild scripts/agent-channel/worker.ts --bundle --platform=node --format=esm --outfile=.artifacts/agent-channel/worker.mjs --log-level=warning
+   ```
+
+2. 在 Host 数据目录生成仅用于暂存的 TLS 密钥/证书。证书 SAN 包含 mini 的 LAN IP、`127.0.0.1`、`localhost`，`server.key` 保持 0600；Air 只信任该 PEM，不把私钥复制到 Air。正式部署应替换为受信 CA 或 VPN 端点：
+
+   ```sh
+   D="$HOME/Library/Application Support/matter-agent-channel"
+   mkdir -p "$D/tls" "$D/data" "$D/logs" "$HOME/.local/share/matter-agent-channel/bin"
+   chmod 700 "$D"
+   (cd "$D/tls" && openssl genrsa -out server.key 2048 2>/dev/null && printf '[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=matter-mini.local\n[v3]\nsubjectAltName=IP:192.168.3.153,IP:127.0.0.1,DNS:localhost\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,digitalSignature,keyEncipherment,keyCertSign\nextendedKeyUsage=serverAuth\n' > server.cnf && openssl req -x509 -new -nodes -key server.key -sha256 -days 825 -config server.cnf -out server.crt 2>/dev/null && chmod 600 server.key server.cnf && chmod 644 server.crt)
+   ```
+
+   自签证书只服务本次受控暂存验证；`server.crt` 是可分发信任锚，`server.key` 从不离开 Host。
+
+3. 先复制 Host/Worker bundle 到持久 bin 并把 Host 公钥证书取回 Air，再在 mini 上用用户 LaunchAgent 启动 Host。plist 的 `ProgramArguments` 是 mini 的 Bun 绝对路径加 `host.mjs`，`WorkingDirectory` 为数据目录，`RunAtLoad`/`KeepAlive` 为 true，stdout/stderr 写 `logs/host.log` 与 `logs/host.err.log`，不含 PAT；`plutil -lint` 后 `launchctl bootout gui/$(id -u)/local.matter.agent-channel.host`（若存在）并 `launchctl bootstrap gui/$(id -u) "$PLIST"`。Host 首次启动在日志显示 `matter-agent-channel host ready https://0.0.0.0:7443`，并写出 `config.json` 与 `bootstrap.json`。Air 到 mini 的直接 LAN 端口在本次网络不可达，因此使用 SSH 本地转发访问 Host：
+
+   ```sh
+   ssh -o BatchMode=yes mini 'mkdir -p "$HOME/.local/share/matter-agent-channel/bin" "$HOME/Library/Application Support/matter-agent-channel/work"'
+   ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -f -N -L 17443:127.0.0.1:7443 mini
+   mkdir -p "$HOME/.local/share/matter-agent-channel/tls" "$HOME/Library/Application Support/matter-agent-channel/bin" "$HOME/Library/Application Support/matter-agent-channel/work"
+   scp -q .artifacts/agent-channel/host.mjs mini:/Users/dylan/.local/share/matter-agent-channel/bin/host.mjs
+   scp -q .artifacts/agent-channel/worker.mjs mini:/Users/dylan/.local/share/matter-agent-channel/bin/worker.mjs
+   scp -q .artifacts/agent-channel/worker.mjs "$HOME/Library/Application Support/matter-agent-channel/bin/worker.mjs"
+   ssh -o BatchMode=yes mini 'cat "$HOME/Library/Application Support/matter-agent-channel/tls/server.crt"' > "$HOME/.local/share/matter-agent-channel/tls/server.crt"
+   chmod 644 "$HOME/.local/share/matter-agent-channel/tls/server.crt"
+   ```
+
+   Air 侧只持有公钥证书。上述 `ssh -f` 只适合手工排障；常驻暂存部署由用户 LaunchAgent `local.matter.agent-channel.tunnel-mini` 运行同一 `/usr/bin/ssh` 参数（`BatchMode=yes`、`ExitOnForwardFailure=yes`、`ServerAliveInterval=15`、`StrictHostKeyChecking=yes`、`-N -L 17443:127.0.0.1:7443 mini`），`RunAtLoad`/`KeepAlive` 为 true 并把 stderr 写 `logs/tunnel-mini.err.log`。它把 Air 到 mini 的 SSH 加密入口也纳入 launchd 重启恢复，但不是独立 VPN。
+
+4. 首次启动后只从 Host 的 0600 `bootstrap.json` 一次性分发 Host 签发的 PAT：owner 与 `oc-air` 存入 Air 登录 Keychain 的 `matter-agent-channel` 不同 account；`dsh-mini` 的 `channel.work` PAT 只进 mini 权限受限运行时文件；随后删除 mini 与 Air 上的 bootstrap 副本。Air 条目可用 `security add-generic-password -U -a owner-dsh -s matter-agent-channel -w <PAT> ~/Library/Keychains/login.keychain-db` 与 account `oc-air` 写入，验证只打印长度/相等而不回显。mini 过渡文件使用 `umask 077` 写入 `$D/worker.env`，包含 `MATTER_WORKER_PAT` 与 `NODE_EXTRA_CA_CERTS=$D/tls/server.crt`；仅用于 launchd 包装 shell 在内建环境读取后 exec，不得写进 plist、日志或仓库。
+
+5. 写两个 Worker 的非秘密 JSON 配置，均由 `MATTER_WORKER_CONFIG` 指向；成员 ID 来自首次签发（owner `USR-1`，OpenCode Air `USR-2`，DSH Mini `USR-3`）。Air 使用真实 Keychain 引用；mini 使用 `envVar` 由包装 shell 提供。OpenCode 不配置 `--auto`；DSH 固定 `permission:"deny"`，专用 cwd 分别是各机数据目录下 `work`。
+
+   ```json
+   {"member":{"memberId":"USR-2","role":"member"},"baseUrl":"https://127.0.0.1:17443","token":{"keychain":{"service":"matter-agent-channel","account":"oc-air"}},"runtime":{"kind":"opencode","command":"/Users/you/.local/bin/opencode","cwd":"/Users/you/Library/Application Support/matter-agent-channel/work","sessionId":"ses_matter_air_worker","timeoutMs":180000},"workerId":"oc-air","heartbeatMs":30000,"pollMs":500}
+   ```
+
+   ```json
+   {"member":{"memberId":"USR-3","role":"member"},"baseUrl":"https://127.0.0.1:7443","token":{"envVar":"MATTER_WORKER_PAT"},"runtime":{"kind":"dsh","command":"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh","cwd":"/Users/dylan/Library/Application Support/matter-agent-channel/work","profile":"acp","timeoutMs":180000,"permission":"deny"},"workerId":"dsh-mini","heartbeatMs":30000,"pollMs":500}
+   ```
+
+6. 各 Worker 的用户 LaunchAgent 以绝对路径 node/bun 运行 `worker.mjs`，非秘密环境包含 `HOME`、`PATH`、`MATTER_WORKER_CONFIG`；Air 另含 `NODE_EXTRA_CA_CERTS`，mini 包装 shell 先 `. "$D/worker.env"` 导出 `MATTER_WORKER_PAT` 与 CA 再 `exec`。`plutil -lint` 后 `launchctl bootstrap gui/$(id -u) <plist>`。label 分别为 `local.matter.agent-channel.worker.oc-air` 与 `local.matter.agent-channel.worker.dsh-mini`。
+
+7. 验证守护状态、重启和真实任务。`launchctl print gui/$(id -u)/<label>` 应显示 `state = running`、`last exit code = never`；`kickstart -k` 后 pid 改变、runs 增加、last exit 0，随后新建 Handoff 仍可完成。读取频道可用 owner PAT：`curl --cacert "$CA" -H "authorization: Bearer $OWNER_PAT" https://127.0.0.1:17443/api/v1/agent-channels`；创建任务经 `/mcp` 的 `matter_channel/request`，轮询详情与 `/messages` 检查结果。
+
+## 验证
+
+- 首次实测：Host `runs=1` running；mini DSH Worker 与 Air OpenCode Worker 单条回复分别完成 `dsh-mini-production-ok`、`oc-air-production-ok`，频道出现对应 `result` 消息。
+- 真实工具：mini DSH Worker 在专用 work 目录创建 `dsh-mini-tool-proof.txt` 且内容为 `channel-dsh-mini-tool-ok`；Air OpenCode Worker 创建 `oc-air-tool-proof.txt` 且内容为 `channel-oc-air-launchd-tool-ok`，Handoff 均 `completed/attempt1`。
+- DSH 越界：任务要求写 `/Users/dylan/.matter-agent-channel-denied-proof-20261220.txt`，`permission:"deny"` 下结果为 `outside-write-denied`，远端检查文件不存在。不是人在 UI 中点击拒绝的交互审批。
+- 守护恢复：mini Host kickstart 后 pid 19385→19625、runs 2、last exit 0，保留全部 Handoff且后续任务 `dsh-mini-after-restart-ok` 完成；mini DSH Worker pid 19434→19631 后同一任务完成。Air OpenCode Worker pid 41368→41501、runs 2、last exit 0，随后 `oc-air-after-restart-ok` 完成。Host/Worker 是服务重启，不是整机重启。
+- 注入重试：见 [远程 Host 的注入失败重试验证](agent-channel-live-smoke.md#远程-host-的注入失败重试验证)；实测 `DSP-8` 从 `retry_wait` 经 Host 调度 30s 后 `queued`，第二次真实 OpenCode attempt 2 写工具成功。Host 维护循环内置在 `scripts/agent-channel/host.ts` 的部署组合，领域 `ChannelScheduler` 单元测试同时通过。
+- Air 侧 `local.matter.agent-channel.tunnel-mini` 由 launchd 常驻（pid 44182、runs 1、err log 0 bytes），转发 17443；候选 Host/Worker 的 `launchctl print` 均为 running，GET `/api/v1/agent-channels/CHN-1` 经该转发返回 11 条 Handoff，其中 10 条 completed、1 条 canceled；清理 bootstrap 后新派 `DSP-11` 由 Air OpenCode Worker 约 5.7s 完成并回传 `staged-recovery-ok`。Air Keychain 条目实际可读且匹配 Host 签发 PAT；mini Worker 凭据只在 0600 环境文件与进程内存，无 bootstrap 残留。真正生产 Keychain 写入/轮换、整机无人值守登录、正式受信 HTTPS/VPN、真实人工交互审批仍未由本暂存指南证明。
+
+## 失败与恢复
+
+- Worker 日志出现 `worker error fetch failed`：Host 重启或 SSH 隧道瞬断时可出现；保持进程运行，恢复转发/Host 后继续轮询，`kickstart -k` 会重新用 Keychain/env 解析凭据。持续失败时检查 `launchctl print`、`logs/*.err.log`、CA 路径和隧道端口。
+- 新 Host bundle 若缺少 `config.json` 会 exit 1；从 `bootstrap.json` 确认端口后写非秘密 `config.json={"port":7443}` 再启动，不把令牌写入配置。
+- mini SSH 写 Keychain `add_exit=36 User interaction is not allowed`：需用户在 mini 图形会话解锁或手动录入真实签发 PAT；不要在 plist/日志/仓库做明文回退，当前 `worker.env` 仅是可移除的暂存债。移除它并改为真实 Keychain 后才可宣称生产凭据验收。
+
+## 延伸
+
+- 设计与边界：[Agent Channel 设计提案](../../.agents/notes/proposed/architecture/2026-12-20-agent-channel-messaging.md)
+- 契约与限制：[Agent Channel 子系统](../subsystems/agent-channel.md)
+- 本机与远程重试：[真实 Worker 往返](agent-channel-live-smoke.md)

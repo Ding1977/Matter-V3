@@ -51,8 +51,8 @@ MCP `matter_channel` 工具的参数 schema 与动作结果；消息正文只在
 
 ## Known Limitations and Deferred Work
 
-- `@matter/mcp/http` 已提供每请求 PAT 的 `/mcp` JSON 模式与仅 `channel.work` scope 可用的 worker RPC；TLS 终止/VPN、真实跨机部署、独立守护与频道 UI 尚未实现。
+- `@matter/mcp/http` 提供每请求 PAT 的 `/mcp` JSON 模式、仅 `channel.work` scope 可用的 worker RPC、认证 GET 读模型与 `GET /channels` 参考页面；`createMatterHttpsServer` 直接接收部署方提供的 PEM 做 TLS 终止，证书签发/信任、SSH 隧道或 VPN 拓扑由部署层拥有。
 - `matter_channel` 对非空 PAT scope 强制匹配 `channel.*`；空 scopes 仍按旧部署约定。Remote/SSE 与 MCP `matter_watch/poll` 已按当前 participant 过滤频道事件；隐藏帧仍推进游标。
-- 过期的 `leased` Handoff 需周期调用 `recoverExpired`，到期的 `retry_wait` 需调用 `releaseDue`；尚无内置常驻调度器。
-- 一个 Handoff 同时只有一个租约；消息只追加，不允许编辑或撤回；人工重试 `retry` 只能对 `failed/dead` 创建新的请求消息与 Handoff。
-- 频道参与者成员存在性由认证传输层保证；领域服务不查询账户表。
+- 领域导出 `ChannelScheduler` / `createChannelScheduler`；Host 组合必须在单进程内运行周期维护并避免多调度器竞争。`tick` 周期调用 `recoverExpired` 与 `releaseDue`，领域事务仍是正确性来源；过期的 `leased` 需回收，到期的 `retry_wait` 需放出后才重新进入 inbox。
+- `@matter/ui-agent-channel` 只提供可配置 URL 的 DSH 面板壳，加载 `/channels` 参考页；没有原生 React 频道组件、实时订阅或 SSO。消息只追加，不允许编辑或撤回；人工重试 `retry` 只能对 `failed/dead` 创建新的请求消息与 Handoff。
+- 一个 Handoff 同时只有一个租约；频道参与者成员存在性由认证传输层保证，领域服务不查询账户表。

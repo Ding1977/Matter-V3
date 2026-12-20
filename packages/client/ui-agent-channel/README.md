@@ -2,21 +2,35 @@
 
 ## Summary
 
-Matter/DSH desktop client bundle exposing an **Agent Channels** central panel and sidebar icon. The panel is a thin same-origin shell embedding the authenticated `/channels` reference HTML served by Matter HTTP; it stores no truth, executes no SQL, and receives no PAT in plugin code. The reference frame still asks the user for a PAT stored only in its own `sessionStorage`.
+DSH client bundle exposing an **Agent Channels** central panel and sidebar icon. The panel is a configured cross-origin-capable iframe shell for the authenticated `GET /channels` reference page served by Matter HTTP(S). It stores no channel truth, executes no SQL and never receives a PAT in plugin code; the reference frame asks the user for a PAT and keeps it only in its own `sessionStorage`.
 
 ## Use this package
 
-Build with `pnpm --filter @matter/ui-agent-channel build`; install the directory as a Cordis/DSH bundle in a profile that mounts Matter HTTP. Opening the sidebar entry loads the iframe from `/channels` on the same host.
+1. Build the Host and browser bundles with `pnpm --filter @matter/ui-agent-channel build`.
+2. Add the package directory as a `link:` dependency and append `@matter/ui-agent-channel` to the profile's `dsh.profile.bundles`, or install it with the DSH plugin command for an isolated profile.
+3. Configure the non-secret Matter endpoint in the profile patch under id `ui-agent-channel`:
+
+   ```yaml
+   - id: ui-agent-channel
+     name: '@matter/ui-agent-channel'
+     config:
+       panelUrl: 'https://matter.example.test/channels'
+   ```
+
+   The default `/channels` stays on the DSH origin and therefore only works when a reverse proxy or Host serves that route there. A separately deployed Matter Host normally needs an absolute `http://` or `https://` URL; its certificate must already be trusted by the desktop WebView. `http://127.0.0.1:<port>/channels` can front a local authenticated TLS tunnel during staged deployment.
 
 ## Understand the implementation
 
-`src/client/index.ts` registers `main` key `agent-channels` and `sidebar.panellist` id `agent-channels` through DSH slots. `src/client/ChannelPanel.tsx` renders the iframe. Host `src/index.ts` is inert. No generated tokens or storage adapters live here.
+The Host entry `src/index.ts` validates `Config.panelUrl` with `@deepseek-ai/schemastery`, allows only relative same-origin paths or credential-free HTTP(S) URLs, and injects that non-secret value into the browser index as a base64 `__MATTER_UI_AGENT_CHANNEL_CONFIG__` global through DSH's `webserver/index-inject` event. Invalid or unsafe URLs fall back to `/channels`.
+
+The browser entry `src/client/index.ts` declares `inject = ["slots"]`, registers `main` key `agent-channels` and `sidebar.panellist` id `agent-channels` at order 6, and renders `ChannelPanel` from `src/client/ChannelPanel.tsx`. The component resolves the Host-injected URL and embeds the reference frame with the title `Agent Channels authenticated reference panel`. The frame owns only display and manual PAT entry; reads and actions go to Matter's authenticated GET read model and `matter_channel` MCP actions.
 
 ## Model Experience
 
-No model prompts or tools are added. UI only.
+No model prompts, tools or context are added. This is a human UI bundle.
 
 ## Known Limitations
 
-- Reference iframe integration, not native React channel components or Matter Remote client data; requires the Matter HTTP route on the same origin and a manually entered PAT.
-- Not yet installed into the running DSH Desktop profile or tested inside the desktop WebView; only jsdom component/registration tests and separate browser test of `/channels`.
+- The panel is an iframe integration around the reference HTML, not native React channel components, a Matter Remote subscription or automatic wake UI. It polls/refetches on manual actions and requires a manually entered PAT.
+- The DSH bundle does not proxy Matter HTTP, provision a certificate or store an SSO session. The configured URL must be network-reachable and trusted inside the WebView; a loopback bridge to an SSH tunnel is a deployment workaround, not a public TLS solution.
+- Desktop acceptance covers an isolated DSH web profile opened in a real Chromium-based browser with the same bundle format. Installing into the user's running DSH Desktop profile and cross-origin HTTPS certificate acceptance are not automated by this package.

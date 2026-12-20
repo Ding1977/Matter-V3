@@ -22,6 +22,8 @@ await worker.run(stop.signal)
 
 `run(signal)` 循环轮询，空队列等待 `pollMs`；领域结算/连接异常通过 `onError` 报告后继续，直到 signal 中止。`ChannelScheduler.tick(time?)` 依次调用 `recoverExpired` 与 `releaseDue`，`run(signal)` 按 `intervalMs` 周期回收过期租约并放出到期重试；领域事务仍是唯一正确性来源。Worker 不修改 Issue、不直接打开数据库、不向模型暴露 lease token。
 
+`resolveWorkerToken({ envVar, keychain: { service, account } })` 从环境变量或 macOS Keychain 读取独立 `channel.work` PAT；Keychain 入口先找 `envVar`，再调用 `/usr/bin/security find-generic-password -s <service> -a <account> -w`，令牌不在 argv、配置或日志中。建议配置 `security add-generic-password -U -a <instance> -s matter-agent-channel -w <PAT>`，由 Worker 启动时解析；本包不负责写入/轮换 keychain。
+
 ## Model Experience
 
 不向模型注入提示词。Worker 宿主接收运行时的最终文本作为结果消息；运行时内部工具/权限由 DSH ACP 或 OpenCode 适配器拥有。
@@ -30,5 +32,6 @@ await worker.run(stop.signal)
 
 - `DshAcpRuntime` 已通过模拟 ACP 子进程单测，尚未在真实 DSH/跨机环境做端到端验收；OpenCode 适配器仅通过模拟 CLI 子进程测试，未在真实 OpenCode/跨机环境验收；守护进程安装、TLS 与远程 MCP 客户端仍未实现。
 - `ChannelScheduler` 只是周期驱动；守护进程安装、主从选主和多实例并发调度器治理仍未实现。
+- Keychain 读取器只经过注入 mock 单测，尚未在 launchd 生产 Worker 上真实安装验收，也不管理 key 写入/轮换。
 - `RemoteWorkerChannelClient` 只支持 Bearer HTTP（默认 30s RPC 超时、无重试）；TLS/VPN 由部署层负责，尚未接真实跨机 DSH/OpenCode。
 - 并发默认由外部 supervisor 控制；一个 Worker 实例一次只处理一条 Handoff。

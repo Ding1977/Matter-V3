@@ -178,3 +178,12 @@ export { OpenCodeCliRuntime, type OpenCodeCliRuntimeOptions } from "./opencode-c
 export { ChannelScheduler, createChannelScheduler, type ChannelSchedulerOptions } from "./scheduler.ts"
 
 export { RemoteWorkerChannelClient, RemoteWorkerRpcError, createRemoteWorkerClient, type RemoteWorkerClientOptions } from "./remote-client.ts"
+
+export {
+  readKeychainToken,
+  resolveWorkerToken,
+  WorkerCredentialError,
+  type KeychainReader,
+  type KeychainTokenRef,
+  type WorkerTokenSource,
+} from "./credentials.ts"

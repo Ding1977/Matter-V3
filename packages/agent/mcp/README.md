@@ -35,7 +35,7 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 
 资源 URI：`matter://issue/{id}` 返回 `getIssue` 结果，`matter://doc/{id}` 返回 `getDocument`，`matter://timeline/{kind}/{id}` 返回该实体的时间线。
 
-`matter_channel` 投影频道、消息、游标、可选 Handoff、暂停/恢复与 Webhook 订阅动作；权限动作是 `channel.read / channel.post / channel.manage`，由领域继续校验 participant、owner、暂停状态、请求数/深度/用量预算、Webhook secret 与租约，模型调用不能伪造发送者或 sender。request 的 `replyToMessageId` 关联因果链；usage 账本只能由 Worker RPC 的结算上报；Webhook 签名 secret 只在注册结果返回一次。
+`matter_channel` 投影频道、消息、游标、可选 Handoff、暂停/恢复与 Webhook 订阅/死信重放动作；权限动作是 `channel.read / channel.post / channel.manage`，由领域继续校验 participant、owner、暂停状态、请求数/深度/用量预算、Webhook secret 与租约，模型调用不能伪造发送者或 sender。request 的 `replyToMessageId` 关联因果链；usage 账本只能由 Worker RPC 的结算上报；Webhook 签名 secret 只在注册结果返回一次。
 
 `matter_watch/poll` 调 `createEventStream(db).poll({ since, limit })`，返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50，权限 `resource.view`。
 

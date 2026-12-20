@@ -31,6 +31,15 @@ const TRANSACTION: MatterTransaction = {
     assignees: () => [],
     setDeleted: () => undefined,
   },
+  issueProperties: {
+    list: () => [],
+    get: () => undefined,
+    findByName: () => undefined,
+    insert: () => undefined,
+    remove: () => false,
+    values: () => ({}),
+    setValues: () => undefined,
+  },
   links: { add: () => undefined, remove: () => 0, list: () => [], listByDocument: () => [] },
   edges: { list: () => [], listByTarget: () => [], listBySource: () => [], clearSource: () => 0, clearAll: () => 0, insert: () => undefined },
   documents: {

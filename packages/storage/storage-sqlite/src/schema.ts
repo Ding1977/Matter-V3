@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 12
+export const MATTER_SCHEMA_VERSION = 13
 
 /** One ordered layout change. */
 export interface Migration {
@@ -519,6 +519,33 @@ CREATE INDEX IF NOT EXISTS project_update_project_idx
   ON project_update (workspace_id, project_id, created_at DESC, id DESC);
 `
 
+/** Layout version 13: workspace-defined work-item custom properties and values. */
+const V13 = `
+CREATE TABLE IF NOT EXISTS issue_property (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  type         TEXT NOT NULL,
+  options_json TEXT NOT NULL,
+  position     INTEGER NOT NULL,
+  created_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS issue_property_name_idx
+  ON issue_property (workspace_id, name);
+CREATE INDEX IF NOT EXISTS issue_property_workspace_idx
+  ON issue_property (workspace_id, position ASC, id ASC);
+
+CREATE TABLE IF NOT EXISTS issue_property_value (
+  issue_id    TEXT NOT NULL,
+  property_id TEXT NOT NULL,
+  value_json  TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (issue_id, property_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS issue_property_value_property_idx
+  ON issue_property_value (property_id);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -533,4 +560,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 10, sql: V10 },
   { version: 11, sql: V11 },
   { version: 12, sql: V12 },
+  { version: 13, sql: V13 },
 ]

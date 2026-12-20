@@ -20,23 +20,29 @@ import {
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react"
 import { createPortal } from "react-dom"
 import { Switch } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronRight,
   Eye,
   GripVertical,
+  Plus,
   RotateCcw,
   SlidersHorizontal,
+  Trash2,
 } from "lucide-react"
+import type { CreateIssuePropertyRequest, IssuePropertyType } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { SlidersIcon } from "../views/icons.tsx"
 import { visiblePropertyKeys } from "./layout.ts"
 import { PropertyTypeIcon, propertyTypeLabel, type PropertyInfo } from "./property-info.tsx"
 import { useDetailPropertyLayout, type DetailPropertyLayoutValue } from "./property-layout.tsx"
+import editorCss from "./property-editor.module.css"
 import css from "./property-menu.module.css"
 
 /** Props of one property row label with menu management. */
@@ -47,9 +53,20 @@ export interface PropertyRowMenuProps {
   readonly infos: readonly PropertyInfo[]
   /** Dictionary lookup. */
   readonly t: Translate
+  /** Create a workspace custom property; enables the 新建属性 menu item. */
+  readonly onCreateProperty?: (request: CreateIssuePropertyRequest) => Promise<void>
+  /** Delete this custom property; enables the 删除属性 menu item on custom rows. */
+  readonly onDeleteProperty?: () => Promise<void>
 }
 
-type CascadeSection = "edit" | "visibility"
+type CascadeSection = "edit" | "visibility" | "create" | "delete"
+
+const PROPERTY_TYPES: readonly IssuePropertyType[] = ["text", "number", "date", "select", "multi"]
+
+/** Readable failure message. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 interface CascadePanelGeometry {
   readonly left: number
@@ -111,7 +128,7 @@ function StaticPropertyLabel(props: { readonly info: PropertyInfo }): ReactNode 
 function PropertyMenu(props: PropertyRowMenuProps & {
   readonly layout: DetailPropertyLayoutValue
 }): ReactNode {
-  const { info, infos, t, layout } = props
+  const { info, infos, t, layout, onCreateProperty, onDeleteProperty } = props
   const allKeys = infos.map((entry) => entry.key)
   const visibleKeys = visiblePropertyKeys(allKeys, layout.properties)
   const hiddenKeys = new Set(layout.properties?.hidden ?? [])
@@ -130,6 +147,16 @@ function PropertyMenu(props: PropertyRowMenuProps & {
   const panelRef = useRef<HTMLDivElement>(null)
   const editItemRef = useRef<HTMLButtonElement>(null)
   const visibilityItemRef = useRef<HTMLButtonElement>(null)
+  const createItemRef = useRef<HTMLButtonElement>(null)
+  const deleteItemRef = useRef<HTMLButtonElement>(null)
+  const itemRefOf = (key: CascadeSection): RefObject<HTMLButtonElement | null> => {
+    switch (key) {
+      case "edit": return editItemRef
+      case "visibility": return visibilityItemRef
+      case "create": return createItemRef
+      case "delete": return deleteItemRef
+    }
+  }
   const focusPanelRequest = useRef(false)
   const restoreFocusRef = useRef<CascadeSection | null>(null)
   const menuId = useId()
@@ -146,6 +173,12 @@ function PropertyMenu(props: PropertyRowMenuProps & {
     focusPanelRequest.current = focusPanel
     setSection(next)
     if (focusPanel) setPanelFocusTick((value) => value + 1)
+  }
+
+  const hideSection = (from: CascadeSection): void => {
+    restoreFocusRef.current = from
+    focusPanelRequest.current = false
+    setSection(null)
   }
 
   useLayoutEffect(() => {
@@ -171,7 +204,9 @@ function PropertyMenu(props: PropertyRowMenuProps & {
       let panel: CascadePanelGeometry | undefined
       if (section !== null) {
         const width = Math.min(
-          section === "edit" ? EDIT_PANEL_WIDTH : VISIBILITY_PANEL_WIDTH,
+          section === "edit" || section === "create" || section === "delete"
+            ? EDIT_PANEL_WIDTH
+            : VISIBILITY_PANEL_WIDTH,
           viewportWidth - VIEWPORT_MARGIN * 2,
         )
         const rightSpace = viewportWidth - (left + MENU_WIDTH) - CASCADE_GAP - VIEWPORT_MARGIN
@@ -256,7 +291,7 @@ function PropertyMenu(props: PropertyRowMenuProps & {
     const target = restoreFocusRef.current
     if (target === null) return
     restoreFocusRef.current = null
-    ;(target === "edit" ? editItemRef : visibilityItemRef).current?.focus({ preventScroll: true })
+    itemRefOf(target).current?.focus({ preventScroll: true })
   }, [open, section, geometry])
 
   const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
@@ -292,6 +327,13 @@ function PropertyMenu(props: PropertyRowMenuProps & {
   }
 
   const label = t("propertyActions", { field: info.name })
+  const panelTitle = section === "edit"
+    ? info.name
+    : section === "visibility"
+      ? t("propertyVisibility")
+      : section === "create"
+        ? t("propertyCreate")
+        : t("propertyDelete")
   const toggleMenu = (): void => {
     if (open) close(false)
     else {
@@ -419,6 +461,25 @@ function PropertyMenu(props: PropertyRowMenuProps & {
                 <span className={css.itemLabel}>{t("propertyVisibility")}</span>
                 <ChevronRight size={13} strokeWidth={1.5} className={css.chevron} aria-hidden="true" />
               </button>
+              {onCreateProperty === undefined
+                ? null
+                : (
+                  <button
+                    ref={createItemRef}
+                    type="button"
+                    role="menuitem"
+                    className={css.item}
+                    aria-haspopup="dialog"
+                    aria-expanded={section === "create"}
+                    data-property-item="create"
+                    onMouseEnter={() => { if (section !== "create") showSection("create", false) }}
+                    onClick={() => { showSection("create", true) }}
+                  >
+                    <span className={css.itemIcon} aria-hidden="true"><Plus size={14} strokeWidth={1.5} /></span>
+                    <span className={css.itemLabel}>{t("propertyCreate")}</span>
+                    <ChevronRight size={13} strokeWidth={1.5} className={css.chevron} aria-hidden="true" />
+                  </button>
+                )}
               <div role="separator" className={css.divider} />
               <button
                 type="button"
@@ -465,6 +526,28 @@ function PropertyMenu(props: PropertyRowMenuProps & {
                   </button>
                 )
                 : null}
+              {onDeleteProperty === undefined
+                ? null
+                : (
+                  <>
+                    <div role="separator" className={css.divider} />
+                    <button
+                      ref={deleteItemRef}
+                      type="button"
+                      role="menuitem"
+                      className={`${css.item} ${css.itemDanger}`}
+                      aria-haspopup="dialog"
+                      aria-expanded={section === "delete"}
+                      data-property-item="delete"
+                      onMouseEnter={() => { if (section !== "delete") showSection("delete", false) }}
+                      onClick={() => { showSection("delete", true) }}
+                    >
+                      <span className={css.itemIcon} aria-hidden="true"><Trash2 size={14} strokeWidth={1.5} /></span>
+                      <span className={css.itemLabel}>{t("propertyDelete")}</span>
+                      <ChevronRight size={13} strokeWidth={1.5} className={css.chevron} aria-hidden="true" />
+                    </button>
+                  </>
+                )}
               <div role="separator" className={css.divider} />
               <button
                 type="button"
@@ -485,7 +568,7 @@ function PropertyMenu(props: PropertyRowMenuProps & {
                 <div
                   ref={panelRef}
                   role="dialog"
-                  aria-label={section === "edit" ? info.name : t("propertyVisibility")}
+                  aria-label={panelTitle}
                   tabIndex={-1}
                   className={css.panel}
                   data-property-cascade={section}
@@ -495,14 +578,39 @@ function PropertyMenu(props: PropertyRowMenuProps & {
                 >
                   {section === "edit"
                     ? <EditPropertyPanel info={info} t={t} />
-                    : (
-                      <VisibilityPanel
-                        infos={infos}
-                        hiddenKeys={hiddenKeys}
-                        layout={layout}
-                        t={t}
-                      />
-                    )}
+                    : section === "visibility"
+                      ? (
+                        <VisibilityPanel
+                          infos={infos}
+                          hiddenKeys={hiddenKeys}
+                          layout={layout}
+                          t={t}
+                        />
+                      )
+                      : section === "create" && onCreateProperty !== undefined
+                        ? (
+                          <CreatePropertyPanel
+                            t={t}
+                            onCancel={() => { hideSection("create") }}
+                            onSubmit={async (request) => {
+                              await onCreateProperty(request)
+                              close(false)
+                            }}
+                          />
+                        )
+                        : section === "delete" && onDeleteProperty !== undefined
+                          ? (
+                            <DeletePropertyPanel
+                              name={info.name}
+                              t={t}
+                              onCancel={() => { hideSection("delete") }}
+                              onConfirm={async () => {
+                                await onDeleteProperty()
+                                close(false)
+                              }}
+                            />
+                          )
+                          : null}
                 </div>
               )
               : null}
@@ -549,7 +657,7 @@ function EditPropertyPanel(props: {
             </ul>
           )}
       </section>
-      <p className={css.fixedNote}>{t("propertyTypeFixed")}</p>
+      <p className={css.fixedNote}>{info.custom === true ? t("propertyCustomNote") : t("propertyTypeFixed")}</p>
     </>
   )
 }
@@ -588,5 +696,147 @@ function VisibilityPanel(props: {
       </div>
       <p className={css.fixedNote}>{t("propertyVisibilityHint")}</p>
     </>
+  )
+}
+
+/** Second-layer form creating one workspace custom property. */
+function CreatePropertyPanel(props: {
+  readonly t: Translate
+  readonly onCancel: () => void
+  readonly onSubmit: (request: CreateIssuePropertyRequest) => Promise<void>
+}): ReactNode {
+  const { t, onCancel, onSubmit } = props
+  const [name, setName] = useState("")
+  const [type, setType] = useState<IssuePropertyType>("text")
+  const [optionsText, setOptionsText] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const needsOptions = type === "select" || type === "multi"
+  const submit = (): void => {
+    if (busy) return
+    const trimmed = name.trim()
+    if (trimmed === "") return
+    const options = [...new Set(optionsText.split(/[,，\n]/u).map((part) => part.trim()).filter((part) => part !== ""))]
+    if (needsOptions && options.length === 0) {
+      setError(t("propertyOptionsRequired"))
+      return
+    }
+    setBusy(true)
+    setError(null)
+    onSubmit({
+      name: trimmed,
+      type,
+      ...(needsOptions ? { options } : {}),
+    }).catch((caught: unknown) => {
+      setBusy(false)
+      setError(messageOf(caught))
+    })
+  }
+  return (
+    <form
+      className={css.createForm}
+      onSubmit={(event) => {
+        event.preventDefault()
+        submit()
+      }}
+    >
+      <div className={css.createHead}>
+        <span className={css.panelIcon} aria-hidden="true"><PropertyTypeIcon kind={type} /></span>
+        <input
+          className={editorCss.input}
+          value={name}
+          placeholder={t("propertyCreateName")}
+          aria-label={t("propertyCreateName")}
+          data-property-create-name=""
+          disabled={busy}
+          autoFocus
+          onChange={(event) => { setName(event.currentTarget.value); setError(null) }}
+        />
+      </div>
+      <section className={css.section}>
+        <h3 className={css.sectionTitle}>{t("propertyCreateType")}</h3>
+        <div className={css.typeList} role="radiogroup" aria-label={t("propertyCreateType")}>
+          {PROPERTY_TYPES.map((candidate) => {
+            const selected = candidate === type
+            return (
+              <button
+                key={candidate}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                className={selected ? `${css.typeOption} ${css.typeOptionSelected}` : css.typeOption}
+                data-property-create-type={candidate}
+                disabled={busy}
+                onClick={() => { setType(candidate); setError(null) }}
+              >
+                <span className={css.optionIcon} aria-hidden="true"><PropertyTypeIcon kind={candidate} /></span>
+                <span className={css.typeOptionLabel}>{propertyTypeLabel(candidate, t)}</span>
+                {selected ? <Check size={14} strokeWidth={1.8} className={css.typeCheck} aria-hidden="true" /> : null}
+              </button>
+            )
+          })}
+        </div>
+      </section>
+      {needsOptions
+        ? (
+          <section className={css.section}>
+            <h3 className={css.sectionTitle}>{t("propertyCreateOptions")}</h3>
+            <input
+              className={editorCss.input}
+              value={optionsText}
+              placeholder={t("propertyCreateOptionsPlaceholder")}
+              aria-label={t("propertyCreateOptions")}
+              data-property-create-options=""
+              disabled={busy}
+              onChange={(event) => { setOptionsText(event.currentTarget.value); setError(null) }}
+            />
+          </section>
+        )
+        : null}
+      {error === null ? null : <p className={css.formError} role="alert">{t("propertyCreateFailed")}: {error}</p>}
+      <div className={css.formActions}>
+        <button type="button" className={editorCss.secondaryBtn} disabled={busy} onClick={onCancel}>
+          {t("cancel")}
+        </button>
+        <button type="submit" className={editorCss.primaryBtn} disabled={busy || name.trim() === ""} data-property-create-submit="">
+          {busy ? t("propertyCreating") : t("propertyCreateSubmit")}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+/** Second-layer confirmation for deleting one custom property. */
+function DeletePropertyPanel(props: {
+  readonly name: string
+  readonly t: Translate
+  readonly onCancel: () => void
+  readonly onConfirm: () => Promise<void>
+}): ReactNode {
+  const { name, t, onCancel, onConfirm } = props
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const confirm = (): void => {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    onConfirm().catch((caught: unknown) => {
+      setBusy(false)
+      setError(messageOf(caught))
+    })
+  }
+  return (
+    <div className={css.deletePanel}>
+      <p className={css.deleteHint}>{t("propertyDeleteHint", { name })}</p>
+      {error === null ? null : <p className={css.formError} role="alert">{t("propertyDeleteFailed")}: {error}</p>}
+      <div className={css.formActions}>
+        <button type="button" className={editorCss.secondaryBtn} disabled={busy} onClick={onCancel}>
+          {t("cancel")}
+        </button>
+        <button type="button" className={css.dangerBtn} disabled={busy} onClick={confirm} data-property-delete-confirm="">
+          {busy ? t("propertyDeleting") : t("propertyDeleteConfirm")}
+        </button>
+      </div>
+    </div>
   )
 }

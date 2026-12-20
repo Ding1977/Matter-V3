@@ -114,3 +114,19 @@
 @media (hover: hover) {
   .resetLayoutBtn:hover { text-decoration: underline; }
 }
+
+.optionCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--dsw-alias-state-business-primary);
+}
+.multiActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px 4px 2px;
+}

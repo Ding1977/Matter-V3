@@ -93,6 +93,49 @@ describe("standalone Matter server", () => {
     expect(list.body.value.map((item: { id: string }) => item.id)).toEqual(["ISS-1"])
   })
 
+  it("creates, stores and deletes custom issue properties over HTTP", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    const issue = await call(server, seeded.memberToken, "matterIssues/create", {
+      request: { requestId: "i1", title: "Custom", issueType: "task" },
+    })
+    const property = await call(server, seeded.memberToken, "matterIssues/createProperty", {
+      request: { name: "风险", type: "select", options: ["高", "低"] },
+    })
+    expect(property.status).toBe(200)
+    expect(property.body).toMatchObject({
+      ok: true,
+      value: { id: "PRP-1", name: "风险", type: "select", options: ["高", "低"] },
+    })
+    const list = await call(server, seeded.viewerToken, "matterIssues/listProperties", {})
+    expect(list.body).toMatchObject({ ok: true, value: [{ id: "PRP-1" }] })
+    const denied = await call(server, seeded.viewerToken, "matterIssues/createProperty", {
+      request: { name: "只读", type: "text" },
+    })
+    expect(denied.body).toMatchObject({ ok: false, error: { code: "remote-access/denied" } })
+
+    const updated = await call(server, seeded.memberToken, "matterIssues/update", {
+      request: { issueId: issue.body.value.id, baseRev: 1, patch: { customFields: { "PRP-1": "高" } } },
+    })
+    expect(updated.body).toMatchObject({ ok: true, value: { customFields: { "PRP-1": "高" } } })
+    const invalidValue = await call(server, seeded.memberToken, "matterIssues/update", {
+      request: { issueId: issue.body.value.id, baseRev: 2, patch: { customFields: { "PRP-1": 7 } } },
+    })
+    expect(invalidValue.body).toMatchObject({ ok: false, error: { code: "gateway/bad-request" } })
+    const invalidShape = await call(server, seeded.memberToken, "matterIssues/createProperty", {
+      request: { name: "X", type: "formula" },
+    })
+    expect(invalidShape.body).toMatchObject({ ok: false, error: { code: "http/invalid-request" } })
+
+    const deleted = await call(server, seeded.memberToken, "matterIssues/deleteProperty", {
+      request: { propertyId: "PRP-1" },
+    })
+    expect(deleted.status).toBe(200)
+    expect(deleted.body.ok).toBe(true)
+    const detail = await call(server, seeded.viewerToken, "matterIssues/get", { issueId: issue.body.value.id })
+    expect(detail.body.value.issue.customFields).toBeUndefined()
+  })
+
   it("enforces viewer read-only policy and deny-by-default delete actions", async () => {
     const seeded = seed()
     const server = await serve(seeded)

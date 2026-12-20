@@ -31,9 +31,25 @@ afterEach(() => {
 /** Let promises and effects settle inside act. */
 async function flush(): Promise<void> {
   await act(async () => {
-    await Promise.resolve()
-    await Promise.resolve()
+    for (let index = 0; index < 8; index += 1) await Promise.resolve()
   })
+}
+
+/** Set one controlled input's value and dispatch input. */
+async function fill(input: Element | null | undefined, value: string): Promise<void> {
+  expect(input).toBeTruthy()
+  if (!(input instanceof HTMLInputElement)) return
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+}
+
+/** Native click that runs activation behavior (form submit). */
+async function nativeClick(element: Element | null | undefined): Promise<void> {
+  expect(element).toBeTruthy()
+  if (!(element instanceof HTMLElement)) return
+  await act(async () => { element.click() })
 }
 
 /** Click one element inside act. */
@@ -290,5 +306,81 @@ describe("detail property management", () => {
     })
     expect(fieldKeys().slice(0, 3)).toEqual(["priority", "type", "status"])
     expect(menu()).toBeNull()
+  })
+
+  it("creates a custom select property, edits its value and deletes it", async () => {
+    await openIssue()
+    await click(trigger("status"))
+    expect(menuItem("delete")).toBeNull()
+    await click(menuItem("create"))
+    const createPanel = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[data-property-cascade="create"]')
+    expect(createPanel()).toBeTruthy()
+    expect(cascade()?.getAttribute("data-cascade-side")).toBe("right")
+    await fill(createPanel()?.querySelector("[data-property-create-name]"), "风险")
+    await click(createPanel()?.querySelector('[data-property-create-type="select"]'))
+    expect(createPanel()?.querySelector("[data-property-create-options]")).toBeTruthy()
+    await nativeClick(createPanel()?.querySelector("[data-property-create-submit]"))
+    await flush()
+    expect(createPanel()?.querySelector('[role="alert"]')?.textContent).toContain(t("propertyOptionsRequired"))
+    await fill(createPanel()?.querySelector("[data-property-create-options]"), "高, 中, 低")
+    await nativeClick(createPanel()?.querySelector("[data-property-create-submit]"))
+    await flush()
+    expect(cascade()).toBeNull()
+    expect(trigger("PRP-1")?.textContent).toContain("风险")
+
+    await click(trigger("PRP-1"))
+    expect(menuItem("delete")).toBeTruthy()
+    await click(menuItem("edit"))
+    expect(cascade()?.querySelector('[data-property-option="高"]')).toBeTruthy()
+    expect(cascade()?.textContent).toContain(t("propertyCustomNote"))
+    await press("Escape")
+    await press("Escape")
+    expect(menu()).toBeNull()
+
+    await click(container.querySelector('button[aria-label="编辑风险"]'))
+    await flush()
+    const option = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]'))
+      .find((button) => button.textContent?.trim() === "高")
+    await click(option)
+    await flush()
+    expect(container.querySelector('[data-prop="PRP-1"]')?.textContent).toContain("高")
+
+    await click(trigger("PRP-1"))
+    await click(menuItem("delete"))
+    const deletePanel = document.body.querySelector<HTMLElement>('[data-property-cascade="delete"]')
+    expect(deletePanel?.textContent).toContain(t("propertyDeleteHint", { name: "风险" }))
+    await click(deletePanel?.querySelector("[data-property-delete-confirm]"))
+    await flush()
+    expect(container.querySelector('[data-prop="PRP-1"]')).toBeNull()
+    expect(document.body.querySelector('[data-property-cascade="delete"]')).toBeNull()
+  })
+
+  it("creates a custom multi-select property and saves its option list", async () => {
+    await openIssue()
+    await click(trigger("status"))
+    await click(menuItem("create"))
+    const createPanel = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[data-property-cascade="create"]')
+    await fill(createPanel()?.querySelector("[data-property-create-name]"), "平台")
+    await click(createPanel()?.querySelector('[data-property-create-type="multi"]'))
+    await fill(createPanel()?.querySelector("[data-property-create-options]"), "iOS，Android")
+    await nativeClick(createPanel()?.querySelector("[data-property-create-submit]"))
+    await flush()
+    expect(trigger("PRP-1")?.textContent).toContain("平台")
+
+    await click(container.querySelector('button[aria-label="编辑平台"]'))
+    await flush()
+    const pickOption = async (label: string): Promise<void> => {
+      const button = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemcheckbox"]'))
+        .find((entry) => entry.textContent?.trim() === label)
+      await click(button)
+    }
+    await pickOption("iOS")
+    await pickOption("Android")
+    const save = Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+      .find((button) => button.textContent?.trim() === t("save"))
+    await click(save)
+    await flush()
+    expect(container.querySelector('[data-prop="PRP-1"]')?.textContent).toContain("iOS")
+    expect(container.querySelector('[data-prop="PRP-1"]')?.textContent).toContain("Android")
   })
 })

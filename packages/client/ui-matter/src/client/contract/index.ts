@@ -9,11 +9,16 @@
  */
 
 import type {
+  CreateIssuePropertyRequest,
   CreateIssueRequest,
+  DeleteIssuePropertyRequest,
+  IssueCustomValue,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
   IssueLinkDto,
+  IssuePropertyDto,
+  IssuePropertyType,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
@@ -62,19 +67,24 @@ export type {
   IssueReferencesDto,
 
   CreateDocumentRequest,
+  CreateIssuePropertyRequest,
   CreateIssueRequest,
   CreateMilestoneRequest,
   CreateProjectRequest,
   CreateProjectUpdateRequest,
+  DeleteIssuePropertyRequest,
   DeleteMilestoneRequest,
   DeleteProjectUpdateRequest,
   DocumentDto,
   DocumentEditorDto,
   DocumentTreeNodeDto,
+  IssueCustomValue,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
   IssueLinkDto,
+  IssuePropertyDto,
+  IssuePropertyType,
   LinkDocumentRequest,
   ProjectDto,
   ProjectMilestoneDto,
@@ -156,6 +166,12 @@ export interface MatterIssueSource {
   create(request: CreateIssueRequest): Promise<IssueDto>
   /** Read the editable block tree and its content revision. */
   getForEditor?(issueId: string): Promise<IssueEditorDto>
+  /** Workspace custom work-item properties in creation order. */
+  listIssueProperties?(): Promise<readonly IssuePropertyDto[]>
+  /** Create one workspace custom work-item property. */
+  createIssueProperty?(request: CreateIssuePropertyRequest): Promise<IssuePropertyDto>
+  /** Delete one workspace custom work-item property and its values. */
+  deleteIssueProperty?(request: DeleteIssuePropertyRequest): Promise<void>
   /** Replace the body through exactly one content channel. */
   updateContent?(request: UpdateIssueContentRequest): Promise<IssueDto>
   /** Update metadata fields under the issue revision check. */

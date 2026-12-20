@@ -9,6 +9,9 @@
  */
 
 import type {
+  CreateIssuePropertyRequest,
+  DeleteIssuePropertyRequest,
+  IssueCustomValue,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
@@ -39,7 +42,7 @@ import type {
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
 import type { Schema } from "./validate.ts"
-import { boolean, literal, nullable, number, object, optional, string, stringList } from "./validate.ts"
+import { boolean, isRecord, literal, nullable, number, object, optional, string, stringList, ValidationError } from "./validate.ts"
 
 /** Optional project-list filter. */
 export interface ProjectListOptions {
@@ -70,6 +73,28 @@ export const createIssueSchema = object<CreateIssueRequest>({
   blocksJson: optional(string()),
 })
 
+/** Dynamic custom-field value map: property id to scalar/array value or null. */
+function customFieldsSchema(): Schema<Readonly<Record<string, IssueCustomValue | null>>> {
+  return {
+    parse(value, path) {
+      if (!isRecord(value)) throw new ValidationError(path, "expected object of custom field values")
+      const out: Record<string, IssueCustomValue | null> = {}
+      for (const [key, raw] of Object.entries(value)) {
+        if (raw === null || typeof raw === "string" || (typeof raw === "number" && Number.isFinite(raw))) {
+          out[key] = raw
+          continue
+        }
+        if (Array.isArray(raw) && raw.every(entry => typeof entry === "string")) {
+          out[key] = raw as readonly string[]
+          continue
+        }
+        throw new ValidationError(`${path}.${key}`, "expected string, number, string array or null")
+      }
+      return out
+    },
+  }
+}
+
 /** `matterIssues/update` arguments. */
 export const updateIssueSchema = object<UpdateIssueRequest>({
   issueId: string(),
@@ -87,6 +112,7 @@ export const updateIssueSchema = object<UpdateIssueRequest>({
     dueDate: optional(nullable(string())),
     projectId: optional(nullable(string())),
     parentId: optional(nullable(string())),
+    customFields: optional(customFieldsSchema()),
   }),
 })
 
@@ -110,6 +136,18 @@ export const setStatusSchema = object<SetStatusRequest>({
   baseRev: number(),
   status: string(),
   noDeliverableReason: optional(string()),
+})
+
+/** `matterIssues/createProperty` arguments. */
+export const createIssuePropertySchema = object<CreateIssuePropertyRequest>({
+  name: string(),
+  type: literal(["text", "number", "date", "select", "multi"] as const),
+  options: optional(stringList()),
+})
+
+/** `matterIssues/deleteProperty` arguments. */
+export const deleteIssuePropertySchema = object<DeleteIssuePropertyRequest>({
+  propertyId: string(),
 })
 
 /** `matterIssues/linkDocument` and `unlinkDocument` arguments. */

@@ -11,6 +11,7 @@ import {
   Calendar,
   CircleChevronDown,
   CircleDot,
+  Hash,
   Link as LinkIcon,
   List,
   Type as TypeIcon,
@@ -22,6 +23,7 @@ import type { Translate } from "../locale.ts"
 export type PropertyFieldKind =
   | "status"
   | "select"
+  | "number"
   | "multi"
   | "person"
   | "date"
@@ -44,6 +46,8 @@ export interface PropertyInfo {
   readonly kind: PropertyFieldKind
   /** Options when the field draws from a fixed or loaded vocabulary. */
   readonly options?: readonly PropertyOption[]
+  /** True for workspace custom properties (not fixed business fields). */
+  readonly custom?: boolean
 }
 
 /**
@@ -56,6 +60,7 @@ export function propertyTypeLabel(kind: PropertyFieldKind, t: Translate): string
   switch (kind) {
     case "status": return t("propertyTypeStatus")
     case "select": return t("propertyTypeSelect")
+    case "number": return t("propertyTypeNumber")
     case "multi": return t("propertyTypeMulti")
     case "person": return t("propertyTypePerson")
     case "date": return t("propertyTypeDate")
@@ -75,6 +80,7 @@ export function PropertyTypeIcon(props: { readonly kind: PropertyFieldKind }): R
   switch (props.kind) {
     case "status": return <CircleDot {...common} />
     case "select": return <CircleChevronDown {...common} />
+    case "number": return <Hash {...common} />
     case "multi": return <List {...common} />
     case "person": return <User {...common} />
     case "date": return <Calendar {...common} />

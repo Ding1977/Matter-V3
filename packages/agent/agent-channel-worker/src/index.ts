@@ -165,3 +165,5 @@ export class ChannelWorker {
 export function createChannelWorker(options: WorkerOptions): ChannelWorker {
   return new ChannelWorker(options)
 }
+
+export { DshAcpRuntime, type DshAcpRuntimeOptions } from "./dsh-acp.ts"

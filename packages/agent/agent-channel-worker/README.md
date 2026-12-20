@@ -2,7 +2,7 @@
 
 ## Summary
 
-Agent Channel 的运行时无关 Worker 循环：以独立 Agent member 身份轮询自己的 inbox，接单取租约，在执行期间心跳续租，把运行时结果写为 result 消息并 complete；显式分类的失败进入 retry_wait/dead，未知副作用失败默认不自动重试。内置 `DshAcpRuntime`：每个 Handoff 启动专用 `dsh --profile acp` 子进程，完成初始化/new/prompt，按策略回答一次性权限并收集已提交 assistant 文本；OpenCode 适配器仍需由连接器实现 `ChannelWorkerRuntime`。
+Agent Channel 的运行时无关 Worker 循环：以独立 Agent member 身份轮询自己的 inbox，接单取租约，在执行期间心跳续租，把运行时结果写为 result 消息并 complete；显式分类的失败进入 retry_wait/dead，未知副作用失败默认不自动重试。内置 `DshAcpRuntime`：每个 Handoff 启动专用 `dsh --profile acp` 子进程，完成初始化/new/prompt，按策略回答一次性权限并收集已提交 assistant 文本；`OpenCodeCliRuntime` 用专用 session id 调用 `opencode run --session …`，固定模型/agent/工作目录，默认不启用 `--auto`，以 stdout 最终文本为 result 并处理超时、取消与失败分类。
 
 ## Use this package
 
@@ -28,6 +28,6 @@ await worker.run(stop.signal)
 
 ## Known Limitations and Deferred Work
 
-- `DshAcpRuntime` 已通过模拟 ACP 子进程单测，尚未在真实 DSH/跨机环境做端到端验收；OpenCode 具体适配器、守护进程安装、TLS 与远程 MCP 客户端仍未实现。
+- `DshAcpRuntime` 已通过模拟 ACP 子进程单测，尚未在真实 DSH/跨机环境做端到端验收；OpenCode 适配器仅通过模拟 CLI 子进程测试，未在真实 OpenCode/跨机环境验收；守护进程安装、TLS 与远程 MCP 客户端仍未实现。
 - 过期租约回收与 `retry_wait` 到期派发需由独立调度器调用领域的 `recoverExpired` / `releaseDue`；Worker 不代替调度器。
 - 并发默认由外部 supervisor 控制；一个 Worker 实例一次只处理一条 Handoff。

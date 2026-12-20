@@ -46,6 +46,7 @@ export interface WebhookManagementProps {
   readonly onReplay: (deliveryId: string) => void
   readonly onRegister: (draft: RegisterWebhookDraft) => Promise<WebhookRegistrationResult>
   readonly onRotate: (webhookId: string) => Promise<WebhookRegistrationResult>
+  readonly onUpdate: (webhookId: string, draft: RegisterWebhookDraft) => Promise<WebhookSubscriptionView>
   readonly onSetEnabled: (webhookId: string, enabled: boolean) => Promise<WebhookSubscriptionView>
   readonly onRemove: (webhookId: string) => Promise<boolean>
 }
@@ -71,7 +72,7 @@ interface SecretNotice {
  * Inventory comes from GET reads; actions go through the owner-authorized MCP handler.
  * Signing secrets never enter browser storage, status text, URLs or logs.
  */
-export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, onRotate, onSetEnabled, onRemove }: WebhookManagementProps): ReactNode {
+export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, onRotate, onUpdate, onSetEnabled, onRemove }: WebhookManagementProps): ReactNode {
   const [url, setUrl] = useState("")
   const [eventsInput, setEventsInput] = useState("*")
   const [registering, setRegistering] = useState(false)
@@ -79,10 +80,14 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [confirmRotationId, setConfirmRotationId] = useState<string | null>(null)
   const [rotatingId, setRotatingId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editUrl, setEditUrl] = useState("")
+  const [editEvents, setEditEvents] = useState("*")
+  const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [secret, setSecret] = useState<SecretNotice | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const mutating = registering || removingId !== null || rotatingId !== null || togglingId !== null
+  const mutating = registering || removingId !== null || rotatingId !== null || updatingId !== null || togglingId !== null
 
   const register = async (event: { preventDefault: () => void }): Promise<void> => {
     event.preventDefault()
@@ -107,6 +112,20 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
       setSecret({ id: result.webhook.id, url: typeof result.webhook.url === "string" ? result.webhook.url : "", signingSecret: result.signingSecret })
       setConfirmRotationId(null)
     } catch (cause) { setError(messageOf(cause)) } finally { setRotatingId(null) }
+  }
+
+  const startEdit = (hook: WebhookSubscriptionView): void => {
+    setEditingId(hook.id); setEditUrl(hook.url); setEditEvents(hook.events.join(", ")); setError(null); setConfirmRemovalId(null); setConfirmRotationId(null)
+  }
+  const saveEdit = async (webhookId: string): Promise<void> => {
+    if (mutating) return
+    if (editUrl.trim() === "") { setError("Webhook URL 不能为空"); return }
+    setUpdatingId(webhookId); setError(null)
+    try {
+      const updated = await onUpdate(webhookId, { url: editUrl.trim(), events: parseWebhookEvents(editEvents) })
+      if (updated === null || typeof updated !== "object" || updated.id !== webhookId) throw new Error("更新响应与原订阅不匹配")
+      setEditingId(null)
+    } catch (cause) { setError(messageOf(cause)) } finally { setUpdatingId(null) }
   }
 
   const enable = async (webhookId: string): Promise<void> => {
@@ -148,7 +167,16 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
       </div>
     </section>}
     {webhooks.length === 0 ? <p>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} data-webhook-subscription={hook.id} data-webhook-enabled={hook.enabled ? "true" : "false"} style={{ ...row, padding: "4px 0" }}>
-      <span>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}{(hook.consecutiveFailures ?? 0) > 0 ? ` · 连续终态失败 ${String(hook.consecutiveFailures)}` : ""}</span>
+      {editingId === hook.id ? <>
+        <input aria-label={`编辑 Webhook URL ${hook.id}`} type="url" autoComplete="off" size={40} value={editUrl} onChange={event => setEditUrl(event.target.value)} />
+        <input aria-label={`编辑 Webhook 事件 ${hook.id}`} autoComplete="off" size={24} value={editEvents} onChange={event => setEditEvents(event.target.value)} />
+        <button style={button} type="button" disabled={mutating} data-webhook-save-edit={hook.id} onClick={() => { void saveEdit(hook.id) }}>{updatingId === hook.id ? "正在保存…" : `保存订阅 ${hook.id}`}</button>
+        <button style={button} type="button" disabled={mutating} onClick={() => setEditingId(null)}>取消编辑</button>
+        <span role="note">仅改目标 URL/事件过滤；ID、secret、enabled、失败streak、已有投递与重放账本保留。后续新扫描事件按新过滤，已入队/重试投递会发往新URL。</span>
+      </> : <>
+        <span>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}{(hook.consecutiveFailures ?? 0) > 0 ? ` · 连续终态失败 ${String(hook.consecutiveFailures)}` : ""}</span>
+        <button style={{ ...button }} type="button" disabled={mutating} data-webhook-edit={hook.id} onClick={() => startEdit(hook)}>编辑订阅 {hook.id}</button>
+      </>}
       {!hook.enabled && <button style={button} type="button" disabled={mutating} data-webhook-enable={hook.id} onClick={() => { void enable(hook.id) }}>{togglingId === hook.id ? "正在启用…" : `重新启用 ${hook.id}`}</button>}
       {confirmRotationId === hook.id
         ? <>

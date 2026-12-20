@@ -220,7 +220,7 @@ export function tools(): readonly ToolDefinition[] {
       },
       actions: [
         "list", "get", "create", "addParticipant", "setParticipantRole", "removeParticipant", "pause", "resume", "archive",
-        "updatePolicy", "registerWebhook", "listWebhooks", "rotateWebhookSecret", "setWebhookEnabled", "removeWebhook", "listWebhookDeliveries", "replayWebhookDelivery",
+        "updatePolicy", "updateWebhook", "registerWebhook", "listWebhooks", "rotateWebhookSecret", "setWebhookEnabled", "removeWebhook", "listWebhookDeliveries", "replayWebhookDelivery",
         "post", "read", "ack", "cursor", "request", "getHandoff", "cancel", "retry",
         "linkIssue", "linkDocument", "promoteIssue",
       ],
@@ -230,7 +230,7 @@ export function tools(): readonly ToolDefinition[] {
         listWebhooks: "channel.read", listWebhookDeliveries: "channel.read",
         create: "channel.manage", addParticipant: "channel.manage", setParticipantRole: "channel.manage",
         removeParticipant: "channel.manage", pause: "channel.manage", resume: "channel.manage", archive: "channel.manage",
-        updatePolicy: "channel.manage", registerWebhook: "channel.manage", rotateWebhookSecret: "channel.manage", setWebhookEnabled: "channel.manage", removeWebhook: "channel.manage", replayWebhookDelivery: "channel.manage",
+        updatePolicy: "channel.manage", updateWebhook: "channel.manage", registerWebhook: "channel.manage", rotateWebhookSecret: "channel.manage", setWebhookEnabled: "channel.manage", removeWebhook: "channel.manage", replayWebhookDelivery: "channel.manage",
         post: "channel.post", request: "channel.post", retry: "channel.post",
         linkIssue: "issue.write", linkDocument: "document.write", promoteIssue: "issue.write",
       },

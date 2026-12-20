@@ -364,6 +364,10 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           if (policy === null || typeof policy !== "object" || Array.isArray(policy)) throw new Error("policy must be an object")
           return channels.updatePolicy(who, { channelId: text("channelId"), policy: policy as never, ...(optionalText("requestId") === undefined ? {} : { requestId: text("requestId") }) })
         }
+        if (action === "updateWebhook") {
+          const url = optionalText("url"), events = Array.isArray(args["events"]) ? args["events"] as string[] : undefined
+          return channels.updateWebhook(who, { channelId: text("channelId"), webhookId: text("webhookId"), ...(url === undefined ? {} : { url }), ...(events === undefined ? {} : { events }) })
+        }
         if (action === "registerWebhook") return channels.registerWebhook(who, {
           channelId: text("channelId"), url: text("url"),
           ...(Array.isArray(args["events"]) ? { events: args["events"] as string[] } : {}),

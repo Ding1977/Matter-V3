@@ -496,6 +496,13 @@ export interface PromoteHandoffInput {
   readonly priority?: IssuePriority
 }
 
+export interface UpdateWebhookInput {
+  readonly channelId: string
+  readonly webhookId: string
+  readonly url?: string
+  readonly events?: readonly string[]
+}
+
 export interface UpdatePolicyInput {
   readonly channelId: string
   /** Partial channel policy patch; optional fields may be cleared with null, omitted fields stay unchanged. */
@@ -570,6 +577,7 @@ export interface AgentChannelService {
   listWebhooks(actor: ChannelMember, channelId: string): readonly ChannelWebhookView[]
   rotateWebhookSecret(actor: ChannelMember, channelId: string, webhookId: string): { readonly webhook: ChannelWebhookView; readonly signingSecret: string }
   updatePolicy(actor: ChannelMember, input: UpdatePolicyInput): AgentChannelRecord
+  updateWebhook(actor: ChannelMember, input: UpdateWebhookInput): ChannelWebhookView
   setWebhookEnabled(actor: ChannelMember, channelId: string, webhookId: string, enabled: boolean): ChannelWebhookView
   removeWebhook(actor: ChannelMember, channelId: string, webhookId: string): boolean
   listWebhookDeliveries(actor: ChannelMember, channelId: string): readonly ChannelWebhookDeliveryView[]
@@ -985,6 +993,26 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         const updated: ChannelWebhookRecord = { ...existing, secret, updatedAt: at }
         // Only the returned signed view carries the new one-time secret; no secret enters outbox payloads or read models.
         return { webhook: webhookView(updated), signingSecret: secret }
+      })
+    },
+
+    updateWebhook(actor, input) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireChannel(tx, input.channelId, workspaceId)
+        channelOwner(tx, input.channelId, channel.workspaceId, actor.memberId)
+        const existing = tx.channelWebhooks.getSubscription(input.webhookId)
+        if (existing === undefined || existing.workspaceId !== workspaceId || existing.channelId !== input.channelId) throw new ChannelError("webhook/not-found", `no webhook subscription ${input.webhookId} in ${input.channelId}`)
+        if (input.url === undefined && input.events === undefined) throw new ChannelError("channel/invalid-request", "updateWebhook requires url and/or events")
+        const url = input.url === undefined ? existing.url : validWebhookUrl(input.url)
+        const events = input.events === undefined ? existing.events : validWebhookEvents(input.events)
+        const changedFields = [...(url === existing.url ? [] : ["url"]), ...(JSON.stringify(events) === JSON.stringify(existing.events) ? [] : ["events"])]
+        if (changedFields.length === 0) return webhookView(existing)
+        const at = now()
+        if (!tx.channelWebhooks.updateSubscriptionConfig(existing.id, url, events, at)) throw new ChannelError("webhook/invalid-state", `webhook subscription ${existing.id} could not be updated`)
+        const updated: ChannelWebhookRecord = { ...existing, url, events, updatedAt: at }
+        emit(tx, "channel/webhook-updated", "channel", input.channelId, actor.memberId, at, { channelId: input.channelId, webhookId: existing.id, changedFields, at })
+        return webhookView(updated)
       })
     },
 

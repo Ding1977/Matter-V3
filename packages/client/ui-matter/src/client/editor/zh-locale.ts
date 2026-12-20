@@ -379,7 +379,7 @@ export const zh = {
     }
   },
   "formatting_toolbar": {
-    "text_style": { "tooltip": "\u6587\u672c\u6837\u5f0f" },
+    "text_style": { "label": "Aa", "tooltip": "\u6587\u672c\u6837\u5f0f" },
     "list": { "tooltip": "\u5217\u8868" },
     "more": { "tooltip": "\u66f4\u591a" },
     "bold": {

@@ -341,7 +341,7 @@ export const en = {
     }
   },
   "formatting_toolbar": {
-    "text_style": { "tooltip": "Text style" },
+    "text_style": { "label": "Aa", "tooltip": "Text style" },
     "list": { "tooltip": "List" },
     "more": { "tooltip": "More" },
     "bold": {

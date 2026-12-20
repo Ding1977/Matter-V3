@@ -41,7 +41,7 @@ interface ToolbarDictionary {
   readonly formatting_toolbar: {
     readonly underline: { readonly tooltip: string }
     readonly strike: { readonly tooltip: string }
-    readonly text_style: { readonly tooltip: string }
+    readonly text_style: { readonly label: string; readonly tooltip: string }
     readonly list: { readonly tooltip: string }
     readonly more: { readonly tooltip: string }
     readonly comment: { readonly tooltip: string }
@@ -172,7 +172,7 @@ function TextStyleMenu(): ReactElement {
       label={dictionary.formatting_toolbar.text_style.tooltip}
       icon={(
         <span className={css.triggerIcon}>
-          <span className={css.aa}>Aa</span>
+          <span className={css.aa}>{dictionary.formatting_toolbar.text_style.label}</span>
           <ChevronDown size={10} strokeWidth={1.8} aria-hidden="true" />
         </span>
       )}

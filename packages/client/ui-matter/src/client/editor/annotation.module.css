@@ -238,12 +238,12 @@
   }
 }
 
-::highlight(matter-annotation) {
+[data-matter-body-editor]::highlight(matter-annotation) {
   background-color: var(--dsw-alias-state-warn-tertiary);
   color: var(--dsw-alias-state-warn-label);
 }
 
-::highlight(matter-annotation-resolved) {
+[data-matter-body-editor]::highlight(matter-annotation-resolved) {
   background-color: var(--dsw-alias-bg-layer-2);
   text-decoration: line-through;
 }

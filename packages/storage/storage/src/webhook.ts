@@ -1,0 +1,54 @@
+/** Durable per-channel webhook subscriptions and signed-delivery state. */
+
+export type ChannelWebhookDeliveryStatus = "pending" | "delivered" | "dead"
+
+/** Subscription stored by the Host. `secret` is never returned by list/read APIs. */
+export interface ChannelWebhookRecord {
+  readonly id: string
+  readonly workspaceId: string
+  readonly channelId: string
+  readonly url: string
+  readonly events: readonly string[]
+  readonly secret: string
+  readonly enabled: boolean
+  readonly startSeq: number
+  readonly lastScannedSeq: number
+  readonly createdBy: string
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+/** One at-least-once delivery attempt stream for a subscription/outbox pair. */
+export interface ChannelWebhookDeliveryRecord {
+  readonly id: string
+  readonly workspaceId: string
+  readonly subscriptionId: string
+  readonly channelId: string
+  readonly eventSeq: number
+  readonly eventType: string
+  readonly payloadJson: string
+  readonly status: ChannelWebhookDeliveryStatus
+  readonly attemptCount: number
+  readonly nextAttemptAt: number
+  readonly lastAttemptAt?: number
+  readonly lastHttpStatus?: number
+  readonly lastError?: string
+  readonly deliveredAt?: number
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+export interface ChannelWebhookStore {
+  insertSubscription(record: ChannelWebhookRecord): void
+  getSubscription(id: string): ChannelWebhookRecord | undefined
+  listSubscriptions(workspaceId: string, channelId: string): readonly ChannelWebhookRecord[]
+  listEnabledSubscriptions(): readonly ChannelWebhookRecord[]
+  setSubscriptionCursor(id: string, scannedSeq: number, updatedAt: number): void
+  removeSubscription(workspaceId: string, channelId: string, id: string): boolean
+  insertDelivery(record: ChannelWebhookDeliveryRecord): void
+  getDelivery(id: string): ChannelWebhookDeliveryRecord | undefined
+  listDeliveries(workspaceId: string, channelId: string): readonly ChannelWebhookDeliveryRecord[]
+  listDueDeliveries(at: number, limit: number): readonly ChannelWebhookDeliveryRecord[]
+  updateDelivery(record: ChannelWebhookDeliveryRecord): void
+  removeDeliveriesForSubscription(subscriptionId: string): number
+}

@@ -134,6 +134,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
             result: {
               channel: detail.channel, participants: detail.participants,
               handoffs: channels.listHandoffs(member, channelId), usage: channels.listUsage(member, channelId), cursor: channels.getCursor(member, channelId),
+              webhooks: channels.listWebhooks(member, channelId), webhookDeliveries: channels.listWebhookDeliveries(member, channelId),
             },
           })
           return

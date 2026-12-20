@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { createAgentChannelService, createChannelScheduler } from "../../packages/agent/agent-channel/src/index.ts"
+import { createAgentChannelService, createChannelScheduler, createChannelWebhookDispatcher } from "../../packages/agent/agent-channel/src/index.ts"
 import { createIdentityService } from "../../packages/identity/identity/src/index.ts"
 import { createMatterHttpsServer } from "../../packages/agent/mcp/src/http.ts"
 import { openMatterDb } from "../../packages/storage/storage-sqlite/src/index.ts"
@@ -46,11 +46,12 @@ const server = createMatterHttpsServer({ db, workspaceId: "WS-1", key, cert })
 const maintenance = new AbortController()
 const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
 const schedulerRun = createChannelScheduler({ client: channels, intervalMs: 1000, onError: error => console.error("maintenance error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)
+const webhookRun = createChannelWebhookDispatcher(db, { intervalMs: 1000, maxAttempts: 5, retryBaseMs: 30_000, retryMaxMs: 3_600_000, timeoutMs: 10_000, onError: error => console.error("webhook dispatcher error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)
 server.listen(config.port, "0.0.0.0", () => console.log(`matter-agent-channel host ready https://0.0.0.0:${String(config.port)}`))
 let closing = false
 const shutdown = (): void => {
   if (closing) return; closing = true
   maintenance.abort()
-  void schedulerRun.finally(() => server.close(() => { db.close(); process.exit(0) }))
+  void Promise.allSettled([schedulerRun, webhookRun]).finally(() => server.close(() => { db.close(); process.exit(0) }))
 }
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, shutdown)

@@ -414,6 +414,32 @@ describe("mcp agent channel", () => {
     host.db.close()
   })
 
+  it("registers owner-only webhooks once, keeps secrets out of list output, and rejects worker registration", () => {
+    const host = createHost()
+    expect(payloadOf(callTool(host, "matter_channel", { action: "create", requestId: "hook-ch", name: "hooked" })).isError).toBe(false)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "addParticipant", channelId: "CHN-1", memberId: "USR-3", role: "worker" })).isError).toBe(false)
+    const registered = payloadOf(callTool(host, "matter_channel", { action: "registerWebhook", channelId: "CHN-1", url: "http://127.0.0.1:7555/hook", events: ["channel/message"] }))
+    expect(registered.isError).toBe(false)
+    const parsed = JSON.parse(registered.text) as { webhook: { id: string; url: string; events: string[]; secret?: string }; signingSecret: string }
+    expect(parsed.webhook).toMatchObject({ id: "WHK-1", events: ["channel/message"] })
+    expect(parsed.webhook).not.toHaveProperty("secret")
+    expect(parsed.signingSecret).toMatch(/^whsec_/)
+    const listed = payloadOf(callTool(host, "matter_channel", { action: "listWebhooks", channelId: "CHN-1" }))
+    expect(listed.isError).toBe(false)
+    expect(JSON.parse(listed.text)).toHaveLength(1)
+    expect(listed.text).not.toContain(parsed.signingSecret)
+    expect(listed.text).not.toContain('"secret"')
+    host.setToken(host.tokens.worker)
+    const denied = payloadOf(callTool(host, "matter_channel", { action: "registerWebhook", channelId: "CHN-1", url: "https://receiver.example/hook" }))
+    expect(denied.isError).toBe(true)
+    expect(denied.text).toMatch(/only a channel owner/)
+    host.setToken(host.tokens.owner)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "listWebhookDeliveries", channelId: "CHN-1" })).isError).toBe(false)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "removeWebhook", channelId: "CHN-1", webhookId: "WHK-1" })).isError).toBe(false)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "listWebhooks", channelId: "CHN-1" })).text).toBe("[]")
+    host.db.close()
+  })
+
   it("filters channel and handoff events out of matter_watch for non-participants", () => {
     const host = createHost()
     expect(payloadOf(callTool(host, "matter_channel", { action: "create", requestId: "watch-ch", name: "private" })).isError).toBe(false)

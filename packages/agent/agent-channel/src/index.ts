@@ -8,6 +8,7 @@
  * @module @matter/agent-channel
  */
 
+import { randomBytes } from "node:crypto"
 import { decide } from "@matter/authorize"
 import { createIssue } from "@matter/issue"
 import type {
@@ -18,6 +19,8 @@ import type {
   ChannelParticipantRecord,
   ChannelParticipantRole,
   ChannelUsageRecord,
+  ChannelWebhookDeliveryRecord,
+  ChannelWebhookRecord,
   IssueRecord,
   MatterDb,
   MatterTransaction,
@@ -34,6 +37,8 @@ export type ChannelErrorCode =
   | "channel/depth-exceeded"
   | "channel/budget-exhausted"
   | "channel/usage-required"
+  | "webhook/not-found"
+  | "webhook/unauthorized"
   | "channel/invalid-request"
   | "channel/conflict"
   | "channel/lease-invalid"
@@ -271,6 +276,33 @@ function recordAttemptUsage(tx: MatterTransaction, channel: AgentChannelRecord, 
   return tokensExhausted || toolsExhausted || costExhausted
 }
 
+const webhookView = (record: ChannelWebhookRecord): ChannelWebhookView => ({
+  id: record.id, workspaceId: record.workspaceId, channelId: record.channelId, url: record.url, events: record.events,
+  enabled: record.enabled, createdBy: record.createdBy, createdAt: record.createdAt, updatedAt: record.updatedAt,
+})
+
+function validWebhookUrl(raw: unknown): string {
+  if (typeof raw !== "string" || raw.trim() === "" || raw.trim().length > 2048) throw new ChannelError("channel/invalid-request", "webhook url must be a non-empty string up to 2048 characters")
+  let url: URL
+  try { url = new URL(raw.trim()) } catch { throw new ChannelError("channel/invalid-request", "webhook url must be a valid absolute URL") }
+  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]"
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) throw new ChannelError("channel/invalid-request", "webhook url must use https (plain http is allowed only for loopback receivers)")
+  if (url.username !== "" || url.password !== "") throw new ChannelError("channel/invalid-request", "webhook url must not embed credentials")
+  url.hash = ""
+  return url.toString()
+}
+
+function validWebhookEvents(raw: unknown): readonly string[] {
+  if (raw === undefined) return ["*"]
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 32) throw new ChannelError("channel/invalid-request", "webhook events must be a non-empty array of at most 32 names")
+  const events: string[] = []
+  for (const item of raw) {
+    if (typeof item !== "string" || (item !== "*" && !/^(channel|handoff)\/[a-z0-9-]+$/.test(item))) throw new ChannelError("channel/invalid-request", `invalid webhook event filter: ${String(item)}`)
+    if (!events.includes(item)) events.push(item)
+  }
+  return events.includes("*") ? ["*"] : events
+}
+
 function requireChannel(tx: MatterTransaction, channelId: string, workspaceId: string): AgentChannelRecord {
   const channel = tx.agentChannels.get(channelId)
   if (channel === undefined || channel.workspaceId !== workspaceId) {
@@ -420,6 +452,41 @@ export interface PromoteHandoffInput {
   readonly priority?: IssuePriority
 }
 
+export interface RegisterWebhookInput {
+  readonly channelId: string
+  readonly url: string
+  /** Exact channel/handoff event types or ["*"]. Omit for all future channel events. */
+  readonly events?: readonly string[]
+}
+
+/** Webhook subscription view returned to callers after registration; never contains the signing secret. */
+export interface ChannelWebhookView {
+  readonly id: string
+  readonly workspaceId: string
+  readonly channelId: string
+  readonly url: string
+  readonly events: readonly string[]
+  readonly enabled: boolean
+  readonly createdBy: string
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+export interface ChannelWebhookDeliveryView {
+  readonly id: string
+  readonly subscriptionId: string
+  readonly channelId: string
+  readonly eventSeq: number
+  readonly eventType: string
+  readonly status: ChannelWebhookDeliveryRecord["status"]
+  readonly attemptCount: number
+  readonly nextAttemptAt: number
+  readonly lastAttemptAt?: number
+  readonly lastHttpStatus?: number
+  readonly lastError?: string
+  readonly deliveredAt?: number
+}
+
 /** Bound domain service. */
 export interface AgentChannelService {
   createChannel(actor: ChannelMember, input: CreateChannelInput): AgentChannelRecord
@@ -441,6 +508,11 @@ export interface AgentChannelService {
   listHandoffs(actor: ChannelMember, channelId: string): readonly ChannelHandoffRecord[]
   /** Read explicit usage ledger entries for a channel after participant authorization. */
   listUsage(actor: ChannelMember, channelId: string): readonly ChannelUsageRecord[]
+  /** Register an owner-managed signed webhook; the random signing secret is returned only in this result. */
+  registerWebhook(actor: ChannelMember, input: RegisterWebhookInput): { readonly webhook: ChannelWebhookView; readonly signingSecret: string }
+  listWebhooks(actor: ChannelMember, channelId: string): readonly ChannelWebhookView[]
+  removeWebhook(actor: ChannelMember, channelId: string, webhookId: string): boolean
+  listWebhookDeliveries(actor: ChannelMember, channelId: string): readonly ChannelWebhookDeliveryView[]
   inbox(actor: ChannelMember): readonly ChannelHandoffRecord[]
   accept(actor: ChannelMember, input: HandoffActionInput): ChannelHandoffRecord
   heartbeat(actor: ChannelMember, handoffId: string, leaseVersion: number): ChannelHandoffRecord
@@ -807,6 +879,63 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
       })
     },
 
+    registerWebhook(actor, input) {
+      const url = validWebhookUrl(input.url)
+      const events = validWebhookEvents(input.events)
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireChannel(tx, input.channelId, workspaceId)
+        channelOwner(tx, channel.id, channel.workspaceId, actor.memberId)
+        if (tx.channelWebhooks.listSubscriptions(workspaceId, channel.id).length >= 10) throw new ChannelError("channel/invalid-request", "a channel may have at most 10 webhook subscriptions")
+        const at = now()
+        const head = tx.outbox.head()
+        const secret = `whsec_${randomBytes(32).toString("base64url")}`
+        const record: ChannelWebhookRecord = {
+          id: `WHK-${String(tx.sequences.next("agent_channel_webhook"))}`, workspaceId, channelId: channel.id, url, events, secret,
+          enabled: true, startSeq: head, lastScannedSeq: head, createdBy: actor.memberId, createdAt: at, updatedAt: at,
+        }
+        tx.channelWebhooks.insertSubscription(record)
+        return { webhook: webhookView(record), signingSecret: secret }
+      })
+    },
+
+    listWebhooks(actor, channelId) {
+      requireAction(actor, "channel.read")
+      return db.read((tx) => {
+        requireChannel(tx, channelId, workspaceId)
+        participant(tx, channelId, actor.memberId)
+        return tx.channelWebhooks.listSubscriptions(workspaceId, channelId).map(webhookView)
+      })
+    },
+
+    removeWebhook(actor, channelId, webhookId) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireChannel(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        const existing = tx.channelWebhooks.getSubscription(webhookId)
+        if (existing === undefined || existing.workspaceId !== workspaceId || existing.channelId !== channelId) return false
+        tx.channelWebhooks.removeDeliveriesForSubscription(webhookId)
+        return tx.channelWebhooks.removeSubscription(workspaceId, channelId, webhookId)
+      })
+    },
+
+    listWebhookDeliveries(actor, channelId) {
+      requireAction(actor, "channel.read")
+      return db.read((tx) => {
+        requireChannel(tx, channelId, workspaceId)
+        participant(tx, channelId, actor.memberId)
+        return tx.channelWebhooks.listDeliveries(workspaceId, channelId).map((delivery): ChannelWebhookDeliveryView => ({
+          id: delivery.id, subscriptionId: delivery.subscriptionId, channelId: delivery.channelId, eventSeq: delivery.eventSeq, eventType: delivery.eventType,
+          status: delivery.status, attemptCount: delivery.attemptCount, nextAttemptAt: delivery.nextAttemptAt,
+          ...(delivery.lastAttemptAt === undefined ? {} : { lastAttemptAt: delivery.lastAttemptAt }),
+          ...(delivery.lastHttpStatus === undefined ? {} : { lastHttpStatus: delivery.lastHttpStatus }),
+          ...(delivery.lastError === undefined ? {} : { lastError: delivery.lastError }),
+          ...(delivery.deliveredAt === undefined ? {} : { deliveredAt: delivery.deliveredAt }),
+        }))
+      })
+    },
+
     inbox(actor) {
       requireAction(actor, "channel.read")
       return db.read((tx) => {
@@ -1111,3 +1240,10 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
 }
 
 export { ChannelScheduler, createChannelScheduler, type ChannelSchedulerOptions } from "./maintenance.ts"
+export {
+  ChannelWebhookDispatcher,
+  createChannelWebhookDispatcher,
+  signWebhookPayload,
+  type ChannelWebhookDispatcherOptions,
+  type ChannelWebhookTickResult,
+} from "./webhooks.ts"

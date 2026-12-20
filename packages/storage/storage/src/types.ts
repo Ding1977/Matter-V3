@@ -19,6 +19,8 @@ import type {
   ChannelUsageStore,
 } from "./channel.ts"
 
+import type { ChannelWebhookStore } from "./webhook.ts"
+
 /** Who is performing the write. Comes from the principal, never from client input. */
 export interface ActorContext {
   /** Principal family; `owner` is the deployment owner, `member` is a workspace member. */
@@ -278,6 +280,8 @@ export interface MatterTransaction {
   readonly channelHandoffs: ChannelHandoffStore
   /** Explicit token/tool usage ledger per Handoff attempt. */
   readonly channelUsage: ChannelUsageStore
+  /** Per-channel webhook subscriptions and durable delivery rows. */
+  readonly channelWebhooks: ChannelWebhookStore
   /** Per-member read/ack progress inside channels. */
   readonly channelCursors: ChannelCursorStore
 }

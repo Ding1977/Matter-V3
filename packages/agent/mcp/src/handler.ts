@@ -356,6 +356,13 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         if (action === "addParticipant") return channels.addParticipant(who, text("channelId"), text("memberId"), text("role") as never)
         if (action === "setParticipantRole") return channels.setParticipantRole(who, text("channelId"), text("memberId"), text("role") as never)
         if (action === "removeParticipant") return channels.removeParticipant(who, text("channelId"), text("memberId"))
+        if (action === "registerWebhook") return channels.registerWebhook(who, {
+          channelId: text("channelId"), url: text("url"),
+          ...(Array.isArray(args["events"]) ? { events: args["events"] as string[] } : {}),
+        })
+        if (action === "listWebhooks") return channels.listWebhooks(who, text("channelId"))
+        if (action === "removeWebhook") return channels.removeWebhook(who, text("channelId"), text("webhookId"))
+        if (action === "listWebhookDeliveries") return channels.listWebhookDeliveries(who, text("channelId"))
         if (action === "pause") return channels.pauseChannel(who, text("channelId"))
         if (action === "resume") return channels.resumeChannel(who, text("channelId"))
         if (action === "archive") return channels.archiveChannel(who, text("channelId"))

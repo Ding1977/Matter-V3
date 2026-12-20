@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 16
+export const MATTER_SCHEMA_VERSION = 17
 
 /** One ordered layout change. */
 export interface Migration {
@@ -623,6 +623,46 @@ const V16 = `
 ALTER TABLE agent_channel_usage ADD COLUMN cost_micros INTEGER;
 `
 
+/** Layout version 17: per-channel webhook subscriptions and signed delivery state. */
+const V17 = `
+CREATE TABLE IF NOT EXISTS agent_channel_webhook (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  channel_id         TEXT NOT NULL,
+  url                TEXT NOT NULL,
+  events_json        TEXT NOT NULL,
+  secret             TEXT NOT NULL,
+  enabled            INTEGER NOT NULL,
+  start_seq          INTEGER NOT NULL,
+  last_scanned_seq   INTEGER NOT NULL,
+  created_by         TEXT NOT NULL,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_webhook_channel_idx ON agent_channel_webhook (workspace_id, channel_id, id);
+CREATE TABLE IF NOT EXISTS agent_channel_webhook_delivery (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  subscription_id    TEXT NOT NULL,
+  channel_id         TEXT NOT NULL,
+  event_seq          INTEGER NOT NULL,
+  event_type         TEXT NOT NULL,
+  payload_json       TEXT NOT NULL,
+  status             TEXT NOT NULL,
+  attempt_count      INTEGER NOT NULL,
+  next_attempt_at    INTEGER NOT NULL,
+  last_attempt_at    INTEGER,
+  last_http_status   INTEGER,
+  last_error         TEXT,
+  delivered_at       INTEGER,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL,
+  UNIQUE (subscription_id, event_seq)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_webhook_delivery_due_idx ON agent_channel_webhook_delivery (status, next_attempt_at, id);
+CREATE INDEX IF NOT EXISTS channel_webhook_delivery_channel_idx ON agent_channel_webhook_delivery (workspace_id, channel_id, event_seq);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -641,4 +681,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 14, sql: V14 },
   { version: 15, sql: V15 },
   { version: 16, sql: V16 },
+  { version: 17, sql: V17 },
 ]

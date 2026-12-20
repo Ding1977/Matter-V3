@@ -25,6 +25,13 @@ export type {
   ChannelUsageStore,
 } from "./channel.ts"
 
+export type {
+  ChannelWebhookDeliveryRecord,
+  ChannelWebhookDeliveryStatus,
+  ChannelWebhookRecord,
+  ChannelWebhookStore,
+} from "./webhook.ts"
+
 export {
   assertSynchronous,
   StorageError,

@@ -26,6 +26,8 @@ await worker.run(stop.signal)
 
 `parseWorkerDaemonConfig` / `runWorkerDaemon` 读取不含 PAT 字面量的 JSON 配置（只允许 `token.envVar` 或 `token.keychain` 引用），按 runtime 构造远程 Worker 并运行到信号取消。`renderLaunchdPlist` 生成用户 LaunchAgent plist XML，拒绝把 token/secret 放进环境变量；安装到 `~/Library/LaunchAgents`、`launchctl bootstrap`、Keychain 写入/轮换与真实守护运行由部署层完成。
 
+`smoke:tools`（`scripts/live-tool-smoke.ts`）按 `MATTER_TOOL_SMOKE_RUNTIME=opencode|dsh` 与 `MATTER_TOOL_SMOKE_MODE=write|retry|deny` 执行真实模型工具写入、注入一次可重试失败或 DSH 越界默认拒绝的现场取证，消耗真实模型额度；只用于临时目录，不是跨机/守护验收。
+
 ## Model Experience
 
 不向模型注入提示词。Worker 宿主接收运行时的最终文本作为结果消息；运行时内部工具/权限由 DSH ACP 或 OpenCode 适配器拥有。

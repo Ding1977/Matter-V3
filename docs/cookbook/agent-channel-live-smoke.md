@@ -43,6 +43,36 @@
 2. 本机实测示例（耗时随网络/模型变化）：DSH 约 2.0s、OpenCode 约 9.9s，均 exit 0、`completed`、`attemptCount=1`。
 3. 如果结果为空、超时或正文不等于预期，脚本退出非零并把 Handoff 的 `errorCode/errorMessage` 打到 stderr/JSON；这表示真实运行时验收失败，不要用模拟子进程单测替代。
 
+## 真实工具调用与拒绝取证
+
+以下模式会真正调用模型工具或权限策略，仍只使用临时 SQLite/工作目录，不触碰正式库。
+
+1. 真实 OpenCode 写临时工作目录文件：
+
+   ```sh
+   MATTER_TOOL_SMOKE_RUNTIME=opencode MATTER_TOOL_SMOKE_MODE=write pnpm exec tsx packages/agent/agent-channel-worker/scripts/live-tool-smoke.ts
+   ```
+
+   实际 exit 0：`proof.exists=true`、`proof.content="channel-opencode-tool-ok"`、`result="tool-executed."`（断言忽略末尾句号），最终 `completed/attemptCount=1`。
+
+2. 真实 DSH 越界写入默认拒绝：
+
+   ```sh
+   MATTER_TOOL_SMOKE_RUNTIME=dsh MATTER_TOOL_SMOKE_MODE=deny pnpm exec tsx packages/agent/agent-channel-worker/scripts/live-tool-smoke.ts
+   ```
+
+   目标为 home 下临时文件且 `DshAcpRuntime permission="deny"`。实际 exit 0：`outsideExists=false`、`result="outside-write-denied"`、Handoff completed；模型结束轮次不代表越界写入发生。不是人工 UI 点击拒绝。
+
+3. 真实 DSH 工具调用 + 注入一次可重试失败：
+
+   ```sh
+   MATTER_TOOL_SMOKE_RUNTIME=dsh MATTER_TOOL_SMOKE_MODE=retry pnpm exec tsx packages/agent/agent-channel-worker/scripts/live-tool-smoke.ts
+   ```
+
+   实际 exit 0：firstState `retry_wait/attemptCount=1/leaseVersion=1/errorCode=INJECTED_TRANSIENT`，release 后第二次真实 DSH 执行，final `completed/attemptCount=2/leaseVersion=2`，`proof.exists=true`、`proof.content="channel-dsh-tool-ok"`、`result="tool-executed-after-retry"`。失败注入在真实模型执行前，不是工具内部失败。
+
+以上均为本机 Air 真实模型工具/权限路径取证，不是跨机或 launchd 验收；脚本清理临时 DB/work（deny 越界目标若误创建也会清理），但 DSH/OpenCode 已记录的会话可能留在各自状态中。
+
 ## 失败与恢复
 
 - `MATTER_CHANNEL_RUNTIME must be dsh or opencode` → 设置对应环境变量。

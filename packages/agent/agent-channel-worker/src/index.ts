@@ -169,3 +169,5 @@ export function createChannelWorker(options: WorkerOptions): ChannelWorker {
 export { DshAcpRuntime, type DshAcpRuntimeOptions } from "./dsh-acp.ts"
 
 export { OpenCodeCliRuntime, type OpenCodeCliRuntimeOptions } from "./opencode-cli.ts"
+
+export { ChannelScheduler, createChannelScheduler, type ChannelSchedulerOptions } from "./scheduler.ts"

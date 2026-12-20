@@ -20,7 +20,7 @@ await worker.run(stop.signal)
 
 `runOnce` 取 inbox 的第一条可用 Handoff 并 `accept`；竞态失败跳过。任务正文从 request message 读取，不复制到 Worker 配置。运行期间定时调用 `heartbeat(member, handoffId, leaseVersion)`；`runtime.execute` 得到结果后以确定性的 requestId 调 `complete`，异常按 `WorkerTaskError.retryable` 分类后调 `fail`。未知异常默认 `retryable=false`，避免把可能已经产生副作用的失败自动重跑。
 
-`run(signal)` 循环轮询，空队列等待 `pollMs`；领域结算/连接异常通过 `onError` 报告后继续，直到 signal 中止。Worker 不修改 Issue、不直接打开数据库、不向模型暴露 lease token。
+`run(signal)` 循环轮询，空队列等待 `pollMs`；领域结算/连接异常通过 `onError` 报告后继续，直到 signal 中止。`ChannelScheduler.tick(time?)` 依次调用 `recoverExpired` 与 `releaseDue`，`run(signal)` 按 `intervalMs` 周期回收过期租约并放出到期重试；领域事务仍是唯一正确性来源。Worker 不修改 Issue、不直接打开数据库、不向模型暴露 lease token。
 
 ## Model Experience
 
@@ -29,5 +29,5 @@ await worker.run(stop.signal)
 ## Known Limitations and Deferred Work
 
 - `DshAcpRuntime` 已通过模拟 ACP 子进程单测，尚未在真实 DSH/跨机环境做端到端验收；OpenCode 适配器仅通过模拟 CLI 子进程测试，未在真实 OpenCode/跨机环境验收；守护进程安装、TLS 与远程 MCP 客户端仍未实现。
-- 过期租约回收与 `retry_wait` 到期派发需由独立调度器调用领域的 `recoverExpired` / `releaseDue`；Worker 不代替调度器。
+- `ChannelScheduler` 只是周期驱动；守护进程安装、主从选主和多实例并发调度器治理仍未实现。
 - 并发默认由外部 supervisor 控制；一个 Worker 实例一次只处理一条 Handoff。

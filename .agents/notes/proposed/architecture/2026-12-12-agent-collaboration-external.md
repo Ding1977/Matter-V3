@@ -3,6 +3,8 @@
 Status: proposed
 
 > **部分修订。** [工单详情的需求生命周期与详情块插件规划](2026-12-15-issue-lifecycle-and-detail-plugins.md) 重新评估了 D3、D4 中 P6 不启用 `dsh-timeline` 的结论：提案在“不改 Agent 行为、不重复挂主任务面、两者分区块”的前提下，只读消费它的任务树投影与进度报告。其余决定继续有效；两篇都仍是 proposed，装配可行性按新笔记的验证门禁核对，原文与当时理由保留。
+>
+> [Agent Channel — Agent 间消息与任务交接域](2026-12-20-agent-channel-messaging.md) 界定了 D1 的协作范围：Issue 仍是 PM 工作真相，P6 的工单协作继续使用 `session_link`、评论与时间线；P6 本身不交付独立 Agent 通信域。需要不先建工单的双向 Agent 消息与可靠任务委托时由该独立提案承接，两者只在显式关联 Issue 时相交。
 
 ## Problem
 

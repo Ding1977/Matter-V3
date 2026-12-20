@@ -18,6 +18,7 @@ describe("native channel event stream client", () => {
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       urls.push(String(input)); calls += 1
       expect((init?.headers as Record<string, string>)["authorization"]).toBe("Bearer memory-only-pat")
+      expect(init?.credentials).toBe("omit")
       if (calls === 1) {
         const stream = new ReadableStream<Uint8Array>({ start(controller) {
           controller.enqueue(encoder.encode("retry: 1000\nevent: ready\ndata: {\"since\":0}\n\n"))
@@ -34,7 +35,7 @@ describe("native channel event stream client", () => {
       return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })
     }) as typeof fetch
     await runChannelEventStream({
-      baseUrl: "http://matter.test/", token: "memory-only-pat", signal: controller.signal, fetchImpl, retryBaseMs: 5, retryMaxMs: 20,
+      baseUrl: "http://matter.test/", auth: { kind: "pat", token: "memory-only-pat" }, signal: controller.signal, fetchImpl, retryBaseMs: 5, retryMaxMs: 20,
       onState: (state, failures) => states.push([state, failures]),
       onEvent: event => { events.push(event); if (event.seq === 3) controller.abort() },
     })
@@ -43,14 +44,28 @@ describe("native channel event stream client", () => {
     expect(states).toEqual([["connecting", 0], ["live", 0], ["reconnecting", 1], ["connecting", 1], ["live", 0]])
   })
 
+  it("uses the browser Matter session cookie with credentials instead of an Authorization header", async () => {
+    const controller = new AbortController(); const seen: { headers: Record<string, string>; credentials?: RequestCredentials }[] = []
+    const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+      seen.push({ headers: init?.headers as Record<string, string>, ...(init?.credentials === undefined ? {} : { credentials: init.credentials }) })
+      const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(encoder.encode(frame(4))); controller.close() } })
+      return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })
+    }) as typeof fetch
+    await runChannelEventStream({
+      baseUrl: "http://matter.test", auth: { kind: "session" }, signal: controller.signal, fetchImpl, retryBaseMs: 5, retryMaxMs: 20,
+      onEvent: event => { if (event.seq === 4) controller.abort() },
+    })
+    expect(seen).toEqual([{ headers: { accept: "text/event-stream" }, credentials: "include" }])
+  })
+
   it("does not reconnect on fatal 401 and stops cleanly on abort", async () => {
     const controller = new AbortController(); let calls = 0; const states: ChannelStreamState[] = []
     const fetchImpl = (async () => { calls += 1; return new Response("unauthorized", { status: 401 }) }) as typeof fetch
-    await runChannelEventStream({ baseUrl: "http://matter.test", token: "bad", signal: controller.signal, fetchImpl, retryBaseMs: 5, onState: state => states.push(state), onEvent: () => { throw new Error("must not emit") } })
+    await runChannelEventStream({ baseUrl: "http://matter.test", auth: { kind: "pat", token: "bad" }, signal: controller.signal, fetchImpl, retryBaseMs: 5, onState: state => states.push(state), onEvent: () => { throw new Error("must not emit") } })
     expect(calls).toBe(1)
     expect(states).toEqual(["connecting", "reconnecting"])
     const aborted = new AbortController(); aborted.abort(); let abortedCalls = 0
-    await runChannelEventStream({ baseUrl: "http://matter.test", token: "x", signal: aborted.signal, fetchImpl: (async () => { abortedCalls += 1; return new Response(null, { status: 500 }) }) as typeof fetch, onEvent: () => {} })
+    await runChannelEventStream({ baseUrl: "http://matter.test", auth: { kind: "pat", token: "x" }, signal: aborted.signal, fetchImpl: (async () => { abortedCalls += 1; return new Response(null, { status: 500 }) }) as typeof fetch, onEvent: () => {} })
     expect(abortedCalls).toBe(0)
   })
 })

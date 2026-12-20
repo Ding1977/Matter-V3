@@ -1,4 +1,9 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
+import {
+  ChannelHttpError, channelActionRequest as channelAction, channelRequestJson as requestJson,
+  fetchMatterSessionUser, loginMatterSession, logoutMatterSession, supportsMatterSession,
+  type ChannelAuth, type MatterSessionUser,
+} from "./channel-auth.ts"
 import { runChannelEventStream } from "./channel-stream.ts"
 
 /** Global populated by the Host plugin's index injection before the client boots. */
@@ -37,21 +42,6 @@ const row: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 8, alignIte
 const card: CSSProperties = { border: "1px solid var(--border, #ccc)", borderRadius: 8, padding: 10, marginBottom: 10 }
 const button: CSSProperties = { cursor: "pointer", padding: "4px 10px" }
 
-async function requestJson(base: string, token: string, path: string): Promise<any> {
-  const response = await fetch(`${base}/api/v1/agent-channels${path}`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" })
-  const payload = await response.json() as any
-  if (!response.ok || payload.ok !== true) throw new Error(payload?.error?.message ?? `HTTP ${String(response.status)}`)
-  return payload.result
-}
-
-async function channelAction(base: string, token: string, action: string, args: Record<string, unknown>): Promise<any> {
-  const response = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "matter_channel", arguments: { action, ...args } } }) })
-  const payload = await response.json() as any
-  if (payload.error) throw new Error(payload.error.message)
-  if (payload.result?.isError) throw new Error(payload.result.content?.[0]?.text ?? "Matter action failed")
-  return JSON.parse(payload.result.content[0].text) as unknown
-}
-
 export interface WebhookManagementProps {
   readonly webhooks: readonly { readonly id: string; readonly url: string; readonly events: readonly string[]; readonly enabled: boolean }[]
   readonly deliveries: readonly { readonly id: string; readonly eventType: string; readonly status: string; readonly attemptCount: number; readonly lastHttpStatus?: number; readonly lastError?: string }[]
@@ -70,16 +60,28 @@ export function WebhookManagement({ webhooks, deliveries, onReplay }: WebhookMan
   </div>
 }
 
-/** Native React channel panel: API origin comes from Host config; PAT stays only in this component's memory. */
+/**
+ * Native React channel panel. API origin comes from Host config.
+ * Matter session auth rides the browser's HttpOnly cookie plus CSRF header;
+ * the optional staging PAT is held only in component memory and never stored.
+ */
 export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode {
   const [base] = useState(() => configuredApiBase(src))
+  const sessionSupported = supportsMatterSession(base)
+  const [mode, setMode] = useState<"session" | "pat">(() => sessionSupported ? "session" : "pat")
+  const [auth, setAuth] = useState<ChannelAuth | null>(null)
+  const [user, setUser] = useState<MatterSessionUser | null>(null)
+  const [checking, setChecking] = useState(sessionSupported)
+  const [probing, setProbing] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
   const [patInput, setPatInput] = useState("")
-  const [token, setToken] = useState("")
   const [channels, setChannels] = useState<any[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [detail, setDetail] = useState<any>(null)
   const [messages, setMessages] = useState<any[]>([])
-  const [status, setStatus] = useState("未连接")
+  const [status, setStatus] = useState(sessionSupported ? "正在检查 Matter 会话" : "未连接")
   const [revision, setRevision] = useState(0)
   const [kind, setKind] = useState<"post" | "request">("post")
   const [body, setBody] = useState("")
@@ -87,57 +89,159 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
   const [handoffId, setHandoffId] = useState("")
   const [live, setLive] = useState(false)
 
-  const fail = (error: unknown): void => setStatus(error instanceof Error ? error.message : String(error))
+  const fail = (error: unknown, authKind: ChannelAuth["kind"] | "none" = auth?.kind ?? "none"): void => {
+    setLive(false)
+    if (error instanceof ChannelHttpError) {
+      if (error.code === "invalid-credentials") { setStatus("Matter 邮箱或密码不正确"); return }
+      if (error.code === "csrf" || error.code === "csrf/forbidden") { setStatus("Matter 会话写操作缺少有效 CSRF 令牌，请退出后重新登录"); return }
+      if (error.status === 401 && authKind === "session") {
+        setAuth(null); setUser(null)
+        setStatus("Matter 会话已过期，请重新登录")
+        return
+      }
+    }
+    setStatus(error instanceof Error ? error.message : String(error))
+  }
+
+  // Probe the existing auth-host session on mount and when returning to session mode. The cookie stays HttpOnly.
+  useEffect(() => {
+    if (mode !== "session" || !sessionSupported) { setChecking(false); return }
+    let active = true
+    setChecking(true)
+    void fetchMatterSessionUser(base).then(sessionUser => {
+      if (!active) return
+      setUser(sessionUser); setAuth({ kind: "session" })
+      setStatus(`已登录 ${sessionUser.userId}（${sessionUser.role}），正在加载频道`)
+    }).catch(error => {
+      if (!active) return
+      setUser(null); setAuth(null)
+      if (error instanceof ChannelHttpError && error.status === 401) setStatus("请使用 Matter 账号登录")
+      else fail(error, "session")
+    }).finally(() => { if (active) setChecking(false) })
+    return () => { active = false }
+  }, [base, mode, sessionSupported, probing])
 
   useEffect(() => {
-    if (token === "") { setChannels([]); return }
-    let live = true
-    requestJson(base, token, "").then(result => { if (live) { setChannels(result.channels ?? []); setStatus(`已加载 ${String(result.channels?.length ?? 0)} 个频道，实时更新已连接`) } else { live = false } }).catch(fail)
-    return () => { live = false }
-  }, [base, token, revision])
+    if (auth === null) { setChannels([]); setLive(false); return }
+    let active = true
+    void requestJson(base, auth, "").then(result => {
+      if (!active) return
+      setChannels(result.channels ?? [])
+      setStatus(`已加载 ${String(result.channels?.length ?? 0)} 个频道，实时更新已连接`)
+    }).catch(error => { if (active) fail(error, auth.kind) })
+    return () => { active = false }
+  }, [base, auth, revision])
 
   useEffect(() => {
-    if (token === "" || selected === null) { setDetail(null); setMessages([]); return }
-    let live = true
-    Promise.all([requestJson(base, token, `/${encodeURIComponent(selected)}`), requestJson(base, token, `/${encodeURIComponent(selected)}/messages?since=0&limit=100`)])
-      .then(([d, m]) => { if (live) { setDetail(d); setMessages(m.messages ?? []); setStatus(`已打开 ${selected}`) } else { live = false } }).catch(fail)
-    return () => { live = false }
-  }, [base, token, selected, revision])
+    if (auth === null || selected === null) { setDetail(null); setMessages([]); return }
+    let active = true
+    void Promise.all([
+      requestJson(base, auth, `/${encodeURIComponent(selected)}`),
+      requestJson(base, auth, `/${encodeURIComponent(selected)}/messages?since=0&limit=100`),
+    ]).then(([channelDetail, messagePage]) => {
+      if (!active) return
+      setDetail(channelDetail); setMessages(messagePage.messages ?? []); setStatus(`已打开 ${selected}`)
+    }).catch(error => { if (active) fail(error, auth.kind) })
+    return () => { active = false }
+  }, [base, auth, selected, revision])
 
   useEffect(() => {
-    if (token === "") return
+    if (auth === null) { setLive(false); return }
     const controller = new AbortController()
     setLive(false)
     void runChannelEventStream({
-      baseUrl: base, token, signal: controller.signal,
+      baseUrl: base, auth, signal: controller.signal,
       onEvent: () => setRevision(value => value + 1),
       onState: (state, failures, error) => {
         if (state === "live") { setLive(true); return }
         setLive(false)
         if (state === "reconnecting") {
-          if (error instanceof Error && /HTTP (401|403)/.test(error.message)) { fail(error); return }
+          if (error instanceof Error && /HTTP (401|403)/.test(error.message)) { fail(error, auth.kind); return }
           setStatus(`实时流重连中（第 ${String(failures)} 次）`)
         }
       },
     })
     return () => controller.abort()
-  }, [base, token])
+  }, [base, auth])
 
   useEffect(() => { if (detail !== null && handoffId === "") setHandoffId(detail.handoffs?.[0]?.id ?? "") }, [detail, handoffId])
 
   const act = async (action: string, args: Record<string, unknown>, message: string): Promise<void> => {
-    try { await channelAction(base, token, action, args); setRevision(value => value + 1); setStatus(message) } catch (error) { fail(error) }
+    if (auth === null) { setStatus("请先登录 Matter 或连接 PAT"); return }
+    try { await channelAction(base, auth, action, args); setRevision(value => value + 1); setStatus(message) } catch (error) { fail(error, auth.kind) }
+  }
+
+  const switchMode = (next: "session" | "pat"): void => {
+    if (next === mode || busy) return
+    setAuth(null); setUser(null); setChannels([]); setSelected(null); setDetail(null); setMessages([])
+    setLive(false); setEmail(""); setPassword(""); setPatInput("")
+    setChecking(next === "session" && sessionSupported); setBusy(false)
+    setStatus(next === "session" ? "正在检查 Matter 会话" : "请使用 PAT 连接")
+    setMode(next)
+  }
+
+  const signIn = async (event: { preventDefault: () => void }): Promise<void> => {
+    event.preventDefault()
+    if (busy) return
+    if (email.trim() === "" || password === "") { setStatus("请输入 Matter 邮箱和密码"); return }
+    setBusy(true); setStatus("正在登录 Matter")
+    let accepted = false
+    try {
+      await loginMatterSession(base, email.trim(), password)
+      accepted = true
+      const sessionUser = await fetchMatterSessionUser(base)
+      setUser(sessionUser); setAuth({ kind: "session" })
+      setStatus(`已登录 ${sessionUser.userId}（${sessionUser.role}），正在加载频道`)
+    } catch (error) {
+      setUser(null); setAuth(null)
+      if (accepted && error instanceof ChannelHttpError && error.status === 401) setStatus("登录响应已接受，但浏览器未保留 Matter 会话；需要同站 HTTPS 与 credentials/CORS 配置")
+      else fail(error, "session")
+    } finally { setBusy(false); setPassword("") }
+  }
+
+  const signOut = async (): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    let message = "已退出 Matter 会话"
+    try { await logoutMatterSession(base) } catch (error) { message = error instanceof Error ? `服务器会话未撤销：${error.message}` : String(error) }
+    setPassword("")
+    setAuth(null); setUser(null); setChannels([]); setSelected(null); setDetail(null); setMessages([]); setLive(false)
+    setBusy(false); setStatus(message)
   }
 
   return <div style={{ width: "100%", height: "100%", minHeight: 640, display: "flex", flexDirection: "column", gap: 8, padding: 12, boxSizing: "border-box", overflow: "auto", font: "14px system-ui" }} data-agent-channels-native="true">
     <h2 style={heading}>Agent Channels</h2>
-    <form style={row} onSubmit={event => { event.preventDefault(); setToken(patInput.trim()); setStatus("正在连接") }}>
+    <div style={row} role="group" aria-label="认证方式">
       <label>Matter API <code>{base}</code></label>
-      <label>PAT <input aria-label="Matter PAT" type="password" autoComplete="off" value={patInput} onChange={event => setPatInput(event.target.value)} /></label>
-      <button style={button} type="submit">连接</button>
-      <button style={button} type="button" onClick={() => setRevision(value => value + 1)}>刷新</button>
-      <span aria-live="polite" title="状态">{status} {token !== "" && live ? "· 实时" : ""}</span>
-    </form>
+      <button style={{ ...button, fontWeight: mode === "session" ? 700 : 400 }} type="button" disabled={!sessionSupported || busy} aria-pressed={mode === "session"} onClick={() => switchMode("session")}>Matter 账号登录</button>
+      <button style={{ ...button, fontWeight: mode === "pat" ? 700 : 400 }} type="button" disabled={busy} aria-pressed={mode === "pat"} onClick={() => switchMode("pat")}>PAT（暂存）</button>
+      {!sessionSupported && <span>会话登录仅支持面板与 Matter API 同主机；当前使用 PAT 暂存路径</span>}
+    </div>
+    {mode === "session" && auth?.kind === "session" && user !== null
+      ? <div style={row}>
+        <span data-matter-session-user={user.userId}>已登录 Matter：{user.userId} · {user.role} · {user.workspaceId}</span>
+        <button style={button} type="button" onClick={() => setRevision(value => value + 1)}>刷新</button>
+        <button style={button} type="button" disabled={busy} onClick={() => { void signOut() }}>退出 Matter</button>
+        <span aria-live="polite" title="状态">{status} {live ? "· 实时" : ""}</span>
+      </div>
+      : mode === "session" && checking
+        ? <p aria-live="polite">正在检查 Matter 会话…</p>
+        : mode === "session"
+          ? <form style={{ ...row, flexDirection: "column", alignItems: "flex-start" }} aria-label="Matter 登录" onSubmit={event => { void signIn(event) }}>
+            <div style={row}>
+              <label>邮箱 <input aria-label="Matter 邮箱" type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} /></label>
+              <label>密码 <input aria-label="Matter 密码" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
+              <button style={button} type="submit" disabled={busy}>{busy ? "登录中…" : "登录 Matter"}</button>
+            </div>
+            <p style={{ margin: 0 }}>使用既有 Matter 账号登录；密码仅在本次登录期间保存在组件内存，提交完成即清空；会话由 HttpOnly cookie 持有，写操作使用同源 CSRF 令牌，面板不持久化密码或会话令牌。</p>
+            <span aria-live="polite" title="状态">{status}</span>
+          </form>
+          : <form style={row} onSubmit={event => { event.preventDefault(); if (patInput.trim() === "") { setStatus("请输入 PAT"); return } setAuth({ kind: "pat", token: patInput.trim() }); setStatus("正在连接") }}>
+            <label>PAT <input aria-label="Matter PAT" type="password" autoComplete="off" value={patInput} onChange={event => setPatInput(event.target.value)} /></label>
+            <button style={button} type="submit">连接</button>
+            <button style={button} type="button" onClick={() => setRevision(value => value + 1)}>刷新</button>
+            <span aria-live="polite" title="状态">{status} {auth?.kind === "pat" && live ? "· 实时" : ""}</span>
+          </form>}
     <div style={{ display: "grid", gridTemplateColumns: "minmax(180px, 240px) 1fr", gap: 12, minHeight: 0 }}>
       <section style={card}><h3 style={heading}>频道</h3>{channels.map(channel => <div key={channel.id} style={{ margin: "4px 0" }}><button style={{ ...button, fontWeight: channel.id === selected ? 700 : 400 }} onClick={() => setSelected(channel.id)}>{channel.id} · {channel.name}</button></div>)}</section>
       <section style={card}>

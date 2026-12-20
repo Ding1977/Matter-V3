@@ -1,5 +1,7 @@
 /** Authenticated SSE consumption with reconnect/backoff and last-event-seq resume. No browser storage is used. */
 
+import type { ChannelAuth } from "./channel-auth.ts"
+
 export interface ChannelEventFrame {
   readonly seq: number
   readonly type: string
@@ -12,7 +14,7 @@ export type ChannelStreamState = "connecting" | "live" | "reconnecting"
 
 export interface ChannelEventStreamOptions {
   readonly baseUrl: string
-  readonly token: string
+  readonly auth: ChannelAuth
   readonly since?: number
   readonly signal: AbortSignal
   readonly onEvent: (frame: ChannelEventFrame) => void
@@ -61,7 +63,11 @@ export async function runChannelEventStream(options: ChannelEventStreamOptions):
     options.onState?.("connecting", failures)
     try {
       const response = await fetchImpl(`${baseUrl}/api/v1/agent-channels/events?since=${String(since)}`, {
-        headers: { authorization: `Bearer ${options.token}`, accept: "text/event-stream" }, cache: "no-store", signal: options.signal,
+        headers: options.auth.kind === "pat"
+          ? { authorization: `Bearer ${options.auth.token}`, accept: "text/event-stream" }
+          : { accept: "text/event-stream" },
+        credentials: options.auth.kind === "session" ? "include" : "omit",
+        cache: "no-store", signal: options.signal,
       })
       if (!response.ok || response.body === null) {
         const error = new Error(`channel event stream rejected with HTTP ${String(response.status)}`)

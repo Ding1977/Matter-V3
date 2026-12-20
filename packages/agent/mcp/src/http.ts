@@ -5,7 +5,9 @@
  *
  * TLS termination, VPN/reverse proxy and binding to a LAN interface are
  * deployment choices outside this handler. Every request re-verifies its own
- * Bearer PAT; no database-file access or process-wide MATTER_TOKEN is used.
+ * Bearer PAT or HttpOnly Matter browser session; no database-file access or
+ * process-wide MATTER_TOKEN is used. Session writes also require CSRF; worker
+ * RPC remains Bearer PAT + channel.work only.
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
@@ -25,7 +27,7 @@ export interface MatterHttpOptions {
   readonly now?: () => number
   /** Maximum accepted JSON request body in bytes; defaults to 1 MiB. */
   readonly maxBodyBytes?: number
-  /** Exact browser origins allowed for CORS (for example dsh-app://app or http://127.0.0.1:17444); "*" is an explicit opt-in. No cookies are used, PAT remains in Authorization. */
+  /** Exact browser origins allowed for CORS (for example dsh-app://app or http://127.0.0.1:17444); "*" is an explicit opt-in. Exact origins receive credentials support for the Matter session cookie + CSRF header; "*" never does. */
   readonly allowedOrigins?: readonly string[]
 }
 

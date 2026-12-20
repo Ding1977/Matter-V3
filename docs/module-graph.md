@@ -4,6 +4,8 @@
 
 ```mermaid
 graph LR
+  _matter_agent_channel["@matter/agent-channel"]
+  _matter_agent_channel_worker["@matter/agent-channel-worker"]
   _matter_auth_host["@matter/auth-host"]
   _matter_authorize["@matter/authorize"]
   _matter_blocks["@matter/blocks"]
@@ -50,6 +52,13 @@ graph LR
   _matter_ui_right_rail["@matter/ui-right-rail"]
   _matter_ui_workspace_hub["@matter/ui-workspace-hub"]
   _matter_vocab["@matter/vocab"]
+  _matter_agent_channel --> _matter_authorize
+  _matter_agent_channel --> _matter_issue
+  _matter_agent_channel --> _matter_storage
+  _matter_agent_channel --> _matter_vocab
+  _matter_agent_channel_worker --> _matter_agent_channel
+  _matter_agent_channel_worker --> _matter_storage
+  _matter_mcp --> _matter_agent_channel
   _matter_mcp --> _matter_authorize
   _matter_mcp --> _matter_blocks
   _matter_mcp --> _matter_comment

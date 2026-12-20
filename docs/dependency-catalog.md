@@ -4,6 +4,8 @@
 
 | Package | Runtime dependencies |
 |---|---|
+| `@matter/agent-channel` | `@matter/authorize` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/agent-channel-worker` | `@matter/agent-channel` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
 | `@matter/auth-host` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/authorize` | `@matter/vocab` (`workspace:*`) |
 | `@matter/blocks` | `mdast-util-from-markdown` (`^2.0.2`)<br>`mdast-util-gfm` (`^3.1.0`)<br>`micromark-extension-gfm` (`^3.0.0`)<br>`zod` (`4.6.6`) |
@@ -32,7 +34,7 @@
 | `@matter/llm-price-upstream` | `@matter/llm-pricing` (`workspace:*`) |
 | `@matter/llm-pricing` | - |
 | `@matter/llm-serving` | - |
-| `@matter/mcp` | `@matter/authorize` (`workspace:*`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/comment` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/events` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/storage-sqlite` (`workspace:*`)<br>`@matter/tool-issue` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/mcp` | `@matter/agent-channel` (`workspace:*`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/comment` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/events` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/storage-sqlite` (`workspace:*`)<br>`@matter/tool-issue` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/presence` | - |
 | `@matter/project` | `@matter/blocks` (`workspace:*`)<br>`@matter/document` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/project-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/project` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`zod` (`4.6.6`) |

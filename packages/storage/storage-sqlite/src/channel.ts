@@ -272,7 +272,7 @@ const webhookRow = (row: Row): ChannelWebhookRecord => ({
   startSeq: Number(row["start_seq"]), lastScannedSeq: Number(row["last_scanned_seq"]), createdBy: String(row["created_by"]),
   createdAt: Number(row["created_at"]), updatedAt: Number(row["updated_at"]),
 })
-const DELIVERY_COLUMNS = "id, workspace_id, subscription_id, channel_id, event_seq, event_type, payload_json, status, attempt_count, next_attempt_at, last_attempt_at, last_http_status, last_error, delivered_at, created_at, updated_at"
+const DELIVERY_COLUMNS = "id, workspace_id, subscription_id, channel_id, event_seq, event_type, payload_json, status, attempt_count, next_attempt_at, last_attempt_at, last_http_status, last_error, delivered_at, replay_count, last_replayed_at, created_at, updated_at"
 const deliveryRow = (row: Row): ChannelWebhookDeliveryRecord => ({
   id: String(row["id"]), workspaceId: String(row["workspace_id"]), subscriptionId: String(row["subscription_id"]), channelId: String(row["channel_id"]),
   eventSeq: Number(row["event_seq"]), eventType: String(row["event_type"]), payloadJson: String(row["payload_json"]), status: String(row["status"]) as ChannelWebhookDeliveryStatus,
@@ -281,6 +281,8 @@ const deliveryRow = (row: Row): ChannelWebhookDeliveryRecord => ({
   ...(numOrUndefined(row, "last_http_status") === undefined ? {} : { lastHttpStatus: numOrUndefined(row, "last_http_status") as number }),
   ...(optStr(row, "last_error") === undefined ? {} : { lastError: optStr(row, "last_error") as string }),
   ...(numOrUndefined(row, "delivered_at") === undefined ? {} : { deliveredAt: numOrUndefined(row, "delivered_at") as number }),
+  replayCount: Number(row["replay_count"]),
+  ...(numOrUndefined(row, "last_replayed_at") === undefined ? {} : { lastReplayedAt: numOrUndefined(row, "last_replayed_at") as number }),
   createdAt: Number(row["created_at"]), updatedAt: Number(row["updated_at"]),
 })
 
@@ -293,11 +295,11 @@ export function createChannelWebhookStore(prepare: Prepare): ChannelWebhookStore
     listEnabledSubscriptions: () => prepare(`SELECT ${WEBHOOK_COLUMNS} FROM agent_channel_webhook WHERE enabled = 1 ORDER BY created_at ASC, id ASC`).all().map(row => webhookRow(row as Row)),
     setSubscriptionCursor: (id, scannedSeq, updatedAt) => { prepare("UPDATE agent_channel_webhook SET last_scanned_seq = ?, updated_at = ? WHERE id = ?").run(scannedSeq, updatedAt, id) },
     removeSubscription: (workspaceId, channelId, id) => Number(prepare("DELETE FROM agent_channel_webhook WHERE workspace_id = ? AND channel_id = ? AND id = ?").run(workspaceId, channelId, id).changes) > 0,
-    insertDelivery: (r) => { prepare(`INSERT INTO agent_channel_webhook_delivery (${DELIVERY_COLUMNS}) VALUES (${Array(16).fill("?").join(", ")})`).run(r.id, r.workspaceId, r.subscriptionId, r.channelId, r.eventSeq, r.eventType, r.payloadJson, r.status, r.attemptCount, r.nextAttemptAt, r.lastAttemptAt ?? null, r.lastHttpStatus ?? null, r.lastError ?? null, r.deliveredAt ?? null, r.createdAt, r.updatedAt) },
+    insertDelivery: (r) => { prepare(`INSERT INTO agent_channel_webhook_delivery (${DELIVERY_COLUMNS}) VALUES (${Array(18).fill("?").join(", ")})`).run(r.id, r.workspaceId, r.subscriptionId, r.channelId, r.eventSeq, r.eventType, r.payloadJson, r.status, r.attemptCount, r.nextAttemptAt, r.lastAttemptAt ?? null, r.lastHttpStatus ?? null, r.lastError ?? null, r.deliveredAt ?? null, r.replayCount ?? 0, r.lastReplayedAt ?? null, r.createdAt, r.updatedAt) },
     getDelivery: (id) => { const row = prepare(`SELECT ${DELIVERY_COLUMNS} FROM agent_channel_webhook_delivery WHERE id = ?`).get(id); return row === undefined ? undefined : deliveryRow(row as Row) },
     listDeliveries: (workspaceId, channelId) => prepare(`SELECT ${DELIVERY_COLUMNS} FROM agent_channel_webhook_delivery WHERE workspace_id = ? AND channel_id = ? ORDER BY event_seq ASC, subscription_id ASC`).all(workspaceId, channelId).map(row => deliveryRow(row as Row)),
     listDueDeliveries: (at, limit) => prepare(`SELECT ${DELIVERY_COLUMNS} FROM agent_channel_webhook_delivery WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY next_attempt_at ASC, id ASC LIMIT ?`).all(at, limit).map(row => deliveryRow(row as Row)),
-    updateDelivery: (r) => { prepare(`UPDATE agent_channel_webhook_delivery SET status = ?, attempt_count = ?, next_attempt_at = ?, last_attempt_at = ?, last_http_status = ?, last_error = ?, delivered_at = ?, updated_at = ? WHERE id = ?`).run(r.status, r.attemptCount, r.nextAttemptAt, r.lastAttemptAt ?? null, r.lastHttpStatus ?? null, r.lastError ?? null, r.deliveredAt ?? null, r.updatedAt, r.id) },
+    updateDelivery: (r) => { prepare(`UPDATE agent_channel_webhook_delivery SET status = ?, attempt_count = ?, next_attempt_at = ?, last_attempt_at = ?, last_http_status = ?, last_error = ?, delivered_at = ?, replay_count = ?, last_replayed_at = ?, updated_at = ? WHERE id = ?`).run(r.status, r.attemptCount, r.nextAttemptAt, r.lastAttemptAt ?? null, r.lastHttpStatus ?? null, r.lastError ?? null, r.deliveredAt ?? null, r.replayCount ?? 0, r.lastReplayedAt ?? null, r.updatedAt, r.id) },
     removeDeliveriesForSubscription: (subscriptionId) => Number(prepare("DELETE FROM agent_channel_webhook_delivery WHERE subscription_id = ?").run(subscriptionId).changes),
   }
 }

@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { MatterDb } from "@matter/storage"
-import { ChannelError, createAgentChannelService, createChannelWebhookDispatcher, signWebhookPayload, type AgentChannelService, type ChannelMember } from "../src/index.ts"
+import { ChannelError, createAgentChannelService, createChannelWebhookDispatcher, signWebhookPayload, WEBHOOK_MAX_REPLAYS, WEBHOOK_REPLAY_COOLDOWN_MS, type AgentChannelService, type ChannelMember } from "../src/index.ts"
 
 const dirs: string[] = []
 const OWNER: ChannelMember = { memberId: "USR-A", role: "member" }
@@ -144,9 +144,9 @@ describe("Agent Channel webhook registration", () => {
     const deadId = deliveries[0]!.id
     expectCode(() => channel.replayWebhookDelivery(WORKER, channelId, deadId), "channel/forbidden")
     const replayed = channel.replayWebhookDelivery(OWNER, channelId, deadId)
-    expect(replayed).toMatchObject({ id: deadId, subscriptionId: webhook.id, status: "pending", attemptCount: 0, nextAttemptAt: now(), eventType: "channel/message" })
+    expect(replayed).toMatchObject({ id: deadId, subscriptionId: webhook.id, status: "pending", attemptCount: 0, nextAttemptAt: now(), eventType: "channel/message", replayCount: 1, lastReplayedAt: now() })
     expect(replayed).not.toHaveProperty("lastError")
-    expect(db.read(tx => tx.outbox.since(0, 200)).filter(e => e.type === "channel/webhook-delivery").at(-1)?.payload).toMatchObject({ channelId, deliveryId: deadId, status: "pending", attemptCount: 0 })
+    expect(db.read(tx => tx.outbox.since(0, 200)).filter(e => e.type === "channel/webhook-delivery").at(-1)?.payload).toMatchObject({ channelId, deliveryId: deadId, status: "pending", attemptCount: 0, replayCount: 1, lastReplayedAt: now() })
     expect(replayed).not.toHaveProperty("lastHttpStatus")
     expect(replayed).not.toHaveProperty("deliveredAt")
     expectCode(() => channel.replayWebhookDelivery(OWNER, channelId, deadId), "webhook/invalid-state")
@@ -155,10 +155,100 @@ describe("Agent Channel webhook registration", () => {
     expect(await dispatcher.tick(now())).toMatchObject({ delivered: 1, dead: 0 })
     expect(channel.listWebhookDeliveries(OWNER, channelId).find(d => d.id === deadId)).toMatchObject({ status: "delivered", attemptCount: 1, lastHttpStatus: 204 })
     expect(channel.listWebhookDeliveries(OWNER, channelId).filter(d => d.status === "dead")).toHaveLength(1)
+    expect(channel.listWebhookDeliveries(OWNER, channelId).find(d => d.id === deadId)).toMatchObject({ status: "delivered", replayCount: 1, lastReplayedAt: replayed.lastReplayedAt })
+    expect(db.read(tx => tx.outbox.since(0, 200)).filter(e => e.type === "channel/webhook-delivery" && (e.payload as { deliveryId?: string }).deliveryId === deadId).at(-1)?.payload).toMatchObject({ status: "delivered", attemptCount: 1, replayCount: 1, lastReplayedAt: replayed.lastReplayedAt })
     // A later subscription starts at the current outbox head and does not receive old messages.
     const later = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/later", events: ["channel/message"] })
     expect(db.read(tx => tx.channelWebhooks.getSubscription(later.webhook.id)?.startSeq)).toBe(db.read(tx => tx.outbox.head()))
     expect(later.signingSecret).not.toBe(signingSecret)
+    db.close()
+  })
+
+  it("persists manual replay accounting and enforces per-delivery cooldown and lifetime replay cap", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    const { webhook } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/always-400", events: ["channel/message"] })
+    channel.postMessage(OWNER, { requestId: "throttle-message-1", channelId, bodyMd: "first delivery body" })
+    let calls = 0
+    const fakeFetch = (async () => { calls += 1; return new Response("bad request", { status: 400 }) }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 5, retryBaseMs: 100, timeoutMs: 1_000 })
+    const throttled = (fn: () => unknown): ChannelError => {
+      try { fn(); throw new Error("expected replay throttle") } catch (error) {
+        expect(error).toBeInstanceOf(ChannelError)
+        expect((error as ChannelError).code).toBe("webhook/replay-throttled")
+        return error as ChannelError
+      }
+    }
+    const deliveryOf = (id: string) => channel.listWebhookDeliveries(OWNER, channelId).find(delivery => delivery.id === id)!
+    expect(WEBHOOK_MAX_REPLAYS).toBe(3)
+    expect(WEBHOOK_REPLAY_COOLDOWN_MS).toBe(60_000)
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1 })
+    const deadId = `${webhook.id}:${String(channel.listWebhookDeliveries(OWNER, channelId)[0]!.eventSeq)}`
+    expect(deliveryOf(deadId)).toMatchObject({ status: "dead", attemptCount: 1, lastHttpStatus: 400, lastError: "http_400", replayCount: 0 })
+    expect(deliveryOf(deadId)).not.toHaveProperty("lastReplayedAt")
+    expect(calls).toBe(1)
+
+    // Replay 1: allowed immediately because the delivery has never been replayed; persisted accounting survives redelivery state.
+    const firstAt = now()
+    const first = channel.replayWebhookDelivery(OWNER, channelId, deadId)
+    expect(first).toMatchObject({ id: deadId, status: "pending", attemptCount: 0, replayCount: 1, lastReplayedAt: firstAt })
+    expect(first).not.toHaveProperty("deliveredAt")
+    expect(first).not.toHaveProperty("lastError")
+    expect(await dispatcher.tick(now())).toMatchObject({ delivered: 0, retried: 0, dead: 1 })
+    expect(calls).toBe(2)
+    expect(deliveryOf(deadId)).toMatchObject({ status: "dead", attemptCount: 1, replayCount: 1, lastReplayedAt: firstAt, lastError: "http_400" })
+    expect(db.read(tx => tx.outbox.since(0, 200)).filter(e => e.type === "channel/webhook-delivery").at(-1)?.payload).toMatchObject({ deliveryId: deadId, status: "dead", attemptCount: 1, replayCount: 1, lastReplayedAt: firstAt })
+
+    // Same-dead-letter replay is refused throughout the cooldown with no mutation and no wakeup event.
+    const headBeforeThrottle = db.read(tx => tx.outbox.head())
+    const cooling = throttled(() => channel.replayWebhookDelivery(OWNER, channelId, deadId))
+    expect(cooling.message).toMatch(/cooling down; retry after \d+ms/)
+    expect(cooling.message).toContain("retry after 60000ms")
+    expect(deliveryOf(deadId)).toMatchObject({ status: "dead", attemptCount: 1, replayCount: 1, lastReplayedAt: firstAt })
+    expect(db.read(tx => tx.outbox.head())).toBe(headBeforeThrottle)
+    advance(WEBHOOK_REPLAY_COOLDOWN_MS - 1)
+    expect(throttled(() => channel.replayWebhookDelivery(OWNER, channelId, deadId)).message).toContain("retry after 1ms")
+    expect(deliveryOf(deadId)).toMatchObject({ status: "dead", replayCount: 1, lastReplayedAt: firstAt })
+    expect(db.read(tx => tx.outbox.head())).toBe(headBeforeThrottle)
+
+    // Replay 2 at the exact cooldown boundary; failing again starts another cooldown while retaining prior accounting.
+    advance(1)
+    const secondAt = now()
+    expect(secondAt - firstAt).toBe(WEBHOOK_REPLAY_COOLDOWN_MS)
+    expect(channel.replayWebhookDelivery(OWNER, channelId, deadId)).toMatchObject({ status: "pending", attemptCount: 0, replayCount: 2, lastReplayedAt: secondAt })
+    expect(await dispatcher.tick(now())).toMatchObject({ dead: 1 })
+    expect(calls).toBe(3)
+    expect(deliveryOf(deadId)).toMatchObject({ status: "dead", attemptCount: 1, replayCount: 2, lastReplayedAt: secondAt })
+    expect(throttled(() => channel.replayWebhookDelivery(OWNER, channelId, deadId)).message).toContain("retry after 60000ms")
+    advance(WEBHOOK_REPLAY_COOLDOWN_MS)
+    expect(await dispatcher.tick(now())).toMatchObject({ delivered: 0, retried: 0, dead: 0 })
+    expect(calls).toBe(3)
+
+    // Replay 3 consumes the lifetime cap, even after the delivery becomes dead again.
+    const thirdAt = now()
+    expect(channel.replayWebhookDelivery(OWNER, channelId, deadId)).toMatchObject({ status: "pending", attemptCount: 0, replayCount: 3, lastReplayedAt: thirdAt })
+    expect(await dispatcher.tick(now())).toMatchObject({ dead: 1 })
+    expect(calls).toBe(4)
+    const headBeforeCap = db.read(tx => tx.outbox.head())
+    const capped = throttled(() => channel.replayWebhookDelivery(OWNER, channelId, deadId))
+    expect(capped.message).toContain("manual replay limit (3)")
+    expect(capped.message).not.toContain("cooling down")
+    expect(deliveryOf(deadId)).toMatchObject({ status: "dead", attemptCount: 1, replayCount: 3, lastReplayedAt: thirdAt })
+    expect(db.read(tx => tx.outbox.head())).toBe(headBeforeCap)
+    advance(WEBHOOK_REPLAY_COOLDOWN_MS * 24)
+    expect(throttled(() => channel.replayWebhookDelivery(OWNER, channelId, deadId)).message).toContain("manual replay limit (3)")
+    expect(calls).toBe(4)
+
+    // Cooldown/cap are per delivery: a new dead letter is immediately eligible, and non-dead deliveries keep invalid-state semantics.
+    channel.postMessage(OWNER, { requestId: "throttle-message-2", channelId, bodyMd: "second delivery body" })
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1 })
+    const secondDead = channel.listWebhookDeliveries(OWNER, channelId).find(delivery => delivery.id !== deadId)!
+    expect(secondDead).toMatchObject({ status: "dead", attemptCount: 1, replayCount: 0, subscriptionId: webhook.id })
+    expect(channel.replayWebhookDelivery(OWNER, channelId, secondDead.id)).toMatchObject({ status: "pending", replayCount: 1, lastReplayedAt: now() })
+    expectCode(() => channel.replayWebhookDelivery(OWNER, channelId, secondDead.id), "webhook/invalid-state")
+    expect(await dispatcher.tick(now())).toMatchObject({ dead: 1 })
+    expect(calls).toBe(6)
+    expect(deliveryOf(deadId)).toMatchObject({ status: "dead", replayCount: 3, lastReplayedAt: thirdAt })
+    expect(deliveryOf(secondDead.id)).toMatchObject({ status: "dead", replayCount: 1, lastReplayedAt: now() })
     db.close()
   })
 })

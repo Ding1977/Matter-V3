@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 17
+export const MATTER_SCHEMA_VERSION = 18
 
 /** One ordered layout change. */
 export interface Migration {
@@ -663,6 +663,12 @@ CREATE INDEX IF NOT EXISTS channel_webhook_delivery_due_idx ON agent_channel_web
 CREATE INDEX IF NOT EXISTS channel_webhook_delivery_channel_idx ON agent_channel_webhook_delivery (workspace_id, channel_id, event_seq);
 `
 
+/** Layout version 18: persistent manual replay accounting and cooldown timestamps on webhook deliveries. */
+const V18 = `
+ALTER TABLE agent_channel_webhook_delivery ADD COLUMN replay_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE agent_channel_webhook_delivery ADD COLUMN last_replayed_at INTEGER;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -682,4 +688,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 15, sql: V15 },
   { version: 16, sql: V16 },
   { version: 17, sql: V17 },
+  { version: 18, sql: V18 },
 ]

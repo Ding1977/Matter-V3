@@ -26,7 +26,7 @@ it("renders hook inventory and exposes replay only for dead deliveries, invoking
       webhooks: [{ id: "WHK-1", url: "https://receiver.example/hook", events: ["channel/message"], enabled: true }],
       deliveries: [
         { id: "WHK-1:7", eventType: "channel/message", status: "pending", attemptCount: 2, lastHttpStatus: 503, lastError: "http_503" },
-        { id: "WHK-1:8", eventType: "handoff/queued", status: "dead", attemptCount: 5, lastHttpStatus: 400, lastError: "http_400" },
+        { id: "WHK-1:8", eventType: "handoff/queued", status: "dead", attemptCount: 5, replayCount: 2, lastReplayedAt: 12345, lastHttpStatus: 400, lastError: "http_400" },
         { id: "WHK-1:9", eventType: "handoff/completed", status: "delivered", attemptCount: 1, lastHttpStatus: 204 },
       ],
       onReplay: id => replayed.push(id),
@@ -37,7 +37,7 @@ it("renders hook inventory and exposes replay only for dead deliveries, invoking
   const text = container.textContent ?? ""
   expect(text).toContain("WHK-1 · https://receiver.example/hook · 事件 channel/message · 启用")
   expect(text).toContain("WHK-1:7 · channel/message · pending · attempt 2 · HTTP 503 · http_503")
-  expect(text).toContain("WHK-1:8 · handoff/queued · dead · attempt 5 · HTTP 400 · http_400")
+  expect(text).toContain("WHK-1:8 · handoff/queued · dead · attempt 5 · 人工重放 2 · HTTP 400 · http_400")
   expect(text).toContain("WHK-1:9 · handoff/completed · delivered · attempt 1 · HTTP 204")
   expect(container.querySelectorAll("[data-webhook-delivery]")).toHaveLength(3)
   const buttons = [...container.querySelectorAll("[data-webhook-replay]")]

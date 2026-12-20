@@ -23,6 +23,8 @@ export interface WebhookDeliveryView {
   readonly attemptCount: number
   readonly lastHttpStatus?: number
   readonly lastError?: string
+  readonly replayCount?: number
+  readonly lastReplayedAt?: number
 }
 
 export interface RegisterWebhookDraft {
@@ -128,7 +130,7 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
         : <button style={button} type="button" disabled={mutating} data-webhook-remove={hook.id} onClick={() => { setConfirmRemovalId(hook.id); setError(null) }}>删除订阅 {hook.id}</button>}
     </div>)}
     {deliveries.map(delivery => <div key={delivery.id} data-webhook-delivery={delivery.id} data-status={delivery.status} style={{ ...row, padding: "4px 0" }}>
-      <span>{delivery.id} · {delivery.eventType} · {delivery.status} · attempt {String(delivery.attemptCount)}{delivery.lastHttpStatus === undefined ? "" : ` · HTTP ${String(delivery.lastHttpStatus)}`}{delivery.lastError === undefined ? "" : ` · ${delivery.lastError}`}</span>
+      <span>{delivery.id} · {delivery.eventType} · {delivery.status} · attempt {String(delivery.attemptCount)}{(delivery.replayCount ?? 0) > 0 ? ` · 人工重放 ${String(delivery.replayCount)}` : ""}{delivery.lastHttpStatus === undefined ? "" : ` · HTTP ${String(delivery.lastHttpStatus)}`}{delivery.lastError === undefined ? "" : ` · ${delivery.lastError}`}</span>
       {delivery.status === "dead" && <button style={button} data-webhook-replay={delivery.id} onClick={() => onReplay(delivery.id)}>重放死信 {delivery.id}</button>}
     </div>)}
   </div>

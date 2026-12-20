@@ -166,6 +166,8 @@ export class ChannelWebhookDispatcher {
           payload: {
             channelId: updated.channelId, deliveryId: updated.id, subscriptionId: updated.subscriptionId, eventType: updated.eventType,
             status: updated.status, attemptCount: updated.attemptCount, nextAttemptAt: updated.nextAttemptAt,
+            replayCount: updated.replayCount ?? 0,
+            ...(updated.lastReplayedAt === undefined ? {} : { lastReplayedAt: updated.lastReplayedAt }),
             ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
             ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
             ...(updated.deliveredAt === undefined ? {} : { deliveredAt: updated.deliveredAt }),

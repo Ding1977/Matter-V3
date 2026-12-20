@@ -70,7 +70,7 @@ function bearer(req: IncomingMessage): string | undefined {
 function errorOf(error: unknown): { readonly status: number; readonly body: unknown } {
   if (error instanceof ChannelError) {
     const status = error.code === "channel/forbidden" ? 403
-      : error.code === "channel/rate-limited" ? 429
+      : error.code === "channel/rate-limited" || error.code === "webhook/replay-throttled" ? 429
         : error.code === "channel/not-found" || error.code === "handoff/not-found" || error.code === "webhook/not-found" ? 404
           : error.code === "channel/paused" || error.code === "channel/budget-exhausted" || error.code === "channel/depth-exceeded" || error.code.includes("conflict") || error.code.includes("state") || error.code.includes("lease") ? 409 : 400
     return { status, body: { ok: false, error: { code: error.code, message: error.message } } }

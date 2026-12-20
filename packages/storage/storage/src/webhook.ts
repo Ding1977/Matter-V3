@@ -34,6 +34,10 @@ export interface ChannelWebhookDeliveryRecord {
   readonly lastHttpStatus?: number
   readonly lastError?: string
   readonly deliveredAt?: number
+  /** Number of owner-authorized manual dead-letter replays; dispatcher retries/redeliveries do not increment it. */
+  readonly replayCount?: number
+  /** Domain time of the latest manual replay, used to enforce the cooldown while the delivery is dead again. */
+  readonly lastReplayedAt?: number
   readonly createdAt: number
   readonly updatedAt: number
 }

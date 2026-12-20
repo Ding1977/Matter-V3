@@ -41,7 +41,7 @@ function setup() {
 describe("Agent Channel messages", () => {
   it("creates participant-scoped channels and rejects unauthorized callers", () => {
     const { db, channel } = setup()
-    expect(MATTER_SCHEMA_VERSION).toBe(17)
+    expect(MATTER_SCHEMA_VERSION).toBe(18)
     expect(channel.listChannels(ALICE).map(c => c.id)).toEqual(["CHN-1"])
     expect(channel.listChannels(BOB).map(c => c.id)).toEqual(["CHN-1"])
     expect(channel.listChannels({ memberId: "USR-X", role: "member" })).toEqual([])

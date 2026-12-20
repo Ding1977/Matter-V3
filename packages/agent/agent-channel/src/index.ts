@@ -39,12 +39,18 @@ export type ChannelErrorCode =
   | "channel/usage-required"
   | "webhook/not-found"
   | "webhook/invalid-state"
+  | "webhook/replay-throttled"
   | "webhook/unauthorized"
   | "channel/invalid-request"
   | "channel/conflict"
   | "channel/lease-invalid"
   | "handoff/not-found"
   | "handoff/invalid-state"
+
+/** Minimum domain-time gap between owner-authorized replays of the same dead webhook delivery. */
+export const WEBHOOK_REPLAY_COOLDOWN_MS = 60_000
+/** Maximum lifetime manual replays per delivery; normal dispatcher retry attempts do not consume this budget. */
+export const WEBHOOK_MAX_REPLAYS = 3
 
 /** Domain failure. */
 export class ChannelError extends Error {
@@ -289,6 +295,8 @@ const webhookDeliveryView = (delivery: ChannelWebhookDeliveryRecord): ChannelWeb
   ...(delivery.lastHttpStatus === undefined ? {} : { lastHttpStatus: delivery.lastHttpStatus }),
   ...(delivery.lastError === undefined ? {} : { lastError: delivery.lastError }),
   ...(delivery.deliveredAt === undefined ? {} : { deliveredAt: delivery.deliveredAt }),
+  replayCount: delivery.replayCount ?? 0,
+  ...(delivery.lastReplayedAt === undefined ? {} : { lastReplayedAt: delivery.lastReplayedAt }),
 })
 
 function validWebhookUrl(raw: unknown): string {
@@ -495,6 +503,10 @@ export interface ChannelWebhookDeliveryView {
   readonly lastHttpStatus?: number
   readonly lastError?: string
   readonly deliveredAt?: number
+  /** Lifetime count of owner-authorized manual replays. */
+  readonly replayCount: number
+  /** Domain time of the latest manual replay; a later manual replay must wait the cooldown once dead again. */
+  readonly lastReplayedAt?: number
 }
 
 /** Bound domain service. */
@@ -955,16 +967,28 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
           throw new ChannelError("webhook/invalid-state", "webhook subscription is unavailable for replay")
         }
         if (delivery.status !== "dead") throw new ChannelError("webhook/invalid-state", `webhook delivery ${deliveryId} is ${delivery.status}, only dead deliveries may be replayed`)
+        const priorReplays = delivery.replayCount ?? 0
+        if (priorReplays >= WEBHOOK_MAX_REPLAYS) {
+          throw new ChannelError("webhook/replay-throttled", `webhook delivery ${deliveryId} reached its manual replay limit (${String(WEBHOOK_MAX_REPLAYS)}); only a new dead letter may be replayed`)
+        }
         const at = now()
+        if (delivery.lastReplayedAt !== undefined) {
+          const elapsed = at - delivery.lastReplayedAt
+          if (elapsed < WEBHOOK_REPLAY_COOLDOWN_MS) {
+            const retryAfterMs = WEBHOOK_REPLAY_COOLDOWN_MS - Math.max(0, elapsed)
+            throw new ChannelError("webhook/replay-throttled", `webhook delivery ${deliveryId} is cooling down; retry after ${String(retryAfterMs)}ms`)
+          }
+        }
+        const replayCount = priorReplays + 1
         const updated: ChannelWebhookDeliveryRecord = {
           id: delivery.id, workspaceId: delivery.workspaceId, subscriptionId: delivery.subscriptionId, channelId: delivery.channelId,
           eventSeq: delivery.eventSeq, eventType: delivery.eventType, payloadJson: delivery.payloadJson, status: "pending", attemptCount: 0,
-          nextAttemptAt: at, createdAt: delivery.createdAt, updatedAt: at,
+          nextAttemptAt: at, replayCount, lastReplayedAt: at, createdAt: delivery.createdAt, updatedAt: at,
         }
         tx.channelWebhooks.updateDelivery(updated)
         emit(tx, "channel/webhook-delivery", "channel", channelId, actor.memberId, at, {
           channelId, deliveryId: updated.id, subscriptionId: updated.subscriptionId, eventType: updated.eventType,
-          status: "pending", attemptCount: 0, nextAttemptAt: at,
+          status: "pending", attemptCount: 0, nextAttemptAt: at, replayCount, lastReplayedAt: at,
         })
         return webhookDeliveryView(updated)
       })

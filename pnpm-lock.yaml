@@ -94,6 +94,19 @@ importers:
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
 
+  packages/agent/agent-channel-worker:
+    dependencies:
+      '@matter/agent-channel':
+        specifier: workspace:*
+        version: link:../agent-channel
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+    devDependencies:
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
   packages/agent/mcp:
     dependencies:
       '@matter/agent-channel':

@@ -1,0 +1,23 @@
+{
+  "name": "@matter/agent-channel-worker",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Runtime-neutral Agent Channel worker loop: inbox, lease heartbeat, result/failure settlement; runtime adapters live outside the domain.",
+  "exports": {
+    ".": { "types": "./src/index.ts", "default": "./src/index.ts" }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/agent-channel": "workspace:*",
+    "@matter/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@matter/storage-sqlite": "workspace:*"
+  },
+  "engines": { "node": ">=24" }
+}

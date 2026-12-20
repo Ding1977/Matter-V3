@@ -1,0 +1,167 @@
+/**
+ * Runtime-neutral Agent Channel worker loop.
+ *
+ * The worker is an external client: it only talks through the channel service
+ * contract (or a remote RPC facade with the same shape). Runtime adapters such
+ * as DSH ACP or OpenCode sessions implement {@link ChannelWorkerRuntime}; Matter
+ * never imports those runtimes and never opens their databases.
+ *
+ * @module @matter/agent-channel-worker
+ */
+
+import type { AgentChannelService, ChannelMember } from "@matter/agent-channel"
+import type { ChannelHandoffRecord, ChannelMessageRecord } from "@matter/storage"
+
+type Awaitable<T> = T | Promise<T>
+
+/** Subset of Agent Channel operations needed by a worker host. */
+export type WorkerChannelClient = {
+  readonly [K in "inbox" | "accept" | "heartbeat" | "complete" | "fail" | "readMessages"]: AgentChannelService[K]
+}
+
+/** One execution handled by a runtime adapter inside its dedicated session. */
+export interface WorkerTaskContext {
+  readonly handoff: ChannelHandoffRecord
+  readonly requestMessage: ChannelMessageRecord
+  readonly leaseVersion: number
+  readonly signal: AbortSignal
+  readonly heartbeat: () => Awaitable<ChannelHandoffRecord>
+}
+
+/** Runtime-specific execution adapter (DSH ACP, OpenCode background session, ...). */
+export interface ChannelWorkerRuntime {
+  execute(task: WorkerTaskContext): Promise<string>
+}
+
+/** Error that explicitly classifies whether another attempt is safe. */
+export class WorkerTaskError extends Error {
+  readonly code: string
+  readonly retryable: boolean
+  constructor(code: string, message: string, retryable: boolean) {
+    super(message)
+    this.name = "WorkerTaskError"
+    this.code = code
+    this.retryable = retryable
+  }
+}
+
+export interface WorkerOptions {
+  readonly member: ChannelMember
+  readonly client: WorkerChannelClient
+  readonly runtime: ChannelWorkerRuntime
+  readonly workerId?: string
+  /** Lease heartbeat cadence while runtime.execute is in flight. */
+  readonly heartbeatMs: number
+  /** Sleep between empty/aborted polls. */
+  readonly pollMs: number
+  readonly onError?: (error: unknown) => void
+}
+
+function requestIdFor(workerId: string, handoff: ChannelHandoffRecord, phase: string): string {
+  return `${workerId}:${handoff.id}:${String(handoff.leaseVersion)}:${phase}`
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms)
+    function done(): void {
+      clearTimeout(timer)
+      signal.removeEventListener("abort", done)
+      resolve()
+    }
+    signal.addEventListener("abort", done, { once: true })
+  })
+}
+
+/** One polling worker bound to a single authenticated Agent member identity. */
+export class ChannelWorker {
+  private readonly workerId: string
+
+  constructor(private readonly options: WorkerOptions) {
+    this.workerId = options.workerId ?? options.member.memberId
+  }
+
+  private async requestOf(handoff: ChannelHandoffRecord): Promise<ChannelMessageRecord | undefined> {
+    let since = 0
+    for (;;) {
+      const page = await this.options.client.readMessages(this.options.member, handoff.channelId, { since, limit: 100 })
+      const message = page.messages.find(item => item.id === handoff.requestMessageId)
+      if (message !== undefined) return message
+      if (page.nextSeq <= since) return undefined
+      since = page.nextSeq
+    }
+  }
+
+  /**
+   * Claim and execute at most one ready handoff.
+   * @param signal - cancellation for the runtime execution.
+   * @returns whether a handoff was claimed and settled.
+   */
+  async runOnce(signal: AbortSignal): Promise<boolean> {
+    const { client, member, runtime } = this.options
+    for (const candidate of await client.inbox(member)) {
+      let handoff: ChannelHandoffRecord
+      try {
+        handoff = await client.accept(member, { requestId: requestIdFor(this.workerId, candidate, "accept"), handoffId: candidate.id })
+      } catch {
+        // Another worker instance won the race, or the item stopped being available.
+        continue
+      }
+      const requestMessage = await this.requestOf(handoff)
+      if (requestMessage === undefined) {
+        await client.fail(member, {
+          requestId: requestIdFor(this.workerId, handoff, "fail"), handoffId: handoff.id, leaseVersion: handoff.leaseVersion,
+          errorCode: "REQUEST_MESSAGE_MISSING", retryable: false,
+        })
+        return true
+      }
+      const heartbeat = (): Awaitable<ChannelHandoffRecord> => client.heartbeat(member, handoff.id, handoff.leaseVersion)
+      const timer = setInterval(() => {
+        void Promise.resolve(heartbeat()).catch(() => {})
+      }, this.options.heartbeatMs)
+      if (typeof timer.unref === "function") timer.unref()
+      try {
+        const bodyMd = await runtime.execute({ handoff, requestMessage, leaseVersion: handoff.leaseVersion, signal, heartbeat })
+        await client.complete(member, {
+          requestId: requestIdFor(this.workerId, handoff, "complete"), handoffId: handoff.id,
+          leaseVersion: handoff.leaseVersion, bodyMd,
+        })
+      } catch (error: unknown) {
+        const retryable = error instanceof WorkerTaskError && error.retryable
+        const code = error instanceof WorkerTaskError ? error.code : "WORKER_RUNTIME_FAILED"
+        const message = error instanceof Error ? error.message : String(error)
+        await client.fail(member, {
+          requestId: requestIdFor(this.workerId, handoff, "fail"), handoffId: handoff.id,
+          leaseVersion: handoff.leaseVersion, errorCode: code, errorMessage: message.slice(0, 2_000), retryable,
+        })
+      } finally {
+        clearInterval(timer)
+      }
+      return true
+    }
+    return false
+  }
+
+  /**
+   * Poll until the signal aborts. Unexpected client/settlement failures are
+   * reported and retried after one poll interval; runtime task failures are
+   * classified and settled through the channel instead.
+   * @param signal - process shutdown signal.
+   */
+  async run(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
+      let handled = false
+      try {
+        handled = await this.runOnce(signal)
+      } catch (error: unknown) {
+        this.options.onError?.(error)
+      }
+      if (!handled && !signal.aborted) await sleep(this.options.pollMs, signal)
+    }
+  }
+}
+
+export function createChannelWorker(options: WorkerOptions): ChannelWorker {
+  return new ChannelWorker(options)
+}

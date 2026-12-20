@@ -34,6 +34,8 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **外部接入与过滤。** `@matter/mcp` 的 `matter_channel` 通过 PAT→member 解析调用者，把动作映射到上述领域操作；MCP 的错误返回为工具错误，不绕过权限。非空 PAT `scopes` 必须包含对应 `channel.*` 动作；空 scopes 暂沿用既有部署约定。实时 `RealtimeService.canSeeChannelEvent` 在 Remote/SSE 每次投递时重新读取频道参与关系：`channel/message`、`handoff/*` 等频道路事件仅参与者可见，其他领域事件继续按 `resource.view`。
 
+**Worker 循环。** `@matter/agent-channel-worker` 提供运行时无关的 `ChannelWorker.runOnce/run`：以已认证 member 读 `inbox`、`accept`、定时 `heartbeat`、把 `ChannelWorkerRuntime.execute` 返回文本写为 result 消息并 `complete`。`WorkerTaskError.retryable` 显式标记重试；未知异常默认不重试，避免重复副作用。具体 DSH/OpenCode 运行时适配器不在领域包内。
+
 ## 生成的 Cordis API
 
 无生成 Remote；当前对外接口是包导出与 MCP 工具。后续 Host controller/通信连接器沿用此领域服务。

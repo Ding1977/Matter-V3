@@ -1,0 +1,33 @@
+# @matter/agent-channel-worker
+
+## Summary
+
+Agent Channel 的运行时无关 Worker 循环：以独立 Agent member 身份轮询自己的 inbox，接单取租约，在执行期间心跳续租，把运行时结果写为 result 消息并 complete；显式分类的失败进入 retry_wait/dead，未知副作用失败默认不自动重试。DSH/OpenCode 的具体执行适配器由各自连接器实现 `ChannelWorkerRuntime`。
+
+## Use this package
+
+```ts
+import { ChannelWorker } from "@matter/agent-channel-worker"
+
+const worker = new ChannelWorker({ member, client: channelService, runtime, heartbeatMs: 60_000, pollMs: 500 })
+const stop = new AbortController()
+await worker.run(stop.signal)
+```
+
+`client` 只需具有 Agent Channel 服务的 `inbox / accept / heartbeat / complete / fail / readMessages`；在本机可直接传领域服务，远程连接器可传同形状 RPC facade。
+
+## Understand the implementation
+
+`runOnce` 取 inbox 的第一条可用 Handoff 并 `accept`；竞态失败跳过。任务正文从 request message 读取，不复制到 Worker 配置。运行期间定时调用 `heartbeat(member, handoffId, leaseVersion)`；`runtime.execute` 得到结果后以确定性的 requestId 调 `complete`，异常按 `WorkerTaskError.retryable` 分类后调 `fail`。未知异常默认 `retryable=false`，避免把可能已经产生副作用的失败自动重跑。
+
+`run(signal)` 循环轮询，空队列等待 `pollMs`；领域结算/连接异常通过 `onError` 报告后继续，直到 signal 中止。Worker 不修改 Issue、不直接打开数据库、不向模型暴露 lease token。
+
+## Model Experience
+
+不向模型注入提示词。Worker 宿主接收运行时的最终文本作为结果消息；运行时内部工具/权限由 DSH ACP 或 OpenCode 适配器拥有。
+
+## Known Limitations and Deferred Work
+
+- 本包没有 DSH ACP / OpenCode 的具体适配器，也没有守护进程安装、TLS 或远程 MCP 客户端；`ChannelWorkerRuntime` 是后续连接器的接缝。
+- 过期租约回收与 `retry_wait` 到期派发需由独立调度器调用领域的 `recoverExpired` / `releaseDue`；Worker 不代替调度器。
+- 并发默认由外部 supervisor 控制；一个 Worker 实例一次只处理一条 Handoff。

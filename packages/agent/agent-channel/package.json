@@ -17,11 +17,13 @@
   },
   "dependencies": {
     "@matter/authorize": "workspace:*",
+    "@matter/issue": "workspace:*",
     "@matter/storage": "workspace:*",
     "@matter/vocab": "workspace:*"
   },
   "devDependencies": {
-    "@matter/storage-sqlite": "workspace:*"
+    "@matter/storage-sqlite": "workspace:*",
+    "@matter/document": "workspace:*"
   },
   "engines": {
     "node": ">=24"

@@ -9,6 +9,7 @@
  */
 
 import { decide } from "@matter/authorize"
+import { createIssue } from "@matter/issue"
 import type {
   AgentChannelRecord,
   ChannelCursorRecord,
@@ -16,10 +17,11 @@ import type {
   ChannelMessageRecord,
   ChannelParticipantRecord,
   ChannelParticipantRole,
+  IssueRecord,
   MatterDb,
   MatterTransaction,
 } from "@matter/storage"
-import type { MemberRole } from "@matter/vocab"
+import type { IssuePriority, IssueType, MemberRole } from "@matter/vocab"
 
 /** Stable error codes callers can route without parsing prose. */
 export type ChannelErrorCode =
@@ -245,6 +247,14 @@ export interface RetryHandoffInput {
   readonly bodyMd?: string
 }
 
+export interface PromoteHandoffInput {
+  readonly requestId: string
+  readonly handoffId: string
+  readonly title?: string
+  readonly issueType?: IssueType
+  readonly priority?: IssuePriority
+}
+
 /** Bound domain service. */
 export interface AgentChannelService {
   createChannel(actor: ChannelMember, input: CreateChannelInput): AgentChannelRecord
@@ -267,6 +277,11 @@ export interface AgentChannelService {
   fail(actor: ChannelMember, input: FailHandoffInput): ChannelHandoffRecord
   cancel(actor: ChannelMember, input: CancelHandoffInput): ChannelHandoffRecord
   retry(actor: ChannelMember, input: RetryHandoffInput): { readonly message: ChannelMessageRecord; readonly handoff: ChannelHandoffRecord }
+  /** Explicitly reference existing project work; copies no title/status and performs no sync. */
+  linkIssue(actor: ChannelMember, handoffId: string, issueId: string): ChannelHandoffRecord
+  linkDocument(actor: ChannelMember, handoffId: string, documentId: string): ChannelHandoffRecord
+  /** Explicitly create a new Issue from the request message and store only its id on the handoff. */
+  promoteToIssue(actor: ChannelMember, input: PromoteHandoffInput): { readonly issue: IssueRecord; readonly handoff: ChannelHandoffRecord }
   releaseDue(now?: number): readonly ChannelHandoffRecord[]
   recoverExpired(now?: number): readonly ChannelHandoffRecord[]
 }
@@ -723,6 +738,73 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         const created = createHandoff(tx, channel, actor.memberId, previous.assigneeId, requireBody(input.bodyMd ?? original.bodyMd, "bodyMd"), at, previous.maxAttempts)
         tx.idempotency.put(scope, requestId, JSON.stringify(created), at)
         return created
+      })
+    },
+
+    linkIssue(actor, handoffId, issueId) {
+      return db.transaction((tx) => {
+        if (!decide({ role: actor.role, action: "issue.write" }).allowed) throw new ChannelError("channel/forbidden", `role ${actor.role} may not link an issue`)
+        const handoff = tx.channelHandoffs.get(handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${handoffId}`)
+        const membership = participant(tx, handoff.channelId, actor.memberId)
+        if (handoff.requesterId !== actor.memberId && membership.role !== "owner") throw new ChannelError("channel/forbidden", "only the requester or channel owner may link project work")
+        const issue = tx.issues.get(issueId)
+        if (issue === undefined || issue.workspaceId !== workspaceId) throw new ChannelError("channel/not-found", `no issue ${issueId}`)
+        const updated: ChannelHandoffRecord = { ...handoff, linkedIssueId: issueId, updatedAt: now() }
+        tx.channelHandoffs.replace(updated)
+        emit(tx, "handoff/reference-linked", "handoff", updated.id, actor.memberId, updated.updatedAt, eventSummary(updated, { linkedIssueId: issueId }))
+        return updated
+      })
+    },
+
+    linkDocument(actor, handoffId, documentId) {
+      return db.transaction((tx) => {
+        if (!decide({ role: actor.role, action: "document.write" }).allowed) throw new ChannelError("channel/forbidden", `role ${actor.role} may not link a document`)
+        const handoff = tx.channelHandoffs.get(handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${handoffId}`)
+        const membership = participant(tx, handoff.channelId, actor.memberId)
+        if (handoff.requesterId !== actor.memberId && membership.role !== "owner") throw new ChannelError("channel/forbidden", "only the requester or channel owner may link project work")
+        const document = tx.documents.get(documentId)
+        if (document === undefined || document.workspaceId !== workspaceId) throw new ChannelError("channel/not-found", `no document ${documentId}`)
+        const updated: ChannelHandoffRecord = { ...handoff, linkedDocumentId: documentId, updatedAt: now() }
+        tx.channelHandoffs.replace(updated)
+        emit(tx, "handoff/reference-linked", "handoff", updated.id, actor.memberId, updated.updatedAt, eventSummary(updated, { linkedDocumentId: documentId }))
+        return updated
+      })
+    },
+
+    promoteToIssue(actor, input) {
+      const requestId = requireRequestId(input.requestId)
+      return db.transaction((tx) => {
+        const scope = `agent-channel.promote:${input.handoffId}:${actor.memberId}`
+        const cached = tx.idempotency.get(scope, requestId)
+        if (cached !== undefined) return JSON.parse(cached) as { readonly issue: IssueRecord; readonly handoff: ChannelHandoffRecord }
+        if (!decide({ role: actor.role, action: "issue.write" }).allowed) throw new ChannelError("channel/forbidden", `role ${actor.role} may not promote work to an issue`)
+        const handoff = tx.channelHandoffs.get(input.handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        const membership = participant(tx, handoff.channelId, actor.memberId)
+        if (handoff.requesterId !== actor.memberId && membership.role !== "owner") throw new ChannelError("channel/forbidden", "only the requester or channel owner may promote work")
+        const request = tx.channelMessages.get(handoff.requestMessageId)
+        if (request === undefined) throw new ChannelError("channel/not-found", "request message is missing")
+        const at = now()
+        const derived = request.bodyMd.split("\n")[0]?.trim().slice(0, 120) || "Agent Channel request"
+        const issue = createIssue(db, { kind: "member", actorId: actor.memberId, workspaceId }, {
+          requestId: `agent-channel-promote:${actor.memberId}:${requestId}`,
+          title: input.title?.trim() || derived,
+          issueType: input.issueType ?? "task",
+          ...(input.priority === undefined ? {} : { priority: input.priority }),
+          md: request.bodyMd,
+        }, { now: () => at })
+        const updated: ChannelHandoffRecord = {
+          ...handoff,
+          linkedIssueId: issue.id,
+          updatedAt: at,
+        }
+        tx.channelHandoffs.replace(updated)
+        emit(tx, "handoff/reference-linked", "handoff", updated.id, actor.memberId, at, eventSummary(updated, { linkedIssueId: issue.id }))
+        const result = { issue, handoff: updated }
+        tx.idempotency.put(scope, requestId, JSON.stringify(result), at)
+        return result
       })
     },
 

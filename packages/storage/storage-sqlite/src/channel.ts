@@ -128,7 +128,7 @@ export function createChannelMessageStore(prepare: Prepare): ChannelMessageStore
 const HANDOFF_COLUMNS = `
   id, workspace_id, channel_id, request_message_id, requester_id, assignee_id, status,
   attempt_count, max_attempts, lease_version, lease_expires_at, available_at, result_message_id,
-  error_code, error_message, created_at, updated_at, terminal_at
+  linked_issue_id, linked_document_id, error_code, error_message, created_at, updated_at, terminal_at
 `
 const handoffRow = (row: Row): ChannelHandoffRecord => ({
   id: String(row["id"]),
@@ -144,6 +144,8 @@ const handoffRow = (row: Row): ChannelHandoffRecord => ({
   ...(numOrUndefined(row, "lease_expires_at") === undefined ? {} : { leaseExpiresAt: numOrUndefined(row, "lease_expires_at") as number }),
   ...(numOrUndefined(row, "available_at") === undefined ? {} : { availableAt: numOrUndefined(row, "available_at") as number }),
   ...(optStr(row, "result_message_id") === undefined ? {} : { resultMessageId: optStr(row, "result_message_id") as string }),
+  ...(optStr(row, "linked_issue_id") === undefined ? {} : { linkedIssueId: optStr(row, "linked_issue_id") as string }),
+  ...(optStr(row, "linked_document_id") === undefined ? {} : { linkedDocumentId: optStr(row, "linked_document_id") as string }),
   ...(optStr(row, "error_code") === undefined ? {} : { errorCode: optStr(row, "error_code") as string }),
   ...(optStr(row, "error_message") === undefined ? {} : { errorMessage: optStr(row, "error_message") as string }),
   createdAt: Number(row["created_at"]),
@@ -154,24 +156,24 @@ const handoffRow = (row: Row): ChannelHandoffRecord => ({
 const handoffValues = (r: ChannelHandoffRecord): readonly (string | number | null)[] => [
   r.id, r.workspaceId, r.channelId, r.requestMessageId, r.requesterId, r.assigneeId, r.status,
   r.attemptCount, r.maxAttempts, r.leaseVersion, r.leaseExpiresAt ?? null, r.availableAt ?? null,
-  r.resultMessageId ?? null, r.errorCode ?? null, r.errorMessage ?? null, r.createdAt, r.updatedAt, r.terminalAt ?? null,
+  r.resultMessageId ?? null, r.linkedIssueId ?? null, r.linkedDocumentId ?? null, r.errorCode ?? null, r.errorMessage ?? null, r.createdAt, r.updatedAt, r.terminalAt ?? null,
 ]
 
 export function createChannelHandoffStore(prepare: Prepare): ChannelHandoffStore {
   return {
     insert: (record) => {
-      prepare(`INSERT INTO agent_channel_handoff (${HANDOFF_COLUMNS}) VALUES (${Array(18).fill("?").join(", ")})`)
+      prepare(`INSERT INTO agent_channel_handoff (${HANDOFF_COLUMNS}) VALUES (${Array(20).fill("?").join(", ")})`)
         .run(...handoffValues(record))
     },
     replace: (record) => {
       prepare(`
         UPDATE agent_channel_handoff SET
           status = ?, attempt_count = ?, max_attempts = ?, lease_version = ?, lease_expires_at = ?,
-          available_at = ?, result_message_id = ?, error_code = ?, error_message = ?, updated_at = ?, terminal_at = ?
+          available_at = ?, result_message_id = ?, linked_issue_id = ?, linked_document_id = ?, error_code = ?, error_message = ?, updated_at = ?, terminal_at = ?
         WHERE id = ? AND workspace_id = ? AND channel_id = ?
       `).run(
         record.status, record.attemptCount, record.maxAttempts, record.leaseVersion, record.leaseExpiresAt ?? null,
-        record.availableAt ?? null, record.resultMessageId ?? null, record.errorCode ?? null, record.errorMessage ?? null,
+        record.availableAt ?? null, record.resultMessageId ?? null, record.linkedIssueId ?? null, record.linkedDocumentId ?? null, record.errorCode ?? null, record.errorMessage ?? null,
         record.updatedAt, record.terminalAt ?? null, record.id, record.workspaceId, record.channelId,
       )
     },

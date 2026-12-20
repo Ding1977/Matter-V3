@@ -202,6 +202,11 @@ export function tools(): readonly ToolDefinition[] {
           since: { type: "number" },
           limit: { type: "number" },
           requestId: { type: "string" },
+          issueId: { type: "string" },
+          documentId: { type: "string" },
+          title: { type: "string" },
+          issueType: { type: "string", enum: ["feature", "bug", "task"] },
+          priority: { type: "string", enum: ["p0", "p1", "p2", "p3", "none"] },
           maxAttempts: { type: "number" },
           leaseMs: { type: "number" },
           policy: { type: "object" },
@@ -211,6 +216,7 @@ export function tools(): readonly ToolDefinition[] {
       actions: [
         "list", "get", "create", "addParticipant", "setParticipantRole", "removeParticipant", "archive",
         "post", "read", "ack", "cursor", "request", "getHandoff", "cancel", "retry",
+        "linkIssue", "linkDocument", "promoteIssue",
       ],
       permission: {
         list: "channel.read", get: "channel.read", read: "channel.read", ack: "channel.read", cursor: "channel.read",
@@ -218,6 +224,7 @@ export function tools(): readonly ToolDefinition[] {
         create: "channel.manage", addParticipant: "channel.manage", setParticipantRole: "channel.manage",
         removeParticipant: "channel.manage", archive: "channel.manage",
         post: "channel.post", request: "channel.post", retry: "channel.post",
+        linkIssue: "issue.write", linkDocument: "document.write", promoteIssue: "issue.write",
       },
     },
     {

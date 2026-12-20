@@ -53,6 +53,9 @@ export interface ChannelHandoffRecord {
   readonly leaseExpiresAt?: number
   readonly availableAt?: number
   readonly resultMessageId?: string
+  /** Optional explicit project-work references; never copied task truth or sync state. */
+  readonly linkedIssueId?: string
+  readonly linkedDocumentId?: string
   readonly errorCode?: string
   readonly errorMessage?: string
   readonly createdAt: number

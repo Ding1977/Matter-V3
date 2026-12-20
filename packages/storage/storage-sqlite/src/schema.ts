@@ -570,6 +570,8 @@ CREATE TABLE IF NOT EXISTS agent_channel_handoff (
   lease_expires_at      INTEGER,
   available_at          INTEGER,
   result_message_id     TEXT,
+  linked_issue_id       TEXT,
+  linked_document_id    TEXT,
   error_code            TEXT,
   error_message         TEXT,
   created_at            INTEGER NOT NULL,

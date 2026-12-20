@@ -33,6 +33,8 @@ const { handoff } = channels.requestHandoff({ memberId: "USR-A", role: "member" 
 - **outbox 只做唤醒摘要。** 写入 `channel/message`、`handoff/queued`、`handoff/completed` 等事件，payload 只含 ID、序号、角色与状态，不含正文、结果或租约凭证。
 - **权限。** `@matter/authorize` 的频道动作先做 workspace 角色判断，领域再检查频道 participant：observer 只读、worker 可写并接单、owner 管理参与者与归档。`member.kind` 不参与授权。
 
+可选项目引用：`linkIssue` / `linkDocument` 只保存已有 Issue/Document 的 id；`promoteToIssue` 在事务内从 request 消息创建新 Issue，并把 `linkedIssueId` 写回 Handoff。标题/状态/正文不会复制或同步，Handoff 完成不改变 Issue 状态。
+
 ## Model Experience
 
 #### What the model sees

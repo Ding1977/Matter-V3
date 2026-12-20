@@ -377,6 +377,14 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           requestId: text("requestId"), handoffId: text("handoffId"),
           ...(optionalText("bodyMd") === undefined ? {} : { bodyMd: text("bodyMd") }),
         })
+        if (action === "linkIssue") return channels.linkIssue(who, text("handoffId"), text("issueId"))
+        if (action === "linkDocument") return channels.linkDocument(who, text("handoffId"), text("documentId"))
+        if (action === "promoteIssue") return channels.promoteToIssue(who, {
+          requestId: text("requestId"), handoffId: text("handoffId"),
+          ...(optionalText("title") === undefined ? {} : { title: text("title") }),
+          ...(optionalText("issueType") === undefined ? {} : { issueType: text("issueType") as never }),
+          ...(optionalText("priority") === undefined ? {} : { priority: text("priority") as never }),
+        })
       }
       case "matter_watch": {
         const since = typeof args["since"] === "number" && Number.isFinite(args["since"])

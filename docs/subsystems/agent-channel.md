@@ -13,7 +13,7 @@
 | `AgentChannelRecord` | `id`（`CHN-n`）、workspace、名称、可选用途、JSON `policy`、创建者、归档时刻。`policy` 提供 `leaseMs / maxAttempts / retryBaseMs / retryCapMs`。 |
 | `ChannelParticipantRecord` | `(channelId, memberId)` 唯一，频道角色 `owner / worker / observer`，独立于 workspace role。 |
 | `ChannelMessageRecord` | 频道内唯一递增 `seq`；`kind` 为 `message / request / reply / result`；正文 `bodyMd` 最长 65,536 UTF-8 字节；可选 `replyToMessageId` 与根 `requestMessageId`。只追加。 |
-| `ChannelHandoffRecord` | 引用 `requestMessageId`；记录 requester/assignee、`status`、`attemptCount / maxAttempts`、`leaseVersion / leaseExpiresAt / availableAt`、`resultMessageId`、错误码与终端时刻。正文不在该记录中。 |
+| `ChannelHandoffRecord` | 引用 `requestMessageId`；记录 requester/assignee、`status`、`attemptCount / maxAttempts`、`leaseVersion / leaseExpiresAt / availableAt`、`resultMessageId`、错误码与终端时刻。正文不在该记录中。可选 `linkedIssueId / linkedDocumentId` 仅保存显式引用。 |
 | `ChannelCursorRecord` | 每 `(channelId, memberId)` 的 `lastReadSeq` 与 `lastAckedSeq`，仅前进不回退。 |
 
 Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / canceled`。`leased` 由 `leaseVersion` 举证；`retry_wait` 带 `availableAt`；`completed / failed / dead / canceled` 为终态。
@@ -25,6 +25,8 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 **消息不创建任务。** `postMessage` 普通消息或回复，`replyToMessageId` 必须指向同频道消息；回复继承根 `requestMessageId`。`requestHandoff` 写一条 `request` 消息并附一个 `queued` Handoff。`complete` 在同一事务写 `result` 消息并把 Handoff 置 `completed`。普通回复、进度与 heartbeat 默认不唤醒模型。
 
 **租约只保护投递。** `accept` 仅允许 assignee、频道可写且 `queued/availableAt<=now`，递增 `attemptCount` 与 `leaseVersion` 并设置 `leaseExpiresAt`。`heartbeat` 延长租约。`complete/fail` 必须匹配当前 `leaseVersion` 且未过期；旧 attempt 的迟到写入抛 `channel/lease-invalid`。成功存在 `resultMessageId` 引用，失败分为 `retry_wait / failed / dead`；`recoverExpired` 将租约过期的 `leased` 回收，`releaseDue` 将到期 `retry_wait` 转回 `queued`。传输/事件重投不创建新 attempt；执行重试必须经过这些状态转换。
+
+**可选项目引用。** `linkIssue(handoffId, issueId)` / `linkDocument(handoffId, documentId)` 要求 requester 或频道 owner、对应 workspace `issue.write`/`document.write` 与同工作区已存在资源，只写引用并发 `handoff/reference-linked` 摘要。`promoteToIssue` 在同一事务用 `@matter/issue.createIssue` 从 request 消息生成新 Issue（默认取正文首行最多 120 字为标题，保留完整正文 Markdown），只把新 `issueId` 写回 Handoff；重试按 requestId 幂等。Issue/Document 的标题、状态、正文、生命周期不会复制进 Handoff，也不会被状态转换自动更新。
 
 **人工控制。** requester 或频道 owner 可 `cancel` 非终态；仅 `failed/dead` 可 `retry` 创建新的 request 消息和 Handoff，旧审计保留。频道 owner 增删/调整 `worker/observer` 并归档；不能移除/降级唯一 owner，归档后拒绝写入。
 
@@ -44,5 +46,5 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 - `@matter/mcp/http` 提供认证的 `/mcp` JSON 响应模式与 `channel.work` scope 的 worker RPC；尚无 SSE 推送/TLS 终止或真实跨机验收。`ChannelScheduler` 提供周期回收/放出，但不含 OS 守护安装或主从选主。
 - PAT scope 对 `matter_channel` 已收紧；其他工具与更细资源 scope 仍沿用既有约定。实时过滤已覆盖 Remote stream、SSE 与 MCP `matter_watch/poll`：频道/消息/Handoff 帧只发给当前 participant，隐藏帧仍推进游标。
-- 没有频道 UI、Issue/Document 可选关联、附件或消息编辑/撤回。
+- 没有频道 UI、附件或消息编辑/撤回；可按 Handoff 显式提升/引用单个 Issue/Document，没有通用多对多关联表或项目状态同步。
 - Participant 的账户存在性由上层认证接口承担责任；纯领域字符串调用不做账户表查询。

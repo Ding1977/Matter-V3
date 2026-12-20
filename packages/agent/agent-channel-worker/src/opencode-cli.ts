@@ -40,6 +40,8 @@ export function parseOpenCodeOutput(stdout: string): ParsedOpenCodeOutput {
   const texts: string[] = []
   let tokenUnits = 0
   let tokenSeen = false
+  let costSeen = false
+  let costUsdTotal = 0
   let recognizedJson = false
   const tools = new Set<string>()
   for (const line of stdout.split("\n")) {
@@ -64,13 +66,19 @@ export function parseOpenCodeOutput(stdout: string): ParsedOpenCodeOutput {
         tokenUnits += stepTotal
         tokenSeen = true
       }
+      const stepCost = part["cost"]
+      if (typeof stepCost === "number" && Number.isFinite(stepCost) && stepCost >= 0) {
+        costUsdTotal += stepCost
+        costSeen = true
+      }
     }
   }
   if (!recognizedJson) return { output: stdout.trim(), recognizedJson: false }
   const usage: ChannelUsageInput = {
     ...(tokenSeen ? { tokenUnits } : {}),
     toolCalls: tools.size,
-    source: "opencode-json:step_finish.tokens+unique.tool_use",
+    ...(costSeen ? { costMicros: Math.round(costUsdTotal * 1_000_000) } : {}),
+    source: "opencode-json:step_finish.tokens+cost+unique.tool_use",
   }
   return { output: texts.join("").trim(), usage, recognizedJson: true }
 }

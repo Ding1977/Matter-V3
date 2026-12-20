@@ -121,6 +121,8 @@ export interface ChannelUsageRecord {
   readonly rootRequestMessageId: string
   readonly tokenUnits?: number
   readonly toolCalls?: number
+  /** Explicit provider-reported cost in integer micro-USD; omitted when the runtime/provider gives no cost. */
+  readonly costMicros?: number
   readonly source: string
   readonly recordedAt: number
 }

@@ -72,12 +72,16 @@ export interface ChannelPolicy {
   readonly maxTokensPerChain?: number
   /** Maximum cumulative explicitly reported tool invocations per root chain. */
   readonly maxToolCallsPerChain?: number
+  /** Maximum cumulative explicitly reported provider cost in integer micro-USD per root chain. */
+  readonly maxCostMicrosPerChain?: number
 }
 
 /** Explicit usage metrics reported for one execution attempt. Omitted metrics stay unknown, never assumed zero. */
 export interface ChannelUsageInput {
   readonly tokenUnits?: number
   readonly toolCalls?: number
+  /** Provider-reported monetary cost in integer micro-USD (1 USD = 1,000,000). */
+  readonly costMicros?: number
   readonly source?: string
 }
 
@@ -103,7 +107,7 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
         ? Math.floor(raw[key] as number)
         : fallback
     )
-    const optional = (key: "maxRequestsPerWindow" | "requestWindowMs" | "maxRequestDepth" | "maxTokensPerChain" | "maxToolCallsPerChain"): number | undefined => {
+    const optional = (key: "maxRequestsPerWindow" | "requestWindowMs" | "maxRequestDepth" | "maxTokensPerChain" | "maxToolCallsPerChain" | "maxCostMicrosPerChain"): number | undefined => {
       const candidate = raw[key]
       return typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0 ? candidate : undefined
     }
@@ -113,6 +117,7 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
     const maxRequestDepth = optional("maxRequestDepth")
     const maxTokensPerChain = optional("maxTokensPerChain")
     const maxToolCallsPerChain = optional("maxToolCallsPerChain")
+    const maxCostMicrosPerChain = optional("maxCostMicrosPerChain")
     return {
       leaseMs: value("leaseMs", DEFAULT_CHANNEL_POLICY.leaseMs),
       maxAttempts: value("maxAttempts", DEFAULT_CHANNEL_POLICY.maxAttempts),
@@ -122,6 +127,7 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
       ...(maxRequestDepth === undefined ? {} : { maxRequestDepth }),
       ...(maxTokensPerChain === undefined ? {} : { maxTokensPerChain }),
       ...(maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain }),
+      ...(maxCostMicrosPerChain === undefined ? {} : { maxCostMicrosPerChain }),
     }
   } catch {
     return DEFAULT_CHANNEL_POLICY
@@ -146,7 +152,7 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer`)
     }
   }
-  for (const key of ["maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain"] as const) {
+  for (const key of ["maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain"] as const) {
     const value = merged[key]
     if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer when provided`)
@@ -165,6 +171,7 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
     ...(merged.maxRequestDepth === undefined ? {} : { maxRequestDepth: merged.maxRequestDepth }),
     ...(merged.maxTokensPerChain === undefined ? {} : { maxTokensPerChain: merged.maxTokensPerChain }),
     ...(merged.maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain: merged.maxToolCallsPerChain }),
+    ...(merged.maxCostMicrosPerChain === undefined ? {} : { maxCostMicrosPerChain: merged.maxCostMicrosPerChain }),
   }
 }
 
@@ -178,15 +185,15 @@ function enforceRequestBudget(tx: MatterTransaction, channel: AgentChannelRecord
   }
 }
 
-interface NormalizedUsage { readonly tokenUnits?: number; readonly toolCalls?: number; readonly source: string }
+interface NormalizedUsage { readonly tokenUnits?: number; readonly toolCalls?: number; readonly costMicros?: number; readonly source: string }
 
-function normalizeUsage(input: ChannelUsageInput | undefined, requireMetrics: { readonly tokens: boolean; readonly tools: boolean }): NormalizedUsage | undefined {
+function normalizeUsage(input: ChannelUsageInput | undefined, requireMetrics: { readonly tokens: boolean; readonly tools: boolean; readonly cost: boolean }): NormalizedUsage | undefined {
   if (input === undefined) {
-    if (requireMetrics.tokens || requireMetrics.tools) throw new ChannelError("channel/usage-required", "this channel has token/tool budgets and requires explicit usage accounting for a completed attempt")
+    if (requireMetrics.tokens || requireMetrics.tools || requireMetrics.cost) throw new ChannelError("channel/usage-required", "this channel has token/tool/cost budgets and requires explicit usage accounting for a completed attempt")
     return undefined
   }
   if (input === null || typeof input !== "object" || Array.isArray(input)) throw new ChannelError("channel/invalid-request", "usage must be an object")
-  const metric = (key: "tokenUnits" | "toolCalls"): number | undefined => {
+  const metric = (key: "tokenUnits" | "toolCalls" | "costMicros"): number | undefined => {
     const value = (input as Record<string, unknown>)[key]
     if (value === undefined) return undefined
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new ChannelError("channel/invalid-request", `usage.${key} must be a non-negative safe integer`)
@@ -194,31 +201,35 @@ function normalizeUsage(input: ChannelUsageInput | undefined, requireMetrics: { 
   }
   const tokenUnits = metric("tokenUnits")
   const toolCalls = metric("toolCalls")
+  const costMicros = metric("costMicros")
   if (requireMetrics.tokens && tokenUnits === undefined) throw new ChannelError("channel/usage-required", "channel token budget requires reported usage.tokenUnits")
   if (requireMetrics.tools && toolCalls === undefined) throw new ChannelError("channel/usage-required", "channel tool-call budget requires reported usage.toolCalls")
-  if (tokenUnits === undefined && toolCalls === undefined) throw new ChannelError("channel/invalid-request", "usage must report tokenUnits and/or toolCalls")
+  if (requireMetrics.cost && costMicros === undefined) throw new ChannelError("channel/usage-required", "channel cost budget requires reported usage.costMicros")
+  if (tokenUnits === undefined && toolCalls === undefined && costMicros === undefined) throw new ChannelError("channel/invalid-request", "usage must report tokenUnits, toolCalls and/or costMicros")
   const rawSource = (input as { readonly source?: unknown }).source
   const source = typeof rawSource === "string" && rawSource.trim() !== "" ? rawSource.trim().slice(0, 120) : "unspecified"
-  return { ...(tokenUnits === undefined ? {} : { tokenUnits }), ...(toolCalls === undefined ? {} : { toolCalls }), source }
+  return { ...(tokenUnits === undefined ? {} : { tokenUnits }), ...(toolCalls === undefined ? {} : { toolCalls }), ...(costMicros === undefined ? {} : { costMicros }), source }
 }
 
 function rootRequestIdOf(handoff: ChannelHandoffRecord): string {
   return handoff.rootRequestMessageId ?? handoff.requestMessageId
 }
 
-function chainUsageTotals(tx: MatterTransaction, workspaceId: string, rootRequestMessageId: string): { readonly tokenUnits: number; readonly toolCalls: number } {
+function chainUsageTotals(tx: MatterTransaction, workspaceId: string, rootRequestMessageId: string): { readonly tokenUnits: number; readonly toolCalls: number; readonly costMicros: number } {
   let tokenUnits = 0
   let toolCalls = 0
+  let costMicros = 0
   for (const row of tx.channelUsage.listByRoot(workspaceId, rootRequestMessageId)) {
     tokenUnits += row.tokenUnits ?? 0
     toolCalls += row.toolCalls ?? 0
+    costMicros += row.costMicros ?? 0
   }
-  return { tokenUnits, toolCalls }
+  return { tokenUnits, toolCalls, costMicros }
 }
 
 function enforceChainBudget(tx: MatterTransaction, channel: AgentChannelRecord, rootRequestMessageId: string): void {
   const policy = policyOf(channel)
-  if (policy.maxTokensPerChain === undefined && policy.maxToolCallsPerChain === undefined) return
+  if (policy.maxTokensPerChain === undefined && policy.maxToolCallsPerChain === undefined && policy.maxCostMicrosPerChain === undefined) return
   const totals = chainUsageTotals(tx, channel.workspaceId, rootRequestMessageId)
   if (policy.maxTokensPerChain !== undefined && totals.tokenUnits >= policy.maxTokensPerChain) {
     throw new ChannelError("channel/budget-exhausted", `root request ${rootRequestMessageId} token budget is exhausted (${String(totals.tokenUnits)}/${String(policy.maxTokensPerChain)} reported token units)`)
@@ -226,13 +237,16 @@ function enforceChainBudget(tx: MatterTransaction, channel: AgentChannelRecord, 
   if (policy.maxToolCallsPerChain !== undefined && totals.toolCalls >= policy.maxToolCallsPerChain) {
     throw new ChannelError("channel/budget-exhausted", `root request ${rootRequestMessageId} tool-call budget is exhausted (${String(totals.toolCalls)}/${String(policy.maxToolCallsPerChain)} reported calls)`)
   }
+  if (policy.maxCostMicrosPerChain !== undefined && totals.costMicros >= policy.maxCostMicrosPerChain) {
+    throw new ChannelError("channel/budget-exhausted", `root request ${rootRequestMessageId} cost budget is exhausted (${String(totals.costMicros)}/${String(policy.maxCostMicrosPerChain)} micro-USD)`)
+  }
 }
 
 function recordAttemptUsage(tx: MatterTransaction, channel: AgentChannelRecord, handoff: ChannelHandoffRecord, input: ChannelUsageInput | undefined, at: number, requireForBudgets: boolean, emitEvent: (tx: MatterTransaction, type: string, entityKind: "channel" | "handoff", entityId: string, actorId: string, at: number, payload: Record<string, unknown>) => void): boolean {
   const policy = policyOf(channel)
   const normalized = normalizeUsage(input, requireForBudgets
-    ? { tokens: policy.maxTokensPerChain !== undefined, tools: policy.maxToolCallsPerChain !== undefined }
-    : { tokens: false, tools: false })
+    ? { tokens: policy.maxTokensPerChain !== undefined, tools: policy.maxToolCallsPerChain !== undefined, cost: policy.maxCostMicrosPerChain !== undefined }
+    : { tokens: false, tools: false, cost: false })
   if (normalized === undefined) return false
   const rootRequestMessageId = rootRequestIdOf(handoff)
   const before = chainUsageTotals(tx, channel.workspaceId, rootRequestMessageId)
@@ -244,15 +258,17 @@ function recordAttemptUsage(tx: MatterTransaction, channel: AgentChannelRecord, 
   const after = chainUsageTotals(tx, channel.workspaceId, rootRequestMessageId)
   const tokensExhausted = policy.maxTokensPerChain !== undefined && before.tokenUnits < policy.maxTokensPerChain && after.tokenUnits >= policy.maxTokensPerChain
   const toolsExhausted = policy.maxToolCallsPerChain !== undefined && before.toolCalls < policy.maxToolCallsPerChain && after.toolCalls >= policy.maxToolCallsPerChain
-  if (tokensExhausted || toolsExhausted) {
+  const costExhausted = policy.maxCostMicrosPerChain !== undefined && before.costMicros < policy.maxCostMicrosPerChain && after.costMicros >= policy.maxCostMicrosPerChain
+  if (tokensExhausted || toolsExhausted || costExhausted) {
     emitEvent(tx, "channel/budget-exhausted", "channel", channel.id, handoff.assigneeId, at, {
       channelId: channel.id, handoffId: handoff.id, rootRequestMessageId,
-      tokenUnits: after.tokenUnits, toolCalls: after.toolCalls,
+      tokenUnits: after.tokenUnits, toolCalls: after.toolCalls, costMicros: after.costMicros,
       ...(policy.maxTokensPerChain === undefined ? {} : { maxTokensPerChain: policy.maxTokensPerChain }),
       ...(policy.maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain: policy.maxToolCallsPerChain }),
+      ...(policy.maxCostMicrosPerChain === undefined ? {} : { maxCostMicrosPerChain: policy.maxCostMicrosPerChain }),
     })
   }
-  return tokensExhausted || toolsExhausted
+  return tokensExhausted || toolsExhausted || costExhausted
 }
 
 function requireChannel(tx: MatterTransaction, channelId: string, workspaceId: string): AgentChannelRecord {

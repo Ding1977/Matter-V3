@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 15
+export const MATTER_SCHEMA_VERSION = 16
 
 /** One ordered layout change. */
 export interface Migration {
@@ -618,6 +618,11 @@ CREATE INDEX IF NOT EXISTS channel_usage_root_idx ON agent_channel_usage (worksp
 CREATE INDEX IF NOT EXISTS channel_usage_channel_idx ON agent_channel_usage (workspace_id, channel_id, recorded_at);
 `
 
+/** Layout version 16: explicit provider-reported cost per attempt in integer micro-USD. */
+const V16 = `
+ALTER TABLE agent_channel_usage ADD COLUMN cost_micros INTEGER;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -635,4 +640,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 13, sql: V13 },
   { version: 14, sql: V14 },
   { version: 15, sql: V15 },
+  { version: 16, sql: V16 },
 ]

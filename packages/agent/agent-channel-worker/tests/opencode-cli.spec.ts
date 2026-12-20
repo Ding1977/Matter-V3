@@ -23,7 +23,7 @@ if (prompt === "json usage") {
     { type: "step_start", part: { type: "step-start" } },
     { type: "tool_use", part: { id: "call-1", type: "tool", tool: "bash", state: { status: "completed" } } },
     { type: "tool_use", part: { id: "call-1", type: "tool", tool: "bash", state: { status: "completed" } } },
-    { type: "step_finish", part: { type: "step-finish", tokens: { input: 100, output: 10, reasoning: 5, cache: { read: 20, write: 2 } } } },
+    { type: "step_finish", part: { type: "step-finish", cost: 0.0000125, tokens: { input: 100, output: 10, reasoning: 5, cache: { read: 20, write: 2 } } } },
     { type: "text", part: { type: "text", text: "json-usage-ok" } },
   ]
   for (const event of events) process.stdout.write(JSON.stringify(event) + "\\n")
@@ -52,15 +52,15 @@ it("reports explicit OpenCode token and tool usage from JSON step events while p
   const parsed = parseOpenCodeOutput([
     JSON.stringify({ type: "tool_use", part: { id: "call-1", type: "tool", tool: "bash" } }),
     JSON.stringify({ type: "tool_use", part: { id: "call-1", type: "tool", tool: "bash-state-update" } }),
-    JSON.stringify({ type: "step_finish", part: { tokens: { input: 100, output: 10, reasoning: 5, cache: { read: 20, write: 2 } } } }),
-    JSON.stringify({ type: "step_finish", part: { tokens: { input: 7, output: 3, cache: { read: 0, write: 0 } } } }),
+    JSON.stringify({ type: "step_finish", part: { cost: 0.0015, tokens: { input: 100, output: 10, reasoning: 5, cache: { read: 20, write: 2 } } } }),
+    JSON.stringify({ type: "step_finish", part: { cost: 0.00025, tokens: { input: 7, output: 3, cache: { read: 0, write: 0 } } } }),
     JSON.stringify({ type: "text", part: { text: "usage " } }),
     JSON.stringify({ type: "text", part: { text: "ok" } }),
   ].join("\n"))
-  expect(parsed).toEqual({ output: "usage ok", recognizedJson: true, usage: { tokenUnits: 147, toolCalls: 1, source: "opencode-json:step_finish.tokens+unique.tool_use" } })
+  expect(parsed).toEqual({ output: "usage ok", recognizedJson: true, usage: { tokenUnits: 147, toolCalls: 1, costMicros: 1750, source: "opencode-json:step_finish.tokens+cost+unique.tool_use" } })
   const { command, cwd } = fakeOpenCode()
   const runtime = new OpenCodeCliRuntime({ command, cwd, sessionId: "s", env: { FAKE_OPENCODE_CWD: realpathSync(cwd) }, timeoutMs: 5_000 })
-  expect(await runtime.execute(task("json usage"))).toEqual({ output: "json-usage-ok", usage: { tokenUnits: 137, toolCalls: 1, source: "opencode-json:step_finish.tokens+unique.tool_use" } })
+  expect(await runtime.execute(task("json usage"))).toEqual({ output: "json-usage-ok", usage: { tokenUnits: 137, toolCalls: 1, costMicros: 13, source: "opencode-json:step_finish.tokens+cost+unique.tool_use" } })
 })
 
 it("classifies exit failures, empty output, missing binaries and pre-aborted tasks as non-retryable", async () => {

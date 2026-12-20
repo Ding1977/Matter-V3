@@ -229,7 +229,7 @@ export function createChannelCursorStore(prepare: Prepare): ChannelCursorStore {
   }
 }
 
-const USAGE_COLUMNS = "handoff_id, workspace_id, channel_id, attempt_count, root_request_message_id, token_units, tool_calls, source, recorded_at"
+const USAGE_COLUMNS = "handoff_id, workspace_id, channel_id, attempt_count, root_request_message_id, token_units, tool_calls, cost_micros, source, recorded_at"
 const usageRow = (row: Row): ChannelUsageRecord => ({
   handoffId: String(row["handoff_id"]),
   workspaceId: String(row["workspace_id"]),
@@ -238,6 +238,7 @@ const usageRow = (row: Row): ChannelUsageRecord => ({
   rootRequestMessageId: String(row["root_request_message_id"]),
   ...(numOrUndefined(row, "token_units") === undefined ? {} : { tokenUnits: numOrUndefined(row, "token_units") as number }),
   ...(numOrUndefined(row, "tool_calls") === undefined ? {} : { toolCalls: numOrUndefined(row, "tool_calls") as number }),
+  ...(numOrUndefined(row, "cost_micros") === undefined ? {} : { costMicros: numOrUndefined(row, "cost_micros") as number }),
   source: String(row["source"]),
   recordedAt: Number(row["recorded_at"]),
 })
@@ -246,8 +247,8 @@ const usageRow = (row: Row): ChannelUsageRecord => ({
 export function createChannelUsageStore(prepare: Prepare): ChannelUsageStore {
   return {
     insert: (record) => {
-      prepare(`INSERT INTO agent_channel_usage (${USAGE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(record.handoffId, record.workspaceId, record.channelId, record.attemptCount, record.rootRequestMessageId, record.tokenUnits ?? null, record.toolCalls ?? null, record.source, record.recordedAt)
+      prepare(`INSERT INTO agent_channel_usage (${USAGE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(record.handoffId, record.workspaceId, record.channelId, record.attemptCount, record.rootRequestMessageId, record.tokenUnits ?? null, record.toolCalls ?? null, record.costMicros ?? null, record.source, record.recordedAt)
     },
     get: (handoffId, attemptCount) => {
       const row = prepare(`SELECT ${USAGE_COLUMNS} FROM agent_channel_usage WHERE handoff_id = ? AND attempt_count = ?`).get(handoffId, attemptCount)

@@ -132,7 +132,8 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
   let proc = null;
   let tokenUrl = null;
   let baseUrl = null;
-  let opened = false;
+  let openedOnce = false;
+  const openedSessions = /* @__PURE__ */ new Set();
   let opening = false;
   let failedShown = false;
   let outputBuffer = "";
@@ -156,13 +157,15 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
   }
   function tryOpen(useBase, notify, explicitSessionId) {
     if (disposed || opening || tokenUrl === null) return false;
-    if (activeRouteSessionId() === null) return false;
+    const routeSessionId = activeRouteSessionId();
+    if (routeSessionId === null) return false;
+    const targetSessionId = explicitSessionId ?? routeSessionId;
     const target = useBase && baseUrl !== null ? baseUrl : tokenUrl;
     if (!Browser.Available()) {
       if (notify) showError(I18n.T("error.browserUnavailable"));
       return false;
     }
-    const spec = explicitSessionId === void 0 ? { url: target } : { url: target, sessionId: explicitSessionId };
+    const spec = { url: target };
     try {
       Browser.Prepare(60);
     } catch {
@@ -172,7 +175,8 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
       try {
         const tab = await Browser.OpenAsync(spec);
         if (tab !== null && tab !== void 0) {
-          opened = true;
+          openedOnce = true;
+          openedSessions.add(targetSessionId);
         } else if (notify) {
           showError(I18n.T("error.openFailed"));
         }
@@ -185,15 +189,18 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     return true;
   }
   function scheduleAutoOpen() {
-    if (!options.autoOpen || disposed || tokenUrl === null || opened || autoOpenTask !== null) return;
+    if (!options.autoOpen || disposed || tokenUrl === null || autoOpenTask !== null) return;
+    const currentSessionId = activeRouteSessionId();
+    if (currentSessionId !== null && openedSessions.has(currentSessionId)) return;
     autoOpenTask = task.spawn(async () => {
       try {
         for (let attempt = 0; attempt < AUTO_OPEN_WAIT_ATTEMPTS; attempt++) {
-          if (disposed || tokenUrl === null || opened || !options.autoOpen) break;
-          if (activeRouteSessionId() !== null) {
-            tryOpen(false, false);
+          if (disposed || tokenUrl === null || !options.autoOpen) break;
+          const sessionId = activeRouteSessionId();
+          if (sessionId !== null && !openedSessions.has(sessionId)) {
+            tryOpen(openedOnce, false);
             await task.wait(1);
-            if (opened) break;
+            if (openedSessions.has(sessionId)) break;
             continue;
           }
           await task.wait(0.5);
@@ -218,7 +225,8 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     cancelAutoOpen();
     tokenUrl = null;
     baseUrl = null;
-    opened = false;
+    openedOnce = false;
+    openedSessions.clear();
     opening = false;
     failedShown = false;
     outputBuffer = "";
@@ -247,7 +255,8 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
       const hadToken = tokenUrl !== null;
       tokenUrl = null;
       baseUrl = null;
-      opened = false;
+      openedOnce = false;
+      openedSessions.clear();
       if (!hadToken && !disposed && !exit.killed && !failedShown) {
         failedShown = true;
         if (exit.error !== void 0) {
@@ -297,11 +306,7 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
       }
       return;
     }
-    if (!opened) {
-      if (!tryOpen(false, true, sessionId)) showError(I18n.T("error.openFailed"));
-      return;
-    }
-    if (!tryOpen(true, true, sessionId)) showError(I18n.T("error.openFailed"));
+    if (!tryOpen(openedOnce, true, sessionId)) showError(I18n.T("error.openFailed"));
   }
   ctx.Disposing.Connect(() => {
     disposed = true;
@@ -337,7 +342,7 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     title: I18n.T("command.open"),
     description: I18n.T("command.description"),
     group: I18n.T("command.group"),
-    keywords: "dsh deepseek harness web browser \u6D4F\u89C8\u5668",
+    keywords: "matter v3 dsh deepseek harness web browser \u6D4F\u89C8\u5668",
     section: "navigation",
     requiresSession: true,
     slash: { name: "matter-v3" },

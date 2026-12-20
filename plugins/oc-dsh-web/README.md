@@ -5,7 +5,7 @@ OpenCode Desktop 的轻量 GUI 插件（包名 `@matter/matter-v3`，目录 `plu
 ## 它能做什么
 
 - **自动启动 DSH Web**：插件在窗口加载时默认启动 DSH，使用应用自带的 Electron 以 Node 模式运行内置 `bin.js web --no-open --port 0`，端口由系统分配，避免和已有的 Web 进程冲突。
-- **自动打开内置浏览器**：只从子进程 stdout 中读取 `dsh web: http://…/?token=…` 这一行；令牌只留在插件内存中，拿到带令牌的 URL 后在会话侧栏的内置浏览器里打开一次，不写入配置、Store、日志或 Toast。启动早期或窗口停在首页 / 新建草稿时，会等 `App.Route()` 切到会话路由；`Browser.OpenAsync` 对第三方插件偶尔返回 `null` 时按秒重试，最多 120 秒。首次打开后 DSH Web 用该令牌换取会话 Cookie。
+- **自动打开内置浏览器**：只从子进程 stdout 中读取 `dsh web: http://…/?token=…` 这一行；令牌只留在插件内存中，拿到带令牌的 URL 后在会话侧栏的内置浏览器里打开一次，不写入配置、Store、日志或 Toast。启动早期或窗口停在首页 / 新建草稿时，会等 `App.Route()` 切到会话路由；`Browser.OpenAsync` 对第三方插件偶尔返回 `null` 时按秒重试，最多 120 秒。打开成功后记住当前会话；切换到尚未打开过的新会话时用已登录的根地址自动补开（已打开过的会话不重复打开），且不显式传 `sessionId`，由宿主按当前路由会话打开。首次打开后 DSH Web 用该令牌换取会话 Cookie。
 - **侧栏菜单与命令入口**：会话侧栏「＋ / 新标签」菜单里有一项「打开 Matter v3」，命令面板与斜杠命令 `/matter-v3` 也可触发；首次自动打开失败时手动补开带令牌地址，之后打开不带令牌的根地址。进程随插件卸载或热重载被宿主回收；进程退出后再次触发入口会重新启动并获取新令牌。
 - **桌面配置白名单同步**：默认在启动 DSH Web 前，把桌面端 `profiles/desktop` 中适用于 Web 的 bundle 与配置同步到 `profiles/web`，保留 Web 自己的基础层，排除 `@deepseek-ai/dsh-desktop-host` 等桌面壳专用项；详见下文。
 - **固有共享**：DSH Desktop 与 DSH Web 使用同一个 `DSH_HOME`（默认 `~/.dsh`），所以会话、工作区、账号、附件等产品数据自然共享，不需要同步。
@@ -81,7 +81,7 @@ plugins/oc-dsh-web/
 - 插件只实现窗口半（`entry = "init.js"`），没有服务端部分，也不需要 `src/` 或 `server-rpc`。
 - 进程参数固定为 `[dshBin, "web", "--no-open", "--port", "<port>", ...extraArgs]`；环境注入 `ELECTRON_RUN_AS_NODE=1`，不通过 Shell 拼接。
 - 子进程 stdout 缓冲最多保留 8192 字符，去除 ANSI 转义后匹配带 `token` 的 HTTP(S) URL；重复输出不会重复打开标签页。
-- 自动打开监听 `Sessions.RoutedChanged` 与 `App.RouteChanged`，并以 `App.Route().kind === "session"` 判断当前确实处在会话路由：宿主只允许第三方插件在会话页面调用 `Browser.OpenAsync`，首页 / 新建草稿 / 设置页会返回 `null`。拿到令牌后在会话路由上按秒重试（最多 240 次），由宿主打开在当前路由会话（菜单项显式传入点击所在的 `sessionId`）；打开成功后即停止重试并记录已打开。
+- 自动打开监听 `Sessions.RoutedChanged` 与 `App.RouteChanged`，并以 `App.Route().kind === "session"` 判断当前确实处在会话路由：宿主只允许第三方插件在会话页面调用 `Browser.OpenAsync`，首页 / 新建草稿 / 设置页会返回 `null`。打开前调用 `Browser.Prepare(60)` 预热浏览器引擎；`Browser.OpenAsync({ url })` 不传 `sessionId`，由宿主按当前路由会话打开（显式传 `sessionId` 在 OpenCode 2.6.5 会返回 `null`）。拿到令牌后在会话路由上按秒重试（最多 240 次）；打开成功后记录该会话，切换到未打开过的新会话时用已登录根地址自动补开，已打开过的会话不重复打开。
 
 ## 开发与验证
 

@@ -216,6 +216,7 @@ test(
     await flush()
     assert.equal(h.browserCalls.length, 2)
     assert.equal(h.browserCalls[1]?.url, "http://127.0.0.1:53908/")
+    assert.equal(h.browserCalls[1]?.sessionId, undefined)
 
     // The session side-panel menu opens in the session it was invoked from.
     assert.equal(h.menuItems.length, 1)
@@ -226,7 +227,7 @@ test(
     await flush()
     assert.equal(h.browserCalls.length, 3)
     assert.equal(h.browserCalls[2]?.url, "http://127.0.0.1:53908/")
-    assert.equal(h.browserCalls[2]?.sessionId, "session-2")
+    assert.equal(h.browserCalls[2]?.sessionId, undefined)
 
     assert.equal(h.isHandleRunning(), true)
     h.disposed.emit(undefined)
@@ -275,6 +276,31 @@ test(
 )
 
 test(
+  "auto-open opens the base URL in each newly routed session once",
+  withTask(async () => {
+    const compiled = loadBundle({ defineWindow: (setup: (ctx: AnyRecord) => void) => ({ setup }) })
+    const h = harness()
+    compiled.setup(h.ctx)
+    await flush()
+    h.output.emit("stdout", "dsh web: http://127.0.0.1:6300/?token=tok-5\n")
+    await flush()
+    assert.equal(h.browserCalls.length, 1)
+    assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6300/?token=tok-5")
+
+    h.setRouted({ id: "session-2" })
+    h.routeChanged.emit(undefined)
+    await flush()
+    assert.equal(h.browserCalls.length, 2)
+    assert.equal(h.browserCalls[1]?.url, "http://127.0.0.1:6300/")
+
+    h.setRouted({ id: "session-1" })
+    h.routeChanged.emit(undefined)
+    await flush()
+    assert.equal(h.browserCalls.length, 2, "an already opened session is not reopened")
+  }),
+)
+
+test(
   "menu item opens the token URL in its session when autoOpen is off",
   withTask(async () => {
     const compiled = loadBundle({ defineWindow: (setup: (ctx: AnyRecord) => void) => ({ setup }) })
@@ -289,7 +315,7 @@ test(
     await flush()
     assert.equal(h.browserCalls.length, 1)
     assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6100/?token=tok-3")
-    assert.equal(h.browserCalls[0]?.sessionId, "session-7")
+    assert.equal(h.browserCalls[0]?.sessionId, undefined)
   }),
 )
 
@@ -318,6 +344,7 @@ test(
     assert.equal(attempts, 3)
     assert.equal(h.browserCalls.length, 1)
     assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6200/?token=tok-4")
+    assert.equal(h.browserCalls[0]?.sessionId, undefined)
   }),
 )
 

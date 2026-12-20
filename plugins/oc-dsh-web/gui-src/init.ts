@@ -33,7 +33,8 @@ module.exports = plugin.defineWindow((ctx) => {
   let proc: ProcessHandle | null = null
   let tokenUrl: string | null = null
   let baseUrl: string | null = null
-  let opened = false
+  let openedOnce = false
+  const openedSessions = new Set<string>()
   let opening = false
   let failedShown = false
   let outputBuffer = ""
@@ -61,14 +62,15 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function tryOpen(useBase: boolean, notify: boolean, explicitSessionId?: string): boolean {
     if (disposed || opening || tokenUrl === null) return false
-    if (activeRouteSessionId() === null) return false
+    const routeSessionId = activeRouteSessionId()
+    if (routeSessionId === null) return false
+    const targetSessionId = explicitSessionId ?? routeSessionId
     const target = useBase && baseUrl !== null ? baseUrl : tokenUrl
     if (!Browser.Available()) {
       if (notify) showError(I18n.T("error.browserUnavailable"))
       return false
     }
-    const spec: BrowserOpenSpec =
-      explicitSessionId === undefined ? { url: target } : { url: target, sessionId: explicitSessionId }
+    const spec: BrowserOpenSpec = { url: target }
     try {
       Browser.Prepare(60)
     } catch {
@@ -79,7 +81,8 @@ module.exports = plugin.defineWindow((ctx) => {
       try {
         const tab = await Browser.OpenAsync(spec)
         if (tab !== null && tab !== undefined) {
-          opened = true
+          openedOnce = true
+          openedSessions.add(targetSessionId)
         } else if (notify) {
           showError(I18n.T("error.openFailed"))
         }
@@ -93,15 +96,18 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function scheduleAutoOpen(): void {
-    if (!options.autoOpen || disposed || tokenUrl === null || opened || autoOpenTask !== null) return
+    if (!options.autoOpen || disposed || tokenUrl === null || autoOpenTask !== null) return
+    const currentSessionId = activeRouteSessionId()
+    if (currentSessionId !== null && openedSessions.has(currentSessionId)) return
     autoOpenTask = task.spawn(async () => {
       try {
         for (let attempt = 0; attempt < AUTO_OPEN_WAIT_ATTEMPTS; attempt++) {
-          if (disposed || tokenUrl === null || opened || !options.autoOpen) break
-          if (activeRouteSessionId() !== null) {
-            tryOpen(false, false)
+          if (disposed || tokenUrl === null || !options.autoOpen) break
+          const sessionId = activeRouteSessionId()
+          if (sessionId !== null && !openedSessions.has(sessionId)) {
+            tryOpen(openedOnce, false)
             await task.wait(1)
-            if (opened) break
+            if (openedSessions.has(sessionId)) break
             continue
           }
           await task.wait(0.5)
@@ -130,7 +136,8 @@ module.exports = plugin.defineWindow((ctx) => {
     cancelAutoOpen()
     tokenUrl = null
     baseUrl = null
-    opened = false
+    openedOnce = false
+    openedSessions.clear()
     opening = false
     failedShown = false
     outputBuffer = ""
@@ -159,7 +166,8 @@ module.exports = plugin.defineWindow((ctx) => {
       const hadToken = tokenUrl !== null
       tokenUrl = null
       baseUrl = null
-      opened = false
+      openedOnce = false
+      openedSessions.clear()
       if (!hadToken && !disposed && !exit.killed && !failedShown) {
         failedShown = true
         if (exit.error !== undefined) {
@@ -211,11 +219,7 @@ module.exports = plugin.defineWindow((ctx) => {
       }
       return
     }
-    if (!opened) {
-      if (!tryOpen(false, true, sessionId)) showError(I18n.T("error.openFailed"))
-      return
-    }
-    if (!tryOpen(true, true, sessionId)) showError(I18n.T("error.openFailed"))
+    if (!tryOpen(openedOnce, true, sessionId)) showError(I18n.T("error.openFailed"))
   }
 
   ctx.Disposing.Connect(() => {
@@ -256,7 +260,7 @@ module.exports = plugin.defineWindow((ctx) => {
     title: I18n.T("command.open"),
     description: I18n.T("command.description"),
     group: I18n.T("command.group"),
-    keywords: "dsh deepseek harness web browser 浏览器",
+    keywords: "matter v3 dsh deepseek harness web browser 浏览器",
     section: "navigation",
     requiresSession: true,
     slash: { name: "matter-v3" },

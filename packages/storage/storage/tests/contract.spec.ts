@@ -21,6 +21,7 @@ const TRANSACTION: MatterTransaction = {
   channelMessages: { insert: () => undefined, get: () => undefined, maxSeq: () => 0, list: () => [] },
   channelHandoffs: { insert: () => undefined, replace: () => undefined, get: () => undefined, getByRequestMessage: () => undefined, listByChannel: () => [], listByAssignee: () => [], listByStatus: () => [], listActive: () => [] },
   channelCursors: { get: () => undefined, put: () => undefined },
+  channelUsage: { insert: () => undefined, get: () => undefined, listByRoot: () => [], listByChannel: () => [] },
   idempotency: { get: () => undefined, put: () => undefined, prune: () => 0 },
   activity: { append: () => ({ seq: 1, entityKind: "issue", entityId: "ISS-1", event: "issue/created", actorId: "owner", at: 0, uid: "u" }), list: () => [], listWorkspace: () => [] },
   outbox: { append: () => ({ seq: 1, type: "issue/created", entityKind: "issue", entityId: "ISS-1", actorId: "owner", at: 0 }), since: () => [], head: () => 0, minSeq: () => 1, prune: () => 0 },

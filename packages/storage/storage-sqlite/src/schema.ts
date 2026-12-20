@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 14
+export const MATTER_SCHEMA_VERSION = 15
 
 /** One ordered layout change. */
 export interface Migration {
@@ -597,6 +597,27 @@ const V14 = `
 ALTER TABLE agent_channel ADD COLUMN paused_at INTEGER;
 `
 
+/** Layout version 15: causal request-chain metadata and append-only per-attempt usage ledger. */
+const V15 = `
+ALTER TABLE agent_channel_handoff ADD COLUMN root_request_message_id TEXT;
+ALTER TABLE agent_channel_handoff ADD COLUMN chain_depth INTEGER NOT NULL DEFAULT 1;
+UPDATE agent_channel_handoff SET root_request_message_id = request_message_id WHERE root_request_message_id IS NULL;
+CREATE TABLE IF NOT EXISTS agent_channel_usage (
+  handoff_id             TEXT NOT NULL,
+  workspace_id           TEXT NOT NULL,
+  channel_id             TEXT NOT NULL,
+  attempt_count          INTEGER NOT NULL,
+  root_request_message_id TEXT NOT NULL,
+  token_units            INTEGER,
+  tool_calls             INTEGER,
+  source                 TEXT NOT NULL,
+  recorded_at            INTEGER NOT NULL,
+  PRIMARY KEY (handoff_id, attempt_count)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_usage_root_idx ON agent_channel_usage (workspace_id, root_request_message_id, recorded_at);
+CREATE INDEX IF NOT EXISTS channel_usage_channel_idx ON agent_channel_usage (workspace_id, channel_id, recorded_at);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -613,4 +634,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 12, sql: V12 },
   { version: 13, sql: V13 },
   { version: 14, sql: V14 },
+  { version: 15, sql: V15 },
 ]

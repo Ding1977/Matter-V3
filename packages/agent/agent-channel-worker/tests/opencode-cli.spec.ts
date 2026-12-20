@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, it } from "vitest"
-import { OpenCodeCliRuntime, WorkerTaskError } from "../src/index.ts"
+import { OpenCodeCliRuntime, WorkerTaskError, parseOpenCodeOutput } from "../src/index.ts"
 
 const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -14,10 +14,21 @@ function fakeOpenCode(): { command: string; cwd: string } {
   writeFileSync(command, `#!/usr/bin/env node
 const args = process.argv.slice(2)
 if (process.env.FAKE_OPENCODE_CWD !== process.cwd()) process.exit(9)
-if (args[0] !== "run" || args[1] !== "--session") process.exit(5)
+if (args[0] !== "run" || args[1] !== "--format" || args[2] !== "json" || args[3] !== "--session") process.exit(5)
 const prompt = args.at(-1)
 if (prompt === "fail") { console.error("permission denied"); process.exit(3) }
 if (prompt === "empty") process.exit(0)
+if (prompt === "json usage") {
+  const events = [
+    { type: "step_start", part: { type: "step-start" } },
+    { type: "tool_use", part: { id: "call-1", type: "tool", tool: "bash", state: { status: "completed" } } },
+    { type: "tool_use", part: { id: "call-1", type: "tool", tool: "bash", state: { status: "completed" } } },
+    { type: "step_finish", part: { type: "step-finish", tokens: { input: 100, output: 10, reasoning: 5, cache: { read: 20, write: 2 } } } },
+    { type: "text", part: { type: "text", text: "json-usage-ok" } },
+  ]
+  for (const event of events) process.stdout.write(JSON.stringify(event) + "\\n")
+  process.exit(0)
+}
 process.stdout.write("OPENCODE:" + args.slice(2).join("|") + "\\n")
 `)
   chmodSync(command, 0o755)
@@ -31,9 +42,25 @@ function task(bodyMd: string, signal = new AbortController().signal) {
 it("uses the dedicated session, pinned model/agent and worker cwd without auto approval", async () => {
   const { command, cwd } = fakeOpenCode()
   const runtime = new OpenCodeCliRuntime({ command, cwd, sessionId: "worker-oc-1", model: "provider/model", agent: "build", env: { FAKE_OPENCODE_CWD: realpathSync(cwd) }, timeoutMs: 5_000 })
-  expect(await runtime.execute(task("do work"))).toBe("OPENCODE:worker-oc-1|--model|provider/model|--agent|build|do work")
-  const explicit = new OpenCodeCliRuntime({ command, cwd, sessionId: "worker-oc-2", autoApprove: true, env: { FAKE_OPENCODE_CWD: realpathSync(cwd) }, timeoutMs: 5_000 })
-  expect(await explicit.execute(task("do work"))).toContain("--auto")
+  expect(await runtime.execute(task("do work"))).toEqual({ output: "OPENCODE:json|--session|worker-oc-1|--model|provider/model|--agent|build|do work" })
+  const explicit = await new OpenCodeCliRuntime({ command, cwd, sessionId: "worker-oc-2", autoApprove: true, env: { FAKE_OPENCODE_CWD: realpathSync(cwd) }, timeoutMs: 5_000 }).execute(task("do work"))
+  expect(typeof explicit === "string" ? explicit : explicit.output).toContain("--auto")
+})
+
+it("reports explicit OpenCode token and tool usage from JSON step events while preserving plain fallback", async () => {
+  expect(parseOpenCodeOutput("plain compatible output\n")).toEqual({ output: "plain compatible output", recognizedJson: false })
+  const parsed = parseOpenCodeOutput([
+    JSON.stringify({ type: "tool_use", part: { id: "call-1", type: "tool", tool: "bash" } }),
+    JSON.stringify({ type: "tool_use", part: { id: "call-1", type: "tool", tool: "bash-state-update" } }),
+    JSON.stringify({ type: "step_finish", part: { tokens: { input: 100, output: 10, reasoning: 5, cache: { read: 20, write: 2 } } } }),
+    JSON.stringify({ type: "step_finish", part: { tokens: { input: 7, output: 3, cache: { read: 0, write: 0 } } } }),
+    JSON.stringify({ type: "text", part: { text: "usage " } }),
+    JSON.stringify({ type: "text", part: { text: "ok" } }),
+  ].join("\n"))
+  expect(parsed).toEqual({ output: "usage ok", recognizedJson: true, usage: { tokenUnits: 147, toolCalls: 1, source: "opencode-json:step_finish.tokens+unique.tool_use" } })
+  const { command, cwd } = fakeOpenCode()
+  const runtime = new OpenCodeCliRuntime({ command, cwd, sessionId: "s", env: { FAKE_OPENCODE_CWD: realpathSync(cwd) }, timeoutMs: 5_000 })
+  expect(await runtime.execute(task("json usage"))).toEqual({ output: "json-usage-ok", usage: { tokenUnits: 137, toolCalls: 1, source: "opencode-json:step_finish.tokens+unique.tool_use" } })
 })
 
 it("classifies exit failures, empty output, missing binaries and pre-aborted tasks as non-retryable", async () => {

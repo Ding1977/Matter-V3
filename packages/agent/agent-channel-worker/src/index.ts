@@ -9,7 +9,7 @@
  * @module @matter/agent-channel-worker
  */
 
-import type { ChannelMember } from "@matter/agent-channel"
+import type { ChannelMember, ChannelUsageInput } from "@matter/agent-channel"
 import type { ChannelHandoffRecord, ChannelMessageRecord } from "@matter/storage"
 
 type Awaitable<T> = T | Promise<T>
@@ -19,8 +19,8 @@ export interface WorkerChannelClient {
   inbox(member: ChannelMember): Awaitable<readonly ChannelHandoffRecord[]>
   accept(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string }): Awaitable<ChannelHandoffRecord>
   heartbeat(member: ChannelMember, handoffId: string, leaseVersion: number): Awaitable<ChannelHandoffRecord>
-  complete(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string }): Awaitable<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }>
-  fail(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean }): Awaitable<ChannelHandoffRecord>
+  complete(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string; readonly usage?: ChannelUsageInput }): Awaitable<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }>
+  fail(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean; readonly usage?: ChannelUsageInput }): Awaitable<ChannelHandoffRecord>
   readMessages(member: ChannelMember, channelId: string, options?: { readonly since?: number; readonly limit?: number }): Awaitable<{ readonly messages: readonly ChannelMessageRecord[]; readonly nextSeq: number; readonly cursor: { readonly channelId: string; readonly memberId: string; readonly lastReadSeq: number; readonly lastAckedSeq: number; readonly updatedAt: number } }>
 }
 
@@ -33,20 +33,28 @@ export interface WorkerTaskContext {
   readonly heartbeat: () => Awaitable<ChannelHandoffRecord>
 }
 
-/** Runtime-specific execution adapter (DSH ACP, OpenCode background session, ...). */
-export interface ChannelWorkerRuntime {
-  execute(task: WorkerTaskContext): Promise<string>
+/** Result returned by a runtime adapter. Plain strings remain supported for runtimes without usage telemetry. */
+export interface WorkerTaskResult {
+  readonly output: string
+  readonly usage?: ChannelUsageInput
 }
 
-/** Error that explicitly classifies whether another attempt is safe. */
+/** Runtime-specific execution adapter (DSH ACP, OpenCode background session, ...). */
+export interface ChannelWorkerRuntime {
+  execute(task: WorkerTaskContext): Promise<string | WorkerTaskResult>
+}
+
+/** Error that explicitly classifies whether another attempt is safe; adapters may attach usage already incurred. */
 export class WorkerTaskError extends Error {
   readonly code: string
   readonly retryable: boolean
-  constructor(code: string, message: string, retryable: boolean) {
+  readonly usage?: ChannelUsageInput
+  constructor(code: string, message: string, retryable: boolean, usage?: ChannelUsageInput) {
     super(message)
     this.name = "WorkerTaskError"
     this.code = code
     this.retryable = retryable
+    this.usage = usage
   }
 }
 
@@ -132,18 +140,22 @@ export class ChannelWorker {
       }, heartbeatMs)
       if (typeof timer.unref === "function") timer.unref()
       try {
-        const bodyMd = await runtime.execute({ handoff, requestMessage, leaseVersion: handoff.leaseVersion, signal, heartbeat })
+        const rawResult = await runtime.execute({ handoff, requestMessage, leaseVersion: handoff.leaseVersion, signal, heartbeat })
+        const result = typeof rawResult === "string" ? { output: rawResult } : rawResult
         await client.complete(member, {
           requestId: requestIdFor(this.workerId, handoff, "complete"), handoffId: handoff.id,
-          leaseVersion: handoff.leaseVersion, bodyMd,
+          leaseVersion: handoff.leaseVersion, bodyMd: result.output,
+          ...(result.usage === undefined ? {} : { usage: result.usage }),
         })
       } catch (error: unknown) {
         const retryable = error instanceof WorkerTaskError && error.retryable
         const code = error instanceof WorkerTaskError ? error.code : "WORKER_RUNTIME_FAILED"
         const message = error instanceof Error ? error.message : String(error)
+        const usage = error instanceof WorkerTaskError ? error.usage : undefined
         await client.fail(member, {
           requestId: requestIdFor(this.workerId, handoff, "fail"), handoffId: handoff.id,
           leaseVersion: handoff.leaseVersion, errorCode: code, errorMessage: message.slice(0, 2_000), retryable,
+          ...(usage === undefined ? {} : { usage }),
         })
       } finally {
         clearInterval(timer)
@@ -178,7 +190,7 @@ export function createChannelWorker(options: WorkerOptions): ChannelWorker {
 
 export { DshAcpRuntime, type DshAcpRuntimeOptions } from "./dsh-acp.ts"
 
-export { OpenCodeCliRuntime, type OpenCodeCliRuntimeOptions } from "./opencode-cli.ts"
+export { OpenCodeCliRuntime, parseOpenCodeOutput, type OpenCodeCliRuntimeOptions } from "./opencode-cli.ts"
 
 export { ChannelScheduler, createChannelScheduler, type ChannelSchedulerOptions } from "./scheduler.ts"
 

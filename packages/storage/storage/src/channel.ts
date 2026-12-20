@@ -46,6 +46,10 @@ export interface ChannelHandoffRecord {
   readonly workspaceId: string
   readonly channelId: string
   readonly requestMessageId: string
+  /** Stable root request message of this causal chain; falls back to requestMessageId for legacy rows. */
+  readonly rootRequestMessageId?: string
+  /** Number of nested requests from the root; direct root requests are depth 1. */
+  readonly chainDepth?: number
   readonly requesterId: string
   readonly assigneeId: string
   readonly status: ChannelHandoffStatus
@@ -106,6 +110,26 @@ export interface ChannelHandoffStore {
   listByAssignee(assigneeId: string, statuses: readonly ChannelHandoffStatus[]): readonly ChannelHandoffRecord[]
   listByStatus(status: ChannelHandoffStatus): readonly ChannelHandoffRecord[]
   listActive(channelId: string): readonly ChannelHandoffRecord[]
+}
+
+/** Explicit usage reported by a Worker settlement for one Handoff attempt. Missing metrics are unknown, not zero. */
+export interface ChannelUsageRecord {
+  readonly handoffId: string
+  readonly workspaceId: string
+  readonly channelId: string
+  readonly attemptCount: number
+  readonly rootRequestMessageId: string
+  readonly tokenUnits?: number
+  readonly toolCalls?: number
+  readonly source: string
+  readonly recordedAt: number
+}
+
+export interface ChannelUsageStore {
+  insert(record: ChannelUsageRecord): void
+  get(handoffId: string, attemptCount: number): ChannelUsageRecord | undefined
+  listByRoot(workspaceId: string, rootRequestMessageId: string): readonly ChannelUsageRecord[]
+  listByChannel(workspaceId: string, channelId: string): readonly ChannelUsageRecord[]
 }
 
 export interface ChannelCursorStore {

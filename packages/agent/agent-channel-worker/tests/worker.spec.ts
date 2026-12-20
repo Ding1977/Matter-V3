@@ -104,6 +104,17 @@ describe("ChannelWorker", () => {
     expect(calls).toBe(1)
   })
 
+  it("forwards usage carried by a classified runtime failure into the explicit ledger", async () => {
+    const { channel } = setup()
+    const runtime: ChannelWorkerRuntime = {
+      async execute() { throw new WorkerTaskError("STOPPED_AFTER_USAGE", "failed after partial work", false, { tokenUnits: 42, toolCalls: 1, source: "worker-test" }) },
+    }
+    const worker = new ChannelWorker({ member: WORKER, client: channel, runtime, heartbeatMs: 1_000, pollMs: 5 })
+    expect(await worker.runOnce(new AbortController().signal)).toBe(true)
+    expect(channel.getHandoff(OWNER, "DSP-1")).toMatchObject({ status: "failed", errorCode: "STOPPED_AFTER_USAGE", attemptCount: 1 })
+    expect(channel.listUsage(OWNER, "CHN-1")).toEqual([expect.objectContaining({ handoffId: "DSP-1", attemptCount: 1, tokenUnits: 42, toolCalls: 1, source: "worker-test" })])
+  })
+
   it("lets only one concurrent worker claim the same queued handoff", async () => {
     const { channel } = setup()
     let release!: () => void

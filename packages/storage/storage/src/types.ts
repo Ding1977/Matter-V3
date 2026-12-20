@@ -16,6 +16,7 @@ import type {
   ChannelMessageStore,
   ChannelParticipantStore,
   ChannelStore,
+  ChannelUsageStore,
 } from "./channel.ts"
 
 /** Who is performing the write. Comes from the principal, never from client input. */
@@ -275,6 +276,8 @@ export interface MatterTransaction {
   readonly channelMessages: ChannelMessageStore
   /** Optional reliable execution requests carried by channel messages. */
   readonly channelHandoffs: ChannelHandoffStore
+  /** Explicit token/tool usage ledger per Handoff attempt. */
+  readonly channelUsage: ChannelUsageStore
   /** Per-member read/ack progress inside channels. */
   readonly channelCursors: ChannelCursorStore
 }

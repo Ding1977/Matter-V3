@@ -40,13 +40,14 @@ it("runs a ChannelWorker over the real authenticated HTTP worker RPC round trip"
     async execute(task) {
       expect(task.requestMessage.bodyMd).toBe("execute through remote worker RPC")
       expect((await task.heartbeat()).status).toBe("leased")
-      return "remote round trip result"
+      return { output: "remote round trip result", usage: { tokenUnits: 123, toolCalls: 2, source: "remote-test" } }
     },
   }
   const worker = new ChannelWorker({ member: workerMember, client, runtime, heartbeatMs: 60_000, pollMs: 5 })
   expect(await worker.runOnce(new AbortController().signal)).toBe(true)
   expect(channels.getHandoff(owner, "DSP-1")).toMatchObject({ status: "completed", attemptCount: 1, resultMessageId: "MSG-2" })
   expect(channels.readMessages(owner, channel.id).messages.at(-1)).toMatchObject({ kind: "result", bodyMd: "remote round trip result" })
+  expect(channels.listUsage(owner, channel.id)).toEqual([expect.objectContaining({ handoffId: "DSP-1", attemptCount: 1, tokenUnits: 123, toolCalls: 2, source: "remote-test" })])
 
   const invalid = new RemoteWorkerChannelClient({ baseUrl, token: "bad-token" })
   await expect(invalid.inbox(workerMember)).rejects.toMatchObject({ code: "unauthorized", status: 401 })

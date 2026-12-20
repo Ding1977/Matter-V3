@@ -9,7 +9,8 @@
 
 import { spawn } from "node:child_process"
 import readline from "node:readline"
-import { WorkerTaskError, type ChannelWorkerRuntime, type WorkerTaskContext } from "./index.ts"
+import type { ChannelUsageInput } from "@matter/agent-channel"
+import { WorkerTaskError, type ChannelWorkerRuntime, type WorkerTaskResult, type WorkerTaskContext } from "./index.ts"
 
 export interface DshAcpRuntimeOptions {
   readonly command: string
@@ -47,8 +48,18 @@ function textOf(content: unknown): string {
 export class DshAcpRuntime implements ChannelWorkerRuntime {
   constructor(private readonly options: DshAcpRuntimeOptions) {}
 
-  async execute(task: WorkerTaskContext): Promise<string> {
+  async execute(task: WorkerTaskContext): Promise<WorkerTaskResult> {
     if (task.signal.aborted) throw new WorkerTaskError("ABORTED", "worker task was cancelled before DSH started", false)
+    let maxUsedTokens: number | undefined
+    const toolCalls = new Set<string>()
+    const usage = (): ChannelUsageInput | undefined => {
+      if (maxUsedTokens === undefined && toolCalls.size === 0) return undefined
+      return {
+        ...(maxUsedTokens === undefined ? {} : { tokenUnits: maxUsedTokens }),
+        toolCalls: toolCalls.size,
+        source: "dsh-acp:usage_update.used.max+unique.tool_call",
+      }
+    }
     const child = spawn(this.options.command, ["--profile", this.options.profile ?? "acp"], {
       cwd: this.options.cwd,
       env: { ...process.env, ...(this.options.env ?? {}) },
@@ -98,7 +109,15 @@ export class DshAcpRuntime implements ChannelWorkerRuntime {
       if (typeof method === "string") {
         if (method === "session/update") {
           const update = (message["params"] as Message | undefined)?.["update"] as Message | undefined
-          if (update?.["sessionUpdate"] === "agent_message_chunk") assistant += textOf(update["content"])
+          const updateType = update?.["sessionUpdate"]
+          if (updateType === "agent_message_chunk") assistant += textOf(update?.["content"])
+          else if (updateType === "usage_update") {
+            const used = update?.["used"]
+            if (typeof used === "number" && Number.isFinite(used) && used >= 0) maxUsedTokens = Math.max(maxUsedTokens ?? 0, Math.floor(used))
+          } else if (updateType === "tool_call" || updateType === "tool_call_update") {
+            const id = update?.["toolCallId"]
+            if (typeof id === "string" && id !== "") toolCalls.add(id)
+          }
           return
         }
         if (method === "session/request_permission") {
@@ -162,16 +181,17 @@ export class DshAcpRuntime implements ChannelWorkerRuntime {
         death,
       ]) as { stopReason?: unknown }
       if (response.stopReason === "cancelled" && task.signal.aborted) {
-        throw new WorkerTaskError("ABORTED", "DSH task cancelled", false)
+        throw new WorkerTaskError("ABORTED", "DSH task cancelled", false, usage())
       }
       const result = assistant.trim()
-      if (result === "") throw new WorkerTaskError("DSH_EMPTY_RESULT", "DSH finished without a committed assistant message", false)
-      return result
+      if (result === "") throw new WorkerTaskError("DSH_EMPTY_RESULT", "DSH finished without a committed assistant message", false, usage())
+      const reported = usage()
+      return { output: result, ...(reported === undefined ? {} : { usage: reported }) }
     } catch (error: unknown) {
       if (error instanceof WorkerTaskError) throw error
-      if (task.signal.aborted) throw new WorkerTaskError("ABORTED", "DSH task cancelled", false)
+      if (task.signal.aborted) throw new WorkerTaskError("ABORTED", "DSH task cancelled", false, usage())
       const suffix = stderr.trim() === "" ? "" : `; stderr: ${stderr.trim().slice(-500)}`
-      throw new WorkerTaskError("DSH_ACP_FAILED", `${error instanceof Error ? error.message : String(error)}${suffix}`, false)
+      throw new WorkerTaskError("DSH_ACP_FAILED", `${error instanceof Error ? error.message : String(error)}${suffix}`, false, usage())
     } finally {
       task.signal.removeEventListener("abort", cancel)
       if (sessionId !== undefined && !exited) {

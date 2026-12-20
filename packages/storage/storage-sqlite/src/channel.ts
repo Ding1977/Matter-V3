@@ -14,6 +14,8 @@ import type {
   ChannelParticipantRole,
   ChannelParticipantStore,
   ChannelStore,
+  ChannelUsageRecord,
+  ChannelUsageStore,
 } from "@matter/storage"
 
 type Prepare = (sql: string) => StatementSync
@@ -130,7 +132,7 @@ export function createChannelMessageStore(prepare: Prepare): ChannelMessageStore
 }
 
 const HANDOFF_COLUMNS = `
-  id, workspace_id, channel_id, request_message_id, requester_id, assignee_id, status,
+  id, workspace_id, channel_id, request_message_id, root_request_message_id, chain_depth, requester_id, assignee_id, status,
   attempt_count, max_attempts, lease_version, lease_expires_at, available_at, result_message_id,
   linked_issue_id, linked_document_id, error_code, error_message, created_at, updated_at, terminal_at
 `
@@ -139,6 +141,8 @@ const handoffRow = (row: Row): ChannelHandoffRecord => ({
   workspaceId: String(row["workspace_id"]),
   channelId: String(row["channel_id"]),
   requestMessageId: String(row["request_message_id"]),
+  ...(optStr(row, "root_request_message_id") === undefined ? {} : { rootRequestMessageId: optStr(row, "root_request_message_id") as string }),
+  ...(numOrUndefined(row, "chain_depth") === undefined ? {} : { chainDepth: numOrUndefined(row, "chain_depth") as number }),
   requesterId: String(row["requester_id"]),
   assigneeId: String(row["assignee_id"]),
   status: String(row["status"]) as ChannelHandoffStatus,
@@ -158,7 +162,7 @@ const handoffRow = (row: Row): ChannelHandoffRecord => ({
 })
 
 const handoffValues = (r: ChannelHandoffRecord): readonly (string | number | null)[] => [
-  r.id, r.workspaceId, r.channelId, r.requestMessageId, r.requesterId, r.assigneeId, r.status,
+  r.id, r.workspaceId, r.channelId, r.requestMessageId, r.rootRequestMessageId ?? r.requestMessageId, r.chainDepth ?? 1, r.requesterId, r.assigneeId, r.status,
   r.attemptCount, r.maxAttempts, r.leaseVersion, r.leaseExpiresAt ?? null, r.availableAt ?? null,
   r.resultMessageId ?? null, r.linkedIssueId ?? null, r.linkedDocumentId ?? null, r.errorCode ?? null, r.errorMessage ?? null, r.createdAt, r.updatedAt, r.terminalAt ?? null,
 ]
@@ -166,7 +170,7 @@ const handoffValues = (r: ChannelHandoffRecord): readonly (string | number | nul
 export function createChannelHandoffStore(prepare: Prepare): ChannelHandoffStore {
   return {
     insert: (record) => {
-      prepare(`INSERT INTO agent_channel_handoff (${HANDOFF_COLUMNS}) VALUES (${Array(20).fill("?").join(", ")})`)
+      prepare(`INSERT INTO agent_channel_handoff (${HANDOFF_COLUMNS}) VALUES (${Array(22).fill("?").join(", ")})`)
         .run(...handoffValues(record))
     },
     replace: (record) => {
@@ -222,5 +226,36 @@ export function createChannelCursorStore(prepare: Prepare): ChannelCursorStore {
           last_read_seq = excluded.last_read_seq, last_acked_seq = excluded.last_acked_seq, updated_at = excluded.updated_at
       `).run(record.channelId, record.memberId, record.lastReadSeq, record.lastAckedSeq, record.updatedAt)
     },
+  }
+}
+
+const USAGE_COLUMNS = "handoff_id, workspace_id, channel_id, attempt_count, root_request_message_id, token_units, tool_calls, source, recorded_at"
+const usageRow = (row: Row): ChannelUsageRecord => ({
+  handoffId: String(row["handoff_id"]),
+  workspaceId: String(row["workspace_id"]),
+  channelId: String(row["channel_id"]),
+  attemptCount: Number(row["attempt_count"]),
+  rootRequestMessageId: String(row["root_request_message_id"]),
+  ...(numOrUndefined(row, "token_units") === undefined ? {} : { tokenUnits: numOrUndefined(row, "token_units") as number }),
+  ...(numOrUndefined(row, "tool_calls") === undefined ? {} : { toolCalls: numOrUndefined(row, "tool_calls") as number }),
+  source: String(row["source"]),
+  recordedAt: Number(row["recorded_at"]),
+})
+
+/** Explicit per-attempt usage ledger. NULL metrics mean unreported, never inferred zero. */
+export function createChannelUsageStore(prepare: Prepare): ChannelUsageStore {
+  return {
+    insert: (record) => {
+      prepare(`INSERT INTO agent_channel_usage (${USAGE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(record.handoffId, record.workspaceId, record.channelId, record.attemptCount, record.rootRequestMessageId, record.tokenUnits ?? null, record.toolCalls ?? null, record.source, record.recordedAt)
+    },
+    get: (handoffId, attemptCount) => {
+      const row = prepare(`SELECT ${USAGE_COLUMNS} FROM agent_channel_usage WHERE handoff_id = ? AND attempt_count = ?`).get(handoffId, attemptCount)
+      return row === undefined ? undefined : usageRow(row as Row)
+    },
+    listByRoot: (workspaceId, rootRequestMessageId) => prepare(`SELECT ${USAGE_COLUMNS} FROM agent_channel_usage WHERE workspace_id = ? AND root_request_message_id = ? ORDER BY recorded_at ASC, handoff_id ASC, attempt_count ASC`)
+      .all(workspaceId, rootRequestMessageId).map(row => usageRow(row as Row)),
+    listByChannel: (workspaceId, channelId) => prepare(`SELECT ${USAGE_COLUMNS} FROM agent_channel_usage WHERE workspace_id = ? AND channel_id = ? ORDER BY recorded_at ASC, handoff_id ASC, attempt_count ASC`)
+      .all(workspaceId, channelId).map(row => usageRow(row as Row)),
   }
 }

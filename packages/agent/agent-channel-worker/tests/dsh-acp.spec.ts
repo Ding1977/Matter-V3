@@ -24,6 +24,7 @@ rl.on("line", line => {
     if (m.params.prompt[0].text !== "run dsh") process.exit(2)
     send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-test", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hello " } } } })
     permissionId = 77
+    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-test", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "bash", status: "in_progress" } } })
     send({ jsonrpc: "2.0", id: 77, method: "session/request_permission", params: { sessionId: "session-test", toolCall: { toolCallId: "t1" }, options: [{ optionId: "allow-once", kind: "allow_once" }, { optionId: "reject-once", kind: "reject_once" }] } })
   }
   if (m.id === 77 && m.result !== undefined) {
@@ -44,7 +45,7 @@ it("runs one handoff as a dedicated ACP session, answers permissions once and re
     handoff: {}, requestMessage: { bodyMd: "run dsh" }, leaseVersion: 1,
     signal: new AbortController().signal, heartbeat: () => { throw new Error("unused") },
   } as never)
-  expect(result).toBe("hello world allow-once")
+  expect(result).toEqual({ output: "hello world allow-once", usage: { tokenUnits: 10, toolCalls: 1, source: "dsh-acp:usage_update.used.max+unique.tool_call" } })
 })
 
 it("rejects escalation by default and reports ACP failures as non-retryable worker errors", async () => {
@@ -54,7 +55,7 @@ it("rejects escalation by default and reports ACP failures as non-retryable work
     handoff: {}, requestMessage: { bodyMd: "run dsh" }, leaseVersion: 1,
     signal: new AbortController().signal, heartbeat: () => { throw new Error("unused") },
   } as never)
-  expect(result).toBe("hello world reject-once")
+  expect(result).toEqual({ output: "hello world reject-once", usage: { tokenUnits: 10, toolCalls: 1, source: "dsh-acp:usage_update.used.max+unique.tool_call" } })
   const bad = new DshAcpRuntime({ command: "/does/not/exist", cwd, timeoutMs: 1_000 })
   await expect(bad.execute({
     handoff: {}, requestMessage: { bodyMd: "x" }, leaseVersion: 1,

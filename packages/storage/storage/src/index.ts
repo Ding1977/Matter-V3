@@ -21,6 +21,8 @@ export type {
   ChannelParticipantRole,
   ChannelParticipantStore,
   ChannelStore,
+  ChannelUsageRecord,
+  ChannelUsageStore,
 } from "./channel.ts"
 
 export {

@@ -372,6 +372,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         if (action === "request") return channels.requestHandoff(who, {
           requestId: text("requestId"), channelId: text("channelId"), assigneeId: text("assigneeId"), bodyMd: text("bodyMd"),
           ...(typeof args["maxAttempts"] === "number" ? { maxAttempts: number("maxAttempts") } : {}),
+          ...(optionalText("replyToMessageId") === undefined ? {} : { replyToMessageId: text("replyToMessageId") }),
         })
         if (action === "getHandoff") return channels.getHandoff(who, text("handoffId"))
         if (action === "cancel") return channels.cancel(who, { requestId: text("requestId"), handoffId: text("handoffId") })

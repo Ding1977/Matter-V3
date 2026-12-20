@@ -17,6 +17,7 @@ import type {
   ChannelMessageRecord,
   ChannelParticipantRecord,
   ChannelParticipantRole,
+  ChannelUsageRecord,
   IssueRecord,
   MatterDb,
   MatterTransaction,
@@ -30,6 +31,9 @@ export type ChannelErrorCode =
   | "channel/archived"
   | "channel/paused"
   | "channel/rate-limited"
+  | "channel/depth-exceeded"
+  | "channel/budget-exhausted"
+  | "channel/usage-required"
   | "channel/invalid-request"
   | "channel/conflict"
   | "channel/lease-invalid"
@@ -62,6 +66,19 @@ export interface ChannelPolicy {
   readonly maxRequestsPerWindow?: number
   /** Sliding window in milliseconds; required and positive when maxRequestsPerWindow is configured. */
   readonly requestWindowMs?: number
+  /** Maximum causal request depth per root chain; root requests are depth 1. */
+  readonly maxRequestDepth?: number
+  /** Maximum cumulative explicitly reported token units per root chain; unknown values are not inferred. */
+  readonly maxTokensPerChain?: number
+  /** Maximum cumulative explicitly reported tool invocations per root chain. */
+  readonly maxToolCallsPerChain?: number
+}
+
+/** Explicit usage metrics reported for one execution attempt. Omitted metrics stay unknown, never assumed zero. */
+export interface ChannelUsageInput {
+  readonly tokenUnits?: number
+  readonly toolCalls?: number
+  readonly source?: string
 }
 
 export const DEFAULT_CHANNEL_POLICY: ChannelPolicy = {
@@ -86,17 +103,25 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
         ? Math.floor(raw[key] as number)
         : fallback
     )
-    const maxRequestsPerWindow = raw["maxRequestsPerWindow"]
-    const requestWindowMs = raw["requestWindowMs"]
-    const throttle = typeof maxRequestsPerWindow === "number" && Number.isSafeInteger(maxRequestsPerWindow) && maxRequestsPerWindow > 0
-      && typeof requestWindowMs === "number" && Number.isSafeInteger(requestWindowMs) && requestWindowMs > 0
-      ? { maxRequestsPerWindow, requestWindowMs } : {}
+    const optional = (key: "maxRequestsPerWindow" | "requestWindowMs" | "maxRequestDepth" | "maxTokensPerChain" | "maxToolCallsPerChain"): number | undefined => {
+      const candidate = raw[key]
+      return typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0 ? candidate : undefined
+    }
+    const maxRequestsPerWindow = optional("maxRequestsPerWindow")
+    const requestWindowMs = optional("requestWindowMs")
+    const throttle = maxRequestsPerWindow !== undefined && requestWindowMs !== undefined ? { maxRequestsPerWindow, requestWindowMs } : {}
+    const maxRequestDepth = optional("maxRequestDepth")
+    const maxTokensPerChain = optional("maxTokensPerChain")
+    const maxToolCallsPerChain = optional("maxToolCallsPerChain")
     return {
       leaseMs: value("leaseMs", DEFAULT_CHANNEL_POLICY.leaseMs),
       maxAttempts: value("maxAttempts", DEFAULT_CHANNEL_POLICY.maxAttempts),
       retryBaseMs: value("retryBaseMs", DEFAULT_CHANNEL_POLICY.retryBaseMs),
       retryCapMs: value("retryCapMs", DEFAULT_CHANNEL_POLICY.retryCapMs),
       ...throttle,
+      ...(maxRequestDepth === undefined ? {} : { maxRequestDepth }),
+      ...(maxTokensPerChain === undefined ? {} : { maxTokensPerChain }),
+      ...(maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain }),
     }
   } catch {
     return DEFAULT_CHANNEL_POLICY
@@ -121,7 +146,7 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer`)
     }
   }
-  for (const key of ["maxRequestsPerWindow", "requestWindowMs"] as const) {
+  for (const key of ["maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain"] as const) {
     const value = merged[key]
     if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer when provided`)
@@ -137,6 +162,9 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
     retryCapMs: merged.retryCapMs,
     ...(merged.maxRequestsPerWindow === undefined ? {} : { maxRequestsPerWindow: merged.maxRequestsPerWindow }),
     ...(merged.requestWindowMs === undefined ? {} : { requestWindowMs: merged.requestWindowMs }),
+    ...(merged.maxRequestDepth === undefined ? {} : { maxRequestDepth: merged.maxRequestDepth }),
+    ...(merged.maxTokensPerChain === undefined ? {} : { maxTokensPerChain: merged.maxTokensPerChain }),
+    ...(merged.maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain: merged.maxToolCallsPerChain }),
   }
 }
 
@@ -148,6 +176,83 @@ function enforceRequestBudget(tx: MatterTransaction, channel: AgentChannelRecord
   if (recent >= policy.maxRequestsPerWindow) {
     throw new ChannelError("channel/rate-limited", `channel ${channel.id} allows ${String(policy.maxRequestsPerWindow)} new handoffs per ${String(policy.requestWindowMs)}ms; retry after the window opens`)
   }
+}
+
+interface NormalizedUsage { readonly tokenUnits?: number; readonly toolCalls?: number; readonly source: string }
+
+function normalizeUsage(input: ChannelUsageInput | undefined, requireMetrics: { readonly tokens: boolean; readonly tools: boolean }): NormalizedUsage | undefined {
+  if (input === undefined) {
+    if (requireMetrics.tokens || requireMetrics.tools) throw new ChannelError("channel/usage-required", "this channel has token/tool budgets and requires explicit usage accounting for a completed attempt")
+    return undefined
+  }
+  if (input === null || typeof input !== "object" || Array.isArray(input)) throw new ChannelError("channel/invalid-request", "usage must be an object")
+  const metric = (key: "tokenUnits" | "toolCalls"): number | undefined => {
+    const value = (input as Record<string, unknown>)[key]
+    if (value === undefined) return undefined
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new ChannelError("channel/invalid-request", `usage.${key} must be a non-negative safe integer`)
+    return value
+  }
+  const tokenUnits = metric("tokenUnits")
+  const toolCalls = metric("toolCalls")
+  if (requireMetrics.tokens && tokenUnits === undefined) throw new ChannelError("channel/usage-required", "channel token budget requires reported usage.tokenUnits")
+  if (requireMetrics.tools && toolCalls === undefined) throw new ChannelError("channel/usage-required", "channel tool-call budget requires reported usage.toolCalls")
+  if (tokenUnits === undefined && toolCalls === undefined) throw new ChannelError("channel/invalid-request", "usage must report tokenUnits and/or toolCalls")
+  const rawSource = (input as { readonly source?: unknown }).source
+  const source = typeof rawSource === "string" && rawSource.trim() !== "" ? rawSource.trim().slice(0, 120) : "unspecified"
+  return { ...(tokenUnits === undefined ? {} : { tokenUnits }), ...(toolCalls === undefined ? {} : { toolCalls }), source }
+}
+
+function rootRequestIdOf(handoff: ChannelHandoffRecord): string {
+  return handoff.rootRequestMessageId ?? handoff.requestMessageId
+}
+
+function chainUsageTotals(tx: MatterTransaction, workspaceId: string, rootRequestMessageId: string): { readonly tokenUnits: number; readonly toolCalls: number } {
+  let tokenUnits = 0
+  let toolCalls = 0
+  for (const row of tx.channelUsage.listByRoot(workspaceId, rootRequestMessageId)) {
+    tokenUnits += row.tokenUnits ?? 0
+    toolCalls += row.toolCalls ?? 0
+  }
+  return { tokenUnits, toolCalls }
+}
+
+function enforceChainBudget(tx: MatterTransaction, channel: AgentChannelRecord, rootRequestMessageId: string): void {
+  const policy = policyOf(channel)
+  if (policy.maxTokensPerChain === undefined && policy.maxToolCallsPerChain === undefined) return
+  const totals = chainUsageTotals(tx, channel.workspaceId, rootRequestMessageId)
+  if (policy.maxTokensPerChain !== undefined && totals.tokenUnits >= policy.maxTokensPerChain) {
+    throw new ChannelError("channel/budget-exhausted", `root request ${rootRequestMessageId} token budget is exhausted (${String(totals.tokenUnits)}/${String(policy.maxTokensPerChain)} reported token units)`)
+  }
+  if (policy.maxToolCallsPerChain !== undefined && totals.toolCalls >= policy.maxToolCallsPerChain) {
+    throw new ChannelError("channel/budget-exhausted", `root request ${rootRequestMessageId} tool-call budget is exhausted (${String(totals.toolCalls)}/${String(policy.maxToolCallsPerChain)} reported calls)`)
+  }
+}
+
+function recordAttemptUsage(tx: MatterTransaction, channel: AgentChannelRecord, handoff: ChannelHandoffRecord, input: ChannelUsageInput | undefined, at: number, requireForBudgets: boolean, emitEvent: (tx: MatterTransaction, type: string, entityKind: "channel" | "handoff", entityId: string, actorId: string, at: number, payload: Record<string, unknown>) => void): boolean {
+  const policy = policyOf(channel)
+  const normalized = normalizeUsage(input, requireForBudgets
+    ? { tokens: policy.maxTokensPerChain !== undefined, tools: policy.maxToolCallsPerChain !== undefined }
+    : { tokens: false, tools: false })
+  if (normalized === undefined) return false
+  const rootRequestMessageId = rootRequestIdOf(handoff)
+  const before = chainUsageTotals(tx, channel.workspaceId, rootRequestMessageId)
+  const record: ChannelUsageRecord = {
+    handoffId: handoff.id, workspaceId: channel.workspaceId, channelId: channel.id, attemptCount: handoff.attemptCount,
+    rootRequestMessageId, ...normalized, recordedAt: at,
+  }
+  tx.channelUsage.insert(record)
+  const after = chainUsageTotals(tx, channel.workspaceId, rootRequestMessageId)
+  const tokensExhausted = policy.maxTokensPerChain !== undefined && before.tokenUnits < policy.maxTokensPerChain && after.tokenUnits >= policy.maxTokensPerChain
+  const toolsExhausted = policy.maxToolCallsPerChain !== undefined && before.toolCalls < policy.maxToolCallsPerChain && after.toolCalls >= policy.maxToolCallsPerChain
+  if (tokensExhausted || toolsExhausted) {
+    emitEvent(tx, "channel/budget-exhausted", "channel", channel.id, handoff.assigneeId, at, {
+      channelId: channel.id, handoffId: handoff.id, rootRequestMessageId,
+      tokenUnits: after.tokenUnits, toolCalls: after.toolCalls,
+      ...(policy.maxTokensPerChain === undefined ? {} : { maxTokensPerChain: policy.maxTokensPerChain }),
+      ...(policy.maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain: policy.maxToolCallsPerChain }),
+    })
+  }
+  return tokensExhausted || toolsExhausted
 }
 
 function requireChannel(tx: MatterTransaction, channelId: string, workspaceId: string): AgentChannelRecord {
@@ -220,6 +325,8 @@ function eventSummary(handoff: ChannelHandoffRecord, extra: Record<string, unkno
     handoffId: handoff.id,
     channelId: handoff.channelId,
     requestMessageId: handoff.requestMessageId,
+    rootRequestMessageId: rootRequestIdOf(handoff),
+    chainDepth: handoff.chainDepth ?? 1,
     requesterId: handoff.requesterId,
     assigneeId: handoff.assigneeId,
     status: handoff.status,
@@ -256,6 +363,8 @@ export interface RequestHandoffInput {
   readonly assigneeId: string
   readonly bodyMd: string
   readonly maxAttempts?: number
+  /** Optional parent message in the same channel; nested requests consume one more causal depth than the parent's handoff chain. */
+  readonly replyToMessageId?: string
 }
 
 export interface HandoffActionInput {
@@ -266,6 +375,7 @@ export interface HandoffActionInput {
 export interface CompleteHandoffInput extends HandoffActionInput {
   readonly leaseVersion: number
   readonly bodyMd: string
+  readonly usage?: ChannelUsageInput
 }
 
 export interface FailHandoffInput extends HandoffActionInput {
@@ -273,6 +383,7 @@ export interface FailHandoffInput extends HandoffActionInput {
   readonly errorCode: string
   readonly errorMessage?: string
   readonly retryable: boolean
+  readonly usage?: ChannelUsageInput
 }
 
 export interface CancelHandoffInput extends HandoffActionInput {
@@ -312,6 +423,8 @@ export interface AgentChannelService {
   getHandoff(actor: ChannelMember, handoffId: string): ChannelHandoffRecord
   /** Read all handoffs in a channel for UI/review after participant authorization. */
   listHandoffs(actor: ChannelMember, channelId: string): readonly ChannelHandoffRecord[]
+  /** Read explicit usage ledger entries for a channel after participant authorization. */
+  listUsage(actor: ChannelMember, channelId: string): readonly ChannelUsageRecord[]
   inbox(actor: ChannelMember): readonly ChannelHandoffRecord[]
   accept(actor: ChannelMember, input: HandoffActionInput): ChannelHandoffRecord
   heartbeat(actor: ChannelMember, handoffId: string, leaseVersion: number): ChannelHandoffRecord
@@ -350,6 +463,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
     bodyMd: string,
     at: number,
     maxAttemptsInput?: number,
+    chain?: { readonly replyToMessageId?: string; readonly rootRequestMessageId?: string; readonly chainDepth?: number },
   ): { readonly message: ChannelMessageRecord; readonly handoff: ChannelHandoffRecord } => {
     if (channel.pausedAt !== undefined) throw new ChannelError("channel/paused", `channel ${channel.id} is paused by an owner`)
     enforceRequestBudget(tx, channel, at)
@@ -358,12 +472,43 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
     if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 20) {
       throw new ChannelError("channel/invalid-request", "maxAttempts must be an integer from 1 to 20")
     }
-    const message = insertMessage(tx, channel.id, requesterId, "request", requireBody(bodyMd, "bodyMd"), at)
+    const parent = chain?.replyToMessageId === undefined ? undefined : tx.channelMessages.get(chain.replyToMessageId)
+    if (chain?.replyToMessageId !== undefined && (parent === undefined || parent.channelId !== channel.id)) {
+      throw new ChannelError("channel/invalid-request", "replyToMessageId must reference a message in the same channel")
+    }
+    let rootRequestMessageId = chain?.rootRequestMessageId
+    let chainDepth = chain?.chainDepth
+    if (rootRequestMessageId === undefined && parent !== undefined) {
+      let cursor: ChannelMessageRecord | undefined = parent
+      const seen = new Set<string>()
+      let parentHandoff: ChannelHandoffRecord | undefined
+      while (cursor !== undefined && !seen.has(cursor.id)) {
+        seen.add(cursor.id)
+        parentHandoff = tx.channelHandoffs.getByRequestMessage(cursor.id)
+        if (parentHandoff !== undefined) break
+        cursor = cursor.replyToMessageId === undefined ? undefined : tx.channelMessages.get(cursor.replyToMessageId)
+      }
+      // Migrated results predating replyToMessageId links still carry the immediate request id.
+      parentHandoff ??= parent.requestMessageId === undefined ? undefined : tx.channelHandoffs.getByRequestMessage(parent.requestMessageId)
+      if (parentHandoff !== undefined) {
+        rootRequestMessageId = rootRequestIdOf(parentHandoff)
+        chainDepth = (parentHandoff.chainDepth ?? 1) + 1
+      }
+    }
+    chainDepth ??= 1
+    if (policy.maxRequestDepth !== undefined && chainDepth > policy.maxRequestDepth) {
+      throw new ChannelError("channel/depth-exceeded", `request chain depth ${String(chainDepth)} exceeds policy.maxRequestDepth ${String(policy.maxRequestDepth)}`)
+    }
+    if (rootRequestMessageId !== undefined) enforceChainBudget(tx, channel, rootRequestMessageId)
+    const message = insertMessage(tx, channel.id, requesterId, "request", requireBody(bodyMd, "bodyMd"), at, parent?.id, rootRequestMessageId)
+    rootRequestMessageId ??= message.id
     const handoff: ChannelHandoffRecord = {
       id: `DSP-${String(tx.sequences.next("agent_channel_handoff"))}`,
       workspaceId: channel.workspaceId,
       channelId: channel.id,
       requestMessageId: message.id,
+      rootRequestMessageId,
+      chainDepth,
       requesterId,
       assigneeId,
       status: "queued",
@@ -612,7 +757,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (assignee.role === "observer") throw new ChannelError("channel/invalid-request", "cannot assign a handoff to an observer")
         if (input.assigneeId === actor.memberId) throw new ChannelError("channel/invalid-request", "requester and assignee must differ")
         const at = now()
-        const created = createHandoff(tx, channel, actor.memberId, input.assigneeId, body, at, input.maxAttempts)
+        const created = createHandoff(tx, channel, actor.memberId, input.assigneeId, body, at, input.maxAttempts, input.replyToMessageId === undefined ? undefined : { replyToMessageId: input.replyToMessageId })
         tx.idempotency.put(scope, requestId, JSON.stringify(created), at)
         return created
       })
@@ -634,6 +779,15 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         requireChannel(tx, channelId, workspaceId)
         participant(tx, channelId, actor.memberId)
         return tx.channelHandoffs.listByChannel(channelId)
+      })
+    },
+
+    listUsage(actor, channelId) {
+      requireAction(actor, "channel.read")
+      return db.read((tx) => {
+        requireChannel(tx, channelId, workspaceId)
+        participant(tx, channelId, actor.memberId)
+        return tx.channelUsage.listByChannel(workspaceId, channelId)
       })
     },
 
@@ -668,6 +822,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (handoff.status !== "queued") throw new ChannelError("handoff/invalid-state", `handoff ${handoff.id} is ${handoff.status}, not queued`)
         const at = now()
         if (handoff.availableAt !== undefined && handoff.availableAt > at) throw new ChannelError("handoff/invalid-state", "handoff is not available yet")
+        enforceChainBudget(tx, channel, rootRequestIdOf(handoff))
         const policy = policyOf(channel)
         const updated: ChannelHandoffRecord = {
           ...handoff,
@@ -724,7 +879,8 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (handoff.status !== "leased" || handoff.leaseVersion !== input.leaseVersion || handoff.leaseExpiresAt === undefined || handoff.leaseExpiresAt <= at) {
           throw new ChannelError("channel/lease-invalid", `handoff ${handoff.id} has no matching live lease`)
         }
-        const message = insertMessage(tx, handoff.channelId, actor.memberId, "result", body, at, undefined, handoff.requestMessageId)
+        recordAttemptUsage(tx, channel, handoff, input.usage, at, true, emit)
+        const message = insertMessage(tx, handoff.channelId, actor.memberId, "result", body, at, handoff.requestMessageId, rootRequestIdOf(handoff))
         const updated: ChannelHandoffRecord = {
           ...handoff,
           status: "completed",
@@ -761,6 +917,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (handoff.status !== "leased" || handoff.leaseVersion !== input.leaseVersion || handoff.leaseExpiresAt === undefined || handoff.leaseExpiresAt <= at) {
           throw new ChannelError("channel/lease-invalid", `handoff ${handoff.id} has no matching live lease`)
         }
+        recordAttemptUsage(tx, channel, handoff, input.usage, at, false, emit)
         const retry = input.retryable && handoff.attemptCount < handoff.maxAttempts
         const exhausted = input.retryable && handoff.attemptCount >= handoff.maxAttempts
         const updated: ChannelHandoffRecord = {
@@ -820,7 +977,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         const original = tx.channelMessages.get(previous.requestMessageId)
         if (original === undefined) throw new ChannelError("channel/not-found", "original request message is missing")
         const at = now()
-        const created = createHandoff(tx, channel, actor.memberId, previous.assigneeId, requireBody(input.bodyMd ?? original.bodyMd, "bodyMd"), at, previous.maxAttempts)
+        const created = createHandoff(tx, channel, actor.memberId, previous.assigneeId, requireBody(input.bodyMd ?? original.bodyMd, "bodyMd"), at, previous.maxAttempts, { rootRequestMessageId: rootRequestIdOf(previous), chainDepth: previous.chainDepth ?? 1 })
         tx.idempotency.put(scope, requestId, JSON.stringify(created), at)
         return created
       })

@@ -67,7 +67,7 @@ function errorOf(error: unknown): { readonly status: number; readonly body: unkn
     const status = error.code === "channel/forbidden" ? 403
       : error.code === "channel/rate-limited" ? 429
         : error.code === "channel/not-found" || error.code === "handoff/not-found" ? 404
-          : error.code === "channel/paused" || error.code.includes("conflict") || error.code.includes("state") || error.code.includes("lease") ? 409 : 400
+          : error.code === "channel/paused" || error.code === "channel/budget-exhausted" || error.code === "channel/depth-exceeded" || error.code.includes("conflict") || error.code.includes("state") || error.code.includes("lease") ? 409 : 400
     return { status, body: { ok: false, error: { code: error.code, message: error.message } } }
   }
   const status = typeof (error as { status?: unknown })?.status === "number" ? (error as { status: number }).status : 500
@@ -133,7 +133,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
             ok: true,
             result: {
               channel: detail.channel, participants: detail.participants,
-              handoffs: channels.listHandoffs(member, channelId), cursor: channels.getCursor(member, channelId),
+              handoffs: channels.listHandoffs(member, channelId), usage: channels.listUsage(member, channelId), cursor: channels.getCursor(member, channelId),
             },
           })
           return
@@ -200,13 +200,17 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         }
         case "accept": result = channels.accept(member, { requestId: text("requestId"), handoffId: text("handoffId") }); break
         case "heartbeat": result = channels.heartbeat(member, text("handoffId"), number("leaseVersion")); break
-        case "complete": result = channels.complete(member, { requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"), bodyMd: text("bodyMd") }); break
+        case "complete": result = channels.complete(member, {
+          requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"), bodyMd: text("bodyMd"),
+          ...(args["usage"] === undefined ? {} : { usage: args["usage"] as never }),
+        }); break
         case "fail": {
           if (typeof args["retryable"] !== "boolean") throw Object.assign(new Error("worker RPC needs boolean retryable"), { status: 400, code: "WORKER_BAD_REQUEST" })
           result = channels.fail(member, {
             requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"),
             errorCode: text("errorCode"), errorMessage: typeof args["errorMessage"] === "string" ? args["errorMessage"] : undefined,
             retryable: args["retryable"],
+            ...(args["usage"] === undefined ? {} : { usage: args["usage"] as never }),
           } as never)
           break
         }

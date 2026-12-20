@@ -1,6 +1,6 @@
 /** Remote Worker RPC client for the authenticated Matter `/api/v1/agent-worker` endpoint. */
 
-import type { ChannelMember } from "@matter/agent-channel"
+import type { ChannelMember, ChannelUsageInput } from "@matter/agent-channel"
 import type { ChannelHandoffRecord, ChannelMessageRecord } from "@matter/storage"
 import type { WorkerChannelClient } from "./index.ts"
 
@@ -68,10 +68,10 @@ export class RemoteWorkerChannelClient implements WorkerChannelClient {
   heartbeat(_member: ChannelMember, handoffId: string, leaseVersion: number): Promise<ChannelHandoffRecord> {
     return this.rpc<ChannelHandoffRecord>("heartbeat", { handoffId, leaseVersion })
   }
-  complete(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string }): Promise<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }> {
+  complete(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string; readonly usage?: ChannelUsageInput }): Promise<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }> {
     return this.rpc("complete", { ...input })
   }
-  fail(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean }): Promise<ChannelHandoffRecord> {
+  fail(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean; readonly usage?: ChannelUsageInput }): Promise<ChannelHandoffRecord> {
     return this.rpc<ChannelHandoffRecord>("fail", { ...input })
   }
   async readMessages(member: ChannelMember, channelId: string, options: { readonly since?: number; readonly limit?: number } = {}) {

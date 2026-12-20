@@ -1,0 +1,3 @@
+- insert:
+    - id: ui-agent-channel
+      name: '@matter/ui-agent-channel'

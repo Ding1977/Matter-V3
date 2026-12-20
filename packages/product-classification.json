@@ -47,6 +47,7 @@
     "@matter/references-controller": "internal",
     "@matter/sync-github": "internal",
     "@matter/agent-channel": "internal",
-    "@matter/agent-channel-worker": "internal"
+    "@matter/agent-channel-worker": "internal",
+    "@matter/ui-agent-channel": "internal"
   }
 }

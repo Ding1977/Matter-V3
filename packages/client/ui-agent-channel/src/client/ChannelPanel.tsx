@@ -5,7 +5,7 @@ import {
   type ChannelAuth, type MatterSessionUser,
 } from "./channel-auth.ts"
 import { runChannelEventStream } from "./channel-stream.ts"
-import { WebhookManagement, type RegisterWebhookDraft, type WebhookRegistrationResult } from "./WebhookManagement.tsx"
+import { WebhookManagement, type RegisterWebhookDraft, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
 
 export { WebhookManagement } from "./WebhookManagement.tsx"
 export type { WebhookDeliveryView, WebhookManagementProps, WebhookRegistrationResult, WebhookSubscriptionView, RegisterWebhookDraft } from "./WebhookManagement.tsx"
@@ -177,6 +177,16 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
     } catch (error) { fail(error, auth.kind); throw error }
   }
 
+  const setWebhookEnabled = async (webhookId: string, enabled: boolean): Promise<WebhookSubscriptionView> => {
+    if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
+    try {
+      const result = await channelAction(base, auth, "setWebhookEnabled", { channelId: selected, webhookId, enabled }) as WebhookSubscriptionView
+      setRevision(value => value + 1)
+      setStatus(enabled ? `已重新启用 ${webhookId}；后续投递使用当前签名密钥` : `已停用手工订阅 ${webhookId}`)
+      return result
+    } catch (error) { fail(error, auth.kind); throw error }
+  }
+
   const removeWebhook = async (webhookId: string): Promise<boolean> => {
     if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
     try {
@@ -268,7 +278,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
           <p>游标：read {String(detail.cursor.lastReadSeq)} / ack {String(detail.cursor.lastAckedSeq)}</p>
           <p>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
           <p>显式用量账本：{detail.usage?.length ?? 0} 条 · Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
-          <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onRemove={removeWebhook} />
+          <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
           <div style={row}><button style={button} onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>暂停新 Handoff</button><button style={button} onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>恢复运行</button></div>
           <h3 style={heading}>消息</h3>
           {messages.map(message => <div key={message.id} style={{ padding: "5px 0", borderBottom: "1px solid var(--border, #ddd)" }}>{message.seq} · {message.kind} · {message.senderId}: {message.bodyMd}</div>)}

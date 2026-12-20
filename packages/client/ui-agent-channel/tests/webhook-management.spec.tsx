@@ -50,7 +50,7 @@ describe("native webhook management controls", () => {
     await act(async () => {
       root.render(createElement(WebhookManagement, {
         webhooks: [], deliveries: [], onReplay: () => { throw new Error("must not replay") },
-        onRegister: async draft => { drafts.push(draft); return result }, onRotate: async () => { throw new Error("must not rotate") }, onRemove: async () => false,
+        onRegister: async draft => { drafts.push(draft); return result }, onRotate: async () => { throw new Error("must not rotate") }, onSetEnabled: async () => { throw new Error("must not enable") }, onRemove: async () => false,
       }))
     })
     expect(input("Webhook URL").type).toBe("url")
@@ -91,7 +91,7 @@ describe("native webhook management controls", () => {
   it("shows callback refusals and keeps the draft editable without revealing any secret", async () => {
     const onRegister = vi.fn(async () => { throw new Error("webhook URL must use https or loopback http") })
     await act(async () => {
-      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister, onRotate: async () => { throw new Error("must not rotate") }, onRemove: async () => false }))
+      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister, onRotate: async () => { throw new Error("must not rotate") }, onSetEnabled: async () => { throw new Error("must not enable") }, onRemove: async () => false }))
     })
     await act(async () => {
       typeInto(input("Webhook URL"), "http://receiver.example/not-loopback")
@@ -117,7 +117,7 @@ describe("native webhook management controls", () => {
     const removed: string[] = []
     const onRemove = vi.fn(async (id: string) => { removed.push(id); return true })
     await act(async () => {
-      root.render(createElement(WebhookManagement, { webhooks: [hook, { ...hook, id: "WHK-2", url: "https://receiver.example/two" }], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onRemove }))
+      root.render(createElement(WebhookManagement, { webhooks: [hook, { ...hook, id: "WHK-2", url: "https://receiver.example/two" }], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onSetEnabled: async () => { throw new Error("must not enable") }, onRemove }))
     })
     await act(async () => { button("删除订阅 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     expect(onRemove).not.toHaveBeenCalled()
@@ -142,7 +142,7 @@ describe("native webhook management controls", () => {
 
   it("surfaces removal failures while retaining the subscription and its inventory", async () => {
     await act(async () => {
-      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onRemove: async () => { throw new Error("forbidden: only a channel owner may remove this webhook") } }))
+      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onSetEnabled: async () => { throw new Error("must not enable") }, onRemove: async () => { throw new Error("forbidden: only a channel owner may remove this webhook") } }))
     })
     await act(async () => { button("删除订阅 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await act(async () => { button("确认删除 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
@@ -157,7 +157,7 @@ describe("native webhook management controls", () => {
     const rotatedResult: WebhookRegistrationResult = { webhook: { id: "WHK-1", url: hook.url, events: hook.events, enabled: true }, signingSecret: "whsec_replacement-one-time-secret" }
     const onRotate = vi.fn(async (_id: string) => rotatedResult)
     await act(async () => {
-      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate, onRemove: async () => true }))
+      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate, onSetEnabled: async () => { throw new Error("must not enable") }, onRemove: async () => true }))
     })
     expect(button("轮换签名密钥 WHK-1")).toBeTruthy()
     expect(onRotate).not.toHaveBeenCalled()
@@ -186,5 +186,43 @@ describe("native webhook management controls", () => {
     expect(container.textContent).not.toContain(rotatedResult.signingSecret)
     expect(container.textContent).not.toContain(result.signingSecret)
     expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.textContent).toContain(hook.url)
+  })
+
+  it("shows stop state and invokes only the owner enable callback for an auto-disabled subscription", async () => {
+    const disabled = { ...hook, enabled: false }
+    const onSetEnabled = vi.fn(async (_id: string, _enabled: boolean) => ({ ...disabled, enabled: true }))
+    await act(async () => {
+      root.render(createElement(WebhookManagement, { webhooks: [disabled], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onSetEnabled, onRemove: async () => true }))
+    })
+    expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.getAttribute("data-webhook-enabled")).toBe("false")
+    expect(container.querySelector("[data-webhook-subscription=WHK-1] span")?.textContent).toBe(`${hook.id} · ${hook.url} · 事件 channel/message · 停用`)
+    expect(onSetEnabled).not.toHaveBeenCalled()
+    await act(async () => { button("重新启用 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(onSetEnabled).toHaveBeenCalledTimes(1)
+      expect(onSetEnabled).toHaveBeenCalledWith("WHK-1", true)
+      expect(button("重新启用 WHK-1").disabled).toBe(false)
+      expect(container.querySelector("[data-webhook-error]")).toBeNull()
+    })
+    // The component is a projection: it does not flip its own inventory row. The parent refreshes GET state after MCP success.
+    expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.getAttribute("data-webhook-enabled")).toBe("false")
+  })
+
+  it("does not call enable for an already enabled subscription and surfaces a failed recovery without losing inventory", async () => {
+    const enabledOnSet = vi.fn(async () => ({ ...hook }))
+    await act(async () => {
+      root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onSetEnabled: enabledOnSet, onRemove: async () => true }))
+    })
+    expect(container.querySelector("[data-webhook-enable]")).toBeNull()
+    expect(enabledOnSet).not.toHaveBeenCalled()
+
+    const failing = vi.fn(async () => { throw new Error("forbidden: only a channel owner may enable this webhook") })
+    await act(async () => {
+      root.render(createElement(WebhookManagement, { webhooks: [{ ...hook, enabled: false }], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onSetEnabled: failing, onRemove: async () => true }))
+    })
+    await act(async () => { button("重新启用 WHK-1").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(container.querySelector("[data-webhook-error]")?.textContent).toBe("forbidden: only a channel owner may enable this webhook") })
+    expect(failing).toHaveBeenCalledWith("WHK-1", true)
+    expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.getAttribute("data-webhook-enabled")).toBe("false")
   })
 })

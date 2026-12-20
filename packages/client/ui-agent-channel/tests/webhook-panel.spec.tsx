@@ -74,6 +74,10 @@ describe("native channel panel webhook administration wiring", () => {
           if (args["webhookId"] !== "WHK-9" || webhooks.length !== 1) throw new Error("unexpected rotation target")
           webhooks = webhooks.map(hook => hook.id === args["webhookId"] ? { ...hook, updatedAt: 101 } : hook)
           result = { webhook: webhooks[0], signingSecret: "whsec_rotated-browser-only-secret" }
+        } else if (action === "setWebhookEnabled") {
+          if (args["webhookId"] !== "WHK-9" || typeof args["enabled"] !== "boolean") throw new Error("unexpected enable target")
+          webhooks = webhooks.map(hook => hook.id === args["webhookId"] ? { ...hook, enabled: args["enabled"], updatedAt: 102 } : hook)
+          result = webhooks[0]
         } else if (action === "removeWebhook") {
           webhooks = webhooks.filter(hook => hook.id !== args["webhookId"]); result = true
         } else throw new Error(`unexpected action ${action}`)
@@ -166,6 +170,56 @@ describe("native channel panel webhook administration wiring", () => {
     })
     expect(writes.filter(write => write.path === "/mcp").every(write => new Headers(write.init?.headers).get("authorization") === "Bearer memory-owner-pat")).toBe(true)
     expect(storageSet).not.toHaveBeenCalled()
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it("reflects an auto-disabled subscription from GET and re-enables it only through owner MCP", async () => {
+    let webhooks: any[] = [{ id: "WHK-10", workspaceId: "WS-1", channelId: "CHN-1", url: "https://receiver.example/disabled", events: ["channel/message"], enabled: false, createdBy: "USR-1", createdAt: 90, updatedAt: 100 }]
+    const actions: { action: string; args: Record<string, unknown> }[] = []
+    const writes: { path: string; init?: RequestInit }[] = []
+    const fetchImpl = vi.fn(async (inputArg: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(inputArg)); const method = init?.method ?? "GET"
+      if (method === "POST") writes.push({ path: url.pathname, ...(init === undefined ? {} : { init }) })
+      if (url.pathname === "/api/v1/agent-channels") return json({ ok: true, result: { channels: [{ id: "CHN-1", name: "Auto Disabled" }] } })
+      if (url.pathname === "/api/v1/agent-channels/CHN-1") return json({ ok: true, result: {
+        channel: { id: "CHN-1", name: "Auto Disabled" }, participants: [{ memberId: "USR-1", role: "owner" }], handoffs: [], usage: [], webhooks: [...webhooks], webhookDeliveries: [{ id: "WHK-10:1", subscriptionId: "WHK-10", channelId: "CHN-1", eventSeq: 1, eventType: "channel/message", status: "dead", attemptCount: 1, nextAttemptAt: 100, lastAttemptAt: 100, lastHttpStatus: 400, lastError: "http_400", replayCount: 0 }], cursor: { lastReadSeq: 1, lastAckedSeq: 1 },
+      } })
+      if (url.pathname === "/api/v1/agent-channels/CHN-1/messages") return json({ ok: true, result: { messages: [] } })
+      if (url.pathname === "/mcp") {
+        const rpc = JSON.parse(String(init?.body)) as { params: { arguments: { action: string } & Record<string, unknown> } }
+        const { action, ...args } = rpc.params.arguments; actions.push({ action, args })
+        let result: unknown
+        if (action === "setWebhookEnabled") {
+          if (args["channelId"] !== "CHN-1" || args["webhookId"] !== "WHK-10" || args["enabled"] !== true) throw new Error("unexpected enable arguments")
+          webhooks = webhooks.map(hook => hook.id === "WHK-10" ? { ...hook, enabled: true, updatedAt: 101 } : hook); result = webhooks[0]
+        } else throw new Error(`unexpected action ${action}`)
+        return json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(result) }] } })
+      }
+      return json({ error: "unexpected route" }, 404)
+    })
+    vi.stubGlobal("fetch", fetchImpl)
+    await act(async () => { root.render(createElement(ChannelPanel)) })
+    await act(async () => { typeInto(input("Matter PAT"), "memory-owner-pat"); button("连接").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(container.textContent).toContain("CHN-1 · Auto Disabled") })
+    await act(async () => { button("CHN-1 · Auto Disabled").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(container.querySelector("[data-webhook-subscription=WHK-10]")?.getAttribute("data-webhook-enabled")).toBe("false")
+      expect(container.querySelector("[data-webhook-subscription=WHK-10] span")?.textContent).toContain("停用")
+      expect(button("重新启用 WHK-10")).toBeTruthy()
+      expect(container.querySelector("[data-webhook-delivery=WHK-10\\:1]")?.getAttribute("data-status")).toBe("dead")
+      expect(container.querySelector("[data-webhook-replay]")).not.toBeNull()
+    })
+    await act(async () => { button("重新启用 WHK-10").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(actions).toEqual([{ action: "setWebhookEnabled", args: { channelId: "CHN-1", webhookId: "WHK-10", enabled: true } }])
+      expect(container.querySelector("[data-webhook-subscription=WHK-10]")?.getAttribute("data-webhook-enabled")).toBe("true")
+      expect(container.querySelector("[data-webhook-subscription=WHK-10] span")?.textContent).toContain("启用")
+      expect(container.querySelector("[data-webhook-enable]")).toBeNull()
+      expect(container.textContent).toContain("WHK-10:1 · channel/message · dead · attempt 1 · HTTP 400 · http_400")
+    })
+    expect(writes.filter(write => write.path === "/mcp")).toHaveLength(1)
+    expect(new Headers(writes[0]?.init?.headers).get("authorization")).toBe("Bearer memory-owner-pat")
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
   })

@@ -44,6 +44,7 @@ export interface WebhookManagementProps {
   readonly onReplay: (deliveryId: string) => void
   readonly onRegister: (draft: RegisterWebhookDraft) => Promise<WebhookRegistrationResult>
   readonly onRotate: (webhookId: string) => Promise<WebhookRegistrationResult>
+  readonly onSetEnabled: (webhookId: string, enabled: boolean) => Promise<WebhookSubscriptionView>
   readonly onRemove: (webhookId: string) => Promise<boolean>
 }
 
@@ -68,7 +69,7 @@ interface SecretNotice {
  * Inventory comes from GET reads; actions go through the owner-authorized MCP handler.
  * Signing secrets never enter browser storage, status text, URLs or logs.
  */
-export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, onRotate, onRemove }: WebhookManagementProps): ReactNode {
+export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, onRotate, onSetEnabled, onRemove }: WebhookManagementProps): ReactNode {
   const [url, setUrl] = useState("")
   const [eventsInput, setEventsInput] = useState("*")
   const [registering, setRegistering] = useState(false)
@@ -76,9 +77,10 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [confirmRotationId, setConfirmRotationId] = useState<string | null>(null)
   const [rotatingId, setRotatingId] = useState<string | null>(null)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
   const [secret, setSecret] = useState<SecretNotice | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const mutating = registering || removingId !== null || rotatingId !== null
+  const mutating = registering || removingId !== null || rotatingId !== null || togglingId !== null
 
   const register = async (event: { preventDefault: () => void }): Promise<void> => {
     event.preventDefault()
@@ -103,6 +105,16 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
       setSecret({ id: result.webhook.id, url: typeof result.webhook.url === "string" ? result.webhook.url : "", signingSecret: result.signingSecret })
       setConfirmRotationId(null)
     } catch (cause) { setError(messageOf(cause)) } finally { setRotatingId(null) }
+  }
+
+  const enable = async (webhookId: string): Promise<void> => {
+    if (mutating) return
+    setTogglingId(webhookId); setError(null)
+    try {
+      const updated = await onSetEnabled(webhookId, true)
+      if (updated === null || typeof updated !== "object" || updated.id !== webhookId || updated.enabled !== true) throw new Error("启用响应与原订阅不匹配")
+      setConfirmRemovalId(null); setConfirmRotationId(null)
+    } catch (cause) { setError(messageOf(cause)) } finally { setTogglingId(null) }
   }
 
   const remove = async (webhookId: string): Promise<void> => {
@@ -133,8 +145,9 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
         <button style={button} type="button" onClick={() => setSecret(null)}>隐藏签名密钥</button>
       </div>
     </section>}
-    {webhooks.length === 0 ? <p>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} data-webhook-subscription={hook.id} style={{ ...row, padding: "4px 0" }}>
+    {webhooks.length === 0 ? <p>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} data-webhook-subscription={hook.id} data-webhook-enabled={hook.enabled ? "true" : "false"} style={{ ...row, padding: "4px 0" }}>
       <span>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}</span>
+      {!hook.enabled && <button style={button} type="button" disabled={mutating} data-webhook-enable={hook.id} onClick={() => { void enable(hook.id) }}>{togglingId === hook.id ? "正在启用…" : `重新启用 ${hook.id}`}</button>}
       {confirmRotationId === hook.id
         ? <>
           <button style={button} type="button" disabled={mutating} data-webhook-confirm-rotate={hook.id} onClick={() => { void rotate(hook.id) }}>{rotatingId === hook.id ? "正在轮换…" : `确认轮换 ${hook.id}`}</button>

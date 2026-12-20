@@ -162,6 +162,22 @@ export class ChannelWebhookDispatcher {
           retried += 1
         }
         tx.channelWebhooks.updateDelivery(updated)
+        // A terminal dead letter trips the fail-closed circuit once; retryable failures keep the subscription enabled until exhausted.
+        if (updated.status === "dead") {
+          const subscription = tx.channelWebhooks.getSubscription(delivery.subscriptionId)
+          if (subscription?.enabled === true) {
+            tx.channelWebhooks.setSubscriptionEnabled(subscription.id, false, time)
+            tx.outbox.append({
+              type: "channel/webhook-disabled", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,
+              payload: {
+                channelId: updated.channelId, webhookId: subscription.id, enabled: false, reason: "dead_delivery", by: "system:webhook-dispatcher", at: time,
+                deliveryId: updated.id, eventType: updated.eventType, attemptCount: updated.attemptCount,
+                ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
+                ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
+              },
+            })
+          }
+        }
         // Delivery-state changes wake native/SSE subscribers; only identifiers and bounded status metadata, never payload/body or signing secret.
         tx.outbox.append({
           type: "channel/webhook-delivery", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,

@@ -135,10 +135,15 @@ describe("Agent Channel webhook registration", () => {
     delivery = channel.listWebhookDeliveries(OWNER, channelId)[0]!
     expect(delivery).toMatchObject({ status: "dead", attemptCount: 3, lastHttpStatus: 503, lastError: "http_503" })
     expect(delivery).not.toHaveProperty("deliveredAt")
-    // New event after cursor; 400 is a permanent dead letter with no retry.
+    // A terminal dead letter auto-disables the subscription; the owner must explicitly re-enable it before new work/replay.
+    expect(channel.listWebhooks(OWNER, channelId)[0]).toMatchObject({ id: webhook.id, enabled: false })
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ id: webhook.id, enabled: true })
+    // New event after cursor; 400 is a permanent dead letter with no retry and disables the subscription again.
     channel.postMessage(OWNER, { requestId: "m2", channelId, bodyMd: "second body" })
     advance(100)
     expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, delivered: 0, retried: 0, dead: 1 })
+    expect(channel.listWebhooks(OWNER, channelId)[0]?.enabled).toBe(false)
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
     const deliveries = channel.listWebhookDeliveries(OWNER, channelId)
     expect(deliveries.map(d => [d.eventSeq, d.status, d.attemptCount, d.lastHttpStatus])).toEqual([[deliveries[0]!.eventSeq, "dead", 3, 503], [deliveries[1]!.eventSeq, "dead", 1, 400]])
     const deadId = deliveries[0]!.id
@@ -186,6 +191,8 @@ describe("Agent Channel webhook registration", () => {
     expect(deliveryOf(deadId)).toMatchObject({ status: "dead", attemptCount: 1, lastHttpStatus: 400, lastError: "http_400", replayCount: 0 })
     expect(deliveryOf(deadId)).not.toHaveProperty("lastReplayedAt")
     expect(calls).toBe(1)
+    expect(channel.listWebhooks(OWNER, channelId)[0]?.enabled).toBe(false)
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
 
     // Replay 1: allowed immediately because the delivery has never been replayed; persisted accounting survives redelivery state.
     const firstAt = now()
@@ -198,7 +205,9 @@ describe("Agent Channel webhook registration", () => {
     expect(deliveryOf(deadId)).toMatchObject({ status: "dead", attemptCount: 1, replayCount: 1, lastReplayedAt: firstAt, lastError: "http_400" })
     expect(db.read(tx => tx.outbox.since(0, 200)).filter(e => e.type === "channel/webhook-delivery").at(-1)?.payload).toMatchObject({ deliveryId: deadId, status: "dead", attemptCount: 1, replayCount: 1, lastReplayedAt: firstAt })
 
-    // Same-dead-letter replay is refused throughout the cooldown with no mutation and no wakeup event.
+    // Same-dead-letter replay is refused throughout the cooldown with no mutation and no wakeup event after the owner re-enables the auto-disabled subscription.
+    expect(channel.listWebhooks(OWNER, channelId)[0]?.enabled).toBe(false)
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
     const headBeforeThrottle = db.read(tx => tx.outbox.head())
     const cooling = throttled(() => channel.replayWebhookDelivery(OWNER, channelId, deadId))
     expect(cooling.message).toMatch(/cooling down; retry after \d+ms/)
@@ -218,6 +227,8 @@ describe("Agent Channel webhook registration", () => {
     expect(await dispatcher.tick(now())).toMatchObject({ dead: 1 })
     expect(calls).toBe(3)
     expect(deliveryOf(deadId)).toMatchObject({ status: "dead", attemptCount: 1, replayCount: 2, lastReplayedAt: secondAt })
+    expect(channel.listWebhooks(OWNER, channelId)[0]?.enabled).toBe(false)
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
     expect(throttled(() => channel.replayWebhookDelivery(OWNER, channelId, deadId)).message).toContain("retry after 60000ms")
     advance(WEBHOOK_REPLAY_COOLDOWN_MS)
     expect(await dispatcher.tick(now())).toMatchObject({ delivered: 0, retried: 0, dead: 0 })
@@ -228,6 +239,8 @@ describe("Agent Channel webhook registration", () => {
     expect(channel.replayWebhookDelivery(OWNER, channelId, deadId)).toMatchObject({ status: "pending", attemptCount: 0, replayCount: 3, lastReplayedAt: thirdAt })
     expect(await dispatcher.tick(now())).toMatchObject({ dead: 1 })
     expect(calls).toBe(4)
+    expect(channel.listWebhooks(OWNER, channelId)[0]?.enabled).toBe(false)
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
     const headBeforeCap = db.read(tx => tx.outbox.head())
     const capped = throttled(() => channel.replayWebhookDelivery(OWNER, channelId, deadId))
     expect(capped.message).toContain("manual replay limit (3)")
@@ -243,6 +256,8 @@ describe("Agent Channel webhook registration", () => {
     expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1 })
     const secondDead = channel.listWebhookDeliveries(OWNER, channelId).find(delivery => delivery.id !== deadId)!
     expect(secondDead).toMatchObject({ status: "dead", attemptCount: 1, replayCount: 0, subscriptionId: webhook.id })
+    expect(channel.listWebhooks(OWNER, channelId)[0]?.enabled).toBe(false)
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
     expect(channel.replayWebhookDelivery(OWNER, channelId, secondDead.id)).toMatchObject({ status: "pending", replayCount: 1, lastReplayedAt: now() })
     expectCode(() => channel.replayWebhookDelivery(OWNER, channelId, secondDead.id), "webhook/invalid-state")
     expect(await dispatcher.tick(now())).toMatchObject({ dead: 1 })
@@ -263,6 +278,8 @@ describe("Agent Channel webhook registration", () => {
     expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1 })
     const dead = channel.listWebhookDeliveries(OWNER, channelId)[0]!
     expect(dead).toMatchObject({ status: "dead", attemptCount: 1, replayCount: 0 })
+    expect(channel.listWebhooks(OWNER, channelId)[0]?.enabled).toBe(false)
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
     const replayed = channel.replayWebhookDelivery(OWNER, channelId, dead.id)
     expect(replayed).toMatchObject({ replayCount: 1, lastReplayedAt: now() })
     responseStatus = 204
@@ -307,6 +324,59 @@ describe("Agent Channel webhook registration", () => {
     expect(historyAfter[0]).toEqual(historyBefore[0])
     expect(historyAfter[1]).toMatchObject({ eventType: "channel/message", status: "delivered", attemptCount: 1, lastHttpStatus: 204 })
     expectCode(() => channel.rotateWebhookSecret(OWNER, "CHN-404", webhook.id), "channel/not-found")
+    db.close()
+  })
+
+  it("auto-disables a subscription on terminal dead delivery, blocks scan/replay until explicit owner re-enable, and fails closed again", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    const { webhook, signingSecret } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/always-400", events: ["channel/message"] })
+    channel.postMessage(OWNER, { requestId: "disable-message-1", channelId, bodyMd: "SENSITIVE-DISABLE-BODY-1" })
+    const calls: RequestInit[] = []
+    const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => { calls.push(init ?? {}); return new Response("bad request", { status: 400 }) }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 5, retryBaseMs: 100, timeoutMs: 1_000 })
+    advance(10)
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1, delivered: 0 })
+    const first = channel.listWebhookDeliveries(OWNER, channelId)[0]!
+    expect(first).toMatchObject({ eventType: "channel/message", status: "dead", attemptCount: 1, lastHttpStatus: 400, lastError: "http_400" })
+    expect(channel.listWebhooks(OWNER, channelId)).toEqual([{ ...webhook, enabled: false, updatedAt: now() }])
+    const disabledWakeup = db.read(tx => tx.outbox.since(0, 200)).filter(event => event.type === "channel/webhook-disabled")
+    expect(disabledWakeup).toHaveLength(1)
+    expect(disabledWakeup[0]?.payload).toMatchObject({ channelId, webhookId: webhook.id, enabled: false, reason: "dead_delivery", deliveryId: first.id, eventType: "channel/message", attemptCount: 1, lastHttpStatus: 400, lastError: "http_400" })
+    expect(JSON.stringify(disabledWakeup)).not.toContain(signingSecret)
+    expect(JSON.stringify(disabledWakeup)).not.toContain("SENSITIVE-DISABLE-BODY-1")
+
+    // No scanning, dispatch, or manual replay while the circuit is open; queued business events remain in outbox, not new deliveries.
+    expectCode(() => channel.replayWebhookDelivery(OWNER, channelId, first.id), "webhook/invalid-state")
+    channel.postMessage(OWNER, { requestId: "disable-message-2", channelId, bodyMd: "SENSITIVE-DISABLE-BODY-2" })
+    expect(await dispatcher.tick(now())).toMatchObject({ scanned: 0, enqueued: 0, delivered: 0, dead: 0, retried: 0 })
+    expect(calls).toHaveLength(1)
+    expect(channel.listWebhookDeliveries(OWNER, channelId)).toHaveLength(1)
+
+    expectCode(() => channel.setWebhookEnabled(WORKER, channelId, webhook.id, true), "channel/forbidden")
+    expectCode(() => channel.setWebhookEnabled(OWNER, channelId, "missing-webhook", true), "webhook/not-found")
+    expectCode(() => channel.setWebhookEnabled(OWNER, channelId, webhook.id, "true" as never), "channel/invalid-request")
+    advance(1)
+    const enabledView = channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)
+    expect(enabledView).toMatchObject({ id: webhook.id, enabled: true, updatedAt: now() })
+    expect(enabledView).not.toHaveProperty("secret")
+    const enabledWakeup = db.read(tx => tx.outbox.since(0, 200)).filter(event => event.type === "channel/webhook-enabled")
+    expect(enabledWakeup).toHaveLength(1)
+    expect(enabledWakeup[0]?.payload).toMatchObject({ channelId, webhookId: webhook.id, enabled: true, reason: "manual", by: OWNER.memberId })
+    expect(JSON.stringify(enabledWakeup)).not.toContain(signingSecret)
+    const headAfterEnable = db.read(tx => tx.outbox.head())
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true, updatedAt: now() })
+    expect(db.read(tx => tx.outbox.head())).toBe(headAfterEnable)
+
+    // Re-enabled cursor skips internal webhook-* telemetry but picks up the business event that arrived while disabled.
+    advance(10)
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1, delivered: 0 })
+    expect(calls).toHaveLength(2)
+    const all = channel.listWebhookDeliveries(OWNER, channelId)
+    expect(all).toHaveLength(2)
+    expect(all[1]).toMatchObject({ eventType: "channel/message", status: "dead", attemptCount: 1, lastHttpStatus: 400 })
+    expect(channel.listWebhooks(OWNER, channelId)).toEqual([{ ...webhook, enabled: false, updatedAt: now() }])
+    expect(db.read(tx => tx.outbox.since(0, 200)).filter(event => event.type === "channel/webhook-disabled")).toHaveLength(2)
+    expectCode(() => channel.replayWebhookDelivery(OWNER, channelId, all[1]!.id), "webhook/invalid-state")
     db.close()
   })
 

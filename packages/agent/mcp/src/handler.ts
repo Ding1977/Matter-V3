@@ -365,6 +365,11 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         })
         if (action === "listWebhooks") return channels.listWebhooks(who, text("channelId"))
         if (action === "rotateWebhookSecret") return channels.rotateWebhookSecret(who, text("channelId"), text("webhookId"))
+        if (action === "setWebhookEnabled") {
+          const enabled = args["enabled"]
+          if (typeof enabled !== "boolean") throw new Error("enabled must be boolean")
+          return channels.setWebhookEnabled(who, text("channelId"), text("webhookId"), enabled)
+        }
         if (action === "removeWebhook") return channels.removeWebhook(who, text("channelId"), text("webhookId"))
         if (action === "listWebhookDeliveries") return channels.listWebhookDeliveries(who, text("channelId"))
         if (action === "replayWebhookDelivery") return channels.replayWebhookDelivery(who, text("channelId"), text("deliveryId"))

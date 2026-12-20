@@ -38,6 +38,7 @@ export type ChannelErrorCode =
   | "channel/budget-exhausted"
   | "channel/usage-required"
   | "webhook/not-found"
+  | "webhook/invalid-state"
   | "webhook/unauthorized"
   | "channel/invalid-request"
   | "channel/conflict"
@@ -281,6 +282,15 @@ const webhookView = (record: ChannelWebhookRecord): ChannelWebhookView => ({
   enabled: record.enabled, createdBy: record.createdBy, createdAt: record.createdAt, updatedAt: record.updatedAt,
 })
 
+const webhookDeliveryView = (delivery: ChannelWebhookDeliveryRecord): ChannelWebhookDeliveryView => ({
+  id: delivery.id, subscriptionId: delivery.subscriptionId, channelId: delivery.channelId, eventSeq: delivery.eventSeq, eventType: delivery.eventType,
+  status: delivery.status, attemptCount: delivery.attemptCount, nextAttemptAt: delivery.nextAttemptAt,
+  ...(delivery.lastAttemptAt === undefined ? {} : { lastAttemptAt: delivery.lastAttemptAt }),
+  ...(delivery.lastHttpStatus === undefined ? {} : { lastHttpStatus: delivery.lastHttpStatus }),
+  ...(delivery.lastError === undefined ? {} : { lastError: delivery.lastError }),
+  ...(delivery.deliveredAt === undefined ? {} : { deliveredAt: delivery.deliveredAt }),
+})
+
 function validWebhookUrl(raw: unknown): string {
   if (typeof raw !== "string" || raw.trim() === "" || raw.trim().length > 2048) throw new ChannelError("channel/invalid-request", "webhook url must be a non-empty string up to 2048 characters")
   let url: URL
@@ -513,6 +523,8 @@ export interface AgentChannelService {
   listWebhooks(actor: ChannelMember, channelId: string): readonly ChannelWebhookView[]
   removeWebhook(actor: ChannelMember, channelId: string, webhookId: string): boolean
   listWebhookDeliveries(actor: ChannelMember, channelId: string): readonly ChannelWebhookDeliveryView[]
+  /** Requeue a terminal dead delivery under the same delivery id/event while its subscription exists. */
+  replayWebhookDelivery(actor: ChannelMember, channelId: string, deliveryId: string): ChannelWebhookDeliveryView
   inbox(actor: ChannelMember): readonly ChannelHandoffRecord[]
   accept(actor: ChannelMember, input: HandoffActionInput): ChannelHandoffRecord
   heartbeat(actor: ChannelMember, handoffId: string, leaseVersion: number): ChannelHandoffRecord
@@ -925,14 +937,32 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
       return db.read((tx) => {
         requireChannel(tx, channelId, workspaceId)
         participant(tx, channelId, actor.memberId)
-        return tx.channelWebhooks.listDeliveries(workspaceId, channelId).map((delivery): ChannelWebhookDeliveryView => ({
-          id: delivery.id, subscriptionId: delivery.subscriptionId, channelId: delivery.channelId, eventSeq: delivery.eventSeq, eventType: delivery.eventType,
-          status: delivery.status, attemptCount: delivery.attemptCount, nextAttemptAt: delivery.nextAttemptAt,
-          ...(delivery.lastAttemptAt === undefined ? {} : { lastAttemptAt: delivery.lastAttemptAt }),
-          ...(delivery.lastHttpStatus === undefined ? {} : { lastHttpStatus: delivery.lastHttpStatus }),
-          ...(delivery.lastError === undefined ? {} : { lastError: delivery.lastError }),
-          ...(delivery.deliveredAt === undefined ? {} : { deliveredAt: delivery.deliveredAt }),
-        }))
+        return tx.channelWebhooks.listDeliveries(workspaceId, channelId).map(webhookDeliveryView)
+      })
+    },
+
+    replayWebhookDelivery(actor, channelId, deliveryId) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireChannel(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        const delivery = tx.channelWebhooks.getDelivery(deliveryId)
+        if (delivery === undefined || delivery.workspaceId !== workspaceId || delivery.channelId !== channelId) {
+          throw new ChannelError("webhook/not-found", `no webhook delivery ${deliveryId} in ${channelId}`)
+        }
+        const subscription = tx.channelWebhooks.getSubscription(delivery.subscriptionId)
+        if (subscription === undefined || !subscription.enabled || subscription.channelId !== channelId || subscription.workspaceId !== workspaceId) {
+          throw new ChannelError("webhook/invalid-state", "webhook subscription is unavailable for replay")
+        }
+        if (delivery.status !== "dead") throw new ChannelError("webhook/invalid-state", `webhook delivery ${deliveryId} is ${delivery.status}, only dead deliveries may be replayed`)
+        const at = now()
+        const updated: ChannelWebhookDeliveryRecord = {
+          id: delivery.id, workspaceId: delivery.workspaceId, subscriptionId: delivery.subscriptionId, channelId: delivery.channelId,
+          eventSeq: delivery.eventSeq, eventType: delivery.eventType, payloadJson: delivery.payloadJson, status: "pending", attemptCount: 0,
+          nextAttemptAt: at, createdAt: delivery.createdAt, updatedAt: at,
+        }
+        tx.channelWebhooks.updateDelivery(updated)
+        return webhookDeliveryView(updated)
       })
     },
 

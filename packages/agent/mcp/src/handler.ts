@@ -363,6 +363,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         if (action === "listWebhooks") return channels.listWebhooks(who, text("channelId"))
         if (action === "removeWebhook") return channels.removeWebhook(who, text("channelId"), text("webhookId"))
         if (action === "listWebhookDeliveries") return channels.listWebhookDeliveries(who, text("channelId"))
+        if (action === "replayWebhookDelivery") return channels.replayWebhookDelivery(who, text("channelId"), text("deliveryId"))
         if (action === "pause") return channels.pauseChannel(who, text("channelId"))
         if (action === "resume") return channels.resumeChannel(who, text("channelId"))
         if (action === "archive") return channels.archiveChannel(who, text("channelId"))

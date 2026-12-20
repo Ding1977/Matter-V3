@@ -14,7 +14,7 @@ const stop = new AbortController()
 await worker.run(stop.signal)
 ```
 
-`client` 只需具有 Agent Channel 服务的 `inbox / accept / heartbeat / complete / fail / readMessages`；在本机可直接传领域服务，远程连接器可传同形状 RPC facade。
+`client` 只需具有 Agent Channel 服务的 `inbox / accept / heartbeat / complete / fail / readMessages`；本机可直接传领域服务，远程 Worker 传 `createRemoteWorkerClient({ baseUrl, token })`。远程客户端对每个请求调用 `POST /api/v1/agent-worker` 并带独立 `channel.work` PAT，不打开数据库。
 
 ## Understand the implementation
 
@@ -30,4 +30,5 @@ await worker.run(stop.signal)
 
 - `DshAcpRuntime` 已通过模拟 ACP 子进程单测，尚未在真实 DSH/跨机环境做端到端验收；OpenCode 适配器仅通过模拟 CLI 子进程测试，未在真实 OpenCode/跨机环境验收；守护进程安装、TLS 与远程 MCP 客户端仍未实现。
 - `ChannelScheduler` 只是周期驱动；守护进程安装、主从选主和多实例并发调度器治理仍未实现。
+- `RemoteWorkerChannelClient` 只支持 Bearer HTTP（默认 30s RPC 超时、无重试）；TLS/VPN 由部署层负责，尚未接真实跨机 DSH/OpenCode。
 - 并发默认由外部 supervisor 控制；一个 Worker 实例一次只处理一条 Handoff。

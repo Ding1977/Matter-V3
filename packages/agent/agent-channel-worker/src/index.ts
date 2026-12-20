@@ -9,14 +9,19 @@
  * @module @matter/agent-channel-worker
  */
 
-import type { AgentChannelService, ChannelMember } from "@matter/agent-channel"
+import type { ChannelMember } from "@matter/agent-channel"
 import type { ChannelHandoffRecord, ChannelMessageRecord } from "@matter/storage"
 
 type Awaitable<T> = T | Promise<T>
 
-/** Subset of Agent Channel operations needed by a worker host. */
-export type WorkerChannelClient = {
-  readonly [K in "inbox" | "accept" | "heartbeat" | "complete" | "fail" | "readMessages"]: AgentChannelService[K]
+/** Subset of Agent Channel operations needed by a worker host; local or remote async implementations both fit. */
+export interface WorkerChannelClient {
+  inbox(member: ChannelMember): Awaitable<readonly ChannelHandoffRecord[]>
+  accept(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string }): Awaitable<ChannelHandoffRecord>
+  heartbeat(member: ChannelMember, handoffId: string, leaseVersion: number): Awaitable<ChannelHandoffRecord>
+  complete(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string }): Awaitable<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }>
+  fail(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean }): Awaitable<ChannelHandoffRecord>
+  readMessages(member: ChannelMember, channelId: string, options?: { readonly since?: number; readonly limit?: number }): Awaitable<{ readonly messages: readonly ChannelMessageRecord[]; readonly nextSeq: number; readonly cursor: { readonly channelId: string; readonly memberId: string; readonly lastReadSeq: number; readonly lastAckedSeq: number; readonly updatedAt: number } }>
 }
 
 /** One execution handled by a runtime adapter inside its dedicated session. */
@@ -171,3 +176,5 @@ export { DshAcpRuntime, type DshAcpRuntimeOptions } from "./dsh-acp.ts"
 export { OpenCodeCliRuntime, type OpenCodeCliRuntimeOptions } from "./opencode-cli.ts"
 
 export { ChannelScheduler, createChannelScheduler, type ChannelSchedulerOptions } from "./scheduler.ts"
+
+export { RemoteWorkerChannelClient, RemoteWorkerRpcError, createRemoteWorkerClient, type RemoteWorkerClientOptions } from "./remote-client.ts"

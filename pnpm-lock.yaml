@@ -103,6 +103,12 @@ importers:
         specifier: workspace:*
         version: link:../../storage/storage
     devDependencies:
+      '@matter/identity':
+        specifier: workspace:*
+        version: link:../../identity/identity
+      '@matter/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@matter/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage/storage-sqlite

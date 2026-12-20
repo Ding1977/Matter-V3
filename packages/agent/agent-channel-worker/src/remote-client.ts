@@ -1,0 +1,88 @@
+/** Remote Worker RPC client for the authenticated Matter `/api/v1/agent-worker` endpoint. */
+
+import type { ChannelMember } from "@matter/agent-channel"
+import type { ChannelHandoffRecord, ChannelMessageRecord } from "@matter/storage"
+import type { WorkerChannelClient } from "./index.ts"
+
+export class RemoteWorkerRpcError extends Error {
+  constructor(readonly code: string, message: string, readonly status?: number) {
+    super(message)
+    this.name = "RemoteWorkerRpcError"
+  }
+}
+
+export interface RemoteWorkerClientOptions {
+  /** Matter Host base URL, e.g. `https://mini.local:8443`; no trailing /api path. */
+  readonly baseUrl: string
+  /** Dedicated worker-host PAT containing `channel.work`; never a model/user token. */
+  readonly token: string
+  readonly fetch?: typeof globalThis.fetch
+  readonly timeoutMs?: number
+}
+
+/** Fetch-based implementation of WorkerChannelClient. Every method authenticates per request. */
+export class RemoteWorkerChannelClient implements WorkerChannelClient {
+  private readonly baseUrl: string
+  private readonly fetchImpl: typeof globalThis.fetch
+  constructor(private readonly options: RemoteWorkerClientOptions) {
+    if (options.token.trim() === "") throw new RemoteWorkerRpcError("WORKER_TOKEN_MISSING", "worker PAT is required")
+    if (options.baseUrl.trim() === "") throw new RemoteWorkerRpcError("WORKER_URL_MISSING", "Matter baseUrl is required")
+    this.baseUrl = options.baseUrl.replace(/\/+$/, "")
+    this.fetchImpl = options.fetch ?? globalThis.fetch
+  }
+
+  private async rpc<T>(operation: string, body: Record<string, unknown> = {}): Promise<T> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => { controller.abort() }, this.options.timeoutMs ?? 30_000)
+    if (typeof timer.unref === "function") timer.unref()
+    let response: Response
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}/api/v1/agent-worker`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${this.options.token}` },
+        body: JSON.stringify({ operation, ...body }),
+        signal: controller.signal,
+      })
+    } catch (error: unknown) {
+      throw new RemoteWorkerRpcError("WORKER_TRANSPORT_FAILED", error instanceof Error ? error.message : String(error))
+    } finally {
+      clearTimeout(timer)
+    }
+    let payload: Record<string, unknown>
+    try { payload = await response.json() as Record<string, unknown> } catch {
+      throw new RemoteWorkerRpcError("WORKER_BAD_RESPONSE", `worker RPC returned non-JSON HTTP ${String(response.status)}`, response.status)
+    }
+    if (!response.ok || payload["ok"] !== true) {
+      const failure = payload["error"] as { code?: unknown; message?: unknown } | undefined
+      throw new RemoteWorkerRpcError(typeof failure?.code === "string" ? failure.code : "WORKER_RPC_FAILED", typeof failure?.message === "string" ? failure.message : `worker RPC HTTP ${String(response.status)}`, response.status)
+    }
+    return payload["result"] as T
+  }
+
+  inbox(_member: ChannelMember): Promise<readonly ChannelHandoffRecord[]> {
+    return this.rpc<readonly ChannelHandoffRecord[]>("inbox")
+  }
+  accept(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string }): Promise<ChannelHandoffRecord> {
+    return this.rpc<ChannelHandoffRecord>("accept", { ...input })
+  }
+  heartbeat(_member: ChannelMember, handoffId: string, leaseVersion: number): Promise<ChannelHandoffRecord> {
+    return this.rpc<ChannelHandoffRecord>("heartbeat", { handoffId, leaseVersion })
+  }
+  complete(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string }): Promise<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }> {
+    return this.rpc("complete", { ...input })
+  }
+  fail(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean }): Promise<ChannelHandoffRecord> {
+    return this.rpc<ChannelHandoffRecord>("fail", { ...input })
+  }
+  async readMessages(member: ChannelMember, channelId: string, options: { readonly since?: number; readonly limit?: number } = {}) {
+    const messages = await this.rpc<ChannelMessageRecord[]>("readMessages", {
+      channelId, ...(options.since === undefined ? {} : { since: options.since }), ...(options.limit === undefined ? {} : { limit: options.limit }),
+    })
+    const last = messages.at(-1)?.seq ?? options.since ?? 0
+    return { messages, nextSeq: last, cursor: { channelId, memberId: member.memberId, lastReadSeq: last, lastAckedSeq: 0, updatedAt: Date.now() } }
+  }
+}
+
+export function createRemoteWorkerClient(options: RemoteWorkerClientOptions): RemoteWorkerChannelClient {
+  return new RemoteWorkerChannelClient(options)
+}

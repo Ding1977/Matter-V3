@@ -34,7 +34,7 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **外部接入与过滤。** `@matter/mcp` 的 `matter_channel` 通过 PAT→member 解析调用者，把动作映射到上述领域操作；MCP 的错误返回为工具错误，不绕过权限。非空 PAT `scopes` 必须包含对应 `channel.*` 动作；空 scopes 暂沿用既有部署约定。实时 `RealtimeService.canSeeChannelEvent` 在 Remote/SSE 每次投递时重新读取频道参与关系：`channel/message`、`handoff/*` 等频道路事件仅参与者可见，其他领域事件继续按 `resource.view`。
 
-**Worker 循环。** `@matter/agent-channel-worker` 提供运行时无关的 `ChannelWorker.runOnce/run`：以已认证 member 读 `inbox`、`accept`、定时 `heartbeat`、把 `ChannelWorkerRuntime.execute` 返回文本写为 result 消息并 `complete`。`WorkerTaskError.retryable` 显式标记重试；未知异常默认不重试，避免重复副作用。`ChannelScheduler` 周期调用 `recoverExpired` / `releaseDue` 回收过期租约并放出到期重试。`DshAcpRuntime` 为每个 Handoff 启动专用 `dsh --profile acp` 子进程并用 ACP `initialize/session/new/session/prompt` 执行、处理一次性权限与取消；当前仅经模拟子进程测试，`OpenCodeCliRuntime` 用专用 session 调 `opencode run` 的文本 stdout 并固定模型/agent/cwd，默认不自动批准工具。两者目前仅经模拟子进程测试，真实跨机验收仍未完成。
+**Worker 循环。** `@matter/agent-channel-worker` 提供运行时无关的 `ChannelWorker.runOnce/run`：以已认证 member 读 `inbox`、`accept`、定时 `heartbeat`、把 `ChannelWorkerRuntime.execute` 返回文本写为 result 消息并 `complete`。`WorkerTaskError.retryable` 显式标记重试；未知异常默认不重试，避免重复副作用。`RemoteWorkerChannelClient` 是 `WorkerChannelClient` 的 fetch 实现：每请求带独立 `channel.work` PAT 调 `/api/v1/agent-worker`，把 HTTP 失败映射为稳定 `RemoteWorkerRpcError.code/status` 并对 `readMessages` 组装 Worker 需要的分页形状。`ChannelScheduler` 周期调用 `recoverExpired` / `releaseDue` 回收过期租约并放出到期重试。`DshAcpRuntime` 为每个 Handoff 启动专用 `dsh --profile acp` 子进程并用 ACP `initialize/session/new/session/prompt` 执行、处理一次性权限与取消；当前仅经模拟子进程测试，`OpenCodeCliRuntime` 用专用 session 调 `opencode run` 的文本 stdout 并固定模型/agent/cwd，默认不自动批准工具。两者目前仅经模拟子进程测试，真实跨机验收仍未完成。
 
 ## 生成的 Cordis API
 

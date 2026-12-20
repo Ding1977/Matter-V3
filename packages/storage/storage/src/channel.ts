@@ -17,6 +17,8 @@ export interface AgentChannelRecord {
   readonly policyJson: string
   readonly createdBy: string
   readonly createdAt: number
+  /** Set while an owner has paused handoff creation and claiming; archived remains terminal. */
+  readonly pausedAt?: number
   readonly archivedAt?: number
 }
 
@@ -76,6 +78,7 @@ export interface ChannelStore {
   get(id: string): AgentChannelRecord | undefined
   list(workspaceId: string): readonly AgentChannelRecord[]
   listForMember(workspaceId: string, memberId: string): readonly AgentChannelRecord[]
+  setPaused(id: string, at: number | undefined): void
   setArchived(id: string, at: number): void
 }
 

@@ -22,7 +22,7 @@ type Row = Record<string, unknown>
 const optStr = (row: Row, key: string): string | undefined => typeof row[key] === "string" ? row[key] as string : undefined
 const numOrUndefined = (row: Row, key: string): number | undefined => typeof row[key] === "number" ? row[key] as number : undefined
 
-const CHANNEL_COLUMNS = "id, workspace_id, name, purpose_md, policy_json, created_by, created_at, archived_at"
+const CHANNEL_COLUMNS = "id, workspace_id, name, purpose_md, policy_json, created_by, created_at, paused_at, archived_at"
 const channelRow = (row: Row): AgentChannelRecord => ({
   id: String(row["id"]),
   workspaceId: String(row["workspace_id"]),
@@ -31,15 +31,16 @@ const channelRow = (row: Row): AgentChannelRecord => ({
   policyJson: String(row["policy_json"]),
   createdBy: String(row["created_by"]),
   createdAt: Number(row["created_at"]),
+  ...(numOrUndefined(row, "paused_at") === undefined ? {} : { pausedAt: numOrUndefined(row, "paused_at") as number }),
   ...(numOrUndefined(row, "archived_at") === undefined ? {} : { archivedAt: numOrUndefined(row, "archived_at") as number }),
 })
 
 export function createChannelStore(prepare: Prepare): ChannelStore {
   return {
     insert: (record) => {
-      prepare(`INSERT INTO agent_channel (${CHANNEL_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      prepare(`INSERT INTO agent_channel (${CHANNEL_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         record.id, record.workspaceId, record.name, record.purposeMd ?? null, record.policyJson,
-        record.createdBy, record.createdAt, record.archivedAt ?? null,
+        record.createdBy, record.createdAt, record.pausedAt ?? null, record.archivedAt ?? null,
       )
     },
     get: (id) => {
@@ -49,11 +50,14 @@ export function createChannelStore(prepare: Prepare): ChannelStore {
     list: (workspaceId) => prepare(`SELECT ${CHANNEL_COLUMNS} FROM agent_channel WHERE workspace_id = ? ORDER BY created_at ASC, id ASC`)
       .all(workspaceId).map(row => channelRow(row as Row)),
     listForMember: (workspaceId, memberId) => prepare(`
-      SELECT c.id, c.workspace_id, c.name, c.purpose_md, c.policy_json, c.created_by, c.created_at, c.archived_at
+      SELECT c.id, c.workspace_id, c.name, c.purpose_md, c.policy_json, c.created_by, c.created_at, c.paused_at, c.archived_at
       FROM agent_channel c JOIN agent_channel_participant p ON p.channel_id = c.id
       WHERE c.workspace_id = ? AND p.member_id = ?
       ORDER BY c.created_at ASC, c.id ASC
     `).all(workspaceId, memberId).map(row => channelRow(row as Row)),
+    setPaused: (id, at) => {
+      prepare("UPDATE agent_channel SET paused_at = ? WHERE id = ?").run(at ?? null, id)
+    },
     setArchived: (id, at) => {
       prepare("UPDATE agent_channel SET archived_at = ? WHERE id = ?").run(at, id)
     },

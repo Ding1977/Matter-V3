@@ -214,7 +214,7 @@ export function tools(): readonly ToolDefinition[] {
         required: ["action"],
       },
       actions: [
-        "list", "get", "create", "addParticipant", "setParticipantRole", "removeParticipant", "archive",
+        "list", "get", "create", "addParticipant", "setParticipantRole", "removeParticipant", "pause", "resume", "archive",
         "post", "read", "ack", "cursor", "request", "getHandoff", "cancel", "retry",
         "linkIssue", "linkDocument", "promoteIssue",
       ],
@@ -222,7 +222,7 @@ export function tools(): readonly ToolDefinition[] {
         list: "channel.read", get: "channel.read", read: "channel.read", ack: "channel.read", cursor: "channel.read",
         getHandoff: "channel.read", cancel: "channel.read",
         create: "channel.manage", addParticipant: "channel.manage", setParticipantRole: "channel.manage",
-        removeParticipant: "channel.manage", archive: "channel.manage",
+        removeParticipant: "channel.manage", pause: "channel.manage", resume: "channel.manage", archive: "channel.manage",
         post: "channel.post", request: "channel.post", retry: "channel.post",
         linkIssue: "issue.write", linkDocument: "document.write", promoteIssue: "issue.write",
       },

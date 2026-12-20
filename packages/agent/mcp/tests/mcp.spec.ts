@@ -387,6 +387,33 @@ describe("mcp agent channel", () => {
     host.db.close()
   })
 
+  it("exposes owner pause/resume governance and keeps lease controls off the model tool", () => {
+    const host = createHost()
+    expect(payloadOf(callTool(host, "matter_channel", { action: "create", requestId: "gov", name: "governed", policy: { maxRequestsPerWindow: 1, requestWindowMs: 60_000 } })).isError).toBe(false)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "addParticipant", channelId: "CHN-1", memberId: "USR-3", role: "worker" })).isError).toBe(false)
+    const queued = payloadOf(callTool(host, "matter_channel", { action: "request", requestId: "queued-before-pause", channelId: "CHN-1", assigneeId: "USR-3", bodyMd: "already queued" }))
+    expect(queued.isError).toBe(false)
+    const paused = payloadOf(callTool(host, "matter_channel", { action: "pause", channelId: "CHN-1" }))
+    expect(paused.isError).toBe(false)
+    expect(JSON.parse(paused.text).pausedAt).toBeTypeOf("number")
+    host.setToken(host.tokens.worker)
+    const nonOwnerPause = payloadOf(callTool(host, "matter_channel", { action: "resume", channelId: "CHN-1" }))
+    expect(nonOwnerPause.isError).toBe(true)
+    expect(nonOwnerPause.text).toMatch(/only a channel owner/)
+    host.setToken(host.tokens.owner)
+    const blocked = payloadOf(callTool(host, "matter_channel", { action: "request", requestId: "blocked-new", channelId: "CHN-1", assigneeId: "USR-3", bodyMd: "must wait" }))
+    expect(blocked.isError).toBe(true)
+    expect(blocked.text).toMatch(/paused by an owner/)
+    const resumed = payloadOf(callTool(host, "matter_channel", { action: "resume", channelId: "CHN-1" }))
+    expect(resumed.isError).toBe(false)
+    expect(JSON.parse(resumed.text)).not.toHaveProperty("pausedAt")
+    // The pre-existing queued request still counts against the one-per-window budget.
+    const throttled = payloadOf(callTool(host, "matter_channel", { action: "request", requestId: "second-too-soon", channelId: "CHN-1", assigneeId: "USR-3", bodyMd: "too many" }))
+    expect(throttled.isError).toBe(true)
+    expect(throttled.text).toMatch(/allows 1 new handoffs per 60000ms/)
+    host.db.close()
+  })
+
   it("filters channel and handoff events out of matter_watch for non-participants", () => {
     const host = createHost()
     expect(payloadOf(callTool(host, "matter_channel", { action: "create", requestId: "watch-ch", name: "private" })).isError).toBe(false)

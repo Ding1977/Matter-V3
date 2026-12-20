@@ -86,6 +86,27 @@ describe("Matter authenticated HTTP surfaces", () => {
     expect((await h.rpc(h.owner, { action: "inbox" })).isError).toBe(true)
   })
 
+  it("returns paused as 409 on worker claim, exposes pausedAt in reads, and resumes queued work", async () => {
+    const h = await host()
+    expect((await h.rpc(h.owner, { action: "create", requestId: "gov-ch", name: "governed" })).isError).toBe(false)
+    expect((await h.rpc(h.owner, { action: "addParticipant", channelId: "CHN-1", memberId: h.workerId, role: "worker" })).isError).toBe(false)
+    expect((await h.rpc(h.owner, { action: "request", requestId: "gov-work", channelId: "CHN-1", assigneeId: h.workerId, bodyMd: "queued work" })).isError).toBe(false)
+    const paused = await h.rpc(h.owner, { action: "pause", channelId: "CHN-1" })
+    expect(paused.isError).toBe(false)
+    const detail = await fetch(h.base + "/api/v1/agent-channels/CHN-1", { headers: { authorization: `Bearer ${h.owner}` } }).then(r => r.json() as Promise<{ result: { channel: { pausedAt?: number } } }>)
+    expect(detail.result.channel.pausedAt).toBeTypeOf("number")
+    const inbox = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "inbox" })
+    expect(inbox.body.result).toEqual([])
+    const blocked = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "accept", requestId: "blocked-accept", handoffId: "DSP-1" })
+    expect(blocked.status).toBe(409)
+    expect(blocked.body.error).toMatchObject({ code: "channel/paused" })
+    const resumed = await h.rpc(h.owner, { action: "resume", channelId: "CHN-1" })
+    expect(resumed.isError).toBe(false)
+    const accepted = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "accept", requestId: "after-resume", handoffId: "DSP-1" })
+    expect(accepted.status).toBe(200)
+    expect(accepted.body.result).toMatchObject({ status: "leased", attemptCount: 1 })
+  })
+
   it("rejects bad credentials/bodies and supports fail through worker RPC", async () => {
     const h = await host()
     await h.rpc(h.owner, { action: "create", requestId: "ch2", name: "fail-path" })
@@ -107,6 +128,8 @@ describe("Matter authenticated HTTP surfaces", () => {
     expect(html).toContain("Agent Channels")
     expect(html).toContain("/api/v1/agent-channels")
     expect(html).toContain("sessionStorage")
+    expect(html).toContain("id='pause'")
+    expect(html).toContain("id='resume'")
     expect(html).not.toContain("matter.sqlite")
   })
 

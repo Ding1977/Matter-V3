@@ -28,6 +28,8 @@ export type ChannelErrorCode =
   | "channel/not-found"
   | "channel/forbidden"
   | "channel/archived"
+  | "channel/paused"
+  | "channel/rate-limited"
   | "channel/invalid-request"
   | "channel/conflict"
   | "channel/lease-invalid"
@@ -56,6 +58,10 @@ export interface ChannelPolicy {
   readonly maxAttempts: number
   readonly retryBaseMs: number
   readonly retryCapMs: number
+  /** Optional channel-wide cap on newly created handoffs (including manual retries) per sliding window. */
+  readonly maxRequestsPerWindow?: number
+  /** Sliding window in milliseconds; required and positive when maxRequestsPerWindow is configured. */
+  readonly requestWindowMs?: number
 }
 
 export const DEFAULT_CHANNEL_POLICY: ChannelPolicy = {
@@ -80,11 +86,17 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
         ? Math.floor(raw[key] as number)
         : fallback
     )
+    const maxRequestsPerWindow = raw["maxRequestsPerWindow"]
+    const requestWindowMs = raw["requestWindowMs"]
+    const throttle = typeof maxRequestsPerWindow === "number" && Number.isSafeInteger(maxRequestsPerWindow) && maxRequestsPerWindow > 0
+      && typeof requestWindowMs === "number" && Number.isSafeInteger(requestWindowMs) && requestWindowMs > 0
+      ? { maxRequestsPerWindow, requestWindowMs } : {}
     return {
       leaseMs: value("leaseMs", DEFAULT_CHANNEL_POLICY.leaseMs),
       maxAttempts: value("maxAttempts", DEFAULT_CHANNEL_POLICY.maxAttempts),
       retryBaseMs: value("retryBaseMs", DEFAULT_CHANNEL_POLICY.retryBaseMs),
       retryCapMs: value("retryCapMs", DEFAULT_CHANNEL_POLICY.retryCapMs),
+      ...throttle,
     }
   } catch {
     return DEFAULT_CHANNEL_POLICY
@@ -109,7 +121,33 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer`)
     }
   }
-  return merged
+  for (const key of ["maxRequestsPerWindow", "requestWindowMs"] as const) {
+    const value = merged[key]
+    if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
+      throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer when provided`)
+    }
+  }
+  if ((merged.maxRequestsPerWindow === undefined) !== (merged.requestWindowMs === undefined)) {
+    throw new ChannelError("channel/invalid-request", "policy.maxRequestsPerWindow and policy.requestWindowMs must be provided together")
+  }
+  return {
+    leaseMs: merged.leaseMs,
+    maxAttempts: merged.maxAttempts,
+    retryBaseMs: merged.retryBaseMs,
+    retryCapMs: merged.retryCapMs,
+    ...(merged.maxRequestsPerWindow === undefined ? {} : { maxRequestsPerWindow: merged.maxRequestsPerWindow }),
+    ...(merged.requestWindowMs === undefined ? {} : { requestWindowMs: merged.requestWindowMs }),
+  }
+}
+
+function enforceRequestBudget(tx: MatterTransaction, channel: AgentChannelRecord, at: number): void {
+  const policy = policyOf(channel)
+  if (policy.maxRequestsPerWindow === undefined || policy.requestWindowMs === undefined) return
+  const windowStart = at - policy.requestWindowMs
+  const recent = tx.channelHandoffs.listByChannel(channel.id).filter(handoff => handoff.createdAt > windowStart && handoff.createdAt <= at).length
+  if (recent >= policy.maxRequestsPerWindow) {
+    throw new ChannelError("channel/rate-limited", `channel ${channel.id} allows ${String(policy.maxRequestsPerWindow)} new handoffs per ${String(policy.requestWindowMs)}ms; retry after the window opens`)
+  }
 }
 
 function requireChannel(tx: MatterTransaction, channelId: string, workspaceId: string): AgentChannelRecord {
@@ -264,6 +302,8 @@ export interface AgentChannelService {
   setParticipantRole(actor: ChannelMember, channelId: string, memberId: string, role: Exclude<ChannelParticipantRole, "owner">): ChannelParticipantRecord
   removeParticipant(actor: ChannelMember, channelId: string, memberId: string): boolean
   archiveChannel(actor: ChannelMember, channelId: string): AgentChannelRecord
+  pauseChannel(actor: ChannelMember, channelId: string): AgentChannelRecord
+  resumeChannel(actor: ChannelMember, channelId: string): AgentChannelRecord
   postMessage(actor: ChannelMember, input: PostMessageInput): ChannelMessageRecord
   readMessages(actor: ChannelMember, channelId: string, options?: { readonly since?: number; readonly limit?: number }): { readonly messages: readonly ChannelMessageRecord[]; readonly nextSeq: number; readonly cursor: ChannelCursorRecord }
   ackMessages(actor: ChannelMember, channelId: string, throughSeq: number): ChannelCursorRecord
@@ -311,6 +351,8 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
     at: number,
     maxAttemptsInput?: number,
   ): { readonly message: ChannelMessageRecord; readonly handoff: ChannelHandoffRecord } => {
+    if (channel.pausedAt !== undefined) throw new ChannelError("channel/paused", `channel ${channel.id} is paused by an owner`)
+    enforceRequestBudget(tx, channel, at)
     const policy = policyOf(channel)
     const maxAttempts = maxAttemptsInput ?? policy.maxAttempts
     if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 20) {
@@ -435,6 +477,34 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         tx.agentChannels.setArchived(channelId, at)
         emit(tx, "channel/archived", "channel", channelId, actor.memberId, at, { channelId, archivedBy: actor.memberId })
         return { ...channel, archivedAt: at }
+      })
+    },
+
+    pauseChannel(actor, channelId) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireChannel(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        if (channel.pausedAt !== undefined) return channel
+        const at = now()
+        tx.agentChannels.setPaused(channelId, at)
+        const updated: AgentChannelRecord = { ...channel, pausedAt: at }
+        emit(tx, "channel/paused", "channel", channelId, actor.memberId, at, { channelId, pausedBy: actor.memberId })
+        return updated
+      })
+    },
+
+    resumeChannel(actor, channelId) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireChannel(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        if (channel.pausedAt === undefined) return channel
+        const at = now()
+        tx.agentChannels.setPaused(channelId, undefined)
+        const { pausedAt: _pausedAt, ...resumed } = channel
+        emit(tx, "channel/resumed", "channel", channelId, actor.memberId, at, { channelId, resumedBy: actor.memberId })
+        return resumed
       })
     },
 
@@ -572,10 +642,13 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
       return db.read((tx) => {
         const at = now()
         return tx.channelHandoffs.listByAssignee(actor.memberId, ["queued"])
-          .filter(handoff => handoff.workspaceId === workspaceId
-            && tx.channelParticipants.get(handoff.channelId, actor.memberId) !== undefined
-            && tx.agentChannels.get(handoff.channelId)?.archivedAt === undefined
-            && (handoff.availableAt === undefined || handoff.availableAt <= at))
+          .filter((handoff) => {
+            if (handoff.workspaceId !== workspaceId
+              || tx.channelParticipants.get(handoff.channelId, actor.memberId) === undefined
+              || (handoff.availableAt !== undefined && handoff.availableAt > at)) return false
+            const channel = tx.agentChannels.get(handoff.channelId)
+            return channel !== undefined && channel.archivedAt === undefined && channel.pausedAt === undefined
+          })
       })
     },
 
@@ -591,6 +664,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (handoff.assigneeId !== actor.memberId) throw new ChannelError("channel/forbidden", "only the assignee may accept")
         writableParticipant(tx, handoff.channelId, workspaceId, actor.memberId)
         const channel = requireChannel(tx, handoff.channelId, workspaceId)
+        if (channel.pausedAt !== undefined) throw new ChannelError("channel/paused", `channel ${channel.id} is paused by an owner`)
         if (handoff.status !== "queued") throw new ChannelError("handoff/invalid-state", `handoff ${handoff.id} is ${handoff.status}, not queued`)
         const at = now()
         if (handoff.availableAt !== undefined && handoff.availableAt > at) throw new ChannelError("handoff/invalid-state", "handoff is not available yet")
@@ -824,7 +898,8 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         const released: ChannelHandoffRecord[] = []
         for (const handoff of tx.channelHandoffs.listByStatus("retry_wait")) {
           if (handoff.workspaceId !== workspaceId || handoff.availableAt === undefined || handoff.availableAt > time) continue
-          if (tx.agentChannels.get(handoff.channelId)?.archivedAt !== undefined) continue
+          const channel = tx.agentChannels.get(handoff.channelId)
+          if (channel?.archivedAt !== undefined || channel?.pausedAt !== undefined) continue
           const updated: ChannelHandoffRecord = { ...handoff, status: "queued", availableAt: undefined, updatedAt: time }
           tx.channelHandoffs.replace(updated)
           emit(tx, "handoff/queued", "handoff", updated.id, updated.requesterId, time, eventSummary(updated, { retry: true }))

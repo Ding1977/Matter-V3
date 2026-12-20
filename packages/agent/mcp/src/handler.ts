@@ -356,6 +356,8 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         if (action === "addParticipant") return channels.addParticipant(who, text("channelId"), text("memberId"), text("role") as never)
         if (action === "setParticipantRole") return channels.setParticipantRole(who, text("channelId"), text("memberId"), text("role") as never)
         if (action === "removeParticipant") return channels.removeParticipant(who, text("channelId"), text("memberId"))
+        if (action === "pause") return channels.pauseChannel(who, text("channelId"))
+        if (action === "resume") return channels.resumeChannel(who, text("channelId"))
         if (action === "archive") return channels.archiveChannel(who, text("channelId"))
         if (action === "post") return channels.postMessage(who, {
           requestId: text("requestId"), channelId: text("channelId"), bodyMd: text("bodyMd"),

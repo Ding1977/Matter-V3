@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 13
+export const MATTER_SCHEMA_VERSION = 14
 
 /** One ordered layout change. */
 export interface Migration {
@@ -592,6 +592,11 @@ CREATE TABLE IF NOT EXISTS agent_channel_cursor (
 ) STRICT;
 `
 
+/** Layout version 14: owner-controlled running/paused state for Agent Channels. */
+const V14 = `
+ALTER TABLE agent_channel ADD COLUMN paused_at INTEGER;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -607,4 +612,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 11, sql: V11 },
   { version: 12, sql: V12 },
   { version: 13, sql: V13 },
+  { version: 14, sql: V14 },
 ]

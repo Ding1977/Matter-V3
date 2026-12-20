@@ -10,7 +10,7 @@
 
 | 类型 | 字段与不变量 |
 |---|---|
-| `AgentChannelRecord` | `id`（`CHN-n`）、workspace、名称、可选用途、JSON `policy`、创建者、归档时刻。`policy` 提供 `leaseMs / maxAttempts / retryBaseMs / retryCapMs`。 |
+| `AgentChannelRecord` | `id`（`CHN-n`）、workspace、名称、可选用途、JSON `policy`、创建者、可选 `pausedAt` 与归档时刻。`policy` 提供 `leaseMs / maxAttempts / retryBaseMs / retryCapMs`，可选成对的 `maxRequestsPerWindow / requestWindowMs`。 |
 | `ChannelParticipantRecord` | `(channelId, memberId)` 唯一，频道角色 `owner / worker / observer`，独立于 workspace role。 |
 | `ChannelMessageRecord` | 频道内唯一递增 `seq`；`kind` 为 `message / request / reply / result`；正文 `bodyMd` 最长 65,536 UTF-8 字节；可选 `replyToMessageId` 与根 `requestMessageId`。只追加。 |
 | `ChannelHandoffRecord` | 引用 `requestMessageId`；记录 requester/assignee、`status`、`attemptCount / maxAttempts`、`leaseVersion / leaseExpiresAt / availableAt`、`resultMessageId`、错误码与终端时刻。正文不在该记录中。可选 `linkedIssueId / linkedDocumentId` 仅保存显式引用。 |
@@ -28,7 +28,9 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **可选项目引用。** `linkIssue(handoffId, issueId)` / `linkDocument(handoffId, documentId)` 要求 requester 或频道 owner、对应 workspace `issue.write`/`document.write` 与同工作区已存在资源，只写引用并发 `handoff/reference-linked` 摘要。`promoteToIssue` 在同一事务用 `@matter/issue.createIssue` 从 request 消息生成新 Issue（默认取正文首行最多 120 字为标题，保留完整正文 Markdown），只把新 `issueId` 写回 Handoff；重试按 requestId 幂等。Issue/Document 的标题、状态、正文、生命周期不会复制进 Handoff，也不会被状态转换自动更新。
 
-**人工控制。** requester 或频道 owner 可 `cancel` 非终态；仅 `failed/dead` 可 `retry` 创建新的 request 消息和 Handoff，旧审计保留。频道 owner 增删/调整 `worker/observer` 并归档；不能移除/降级唯一 owner，归档后拒绝写入。
+**人工控制。** requester 或频道 owner 可 `cancel` 非终态；仅 `failed/dead` 可 `retry` 创建新的 request 消息和 Handoff，旧审计保留。频道 owner 增删/调整 `worker/observer` 并归档；不能移除/降级唯一 owner，归档后拒绝写入。owner 可 `pauseChannel` / `resumeChannel`（`matter_channel` 的 `pause` / `resume`）：`pausedAt` 是正交于归档的临时状态，暂停时新 request、手动 retry 与 `accept` 返回 `channel/paused`（HTTP Worker 路径 409），`inbox` 过滤该频道，`releaseDue` 不放出其 `retry_wait`；普通消息与进行中租约的 heartbeat/complete/fail/cancel 仍可用。恢复后保留 queued 或已到期 retry 重新可取；暂停/恢复各发一次无正文摘要。
+
+**请求预算。** `policy.maxRequestsPerWindow` 与 `policy.requestWindowMs` 可选且必须成对正整数；默认无限制。每次 `requestHandoff` 或手动 `retry` 创建新 Handoff 前，按频道统计 `createdAt > at - requestWindowMs` 的 Handoff 数（包含所有状态与重试新建），达到上限返回 `channel/rate-limited`（HTTP 映射 429）且不写消息、不消耗 Handoff 序号；同 requestId 幂等重放先返回原结果。此预算只约束新投递，不限制普通消息，也不是 token/费用/调用深度限制。
 
 **授权分两层。** `@matter/authorize` 的 `channel.read / channel.post / channel.manage` 先按 workspace 角色判定；领域再要求 participant。observer 只读，worker 可发消息/接单，owner 管理频道。`member.kind` 不参与判定。频道内写入资格不依赖如 `comment.write` 的通用动作。
 
@@ -52,5 +54,5 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 - `@matter/mcp/http` 提供认证的 `/mcp` JSON 响应模式、`channel.work` scope 的 worker RPC、GET 读模型，`createMatterHttpsServer` 支持调用方 PEM 终止 TLS；跨机阶段部署经 SSH 隧道复用该 TLS endpoint，正式受信公网 HTTPS/VPN 与证书轮换不在本包自动完成。`ChannelScheduler` 提供周期回收/放出，但需 Host 组合实际运行，不含 OS 守护安装或主从选主。
 - PAT scope 对 `matter_channel` 已收紧；其他工具与更细资源 scope 仍沿用既有约定。实时过滤已覆盖 Remote stream、SSE 与 MCP `matter_watch/poll`：频道/消息/Handoff 帧只发给当前 participant，隐藏帧仍推进游标。
-- 服务端读模型/HTTP GET 接口已实现并有 loopback 测试，`GET /channels` 提供自包含参考面板 HTML（PAT 存 sessionStorage，调用 HTTP 读模型与 `matter_channel` 动作发送/请求/取消/重试）。`@matter/ui-agent-channel` 是 DSH bundle：Host `Config.panelUrl` 只接受同源相对路径或无凭据 HTTP(S) URL，经 `webserver/index-inject` 注入非秘密配置；客户端声明 `inject=["slots"]`，注册 `main` key 与 `sidebar.panellist` 并嵌入配置的 `/channels` iframe，不在插件内保存消息、状态或 PAT。独立浏览器、隔离 DSH web profile 与真实 Chromium 帧的走查证明加载、发送及人工取消控件可用；原生 React 频道组件、实时订阅、SSO、附件与消息编辑/撤回仍未支持。可按 Handoff 显式提升/引用单个 Issue/Document，没有通用多对多关联表或项目状态同步。
+- 服务端读模型/HTTP GET 接口已实现并有 loopback 测试，`GET /channels` 提供自包含参考面板 HTML（PAT 存 sessionStorage，调用 HTTP 读模型与 `matter_channel` 动作发送/请求/暂停/恢复/取消/重试，显示频道运行状态）。`@matter/ui-agent-channel` 是 DSH bundle：Host `Config.panelUrl` 只接受同源相对路径或无凭据 HTTP(S) URL，经 `webserver/index-inject` 注入非秘密配置；客户端声明 `inject=["slots"]`，注册 `main` key 与 `sidebar.panellist` 并嵌入配置的 `/channels` iframe，不在插件内保存消息、状态或 PAT。独立浏览器、隔离 DSH web profile 与真实 Chromium 帧的走查证明加载、发送及人工取消控件可用；原生 React 频道组件、实时订阅、SSO、附件与消息编辑/撤回仍未支持。可按 Handoff 显式提升/引用单个 Issue/Document，没有通用多对多关联表或项目状态同步。
 - Participant 的账户存在性由上层认证接口承担责任；纯领域字符串调用不做账户表查询。

@@ -10,7 +10,7 @@
 
 | 导出 | 契约 |
 |---|---|
-| `tools()` | 七个工具：`matter_issue` / `matter_project` / `matter_doc` / `matter_comment` / `matter_timeline` / `matter_channel` / `matter_watch`，各带 `inputSchema`、封闭 `actions` 与 `permission` 表；`matter_issue` 含 `list / get / create / update / updateContent / status`，支持完整需求的元数据、正文与状态；`matter_channel` 含频道、消息、游标、Handoff 与可选 Issue/Document 引用/promote 动作，要求 `channel.read / channel.post / channel.manage` 并由领域校验 participant 与租约 |
+| `tools()` | 七个工具：`matter_issue` / `matter_project` / `matter_doc` / `matter_comment` / `matter_timeline` / `matter_channel` / `matter_watch`，各带 `inputSchema`、封闭 `actions` 与 `permission` 表；`matter_issue` 含 `list / get / create / update / updateContent / status`，支持完整需求的元数据、正文与状态；`matter_channel` 含频道、消息、游标、暂停/恢复、Handoff 与可选 Issue/Document 引用/promote 动作，要求 `channel.read / channel.post / channel.manage` 并由领域校验 participant 与租约 |
 | `createMcpHandler({ db, workspaceId, resolveToken, now? })` | 处理 `initialize` / `tools/list` / `tools/call` / `resources/list` / `resources/read`，返回 JSON-RPC 响应 |
 | `serveStdio(options, streams?)` | 行分隔 JSON 的 stdin/stdout 循环；`cli.ts` 在环境变量 `MATTER_DB` / `MATTER_WORKSPACE_ID` / `MATTER_TOKEN` 下提供可运行入口 |
 | `@matter/mcp/http` | `createMatterHttpHandler/createMatterHttpServer/createMatterHttpsServer`：`POST /mcp` 每请求 Bearer PAT 的 MCP JSON-RPC（JSON 响应模式）；`POST /api/v1/agent-worker` 要求 PAT scope `channel.work`，只暴露 Worker 宿主的 inbox/读消息/accept/heartbeat/complete/fail，不暴露模型工具面；同时 `GET /api/v1/agent-channels` 返回当前成员频道、`GET .../{channelId}` 返回参与者/Handoff/游标、`GET .../{channelId}/messages?since&limit` 返回分页与更新后的读游标（非空 PAT 需 `channel.read`，领域校验 participant）；`GET /channels` 返回自包含参考面板 HTML（无数据、PAT 存 sessionStorage、经上述读模型与 MCP 人工动作工作） |

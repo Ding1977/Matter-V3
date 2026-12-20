@@ -2,7 +2,7 @@
 
 ## Summary
 
-Agent 间持久消息与可选可靠任务交接的领域包：Channel 管理参与者，Message 保存只追加的对话内容，Handoff 仅保存一次执行委托的租约、尝试与结果消息引用；所有写入通过 Matter storage 端口进入同一 SQLite 事务。
+Agent 间持久消息与可选可靠任务交接的领域包：Channel 管理参与者与 owner 控制的暂停状态，Message 保存只追加的对话内容，Handoff 仅保存一次执行委托的租约、尝试与结果消息引用；所有写入通过 Matter storage 端口进入同一 SQLite 事务。
 
 ## Use this package
 
@@ -31,7 +31,9 @@ const { handoff } = channels.requestHandoff({ memberId: "USR-A", role: "member" 
 - **租约 fencing。** `accept` 递增 `attemptCount` 与 `leaseVersion` 并设定到期时间；`heartbeat` 续租；旧版本或过期 worker 的 `complete/fail` 被拒。可重试失败退避进入 `retry_wait`，耗尽进入 `dead`。
 - **人物分离。** 消息只表示发生过什么；Handoff 终态不修改 Issue。Issue 关联是后续可选能力，不是消息或交接的前置条件。
 - **outbox 只做唤醒摘要。** 写入 `channel/message`、`handoff/queued`、`handoff/completed` 等事件，payload 只含 ID、序号、角色与状态，不含正文、结果或租约凭证。
-- **权限。** `@matter/authorize` 的频道动作先做 workspace 角色判断，领域再检查频道 participant：observer 只读、worker 可写并接单、owner 管理参与者与归档。`member.kind` 不参与授权。
+- **暂停只停新接力。** `pauseChannel` / `resumeChannel` 需 `channel.manage` 且仅频道 owner 可调用；`AgentChannelRecord.pausedAt` 暴露在读模型。暂停后 `inbox` 隐藏 queued Handoff、`accept`/`requestHandoff`/手动 `retry` 返回 `channel/paused`、`releaseDue` 不放出 `retry_wait`；普通消息、进行中租约的 heartbeat/complete/fail/cancel 与人工作业不被阻断。恢复后 queued 与已到期 retry 重新可取，暂停/恢复各只发一次无正文 `channel/paused` / `channel/resumed` 摘要。
+- **请求预算按频道滑动窗口计数。** `ChannelPolicy.maxRequestsPerWindow` 与 `requestWindowMs` 必须成对提供或省略；计数对象是频道内 `createdAt > now-window` 的 Handoff（包括手动 `retry` 创建的新 Handoff），达到上限时 `createHandoff` 在写消息前返回 `channel/rate-limited`；HTTP 映射 `429`。同 requestId 的幂等重放仍返回原结果。默认不限制；预算不统计普通消息，也不是 token/费用预算。
+- **权限。** `@matter/authorize` 的频道动作先做 workspace 角色判断，领域再检查频道 participant：observer 只读、worker 可写并接单、owner 管理参与者、暂停与归档。`member.kind` 不参与授权。
 
 可选项目引用：`linkIssue` / `linkDocument` 只保存已有 Issue/Document 的 id；`promoteToIssue` 在事务内从 request 消息创建新 Issue，并把 `linkedIssueId` 写回 Handoff。标题/状态/正文不会复制或同步，Handoff 完成不改变 Issue 状态。
 
@@ -55,4 +57,4 @@ MCP `matter_channel` 工具的参数 schema 与动作结果；消息正文只在
 - `matter_channel` 对非空 PAT scope 强制匹配 `channel.*`；空 scopes 仍按旧部署约定。Remote/SSE 与 MCP `matter_watch/poll` 已按当前 participant 过滤频道事件；隐藏帧仍推进游标。
 - 领域导出 `ChannelScheduler` / `createChannelScheduler`；Host 组合必须在单进程内运行周期维护并避免多调度器竞争。`tick` 周期调用 `recoverExpired` 与 `releaseDue`，领域事务仍是正确性来源；过期的 `leased` 需回收，到期的 `retry_wait` 需放出后才重新进入 inbox。
 - `@matter/ui-agent-channel` 只提供可配置 URL 的 DSH 面板壳，加载 `/channels` 参考页；没有原生 React 频道组件、实时订阅或 SSO。消息只追加，不允许编辑或撤回；人工重试 `retry` 只能对 `failed/dead` 创建新的请求消息与 Handoff。
-- 一个 Handoff 同时只有一个租约；频道参与者成员存在性由认证传输层保证，领域服务不查询账户表。
+- 一个 Handoff 同时只有一个租约；消息只追加，不允许编辑或撤回；人工重试 `retry` 只能对 `failed/dead` 创建新的请求消息与 Handoff。请求预算只限制新 Handoff 数量；尚无根请求深度、token/工具调用或费用预算、自动取消循环与 Webhook 注册。

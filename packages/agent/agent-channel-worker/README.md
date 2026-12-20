@@ -36,6 +36,6 @@ await worker.run(stop.signal)
 
 - DSH ACP 与 OpenCode CLI 适配器已有模拟子进程单测和真实模型工具/回复路径验收，但协议细节仍绑定已验证的 CLI/ACP 版本；升级后须重跑真实冒烟。适配器不提供持久交互式人工审批台：DSH 默认 `permission:"deny"` 拒绝越界工具，OpenCode 默认不传 `--auto`，`allow-once` 是显式放宽策略。
 - 失败只在 `WorkerTaskError.retryable=true` 时自动重试；未知异常和传输层 RPC 失败默认不重跑模型任务。租约过期回收与 `retry_wait` 放出依赖 Host 的 `ChannelScheduler`，本包不包含主从选主或多实例调度器治理。
-- Keychain/daemon 配置/LaunchAgent 渲染与远程 RPC 已有单测和真实本机/双机路径；Air 实例使用真实 macOS Keychain，mini 过渡部署使用权限受限的运行时环境文件注入。Keychain 写入/轮换自动化、正式受信公网 TLS/VPN 和无人值守登录恢复属于部署层待收口项。
+- Keychain/daemon 配置/LaunchAgent 渲染与远程 RPC 已有单测和真实本机/双机路径；Air 与 mini 实例均实际由 launchd 从登录 Keychain 读取 Host 签发的独立 PAT。mini 在本机解锁登录钥匙串后，经 `gui/<uid>` 域的一次性 LaunchAgent 写入并核对，原 `worker.env` 已清除，Worker 重启后读取 Keychain 完成真实任务。完整轮换自动化（签发新 PAT、更新 Keychain、重启、撤销旧 PAT）、正式受信公网 TLS/VPN 和无人值守登录恢复属于部署层待收口项。
 - `RemoteWorkerChannelClient` 只支持 Bearer HTTP(S)（默认 30 秒 RPC 超时、无传输重试）；TLS 根由 Node 运行时或部署环境提供，代理/隧道拓扑由部署层负责。
 - 并发默认由外部 supervisor 控制；一个 Worker 实例一次只处理一条 Handoff。

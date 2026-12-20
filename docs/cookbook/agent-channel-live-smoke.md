@@ -108,4 +108,4 @@
 
 - 设计边界：[Agent Channel 设计提案](../../.agents/notes/proposed/architecture/2026-12-20-agent-channel-messaging.md)
 - 契约与限制：[Agent Channel 子系统](../subsystems/agent-channel.md)
-- 本指南前三节只证明 loopback HTTP 的真实 Worker/工具路径；远程重试烟雾与暂存部署步骤见 [Agent Channel 暂存双机部署](agent-channel-staged-deployment.md)，正式公信 TLS/VPN、mini Keychain 轮换与真实人工交互审批仍待部署层收口。
+- 本指南前三节只证明 loopback HTTP 的真实 Worker/工具路径；远程重试烟雾与暂存部署步骤见 [Agent Channel 暂存双机部署](agent-channel-staged-deployment.md)，正式公信 TLS/VPN、完整凭据轮换与真实人工交互审批仍待部署层收口。

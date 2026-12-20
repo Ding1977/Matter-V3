@@ -2,15 +2,21 @@
    menu and panels share the anchored surface used by detail popovers. */
 
 .labelRoot {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 1px;
+  width: 100%;
+  height: 28px;
   min-width: 0;
   max-width: 100%;
-  margin-left: -2px;
-  padding: 0 2px 0 0;
   box-sizing: border-box;
   border-radius: var(--dsw-radius-sm);
+}
+
+@media (hover: hover) {
+  .labelRoot:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 .labelRoot[data-property-drop-target="true"] {
@@ -29,7 +35,7 @@
   min-width: 0;
   max-width: 100%;
   height: 22px;
-  padding: 0 2px;
+  padding: 0 2px 0 8px;
   box-sizing: border-box;
   border: 0;
   border-radius: var(--dsw-radius-sm);
@@ -45,19 +51,35 @@
   outline-offset: -1px;
 }
 
+.typeIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  transition: opacity 120ms ease;
+}
+
+/* The drag handle swaps into the type-icon slot on row hover/focus instead of
+   occupying its own leading column, so icons and names share one text axis. */
 .handleButton {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 14px;
   height: 22px;
-  flex: none;
   padding: 0;
+  transform: translateY(-50%);
   border: 0;
   border-radius: var(--dsw-radius-xs);
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   opacity: 0;
+  pointer-events: none;
   cursor: grab;
   transition: opacity 120ms ease;
 }
@@ -68,29 +90,33 @@
 
 .handleButton:focus-visible {
   opacity: 1;
+  pointer-events: auto;
   outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
   outline-offset: 0;
 }
 
 .labelRoot:hover .handleButton,
 .handleButton:hover,
-.labelRoot:focus-within .handleButton,
-[data-prop]:hover .handleButton {
+.labelRoot[data-property-dragging="true"] .handleButton {
   opacity: 1;
+  pointer-events: auto;
+}
+
+.labelRoot:hover .typeIcon,
+.labelRoot[data-property-dragging="true"] .typeIcon,
+.handleButton:focus-visible + .trigger .typeIcon {
+  opacity: 0;
 }
 
 @media (hover: none) {
   .handleButton {
     opacity: 0.7;
+    pointer-events: auto;
   }
-}
 
-.typeIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
+  .typeIcon {
+    opacity: 0;
+  }
 }
 
 .trigger[aria-expanded="true"] .typeIcon,

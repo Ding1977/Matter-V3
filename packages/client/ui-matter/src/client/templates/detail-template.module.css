@@ -66,14 +66,6 @@
   min-height: 28px;
   padding: 2px 0;
 }
-.fieldRow[data-property-row="true"] {
-  border-radius: var(--dsw-radius-sm);
-}
-@media (hover: hover) {
-  .fieldRow[data-property-row="true"]:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
-}
 .fieldLabel {
   display: flex;
   align-items: center;

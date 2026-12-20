@@ -379,7 +379,6 @@ function PropertyMenu(props: PropertyRowMenuProps & {
           data-property-drag-handle={info.key}
           aria-label={t("propertyDragHandle", { field: info.name })}
           title={t("propertyDragHandle", { field: info.name })}
-          onClick={toggleMenu}
           onDragStart={(event) => {
             const dataTransfer = event.dataTransfer
             if (dataTransfer !== null && dataTransfer !== undefined) {

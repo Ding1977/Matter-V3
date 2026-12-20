@@ -270,6 +270,8 @@ describe("detail property management", () => {
     const handle = container.querySelector<HTMLButtonElement>('[data-property-drag-handle="status"]')
     expect(handle?.getAttribute("draggable")).toBe("true")
     expect(handle?.getAttribute("aria-label")).toBe(t("propertyDragHandle", { field: t("field_status") }))
+    await click(handle)
+    expect(menu()).toBeNull()
     const target = container.querySelector<HTMLElement>('[data-property-row-label="priority"]')
 
     const data = new Map<string, string>()

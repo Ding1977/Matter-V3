@@ -64,6 +64,9 @@ export function createChannelStore(prepare: Prepare): ChannelStore {
     setPaused: (id, at) => {
       prepare("UPDATE agent_channel SET paused_at = ? WHERE id = ?").run(at ?? null, id)
     },
+    setPolicy: (id, policyJson) => {
+      prepare("UPDATE agent_channel SET policy_json = ? WHERE id = ?").run(policyJson, id)
+    },
     setArchived: (id, at) => {
       prepare("UPDATE agent_channel SET archived_at = ? WHERE id = ?").run(at, id)
     },

@@ -83,6 +83,7 @@ export interface ChannelStore {
   list(workspaceId: string): readonly AgentChannelRecord[]
   listForMember(workspaceId: string, memberId: string): readonly AgentChannelRecord[]
   setPaused(id: string, at: number | undefined): void
+  setPolicy(id: string, policyJson: string): void
   setArchived(id: string, at: number): void
 }
 

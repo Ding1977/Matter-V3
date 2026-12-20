@@ -171,3 +171,61 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
     </div>)}
   </div>
 }
+
+export interface WebhookGovernancePolicy {
+  readonly webhookFailureThreshold: number
+  readonly webhookReplayCooldownMs: number
+  readonly webhookMaxReplays: number
+}
+
+export interface WebhookPolicyEditorProps {
+  /** Non-secret channel policyJson from the authenticated GET read. Missing fields use backend defaults. */
+  readonly policyJson: string
+  readonly onUpdate: (policy: WebhookGovernancePolicy) => Promise<void>
+}
+
+function policyNumber(policyJson: string, key: keyof WebhookGovernancePolicy, fallback: number): string {
+  try {
+    const raw = JSON.parse(policyJson) as Record<string, unknown>
+    const value = raw[key]
+    return typeof value === "number" && Number.isSafeInteger(value) ? String(value) : String(fallback)
+  } catch { return String(fallback) }
+}
+
+/** Owner control for non-secret webhook governance fields persisted in the channel policy; backend validates and projects the truth. */
+export function WebhookPolicyEditor({ policyJson, onUpdate }: WebhookPolicyEditorProps): ReactNode {
+  const [threshold, setThreshold] = useState(() => policyNumber(policyJson, "webhookFailureThreshold", 1))
+  const [cooldown, setCooldown] = useState(() => policyNumber(policyJson, "webhookReplayCooldownMs", 60000))
+  const [maxReplays, setMaxReplays] = useState(() => policyNumber(policyJson, "webhookMaxReplays", 3))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const save = async (event: { preventDefault: () => void }): Promise<void> => {
+    event.preventDefault()
+    if (saving) return
+    const integer = (raw: string, label: string, min: number): number => {
+      const value = Number(raw)
+      if (raw.trim() === "" || !Number.isSafeInteger(value) || value < min) throw new Error(`${label} 必须是不小于 ${String(min)} 的整数`)
+      return value
+    }
+    try {
+      const values: WebhookGovernancePolicy = {
+        webhookFailureThreshold: integer(threshold, "自动停用阈值", 1),
+        webhookReplayCooldownMs: integer(cooldown, "重放冷却毫秒", 0),
+        webhookMaxReplays: integer(maxReplays, "重放次数上限", 0),
+      }
+      setSaving(true); setError(null)
+      await onUpdate(values)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setSaving(false) }
+  }
+  return <form noValidate aria-label="Webhook 治理策略" onSubmit={event => { void save(event) }} style={{ ...row, margin: "12px 0", padding: 10, border: "1px solid var(--border, #ccc)", borderRadius: 8 }}>
+    <h3 style={{ ...heading, width: "100%", margin: 0 }}>Webhook 治理策略</h3>
+    <label>自动停用阈值 <input aria-label="Webhook 自动停用阈值" type="number" min={1} step={1} value={threshold} onChange={event => setThreshold(event.target.value)} style={{ width: 80 }} /></label>
+    <label>重放冷却 ms <input aria-label="Webhook 重放冷却毫秒" type="number" min={0} step={1} value={cooldown} onChange={event => setCooldown(event.target.value)} style={{ width: 110 }} /></label>
+    <label>重放次数上限 <input aria-label="Webhook 重放次数上限" type="number" min={0} step={1} value={maxReplays} onChange={event => setMaxReplays(event.target.value)} style={{ width: 80 }} /></label>
+    <button style={button} type="submit" disabled={saving}>{saving ? "正在更新策略…" : "更新 Webhook 治理策略"}</button>
+    <span style={{ opacity: 0.75 }}>阈值按连续终态失败计；冷却 0/上限 0 分别禁用等待/人工重放。仅 owner 可改。</span>
+    {error !== null && <p role="alert" data-webhook-policy-error="true" style={{ ...errorStyle, width: "100%" }}>{error}</p>}
+  </form>
+}

@@ -424,6 +424,58 @@ describe("Agent Channel webhook registration", () => {
     db.close()
   })
 
+  it("updates webhook governance policy at runtime and applies custom replay cooldown/cap without resetting replay accounting", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    const { webhook } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/custom-policy", events: ["channel/message"] })
+    expectCode(() => channel.updatePolicy(WORKER, { channelId, policy: { webhookReplayCooldownMs: 0 } }), "channel/forbidden")
+    expectCode(() => channel.updatePolicy(OWNER, { channelId, policy: { unknownPolicy: 1 } as never }), "channel/invalid-request")
+    expectCode(() => channel.updatePolicy(OWNER, { channelId, policy: { webhookReplayCooldownMs: -1 } }), "channel/invalid-request")
+    expectCode(() => channel.updatePolicy(OWNER, { channelId, policy: { webhookMaxReplays: 1.5 } }), "channel/invalid-request")
+    expectCode(() => channel.updatePolicy(OWNER, { channelId, policy: { leaseMs: null } }), "channel/invalid-request")
+    const updated = channel.updatePolicy(OWNER, { channelId, policy: { webhookReplayCooldownMs: 1000, webhookMaxReplays: 2 } })
+    expect(JSON.parse(updated.policyJson)).toMatchObject({ webhookReplayCooldownMs: 1000, webhookMaxReplays: 2, webhookFailureThreshold: 1, leaseMs: 600_000 })
+    expect(channel.updatePolicy(OWNER, { channelId, policy: {} })).toEqual(updated)
+    const policyWakeups = db.read(tx => tx.outbox.since(0, 300)).filter(event => event.type === "channel/policy-updated")
+    expect(policyWakeups).toHaveLength(1)
+    expect(policyWakeups[0]?.payload).toEqual({ channelId, changedFields: ["webhookMaxReplays", "webhookReplayCooldownMs"] })
+
+    channel.postMessage(OWNER, { requestId: "custom-policy-message", channelId, bodyMd: "custom policy body" })
+    let calls = 0
+    const fakeFetch = (async () => { calls += 1; return new Response(null, { status: 400 }) }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 5, retryBaseMs: 100, timeoutMs: 1_000 })
+    const reenable = () => expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true, consecutiveFailures: 0 })
+    const delivery = () => channel.listWebhookDeliveries(OWNER, channelId)[0]!
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1 })
+    const deadId = delivery().id
+    expect(channel.listWebhooks(OWNER, channelId)[0]?.enabled).toBe(false)
+    reenable()
+    const firstAt = now(); const first = channel.replayWebhookDelivery(OWNER, channelId, deadId)
+    expect(first).toMatchObject({ replayCount: 1, lastReplayedAt: firstAt })
+    expect(await dispatcher.tick(now())).toMatchObject({ dead: 1 })
+    reenable()
+    let early: unknown
+    try { channel.replayWebhookDelivery(OWNER, channelId, deadId); throw new Error("expected replay throttle") } catch (error) { early = error }
+    expect(early).toMatchObject({ code: "webhook/replay-throttled" }); expect((early as ChannelError).message).toContain("retry after 1000ms")
+    advance(999)
+    expect(() => channel.replayWebhookDelivery(OWNER, channelId, deadId)).toThrowError(/retry after 1ms/)
+    advance(1)
+    const secondAt = now(); expect(channel.replayWebhookDelivery(OWNER, channelId, deadId)).toMatchObject({ replayCount: 2, lastReplayedAt: secondAt })
+    expect(await dispatcher.tick(now())).toMatchObject({ dead: 1 })
+    reenable()
+    expect(() => channel.replayWebhookDelivery(OWNER, channelId, deadId)).toThrowError(/manual replay limit \(2\)/)
+    expect(delivery()).toMatchObject({ status: "dead", replayCount: 2, lastReplayedAt: secondAt })
+    expect(calls).toBe(3)
+
+    // Zero values are valid policy overrides: no cooldown and no manual replays.
+    const zero = channel.updatePolicy(OWNER, { channelId, policy: { webhookReplayCooldownMs: 0, webhookMaxReplays: 0 } })
+    expect(JSON.parse(zero.policyJson)).toMatchObject({ webhookReplayCooldownMs: 0, webhookMaxReplays: 0 })
+    expect(() => channel.replayWebhookDelivery(OWNER, channelId, deadId)).toThrowError(/manual replay limit \(0\)/)
+    // Clearing optional fields falls back to documented defaults.
+    const cleared = channel.updatePolicy(OWNER, { channelId, policy: { webhookReplayCooldownMs: null, webhookMaxReplays: null } })
+    expect(JSON.parse(cleared.policyJson)).toMatchObject({ webhookReplayCooldownMs: WEBHOOK_REPLAY_COOLDOWN_MS, webhookMaxReplays: WEBHOOK_MAX_REPLAYS })
+    db.close()
+  })
+
   it("never feeds internal webhook-delivery telemetry back into wildcard subscriptions", async () => {
     const { db, channel, channelId, now } = setup()
     const { webhook } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/wildcard" })

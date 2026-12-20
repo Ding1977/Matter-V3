@@ -359,6 +359,11 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         if (action === "addParticipant") return channels.addParticipant(who, text("channelId"), text("memberId"), text("role") as never)
         if (action === "setParticipantRole") return channels.setParticipantRole(who, text("channelId"), text("memberId"), text("role") as never)
         if (action === "removeParticipant") return channels.removeParticipant(who, text("channelId"), text("memberId"))
+        if (action === "updatePolicy") {
+          const policy = args["policy"]
+          if (policy === null || typeof policy !== "object" || Array.isArray(policy)) throw new Error("policy must be an object")
+          return channels.updatePolicy(who, { channelId: text("channelId"), policy: policy as never, ...(optionalText("requestId") === undefined ? {} : { requestId: text("requestId") }) })
+        }
         if (action === "registerWebhook") return channels.registerWebhook(who, {
           channelId: text("channelId"), url: text("url"),
           ...(Array.isArray(args["events"]) ? { events: args["events"] as string[] } : {}),

@@ -5,10 +5,10 @@ import {
   type ChannelAuth, type MatterSessionUser,
 } from "./channel-auth.ts"
 import { runChannelEventStream } from "./channel-stream.ts"
-import { WebhookManagement, type RegisterWebhookDraft, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
+import { WebhookManagement, WebhookPolicyEditor, type RegisterWebhookDraft, type WebhookGovernancePolicy, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
 
-export { WebhookManagement } from "./WebhookManagement.tsx"
-export type { WebhookDeliveryView, WebhookManagementProps, WebhookRegistrationResult, WebhookSubscriptionView, RegisterWebhookDraft } from "./WebhookManagement.tsx"
+export { WebhookManagement, WebhookPolicyEditor } from "./WebhookManagement.tsx"
+export type { WebhookDeliveryView, WebhookGovernancePolicy, WebhookManagementProps, WebhookPolicyEditorProps, WebhookRegistrationResult, WebhookSubscriptionView, RegisterWebhookDraft } from "./WebhookManagement.tsx"
 
 /** Global populated by the Host plugin's index injection before the client boots. */
 export const RUNTIME_CONFIG_GLOBAL = "__MATTER_UI_AGENT_CHANNEL_CONFIG__"
@@ -187,6 +187,16 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
     } catch (error) { fail(error, auth.kind); throw error }
   }
 
+  const updateWebhookPolicy = async (policy: WebhookGovernancePolicy): Promise<void> => {
+    if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
+    try {
+      const updated = await channelAction(base, auth, "updatePolicy", { channelId: selected, policy })
+      if (updated?.id !== selected || typeof updated.policyJson !== "string") throw new Error("策略更新响应与原频道不匹配")
+      setRevision(value => value + 1)
+      setStatus(`已更新 ${selected} Webhook 治理策略`)
+    } catch (error) { fail(error, auth.kind); throw error }
+  }
+
   const removeWebhook = async (webhookId: string): Promise<boolean> => {
     if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
     try {
@@ -279,6 +289,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
           <p>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
           <p>显式用量账本：{detail.usage?.length ?? 0} 条 · Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
           <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
+          <WebhookPolicyEditor key={`${selected ?? ""}:${String(detail.channel.policyJson ?? "")}`} policyJson={String(detail.channel.policyJson ?? "{}")} onUpdate={updateWebhookPolicy} />
           <div style={row}><button style={button} onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>暂停新 Handoff</button><button style={button} onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>恢复运行</button></div>
           <h3 style={heading}>消息</h3>
           {messages.map(message => <div key={message.id} style={{ padding: "5px 0", borderBottom: "1px solid var(--border, #ddd)" }}>{message.seq} · {message.kind} · {message.senderId}: {message.bodyMd}</div>)}

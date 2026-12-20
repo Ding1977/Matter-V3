@@ -88,6 +88,10 @@ export interface ChannelPolicy {
   readonly maxCostMicrosPerChain?: number
   /** Consecutive terminal dead deliveries that auto-disable the webhook subscription; defaults to 1 (fail-closed on first dead letter). */
   readonly webhookFailureThreshold?: number
+  /** Non-negative cooldown in domain milliseconds between owner-authorized replays of one dead delivery; defaults to WEBHOOK_REPLAY_COOLDOWN_MS. */
+  readonly webhookReplayCooldownMs?: number
+  /** Non-negative lifetime cap on owner-authorized replays of one delivery; defaults to WEBHOOK_MAX_REPLAYS. */
+  readonly webhookMaxReplays?: number
 }
 
 /** Explicit usage metrics reported for one execution attempt. Omitted metrics stay unknown, never assumed zero. */
@@ -105,6 +109,8 @@ export const DEFAULT_CHANNEL_POLICY: ChannelPolicy = {
   retryBaseMs: 30_000,
   retryCapMs: 3_600_000,
   webhookFailureThreshold: 1,
+  webhookReplayCooldownMs: WEBHOOK_REPLAY_COOLDOWN_MS,
+  webhookMaxReplays: WEBHOOK_MAX_REPLAYS,
 }
 
 const MAX_BODY = 65_536
@@ -126,6 +132,10 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
       const candidate = raw[key]
       return typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0 ? candidate : undefined
     }
+    const nonNegative = (key: "webhookReplayCooldownMs" | "webhookMaxReplays"): number | undefined => {
+      const candidate = raw[key]
+      return typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0 ? candidate : undefined
+    }
     const maxRequestsPerWindow = optional("maxRequestsPerWindow")
     const requestWindowMs = optional("requestWindowMs")
     const throttle = maxRequestsPerWindow !== undefined && requestWindowMs !== undefined ? { maxRequestsPerWindow, requestWindowMs } : {}
@@ -145,6 +155,8 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
       ...(maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain }),
       ...(maxCostMicrosPerChain === undefined ? {} : { maxCostMicrosPerChain }),
       webhookFailureThreshold: webhookFailureThreshold ?? DEFAULT_CHANNEL_POLICY.webhookFailureThreshold ?? 1,
+      webhookReplayCooldownMs: nonNegative("webhookReplayCooldownMs") ?? DEFAULT_CHANNEL_POLICY.webhookReplayCooldownMs ?? WEBHOOK_REPLAY_COOLDOWN_MS,
+      webhookMaxReplays: nonNegative("webhookMaxReplays") ?? DEFAULT_CHANNEL_POLICY.webhookMaxReplays ?? WEBHOOK_MAX_REPLAYS,
     }
   } catch {
     return DEFAULT_CHANNEL_POLICY
@@ -175,6 +187,12 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer when provided`)
     }
   }
+  for (const key of ["webhookReplayCooldownMs", "webhookMaxReplays"] as const) {
+    const value = merged[key]
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
+      throw new ChannelError("channel/invalid-request", `policy.${key} must be a non-negative integer when provided`)
+    }
+  }
   if ((merged.maxRequestsPerWindow === undefined) !== (merged.requestWindowMs === undefined)) {
     throw new ChannelError("channel/invalid-request", "policy.maxRequestsPerWindow and policy.requestWindowMs must be provided together")
   }
@@ -190,6 +208,8 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
     ...(merged.maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain: merged.maxToolCallsPerChain }),
     ...(merged.maxCostMicrosPerChain === undefined ? {} : { maxCostMicrosPerChain: merged.maxCostMicrosPerChain }),
     webhookFailureThreshold: merged.webhookFailureThreshold ?? DEFAULT_CHANNEL_POLICY.webhookFailureThreshold ?? 1,
+    webhookReplayCooldownMs: merged.webhookReplayCooldownMs ?? DEFAULT_CHANNEL_POLICY.webhookReplayCooldownMs ?? WEBHOOK_REPLAY_COOLDOWN_MS,
+    webhookMaxReplays: merged.webhookMaxReplays ?? DEFAULT_CHANNEL_POLICY.webhookMaxReplays ?? WEBHOOK_MAX_REPLAYS,
   }
 }
 
@@ -476,6 +496,13 @@ export interface PromoteHandoffInput {
   readonly priority?: IssuePriority
 }
 
+export interface UpdatePolicyInput {
+  readonly channelId: string
+  /** Partial channel policy patch; optional fields may be cleared with null, omitted fields stay unchanged. */
+  readonly policy: { readonly [K in keyof ChannelPolicy]?: ChannelPolicy[K] | null }
+  readonly requestId?: string
+}
+
 export interface RegisterWebhookInput {
   readonly channelId: string
   readonly url: string
@@ -542,6 +569,7 @@ export interface AgentChannelService {
   registerWebhook(actor: ChannelMember, input: RegisterWebhookInput): { readonly webhook: ChannelWebhookView; readonly signingSecret: string }
   listWebhooks(actor: ChannelMember, channelId: string): readonly ChannelWebhookView[]
   rotateWebhookSecret(actor: ChannelMember, channelId: string, webhookId: string): { readonly webhook: ChannelWebhookView; readonly signingSecret: string }
+  updatePolicy(actor: ChannelMember, input: UpdatePolicyInput): AgentChannelRecord
   setWebhookEnabled(actor: ChannelMember, channelId: string, webhookId: string, enabled: boolean): ChannelWebhookView
   removeWebhook(actor: ChannelMember, channelId: string, webhookId: string): boolean
   listWebhookDeliveries(actor: ChannelMember, channelId: string): readonly ChannelWebhookDeliveryView[]
@@ -960,6 +988,36 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
       })
     },
 
+    updatePolicy(actor, input) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireChannel(tx, input.channelId, workspaceId)
+        channelOwner(tx, input.channelId, channel.workspaceId, actor.memberId)
+        const patch = input.policy as Record<string, unknown>
+        if (patch === null || typeof patch !== "object" || Array.isArray(patch)) throw new ChannelError("channel/invalid-request", "policy patch must be an object")
+        const allowed = new Set<string>(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs", "maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookReplayCooldownMs", "webhookMaxReplays"])
+        const required = new Set(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs"])
+        const merged: Record<string, unknown> = { ...policyOf(channel) }
+        const changed: string[] = []
+        for (const [key, value] of Object.entries(patch)) {
+          if (!allowed.has(key)) throw new ChannelError("channel/invalid-request", `unknown channel policy field ${key}`)
+          if (value === undefined) continue
+          if (value === null) {
+            if (required.has(key)) throw new ChannelError("channel/invalid-request", `policy.${key} cannot be null`)
+            delete merged[key]
+          } else {
+            merged[key] = value
+          }
+          changed.push(key)
+        }
+        if (changed.length === 0) return channel
+        const policyJson = JSON.stringify(parsePolicy(merged as Partial<ChannelPolicy>))
+        tx.agentChannels.setPolicy(channel.id, policyJson)
+        emit(tx, "channel/policy-updated", "channel", channel.id, actor.memberId, now(), { channelId: channel.id, changedFields: [...new Set(changed)].sort() })
+        return { ...channel, policyJson }
+      })
+    },
+
     setWebhookEnabled(actor, channelId, webhookId, enabled) {
       return db.transaction((tx) => {
         requireAction(actor, "channel.manage")
@@ -1017,15 +1075,18 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
           throw new ChannelError("webhook/invalid-state", "webhook subscription is unavailable for replay")
         }
         if (delivery.status !== "dead") throw new ChannelError("webhook/invalid-state", `webhook delivery ${deliveryId} is ${delivery.status}, only dead deliveries may be replayed`)
+        const replayPolicy = policyOf(channel)
+        const maxReplays = replayPolicy.webhookMaxReplays ?? WEBHOOK_MAX_REPLAYS
+        const cooldownMs = replayPolicy.webhookReplayCooldownMs ?? WEBHOOK_REPLAY_COOLDOWN_MS
         const priorReplays = delivery.replayCount ?? 0
-        if (priorReplays >= WEBHOOK_MAX_REPLAYS) {
-          throw new ChannelError("webhook/replay-throttled", `webhook delivery ${deliveryId} reached its manual replay limit (${String(WEBHOOK_MAX_REPLAYS)}); only a new dead letter may be replayed`)
+        if (priorReplays >= maxReplays) {
+          throw new ChannelError("webhook/replay-throttled", `webhook delivery ${deliveryId} reached its manual replay limit (${String(maxReplays)}); only a new dead letter may be replayed`)
         }
         const at = now()
         if (delivery.lastReplayedAt !== undefined) {
           const elapsed = at - delivery.lastReplayedAt
-          if (elapsed < WEBHOOK_REPLAY_COOLDOWN_MS) {
-            const retryAfterMs = WEBHOOK_REPLAY_COOLDOWN_MS - Math.max(0, elapsed)
+          if (elapsed < cooldownMs) {
+            const retryAfterMs = cooldownMs - Math.max(0, elapsed)
             throw new ChannelError("webhook/replay-throttled", `webhook delivery ${deliveryId} is cooling down; retry after ${String(retryAfterMs)}ms`)
           }
         }

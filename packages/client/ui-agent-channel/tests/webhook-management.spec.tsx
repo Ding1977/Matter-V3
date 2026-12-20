@@ -2,7 +2,7 @@
 import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { WebhookManagement, parseWebhookEvents, type RegisterWebhookDraft, type WebhookRegistrationResult } from "../src/client/WebhookManagement.tsx"
+import { WebhookManagement, WebhookPolicyEditor, parseWebhookEvents, type RegisterWebhookDraft, type WebhookRegistrationResult } from "../src/client/WebhookManagement.tsx"
 
 ; (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -36,6 +36,8 @@ function typeInto(element: HTMLInputElement, value: string): void {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, value)
   element.dispatchEvent(new Event("input", { bubbles: true }))
 }
+
+function invokedUpdate(mock: ReturnType<typeof vi.fn>): unknown { return mock.mock.calls.at(-1)?.[0] }
 
 describe("native webhook management controls", () => {
   it("parses comma/whitespace event filters, defaults to wildcard, removes duplicates", () => {
@@ -224,5 +226,36 @@ describe("native webhook management controls", () => {
     await until(() => { expect(container.querySelector("[data-webhook-error]")?.textContent).toBe("forbidden: only a channel owner may enable this webhook") })
     expect(failing).toHaveBeenCalledWith("WHK-1", true)
     expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.getAttribute("data-webhook-enabled")).toBe("false")
+  })
+
+  it("parses channel policy governance fields, updates all three as integers, and keeps backend errors local", async () => {
+    const updates: unknown[] = []
+    const onUpdate = vi.fn(async policy => { updates.push(policy) })
+    await act(async () => { root.render(createElement(WebhookPolicyEditor, { policyJson: JSON.stringify({ webhookFailureThreshold: 3, webhookReplayCooldownMs: 5000, webhookMaxReplays: 1 }), onUpdate })) })
+    expect(input("Webhook 自动停用阈值").value).toBe("3")
+    expect(input("Webhook 重放冷却毫秒").value).toBe("5000")
+    expect(input("Webhook 重放次数上限").value).toBe("1")
+    await act(async () => {
+      typeInto(input("Webhook 自动停用阈值"), "2")
+      typeInto(input("Webhook 重放冷却毫秒"), "0")
+      typeInto(input("Webhook 重放次数上限"), "0")
+      button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    await until(() => { expect(invokedUpdate(onUpdate)).toEqual({ webhookFailureThreshold: 2, webhookReplayCooldownMs: 0, webhookMaxReplays: 0 }); expect(button("更新 Webhook 治理策略").disabled).toBe(false) })
+    expect(updates).toHaveLength(1)
+
+    const rejection = vi.fn(async () => { throw new Error("forbidden: only a channel owner may update policy") })
+    await act(async () => { root.render(createElement(WebhookPolicyEditor, { key: "rejection", policyJson: "{}", onUpdate: rejection })) })
+    expect(input("Webhook 自动停用阈值").value).toBe("1")
+    expect(input("Webhook 重放冷却毫秒").value).toBe("60000")
+    expect(input("Webhook 重放次数上限").value).toBe("3")
+    await act(async () => { typeInto(input("Webhook 自动停用阈值"), "0"); button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(container.querySelector("[data-webhook-policy-error]")?.textContent).toBe("自动停用阈值 必须是不小于 1 的整数") })
+    expect(rejection).not.toHaveBeenCalled()
+    await act(async () => { typeInto(input("Webhook 自动停用阈值"), "2"); typeInto(input("Webhook 重放次数上限"), "2.5"); button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(container.querySelector("[data-webhook-policy-error]")?.textContent).toBe("重放次数上限 必须是不小于 0 的整数") })
+    expect(rejection).not.toHaveBeenCalled()
+    await act(async () => { typeInto(input("Webhook 重放次数上限"), "2"); button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(container.querySelector("[data-webhook-policy-error]")?.textContent).toBe("forbidden: only a channel owner may update policy") })
   })
 })

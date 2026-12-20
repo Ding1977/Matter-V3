@@ -93,6 +93,13 @@ describe("Agent Channel webhook registration", () => {
     expect(deliveries).toHaveLength(2)
     expect(deliveries.every(d => d.status === "delivered" && d.attemptCount === 1 && d.deliveredAt === now() && d.subscriptionId === webhook.id)).toBe(true)
     expect(JSON.stringify(deliveries)).not.toContain(signingSecret)
+    const wakeups = db.read(tx => tx.outbox.since(0, 200)).filter(e => e.type === "channel/webhook-delivery")
+    expect(wakeups.map(e => e.payload)).toEqual([
+      expect.objectContaining({ channelId, status: "delivered", attemptCount: 1, lastHttpStatus: 204 }),
+      expect.objectContaining({ channelId, status: "delivered", attemptCount: 1, lastHttpStatus: 204 }),
+    ])
+    expect(JSON.stringify(wakeups)).not.toContain(signingSecret)
+    expect(JSON.stringify(wakeups)).not.toContain("SENSITIVE-BODY-NOT-FOR-WEBHOOK")
     expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 0, delivered: 0 })
     db.close()
   })
@@ -139,6 +146,7 @@ describe("Agent Channel webhook registration", () => {
     const replayed = channel.replayWebhookDelivery(OWNER, channelId, deadId)
     expect(replayed).toMatchObject({ id: deadId, subscriptionId: webhook.id, status: "pending", attemptCount: 0, nextAttemptAt: now(), eventType: "channel/message" })
     expect(replayed).not.toHaveProperty("lastError")
+    expect(db.read(tx => tx.outbox.since(0, 200)).filter(e => e.type === "channel/webhook-delivery").at(-1)?.payload).toMatchObject({ channelId, deliveryId: deadId, status: "pending", attemptCount: 0 })
     expect(replayed).not.toHaveProperty("lastHttpStatus")
     expect(replayed).not.toHaveProperty("deliveredAt")
     expectCode(() => channel.replayWebhookDelivery(OWNER, channelId, deadId), "webhook/invalid-state")

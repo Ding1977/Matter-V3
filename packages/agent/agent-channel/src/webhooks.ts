@@ -160,6 +160,17 @@ export class ChannelWebhookDispatcher {
           retried += 1
         }
         tx.channelWebhooks.updateDelivery(updated)
+        // Delivery-state changes wake native/SSE subscribers; only identifiers and bounded status metadata, never payload/body or signing secret.
+        tx.outbox.append({
+          type: "channel/webhook-delivery", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,
+          payload: {
+            channelId: updated.channelId, deliveryId: updated.id, subscriptionId: updated.subscriptionId, eventType: updated.eventType,
+            status: updated.status, attemptCount: updated.attemptCount, nextAttemptAt: updated.nextAttemptAt,
+            ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
+            ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
+            ...(updated.deliveredAt === undefined ? {} : { deliveredAt: updated.deliveredAt }),
+          },
+        })
       })
     }
     return { ...queued, delivered, retried, dead, skipped }

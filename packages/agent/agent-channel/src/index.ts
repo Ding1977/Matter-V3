@@ -962,6 +962,10 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
           nextAttemptAt: at, createdAt: delivery.createdAt, updatedAt: at,
         }
         tx.channelWebhooks.updateDelivery(updated)
+        emit(tx, "channel/webhook-delivery", "channel", channelId, actor.memberId, at, {
+          channelId, deliveryId: updated.id, subscriptionId: updated.subscriptionId, eventType: updated.eventType,
+          status: "pending", attemptCount: 0, nextAttemptAt: at,
+        })
         return webhookDeliveryView(updated)
       })
     },

@@ -2,7 +2,7 @@
 
 ## Summary
 
-Matter 的 MCP 传输/协议适配：六个 MCP 工具（issue / project / doc / comment / timeline / watch）的 stdio JSON-RPC 服务、OpenCode 可用的 CLI 入口；`matter_issue` 的共享契约与操作由 `@matter/tool-issue` 拥有。
+Matter 的 MCP 传输/协议适配：七个 MCP 工具（issue / project / doc / comment / timeline / channel / watch）的 stdio JSON-RPC 服务、OpenCode 可用的 CLI 入口；`matter_issue` 的共享契约与操作由 `@matter/tool-issue` 拥有，`matter_channel` 调 `@matter/agent-channel` 领域。
 
 ## Use this package
 
@@ -35,6 +35,8 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 
 资源 URI：`matter://issue/{id}` 返回 `getIssue` 结果，`matter://doc/{id}` 返回 `getDocument`，`matter://timeline/{kind}/{id}` 返回该实体的时间线。
 
+`matter_channel` 投影频道、消息、游标与可选 Handoff 动作；权限动作是 `channel.read / channel.post / channel.manage`，由领域继续校验 participant 与租约，模型调用不能伪造发送者。
+
 `matter_watch/poll` 调 `createEventStream(db).poll({ since, limit })`，返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50，权限 `resource.view`。
 
 `cli.ts` 从环境变量读数据库、工作区与 PAT，启动 stdio 循环；诊断只写 stderr。
@@ -56,6 +58,7 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 ## Known Limitations and Deferred Work
 
 - MCP 只有 stdio 传输；Streamable HTTP 未做。
+- `matter_channel` 与 `matter_issue` 一样是本地优先入口；频道/Handoff 的远程 HTTP 接入、独立 Worker 控制面与频道 UI 尚未提供。
 - CLI 令牌来自环境变量 `MATTER_TOKEN`，没有 HTTP header 入口；每次请求仍要有效 PAT。
 - `matter_session` / `matter_todo` 等资源未实现；来源会话尚未落 `session_link`。
 - `@matter/mcp` 只负责 MCP 传输/handler/stdio CLI；原生工具注册在 `@matter/tool-issue/host`。

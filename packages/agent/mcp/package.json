@@ -23,6 +23,7 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
+    "@matter/agent-channel": "workspace:*",
     "@matter/authorize": "workspace:*",
     "@matter/blocks": "workspace:*",
     "@matter/comment": "workspace:*",

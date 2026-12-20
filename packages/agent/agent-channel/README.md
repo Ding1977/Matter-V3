@@ -1,0 +1,56 @@
+# @matter/agent-channel
+
+## Summary
+
+Agent 间持久消息与可选可靠任务交接的领域包：Channel 管理参与者，Message 保存只追加的对话内容，Handoff 仅保存一次执行委托的租约、尝试与结果消息引用；所有写入通过 Matter storage 端口进入同一 SQLite 事务。
+
+## Use this package
+
+```ts
+import { createAgentChannelService } from "@matter/agent-channel"
+
+const channels = createAgentChannelService(db, { workspaceId: "default" })
+const channel = channels.createChannel({ memberId: "USR-A", role: "member" }, {
+  requestId: "create-1", name: "pair",
+})
+channels.addParticipant({ memberId: "USR-A", role: "member" }, channel.id, "USR-B", "worker")
+channels.postMessage({ memberId: "USR-B", role: "member" }, {
+  requestId: "m1", channelId: channel.id, bodyMd: "hello",
+})
+const { handoff } = channels.requestHandoff({ memberId: "USR-A", role: "member" }, {
+  requestId: "req-1", channelId: channel.id, assigneeId: "USR-B", bodyMd: "please inspect",
+})
+```
+
+通过 Matter MCP 使用 `matter_channel` 工具；动作按 `channel.read / channel.post / channel.manage` 映射。
+
+## Understand the implementation
+
+- **消息是内容真相。** `agent_channel_message` 按频道内 `seq` 单调追加；`request` 是任务说明，`result` 是执行结果，普通消息/回复不创建任务。
+- **Handoff 只拥有投递状态。** `agent_channel_handoff` 引用 `requestMessageId` 与 `resultMessageId`，状态为 `queued / leased / retry_wait / completed / failed / dead / canceled`，不复制标题、说明、验收或结果正文。
+- **租约 fencing。** `accept` 递增 `attemptCount` 与 `leaseVersion` 并设定到期时间；`heartbeat` 续租；旧版本或过期 worker 的 `complete/fail` 被拒。可重试失败退避进入 `retry_wait`，耗尽进入 `dead`。
+- **人物分离。** 消息只表示发生过什么；Handoff 终态不修改 Issue。Issue 关联是后续可选能力，不是消息或交接的前置条件。
+- **outbox 只做唤醒摘要。** 写入 `channel/message`、`handoff/queued`、`handoff/completed` 等事件，payload 只含 ID、序号、角色与状态，不含正文、结果或租约凭证。
+- **权限。** `@matter/authorize` 的频道动作先做 workspace 角色判断，领域再检查频道 participant：observer 只读、worker 可写并接单、owner 管理参与者与归档。`member.kind` 不参与授权。
+
+## Model Experience
+
+#### What the model sees
+
+MCP `matter_channel` 工具的参数 schema 与动作结果；消息正文只在授权读取时返回，不在 outbox 事件中重复出现。
+
+#### Token effect
+
+无隐式提示词注入。工具 schema 固定一份；读取消息/交接结果的 token 消耗与返回内容成比例。
+
+#### KV Cache effect
+
+无。模型调用不改变既有提示词前缀。
+
+## Known Limitations and Deferred Work
+
+- 远程 HTTP/Streamable MCP 入口、每实例独立 worker 守护与独立频道 UI 尚未实现；当前只提供领域包、SQLite 仓储与 stdio MCP 工具面。
+- PAT scope 收窄与实时事件逐频道过滤仍沿用既有计划的后续工作；当前 outbox 消费者需在传输层按频道参与者过滤。
+- 过期的 `leased` Handoff 需周期调用 `recoverExpired`，到期的 `retry_wait` 需调用 `releaseDue`；尚无内置常驻调度器。
+- 一个 Handoff 同时只有一个租约；消息只追加，不允许编辑或撤回；人工重试 `retry` 只能对 `failed/dead` 创建新的请求消息与 Handoff。
+- 频道参与者成员存在性由认证传输层保证；领域服务不查询账户表。

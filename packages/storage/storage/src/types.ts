@@ -10,6 +10,14 @@
  * @module @matter/storage/types
  */
 
+import type {
+  ChannelCursorStore,
+  ChannelHandoffStore,
+  ChannelMessageStore,
+  ChannelParticipantStore,
+  ChannelStore,
+} from "./channel.ts"
+
 /** Who is performing the write. Comes from the principal, never from client input. */
 export interface ActorContext {
   /** Principal family; `owner` is the deployment owner, `member` is a workspace member. */
@@ -259,6 +267,16 @@ export interface MatterTransaction {
   readonly notifications: NotificationStore
   /** External system links (GitHub issues and later PRs). */
   readonly externalLinks: ExternalLinkStore
+  /** Agent Channel containers. */
+  readonly agentChannels: ChannelStore
+  /** Channel-local participant roles. */
+  readonly channelParticipants: ChannelParticipantStore
+  /** Append-only channel messages. */
+  readonly channelMessages: ChannelMessageStore
+  /** Optional reliable execution requests carried by channel messages. */
+  readonly channelHandoffs: ChannelHandoffStore
+  /** Per-member read/ack progress inside channels. */
+  readonly channelCursors: ChannelCursorStore
 }
 
 /** One project row. */

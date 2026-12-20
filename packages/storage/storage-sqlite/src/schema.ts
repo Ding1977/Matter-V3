@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 12
+export const MATTER_SCHEMA_VERSION = 13
 
 /** One ordered layout change. */
 export interface Migration {
@@ -519,6 +519,77 @@ CREATE INDEX IF NOT EXISTS project_update_project_idx
   ON project_update (workspace_id, project_id, created_at DESC, id DESC);
 `
 
+/** Layout version 13: Agent Channel messages and execution handoffs. */
+const V13 = `
+CREATE TABLE IF NOT EXISTS agent_channel (
+  id            TEXT PRIMARY KEY,
+  workspace_id  TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  purpose_md    TEXT,
+  policy_json   TEXT NOT NULL,
+  created_by    TEXT NOT NULL,
+  created_at    INTEGER NOT NULL,
+  archived_at   INTEGER
+) STRICT;
+CREATE INDEX IF NOT EXISTS agent_channel_workspace_idx ON agent_channel (workspace_id, created_at, id);
+
+CREATE TABLE IF NOT EXISTS agent_channel_participant (
+  channel_id  TEXT NOT NULL,
+  member_id   TEXT NOT NULL,
+  role        TEXT NOT NULL CHECK (role IN ('owner', 'worker', 'observer')),
+  joined_at   INTEGER NOT NULL,
+  PRIMARY KEY (channel_id, member_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_participant_member_idx ON agent_channel_participant (member_id, channel_id);
+
+CREATE TABLE IF NOT EXISTS agent_channel_message (
+  id                    TEXT PRIMARY KEY,
+  channel_id            TEXT NOT NULL,
+  seq                   INTEGER NOT NULL,
+  sender_id             TEXT NOT NULL,
+  kind                  TEXT NOT NULL CHECK (kind IN ('message', 'request', 'reply', 'result')),
+  body_md               TEXT NOT NULL,
+  reply_to_message_id   TEXT,
+  request_message_id    TEXT,
+  created_at            INTEGER NOT NULL,
+  UNIQUE (channel_id, seq)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_message_channel_idx ON agent_channel_message (channel_id, seq);
+
+CREATE TABLE IF NOT EXISTS agent_channel_handoff (
+  id                    TEXT PRIMARY KEY,
+  workspace_id          TEXT NOT NULL,
+  channel_id            TEXT NOT NULL,
+  request_message_id    TEXT NOT NULL UNIQUE,
+  requester_id          TEXT NOT NULL,
+  assignee_id           TEXT NOT NULL,
+  status                TEXT NOT NULL CHECK (status IN ('queued', 'leased', 'retry_wait', 'completed', 'failed', 'dead', 'canceled')),
+  attempt_count         INTEGER NOT NULL,
+  max_attempts          INTEGER NOT NULL,
+  lease_version         INTEGER NOT NULL,
+  lease_expires_at      INTEGER,
+  available_at          INTEGER,
+  result_message_id     TEXT,
+  error_code            TEXT,
+  error_message         TEXT,
+  created_at            INTEGER NOT NULL,
+  updated_at            INTEGER NOT NULL,
+  terminal_at           INTEGER
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_handoff_channel_idx ON agent_channel_handoff (channel_id, created_at);
+CREATE INDEX IF NOT EXISTS channel_handoff_assignee_idx ON agent_channel_handoff (assignee_id, status);
+CREATE INDEX IF NOT EXISTS channel_handoff_status_idx ON agent_channel_handoff (status, available_at);
+
+CREATE TABLE IF NOT EXISTS agent_channel_cursor (
+  channel_id     TEXT NOT NULL,
+  member_id      TEXT NOT NULL,
+  last_read_seq  INTEGER NOT NULL,
+  last_acked_seq INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  PRIMARY KEY (channel_id, member_id)
+) STRICT;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -533,4 +604,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 10, sql: V10 },
   { version: 11, sql: V11 },
   { version: 12, sql: V12 },
+  { version: 13, sql: V13 },
 ]

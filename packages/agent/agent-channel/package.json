@@ -1,0 +1,29 @@
+{
+  "name": "@matter/agent-channel",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Agent Channel domain: durable messages, participants, cursors and optional leased task handoffs.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/authorize": "workspace:*",
+    "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*"
+  },
+  "devDependencies": {
+    "@matter/storage-sqlite": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

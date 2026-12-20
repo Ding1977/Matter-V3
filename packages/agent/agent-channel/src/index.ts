@@ -1,0 +1,770 @@
+/**
+ * Agent Channel domain: durable peer messaging with optional leased handoffs.
+ *
+ * Messages are the content truth. A handoff only tracks reliable delivery of a
+ * request message; it never copies title, brief or result bodies. All writes are
+ * synchronous transactions over Matter storage ports.
+ *
+ * @module @matter/agent-channel
+ */
+
+import { decide } from "@matter/authorize"
+import type {
+  AgentChannelRecord,
+  ChannelCursorRecord,
+  ChannelHandoffRecord,
+  ChannelMessageRecord,
+  ChannelParticipantRecord,
+  ChannelParticipantRole,
+  MatterDb,
+  MatterTransaction,
+} from "@matter/storage"
+import type { MemberRole } from "@matter/vocab"
+
+/** Stable error codes callers can route without parsing prose. */
+export type ChannelErrorCode =
+  | "channel/not-found"
+  | "channel/forbidden"
+  | "channel/archived"
+  | "channel/invalid-request"
+  | "channel/conflict"
+  | "channel/lease-invalid"
+  | "handoff/not-found"
+  | "handoff/invalid-state"
+
+/** Domain failure. */
+export class ChannelError extends Error {
+  readonly code: ChannelErrorCode
+  constructor(code: ChannelErrorCode, message: string) {
+    super(message)
+    this.name = "ChannelError"
+    this.code = code
+  }
+}
+
+/** Authenticated workspace member acting through a domain service. */
+export interface ChannelMember {
+  readonly memberId: string
+  readonly role: MemberRole
+}
+
+/** Per-channel execution policy; persisted as JSON on the channel row. */
+export interface ChannelPolicy {
+  readonly leaseMs: number
+  readonly maxAttempts: number
+  readonly retryBaseMs: number
+  readonly retryCapMs: number
+}
+
+export const DEFAULT_CHANNEL_POLICY: ChannelPolicy = {
+  leaseMs: 600_000,
+  maxAttempts: 3,
+  retryBaseMs: 30_000,
+  retryCapMs: 3_600_000,
+}
+
+const MAX_BODY = 65_536
+
+function requireAction(actor: ChannelMember, action: "channel.read" | "channel.post" | "channel.manage"): void {
+  const decision = decide({ role: actor.role, action })
+  if (!decision.allowed) throw new ChannelError("channel/forbidden", `role ${actor.role} may not ${action}`)
+}
+
+function policyOf(channel: AgentChannelRecord): ChannelPolicy {
+  try {
+    const raw = JSON.parse(channel.policyJson) as Record<string, unknown>
+    const value = (key: keyof ChannelPolicy, fallback: number): number => (
+      typeof raw[key] === "number" && Number.isFinite(raw[key]) && (raw[key] as number) > 0
+        ? Math.floor(raw[key] as number)
+        : fallback
+    )
+    return {
+      leaseMs: value("leaseMs", DEFAULT_CHANNEL_POLICY.leaseMs),
+      maxAttempts: value("maxAttempts", DEFAULT_CHANNEL_POLICY.maxAttempts),
+      retryBaseMs: value("retryBaseMs", DEFAULT_CHANNEL_POLICY.retryBaseMs),
+      retryCapMs: value("retryCapMs", DEFAULT_CHANNEL_POLICY.retryCapMs),
+    }
+  } catch {
+    return DEFAULT_CHANNEL_POLICY
+  }
+}
+
+function requireBody(value: string, label: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) throw new ChannelError("channel/invalid-request", `${label} must be non-empty`)
+  if (Buffer.byteLength(value, "utf8") > MAX_BODY) throw new ChannelError("channel/invalid-request", `${label} exceeds ${String(MAX_BODY)} bytes`)
+  return value
+}
+
+function requireRequestId(value: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) throw new ChannelError("channel/invalid-request", "requestId must be non-empty")
+  return value
+}
+
+function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
+  const merged = { ...DEFAULT_CHANNEL_POLICY, ...(input ?? {}) }
+  for (const key of ["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs"] as const) {
+    if (!Number.isSafeInteger(merged[key]) || merged[key] <= 0) {
+      throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer`)
+    }
+  }
+  return merged
+}
+
+function requireChannel(tx: MatterTransaction, channelId: string, workspaceId: string): AgentChannelRecord {
+  const channel = tx.agentChannels.get(channelId)
+  if (channel === undefined || channel.workspaceId !== workspaceId) {
+    throw new ChannelError("channel/not-found", `no channel ${channelId}`)
+  }
+  return channel
+}
+
+function requireWritable(tx: MatterTransaction, channelId: string, workspaceId: string): AgentChannelRecord {
+  const channel = requireChannel(tx, channelId, workspaceId)
+  if (channel.archivedAt !== undefined) throw new ChannelError("channel/archived", `channel ${channelId} is archived`)
+  return channel
+}
+
+function participant(tx: MatterTransaction, channelId: string, memberId: string): ChannelParticipantRecord {
+  const row = tx.channelParticipants.get(channelId, memberId)
+  if (row === undefined) throw new ChannelError("channel/forbidden", `member ${memberId} is not a participant of ${channelId}`)
+  return row
+}
+
+function writableParticipant(tx: MatterTransaction, channelId: string, workspaceId: string, memberId: string): ChannelParticipantRecord {
+  requireWritable(tx, channelId, workspaceId)
+  const row = participant(tx, channelId, memberId)
+  if (row.role === "observer") throw new ChannelError("channel/forbidden", `observer ${memberId} cannot write to ${channelId}`)
+  return row
+}
+
+function channelOwner(tx: MatterTransaction, channelId: string, workspaceId: string, memberId: string): ChannelParticipantRecord {
+  requireWritable(tx, channelId, workspaceId)
+  const row = participant(tx, channelId, memberId)
+  if (row.role !== "owner") throw new ChannelError("channel/forbidden", `only a channel owner may manage ${channelId}`)
+  return row
+}
+
+function insertMessage(
+  tx: MatterTransaction,
+  channelId: string,
+  senderId: string,
+  kind: ChannelMessageRecord["kind"],
+  bodyMd: string,
+  at: number,
+  replyToMessageId?: string,
+  requestMessageId?: string,
+): ChannelMessageRecord {
+  const seq = tx.channelMessages.maxSeq(channelId) + 1
+  const message: ChannelMessageRecord = {
+    id: `MSG-${String(tx.sequences.next("agent_channel_message"))}`,
+    channelId,
+    seq,
+    senderId,
+    kind,
+    bodyMd,
+    ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
+    ...(requestMessageId === undefined ? {} : { requestMessageId }),
+    createdAt: at,
+  }
+  tx.channelMessages.insert(message)
+  return message
+}
+
+function backoff(policy: ChannelPolicy, attemptCount: number, now: number): number {
+  const raw = policy.retryBaseMs * (2 ** Math.max(0, attemptCount - 1))
+  return now + Math.min(policy.retryCapMs, raw)
+}
+
+function eventSummary(handoff: ChannelHandoffRecord, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    handoffId: handoff.id,
+    channelId: handoff.channelId,
+    requestMessageId: handoff.requestMessageId,
+    requesterId: handoff.requesterId,
+    assigneeId: handoff.assigneeId,
+    status: handoff.status,
+    attemptNo: handoff.attemptCount,
+    ...(handoff.leaseVersion > 0 ? { leaseVersion: handoff.leaseVersion } : {}),
+    ...(handoff.resultMessageId === undefined ? {} : { resultMessageId: handoff.resultMessageId }),
+    ...extra,
+  }
+}
+
+/** Options for the service clock. */
+export interface AgentChannelOptions {
+  readonly now?: () => number
+  readonly workspaceId?: string
+}
+
+export interface CreateChannelInput {
+  readonly requestId: string
+  readonly name: string
+  readonly purposeMd?: string
+  readonly policy?: Partial<ChannelPolicy>
+}
+
+export interface PostMessageInput {
+  readonly requestId: string
+  readonly channelId: string
+  readonly bodyMd: string
+  readonly replyToMessageId?: string
+}
+
+export interface RequestHandoffInput {
+  readonly requestId: string
+  readonly channelId: string
+  readonly assigneeId: string
+  readonly bodyMd: string
+  readonly maxAttempts?: number
+}
+
+export interface HandoffActionInput {
+  readonly requestId: string
+  readonly handoffId: string
+}
+
+export interface CompleteHandoffInput extends HandoffActionInput {
+  readonly leaseVersion: number
+  readonly bodyMd: string
+}
+
+export interface FailHandoffInput extends HandoffActionInput {
+  readonly leaseVersion: number
+  readonly errorCode: string
+  readonly errorMessage?: string
+  readonly retryable: boolean
+}
+
+export interface CancelHandoffInput extends HandoffActionInput {
+  readonly handoffId: string
+}
+
+export interface RetryHandoffInput {
+  readonly requestId: string
+  readonly handoffId: string
+  readonly bodyMd?: string
+}
+
+/** Bound domain service. */
+export interface AgentChannelService {
+  createChannel(actor: ChannelMember, input: CreateChannelInput): AgentChannelRecord
+  listChannels(actor: ChannelMember): readonly AgentChannelRecord[]
+  getChannel(actor: ChannelMember, channelId: string): { readonly channel: AgentChannelRecord; readonly participants: readonly ChannelParticipantRecord[] }
+  addParticipant(actor: ChannelMember, channelId: string, memberId: string, role: Exclude<ChannelParticipantRole, "owner">): ChannelParticipantRecord
+  setParticipantRole(actor: ChannelMember, channelId: string, memberId: string, role: Exclude<ChannelParticipantRole, "owner">): ChannelParticipantRecord
+  removeParticipant(actor: ChannelMember, channelId: string, memberId: string): boolean
+  archiveChannel(actor: ChannelMember, channelId: string): AgentChannelRecord
+  postMessage(actor: ChannelMember, input: PostMessageInput): ChannelMessageRecord
+  readMessages(actor: ChannelMember, channelId: string, options?: { readonly since?: number; readonly limit?: number }): { readonly messages: readonly ChannelMessageRecord[]; readonly nextSeq: number; readonly cursor: ChannelCursorRecord }
+  ackMessages(actor: ChannelMember, channelId: string, throughSeq: number): ChannelCursorRecord
+  getCursor(actor: ChannelMember, channelId: string): ChannelCursorRecord
+  requestHandoff(actor: ChannelMember, input: RequestHandoffInput): { readonly message: ChannelMessageRecord; readonly handoff: ChannelHandoffRecord }
+  getHandoff(actor: ChannelMember, handoffId: string): ChannelHandoffRecord
+  inbox(actor: ChannelMember): readonly ChannelHandoffRecord[]
+  accept(actor: ChannelMember, input: HandoffActionInput): ChannelHandoffRecord
+  heartbeat(actor: ChannelMember, handoffId: string, leaseVersion: number): ChannelHandoffRecord
+  complete(actor: ChannelMember, input: CompleteHandoffInput): { readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }
+  fail(actor: ChannelMember, input: FailHandoffInput): ChannelHandoffRecord
+  cancel(actor: ChannelMember, input: CancelHandoffInput): ChannelHandoffRecord
+  retry(actor: ChannelMember, input: RetryHandoffInput): { readonly message: ChannelMessageRecord; readonly handoff: ChannelHandoffRecord }
+  releaseDue(now?: number): readonly ChannelHandoffRecord[]
+  recoverExpired(now?: number): readonly ChannelHandoffRecord[]
+}
+
+/**
+ * Bind Agent Channel operations to one database.
+ * @param db - open Matter database.
+ * @param options - clock override.
+ * @returns the service.
+ */
+export function createAgentChannelService(db: MatterDb, options: AgentChannelOptions = {}): AgentChannelService {
+  const now = options.now ?? Date.now
+  const workspaceId = options.workspaceId ?? "default"
+
+  const emit = (tx: MatterTransaction, type: string, entityKind: "channel" | "message" | "handoff", entityId: string, actorId: string, at: number, payload: Record<string, unknown>): void => {
+    tx.outbox.append({ type, entityKind, entityId, rev: 1, actorId, at, payload })
+  }
+
+  const createHandoff = (
+    tx: MatterTransaction,
+    channel: AgentChannelRecord,
+    requesterId: string,
+    assigneeId: string,
+    bodyMd: string,
+    at: number,
+    maxAttemptsInput?: number,
+  ): { readonly message: ChannelMessageRecord; readonly handoff: ChannelHandoffRecord } => {
+    const policy = policyOf(channel)
+    const maxAttempts = maxAttemptsInput ?? policy.maxAttempts
+    if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 20) {
+      throw new ChannelError("channel/invalid-request", "maxAttempts must be an integer from 1 to 20")
+    }
+    const message = insertMessage(tx, channel.id, requesterId, "request", requireBody(bodyMd, "bodyMd"), at)
+    const handoff: ChannelHandoffRecord = {
+      id: `DSP-${String(tx.sequences.next("agent_channel_handoff"))}`,
+      workspaceId: channel.workspaceId,
+      channelId: channel.id,
+      requestMessageId: message.id,
+      requesterId,
+      assigneeId,
+      status: "queued",
+      attemptCount: 0,
+      maxAttempts,
+      leaseVersion: 0,
+      createdAt: at,
+      updatedAt: at,
+    }
+    tx.channelHandoffs.insert(handoff)
+    emit(tx, "handoff/queued", "handoff", handoff.id, requesterId, at, eventSummary(handoff, { messageId: message.id }))
+    return { message, handoff }
+  }
+
+  return {
+    createChannel(actor, input) {
+      const requestId = requireRequestId(input.requestId)
+      const name = requireBody(input.name, "name").trim()
+      const policy = parsePolicy(input.policy)
+      return db.transaction((tx) => {
+        const scope = `agent-channel.create:${actor.memberId}`
+        const cached = tx.idempotency.get(scope, requestId)
+        if (cached !== undefined) return JSON.parse(cached) as AgentChannelRecord
+        requireAction(actor, "channel.manage")
+        const at = now()
+        const channel: AgentChannelRecord = {
+          id: `CHN-${String(tx.sequences.next("agent_channel"))}`,
+          workspaceId: workspaceId,
+          name,
+          ...(input.purposeMd === undefined ? {} : { purposeMd: input.purposeMd }),
+          policyJson: JSON.stringify(policy),
+          createdBy: actor.memberId,
+          createdAt: at,
+        }
+        tx.agentChannels.insert(channel)
+        tx.channelParticipants.add({ channelId: channel.id, memberId: actor.memberId, role: "owner", joinedAt: at })
+        tx.idempotency.put(scope, requestId, JSON.stringify(channel), at)
+        emit(tx, "channel/created", "channel", channel.id, actor.memberId, at, { channelId: channel.id, name: channel.name, createdBy: actor.memberId })
+        return channel
+      })
+    },
+
+    listChannels(actor) {
+      requireAction(actor, "channel.read")
+      return db.read(tx => tx.agentChannels.listForMember(workspaceId, actor.memberId))
+    },
+
+    getChannel(actor, channelId) {
+      requireAction(actor, "channel.read")
+      return db.read((tx) => {
+        const channel = requireChannel(tx, channelId, workspaceId)
+        participant(tx, channelId, actor.memberId)
+        return { channel, participants: tx.channelParticipants.list(channelId) }
+      })
+    },
+
+    addParticipant(actor, channelId, memberId, role) {
+      if (role !== "worker" && role !== "observer") throw new ChannelError("channel/invalid-request", "role must be worker or observer")
+      if (typeof memberId !== "string" || memberId.trim() === "") throw new ChannelError("channel/invalid-request", "memberId must be non-empty")
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireWritable(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        const existing = tx.channelParticipants.get(channelId, memberId)
+        if (existing !== undefined) {
+          if (existing.role === role) return existing
+          throw new ChannelError("channel/conflict", `member ${memberId} is already a participant`)
+        }
+        const at = now()
+        const record: ChannelParticipantRecord = { channelId, memberId, role, joinedAt: at }
+        tx.channelParticipants.add(record)
+        emit(tx, "channel/participant-added", "channel", channelId, actor.memberId, at, { channelId, memberId, role })
+        return record
+      })
+    },
+
+    setParticipantRole(actor, channelId, memberId, role) {
+      if (role !== "worker" && role !== "observer") throw new ChannelError("channel/invalid-request", "role must be worker or observer")
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireWritable(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        const current = participant(tx, channelId, memberId)
+        if (current.role === "owner") throw new ChannelError("channel/invalid-request", "cannot demote the channel owner")
+        tx.channelParticipants.setRole(channelId, memberId, role)
+        const at = now()
+        emit(tx, "channel/participant-role", "channel", channelId, actor.memberId, at, { channelId, memberId, role })
+        return { ...current, role }
+      })
+    },
+
+    removeParticipant(actor, channelId, memberId) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireWritable(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        const current = participant(tx, channelId, memberId)
+        if (current.role === "owner") throw new ChannelError("channel/invalid-request", "cannot remove the channel owner")
+        const removed = tx.channelParticipants.remove(channelId, memberId)
+        if (removed) emit(tx, "channel/participant-removed", "channel", channelId, actor.memberId, now(), { channelId, memberId })
+        return removed
+      })
+    },
+
+    archiveChannel(actor, channelId) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireWritable(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        const at = now()
+        tx.agentChannels.setArchived(channelId, at)
+        emit(tx, "channel/archived", "channel", channelId, actor.memberId, at, { channelId, archivedBy: actor.memberId })
+        return { ...channel, archivedAt: at }
+      })
+    },
+
+    postMessage(actor, input) {
+      const requestId = requireRequestId(input.requestId)
+      const body = requireBody(input.bodyMd, "bodyMd")
+      return db.transaction((tx) => {
+        const scope = `agent-channel.post:${input.channelId}:${actor.memberId}`
+        const cached = tx.idempotency.get(scope, requestId)
+        if (cached !== undefined) return JSON.parse(cached) as ChannelMessageRecord
+        requireAction(actor, "channel.post")
+        writableParticipant(tx, input.channelId, workspaceId, actor.memberId)
+        let replyTo: ChannelMessageRecord | undefined
+        let requestMessageId: string | undefined
+        if (input.replyToMessageId !== undefined) {
+          replyTo = tx.channelMessages.get(input.replyToMessageId)
+          if (replyTo === undefined || replyTo.channelId !== input.channelId) {
+            throw new ChannelError("channel/invalid-request", "replyToMessageId must reference a message in the same channel")
+          }
+          requestMessageId = replyTo.requestMessageId ?? (replyTo.kind === "request" ? replyTo.id : undefined)
+        }
+        const at = now()
+        const kind = replyTo === undefined ? "message" : "reply"
+        const message = insertMessage(tx, input.channelId, actor.memberId, kind, body, at, replyTo?.id, requestMessageId)
+        tx.idempotency.put(scope, requestId, JSON.stringify(message), at)
+        emit(tx, "channel/message", "message", message.id, actor.memberId, at, {
+          channelId: message.channelId,
+          messageId: message.id,
+          seq: message.seq,
+          kind: message.kind,
+          senderId: message.senderId,
+          ...(message.replyToMessageId === undefined ? {} : { replyToMessageId: message.replyToMessageId }),
+          ...(message.requestMessageId === undefined ? {} : { requestMessageId: message.requestMessageId }),
+        })
+        return message
+      })
+    },
+
+    readMessages(actor, channelId, readOptions = {}) {
+      requireAction(actor, "channel.read")
+      const since = typeof readOptions.since === "number" && Number.isFinite(readOptions.since) ? Math.max(0, Math.floor(readOptions.since)) : 0
+      const limitRaw = typeof readOptions.limit === "number" && Number.isFinite(readOptions.limit) ? Math.floor(readOptions.limit) : 50
+      const limit = Math.min(100, Math.max(1, limitRaw))
+      return db.transaction((tx) => {
+        requireChannel(tx, channelId, workspaceId)
+        participant(tx, channelId, actor.memberId)
+        const messages = tx.channelMessages.list(channelId, since, limit)
+        const last = messages.at(-1)?.seq ?? since
+        const current = tx.channelCursors.get(channelId, actor.memberId)
+        const at = now()
+        const cursor: ChannelCursorRecord = {
+          channelId,
+          memberId: actor.memberId,
+          lastReadSeq: Math.max(current?.lastReadSeq ?? 0, last),
+          lastAckedSeq: current?.lastAckedSeq ?? 0,
+          updatedAt: at,
+        }
+        tx.channelCursors.put(cursor)
+        return { messages, nextSeq: last, cursor }
+      })
+    },
+
+    ackMessages(actor, channelId, throughSeq) {
+      requireAction(actor, "channel.read")
+      if (!Number.isSafeInteger(throughSeq) || throughSeq < 0) throw new ChannelError("channel/invalid-request", "throughSeq must be a non-negative integer")
+      return db.transaction((tx) => {
+        requireChannel(tx, channelId, workspaceId)
+        participant(tx, channelId, actor.memberId)
+        if (throughSeq > tx.channelMessages.maxSeq(channelId)) throw new ChannelError("channel/invalid-request", "throughSeq exceeds the channel head")
+        const current = tx.channelCursors.get(channelId, actor.memberId)
+        const cursor: ChannelCursorRecord = {
+          channelId,
+          memberId: actor.memberId,
+          lastReadSeq: Math.max(current?.lastReadSeq ?? 0, throughSeq),
+          lastAckedSeq: Math.max(current?.lastAckedSeq ?? 0, throughSeq),
+          updatedAt: now(),
+        }
+        tx.channelCursors.put(cursor)
+        return cursor
+      })
+    },
+
+    getCursor(actor, channelId) {
+      requireAction(actor, "channel.read")
+      return db.read((tx) => {
+        requireChannel(tx, channelId, workspaceId)
+        participant(tx, channelId, actor.memberId)
+        return tx.channelCursors.get(channelId, actor.memberId) ?? {
+          channelId, memberId: actor.memberId, lastReadSeq: 0, lastAckedSeq: 0, updatedAt: 0,
+        }
+      })
+    },
+
+    requestHandoff(actor, input) {
+      const requestId = requireRequestId(input.requestId)
+      const body = requireBody(input.bodyMd, "bodyMd")
+      return db.transaction((tx) => {
+        const scope = `agent-channel.request:${input.channelId}:${actor.memberId}`
+        const cached = tx.idempotency.get(scope, requestId)
+        if (cached !== undefined) return JSON.parse(cached) as { readonly message: ChannelMessageRecord; readonly handoff: ChannelHandoffRecord }
+        requireAction(actor, "channel.post")
+        const channel = requireWritable(tx, input.channelId, workspaceId)
+        writableParticipant(tx, input.channelId, workspaceId, actor.memberId)
+        const assignee = participant(tx, input.channelId, input.assigneeId)
+        if (assignee.role === "observer") throw new ChannelError("channel/invalid-request", "cannot assign a handoff to an observer")
+        if (input.assigneeId === actor.memberId) throw new ChannelError("channel/invalid-request", "requester and assignee must differ")
+        const at = now()
+        const created = createHandoff(tx, channel, actor.memberId, input.assigneeId, body, at, input.maxAttempts)
+        tx.idempotency.put(scope, requestId, JSON.stringify(created), at)
+        return created
+      })
+    },
+
+    getHandoff(actor, handoffId) {
+      requireAction(actor, "channel.read")
+      return db.read((tx) => {
+        const handoff = tx.channelHandoffs.get(handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${handoffId}`)
+        participant(tx, handoff.channelId, actor.memberId)
+        return handoff
+      })
+    },
+
+    inbox(actor) {
+      requireAction(actor, "channel.read")
+      return db.read((tx) => {
+        const at = now()
+        return tx.channelHandoffs.listByAssignee(actor.memberId, ["queued"])
+          .filter(handoff => handoff.workspaceId === workspaceId
+            && tx.channelParticipants.get(handoff.channelId, actor.memberId) !== undefined
+            && tx.agentChannels.get(handoff.channelId)?.archivedAt === undefined
+            && (handoff.availableAt === undefined || handoff.availableAt <= at))
+      })
+    },
+
+    accept(actor, input) {
+      const requestId = requireRequestId(input.requestId)
+      return db.transaction((tx) => {
+        const scope = `agent-channel.accept:${input.handoffId}:${actor.memberId}`
+        const cached = tx.idempotency.get(scope, requestId)
+        if (cached !== undefined) return JSON.parse(cached) as ChannelHandoffRecord
+        requireAction(actor, "channel.post")
+        const handoff = tx.channelHandoffs.get(input.handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        if (handoff.assigneeId !== actor.memberId) throw new ChannelError("channel/forbidden", "only the assignee may accept")
+        writableParticipant(tx, handoff.channelId, workspaceId, actor.memberId)
+        const channel = requireChannel(tx, handoff.channelId, workspaceId)
+        if (handoff.status !== "queued") throw new ChannelError("handoff/invalid-state", `handoff ${handoff.id} is ${handoff.status}, not queued`)
+        const at = now()
+        if (handoff.availableAt !== undefined && handoff.availableAt > at) throw new ChannelError("handoff/invalid-state", "handoff is not available yet")
+        const policy = policyOf(channel)
+        const updated: ChannelHandoffRecord = {
+          ...handoff,
+          status: "leased",
+          attemptCount: handoff.attemptCount + 1,
+          leaseVersion: handoff.leaseVersion + 1,
+          leaseExpiresAt: at + policy.leaseMs,
+          availableAt: undefined,
+          resultMessageId: undefined,
+          errorCode: undefined,
+          errorMessage: undefined,
+          updatedAt: at,
+          terminalAt: undefined,
+        }
+        tx.channelHandoffs.replace(updated)
+        tx.idempotency.put(scope, requestId, JSON.stringify(updated), at)
+        emit(tx, "handoff/leased", "handoff", updated.id, actor.memberId, at, eventSummary(updated))
+        return updated
+      })
+    },
+
+    heartbeat(actor, handoffId, leaseVersion) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.post")
+        const handoff = tx.channelHandoffs.get(handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${handoffId}`)
+        if (handoff.assigneeId !== actor.memberId) throw new ChannelError("channel/forbidden", "only the assignee may renew the lease")
+        writableParticipant(tx, handoff.channelId, workspaceId, actor.memberId)
+        const channel = requireChannel(tx, handoff.channelId, workspaceId)
+        const at = now()
+        if (handoff.status !== "leased" || handoff.leaseVersion !== leaseVersion || handoff.leaseExpiresAt === undefined || handoff.leaseExpiresAt <= at) {
+          throw new ChannelError("channel/lease-invalid", `handoff ${handoffId} has no matching live lease`)
+        }
+        const updated: ChannelHandoffRecord = { ...handoff, leaseExpiresAt: at + policyOf(channel).leaseMs, updatedAt: at }
+        tx.channelHandoffs.replace(updated)
+        return updated
+      })
+    },
+
+    complete(actor, input) {
+      const requestId = requireRequestId(input.requestId)
+      const body = requireBody(input.bodyMd, "bodyMd")
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.post")
+        const handoff = tx.channelHandoffs.get(input.handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        if (handoff.assigneeId !== actor.memberId) throw new ChannelError("channel/forbidden", "only the assignee may complete a handoff")
+        const scope = `agent-channel.complete:${handoff.id}:${actor.memberId}`
+        const cached = tx.idempotency.get(scope, requestId)
+        if (cached !== undefined) return JSON.parse(cached) as { readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }
+        writableParticipant(tx, handoff.channelId, workspaceId, actor.memberId)
+        const channel = requireChannel(tx, handoff.channelId, workspaceId)
+        const at = now()
+        if (handoff.status !== "leased" || handoff.leaseVersion !== input.leaseVersion || handoff.leaseExpiresAt === undefined || handoff.leaseExpiresAt <= at) {
+          throw new ChannelError("channel/lease-invalid", `handoff ${handoff.id} has no matching live lease`)
+        }
+        const message = insertMessage(tx, handoff.channelId, actor.memberId, "result", body, at, undefined, handoff.requestMessageId)
+        const updated: ChannelHandoffRecord = {
+          ...handoff,
+          status: "completed",
+          leaseExpiresAt: undefined,
+          availableAt: undefined,
+          resultMessageId: message.id,
+          errorCode: undefined,
+          errorMessage: undefined,
+          updatedAt: at,
+          terminalAt: at,
+        }
+        tx.channelHandoffs.replace(updated)
+        const result = { handoff: updated, message }
+        tx.idempotency.put(scope, requestId, JSON.stringify(result), at)
+        emit(tx, "handoff/completed", "handoff", updated.id, actor.memberId, at, eventSummary(updated, { resultMessageId: message.id }))
+        return result
+      })
+    },
+
+    fail(actor, input) {
+      const requestId = requireRequestId(input.requestId)
+      const errorCode = requireBody(input.errorCode, "errorCode").trim()
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.post")
+        const handoff = tx.channelHandoffs.get(input.handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        if (handoff.assigneeId !== actor.memberId) throw new ChannelError("channel/forbidden", "only the assignee may fail a handoff")
+        const scope = `agent-channel.fail:${handoff.id}:${actor.memberId}`
+        const cached = tx.idempotency.get(scope, requestId)
+        if (cached !== undefined) return JSON.parse(cached) as ChannelHandoffRecord
+        writableParticipant(tx, handoff.channelId, workspaceId, actor.memberId)
+        const channel = requireChannel(tx, handoff.channelId, workspaceId)
+        const at = now()
+        if (handoff.status !== "leased" || handoff.leaseVersion !== input.leaseVersion || handoff.leaseExpiresAt === undefined || handoff.leaseExpiresAt <= at) {
+          throw new ChannelError("channel/lease-invalid", `handoff ${handoff.id} has no matching live lease`)
+        }
+        const retry = input.retryable && handoff.attemptCount < handoff.maxAttempts
+        const exhausted = input.retryable && handoff.attemptCount >= handoff.maxAttempts
+        const updated: ChannelHandoffRecord = {
+          ...handoff,
+          status: retry ? "retry_wait" : exhausted ? "dead" : "failed",
+          leaseExpiresAt: undefined,
+          availableAt: retry ? backoff(policyOf(channel), handoff.attemptCount, at) : undefined,
+          errorCode,
+          ...(input.errorMessage === undefined ? {} : { errorMessage: input.errorMessage }),
+          updatedAt: at,
+          terminalAt: retry ? undefined : at,
+        }
+        tx.channelHandoffs.replace(updated)
+        tx.idempotency.put(scope, requestId, JSON.stringify(updated), at)
+        const eventType = retry ? "handoff/retry-scheduled" : updated.status === "dead" ? "handoff/dead" : "handoff/failed"
+        emit(tx, eventType, "handoff", updated.id, actor.memberId, at, eventSummary(updated, { errorCode }))
+        return updated
+      })
+    },
+
+    cancel(actor, input) {
+      const requestId = requireRequestId(input.requestId)
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.read")
+        const handoff = tx.channelHandoffs.get(input.handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        const membership = participant(tx, handoff.channelId, actor.memberId)
+        if (handoff.requesterId !== actor.memberId && membership.role !== "owner") throw new ChannelError("channel/forbidden", "only the requester or channel owner may cancel")
+        const scope = `agent-channel.cancel:${handoff.id}`
+        const cached = tx.idempotency.get(scope, requestId)
+        if (cached !== undefined) return JSON.parse(cached) as ChannelHandoffRecord
+        if (!["queued", "leased", "retry_wait"].includes(handoff.status)) throw new ChannelError("handoff/invalid-state", `handoff ${handoff.id} is already ${handoff.status}`)
+        const at = now()
+        const updated: ChannelHandoffRecord = { ...handoff, status: "canceled", leaseExpiresAt: undefined, availableAt: undefined, updatedAt: at, terminalAt: at }
+        tx.channelHandoffs.replace(updated)
+        tx.idempotency.put(scope, requestId, JSON.stringify(updated), at)
+        emit(tx, "handoff/canceled", "handoff", updated.id, actor.memberId, at, eventSummary(updated))
+        return updated
+      })
+    },
+
+    retry(actor, input) {
+      const requestId = requireRequestId(input.requestId)
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.post")
+        const previous = tx.channelHandoffs.get(input.handoffId)
+        if (previous === undefined || previous.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        const membership = participant(tx, previous.channelId, actor.memberId)
+        if (previous.requesterId !== actor.memberId && membership.role !== "owner") throw new ChannelError("channel/forbidden", "only the requester or channel owner may retry")
+        const scope = `agent-channel.retry:${previous.id}:${actor.memberId}`
+        const cached = tx.idempotency.get(scope, requestId)
+        if (cached !== undefined) return JSON.parse(cached) as { readonly message: ChannelMessageRecord; readonly handoff: ChannelHandoffRecord }
+        if (previous.status !== "dead" && previous.status !== "failed") throw new ChannelError("handoff/invalid-state", "only failed or dead handoffs may be retried as a new request")
+        writableParticipant(tx, previous.channelId, workspaceId, actor.memberId)
+        const channel = requireChannel(tx, previous.channelId, workspaceId)
+        if (previous.assigneeId === actor.memberId) throw new ChannelError("channel/invalid-request", "requester and assignee must differ")
+        const original = tx.channelMessages.get(previous.requestMessageId)
+        if (original === undefined) throw new ChannelError("channel/not-found", "original request message is missing")
+        const at = now()
+        const created = createHandoff(tx, channel, actor.memberId, previous.assigneeId, requireBody(input.bodyMd ?? original.bodyMd, "bodyMd"), at, previous.maxAttempts)
+        tx.idempotency.put(scope, requestId, JSON.stringify(created), at)
+        return created
+      })
+    },
+
+    releaseDue(time = now()) {
+      return db.transaction((tx) => {
+        const released: ChannelHandoffRecord[] = []
+        for (const handoff of tx.channelHandoffs.listByStatus("retry_wait")) {
+          if (handoff.workspaceId !== workspaceId || handoff.availableAt === undefined || handoff.availableAt > time) continue
+          if (tx.agentChannels.get(handoff.channelId)?.archivedAt !== undefined) continue
+          const updated: ChannelHandoffRecord = { ...handoff, status: "queued", availableAt: undefined, updatedAt: time }
+          tx.channelHandoffs.replace(updated)
+          emit(tx, "handoff/queued", "handoff", updated.id, updated.requesterId, time, eventSummary(updated, { retry: true }))
+          released.push(updated)
+        }
+        return released
+      })
+    },
+
+    recoverExpired(time = now()) {
+      return db.transaction((tx) => {
+        const recovered: ChannelHandoffRecord[] = []
+        for (const handoff of tx.channelHandoffs.listByStatus("leased")) {
+          if (handoff.workspaceId !== workspaceId || handoff.leaseExpiresAt === undefined || handoff.leaseExpiresAt > time) continue
+          const channel = tx.agentChannels.get(handoff.channelId)
+          if (channel === undefined) continue
+          const retry = handoff.attemptCount < handoff.maxAttempts
+          const updated: ChannelHandoffRecord = {
+            ...handoff,
+            status: retry ? "retry_wait" : "dead",
+            leaseExpiresAt: undefined,
+            availableAt: retry ? backoff(policyOf(channel), handoff.attemptCount, time) : undefined,
+            errorCode: "lease_expired",
+            errorMessage: "worker lease expired before completion",
+            updatedAt: time,
+            terminalAt: retry ? undefined : time,
+          }
+          tx.channelHandoffs.replace(updated)
+          emit(tx, retry ? "handoff/retry-scheduled" : "handoff/dead", "handoff", updated.id, updated.assigneeId, time, eventSummary(updated, { errorCode: "lease_expired" }))
+          recovered.push(updated)
+        }
+        return recovered
+      })
+    },
+  }
+}

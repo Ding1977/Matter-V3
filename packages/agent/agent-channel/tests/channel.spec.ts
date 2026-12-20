@@ -1,0 +1,193 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { openMatterDb, MATTER_SCHEMA_VERSION } from "@matter/storage-sqlite"
+import type { MatterDb } from "@matter/storage"
+import { ChannelError, createAgentChannelService, type AgentChannelService, type ChannelMember } from "../src/index.ts"
+import { decide } from "@matter/authorize"
+import type { AuthorizationAction } from "@matter/vocab"
+
+const dirs: string[] = []
+const ALICE: ChannelMember = { memberId: "USR-A", role: "member" }
+const BOB: ChannelMember = { memberId: "USR-B", role: "member" }
+const EVE: ChannelMember = { memberId: "USR-E", role: "viewer" }
+afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+
+function host(): { db: MatterDb; channel: AgentChannelService; advance(ms: number): void } {
+  const dir = mkdtempSync(join(tmpdir(), "matter-channel-"))
+  dirs.push(dir)
+  let clock = 1_000
+  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1", now: () => clock })
+  const channel = createAgentChannelService(db, { now: () => clock, workspaceId: "WS-1" })
+  return { db, channel, advance(ms) { clock += ms } }
+}
+
+function expectCode(fn: () => unknown, code: string): void {
+  try { fn(); throw new Error("expected failure") } catch (error) {
+    expect(error).toBeInstanceOf(ChannelError)
+    expect((error as ChannelError).code).toBe(code)
+  }
+}
+
+function setup() {
+  const env = host()
+  const channel = env.channel.createChannel(ALICE, { requestId: "create-1", name: "build", policy: { leaseMs: 100, maxAttempts: 2, retryBaseMs: 20 } })
+  env.channel.addParticipant(ALICE, channel.id, BOB.memberId, "worker")
+  env.channel.addParticipant(ALICE, channel.id, EVE.memberId, "observer")
+  return { ...env, created: channel }
+}
+
+describe("Agent Channel messages", () => {
+  it("creates participant-scoped channels and rejects unauthorized callers", () => {
+    const { db, channel } = setup()
+    expect(MATTER_SCHEMA_VERSION).toBe(13)
+    expect(channel.listChannels(ALICE).map(c => c.id)).toEqual(["CHN-1"])
+    expect(channel.listChannels(BOB).map(c => c.id)).toEqual(["CHN-1"])
+    expect(channel.listChannels({ memberId: "USR-X", role: "member" })).toEqual([])
+    expectCode(() => channel.getChannel({ memberId: "USR-X", role: "member" }, "CHN-1"), "channel/forbidden")
+    expectCode(() => channel.createChannel(EVE, { requestId: "v", name: "no" }), "channel/forbidden")
+    expectCode(() => channel.addParticipant(BOB, "CHN-1", "USR-X", "worker"), "channel/forbidden")
+    // Membership existence is enforced by the authenticated transport; strings are domain ids.
+    expect(channel.listChannels(ALICE)).toHaveLength(1)
+    expect(channel.getChannel(ALICE, "CHN-1").participants.map(p => [p.memberId, p.role])).toEqual([
+      ["USR-A", "owner"], ["USR-B", "worker"], ["USR-E", "observer"],
+    ])
+    const tables = db.read(tx => tx.agentChannels.get("CHN-1"))
+    expect(tables?.createdBy).toBe("USR-A")
+  })
+
+  it("orders durable messages per channel, is idempotent, keeps bodies out of outbox, and tracks cursors", () => {
+    const { db, channel } = setup()
+    const first = channel.postMessage(ALICE, { requestId: "m1", channelId: "CHN-1", bodyMd: "secret body one" })
+    const replay = channel.postMessage(ALICE, { requestId: "m1", channelId: "CHN-1", bodyMd: "changed retry" })
+    expect(replay).toEqual(first)
+    const second = channel.postMessage(BOB, { requestId: "m2", channelId: "CHN-1", bodyMd: "reply body two", replyToMessageId: first.id })
+    expect([first.id, first.seq, second.kind, second.replyToMessageId]).toEqual(["MSG-1", 1, "reply", "MSG-1"])
+    const read = channel.readMessages(BOB, "CHN-1")
+    expect(read.messages.map(m => m.bodyMd)).toEqual(["secret body one", "reply body two"])
+    expect(read.nextSeq).toBe(2)
+    expect(channel.getCursor(BOB, "CHN-1").lastReadSeq).toBe(2)
+    expect(channel.getCursor(BOB, "CHN-1").lastAckedSeq).toBe(0)
+    expect(channel.ackMessages(BOB, "CHN-1", 1).lastAckedSeq).toBe(1)
+    expect(channel.readMessages(BOB, "CHN-1", { since: 1 }).messages.map(m => m.id)).toEqual(["MSG-2"])
+    const outbox = db.read(tx => tx.outbox.since(0, 100))
+    const messageEvents = outbox.filter(e => e.type === "channel/message")
+    expect(messageEvents).toHaveLength(2)
+    expect(JSON.stringify(messageEvents)).not.toContain("secret body")
+    expect(JSON.stringify(messageEvents)).not.toContain("reply body")
+    expectCode(() => channel.postMessage(EVE, { requestId: "o", channelId: "CHN-1", bodyMd: "nope" }), "channel/forbidden")
+    expectCode(() => channel.postMessage({ memberId: "USR-X", role: "member" }, { requestId: "x", channelId: "CHN-1", bodyMd: "nope" }), "channel/forbidden")
+    expectCode(() => channel.readMessages({ memberId: "USR-X", role: "member" }, "CHN-1"), "channel/forbidden")
+    expectCode(() => channel.postMessage(ALICE, { requestId: "bad", channelId: "CHN-1", bodyMd: "x".repeat(65_537) }), "channel/invalid-request")
+  })
+
+  it("removes participants, prevents owner removal, and archives read-only", () => {
+    const { channel, db } = setup()
+    expectCode(() => channel.removeParticipant(ALICE, "CHN-1", ALICE.memberId), "channel/invalid-request")
+    expectCode(() => channel.setParticipantRole(ALICE, "CHN-1", ALICE.memberId, "worker"), "channel/invalid-request")
+    expect(channel.setParticipantRole(ALICE, "CHN-1", BOB.memberId, "observer").role).toBe("observer")
+    expect(channel.removeParticipant(ALICE, "CHN-1", EVE.memberId)).toBe(true)
+    expectCode(() => channel.postMessage(BOB, { requestId: "ro", channelId: "CHN-1", bodyMd: "no" }), "channel/forbidden")
+    expect(channel.archiveChannel(ALICE, "CHN-1").archivedAt).toBeDefined()
+    expectCode(() => channel.postMessage(ALICE, { requestId: "arch", channelId: "CHN-1", bodyMd: "no" }), "channel/archived")
+    expect(db.read(tx => tx.outbox.since(0, 100).some(e => e.type === "channel/archived"))).toBe(true)
+  })
+})
+
+describe("Agent Channel handoffs", () => {
+  it("uses a request message as content truth, leases it once, and emits body-free completion wake", () => {
+    const { db, channel, advance } = setup()
+    const { handoff, message } = channel.requestHandoff(ALICE, { requestId: "req-1", channelId: "CHN-1", assigneeId: BOB.memberId, bodyMd: "please inspect SECRET-TOKEN" })
+    expect(handoff).toMatchObject({ id: "DSP-1", status: "queued", attemptCount: 0, requestMessageId: message.id })
+    expect(channel.requestHandoff(ALICE, { requestId: "req-1", channelId: "CHN-1", assigneeId: BOB.memberId, bodyMd: "retry" }).handoff).toEqual(handoff)
+    expect(channel.inbox(BOB).map(h => h.id)).toEqual(["DSP-1"])
+    expect(channel.inbox(ALICE)).toEqual([])
+    expectCode(() => channel.accept(ALICE, { requestId: "a", handoffId: "DSP-1" }), "channel/forbidden")
+    advance(5)
+    const leased = channel.accept(BOB, { requestId: "accept-1", handoffId: "DSP-1" })
+    expect(leased).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1, leaseExpiresAt: 1_105 })
+    expectCode(() => channel.accept(BOB, { requestId: "accept-2", handoffId: "DSP-1" }), "handoff/invalid-state")
+    const renewed = channel.heartbeat(BOB, "DSP-1", 1)
+    expect(renewed.leaseExpiresAt).toBe(1_105)
+    expectCode(() => channel.heartbeat(ALICE, "DSP-1", 1), "channel/forbidden")
+    advance(10)
+    const done = channel.complete(BOB, { requestId: "done-1", handoffId: "DSP-1", leaseVersion: 1, bodyMd: "RESULT-BODY" })
+    expect(done.handoff).toMatchObject({ status: "completed", resultMessageId: done.message.id })
+    expect(done.message).toMatchObject({ kind: "result", requestMessageId: message.id, bodyMd: "RESULT-BODY" })
+    expect(channel.readMessages(ALICE, "CHN-1").messages.map(m => m.kind)).toEqual(["request", "result"])
+    expect(channel.complete(BOB, { requestId: "done-1", handoffId: "DSP-1", leaseVersion: 1, bodyMd: "diff rent" })).toEqual(done)
+    const events = db.read(tx => tx.outbox.since(0, 100)).filter(e => e.type.startsWith("handoff/"))
+    expect(events.map(e => e.type)).toEqual(["handoff/queued", "handoff/leased", "handoff/completed"])
+    const serialized = JSON.stringify(events)
+    expect(serialized).not.toContain("SECRET-TOKEN")
+    expect(serialized).not.toContain("RESULT-BODY")
+    expect(events.at(-1)?.payload).toMatchObject({ handoffId: "DSP-1", resultMessageId: done.message.id })
+  })
+
+  it("fences stale workers after lease expiry and bounds retry attempts into dead letter", () => {
+    const { channel, advance } = setup()
+    channel.requestHandoff(ALICE, { requestId: "r1", channelId: "CHN-1", assigneeId: BOB.memberId, bodyMd: "work" })
+    const first = channel.accept(BOB, { requestId: "a1", handoffId: "DSP-1" })
+    expect(first).toMatchObject({ leaseVersion: 1, attemptCount: 1, leaseExpiresAt: 1_100 })
+    advance(100)
+    const recovered = channel.recoverExpired()
+    expect(recovered[0]).toMatchObject({ status: "retry_wait", attemptCount: 1, availableAt: 1_120, errorCode: "lease_expired" })
+    expect(channel.inbox(BOB)).toEqual([])
+    advance(20)
+    const released = channel.releaseDue()
+    expect(released[0]).toMatchObject({ status: "queued", attemptCount: 1 })
+    const second = channel.accept(BOB, { requestId: "a2", handoffId: "DSP-1" })
+    expect(second).toMatchObject({ status: "leased", attemptCount: 2, leaseVersion: 2 })
+    expectCode(() => channel.complete(BOB, { requestId: "stale", handoffId: "DSP-1", leaseVersion: 1, bodyMd: "old" }), "channel/lease-invalid")
+    advance(100)
+    const expired = channel.recoverExpired()
+    expect(expired[0]).toMatchObject({ status: "dead", attemptCount: 2, terminalAt: 1_220 })
+    expect(channel.releaseDue()).toEqual([])
+    expectCode(() => channel.complete(BOB, { requestId: "late", handoffId: "DSP-1", leaseVersion: 2, bodyMd: "late" }), "channel/lease-invalid")
+  })
+
+  it("retries explicit failures only within budget, supports cancellation and manual re-delegation", () => {
+    const { channel } = setup()
+    channel.requestHandoff(ALICE, { requestId: "req", channelId: "CHN-1", assigneeId: BOB.memberId, bodyMd: "body" })
+    channel.accept(BOB, { requestId: "a1", handoffId: "DSP-1" })
+    const retry = channel.fail(BOB, { requestId: "f1", handoffId: "DSP-1", leaseVersion: 1, errorCode: "TOOL_FAILED", errorMessage: "safe", retryable: true })
+    expect(retry).toMatchObject({ status: "retry_wait", availableAt: 1_020 })
+    channel.releaseDue(1_020)
+    channel.accept(BOB, { requestId: "a2", handoffId: "DSP-1" })
+    const dead = channel.fail(BOB, { requestId: "f2", handoffId: "DSP-1", leaseVersion: 2, errorCode: "TOOL_FAILED", retryable: true })
+    expect(dead).toMatchObject({ status: "dead", attemptCount: 2 })
+    expect(channel.fail(BOB, { requestId: "f1", handoffId: "DSP-1", leaseVersion: 1, errorCode: "TOOL_FAILED", retryable: true }).status).toBe("retry_wait")
+    expectCode(() => channel.fail(BOB, { requestId: "late-fail", handoffId: "DSP-1", leaseVersion: 2, errorCode: "TOOL_FAILED", retryable: true }), "channel/lease-invalid")
+    const redo = channel.retry(ALICE, { requestId: "manual-retry", handoffId: "DSP-1", bodyMd: "try again" })
+    expect(redo.handoff).toMatchObject({ id: "DSP-2", status: "queued", requesterId: ALICE.memberId, assigneeId: BOB.memberId })
+    expect(redo.message.bodyMd).toBe("try again")
+    const canceled = channel.cancel(ALICE, { requestId: "cancel", handoffId: "DSP-2" })
+    expect(canceled.status).toBe("canceled")
+    expectCode(() => channel.cancel(BOB, { requestId: "no", handoffId: "DSP-1" }), "channel/forbidden")
+    expectCode(() => channel.cancel({ memberId: "USR-X", role: "member" }, { requestId: "x", handoffId: "DSP-2" }), "channel/forbidden")
+  })
+
+  it("never wakes on ordinary replies and rejects malformed requests", () => {
+    const { db, channel } = setup()
+    const m = channel.postMessage(ALICE, { requestId: "hello", channelId: "CHN-1", bodyMd: "hello" })
+    channel.postMessage(BOB, { requestId: "re", channelId: "CHN-1", bodyMd: "hi", replyToMessageId: m.id })
+    expect(db.read(tx => tx.outbox.since(0, 100).map(e => e.type))).toEqual(["channel/created", "channel/participant-added", "channel/participant-added", "channel/message", "channel/message"])
+    expectCode(() => channel.requestHandoff(ALICE, { requestId: "self", channelId: "CHN-1", assigneeId: ALICE.memberId, bodyMd: "x" }), "channel/invalid-request")
+    expectCode(() => channel.requestHandoff(ALICE, { requestId: "obs", channelId: "CHN-1", assigneeId: EVE.memberId, bodyMd: "x" }), "channel/invalid-request")
+    expectCode(() => channel.requestHandoff({ memberId: "USR-X", role: "member" }, { requestId: "x", channelId: "CHN-1", assigneeId: BOB.memberId, bodyMd: "x" }), "channel/forbidden")
+    expectCode(() => channel.requestHandoff(ALICE, { requestId: "bad", channelId: "CHN-1", assigneeId: BOB.memberId, bodyMd: "x", maxAttempts: 0 }), "channel/invalid-request")
+    expectCode(() => channel.fail(BOB, { requestId: "nf", handoffId: "DSP-404", leaseVersion: 1, errorCode: "X", retryable: true }), "handoff/not-found")
+  })
+})
+
+describe("channel authorization vocabulary", () => {
+  it("gate actions differ by role but deliberately ignore member kind", () => {
+    const allow = (role: "owner" | "admin" | "member" | "viewer", action: AuthorizationAction) => decide({ role, action }).allowed
+    expect(allow("viewer", "channel.read")).toBe(true)
+    expect(allow("viewer", "channel.post")).toBe(false)
+    expect(allow("viewer", "channel.manage")).toBe(false)
+    expect(allow("member", "channel.post")).toBe(true)
+    expect(allow("member", "channel.manage")).toBe(true)
+  })
+})

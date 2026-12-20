@@ -12,7 +12,7 @@ const dirs: string[] = []
 
 interface Host {
   readonly db: MatterDb
-  readonly tokens: { readonly owner: string; readonly viewer: string; readonly ownerTokenId: string }
+  readonly tokens: { readonly owner: string; readonly viewer: string; readonly worker: string; readonly ownerTokenId: string }
   readonly call: (request: JsonRpcRequest) => JsonRpcResponse
   readonly setToken: (token: string | undefined) => void
   readonly revoke: (tokenId: string) => void
@@ -39,6 +39,12 @@ function createHost(): Host {
   const viewerToken = identity.createPersonalToken({
     requestId: "p2", userId: viewer.userId, name: "viewer", scopes: [],
   })
+  const worker = identity.addMember({
+    requestId: "m2", workspaceId: "WS-1", email: "w@example.com", name: "Worker", role: "member",
+  })
+  const workerToken = identity.createPersonalToken({
+    requestId: "p3", userId: worker.userId, name: "worker", scopes: [],
+  })
 
   let current: string | undefined = owner.token
   const handler = createMcpHandler({
@@ -49,7 +55,7 @@ function createHost(): Host {
   })
   return {
     db,
-    tokens: { owner: owner.token, viewer: viewerToken.token, ownerTokenId: owner.tokenId },
+    tokens: { owner: owner.token, viewer: viewerToken.token, worker: workerToken.token, ownerTokenId: owner.tokenId },
     call: (request) => handler(request),
     setToken: (token) => { current = token },
     revoke: (tokenId) => {
@@ -95,9 +101,9 @@ describe("mcp protocol", () => {
     host.db.close()
   })
 
-  it("lists six tools whose permission table covers every action", () => {
+  it("lists seven tools whose permission table covers every action", () => {
     expect(tools().map((tool) => tool.name)).toEqual([
-      "matter_issue", "matter_project", "matter_doc", "matter_comment", "matter_timeline", "matter_watch",
+      "matter_issue", "matter_project", "matter_doc", "matter_comment", "matter_timeline", "matter_channel", "matter_watch",
     ])
     const issue = tools()[0]
     expect(issue?.actions).toEqual([...ISSUE_TOOL_ACTIONS])
@@ -107,7 +113,7 @@ describe("mcp protocol", () => {
     }
     const host = createHost()
     const response = host.call({ jsonrpc: "2.0", id: 1, method: "tools/list" })
-    expect((response.result as { tools: { name: string }[] }).tools).toHaveLength(6)
+    expect((response.result as { tools: { name: string }[] }).tools).toHaveLength(7)
     host.db.close()
   })
 
@@ -340,6 +346,35 @@ describe("mcp stdio transport", () => {
     expect(lines[0]?.id).toBe(1)
     expect(lines[1]?.error?.code).toBe(-32700)
     expect(lines[2]?.id).toBe(2)
+    host.db.close()
+  })
+})
+
+
+describe("mcp agent channel", () => {
+  it("creates a channel, posts, and completes a leased handoff as authenticated members", () => {
+    const host = createHost()
+    const created = payloadOf(callTool(host, "matter_channel", { action: "create", requestId: "ch", name: "pair" }))
+    expect(created.isError).toBe(false)
+    expect(JSON.parse(created.text)).toMatchObject({ id: "CHN-1", createdBy: "USR-1" })
+    const added = payloadOf(callTool(host, "matter_channel", { action: "addParticipant", channelId: "CHN-1", memberId: "USR-3", role: "worker" }))
+    expect(added.isError).toBe(false)
+    const posted = payloadOf(callTool(host, "matter_channel", { action: "post", requestId: "m1", channelId: "CHN-1", bodyMd: "hello from owner" }))
+    expect(JSON.parse(posted.text)).toMatchObject({ id: "MSG-1", seq: 1, senderId: "USR-1" })
+
+    host.setToken(host.tokens.worker)
+    const requested = payloadOf(callTool(host, "matter_channel", { action: "request", requestId: "r1", channelId: "CHN-1", assigneeId: "USR-1", bodyMd: "please check" }))
+    expect(requested.isError).toBe(false)
+    expect(JSON.parse(requested.text)).toMatchObject({ handoff: { id: "DSP-1", status: "queued", assigneeId: "USR-1" } })
+
+    host.setToken(host.tokens.owner)
+    const inbox = JSON.parse(payloadOf(callTool(host, "matter_channel", { action: "inbox" })).text) as { id: string }[]
+    expect(inbox.map(item => item.id)).toEqual(["DSP-1"])
+    const accepted = payloadOf(callTool(host, "matter_channel", { action: "accept", requestId: "a1", handoffId: "DSP-1" }))
+    expect(JSON.parse(accepted.text)).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1 })
+    const completed = payloadOf(callTool(host, "matter_channel", { action: "complete", requestId: "c1", handoffId: "DSP-1", leaseVersion: 1, bodyMd: "checked" }))
+    expect(completed.isError).toBe(false)
+    expect(JSON.parse(completed.text)).toMatchObject({ handoff: { status: "completed", resultMessageId: "MSG-3" }, message: { kind: "result", bodyMd: "checked" } })
     host.db.close()
   })
 })

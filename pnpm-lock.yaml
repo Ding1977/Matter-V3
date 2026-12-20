@@ -78,8 +78,27 @@ importers:
         specifier: ^2.8.0
         version: 2.9.1
 
+  packages/agent/agent-channel:
+    dependencies:
+      '@matter/authorize':
+        specifier: workspace:*
+        version: link:../../identity/authorize
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
+    devDependencies:
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
   packages/agent/mcp:
     dependencies:
+      '@matter/agent-channel':
+        specifier: workspace:*
+        version: link:../agent-channel
       '@matter/authorize':
         specifier: workspace:*
         version: link:../../identity/authorize

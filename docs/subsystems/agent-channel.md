@@ -1,0 +1,46 @@
+# Agent Channel
+
+## 职责
+
+给 DSH、OpenCode 等外部 Agent runtime 提供 Matter 原生的持久消息与可选可靠任务交接：服务端拥有频道、参与者、消息内容、读取/确认游标以及执行委托的租约、尝试、重试与死信。它不拥有项目工单、交付物、完整会话 transcript，也不把消息正文写入 outbox。
+
+## 类型定义
+
+权威类型在 `@matter/storage` 的 `channel.ts` 合约与 `@matter/agent-channel` 的领域导出：
+
+| 类型 | 字段与不变量 |
+|---|---|
+| `AgentChannelRecord` | `id`（`CHN-n`）、workspace、名称、可选用途、JSON `policy`、创建者、归档时刻。`policy` 提供 `leaseMs / maxAttempts / retryBaseMs / retryCapMs`。 |
+| `ChannelParticipantRecord` | `(channelId, memberId)` 唯一，频道角色 `owner / worker / observer`，独立于 workspace role。 |
+| `ChannelMessageRecord` | 频道内唯一递增 `seq`；`kind` 为 `message / request / reply / result`；正文 `bodyMd` 最长 65,536 UTF-8 字节；可选 `replyToMessageId` 与根 `requestMessageId`。只追加。 |
+| `ChannelHandoffRecord` | 引用 `requestMessageId`；记录 requester/assignee、`status`、`attemptCount / maxAttempts`、`leaseVersion / leaseExpiresAt / availableAt`、`resultMessageId`、错误码与终端时刻。正文不在该记录中。 |
+| `ChannelCursorRecord` | 每 `(channelId, memberId)` 的 `lastReadSeq` 与 `lastAckedSeq`，仅前进不回退。 |
+
+Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / canceled`。`leased` 由 `leaseVersion` 举证；`retry_wait` 带 `availableAt`；`completed / failed / dead / canceled` 为终态。
+
+## 语义
+
+**所有写操作是同步事务。** 领域服务 `createAgentChannelService(db, { workspaceId, now? })` 经由 `MatterDb.transaction` 调 port；消息、参与者、Handoff 与 outbox 摘要同提交，回滚不留残行。每个变更带 `requestId` 的操作按目标作用域幂等，重试返回首次结果。
+
+**消息不创建任务。** `postMessage` 普通消息或回复，`replyToMessageId` 必须指向同频道消息；回复继承根 `requestMessageId`。`requestHandoff` 写一条 `request` 消息并附一个 `queued` Handoff。`complete` 在同一事务写 `result` 消息并把 Handoff 置 `completed`。普通回复、进度与 heartbeat 默认不唤醒模型。
+
+**租约只保护投递。** `accept` 仅允许 assignee、频道可写且 `queued/availableAt<=now`，递增 `attemptCount` 与 `leaseVersion` 并设置 `leaseExpiresAt`。`heartbeat` 延长租约。`complete/fail` 必须匹配当前 `leaseVersion` 且未过期；旧 attempt 的迟到写入抛 `channel/lease-invalid`。成功存在 `resultMessageId` 引用，失败分为 `retry_wait / failed / dead`；`recoverExpired` 将租约过期的 `leased` 回收，`releaseDue` 将到期 `retry_wait` 转回 `queued`。传输/事件重投不创建新 attempt；执行重试必须经过这些状态转换。
+
+**人工控制。** requester 或频道 owner 可 `cancel` 非终态；仅 `failed/dead` 可 `retry` 创建新的 request 消息和 Handoff，旧审计保留。频道 owner 增删/调整 `worker/observer` 并归档；不能移除/降级唯一 owner，归档后拒绝写入。
+
+**授权分两层。** `@matter/authorize` 的 `channel.read / channel.post / channel.manage` 先按 workspace 角色判定；领域再要求 participant。observer 只读，worker 可发消息/接单，owner 管理频道。`member.kind` 不参与判定。频道内写入资格不依赖如 `comment.write` 的通用动作。
+
+**事件仅摘要。** Outbox 事件包括 `channel/created`、`channel/message`、`handoff/queued|leased|retry-scheduled|completed|failed|dead|canceled` 等；payload 只含频道/消息/Handoff ID、seq、成员 ID、状态与版本，不包含 `bodyMd`、`result` 或租约凭证。频道历史只在消息表，不写公共 Issue activity/timeline/FTS。
+
+**外部接入。** `@matter/mcp` 的 `matter_channel` 通过 PAT→member 解析调用者，把动作映射到上述领域操作；MCP 的错误返回为工具错误，不绕过权限。
+
+## 生成的 Cordis API
+
+无生成 Remote；当前对外接口是包导出与 MCP 工具。后续 Host controller/通信连接器沿用此领域服务。
+
+## 已知限制
+
+- 只有本机 stdio MCP；没有远程 Streamable HTTP、TLS 终端或常驻 worker 调度器。
+- PAT scope 收窄与实时 outbox/SSE 逐频道过滤尚未接入；当前实时订阅仍需既有资源过滤演进。
+- 没有频道 UI、Issue/Document 可选关联、附件或消息编辑/撤回。
+- Participant 的账户存在性由上层认证接口承担责任；纯领域字符串调用不做账户表查询。

@@ -18,6 +18,7 @@
  */
 
 import { decide } from "@matter/authorize"
+import { createAgentChannelService } from "@matter/agent-channel"
 import { createInteractionService } from "@matter/comment"
 import { createDocument, getDocument, listDocuments, updateDocumentContent } from "@matter/document"
 import { createEventStream, listTimeline } from "@matter/events"
@@ -98,6 +99,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
   const now = options.now ?? Date.now
   const identity = createIdentityService(db, { now })
   const interaction = createInteractionService(db, { now })
+  const channels = createAgentChannelService(db, { now, workspaceId })
 
   /** Resolve the caller for one request, or `undefined` when the token is not usable. */
   const callerOf = (): { readonly actor: ActorContext; readonly role: MemberRole } | undefined => {
@@ -332,6 +334,58 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           subjectId: text("subjectId"),
           ...(typeof args["since"] === "number" ? { since: args["since"] } : {}),
         })
+      }
+      case "matter_channel": {
+        const who = { memberId: caller.actor.actorId, role: caller.role }
+        const optionalBoolean = (key: string): boolean | undefined => typeof args[key] === "boolean" ? args[key] as boolean : undefined
+        if (action === "list") return channels.listChannels(who)
+        if (action === "get") return channels.getChannel(who, text("channelId"))
+        if (action === "create") {
+          const policy = typeof args["policy"] === "object" && args["policy"] !== null ? args["policy"] as never : undefined
+          return channels.createChannel(who, {
+            requestId: text("requestId"), name: text("name"),
+            ...(optionalText("purposeMd") === undefined ? {} : { purposeMd: text("purposeMd") }),
+            ...(policy === undefined ? {} : { policy }),
+          })
+        }
+        if (action === "addParticipant") return channels.addParticipant(who, text("channelId"), text("memberId"), text("role") as never)
+        if (action === "setParticipantRole") return channels.setParticipantRole(who, text("channelId"), text("memberId"), text("role") as never)
+        if (action === "removeParticipant") return channels.removeParticipant(who, text("channelId"), text("memberId"))
+        if (action === "archive") return channels.archiveChannel(who, text("channelId"))
+        if (action === "post") return channels.postMessage(who, {
+          requestId: text("requestId"), channelId: text("channelId"), bodyMd: text("bodyMd"),
+          ...(optionalText("replyToMessageId") === undefined ? {} : { replyToMessageId: text("replyToMessageId") }),
+        })
+        if (action === "read") return channels.readMessages(who, text("channelId"), {
+          ...(typeof args["since"] === "number" ? { since: args["since"] } : {}),
+          ...(typeof args["limit"] === "number" ? { limit: args["limit"] } : {}),
+        })
+        if (action === "ack") return channels.ackMessages(who, text("channelId"), number("throughSeq"))
+        if (action === "cursor") return channels.getCursor(who, text("channelId"))
+        if (action === "request") return channels.requestHandoff(who, {
+          requestId: text("requestId"), channelId: text("channelId"), assigneeId: text("assigneeId"), bodyMd: text("bodyMd"),
+          ...(typeof args["maxAttempts"] === "number" ? { maxAttempts: number("maxAttempts") } : {}),
+        })
+        if (action === "getHandoff") return channels.getHandoff(who, text("handoffId"))
+        if (action === "inbox") return channels.inbox(who)
+        if (action === "accept") return channels.accept(who, { requestId: text("requestId"), handoffId: text("handoffId") })
+        if (action === "heartbeat") return channels.heartbeat(who, text("handoffId"), number("leaseVersion"))
+        if (action === "complete") return channels.complete(who, { requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"), bodyMd: text("bodyMd") })
+        if (action === "fail") {
+          if (optionalBoolean("retryable") === undefined) throw new Error("matter_channel/fail needs boolean retryable")
+          return channels.fail(who, {
+            requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"),
+            errorCode: text("errorCode"), retryable: optionalBoolean("retryable") as boolean,
+            ...(optionalText("errorMessage") === undefined ? {} : { errorMessage: text("errorMessage") }),
+          })
+        }
+        if (action === "cancel") return channels.cancel(who, { requestId: text("requestId"), handoffId: text("handoffId") })
+        if (action === "retry") return channels.retry(who, {
+          requestId: text("requestId"), handoffId: text("handoffId"),
+          ...(optionalText("bodyMd") === undefined ? {} : { bodyMd: text("bodyMd") }),
+        })
+        if (action === "releaseDue") return channels.releaseDue(typeof args["time"] === "number" ? args["time"] : undefined)
+        return channels.recoverExpired(typeof args["time"] === "number" ? args["time"] : undefined)
       }
       case "matter_watch": {
         const since = typeof args["since"] === "number" && Number.isFinite(args["since"])

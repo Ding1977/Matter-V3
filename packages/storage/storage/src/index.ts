@@ -7,6 +7,22 @@
  * @module @matter/storage
  */
 
+export type {
+  AgentChannelRecord,
+  ChannelCursorRecord,
+  ChannelCursorStore,
+  ChannelHandoffRecord,
+  ChannelHandoffStatus,
+  ChannelHandoffStore,
+  ChannelMessageKind,
+  ChannelMessageRecord,
+  ChannelMessageStore,
+  ChannelParticipantRecord,
+  ChannelParticipantRole,
+  ChannelParticipantStore,
+  ChannelStore,
+} from "./channel.ts"
+
 export {
   assertSynchronous,
   StorageError,

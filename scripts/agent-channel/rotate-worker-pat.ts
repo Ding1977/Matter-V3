@@ -1,28 +1,34 @@
 /**
- * Two-phase zero-downtime PAT rotation for one Worker Keychain credential.
+ * Two-phase zero-downtime PAT rotation for one remote Worker credential.
  *
- * Run this runner as a one-shot LaunchAgent in the logged-in user's `gui/<uid>`
- * domain: that process can use login Keychain while an SSH shell cannot.
+ * The runner supports both DSH and OpenCode Worker configs and is safe on each
+ * Worker machine. On the Host, `prepare`/`revoke` use the local SQLite authority
+ * directly. On another machine, `MATTER_ROTATE_AUTHORITY_SSH` invokes the same
+ * bundle over SSH in authority-only mode: issue/inspect/revoke results travel
+ * on encrypted stdio, never SSH argv, plaintext files, or logs. macOS Keychain
+ * writes use the established `/usr/bin/security add-generic-password ... -w
+ * <token>` adapter, so the secret is transiently present in that local child
+ * process argument; canonical/temporary values are never persisted elsewhere
+ * in plaintext.
  *
- * Phase `prepare`: verify the old Keychain credential is live, issue a new
- * `channel.work` PAT for the same member, store it under a temporary Keychain
- * account, prove both tokens authenticate, and switch the Worker config to the
- * new account without writing plaintext to disk. Restart the Worker and prove
- * the new credential with a real task before calling phase `revoke`.
+ * Run on the Worker machine in its logged-in `gui/<uid>` domain so Keychain is
+ * available. Phase `prepare` verifies the canonical Keychain PAT is live, issues
+ * a replacement for the same member, stores it only in a temporary Keychain
+ * account, proves both authenticate via Worker RPC, and atomically switches the
+ * non-secret Worker config reference. Restart/prove the Worker with a real task.
+ * Phase `revoke` reads both Keychain accounts, revokes only the old live token,
+ * checks old rejection/new acceptance, promotes the new secret to the canonical
+ * Keychain account, deletes the temporary account, restores the canonical config
+ * reference, and writes ID/status-only evidence.
  *
- * Phase `revoke`: identify the old live token and new token by Keychain value,
- * revoke only the old token, verify old rejection and new acceptance through
- * authenticated RPC, overwrite the canonical Keychain account with the new
- * secret, delete the temporary account, and restore the Worker config account.
- *
- * Env: MATTER_ROTATE_PHASE=prepare|revoke; optional MATTER_ROTATE_SERVICE
- * (matter-agent-channel), MATTER_ROTATE_OLD_ACCOUNT (dsh-mini),
- * MATTER_ROTATE_NEW_ACCOUNT (dsh-mini-v2), MATTER_ROTATE_USER_ID (USR-3),
- * MATTER_ROTATE_WORKSPACE_ID (WS-1), MATTER_ROTATE_BASE_URL
- * (https://127.0.0.1:7443), MATTER_ROTATE_DATA_DIR, MATTER_ROTATE_WORKER_CONFIG.
- * The runner reads the SQLite database directly because it is a Host operator
- * command, never a Worker dependency. Output/evidence contains IDs/statuses
- * only, never PAT plaintext or hashes.
+ * Env for prepare/revoke: MATTER_ROTATE_PHASE; MATTER_ROTATE_SERVICE (default
+ * matter-agent-channel); MATTER_ROTATE_OLD_ACCOUNT; MATTER_ROTATE_NEW_ACCOUNT;
+ * MATTER_ROTATE_USER_ID; MATTER_ROTATE_WORKER_CONFIG; optional
+ * MATTER_ROTATE_WORKSPACE_ID (WS-1), MATTER_ROTATE_BASE_URL,
+ * MATTER_ROTATE_DATA_DIR, MATTER_ROTATE_EXPECTED_RUNTIME (dsh|opencode),
+ * MATTER_ROTATE_AUTHORITY_SSH, MATTER_ROTATE_AUTHORITY_NODE,
+ * MATTER_ROTATE_AUTHORITY_SCRIPT. Output contains IDs/statuses only, never PAT
+ * plaintext or hashes. The authority-only internal commands read JSON on stdin.
  */
 import { execFileSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
@@ -40,19 +46,96 @@ const required = (name: string): string => {
   if (value === undefined) throw new Error(`missing required env ${name}`)
   return value
 }
-const phase = required("MATTER_ROTATE_PHASE")
-if (phase !== "prepare" && phase !== "revoke") throw new Error("MATTER_ROTATE_PHASE must be prepare or revoke")
-const base = env("MATTER_ROTATE_DATA_DIR") ?? join(homedir(), "Library/Application Support/matter-agent-channel")
+
 const service = env("MATTER_ROTATE_SERVICE") ?? "matter-agent-channel"
-const oldAccount = env("MATTER_ROTATE_OLD_ACCOUNT") ?? "dsh-mini"
-const newAccount = env("MATTER_ROTATE_NEW_ACCOUNT") ?? "dsh-mini-v2"
-if (oldAccount === newAccount) throw new Error("old and temporary rotation accounts must differ")
-const userId = env("MATTER_ROTATE_USER_ID") ?? "USR-3"
 const workspaceId = env("MATTER_ROTATE_WORKSPACE_ID") ?? "WS-1"
-const apiBase = (env("MATTER_ROTATE_BASE_URL") ?? "https://127.0.0.1:7443").replace(/\/+$/, "")
-const workerConfigPath = env("MATTER_ROTATE_WORKER_CONFIG") ?? join(base, "worker-dsh-mini.json")
+const base = env("MATTER_ROTATE_DATA_DIR") ?? join(homedir(), "Library/Application Support/matter-agent-channel")
 const dbPath = join(base, "data/matter.sqlite")
 const keychainPath = join(homedir(), "Library/Keychains/login.keychain-db")
+
+interface TokenInfo {
+  readonly id: string
+  readonly userId: string
+  readonly scopes: readonly string[]
+  readonly revokedAt?: number
+}
+interface Authority {
+  issue(input: { readonly userId: string; readonly requestId: string; readonly name: string }): Promise<{ readonly tokenId: string; readonly token: string }>
+  inspect(userId: string, tokens: readonly string[]): Promise<readonly (TokenInfo | undefined)[]>
+  revoke(userId: string, tokenId: string): Promise<boolean>
+}
+
+function localAuthority(): { readonly authority: Authority; close(): void } {
+  const db = openMatterDb({ file: dbPath, workspaceId })
+  const identity = createIdentityService(db)
+  return {
+    authority: {
+      async issue(input) { return identity.createPersonalToken({ ...input, scopes: ["channel.work"] }) },
+      async inspect(userId, tokens) {
+        const records = db.read(tx => tx.sessions.listTokens(userId))
+        return tokens.map(token => {
+          const record = records.find(candidate => candidate.tokenHash === hashToken(token))
+          if (record === undefined) return undefined
+          return { id: record.id, userId: record.userId, scopes: record.scopes, ...(record.revokedAt === undefined ? {} : { revokedAt: record.revokedAt }) }
+        })
+      },
+      async revoke(userId, tokenId) { return identity.revokePersonalToken({ userId, tokenId }) },
+    },
+    close() { db.close() },
+  }
+}
+
+function remoteAuthority(): Authority {
+  const host = required("MATTER_ROTATE_AUTHORITY_SSH")
+  const runtime = env("MATTER_ROTATE_AUTHORITY_NODE") ?? "/usr/local/bin/node"
+  const script = env("MATTER_ROTATE_AUTHORITY_SCRIPT") ?? "/Users/dylan/.local/share/matter-agent-channel/bin/rotate-worker-pat.mjs"
+  const call = (command: string, input: unknown): unknown => {
+    const stdout = execFileSync("/usr/bin/ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host, runtime, script, command], {
+      encoding: "utf8", input: JSON.stringify(input), stdio: ["pipe", "pipe", "pipe"], maxBuffer: 1024 * 1024,
+    })
+    return JSON.parse(stdout) as unknown
+  }
+  return {
+    async issue(input) { return call("authority-issue", input) as { readonly tokenId: string; readonly token: string } },
+    async inspect(userId, tokens) { return call("authority-inspect", { userId, tokens }) as readonly TokenInfo[] },
+    async revoke(userId, tokenId) { return call("authority-revoke", { userId, tokenId }) === true },
+  }
+}
+
+const positionalCommand = process.argv[2]
+const command = env("MATTER_ROTATE_COMMAND") ?? (positionalCommand === "authority-issue" || positionalCommand === "authority-inspect" || positionalCommand === "authority-revoke" ? positionalCommand : undefined)
+if (command !== undefined) {
+  if (command !== "authority-issue" && command !== "authority-inspect" && command !== "authority-revoke") throw new Error("unknown MATTER_ROTATE_COMMAND")
+  const input = JSON.parse(readFileSync(0, "utf8")) as Record<string, unknown>
+  const local = localAuthority()
+  try {
+    if (command === "authority-issue") {
+      const userId = input["userId"], requestId = input["requestId"], name = input["name"]
+      if (typeof userId !== "string" || typeof requestId !== "string" || typeof name !== "string") throw new Error("authority-issue requires userId, requestId and name")
+      console.log(JSON.stringify(await local.authority.issue({ userId, requestId, name })))
+    } else if (command === "authority-inspect") {
+      const userId = input["userId"], tokens = input["tokens"]
+      if (typeof userId !== "string" || !Array.isArray(tokens) || !tokens.every(token => typeof token === "string")) throw new Error("authority-inspect requires userId and string tokens")
+      console.log(JSON.stringify(await local.authority.inspect(userId, tokens)))
+    } else {
+      const userId = input["userId"], tokenId = input["tokenId"]
+      if (typeof userId !== "string" || typeof tokenId !== "string") throw new Error("authority-revoke requires userId and tokenId")
+      console.log(JSON.stringify(await local.authority.revoke(userId, tokenId)))
+    }
+  } finally { local.close() }
+  process.exit(0)
+}
+
+const phase = required("MATTER_ROTATE_PHASE")
+if (phase !== "prepare" && phase !== "revoke") throw new Error("MATTER_ROTATE_PHASE must be prepare or revoke")
+const oldAccount = required("MATTER_ROTATE_OLD_ACCOUNT")
+const newAccount = required("MATTER_ROTATE_NEW_ACCOUNT")
+if (oldAccount === newAccount) throw new Error("old and temporary rotation accounts must differ")
+const userId = required("MATTER_ROTATE_USER_ID")
+const expectedRuntime = env("MATTER_ROTATE_EXPECTED_RUNTIME")
+if (expectedRuntime !== undefined && expectedRuntime !== "dsh" && expectedRuntime !== "opencode") throw new Error("MATTER_ROTATE_EXPECTED_RUNTIME must be dsh or opencode")
+const apiBase = (env("MATTER_ROTATE_BASE_URL") ?? "https://127.0.0.1:7443").replace(/\/+$/, "")
+const workerConfigPath = env("MATTER_ROTATE_WORKER_CONFIG") ?? join(base, "worker-dsh-mini.json")
 const evidencePath = join(base, "logs/worker-pat-rotation.json")
 
 function keychainRead(account: string): string {
@@ -69,7 +152,7 @@ function keychainTryRead(account: string): string | undefined {
 
 function keychainWrite(account: string, token: string): void {
   execFileSync("/usr/bin/security", ["add-generic-password", "-U", "-a", account, "-s", service, "-w", token, keychainPath], {
-    stdio: ["ignore", "ignore", "pipe"],
+    stdio: ["ignore", "ignore", "pipe"], // token is not echoed on failure or logged here
   })
 }
 
@@ -89,21 +172,37 @@ async function rpcStatus(token: string): Promise<number> {
   return response.status
 }
 
-function readWorkerConfig(): Record<string, any> {
+interface WorkerConfigView {
+  readonly raw: Record<string, any>
+  readonly runtimeKind: "dsh" | "opencode"
+  readonly workerId: string | undefined
+}
+
+function parseWorkerConfig(): WorkerConfigView {
   const parsed = JSON.parse(readFileSync(workerConfigPath, "utf8")) as Record<string, any>
   if (parsed.member?.memberId !== userId) throw new Error(`worker config member ${String(parsed.member?.memberId)} does not match ${userId}`)
-  if (parsed.runtime?.kind !== "dsh") throw new Error("rotation runner expects the DSH Worker config")
-  return parsed
+  const runtimeKind = parsed.runtime?.kind
+  if (runtimeKind !== "dsh" && runtimeKind !== "opencode") throw new Error("rotation runner expects a DSH or OpenCode Worker config")
+  if (expectedRuntime !== undefined && runtimeKind !== expectedRuntime) throw new Error(`worker config runtime ${runtimeKind} does not match expected ${expectedRuntime}`)
+  return { raw: parsed, runtimeKind, workerId: typeof parsed.workerId === "string" ? parsed.workerId : undefined }
+}
+
+function readWorkerConfig(expectedAccount: string): WorkerConfigView {
+  const view = parseWorkerConfig()
+  if (view.raw.token?.envVar !== undefined || view.raw.token?.keychain?.service !== service || view.raw.token?.keychain?.account !== expectedAccount) {
+    throw new Error(`worker config must reference Keychain service=${service} account=${expectedAccount} for this rotation phase`)
+  }
+  return view
 }
 
 function setWorkerAccount(account: string): void {
-  const config = readWorkerConfig()
+  const config = parseWorkerConfig().raw
   config.token = { keychain: { service, account } }
   const temp = `${workerConfigPath}.rotation-tmp`
   writeFileSync(temp, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
   chmodSync(temp, 0o600)
   renameSync(temp, workerConfigPath)
-  const reread = readWorkerConfig()
+  const reread = JSON.parse(readFileSync(workerConfigPath, "utf8")) as Record<string, any>
   if (reread.token?.keychain?.service !== service || reread.token?.keychain?.account !== account) throw new Error("worker config token reference was not updated")
 }
 
@@ -115,20 +214,20 @@ function appendEvidence(row: Record<string, unknown>): void {
   console.log(JSON.stringify(next.at(-1)))
 }
 
-const db = openMatterDb({ file: dbPath, workspaceId })
+const authorityMode = env("MATTER_ROTATE_AUTHORITY_SSH") === undefined ? "local-db" : "remote-ssh-stdio"
+const local = authorityMode === "local-db" ? localAuthority() : undefined
+const authority = local?.authority ?? remoteAuthority()
+const isActive = (record: TokenInfo | undefined): record is TokenInfo => record !== undefined && record.revokedAt === undefined
 try {
-  const identity = createIdentityService(db)
-  const tokens = db.read(tx => tx.sessions.listTokens(userId))
+  const configView = readWorkerConfig(phase === "prepare" ? oldAccount : newAccount)
+  const target = { userId, workerId: configView.workerId ?? null, runtimeKind: configView.runtimeKind, authorityMode }
   if (phase === "prepare") {
     if (keychainTryRead(newAccount) !== undefined) throw new Error(`temporary Keychain account ${newAccount} already exists; finish or clean the prior rotation first`)
     const oldToken = keychainRead(oldAccount)
-    const oldRecord = tokens.find(token => token.tokenHash === hashToken(oldToken) && token.revokedAt === undefined)
-    if (oldRecord === undefined) throw new Error(`no live PAT for ${userId} matches Keychain account ${oldAccount}`)
+    const oldRecord = (await authority.inspect(userId, [oldToken]))[0]
+    if (!isActive(oldRecord)) throw new Error(`no live PAT for ${userId} matches Keychain account ${oldAccount}`)
     if (!oldRecord.scopes.includes("channel.work")) throw new Error("existing PAT does not have channel.work scope")
-    const issued = identity.createPersonalToken({
-      requestId: `worker-pat-rotation-${userId}-${String(Date.now())}`,
-      userId, name: `worker-rotation-${new Date().toISOString()}`, scopes: ["channel.work"],
-    })
+    const issued = await authority.issue({ userId, requestId: `worker-pat-rotation-${userId}-${configView.workerId ?? "worker"}-${String(Date.now())}`, name: `worker-rotation-${new Date().toISOString()}` })
     keychainWrite(newAccount, issued.token)
     const stored = keychainRead(newAccount)
     if (stored !== issued.token) throw new Error("temporary Keychain account did not return the newly issued token")
@@ -137,39 +236,40 @@ try {
     if (oldStatus !== 200 || newStatus !== 200) throw new Error(`pre-revoke authentication failed: old=${String(oldStatus)} new=${String(newStatus)}`)
     setWorkerAccount(newAccount)
     appendEvidence({
-      userId, oldTokenId: oldRecord.id, newTokenId: issued.tokenId, tempAccount: newAccount,
+      ...target, oldTokenId: oldRecord.id, newTokenId: issued.tokenId, tempAccount: newAccount,
       preRevoke: { oldRpcStatus: oldStatus, newRpcStatus: newStatus },
       newStoredInKeychain: true, workerConfigAccount: newAccount,
     })
   } else {
     const oldToken = keychainRead(oldAccount)
     const newToken = keychainRead(newAccount)
-    const oldRecord = tokens.find(token => token.tokenHash === hashToken(oldToken) && token.revokedAt === undefined)
-    const newRecord = tokens.find(token => token.tokenHash === hashToken(newToken) && token.revokedAt === undefined)
-    if (oldRecord === undefined || newRecord === undefined || oldRecord.id === newRecord.id) throw new Error("rotation expected distinct live old and new PATs matching both Keychain accounts")
-    if (!oldRecord.scopes.includes("channel.work") || !newRecord.scopes.includes("channel.work")) throw new Error("both rotating PATs must have channel.work scope")
+    const [oldBefore, newBefore] = await authority.inspect(userId, [oldToken, newToken])
+    if (!isActive(oldBefore) || !isActive(newBefore) || oldBefore.id === newBefore.id) throw new Error("rotation expected distinct live old and new PATs matching both Keychain accounts")
+    if (!oldBefore.scopes.includes("channel.work") || !newBefore.scopes.includes("channel.work")) throw new Error("both rotating PATs must have channel.work scope")
     const beforeOld = await rpcStatus(oldToken)
     const beforeNew = await rpcStatus(newToken)
     if (beforeOld !== 200 || beforeNew !== 200) throw new Error(`expected both credentials active before revoke, got old=${String(beforeOld)} new=${String(beforeNew)}`)
-    if (!identity.revokePersonalToken({ userId, tokenId: oldRecord.id })) throw new Error("revokePersonalToken returned false")
-    const oldAcceptedAfter = identity.verifyPersonalToken({ token: oldToken }) !== undefined
-    const newAcceptedAfter = identity.verifyPersonalToken({ token: newToken }) !== undefined
+    if (!await authority.revoke(userId, oldBefore.id)) throw new Error("revoke returned false")
+    const [oldAfter, newAfter] = await authority.inspect(userId, [oldToken, newToken])
+    const oldAcceptedAfter = isActive(oldAfter)
+    const newAcceptedAfter = isActive(newAfter) && newAfter.id === newBefore.id
     const oldRpcAfter = await rpcStatus(oldToken)
     const newRpcAfter = await rpcStatus(newToken)
-    if (oldAcceptedAfter || oldRpcAfter !== 401 || !newAcceptedAfter || newRpcAfter !== 200) {
-      throw new Error(`rotation verification failed: oldAccepted=${String(oldAcceptedAfter)} oldRpc=${String(oldRpcAfter)} newAccepted=${String(newAcceptedAfter)} newRpc=${String(newRpcAfter)}`)
-    }
+    // Promote the verified surviving credential to canonical storage before reporting any post-revoke verification failure.
     keychainWrite(oldAccount, newToken)
     if (keychainRead(oldAccount) !== newToken) throw new Error(`canonical Keychain account ${oldAccount} did not match the new credential`)
     keychainDelete(newAccount)
     setWorkerAccount(oldAccount)
+    if (oldAcceptedAfter || oldRpcAfter !== 401 || !newAcceptedAfter || newRpcAfter !== 200) {
+      throw new Error(`rotation verification failed after canonical promotion: oldAccepted=${String(oldAcceptedAfter)} oldRpc=${String(oldRpcAfter)} newAccepted=${String(newAcceptedAfter)} newRpc=${String(newRpcAfter)}`)
+    }
     appendEvidence({
-      userId, oldTokenId: oldRecord.id, newTokenId: newRecord.id,
+      ...target, oldTokenId: oldBefore.id, newTokenId: newAfter?.id ?? newBefore.id,
       before: { oldRpcStatus: beforeOld, newRpcStatus: beforeNew },
       afterRevoke: { oldAccepted: oldAcceptedAfter, oldRpcStatus: oldRpcAfter, newAccepted: newAcceptedAfter, newRpcStatus: newRpcAfter },
       canonicalAccount: oldAccount, temporaryAccountDeleted: true, workerConfigAccount: oldAccount,
     })
   }
 } finally {
-  db.close()
+  local?.close()
 }

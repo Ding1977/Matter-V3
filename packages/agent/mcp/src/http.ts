@@ -12,7 +12,6 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAgentChannelService, ChannelError, type ChannelMember } from "@matter/agent-channel"
 import { createIdentityService } from "@matter/identity"
 import type { MatterDb } from "@matter/storage"
-import type { ActorContext } from "@matter/storage"
 import { createMcpHandler, type JsonRpcRequest } from "./index.ts"
 
 export type HttpHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>
@@ -76,8 +75,10 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
   return async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://matter.invalid")
-      if (req.method !== "POST" || (url.pathname !== "/mcp" && url.pathname !== "/api/v1/agent-worker")) {
-        send(res, 404, { ok: false, error: { code: "HTTP_NOT_FOUND", message: "POST /mcp or /api/v1/agent-worker" } })
+      const isPost = req.method === "POST" && (url.pathname === "/mcp" || url.pathname === "/api/v1/agent-worker")
+      const isReadModel = req.method === "GET" && (url.pathname === "/api/v1/agent-channels" || url.pathname.startsWith("/api/v1/agent-channels/"))
+      if (!isPost && !isReadModel) {
+        send(res, 404, { ok: false, error: { code: "HTTP_NOT_FOUND", message: "POST /mcp, POST /api/v1/agent-worker or GET /api/v1/agent-channels..." } })
         return
       }
       const token = bearer(req)
@@ -85,6 +86,52 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
       const principal = verified === undefined ? undefined : identity.resolvePrincipal({ workspaceId: options.workspaceId, userId: verified.userId })
       if (verified === undefined || principal === undefined) {
         send(res, 401, { ok: false, error: { code: "unauthorized", message: "a valid personal access token is required" } })
+        return
+      }
+      const member: ChannelMember = { memberId: verified.userId, role: principal.role }
+      const channels = createAgentChannelService(options.db, {
+        workspaceId: options.workspaceId,
+        ...(options.now === undefined ? {} : { now: options.now }),
+      })
+      if (isReadModel) {
+        // Model/UI-facing read model: non-empty PAT scopes need channel.read,
+        // then the domain enforces participant membership on every resource.
+        if (verified.scopes.length > 0 && !verified.scopes.includes("channel.read")) {
+          send(res, 403, { ok: false, error: { code: "forbidden", message: "channel read API requires PAT scope channel.read" } })
+          return
+        }
+        if (url.pathname === "/api/v1/agent-channels") {
+          send(res, 200, { ok: true, result: { channels: channels.listChannels(member) } })
+          return
+        }
+        const parts = url.pathname.slice("/api/v1/agent-channels/".length).split("/").map(part => decodeURIComponent(part))
+        const channelId = parts[0] ?? ""
+        if (channelId === "") {
+          send(res, 400, { ok: false, error: { code: "HTTP_BAD_REQUEST", message: "channelId is required" } })
+          return
+        }
+        if (parts.length === 1) {
+          const detail = channels.getChannel(member, channelId)
+          send(res, 200, {
+            ok: true,
+            result: {
+              channel: detail.channel, participants: detail.participants,
+              handoffs: channels.listHandoffs(member, channelId), cursor: channels.getCursor(member, channelId),
+            },
+          })
+          return
+        }
+        if (parts.length === 2 && parts[1] === "messages") {
+          const sinceRaw = Number(url.searchParams.get("since") ?? "0")
+          const limitRaw = Number(url.searchParams.get("limit") ?? "50")
+          if (!Number.isFinite(sinceRaw) || sinceRaw < 0 || !Number.isFinite(limitRaw) || limitRaw < 1) {
+            send(res, 400, { ok: false, error: { code: "HTTP_BAD_QUERY", message: "since must be >= 0 and limit >= 1" } })
+            return
+          }
+          send(res, 200, { ok: true, result: channels.readMessages(member, channelId, { since: Math.floor(sinceRaw), limit: Math.floor(limitRaw) }) })
+          return
+        }
+        send(res, 404, { ok: false, error: { code: "HTTP_NOT_FOUND", message: "unknown channel read endpoint" } })
         return
       }
       const body = await readJson(req, max)
@@ -122,13 +169,6 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         if (typeof value !== "number") throw Object.assign(new Error(`worker RPC needs number ${key}`), { status: 400, code: "WORKER_BAD_REQUEST" })
         return value
       }
-      const actor: ActorContext = { kind: "member", actorId: verified.userId, workspaceId: options.workspaceId }
-      void actor
-      const member: ChannelMember = { memberId: verified.userId, role: principal.role }
-      const channels = createAgentChannelService(options.db, {
-        workspaceId: options.workspaceId,
-        ...(options.now === undefined ? {} : { now: options.now }),
-      })
       const operation = text("operation")
       let result: unknown
       switch (operation) {

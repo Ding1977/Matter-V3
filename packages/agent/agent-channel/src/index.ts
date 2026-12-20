@@ -270,6 +270,8 @@ export interface AgentChannelService {
   getCursor(actor: ChannelMember, channelId: string): ChannelCursorRecord
   requestHandoff(actor: ChannelMember, input: RequestHandoffInput): { readonly message: ChannelMessageRecord; readonly handoff: ChannelHandoffRecord }
   getHandoff(actor: ChannelMember, handoffId: string): ChannelHandoffRecord
+  /** Read all handoffs in a channel for UI/review after participant authorization. */
+  listHandoffs(actor: ChannelMember, channelId: string): readonly ChannelHandoffRecord[]
   inbox(actor: ChannelMember): readonly ChannelHandoffRecord[]
   accept(actor: ChannelMember, input: HandoffActionInput): ChannelHandoffRecord
   heartbeat(actor: ChannelMember, handoffId: string, leaseVersion: number): ChannelHandoffRecord
@@ -553,6 +555,15 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${handoffId}`)
         participant(tx, handoff.channelId, actor.memberId)
         return handoff
+      })
+    },
+
+    listHandoffs(actor, channelId) {
+      requireAction(actor, "channel.read")
+      return db.read((tx) => {
+        requireChannel(tx, channelId, workspaceId)
+        participant(tx, channelId, actor.memberId)
+        return tx.channelHandoffs.listByChannel(channelId)
       })
     },
 

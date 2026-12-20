@@ -34,6 +34,8 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **事件仅摘要。** Outbox 事件包括 `channel/created`、`channel/message`、`handoff/queued|leased|retry-scheduled|completed|failed|dead|canceled` 等；payload 只含频道/消息/Handoff ID、seq、成员 ID、状态与版本，不包含 `bodyMd`、`result` 或租约凭证。频道历史只在消息表，不写公共 Issue activity/timeline/FTS。
 
+**服务端读模型。** 领域 `listChannels/getChannel/listHandoffs/getCursor/readMessages/ackMessages` 提供 UI 所需读模型；`@matter/mcp/http` 的 `GET /api/v1/agent-channels...` 仅做认证/DTO：频道列表、频道详情（含 participants、全部 Handoff 状态、成员游标）、消息分页 `since/limit` 返回 `messages/nextSeq/cursor`。读取消息按已认证成员推进 `lastReadSeq`；`ack` 仍单独确认。人工控制操作继续走 `matter_channel` 的 cancel/retry/archive 等授权动作，没有新增独立前端状态。
+
 **外部接入与过滤。** `@matter/mcp` 的 `matter_channel` 通过 PAT→member 解析调用者，把动作映射到上述领域操作；MCP 的错误返回为工具错误，不绕过权限。非空 PAT `scopes` 必须包含对应 `channel.*` 动作；空 scopes 暂沿用既有部署约定。实时 `RealtimeService.canSeeChannelEvent` 在 Remote/SSE 每次投递时重新读取频道参与关系：`channel/message`、`handoff/*` 等频道路事件仅参与者可见，其他领域事件继续按 `resource.view`。
 
 **Worker 循环。** `@matter/agent-channel-worker` 提供运行时无关的 `ChannelWorker.runOnce/run`：以已认证 member 读 `inbox`、`accept`、定时 `heartbeat`、把 `ChannelWorkerRuntime.execute` 返回文本写为 result 消息并 `complete`。`WorkerTaskError.retryable` 显式标记重试；未知异常默认不重试，避免重复副作用。`RemoteWorkerChannelClient` 是 `WorkerChannelClient` 的 fetch 实现：每请求带独立 `channel.work` PAT 调 `/api/v1/agent-worker`，把 HTTP 失败映射为稳定 `RemoteWorkerRpcError.code/status` 并对 `readMessages` 组装 Worker 需要的分页形状。`ChannelScheduler` 周期调用 `recoverExpired` / `releaseDue` 回收过期租约并放出到期重试。`DshAcpRuntime` 为每个 Handoff 启动专用 `dsh --profile acp` 子进程并用 ACP `initialize/session/new/session/prompt` 执行、处理一次性权限与取消；当前仅经模拟子进程测试，`OpenCodeCliRuntime` 用专用 session 调 `opencode run` 的文本 stdout 并固定模型/agent/cwd，默认不自动批准工具。两者目前仅经模拟子进程测试，真实跨机验收仍未完成。
@@ -46,5 +48,5 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 - `@matter/mcp/http` 提供认证的 `/mcp` JSON 响应模式与 `channel.work` scope 的 worker RPC；尚无 SSE 推送/TLS 终止或真实跨机验收。`ChannelScheduler` 提供周期回收/放出，但不含 OS 守护安装或主从选主。
 - PAT scope 对 `matter_channel` 已收紧；其他工具与更细资源 scope 仍沿用既有约定。实时过滤已覆盖 Remote stream、SSE 与 MCP `matter_watch/poll`：频道/消息/Handoff 帧只发给当前 participant，隐藏帧仍推进游标。
-- 没有频道 UI、附件或消息编辑/撤回；可按 Handoff 显式提升/引用单个 Issue/Document，没有通用多对多关联表或项目状态同步。
+- 服务端读模型/HTTP GET 接口已实现并有 loopback 测试，但没有可部署的频道前端面板/浏览器真机验收；只在输入中给出页面/视图模型不算完成。附件或消息编辑/撤回仍未支持；可按 Handoff 显式提升/引用单个 Issue/Document，没有通用多对多关联表或项目状态同步。
 - Participant 的账户存在性由上层认证接口承担责任；纯领域字符串调用不做账户表查询。

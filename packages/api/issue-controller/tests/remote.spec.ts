@@ -55,6 +55,40 @@ describe("IssueRemoteService error mapping", () => {
     db.close()
   })
 
+  it("maps a missing document link target to issue/not-found", async () => {
+    const { db, remote } = host()
+    const created = await remote.create({ requestId: "r1", title: "缺文档", issueType: "task" })
+    const error = await remote.linkDocument({ issueId: created.id, documentId: "DOC-404", role: "deliverable" })
+      .then(() => undefined, (thrown: RemoteError<"issue/not-found">) => thrown)
+    expect(error?.code).toBe("issue/not-found")
+    db.close()
+  })
+
+  it("maps a missing custom property deletion to gateway/bad-request", async () => {
+    const { db, remote } = host()
+    const error = await remote.deleteProperty({ propertyId: "PRP-404" })
+      .then(() => undefined, (thrown: RemoteError<"gateway/bad-request">) => thrown)
+    expect(error?.code).toBe("gateway/bad-request")
+    db.close()
+  })
+
+  it("creates, updates, lists and deletes custom properties over the wire", async () => {
+    const { db, remote } = host()
+    const created = await remote.create({ requestId: "r1", title: "属性", issueType: "task" })
+    const property = await remote.createProperty({ name: "严重程度", type: "select", options: ["低", "高"] })
+    expect(property).toMatchObject({ id: "PRP-1", name: "严重程度", type: "select", options: ["低", "高"] })
+    expect(await remote.listProperties()).toHaveLength(1)
+
+    const updated = await remote.update({ issueId: created.id, baseRev: 1, patch: { customFields: { [property.id]: "高" } } })
+    expect(updated.customFields).toEqual({ [property.id]: "高" })
+    expect((await remote.get(created.id)).issue.customFields).toEqual({ [property.id]: "高" })
+
+    await remote.deleteProperty({ propertyId: property.id })
+    expect(await remote.listProperties()).toEqual([])
+    expect((await remote.get(created.id)).issue).not.toHaveProperty("customFields")
+    db.close()
+  })
+
   it("maps the close-gate refusal to issue/deliverable-required", async () => {
     const { db, remote } = host()
     const created = await remote.create({ requestId: "r1", title: "关门禁", issueType: "task" })

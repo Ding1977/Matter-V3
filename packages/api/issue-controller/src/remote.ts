@@ -136,7 +136,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("linkDocument")
   async linkDocument(request: LinkDocumentRequest): Promise<void> {
-    translate(() => {
+    return translate(() => {
       this.service.linkDocument({ actor: this.resolveCaller(this.ctx.invocation) }, request)
     })
   }
@@ -193,7 +193,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("deleteProperty")
   async deleteProperty(request: DeleteIssuePropertyRequest): Promise<void> {
-    translate(() => {
+    return translate(() => {
       this.service.deleteProperty({ actor: this.resolveCaller(this.ctx.invocation) }, request)
     })
   }

@@ -343,7 +343,6 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
       }
       case "matter_channel": {
         const who = { memberId: caller.actor.actorId, role: caller.role }
-        const optionalBoolean = (key: string): boolean | undefined => typeof args[key] === "boolean" ? args[key] as boolean : undefined
         if (action === "list") return channels.listChannels(who)
         if (action === "get") return channels.getChannel(who, text("channelId"))
         if (action === "create") {
@@ -373,25 +372,11 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           ...(typeof args["maxAttempts"] === "number" ? { maxAttempts: number("maxAttempts") } : {}),
         })
         if (action === "getHandoff") return channels.getHandoff(who, text("handoffId"))
-        if (action === "inbox") return channels.inbox(who)
-        if (action === "accept") return channels.accept(who, { requestId: text("requestId"), handoffId: text("handoffId") })
-        if (action === "heartbeat") return channels.heartbeat(who, text("handoffId"), number("leaseVersion"))
-        if (action === "complete") return channels.complete(who, { requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"), bodyMd: text("bodyMd") })
-        if (action === "fail") {
-          if (optionalBoolean("retryable") === undefined) throw new Error("matter_channel/fail needs boolean retryable")
-          return channels.fail(who, {
-            requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"),
-            errorCode: text("errorCode"), retryable: optionalBoolean("retryable") as boolean,
-            ...(optionalText("errorMessage") === undefined ? {} : { errorMessage: text("errorMessage") }),
-          })
-        }
         if (action === "cancel") return channels.cancel(who, { requestId: text("requestId"), handoffId: text("handoffId") })
         if (action === "retry") return channels.retry(who, {
           requestId: text("requestId"), handoffId: text("handoffId"),
           ...(optionalText("bodyMd") === undefined ? {} : { bodyMd: text("bodyMd") }),
         })
-        if (action === "releaseDue") return channels.releaseDue(typeof args["time"] === "number" ? args["time"] : undefined)
-        return channels.recoverExpired(typeof args["time"] === "number" ? args["time"] : undefined)
       }
       case "matter_watch": {
         const since = typeof args["since"] === "number" && Number.isFinite(args["since"])

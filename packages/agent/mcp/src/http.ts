@@ -1,0 +1,178 @@
+/**
+ * LAN-reachable Matter HTTP surfaces:
+ * - POST /mcp: per-request authenticated MCP JSON-RPC (Streamable HTTP JSON mode)
+ * - POST /api/v1/agent-worker: worker-host-only lease/result RPC
+ *
+ * TLS termination, VPN/reverse proxy and binding to a LAN interface are
+ * deployment choices outside this handler. Every request re-verifies its own
+ * Bearer PAT; no database-file access or process-wide MATTER_TOKEN is used.
+ */
+
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import { createAgentChannelService, ChannelError, type ChannelMember } from "@matter/agent-channel"
+import { createIdentityService } from "@matter/identity"
+import type { MatterDb } from "@matter/storage"
+import type { ActorContext } from "@matter/storage"
+import { createMcpHandler, type JsonRpcRequest } from "./index.ts"
+
+export type HttpHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>
+
+export interface MatterHttpOptions {
+  readonly db: MatterDb
+  readonly workspaceId: string
+  readonly now?: () => number
+  /** Maximum accepted JSON request body in bytes; defaults to 1 MiB. */
+  readonly maxBodyBytes?: number
+}
+
+const MAX = 1024 * 1024
+
+async function readJson(req: IncomingMessage, max: number): Promise<unknown> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    const value = typeof chunk === "string" ? Buffer.from(chunk) : chunk as Buffer
+    size += value.length
+    if (size > max) throw Object.assign(new Error("request body too large"), { status: 413, code: "HTTP_BODY_TOO_LARGE" })
+    chunks.push(value)
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")) } catch {
+    throw Object.assign(new Error("invalid JSON body"), { status: 400, code: "HTTP_BAD_JSON" })
+  }
+}
+
+function send(res: ServerResponse, status: number, value: unknown): void {
+  const body = JSON.stringify(value)
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "content-length": Buffer.byteLength(body) })
+  res.end(body)
+}
+
+function bearer(req: IncomingMessage): string | undefined {
+  const header = req.headers.authorization
+  if (typeof header !== "string") return undefined
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim())
+  return match?.[1]?.trim()
+}
+
+function errorOf(error: unknown): { readonly status: number; readonly body: unknown } {
+  if (error instanceof ChannelError) {
+    const status = error.code === "channel/forbidden" ? 403 : error.code.endsWith("/not-found") ? 404 : error.code.includes("conflict") || error.code.includes("state") || error.code.includes("lease") ? 409 : 400
+    return { status, body: { ok: false, error: { code: error.code, message: error.message } } }
+  }
+  const status = typeof (error as { status?: unknown })?.status === "number" ? (error as { status: number }).status : 500
+  const code = typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : "HTTP_INTERNAL"
+  return { status, body: { ok: false, error: { code, message: error instanceof Error ? error.message : String(error) } } }
+}
+
+/**
+ * Build the request handler. Use with any Node HTTP server or the helper below.
+ * @param options - database, workspace and clock.
+ * @returns async Node request handler.
+ */
+export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler {
+  const identity = createIdentityService(options.db, options.now === undefined ? {} : { now: options.now })
+  const max = options.maxBodyBytes ?? MAX
+
+  return async (req, res) => {
+    try {
+      const url = new URL(req.url ?? "/", "http://matter.invalid")
+      if (req.method !== "POST" || (url.pathname !== "/mcp" && url.pathname !== "/api/v1/agent-worker")) {
+        send(res, 404, { ok: false, error: { code: "HTTP_NOT_FOUND", message: "POST /mcp or /api/v1/agent-worker" } })
+        return
+      }
+      const token = bearer(req)
+      const verified = token === undefined ? undefined : identity.verifyPersonalToken({ token })
+      const principal = verified === undefined ? undefined : identity.resolvePrincipal({ workspaceId: options.workspaceId, userId: verified.userId })
+      if (verified === undefined || principal === undefined) {
+        send(res, 401, { ok: false, error: { code: "unauthorized", message: "a valid personal access token is required" } })
+        return
+      }
+      const body = await readJson(req, max)
+      if (url.pathname === "/mcp") {
+        const handler = createMcpHandler({
+          db: options.db, workspaceId: options.workspaceId,
+          resolveToken: () => token,
+          ...(options.now === undefined ? {} : { now: options.now }),
+        })
+        if (body === null || typeof body !== "object" || Array.isArray(body)) {
+          send(res, 400, { ok: false, error: { code: "HTTP_BAD_REQUEST", message: "MCP request must be one JSON-RPC object" } })
+          return
+        }
+        send(res, 200, handler(body as JsonRpcRequest))
+        return
+      }
+
+      // Worker-host-only RPC. Requires a deliberately separate channel.work PAT scope.
+      if (!verified.scopes.includes("channel.work")) {
+        send(res, 403, { ok: false, error: { code: "forbidden", message: "worker RPC requires PAT scope channel.work" } })
+        return
+      }
+      if (body === null || typeof body !== "object" || Array.isArray(body)) {
+        send(res, 400, { ok: false, error: { code: "HTTP_BAD_REQUEST", message: "worker RPC body must be object" } })
+        return
+      }
+      const args = body as Record<string, unknown>
+      const text = (key: string): string => {
+        const value = args[key]
+        if (typeof value !== "string") throw Object.assign(new Error(`worker RPC needs string ${key}`), { status: 400, code: "WORKER_BAD_REQUEST" })
+        return value
+      }
+      const number = (key: string): number => {
+        const value = args[key]
+        if (typeof value !== "number") throw Object.assign(new Error(`worker RPC needs number ${key}`), { status: 400, code: "WORKER_BAD_REQUEST" })
+        return value
+      }
+      const actor: ActorContext = { kind: "member", actorId: verified.userId, workspaceId: options.workspaceId }
+      void actor
+      const member: ChannelMember = { memberId: verified.userId, role: principal.role }
+      const channels = createAgentChannelService(options.db, {
+        workspaceId: options.workspaceId,
+        ...(options.now === undefined ? {} : { now: options.now }),
+      })
+      const operation = text("operation")
+      let result: unknown
+      switch (operation) {
+        case "inbox": result = channels.inbox(member); break
+        case "readMessages": {
+          const channelId = text("channelId")
+          result = channels.readMessages(member, channelId, {
+            ...(typeof args["since"] === "number" ? { since: number("since") } : {}),
+            ...(typeof args["limit"] === "number" ? { limit: number("limit") } : {}),
+          }).messages
+          break
+        }
+        case "accept": result = channels.accept(member, { requestId: text("requestId"), handoffId: text("handoffId") }); break
+        case "heartbeat": result = channels.heartbeat(member, text("handoffId"), number("leaseVersion")); break
+        case "complete": result = channels.complete(member, { requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"), bodyMd: text("bodyMd") }); break
+        case "fail": {
+          if (typeof args["retryable"] !== "boolean") throw Object.assign(new Error("worker RPC needs boolean retryable"), { status: 400, code: "WORKER_BAD_REQUEST" })
+          result = channels.fail(member, {
+            requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"),
+            errorCode: text("errorCode"), errorMessage: typeof args["errorMessage"] === "string" ? args["errorMessage"] : undefined,
+            retryable: args["retryable"],
+          } as never)
+          break
+        }
+        default:
+          send(res, 400, { ok: false, error: { code: "WORKER_UNKNOWN_OPERATION", message: `unknown worker operation: ${operation}` } })
+          return
+      }
+      send(res, 200, { ok: true, result })
+    } catch (error: unknown) {
+      const failure = errorOf(error)
+      send(res, failure.status, failure.body)
+    }
+  }
+}
+
+/**
+ * Create a Node HTTP server for the authenticated LAN surfaces.
+ * @param options - database, workspace and clock.
+ * @returns an unbound server; caller chooses host/port and TLS proxy.
+ */
+export function createMatterHttpServer(options: MatterHttpOptions): Server {
+  const handler = createMatterHttpHandler(options)
+  return createServer((req, res) => { void handler(req, res).catch((error: unknown) => {
+    if (!res.headersSent) send(res, 500, { ok: false, error: { code: "HTTP_INTERNAL", message: error instanceof Error ? error.message : String(error) } })
+  }) })
+}

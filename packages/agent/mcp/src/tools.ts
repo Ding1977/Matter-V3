@@ -184,7 +184,7 @@ export function tools(): readonly ToolDefinition[] {
     },
     {
       name: "matter_channel",
-      description: "Agent Channel: durable peer channels, messages, read/ack cursors and optional leased task handoffs. Handoff state tracks delivery only; message bodies are never copied into events.",
+      description: "Agent Channel: durable peer channels, messages, read/ack cursors and optional leased task handoffs for model-safe operations; lease accept/heartbeat/complete/fail are worker-host RPC only. Handoff state tracks delivery only; message bodies are never copied into events.",
       inputSchema: {
         type: "object",
         properties: {
@@ -202,10 +202,6 @@ export function tools(): readonly ToolDefinition[] {
           since: { type: "number" },
           limit: { type: "number" },
           requestId: { type: "string" },
-          leaseVersion: { type: "number" },
-          errorCode: { type: "string" },
-          errorMessage: { type: "string" },
-          retryable: { type: "boolean" },
           maxAttempts: { type: "number" },
           leaseMs: { type: "number" },
           policy: { type: "object" },
@@ -214,16 +210,14 @@ export function tools(): readonly ToolDefinition[] {
       },
       actions: [
         "list", "get", "create", "addParticipant", "setParticipantRole", "removeParticipant", "archive",
-        "post", "read", "ack", "cursor", "request", "getHandoff", "inbox", "accept", "heartbeat",
-        "complete", "fail", "cancel", "retry", "releaseDue", "recoverExpired",
+        "post", "read", "ack", "cursor", "request", "getHandoff", "cancel", "retry",
       ],
       permission: {
         list: "channel.read", get: "channel.read", read: "channel.read", ack: "channel.read", cursor: "channel.read",
-        getHandoff: "channel.read", inbox: "channel.read", cancel: "channel.read", recoverExpired: "channel.read",
+        getHandoff: "channel.read", cancel: "channel.read",
         create: "channel.manage", addParticipant: "channel.manage", setParticipantRole: "channel.manage",
-        removeParticipant: "channel.manage", archive: "channel.manage", releaseDue: "channel.manage",
-        post: "channel.post", request: "channel.post", accept: "channel.post", heartbeat: "channel.post",
-        complete: "channel.post", fail: "channel.post", retry: "channel.post",
+        removeParticipant: "channel.manage", archive: "channel.manage",
+        post: "channel.post", request: "channel.post", retry: "channel.post",
       },
     },
     {

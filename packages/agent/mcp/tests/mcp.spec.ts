@@ -355,7 +355,7 @@ describe("mcp stdio transport", () => {
 
 
 describe("mcp agent channel", () => {
-  it("creates a channel, posts, and completes a leased handoff as authenticated members", () => {
+  it("exposes model-safe channel actions while keeping lease controls off the model tool", () => {
     const host = createHost()
     const created = payloadOf(callTool(host, "matter_channel", { action: "create", requestId: "ch", name: "pair" }))
     expect(created.isError).toBe(false)
@@ -377,13 +377,13 @@ describe("mcp agent channel", () => {
     expect(JSON.parse(requested.text)).toMatchObject({ handoff: { id: "DSP-1", status: "queued", assigneeId: "USR-1" } })
 
     host.setToken(host.tokens.owner)
-    const inbox = JSON.parse(payloadOf(callTool(host, "matter_channel", { action: "inbox" })).text) as { id: string }[]
-    expect(inbox.map(item => item.id)).toEqual(["DSP-1"])
-    const accepted = payloadOf(callTool(host, "matter_channel", { action: "accept", requestId: "a1", handoffId: "DSP-1" }))
-    expect(JSON.parse(accepted.text)).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1 })
-    const completed = payloadOf(callTool(host, "matter_channel", { action: "complete", requestId: "c1", handoffId: "DSP-1", leaseVersion: 1, bodyMd: "checked" }))
-    expect(completed.isError).toBe(false)
-    expect(JSON.parse(completed.text)).toMatchObject({ handoff: { status: "completed", resultMessageId: "MSG-3" }, message: { kind: "result", bodyMd: "checked" } })
+    const denied = payloadOf(callTool(host, "matter_channel", { action: "accept", requestId: "a1", handoffId: "DSP-1" }))
+    expect(denied.isError).toBe(true)
+    expect(denied.text).toMatch(/unknown action/)
+    const read = JSON.parse(payloadOf(callTool(host, "matter_channel", { action: "read", channelId: "CHN-1", since: 0 })).text)
+    expect(read.messages.map((m: { kind: string }) => m.kind)).toEqual(["message", "request"])
+    const canceled = payloadOf(callTool(host, "matter_channel", { action: "cancel", requestId: "cancel-request", handoffId: "DSP-1" }))
+    expect(JSON.parse(canceled.text)).toMatchObject({ status: "canceled", requesterId: "USR-3", assigneeId: "USR-1" })
     host.db.close()
   })
 

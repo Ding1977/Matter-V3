@@ -2,7 +2,7 @@
 
 ## Summary
 
-Matter 的 MCP 传输/协议适配：七个 MCP 工具（issue / project / doc / comment / timeline / channel / watch）的 stdio JSON-RPC 服务、OpenCode 可用的 CLI 入口；`matter_issue` 的共享契约与操作由 `@matter/tool-issue` 拥有，`matter_channel` 调 `@matter/agent-channel` 领域。
+Matter 的 MCP 传输/协议适配：七个 MCP 工具（issue / project / doc / comment / timeline / channel / watch）的 stdio JSON-RPC 服务、OpenCode 可用的 CLI 入口；`matter_issue` 的共享契约与操作由 `@matter/tool-issue` 拥有，`matter_channel` 调 `@matter/agent-channel` 领域。`@matter/mcp/http` 提供每请求 PAT 鉴权的 LAN 可达 HTTP JSON 模式 `/mcp` 与仅限 `channel.work` scope 的 `/api/v1/agent-worker` 受限租约 RPC。
 
 ## Use this package
 

@@ -42,7 +42,7 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 ## 已知限制
 
-- 只有本机 stdio MCP；没有远程 Streamable HTTP 或 TLS 终端。`ChannelScheduler` 提供周期回收/放出，但不含 OS 守护安装、主从选主或跨机部署。
+- `@matter/mcp/http` 提供认证的 `/mcp` JSON 响应模式与 `channel.work` scope 的 worker RPC；尚无 SSE 推送/TLS 终止或真实跨机验收。`ChannelScheduler` 提供周期回收/放出，但不含 OS 守护安装或主从选主。
 - PAT scope 对 `matter_channel` 已收紧；其他工具与更细资源 scope 仍沿用既有约定。实时过滤已覆盖 Remote stream、SSE 与 MCP `matter_watch/poll`：频道/消息/Handoff 帧只发给当前 participant，隐藏帧仍推进游标。
 - 没有频道 UI、Issue/Document 可选关联、附件或消息编辑/撤回。
 - Participant 的账户存在性由上层认证接口承担责任；纯领域字符串调用不做账户表查询。

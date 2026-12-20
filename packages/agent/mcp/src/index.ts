@@ -30,3 +30,10 @@ export {
 } from "./tools.ts"
 
 export { serveStdio, type StdioLike } from "./serve.ts"
+
+export {
+  createMatterHttpHandler,
+  createMatterHttpServer,
+  type HttpHandler,
+  type MatterHttpOptions,
+} from "./http.ts"

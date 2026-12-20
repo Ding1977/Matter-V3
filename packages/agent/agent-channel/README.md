@@ -49,7 +49,7 @@ MCP `matter_channel` 工具的参数 schema 与动作结果；消息正文只在
 
 ## Known Limitations and Deferred Work
 
-- 远程 HTTP/Streamable MCP 入口、每实例独立 worker 守护与独立频道 UI 尚未实现；当前只提供领域包、SQLite 仓储与 stdio MCP 工具面。
+- `@matter/mcp/http` 已提供每请求 PAT 的 `/mcp` JSON 模式与仅 `channel.work` scope 可用的 worker RPC；TLS 终止/VPN、真实跨机部署、独立守护与频道 UI 尚未实现。
 - `matter_channel` 对非空 PAT scope 强制匹配 `channel.*`；空 scopes 仍按旧部署约定。Remote/SSE 与 MCP `matter_watch/poll` 已按当前 participant 过滤频道事件；隐藏帧仍推进游标。
 - 过期的 `leased` Handoff 需周期调用 `recoverExpired`，到期的 `retry_wait` 需调用 `releaseDue`；尚无内置常驻调度器。
 - 一个 Handoff 同时只有一个租约；消息只追加，不允许编辑或撤回；人工重试 `retry` 只能对 `failed/dead` 创建新的请求消息与 Handoff。

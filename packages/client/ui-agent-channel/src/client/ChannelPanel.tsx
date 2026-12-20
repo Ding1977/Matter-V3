@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
+import { runChannelEventStream } from "./channel-stream.ts"
 
 /** Global populated by the Host plugin's index injection before the client boots. */
 export const RUNTIME_CONFIG_GLOBAL = "__MATTER_UI_AGENT_CHANNEL_CONFIG__"
@@ -88,31 +89,20 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
   useEffect(() => {
     if (token === "") return
     const controller = new AbortController()
-    let stopped = false; let since = 0
     setLive(false)
-    const consume = async (): Promise<void> => {
-      const response = await fetch(`${base}/api/v1/agent-channels/events?since=${String(since)}`, { headers: { authorization: `Bearer ${token}`, accept: "text/event-stream" }, cache: "no-store", signal: controller.signal })
-      if (!response.ok || response.body === null) throw new Error(`实时流连接失败（HTTP ${String(response.status)}）`)
-      setLive(true)
-      const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""
-      for (;;) {
-        const { done, value } = await reader.read(); if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        let boundary = buffer.indexOf("\n\n")
-        while (boundary >= 0) {
-          const block = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2)
-          const data = block.split("\n").filter(line => line.startsWith("data:")).map(line => line.slice(5).trim()).join("\n")
-          if (block.includes("event: channel-event") && data !== "") {
-            try { const frame = JSON.parse(data) as { seq?: number }; if (typeof frame.seq === "number" && frame.seq > since) since = frame.seq } catch { /* ignore malformed frame */ }
-            setRevision(value => value + 1)
-          }
-          boundary = buffer.indexOf("\n\n")
+    void runChannelEventStream({
+      baseUrl: base, token, signal: controller.signal,
+      onEvent: () => setRevision(value => value + 1),
+      onState: (state, failures, error) => {
+        if (state === "live") { setLive(true); return }
+        setLive(false)
+        if (state === "reconnecting") {
+          if (error instanceof Error && /HTTP (401|403)/.test(error.message)) { fail(error); return }
+          setStatus(`实时流重连中（第 ${String(failures)} 次）`)
         }
-      }
-      if (!stopped) throw new Error("实时流已断开")
-    }
-    consume().catch(error => { if (!stopped && !controller.signal.aborted) { setLive(false); fail(error) } })
-    return () => { stopped = true; controller.abort() }
+      },
+    })
+    return () => controller.abort()
   }, [base, token])
 
   useEffect(() => { if (detail !== null && handoffId === "") setHandoffId(detail.handoffs?.[0]?.id ?? "") }, [detail, handoffId])

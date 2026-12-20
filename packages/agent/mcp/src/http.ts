@@ -24,6 +24,8 @@ export interface MatterHttpOptions {
   readonly now?: () => number
   /** Maximum accepted JSON request body in bytes; defaults to 1 MiB. */
   readonly maxBodyBytes?: number
+  /** Exact browser origins allowed for CORS (for example dsh-app://app or http://127.0.0.1:17444); "*" is an explicit opt-in. No cookies are used, PAT remains in Authorization. */
+  readonly allowedOrigins?: readonly string[]
 }
 
 export interface MatterHttpsOptions extends MatterHttpOptions {
@@ -87,6 +89,23 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
   return async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://matter.invalid")
+      const requestOrigin = typeof req.headers.origin === "string" ? req.headers.origin : undefined
+      const allowedOrigins = options.allowedOrigins ?? []
+      const allowedOrigin = requestOrigin !== undefined && (allowedOrigins.includes("*") || allowedOrigins.includes(requestOrigin))
+        ? (allowedOrigins.includes("*") ? "*" : requestOrigin) : undefined
+      if (allowedOrigin !== undefined) {
+        res.setHeader("access-control-allow-origin", allowedOrigin)
+        res.setHeader("vary", "Origin")
+      }
+      if (req.method === "OPTIONS") {
+        if (allowedOrigin === undefined) { send(res, 403, { ok: false, error: { code: "cors/forbidden", message: "origin is not allowed" } }); return }
+        res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS")
+        res.setHeader("access-control-allow-headers", "authorization, content-type, accept")
+        res.setHeader("access-control-max-age", "600")
+        res.writeHead(204)
+        res.end()
+        return
+      }
       if (req.method === "GET" && url.pathname === "/channels") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" })
         res.end(CHANNEL_PANEL_HTML)
@@ -111,6 +130,10 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         ...(options.now === undefined ? {} : { now: options.now }),
       })
       if (req.method === "GET" && url.pathname === "/api/v1/agent-channels/events") {
+        if (verified.scopes.length > 0 && !verified.scopes.includes("channel.read")) {
+          send(res, 403, { ok: false, error: { code: "forbidden", message: "channel event stream requires PAT scope channel.read" } })
+          return
+        }
         const rawSince = Number(url.searchParams.get("since") ?? "0")
         let cursor = Number.isFinite(rawSince) && rawSince > 0 ? Math.floor(rawSince) : 0
         res.writeHead(200, {

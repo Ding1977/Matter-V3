@@ -42,7 +42,8 @@ if (fresh) {
 }
 const config = JSON.parse(readFileSync(join(base, "config.json"), "utf8")) as { port: number }
 const key = readFileSync(join(base, "tls/server.key")); const cert = readFileSync(join(base, "tls/server.crt"))
-const server = createMatterHttpsServer({ db, workspaceId: "WS-1", key, cert })
+const allowedOrigins = process.env["MATTER_ALLOWED_ORIGINS"]?.split(",").map(value => value.trim()).filter(value => value !== "")
+const server = createMatterHttpsServer({ db, workspaceId: "WS-1", key, cert, ...(allowedOrigins === undefined || allowedOrigins.length === 0 ? {} : { allowedOrigins }) })
 const maintenance = new AbortController()
 const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
 const schedulerRun = createChannelScheduler({ client: channels, intervalMs: 1000, onError: error => console.error("maintenance error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)

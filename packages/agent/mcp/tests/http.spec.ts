@@ -16,7 +16,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-async function host() {
+async function host(options: { readonly allowedOrigins?: readonly string[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "matter-http-"))
   dirs.push(dir)
   const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
@@ -26,7 +26,7 @@ async function host() {
   const worker = identity.addMember({ requestId: "wm", workspaceId: "WS-1", email: "agent@example.com", name: "Agent", role: "member", kind: "agent" })
   const workerPat = identity.createPersonalToken({ requestId: "wt", userId: worker.userId, name: "worker-host", scopes: ["channel.work"] })
   const readOnly = identity.createPersonalToken({ requestId: "rt", userId: worker.userId, name: "observe", scopes: ["channel.read"] })
-  const server = createMatterHttpServer({ db, workspaceId: "WS-1" })
+  const server = createMatterHttpServer({ db, workspaceId: "WS-1", ...options })
   servers.push(server)
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve))
   const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`
@@ -44,6 +44,40 @@ async function host() {
     return { status: response.status, isError: result?.isError === true, text: result?.content?.[0]?.text ?? "" }
   }
   return { db, base, post, rpc, owner: owner.token, workerPat: workerPat.token, readOnly: readOnly.token, workerId: worker.userId }
+}
+
+interface SseFrame { readonly seq: number; readonly type: string; readonly channelId: string; readonly payload: Record<string, unknown> }
+function openSse(base: string, token: string, since: number) {
+  const controller = new AbortController()
+  const response = fetch(`${base}/api/v1/agent-channels/events?since=${String(since)}`, { headers: { authorization: `Bearer ${token}`, accept: "text/event-stream" }, signal: controller.signal })
+  const state = { buffer: "", frames: [] as SseFrame[], ready: false }
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  const consume = async (until: (frames: readonly SseFrame[]) => boolean, timeoutMs = 5_000): Promise<readonly SseFrame[]> => {
+    const responseValue = await response
+    if (reader === undefined) reader = responseValue.body!.getReader()
+    const decoder = new TextDecoder()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`SSE timeout; received ${JSON.stringify(state.frames)}`)), timeoutMs) })
+    try {
+      while (!until(state.frames)) {
+        const result = await Promise.race([reader.read(), timeout])
+        if (result.done) throw new Error("SSE ended before expected event")
+        state.buffer += decoder.decode(result.value, { stream: true })
+        let boundary = state.buffer.indexOf("\n\n")
+        while (boundary >= 0) {
+          const block = state.buffer.slice(0, boundary); state.buffer = state.buffer.slice(boundary + 2)
+          if (block.includes("event: ready")) state.ready = true
+          if (block.includes("event: channel-event")) {
+            const data = block.split("\n").filter(line => line.startsWith("data:")).map(line => line.slice(5).trim()).join("\n")
+            state.frames.push(JSON.parse(data) as SseFrame)
+          }
+          boundary = state.buffer.indexOf("\n\n")
+        }
+      }
+      return state.frames
+    } finally { if (timer !== undefined) clearTimeout(timer) }
+  }
+  return { controller, response, state, consume }
 }
 
 describe("Matter authenticated HTTP surfaces", () => {
@@ -105,6 +139,66 @@ describe("Matter authenticated HTTP surfaces", () => {
     const accepted = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "accept", requestId: "after-resume", handoffId: "DSP-1" })
     expect(accepted.status).toBe(200)
     expect(accepted.body.result).toMatchObject({ status: "leased", attemptCount: 1 })
+  })
+
+  it("enforces exact CORS allowlists on preflight/SSE and channel.read scope on the event stream", async () => {
+    const h = await host({ allowedOrigins: ["dsh-app://app"] })
+    const preflight = await fetch(h.base + "/api/v1/agent-channels/events", { method: "OPTIONS", headers: { origin: "dsh-app://app", "access-control-request-method": "GET", "access-control-request-headers": "authorization" } })
+    expect(preflight.status).toBe(204)
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("dsh-app://app")
+    expect(preflight.headers.get("access-control-allow-headers")).toContain("authorization")
+    expect(preflight.headers.get("vary")).toBe("Origin")
+    const denied = await fetch(h.base + "/api/v1/agent-channels", { method: "OPTIONS", headers: { origin: "https://evil.example", "access-control-request-method": "GET" } })
+    expect(denied.status).toBe(403)
+    expect(denied.headers.get("access-control-allow-origin")).toBeNull()
+    const allowedGet = await fetch(h.base + "/api/v1/agent-channels", { headers: { origin: "dsh-app://app", authorization: `Bearer ${h.owner}` } })
+    expect(allowedGet.status).toBe(200)
+    expect(allowedGet.headers.get("access-control-allow-origin")).toBe("dsh-app://app")
+    const noScope = await fetch(h.base + "/api/v1/agent-channels/events?since=0", { headers: { origin: "dsh-app://app", authorization: `Bearer ${h.workerPat}` } })
+    expect(noScope.status).toBe(403)
+    expect(noScope.headers.get("access-control-allow-origin")).toBe("dsh-app://app")
+    expect(await noScope.json()).toMatchObject({ ok: false, error: { code: "forbidden" } })
+    const unauthorized = await fetch(h.base + "/api/v1/agent-channels/events?since=0")
+    expect(unauthorized.status).toBe(401)
+  })
+
+  it("pushes participant-only channel events to two readers and resumes a dropped reader from its last event seq", async () => {
+    const h = await host()
+    await h.rpc(h.owner, { action: "create", requestId: "sse-ch", name: "public" })
+    await h.rpc(h.owner, { action: "addParticipant", channelId: "CHN-1", memberId: h.workerId, role: "worker" })
+    const startSeq = h.db.read(tx => tx.outbox.head())
+    const owner = openSse(h.base, h.owner, startSeq)
+    const worker = openSse(h.base, h.readOnly, startSeq)
+    const [ownerResponse, workerResponse] = await Promise.all([owner.response, worker.response])
+    expect(ownerResponse.status).toBe(200); expect(ownerResponse.headers.get("content-type")).toContain("text/event-stream")
+    expect(workerResponse.status).toBe(200)
+    const msg1 = JSON.parse((await h.rpc(h.owner, { action: "post", requestId: "sse-m1", channelId: "CHN-1", bodyMd: "SECRET-STREAM-BODY-1" })).text) as { id: string }
+    const ownerFrames = await owner.consume(frames => frames.some(f => f.type === "channel/message" && f.payload["messageId"] === msg1.id))
+    const workerFrames = await worker.consume(frames => frames.some(f => f.type === "channel/message" && f.payload["messageId"] === msg1.id))
+    const firstOwner = ownerFrames.find(f => f.payload["messageId"] === msg1.id)!
+    const firstWorker = workerFrames.find(f => f.payload["messageId"] === msg1.id)!
+    expect(firstOwner).toEqual(firstWorker)
+    expect(firstOwner).toMatchObject({ type: "channel/message", channelId: "CHN-1", payload: { messageId: msg1.id, seq: 1, kind: "message", senderId: "USR-1" } })
+    expect(JSON.stringify([ownerFrames, workerFrames])).not.toContain("SECRET-STREAM-BODY-1")
+    expect(JSON.stringify([ownerFrames, workerFrames])).not.toContain(h.owner)
+    // Drop the worker reader at its last event seq.
+    worker.controller.abort()
+    await new Promise(resolve => setTimeout(resolve, 30))
+    // Owner creates a private second channel; worker is not a participant and must never receive its events.
+    expect((await h.rpc(h.owner, { action: "create", requestId: "sse-private", name: "private" })).isError).toBe(false)
+    await owner.consume(frames => frames.some(f => f.type === "channel/created" && f.channelId === "CHN-2"))
+    const msg2 = JSON.parse((await h.rpc(h.owner, { action: "post", requestId: "sse-m2", channelId: "CHN-1", bodyMd: "SECRET-STREAM-BODY-2" })).text) as { id: string }
+    await owner.consume(frames => frames.some(f => f.payload["messageId"] === msg2.id))
+    owner.controller.abort()
+    // Reconnect with since=last received seq: backlog includes private CHN-2 event, but only CHN-1 msg2 is delivered.
+    const resumed = openSse(h.base, h.readOnly, firstWorker.seq)
+    expect((await resumed.response).status).toBe(200)
+    const resumedFrames = await resumed.consume(frames => frames.some(f => f.payload["messageId"] === msg2.id))
+    resumed.controller.abort()
+    expect(resumedFrames.some(f => f.channelId === "CHN-2")).toBe(false)
+    expect(resumedFrames.find(f => f.payload["messageId"] === msg2.id)).toMatchObject({ seq: msg2.id === "" ? -1 : expect.any(Number), type: "channel/message", channelId: "CHN-1", payload: { messageId: msg2.id, seq: 2 } })
+    expect(resumedFrames.filter(f => f.payload["messageId"] === msg1.id)).toEqual([])
+    expect(resumedFrames.every(f => f.seq > firstWorker.seq)).toBe(true)
   })
 
   it("rejects bad credentials/bodies and supports fail through worker RPC", async () => {

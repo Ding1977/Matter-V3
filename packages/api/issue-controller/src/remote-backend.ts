@@ -1,0 +1,79 @@
+/**
+ * HTTP adapter for the work-item backend port.
+ *
+ * @module @matter/issue-controller/remote-backend
+ */
+
+import type { MatterHttpClient } from "@matter/matter-http-client"
+import type {
+  CreateIssueRequest,
+  IssueDetailDto,
+  IssueDto,
+  IssueEditorDto,
+  LinkDocumentRequest,
+  SetAssigneesRequest,
+  SetStatusRequest,
+  UpdateIssueContentRequest,
+  UpdateIssueRequest,
+} from "./dto.ts"
+import type { IssueBackend, IssueCaller } from "./service.ts"
+
+/** Remote implementation of {@link IssueBackend} over HTTP. */
+export class IssueRemoteBackend implements IssueBackend {
+  /**
+   * @param client - Matter HTTP client bound to the standalone service.
+   */
+  constructor(private readonly client: MatterHttpClient) {}
+
+  private call<T>(method: string, args: Record<string, unknown>): Promise<T> {
+    return this.client.call<T>(`matterIssues/${method}`, args)
+  }
+
+  list(_caller: IssueCaller): Promise<readonly IssueDto[]> {
+    return this.call("list", {})
+  }
+
+  get(_caller: IssueCaller, issueId: string): Promise<IssueDetailDto> {
+    return this.call("get", { issueId })
+  }
+
+  getForEditor(_caller: IssueCaller, issueId: string): Promise<IssueEditorDto> {
+    return this.call("getForEditor", { issueId })
+  }
+
+  create(_caller: IssueCaller, request: CreateIssueRequest): Promise<IssueDto> {
+    return this.call("create", { request })
+  }
+
+  update(_caller: IssueCaller, request: UpdateIssueRequest): Promise<IssueDto> {
+    return this.call("update", { request })
+  }
+
+  updateContent(_caller: IssueCaller, request: UpdateIssueContentRequest): Promise<IssueDto> {
+    return this.call("updateContent", { request })
+  }
+
+  setAssignees(_caller: IssueCaller, request: SetAssigneesRequest): Promise<readonly string[]> {
+    return this.call("setAssignees", { request })
+  }
+
+  setStatus(_caller: IssueCaller, request: SetStatusRequest): Promise<IssueDto> {
+    return this.call("setStatus", { request })
+  }
+
+  linkDocument(_caller: IssueCaller, request: LinkDocumentRequest): Promise<void> {
+    return this.call("linkDocument", { request })
+  }
+
+  unlinkDocument(_caller: IssueCaller, request: LinkDocumentRequest): Promise<boolean> {
+    return this.call("unlinkDocument", { request })
+  }
+
+  trash(_caller: IssueCaller, issueId: string): Promise<IssueDto> {
+    return this.call("trash", { issueId })
+  }
+
+  restore(_caller: IssueCaller, issueId: string): Promise<IssueDto> {
+    return this.call("restore", { issueId })
+  }
+}

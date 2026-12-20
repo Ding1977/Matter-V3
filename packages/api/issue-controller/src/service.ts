@@ -23,6 +23,7 @@ import {
   updateIssueContent,
   type CreateIssueInput,
 } from "@matter/issue"
+import type { AsyncBackend } from "@matter/matter-http-client"
 import { StorageError, type ActorContext, type IssueRecord, type MatterDb } from "@matter/storage"
 import {
   toIssueDto,
@@ -46,6 +47,9 @@ export interface IssueCaller {
 }
 
 /** Work-item orchestration over one database handle. */
+/** Backend port the Remote surface depends on; implemented by the local service and the HTTP adapter. */
+export type IssueBackend = AsyncBackend<Pick<IssueService, keyof IssueService>>
+
 export class IssueService {
   /**
    * @param db - database handle.

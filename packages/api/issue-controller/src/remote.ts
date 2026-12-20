@@ -18,7 +18,9 @@ import type {
   UpdateIssueContentRequest,
   UpdateIssueRequest,
 } from "./dto.ts"
-import type { IssueService } from "./service.ts"
+import type { IssueBackend } from "./service.ts"
+import { issueFailureOf } from "./errors.ts"
+import { MatterRemoteError } from "@matter/matter-http-client"
 
 declare module "@deepseek-ai/dsh-typert-protocol" {
   interface RemoteErrorDetailsMap {
@@ -43,7 +45,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   constructor(
     ctx: Context,
-    private readonly service: IssueService,
+    private readonly service: IssueBackend,
     private readonly resolveCaller: IssueCallerResolver,
   ) {
     super(ctx, "matterIssues")
@@ -172,9 +174,9 @@ export class IssueRemoteService extends TypertRemoteService {
  * @param run - domain call.
  * @returns its result.
  */
-function translate<T>(run: () => T): T {
+async function translate<T>(run: () => T | Promise<T>): Promise<T> {
   try {
-    return run()
+    return await run()
   } catch (error) {
     throw remoteErrorOf(error)
   }
@@ -186,26 +188,10 @@ function translate<T>(run: () => T): T {
  * @returns the Remote failure.
  */
 function remoteErrorOf(error: unknown): unknown {
-  if (error instanceof StorageError) {
-    if (error.code === "storage/conflict") {
-      const cause = error.cause
-      const detail = cause !== null && typeof cause === "object" ? cause : {}
-      return new RemoteError("issue/conflict", error.message, {
-        issueId: String(Reflect.get(detail, "id") ?? ""),
-        rev: Number(Reflect.get(detail, "rev") ?? 0),
-      })
-    }
-    if (error.code === "storage/not-found") {
-      return new RemoteError("issue/not-found", error.message, { issueId: "" })
-    }
-    if (error.code === "storage/invalid-request") {
-      const detail = error.cause !== null && typeof error.cause === "object" ? error.cause : {}
-      const issueId = Reflect.get(detail, "issueId")
-      if (Reflect.get(detail, "role") === "deliverable" && typeof issueId === "string") {
-        return new RemoteError("issue/deliverable-required", error.message, { issueId })
-      }
-    }
-    return new RemoteError("gateway/bad-request", error.message, {})
+  if (error instanceof MatterRemoteError) {
+    return new RemoteError(error.code as never, error.message, (error.details ?? {}) as never)
   }
-  return error
+  const failure = issueFailureOf(error)
+  if (failure === undefined) return error
+  return new RemoteError(failure.code as never, failure.message, failure.details as never)
 }

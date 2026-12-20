@@ -1,0 +1,205 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { startMatterServer, type RunningMatterServer } from "../src/server.ts"
+import { addMember, bootstrap, issueToken, revokeToken } from "../src/admin.ts"
+import { createEndpoints } from "../src/routes.ts"
+import { actionOfEndpoint, mappedEndpoints } from "@matter/authorize"
+
+const dirs: string[] = []
+const servers: RunningMatterServer[] = []
+
+interface Seeded {
+  readonly dir: string
+  readonly dbFile: string
+  readonly ownerToken: string
+  readonly memberToken: string
+  readonly viewerToken: string
+  readonly viewerTokenId: string
+}
+
+function seed(): Seeded {
+  const dir = mkdtempSync(join(tmpdir(), "matter-server-"))
+  dirs.push(dir)
+  const dbFile = join(dir, "matter.sqlite")
+  const owner = bootstrap({ dbFile, workspaceId: "WS-1", email: "owner@example.com", name: "Owner" })
+  addMember({ dbFile, workspaceId: "WS-1", email: "member@example.com", name: "Member", role: "member" })
+  addMember({ dbFile, workspaceId: "WS-1", email: "viewer@example.com", name: "Viewer", role: "viewer" })
+  const member = issueToken({ dbFile, workspaceId: "WS-1", login: "member@example.com" })
+  const viewer = issueToken({ dbFile, workspaceId: "WS-1", login: "viewer@example.com" })
+  return { dir, dbFile, ownerToken: owner.token, memberToken: member.token, viewerToken: viewer.token, viewerTokenId: viewer.tokenId }
+}
+
+async function serve(seeded: Seeded): Promise<RunningMatterServer> {
+  const server = await startMatterServer({ host: "127.0.0.1", port: 0, dbFile: seeded.dbFile, workspaceId: "WS-1", now: () => 1_000 })
+  servers.push(server)
+  return server
+}
+
+async function call(server: RunningMatterServer, token: string | undefined, endpoint: string, args: Record<string, unknown>): Promise<{ status: number; body: any }> {
+  const response = await fetch(`${server.url}/api/${endpoint}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+    },
+    body: JSON.stringify({ args }),
+  })
+  const text = await response.text()
+  return { status: response.status, body: JSON.parse(text) as unknown }
+}
+
+afterEach(async () => {
+  for (const server of servers.splice(0)) await server.close()
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+describe("standalone Matter server", () => {
+  it("answers health, rejects missing/invalid tokens and unknown endpoints", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    const health = await fetch(`${server.url}/healthz`)
+    expect(health.status).toBe(200)
+    expect(await health.json()).toEqual({ ok: true })
+    const missing = await call(server, undefined, "matterIssues/list", {})
+    expect(missing.status).toBe(401)
+    expect(missing.body).toMatchObject({ ok: false, error: { code: "identity/unauthorized" } })
+    const bad = await call(server, "nope", "matterIssues/list", {})
+    expect(bad.status).toBe(401)
+    const unknown = await fetch(`${server.url}/api/matterIssues/nope`, { method: "POST", headers: { authorization: `Bearer ${seeded.ownerToken}` }, body: "{\"args\":{}}" })
+    expect(unknown.status).toBe(404)
+    const wrongMethod = await fetch(`${server.url}/api/matterIssues/list`, { headers: { authorization: `Bearer ${seeded.ownerToken}` } })
+    expect(wrongMethod.status).toBe(405)
+  })
+
+  it("lets a member create and read projects, issues, documents and references", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    const project = await call(server, seeded.memberToken, "matterProjects/create", { request: { requestId: "p1", title: "Alpha", key: "ALP" } })
+    expect(project.status).toBe(200)
+    expect(project.body).toMatchObject({ ok: true, value: { key: "ALP", status: "planned" } })
+    const issue = await call(server, seeded.memberToken, "matterIssues/create", { request: { requestId: "i1", title: "First issue", issueType: "task" } })
+    expect(issue.body).toMatchObject({ ok: true, value: { id: "ISS-1", title: "First issue" } })
+    const doc = await call(server, seeded.memberToken, "matterDocuments/create", { request: { requestId: "d1", kind: "doc", source: "matter", title: "Handbook" } })
+    expect(doc.body).toMatchObject({ ok: true, value: { title: "Handbook" } })
+    expect(doc.body.value.id).toMatch(/^DOC-/)
+    const tree = await call(server, seeded.viewerToken, "matterDocuments/tree", {})
+    expect(tree.body.ok).toBe(true)
+    expect(tree.body.value.length).toBeGreaterThanOrEqual(1)
+    const refs = await call(server, seeded.viewerToken, "matterReferences/issueReferences", { issueId: "ISS-1" })
+    expect(refs.body).toMatchObject({ ok: true, value: { status: "ok", id: "ISS-1" } })
+    const list = await call(server, seeded.viewerToken, "matterIssues/list", {})
+    expect(list.body.value.map((item: { id: string }) => item.id)).toEqual(["ISS-1"])
+  })
+
+  it("enforces viewer read-only policy and deny-by-default delete actions", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    const denied = await call(server, seeded.viewerToken, "matterIssues/create", { request: { requestId: "i1", title: "No", issueType: "task" } })
+    expect(denied.status).toBe(200)
+    expect(denied.body).toMatchObject({ ok: false, error: { code: "remote-access/denied", details: { action: "issue.write" } } })
+    const memberProject = await call(server, seeded.memberToken, "matterProjects/create", { request: { requestId: "p1", title: "Alpha" } })
+    expect(memberProject.body.ok).toBe(true)
+    const memberTrash = await call(server, seeded.memberToken, "matterIssues/trash", { issueId: "ISS-1" })
+    expect(memberTrash.body).toMatchObject({ ok: false, error: { code: "remote-access/denied", details: { action: "entity.deleteAny" } } })
+    const ownerIssue = await call(server, seeded.ownerToken, "matterIssues/create", { request: { requestId: "i2", title: "Owner item", issueType: "task" } })
+    expect(ownerIssue.body.ok).toBe(true)
+    const ownerTrash = await call(server, seeded.ownerToken, "matterIssues/trash", { issueId: ownerIssue.body.value.id })
+    expect(ownerTrash.body).toMatchObject({ ok: true, value: { id: "ISS-1" } })
+  })
+
+  it("maps domain conflicts and validation errors into envelopes", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    const created = await call(server, seeded.memberToken, "matterProjects/create", { request: { requestId: "p1", title: "Alpha" } })
+    const stale = await call(server, seeded.memberToken, "matterProjects/update", {
+      request: { projectId: created.body.value.id, baseRev: 99, patch: { title: "Stale" } },
+    })
+    expect(stale.status).toBe(200)
+    expect(stale.body).toMatchObject({ ok: false, error: { code: "project/conflict", details: { projectId: created.body.value.id, rev: 1 } } })
+    const invalidArgs = await call(server, seeded.memberToken, "matterIssues/create", { request: { requestId: "i1", issueType: "task" } })
+    expect(invalidArgs.status).toBe(200)
+    expect(invalidArgs.body).toMatchObject({ ok: false, error: { code: "http/invalid-request" } })
+    const unknownField = await call(server, seeded.memberToken, "matterIssues/list", { extra: 1 })
+    expect(unknownField.body).toMatchObject({ ok: false, error: { code: "http/invalid-request" } })
+    const badJson = await fetch(`${server.url}/api/matterIssues/list`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${seeded.memberToken}`, "content-type": "application/json" },
+      body: "{not json",
+    })
+    expect(badJson.status).toBe(400)
+    expect(await badJson.json()).toMatchObject({ ok: false, error: { code: "http/invalid-request" } })
+  })
+
+  it("stops accepting a token immediately after revocation", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    expect((await call(server, seeded.viewerToken, "matterIssues/list", {})).status).toBe(200)
+    await server.close()
+    servers.splice(servers.indexOf(server), 1)
+    expect(revokeToken({ dbFile: seeded.dbFile, workspaceId: "WS-1", login: "viewer@example.com", tokenId: seeded.viewerTokenId })).toBe(true)
+    const restarted = await serve(seeded)
+    const revoked = await call(restarted, seeded.viewerToken, "matterIssues/list", {})
+    expect(revoked.status).toBe(401)
+  })
+
+  it("streams SSE frames to an authenticated bearer client", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    await call(server, seeded.memberToken, "matterIssues/create", { request: { requestId: "i1", title: "Streamed", issueType: "task" } })
+    const controller = new AbortController()
+    const response = await fetch(`${server.url}/api/v1/events?since=0`, {
+      headers: { authorization: `Bearer ${seeded.viewerToken}` },
+      signal: controller.signal,
+    })
+    expect(response.status).toBe(200)
+    expect(response.headers.get("content-type")).toContain("text/event-stream")
+    const reader = response.body?.getReader()
+    expect(reader).toBeDefined()
+    let text = ""
+    const deadline = Date.now() + 5_000
+    while (!text.includes("matterIssues") && Date.now() < deadline) {
+      const chunk = await Promise.race([
+        reader!.read(),
+        new Promise<{ done: true; value?: undefined }>((resolve) => setTimeout(() => resolve({ done: true }), 1_000)),
+      ])
+      if (chunk.done) break
+      text += new TextDecoder().decode(chunk.value)
+    }
+    controller.abort()
+    expect(text).toContain("data: ")
+    expect(text).toContain("issue/created")
+    const unauth = await fetch(`${server.url}/api/v1/events?since=0`)
+    expect(unauth.status).toBe(401)
+  })
+
+  it("enforces a single writer lock per database", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    await expect(startMatterServer({ host: "127.0.0.1", port: 0, dbFile: seeded.dbFile, workspaceId: "WS-1" })).rejects.toThrow(/already running/)
+    await expect(Promise.resolve().then(() => issueToken({ dbFile: seeded.dbFile, workspaceId: "WS-1", login: "owner@example.com" }))).rejects.toThrow(/running/)
+  })
+
+  it("mirrors every controller Remote endpoint except the SSE stream", async () => {
+    const root = join(import.meta.dirname, "..", "..", "..", "..")
+    const declared: string[] = []
+    for (const name of ["project-controller", "issue-controller", "document-controller", "realtime-controller", "references-controller"]) {
+      const source = readFileSync(join(root, "packages", "api", name, "src", "remote.ts"), "utf8")
+      const namespace = /super\(ctx, "([^"]+)"\)/.exec(source)?.[1] ?? ""
+      for (const match of source.matchAll(/@Remote\("([^"]+)"\)/g)) declared.push(`${namespace}/${match[1] ?? ""}`)
+      for (const match of source.matchAll(/@Remote\(\{\s*mode:\s*"stream"\s*\}\)\s*\n\s*(?:async\s+)?\*?([A-Za-z0-9_]+)/g)) {
+        declared.push(`${namespace}/${match[1] ?? ""}`)
+      }
+    }
+    const dir = mkdtempSync(join(tmpdir(), "matter-server-parity-"))
+    dirs.push(dir)
+    const seeded = seed()
+    const server = await serve(seeded)
+    const registered = createEndpoints({ db: server.db, identity: server.identity, workspaceId: "WS-1", now: Date.now }).map(item => item.endpoint)
+    const streamed = declared.filter(endpoint => actionOfEndpoint(endpoint) !== undefined && endpoint === "matterEvents/follow")
+    expect(streamed).toEqual(["matterEvents/follow"])
+    expect([...registered].sort()).toEqual(declared.filter(endpoint => endpoint !== "matterEvents/follow").sort())
+    expect([...registered, ...streamed].sort()).toEqual([...mappedEndpoints()].sort())
+  })
+})

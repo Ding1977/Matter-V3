@@ -11,8 +11,11 @@
  */
 
 import type { Context } from "@deepseek-ai/cordis"
+import { HarnessError } from "@deepseek-ai/dsh-error"
 import {
   defineTool,
+  TOOL_ABORTED,
+  ToolArgsError as DshToolArgsError,
   type ParameterSchemaSpec as PS,
   type ToolDefinition,
   type ToolRunContext,
@@ -27,13 +30,13 @@ import {
   issueToolPermissionOf,
   type IssueToolAction,
 } from "./contract.ts"
-import { normalizeToolIssueFailure, ToolIssueAbortError, ToolIssueError } from "./errors.ts"
+import { ToolArgsError, ToolIssueError } from "./errors.ts"
 import { runIssueAction } from "./operations.ts"
 
 /** Loader label. */
 export const name = "matter-tool-issue"
 
-/** Services required before this plugin may mount. */
+/** Services required by this plugin before it may mount. */
 export const inject = ["matterDb"] as const
 
 /** Deployment configuration for the native Matter tools. */
@@ -54,12 +57,69 @@ export interface MatterIssueToolOptions {
   readonly db: MatterDb
   /** Workspace the action belongs to. */
   readonly workspaceId: string
-  /** Fallback actor id when the tool call carries no session id. */
+  /** Fallback actor id when the tool call carries no DSH session id. */
   readonly actorId?: string
   /** Matter role used for decision checks; defaults to owner for local single-user hosts. */
   readonly role?: MemberRole
-  /** Clock override. */
+  /** Clock override for tests. */
   readonly now?: () => number
+}
+
+/** Cancellation carrying DSH's canonical `AbortError` identity and `ABORTED` code. */
+export class ToolIssueAbortError extends HarnessError {
+  override readonly code: typeof TOOL_ABORTED
+
+  /**
+   * @param message - actionable cancellation detail; never parsed for routing.
+   * @param options - standard error options, typically `{ cause }`.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, TOOL_ABORTED, options)
+    this.name = "AbortError"
+    this.code = TOOL_ABORTED
+  }
+}
+
+/**
+ * Domain failure re-raised with this package's HarnessError identity. `name`
+ * and `code` mirror the original failure so tool-result routing keeps the
+ * domain classification, and `cause` is the original error.
+ */
+export class ToolIssueNormalizedError extends HarnessError {
+  override readonly code: string
+
+  /**
+   * @param name - original domain error name.
+   * @param code - original stable domain failure code.
+   * @param message - original actionable detail.
+   * @param cause - original domain error.
+   */
+  constructor(name: string, code: string, message: string, cause: unknown) {
+    super(message, code, { cause })
+    this.name = name
+    this.code = code
+  }
+}
+
+/**
+ * Keep a domain failure's `name`/`code` routable across HarnessError package
+ * instances. Errors that already extend this package's base or lack a string
+ * `name`/`code` pass through unchanged.
+ * @param error - failure caught at the tool boundary.
+ * @returns the original error or a HarnessError wrapper preserving its identity and cause.
+ */
+export function normalizeToolIssueFailure(error: unknown): unknown {
+  if (error instanceof HarnessError) return error
+  if (error instanceof ToolArgsError) return new DshToolArgsError([error.message])
+  if (error instanceof ToolIssueError) {
+    return new ToolIssueNormalizedError(error.name, error.code, error.message, error)
+  }
+  if (typeof error !== "object" || error === null) return error
+  const candidate = error as { readonly name?: unknown; readonly code?: unknown; readonly message?: unknown }
+  if (typeof candidate.name !== "string" || candidate.name.length === 0
+    || typeof candidate.code !== "string" || candidate.code.length === 0
+    || typeof candidate.message !== "string") return error
+  return new ToolIssueNormalizedError(candidate.name, candidate.code, candidate.message, error)
 }
 
 /** Authored-tool shape kept loose so heterogeneous execute bodies type-check. */
@@ -94,17 +154,22 @@ export function createMatterIssueTool(options: MatterIssueToolOptions): ToolDefi
       const args = rawArgs !== null && typeof rawArgs === "object" ? rawArgs as Record<string, unknown> : {}
       const action = typeof args["action"] === "string" ? args["action"] : ""
       if (!ISSUE_TOOL_ACTIONS.includes(action as IssueToolAction)) {
-        throw new ToolIssueError(
+        throw new ToolIssueNormalizedError(
+          "ToolIssueError",
           "TOOL_ISSUE_UNKNOWN_ACTION",
           `unknown action for matter_issue: ${action === "" ? "(missing)" : action}`,
+          new ToolIssueError("TOOL_ISSUE_UNKNOWN_ACTION", `unknown action for matter_issue: ${action === "" ? "(missing)" : action}`),
         )
       }
       const permission = issueToolPermissionOf(action)
       const role = options.role ?? "owner"
       if (!decide({ role, action: permission }).allowed) {
-        throw new ToolIssueError(
+        const message = `forbidden: role ${role} may not call matter_issue/${action} (${permission})`
+        throw new ToolIssueNormalizedError(
+          "ToolIssueError",
           "TOOL_ISSUE_PERMISSION_DENIED",
-          `forbidden: role ${role} may not call matter_issue/${action} (${permission})`,
+          message,
+          new ToolIssueError("TOOL_ISSUE_PERMISSION_DENIED", message),
         )
       }
       const sessionId = (exec.agent as { readonly id?: unknown } | undefined)?.id

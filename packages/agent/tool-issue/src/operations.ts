@@ -19,8 +19,7 @@ import {
 } from "@matter/issue"
 import type { ActorContext, IssueRecord, MatterDb } from "@matter/storage"
 import type { IssuePriority, IssueStatus, IssueType } from "@matter/vocab"
-import { ToolArgsError } from "@deepseek-ai/dsh-tools"
-import { ToolIssueError } from "./errors.ts"
+import { ToolArgsError, ToolIssueError } from "./errors.ts"
 
 /** Identity and clock context for one tool action. */
 export interface IssueOperationContext {

@@ -19,7 +19,6 @@
     "@matter/storage": "workspace:*"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-error": "0.3.0-rc.1",
     "@matter/storage-sqlite": "workspace:*"
   },
   "engines": {

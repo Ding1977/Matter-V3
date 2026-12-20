@@ -1,0 +1,38 @@
+{
+  "name": "@matter/matter-v3",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "OpenCode Desktop plugin: open Matter v3 (DSH Web) in the built-in browser.",
+  "exports": {
+    "./gui-experimental": "./gui/plugin.toml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "gui",
+    "scripts",
+    "README.md",
+    "LICENSE",
+    "package.json"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build-gui.mjs",
+    "pretest": "npm run build",
+    "typecheck": "npm run typecheck:gui && npm run typecheck:node",
+    "typecheck:gui": "tsc --noEmit -p gui/tsconfig.json",
+    "typecheck:node": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test test/*.test.ts",
+    "sync": "node scripts/sync-web-profile.mjs",
+    "check": "npm run typecheck && npm run build && node --import tsx --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.6.4",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

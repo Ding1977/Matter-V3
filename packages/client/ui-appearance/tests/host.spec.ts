@@ -23,6 +23,16 @@ describe("appearance boot rows", () => {
     expect(rows[0]?.text).toContain("dsh")
   })
 
+  it("pins the browser tab title to Matter v3", () => {
+    const rows = bootAppearanceInjections("dsh")
+    const script = rows.find((row) => row.kind === "script")?.text ?? ""
+    const dom = new JSDOM(`<html><head><title>DeepSeek Harness</title></head><body></body></html>`, { runScripts: "outside-only" })
+    dom.window.eval(script)
+    expect(dom.window.document.title).toBe("Matter v3")
+    dom.window.document.title = "Session — DeepSeek Harness"
+    expect(dom.window.document.title).toBe("Matter v3")
+  })
+
   it("falls back to dsh for unknown ids and caches rows", () => {
     expect(bootAppearanceInjections("not-a-theme")).toBe(bootAppearanceInjections("dsh"))
     expect(bootAppearanceInjections("opencode:dune")).toBe(bootAppearanceInjections("opencode:dune"))

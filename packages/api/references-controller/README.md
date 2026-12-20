@@ -38,6 +38,10 @@ void ReferencesRemoteService
 
 本包的验收测试在临时 SQLite 数据库上通过真实的文档、工单与身份域写接口及身份令牌驱动 `ReferencesService` 与 Remote，不经过 HTTP 网关，也不挂载真实浏览器；真实仓库文档只以只读方式拷入临时缓存，正文篡改、关闭数据库与跨工作区在测试中直接注入。仓库文档的只读投影不经过严格的 Markdown 解析器。派生边在源写入时由域接口刷新，清空后重建的幂等性归知识库与仓库文档包的测试所有。
 
+## Remote backend
+
+`apply(ctx, config)` defaults to local mode (resolves `matterDb`). With `config.remote = { url, tokenEnv? }` it opens no database and mounts `ReferencesRemoteBackend` over `@matter/matter-http-client`, forwarding both reference reads to the standalone Matter data service.
+
 ## Model Experience
 
 #### What the model sees

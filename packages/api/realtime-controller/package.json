@@ -25,6 +25,14 @@
     "./remote": {
       "types": "./lib/typert.remote-client.d.ts",
       "default": "./lib/typert.remote-client.js"
+    },
+    "./service": {
+      "types": "./src/service.ts",
+      "default": "./src/service.ts"
+    },
+    "./sse": {
+      "types": "./src/sse.ts",
+      "default": "./src/sse.ts"
     }
   },
   "scripts": {
@@ -38,6 +46,7 @@
     "@matter/identity": "workspace:*",
     "@matter/storage": "workspace:*",
     "@matter/vocab": "workspace:*",
+    "@matter/matter-http-client": "workspace:*",
     "zod": "4.6.6"
   },
   "peerDependencies": {

@@ -159,6 +159,9 @@ importers:
       '@matter/identity':
         specifier: workspace:*
         version: link:../../identity/identity
+      '@matter/matter-http-client':
+        specifier: workspace:*
+        version: link:../matter-http-client
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -193,6 +196,9 @@ importers:
       '@matter/issue':
         specifier: workspace:*
         version: link:../../pm/issue
+      '@matter/matter-http-client':
+        specifier: workspace:*
+        version: link:../matter-http-client
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -286,6 +292,48 @@ importers:
         specifier: 0.3.0-rc.2
         version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0))
 
+  packages/api/matter-http-client: {}
+
+  packages/api/matter-server:
+    dependencies:
+      '@matter/authorize':
+        specifier: workspace:*
+        version: link:../../identity/authorize
+      '@matter/document-controller':
+        specifier: workspace:*
+        version: link:../document-controller
+      '@matter/identity':
+        specifier: workspace:*
+        version: link:../../identity/identity
+      '@matter/issue-controller':
+        specifier: workspace:*
+        version: link:../issue-controller
+      '@matter/mcp':
+        specifier: workspace:*
+        version: link:../../agent/mcp
+      '@matter/project-controller':
+        specifier: workspace:*
+        version: link:../project-controller
+      '@matter/realtime-controller':
+        specifier: workspace:*
+        version: link:../realtime-controller
+      '@matter/references-controller':
+        specifier: workspace:*
+        version: link:../references-controller
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: ~4.2.0
+        version: 4.2.0
+
   packages/api/project-controller:
     dependencies:
       '@matter/blocks':
@@ -294,6 +342,9 @@ importers:
       '@matter/identity':
         specifier: workspace:*
         version: link:../../identity/identity
+      '@matter/matter-http-client':
+        specifier: workspace:*
+        version: link:../matter-http-client
       '@matter/project':
         specifier: workspace:*
         version: link:../../pm/project
@@ -328,6 +379,9 @@ importers:
       '@matter/identity':
         specifier: workspace:*
         version: link:../../identity/identity
+      '@matter/matter-http-client':
+        specifier: workspace:*
+        version: link:../matter-http-client
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -362,6 +416,9 @@ importers:
       '@matter/identity':
         specifier: workspace:*
         version: link:../../identity/identity
+      '@matter/matter-http-client':
+        specifier: workspace:*
+        version: link:../matter-http-client
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -618,9 +675,6 @@ importers:
         specifier: workspace:*
         version: link:../../storage/vocab
     devDependencies:
-      '@deepseek-ai/dsh-error':
-        specifier: 0.3.0-rc.2
-        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)
       '@deepseek-ai/dsh-typert-protocol':
         specifier: 0.3.0-rc.2
         version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0))
@@ -666,9 +720,6 @@ importers:
         specifier: workspace:*
         version: link:../../storage/storage
     devDependencies:
-      '@deepseek-ai/dsh-error':
-        specifier: 0.3.0-rc.1
-        version: 0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)
       '@matter/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
@@ -886,11 +937,7 @@ importers:
         specifier: ^4.0.4
         version: 4.0.4
 
-  packages/storage/storage:
-    devDependencies:
-      '@deepseek-ai/dsh-error':
-        specifier: 0.3.0-rc.1
-        version: 0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)
+  packages/storage/storage: {}
 
   packages/storage/storage-sqlite:
     dependencies:

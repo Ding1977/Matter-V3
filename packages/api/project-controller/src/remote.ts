@@ -31,7 +31,9 @@ import type {
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
 } from "./dto.ts"
-import type { ProjectService } from "./service.ts"
+import type { ProjectBackend } from "./service.ts"
+import { projectFailureOf } from "./errors.ts"
+import { MatterRemoteError } from "@matter/matter-http-client"
 
 declare module "@deepseek-ai/dsh-typert-protocol" {
   interface RemoteErrorDetailsMap {
@@ -62,7 +64,7 @@ export class ProjectRemoteService extends TypertRemoteService {
    */
   constructor(
     ctx: Context,
-    private readonly service: ProjectService,
+    private readonly service: ProjectBackend,
     private readonly resolveCaller: CallerResolver,
   ) {
     super(ctx, "matterProjects")
@@ -264,9 +266,9 @@ export class ProjectRemoteService extends TypertRemoteService {
  * @param run - domain call.
  * @returns its result.
  */
-function translate<T>(run: () => T): T {
+async function translate<T>(run: () => T | Promise<T>): Promise<T> {
   try {
-    return run()
+    return await run()
   } catch (error) {
     throw remoteErrorOf(error)
   }
@@ -278,27 +280,10 @@ function translate<T>(run: () => T): T {
  * @returns the Remote failure.
  */
 function remoteErrorOf(error: unknown): unknown {
-  if (error instanceof StorageError) {
-    if (error.code === "storage/conflict") {
-      const cause = error.cause
-      const detail = cause !== null && typeof cause === "object" ? cause : {}
-      const id = String(Reflect.get(detail, "id") ?? "")
-      // Body conflicts carry the current content revision rather than the metadata rev.
-      const rev = Number(Reflect.get(detail, "rev") ?? Reflect.get(detail, "contentRev") ?? 0)
-      if (id.startsWith("MIL-")) return new RemoteError("project-milestone/conflict", error.message, { milestoneId: id, rev })
-      if (id.startsWith("PUP-")) return new RemoteError("project-update/conflict", error.message, { updateId: id, rev })
-      return new RemoteError("project/conflict", error.message, { projectId: id, rev })
-    }
-    if (error.code === "storage/not-found") {
-      const cause = error.cause
-      const detail = cause !== null && typeof cause === "object" ? cause : {}
-      const milestoneId = Reflect.get(detail, "milestoneId")
-      if (typeof milestoneId === "string") return new RemoteError("project-milestone/not-found", error.message, { milestoneId })
-      const updateId = Reflect.get(detail, "updateId")
-      if (typeof updateId === "string") return new RemoteError("project-update/not-found", error.message, { updateId })
-      return new RemoteError("project/not-found", error.message, { projectId: "" })
-    }
-    return new RemoteError("gateway/bad-request", error.message, {})
+  if (error instanceof MatterRemoteError) {
+    return new RemoteError(error.code as never, error.message, (error.details ?? {}) as never)
   }
-  return error
+  const failure = projectFailureOf(error)
+  if (failure === undefined) return error
+  return new RemoteError(failure.code as never, failure.message, failure.details as never)
 }

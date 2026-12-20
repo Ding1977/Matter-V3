@@ -32,12 +32,7 @@ export {
 
 export {
   TOOL_ISSUE_ERROR_CODES,
-  ToolIssueAbortError,
+  ToolArgsError,
   ToolIssueError,
   type ToolIssueErrorCode,
 } from "./errors.ts"
-
-export {
-  createMatterIssueTool,
-  type MatterIssueToolOptions,
-} from "./host.ts"

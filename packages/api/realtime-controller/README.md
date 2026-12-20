@@ -24,6 +24,10 @@ for await (const frame of remote.follow({ since: 42 }, signal)) {
 
 `sse.ts` 的 `createSseHandler` / `registerSseRoute` 提供 `GET /api/v1/events?since=N`：接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie，未认证 401；每条事件前重读角色并 `decide({ role, action: "resource.view" })`。每帧 `id: <seq>` / `event: <type>` / `data: <frame JSON>`，每 15s 一条 `: ping` 注释；连接关闭即 abort 轮询。`host.ts` 在有 `webServer` 时用 `auth: "anonymous"` 注册该 exact 路由。
 
+## Remote backend
+
+`apply(ctx, config)` defaults to local mode (resolves `matterDb`, mounts `RealtimeService` and registers the SSE route). With `config.remote = { url, tokenEnv? }` it opens no database: `matterEvents/follow` consumes the standalone service's SSE stream through `RealtimeRemoteBackend`, and the host SSE route is a transparent proxy (`createRemoteSseProxy`) forwarding caller Authorization/Cookie headers upstream.
+
 ## Model Experience
 
 #### What the model sees

@@ -30,3 +30,9 @@ export {
 } from "./tools.ts"
 
 export { serveStdio, type StdioLike } from "./serve.ts"
+
+export {
+  createMcpHttpHandler,
+  type McpHttpHandler,
+  type McpHttpOptions,
+} from "./http.ts"

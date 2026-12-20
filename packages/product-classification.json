@@ -45,6 +45,8 @@
     "@matter/tool-issue": "internal",
     "@matter/realtime-controller": "internal",
     "@matter/references-controller": "internal",
-    "@matter/sync-github": "internal"
+    "@matter/sync-github": "internal",
+    "@matter/matter-http-client": "internal",
+    "@matter/matter-server": "internal"
   }
 }

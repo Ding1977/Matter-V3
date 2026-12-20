@@ -7,7 +7,8 @@ Shared `matter_issue` tool contract, local-first work-item operations, and the D
 ## Use this package
 
 ```ts
-import { createMatterIssueTool, runIssueAction } from "@matter/tool-issue"
+import { runIssueAction } from "@matter/tool-issue"
+import { createMatterIssueTool } from "@matter/tool-issue/host"
 
 const value = runIssueAction({ db, workspaceId: "WS-1", actor }, "list", { action: "list" })
 const definition = createMatterIssueTool({ db, workspaceId: "WS-1", role: "owner" })
@@ -27,7 +28,7 @@ An in-session DSH host mounts the Cordis plugin entry:
 
 ## Understand the implementation
 
-`contract.ts` is the only authoring table for `ISSUE_TOOL_PARAMETERS` and `ISSUE_TOOL_PERMISSIONS`. `issueToolMcpSchema()` projects it to raw JSON Schema for the MCP adapter; `issueToolDshParameters()` projects the same table to the DSH `defineTool` DSL. `operations.ts` validates flat tool arguments with no SQL or transport and delegates to `@matter/issue` domain functions. `host.ts` resolves the session actor from `exec.agent.id` (`dsh:<sessionId>`), workspace/role from plugin config, enforces `decide`, and registers the native tool with `ctx.tools`. Expected failures stay routable in `tool/result`: manual argument checks use `ToolArgsError` (`INVALID_ARGS`), unknown actions and denied roles use `ToolIssueError` (`TOOL_ISSUE_UNKNOWN_ACTION` / `TOOL_ISSUE_PERMISSION_DENIED`), and cancellation uses `AbortError` (`ABORTED`). Domain failures from another `dsh-error` instance are normalized at the host boundary as `ToolIssueNormalizedError`, preserving their `name`, `code`, and `cause`.
+`contract.ts` is the only authoring table for `ISSUE_TOOL_PARAMETERS` and `ISSUE_TOOL_PERMISSIONS`. `issueToolMcpSchema()` projects it to raw JSON Schema for the MCP adapter; `issueToolDshParameters()` projects the same table to the DSH `defineTool` DSL. `operations.ts` validates flat tool arguments with no SQL or transport and delegates to `@matter/issue` domain functions; `errors.ts` stays free of DSH imports so the standalone data service can share it. `host.ts` imports the DSH tool/error packages, resolves the session actor from `exec.agent.id` (`dsh:<sessionId>`), workspace/role from plugin config, enforces `decide`, and registers the native tool with `ctx.tools`. Expected failures stay routable in `tool/result`: manual argument checks use `ToolArgsError` (`INVALID_ARGS`), unknown actions and denied roles use `ToolIssueError` (`TOOL_ISSUE_UNKNOWN_ACTION` / `TOOL_ISSUE_PERMISSION_DENIED`), and cancellation uses `AbortError` (`ABORTED`). Domain failures from another `dsh-error` instance are normalized at the host boundary as `ToolIssueNormalizedError`, preserving their `name`, `code`, and `cause`. `host.ts` resolves the session actor from `exec.agent.id` (`dsh:<sessionId>`), workspace/role from plugin config, enforces `decide`, and registers the native tool with `ctx.tools`. Expected failures stay routable in `tool/result`: manual argument checks use `ToolArgsError` (`INVALID_ARGS`), unknown actions and denied roles use `ToolIssueError` (`TOOL_ISSUE_UNKNOWN_ACTION` / `TOOL_ISSUE_PERMISSION_DENIED`), and cancellation uses `AbortError` (`ABORTED`). Domain failures from another `dsh-error` instance are normalized at the host boundary as `ToolIssueNormalizedError`, preserving their `name`, `code`, and `cause`.
 
 ## Model Experience
 

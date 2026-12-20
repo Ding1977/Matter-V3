@@ -12,7 +12,7 @@
 
 - Remote stream：`matterEvents/follow(request: { since }, signal): AsyncIterable<EventFrameDto>`；每次事件判定都重读 `ctx.invocation` 的 principal，撤权在下一条事件生效。
 - `@matter/ui-matter` 的 remote source 挂载 `matterEvents/follow`，把帧交给缓存 `dispatch`；断线后从缓存 cursor 重连，`reset` 时 `dispatchReset`，卸载时 abort signal。
-- SSE：`GET /api/v1/events?since=N`（`SSE_PATH`），`text/event-stream`，每帧 `id: <seq>` / `event: <type>` / `data: <EventFrameDto JSON>`。`sse.ts` 导出 `createSseHandler` / `registerSseRoute` / `sseFrame`；鉴权接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie（`@matter/auth-host` 写入的那一个），未认证 401 且不回 `reset`；每条事件前重新解析角色，撤权后不再投递。`host.ts` 在 `webServer` 存在时以 `auth: "anonymous"` 注册该 exact 路由，无 webserver 时只发布 Remote stream。
+- SSE：`GET /api/v1/events?since=N`（`SSE_PATH`），`text/event-stream`，每帧 `id: <seq>` / `event: <type>` / `data: <EventFrameDto JSON>`。`sse.ts` 导出 `createSseHandler` / `registerSseRoute` / `sseFrame`；鉴权接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie（`@matter/auth-host` 写入的那一个），未认证 401 且不回 `reset`；每条事件前重新解析角色，撤权后不再投递。`host.ts` 在 `webServer` 存在时以 `auth: "anonymous"` 注册该 exact 路由，无 webserver 时只发布 Remote stream。独立数据服务复用同一 `createSseHandler`；DSH 远程模式下 `host.ts` 用 `createRemoteSseProxy` 原样转发调用方 Authorization/Cookie，`matterEvents/follow` 由 `RealtimeRemoteBackend` 读取上游 SSE 帧。
 - MCP：`@matter/mcp` 的 `matter_watch` 工具（`poll`）按 `since` 拉取 `{ events, next, reset }` 批次。
 
 SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` / `rev?` / `actorId?` / `at` / `fieldsJson?` / `ids?` / `invalidate?`，reset 帧是 `seq: 0`、`type: "reset"`、`reset: true`。

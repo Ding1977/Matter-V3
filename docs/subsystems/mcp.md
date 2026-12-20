@@ -2,7 +2,7 @@
 
 ## 职责
 
-给外部 Agent runtime 一个调用 Matter 的协议入口：MCP server 的 JSON-RPC 层。传输（stdio / Streamable HTTP）与 ACP 适配在后续切片。
+给外部 Agent runtime 一个调用 Matter 的协议入口：MCP server 的 JSON-RPC 层。传输提供 stdio（`serveStdio`）与 Streamable HTTP 的 JSON 响应路径（`createMcpHttpHandler`，`POST /mcp`，由 `@matter/matter-server` 挂载）；ACP 适配在后续切片。
 
 ## 类型定义
 
@@ -35,8 +35,8 @@
 
 ## 已知限制
 
-- 只有 stdio；Streamable HTTP 未做。
-- CLI 令牌只在进程启动时从 `MATTER_TOKEN` 读取，未提供 HTTP header 入口。
+- MCP HTTP 只实现单条 JSON-RPC 请求的 JSON 响应路径：不支持批量请求、服务端推送与 session 恢复；`GET /mcp` 返回 405。
+- stdio 入口的令牌仍由调用方传入的 `resolveToken()` 每次调用读取；HTTP 入口从每次请求的 Bearer 头读取并现验；CLI 令牌只在进程启动时从 `MATTER_TOKEN` 读取。
 - 工具面覆盖 6 个资源的 18 个动作；`matter_session` 与 `matter_todo` 等 P6 后续资源未实现；会话溯源尚未落 `session_link`。
 - 原生 DSH 工具暂以 `service / dsh:<sessionId>` 写入配置 workspace，尚未映射到 Matter member；动作已按共享权限表经 `decide` 鉴权，role 来自插件配置（默认 owner）。
 - `matter_watch` 只有同步 `poll`，没有流式 `follow`。

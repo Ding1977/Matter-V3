@@ -32,7 +32,7 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **事件仅摘要。** Outbox 事件包括 `channel/created`、`channel/message`、`handoff/queued|leased|retry-scheduled|completed|failed|dead|canceled` 等；payload 只含频道/消息/Handoff ID、seq、成员 ID、状态与版本，不包含 `bodyMd`、`result` 或租约凭证。频道历史只在消息表，不写公共 Issue activity/timeline/FTS。
 
-**外部接入。** `@matter/mcp` 的 `matter_channel` 通过 PAT→member 解析调用者，把动作映射到上述领域操作；MCP 的错误返回为工具错误，不绕过权限。
+**外部接入与过滤。** `@matter/mcp` 的 `matter_channel` 通过 PAT→member 解析调用者，把动作映射到上述领域操作；MCP 的错误返回为工具错误，不绕过权限。非空 PAT `scopes` 必须包含对应 `channel.*` 动作；空 scopes 暂沿用既有部署约定。实时 `RealtimeService.canSeeChannelEvent` 在 Remote/SSE 每次投递时重新读取频道参与关系：`channel/message`、`handoff/*` 等频道路事件仅参与者可见，其他领域事件继续按 `resource.view`。
 
 ## 生成的 Cordis API
 
@@ -41,6 +41,6 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 ## 已知限制
 
 - 只有本机 stdio MCP；没有远程 Streamable HTTP、TLS 终端或常驻 worker 调度器。
-- PAT scope 收窄与实时 outbox/SSE 逐频道过滤尚未接入；当前实时订阅仍需既有资源过滤演进。
+- PAT scope 对 `matter_channel` 已收紧；其他工具与更细资源 scope 仍沿用既有约定。实时过滤已覆盖 Remote stream 与 SSE 的频道事件，MCP `matter_watch` 的通用 outbox 轮询仍需调用方自行按参与者过滤或后续统一。
 - 没有频道 UI、Issue/Document 可选关联、附件或消息编辑/撤回。
 - Participant 的账户存在性由上层认证接口承担责任；纯领域字符串调用不做账户表查询。

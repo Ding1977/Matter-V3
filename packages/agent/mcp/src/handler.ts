@@ -102,7 +102,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
   const channels = createAgentChannelService(db, { now, workspaceId })
 
   /** Resolve the caller for one request, or `undefined` when the token is not usable. */
-  const callerOf = (): { readonly actor: ActorContext; readonly role: MemberRole } | undefined => {
+  const callerOf = (): { readonly actor: ActorContext; readonly role: MemberRole; readonly scopes: readonly string[] } | undefined => {
     const token = options.resolveToken()
     if (token === undefined || token === "") return undefined
     const verified = identity.verifyPersonalToken({ token })
@@ -112,6 +112,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
     return {
       actor: { kind: "member", actorId: verified.userId, workspaceId },
       role: principal.role,
+      scopes: verified.scopes,
     }
   }
 
@@ -131,7 +132,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
   const runTool = (
     name: string,
     args: Readonly<Record<string, unknown>>,
-    caller: { readonly actor: ActorContext; readonly role: MemberRole },
+    caller: { readonly actor: ActorContext; readonly role: MemberRole; readonly scopes: readonly string[] },
   ): unknown => {
     const tool = toolOf(name)
     if (tool === undefined) throw new Error(`unknown tool: ${name}`)
@@ -140,6 +141,11 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
     const permission = permissionOf(tool, action)
     if (!allowed(caller.role, permission)) {
       throw new Error(`forbidden: role ${caller.role} may not call ${name}/${action} (${permission})`)
+    }
+    // PAT scopes are additive restrictions for channel tools. Empty scopes keep
+    // the existing owner/member deployment convention for older tools.
+    if (name === "matter_channel" && permission.startsWith("channel.") && caller.scopes.length > 0 && !caller.scopes.includes(permission)) {
+      throw new Error(`forbidden: token scope does not grant ${permission}`)
     }
     const text = (key: string): string => {
       const value = args[key]

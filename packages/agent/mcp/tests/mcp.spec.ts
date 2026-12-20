@@ -12,7 +12,7 @@ const dirs: string[] = []
 
 interface Host {
   readonly db: MatterDb
-  readonly tokens: { readonly owner: string; readonly viewer: string; readonly worker: string; readonly ownerTokenId: string }
+  readonly tokens: { readonly owner: string; readonly viewer: string; readonly worker: string; readonly readOnly: string; readonly ownerTokenId: string }
   readonly call: (request: JsonRpcRequest) => JsonRpcResponse
   readonly setToken: (token: string | undefined) => void
   readonly revoke: (tokenId: string) => void
@@ -45,6 +45,9 @@ function createHost(): Host {
   const workerToken = identity.createPersonalToken({
     requestId: "p3", userId: worker.userId, name: "worker", scopes: [],
   })
+  const readOnlyToken = identity.createPersonalToken({
+    requestId: "p4", userId: worker.userId, name: "readonly", scopes: ["channel.read"],
+  })
 
   let current: string | undefined = owner.token
   const handler = createMcpHandler({
@@ -55,7 +58,7 @@ function createHost(): Host {
   })
   return {
     db,
-    tokens: { owner: owner.token, viewer: viewerToken.token, worker: workerToken.token, ownerTokenId: owner.tokenId },
+    tokens: { owner: owner.token, viewer: viewerToken.token, worker: workerToken.token, readOnly: readOnlyToken.token, ownerTokenId: owner.tokenId },
     call: (request) => handler(request),
     setToken: (token) => { current = token },
     revoke: (tokenId) => {
@@ -359,6 +362,12 @@ describe("mcp agent channel", () => {
     expect(JSON.parse(created.text)).toMatchObject({ id: "CHN-1", createdBy: "USR-1" })
     const added = payloadOf(callTool(host, "matter_channel", { action: "addParticipant", channelId: "CHN-1", memberId: "USR-3", role: "worker" }))
     expect(added.isError).toBe(false)
+    host.setToken(host.tokens.readOnly)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "list" })).isError).toBe(false)
+    const scopeDenied = payloadOf(callTool(host, "matter_channel", { action: "post", requestId: "denied-scope", channelId: "CHN-1", bodyMd: "nope" }))
+    expect(scopeDenied.isError).toBe(true)
+    expect(scopeDenied.text).toMatch(/token scope does not grant channel.post/)
+    host.setToken(host.tokens.owner)
     const posted = payloadOf(callTool(host, "matter_channel", { action: "post", requestId: "m1", channelId: "CHN-1", bodyMd: "hello from owner" }))
     expect(JSON.parse(posted.text)).toMatchObject({ id: "MSG-1", seq: 1, senderId: "USR-1" })
 

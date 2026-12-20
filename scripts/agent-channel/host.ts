@@ -7,6 +7,8 @@
  * Later boots need only config.json (port) and the persistent SQLite database.
  * The runner owns TLS termination and periodic lease/retry maintenance in a
  * single process; secrets never enter config.json, environment or logs.
+ * Optional MATTER_HOST_BIND=127.0.0.1 restricts the backend to loopback for
+ * a tailnet-only TLS ingress such as `tailscale serve`; default remains 0.0.0.0.
  */
 import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -48,7 +50,9 @@ const maintenance = new AbortController()
 const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
 const schedulerRun = createChannelScheduler({ client: channels, intervalMs: 1000, onError: error => console.error("maintenance error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)
 const webhookRun = createChannelWebhookDispatcher(db, { intervalMs: 1000, maxAttempts: 5, retryBaseMs: 30_000, retryMaxMs: 3_600_000, timeoutMs: 10_000, onError: error => console.error("webhook dispatcher error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)
-server.listen(config.port, "0.0.0.0", () => console.log(`matter-agent-channel host ready https://0.0.0.0:${String(config.port)}`))
+const bind = process.env["MATTER_HOST_BIND"] ?? "0.0.0.0"
+if (bind !== "0.0.0.0" && bind !== "127.0.0.1") throw new Error("MATTER_HOST_BIND must be 0.0.0.0 or 127.0.0.1")
+server.listen(config.port, bind, () => console.log(`matter-agent-channel host ready https://${bind}:${String(config.port)}`))
 let closing = false
 const shutdown = (): void => {
   if (closing) return; closing = true

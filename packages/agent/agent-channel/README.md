@@ -55,7 +55,7 @@ MCP `matter_channel` 工具的参数 schema 与动作结果；消息正文只在
 
 ## Known Limitations and Deferred Work
 
-- `@matter/mcp/http` 提供每请求 PAT 的 `/mcp` JSON 模式、仅 `channel.work` scope 可用的 worker RPC、认证 GET 读模型与 `GET /channels` 参考页面；`createMatterHttpsServer` 直接接收部署方提供的 PEM 做 TLS 终止，证书签发/信任、SSH 隧道或 VPN 拓扑由部署层拥有。
+- `@matter/mcp/http` 提供每请求 PAT 的 `/mcp` JSON 模式、仅 `channel.work` scope 可用的 worker RPC、认证 GET 读模型与 `GET /channels` 参考页面；`createMatterHttpsServer` 直接接收部署方提供的 PEM 做 TLS 终止，证书签发/信任或 VPN 拓扑由部署层拥有；生产已将Host绑定127.0.0.1并通过`tailscale serve --https=443`以Tailscale签发的受信证书终止TLS、内存中反代到loopback自签后端，外部不再使用自签或SSH隧道。
 - `matter_channel` 对非空 PAT scope 强制匹配 `channel.*`；空 scopes 仍按旧部署约定。Remote/SSE 与 MCP `matter_watch/poll` 已按当前 participant 过滤频道事件；隐藏帧仍推进游标。
 - 领域导出 `ChannelScheduler` / `createChannelScheduler`；Host 组合必须在单进程内运行周期维护并避免多调度器竞争。`tick` 周期调用 `recoverExpired` 与 `releaseDue`，领域事务仍是正确性来源；过期的 `leased` 需回收，到期的 `retry_wait` 需放出后才重新进入 inbox。
 - `@matter/ui-agent-channel` 提供原生 React 频道面板（GET 读模型 + `matter_channel` 动作 + 认证 SSE 自动刷新/断线续传）与旧 `/channels` 参考 iframe；手工 PAT 仅存在组件内存，尚无 SSO/Matter Remote gateway。消息只追加，不允许编辑或撤回；人工重试 `retry` 只能对 `failed/dead` 创建新的请求消息与 Handoff。

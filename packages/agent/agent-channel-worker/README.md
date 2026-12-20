@@ -2,7 +2,7 @@
 
 ## Summary
 
-Agent Channel 的运行时无关 Worker 循环：以独立 Agent member 身份轮询自己的 inbox，接单取租约，在执行期间心跳续租，把运行时结果写为 result 消息并 complete；显式分类的失败进入 retry_wait/dead，未知副作用失败默认不自动重试。内置 `DshAcpRuntime`：每个 Handoff 启动专用 `dsh --profile acp` 子进程，完成初始化/new/prompt，按策略回答一次性权限并收集已提交 assistant 文本；`OpenCodeCliRuntime` 用专用 session id 调用 `opencode run --session …`，固定模型/agent/工作目录，默认不启用 `--auto`，以 stdout 最终文本为 result 并处理超时、取消与失败分类。
+Agent Channel 的运行时无关 Worker 循环：以独立 Agent member 身份轮询自己的 inbox，接单取租约，在执行期间心跳续租，把运行时结果写为 result 消息并 complete；`execute` 返回字符串或 `{ output, usage }`，显式 usage 随 complete/fail 经 RPC 进入 Host 账本。显式分类的失败进入 retry_wait/dead，未知副作用失败默认不自动重试。内置 `DshAcpRuntime`：每个 Handoff 启动专用 `dsh --profile acp` 子进程，完成初始化/new/prompt，按策略回答一次性权限并收集已提交 assistant 文本、`usage_update.used` 高水位与唯一 `tool_call` id；`OpenCodeCliRuntime` 用专用 session id 调用 `opencode run --format json --session …`，汇总 `step_finish.tokens` 与唯一 `tool_use` id，纯文本兼容输出仍回退为文本但不伪造 usage；固定模型/agent/工作目录，默认不启用 `--auto`，处理超时、取消与失败分类并保留已发生的显式用量。
 
 ## Use this package
 
@@ -18,7 +18,7 @@ await worker.run(stop.signal)
 
 ## Understand the implementation
 
-`runOnce` 取 inbox 的第一条可用 Handoff 并 `accept`；竞态失败跳过。任务正文从 request message 读取，不复制到 Worker 配置。运行期间定时调用 `heartbeat(member, handoffId, leaseVersion)`：间隔取配置 `heartbeatMs` 与已接受租约窗口 `leaseExpiresAt - updatedAt` 的一半两者较小值（至少 1ms），因此频道租约比配置周期短时仍会在到期前至少续租两次；`runtime.execute` 得到结果后以确定性的 requestId 调 `complete`，异常按 `WorkerTaskError.retryable` 分类后调 `fail`。未知异常默认 `retryable=false`，避免把可能已经产生副作用的失败自动重跑。
+`runOnce` 取 inbox 的第一条可用 Handoff 并 `accept`；竞态失败跳过。任务正文从 request message 读取，不复制到 Worker 配置。运行期间定时调用 `heartbeat(member, handoffId, leaseVersion)`：间隔取配置 `heartbeatMs` 与已接受租约窗口 `leaseExpiresAt - updatedAt` 的一半两者较小值（至少 1ms），因此频道租约比配置周期短时仍会在到期前至少续租两次；`runtime.execute` 返回文本或显式 `{output, usage}`，后者以 `complete(...usage)` 上报，`WorkerTaskError.usage` 随 `fail` 上报已知部分。未知异常默认 `retryable=false`，避免把可能已经产生副作用的失败自动重跑。OpenCode usage 是该 session JSON 各 step token 字段之和，DSH usage 是 ACP 报告的 context used 高水位；两者不可当作同一计费单位比较，缺失 token/tool 指标保持未知且不估算。
 
 `run(signal)` 循环轮询，空队列等待 `pollMs`；领域结算/连接异常通过 `onError` 报告后继续，直到 signal 中止。`ChannelScheduler.tick(time?)` 由 `@matter/agent-channel` 拥有并从本包保留同名导出，依次调用 `recoverExpired` 与 `releaseDue`；Host 组合运行其周期循环，Worker 自身不拥有租约或重试队列，领域事务仍是唯一正确性来源。
 
@@ -34,7 +34,7 @@ await worker.run(stop.signal)
 
 ## Known Limitations and Deferred Work
 
-- DSH ACP 与 OpenCode CLI 适配器已有模拟子进程单测和真实模型工具/回复路径验收，但协议细节仍绑定已验证的 CLI/ACP 版本；升级后须重跑真实冒烟。适配器不提供持久交互式人工审批台：DSH 默认 `permission:"deny"` 拒绝越界工具，OpenCode 默认不传 `--auto`，`allow-once` 是显式放宽策略。
+- DSH ACP 与 OpenCode CLI 适配器已有模拟子进程单测和真实模型工具/回复路径验收，但协议细节仍绑定已验证的 CLI/ACP 版本；OpenCode 机器可读输出依赖 `--format json`，升级后须重跑真实冒烟。usage 指标是显式遥测：OpenCode token 字段之和与 DSH 上下文 used 高水位语义不同，未报告部分不估算为 0；尚无统一货币费用预算，失败后未由运行时报告的隐式消耗无法补记。
 - 失败只在 `WorkerTaskError.retryable=true` 时自动重试；未知异常和传输层 RPC 失败默认不重跑模型任务。租约过期回收与 `retry_wait` 放出依赖 Host 的 `ChannelScheduler`，本包不包含主从选主或多实例调度器治理。
 - Keychain/daemon 配置/LaunchAgent 渲染与远程 RPC 已有单测和真实本机/双机路径；Air 与 mini 实例均实际由 launchd 从登录 Keychain 读取 Host 签发的独立 PAT。mini 在本机解锁登录钥匙串后，经 `gui/<uid>` 域的一次性 LaunchAgent 写入并核对，原 `worker.env` 已清除，Worker 重启后读取 Keychain 完成真实任务。`scripts/agent-channel/rotate-worker-pat.ts` 的两阶段轮换已实际执行：mini DSH PAT `PAT-3→PAT-4`，新旧并存时均 RPC 200，重启用新 PAT 完成任务后撤销旧 PAT，旧值变为 RPC 401、新值仍 200，新值写回原 Keychain account 并删除临时 account。该 runner 目前面向本机 Host 的 DSH Worker 配置；Air OpenCode 等多实例通用编排、正式受信公网 TLS/VPN 和无人值守登录恢复仍属部署层收口项。
 - `RemoteWorkerChannelClient` 只支持 Bearer HTTP(S)（默认 30 秒 RPC 超时、无传输重试）；TLS 根由 Node 运行时或部署环境提供，代理/隧道拓扑由部署层负责。

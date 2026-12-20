@@ -10,10 +10,11 @@
 
 | 类型 | 字段与不变量 |
 |---|---|
-| `AgentChannelRecord` | `id`（`CHN-n`）、workspace、名称、可选用途、JSON `policy`、创建者、可选 `pausedAt` 与归档时刻。`policy` 提供 `leaseMs / maxAttempts / retryBaseMs / retryCapMs`，可选成对的 `maxRequestsPerWindow / requestWindowMs`。 |
+| `AgentChannelRecord` | `id`（`CHN-n`）、workspace、名称、可选用途、JSON `policy`、创建者、可选 `pausedAt` 与归档时刻。`policy` 提供 `leaseMs / maxAttempts / retryBaseMs / retryCapMs`，可选成对的 `maxRequestsPerWindow / requestWindowMs` 以及 `maxRequestDepth / maxTokensPerChain / maxToolCallsPerChain`。 |
 | `ChannelParticipantRecord` | `(channelId, memberId)` 唯一，频道角色 `owner / worker / observer`，独立于 workspace role。 |
 | `ChannelMessageRecord` | 频道内唯一递增 `seq`；`kind` 为 `message / request / reply / result`；正文 `bodyMd` 最长 65,536 UTF-8 字节；可选 `replyToMessageId` 与根 `requestMessageId`。只追加。 |
-| `ChannelHandoffRecord` | 引用 `requestMessageId`；记录 requester/assignee、`status`、`attemptCount / maxAttempts`、`leaseVersion / leaseExpiresAt / availableAt`、`resultMessageId`、错误码与终端时刻。正文不在该记录中。可选 `linkedIssueId / linkedDocumentId` 仅保存显式引用。 |
+| `ChannelHandoffRecord` | 引用 `requestMessageId`；记录 `rootRequestMessageId`（根请求，legacy fallback 为 requestMessageId）、`chainDepth`（根为 1）、requester/assignee、`status`、`attemptCount / maxAttempts`、`leaseVersion / leaseExpiresAt / availableAt`、`resultMessageId`、错误码与终端时刻。正文不在该记录中。可选 `linkedIssueId / linkedDocumentId` 仅保存显式引用。 |
+| `ChannelUsageRecord` | 每次 Handoff attempt 的显式遥测账本：`handoffId+attemptCount` 主键、channel/root、可选 `tokenUnits`、可选 `toolCalls`、`source`、`recordedAt`。缺失指标为未知而非 0，重复结算幂等不重复记账。 |
 | `ChannelCursorRecord` | 每 `(channelId, memberId)` 的 `lastReadSeq` 与 `lastAckedSeq`，仅前进不回退。 |
 
 Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / canceled`。`leased` 由 `leaseVersion` 举证；`retry_wait` 带 `availableAt`；`completed / failed / dead / canceled` 为终态。
@@ -32,11 +33,13 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **请求预算。** `policy.maxRequestsPerWindow` 与 `policy.requestWindowMs` 可选且必须成对正整数；默认无限制。每次 `requestHandoff` 或手动 `retry` 创建新 Handoff 前，按频道统计 `createdAt > at - requestWindowMs` 的 Handoff 数（包含所有状态与重试新建），达到上限返回 `channel/rate-limited`（HTTP 映射 429）且不写消息、不消耗 Handoff 序号；同 requestId 幂等重放先返回原结果。此预算只约束新投递，不限制普通消息，也不是 token/费用/调用深度限制。
 
+**深度与显式用量账本。** `requestHandoff.replyToMessageId` 可引用同频道消息；算法沿 `replyToMessageId` 找到父链上的 Handoff（legacy 结果回退用 `requestMessageId`），新请求继承根并令 `chainDepth=parent+1`；回复普通消息且父链无 Handoff 时作为新根 depth1。结果消息同时记录 `replyToMessageId=其请求消息` 和 `requestMessageId=链根`。超过 `maxRequestDepth` 在写消息前返回 `channel/depth-exceeded`（HTTP 409）；手动 retry 保持原根与深度。`complete/fail` 的 `usage.tokenUnits/toolCalls` 必须为非负安全整数；`complete` 在配置对应链预算时缺指标返回 `channel/usage-required`。每 attempt 追加一行账本并按根汇总；累计 token 或 tools 达到上限后新嵌套 request、手动 retry 或 queued `accept` 返回 `channel/budget-exhausted`（HTTP 409），首次跨限写 `channel/budget-exhausted` 摘要（仅 ID/数值/上限）。已开始的一次尝试仍可完成并如实记账，因此可超出上限一个执行窗口；失败可报已知部分。`tokenUnits` 单位由适配器 `source` 声明：OpenCode JSON step token 字段之和；DSH ACP `usage_update.used` 上下文高水位，二者不是统一计费金额。
+
 **授权分两层。** `@matter/authorize` 的 `channel.read / channel.post / channel.manage` 先按 workspace 角色判定；领域再要求 participant。observer 只读，worker 可发消息/接单，owner 管理频道。`member.kind` 不参与判定。频道内写入资格不依赖如 `comment.write` 的通用动作。
 
 **事件仅摘要。** Outbox 事件包括 `channel/created`、`channel/message`、`handoff/queued|leased|retry-scheduled|completed|failed|dead|canceled` 等；payload 只含频道/消息/Handoff ID、seq、成员 ID、状态与版本，不包含 `bodyMd`、`result` 或租约凭证。频道历史只在消息表，不写公共 Issue activity/timeline/FTS。
 
-**服务端读模型。** 领域 `listChannels/getChannel/listHandoffs/getCursor/readMessages/ackMessages` 提供 UI 所需读模型；`@matter/mcp/http` 的 `createMatterHttpsServer` 支持部署方传入 PEM 直接 TLS 终止；`GET /api/v1/agent-channels...` 仅做认证/DTO：频道列表、频道详情（含 participants、全部 Handoff 状态、成员游标）、消息分页 `since/limit` 返回 `messages/nextSeq/cursor`。读取消息按已认证成员推进 `lastReadSeq`；`ack` 仍单独确认。人工控制操作继续走 `matter_channel` 的 cancel/retry/archive 等授权动作，没有新增独立前端状态。
+**服务端读模型。** 领域 `listChannels/getChannel/listHandoffs/listUsage/getCursor/readMessages/ackMessages` 提供 UI 所需读模型；`@matter/mcp/http` 的 `createMatterHttpsServer` 支持部署方传入 PEM 直接 TLS 终止；`GET /api/v1/agent-channels...` 仅做认证/DTO：频道列表、频道详情（含 participants、全部 Handoff 状态与根/深度、`usage` 显式账本、成员游标）、消息分页 `since/limit` 返回 `messages/nextSeq/cursor`。读取消息按已认证成员推进 `lastReadSeq`；`ack` 仍单独确认。人工控制操作继续走 `matter_channel` 的 cancel/retry/archive 等授权动作，没有新增独立前端状态。
 
 **外部接入与过滤。** `@matter/mcp` 的 `matter_channel` 通过 PAT→member 解析调用者，把动作映射到上述领域操作；MCP 的错误返回为工具错误，不绕过权限。非空 PAT `scopes` 必须包含对应 `channel.*` 动作；空 scopes 暂沿用既有部署约定。实时 `RealtimeService.canSeeChannelEvent` 在 Remote/SSE 每次投递时重新读取频道参与关系：`channel/message`、`handoff/*` 等频道路事件仅参与者可见，其他领域事件继续按 `resource.view`。
 
@@ -44,7 +47,7 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **守护配置。** `parseWorkerDaemonConfig` 只接受 PAT 引用（`envVar` 或 Keychain service/account）并拒绝字面量；`runWorkerDaemon` 解析凭据后构造远程 Worker 持续到取消；`renderLaunchdPlist` 输出拒绝 secret 环境的用户 LaunchAgent XML。`scripts/agent-channel/host.ts` 与 `worker.ts` 是可由 esbuild 打包的部署入口；launchd bootstrap、重启恢复与运维仍由部署层负责。两实例已删除 bootstrap 与 env 暂存，Worker 只从 Keychain 引用解析 PAT。正式公网证书/VPN 与整机无人值守重启尚未验收；本机 DSH PAT 的两阶段轮换已验证，Air OpenCode 或多实例通用轮换编排尚未落地。
 
-**Worker 循环。** `@matter/agent-channel-worker` 提供运行时无关的 `ChannelWorker.runOnce/run`：以已认证 member 读 `inbox`、`accept`、定时 `heartbeat`、把 `ChannelWorkerRuntime.execute` 返回文本写为 result 消息并 `complete`。`WorkerTaskError.retryable` 显式标记重试；未知异常默认不重试，避免重复副作用。`RemoteWorkerChannelClient` 是 `WorkerChannelClient` 的 fetch 实现：每请求带独立 `channel.work` PAT 调 `/api/v1/agent-worker`，把 HTTP 失败映射为稳定 `RemoteWorkerRpcError.code/status` 并对 `readMessages` 组装 Worker 需要的分页形状。领域包导出 `ChannelScheduler` / `createChannelScheduler`（worker 包保留同名再导出）；Host 组合必须在单进程周期调用其 `run` 或 `tick`，依次执行 `recoverExpired` / `releaseDue` 回收过期租约并放出到期重试。Worker 自身只轮询和接单，不拥有维护队列；执行中心跳间隔取 Worker 配置与已接受租约窗口一半的较小值，避免长任务在短频道租约中途过期。`DshAcpRuntime` 为每个 Handoff 启动专用 `dsh --profile acp` 子进程并用 ACP `initialize/session/new/session/prompt` 执行、处理一次性权限与取消；`OpenCodeCliRuntime` 用专用 session 调 `opencode run` 的文本 stdout 并固定模型/agent/cwd，默认不自动批准工具。两者有模拟子进程单测，并已在真实本机及 Air↔mini 守护/远程路径验证回复、工具写入、DSH 越界拒绝与注入可重试失败后的 attempt 2。生产演练亦验证租约过期：4s 租约的无心跳领取被 Host 回收 `retry_wait`、放出后真实 OpenCode Worker attempt 2 因 30s 配置周期过长再次过期并耗尽为 `dead`（配置约束）；修复自适应心跳后同一 4s 策略下长 13s 的真实工具任务保持 attempt 1 完成，15s 租约策略也验证了过期回收后重试 attempt 2 成功。
+**Worker 循环。** `@matter/agent-channel-worker` 提供运行时无关的 `ChannelWorker.runOnce/run`：以已认证 member 读 `inbox`、`accept`、定时 `heartbeat`、把 `ChannelWorkerRuntime.execute` 返回的文本或 `{output,usage}` 写为 result 消息并通过 `complete` 上报显式 usage（`WorkerTaskError.usage` 随 `fail`），未知异常默认不重试，避免重复副作用。`RemoteWorkerChannelClient` 是 `WorkerChannelClient` 的 fetch 实现：每请求带独立 `channel.work` PAT 调 `/api/v1/agent-worker`，把 HTTP 失败映射为稳定 `RemoteWorkerRpcError.code/status` 并对 `readMessages` 组装 Worker 需要的分页形状。领域包导出 `ChannelScheduler` / `createChannelScheduler`（worker 包保留同名再导出）；Host 组合必须在单进程周期调用其 `run` 或 `tick`，依次执行 `recoverExpired` / `releaseDue` 回收过期租约并放出到期重试。Worker 自身只轮询和接单，不拥有维护队列；执行中心跳间隔取 Worker 配置与已接受租约窗口一半的较小值，避免长任务在短频道租约中途过期。`DshAcpRuntime` 为每个 Handoff 启动专用 `dsh --profile acp` 子进程并用 ACP `initialize/session/new/session/prompt` 执行、处理一次性权限与取消；`OpenCodeCliRuntime` 用专用 session 调 `opencode run` 的文本 stdout 并固定模型/agent/cwd，默认不自动批准工具。两者有模拟子进程单测，并已在真实本机及 Air↔mini 守护/远程路径验证回复、工具写入、DSH 越界拒绝与注入可重试失败后的 attempt 2。生产演练亦验证租约过期：4s 租约的无心跳领取被 Host 回收 `retry_wait`、放出后真实 OpenCode Worker attempt 2 因 30s 配置周期过长再次过期并耗尽为 `dead`（配置约束）；修复自适应心跳后同一 4s 策略下长 13s 的真实工具任务保持 attempt 1 完成，15s 租约策略也验证了过期回收后重试 attempt 2 成功。
 
 ## 生成的 Cordis API
 

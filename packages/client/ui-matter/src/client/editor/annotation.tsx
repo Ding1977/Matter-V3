@@ -178,10 +178,24 @@ function cardPosition(rect: AnnotationRect, width: number, estimatedHeight: numb
   return { left, top }
 }
 
+/**
+ * Text between two positions with the editor's block separator, matching
+ * BlockNote's `getSelectedText()` so multi-block quotes still match.
+ * @param doc - ProseMirror document.
+ * @param anchor - range endpoints.
+ * @returns text between the endpoints.
+ */
+export function anchorText(
+  doc: { textBetween(from: number, to: number, blockSeparator?: string): string },
+  anchor: Pick<AnnotationAnchor, "from" | "to">,
+): string {
+  return doc.textBetween(anchor.from, anchor.to, "\n")
+}
+
 /** Build a DOM Range for one anchor when the document still matches its quote. */
 function rangeForAnchor(view: BnEditor["prosemirrorView"], anchor: AnnotationAnchor): Range | null {
   try {
-    if (view.state.doc.textBetween(anchor.from, anchor.to) !== anchor.quote) return null
+    if (anchorText(view.state.doc, anchor) !== anchor.quote) return null
     const start = view.domAtPos(anchor.from)
     const end = view.domAtPos(anchor.to)
     const range = document.createRange()
@@ -334,6 +348,22 @@ export function AnnotationProvider({
   useEffect(() => () => { clearHighlights() }, [])
 
   useEffect(() => {
+    if (typeof editor.onChange !== "function") return
+    let timer: number | undefined
+    const unsubscribe = editor.onChange(() => {
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = undefined
+        syncHighlights(editor, annotations, pending)
+      }, 0)
+    })
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer)
+      if (typeof unsubscribe === "function") unsubscribe()
+    }
+  }, [editor, annotations, pending])
+
+  useEffect(() => {
     if (typeof editor.onSelectionChange !== "function") return
     const unsubscribe = editor.onSelectionChange((current) => {
       if (pending !== null) return
@@ -348,7 +378,13 @@ export function AnnotationProvider({
 
   const deliver = useCallback((record: AnnotationRecord): void => {
     const bridge = getAnnotationSessionBridge()
-    if (bridge === null) return
+    if (bridge === null) {
+      setDeliveries((current) => ({
+        ...current,
+        [record.id]: { status: "failed", reason: "unavailable" },
+      }))
+      return
+    }
     setDeliveries((current) => ({ ...current, [record.id]: { status: "sending" } }))
     const input = {
       label: labels.annotation.promptLabel,

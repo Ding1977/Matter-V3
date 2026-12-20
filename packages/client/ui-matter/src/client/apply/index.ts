@@ -150,9 +150,16 @@ export function apply(ctx: MatterClientContext): void {
   if (ctx.locale?.register !== undefined) {
     ctx.effect(() => ctx.locale?.register?.("matter.panel", { zh, en }), "ui-matter: locale dictionaries")
   }
+  let uiWorkspace: MatterSessionContext["uiWorkspace"]
+  try {
+    uiWorkspace = ctx.uiWorkspace
+  } catch {
+    uiWorkspace = undefined
+  }
   const annotationBridge = createMatterAnnotationSessionBridge({
     ...(ctx.sessions === undefined ? {} : { sessions: ctx.sessions }),
     ...(ctx.uiSession === undefined ? {} : { uiSession: ctx.uiSession }),
+    ...(uiWorkspace === undefined ? {} : { uiWorkspace }),
     ...(ctx.get === undefined ? {} : { get: (name: string) => ctx.get?.(name) }),
   })
   ctx.effect(() => setAnnotationSessionBridge(annotationBridge), "ui-matter: annotation session bridge")

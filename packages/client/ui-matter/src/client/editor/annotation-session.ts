@@ -5,8 +5,9 @@
  * The Matter client plugin registers one session bridge here at apply time;
  * submitting an annotation inserts the quoted text through DSH's native
  * `SessionInput.insertQuote` channel and appends the annotation body to the
- * active Session's draft without sending it to the model. The user reviews and
- * sends the message from the Conversation input box.
+ * active Session's draft without sending it to the model. The bridge lives on
+ * a `Symbol.for` global slot so every bundled copy of `@matter/ui-matter/editor`
+ * shares it. The user reviews and sends the message from the Conversation input box.
  *
  * @module @matter/ui-matter/client/editor/annotation-session
  */
@@ -50,6 +51,12 @@ interface QuoteSummaryLike {
 
 /** Minimal SessionInput facade used by the annotation bridge. */
 interface SessionInputLike {
+  readonly state?: {
+    getSnapshot(): {
+      readonly draft?: string
+      readonly phase?: string
+    }
+  }
   insertQuote?(text: string, summary?: QuoteSummaryLike): boolean
   focus?(): void
 }
@@ -155,7 +162,26 @@ function currentSessionId(ctx: MatterSessionContext): string | undefined {
   return undefined
 }
 
-/** Put the annotation quote and comment into one Session's composer. */
+/** Native clipboard form of one quote: every line prefixed with `> `. */
+function quoteMarkdownOf(quote: string): string {
+  return quote.replace(/\r\n?/gu, "\n").split("\n").map((line) => `> ${line}`).join("\n")
+}
+
+/** Whether every nonblank line of the comment already exists as a draft line. */
+function commentInDraft(draft: string, comment: string): boolean {
+  const lines = comment.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "")
+  if (lines.length === 0) return true
+  const existing = new Set(draft.split(/\r?\n/).map((line) => line.trim()))
+  return lines.every((line) => existing.has(line))
+}
+
+/**
+ * Put the annotation quote and comment into one Session's composer.
+ *
+ * The two native edits are not atomic, so a retry checks the current draft
+ * before each step: a quote or comment already written by a partially failed
+ * attempt is not inserted again.
+ */
 async function enqueueInInput(
   ctx: MatterSessionContext,
   sessionId: string,
@@ -178,17 +204,24 @@ async function enqueueInInput(
     if (scope === undefined || binding === undefined || inputModel === undefined || facade === undefined) {
       throw new Error("conversation input unavailable")
     }
+    const state = facade.state?.getSnapshot?.()
+    if (state?.phase !== undefined && state.phase !== "plain") {
+      throw new Error("conversation input is busy")
+    }
     const context = draft.context?.trim() ?? ""
     const summary: QuoteSummaryLike = {
       label: draft.label,
       title: context === "" ? draft.label : context,
       body: draft.quote,
     }
-    if (facade.insertQuote?.(draft.quote, summary) !== true) {
+    const before = state?.draft ?? ""
+    const quoteText = quoteMarkdownOf(draft.quote)
+    const quotePresent = quoteText !== "" && before.includes(quoteText)
+    if (!quotePresent && facade.insertQuote?.(draft.quote, summary) !== true) {
       throw new Error("conversation input rejected the quote")
     }
     const comment = draft.comment.trim()
-    if (comment !== "") {
+    if (comment !== "" && !commentInDraft(before, comment)) {
       const initialized = inputModel.requestDraftInitialization?.(binding, {
         prompt: comment,
         whenDraftExists: "append",
@@ -237,17 +270,26 @@ export function createMatterAnnotationSessionBridge(ctx: MatterSessionContext): 
   }
 }
 
-let activeBridge: AnnotationSessionBridge | null = null
+const BRIDGE_SYMBOL = Symbol.for("@matter/ui-matter/annotation-session-bridge")
+
+/** Global slot keyed by a registry symbol so separately bundled editor copies share one bridge. */
+type BridgeStore = { [key: symbol]: AnnotationSessionBridge | null | undefined }
+
+/** Read the process-wide bridge slot. */
+function bridgeStore(): BridgeStore {
+  return globalThis as unknown as BridgeStore
+}
 
 /**
- * Install the active annotation session bridge.
+ * Install the active annotation session bridge for every bundled editor copy.
  * @param bridge - bridge to install, or null to clear.
  * @returns disposer that clears the bridge only when it is still the active one.
  */
 export function setAnnotationSessionBridge(bridge: AnnotationSessionBridge | null): () => void {
-  activeBridge = bridge
+  const store = bridgeStore()
+  store[BRIDGE_SYMBOL] = bridge
   return () => {
-    if (activeBridge === bridge) activeBridge = null
+    if (store[BRIDGE_SYMBOL] === bridge) store[BRIDGE_SYMBOL] = null
   }
 }
 
@@ -256,5 +298,5 @@ export function setAnnotationSessionBridge(bridge: AnnotationSessionBridge | nul
  * @returns the active bridge, or null outside the Matter client plugin.
  */
 export function getAnnotationSessionBridge(): AnnotationSessionBridge | null {
-  return activeBridge
+  return bridgeStore()[BRIDGE_SYMBOL] ?? null
 }

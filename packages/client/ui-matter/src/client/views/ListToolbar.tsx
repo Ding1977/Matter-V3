@@ -95,8 +95,6 @@ export interface ListToolbarProps<
   readonly actions: ToolbarViewActions<TView, TState>
   /** Visible record count; hidden while loading. */
   readonly count?: number
-  /** Format the count; defaults to the issue-work-item dictionary string. */
-  readonly formatCount?: (count: number) => string
   /** Whether the current data can be searched. */
   readonly searchable: boolean
   /** Override search trigger/input labels for another record domain. */

@@ -272,7 +272,6 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
         },
       }}
       count={load.status === "ready" ? shaped.length : undefined}
-      formatCount={(count) => t("projectCount", { count })}
       searchable={load.status === "ready" && projects.length > 0}
       searchLabel={t("projectView_search")}
       searchPlaceholder={t("projectView_searchPlaceholder")}

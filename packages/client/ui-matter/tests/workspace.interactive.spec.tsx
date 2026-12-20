@@ -493,6 +493,32 @@ describe("create work item", () => {
     expect(createDialog()).toBeNull()
   })
 
+  it("keeps the create dialog open when Escape closes an open search menu", async () => {
+    await act(async () => {
+      root.render(<WorkspaceView source={createSampleIssueSource()} sourceKind="sample" t={t} onOpenIssue={() => undefined} />)
+    })
+    await flush()
+    await click(container.querySelector('button[aria-label="新建工单"]'))
+    const dialog = createDialog()
+    await fill(dialog?.querySelector('input[aria-label="工单标题"]'), "保留草稿")
+    await click(dialog?.querySelector('button[aria-label="类型"]'))
+    await flush()
+    const search = document.querySelector<HTMLInputElement>('[role="searchbox"]')
+    expect(search).toBeTruthy()
+    await fill(search, "不存在的类型")
+    await flush()
+    await act(async () => {
+      search?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+    })
+    await flush()
+    expect(createDialog()).toBeTruthy()
+    expect(createDialog()?.querySelector<HTMLInputElement>('input[aria-label="工单标题"]')?.value).toBe("保留草稿")
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+    })
+    expect(createDialog()).toBeNull()
+  })
+
   it("submits the create form, reloads the list and opens the created item", async () => {
     const sample = createSampleIssueSource()
     const create = vi.fn((request: Parameters<MatterIssueSource["create"]>[0]) => sample.create(request))

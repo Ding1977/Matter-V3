@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseBlockArray, type Block } from "@matter/blocks"
 import { BlockBodyEditor } from "../src/client/editor/BlockBodyEditor.tsx"
-import { AnnotationProvider, useAnnotationControls } from "../src/client/editor/annotation.tsx"
+import { anchorText, AnnotationProvider, useAnnotationControls } from "../src/client/editor/annotation.tsx"
 import { setAnnotationSessionBridge } from "../src/client/editor/annotation-session.ts"
 import { installDomShims } from "./dom-env.ts"
 
@@ -274,6 +274,14 @@ describe("BlockBodyEditor", () => {
     expect(onBlur).toHaveBeenCalledTimes(1)
   })
 
+  it("matches multi-block annotation text with the editor block separator", () => {
+    const doc = {
+      textBetween: (_from: number, _to: number, separator?: string) =>
+        separator === "\n" ? "第一段\n第二段" : "第一段第二段",
+    }
+    expect(anchorText(doc, { from: 1, to: 10 })).toBe("第一段\n第二段")
+  })
+
   it("creates a local annotation, puts it into the conversation input and deletes it", async () => {
     const annotationKey = "matter.ui-matter.annotations.ann-test"
     window.localStorage.removeItem(annotationKey)
@@ -365,5 +373,69 @@ describe("BlockBodyEditor", () => {
     expect(document.querySelector("[data-annotation-thread]")).toBeNull()
     expect(JSON.parse(window.localStorage.getItem(annotationKey) ?? "[]")).toHaveLength(0)
     disposeBridge()
+  })
+  it("reports an unavailable conversation when no annotation bridge is installed", async () => {
+    const annotationKey = "matter.ui-matter.annotations.ann-nobridge"
+    window.localStorage.removeItem(annotationKey)
+    const dispose = setAnnotationSessionBridge(null)
+    const fakeEditor = {
+      dictionary: {
+        formatting_toolbar: { comment: { tooltip: "添加批注" } },
+        annotation: {
+          placeholder: "添加批注…",
+          send: "发送批注",
+          resolve: "解决",
+          delete: "删除批注",
+          close: "关闭",
+          promptLabel: "批注",
+          sessionSending: "正在填入会话输入框…",
+          sessionSent: "已填入会话输入框",
+          sessionFailed: "填入会话输入框失败",
+          sessionUnavailable: "没有可用的会话窗口",
+          openSession: "打开会话",
+          retrySend: "重试",
+        },
+      },
+    } as never
+    function Harness(): ReactElement {
+      const controls = useAnnotationControls()
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            controls?.openComposer({
+              from: 1,
+              to: 3,
+              quote: "第一",
+              rect: { left: 40, top: 40, right: 80, bottom: 60, width: 40, height: 20 },
+            })
+          }}
+        >
+          打开批注
+        </button>
+      )
+    }
+    await act(async () => {
+      root.render(
+        <AnnotationProvider editor={fakeEditor} storageKey={annotationKey}>
+          <Harness />
+        </AnnotationProvider>,
+      )
+    })
+    await act(async () => { (container.querySelector("button") as HTMLButtonElement).click() })
+    const composer = document.querySelector<HTMLElement>("[data-annotation-composer]")
+    const input = composer?.querySelector<HTMLTextAreaElement>("textarea")
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set
+      setter?.call(input, "离线批注")
+      input?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => {
+      composer?.querySelector<HTMLButtonElement>('button[aria-label="发送批注"]')?.click()
+    })
+    const thread = document.querySelector<HTMLElement>("[data-annotation-thread]")
+    const failed = thread?.querySelector<HTMLElement>('[data-annotation-delivery="failed"]')
+    expect(failed?.textContent).toContain("没有可用的会话窗口")
+    dispose()
   })
 })

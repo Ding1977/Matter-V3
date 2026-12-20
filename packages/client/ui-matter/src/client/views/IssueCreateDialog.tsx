@@ -425,7 +425,8 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
-        if (document.querySelector('[role="menu"], [role="dialog"]:not([aria-modal="true"])') !== null) return
+        if (event.defaultPrevented) return
+        if (document.querySelector('[role="menu"], [data-menu-popup], [role="dialog"]:not([aria-modal="true"])') !== null) return
         event.preventDefault()
         if (!busy) onClose()
         return

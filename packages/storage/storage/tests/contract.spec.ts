@@ -16,13 +16,13 @@ const SEARCH: SearchStore = {
 /** Minimal port implementation: proves the transaction contract is satisfiable. */
 const TRANSACTION: MatterTransaction = {
   sequences: { next: () => 1 },
-  agentChannels: { insert: () => undefined, get: () => undefined, list: () => [], listForMember: () => [], setPaused: () => undefined, setArchived: () => undefined },
+  agentChannels: { insert: () => undefined, get: () => undefined, list: () => [], listForMember: () => [], setPaused: () => undefined, setPolicy: () => undefined, setArchived: () => undefined },
   channelParticipants: { add: () => undefined, get: () => undefined, list: () => [], remove: () => false, setRole: () => undefined },
   channelMessages: { insert: () => undefined, get: () => undefined, maxSeq: () => 0, list: () => [] },
   channelHandoffs: { insert: () => undefined, replace: () => undefined, get: () => undefined, getByRequestMessage: () => undefined, listByChannel: () => [], listByAssignee: () => [], listByStatus: () => [], listActive: () => [] },
   channelCursors: { get: () => undefined, put: () => undefined },
   channelUsage: { insert: () => undefined, get: () => undefined, listByRoot: () => [], listByChannel: () => [] },
-  channelWebhooks: { insertSubscription: () => undefined, getSubscription: () => undefined, getDispatcherLease: () => undefined, putDispatcherLease: () => undefined, listSubscriptions: () => [], listEnabledSubscriptions: () => [], setSubscriptionCursor: () => undefined, removeSubscription: () => false, insertDelivery: () => undefined, getDelivery: () => undefined, listDeliveries: () => [], listDueDeliveries: () => [], updateDelivery: () => undefined, removeDeliveriesForSubscription: () => 0 },
+  channelWebhooks: { insertSubscription: () => undefined, getSubscription: () => undefined, getDispatcherLease: () => undefined, putDispatcherLease: () => undefined, listSubscriptions: () => [], listEnabledSubscriptions: () => [], setSubscriptionCursor: () => undefined, rotateSubscriptionSecret: () => false, setSubscriptionEnabled: () => false, updateSubscriptionHealth: () => false, updateSubscriptionProbe: () => false, listDueProbeSubscriptions: () => [], updateSubscriptionConfig: () => false, removeSubscription: () => false, insertDelivery: () => undefined, getDelivery: () => undefined, listDeliveries: () => [], listDueDeliveries: () => [], updateDelivery: () => undefined, removeDeliveriesForSubscription: () => 0 },
   idempotency: { get: () => undefined, put: () => undefined, prune: () => 0 },
   activity: { append: () => ({ seq: 1, entityKind: "issue", entityId: "ISS-1", event: "issue/created", actorId: "owner", at: 0, uid: "u" }), list: () => [], listWorkspace: () => [] },
   outbox: { append: () => ({ seq: 1, type: "issue/created", entityKind: "issue", entityId: "ISS-1", actorId: "owner", at: 0 }), since: () => [], head: () => 0, minSeq: () => 1, prune: () => 0 },

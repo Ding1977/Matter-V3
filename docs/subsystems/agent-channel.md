@@ -17,6 +17,8 @@
 | `ChannelUsageRecord` | 每次 Handoff attempt 的显式遥测账本：`handoffId+attemptCount` 主键、channel/root、可选 `tokenUnits`、可选 `toolCalls`、可选 `costMicros`（整数微美元）、`source`、`recordedAt`。缺失指标为未知而非 0，重复结算幂等不重复记账。 |
 | `ChannelCursorRecord` | 每 `(channelId, memberId)` 的 `lastReadSeq` 与 `lastAckedSeq`，仅前进不回退。 |
 
+| `ChannelWebhookRecord` / `ChannelWebhookDeliveryRecord` | 频道订阅：`WHK-n`、url、事件过滤器、server-side secret、startSeq/lastScannedSeq、enabled/createdBy；投递：`<subscriptionId>:<eventSeq>`、eventType/summary payload、pending/delivered/dead、attemptCount、nextAttemptAt、lastAttempt/lastHttpStatus/lastError/deliveredAt。列表 DTO 不含 secret。 |
+
 Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / canceled`。`leased` 由 `leaseVersion` 举证；`retry_wait` 带 `availableAt`；`completed / failed / dead / canceled` 为终态。
 
 ## 语义
@@ -34,6 +36,8 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 **请求预算。** `policy.maxRequestsPerWindow` 与 `policy.requestWindowMs` 可选且必须成对正整数；默认无限制。每次 `requestHandoff` 或手动 `retry` 创建新 Handoff 前，按频道统计 `createdAt > at - requestWindowMs` 的 Handoff 数（包含所有状态与重试新建），达到上限返回 `channel/rate-limited`（HTTP 映射 429）且不写消息、不消耗 Handoff 序号；同 requestId 幂等重放先返回原结果。此预算只约束新投递，不限制普通消息，也不是 token/费用/调用深度限制。
 
 **深度与显式用量账本。** `requestHandoff.replyToMessageId` 可引用同频道消息；算法沿 `replyToMessageId` 找到父链上的 Handoff（legacy 结果回退用 `requestMessageId`），新请求继承根并令 `chainDepth=parent+1`；回复普通消息且父链无 Handoff 时作为新根 depth1。结果消息同时记录 `replyToMessageId=其请求消息` 和 `requestMessageId=链根`。超过 `maxRequestDepth` 在写消息前返回 `channel/depth-exceeded`（HTTP 409）；手动 retry 保持原根与深度。`complete/fail` 的 `usage.tokenUnits/toolCalls/costMicros` 必须为非负安全整数；`complete` 在配置对应链预算时缺指标返回 `channel/usage-required`。每 attempt 追加一行账本并按根汇总；累计 token 或 tools 达到上限后新嵌套 request、手动 retry 或 queued `accept` 返回 `channel/budget-exhausted`（HTTP 409），首次跨限写 `channel/budget-exhausted` 摘要（仅 ID/数值/上限）。已开始的一次尝试仍可完成并如实记账，因此可超出上限一个执行窗口；失败可报已知部分。`costMicros` 是 provider 报告的美元成本乘 1,000,000 后四舍五入的整数；OpenCode 汇总每步 `step_finish.cost` 后统一取整，DSH ACP 没有成本字段时不报。token/context 高水位与费用都不是统一账单或跨币种换算，缺失值不估算。
+
+**Webhook 投递。** `registerWebhook/listWebhooks/removeWebhook/listWebhookDeliveries` 属领域，注册/移除仅频道 owner 且有 `channel.manage`，列表参与者可读且不含 secret；secret 只在注册结果返回一次并在 DB 保存用于签名。只监听注册后 outbox 事件，过滤器 `*` 或精确 `channel/*`,`handoff/*`；最多10订阅/频道。`ChannelWebhookDispatcher.tick` 在 Host 中扫描 enabled 订阅的 outbox 游标（仅 payload.channelId 匹配的摘要），按 subscription/seq 唯一入队，再以 fetch POST JSON 并附 HMAC-SHA256 `Matter-Signature: t=<unix>,v1=<hex>`（签 `<t>.<rawBody>`）。2xx delivered；408/429/5xx/timeout/network 指数退避至 maxAttempts 后 dead；其他 4xx/3xx立即 dead；不保存响应正文，不把消息/结果正文写入投递。至少一次语义；`removeWebhook` 删除订阅及deliveries；Host runner 内嵌 dispatcher（部署实例每库单 dispatcher）。
 
 **授权分两层。** `@matter/authorize` 的 `channel.read / channel.post / channel.manage` 先按 workspace 角色判定；领域再要求 participant。observer 只读，worker 可发消息/接单，owner 管理频道。`member.kind` 不参与判定。频道内写入资格不依赖如 `comment.write` 的通用动作。
 

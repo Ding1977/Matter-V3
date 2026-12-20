@@ -48,9 +48,21 @@ export interface ChannelWebhookDeliveryRecord {
   readonly updatedAt: number
 }
 
+/** Database-backed leader lease for the signed webhook dispatcher. Exactly one row may exist. */
+export interface ChannelWebhookDispatcherLease {
+  readonly ownerId: string
+  /** Monotonic fencing token incremented whenever leadership changes hands or an expired lease is reacquired. */
+  readonly fencingToken: number
+  readonly leaseExpiresAt: number
+  readonly acquiredAt: number
+  readonly renewedAt: number
+}
+
 export interface ChannelWebhookStore {
   insertSubscription(record: ChannelWebhookRecord): void
   getSubscription(id: string): ChannelWebhookRecord | undefined
+  getDispatcherLease(): ChannelWebhookDispatcherLease | undefined
+  putDispatcherLease(lease: ChannelWebhookDispatcherLease): void
   listSubscriptions(workspaceId: string, channelId: string): readonly ChannelWebhookRecord[]
   listEnabledSubscriptions(): readonly ChannelWebhookRecord[]
   setSubscriptionCursor(id: string, scannedSeq: number, updatedAt: number): void

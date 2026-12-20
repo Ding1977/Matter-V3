@@ -28,6 +28,7 @@ export type {
 export type {
   ChannelWebhookDeliveryRecord,
   ChannelWebhookDeliveryStatus,
+  ChannelWebhookDispatcherLease,
   ChannelWebhookRecord,
   ChannelWebhookStore,
 } from "./webhook.ts"

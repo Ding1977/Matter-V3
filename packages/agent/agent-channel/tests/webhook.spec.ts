@@ -11,15 +11,16 @@ const OWNER: ChannelMember = { memberId: "USR-A", role: "member" }
 const WORKER: ChannelMember = { memberId: "USR-B", role: "member" }
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
-function setup(): { db: MatterDb; channel: AgentChannelService; advance(ms: number): void; now(): number; channelId: string } {
+function setup(): { db: MatterDb; channel: AgentChannelService; advance(ms: number): void; now(): number; channelId: string; file: string } {
   const dir = mkdtempSync(join(tmpdir(), "matter-channel-webhook-"))
   dirs.push(dir)
   let clock = 1_000
-  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1", now: () => clock })
+  const file = join(dir, "matter.sqlite")
+  const db = openMatterDb({ file, workspaceId: "WS-1", now: () => clock })
   const channel = createAgentChannelService(db, { workspaceId: "WS-1", now: () => clock })
   const created = channel.createChannel(OWNER, { requestId: "ch", name: "hooks" })
   channel.addParticipant(OWNER, created.id, WORKER.memberId, "worker")
-  return { db, channel, channelId: created.id, advance(ms) { clock += ms }, now: () => clock }
+  return { db, channel, channelId: created.id, advance(ms) { clock += ms }, now: () => clock, file }
 }
 
 function expectCode(fn: () => unknown, code: string): void {
@@ -561,6 +562,217 @@ describe("Agent Channel webhook registration", () => {
     expect(deliveries.map(d => [d.status, d.attemptCount, d.lastHttpStatus])).toEqual([["dead", 1, 400], ["dead", 1, 400], ["delivered", 1, 204]])
     expect(view()).toMatchObject({ enabled: true, consecutiveFailures: 0, probeFailures: 0 })
     db.close()
+  })
+
+  it("elects one durable dispatcher leader across database connections, fences stale leaders, and fails over without duplicate sends", async () => {
+    const { db, channel, channelId, now, advance, file } = setup()
+    const peer = openMatterDb({ file, workspaceId: "WS-1", now })
+    const { webhook, signingSecret } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/leader", events: ["channel/message"] })
+    channel.postMessage(OWNER, { requestId: "leader-msg-1", channelId, bodyMd: "LEADER-FENCED-BODY" })
+    advance(1_000)
+    expect(() => createChannelWebhookDispatcher(db, { ownerId: " ", now })).toThrow(/ownerId/)
+    expect(() => createChannelWebhookDispatcher(db, { claimTtlMs: 50, timeoutMs: 50, now })).toThrow(/claimTtlMs/)
+    let releaseFirst: (response: Response) => void = () => { throw new Error("fetch not started") }
+    const calls: { url: string; init: RequestInit }[] = []
+    const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(input), init: init ?? {} })
+      if (calls.length === 1) return await new Promise<Response>(resolve => { releaseFirst = resolve })
+      return new Response(null, { status: 204 })
+    }) as typeof fetch
+    const options = { fetch: fakeFetch, now, timeoutMs: 100, leaseTtlMs: 1_000, claimTtlMs: 5_000, maxAttempts: 3, retryBaseMs: 100 }
+    const a = createChannelWebhookDispatcher(db, { ...options, ownerId: "host-a" })
+    const b = createChannelWebhookDispatcher(db, { ...options, ownerId: "host-b" })
+    const firstAt = now()
+    const pendingA = a.tick(firstAt)
+    // A holds fencing token 1 and reserves the only delivery before awaiting the receiver.
+    expect(calls).toHaveLength(1)
+    expect(db.read(tx => tx.channelWebhooks.getDispatcherLease())).toEqual({ ownerId: "host-a", fencingToken: 1, leaseExpiresAt: firstAt + 1_000, acquiredAt: firstAt, renewedAt: firstAt })
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).toMatchObject({ status: "pending", attemptCount: 1, nextAttemptAt: firstAt + 5_000, lastAttemptAt: firstAt })
+    const inFlightHeaders = calls[0]!.init.headers as Record<string, string>
+    expect(inFlightHeaders).toMatchObject({ "matter-delivery-attempt": "1", "matter-webhook-id": webhook.id + ":" + String(channel.listWebhookDeliveries(OWNER, channelId)[0]!.eventSeq) })
+    expect(inFlightHeaders["matter-signature"]).toBe(`t=${String(Math.floor(firstAt / 1_000))},v1=${signWebhookPayload(signingSecret, Math.floor(firstAt / 1_000), String(calls[0]!.init.body))}`)
+
+    // While A's lease is live B is a pure follower: it neither scans new events nor sends/probes.
+    channel.postMessage(OWNER, { requestId: "leader-msg-2", channelId, bodyMd: "queued while follower" })
+    const follower = await b.tick(firstAt + 999)
+    expect(follower).toEqual({ scanned: 0, enqueued: 0, delivered: 0, retried: 0, dead: 0, skipped: 0, probesAttempted: 0, probesSucceeded: 0, probesFailed: 0, leader: false, leaseToken: 0 })
+    expect(calls).toHaveLength(1)
+    expect(channel.listWebhookDeliveries(OWNER, channelId)).toHaveLength(1)
+
+    // After A's lease expires B takes over with a higher fencing token, but must respect A's still-live delivery reservation.
+    const takeoverAt = firstAt + 1_000
+    const takeover = await b.tick(takeoverAt)
+    // B may deliver the newly queued second event, but A's reserved first event is still invisible to B until its visibility deadline.
+    expect(takeover).toEqual({ scanned: 1, enqueued: 1, delivered: 1, retried: 0, dead: 0, skipped: 0, probesAttempted: 0, probesSucceeded: 0, probesFailed: 0, leader: true, leaseToken: 2 })
+    expect(calls).toHaveLength(2)
+    expect(db.read(tx => tx.channelWebhooks.getDispatcherLease())).toEqual({ ownerId: "host-b", fencingToken: 2, leaseExpiresAt: takeoverAt + 1_000, acquiredAt: takeoverAt, renewedAt: takeoverAt })
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).toMatchObject({ status: "pending", attemptCount: 1, nextAttemptAt: firstAt + 5_000 })
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[1]).toMatchObject({ status: "delivered", attemptCount: 1, lastHttpStatus: 204 })
+    const followerAgain = await a.tick(takeoverAt + 1)
+    expect(followerAgain).toMatchObject({ leader: false, leaseToken: 0, scanned: 0, enqueued: 0, delivered: 0, probesAttempted: 0 })
+    expect(await a.tick(takeoverAt + 2)).toMatchObject({ leader: false, leaseToken: 0 })
+    expect(db.read(tx => tx.channelWebhooks.getDispatcherLease())).toMatchObject({ ownerId: "host-b", fencingToken: 2, renewedAt: takeoverAt })
+    expect(calls).toHaveLength(2)
+
+    // A's reserved attempt completes. It may settle because nobody reclaimed this attempt; B still owns leadership.
+    advance(3)
+    releaseFirst(new Response(null, { status: 204 }))
+    const settledA = await pendingA
+    expect(settledA).toMatchObject({ leader: false, leaseToken: 0, enqueued: 1, delivered: 1, retried: 0, dead: 0, skipped: 0, probesAttempted: 0 })
+    expect(calls).toHaveLength(2)
+    expect(channel.listWebhookDeliveries(OWNER, channelId)).toMatchObject([
+      { status: "delivered", attemptCount: 1, lastHttpStatus: 204, subscriptionId: webhook.id },
+      { status: "delivered", attemptCount: 1, lastHttpStatus: 204, subscriptionId: webhook.id },
+    ])
+    expect(channel.listWebhooks(OWNER, channelId)[0]).toMatchObject({ enabled: true, consecutiveFailures: 0 })
+    // The first event was sent once (attempt 1 by A), the second once (attempt 1 by B), despite the leadership change.
+    expect(calls.map(call => (call.init.headers as Record<string, string>)["matter-delivery-attempt"])).toEqual(["1", "1"])
+
+    // B renews same token within TTL, then after its expiry A reacquires with the next token and delivers a new event exactly once.
+    channel.postMessage(OWNER, { requestId: "leader-msg-3", channelId, bodyMd: "queued after failover" })
+    expect(await b.tick(takeoverAt + 900)).toMatchObject({ leader: true, leaseToken: 2, enqueued: 1, delivered: 1 })
+    expect(db.read(tx => tx.channelWebhooks.getDispatcherLease())).toEqual({ ownerId: "host-b", fencingToken: 2, leaseExpiresAt: takeoverAt + 1_900, acquiredAt: takeoverAt, renewedAt: takeoverAt + 900 })
+    expect(await b.tick(takeoverAt + 1_200)).toMatchObject({ leader: true, leaseToken: 2, enqueued: 0, delivered: 0, dead: 0 })
+    expect(db.read(tx => tx.channelWebhooks.getDispatcherLease())).toEqual({ ownerId: "host-b", fencingToken: 2, leaseExpiresAt: takeoverAt + 2_200, acquiredAt: takeoverAt, renewedAt: takeoverAt + 1_200 })
+    const reacquired = await a.tick(takeoverAt + 2_200)
+    expect(reacquired).toMatchObject({ leader: true, leaseToken: 3, scanned: 0, enqueued: 0, delivered: 0, retried: 0, dead: 0 })
+    expect(calls).toHaveLength(3)
+    const deliveries = channel.listWebhookDeliveries(OWNER, channelId)
+    expect(deliveries.map(d => [d.status, d.attemptCount, d.lastHttpStatus])).toEqual([["delivered", 1, 204], ["delivered", 1, 204], ["delivered", 1, 204]])
+    expect(JSON.stringify(db.read(tx => tx.channelWebhooks.getDispatcherLease()))).not.toContain(signingSecret)
+    peer.close(); db.close()
+  })
+
+  it("releases leadership voluntarily on run abort so a successor leads immediately with a higher token", async () => {
+    const { db, channel, channelId, now, file } = setup()
+    const peer = openMatterDb({ file, workspaceId: "WS-1", now })
+    channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/graceful", events: ["channel/message"] })
+    const controller = new AbortController()
+    const a = createChannelWebhookDispatcher(db, { ownerId: "graceful-a", fetch: (async () => new Response(null, { status: 204 })) as typeof fetch, now, timeoutMs: 100, leaseTtlMs: 1_000, claimTtlMs: 500, intervalMs: 5 })
+    const b = createChannelWebhookDispatcher(peer, { ownerId: "graceful-b", fetch: (async () => new Response(null, { status: 204 })) as typeof fetch, now, timeoutMs: 100, leaseTtlMs: 1_000, claimTtlMs: 500 })
+    const started = now()
+    const run = a.run(controller.signal)
+    // run executes its first tick synchronously through the durable acquisition and first fetch call.
+    expect(db.read(tx => tx.channelWebhooks.getDispatcherLease())).toMatchObject({ ownerId: "graceful-a", fencingToken: 1, leaseExpiresAt: started + 1_000, renewedAt: started, acquiredAt: started })
+    expect(await b.tick(started + 1)).toMatchObject({ leader: false, leaseToken: 0 })
+    controller.abort()
+    await run
+    expect(db.read(tx => tx.channelWebhooks.getDispatcherLease())).toMatchObject({ ownerId: "graceful-a", fencingToken: 1, leaseExpiresAt: 0 })
+    expect(a.releaseLeadership()).toBe(false)
+    const successorAt = started + 2
+    channel.postMessage(OWNER, { requestId: "graceful-msg", channelId, bodyMd: "after graceful handoff" })
+    expect(await b.tick(successorAt)).toMatchObject({ leader: true, leaseToken: 2, enqueued: 1, delivered: 1 })
+    expect(db.read(tx => tx.channelWebhooks.getDispatcherLease())).toMatchObject({ ownerId: "graceful-b", fencingToken: 2, leaseExpiresAt: successorAt + 1_000, acquiredAt: successorAt, renewedAt: successorAt })
+    expect(b.releaseLeadership()).toBe(true)
+    expect(db.read(tx => tx.channelWebhooks.getDispatcherLease())).toMatchObject({ ownerId: "graceful-b", fencingToken: 2, leaseExpiresAt: 0 })
+    peer.close(); db.close()
+  })
+
+  it("fences a stale attempt after visibility-timeout reclaim and dead-letters an exhausted crashed attempt without another HTTP send", async () => {
+    const { db, channel, channelId, now, advance, file } = setup()
+    const peer = openMatterDb({ file, workspaceId: "WS-1", now })
+    const { webhook } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/reclaim", events: ["channel/message"] })
+    channel.postMessage(OWNER, { requestId: "reclaim-msg", channelId, bodyMd: "RECLAIM-BODY" })
+    advance(1_000)
+    let releaseA: (response: Response) => void = () => { throw new Error("fetch not started") }
+    const calls: RequestInit[] = []
+    const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      calls.push(init ?? {})
+      if (calls.length === 1) return await new Promise<Response>(resolve => { releaseA = resolve })
+      return new Response(null, { status: 204 })
+    }) as typeof fetch
+    // claim TTL 300ms > timeout 100ms; lease TTL 1s. A is paused beyond both before its request resolves.
+    const a = createChannelWebhookDispatcher(db, { ownerId: "host-a", fetch: fakeFetch, now, timeoutMs: 100, leaseTtlMs: 1_000, claimTtlMs: 300, maxAttempts: 3, retryBaseMs: 100 })
+    const b = createChannelWebhookDispatcher(db, { ownerId: "host-b", fetch: fakeFetch, now, timeoutMs: 100, leaseTtlMs: 1_000, claimTtlMs: 300, maxAttempts: 3, retryBaseMs: 100 })
+    const firstAt = now()
+    const pendingA = a.tick(firstAt)
+    expect(calls).toHaveLength(1)
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).toMatchObject({ status: "pending", attemptCount: 1, nextAttemptAt: firstAt + 300 })
+    advance(1_000)
+    expect(await b.tick(now())).toMatchObject({ leader: true, leaseToken: 2, delivered: 1, retried: 0, dead: 0 })
+    expect(calls).toHaveLength(2)
+    expect(calls.map(init => (init.headers as Record<string, string>)["matter-delivery-attempt"])).toEqual(["1", "2"])
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).toMatchObject({ status: "delivered", attemptCount: 2, lastHttpStatus: 204, deliveredAt: now() })
+    expect(db.read(tx => tx.channelWebhooks.getDispatcherLease())).toMatchObject({ ownerId: "host-b", fencingToken: 2 })
+    // The stale attempt resolves much later with a permanent-looking failure; its settlement is fenced out completely.
+    releaseA(new Response("late failure", { status: 400 }))
+    expect(await pendingA).toMatchObject({ leader: false, leaseToken: 0, delivered: 0, retried: 0, dead: 0 })
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).toMatchObject({ status: "delivered", attemptCount: 2, lastHttpStatus: 204 })
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).not.toHaveProperty("lastReplayedAt")
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).not.toHaveProperty("lastError")
+    expect(channel.listWebhooks(OWNER, channelId)[0]).toMatchObject({ enabled: true, consecutiveFailures: 0 })
+    const outcomes = db.read(tx => tx.outbox.since(0, 400)).filter(e => e.type === "channel/webhook-delivery").map(e => e.payload as { status?: string; attemptCount?: number; lastHttpStatus?: number })
+    expect(outcomes).toEqual([{ channelId, deliveryId: channel.listWebhookDeliveries(OWNER, channelId)[0]!.id, subscriptionId: webhook.id, eventType: "channel/message", status: "delivered", attemptCount: 2, nextAttemptAt: now(), replayCount: 0, lastHttpStatus: 204, deliveredAt: now() }])
+
+    // Simulate a process that crashed after reserving the final allowed attempt: the durable row is pending at its visibility deadline with attemptCount == maxAttempts.
+    const scoped = channel.createChannel(OWNER, { requestId: "exhausted-channel", name: "exhausted" })
+    const exhausted = channel.registerWebhook(OWNER, { channelId: scoped.id, url: "https://receiver.example/exhausted", events: ["channel/message"] })
+    channel.postMessage(OWNER, { requestId: "exhausted-msg", channelId: scoped.id, bodyMd: "EXHAUSTED-BODY" })
+    const before = calls.length
+    const simulatedNow = now()
+    const deadTickAt = simulatedNow + 400
+    const eventSeq = db.read(tx => tx.outbox.head())
+    db.transaction(tx => tx.channelWebhooks.insertDelivery({
+      id: `${exhausted.webhook.id}:${String(eventSeq)}`, workspaceId: "WS-1", subscriptionId: exhausted.webhook.id, channelId: scoped.id,
+      eventSeq, eventType: "channel/message", payloadJson: JSON.stringify({ messageId: "MSG-exhausted-residual", channelId: scoped.id }),
+      status: "pending", attemptCount: 3, nextAttemptAt: simulatedNow, lastAttemptAt: simulatedNow - 1_000, lastError: "http_503", createdAt: simulatedNow - 2_000, updatedAt: simulatedNow - 1_000,
+    }))
+    expect(await b.tick(deadTickAt)).toMatchObject({ leader: true, delivered: 0, retried: 0, dead: 1, enqueued: 0 })
+    expect(calls).toHaveLength(before)
+    const deadDelivery = channel.listWebhookDeliveries(OWNER, scoped.id)[0]!
+    expect(deadDelivery).toMatchObject({ id: `${exhausted.webhook.id}:${String(eventSeq)}`, status: "dead", attemptCount: 3, lastError: "delivery_attempts_exhausted", subscriptionId: exhausted.webhook.id })
+    expect(deadDelivery).not.toHaveProperty("deliveredAt")
+    expect(deadDelivery.lastAttemptAt).toBe(deadTickAt)
+    expect(channel.listWebhooks(OWNER, scoped.id)[0]).toMatchObject({ enabled: false, consecutiveFailures: 1 })
+    expect(JSON.stringify(deadDelivery)).not.toContain("EXHAUSTED-BODY")
+    expect(calls).toHaveLength(before)
+    peer.close(); db.close()
+  })
+
+  it("leases automatic recovery probes across dispatchers and lets only the reservation holder settle a probe", async () => {
+    const { db, channel, channelId, now, advance, file } = setup()
+    const peer = openMatterDb({ file, workspaceId: "WS-1", now })
+    channel.updatePolicy(OWNER, { channelId, policy: { webhookFailureThreshold: 1, webhookProbeIntervalMs: 1_000 } })
+    channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/probe-leader", events: ["channel/message"] })
+    channel.postMessage(OWNER, { requestId: "probe-leader-business", channelId, bodyMd: "PROBE-LEADER-BODY" })
+    let releaseProbe: (response: Response) => void = () => { throw new Error("probe not started") }
+    const calls: string[] = []
+    let businessAttempts = 0
+    const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const type = (init?.headers as Record<string, string>)["matter-event-type"]
+      calls.push(type)
+      if (type === "webhook/probe") return await new Promise<Response>(resolve => { releaseProbe = resolve })
+      businessAttempts += 1
+      return new Response("bad", { status: 400 })
+    }) as typeof fetch
+    const options = { fetch: fakeFetch, now, timeoutMs: 100, leaseTtlMs: 1_000, claimTtlMs: 5_000, maxAttempts: 3 }
+    const a = createChannelWebhookDispatcher(db, { ...options, ownerId: "probe-a" })
+    const b = createChannelWebhookDispatcher(db, { ...options, ownerId: "probe-b" })
+    const failedAt = now()
+    expect(await a.tick(failedAt)).toMatchObject({ leader: true, leaseToken: 1, dead: 1, probesAttempted: 0 })
+    expect(businessAttempts).toBe(1)
+    expect(channel.listWebhooks(OWNER, channelId)[0]).toMatchObject({ enabled: false, nextProbeAt: failedAt + 1_000, probeFailures: 0 })
+    advance(1_000)
+    const probeAt = now()
+    const pendingProbe = a.tick(probeAt)
+    expect(calls).toEqual(["channel/message", "webhook/probe"])
+    // Probe reservation moves nextProbeAt to the visibility deadline; it is not counted failed/succeeded until settled.
+    expect(channel.listWebhooks(OWNER, channelId)[0]).toMatchObject({ enabled: false, probeFailures: 0, nextProbeAt: probeAt + 5_000 })
+    expect(await b.tick(probeAt + 999)).toMatchObject({ leader: false, leaseToken: 0, probesAttempted: 0 })
+    expect(calls).toHaveLength(2)
+    // A's first lease expired at probeAt and it reacquired as token 2 when starting the probe; B now takes over as token 3.
+    expect(await b.tick(probeAt + 1_000)).toMatchObject({ leader: true, leaseToken: 3, probesAttempted: 0, probesSucceeded: 0, probesFailed: 0 })
+    expect(calls).toHaveLength(2)
+    releaseProbe(new Response(null, { status: 204 }))
+    expect(await pendingProbe).toMatchObject({ leader: false, leaseToken: 0, probesAttempted: 1, probesSucceeded: 1, probesFailed: 0, dead: 0 })
+    expect(calls).toEqual(["channel/message", "webhook/probe"])
+    expect(businessAttempts).toBe(1)
+    expect(channel.listWebhooks(OWNER, channelId)[0]).toMatchObject({ enabled: true, consecutiveFailures: 0, probeFailures: 0 })
+    expect(channel.listWebhooks(OWNER, channelId)[0]).not.toHaveProperty("nextProbeAt")
+    const telemetry = db.read(tx => tx.outbox.since(0, 400)).map(e => e.type)
+    expect(telemetry.filter(t => t === "channel/webhook-enabled")).toHaveLength(1)
+    expect(telemetry.filter(t => t === "channel/webhook-probe-failed")).toHaveLength(0)
+    peer.close(); db.close()
   })
 
   it("never feeds internal webhook-delivery telemetry back into wildcard subscriptions", async () => {

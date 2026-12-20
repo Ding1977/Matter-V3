@@ -18,6 +18,7 @@ import type {
   ChannelUsageStore,
   ChannelWebhookDeliveryRecord,
   ChannelWebhookDeliveryStatus,
+  ChannelWebhookDispatcherLease,
   ChannelWebhookRecord,
   ChannelWebhookStore,
 } from "@matter/storage"
@@ -276,6 +277,11 @@ const webhookRow = (row: Row): ChannelWebhookRecord => ({
   createdAt: Number(row["created_at"]), updatedAt: Number(row["updated_at"]), consecutiveFailures: Number(row["consecutive_failures"]), probeFailures: Number(row["probe_failures"]),
   ...(numOrUndefined(row, "next_probe_at") === undefined ? {} : { nextProbeAt: numOrUndefined(row, "next_probe_at") as number }),
 })
+const DISPATCHER_LEASE_COLUMNS = "owner_id, fencing_token, lease_expires_at, acquired_at, renewed_at"
+const dispatcherLeaseRow = (row: Row): ChannelWebhookDispatcherLease => ({
+  ownerId: String(row["owner_id"]), fencingToken: Number(row["fencing_token"]), leaseExpiresAt: Number(row["lease_expires_at"]),
+  acquiredAt: Number(row["acquired_at"]), renewedAt: Number(row["renewed_at"]),
+})
 const DELIVERY_COLUMNS = "id, workspace_id, subscription_id, channel_id, event_seq, event_type, payload_json, status, attempt_count, next_attempt_at, last_attempt_at, last_http_status, last_error, delivered_at, replay_count, last_replayed_at, created_at, updated_at"
 const deliveryRow = (row: Row): ChannelWebhookDeliveryRecord => ({
   id: String(row["id"]), workspaceId: String(row["workspace_id"]), subscriptionId: String(row["subscription_id"]), channelId: String(row["channel_id"]),
@@ -295,6 +301,8 @@ export function createChannelWebhookStore(prepare: Prepare): ChannelWebhookStore
   return {
     insertSubscription: (r) => { prepare(`INSERT INTO agent_channel_webhook (${WEBHOOK_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(r.id, r.workspaceId, r.channelId, r.url, JSON.stringify(r.events), r.secret, r.enabled ? 1 : 0, r.startSeq, r.lastScannedSeq, r.createdBy, r.createdAt, r.updatedAt, r.consecutiveFailures, r.probeFailures, r.nextProbeAt ?? null) },
     getSubscription: (id) => { const row = prepare(`SELECT ${WEBHOOK_COLUMNS} FROM agent_channel_webhook WHERE id = ?`).get(id); return row === undefined ? undefined : webhookRow(row as Row) },
+    getDispatcherLease: () => { const row = prepare(`SELECT ${DISPATCHER_LEASE_COLUMNS} FROM agent_channel_webhook_dispatcher_lease WHERE singleton = 1`).get(); return row === undefined ? undefined : dispatcherLeaseRow(row as Row) },
+    putDispatcherLease: (r) => { prepare(`INSERT INTO agent_channel_webhook_dispatcher_lease (singleton, ${DISPATCHER_LEASE_COLUMNS}) VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(singleton) DO UPDATE SET owner_id = excluded.owner_id, fencing_token = excluded.fencing_token, lease_expires_at = excluded.lease_expires_at, acquired_at = excluded.acquired_at, renewed_at = excluded.renewed_at`).run(r.ownerId, r.fencingToken, r.leaseExpiresAt, r.acquiredAt, r.renewedAt) },
     listSubscriptions: (workspaceId, channelId) => prepare(`SELECT ${WEBHOOK_COLUMNS} FROM agent_channel_webhook WHERE workspace_id = ? AND channel_id = ? ORDER BY created_at ASC, id ASC`).all(workspaceId, channelId).map(row => webhookRow(row as Row)),
     listEnabledSubscriptions: () => prepare(`SELECT ${WEBHOOK_COLUMNS} FROM agent_channel_webhook WHERE enabled = 1 ORDER BY created_at ASC, id ASC`).all().map(row => webhookRow(row as Row)),
     setSubscriptionCursor: (id, scannedSeq, updatedAt) => { prepare("UPDATE agent_channel_webhook SET last_scanned_seq = ?, updated_at = ? WHERE id = ?").run(scannedSeq, updatedAt, id) },

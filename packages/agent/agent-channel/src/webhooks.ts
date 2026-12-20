@@ -1,7 +1,7 @@
 /** Signed, retrying webhook delivery driven by the Matter Host from the durable outbox. */
 
-import { createHmac } from "node:crypto"
-import type { ChannelWebhookDeliveryRecord, ChannelWebhookRecord, MatterDb, OutboxRow } from "@matter/storage"
+import { createHmac, randomUUID } from "node:crypto"
+import type { ChannelWebhookDeliveryRecord, ChannelWebhookDispatcherLease, ChannelWebhookRecord, MatterDb, MatterTransaction, OutboxRow } from "@matter/storage"
 
 export interface ChannelWebhookDispatcherOptions {
   readonly now?: () => number
@@ -12,6 +12,12 @@ export interface ChannelWebhookDispatcherOptions {
   readonly retryBaseMs?: number
   readonly retryMaxMs?: number
   readonly maxDeliveriesPerTick?: number
+  /** Unique dispatcher identity used for the database leader lease; defaults to a random per-instance id. */
+  readonly ownerId?: string
+  /** Leader lease duration in domain milliseconds; defaults to 30s. */
+  readonly leaseTtlMs?: number
+  /** Reservation of one in-flight delivery/probe attempt; must exceed timeoutMs so a healthy request is never reclaimed concurrently. Defaults to max(30s, timeoutMs + 5s). */
+  readonly claimTtlMs?: number
   readonly onError?: (error: unknown) => void
 }
 
@@ -25,6 +31,10 @@ export interface ChannelWebhookTickResult {
   readonly probesAttempted: number
   readonly probesSucceeded: number
   readonly probesFailed: number
+  /** True when this dispatcher held the durable leader lease at the start of the tick. */
+  readonly leader: boolean
+  /** Fencing token for the held/renewed lease, or 0 for a follower. */
+  readonly leaseToken: number
 }
 
 /** HMAC-SHA256 v1 signature over `${timestamp}.${rawBody}`. */
@@ -75,6 +85,9 @@ export class ChannelWebhookDispatcher {
   private readonly retryBaseMs: number
   private readonly retryMaxMs: number
   private readonly maxDeliveriesPerTick: number
+  private readonly ownerId: string
+  private readonly leaseTtlMs: number
+  private readonly claimTtlMs: number
 
   constructor(private readonly db: MatterDb, private readonly options: ChannelWebhookDispatcherOptions = {}) {
     this.now = options.now ?? Date.now
@@ -85,14 +98,115 @@ export class ChannelWebhookDispatcher {
     this.retryBaseMs = options.retryBaseMs ?? 1_000
     this.retryMaxMs = options.retryMaxMs ?? 60_000
     this.maxDeliveriesPerTick = options.maxDeliveriesPerTick ?? 20
-    if (![this.intervalMs, this.timeoutMs, this.maxAttempts, this.retryBaseMs, this.retryMaxMs, this.maxDeliveriesPerTick].every(n => Number.isSafeInteger(n) && n > 0)) {
+    this.ownerId = options.ownerId ?? `dispatcher-${randomUUID()}`
+    this.leaseTtlMs = options.leaseTtlMs ?? 30_000
+    this.claimTtlMs = options.claimTtlMs ?? Math.max(30_000, this.timeoutMs + 5_000)
+    if (![this.intervalMs, this.timeoutMs, this.maxAttempts, this.retryBaseMs, this.retryMaxMs, this.maxDeliveriesPerTick, this.leaseTtlMs, this.claimTtlMs].every(n => Number.isSafeInteger(n) && n > 0)) {
       throw new Error("webhook dispatcher timing/retry limits must be positive integers")
     }
+    if (this.ownerId.trim() === "") throw new Error("webhook dispatcher ownerId must be non-empty")
+    if (this.claimTtlMs <= this.timeoutMs) throw new Error("webhook dispatcher claimTtlMs must exceed timeoutMs")
   }
 
-  /** Scan new outbox rows for enabled subscriptions, enqueue channel-filtered pending deliveries, then attempt due HTTP sends. */
+  /**
+   * Apply a definitive delivery outcome inside the caller's immediate transaction. The attempt
+   * counter fences settlement; only this path changes subscription failure streaks and emits telemetry.
+   */
+  private settleDelivery(
+    tx: MatterTransaction,
+    current: ChannelWebhookDeliveryRecord | undefined,
+    input: { readonly success: boolean; readonly retryable: boolean; readonly attempt: number; readonly httpStatus?: number; readonly errorCode?: string },
+    time: number,
+  ): "delivered" | "retried" | "dead" | "stale" {
+    if (current === undefined || current.status !== "pending" || current.attemptCount !== input.attempt) return "stale"
+    let updated: ChannelWebhookDeliveryRecord
+    if (input.success) {
+      updated = { ...current, status: "delivered", attemptCount: input.attempt, nextAttemptAt: time, lastAttemptAt: time, ...(input.httpStatus === undefined ? {} : { lastHttpStatus: input.httpStatus }), deliveredAt: time, updatedAt: time }
+      delete (updated as { lastError?: string }).lastError
+    } else if (!input.retryable || input.attempt >= this.maxAttempts) {
+      updated = { ...current, status: "dead", attemptCount: input.attempt, nextAttemptAt: time, lastAttemptAt: time, lastError: input.errorCode ?? "delivery_failed", updatedAt: time, ...(input.httpStatus === undefined ? {} : { lastHttpStatus: input.httpStatus }) }
+      delete (updated as { deliveredAt?: number }).deliveredAt
+    } else {
+      const delay = Math.min(this.retryMaxMs, this.retryBaseMs * (2 ** (input.attempt - 1)))
+      updated = { ...current, status: "pending", attemptCount: input.attempt, nextAttemptAt: time + delay, lastAttemptAt: time, lastError: input.errorCode ?? "delivery_failed", updatedAt: time, ...(input.httpStatus === undefined ? {} : { lastHttpStatus: input.httpStatus }) }
+    }
+    tx.channelWebhooks.updateDelivery(updated)
+    // Delivered resets the consecutive terminal-dead streak; a dead letter increments it and trips the configured fail-closed threshold.
+    const subscription = tx.channelWebhooks.getSubscription(updated.subscriptionId)
+    if (subscription?.enabled === true) {
+      if (updated.status === "delivered") {
+        if (subscription.consecutiveFailures > 0) tx.channelWebhooks.updateSubscriptionHealth(subscription.id, true, 0, time)
+      } else if (updated.status === "dead") {
+        const consecutiveFailures = subscription.consecutiveFailures + 1
+        const threshold = webhookFailureThreshold(tx.agentChannels.get(updated.channelId)?.policyJson)
+        const disable = consecutiveFailures >= threshold
+        tx.channelWebhooks.updateSubscriptionHealth(subscription.id, !disable, consecutiveFailures, time)
+        if (disable) {
+          const probeInterval = webhookProbeInterval(tx.agentChannels.get(updated.channelId)?.policyJson)
+          const nextProbeAt = probeInterval > 0 ? time + probeInterval : undefined
+          tx.channelWebhooks.updateSubscriptionProbe(subscription.id, 0, nextProbeAt, time)
+          tx.outbox.append({
+            type: "channel/webhook-disabled", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,
+            payload: {
+              channelId: updated.channelId, webhookId: subscription.id, enabled: false, reason: "dead_delivery", by: "system:webhook-dispatcher", at: time,
+              deliveryId: updated.id, eventType: updated.eventType, attemptCount: updated.attemptCount, consecutiveFailures, threshold,
+              ...(nextProbeAt === undefined ? {} : { nextProbeAt }),
+              ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
+              ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
+            },
+          })
+        }
+      }
+    }
+    // Delivery-state changes wake native/SSE subscribers; only identifiers and bounded status metadata, never payload/body or signing secret.
+    tx.outbox.append({
+      type: "channel/webhook-delivery", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,
+      payload: {
+        channelId: updated.channelId, deliveryId: updated.id, subscriptionId: updated.subscriptionId, eventType: updated.eventType,
+        status: updated.status, attemptCount: updated.attemptCount, nextAttemptAt: updated.nextAttemptAt,
+        replayCount: updated.replayCount ?? 0,
+        ...(updated.lastReplayedAt === undefined ? {} : { lastReplayedAt: updated.lastReplayedAt }),
+        ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
+        ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
+        ...(updated.deliveredAt === undefined ? {} : { deliveredAt: updated.deliveredAt }),
+      },
+    })
+    return updated.status === "delivered" ? "delivered" : updated.status === "dead" ? "dead" : "retried"
+  }
+
+  /** Acquire leadership when the durable lease is absent/expired or renew it if this dispatcher already owns it. */
+  private acquireLease(at: number): ChannelWebhookDispatcherLease | undefined {
+    return this.db.transaction((tx) => {
+      const current = tx.channelWebhooks.getDispatcherLease()
+      if (current !== undefined && current.leaseExpiresAt > at && current.ownerId !== this.ownerId) return undefined
+      const takeover = current === undefined || current.leaseExpiresAt <= at || current.ownerId !== this.ownerId
+      const next: ChannelWebhookDispatcherLease = {
+        ownerId: this.ownerId,
+        fencingToken: current === undefined ? 1 : takeover ? current.fencingToken + 1 : current.fencingToken,
+        leaseExpiresAt: at + this.leaseTtlMs,
+        acquiredAt: takeover ? at : current.acquiredAt,
+        renewedAt: at,
+      }
+      tx.channelWebhooks.putDispatcherLease(next)
+      return next
+    })
+  }
+
+  /**
+   * Acquire/renew the durable dispatcher lease, scan new outbox rows, then send due deliveries and
+   * recovery probes one at a time. Each network attempt is reserved in the database first; the
+   * attempt counter fences its completion, so a stale leader can never overwrite a reclaimed item.
+   */
   async tick(time = this.now()): Promise<ChannelWebhookTickResult> {
+    const clock = Math.max(time, this.now())
+    const lease = this.acquireLease(clock)
+    if (lease === undefined) {
+      return { scanned: 0, enqueued: 0, delivered: 0, retried: 0, dead: 0, skipped: 0, probesAttempted: 0, probesSucceeded: 0, probesFailed: 0, leader: false, leaseToken: 0 }
+    }
+    let leader = true
     const queued = this.db.transaction((tx) => {
+      const current = tx.channelWebhooks.getDispatcherLease()
+      if (current === undefined || current.ownerId !== this.ownerId || current.fencingToken !== lease.fencingToken || current.leaseExpiresAt <= clock) return { scanned: 0, enqueued: 0 }
       let scanned = 0
       let enqueued = 0
       for (const subscription of tx.channelWebhooks.listEnabledSubscriptions()) {
@@ -121,22 +235,50 @@ export class ChannelWebhookDispatcher {
       }
       return { scanned, enqueued }
     })
-    const due = this.db.read(tx => tx.channelWebhooks.listDueDeliveries(time, this.maxDeliveriesPerTick))
     let delivered = 0
     let retried = 0
     let dead = 0
     let skipped = 0
-    for (const delivery of due) {
-      const active = this.db.read(tx => tx.channelWebhooks.getSubscription(delivery.subscriptionId))
-      const activeDelivery = this.db.read(tx => tx.channelWebhooks.getDelivery(delivery.id))
-      if (active === undefined || !active.enabled || active.id !== delivery.subscriptionId || active.channelId !== delivery.channelId || activeDelivery?.status !== "pending") {
-        skipped += 1
+    let probesAttempted = 0
+    let probesSucceeded = 0
+    let probesFailed = 0
+    const due = this.db.read(tx => tx.channelWebhooks.listDueDeliveries(time, this.maxDeliveriesPerTick))
+    for (const candidate of due) {
+      if (!leader) break
+      const claimed = this.db.transaction((tx): { readonly attempt?: ChannelWebhookDeliveryRecord; readonly target?: ChannelWebhookRecord; readonly lostLeadership?: boolean } => {
+        // Re-evaluate the live clock for each claim: a long tick renews its lease per attempt instead of pinning expiry to tick start.
+        const stepAt = Math.max(time, this.now())
+        const currentLease = tx.channelWebhooks.getDispatcherLease()
+        if (currentLease === undefined || currentLease.ownerId !== this.ownerId || currentLease.fencingToken !== lease.fencingToken || currentLease.leaseExpiresAt <= stepAt) return { lostLeadership: true }
+        tx.channelWebhooks.putDispatcherLease({ ...currentLease, leaseExpiresAt: stepAt + this.leaseTtlMs, renewedAt: stepAt })
+        const delivery = tx.channelWebhooks.getDelivery(candidate.id)
+        if (delivery === undefined || delivery.status !== "pending" || delivery.attemptCount !== candidate.attemptCount || delivery.nextAttemptAt > stepAt) return {}
+        const active = tx.channelWebhooks.getSubscription(delivery.subscriptionId)
+        if (active === undefined || !active.enabled || active.id !== delivery.subscriptionId || active.channelId !== delivery.channelId) {
+          skipped += 1
+          return {}
+        }
+        // A crash after reserving the final allowed attempt leaves pending state until this visibility deadline. Never send a further HTTP attempt.
+        if (delivery.attemptCount >= this.maxAttempts) {
+          const outcome = this.settleDelivery(tx, delivery, { success: false, retryable: false, attempt: delivery.attemptCount, errorCode: "delivery_attempts_exhausted" }, time)
+          if (outcome === "dead") dead += 1
+          return {}
+        }
+        const attemptRecord: ChannelWebhookDeliveryRecord = { ...delivery, attemptCount: delivery.attemptCount + 1, nextAttemptAt: stepAt + this.claimTtlMs, lastAttemptAt: stepAt, updatedAt: stepAt }
+        tx.channelWebhooks.updateDelivery(attemptRecord)
+        return { attempt: attemptRecord, target: active }
+      })
+      const attemptRecord = claimed.attempt
+      const target = claimed.target
+      if (attemptRecord === undefined || target === undefined) {
+        // A claim transaction reports loss explicitly; other empty results are inactive/superseded candidates.
+        if (claimed.lostLeadership === true) leader = false
         continue
       }
-      const attempt = delivery.attemptCount + 1
+      const attempt = attemptRecord.attemptCount
       const timestamp = Math.floor(time / 1_000)
-      const rawBody = JSON.stringify({ id: delivery.id, type: delivery.eventType, channelId: delivery.channelId, createdAt: delivery.createdAt, data: JSON.parse(delivery.payloadJson) as unknown })
-      const signature = signWebhookPayload(active.secret, timestamp, rawBody)
+      const rawBody = JSON.stringify({ id: attemptRecord.id, type: attemptRecord.eventType, channelId: attemptRecord.channelId, createdAt: attemptRecord.createdAt, data: JSON.parse(attemptRecord.payloadJson) as unknown })
+      const signature = signWebhookPayload(target.secret, timestamp, rawBody)
       let httpStatus: number | undefined
       let errorCode: string | undefined
       let retryable = false
@@ -145,11 +287,11 @@ export class ChannelWebhookDispatcher {
       const timer = setTimeout(() => { controller.abort() }, this.timeoutMs)
       if (typeof timer.unref === "function") timer.unref()
       try {
-        const response = await this.fetchImpl(active.url, {
+        const response = await this.fetchImpl(target.url, {
           method: "POST", redirect: "manual", signal: controller.signal,
           headers: {
             "content-type": "application/json", "user-agent": "Matter-Agent-Channel-Webhook/1",
-            "matter-webhook-id": delivery.id, "matter-event-type": delivery.eventType, "matter-delivery-attempt": String(attempt),
+            "matter-webhook-id": attemptRecord.id, "matter-event-type": attemptRecord.eventType, "matter-delivery-attempt": String(attempt),
             "matter-timestamp": String(timestamp), "matter-signature": `t=${String(timestamp)},v1=${signature}`,
           },
           body: rawBody,
@@ -163,73 +305,33 @@ export class ChannelWebhookDispatcher {
         errorCode = error instanceof Error && error.name === "AbortError" ? "delivery_timeout" : "delivery_transport_failed"
         retryable = true
       } finally { clearTimeout(timer) }
-      this.db.transaction((tx) => {
-        const current = tx.channelWebhooks.getDelivery(delivery.id)
-        if (current === undefined || current.status !== "pending") return
-        let updated: ChannelWebhookDeliveryRecord
-        if (success) {
-          updated = { ...current, status: "delivered", attemptCount: attempt, nextAttemptAt: time, lastAttemptAt: time, ...(httpStatus === undefined ? {} : { lastHttpStatus: httpStatus }), deliveredAt: time, updatedAt: time }
-          delete (updated as { lastError?: string }).lastError
-          delivered += 1
-        } else if (!retryable || attempt >= this.maxAttempts) {
-          updated = { ...current, status: "dead", attemptCount: attempt, nextAttemptAt: time, lastAttemptAt: time, lastError: errorCode ?? "delivery_failed", updatedAt: time, ...(httpStatus === undefined ? {} : { lastHttpStatus: httpStatus }) }
-          delete (updated as { deliveredAt?: number }).deliveredAt
-          dead += 1
-        } else {
-          const delay = Math.min(this.retryMaxMs, this.retryBaseMs * (2 ** (attempt - 1)))
-          updated = { ...current, status: "pending", attemptCount: attempt, nextAttemptAt: time + delay, lastAttemptAt: time, lastError: errorCode ?? "delivery_failed", updatedAt: time, ...(httpStatus === undefined ? {} : { lastHttpStatus: httpStatus }) }
-          retried += 1
-        }
-        tx.channelWebhooks.updateDelivery(updated)
-        // Delivered resets the consecutive terminal-dead streak; a dead letter increments it and trips the configured fail-closed threshold.
-        const subscription = tx.channelWebhooks.getSubscription(delivery.subscriptionId)
-        if (subscription?.enabled === true) {
-          if (updated.status === "delivered") {
-            if (subscription.consecutiveFailures > 0) tx.channelWebhooks.updateSubscriptionHealth(subscription.id, true, 0, time)
-          } else if (updated.status === "dead") {
-            const consecutiveFailures = subscription.consecutiveFailures + 1
-            const threshold = webhookFailureThreshold(tx.agentChannels.get(updated.channelId)?.policyJson)
-            const disable = consecutiveFailures >= threshold
-            tx.channelWebhooks.updateSubscriptionHealth(subscription.id, !disable, consecutiveFailures, time)
-            if (disable) {
-              const probeInterval = webhookProbeInterval(tx.agentChannels.get(updated.channelId)?.policyJson)
-              const nextProbeAt = probeInterval > 0 ? time + probeInterval : undefined
-              tx.channelWebhooks.updateSubscriptionProbe(subscription.id, 0, nextProbeAt, time)
-              tx.outbox.append({
-                type: "channel/webhook-disabled", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,
-                payload: {
-                  channelId: updated.channelId, webhookId: subscription.id, enabled: false, reason: "dead_delivery", by: "system:webhook-dispatcher", at: time,
-                  deliveryId: updated.id, eventType: updated.eventType, attemptCount: updated.attemptCount, consecutiveFailures, threshold,
-                  ...(nextProbeAt === undefined ? {} : { nextProbeAt }),
-                  ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
-                  ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
-                },
-              })
-            }
-          }
-        }
-        // Delivery-state changes wake native/SSE subscribers; only identifiers and bounded status metadata, never payload/body or signing secret.
-        tx.outbox.append({
-          type: "channel/webhook-delivery", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,
-          payload: {
-            channelId: updated.channelId, deliveryId: updated.id, subscriptionId: updated.subscriptionId, eventType: updated.eventType,
-            status: updated.status, attemptCount: updated.attemptCount, nextAttemptAt: updated.nextAttemptAt,
-            replayCount: updated.replayCount ?? 0,
-            ...(updated.lastReplayedAt === undefined ? {} : { lastReplayedAt: updated.lastReplayedAt }),
-            ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
-            ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
-            ...(updated.deliveredAt === undefined ? {} : { deliveredAt: updated.deliveredAt }),
-          },
-        })
-      })
+      const outcome = this.db.transaction(tx => this.settleDelivery(tx, tx.channelWebhooks.getDelivery(attemptRecord.id), { success, retryable, attempt, ...(httpStatus === undefined ? {} : { httpStatus }), ...(errorCode === undefined ? {} : { errorCode }) }, time))
+      if (outcome === "delivered") delivered += 1
+      else if (outcome === "retried") retried += 1
+      else if (outcome === "dead") dead += 1
     }
-    let probesAttempted = 0
-    let probesSucceeded = 0
-    let probesFailed = 0
-    const dueProbes = this.db.read(tx => tx.channelWebhooks.listDueProbeSubscriptions(time, this.maxDeliveriesPerTick))
+    const dueProbeAt = Math.max(time, this.now())
+    const dueProbes = this.db.read(tx => tx.channelWebhooks.listDueProbeSubscriptions(dueProbeAt, this.maxDeliveriesPerTick))
     for (const listed of dueProbes) {
-      const current = this.db.read(tx => tx.channelWebhooks.getSubscription(listed.id))
-      if (current === undefined || current.enabled || current.nextProbeAt === undefined || current.nextProbeAt > time) continue
+      if (!leader) break
+      const reservation = this.db.transaction((tx): { readonly current?: ChannelWebhookRecord; readonly claimExpiresAt?: number; readonly lostLeadership?: boolean } => {
+        const probeAt = Math.max(time, this.now())
+        const claimExpiresAt = probeAt + this.claimTtlMs
+        const currentLease = tx.channelWebhooks.getDispatcherLease()
+        if (currentLease === undefined || currentLease.ownerId !== this.ownerId || currentLease.fencingToken !== lease.fencingToken || currentLease.leaseExpiresAt <= probeAt) return { lostLeadership: true }
+        const latest = tx.channelWebhooks.getSubscription(listed.id)
+        if (latest === undefined || latest.enabled || latest.nextProbeAt === undefined || latest.nextProbeAt !== listed.nextProbeAt || latest.probeFailures !== listed.probeFailures || latest.nextProbeAt > probeAt) return {}
+        tx.channelWebhooks.putDispatcherLease({ ...currentLease, leaseExpiresAt: probeAt + this.leaseTtlMs, renewedAt: probeAt })
+        // Reserve the due probe by moving its next time to the claim deadline; probeFailures advances only after a definitive result.
+        tx.channelWebhooks.updateSubscriptionProbe(latest.id, latest.probeFailures, claimExpiresAt, probeAt)
+        return { current: { ...latest, nextProbeAt: claimExpiresAt }, claimExpiresAt }
+      })
+      if (reservation.current === undefined || reservation.claimExpiresAt === undefined) {
+        if (reservation.lostLeadership === true) leader = false
+        continue
+      }
+      const current = reservation.current
+      const claimExpiresAt = reservation.claimExpiresAt
       probesAttempted += 1
       const probeAttempt = current.probeFailures + 1
       const timestamp = Math.floor(time / 1_000)
@@ -261,8 +363,9 @@ export class ChannelWebhookDispatcher {
         errorCode = error instanceof Error && error.name === "AbortError" ? "probe_timeout" : "probe_transport_failed"
       } finally { clearTimeout(timer) }
       this.db.transaction((tx) => {
-        const latest = tx.channelWebhooks.getSubscription(listed.id)
-        if (latest === undefined || latest.enabled || latest.nextProbeAt === undefined) return
+        const latest = tx.channelWebhooks.getSubscription(current.id)
+        // Only the dispatcher holding this exact claim may settle the probe.
+        if (latest === undefined || latest.enabled || latest.nextProbeAt !== claimExpiresAt) return
         if (success) {
           tx.channelWebhooks.updateSubscriptionHealth(latest.id, true, 0, time)
           tx.channelWebhooks.updateSubscriptionProbe(latest.id, 0, undefined, time)
@@ -289,14 +392,38 @@ export class ChannelWebhookDispatcher {
         }
       })
     }
-    return { ...queued, delivered, retried, dead, skipped, probesAttempted, probesSucceeded, probesFailed }
+    const held = leader && this.db.read((tx) => {
+      const currentLease = tx.channelWebhooks.getDispatcherLease()
+      const endClock = Math.max(time, this.now())
+      return currentLease !== undefined && currentLease.ownerId === this.ownerId && currentLease.fencingToken === lease.fencingToken && currentLease.leaseExpiresAt > endClock
+    })
+    return { ...queued, delivered, retried, dead, skipped, probesAttempted, probesSucceeded, probesFailed, leader: held, leaseToken: held ? lease.fencingToken : 0 }
   }
 
-  /** Periodic Host maintenance loop; one dispatcher per database avoids duplicate concurrent scans/sends. */
+  /**
+   * Voluntarily expire this dispatcher's lease on graceful shutdown so a successor can lead on
+   * its next tick instead of waiting for the TTL. Never touches another owner's lease.
+   */
+  releaseLeadership(): boolean {
+    const at = this.now()
+    return this.db.transaction((tx) => {
+      const current = tx.channelWebhooks.getDispatcherLease()
+      if (current === undefined || current.ownerId !== this.ownerId || current.leaseExpiresAt <= at) return false
+      // Expiry zero is the durable "released" marker; the fencing token stays monotonic for the next owner.
+      tx.channelWebhooks.putDispatcherLease({ ...current, leaseExpiresAt: 0, renewedAt: at })
+      return true
+    })
+  }
+
+  /** Periodic Host maintenance loop; multiple Hosts may run it, but only the durable lease holder scans/sends. */
   async run(signal: AbortSignal): Promise<void> {
-    while (!signal.aborted) {
-      try { await this.tick() } catch (error: unknown) { this.options.onError?.(error) }
-      if (!signal.aborted) await wait(this.intervalMs, signal)
+    try {
+      while (!signal.aborted) {
+        try { await this.tick() } catch (error: unknown) { this.options.onError?.(error) }
+        if (!signal.aborted) await wait(this.intervalMs, signal)
+      }
+    } finally {
+      try { this.releaseLeadership() } catch (error: unknown) { this.options.onError?.(error) }
     }
   }
 }

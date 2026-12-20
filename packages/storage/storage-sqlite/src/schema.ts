@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 20
+export const MATTER_SCHEMA_VERSION = 21
 
 /** One ordered layout change. */
 export interface Migration {
@@ -680,6 +680,18 @@ ALTER TABLE agent_channel_webhook ADD COLUMN probe_failures INTEGER NOT NULL DEF
 ALTER TABLE agent_channel_webhook ADD COLUMN next_probe_at INTEGER;
 `
 
+/** Layout version 21: durable leader lease/fencing for the webhook dispatcher across concurrent Host processes. */
+const V21 = `
+CREATE TABLE IF NOT EXISTS agent_channel_webhook_dispatcher_lease (
+  singleton          INTEGER PRIMARY KEY CHECK (singleton = 1),
+  owner_id           TEXT NOT NULL,
+  fencing_token      INTEGER NOT NULL,
+  lease_expires_at   INTEGER NOT NULL,
+  acquired_at        INTEGER NOT NULL,
+  renewed_at         INTEGER NOT NULL
+) STRICT;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -702,4 +714,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 18, sql: V18 },
   { version: 19, sql: V19 },
   { version: 20, sql: V20 },
+  { version: 21, sql: V21 },
 ]

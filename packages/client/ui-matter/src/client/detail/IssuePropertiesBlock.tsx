@@ -21,6 +21,12 @@ import {
   PriorityCapsuleIcon,
   StatusCapsuleIcon,
 } from "../components/Capsule.tsx"
+import { visiblePropertyKeys } from "./layout.ts"
+import { PropertyRowMenu } from "./property-menu.tsx"
+import {
+  useDetailPropertyLayout,
+} from "./property-layout.tsx"
+import type { PropertyFieldKind, PropertyInfo, PropertyOption } from "./property-info.tsx"
 import css from "./property-editor.module.css"
 
 /** Props for the issue properties block. */
@@ -292,6 +298,7 @@ export function TagCapsules(props: { readonly tags: readonly string[]; readonly 
 export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNode {
   const { source, detail, t, onIssueUpdated, onDetailUpdated } = props
   const { issue, assignees } = detail
+  const propertyLayout = useDetailPropertyLayout()
   const [milestones, setMilestones] = useState<readonly ProjectMilestoneDto[]>([])
   const projectId = issue.projectId
   const milestoneId = issue.milestoneId
@@ -550,5 +557,68 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
     },
   ]
 
-  return <DetailFields fields={fields} />
+  const defaultKeys = fields.map((field) => field.key)
+  const kindByKey: Readonly<Record<string, PropertyFieldKind>> = {
+    status: "status",
+    priority: "select",
+    type: "select",
+    assignees: "person",
+    start: "date",
+    due: "date",
+    github: "url",
+    project: "relation",
+    milestone: "relation",
+    labels: "multi",
+    areas: "multi",
+  }
+  const optionsByKey: Readonly<Record<string, readonly PropertyOption[] | undefined>> = {
+    status: ISSUE_STATUSES.map((status) => ({
+      id: status,
+      label: t(statusLabelKey(status)),
+      icon: <StatusCapsuleIcon status={status} />,
+    })),
+    priority: ISSUE_PRIORITIES.map((priority) => ({
+      id: priority,
+      label: t(priorityLabelKey(priority)),
+      icon: <PriorityCapsuleIcon priority={priority} />,
+    })),
+    type: ISSUE_TYPES.map((type) => ({ id: type, label: t(typeLabelKey(type)) })),
+    milestone: milestones.length === 0
+      ? undefined
+      : milestones.map((milestone) => ({ id: milestone.id, label: milestone.title })),
+  }
+  const infos: readonly PropertyInfo[] = fields.map((field) => {
+    const name = typeof field.label === "string" ? field.label : field.key
+    const options = optionsByKey[field.key]
+    return {
+      key: field.key,
+      name,
+      kind: kindByKey[field.key] ?? "text",
+      ...(options === undefined ? {} : { options }),
+    }
+  })
+  const infoByKey = new Map(infos.map((info) => [info.key, info]))
+  const fieldByKey = new Map(fields.map((field) => [field.key, field]))
+  const visibleFields: TemplateField[] = []
+  for (const key of visiblePropertyKeys(defaultKeys, propertyLayout?.properties)) {
+    const field = fieldByKey.get(key)
+    const info = infoByKey.get(key)
+    if (field === undefined || info === undefined) continue
+    visibleFields.push({
+      ...field,
+      label: <PropertyRowMenu info={info} infos={infos} t={t} />,
+      rowMenu: true,
+    })
+  }
+  if (fields.length > 0 && visibleFields.length === 0) {
+    return (
+      <div className={css.allHidden} data-property-all-hidden="">
+        <span>{t("propertyAllHidden")}</span>
+        <button type="button" className={css.resetLayoutBtn} onClick={() => { propertyLayout?.reset() }}>
+          {t("propertyResetLayout")}
+        </button>
+      </div>
+    )
+  }
+  return <DetailFields fields={visibleFields} />
 }

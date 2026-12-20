@@ -12,18 +12,23 @@ import type { Translate } from "../locale.ts"
 import type { ResolvedDetailBlock } from "./contract.ts"
 import {
   addDetailView,
+  hasCustomPropertyLayout,
   moveDetailViewBlock,
+  moveDetailViewProperty,
   orderedDetailViewBlocks,
   patchDetailView,
   readDetailViewsState,
   removeDetailView,
   renameDetailView,
   reorderDetailViewBlock,
+  resetDetailViewProperties,
   toggleDetailViewBlock,
+  toggleDetailViewProperty,
   visibleDetailViewBlocks,
   writeDetailViewsState,
   type DetailViewConfig,
 } from "./layout.ts"
+import { DetailPropertyLayoutProvider } from "./property-layout.tsx"
 import { Popover } from "../views/Popover.tsx"
 import { CloseIcon, PlusIcon, SlidersIcon } from "../views/icons.tsx"
 import css from "./detail-display.module.css"
@@ -158,6 +163,32 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
       const view = current.views.find((entry) => entry.id === current.activeViewId) ?? current.views[0]
       return view === undefined ? current : patchDetailView(current, view.id, reorderDetailViewBlock(blocks, view, sourceId, targetId))
     })
+  }
+
+  const updateActiveProperties = (transform: (view: DetailViewConfig) => DetailViewConfig): void => {
+    setViewsState((current) => {
+      const view = current.views.find((entry) => entry.id === current.activeViewId) ?? current.views[0]
+      if (view === undefined) return current
+      return { ...current, views: current.views.map((entry) => entry.id === view.id ? transform(entry) : entry) }
+    })
+  }
+
+  const propertyLayout = {
+    properties: activeView.properties,
+    hasCustom: hasCustomPropertyLayout(activeView),
+    move: (key: string, delta: -1 | 1, allKeys: readonly string[]): void => {
+      updateActiveProperties((view) => moveDetailViewProperty(view, allKeys, key, delta))
+    },
+    toggle: (key: string): void => {
+      updateActiveProperties((view) => toggleDetailViewProperty(view, key))
+    },
+    reset: (): void => {
+      updateActiveProperties((view) => resetDetailViewProperties(view))
+    },
+    openLayoutPanel: (): void => {
+      setEditingId(null)
+      setMenuOpen(true)
+    },
   }
 
   return (
@@ -347,13 +378,15 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
           </Popover>
         </div>
       </div>
-      {visibleBlocks.length === 0
-        ? <p className={css.emptyBlocks} role="status">{t("detailNoVisibleBlocks")}</p>
-        : (
-          <div className={css.pageBlocks}>
-            {visibleBlocks.map((block) => renderBlock(block))}
-          </div>
-        )}
+      <DetailPropertyLayoutProvider value={propertyLayout}>
+        {visibleBlocks.length === 0
+          ? <p className={css.emptyBlocks} role="status">{t("detailNoVisibleBlocks")}</p>
+          : (
+            <div className={css.pageBlocks}>
+              {visibleBlocks.map((block) => renderBlock(block))}
+            </div>
+          )}
+      </DetailPropertyLayoutProvider>
     </div>
   )
 }

@@ -60,13 +60,24 @@
 }
 .fieldRow {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 120px minmax(0, 1fr);
   gap: 12px;
   align-items: center;
   min-height: 28px;
   padding: 2px 0;
 }
+.fieldRow[data-property-row="true"] {
+  border-radius: var(--dsw-radius-sm);
+}
+@media (hover: hover) {
+  .fieldRow[data-property-row="true"]:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
 .fieldLabel {
+  display: flex;
+  align-items: center;
+  min-width: 0;
   margin: 0;
   color: var(--dsw-alias-label-tertiary);
   font-size: var(--dsh-content-font-size-secondary);
@@ -153,5 +164,5 @@
   .layout { grid-template-columns: minmax(0, 1fr); }
   .aside { position: static; }
   .header { flex-direction: column; align-items: stretch; }
-  .fieldRow { grid-template-columns: 88px minmax(0, 1fr); }
+  .fieldRow { grid-template-columns: 96px minmax(0, 1fr); }
 }

@@ -1,0 +1,251 @@
+// @vitest-environment jsdom
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { DETAIL_VIEWS_STORAGE_KEY, readDetailViewsState } from "../src/client/detail/layout.ts"
+import { createTranslator } from "../src/client/locale.ts"
+import { createSampleIssueSource } from "../src/client/sample.ts"
+import { IssueDetailView } from "../src/client/views/IssueDetailView.tsx"
+import { installDomShims } from "./dom-env.ts"
+
+const t = createTranslator()
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  installDomShims()
+  window.localStorage.clear()
+  document.body.innerHTML = ""
+  container = document.createElement("div")
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => { root.unmount() })
+  container.remove()
+  document.body.innerHTML = ""
+})
+
+/** Let promises and effects settle inside act. */
+async function flush(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+}
+
+/** Click one element inside act. */
+async function click(element: Element | null | undefined): Promise<void> {
+  expect(element).toBeTruthy()
+  await act(async () => { element?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+}
+
+/** Press one key on the currently focused element. */
+async function press(key: string, target: Element | null = document.activeElement): Promise<void> {
+  expect(target).toBeTruthy()
+  await act(async () => {
+    target?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+  })
+}
+
+/** Render one sample issue detail through the real controller and property blocks. */
+async function openIssue(issueId = "ISS-21"): Promise<void> {
+  await act(async () => {
+    root.render(<IssueDetailView source={createSampleIssueSource()} t={t} issueId={issueId} />)
+  })
+  await flush()
+}
+
+/** Property row menu trigger for one field key. */
+function trigger(key: string): HTMLButtonElement | null {
+  return container.querySelector<HTMLButtonElement>(`[data-property-menu-trigger="${key}"]`)
+}
+
+/** The open first-layer property menu. */
+function menu(): HTMLElement | null {
+  return document.body.querySelector<HTMLElement>('[role="menu"][data-property-menu]')
+}
+
+/** The open second-layer cascade panel. */
+function cascade(): HTMLElement | null {
+  return document.body.querySelector<HTMLElement>("[data-property-cascade]")
+}
+
+/** Visible property keys in rendered row order. */
+function fieldKeys(): string[] {
+  return Array.from(container.querySelectorAll<HTMLElement>('[data-detail-block="properties"] [data-prop]'))
+    .map((node) => node.getAttribute("data-prop") ?? "")
+}
+
+/** Find the menu item with the given data hook. */
+function menuItem(name: string): HTMLButtonElement | null {
+  return document.body.querySelector<HTMLButtonElement>(`[data-property-item="${name}"]`)
+}
+
+/** Find one visibility switch inside the open cascade panel. */
+function visibilitySwitch(field: string): HTMLButtonElement | null {
+  const label = t("propertyVisibilitySwitch", { field })
+  return document.body.querySelector<HTMLButtonElement>(`[data-property-cascade="visibility"] button[role="switch"][aria-label="${label}"]`)
+}
+
+describe("detail property management", () => {
+  it("opens a two-layer property menu and cascades the edit panel to the right", async () => {
+    await openIssue()
+    await click(trigger("status"))
+    const menuPanel = menu()
+    expect(menuPanel).toBeTruthy()
+    expect(menuPanel?.textContent).toContain(t("propertyEdit"))
+    expect(menuPanel?.textContent).toContain(t("propertyVisibility"))
+    expect(menuPanel?.textContent).toContain(t("propertyMoveDown"))
+    expect(menuPanel?.textContent).not.toContain("重命名")
+    expect(menuPanel?.textContent).not.toContain("删除")
+    expect(cascade()).toBeNull()
+    expect(document.activeElement).toBe(menuItem("edit"))
+
+    await press("ArrowDown")
+    expect(document.activeElement).toBe(menuItem("visibility"))
+    await press("ArrowUp")
+    expect(document.activeElement).toBe(menuItem("edit"))
+
+    await click(menuItem("edit"))
+    const editPanel = cascade()
+    expect(editPanel?.getAttribute("data-property-cascade")).toBe("edit")
+    expect(editPanel?.getAttribute("data-cascade-side")).toBe("right")
+    expect(parseFloat(editPanel?.style.left ?? "0")).toBeGreaterThan(parseFloat(menuPanel?.style.left ?? "0"))
+    expect(editPanel?.textContent).toContain(t("propertyType"))
+    expect(editPanel?.textContent).toContain(t("propertyTypeStatus"))
+    expect(editPanel?.textContent).toContain(t("propertyOptions"))
+    expect(editPanel?.textContent).toContain(t("propertyTypeFixed"))
+    expect(editPanel?.querySelector('[data-property-option="in_progress"]')).toBeTruthy()
+    expect(menu()).toBeTruthy()
+
+    await press("Escape")
+    expect(cascade()).toBeNull()
+    expect(menu()).toBeTruthy()
+    expect(document.activeElement).toBe(menuItem("edit"))
+
+    await press("Escape")
+    expect(menu()).toBeNull()
+    expect(document.activeElement).toBe(trigger("status"))
+  })
+
+  it("shows the no-options note for fields without a managed vocabulary", async () => {
+    await openIssue()
+    await click(trigger("labels"))
+    await click(menuItem("edit"))
+    expect(cascade()?.querySelector("[data-property-no-options]")?.textContent).toBe(t("propertyNoOptions"))
+  })
+
+  it("hides a property from the visibility cascade, persists it per view and restores it", async () => {
+    await openIssue()
+    await click(trigger("status"))
+    await click(menuItem("visibility"))
+    const visibility = cascade()
+    expect(visibility?.getAttribute("data-property-cascade")).toBe("visibility")
+    expect(visibility?.querySelectorAll("[data-property-visibility]")).toHaveLength(11)
+    expect(visibilitySwitch(t("field_labels"))?.getAttribute("aria-checked")).toBe("true")
+
+    await click(visibilitySwitch(t("field_labels")))
+    expect(container.querySelector('[data-prop="labels"]')).toBeNull()
+    expect(fieldKeys()).not.toContain("labels")
+    expect(visibilitySwitch(t("field_labels"))?.getAttribute("aria-checked")).toBe("false")
+    expect(readDetailViewsState().views[0]?.properties?.hidden).toEqual(["labels"])
+
+    // Remounting the detail restores the per-view layout from storage.
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await openIssue()
+    expect(container.querySelector('[data-prop="labels"]')).toBeNull()
+
+    await click(trigger("status"))
+    await click(menuItem("visibility"))
+    expect(visibilitySwitch(t("field_labels"))?.getAttribute("aria-checked")).toBe("false")
+    await click(visibilitySwitch(t("field_labels")))
+    expect(container.querySelector('[data-prop="labels"]')).toBeTruthy()
+    expect(readDetailViewsState().views[0]?.properties).toBeUndefined()
+  })
+
+  it("moves a property down, resets the layout and restores registration order", async () => {
+    await openIssue()
+    expect(fieldKeys().slice(0, 3)).toEqual(["status", "priority", "type"])
+    await click(trigger("status"))
+    expect(menuItem("move-up")?.disabled).toBe(true)
+    await click(menuItem("move-down"))
+    expect(fieldKeys().slice(0, 3)).toEqual(["priority", "status", "type"])
+    expect(readDetailViewsState().views[0]?.properties?.order?.slice(0, 3)).toEqual(["priority", "status", "type"])
+
+    await click(trigger("status"))
+    expect(menuItem("move-up")?.disabled).toBe(false)
+    expect(menuItem("reset")).toBeTruthy()
+    await click(menuItem("reset"))
+    expect(fieldKeys().slice(0, 3)).toEqual(["status", "priority", "type"])
+    expect(readDetailViewsState().views[0]?.properties).toBeUndefined()
+
+    await click(trigger("status"))
+    expect(menuItem("reset")).toBeNull()
+  })
+
+  it("opens the existing display panel from the custom layout action", async () => {
+    await openIssue()
+    await click(trigger("status"))
+    await click(menuItem("custom-layout"))
+    await flush()
+    expect(menu()).toBeNull()
+    expect(document.body.querySelector(`[role="dialog"][aria-label="${t("detailDisplay")}"]`)).toBeTruthy()
+  })
+
+  it("shows an empty state with a reset action when every property is hidden", async () => {
+    const keys = ["status", "priority", "type", "assignees", "start", "due", "github", "project", "milestone", "labels", "areas"]
+    window.localStorage.setItem(DETAIL_VIEWS_STORAGE_KEY, JSON.stringify({
+      views: [{ id: "default", name: "", builtin: true, order: [], hidden: [], properties: { order: [], hidden: keys } }],
+      activeViewId: "default",
+    }))
+    await openIssue()
+    expect(fieldKeys()).toEqual([])
+    const empty = container.querySelector<HTMLElement>("[data-property-all-hidden]")
+    expect(empty?.textContent).toContain(t("propertyAllHidden"))
+    await click(empty?.querySelector("button"))
+    expect(fieldKeys().slice(0, 3)).toEqual(["status", "priority", "type"])
+  })
+
+  it("flips the cascade panel to the left when the right side has no room", async () => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 900 })
+    try {
+      await openIssue()
+      const label = trigger("status")!
+      label.getBoundingClientRect = () => ({
+        left: 650, right: 700, top: 100, bottom: 122, width: 50, height: 22, x: 650, y: 100, toJSON: () => ({}),
+      }) as DOMRect
+      await click(label)
+      await click(menuItem("edit"))
+      const menuPanel = menu()!
+      const editPanel = cascade()!
+      expect(editPanel.getAttribute("data-cascade-side")).toBe("left")
+      const menuLeft = parseFloat(menuPanel.style.left)
+      const panelLeft = parseFloat(editPanel.style.left)
+      const panelWidth = parseFloat(editPanel.style.width)
+      expect(panelLeft + panelWidth).toBeLessThanOrEqual(menuLeft)
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
+    }
+  })
+
+  it("stacks the cascade panel below the menu when the viewport has no side room", async () => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 420 })
+    try {
+      await openIssue()
+      await click(trigger("status"))
+      await click(menuItem("edit"))
+      const editPanel = cascade()!
+      expect(editPanel.getAttribute("data-cascade-side")).toBe("below")
+      expect(parseFloat(editPanel.style.left)).toBe(8)
+      expect(editPanel.style.width).toBe("404px")
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
+    }
+  })
+})

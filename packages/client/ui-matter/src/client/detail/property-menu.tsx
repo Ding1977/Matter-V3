@@ -1,0 +1,518 @@
+/**
+ * Property row label and its two-layer management control.
+ *
+ * The label (drag glyph + type glyph + name) opens a first-layer menu anchored
+ * to the row; 「编辑属性」 and 「属性是否可见」 open the second-layer cascade
+ * panel on the right (stacked below when the viewport has no side room). The
+ * active detail view owns property order and visibility; no rename, type
+ * change, duplicate or delete actions exist for fixed business fields.
+ *
+ * @module @matter/ui-matter/client/detail/property-menu
+ */
+
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react"
+import { createPortal } from "react-dom"
+import { Switch } from "@deepseek-ai/dsh-client-ui-primitives/client"
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  Eye,
+  GripVertical,
+  RotateCcw,
+  SlidersHorizontal,
+} from "lucide-react"
+import type { Translate } from "../locale.ts"
+import { SlidersIcon } from "../views/icons.tsx"
+import { visiblePropertyKeys } from "./layout.ts"
+import { PropertyTypeIcon, propertyTypeLabel, type PropertyInfo } from "./property-info.tsx"
+import { useDetailPropertyLayout, type DetailPropertyLayoutValue } from "./property-layout.tsx"
+import css from "./property-menu.module.css"
+
+/** Props of one property row label with menu management. */
+export interface PropertyRowMenuProps {
+  /** Metadata and options for this row's field. */
+  readonly info: PropertyInfo
+  /** All fields of the properties block in registration order. */
+  readonly infos: readonly PropertyInfo[]
+  /** Dictionary lookup. */
+  readonly t: Translate
+}
+
+type CascadeSection = "edit" | "visibility"
+
+interface CascadePanelGeometry {
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly side: "right" | "left" | "below"
+}
+
+interface MenuGeometry {
+  readonly menu: { readonly left: number; readonly top: number }
+  readonly panel?: CascadePanelGeometry
+}
+
+const MENU_WIDTH = 204
+const EDIT_PANEL_WIDTH = 288
+const VISIBILITY_PANEL_WIDTH = 252
+const VIEWPORT_MARGIN = 8
+const CASCADE_GAP = 8
+const ESTIMATED_MENU_HEIGHT = 236
+
+/** Clamp a coordinate to the viewport margin range. */
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), Math.max(min, max))
+}
+
+/**
+ * Property row label. Without a detail display controller it renders a plain
+ * non-interactive label so standalone properties blocks stay read-only chrome.
+ * @param props - row metadata, all field metadata and dictionary.
+ * @returns label element.
+ */
+export function PropertyRowMenu(props: PropertyRowMenuProps): ReactNode {
+  const layout = useDetailPropertyLayout()
+  if (layout === null) return <StaticPropertyLabel info={props.info} />
+  return <PropertyMenu {...props} layout={layout} />
+}
+
+/** Static type-glyph + name label used outside the detail display controller. */
+function StaticPropertyLabel(props: { readonly info: PropertyInfo }): ReactNode {
+  const { info } = props
+  return (
+    <span className={css.staticLabel}>
+      <span className={css.staticIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+      <span className={css.staticName}>{info.name}</span>
+    </span>
+  )
+}
+
+/** Interactive row label with menu trigger, cascade menu and panels. */
+function PropertyMenu(props: PropertyRowMenuProps & {
+  readonly layout: DetailPropertyLayoutValue
+}): ReactNode {
+  const { info, infos, t, layout } = props
+  const allKeys = infos.map((entry) => entry.key)
+  const visibleKeys = visiblePropertyKeys(allKeys, layout.properties)
+  const hiddenKeys = new Set(layout.properties?.hidden ?? [])
+  const visibleIndex = visibleKeys.indexOf(info.key)
+  const canMoveUp = visibleIndex > 0
+  const canMoveDown = visibleIndex >= 0 && visibleIndex < visibleKeys.length - 1
+
+  const [open, setOpen] = useState(false)
+  const [section, setSection] = useState<CascadeSection | null>(null)
+  const [panelFocusTick, setPanelFocusTick] = useState(0)
+  const [geometry, setGeometry] = useState<MenuGeometry | null>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const editItemRef = useRef<HTMLButtonElement>(null)
+  const visibilityItemRef = useRef<HTMLButtonElement>(null)
+  const focusPanelRequest = useRef(false)
+  const restoreFocusRef = useRef<CascadeSection | null>(null)
+  const menuId = useId()
+
+  const close = (restoreFocus: boolean): void => {
+    focusPanelRequest.current = false
+    restoreFocusRef.current = null
+    setSection(null)
+    setOpen(false)
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true })
+  }
+
+  const showSection = (next: CascadeSection, focusPanel: boolean): void => {
+    focusPanelRequest.current = focusPanel
+    setSection(next)
+    if (focusPanel) setPanelFocusTick((value) => value + 1)
+  }
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setGeometry(null)
+      return
+    }
+    const update = (): void => {
+      const trigger = triggerRef.current
+      if (trigger === null) return
+      const rect = trigger.getBoundingClientRect()
+      const viewportWidth = window.innerWidth
+      const viewportHeight = window.innerHeight
+      const measured = menuRef.current?.getBoundingClientRect()
+      const menuHeight = measured !== undefined && measured.height > 0 ? measured.height : ESTIMATED_MENU_HEIGHT
+      const left = clamp(rect.left, VIEWPORT_MARGIN, viewportWidth - MENU_WIDTH - VIEWPORT_MARGIN)
+      const spaceBelow = viewportHeight - rect.bottom - 4 - VIEWPORT_MARGIN
+      const spaceAbove = rect.top - 4 - VIEWPORT_MARGIN
+      const openBelow = spaceBelow >= menuHeight || spaceBelow >= spaceAbove
+      const top = openBelow
+        ? Math.max(VIEWPORT_MARGIN, Math.min(rect.bottom + 4, viewportHeight - menuHeight - VIEWPORT_MARGIN))
+        : Math.max(VIEWPORT_MARGIN, rect.top - 4 - menuHeight)
+      let panel: CascadePanelGeometry | undefined
+      if (section !== null) {
+        const width = Math.min(
+          section === "edit" ? EDIT_PANEL_WIDTH : VISIBILITY_PANEL_WIDTH,
+          viewportWidth - VIEWPORT_MARGIN * 2,
+        )
+        const rightSpace = viewportWidth - (left + MENU_WIDTH) - CASCADE_GAP - VIEWPORT_MARGIN
+        const leftSpace = left - CASCADE_GAP - VIEWPORT_MARGIN
+        const panelTop = Math.max(VIEWPORT_MARGIN, Math.min(top, viewportHeight - 140))
+        if (rightSpace >= width) {
+          panel = { left: left + MENU_WIDTH + CASCADE_GAP, top: panelTop, width, side: "right" }
+        } else if (leftSpace >= width) {
+          panel = { left: left - CASCADE_GAP - width, top: panelTop, width, side: "left" }
+        } else {
+          panel = {
+            left: VIEWPORT_MARGIN,
+            top: Math.max(VIEWPORT_MARGIN, Math.min(top + menuHeight + 6, viewportHeight - 140)),
+            width: viewportWidth - VIEWPORT_MARGIN * 2,
+            side: "below",
+          }
+        }
+      }
+      setGeometry(panel === undefined ? { menu: { left, top } } : { menu: { left, top }, panel })
+    }
+    update()
+    const timer = window.setTimeout(update, 0)
+    window.addEventListener("resize", update)
+    window.addEventListener("scroll", update, true)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener("resize", update)
+      window.removeEventListener("scroll", update, true)
+    }
+  }, [open, section])
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (triggerRef.current?.contains(target) === true) return
+      if (menuRef.current?.contains(target) === true) return
+      if (panelRef.current?.contains(target) === true) return
+      close(false)
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return
+      event.preventDefault()
+      event.stopPropagation()
+      if (section !== null) {
+        restoreFocusRef.current = section
+        focusPanelRequest.current = false
+        setSection(null)
+        return
+      }
+      close(true)
+    }
+    document.addEventListener("pointerdown", onPointerDown, true)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [open, section])
+
+  useEffect(() => {
+    if (!open || geometry === null) return
+    const menu = menuRef.current
+    if (menu === null) return
+    if (menu.contains(document.activeElement)) return
+    if (panelRef.current?.contains(document.activeElement) === true) return
+    menu.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
+  }, [open, geometry])
+
+  useEffect(() => {
+    if (!open || section === null || !focusPanelRequest.current) return
+    focusPanelRequest.current = false
+    const panel = panelRef.current
+    if (panel === null) return
+    const target = panel.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), [tabindex="0"]')
+    ;(target ?? panel).focus({ preventScroll: true })
+  }, [open, section, panelFocusTick])
+
+  useEffect(() => {
+    if (!open || section !== null) return
+    const target = restoreFocusRef.current
+    if (target === null) return
+    restoreFocusRef.current = null
+    ;(target === "edit" ? editItemRef : visibilityItemRef).current?.focus({ preventScroll: true })
+  }, [open, section, geometry])
+
+  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])
+      if (items.length === 0) return
+      event.preventDefault()
+      const current = items.findIndex((item) => item === document.activeElement)
+      const step = event.key === "ArrowDown" ? 1 : -1
+      const start = current < 0 ? (step > 0 ? -1 : 0) : current
+      items[(start + step + items.length) % items.length]?.focus({ preventScroll: true })
+      return
+    }
+    if (event.key !== "ArrowRight") return
+    const active = document.activeElement
+    if (active === editItemRef.current) {
+      event.preventDefault()
+      showSection("edit", true)
+    } else if (active === visibilityItemRef.current) {
+      event.preventDefault()
+      showSection("visibility", true)
+    }
+  }
+
+  const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== "ArrowLeft") return
+    event.preventDefault()
+    const current = section
+    if (current === null) return
+    restoreFocusRef.current = current
+    focusPanelRequest.current = false
+    setSection(null)
+  }
+
+  const label = t("propertyActions", { field: info.name })
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={css.trigger}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        data-property-menu-trigger={info.key}
+        onClick={() => {
+          if (open) close(false)
+          else {
+            setSection(null)
+            setOpen(true)
+          }
+        }}
+      >
+        <GripVertical size={12} strokeWidth={1.5} className={css.handle} aria-hidden="true" />
+        <span className={css.typeIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+        <span className={css.triggerName}>{info.name}</span>
+      </button>
+      {open && geometry !== null
+        ? createPortal(
+          <>
+            <div
+              ref={menuRef}
+              id={menuId}
+              role="menu"
+              aria-label={label}
+              className={css.menu}
+              data-property-menu={info.key}
+              style={{ left: geometry.menu.left, top: geometry.menu.top, width: MENU_WIDTH }}
+              onKeyDown={onMenuKeyDown}
+            >
+              <button
+                ref={editItemRef}
+                type="button"
+                role="menuitem"
+                className={css.item}
+                aria-haspopup="dialog"
+                aria-expanded={section === "edit"}
+                data-property-item="edit"
+                onMouseEnter={() => { if (section !== "edit") showSection("edit", false) }}
+                onClick={() => { showSection("edit", true) }}
+              >
+                <span className={css.itemIcon} aria-hidden="true"><SlidersHorizontal size={14} strokeWidth={1.5} /></span>
+                <span className={css.itemLabel}>{t("propertyEdit")}</span>
+                <ChevronRight size={13} strokeWidth={1.5} className={css.chevron} aria-hidden="true" />
+              </button>
+              <button
+                ref={visibilityItemRef}
+                type="button"
+                role="menuitem"
+                className={css.item}
+                aria-haspopup="dialog"
+                aria-expanded={section === "visibility"}
+                data-property-item="visibility"
+                onMouseEnter={() => { if (section !== "visibility") showSection("visibility", false) }}
+                onClick={() => { showSection("visibility", true) }}
+              >
+                <span className={css.itemIcon} aria-hidden="true"><Eye size={14} strokeWidth={1.5} /></span>
+                <span className={css.itemLabel}>{t("propertyVisibility")}</span>
+                <ChevronRight size={13} strokeWidth={1.5} className={css.chevron} aria-hidden="true" />
+              </button>
+              <div role="separator" className={css.divider} />
+              <button
+                type="button"
+                role="menuitem"
+                className={css.item}
+                disabled={!canMoveUp}
+                data-property-item="move-up"
+                onClick={() => {
+                  layout.move(info.key, -1, allKeys)
+                  close(true)
+                }}
+              >
+                <span className={css.itemIcon} aria-hidden="true"><ArrowUp size={14} strokeWidth={1.5} /></span>
+                <span className={css.itemLabel}>{t("propertyMoveUp")}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={css.item}
+                disabled={!canMoveDown}
+                data-property-item="move-down"
+                onClick={() => {
+                  layout.move(info.key, 1, allKeys)
+                  close(true)
+                }}
+              >
+                <span className={css.itemIcon} aria-hidden="true"><ArrowDown size={14} strokeWidth={1.5} /></span>
+                <span className={css.itemLabel}>{t("propertyMoveDown")}</span>
+              </button>
+              {layout.hasCustom
+                ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={css.item}
+                    data-property-item="reset"
+                    onClick={() => {
+                      layout.reset()
+                      close(true)
+                    }}
+                  >
+                    <span className={css.itemIcon} aria-hidden="true"><RotateCcw size={14} strokeWidth={1.5} /></span>
+                    <span className={css.itemLabel}>{t("propertyResetLayout")}</span>
+                  </button>
+                )
+                : null}
+              <div role="separator" className={css.divider} />
+              <button
+                type="button"
+                role="menuitem"
+                className={css.item}
+                data-property-item="custom-layout"
+                onClick={() => {
+                  close(false)
+                  layout.openLayoutPanel()
+                }}
+              >
+                <span className={css.itemIcon} aria-hidden="true"><SlidersIcon /></span>
+                <span className={css.itemLabel}>{t("propertyCustomLayout")}</span>
+              </button>
+            </div>
+            {section !== null && geometry.panel !== undefined
+              ? (
+                <div
+                  ref={panelRef}
+                  role="dialog"
+                  aria-label={section === "edit" ? info.name : t("propertyVisibility")}
+                  tabIndex={-1}
+                  className={css.panel}
+                  data-property-cascade={section}
+                  data-cascade-side={geometry.panel.side}
+                  style={{ left: geometry.panel.left, top: geometry.panel.top, width: geometry.panel.width }}
+                  onKeyDown={onPanelKeyDown}
+                >
+                  {section === "edit"
+                    ? <EditPropertyPanel info={info} t={t} />
+                    : (
+                      <VisibilityPanel
+                        infos={infos}
+                        hiddenKeys={hiddenKeys}
+                        layout={layout}
+                        t={t}
+                      />
+                    )}
+                </div>
+              )
+              : null}
+          </>,
+          document.body,
+        )
+        : null}
+    </>
+  )
+}
+
+/** Second-layer read-only field definition panel. */
+function EditPropertyPanel(props: {
+  readonly info: PropertyInfo
+  readonly t: Translate
+}): ReactNode {
+  const { info, t } = props
+  const options = info.options ?? []
+  return (
+    <>
+      <div className={css.panelHead}>
+        <span className={css.panelIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+        <span className={css.panelTitle}>{info.name}</span>
+      </div>
+      <div className={css.metaRow} data-property-type-row="">
+        <span className={css.metaLabel}>{t("propertyType")}</span>
+        <span className={css.metaValue}>
+          <span className={css.metaIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+          {propertyTypeLabel(info.kind, t)}
+        </span>
+      </div>
+      <section className={css.section}>
+        <h3 className={css.sectionTitle}>{t("propertyOptions")}</h3>
+        {options.length === 0
+          ? <p className={css.note} data-property-no-options="">{t("propertyNoOptions")}</p>
+          : (
+            <ul className={css.optionList}>
+              {options.map((option) => (
+                <li key={option.id} className={css.optionRow} data-property-option={option.id}>
+                  {option.icon === undefined ? null : <span className={css.optionIcon} aria-hidden="true">{option.icon}</span>}
+                  <span className={css.optionLabel}>{option.label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+      </section>
+      <p className={css.fixedNote}>{t("propertyTypeFixed")}</p>
+    </>
+  )
+}
+
+/** Second-layer visibility panel listing every field in the properties block. */
+function VisibilityPanel(props: {
+  readonly infos: readonly PropertyInfo[]
+  readonly hiddenKeys: ReadonlySet<string>
+  readonly layout: DetailPropertyLayoutValue
+  readonly t: Translate
+}): ReactNode {
+  const { infos, hiddenKeys, layout, t } = props
+  return (
+    <>
+      <div className={css.panelHead}>
+        <span className={css.panelIcon} aria-hidden="true"><Eye size={14} strokeWidth={1.5} /></span>
+        <span className={css.panelTitle}>{t("propertyVisibility")}</span>
+      </div>
+      <div className={css.visibilityList}>
+        {infos.map((entry) => {
+          const visible = !hiddenKeys.has(entry.key)
+          return (
+            <div key={entry.key} className={css.visibilityRow} data-property-visibility={entry.key}>
+              <span className={css.visibilityName}>
+                <span className={css.metaIcon} aria-hidden="true"><PropertyTypeIcon kind={entry.kind} /></span>
+                <span className={css.visibilityLabel}>{entry.name}</span>
+              </span>
+              <Switch
+                checked={visible}
+                label={t("propertyVisibilitySwitch", { field: entry.name })}
+                onChange={() => { layout.toggle(entry.key) }}
+              />
+            </div>
+          )
+        })}
+      </div>
+      <p className={css.fixedNote}>{t("propertyVisibilityHint")}</p>
+    </>
+  )
+}

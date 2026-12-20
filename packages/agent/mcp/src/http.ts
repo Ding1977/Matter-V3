@@ -11,6 +11,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { createServer as createHttpsServer } from "node:https"
 import { createAgentChannelService, ChannelError, type ChannelMember } from "@matter/agent-channel"
+import { createAuthRoutes, cookieOf, CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from "@matter/auth-host"
 import { createIdentityService } from "@matter/identity"
 import type { MatterDb } from "@matter/storage"
 import { CHANNEL_PANEL_HTML } from "./channel-panel.ts"
@@ -96,16 +97,21 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
       if (allowedOrigin !== undefined) {
         res.setHeader("access-control-allow-origin", allowedOrigin)
         res.setHeader("vary", "Origin")
+        if (allowedOrigin !== "*") res.setHeader("access-control-allow-credentials", "true")
       }
       if (req.method === "OPTIONS") {
         if (allowedOrigin === undefined) { send(res, 403, { ok: false, error: { code: "cors/forbidden", message: "origin is not allowed" } }); return }
         res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS")
-        res.setHeader("access-control-allow-headers", "authorization, content-type, accept")
+        res.setHeader("access-control-allow-headers", "authorization, content-type, accept, x-matter-csrf")
         res.setHeader("access-control-max-age", "600")
         res.writeHead(204)
         res.end()
         return
       }
+      const secureCookie = Boolean((req.socket as { readonly encrypted?: boolean }).encrypted)
+      const authRoutes = createAuthRoutes({ db: options.db, identity, workspaceId: options.workspaceId, secureCookie, ...(options.now === undefined ? {} : { now: options.now }) })
+      const authRoute = authRoutes.find(route => route.method === req.method && route.path === url.pathname)
+      if (authRoute !== undefined) { await authRoute.handler(req, res); return }
       if (req.method === "GET" && url.pathname === "/channels") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" })
         res.end(CHANNEL_PANEL_HTML)
@@ -119,18 +125,32 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
       }
       const token = bearer(req)
       const verified = token === undefined ? undefined : identity.verifyPersonalToken({ token })
-      const principal = verified === undefined ? undefined : identity.resolvePrincipal({ workspaceId: options.workspaceId, userId: verified.userId })
-      if (verified === undefined || principal === undefined) {
-        send(res, 401, { ok: false, error: { code: "unauthorized", message: "a valid personal access token is required" } })
+      const sessionToken = token === undefined ? cookieOf(req, SESSION_COOKIE) : undefined
+      const session = sessionToken === undefined ? undefined : identity.verifySession({ token: sessionToken })
+      const userId = verified?.userId ?? session?.userId
+      const principal = userId === undefined ? undefined : identity.resolvePrincipal({ workspaceId: options.workspaceId, userId })
+      if (userId === undefined || principal === undefined) {
+        send(res, 401, { ok: false, error: { code: "unauthorized", message: "a valid personal access token or Matter session cookie is required" } })
         return
       }
-      const member: ChannelMember = { memberId: verified.userId, role: principal.role }
+      const authKind = verified === undefined ? "session" as const : "pat" as const
+      const scopes = verified?.scopes ?? []
+      if (authKind === "session" && req.method === "POST") {
+        const csrfCookie = cookieOf(req, CSRF_COOKIE)
+        const header = req.headers[CSRF_HEADER]
+        const csrfHeader = typeof header === "string" ? header : header?.[0]
+        if (csrfCookie === undefined || csrfHeader === undefined || csrfCookie !== csrfHeader) {
+          send(res, 403, { ok: false, error: { code: "csrf/forbidden", message: "session-authenticated mutation requires matching x-matter-csrf" } })
+          return
+        }
+      }
+      const member: ChannelMember = { memberId: userId, role: principal.role }
       const channels = createAgentChannelService(options.db, {
         workspaceId: options.workspaceId,
         ...(options.now === undefined ? {} : { now: options.now }),
       })
       if (req.method === "GET" && url.pathname === "/api/v1/agent-channels/events") {
-        if (verified.scopes.length > 0 && !verified.scopes.includes("channel.read")) {
+        if (scopes.length > 0 && !scopes.includes("channel.read")) {
           send(res, 403, { ok: false, error: { code: "forbidden", message: "channel event stream requires PAT scope channel.read" } })
           return
         }
@@ -166,7 +186,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
       if (isReadModel) {
         // Model/UI-facing read model: non-empty PAT scopes need channel.read,
         // then the domain enforces participant membership on every resource.
-        if (verified.scopes.length > 0 && !verified.scopes.includes("channel.read")) {
+        if (scopes.length > 0 && !scopes.includes("channel.read")) {
           send(res, 403, { ok: false, error: { code: "forbidden", message: "channel read API requires PAT scope channel.read" } })
           return
         }
@@ -210,6 +230,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         const handler = createMcpHandler({
           db: options.db, workspaceId: options.workspaceId,
           resolveToken: () => token,
+          ...(authKind === "session" ? { resolveCaller: () => ({ actor: { kind: "member" as const, actorId: userId, workspaceId: options.workspaceId }, role: principal.role, scopes: [] as readonly string[] }) } : {}),
           ...(options.now === undefined ? {} : { now: options.now }),
         })
         if (body === null || typeof body !== "object" || Array.isArray(body)) {
@@ -221,7 +242,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
       }
 
       // Worker-host-only RPC. Requires a deliberately separate channel.work PAT scope.
-      if (!verified.scopes.includes("channel.work")) {
+      if (authKind !== "pat" || !scopes.includes("channel.work")) {
         send(res, 403, { ok: false, error: { code: "forbidden", message: "worker RPC requires PAT scope channel.work" } })
         return
       }

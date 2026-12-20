@@ -154,3 +154,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     }, "matter-auth-host: auth routes")
   })
 }
+
+export {
+  createAuthRoutes,
+  cookieOf,
+  SESSION_COOKIE,
+  CSRF_COOKIE,
+  CSRF_HEADER,
+  type AuthRouteDeps,
+  type AuthRoute,
+} from "./routes.ts"

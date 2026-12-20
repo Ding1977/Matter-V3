@@ -82,6 +82,8 @@ export interface McpHandlerOptions {
    * next call. Returning `undefined` refuses the request.
    */
   readonly resolveToken: () => string | undefined
+  /** Resolve caller from a non-PAT authenticated transport (e.g. verified browser session cookie, CSRF already checked). */
+  readonly resolveCaller?: () => { readonly actor: ActorContext; readonly role: MemberRole; readonly scopes: readonly string[] } | undefined
   /** Clock override. */
   readonly now?: () => number
 }
@@ -103,6 +105,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
 
   /** Resolve the caller for one request, or `undefined` when the token is not usable. */
   const callerOf = (): { readonly actor: ActorContext; readonly role: MemberRole; readonly scopes: readonly string[] } | undefined => {
+    if (options.resolveCaller !== undefined) return options.resolveCaller()
     const token = options.resolveToken()
     if (token === undefined || token === "") return undefined
     const verified = identity.verifyPersonalToken({ token })

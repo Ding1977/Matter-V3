@@ -33,6 +33,7 @@
     "@matter/comment": "workspace:*",
     "@matter/document": "workspace:*",
     "@matter/events": "workspace:*",
+    "@matter/auth-host": "workspace:*",
     "@matter/identity": "workspace:*",
     "@matter/issue": "workspace:*",
     "@matter/project": "workspace:*",

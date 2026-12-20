@@ -124,6 +124,9 @@ importers:
       '@matter/agent-channel':
         specifier: workspace:*
         version: link:../agent-channel
+      '@matter/auth-host':
+        specifier: workspace:*
+        version: link:../../identity/auth-host
       '@matter/authorize':
         specifier: workspace:*
         version: link:../../identity/authorize

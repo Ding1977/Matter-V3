@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ComponentType, type CSSProperties } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { CalendarView } from './ui/Calendar';
 import { CalendarController } from './ui/calendarController';
@@ -156,6 +156,112 @@ function watchScheduleEntry(ctx: ClientContext): ScheduleEntryStore {
   };
 }
 
+/**
+ * Sidebar rows that duplicate entries owned elsewhere: the official
+ * Automation tasks launcher (its main page is hosted in the calendar's own
+ * tab) and the marketplace row (it remains reachable from Plugins and
+ * Settings). DSH only remembers unpin choices in memory and resets them on
+ * reload, so the calendar shadow reapplies the official unpin call on every
+ * sidebar mount and removes the same ids from the More menu's owner entries.
+ */
+const REPEATED_SIDEBAR_PANELS = new Set(['schedules', 'dsh-market']);
+
+type SidebarSlotEntry = {
+  component?: unknown;
+  inject?: () => Record<string, unknown>;
+  children?: Record<string, unknown>;
+};
+
+function hideRepeatedSidebarPanels(ctx: ClientContext): void {
+  const { slots } = ctx;
+  if (typeof slots.entries !== 'function' || typeof slots.entriesOfSlot !== 'function') return;
+
+  function findOriginal(): SidebarSlotEntry | null {
+    for (const raw of slots.entries?.('sidebar') ?? []) {
+      const entry = raw as SidebarSlotEntry;
+      if (entry.component !== FilteredSidebar) return entry;
+    }
+    return null;
+  }
+
+  function findOwn(): SidebarSlotEntry | undefined {
+    for (const raw of slots.entries?.('sidebar') ?? []) {
+      const entry = raw as SidebarSlotEntry;
+      if (entry.component === FilteredSidebar) return entry;
+    }
+    return undefined;
+  }
+
+  function syncChildren(): void {
+    const original = findOriginal();
+    const own = findOwn();
+    if (original?.children === undefined || own === undefined) return;
+    // The sidebar shell already declared these child slots; reuse that
+    // declaration for the wrapper instead of declaring them a second time.
+    own.children = original.children;
+  }
+
+  function FilteredSidebar(props: Record<string, unknown>) {
+    const setPinned = props.setPinned as ((id: string, pinned: boolean) => void) | undefined;
+    useEffect(() => {
+      if (typeof setPinned !== 'function') return;
+      for (const id of REPEATED_SIDEBAR_PANELS) setPinned(id, false);
+    }, [setPinned]);
+
+    const original = findOriginal();
+    if (original === null || typeof original.component !== 'function') return null;
+    syncChildren();
+    const Original = original.component as ComponentType<Record<string, unknown>>;
+    const renderSlot = props.renderSlot as ((key: string, owner: unknown, opts?: unknown) => unknown);
+    const withoutRepeated = (owner: unknown): unknown => {
+      if (owner === null || typeof owner !== 'object') return owner;
+      const record = owner as { entries?: unknown };
+      if (!Array.isArray(record.entries)) return owner;
+      const entries = record.entries.filter(entry => {
+        const candidate = entry as { id?: unknown } | null;
+        return typeof candidate?.id !== 'string' || !REPEATED_SIDEBAR_PANELS.has(candidate.id);
+      });
+      return entries.length === record.entries.length ? owner : { ...owner, entries };
+    };
+    const filteredRenderSlot = (key: string, owner: unknown, opts?: unknown): unknown => (
+      renderSlot(key, key === 'sidebar.panellist.actions' ? withoutRepeated(owner) : owner, opts)
+    );
+    return <Original {...props} renderSlot={filteredRenderSlot} />;
+  }
+
+  ctx.effect(() => slots.inject('sidebar', () => {
+    let disposed = false;
+    let dispose: (() => void) | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const registerWhenReady = (): void => {
+      if (disposed || dispose !== undefined) return;
+      const original = findOriginal();
+      if (original === null) return;
+      dispose = slots.register({
+        name: 'sidebar',
+        priority: -1,
+        locale: 'sidebar',
+        inject: () => {
+          const live = findOriginal();
+          return live !== null && typeof live.inject === 'function' ? live.inject() : {};
+        },
+      }, FilteredSidebar);
+      syncChildren();
+      if (timer !== undefined) {
+        clearInterval(timer);
+        timer = undefined;
+      }
+    };
+    registerWhenReady();
+    if (dispose === undefined) timer = setInterval(registerWhenReady, 25);
+    return () => {
+      disposed = true;
+      if (timer !== undefined) clearInterval(timer);
+      dispose?.();
+    };
+  }), 'dsh-calendar: hide duplicate sidebar entries');
+}
+
 function ConnectedCalendar(input: Props & { scheduleEntry?: ScheduleEntryStore; bindLocale?: (namespace: string) => Translate }) {
   const { t, useTheme, readLang, scheduleEntry, bindLocale, ...hostProps } = input;
   const lang: LocaleLang = readLang ? readLang() : langFromTranslation(t);
@@ -187,6 +293,7 @@ function mount(ctx: ClientContext, useTheme: ThemeHook | undefined): void {
   const bindLocale = (namespace: string): Translate => ctx.locale.bind(namespace);
   const connections = watchConnection(ctx);
   ctx.effect(() => ctx.locale.register(NS, { en: localeBanks.en, zh: localeBanks.zh }), 'dsh-calendar: dictionaries');
+  hideRepeatedSidebarPanels(ctx);
   ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => t('panel'), locale: NS,
   }, Icon)), 'dsh-calendar: sidebar');

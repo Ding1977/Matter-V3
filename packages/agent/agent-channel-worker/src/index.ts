@@ -122,9 +122,14 @@ export class ChannelWorker {
         return true
       }
       const heartbeat = (): Awaitable<ChannelHandoffRecord> => client.heartbeat(member, handoff.id, handoff.leaseVersion)
+      // A channel may choose a shorter lease than the worker's configured cadence. Renew at least twice per accepted lease window so a healthy long-running task cannot expire between heartbeats. updatedAt is the server-side accept instant that set leaseExpiresAt.
+      const leaseWindowMs = handoff.leaseExpiresAt === undefined ? undefined : handoff.leaseExpiresAt - handoff.updatedAt
+      const heartbeatMs = leaseWindowMs !== undefined && Number.isFinite(leaseWindowMs) && leaseWindowMs > 0
+        ? Math.max(1, Math.min(this.options.heartbeatMs, Math.floor(leaseWindowMs / 2)))
+        : this.options.heartbeatMs
       const timer = setInterval(() => {
         void Promise.resolve(heartbeat()).catch(() => {})
-      }, this.options.heartbeatMs)
+      }, heartbeatMs)
       if (typeof timer.unref === "function") timer.unref()
       try {
         const bodyMd = await runtime.execute({ handoff, requestMessage, leaseVersion: handoff.leaseVersion, signal, heartbeat })

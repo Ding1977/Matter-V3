@@ -50,6 +50,27 @@ describe("ChannelWorker", () => {
     expect(await worker.runOnce(new AbortController().signal)).toBe(false)
   })
 
+  it("renews at least twice per accepted lease window even when configured cadence is longer", async () => {
+    const { channel } = setup() // leaseMs=50, maxAttempts=2
+    let heartbeatCalls = 0
+    const runtime: ChannelWorkerRuntime = {
+      async execute(task) {
+        await new Promise(resolve => setTimeout(resolve, 130))
+        heartbeatCalls += 1
+        const renewed = await task.heartbeat()
+        expect(renewed.leaseExpiresAt).toBeGreaterThan(task.handoff.leaseExpiresAt ?? 0)
+        return "kept alive across lease windows"
+      },
+    }
+    // Configured cadence is far longer than the 50ms channel lease. The worker
+    // must derive its timer from the accepted lease expiry instead of expiring.
+    const worker = new ChannelWorker({ member: WORKER, client: channel, runtime, heartbeatMs: 1_000, pollMs: 5, onError: silent.warn })
+    expect(await worker.runOnce(new AbortController().signal)).toBe(true)
+    expect(heartbeatCalls).toBe(1)
+    expect(channel.getHandoff(OWNER, "DSP-1")).toMatchObject({ status: "completed", attemptCount: 1, leaseVersion: 1, resultMessageId: "MSG-2" })
+    expect(channel.readMessages(OWNER, "CHN-1").messages.find(m => m.id === "MSG-2")).toMatchObject({ kind: "result", bodyMd: "kept alive across lease windows" })
+  })
+
   it("settles classified retryable failures, then lets a later attempt succeed", async () => {
     const { channel } = setup()
     let calls = 0

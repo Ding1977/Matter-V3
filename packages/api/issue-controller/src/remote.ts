@@ -8,10 +8,13 @@ import type { Context } from "@deepseek-ai/cordis"
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
 import { StorageError, type ActorContext } from "@matter/storage"
 import type {
+  CreateIssuePropertyRequest,
   CreateIssueRequest,
+  DeleteIssuePropertyRequest,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
+  IssuePropertyDto,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
@@ -133,7 +136,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("linkDocument")
   async linkDocument(request: LinkDocumentRequest): Promise<void> {
-    translate(() => {
+    return translate(() => {
       this.service.linkDocument({ actor: this.resolveCaller(this.ctx.invocation) }, request)
     })
   }
@@ -166,6 +169,33 @@ export class IssueRemoteService extends TypertRemoteService {
   @Remote("restore")
   async restore(issueId: string): Promise<IssueDto> {
     return translate(() => this.service.restore({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))
+  }
+
+  /** List custom work-item properties in creation order. */
+  @Remote("listProperties")
+  async listProperties(): Promise<readonly IssuePropertyDto[]> {
+    return translate(() => this.service.listProperties({ actor: this.resolveCaller(this.ctx.invocation) }))
+  }
+
+  /**
+   * Create one custom work-item property.
+   * @param request - wire request.
+   * @returns the created property.
+   */
+  @Remote("createProperty")
+  async createProperty(request: CreateIssuePropertyRequest): Promise<IssuePropertyDto> {
+    return translate(() => this.service.createProperty({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
+  /**
+   * Delete one custom work-item property.
+   * @param request - wire request.
+   */
+  @Remote("deleteProperty")
+  async deleteProperty(request: DeleteIssuePropertyRequest): Promise<void> {
+    return translate(() => {
+      this.service.deleteProperty({ actor: this.resolveCaller(this.ctx.invocation) }, request)
+    })
   }
 }
 

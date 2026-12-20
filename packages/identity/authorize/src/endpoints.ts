@@ -48,6 +48,9 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterIssues/setStatus": "issue.write",
   "matterIssues/linkDocument": "issue.write",
   "matterIssues/unlinkDocument": "issue.write",
+  "matterIssues/listProperties": "resource.view",
+  "matterIssues/createProperty": "issue.write",
+  "matterIssues/deleteProperty": "issue.write",
   // Recycle bin actions map to the wide delete action: a member may not delete
   // or restore rows they do not own, and ownership is not an argument here.
   "matterIssues/trash": "entity.deleteAny",

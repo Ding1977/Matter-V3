@@ -237,6 +237,8 @@ export interface MatterTransaction {
   readonly documents: DocumentStore
   /** Work items. */
   readonly issues: IssueStore
+  /** Workspace-defined custom work-item properties and their values. */
+  readonly issueProperties: IssuePropertyStore
   /** Work item to document links. */
   readonly links: DocumentLinkStore
   /** Derived citation edges. Tooling only: domains never write these by hand. */
@@ -1013,6 +1015,75 @@ export interface IssueStore {
    * @param updatedAt - write instant.
    */
   setDeleted(id: string, deletedAt: number | null, updatedAt: number): void
+}
+
+/** One workspace-level custom property defined for work items. */
+export interface IssuePropertyRecord {
+  /** Property id, `PRP-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Display name, unique per workspace. */
+  readonly name: string
+  /** Property type: text, number, date, select or multi. */
+  readonly type: string
+  /** Ordered option labels for select and multi properties. */
+  readonly options: readonly string[]
+  /** Creation position inside the workspace. */
+  readonly position: number
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** One custom property value: text, number, date, single option or ordered option labels. */
+export type IssuePropertyValue = string | number | readonly string[]
+
+/** Custom work-item property definitions and per-issue values. */
+export interface IssuePropertyStore {
+  /**
+   * List a workspace's properties in creation order.
+   * @param workspaceId - owning workspace.
+   * @returns properties.
+   */
+  list(workspaceId: string): readonly IssuePropertyRecord[]
+  /**
+   * Read one property.
+   * @param id - property id.
+   * @returns the property, or `undefined`.
+   */
+  get(id: string): IssuePropertyRecord | undefined
+  /**
+   * Find a property by exact name.
+   * @param workspaceId - owning workspace.
+   * @param name - property name.
+   * @returns the property, or `undefined`.
+   */
+  findByName(workspaceId: string, name: string): IssuePropertyRecord | undefined
+  /**
+   * Insert one property.
+   * @param record - row fields.
+   */
+  insert(record: IssuePropertyRecord): void
+  /**
+   * Delete one property and every value stored under it.
+   * @param workspaceId - owning workspace.
+   * @param id - property id.
+   * @returns whether a property row was removed.
+   */
+  remove(workspaceId: string, id: string): boolean
+  /**
+   * Read one issue's custom values keyed by property id.
+   * @param issueId - work-item id.
+   * @returns stored values.
+   */
+  values(issueId: string): Readonly<Record<string, IssuePropertyValue>>
+  /**
+   * Apply a partial value map; `null` clears one property's value.
+   * @param issueId - work-item id.
+   * @param patch - property id to value or null.
+   * @param updatedAt - write instant.
+   */
+  setValues(issueId: string, patch: Readonly<Record<string, IssuePropertyValue | null>>, updatedAt: number): void
 }
 
 /** Document link persistence. */

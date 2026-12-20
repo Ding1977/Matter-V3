@@ -18,10 +18,13 @@ import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import type {
+  CreateIssuePropertyRequest,
   CreateIssueRequest,
+  DeleteIssuePropertyRequest,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
+  IssuePropertyDto,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
@@ -90,6 +93,9 @@ export interface MatterIssuesNamespace {
   setAssignees(request: SetAssigneesRequest): Promise<RemoteResult<readonly string[]>>
   linkDocument(request: LinkDocumentRequest): Promise<RemoteResult<void>>
   unlinkDocument(request: LinkDocumentRequest): Promise<RemoteResult<boolean>>
+  listProperties?(): Promise<RemoteResult<readonly IssuePropertyDto[]>>
+  createProperty?(request: CreateIssuePropertyRequest): Promise<RemoteResult<IssuePropertyDto>>
+  deleteProperty?(request: DeleteIssuePropertyRequest): Promise<RemoteResult<void>>
 }
 
 /** The generated `matterProjects` namespace surface this client reads. */
@@ -202,6 +208,9 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     setAssignees: request => write<readonly string[]>("matterIssues/setAssignees", { request }),
     linkDocument: async request => { await write<void>("matterIssues/linkDocument", { request }) },
     unlinkDocument: request => write<boolean>("matterIssues/unlinkDocument", { request }),
+    listIssueProperties: () => read<readonly IssuePropertyDto[]>("matterIssues/listProperties"),
+    createIssueProperty: request => write<IssuePropertyDto>("matterIssues/createProperty", { request }),
+    deleteIssueProperty: async request => { await write<void>("matterIssues/deleteProperty", { request }) },
     listProjects: options => read<readonly ProjectDto[]>("matterProjects/list", { options: options ?? {} }),
     createProject: request => write<ProjectDto>("matterProjects/create", { request }),
     updateProject: request => write<ProjectDto>("matterProjects/update", { request }),
@@ -318,6 +327,21 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async unlinkDocument(request) {
       return unwrap(await (await issues()).unlinkDocument(request))
+    },
+    async listIssueProperties() {
+      const ns = await issues()
+      if (ns.listProperties === undefined) throw new Error("matterIssues.listProperties Remote method is unavailable")
+      return unwrap(await ns.listProperties())
+    },
+    async createIssueProperty(request) {
+      const ns = await issues()
+      if (ns.createProperty === undefined) throw new Error("matterIssues.createProperty Remote method is unavailable")
+      return unwrap(await ns.createProperty(request))
+    },
+    async deleteIssueProperty(request) {
+      const ns = await issues()
+      if (ns.deleteProperty === undefined) throw new Error("matterIssues.deleteProperty Remote method is unavailable")
+      unwrapVoid(await ns.deleteProperty(request))
     },
     async listProjects(options) {
       return unwrap(await (await projects()).list(options ?? {}))
@@ -451,6 +475,9 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIssues/setAssignees": return rawSource.setAssignees!(request as SetAssigneesRequest)
         case "matterIssues/linkDocument": return rawSource.linkDocument!(request as LinkDocumentRequest)
         case "matterIssues/unlinkDocument": return rawSource.unlinkDocument!(request as LinkDocumentRequest)
+        case "matterIssues/listProperties": return rawSource.listIssueProperties!()
+        case "matterIssues/createProperty": return rawSource.createIssueProperty!(request as CreateIssuePropertyRequest)
+        case "matterIssues/deleteProperty": return rawSource.deleteIssueProperty!(request as DeleteIssuePropertyRequest)
         case "matterProjects/list": return rawSource.listProjects!(args?.["options"] as { readonly includeArchived?: boolean } | undefined)
         case "matterProjects/create": return rawSource.createProject!(request as CreateProjectRequest)
         case "matterProjects/update": return rawSource.updateProject!(request as UpdateProjectRequest)

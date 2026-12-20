@@ -8,8 +8,16 @@
  */
 
 import { useCallback, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { Check } from "lucide-react"
 import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
-import type { IssueDetailDto, MatterIssueSource, ProjectMilestoneDto } from "../contract/index.ts"
+import type {
+  CreateIssuePropertyRequest,
+  IssueCustomValue,
+  IssueDetailDto,
+  IssuePropertyDto,
+  MatterIssueSource,
+  ProjectMilestoneDto,
+} from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { priorityLabelKey, statusLabelKey, typeLabelKey } from "../domain/index.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
@@ -21,6 +29,12 @@ import {
   PriorityCapsuleIcon,
   StatusCapsuleIcon,
 } from "../components/Capsule.tsx"
+import { visiblePropertyKeys } from "./layout.ts"
+import { PropertyRowMenu } from "./property-menu.tsx"
+import {
+  useDetailPropertyLayout,
+} from "./property-layout.tsx"
+import type { PropertyFieldKind, PropertyInfo, PropertyOption } from "./property-info.tsx"
 import css from "./property-editor.module.css"
 
 /** Props for the issue properties block. */
@@ -193,7 +207,7 @@ export function TextFieldProps(props: {
   readonly label: string
   readonly trigger: ReactNode
   readonly initial: string
-  readonly kind: "text" | "date"
+  readonly kind: "text" | "date" | "number"
   readonly placeholder?: string
   readonly t: Translate
   readonly onReload: () => Promise<void>
@@ -273,6 +287,100 @@ export function TextFieldProps(props: {
   )
 }
 
+/** Multi-option custom property picker: toggles ordered options, saves once. */
+export function MultiChoiceField(props: {
+  readonly label: string
+  readonly trigger: ReactNode
+  readonly options: readonly string[]
+  readonly current: readonly string[]
+  readonly t: Translate
+  readonly onReload: () => Promise<void>
+  readonly onSave: (next: readonly string[]) => Promise<void>
+}): ReactNode {
+  const { label, trigger, options, current, t, onReload, onSave } = props
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<readonly string[]>(current)
+  const editor = usePropertyEditor(onReload, () => { setOpen(false) })
+  const close = (): void => {
+    if (editor.busy) return
+    setOpen(false)
+    editor.clearError()
+  }
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          setOpen(true)
+          return
+        }
+        close()
+      }}
+      label={label}
+      width={236}
+      align="start"
+      trigger={(toggle) => (
+        <button
+          type="button"
+          className={css.trigger}
+          disabled={editor.busy}
+          aria-label={t("editField", { field: label })}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => {
+            if (editor.busy) return
+            editor.clearError()
+            setDraft(current)
+            toggle()
+          }}
+        >
+          {trigger}
+        </button>
+      )}
+    >
+      <div className={css.menu} role="menu" aria-label={label}>
+        {options.map((option) => {
+          const checked = draft.includes(option)
+          return (
+            <button
+              key={option}
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={checked}
+              disabled={editor.busy}
+              className={checked ? `${css.option} ${css.optionSelected}` : css.option}
+              onClick={() => {
+                setDraft((entries) => checked ? entries.filter((entry) => entry !== option) : [...entries, option])
+              }}
+            >
+              <span className={css.optionCheck} aria-hidden="true">
+                {checked ? <Check size={14} strokeWidth={1.8} /> : null}
+              </span>
+              <span>{option}</span>
+            </button>
+          )
+        })}
+        <div className={css.multiActions}>
+          <button type="button" className={css.secondaryBtn} disabled={editor.busy} onClick={close}>
+            {t("cancel")}
+          </button>
+          <button
+            type="button"
+            className={css.primaryBtn}
+            disabled={editor.busy}
+            onClick={() => { editor.run(() => onSave(draft)) }}
+          >
+            {editor.busy ? t("saving") : t("save")}
+          </button>
+        </div>
+        {editor.error === null
+          ? null
+          : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
+      </div>
+    </Popover>
+  )
+}
+
 /** One tag/list capsule row trigger. */
 export function TagCapsules(props: { readonly tags: readonly string[]; readonly t: Translate }): ReactNode {
   const { tags, t } = props
@@ -292,7 +400,11 @@ export function TagCapsules(props: { readonly tags: readonly string[]; readonly 
 export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNode {
   const { source, detail, t, onIssueUpdated, onDetailUpdated } = props
   const { issue, assignees } = detail
+  const propertyLayout = useDetailPropertyLayout()
   const [milestones, setMilestones] = useState<readonly ProjectMilestoneDto[]>([])
+  const [customProperties, setCustomProperties] = useState<readonly IssuePropertyDto[]>([])
+  const [propertiesError, setPropertiesError] = useState<string | null>(null)
+  const [propertiesReloadKey, setPropertiesReloadKey] = useState(0)
   const projectId = issue.projectId
   const milestoneId = issue.milestoneId
 
@@ -311,9 +423,53 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
     return () => { alive = false }
   }, [source, projectId, milestoneId])
 
+  useEffect(() => {
+    let alive = true
+    const listProperties = source.listIssueProperties
+    if (listProperties === undefined) {
+      setCustomProperties([])
+      setPropertiesError(null)
+      return
+    }
+    listProperties.call(source).then((entries) => {
+      if (!alive) return
+      setCustomProperties(entries)
+      setPropertiesError(null)
+    }).catch((error: unknown) => {
+      if (!alive) return
+      setCustomProperties([])
+      setPropertiesError(messageOf(error))
+    })
+    return () => { alive = false }
+  }, [source, propertiesReloadKey])
+
   const reload = async (): Promise<void> => {
     onDetailUpdated(await source.get(issue.id))
   }
+
+  const reloadProperties = async (): Promise<void> => {
+    const listProperties = source.listIssueProperties
+    if (listProperties === undefined) return
+    const entries = await listProperties.call(source)
+    setCustomProperties(entries)
+    setPropertiesError(null)
+  }
+  const createProperty = source.createIssueProperty
+  const createCustomProperty = createProperty === undefined
+    ? undefined
+    : async (request: CreateIssuePropertyRequest): Promise<void> => {
+      await createProperty.call(source, request)
+      await reloadProperties()
+      await reload()
+    }
+  const deleteProperty = source.deleteIssueProperty
+  const deleteCustomProperty = deleteProperty === undefined
+    ? undefined
+    : async (propertyId: string): Promise<void> => {
+      await deleteProperty.call(source, { propertyId })
+      await reloadProperties()
+      await reload()
+    }
   const patchEditable = source.updateIssue !== undefined
   const savePatch = async (patch: Parameters<NonNullable<MatterIssueSource["updateIssue"]>>[0]["patch"]): Promise<void> => {
     const update = source.updateIssue
@@ -375,7 +531,7 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
       </CapsuleList>
     )
 
-  const fields: TemplateField[] = [
+  const baseFields: TemplateField[] = [
     {
       key: "status", label: t("field_status"),
       value: statusEditable
@@ -550,5 +706,213 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
     },
   ]
 
-  return <DetailFields fields={fields} />
+  const customFields: TemplateField[] = customProperties.map((property) => {
+    const value = issue.customFields?.[property.id]
+    const display: ReactNode = (() => {
+      if (value === undefined) {
+        return <Capsule label={t("noValue")} empty {...(property.type === "date" ? { dot: false } : {})} />
+      }
+      if (property.type === "multi") {
+        const values = Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []
+        return values.length === 0
+          ? <Capsule label={t("noValue")} empty />
+          : <CapsuleList>{values.map((entry) => <Capsule key={entry} label={entry} />)}</CapsuleList>
+      }
+      if (property.type === "date") return <Capsule label={String(value)} dot={false} />
+      return <Capsule label={String(value)} />
+    })()
+    const editorValue: ReactNode = (() => {
+      if (!patchEditable) return display
+      const saveValue = (next: IssueCustomValue | null): Promise<void> =>
+        savePatch({ customFields: { [property.id]: next } })
+      switch (property.type) {
+        case "text":
+          return (
+            <TextFieldProps
+              label={property.name}
+              trigger={display}
+              initial={typeof value === "string" ? value : ""}
+              kind="text"
+              t={t}
+              onReload={reload}
+              onSave={(next) => saveValue(next === "" ? null : next)}
+            />
+          )
+        case "number":
+          return (
+            <TextFieldProps
+              label={property.name}
+              trigger={display}
+              initial={typeof value === "number" ? String(value) : ""}
+              kind="number"
+              t={t}
+              onReload={reload}
+              onSave={(next) => {
+                const trimmed = next.trim()
+                if (trimmed === "") return saveValue(null)
+                const parsed = Number(trimmed)
+                if (!Number.isFinite(parsed)) return Promise.reject(new Error(t("propertyNumberInvalid")))
+                return saveValue(parsed)
+              }}
+            />
+          )
+        case "date":
+          return (
+            <TextFieldProps
+              label={property.name}
+              trigger={display}
+              initial={typeof value === "string" ? value : ""}
+              kind="date"
+              t={t}
+              onReload={reload}
+              onSave={(next) => saveValue(next === "" ? null : next)}
+            />
+          )
+        case "select":
+          return (
+            <ChoiceField
+              label={property.name}
+              trigger={display}
+              current={typeof value === "string" ? value : ""}
+              options={[
+                { value: "", label: t("noValue") },
+                ...property.options.map((option) => ({ value: option, label: option })),
+              ]}
+              t={t}
+              onReload={reload}
+              onSave={(next) => saveValue(next === "" ? null : next)}
+            />
+          )
+        case "multi": {
+          const current = Array.isArray(value)
+            ? value.filter((entry): entry is string => typeof entry === "string")
+            : []
+          return (
+            <MultiChoiceField
+              label={property.name}
+              trigger={display}
+              options={property.options}
+              current={current}
+              t={t}
+              onReload={reload}
+              onSave={(next) => saveValue(next.length === 0 ? null : next)}
+            />
+          )
+        }
+      }
+    })()
+    return {
+      key: property.id,
+      label: property.name,
+      value: editorValue,
+      rowMenu: true,
+    }
+  })
+  const fields: TemplateField[] = [...baseFields, ...customFields]
+  const defaultKeys = fields.map((field) => field.key)
+  const kindByKey: Record<string, PropertyFieldKind> = {
+    status: "status",
+    priority: "select",
+    type: "select",
+    assignees: "person",
+    start: "date",
+    due: "date",
+    github: "url",
+    project: "relation",
+    milestone: "relation",
+    labels: "multi",
+    areas: "multi",
+  }
+  const optionsByKey: Record<string, readonly PropertyOption[] | undefined> = {
+    status: ISSUE_STATUSES.map((status) => ({
+      id: status,
+      label: t(statusLabelKey(status)),
+      icon: <StatusCapsuleIcon status={status} />,
+    })),
+    priority: ISSUE_PRIORITIES.map((priority) => ({
+      id: priority,
+      label: t(priorityLabelKey(priority)),
+      icon: <PriorityCapsuleIcon priority={priority} />,
+    })),
+    type: ISSUE_TYPES.map((type) => ({ id: type, label: t(typeLabelKey(type)) })),
+    milestone: milestones.length === 0
+      ? undefined
+      : milestones.map((milestone) => ({ id: milestone.id, label: milestone.title })),
+  }
+  const customKeys = new Set<string>()
+  for (const property of customProperties) {
+    kindByKey[property.id] = property.type
+    customKeys.add(property.id)
+    if (property.type === "select" || property.type === "multi") {
+      optionsByKey[property.id] = property.options.map((option) => ({ id: option, label: option }))
+    }
+  }
+  const infos: readonly PropertyInfo[] = fields.map((field) => {
+    const name = typeof field.label === "string" ? field.label : field.key
+    const options = optionsByKey[field.key]
+    const custom = customKeys.has(field.key)
+    return {
+      key: field.key,
+      name,
+      kind: kindByKey[field.key] ?? "text",
+      ...(options === undefined ? {} : { options }),
+      ...(custom ? { custom: true } : {}),
+    }
+  })
+  const infoByKey = new Map(infos.map((info) => [info.key, info]))
+  const fieldByKey = new Map(fields.map((field) => [field.key, field]))
+  const visibleFields: TemplateField[] = []
+  for (const key of visiblePropertyKeys(defaultKeys, propertyLayout?.properties)) {
+    const field = fieldByKey.get(key)
+    const info = infoByKey.get(key)
+    if (field === undefined || info === undefined) continue
+    visibleFields.push({
+      ...field,
+      label: (
+        <PropertyRowMenu
+          info={info}
+          infos={infos}
+          t={t}
+          {...(createCustomProperty === undefined ? {} : { onCreateProperty: createCustomProperty })}
+          {...(customKeys.has(key) && deleteCustomProperty !== undefined
+            ? { onDeleteProperty: () => deleteCustomProperty(key) }
+            : {})}
+        />
+      ),
+      rowMenu: true,
+    })
+  }
+  const propertyErrorLine = propertiesError === null
+    ? null
+    : (
+      <div className={css.error} role="alert">
+        <span>{t("editorLoadFailed")}: {propertiesError}</span>
+        <button
+          type="button"
+          className={css.reloadBtn}
+          onClick={() => { setPropertiesReloadKey((value) => value + 1) }}
+        >
+          {t("editorReload")}
+        </button>
+      </div>
+    )
+  if (fields.length > 0 && visibleFields.length === 0) {
+    return (
+      <>
+        <div className={css.allHidden} data-property-all-hidden="">
+          <span>{t("propertyAllHidden")}</span>
+          <button type="button" className={css.resetLayoutBtn} onClick={() => { propertyLayout?.reset() }}>
+            {t("propertyResetLayout")}
+          </button>
+        </div>
+        {propertyErrorLine}
+      </>
+    )
+  }
+  return (
+    <>
+      <DetailFields fields={visibleFields} />
+      {propertyErrorLine}
+    </>
+  )
 }

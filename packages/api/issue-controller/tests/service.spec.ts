@@ -142,4 +142,35 @@ describe("IssueService", () => {
       .toThrowError(expect.objectContaining({ code: "storage/conflict" }))
     handle.close()
   })
+
+  it("manages custom properties and keeps values on every issue projection", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const created = service.create(caller, { requestId: "r1", title: "自定义属性", issueType: "task" })
+    expect(service.listProperties(caller)).toEqual([])
+    const property = service.createProperty(caller, {
+      name: "风险",
+      type: "select",
+      options: ["高", "低"],
+    })
+    expect(property).toMatchObject({ id: "PRP-1", name: "风险", type: "select", options: ["高", "低"] })
+    expect(service.listProperties(caller)).toEqual([property])
+
+    const updated = service.update(caller, {
+      issueId: created.id,
+      baseRev: created.rev,
+      patch: { customFields: { [property.id]: "高" } },
+    })
+    expect(updated.customFields).toEqual({ [property.id]: "高" })
+    expect(service.get(caller, created.id).issue.customFields).toEqual({ [property.id]: "高" })
+    const status = service.setStatus(caller, { issueId: created.id, baseRev: updated.rev, status: "in_progress" })
+    expect(status.customFields).toEqual({ [property.id]: "高" })
+
+    service.deleteProperty(caller, { propertyId: property.id })
+    expect(service.listProperties(caller)).toEqual([])
+    expect(service.get(caller, created.id).issue.customFields).toBeUndefined()
+    expect(() => service.deleteProperty(caller, { propertyId: property.id }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    handle.close()
+  })
 })

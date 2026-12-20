@@ -8,7 +8,7 @@
  * @module @matter/issue-controller/dto
  */
 
-import type { DocumentLinkRecord, IssueRecord } from "@matter/storage"
+import type { DocumentLinkRecord, IssuePropertyRecord, IssueRecord } from "@matter/storage"
 
 /** One work item as list and detail reads expose it. */
 export interface IssueDto {
@@ -60,6 +60,44 @@ export interface IssueDto {
   readonly updatedAt: number
   /** External system links (for example the mirrored GitHub issue); reads fill this. */
   readonly externalLinks?: readonly IssueExternalLinkDto[]
+  /** Values of workspace custom properties, keyed by property id. */
+  readonly customFields?: Readonly<Record<string, IssueCustomValue>>
+}
+
+/** One stored custom property value; type depends on the property definition. */
+export type IssueCustomValue = string | number | readonly string[]
+
+/** Supported custom property types. */
+export type IssuePropertyType = "text" | "number" | "date" | "select" | "multi"
+
+/** One workspace-level custom property definition. */
+export interface IssuePropertyDto {
+  /** Property id, `PRP-<n>`. */
+  readonly id: string
+  /** Display name, unique per workspace. */
+  readonly name: string
+  /** Property type. */
+  readonly type: IssuePropertyType
+  /** Ordered option labels for select and multi properties. */
+  readonly options: readonly string[]
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** Create one custom property on the wire. */
+export interface CreateIssuePropertyRequest {
+  /** Display name, unique per workspace. */
+  readonly name: string
+  /** Property type. */
+  readonly type: IssuePropertyType
+  /** Ordered option labels for select and multi properties. */
+  readonly options?: readonly string[]
+}
+
+/** Delete one custom property on the wire. */
+export interface DeleteIssuePropertyRequest {
+  /** Property to delete. */
+  readonly propertyId: string
 }
 
 /** One external system link as the client receives it. */
@@ -170,6 +208,8 @@ export interface UpdateIssueRequest {
     readonly projectId?: string | null
     /** New parent. */
     readonly parentId?: string | null
+    /** Custom property values keyed by property id; `null` clears one value. */
+    readonly customFields?: Readonly<Record<string, IssueCustomValue | null>>
   }
 }
 
@@ -244,6 +284,21 @@ export function toIssueDto(record: IssueRecord): IssueDto {
     ...(record.noDeliverableReason === undefined ? {} : { noDeliverableReason: record.noDeliverableReason }),
     ...(record.md === undefined ? {} : { md: record.md }),
     ...(record.deletedAt === undefined ? {} : { deletedAt: record.deletedAt }),
+  }
+}
+
+/**
+ * Project one stored custom property onto the wire shape.
+ * @param record - stored property.
+ * @returns the wire value.
+ */
+export function toIssuePropertyDto(record: IssuePropertyRecord): IssuePropertyDto {
+  return {
+    id: record.id,
+    name: record.name,
+    type: record.type as IssuePropertyType,
+    options: record.options,
+    createdAt: record.createdAt,
   }
 }
 

@@ -7,7 +7,13 @@
 export {
   toIssueDto,
   toIssueLinkDto,
+  toIssuePropertyDto,
+  type CreateIssuePropertyRequest,
   type CreateIssueRequest,
+  type DeleteIssuePropertyRequest,
+  type IssueCustomValue,
+  type IssuePropertyDto,
+  type IssuePropertyType,
   type IssueDetailDto,
   type IssueDto,
   type IssueEditorDto,

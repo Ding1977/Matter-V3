@@ -1,0 +1,140 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { openMatterDb } from "@matter/storage-sqlite"
+import type { ActorContext, MatterDb } from "@matter/storage"
+import {
+  createIssue,
+  createIssueProperty,
+  deleteIssueProperty,
+  listIssueProperties,
+  updateIssue,
+} from "../src/index.ts"
+
+const dirs: string[] = []
+let counter = 0
+const actor: ActorContext = { kind: "member", actorId: "mem-1", workspaceId: "ws-1" }
+const request = () => `req-${String(++counter)}`
+
+function db(): MatterDb {
+  const dir = mkdtempSync(join(tmpdir(), "matter-properties-"))
+  dirs.push(dir)
+  return openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: actor.workspaceId })
+}
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+/** Create one issue with an optional clock-free baseline. */
+function seedIssue(handle: MatterDb) {
+  return createIssue(handle, actor, { requestId: request(), title: "接入属性", issueType: "task" })
+}
+
+describe("issue custom properties", () => {
+  it("creates, lists and validates workspace property definitions", () => {
+    const handle = db()
+    expect(listIssueProperties(handle, "ws-1")).toEqual([])
+    const text = createIssueProperty(handle, actor, { name: " 备注 ", type: "text" })
+    expect(text).toMatchObject({ id: "PRP-1", workspaceId: "ws-1", name: "备注", type: "text", options: [], position: 1 })
+    const select = createIssueProperty(handle, actor, {
+      name: "风险",
+      type: "select",
+      options: [" 高 ", "中", "高", ""],
+    })
+    expect(select).toMatchObject({ id: "PRP-2", type: "select", options: ["高", "中"] })
+    expect(listIssueProperties(handle, "ws-1").map(entry => entry.id)).toEqual(["PRP-1", "PRP-2"])
+    expect(listIssueProperties(handle, "other")).toEqual([])
+
+    expect(() => createIssueProperty(handle, actor, { name: "备注", type: "number" }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => createIssueProperty(handle, actor, { name: "空选项", type: "select", options: [" "] }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => createIssueProperty(handle, actor, { name: "文本选项", type: "text", options: ["a"] }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => createIssueProperty(handle, actor, { name: "未知", type: "formula" }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    handle.close()
+  })
+
+  it("writes, clears and validates custom values under the issue revision", () => {
+    const handle = db()
+    const text = createIssueProperty(handle, actor, { name: "备注", type: "text" })
+    const number = createIssueProperty(handle, actor, { name: "点数", type: "number" })
+    const date = createIssueProperty(handle, actor, { name: "复查", type: "date" })
+    const select = createIssueProperty(handle, actor, { name: "风险", type: "select", options: ["高", "中"] })
+    const multi = createIssueProperty(handle, actor, { name: "平台", type: "multi", options: ["iOS", "Android", "Web"] })
+    const issue = seedIssue(handle)
+
+    const updated = updateIssue(handle, actor, {
+      issueId: issue.id,
+      baseRev: issue.rev,
+      patch: {
+        customFields: {
+          [text.id]: "上线前复查",
+          [number.id]: 3,
+          [date.id]: "2026-12-31",
+          [select.id]: "高",
+          [multi.id]: ["Web", "iOS", "Web"],
+        },
+      },
+    })
+    expect(updated.rev).toBe(issue.rev + 1)
+    expect(handle.read(tx => tx.issueProperties.values(issue.id))).toEqual({
+      [text.id]: "上线前复查",
+      [number.id]: 3,
+      [date.id]: "2026-12-31",
+      [select.id]: "高",
+      [multi.id]: ["Web", "iOS"],
+    })
+
+    const cleared = updateIssue(handle, actor, {
+      issueId: issue.id,
+      baseRev: updated.rev,
+      patch: { customFields: { [text.id]: null, [multi.id]: [], [select.id]: "中" } },
+    })
+    expect(handle.read(tx => tx.issueProperties.values(issue.id))).toEqual({
+      [number.id]: 3,
+      [date.id]: "2026-12-31",
+      [select.id]: "中",
+      [multi.id]: [],
+    })
+
+    const reject = (customFields: Record<string, string | number | readonly string[] | null>): void => {
+      expect(() => updateIssue(handle, actor, { issueId: issue.id, baseRev: cleared.rev, patch: { customFields } }))
+        .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    }
+    reject({ [number.id]: "3" })
+    reject({ [date.id]: "2026/12/31" })
+    reject({ [select.id]: "低" })
+    reject({ [multi.id]: ["iOS", "Linux"] })
+    reject({ "PRP-999": "x" })
+    // Failed writes roll back and leave every stored value untouched.
+    expect(handle.read(tx => tx.issueProperties.values(issue.id))).toEqual({
+      [number.id]: 3,
+      [date.id]: "2026-12-31",
+      [select.id]: "中",
+      [multi.id]: [],
+    })
+    handle.close()
+  })
+
+  it("removes a property together with every issue value stored under it", () => {
+    const handle = db()
+    const property = createIssueProperty(handle, actor, { name: "备注", type: "text" })
+    const issue = seedIssue(handle)
+    const updated = updateIssue(handle, actor, {
+      issueId: issue.id,
+      baseRev: issue.rev,
+      patch: { customFields: { [property.id]: "待办" } },
+    })
+    expect(updated.rev).toBe(2)
+    deleteIssueProperty(handle, actor, property.id)
+    expect(listIssueProperties(handle, "ws-1")).toEqual([])
+    expect(handle.read(tx => tx.issueProperties.values(issue.id))).toEqual({})
+    expect(() => deleteIssueProperty(handle, actor, property.id))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    handle.close()
+  })
+})

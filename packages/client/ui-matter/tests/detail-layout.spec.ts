@@ -5,15 +5,22 @@ import {
   DETAIL_VIEWS_STORAGE_KEY,
   addDetailView,
   builtinDetailView,
+  hasCustomPropertyLayout,
   moveDetailViewBlock,
+  moveDetailViewProperty,
   orderedDetailViewBlocks,
+  orderedPropertyKeys,
   patchDetailView,
   readDetailViewsState,
   removeDetailView,
   renameDetailView,
   reorderDetailViewBlock,
+  reorderDetailViewProperty,
+  resetDetailViewProperties,
   toggleDetailViewBlock,
+  toggleDetailViewProperty,
   visibleDetailViewBlocks,
+  visiblePropertyKeys,
   writeDetailViewsState,
 } from "../src/client/detail/layout.ts"
 
@@ -118,4 +125,92 @@ describe("detail view model", () => {
     expect(readDetailViewsState(broken).views).toHaveLength(1)
     expect(() => { writeDetailViewsState(initial, broken) }).not.toThrow()
   })
+
+describe("detail property layout", () => {
+  const KEYS = ["status", "priority", "type", "labels"] as const
+
+  it("orders known property keys after a custom order and ignores unknown or duplicate keys", () => {
+    expect(orderedPropertyKeys(KEYS, undefined)).toEqual(KEYS)
+    expect(orderedPropertyKeys(KEYS, { order: ["labels", "missing", "status", "labels"], hidden: [] }))
+      .toEqual(["labels", "status", "priority", "type"])
+    expect(visiblePropertyKeys(KEYS, { order: ["labels"], hidden: ["type", "missing"] }))
+      .toEqual(["labels", "status", "priority"])
+  })
+
+  it("toggles property visibility and resets an empty layout back to the default shape", () => {
+    const view = builtinDetailView()
+    expect(hasCustomPropertyLayout(view)).toBe(false)
+    const hidden = toggleDetailViewProperty(view, "labels")
+    expect(hidden.properties).toEqual({ order: [], hidden: ["labels"] })
+    expect(hasCustomPropertyLayout(hidden)).toBe(true)
+    expect(toggleDetailViewProperty(hidden, "labels").properties).toBeUndefined()
+    expect(resetDetailViewProperties(hidden).properties).toBeUndefined()
+    expect(resetDetailViewProperties(view)).toBe(view)
+  })
+
+  it("moves a property across visible neighbors and skips hidden neighbors", () => {
+    const view = builtinDetailView()
+    expect(moveDetailViewProperty(view, KEYS, "priority", -1).properties?.order)
+      .toEqual(["priority", "status", "type", "labels"])
+    expect(moveDetailViewProperty(view, KEYS, "status", -1)).toBe(view)
+    expect(moveDetailViewProperty(view, KEYS, "labels", 1)).toBe(view)
+
+    const withHidden = toggleDetailViewProperty(view, "type")
+    const moved = moveDetailViewProperty(withHidden, KEYS, "labels", -1)
+    expect(moved.properties).toEqual({ order: ["status", "labels", "type", "priority"], hidden: ["type"] })
+    expect(visiblePropertyKeys(KEYS, moved.properties)).toEqual(["status", "labels", "priority"])
+    // priority is now the last visible property, so moving it down is a no-op
+    expect(moveDetailViewProperty(moved, KEYS, "priority", 1)).toBe(moved)
+    const back = moveDetailViewProperty(moved, KEYS, "labels", 1)
+    expect(visiblePropertyKeys(KEYS, back.properties)).toEqual(["status", "priority", "labels"])
+    expect(back.properties?.hidden).toEqual(["type"])
+  })
+
+  it("reorders visible properties by drop direction while retaining hidden keys", () => {
+    const hidden = toggleDetailViewProperty(builtinDetailView(), "type")
+    const dropUp = reorderDetailViewProperty(hidden, KEYS, "labels", "status")
+    expect(dropUp.properties).toEqual({ order: ["labels", "status", "priority", "type"], hidden: ["type"] })
+    expect(visiblePropertyKeys(KEYS, dropUp.properties)).toEqual(["labels", "status", "priority"])
+
+    const dropDown = reorderDetailViewProperty(hidden, KEYS, "status", "priority")
+    expect(dropDown.properties).toEqual({ order: ["priority", "status", "type", "labels"], hidden: ["type"] })
+    expect(visiblePropertyKeys(KEYS, dropDown.properties)).toEqual(["priority", "status", "labels"])
+
+    const skipHidden = reorderDetailViewProperty(hidden, KEYS, "status", "labels")
+    expect(visiblePropertyKeys(KEYS, skipHidden.properties)).toEqual(["priority", "labels", "status"])
+    expect(reorderDetailViewProperty(hidden, KEYS, "status", "type")).toBe(hidden)
+    expect(reorderDetailViewProperty(hidden, KEYS, "status", "status")).toBe(hidden)
+    expect(reorderDetailViewProperty(hidden, KEYS, "missing", "priority")).toBe(hidden)
+  })
+
+  it("copies property layout into custom views and normalizes persisted layouts", () => {
+    const initial = { views: [builtinDetailView()], activeViewId: DEFAULT_DETAIL_VIEW_ID }
+    const hidden = {
+      ...initial,
+      views: [{ ...builtinDetailView(), properties: { order: ["labels"], hidden: ["type"] } }],
+    }
+    const created = addDetailView(hidden, "属性视图", hidden.views[0]!)
+    expect(created.views[1]?.properties).toEqual({ order: ["labels"], hidden: ["type"] })
+    expect(created.views[1]?.properties).not.toBe(hidden.views[0]?.properties)
+
+    const values = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value) },
+    }
+    writeDetailViewsState(created, storage)
+    expect(readDetailViewsState(storage).views[1]?.properties).toEqual({ order: ["labels"], hidden: ["type"] })
+
+    values.set(DETAIL_VIEWS_STORAGE_KEY, JSON.stringify({
+      views: [{ ...builtinDetailView(), properties: { order: ["labels", 1, ""], hidden: "bad" } }],
+      activeViewId: DEFAULT_DETAIL_VIEW_ID,
+    }))
+    expect(readDetailViewsState(storage).views[0]?.properties).toEqual({ order: ["labels"], hidden: [] })
+    values.set(DETAIL_VIEWS_STORAGE_KEY, JSON.stringify({
+      views: [{ ...builtinDetailView(), properties: { order: [], hidden: [] } }],
+      activeViewId: DEFAULT_DETAIL_VIEW_ID,
+    }))
+    expect(readDetailViewsState(storage).views[0]?.properties).toBeUndefined()
+  })
+})
 })

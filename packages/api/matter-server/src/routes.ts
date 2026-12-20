@@ -20,11 +20,13 @@ import type { MemberRole } from "@matter/vocab"
 import {
   archiveProjectSchema,
   createDocumentSchema,
+  createIssuePropertySchema,
   createIssueSchema,
   createMilestoneSchema,
   createProjectSchema,
   createProjectUpdateSchema,
   deleteDocumentSchema,
+  deleteIssuePropertySchema,
   deleteMilestoneSchema,
   deleteProjectUpdateSchema,
   linkDocumentSchema,
@@ -198,6 +200,12 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       issueService.unlinkDocument(callerOf(ctx), args.request)),
     endpoint("matterIssues", "trash", issueIdArgs, (ctx, args) => issueService.trash(callerOf(ctx), args.issueId)),
     endpoint("matterIssues", "restore", issueIdArgs, (ctx, args) => issueService.restore(callerOf(ctx), args.issueId)),
+    endpoint("matterIssues", "listProperties", object<Record<string, never>>({}), (ctx) =>
+      issueService.listProperties(callerOf(ctx))),
+    endpoint("matterIssues", "createProperty", requestArgs(createIssuePropertySchema), (ctx, args) =>
+      issueService.createProperty(callerOf(ctx), args.request)),
+    endpoint("matterIssues", "deleteProperty", requestArgs(deleteIssuePropertySchema), (ctx, args) =>
+      issueService.deleteProperty(callerOf(ctx), args.request)),
 
     // Documents
     endpoint("matterDocuments", "tree", object<Record<string, never>>({}), (ctx) =>

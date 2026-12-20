@@ -6,10 +6,13 @@
 
 import type { MatterHttpClient } from "@matter/matter-http-client"
 import type {
+  CreateIssuePropertyRequest,
   CreateIssueRequest,
+  DeleteIssuePropertyRequest,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
+  IssuePropertyDto,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
@@ -75,5 +78,17 @@ export class IssueRemoteBackend implements IssueBackend {
 
   restore(_caller: IssueCaller, issueId: string): Promise<IssueDto> {
     return this.call("restore", { issueId })
+  }
+
+  listProperties(_caller: IssueCaller): Promise<readonly IssuePropertyDto[]> {
+    return this.call("listProperties", {})
+  }
+
+  createProperty(_caller: IssueCaller, request: CreateIssuePropertyRequest): Promise<IssuePropertyDto> {
+    return this.call("createProperty", { request })
+  }
+
+  deleteProperty(_caller: IssueCaller, request: DeleteIssuePropertyRequest): Promise<void> {
+    return this.call("deleteProperty", { request })
   }
 }

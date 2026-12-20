@@ -7,8 +7,8 @@
  */
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
-import { DOCUMENT_LINK_ROLES } from "@matter/vocab"
-import type { CreateDocumentRequest, CreateProjectRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateProjectRequest } from "./contract/index.ts"
+import { DOCUMENT_LINK_ROLES, ISSUE_PROPERTY_TYPES } from "@matter/vocab"
+import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateProjectRequest } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
@@ -299,12 +299,46 @@ function sampleDocumentBlocks(documentId: string, md: string): Block[] {
   return sampleBlocksFromMd(documentId.toLowerCase(), md)
 }
 
+/** Copy one issue with a replaced custom-field map (an empty map removes the field). */
+function withCustomFields(issue: IssueDto, customFields: Readonly<Record<string, IssueCustomValue>> | undefined): IssueDto {
+  const { customFields: _previous, ...rest } = issue
+  return { ...rest, ...(customFields === undefined || Object.keys(customFields).length === 0 ? {} : { customFields }) }
+}
+
+/** Validate one sample custom value against its property definition. */
+function validateSampleCustomValue(property: IssuePropertyDto, raw: IssueCustomValue): IssueCustomValue {
+  switch (property.type) {
+    case "text":
+      if (typeof raw !== "string") throw new Error(`property ${property.name} expects text`)
+      return raw
+    case "number":
+      if (typeof raw !== "number" || !Number.isFinite(raw)) throw new Error(`property ${property.name} expects a number`)
+      return raw
+    case "date":
+      if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(raw)) throw new Error(`property ${property.name} expects a YYYY-MM-DD date`)
+      return raw
+    case "select":
+      if (typeof raw !== "string" || !property.options.includes(raw)) throw new Error(`property ${property.name} expects one of its options`)
+      return raw
+    case "multi": {
+      if (!Array.isArray(raw) || raw.some(entry => typeof entry !== "string" || !property.options.includes(entry))) {
+        throw new Error(`property ${property.name} expects option labels`)
+      }
+      return [...new Set(raw)]
+    }
+    default:
+      throw new Error(`unknown property type ${String(property.type)}`)
+  }
+}
+
 export function createSampleIssueSource(): MatterIssueSource {
   const projects: ProjectDto[] = SAMPLE_PROJECTS.map((entry) => ({ ...entry }))
   const documents: DocumentDto[] = SAMPLE_DOCUMENTS.map((entry) => ({ ...entry }))
   const documentBlocks = new Map<string, readonly Block[]>(documents.filter(entry => entry.kind === "doc").map(entry => [entry.id, sampleDocumentBlocks(entry.id, entry.md ?? "")]))
   const projectRequests = new Map<string, ProjectDto>()
   const documentRequests = new Map<string, DocumentDto>()
+  const issueProperties: IssuePropertyDto[] = []
+  let nextPropertyPosition = 0
   const nextProjectId = (): string => {
     const highest = projects.reduce((max, entry) => {
       const match = /^PRJ-(\d+)$/.exec(entry.id)
@@ -579,8 +613,26 @@ export function createSampleIssueSource(): MatterIssueSource {
         const target = milestoneRecords.find(entry => entry.id === nextMilestoneId)
         if (target === undefined || target.projectId !== nextProjectId) return Promise.reject(new Error("milestone does not belong to the issue project"))
       }
+      let nextCustomFields = issue.customFields === undefined ? undefined : { ...issue.customFields }
+      if (patch.customFields !== undefined) {
+        const merged: Record<string, IssueCustomValue> = { ...(nextCustomFields ?? {}) }
+        for (const [propertyId, raw] of Object.entries(patch.customFields)) {
+          const property = issueProperties.find(entry => entry.id === propertyId)
+          if (property === undefined) return Promise.reject(new Error(`unknown issue property ${propertyId}`))
+          if (raw === null) {
+            delete merged[propertyId]
+            continue
+          }
+          try {
+            merged[propertyId] = validateSampleCustomValue(property, raw)
+          } catch (error: unknown) {
+            return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+          }
+        }
+        nextCustomFields = Object.keys(merged).length === 0 ? undefined : merged
+      }
       const updated: IssueDto = {
-        ...issue,
+        ...withCustomFields(issue, nextCustomFields),
         rev: issue.rev + 1,
         updatedAt: Date.now(),
         ...(nextMilestoneId === undefined ? { milestoneId: undefined } : { milestoneId: nextMilestoneId }),
@@ -1148,6 +1200,50 @@ export function createSampleIssueSource(): MatterIssueSource {
       replaceIssue(updated)
       details.set(updated.id, { ...detail, issue: updated, links: remaining })
       return Promise.resolve(true)
+    },
+    listIssueProperties: (): Promise<readonly IssuePropertyDto[]> => Promise.resolve(
+      issueProperties.map(entry => ({ ...entry, options: [...entry.options] })),
+    ),
+    createIssueProperty: (request: CreateIssuePropertyRequest): Promise<IssuePropertyDto> => {
+      const name = request.name.trim()
+      if (name === "") return Promise.reject(new Error("property name must not be blank"))
+      if (issueProperties.some(entry => entry.name.toLowerCase() === name.toLowerCase())) {
+        return Promise.reject(new Error(`property name ${name} already exists`))
+      }
+      if (!(ISSUE_PROPERTY_TYPES as readonly string[]).includes(request.type)) {
+        return Promise.reject(new Error(`unknown property type ${request.type}`))
+      }
+      let options: string[] = []
+      if (request.type === "select" || request.type === "multi") {
+        options = [...new Set((request.options ?? []).map(option => option.trim()).filter(option => option !== ""))]
+        if (options.length === 0) return Promise.reject(new Error(`${request.type} properties need at least one option`))
+      } else if ((request.options ?? []).length > 0) {
+        return Promise.reject(new Error("only select and multi properties take options"))
+      }
+      nextPropertyPosition += 1
+      const property: IssuePropertyDto = {
+        id: `PRP-${String(nextPropertyPosition)}`,
+        name,
+        type: request.type,
+        options,
+        createdAt: Date.now(),
+      }
+      issueProperties.push(property)
+      return Promise.resolve({ ...property, options: [...property.options] })
+    },
+    deleteIssueProperty: (request: DeleteIssuePropertyRequest): Promise<void> => {
+      const index = issueProperties.findIndex(entry => entry.id === request.propertyId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no property ${request.propertyId}`))
+      issueProperties.splice(index, 1)
+      for (const entry of [...issues]) {
+        if (entry.customFields === undefined || !(request.propertyId in entry.customFields)) continue
+        const next: Record<string, IssueCustomValue> = {}
+        for (const [key, value] of Object.entries(entry.customFields)) {
+          if (key !== request.propertyId) next[key] = value
+        }
+        replaceIssue(withCustomFields(entry, next))
+      }
+      return Promise.resolve()
     },
     getIssueSessions: (issueId): Promise<readonly SessionLinkDto[]> => Promise.resolve(SESSIONS[issueId] ?? []),
     getSessionReviews: (sessionId): Promise<readonly SessionReviewDto[]> => Promise.resolve(REVIEWS[sessionId] ?? []),

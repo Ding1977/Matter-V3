@@ -12,7 +12,7 @@ import { ISSUE_PRIORITIES, PROJECT_DATE_RESOLUTIONS, PROJECT_STATUSES } from "@m
 import type { MatterIssueSource, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
-import { ChoiceField, TagCapsules, TextFieldProps, splitList } from "./IssuePropertiesBlock.tsx"
+import { ChoiceField, DateFieldProps, TagCapsules, TextFieldProps, splitList } from "./IssuePropertiesBlock.tsx"
 import {
   Capsule,
   CapsuleList,
@@ -250,11 +250,10 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       key: "start", label: t("projectStart"),
       value: canPatch
         ? (
-          <TextFieldProps
+          <DateFieldProps
             label={t("projectStart")}
             trigger={dateValue(project.startDate)}
-            initial={project.startDate ?? ""}
-            kind="date"
+            value={project.startDate ?? ""}
             t={t}
             onReload={reload}
             onSave={(value) => patchProject(value === ""
@@ -286,11 +285,10 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       key: "target", label: t("projectEnd"),
       value: canPatch
         ? (
-          <TextFieldProps
+          <DateFieldProps
             label={t("projectEnd")}
             trigger={dateValue(project.targetDate)}
-            initial={project.targetDate ?? ""}
-            kind="date"
+            value={project.targetDate ?? ""}
             t={t}
             onReload={reload}
             onSave={(value) => patchProject(value === ""

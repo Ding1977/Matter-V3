@@ -18,8 +18,8 @@ import { Calendar, Layers, Tag } from "lucide-react"
 import type { CreateIssueRequest, IssueDto, MatterIssueSource, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { labelTone, priorityLabelKey, typeLabelKey } from "../domain/index.ts"
+import { DatePicker } from "../components/DatePicker.tsx"
 import { CloseIcon, DswIcon, PlusIcon, PriorityIcon } from "./icons.tsx"
-import { Popover } from "./Popover.tsx"
 import css from "./issue-create.module.css"
 
 /** Props the create dialog receives. */
@@ -196,170 +196,6 @@ function CreateTagSelect(props: {
       minWidthFromAnchor
       listClassName={css.createMenu}
     />
-  )
-}
-
-/** Parsed local civil date parts of a YYYY-MM-DD string. */
-function parseIsoDate(value: string): { readonly year: number; readonly month: number; readonly day: number } | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  if (match === null) return null
-  const year = Number(match[1])
-  const month = Number(match[2]) - 1
-  const day = Number(match[3])
-  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null
-  return { year, month, day }
-}
-
-/** Format local civil date parts as YYYY-MM-DD. */
-function isoOf(year: number, month: number, day: number): string {
-  return `${String(year).padStart(4, "0")}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
-}
-
-/** Short M/D calendar label for a YYYY-MM-DD value. */
-function shortIsoLabel(value: string): string {
-  const parts = parseIsoDate(value)
-  return parts === null ? value : `${String(parts.month + 1)}/${String(parts.day)}`
-}
-
-/** One date pill that opens a small calendar panel. */
-function CreateDateField(props: {
-  readonly label: string
-  readonly placeholder: string
-  readonly clearLabel: string
-  readonly prevLabel: string
-  readonly nextLabel: string
-  readonly value: string
-  readonly t: Translate
-  readonly onChange: (next: string) => void
-  readonly disabled?: boolean
-}): ReactNode {
-  const { label, placeholder, clearLabel, prevLabel, nextLabel, value, t, onChange, disabled = false } = props
-  const [open, setOpen] = useState(false)
-  const [view, setView] = useState(() => {
-    const today = new Date()
-    const parsed = parseIsoDate(value)
-    return { year: parsed?.year ?? today.getFullYear(), month: parsed?.month ?? today.getMonth() }
-  })
-  useEffect(() => {
-    if (!open) return
-    const today = new Date()
-    const parsed = parseIsoDate(value)
-    setView({ year: parsed?.year ?? today.getFullYear(), month: parsed?.month ?? today.getMonth() })
-  }, [open])
-  const locale = t("editorLocale") === "en" ? "en-US" : "zh-CN"
-  const monthLabel = new Intl.DateTimeFormat(locale, { year: "numeric", month: "long" }).format(new Date(view.year, view.month, 1))
-  const weekdayFormat = new Intl.DateTimeFormat(locale, { weekday: "narrow" })
-  const weekdays = Array.from({ length: 7 }, (_, index) => weekdayFormat.format(new Date(2024, 0, 1 + index)))
-  const offset = (new Date(view.year, view.month, 1).getDay() + 6) % 7
-  const dayCount = new Date(view.year, view.month + 1, 0).getDate()
-  const today = new Date()
-  const todayIso = isoOf(today.getFullYear(), today.getMonth(), today.getDate())
-  const shiftMonth = (delta: number): void => {
-    setView((current) => {
-      const next = new Date(current.year, current.month + delta, 1)
-      return { year: next.getFullYear(), month: next.getMonth() }
-    })
-  }
-  const cells: (number | null)[] = [
-    ...Array.from({ length: offset }, () => null),
-    ...Array.from({ length: dayCount }, (_, index) => index + 1),
-  ]
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => { if (!disabled) setOpen(next) }}
-      label={t("sortFieldDue")}
-      width={252}
-      align="start"
-      zIndex={1300}
-      trigger={(toggle) => (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={css.propertyTrigger}
-          aria-label={label}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          title={value === "" ? undefined : value}
-          disabled={disabled}
-          onClick={toggle}
-        >
-          <span className={css.propertyTriggerLabel} data-placeholder={value === "" ? "" : undefined}>
-            {value === "" ? placeholder : shortIsoLabel(value)}
-          </span>
-          <DswIcon name="chevron-down-outline" size={14} />
-        </Button>
-      )}
-    >
-      <div className={css.calendar}>
-        <div className={css.calendarHead}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={css.calendarNav}
-            aria-label={prevLabel}
-            icon={<DswIcon name="chevron-left-outline" size={14} />}
-            onClick={() => { shiftMonth(-1) }}
-          />
-          <span className={css.calendarTitle}>{monthLabel}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={css.calendarNav}
-            aria-label={nextLabel}
-            icon={<DswIcon name="chevron-right-outline" size={14} />}
-            onClick={() => { shiftMonth(1) }}
-          />
-        </div>
-        <div className={css.calendarWeekdays}>
-          {weekdays.map((weekday, index) => <span key={index}>{weekday}</span>)}
-        </div>
-        <div className={css.calendarGrid}>
-          {cells.map((day, index) => {
-            if (day === null) return <span key={`empty:${String(index)}`} aria-hidden="true" />
-            const iso = isoOf(view.year, view.month, day)
-            return (
-              <button
-                key={iso}
-                type="button"
-                className={css.calendarDay}
-                data-date={iso}
-                data-selected={iso === value ? "true" : undefined}
-                data-today={iso === todayIso ? "true" : undefined}
-                aria-label={iso}
-                aria-pressed={iso === value}
-                onClick={() => {
-                  onChange(iso)
-                  setOpen(false)
-                }}
-              >
-                {day}
-              </button>
-            )
-          })}
-        </div>
-        {value === ""
-          ? null
-          : (
-            <div className={css.calendarFooter}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  onChange("")
-                  setOpen(false)
-                }}
-              >
-                {clearLabel}
-              </Button>
-            </div>
-          )}
-      </div>
-    </Popover>
   )
 }
 
@@ -659,16 +495,17 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
               <span className={css.propertyIcon} aria-hidden="true">
                 <Calendar size={14} strokeWidth={1.5} />
               </span>
-              <CreateDateField
+              <DatePicker
                 label={t("field_due")}
                 placeholder={t("sortFieldDue")}
                 clearLabel={t("dateClear")}
                 prevLabel={t("calendarPrev")}
                 nextLabel={t("calendarNext")}
+                locale={t("editorLocale") === "en" ? "en-US" : "zh-CN"}
                 value={dueDate}
-                t={t}
                 disabled={busy}
                 onChange={setDueDate}
+                zIndex={1300}
               />
             </span>
           </div>

@@ -1,8 +1,9 @@
 /**
  * Issue properties detail block. Renders every canonical property value as a
  * capsule; when the source exposes write methods, single-choice capsules open
- * the shared SelectMenu primitive picker and text/date/list capsules open local
- * Popover editors, saving with the issue's current revision.
+ * the shared SelectMenu picker, date capsules open the shared DatePicker
+ * calendar, and text/list capsules open local Popover editors, saving with the
+ * issue's current revision.
  *
  * @module @matter/ui-matter/client/detail/IssuePropertiesBlock
  */
@@ -29,6 +30,7 @@ import {
   PriorityCapsuleIcon,
   StatusCapsuleIcon,
 } from "../components/Capsule.tsx"
+import { DatePicker } from "../components/DatePicker.tsx"
 import { SelectMenu, type SelectMenuOption } from "../components/SelectMenu.tsx"
 import { visiblePropertyKeys } from "./layout.ts"
 import { PropertyRowMenu } from "./property-menu.tsx"
@@ -150,12 +152,52 @@ export function ChoiceField(props: {
   )
 }
 
-/** Text / date / list value picker; its native input takes focus when the picker opens. */
+/** Date value picker sharing the calendar panel with the create dialog. */
+export function DateFieldProps(props: {
+  readonly label: string
+  readonly trigger: ReactNode
+  readonly value: string
+  readonly t: Translate
+  readonly onReload: () => Promise<void>
+  readonly onSave: (value: string) => Promise<void>
+}): ReactNode {
+  const { label, trigger, value, t, onReload, onSave } = props
+  const [open, setOpen] = useState(false)
+  const editor = usePropertyEditor(onReload, () => { setOpen(false) })
+  return (
+    <DatePicker
+      label={label}
+      triggerLabel={t("editField", { field: label })}
+      trigger={trigger}
+      triggerClassName={css.trigger}
+      placeholder={label}
+      clearLabel={t("dateClear")}
+      prevLabel={t("calendarPrev")}
+      nextLabel={t("calendarNext")}
+      locale={t("editorLocale") === "en" ? "en-US" : "zh-CN"}
+      value={value}
+      disabled={editor.busy}
+      open={open}
+      onOpenChange={(next) => {
+        if (editor.busy) return
+        setOpen(next)
+        if (!next) editor.clearError()
+      }}
+      onChange={(next) => { editor.run(() => onSave(next)) }}
+    >
+      {editor.error === null
+        ? null
+        : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
+    </DatePicker>
+  )
+}
+
+/** Text / number value picker; its native input takes focus when the picker opens. */
 export function TextFieldProps(props: {
   readonly label: string
   readonly trigger: ReactNode
   readonly initial: string
-  readonly kind: "text" | "date" | "number"
+  readonly kind: "text" | "number"
   readonly placeholder?: string
   readonly t: Translate
   readonly onReload: () => Promise<void>
@@ -570,8 +612,8 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
       key: "start", label: t("field_start"),
       value: patchEditable
         ? (
-          <TextFieldProps
-            label={t("field_start")} trigger={dateValue(issue.startDate)} initial={issue.startDate ?? ""} kind="date"
+          <DateFieldProps
+            label={t("field_start")} trigger={dateValue(issue.startDate)} value={issue.startDate ?? ""}
             t={t} onReload={reload} onSave={(value) => savePatch({ startDate: value === "" ? null : value })}
           />
         )
@@ -581,8 +623,8 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
       key: "due", label: t("field_due"),
       value: patchEditable
         ? (
-          <TextFieldProps
-            label={t("field_due")} trigger={dateValue(issue.dueDate)} initial={issue.dueDate ?? ""} kind="date"
+          <DateFieldProps
+            label={t("field_due")} trigger={dateValue(issue.dueDate)} value={issue.dueDate ?? ""}
             t={t} onReload={reload} onSave={(value) => savePatch({ dueDate: value === "" ? null : value })}
           />
         )
@@ -706,11 +748,10 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
           )
         case "date":
           return (
-            <TextFieldProps
+            <DateFieldProps
               label={property.name}
               trigger={display}
-              initial={typeof value === "string" ? value : ""}
-              kind="date"
+              value={typeof value === "string" ? value : ""}
               t={t}
               onReload={reload}
               onSave={(next) => saveValue(next === "" ? null : next)}

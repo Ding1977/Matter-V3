@@ -9,7 +9,9 @@
 .triggerLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .triggerLabel[data-placeholder] { color: var(--dsw-alias-label-tertiary); }
 
-.list.list.list {
+/* Repeated attribute selectors raise specificity above the official Menu
+   surface's compact/search width rules without needing extra class names. */
+.list[class][class] {
   z-index: 1300;
   min-width: min(220px, calc(100vw - 24px));
 }

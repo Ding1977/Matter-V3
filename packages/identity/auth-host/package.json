@@ -26,7 +26,9 @@
     "@deepseek-ai/dsh-api-remote-access": "0.3.0-rc.1",
     "@deepseek-ai/dsh-client-connection": "0.3.0-rc.1",
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
-    "@matter/storage-sqlite": "workspace:*"
+    "@matter/storage-sqlite": "workspace:*",
+    "@types/oidc-provider": "9.16.1",
+    "oidc-provider": "9.16.2"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0"

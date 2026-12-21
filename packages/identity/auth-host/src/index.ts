@@ -23,6 +23,7 @@ import { createIdentityService, type IdentityService } from "@matter/identity"
 import type { MatterDb } from "@matter/storage"
 import { createMatterPolicy, type MatterPolicy } from "./policy.ts"
 import { SESSION_COOKIE, cookieOfHeaders, registerAuthRoutes, type WebServerLike } from "./routes.ts"
+import { OidcClient, type OidcConfig } from "./oidc.ts"
 
 /** Loader label. */
 export const name = "matter-auth-host"
@@ -38,6 +39,8 @@ export interface Config {
   readonly now?: () => number
   /** Force the `Secure` cookie attribute; defaults to the webserver protocol. */
   readonly secureCookie?: boolean
+  /** Optional OIDC browser SSO provider; secrets must be injected in memory, never committed to config files. */
+  readonly oidc?: OidcConfig
 }
 
 /**
@@ -90,6 +93,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     registerPolicy(kind: string, policy: MatterPolicy): () => void
   }
   const peers: Peer[] = []
+  const oidc = config.oidc === undefined ? undefined : new OidcClient(config.oidc, { ...(config.now === undefined ? {} : { now: config.now }) })
 
   // Registering the policy is what turns the role matrix into admission decisions:
   // every non-owner call resolves to `global` and is decided against these bindings.
@@ -149,6 +153,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         workspaceId,
         secureCookie,
         ...(config.now === undefined ? {} : { now: config.now }),
+        ...(oidc === undefined ? {} : { oidc }),
       }, webServer)
       return () => { for (const dispose of disposers) dispose() }
     }, "matter-auth-host: auth routes")
@@ -164,3 +169,14 @@ export {
   type AuthRouteDeps,
   type AuthRoute,
 } from "./routes.ts"
+export {
+  OidcClient,
+  OidcError,
+  OidcTransactionCodec,
+  OIDC_TRANSACTION_COOKIE,
+  OIDC_TRANSACTION_TTL_SECONDS,
+  type OidcConfig,
+  type OidcDiscovery,
+  type OidcTransaction,
+  type VerifiedOidcIdentity,
+} from "./oidc.ts"

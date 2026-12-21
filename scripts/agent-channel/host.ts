@@ -10,6 +10,7 @@
  * Optional MATTER_HOST_BIND=127.0.0.1 restricts the backend to loopback for
  * a tailnet-only TLS ingress such as `tailscale serve`; default remains 0.0.0.0.
  */
+import { execFileSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -18,6 +19,7 @@ import { createAgentChannelService, createChannelScheduler, createChannelWebhook
 import { createIdentityService } from "../../packages/identity/identity/src/index.ts"
 import { createMatterHttpsServer } from "../../packages/agent/mcp/src/http.ts"
 import { openMatterDb } from "../../packages/storage/storage-sqlite/src/index.ts"
+import type { OidcConfig } from "../../packages/identity/auth-host/src/oidc.ts"
 
 const base = join(homedir(), "Library/Application Support/matter-agent-channel")
 const dbFile = join(base, "data/matter.sqlite"); mkdirSync(join(base, "data"), { recursive: true }); mkdirSync(join(base, "logs"), { recursive: true })
@@ -45,7 +47,57 @@ if (fresh) {
 const config = JSON.parse(readFileSync(join(base, "config.json"), "utf8")) as { port: number }
 const key = readFileSync(join(base, "tls/server.key")); const cert = readFileSync(join(base, "tls/server.crt"))
 const allowedOrigins = process.env["MATTER_ALLOWED_ORIGINS"]?.split(",").map(value => value.trim()).filter(value => value !== "")
-const server = createMatterHttpsServer({ db, workspaceId: "WS-1", key, cert, ...(allowedOrigins === undefined || allowedOrigins.length === 0 ? {} : { allowedOrigins }) })
+const envText = (name: string): string | undefined => {
+  const value = process.env[name]?.trim()
+  return value === undefined || value === "" ? undefined : value
+}
+/** Optional OIDC configuration comes from process environment or login Keychain; it is never written to config.json/logs. */
+const readOidcSecret = (directName: string, accountName: string): string | undefined => {
+  const direct = envText(directName)
+  if (direct !== undefined) return direct
+  const account = envText(accountName)
+  if (account === undefined) return undefined
+  const service = envText("MATTER_OIDC_KEYCHAIN_SERVICE") ?? "matter-agent-channel"
+  const keychain = join(homedir(), "Library/Keychains/login.keychain-db")
+  const value = execFileSync("/usr/bin/security", ["find-generic-password", "-s", service, "-a", account, "-w", keychain], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+  if (value === "") throw new Error(`OIDC Keychain account ${account} is empty`)
+  return value
+}
+const buildOidcConfig = (): OidcConfig | undefined => {
+  const issuer = envText("MATTER_OIDC_ISSUER")
+  if (issuer === undefined) return undefined
+  const clientId = envText("MATTER_OIDC_CLIENT_ID")
+  const redirectUri = envText("MATTER_OIDC_REDIRECT_URI")
+  const transactionSecret = readOidcSecret("MATTER_OIDC_TRANSACTION_SECRET", "MATTER_OIDC_TRANSACTION_KEYCHAIN_ACCOUNT")
+  if (clientId === undefined || redirectUri === undefined || transactionSecret === undefined) throw new Error("OIDC requires MATTER_OIDC_CLIENT_ID, MATTER_OIDC_REDIRECT_URI and a transaction secret")
+  const clientSecret = readOidcSecret("MATTER_OIDC_CLIENT_SECRET", "MATTER_OIDC_CLIENT_SECRET_KEYCHAIN_ACCOUNT")
+  const scopes = envText("MATTER_OIDC_SCOPES")?.split(/\s+/).filter(Boolean)
+  const allowedAlgorithms = envText("MATTER_OIDC_ALLOWED_ALGORITHMS")?.split(",").map(value => value.trim()).filter(Boolean)
+  const number = (name: string): number | undefined => {
+    const raw = envText(name)
+    if (raw === undefined) return undefined
+    const value = Number(raw)
+    if (!Number.isFinite(value)) throw new Error(`${name} must be numeric`)
+    return value
+  }
+  const method = envText("MATTER_OIDC_TOKEN_AUTH_METHOD")
+  if (method !== undefined && method !== "client_secret_basic" && method !== "client_secret_post" && method !== "none") throw new Error("MATTER_OIDC_TOKEN_AUTH_METHOD is invalid")
+  return {
+    issuer, clientId, redirectUri, transactionSecret,
+    ...(clientSecret === undefined ? {} : { clientSecret }),
+    ...(method === undefined ? {} : { tokenAuthMethod: method }),
+    ...(scopes === undefined || scopes.length === 0 ? {} : { scopes }),
+    ...(envText("MATTER_OIDC_PROVIDER") === undefined ? {} : { provider: envText("MATTER_OIDC_PROVIDER") }),
+    ...(envText("MATTER_OIDC_DISPLAY_NAME") === undefined ? {} : { displayName: envText("MATTER_OIDC_DISPLAY_NAME") }),
+    ...(envText("MATTER_OIDC_POST_LOGIN_REDIRECT") === undefined ? {} : { postLoginRedirect: envText("MATTER_OIDC_POST_LOGIN_REDIRECT") }),
+    ...(allowedAlgorithms === undefined ? {} : { allowedAlgorithms }),
+    ...(number("MATTER_OIDC_CLOCK_SKEW_SECONDS") === undefined ? {} : { clockSkewSeconds: number("MATTER_OIDC_CLOCK_SKEW_SECONDS") }),
+    ...(number("MATTER_OIDC_HTTP_TIMEOUT_MS") === undefined ? {} : { httpTimeoutMs: number("MATTER_OIDC_HTTP_TIMEOUT_MS") }),
+    ...(envText("MATTER_OIDC_ALLOW_INSECURE_LOOPBACK") === "1" ? { allowInsecureLoopback: true } : {}),
+  }
+}
+const oidcConfig = buildOidcConfig()
+const server = createMatterHttpsServer({ db, workspaceId: "WS-1", key, cert, ...(allowedOrigins === undefined || allowedOrigins.length === 0 ? {} : { allowedOrigins }), ...(oidcConfig === undefined ? {} : { oidc: oidcConfig }) })
 const maintenance = new AbortController()
 const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
 const schedulerRun = createChannelScheduler({ client: channels, intervalMs: 1000, onError: error => console.error("maintenance error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)

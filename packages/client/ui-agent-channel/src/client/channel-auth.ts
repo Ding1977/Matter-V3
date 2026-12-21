@@ -123,6 +123,28 @@ export async function loginMatterSession(base: string, email: string, password: 
   if (!response.ok || payload?.ok !== true) rejectFor(response, payload)
 }
 
+export interface MatterOidcStatus {
+  readonly enabled: true
+  readonly provider: string
+  readonly displayName: string
+}
+
+/** Discover whether the same-host auth-host exposes browser SSO. A 404 or malformed/disabled response means no SSO button. */
+export async function fetchMatterOidcStatus(base: string, fetchImpl: typeof globalThis.fetch = globalThis.fetch): Promise<MatterOidcStatus | undefined> {
+  const response = await fetchImpl(`${base}/matter/auth/oidc/status`, {
+    credentials: "include", cache: "no-store", headers: { accept: "application/json" },
+  })
+  if (response.status === 404) return undefined
+  const payload = await payloadOf(response) as Partial<MatterOidcStatus> | undefined
+  if (!response.ok || payload?.enabled !== true || typeof payload.provider !== "string" || typeof payload.displayName !== "string") return undefined
+  return { enabled: true, provider: payload.provider, displayName: payload.displayName }
+}
+
+/** Same-host browser navigation URL. The encrypted state cookie and authorization code exchange stay server-side. */
+export function oidcLoginUrl(base: string): string {
+  return `${base}/matter/auth/oidc/login`
+}
+
 /** Verify and describe the browser's current Matter session; the session token itself is never returned. */
 export async function fetchMatterSessionUser(base: string, fetchImpl: typeof globalThis.fetch = globalThis.fetch): Promise<MatterSessionUser> {
   const response = await fetchImpl(`${base}/matter/auth/me`, {

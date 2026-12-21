@@ -82,6 +82,7 @@ describe("native channel panel Matter session UI", () => {
         return json({ ok: true })
       }
       if (url.pathname === "/matter/auth/me") return sessionValid ? json({ userId: "USR-1", workspaceId: "WS-1", role: "owner" }) : json({ error: "unauthorized" }, 401)
+      if (url.pathname === "/matter/auth/oidc/status") return json({ error: "not_found" }, 404)
       if (url.pathname === "/matter/auth/logout") {
         if (header(init, CSRF_HEADER) !== csrf) return json({ error: "csrf" }, 403)
         sessionValid = false; document.cookie = `${CSRF_COOKIE}=; Max-Age=0; path=/`
@@ -103,8 +104,9 @@ describe("native channel panel Matter session UI", () => {
 
     await act(async () => { root.render(createElement(ChannelPanel)) })
     await until(() => { expect(container.textContent).toContain("使用既有 Matter 账号登录") })
-    expect(calls.map(call => call.path)).toEqual(["/matter/auth/me"])
+    expect(calls.map(call => call.path)).toEqual(["/matter/auth/me", "/matter/auth/oidc/status"])
     expect(calls[0]?.init).toMatchObject({ credentials: "include", cache: "no-store" })
+    expect(container.querySelector("[data-matter-oidc-login]")).toBeNull()
     expect(header(calls[0]?.init, "authorization")).toBeNull()
     expect(input("Matter 密码").type).toBe("password")
     expect(input("Matter 密码").value).toBe("")
@@ -201,10 +203,43 @@ describe("native channel panel Matter session UI", () => {
       expect(container.textContent).toContain("Matter 邮箱或密码不正确")
       expect(input("Matter 密码").value).toBe("")
     })
-    expect(calls.map(call => call.path)).toEqual(["/matter/auth/me", "/matter/auth/login"])
+    expect(calls.map(call => call.path)).toEqual(["/matter/auth/me", "/matter/auth/oidc/status", "/matter/auth/login"])
     expect(calls.some(call => call.path.startsWith("/api/v1/agent-channels"))).toBe(false)
     expect(mocks.run).not.toHaveBeenCalled()
     expect(container.querySelector("[data-matter-session-user]")).toBeNull()
+  })
+
+  it("offers same-host SSO navigation discovered from auth-host without receiving provider tokens or secrets in the panel", async () => {
+    const calls: Captured[] = []
+    const fetchImpl = vi.fn(async (inputArg: string | URL | Request, initArg?: RequestInit) => {
+      const url = new URL(String(inputArg), window.location.origin); const init = initArg ?? {}
+      calls.push({ path: url.pathname, method: init.method ?? "GET", init })
+      if (url.pathname === "/matter/auth/me") return json({ error: "unauthorized" }, 401)
+      if (url.pathname === "/matter/auth/oidc/status") return json({ enabled: true, provider: "corp-oidc", displayName: "Corp SSO" })
+      throw new Error(`unexpected ${url.pathname}`)
+    })
+    vi.stubGlobal("fetch", fetchImpl)
+    const storageSet = vi.spyOn(Storage.prototype, "setItem")
+    await act(async () => { root.render(createElement(ChannelPanel)) })
+    await until(() => {
+      const anchor = container.querySelector("[data-matter-oidc-login]")
+      expect(anchor?.textContent).toBe("使用 Corp SSO 登录")
+      expect(container.querySelector("[data-matter-oidc-available]")?.getAttribute("data-matter-oidc-available")).toBe("corp-oidc")
+    })
+    const anchor = container.querySelector("[data-matter-oidc-login]") as HTMLAnchorElement
+    expect(anchor.tagName).toBe("A")
+    expect(anchor.href).toBe(`${window.location.origin}/matter/auth/oidc/login`)
+    expect(anchor.getAttribute("href")).toBe(`${window.location.origin}/matter/auth/oidc/login`)
+    expect(calls.map(call => call.path)).toEqual(["/matter/auth/me", "/matter/auth/oidc/status"])
+    expect(calls[1]?.init).toMatchObject({ credentials: "include", cache: "no-store" })
+    expect(new Headers(calls[1]?.init?.headers).get("authorization")).toBeNull()
+    // No client id/secret, state, nonce, code verifier or IdP token is ever embedded in the panel link or status UI.
+    expect(container.innerHTML).not.toContain("client_secret")
+    expect(container.innerHTML).not.toContain("id_token")
+    expect(container.innerHTML).not.toContain("code_verifier")
+    expect(storageSet).not.toHaveBeenCalled()
+    expect(localStorage.length).toBe(0)
+    expect(mocks.run).not.toHaveBeenCalled()
   })
 
   it("keeps the PAT fallback for a cross-host packaged origin and disables cookie login there", async () => {

@@ -13,7 +13,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { createServer as createHttpsServer } from "node:https"
 import { createAgentChannelService, ChannelError, type ChannelMember } from "@matter/agent-channel"
-import { createAuthRoutes, cookieOf, CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from "@matter/auth-host"
+import { OidcClient, createAuthRoutes, cookieOf, CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, type OidcConfig } from "@matter/auth-host"
 import { createIdentityService } from "@matter/identity"
 import type { MatterDb } from "@matter/storage"
 import { CHANNEL_PANEL_HTML } from "./channel-panel.ts"
@@ -29,6 +29,8 @@ export interface MatterHttpOptions {
   readonly maxBodyBytes?: number
   /** Exact browser origins allowed for CORS (for example dsh-app://app or http://127.0.0.1:17444); "*" is an explicit opt-in. Exact origins receive credentials support for the Matter session cookie + CSRF header; "*" never does. */
   readonly allowedOrigins?: readonly string[]
+  /** Optional OIDC browser SSO provider configuration. Keep client/transaction secrets in process memory, not config.json/logs. */
+  readonly oidc?: OidcConfig
 }
 
 export interface MatterHttpsOptions extends MatterHttpOptions {
@@ -88,6 +90,7 @@ function errorOf(error: unknown): { readonly status: number; readonly body: unkn
 export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler {
   const identity = createIdentityService(options.db, options.now === undefined ? {} : { now: options.now })
   const max = options.maxBodyBytes ?? MAX
+  const oidc = options.oidc === undefined ? undefined : new OidcClient(options.oidc, options.now === undefined ? {} : { now: options.now })
 
   return async (req, res) => {
     try {
@@ -111,7 +114,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         return
       }
       const secureCookie = Boolean((req.socket as { readonly encrypted?: boolean }).encrypted)
-      const authRoutes = createAuthRoutes({ db: options.db, identity, workspaceId: options.workspaceId, secureCookie, ...(options.now === undefined ? {} : { now: options.now }) })
+      const authRoutes = createAuthRoutes({ db: options.db, identity, workspaceId: options.workspaceId, secureCookie, ...(options.now === undefined ? {} : { now: options.now }), ...(oidc === undefined ? {} : { oidc }) })
       const authRoute = authRoutes.find(route => route.method === req.method && route.path === url.pathname)
       if (authRoute !== undefined) { await authRoute.handler(req, res); return }
       if (req.method === "GET" && url.pathname === "/channels") {

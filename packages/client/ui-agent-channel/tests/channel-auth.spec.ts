@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   ChannelHttpError, channelActionRequest, channelRequestJson, CSRF_COOKIE, CSRF_HEADER,
-  fetchMatterSessionUser, loginMatterSession, logoutMatterSession, readCookie, supportsMatterSession,
+  fetchMatterOidcStatus, fetchMatterSessionUser, loginMatterSession, logoutMatterSession, oidcLoginUrl, readCookie, supportsMatterSession,
 } from "../src/client/channel-auth.ts"
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -84,6 +84,32 @@ describe("Matter browser session transport", () => {
     expect(new Headers(calls[2]?.init.headers).get(CSRF_HEADER)).toBe("csrf-after-login")
     expect(new Headers(calls[2]?.init.headers).get("authorization")).toBeNull()
     expect(calls.every(call => !call.url.includes("correct horse") && !call.url.includes("csrf-after-login"))).toBe(true)
+  })
+
+  it("discovers optional SSO status without PAT/cookies in storage and hides unsupported or malformed responses", async () => {
+    const calls: { url: string; init?: RequestInit }[] = []
+    const responses: Response[] = [
+      json({ enabled: true, provider: "corp-oidc", displayName: "Corp SSO" }),
+      json({ error: "not_found" }, 404),
+      json({ enabled: false }),
+      json({ enabled: true, provider: 42, displayName: "bad" }),
+    ]
+    const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => { calls.push({ url: String(url), ...(init === undefined ? {} : { init }) }); return responses.shift() as Response }) as typeof fetch
+    document.cookie = `${CSRF_COOKIE}=csrf-must-not-be-sent; path=/`
+    await expect(fetchMatterOidcStatus("https://matter.example.test", fetchImpl)).resolves.toEqual({ enabled: true, provider: "corp-oidc", displayName: "Corp SSO" })
+    await expect(fetchMatterOidcStatus("https://matter.example.test", fetchImpl)).resolves.toBeUndefined()
+    await expect(fetchMatterOidcStatus("https://matter.example.test", fetchImpl)).resolves.toBeUndefined()
+    await expect(fetchMatterOidcStatus("https://matter.example.test", fetchImpl)).resolves.toBeUndefined()
+    expect(calls).toHaveLength(4)
+    expect(calls.every(call => call.url === "https://matter.example.test/matter/auth/oidc/status")).toBe(true)
+    for (const call of calls) {
+      expect(call.init).toMatchObject({ credentials: "include", cache: "no-store" })
+      expect(new Headers(call.init?.headers).get("authorization")).toBeNull()
+      expect(new Headers(call.init?.headers).get(CSRF_HEADER)).toBeNull()
+      expect(call.init?.method).toBeUndefined()
+    }
+    expect(oidcLoginUrl("https://matter.example.test")).toBe("https://matter.example.test/matter/auth/oidc/login")
+    expect(oidcLoginUrl("https://matter.example.test")).not.toContain("token")
   })
 
   it("maps invalid credentials and unauthorized session reads to typed errors", async () => {

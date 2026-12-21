@@ -27,6 +27,7 @@ import { decide } from "@matter/authorize"
 import type { IdentityService } from "@matter/identity"
 import { StorageError, type MatterDb } from "@matter/storage"
 import { MEMBER_ROLES, type MemberRole } from "@matter/vocab"
+import { OIDC_TRANSACTION_COOKIE, OIDC_TRANSACTION_TTL_SECONDS, OidcError, type OidcClient } from "./oidc.ts"
 
 /** Cookie carrying the session token. */
 export const SESSION_COOKIE = "matter_session"
@@ -63,6 +64,8 @@ export interface AuthRouteDeps {
   readonly secureCookie?: boolean
   /** Clock override. */
   readonly now?: () => number
+  /** Configured OIDC relying party; when absent no SSO routes are registered. */
+  readonly oidc?: OidcClient
 }
 
 /** One handler row. */
@@ -81,6 +84,14 @@ function sendJson(res: ServerResponse, status: number, body: unknown, cookies: r
   if (cookies.length > 0) headers["set-cookie"] = [...cookies]
   res.writeHead(status, headers)
   res.end(JSON.stringify(body))
+}
+
+/** Redirect without a response body, carrying zero or more cookies. */
+function sendRedirect(res: ServerResponse, status: 302 | 303, location: string, cookies: readonly string[]): void {
+  const headers: Record<string, string | string[]> = { location, "cache-control": "no-store", "referrer-policy": "no-referrer" }
+  if (cookies.length > 0) headers["set-cookie"] = [...cookies]
+  res.writeHead(status, headers)
+  res.end()
 }
 
 /**
@@ -208,6 +219,11 @@ function clearedCookies(secure: boolean): readonly string[] {
   ]
 }
 
+/** Short-lived encrypted OIDC transaction cookie; HttpOnly, SameSite=Lax, never readable by script. */
+function oidcTransactionCookie(value: string, secure: boolean, maxAgeSeconds: number): string {
+  return cookieString(OIDC_TRANSACTION_COOKIE, value, { maxAge: maxAgeSeconds, httpOnly: true, secure })
+}
+
 /**
  * The auth route table.
  * @param deps - database, identity service, workspace and cookie flags.
@@ -259,6 +275,111 @@ export function createAuthRoutes(deps: AuthRouteDeps): readonly AuthRoute[] {
     }
     return session
   }
+
+  /** OIDC failures are generic to callers and always clear the one-time transaction cookie. */
+  const oidcRefuse = (res: ServerResponse, status: number, error: string): void => {
+    sendJson(res, status, { error }, [oidcTransactionCookie("", secure, 0)])
+  }
+
+  const oidcRoutes: AuthRoute[] = deps.oidc === undefined ? [] : [
+    {
+      method: "GET",
+      path: "/matter/auth/oidc/status",
+      async handler(_req, res) {
+        const oidc = deps.oidc as OidcClient
+        sendJson(res, 200, { enabled: true, provider: oidc.providerKey, displayName: oidc.config.displayName })
+      },
+    },
+    {
+      method: "GET",
+      path: "/matter/auth/oidc/login",
+      async handler(req, res) {
+        const oidc = deps.oidc as OidcClient
+        try {
+          const url = new URL(req.url ?? "/", "http://matter.invalid")
+          const returnTo = url.searchParams.get("returnTo") ?? undefined
+          const started = await oidc.begin({ intent: "login", ...(returnTo === null || returnTo === undefined ? {} : { returnTo }) })
+          sendRedirect(res, 302, started.authorizationUrl, [oidcTransactionCookie(started.cookieValue, secure, OIDC_TRANSACTION_TTL_SECONDS)])
+        } catch (error) {
+          if (error instanceof OidcError) return oidcRefuse(res, 502, "oidc-provider-unavailable")
+          return oidcRefuse(res, 400, "oidc-invalid-request")
+        }
+      },
+    },
+    {
+      method: "POST",
+      path: "/matter/auth/oidc/link/start",
+      async handler(req, res) {
+        if (!requirePost(req, res)) return
+        const session = requireSession(req, res)
+        if (session === undefined) return
+        if (!csrfOk(req)) return refuse(res, 403, "csrf")
+        const oidc = deps.oidc as OidcClient
+        const body = await readJson(req)
+        if (body === undefined) return refuse(res, 400, "invalid-json")
+        const returnTo = typeof body["returnTo"] === "string" ? body["returnTo"] : undefined
+        try {
+          const started = await oidc.begin({ intent: "link", userId: session.userId, sessionId: session.sessionId, ...(returnTo === undefined ? {} : { returnTo }) })
+          sendJson(res, 200, { authorizationUrl: started.authorizationUrl, expiresAt: started.expiresAt }, [oidcTransactionCookie(started.cookieValue, secure, OIDC_TRANSACTION_TTL_SECONDS)])
+        } catch (error) {
+          if (error instanceof OidcError) return refuse(res, 502, "oidc-provider-unavailable")
+          return refuse(res, 400, "oidc-invalid-request")
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/matter/auth/oidc/callback",
+      async handler(req, res) {
+        const oidc = deps.oidc as OidcClient
+        const url = new URL(req.url ?? "/", "http://matter.invalid")
+        const state = url.searchParams.get("state") ?? ""
+        const code = url.searchParams.get("code") ?? ""
+        const providerError = url.searchParams.get("error")
+        const txCookie = cookieOf(req, OIDC_TRANSACTION_COOKIE)
+        const decoded = oidc.codec.decode(txCookie)
+        if (decoded === undefined) return oidcRefuse(res, 400, "oidc-invalid-state")
+        const transaction = oidc.validateTransaction(txCookie, state, decoded.intent, deps.now === undefined ? Date.now() : deps.now())
+        if (transaction === undefined) return oidcRefuse(res, 400, "oidc-invalid-state")
+        if (providerError !== null) return oidcRefuse(res, 403, "oidc-authorization-denied")
+        if (code === "") return oidcRefuse(res, 400, "oidc-missing-code")
+        let verified
+        try {
+          verified = await oidc.completeAuthorizationCode({ transaction, code })
+        } catch (error) {
+          if (error instanceof OidcError) {
+            const unavailable = error.code === "oidc-discovery-failed" || error.code === "oidc-jwks-failed" || error.code === "oidc-token-exchange-failed"
+            return oidcRefuse(res, unavailable ? 502 : 401, unavailable ? "oidc-provider-unavailable" : "oidc-authentication-failed")
+          }
+          return oidcRefuse(res, 401, "oidc-authentication-failed")
+        }
+        if (transaction.intent === "login") {
+          // Unknown identities never auto-provision or link by email; only an existing verified binding on an active workspace member may open a session.
+          const session = identity.loginWithExternalIdentity({ workspaceId, provider: oidc.providerKey, externalId: verified.subject })
+          if (session === undefined) return oidcRefuse(res, 403, "oidc-identity-not-linked")
+          const csrf = randomBytes(24).toString("hex")
+          sendRedirect(res, 303, transaction.returnTo, [...sessionCookies(session.token, csrf, secure), oidcTransactionCookie("", secure, 0)])
+          return
+        }
+        const session = sessionOf(req)
+        if (session === undefined) return oidcRefuse(res, 401, "oidc-link-session-required")
+        if (transaction.userId !== session.userId || transaction.sessionId !== session.sessionId) return oidcRefuse(res, 403, "oidc-link-session-mismatch")
+        try {
+          identity.linkExternalIdentity({
+            userId: session.userId, workspaceId, provider: oidc.providerKey, externalId: verified.subject,
+            ...(verified.login === undefined ? {} : { login: verified.login }),
+          })
+        } catch (error) {
+          if (error instanceof StorageError) {
+            if (error.code === "storage/conflict") return oidcRefuse(res, 409, "oidc-identity-already-linked")
+            if (error.code === "storage/not-found" || error.code === "storage/invalid-request") return oidcRefuse(res, 403, "oidc-link-not-allowed")
+          }
+          return oidcRefuse(res, 500, "oidc-link-failed")
+        }
+        sendRedirect(res, 303, transaction.returnTo, [oidcTransactionCookie("", secure, 0)])
+      },
+    },
+  ]
 
   return [
     {
@@ -402,6 +523,7 @@ export function createAuthRoutes(deps: AuthRouteDeps): readonly AuthRoute[] {
         }
       },
     },
+    ...oidcRoutes,
   ]
 }
 

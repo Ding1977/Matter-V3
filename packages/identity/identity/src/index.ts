@@ -384,6 +384,32 @@ export interface IdentityService {
     readonly ttlMs?: number
   }): { readonly tokenId: string; readonly token: string; readonly expiresAt: number | undefined }
   /**
+   * Link a verified external identity to an existing active human member. Never auto-creates users;
+   * an external id already linked to a different member is a conflict and is never reassigned.
+   * @param input - provider name, verified provider subject, optional login label, member and workspace.
+   * @returns the persisted verified binding.
+   */
+  linkExternalIdentity(input: {
+    readonly userId: string
+    readonly workspaceId: string
+    readonly provider: string
+    readonly externalId: string
+    readonly login?: string
+  }): { readonly memberId: string; readonly provider: string; readonly externalId: string; readonly login?: string; readonly verifiedAt: number }
+  /**
+   * Open a Matter browser session only for an already linked, verified external identity whose
+   * active human account is a member of the requested workspace. Unknown/unlinked/disabled
+   * identities fail closed and no account is provisioned.
+   * @param input - provider, verified external subject, workspace and optional session lifetime.
+   * @returns Matter session token or `undefined`.
+   */
+  loginWithExternalIdentity(input: {
+    readonly workspaceId: string
+    readonly provider: string
+    readonly externalId: string
+    readonly ttlMs?: number
+  }): { readonly userId: string; readonly sessionId: string; readonly token: string; readonly expiresAt: number } | undefined
+  /**
    * Verify a personal access token.
    * @param input - plaintext token.
    * @returns account id, token id and scopes, or `undefined` when expired or revoked.
@@ -693,6 +719,48 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
         })
         tx.idempotency.put("token", input.requestId, JSON.stringify(tokenId), at)
         return { tokenId, token: secret, expiresAt }
+      })
+    },
+
+    linkExternalIdentity(input) {
+      return db.transaction((tx) => {
+        const provider = input.provider.trim()
+        const externalId = input.externalId.trim()
+        if (provider === "" || provider.length > 128) throw new StorageError("storage/invalid-request", "external identity provider must be 1..128 characters")
+        if (externalId === "" || externalId.length > 255) throw new StorageError("storage/invalid-request", "external identity subject must be 1..255 characters")
+        const login = input.login?.trim()
+        if (login !== undefined && login.length > 255) throw new StorageError("storage/invalid-request", "external identity login must be at most 255 characters")
+        const user = tx.users.get(input.userId)
+        if (user === undefined || user.status !== "active" || user.kind !== "human") {
+          throw new StorageError("storage/not-found", `no active human member ${input.userId}`)
+        }
+        if (tx.workspaces.getMember(input.workspaceId, input.userId) === undefined) {
+          throw new StorageError("storage/not-found", `no member ${input.userId} in ${input.workspaceId}`)
+        }
+        const existing = tx.externalIdentities.get(provider, externalId)
+        if (existing !== undefined && existing.memberId !== input.userId) {
+          throw new StorageError("storage/conflict", "external identity is already linked to another member")
+        }
+        const at = now()
+        const persisted = { memberId: input.userId, provider, externalId, login: login === undefined || login === "" ? undefined : login, verifiedAt: at }
+        tx.externalIdentities.upsert(persisted)
+        return { memberId: persisted.memberId, provider: persisted.provider, externalId: persisted.externalId, ...(persisted.login === undefined ? {} : { login: persisted.login }), verifiedAt: at }
+      })
+    },
+
+    loginWithExternalIdentity(input) {
+      return db.transaction((tx) => {
+        const binding = tx.externalIdentities.get(input.provider, input.externalId)
+        if (binding === undefined || binding.verifiedAt === undefined || binding.memberId === undefined) return undefined
+        const user = tx.users.get(binding.memberId)
+        if (user === undefined || user.status !== "active" || user.kind !== "human") return undefined
+        if (tx.workspaces.getMember(input.workspaceId, user.id) === undefined) return undefined
+        const at = now()
+        const secret = createToken()
+        const sessionId = `SES-${String(tx.sequences.next("session"))}`
+        const expiresAt = at + (input.ttlMs ?? SESSION_TTL_MS)
+        tx.sessions.insertSession({ id: sessionId, userId: user.id, tokenHash: hashToken(secret), expiresAt, createdAt: at })
+        return { userId: user.id, sessionId, token: secret, expiresAt }
       })
     },
 

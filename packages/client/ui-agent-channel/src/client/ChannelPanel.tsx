@@ -1,8 +1,8 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import {
   ChannelHttpError, channelActionRequest as channelAction, channelRequestJson as requestJson,
-  fetchMatterSessionUser, loginMatterSession, logoutMatterSession, supportsMatterSession,
-  type ChannelAuth, type MatterSessionUser,
+  fetchMatterOidcStatus, fetchMatterSessionUser, loginMatterSession, logoutMatterSession, oidcLoginUrl, supportsMatterSession,
+  type ChannelAuth, type MatterOidcStatus, type MatterSessionUser,
 } from "./channel-auth.ts"
 import { runChannelEventStream } from "./channel-stream.ts"
 import { WebhookManagement, WebhookPolicyEditor, type RegisterWebhookDraft, type WebhookGovernancePolicy, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
@@ -58,6 +58,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
   const [auth, setAuth] = useState<ChannelAuth | null>(null)
   const [user, setUser] = useState<MatterSessionUser | null>(null)
   const [checking, setChecking] = useState(sessionSupported)
+  const [oidc, setOidc] = useState<MatterOidcStatus | null>(null)
   const [probing, setProbing] = useState(0)
   const [busy, setBusy] = useState(false)
   const [email, setEmail] = useState("")
@@ -104,6 +105,14 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
       if (error instanceof ChannelHttpError && error.status === 401) setStatus("请使用 Matter 账号登录")
       else fail(error, "session")
     }).finally(() => { if (active) setChecking(false) })
+    return () => { active = false }
+  }, [base, mode, sessionSupported, probing])
+
+  // Optional SSO discovery is same-host-only like password session mode; failures simply hide the navigation button.
+  useEffect(() => {
+    if (mode !== "session" || !sessionSupported) { setOidc(null); return }
+    let active = true
+    void fetchMatterOidcStatus(base).then(info => { if (active) setOidc(info ?? null) }).catch(() => { if (active) setOidc(null) })
     return () => { active = false }
   }, [base, mode, sessionSupported, probing])
 
@@ -279,6 +288,10 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
               <label>密码 <input aria-label="Matter 密码" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
               <button style={button} type="submit" disabled={busy}>{busy ? "登录中…" : "登录 Matter"}</button>
             </div>
+            {oidc !== null && <div style={row} data-matter-oidc-available={oidc.provider}>
+              <a href={oidcLoginUrl(base)} data-matter-oidc-login="true" style={{ ...button, textDecoration: "none" }}>使用 {oidc.displayName} 登录</a>
+              <span>浏览器跳转到受信身份提供方，由 Matter 后端完成授权码、PKCE、签名与 nonce 校验；不向面板发送令牌或客户端密钥。</span>
+            </div>}
             <p style={{ margin: 0 }}>使用既有 Matter 账号登录；密码仅在本次登录期间保存在组件内存，提交完成即清空；会话由 HttpOnly cookie 持有，写操作使用同源 CSRF 令牌，面板不持久化密码或会话令牌。</p>
             <span aria-live="polite" title="状态">{status}</span>
           </form>

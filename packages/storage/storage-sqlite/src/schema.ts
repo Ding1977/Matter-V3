@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 21
+export const MATTER_SCHEMA_VERSION = 22
 
 /** One ordered layout change. */
 export interface Migration {
@@ -692,6 +692,21 @@ CREATE TABLE IF NOT EXISTS agent_channel_webhook_dispatcher_lease (
 ) STRICT;
 `
 
+/** Layout version 22: bounded non-secret operational alert history for auto-disabled webhook subscriptions. */
+const V22 = `
+CREATE TABLE IF NOT EXISTS agent_channel_webhook_alert (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  channel_id         TEXT NOT NULL,
+  subscription_id    TEXT NOT NULL,
+  kind               TEXT NOT NULL,
+  created_at         INTEGER NOT NULL,
+  payload_json       TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_webhook_alert_channel_idx ON agent_channel_webhook_alert (workspace_id, channel_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS channel_webhook_alert_subscription_idx ON agent_channel_webhook_alert (subscription_id, created_at DESC);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -715,4 +730,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 19, sql: V19 },
   { version: 20, sql: V20 },
   { version: 21, sql: V21 },
+  { version: 22, sql: V22 },
 ]

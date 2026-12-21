@@ -2,7 +2,7 @@
 import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { WebhookManagement, WebhookPolicyEditor, parseWebhookEvents, type RegisterWebhookDraft, type WebhookRegistrationResult } from "../src/client/WebhookManagement.tsx"
+import { WebhookManagement, WebhookPolicyEditor, formatWebhookAlert, parseWebhookEvents, type RegisterWebhookDraft, type WebhookRegistrationResult } from "../src/client/WebhookManagement.tsx"
 
 ; (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -228,22 +228,27 @@ describe("native webhook management controls", () => {
     expect(container.querySelector("[data-webhook-subscription=WHK-1]")?.getAttribute("data-webhook-enabled")).toBe("false")
   })
 
-  it("parses channel policy governance fields, updates all three as integers, and keeps backend errors local", async () => {
+  it("parses bounded probe backoff/jitter governance fields, updates them as integers, and keeps validation/backend errors local", async () => {
     const updates: unknown[] = []
     const onUpdate = vi.fn(async policy => { updates.push(policy) })
-    await act(async () => { root.render(createElement(WebhookPolicyEditor, { policyJson: JSON.stringify({ webhookFailureThreshold: 3, webhookReplayCooldownMs: 5000, webhookMaxReplays: 1 }), onUpdate })) })
+    await act(async () => { root.render(createElement(WebhookPolicyEditor, { policyJson: JSON.stringify({ webhookFailureThreshold: 3, webhookReplayCooldownMs: 5000, webhookMaxReplays: 1, webhookProbeIntervalMs: 2500 }), onUpdate })) })
     expect(input("Webhook 自动停用阈值").value).toBe("3")
     expect(input("Webhook 重放冷却毫秒").value).toBe("5000")
     expect(input("Webhook 重放次数上限").value).toBe("1")
-    expect(input("Webhook 自动探测间隔毫秒").value).toBe("0")
+    expect(input("Webhook 自动探测间隔毫秒").value).toBe("2500")
+    // Missing explicit max uses dynamic default max(base, one hour); missing jitter uses 20%.
+    expect(input("Webhook 最大探测间隔毫秒").value).toBe("3600000")
+    expect(input("Webhook 探测抖动百分比").value).toBe("20")
     await act(async () => {
       typeInto(input("Webhook 自动停用阈值"), "2")
       typeInto(input("Webhook 重放冷却毫秒"), "0")
       typeInto(input("Webhook 重放次数上限"), "0")
       typeInto(input("Webhook 自动探测间隔毫秒"), "2500")
+      typeInto(input("Webhook 最大探测间隔毫秒"), "10000")
+      typeInto(input("Webhook 探测抖动百分比"), "35")
       button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true }))
     })
-    await until(() => { expect(invokedUpdate(onUpdate)).toEqual({ webhookFailureThreshold: 2, webhookReplayCooldownMs: 0, webhookMaxReplays: 0, webhookProbeIntervalMs: 2500 }); expect(button("更新 Webhook 治理策略").disabled).toBe(false) })
+    await until(() => { expect(invokedUpdate(onUpdate)).toEqual({ webhookFailureThreshold: 2, webhookReplayCooldownMs: 0, webhookMaxReplays: 0, webhookProbeIntervalMs: 2500, webhookProbeMaxIntervalMs: 10000, webhookProbeJitterPercent: 35 }); expect(button("更新 Webhook 治理策略").disabled).toBe(false) })
     expect(updates).toHaveLength(1)
 
     const rejection = vi.fn(async () => { throw new Error("forbidden: only a channel owner may update policy") })
@@ -252,14 +257,49 @@ describe("native webhook management controls", () => {
     expect(input("Webhook 重放冷却毫秒").value).toBe("60000")
     expect(input("Webhook 重放次数上限").value).toBe("3")
     expect(input("Webhook 自动探测间隔毫秒").value).toBe("0")
+    expect(input("Webhook 最大探测间隔毫秒").value).toBe("3600000")
+    expect(input("Webhook 探测抖动百分比").value).toBe("20")
     await act(async () => { typeInto(input("Webhook 自动停用阈值"), "0"); button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await until(() => { expect(container.querySelector("[data-webhook-policy-error]")?.textContent).toBe("自动停用阈值 必须是不小于 1 的整数") })
     expect(rejection).not.toHaveBeenCalled()
     await act(async () => { typeInto(input("Webhook 自动停用阈值"), "2"); typeInto(input("Webhook 重放次数上限"), "2.5"); button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await until(() => { expect(container.querySelector("[data-webhook-policy-error]")?.textContent).toBe("重放次数上限 必须是不小于 0 的整数") })
     expect(rejection).not.toHaveBeenCalled()
-    await act(async () => { typeInto(input("Webhook 重放次数上限"), "2"); button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    // Local validation rejects jitter outside 0..100 and a cap smaller than a positive base interval before calling backend.
+    await act(async () => { typeInto(input("Webhook 重放次数上限"), "2"); typeInto(input("Webhook 自动探测间隔毫秒"), "2500"); typeInto(input("Webhook 最大探测间隔毫秒"), "1000"); button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(container.querySelector("[data-webhook-policy-error]")?.textContent).toBe("最大探测间隔必须不小于自动探测间隔") })
+    expect(rejection).not.toHaveBeenCalled()
+    await act(async () => { typeInto(input("Webhook 最大探测间隔毫秒"), "5000"); typeInto(input("Webhook 探测抖动百分比"), "101"); button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(container.querySelector("[data-webhook-policy-error]")?.textContent).toBe("探测抖动百分比必须在 0 到 100 之间") })
+    expect(rejection).not.toHaveBeenCalled()
+    await act(async () => { typeInto(input("Webhook 探测抖动百分比"), "0"); button("更新 Webhook 治理策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await until(() => { expect(container.querySelector("[data-webhook-policy-error]")?.textContent).toBe("forbidden: only a channel owner may update policy") })
+    expect(rejection).toHaveBeenCalledWith({ webhookFailureThreshold: 2, webhookReplayCooldownMs: 60000, webhookMaxReplays: 2, webhookProbeIntervalMs: 2500, webhookProbeMaxIntervalMs: 5000, webhookProbeJitterPercent: 0 })
+  })
+
+  it("projects newest-first non-secret webhook alert history with bounded backoff/jitter metadata and no extra controls", async () => {
+    const alerts = [
+      { id: "WHA-4", webhookId: "WHK-1", kind: "probe_recovered", at: 5000, probeAttempt: 5, failedProbes: 4, lastHttpStatus: 204, reason: "probe_succeeded" },
+      { id: "WHA-3", webhookId: "WHK-1", kind: "probe_failed", at: 3000, probeAttempt: 2, probeFailures: 2, nominalDelayMs: 2000, jitterMs: 499, delayMs: 2499, capped: false, nextProbeAt: 5499, lastHttpStatus: 503, lastError: "http_503", reason: "probe_failed" },
+      { id: "WHA-2", webhookId: "WHK-1", kind: "probe_failed", at: 2000, probeAttempt: 1, probeFailures: 1, nominalDelayMs: 1000, jitterMs: -250, delayMs: 750, capped: true, nextProbeAt: 2750, lastHttpStatus: 503, lastError: "http_503", reason: "probe_failed" },
+      { id: "WHA-1", webhookId: "WHK-1", kind: "auto_disabled", at: 1000, deliveryId: "WHK-1:9", eventType: "channel/message", attemptCount: 1, consecutiveFailures: 3, threshold: 3, nextProbeAt: 2000, lastHttpStatus: 400, lastError: "http_400", reason: "dead_delivery" },
+    ] as const
+    await act(async () => { root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], webhookAlerts: alerts, onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onUpdate: async () => hook, onSetEnabled: async () => hook, onRemove: async () => true })) })
+    const rows = [...container.querySelectorAll("[data-webhook-alert]")]
+    expect(rows.map(row => [row.getAttribute("data-webhook-alert"), row.getAttribute("data-alert-kind")])).toEqual([["WHA-4", "probe_recovered"], ["WHA-3", "probe_failed"], ["WHA-2", "probe_failed"], ["WHA-1", "auto_disabled"]])
+    expect(rows[0]?.textContent).toBe("5000 · WHK-1 · 自动探测恢复 · 探测 #5 · 此前连续失败 4 · HTTP 204")
+    expect(rows[1]?.textContent).toContain("等待 2499ms（基准 2000，抖动 +499，上限未触达）")
+    expect(rows[1]?.textContent).toContain("下次探测 5499 · HTTP 503 · http_503")
+    expect(rows[2]?.textContent).toContain("抖动 -250，上限已触达")
+    expect(rows[3]?.textContent).toBe("1000 · WHK-1 · 自动停用 · 连续终态失败 3/3 · 投递 WHK-1:9 尝试 1 · HTTP 400 · http_400 · 下次探测 2000")
+    expect(formatWebhookAlert(alerts[1])).toBe(rows[1]?.textContent)
+    expect(formatWebhookAlert({ id: "WHA-X", webhookId: "WHK-1", kind: "future_kind", at: 7 })).toBe("7 · WHK-1 · future_kind")
+    expect(container.querySelector("[data-webhook-alerts]")?.textContent).toContain("服务端每频道最多保留 200 条")
+    // Alert history is read-only projection: no buttons are added inside the alert section.
+    expect(container.querySelectorAll("[data-webhook-alerts] button")).toHaveLength(0)
+    expect(container.querySelectorAll("[data-webhook-subscription]")).toHaveLength(1)
+    await act(async () => { root.render(createElement(WebhookManagement, { webhooks: [hook], deliveries: [], onReplay: () => {}, onRegister: async () => result, onRotate: async () => result, onUpdate: async () => hook, onSetEnabled: async () => hook, onRemove: async () => true })) })
+    expect(container.querySelector("[data-webhook-alerts]")).toBeNull()
   })
 
   it("edits only URL and event filter with save/cancel and refreshes from projection", async () => {

@@ -17,6 +17,8 @@ import type {
   ChannelUsageRecord,
   ChannelUsageStore,
   ChannelWebhookDeliveryRecord,
+  ChannelWebhookAlertKind,
+  ChannelWebhookAlertRecord,
   ChannelWebhookDeliveryStatus,
   ChannelWebhookDispatcherLease,
   ChannelWebhookRecord,
@@ -277,6 +279,12 @@ const webhookRow = (row: Row): ChannelWebhookRecord => ({
   createdAt: Number(row["created_at"]), updatedAt: Number(row["updated_at"]), consecutiveFailures: Number(row["consecutive_failures"]), probeFailures: Number(row["probe_failures"]),
   ...(numOrUndefined(row, "next_probe_at") === undefined ? {} : { nextProbeAt: numOrUndefined(row, "next_probe_at") as number }),
 })
+const ALERT_COLUMNS = "id, workspace_id, channel_id, subscription_id, kind, created_at, payload_json"
+const alertRow = (row: Row): ChannelWebhookAlertRecord => ({
+  id: String(row["id"]), workspaceId: String(row["workspace_id"]), channelId: String(row["channel_id"]), subscriptionId: String(row["subscription_id"]),
+  kind: String(row["kind"]) as ChannelWebhookAlertKind, createdAt: Number(row["created_at"]), payloadJson: String(row["payload_json"]),
+})
+
 const DISPATCHER_LEASE_COLUMNS = "owner_id, fencing_token, lease_expires_at, acquired_at, renewed_at"
 const dispatcherLeaseRow = (row: Row): ChannelWebhookDispatcherLease => ({
   ownerId: String(row["owner_id"]), fencingToken: Number(row["fencing_token"]), leaseExpiresAt: Number(row["lease_expires_at"]),
@@ -319,5 +327,9 @@ export function createChannelWebhookStore(prepare: Prepare): ChannelWebhookStore
     listDueDeliveries: (at, limit) => prepare(`SELECT ${DELIVERY_COLUMNS} FROM agent_channel_webhook_delivery WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY next_attempt_at ASC, id ASC LIMIT ?`).all(at, limit).map(row => deliveryRow(row as Row)),
     updateDelivery: (r) => { prepare(`UPDATE agent_channel_webhook_delivery SET status = ?, attempt_count = ?, next_attempt_at = ?, last_attempt_at = ?, last_http_status = ?, last_error = ?, delivered_at = ?, replay_count = ?, last_replayed_at = ?, updated_at = ? WHERE id = ?`).run(r.status, r.attemptCount, r.nextAttemptAt, r.lastAttemptAt ?? null, r.lastHttpStatus ?? null, r.lastError ?? null, r.deliveredAt ?? null, r.replayCount ?? 0, r.lastReplayedAt ?? null, r.updatedAt, r.id) },
     removeDeliveriesForSubscription: (subscriptionId) => Number(prepare("DELETE FROM agent_channel_webhook_delivery WHERE subscription_id = ?").run(subscriptionId).changes),
+    insertAlert: (r) => { prepare(`INSERT INTO agent_channel_webhook_alert (${ALERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(r.id, r.workspaceId, r.channelId, r.subscriptionId, r.kind, r.createdAt, r.payloadJson) },
+    listAlerts: (workspaceId, channelId, limit) => prepare(`SELECT ${ALERT_COLUMNS} FROM agent_channel_webhook_alert WHERE workspace_id = ? AND channel_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`).all(workspaceId, channelId, limit).map(row => alertRow(row as Row)),
+    pruneAlerts: (workspaceId, channelId, keep) => Number(prepare(`DELETE FROM agent_channel_webhook_alert WHERE workspace_id = ? AND channel_id = ? AND rowid NOT IN (SELECT rowid FROM agent_channel_webhook_alert WHERE workspace_id = ? AND channel_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`).run(workspaceId, channelId, workspaceId, channelId, keep).changes),
+    removeAlertsForSubscription: (subscriptionId) => Number(prepare("DELETE FROM agent_channel_webhook_alert WHERE subscription_id = ?").run(subscriptionId).changes),
   }
 }

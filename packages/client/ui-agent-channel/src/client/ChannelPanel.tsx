@@ -8,7 +8,7 @@ import { runChannelEventStream } from "./channel-stream.ts"
 import { WebhookManagement, WebhookPolicyEditor, type RegisterWebhookDraft, type WebhookGovernancePolicy, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
 
 export { WebhookManagement, WebhookPolicyEditor } from "./WebhookManagement.tsx"
-export type { WebhookDeliveryView, WebhookGovernancePolicy, WebhookManagementProps, WebhookPolicyEditorProps, WebhookRegistrationResult, WebhookSubscriptionView, RegisterWebhookDraft } from "./WebhookManagement.tsx"
+export type { WebhookAlertView, WebhookDeliveryView, WebhookGovernancePolicy, WebhookManagementProps, WebhookPolicyEditorProps, WebhookRegistrationResult, WebhookSubscriptionView, RegisterWebhookDraft } from "./WebhookManagement.tsx"
 
 /** Global populated by the Host plugin's index injection before the client boots. */
 export const RUNTIME_CONFIG_GLOBAL = "__MATTER_UI_AGENT_CHANNEL_CONFIG__"
@@ -311,7 +311,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
           <p>游标：read {String(detail.cursor.lastReadSeq)} / ack {String(detail.cursor.lastAckedSeq)}</p>
           <p>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
           <p>显式用量账本：{detail.usage?.length ?? 0} 条 · Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
-          <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onUpdate={updateWebhook} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
+          <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} webhookAlerts={detail.webhookAlerts ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onUpdate={updateWebhook} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
           <WebhookPolicyEditor key={`${selected ?? ""}:${String(detail.channel.policyJson ?? "")}`} policyJson={String(detail.channel.policyJson ?? "{}")} onUpdate={updateWebhookPolicy} />
           <div style={row}><button style={button} onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>暂停新 Handoff</button><button style={button} onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>恢复运行</button></div>
           <h3 style={heading}>消息</h3>

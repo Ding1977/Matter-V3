@@ -58,6 +58,20 @@ export interface ChannelWebhookDispatcherLease {
   readonly renewedAt: number
 }
 
+/** Durable operational alert kinds emitted only by the signed webhook dispatcher. */
+export type ChannelWebhookAlertKind = "auto_disabled" | "probe_failed" | "probe_recovered"
+
+/** Append-only bounded webhook alert history. Payload is non-secret status metadata, never content or signing material. */
+export interface ChannelWebhookAlertRecord {
+  readonly id: string
+  readonly workspaceId: string
+  readonly channelId: string
+  readonly subscriptionId: string
+  readonly kind: ChannelWebhookAlertKind
+  readonly createdAt: number
+  readonly payloadJson: string
+}
+
 export interface ChannelWebhookStore {
   insertSubscription(record: ChannelWebhookRecord): void
   getSubscription(id: string): ChannelWebhookRecord | undefined
@@ -79,4 +93,8 @@ export interface ChannelWebhookStore {
   listDueDeliveries(at: number, limit: number): readonly ChannelWebhookDeliveryRecord[]
   updateDelivery(record: ChannelWebhookDeliveryRecord): void
   removeDeliveriesForSubscription(subscriptionId: string): number
+  insertAlert(record: ChannelWebhookAlertRecord): void
+  listAlerts(workspaceId: string, channelId: string, limit: number): readonly ChannelWebhookAlertRecord[]
+  pruneAlerts(workspaceId: string, channelId: string, keep: number): number
+  removeAlertsForSubscription(subscriptionId: string): number
 }

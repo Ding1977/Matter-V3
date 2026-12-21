@@ -470,11 +470,35 @@ describe("mcp agent channel", () => {
     expect(missingRotate.isError).toBe(true)
     expect(missingRotate.text).toMatch(/no webhook subscription/)
     expect(payloadOf(callTool(host, "matter_channel", { action: "listWebhookDeliveries", channelId: "CHN-1" })).isError).toBe(false)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "listWebhookAlerts", channelId: "CHN-1" })).text).toBe("[]")
+    host.db.transaction(tx => {
+      tx.channelWebhooks.insertAlert({ id: "WHA-1", workspaceId: "WS-1", channelId: "CHN-1", subscriptionId: "WHK-1", kind: "auto_disabled", createdAt: 1_234, payloadJson: JSON.stringify({ webhookId: "WHK-1", deliveryId: "WHK-1:1", consecutiveFailures: 1, threshold: 1, reason: "dead_delivery", nextProbeAt: 2_345 }) })
+      tx.channelWebhooks.insertAlert({ id: "WHA-2", workspaceId: "WS-1", channelId: "CHN-1", subscriptionId: "WHK-1", kind: "probe_failed", createdAt: 2_000, payloadJson: JSON.stringify({ webhookId: "WHK-1", probeAttempt: 1, probeFailures: 1, nominalDelayMs: 1_000, jitterMs: -125, delayMs: 875, capped: false, nextProbeAt: 2_875, lastHttpStatus: 503, lastError: "http_503", reason: "probe_failed" }) })
+      tx.channelWebhooks.insertAlert({ id: "WHA-3", workspaceId: "WS-1", channelId: "CHN-1", subscriptionId: "WHK-1", kind: "probe_recovered", createdAt: 2_875, payloadJson: JSON.stringify({ webhookId: "WHK-1", probeAttempt: 2, failedProbes: 1, lastHttpStatus: 204, reason: "probe_succeeded" }) })
+    })
+    const alertRead = payloadOf(callTool(host, "matter_channel", { action: "listWebhookAlerts", channelId: "CHN-1" }))
+    expect(alertRead.isError).toBe(false)
+    expect(JSON.parse(alertRead.text)).toEqual([
+      { id: "WHA-3", channelId: "CHN-1", webhookId: "WHK-1", kind: "probe_recovered", at: 2_875, probeAttempt: 2, failedProbes: 1, lastHttpStatus: 204, reason: "probe_succeeded" },
+      { id: "WHA-2", channelId: "CHN-1", webhookId: "WHK-1", kind: "probe_failed", at: 2_000, probeAttempt: 1, probeFailures: 1, nominalDelayMs: 1_000, jitterMs: -125, delayMs: 875, capped: false, nextProbeAt: 2_875, lastHttpStatus: 503, lastError: "http_503", reason: "probe_failed" },
+      { id: "WHA-1", channelId: "CHN-1", webhookId: "WHK-1", kind: "auto_disabled", at: 1_234, deliveryId: "WHK-1:1", consecutiveFailures: 1, threshold: 1, nextProbeAt: 2_345, reason: "dead_delivery" },
+    ])
+    expect(alertRead.text).not.toContain(rotatedValue.signingSecret)
+    expect(alertRead.text).not.toContain('"secret"')
+    const limitedAlerts = payloadOf(callTool(host, "matter_channel", { action: "listWebhookAlerts", channelId: "CHN-1", limit: 1 }))
+    expect(limitedAlerts.isError).toBe(false)
+    expect((JSON.parse(limitedAlerts.text) as { id: string }[]).map(item => item.id)).toEqual(["WHA-3"])
+    expect(payloadOf(callTool(host, "matter_channel", { action: "listWebhookAlerts", channelId: "CHN-1", limit: 0 })).isError).toBe(true)
+    host.setToken(host.tokens.viewer)
+    const hiddenAlerts = payloadOf(callTool(host, "matter_channel", { action: "listWebhookAlerts", channelId: "CHN-1" }))
+    expect(hiddenAlerts.isError).toBe(true)
+    host.setToken(host.tokens.owner)
     const missingReplay = payloadOf(callTool(host, "matter_channel", { action: "replayWebhookDelivery", channelId: "CHN-1", deliveryId: "WHK-1:missing" }))
     expect(missingReplay.isError).toBe(true)
     expect(missingReplay.text).toMatch(/no webhook delivery/)
     expect(payloadOf(callTool(host, "matter_channel", { action: "removeWebhook", channelId: "CHN-1", webhookId: "WHK-1" })).isError).toBe(false)
     expect(payloadOf(callTool(host, "matter_channel", { action: "listWebhooks", channelId: "CHN-1" })).text).toBe("[]")
+    expect(payloadOf(callTool(host, "matter_channel", { action: "listWebhookAlerts", channelId: "CHN-1" })).text).toBe("[]")
     host.db.close()
   })
 

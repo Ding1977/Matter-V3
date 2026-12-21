@@ -183,7 +183,7 @@ describe("native channel panel webhook administration wiring", () => {
       if (method === "POST") writes.push({ path: url.pathname, ...(init === undefined ? {} : { init }) })
       if (url.pathname === "/api/v1/agent-channels") return json({ ok: true, result: { channels: [{ id: "CHN-1", name: "Auto Disabled" }] } })
       if (url.pathname === "/api/v1/agent-channels/CHN-1") return json({ ok: true, result: {
-        channel: { id: "CHN-1", name: "Auto Disabled" }, participants: [{ memberId: "USR-1", role: "owner" }], handoffs: [], usage: [], webhooks: [...webhooks], webhookDeliveries: [{ id: "WHK-10:1", subscriptionId: "WHK-10", channelId: "CHN-1", eventSeq: 1, eventType: "channel/message", status: "dead", attemptCount: 1, nextAttemptAt: 100, lastAttemptAt: 100, lastHttpStatus: 400, lastError: "http_400", replayCount: 0 }], cursor: { lastReadSeq: 1, lastAckedSeq: 1 },
+        channel: { id: "CHN-1", name: "Auto Disabled" }, participants: [{ memberId: "USR-1", role: "owner" }], handoffs: [], usage: [], webhooks: [...webhooks], webhookDeliveries: [{ id: "WHK-10:1", subscriptionId: "WHK-10", channelId: "CHN-1", eventSeq: 1, eventType: "channel/message", status: "dead", attemptCount: 1, nextAttemptAt: 100, lastAttemptAt: 100, lastHttpStatus: 400, lastError: "http_400", replayCount: 0 }], webhookAlerts: [{ id: "WHA-2", channelId: "CHN-1", webhookId: "WHK-10", kind: "probe_failed", at: 200, probeAttempt: 1, probeFailures: 1, nominalDelayMs: 200, jitterMs: -40, delayMs: 160, capped: false, nextProbeAt: 360, lastHttpStatus: 503, lastError: "http_503", reason: "probe_failed" }, { id: "WHA-1", channelId: "CHN-1", webhookId: "WHK-10", kind: "auto_disabled", at: 100, deliveryId: "WHK-10:1", eventType: "channel/message", attemptCount: 1, consecutiveFailures: 1, threshold: 1, nextProbeAt: 200, lastHttpStatus: 400, lastError: "http_400", reason: "dead_delivery" }], cursor: { lastReadSeq: 1, lastAckedSeq: 1 },
       } })
       if (url.pathname === "/api/v1/agent-channels/CHN-1/messages") return json({ ok: true, result: { messages: [] } })
       if (url.pathname === "/mcp") {
@@ -209,6 +209,9 @@ describe("native channel panel webhook administration wiring", () => {
       expect(button("重新启用 WHK-10")).toBeTruthy()
       expect(container.querySelector("[data-webhook-delivery=WHK-10\\:1]")?.getAttribute("data-status")).toBe("dead")
       expect(container.querySelector("[data-webhook-replay]")).not.toBeNull()
+      expect([...container.querySelectorAll("[data-webhook-alert]")].map(row => row.getAttribute("data-webhook-alert"))).toEqual(["WHA-2", "WHA-1"])
+      expect(container.querySelector("[data-webhook-alert=WHA-2]")?.textContent).toContain("等待 160ms（基准 200，抖动 -40，上限未触达）")
+      expect(container.querySelector("[data-webhook-alert=WHA-1]")?.textContent).toContain("自动停用 · 连续终态失败 1/1")
     })
     await act(async () => { button("重新启用 WHK-10").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
     await until(() => {

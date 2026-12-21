@@ -19,6 +19,8 @@ import type {
   ChannelParticipantRecord,
   ChannelParticipantRole,
   ChannelUsageRecord,
+  ChannelWebhookAlertKind,
+  ChannelWebhookAlertRecord,
   ChannelWebhookDeliveryRecord,
   ChannelWebhookRecord,
   IssueRecord,
@@ -26,6 +28,7 @@ import type {
   MatterTransaction,
 } from "@matter/storage"
 import type { IssuePriority, IssueType, MemberRole } from "@matter/vocab"
+import { WEBHOOK_ALERT_HISTORY_LIMIT, WEBHOOK_PROBE_JITTER_PERCENT, WEBHOOK_PROBE_MAX_INTERVAL_MS } from "./webhook-probe-policy.ts"
 
 /** Stable error codes callers can route without parsing prose. */
 export type ChannelErrorCode =
@@ -92,8 +95,12 @@ export interface ChannelPolicy {
   readonly webhookReplayCooldownMs?: number
   /** Non-negative lifetime cap on owner-authorized replays of one delivery; defaults to WEBHOOK_MAX_REPLAYS. */
   readonly webhookMaxReplays?: number
-  /** Automatic recovery probe interval for an auto-disabled webhook in milliseconds; 0 (default) disables probing. */
+  /** Automatic recovery probe base interval for an auto-disabled webhook in milliseconds; 0 (default) disables probing. */
   readonly webhookProbeIntervalMs?: number
+  /** Optional positive exponential backoff cap for failed probes; must be >= webhookProbeIntervalMs when provided. Defaults to max(base, WEBHOOK_PROBE_MAX_INTERVAL_MS). */
+  readonly webhookProbeMaxIntervalMs?: number
+  /** Symmetric jitter percentage (integer 0..100) around nominal exponential probe delay; defaults to WEBHOOK_PROBE_JITTER_PERCENT. Clamped only at the inclusive [0, cap] bounds. */
+  readonly webhookProbeJitterPercent?: number
 }
 
 /** Explicit usage metrics reported for one execution attempt. Omitted metrics stay unknown, never assumed zero. */
@@ -114,6 +121,7 @@ export const DEFAULT_CHANNEL_POLICY: ChannelPolicy = {
   webhookReplayCooldownMs: WEBHOOK_REPLAY_COOLDOWN_MS,
   webhookMaxReplays: WEBHOOK_MAX_REPLAYS,
   webhookProbeIntervalMs: 0,
+  webhookProbeJitterPercent: WEBHOOK_PROBE_JITTER_PERCENT,
 }
 
 const MAX_BODY = 65_536
@@ -131,7 +139,7 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
         ? Math.floor(raw[key] as number)
         : fallback
     )
-    const optional = (key: "maxRequestsPerWindow" | "requestWindowMs" | "maxRequestDepth" | "maxTokensPerChain" | "maxToolCallsPerChain" | "maxCostMicrosPerChain" | "webhookFailureThreshold"): number | undefined => {
+    const optional = (key: "maxRequestsPerWindow" | "requestWindowMs" | "maxRequestDepth" | "maxTokensPerChain" | "maxToolCallsPerChain" | "maxCostMicrosPerChain" | "webhookFailureThreshold" | "webhookProbeMaxIntervalMs"): number | undefined => {
       const candidate = raw[key]
       return typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0 ? candidate : undefined
     }
@@ -139,6 +147,10 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
       const candidate = raw[key]
       return typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0 ? candidate : undefined
     }
+    const jitterPercent = ((): number | undefined => {
+      const candidate = raw["webhookProbeJitterPercent"]
+      return typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0 && candidate <= 100 ? candidate : undefined
+    })()
     const maxRequestsPerWindow = optional("maxRequestsPerWindow")
     const requestWindowMs = optional("requestWindowMs")
     const throttle = maxRequestsPerWindow !== undefined && requestWindowMs !== undefined ? { maxRequestsPerWindow, requestWindowMs } : {}
@@ -161,6 +173,8 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
       webhookReplayCooldownMs: nonNegative("webhookReplayCooldownMs") ?? DEFAULT_CHANNEL_POLICY.webhookReplayCooldownMs ?? WEBHOOK_REPLAY_COOLDOWN_MS,
       webhookMaxReplays: nonNegative("webhookMaxReplays") ?? DEFAULT_CHANNEL_POLICY.webhookMaxReplays ?? WEBHOOK_MAX_REPLAYS,
       webhookProbeIntervalMs: nonNegative("webhookProbeIntervalMs") ?? 0,
+      ...(optional("webhookProbeMaxIntervalMs") === undefined ? {} : { webhookProbeMaxIntervalMs: optional("webhookProbeMaxIntervalMs") }),
+      webhookProbeJitterPercent: jitterPercent ?? DEFAULT_CHANNEL_POLICY.webhookProbeJitterPercent ?? WEBHOOK_PROBE_JITTER_PERCENT,
     }
   } catch {
     return DEFAULT_CHANNEL_POLICY
@@ -185,17 +199,23 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer`)
     }
   }
-  for (const key of ["maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold"] as const) {
+  for (const key of ["maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookProbeMaxIntervalMs"] as const) {
     const value = merged[key]
     if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer when provided`)
     }
   }
-  for (const key of ["webhookReplayCooldownMs", "webhookMaxReplays", "webhookProbeIntervalMs"] as const) {
+  for (const key of ["webhookReplayCooldownMs", "webhookMaxReplays", "webhookProbeIntervalMs", "webhookProbeJitterPercent"] as const) {
     const value = merged[key]
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a non-negative integer when provided`)
     }
+  }
+  if (merged.webhookProbeJitterPercent !== undefined && merged.webhookProbeJitterPercent > 100) {
+    throw new ChannelError("channel/invalid-request", "policy.webhookProbeJitterPercent must be between 0 and 100")
+  }
+  if (merged.webhookProbeMaxIntervalMs !== undefined && merged.webhookProbeIntervalMs !== undefined && merged.webhookProbeIntervalMs > 0 && merged.webhookProbeMaxIntervalMs < merged.webhookProbeIntervalMs) {
+    throw new ChannelError("channel/invalid-request", "policy.webhookProbeMaxIntervalMs must be >= policy.webhookProbeIntervalMs")
   }
   if ((merged.maxRequestsPerWindow === undefined) !== (merged.requestWindowMs === undefined)) {
     throw new ChannelError("channel/invalid-request", "policy.maxRequestsPerWindow and policy.requestWindowMs must be provided together")
@@ -215,6 +235,8 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
     webhookReplayCooldownMs: merged.webhookReplayCooldownMs ?? DEFAULT_CHANNEL_POLICY.webhookReplayCooldownMs ?? WEBHOOK_REPLAY_COOLDOWN_MS,
     webhookMaxReplays: merged.webhookMaxReplays ?? DEFAULT_CHANNEL_POLICY.webhookMaxReplays ?? WEBHOOK_MAX_REPLAYS,
     webhookProbeIntervalMs: merged.webhookProbeIntervalMs ?? 0,
+    ...(merged.webhookProbeMaxIntervalMs === undefined ? {} : { webhookProbeMaxIntervalMs: merged.webhookProbeMaxIntervalMs }),
+    webhookProbeJitterPercent: merged.webhookProbeJitterPercent ?? DEFAULT_CHANNEL_POLICY.webhookProbeJitterPercent ?? WEBHOOK_PROBE_JITTER_PERCENT,
   }
 }
 
@@ -331,6 +353,34 @@ const webhookDeliveryView = (delivery: ChannelWebhookDeliveryRecord): ChannelWeb
   replayCount: delivery.replayCount ?? 0,
   ...(delivery.lastReplayedAt === undefined ? {} : { lastReplayedAt: delivery.lastReplayedAt }),
 })
+const webhookAlertView = (record: ChannelWebhookAlertRecord): ChannelWebhookAlertView => {
+  let payload: Record<string, unknown> = {}
+  try {
+    const parsed = JSON.parse(record.payloadJson) as unknown
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) payload = parsed as Record<string, unknown>
+  } catch { /* malformed historical payload degrades to base identifiers only */ }
+  const str = (key: string): string | undefined => typeof payload[key] === "string" ? payload[key] as string : undefined
+  const num = (key: string): number | undefined => typeof payload[key] === "number" && Number.isFinite(payload[key] as number) ? payload[key] as number : undefined
+  return {
+    id: record.id, channelId: record.channelId, webhookId: record.subscriptionId, kind: record.kind, at: record.createdAt,
+    ...(str("deliveryId") === undefined ? {} : { deliveryId: str("deliveryId") }),
+    ...(str("eventType") === undefined ? {} : { eventType: str("eventType") }),
+    ...(num("attemptCount") === undefined ? {} : { attemptCount: num("attemptCount") }),
+    ...(num("probeAttempt") === undefined ? {} : { probeAttempt: num("probeAttempt") }),
+    ...(num("probeFailures") === undefined ? {} : { probeFailures: num("probeFailures") }),
+    ...(num("failedProbes") === undefined ? {} : { failedProbes: num("failedProbes") }),
+    ...(num("consecutiveFailures") === undefined ? {} : { consecutiveFailures: num("consecutiveFailures") }),
+    ...(num("threshold") === undefined ? {} : { threshold: num("threshold") }),
+    ...(num("nominalDelayMs") === undefined ? {} : { nominalDelayMs: num("nominalDelayMs") }),
+    ...(num("jitterMs") === undefined ? {} : { jitterMs: num("jitterMs") }),
+    ...(num("delayMs") === undefined ? {} : { delayMs: num("delayMs") }),
+    ...(typeof payload["capped"] === "boolean" ? { capped: payload["capped"] as boolean } : {}),
+    ...(num("nextProbeAt") === undefined ? {} : { nextProbeAt: num("nextProbeAt") }),
+    ...(num("lastHttpStatus") === undefined ? {} : { lastHttpStatus: num("lastHttpStatus") }),
+    ...(str("lastError") === undefined ? {} : { lastError: str("lastError") }),
+    ...(str("reason") === undefined ? {} : { reason: str("reason") }),
+  }
+}
 
 function validWebhookUrl(raw: unknown): string {
   if (typeof raw !== "string" || raw.trim() === "" || raw.trim().length > 2048) throw new ChannelError("channel/invalid-request", "webhook url must be a non-empty string up to 2048 characters")
@@ -562,6 +612,31 @@ export interface ChannelWebhookDeliveryView {
   readonly lastReplayedAt?: number
 }
 
+/** Non-secret operational alert projected from bounded webhook lifecycle history. */
+export interface ChannelWebhookAlertView {
+  readonly id: string
+  readonly channelId: string
+  readonly webhookId: string
+  readonly kind: ChannelWebhookAlertKind
+  readonly at: number
+  readonly deliveryId?: string
+  readonly eventType?: string
+  readonly attemptCount?: number
+  readonly probeAttempt?: number
+  readonly probeFailures?: number
+  readonly failedProbes?: number
+  readonly consecutiveFailures?: number
+  readonly threshold?: number
+  readonly nominalDelayMs?: number
+  readonly jitterMs?: number
+  readonly delayMs?: number
+  readonly capped?: boolean
+  readonly nextProbeAt?: number
+  readonly lastHttpStatus?: number
+  readonly lastError?: string
+  readonly reason?: string
+}
+
 /** Bound domain service. */
 export interface AgentChannelService {
   createChannel(actor: ChannelMember, input: CreateChannelInput): AgentChannelRecord
@@ -592,6 +667,8 @@ export interface AgentChannelService {
   setWebhookEnabled(actor: ChannelMember, channelId: string, webhookId: string, enabled: boolean): ChannelWebhookView
   removeWebhook(actor: ChannelMember, channelId: string, webhookId: string): boolean
   listWebhookDeliveries(actor: ChannelMember, channelId: string): readonly ChannelWebhookDeliveryView[]
+  /** Read bounded non-secret webhook operational alerts newest-first after participant authorization. */
+  listWebhookAlerts(actor: ChannelMember, channelId: string, options?: { readonly limit?: number }): readonly ChannelWebhookAlertView[]
   /** Requeue a terminal dead delivery under the same delivery id/event while its subscription exists. */
   replayWebhookDelivery(actor: ChannelMember, channelId: string, deliveryId: string): ChannelWebhookDeliveryView
   inbox(actor: ChannelMember): readonly ChannelHandoffRecord[]
@@ -1034,7 +1111,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         channelOwner(tx, input.channelId, channel.workspaceId, actor.memberId)
         const patch = input.policy as Record<string, unknown>
         if (patch === null || typeof patch !== "object" || Array.isArray(patch)) throw new ChannelError("channel/invalid-request", "policy patch must be an object")
-        const allowed = new Set<string>(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs", "maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookReplayCooldownMs", "webhookMaxReplays", "webhookProbeIntervalMs"])
+        const allowed = new Set<string>(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs", "maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookReplayCooldownMs", "webhookMaxReplays", "webhookProbeIntervalMs", "webhookProbeMaxIntervalMs", "webhookProbeJitterPercent"])
         const required = new Set(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs"])
         const merged: Record<string, unknown> = { ...policyOf(channel) }
         const changed: string[] = []
@@ -1089,6 +1166,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         const existing = tx.channelWebhooks.getSubscription(webhookId)
         if (existing === undefined || existing.workspaceId !== workspaceId || existing.channelId !== channelId) return false
         tx.channelWebhooks.removeDeliveriesForSubscription(webhookId)
+        tx.channelWebhooks.removeAlertsForSubscription(webhookId)
         return tx.channelWebhooks.removeSubscription(workspaceId, channelId, webhookId)
       })
     },
@@ -1099,6 +1177,17 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         requireChannel(tx, channelId, workspaceId)
         participant(tx, channelId, actor.memberId)
         return tx.channelWebhooks.listDeliveries(workspaceId, channelId).map(webhookDeliveryView)
+      })
+    },
+
+    listWebhookAlerts(actor, channelId, options = {}) {
+      requireAction(actor, "channel.read")
+      const limit = options.limit ?? WEBHOOK_ALERT_HISTORY_LIMIT
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > WEBHOOK_ALERT_HISTORY_LIMIT) throw new ChannelError("channel/invalid-request", `webhook alert limit must be an integer between 1 and ${String(WEBHOOK_ALERT_HISTORY_LIMIT)}`)
+      return db.read((tx) => {
+        requireChannel(tx, channelId, workspaceId)
+        participant(tx, channelId, actor.memberId)
+        return tx.channelWebhooks.listAlerts(workspaceId, channelId, limit).map(webhookAlertView)
       })
     },
 
@@ -1457,3 +1546,12 @@ export {
   type ChannelWebhookDispatcherOptions,
   type ChannelWebhookTickResult,
 } from "./webhooks.ts"
+export {
+  WEBHOOK_ALERT_HISTORY_LIMIT,
+  WEBHOOK_PROBE_JITTER_PERCENT,
+  WEBHOOK_PROBE_MAX_INTERVAL_MS,
+  nextWebhookProbeFailureSchedule,
+  webhookProbeBackoffPolicy,
+  type WebhookProbeBackoffPolicy,
+  type WebhookProbeFailureSchedule,
+} from "./webhook-probe-policy.ts"

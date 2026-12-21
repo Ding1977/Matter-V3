@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { MatterDb } from "@matter/storage"
-import { ChannelError, createAgentChannelService, createChannelWebhookDispatcher, signWebhookPayload, WEBHOOK_MAX_REPLAYS, WEBHOOK_REPLAY_COOLDOWN_MS, type AgentChannelService, type ChannelMember } from "../src/index.ts"
+import { ChannelError, createAgentChannelService, createChannelWebhookDispatcher, signWebhookPayload, WEBHOOK_ALERT_HISTORY_LIMIT, WEBHOOK_MAX_REPLAYS, WEBHOOK_PROBE_JITTER_PERCENT, WEBHOOK_PROBE_MAX_INTERVAL_MS, WEBHOOK_REPLAY_COOLDOWN_MS, nextWebhookProbeFailureSchedule, webhookProbeBackoffPolicy, type AgentChannelService, type ChannelMember } from "../src/index.ts"
 
 const dirs: string[] = []
 const OWNER: ChannelMember = { memberId: "USR-A", role: "member" }
@@ -495,7 +495,7 @@ describe("Agent Channel webhook registration", () => {
       requests.push({ url: String(input), init: init ?? {}, body, signatureValid: headers["matter-signature"] === expected })
       return new Response(null, { status: statuses[requests.length - 1] ?? 500 })
     }) as typeof fetch
-    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 3, retryBaseMs: 100, timeoutMs: 1_000 })
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, random: () => 0.5, maxAttempts: 3, retryBaseMs: 100, timeoutMs: 1_000 })
     const view = () => channel.listWebhooks(OWNER, channelId)[0]!
     const firstAt = now()
     expect(await dispatcher.tick(firstAt)).toMatchObject({ enqueued: 1, dead: 1, probesAttempted: 0, probesSucceeded: 0, probesFailed: 0 })
@@ -532,8 +532,12 @@ describe("Agent Channel webhook registration", () => {
 
     const failedProbeWakeups = db.read(tx => tx.outbox.since(0, 300)).filter(event => event.type === "channel/webhook-probe-failed")
     expect(failedProbeWakeups).toHaveLength(1)
-    expect(failedProbeWakeups[0]?.payload).toMatchObject({ channelId, webhookId: webhook.id, enabled: false, probeAttempt: 1, probeFailures: 1, reason: "probe_failed", lastHttpStatus: 503, lastError: "http_503", nextProbeAt: 3000 })
+    expect(failedProbeWakeups[0]?.payload).toMatchObject({ channelId, webhookId: webhook.id, enabled: false, probeAttempt: 1, probeFailures: 1, reason: "probe_failed", nominalDelayMs: 1000, jitterMs: 0, delayMs: 1000, capped: false, lastHttpStatus: 503, lastError: "http_503", nextProbeAt: 3000 })
     expect(JSON.stringify(failedProbeWakeups)).not.toContain(signingSecret)
+    const alertsBeforeRecovery = channel.listWebhookAlerts(WORKER, channelId)
+    expect(alertsBeforeRecovery.map(alert => [alert.kind, alert.webhookId, alert.at])).toEqual([["probe_failed", webhook.id, 2000], ["auto_disabled", webhook.id, firstAt]])
+    expect(alertsBeforeRecovery[0]).toMatchObject({ probeAttempt: 1, probeFailures: 1, nominalDelayMs: 1000, jitterMs: 0, delayMs: 1000, capped: false, nextProbeAt: 3000, lastHttpStatus: 503, lastError: "http_503", reason: "probe_failed" })
+    expect(alertsBeforeRecovery[1]).toMatchObject({ deliveryId: attempted[0]?.id, eventType: "channel/message", attemptCount: 1, consecutiveFailures: 1, threshold: 1, nextProbeAt: firstAt + 1000, lastHttpStatus: 400, lastError: "http_400", reason: "dead_delivery" })
 
     // Re-arm by another real terminal dead, fail no more probes; the next due 2xx automatically re-enables and the next business event is delivered normally.
     channel.postMessage(OWNER, { requestId: "probe-business-2", channelId, bodyMd: "SENSITIVE-PROBE-BUSINESS-2" })
@@ -561,6 +565,187 @@ describe("Agent Channel webhook registration", () => {
     const deliveries = channel.listWebhookDeliveries(OWNER, channelId)
     expect(deliveries.map(d => [d.status, d.attemptCount, d.lastHttpStatus])).toEqual([["dead", 1, 400], ["dead", 1, 400], ["delivered", 1, 204]])
     expect(view()).toMatchObject({ enabled: true, consecutiveFailures: 0, probeFailures: 0 })
+    const alertsAfterRecovery = channel.listWebhookAlerts(OWNER, channelId)
+    expect(alertsAfterRecovery[0]).toMatchObject({ kind: "probe_recovered", webhookId: webhook.id, probeAttempt: 1, failedProbes: 0, lastHttpStatus: 204, reason: "probe_succeeded" })
+    expect(alertsAfterRecovery.map(alert => alert.kind)).toEqual(["probe_recovered", "auto_disabled", "probe_failed", "auto_disabled"])
+    // Manual disable/enable and ordinary business deliveries add no automatic recovery alerts.
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, false)).toMatchObject({ enabled: false })
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
+    expect(channel.listWebhookAlerts(OWNER, channelId)).toEqual(alertsAfterRecovery)
+    expect(JSON.stringify(alertsAfterRecovery)).not.toContain(signingSecret)
+    expect(JSON.stringify(alertsAfterRecovery)).not.toContain("SENSITIVE-PROBE-BUSINESS")
+    expect(JSON.stringify(alertsAfterRecovery)).not.toContain("webhook/probe")
+    db.close()
+  })
+
+  it("exponentially backs off failed probes with symmetric jitter, caps every delay, and records bounded non-secret alert history", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    expect(WEBHOOK_PROBE_MAX_INTERVAL_MS).toBe(3_600_000)
+    expect(WEBHOOK_PROBE_JITTER_PERCENT).toBe(20)
+    expect(WEBHOOK_ALERT_HISTORY_LIMIT).toBe(200)
+    const { webhook, signingSecret } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/backoff", events: ["channel/message"] })
+    const updated = channel.updatePolicy(OWNER, { channelId, policy: { webhookFailureThreshold: 1, webhookProbeIntervalMs: 1_000, webhookProbeMaxIntervalMs: 8_000, webhookProbeJitterPercent: 25 } })
+    expect(JSON.parse(updated.policyJson)).toMatchObject({ webhookProbeIntervalMs: 1_000, webhookProbeMaxIntervalMs: 8_000, webhookProbeJitterPercent: 25 })
+    channel.postMessage(OWNER, { requestId: "backoff-business", channelId, bodyMd: "BACKOFF-SENSITIVE-BODY" })
+    const statuses = [400, 503, 503, 503, 503, 204]
+    const calls: { readonly attempt: string | undefined; readonly type: string | undefined; readonly body: Record<string, unknown> }[] = []
+    const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>
+      calls.push({ attempt: headers["matter-delivery-attempt"], type: headers["matter-event-type"], body: JSON.parse(String(init?.body)) as Record<string, unknown> })
+      return new Response(null, { status: statuses[calls.length - 1] ?? 500 })
+    }) as typeof fetch
+    // Deterministic samples exercise lower bound, positive jitter, zero offset and upper cap clipping. First failure nominal 1000 uses sample 0.
+    const samples = [0, 0.999, 0.5, 0.999]
+    let sampleIndex = 0
+    const random = vi.fn(() => samples[sampleIndex++] ?? 0.5)
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, random, maxAttempts: 3, retryBaseMs: 100, timeoutMs: 1_000 })
+    const view = () => channel.listWebhooks(OWNER, channelId)[0]!
+    const firstAt = now()
+    expect(await dispatcher.tick(firstAt)).toMatchObject({ enqueued: 1, dead: 1, probesAttempted: 0 })
+    expect(view()).toMatchObject({ enabled: false, consecutiveFailures: 1, probeFailures: 0, nextProbeAt: firstAt + 1_000 })
+    expect(channel.listWebhookAlerts(OWNER, channelId).map(alert => [alert.kind, alert.nextProbeAt])).toEqual([["auto_disabled", firstAt + 1_000]])
+    expect(random).not.toHaveBeenCalled()
+
+    advance(1_000)
+    const t1 = now() // 2000: first failure nominal=base=1000, jitter range=250, random 0 => delay 750
+    expect(await dispatcher.tick(t1)).toMatchObject({ probesAttempted: 1, probesFailed: 1, probesSucceeded: 0 })
+    expect(view()).toMatchObject({ enabled: false, probeFailures: 1, nextProbeAt: t1 + 750 })
+    expect(random).toHaveBeenCalledTimes(1)
+    advance(750)
+    const t2 = now() // 2750: second nominal=2000, range=500, random .999 => +499, delay 2499
+    expect(t2).toBe(t1 + 750)
+    expect(await dispatcher.tick(t2)).toMatchObject({ probesAttempted: 1, probesFailed: 1 })
+    expect(view()).toMatchObject({ enabled: false, probeFailures: 2, nextProbeAt: t2 + 2_499 })
+    advance(2_499)
+    const t3 = now() // 5249: third nominal=4000, range=1000, random .5 => offset 0, delay 4000
+    expect(t3).toBe(t2 + 2_499)
+    expect(await dispatcher.tick(t3)).toMatchObject({ probesAttempted: 1, probesFailed: 1 })
+    expect(view()).toMatchObject({ enabled: false, probeFailures: 3, nextProbeAt: t3 + 4_000 })
+    advance(4_000)
+    const t4 = now() // 9249: fourth nominal would be 8000 (=cap), positive jitter would exceed cap and is clipped back to 8000
+    expect(t4).toBe(t3 + 4_000)
+    expect(await dispatcher.tick(t4)).toMatchObject({ probesAttempted: 1, probesFailed: 1 })
+    expect(view()).toMatchObject({ enabled: false, probeFailures: 4, nextProbeAt: t4 + 8_000 })
+    expect(random).toHaveBeenCalledTimes(4)
+    advance(8_000)
+    const t5 = now() // 17249: fifth signed probe returns 204, resets failures and re-enables
+    expect(t5).toBe(t4 + 8_000)
+    expect(await dispatcher.tick(t5)).toMatchObject({ probesAttempted: 1, probesSucceeded: 1, probesFailed: 0 })
+    expect(view()).toMatchObject({ enabled: true, consecutiveFailures: 0, probeFailures: 0, updatedAt: t5 })
+    expect(view()).not.toHaveProperty("nextProbeAt")
+    // Actual probe attempt header increases only after each definitive failure; first probe attempt is 1, subsequent probes 2..5.
+    expect(calls.map(call => call.type)).toEqual(["channel/message", "webhook/probe", "webhook/probe", "webhook/probe", "webhook/probe", "webhook/probe"])
+    expect(calls.filter(call => call.type === "webhook/probe").map(call => call.attempt)).toEqual(["1", "2", "3", "4", "5"])
+
+    const alerts = channel.listWebhookAlerts(OWNER, channelId)
+    expect(alerts).toHaveLength(6)
+    expect(alerts.map(alert => [alert.kind, alert.at])).toEqual([["probe_recovered", t5], ["probe_failed", t4], ["probe_failed", t3], ["probe_failed", t2], ["probe_failed", t1], ["auto_disabled", firstAt]])
+    expect(alerts[0]).toMatchObject({ kind: "probe_recovered", webhookId: webhook.id, probeAttempt: 5, failedProbes: 4, lastHttpStatus: 204, reason: "probe_succeeded" })
+    expect(alerts[1]).toMatchObject({ kind: "probe_failed", probeAttempt: 4, probeFailures: 4, nominalDelayMs: 8_000, jitterMs: 0, delayMs: 8_000, capped: true, nextProbeAt: t4 + 8_000, lastHttpStatus: 503, lastError: "http_503", reason: "probe_failed" })
+    expect(alerts[2]).toMatchObject({ kind: "probe_failed", probeAttempt: 3, probeFailures: 3, nominalDelayMs: 4_000, jitterMs: 0, delayMs: 4_000, capped: false, nextProbeAt: t3 + 4_000 })
+    expect(alerts[3]).toMatchObject({ kind: "probe_failed", probeAttempt: 2, probeFailures: 2, nominalDelayMs: 2_000, jitterMs: 499, delayMs: 2_499, capped: false, nextProbeAt: t2 + 2_499 })
+    expect(alerts[4]).toMatchObject({ kind: "probe_failed", probeAttempt: 1, probeFailures: 1, nominalDelayMs: 1_000, jitterMs: -250, delayMs: 750, capped: false, nextProbeAt: t1 + 750 })
+    expect(alerts[5]).toMatchObject({ kind: "auto_disabled", webhookId: webhook.id, consecutiveFailures: 1, threshold: 1, lastHttpStatus: 400, lastError: "http_400", nextProbeAt: firstAt + 1_000, reason: "dead_delivery" })
+    for (const alert of alerts) { expect(alert.delayMs === undefined || (alert.delayMs >= 0 && alert.delayMs <= 8_000)).toBe(true); expect(alert.probeFailures ?? 0).toBeLessThan(10) }
+    const serialized = JSON.stringify(alerts)
+    for (const secret of [signingSecret, "BACKOFF-SENSITIVE-BODY", "webhook/probe", "client_secret"]) expect(serialized).not.toContain(secret)
+    // Wakeup telemetry mirrors only numeric backoff metadata and never emits alerts as business webhook events.
+    const failedWakeups = db.read(tx => tx.outbox.since(0, 400)).filter(event => event.type === "channel/webhook-probe-failed").map(event => event.payload as Record<string, unknown>)
+    expect(failedWakeups.map(event => [event["nominalDelayMs"], event["jitterMs"], event["delayMs"], event["capped"], event["nextProbeAt"]])).toEqual([
+      [1_000, -250, 750, false, t1 + 750], [2_000, 499, 2_499, false, t2 + 2_499], [4_000, 0, 4_000, false, t3 + 4_000], [8_000, 0, 8_000, true, t4 + 8_000],
+    ])
+    expect(JSON.stringify(failedWakeups)).not.toContain(signingSecret)
+    expect(JSON.stringify(failedWakeups)).not.toContain("BACKOFF-SENSITIVE-BODY")
+    // Participant reads are bounded/limited; non-participants and invalid limits are refused.
+    expect(channel.listWebhookAlerts(WORKER, channelId, { limit: 2 })).toEqual(alerts.slice(0, 2))
+    expectCode(() => channel.listWebhookAlerts({ memberId: "USR-OUTSIDER", role: "member" }, channelId), "channel/forbidden")
+    expectCode(() => channel.listWebhookAlerts(OWNER, channelId, { limit: 0 }), "channel/invalid-request")
+    expectCode(() => channel.listWebhookAlerts(OWNER, channelId, { limit: 201 }), "channel/invalid-request")
+    expectCode(() => channel.listWebhookAlerts(OWNER, channelId, { limit: 1.5 }), "channel/invalid-request")
+    // Manual enable/disable are not dispatcher lifecycle alerts.
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, false)).toMatchObject({ enabled: false })
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
+    expect(channel.listWebhookAlerts(OWNER, channelId)).toEqual(alerts)
+    // Removing the subscription removes only its alerts/deliveries.
+    expect(channel.removeWebhook(OWNER, channelId, webhook.id)).toBe(true)
+    expect(channel.listWebhookAlerts(OWNER, channelId)).toEqual([])
+    db.close()
+  })
+
+  it("validates bounded probe backoff/jitter policy updates and restores dynamic defaults on null", () => {
+    const { db, channel, channelId } = setup()
+    const invalid = (policy: Record<string, unknown>): void => {
+      expectCode(() => channel.updatePolicy(OWNER, { channelId, policy: policy as never }), "channel/invalid-request")
+      expect(JSON.parse(channel.listChannels(OWNER)[0]!.policyJson)).not.toHaveProperty("webhookProbeMaxIntervalMs")
+    }
+    expectCode(() => channel.createChannel(OWNER, { requestId: "bad-probe-max", name: "bad", policy: { webhookProbeIntervalMs: 1_000, webhookProbeMaxIntervalMs: 500 } }), "channel/invalid-request")
+    expectCode(() => channel.createChannel(OWNER, { requestId: "bad-probe-jitter", name: "bad", policy: { webhookProbeJitterPercent: 101 } }), "channel/invalid-request")
+    expectCode(() => channel.createChannel(OWNER, { requestId: "bad-probe-jitter-neg", name: "bad", policy: { webhookProbeJitterPercent: -1 } }), "channel/invalid-request")
+    const initial = JSON.parse(channel.listChannels(OWNER)[0]!.policyJson)
+    expect(initial).toMatchObject({ webhookProbeIntervalMs: 0, webhookProbeJitterPercent: 20 })
+    expect(initial).not.toHaveProperty("webhookProbeMaxIntervalMs")
+    const cases: readonly Record<string, unknown>[] = [
+      { webhookProbeMaxIntervalMs: 0 }, { webhookProbeMaxIntervalMs: -1 }, { webhookProbeMaxIntervalMs: 1.5 },
+      { webhookProbeJitterPercent: 101 }, { webhookProbeJitterPercent: -1 }, { webhookProbeJitterPercent: 1.5 },
+      { webhookProbeIntervalMs: 1_000, webhookProbeMaxIntervalMs: 999 }, { webhookProbeIntervalMs: 0, webhookProbeMaxIntervalMs: 500, webhookProbeJitterPercent: 50, unknownProbeField: 1 },
+    ]
+    for (const policy of cases) invalid(policy)
+    expect(JSON.parse(channel.listChannels(OWNER)[0]!.policyJson)).toEqual(initial)
+    const bounded = channel.updatePolicy(OWNER, { channelId, policy: { webhookProbeIntervalMs: 1_000, webhookProbeMaxIntervalMs: 8_000, webhookProbeJitterPercent: 35 } })
+    expect(JSON.parse(bounded.policyJson)).toMatchObject({ webhookProbeIntervalMs: 1_000, webhookProbeMaxIntervalMs: 8_000, webhookProbeJitterPercent: 35 })
+    const wake = db.read(tx => tx.outbox.since(0, 300)).filter(event => event.type === "channel/policy-updated").at(-1)?.payload as { readonly changedFields?: readonly string[] }
+    expect(wake.changedFields).toEqual(["webhookProbeIntervalMs", "webhookProbeJitterPercent", "webhookProbeMaxIntervalMs"])
+    // Increase above existing explicit cap is rejected atomically; lowering to the cap boundary and zero jitter is allowed.
+    expectCode(() => channel.updatePolicy(OWNER, { channelId, policy: { webhookProbeIntervalMs: 8_001 } }), "channel/invalid-request")
+    expect(JSON.parse(channel.listChannels(OWNER)[0]!.policyJson)).toMatchObject({ webhookProbeIntervalMs: 1_000, webhookProbeMaxIntervalMs: 8_000, webhookProbeJitterPercent: 35 })
+    expect(JSON.parse(channel.updatePolicy(OWNER, { channelId, policy: { webhookProbeIntervalMs: 8_000, webhookProbeJitterPercent: 0 } }).policyJson)).toMatchObject({ webhookProbeIntervalMs: 8_000, webhookProbeMaxIntervalMs: 8_000, webhookProbeJitterPercent: 0 })
+    expect(JSON.parse(channel.updatePolicy(OWNER, { channelId, policy: { webhookProbeJitterPercent: 100 } }).policyJson)).toMatchObject({ webhookProbeJitterPercent: 100 })
+    // Clearing optional fields restores defaults: max is dynamic max(base, one hour), jitter is 20.
+    const cleared = JSON.parse(channel.updatePolicy(OWNER, { channelId, policy: { webhookProbeMaxIntervalMs: null, webhookProbeJitterPercent: null } }).policyJson)
+    expect(cleared).not.toHaveProperty("webhookProbeMaxIntervalMs")
+    expect(cleared).toMatchObject({ webhookProbeIntervalMs: 8_000, webhookProbeJitterPercent: 20 })
+    const huge = JSON.parse(channel.updatePolicy(OWNER, { channelId, policy: { webhookProbeIntervalMs: 7_200_000 } }).policyJson)
+    expect(huge).toMatchObject({ webhookProbeIntervalMs: 7_200_000 })
+    expect(webhookProbeBackoffPolicy(JSON.stringify(huge))).toEqual({ baseMs: 7_200_000, capMs: 7_200_000, jitterPercent: 20 })
+    // Pure schedule is defensive and bounded even for invalid random samples / malformed policy.
+    expect(webhookProbeBackoffPolicy("{bad")).toEqual({ baseMs: 0, capMs: 3_600_000, jitterPercent: 20 })
+    expect(nextWebhookProbeFailureSchedule({ baseMs: 0, capMs: 3_600_000, jitterPercent: 20 }, 1, 10, 0.5)).toEqual({ probeFailures: 1, nominalDelayMs: 0, jitterMs: 0, delayMs: 0, capped: false })
+    expect(nextWebhookProbeFailureSchedule({ baseMs: 1_000, capMs: 4_000, jitterPercent: 100 }, 60, 1_000, 999).delayMs).toBe(4_000)
+    expect(nextWebhookProbeFailureSchedule({ baseMs: 1_000, capMs: 4_000, jitterPercent: 100 }, 1, 1_000, 0).delayMs).toBe(0)
+    expect(nextWebhookProbeFailureSchedule({ baseMs: 1_000, capMs: 4_000, jitterPercent: 0 }, 1, 1_000, Number.NaN).delayMs).toBe(1_000)
+    db.close()
+  })
+
+  it("prunes webhook alert history to the newest 200 rows per channel and removes only a deleted subscription's alerts", async () => {
+    const { db, channel, channelId, now } = setup()
+    const { webhook } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/retention", events: ["channel/message"] })
+    const other = channel.createChannel(OWNER, { requestId: "other-alert-channel", name: "Other alerts" })
+    for (let index = 0; index < 200; index += 1) {
+      const id = `HIST-${String(index).padStart(3, "0")}`
+      db.transaction(tx => tx.channelWebhooks.insertAlert({
+        id, workspaceId: "WS-1", channelId, subscriptionId: "WHK-HISTORICAL", kind: "probe_failed", createdAt: 100 + index,
+        payloadJson: JSON.stringify({ webhookId: "WHK-HISTORICAL", probeAttempt: index + 1, reason: "historical" }),
+      }))
+    }
+    db.transaction(tx => tx.channelWebhooks.insertAlert({ id: "OTHER-ALERT", workspaceId: "WS-1", channelId: other.id, subscriptionId: "WHK-OTHER", kind: "auto_disabled", createdAt: 1, payloadJson: JSON.stringify({ webhookId: "WHK-OTHER", reason: "other_channel" }) }))
+    expect(channel.listWebhookAlerts(OWNER, channelId)).toHaveLength(200)
+    channel.postMessage(OWNER, { requestId: "retention-business", channelId, bodyMd: "retention" })
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: (async () => new Response(null, { status: 400 })) as typeof fetch, now, random: () => 0.5, maxAttempts: 3, timeoutMs: 1_000 })
+    expect(await dispatcher.tick(now())).toMatchObject({ dead: 1 })
+    const alerts = channel.listWebhookAlerts(OWNER, channelId)
+    expect(alerts).toHaveLength(200)
+    expect(alerts[0]).toMatchObject({ id: "WHA-1", kind: "auto_disabled", webhookId: webhook.id, at: now() })
+    expect(alerts.at(-1)?.id).toBe("HIST-001")
+    expect(alerts.some(alert => alert.id === "HIST-000")).toBe(false)
+    expect(channel.listWebhookAlerts(OWNER, other.id).map(alert => alert.id)).toEqual(["OTHER-ALERT"])
+    expect(db.read(tx => tx.channelWebhooks.listAlerts("WS-1", channelId, 500))).toHaveLength(200)
+    expect(channel.removeWebhook(OWNER, channelId, webhook.id)).toBe(true)
+    const remaining = channel.listWebhookAlerts(OWNER, channelId)
+    expect(remaining).toHaveLength(199)
+    expect(remaining.every(alert => alert.webhookId === "WHK-HISTORICAL")).toBe(true)
+    expect(remaining[0]?.id).toBe("HIST-199")
+    expect(remaining.at(-1)?.id).toBe("HIST-001")
+    expect(channel.listWebhookAlerts(OWNER, other.id).map(alert => alert.id)).toEqual(["OTHER-ALERT"])
     db.close()
   })
 

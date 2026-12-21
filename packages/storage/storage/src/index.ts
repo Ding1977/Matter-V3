@@ -26,6 +26,8 @@ export type {
 } from "./channel.ts"
 
 export type {
+  ChannelWebhookAlertKind,
+  ChannelWebhookAlertRecord,
   ChannelWebhookDeliveryRecord,
   ChannelWebhookDeliveryStatus,
   ChannelWebhookDispatcherLease,

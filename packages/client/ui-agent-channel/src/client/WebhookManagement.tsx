@@ -31,6 +31,30 @@ export interface WebhookDeliveryView {
   readonly lastReplayedAt?: number
 }
 
+/** Non-secret operational alert projection returned by authenticated GET/MCP reads. */
+export interface WebhookAlertView {
+  readonly id: string
+  readonly webhookId: string
+  readonly kind: "auto_disabled" | "probe_failed" | "probe_recovered" | string
+  readonly at: number
+  readonly deliveryId?: string
+  readonly eventType?: string
+  readonly attemptCount?: number
+  readonly probeAttempt?: number
+  readonly probeFailures?: number
+  readonly failedProbes?: number
+  readonly consecutiveFailures?: number
+  readonly threshold?: number
+  readonly nominalDelayMs?: number
+  readonly jitterMs?: number
+  readonly delayMs?: number
+  readonly capped?: boolean
+  readonly nextProbeAt?: number
+  readonly lastHttpStatus?: number
+  readonly lastError?: string
+  readonly reason?: string
+}
+
 export interface RegisterWebhookDraft {
   readonly url: string
   readonly events: readonly string[]
@@ -45,6 +69,8 @@ export interface WebhookRegistrationResult {
 export interface WebhookManagementProps {
   readonly webhooks: readonly WebhookSubscriptionView[]
   readonly deliveries: readonly WebhookDeliveryView[]
+  /** Bounded, newest-first dispatcher alert history; optional for callers/tests with older projections. */
+  readonly webhookAlerts?: readonly WebhookAlertView[]
   readonly onReplay: (deliveryId: string) => void
   readonly onRegister: (draft: RegisterWebhookDraft) => Promise<WebhookRegistrationResult>
   readonly onRotate: (webhookId: string) => Promise<WebhookRegistrationResult>
@@ -69,12 +95,30 @@ interface SecretNotice {
   readonly signingSecret: string
 }
 
+/** Pure display projection for a non-secret webhook operational alert. */
+export function formatWebhookAlert(alert: WebhookAlertView): string {
+  const http = alert.lastHttpStatus === undefined ? "" : ` · HTTP ${String(alert.lastHttpStatus)}`
+  const error = alert.lastError === undefined ? "" : ` · ${alert.lastError}`
+  const next = alert.nextProbeAt === undefined ? "" : ` · 下次探测 ${String(alert.nextProbeAt)}`
+  if (alert.kind === "auto_disabled") {
+    return `${String(alert.at)} · ${alert.webhookId} · 自动停用 · 连续终态失败 ${String(alert.consecutiveFailures ?? 0)}/${String(alert.threshold ?? 1)} · 投递 ${alert.deliveryId ?? "?"} 尝试 ${String(alert.attemptCount ?? 0)}${http}${error}${next}`
+  }
+  if (alert.kind === "probe_failed") {
+    const jitter = alert.jitterMs ?? 0
+    return `${String(alert.at)} · ${alert.webhookId} · 自动探测失败 · 探测 #${String(alert.probeAttempt ?? 0)} · 连续失败 ${String(alert.probeFailures ?? 0)} · 等待 ${String(alert.delayMs ?? 0)}ms（基准 ${String(alert.nominalDelayMs ?? 0)}，抖动 ${jitter >= 0 ? "+" : ""}${String(jitter)}，上限${alert.capped === true ? "已触达" : "未触达"}）${next}${http}${error}`
+  }
+  if (alert.kind === "probe_recovered") {
+    return `${String(alert.at)} · ${alert.webhookId} · 自动探测恢复 · 探测 #${String(alert.probeAttempt ?? 0)} · 此前连续失败 ${String(alert.failedProbes ?? 0)}${http}`
+  }
+  return `${String(alert.at)} · ${alert.webhookId} · ${alert.kind}`
+}
+
 /**
  * Native webhook subscription registration, removal and one-time secret display.
  * Inventory comes from GET reads; actions go through the owner-authorized MCP handler.
  * Signing secrets never enter browser storage, status text, URLs or logs.
  */
-export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, onRotate, onUpdate, onSetEnabled, onRemove }: WebhookManagementProps): ReactNode {
+export function WebhookManagement({ webhooks, deliveries, webhookAlerts = [], onReplay, onRegister, onRotate, onUpdate, onSetEnabled, onRemove }: WebhookManagementProps): ReactNode {
   const [url, setUrl] = useState("")
   const [eventsInput, setEventsInput] = useState("*")
   const [registering, setRegistering] = useState(false)
@@ -199,6 +243,10 @@ export function WebhookManagement({ webhooks, deliveries, onReplay, onRegister, 
       <span>{delivery.id} · {delivery.eventType} · {delivery.status} · attempt {String(delivery.attemptCount)}{(delivery.replayCount ?? 0) > 0 ? ` · 人工重放 ${String(delivery.replayCount)}` : ""}{delivery.lastHttpStatus === undefined ? "" : ` · HTTP ${String(delivery.lastHttpStatus)}`}{delivery.lastError === undefined ? "" : ` · ${delivery.lastError}`}</span>
       {delivery.status === "dead" && <button style={button} data-webhook-replay={delivery.id} onClick={() => onReplay(delivery.id)}>重放死信 {delivery.id}</button>}
     </div>)}
+    {webhookAlerts.length > 0 && <section data-webhook-alerts="true" aria-label="Webhook 告警历史">
+      <h4 style={subheading}>告警历史（显示 {String(webhookAlerts.length)} 条，最新在前；服务端每频道最多保留 200 条）</h4>
+      {webhookAlerts.map(alert => <div key={alert.id} data-webhook-alert={alert.id} data-alert-kind={alert.kind} style={{ padding: "3px 0", fontSize: 13 }}>{formatWebhookAlert(alert)}</div>)}
+    </section>}
   </div>
 }
 
@@ -207,6 +255,8 @@ export interface WebhookGovernancePolicy {
   readonly webhookReplayCooldownMs: number
   readonly webhookMaxReplays: number
   readonly webhookProbeIntervalMs: number
+  readonly webhookProbeMaxIntervalMs: number
+  readonly webhookProbeJitterPercent: number
 }
 
 export interface WebhookPolicyEditorProps {
@@ -229,6 +279,8 @@ export function WebhookPolicyEditor({ policyJson, onUpdate }: WebhookPolicyEdito
   const [cooldown, setCooldown] = useState(() => policyNumber(policyJson, "webhookReplayCooldownMs", 60000))
   const [maxReplays, setMaxReplays] = useState(() => policyNumber(policyJson, "webhookMaxReplays", 3))
   const [probeInterval, setProbeInterval] = useState(() => policyNumber(policyJson, "webhookProbeIntervalMs", 0))
+  const [probeMaxInterval, setProbeMaxInterval] = useState(() => policyNumber(policyJson, "webhookProbeMaxIntervalMs", Math.max(3_600_000, Number(policyNumber(policyJson, "webhookProbeIntervalMs", 0)) || 0)))
+  const [probeJitterPercent, setProbeJitterPercent] = useState(() => policyNumber(policyJson, "webhookProbeJitterPercent", 20))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const save = async (event: { preventDefault: () => void }): Promise<void> => {
@@ -240,11 +292,18 @@ export function WebhookPolicyEditor({ policyJson, onUpdate }: WebhookPolicyEdito
       return value
     }
     try {
+      const interval = integer(probeInterval, "自动探测间隔毫秒", 0)
+      const maxInterval = integer(probeMaxInterval, "最大探测间隔毫秒", 1)
+      const jitter = integer(probeJitterPercent, "探测抖动百分比", 0)
+      if (jitter > 100) throw new Error("探测抖动百分比必须在 0 到 100 之间")
+      if (interval > 0 && maxInterval < interval) throw new Error("最大探测间隔必须不小于自动探测间隔")
       const values: WebhookGovernancePolicy = {
         webhookFailureThreshold: integer(threshold, "自动停用阈值", 1),
         webhookReplayCooldownMs: integer(cooldown, "重放冷却毫秒", 0),
         webhookMaxReplays: integer(maxReplays, "重放次数上限", 0),
-        webhookProbeIntervalMs: integer(probeInterval, "自动探测间隔毫秒", 0),
+        webhookProbeIntervalMs: interval,
+        webhookProbeMaxIntervalMs: maxInterval,
+        webhookProbeJitterPercent: jitter,
       }
       setSaving(true); setError(null)
       await onUpdate(values)
@@ -258,8 +317,10 @@ export function WebhookPolicyEditor({ policyJson, onUpdate }: WebhookPolicyEdito
     <label>重放冷却 ms <input aria-label="Webhook 重放冷却毫秒" type="number" min={0} step={1} value={cooldown} onChange={event => setCooldown(event.target.value)} style={{ width: 110 }} /></label>
     <label>重放次数上限 <input aria-label="Webhook 重放次数上限" type="number" min={0} step={1} value={maxReplays} onChange={event => setMaxReplays(event.target.value)} style={{ width: 80 }} /></label>
     <label>自动探测间隔 ms <input aria-label="Webhook 自动探测间隔毫秒" type="number" min={0} step={1} value={probeInterval} onChange={event => setProbeInterval(event.target.value)} style={{ width: 110 }} /></label>
+    <label>最大探测间隔 ms <input aria-label="Webhook 最大探测间隔毫秒" type="number" min={1} step={1} value={probeMaxInterval} onChange={event => setProbeMaxInterval(event.target.value)} style={{ width: 120 }} /></label>
+    <label>探测抖动 % <input aria-label="Webhook 探测抖动百分比" type="number" min={0} max={100} step={1} value={probeJitterPercent} onChange={event => setProbeJitterPercent(event.target.value)} style={{ width: 90 }} /></label>
     <button style={button} type="submit" disabled={saving}>{saving ? "正在更新策略…" : "更新 Webhook 治理策略"}</button>
-    <span style={{ opacity: 0.75 }}>阈值按连续终态失败计；冷却/上限 0 分别禁用等待/人工重放；自动探测间隔 0 关闭（默认），正值仅探测自动停用的订阅并经签名健康检查成功后恢复。仅 owner 可改。</span>
+    <span style={{ opacity: 0.75 }}>阈值按连续终态失败计；冷却/上限 0 分别禁用等待/人工重放；自动探测间隔 0 关闭（默认），正值仅探测自动停用的订阅并经签名健康检查成功后恢复。第 N 次失败名义等待 min(上限, 间隔×2^(N-1))，再施加对称抖动并夹在 [0,上限]；上限须不小于间隔，抖动 0–100%，默认 1 小时/20%。仅 owner 可改。</span>
     {error !== null && <p role="alert" data-webhook-policy-error="true" style={{ ...errorStyle, width: "100%" }}>{error}</p>}
   </form>
 }

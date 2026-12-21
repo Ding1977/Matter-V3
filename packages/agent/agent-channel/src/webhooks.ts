@@ -1,7 +1,8 @@
 /** Signed, retrying webhook delivery driven by the Matter Host from the durable outbox. */
 
 import { createHmac, randomUUID } from "node:crypto"
-import type { ChannelWebhookDeliveryRecord, ChannelWebhookDispatcherLease, ChannelWebhookRecord, MatterDb, MatterTransaction, OutboxRow } from "@matter/storage"
+import type { ChannelWebhookAlertKind, ChannelWebhookDeliveryRecord, ChannelWebhookDispatcherLease, ChannelWebhookRecord, MatterDb, MatterTransaction, OutboxRow } from "@matter/storage"
+import { nextWebhookProbeFailureSchedule, WEBHOOK_ALERT_HISTORY_LIMIT, webhookProbeBackoffPolicy } from "./webhook-probe-policy.ts"
 
 export interface ChannelWebhookDispatcherOptions {
   readonly now?: () => number
@@ -18,6 +19,8 @@ export interface ChannelWebhookDispatcherOptions {
   readonly leaseTtlMs?: number
   /** Reservation of one in-flight delivery/probe attempt; must exceed timeoutMs so a healthy request is never reclaimed concurrently. Defaults to max(30s, timeoutMs + 5s). */
   readonly claimTtlMs?: number
+  /** Random source for symmetric probe-failure jitter in [0,1); defaults to Math.random. Injected for deterministic tests. */
+  readonly random?: () => number
   readonly onError?: (error: unknown) => void
 }
 
@@ -88,6 +91,7 @@ export class ChannelWebhookDispatcher {
   private readonly ownerId: string
   private readonly leaseTtlMs: number
   private readonly claimTtlMs: number
+  private readonly random: () => number
 
   constructor(private readonly db: MatterDb, private readonly options: ChannelWebhookDispatcherOptions = {}) {
     this.now = options.now ?? Date.now
@@ -101,11 +105,29 @@ export class ChannelWebhookDispatcher {
     this.ownerId = options.ownerId ?? `dispatcher-${randomUUID()}`
     this.leaseTtlMs = options.leaseTtlMs ?? 30_000
     this.claimTtlMs = options.claimTtlMs ?? Math.max(30_000, this.timeoutMs + 5_000)
+    this.random = options.random ?? Math.random
     if (![this.intervalMs, this.timeoutMs, this.maxAttempts, this.retryBaseMs, this.retryMaxMs, this.maxDeliveriesPerTick, this.leaseTtlMs, this.claimTtlMs].every(n => Number.isSafeInteger(n) && n > 0)) {
       throw new Error("webhook dispatcher timing/retry limits must be positive integers")
     }
     if (this.ownerId.trim() === "") throw new Error("webhook dispatcher ownerId must be non-empty")
     if (this.claimTtlMs <= this.timeoutMs) throw new Error("webhook dispatcher claimTtlMs must exceed timeoutMs")
+  }
+
+  /** Persist one non-secret alert and retain only the newest bounded history for its channel. */
+  private appendAlert(tx: MatterTransaction, input: {
+    readonly workspaceId: string
+    readonly channelId: string
+    readonly subscriptionId: string
+    readonly kind: ChannelWebhookAlertKind
+    readonly payload: Readonly<Record<string, unknown>>
+  }, time: number): void {
+    const id = `WHA-${String(tx.sequences.next("channel_webhook_alert"))}`
+    tx.channelWebhooks.insertAlert({
+      id, workspaceId: input.workspaceId, channelId: input.channelId, subscriptionId: input.subscriptionId,
+      kind: input.kind, createdAt: time,
+      payloadJson: JSON.stringify({ webhookId: input.subscriptionId, ...input.payload }),
+    })
+    tx.channelWebhooks.pruneAlerts(input.workspaceId, input.channelId, WEBHOOK_ALERT_HISTORY_LIMIT)
   }
 
   /**
@@ -145,6 +167,16 @@ export class ChannelWebhookDispatcher {
           const probeInterval = webhookProbeInterval(tx.agentChannels.get(updated.channelId)?.policyJson)
           const nextProbeAt = probeInterval > 0 ? time + probeInterval : undefined
           tx.channelWebhooks.updateSubscriptionProbe(subscription.id, 0, nextProbeAt, time)
+          this.appendAlert(tx, {
+            workspaceId: updated.workspaceId, channelId: updated.channelId, subscriptionId: subscription.id, kind: "auto_disabled",
+            payload: {
+              deliveryId: updated.id, eventType: updated.eventType, attemptCount: updated.attemptCount, consecutiveFailures, threshold,
+              reason: "dead_delivery",
+              ...(nextProbeAt === undefined ? {} : { nextProbeAt }),
+              ...(updated.lastHttpStatus === undefined ? {} : { lastHttpStatus: updated.lastHttpStatus }),
+              ...(updated.lastError === undefined ? {} : { lastError: updated.lastError }),
+            },
+          }, time)
           tx.outbox.append({
             type: "channel/webhook-disabled", entityKind: "channel", entityId: updated.channelId, actorId: "system:webhook-dispatcher", at: time,
             payload: {
@@ -367,9 +399,14 @@ export class ChannelWebhookDispatcher {
         // Only the dispatcher holding this exact claim may settle the probe.
         if (latest === undefined || latest.enabled || latest.nextProbeAt !== claimExpiresAt) return
         if (success) {
+          const failedProbes = latest.probeFailures
           tx.channelWebhooks.updateSubscriptionHealth(latest.id, true, 0, time)
           tx.channelWebhooks.updateSubscriptionProbe(latest.id, 0, undefined, time)
           probesSucceeded += 1
+          this.appendAlert(tx, {
+            workspaceId: latest.workspaceId, channelId: latest.channelId, subscriptionId: latest.id, kind: "probe_recovered",
+            payload: { probeAttempt, failedProbes, reason: "probe_succeeded", ...(httpStatus === undefined ? {} : { lastHttpStatus: httpStatus }) },
+          }, time)
           tx.outbox.append({
             type: "channel/webhook-enabled", entityKind: "channel", entityId: latest.channelId, actorId: "system:webhook-dispatcher", at: time,
             payload: { channelId: latest.channelId, webhookId: latest.id, enabled: true, consecutiveFailures: 0, probeFailures: 0, probeAttempt, reason: "probe_succeeded", by: "system:webhook-dispatcher", at: time },
@@ -377,13 +414,25 @@ export class ChannelWebhookDispatcher {
         } else {
           const probeFailures = latest.probeFailures + 1
           const interval = webhookProbeInterval(tx.agentChannels.get(latest.channelId)?.policyJson)
-          const nextProbeAt = interval > 0 ? time + interval : undefined
+          const backoff = webhookProbeBackoffPolicy(tx.agentChannels.get(latest.channelId)?.policyJson)
+          const schedule = nextWebhookProbeFailureSchedule({ ...backoff, baseMs: interval }, probeFailures, time, this.random())
+          const nextProbeAt = schedule.nextProbeAt
           tx.channelWebhooks.updateSubscriptionProbe(latest.id, probeFailures, nextProbeAt, time)
           probesFailed += 1
+          this.appendAlert(tx, {
+            workspaceId: latest.workspaceId, channelId: latest.channelId, subscriptionId: latest.id, kind: "probe_failed",
+            payload: {
+              probeAttempt, probeFailures, nominalDelayMs: schedule.nominalDelayMs, jitterMs: schedule.jitterMs, delayMs: schedule.delayMs, capped: schedule.capped,
+              reason: "probe_failed",
+              ...(nextProbeAt === undefined ? {} : { nextProbeAt }),
+              ...(httpStatus === undefined ? {} : { lastHttpStatus: httpStatus }),
+              ...(errorCode === undefined ? {} : { lastError: errorCode }),
+            },
+          }, time)
           tx.outbox.append({
             type: "channel/webhook-probe-failed", entityKind: "channel", entityId: latest.channelId, actorId: "system:webhook-dispatcher", at: time,
             payload: {
-              channelId: latest.channelId, webhookId: latest.id, enabled: false, probeAttempt, probeFailures, reason: "probe_failed", by: "system:webhook-dispatcher", at: time,
+              channelId: latest.channelId, webhookId: latest.id, enabled: false, probeAttempt, probeFailures, nominalDelayMs: schedule.nominalDelayMs, jitterMs: schedule.jitterMs, delayMs: schedule.delayMs, capped: schedule.capped, reason: "probe_failed", by: "system:webhook-dispatcher", at: time,
               ...(nextProbeAt === undefined ? {} : { nextProbeAt }),
               ...(httpStatus === undefined ? {} : { lastHttpStatus: httpStatus }),
               ...(errorCode === undefined ? {} : { lastError: errorCode }),

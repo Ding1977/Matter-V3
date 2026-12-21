@@ -132,6 +132,16 @@ export interface CreateIssuePropertyInput {
   readonly options?: readonly string[]
 }
 
+/** Custom property type/options update input. */
+export interface UpdateIssuePropertyInput {
+  /** Property id. */
+  readonly propertyId: string
+  /** Replacement property type. */
+  readonly type: string
+  /** Ordered option labels for select and multi properties. */
+  readonly options?: readonly string[]
+}
+
 /** Longest accepted title. */
 const MAX_TITLE = 300
 
@@ -559,6 +569,33 @@ export function listIssueProperties(db: MatterDb, workspaceId: string): readonly
   return db.read(tx => tx.issueProperties.list(workspaceId))
 }
 
+/** Validate and normalize a property type and its option labels. */
+function propertyTypeAndOptions(
+  inputType: string,
+  inputOptions?: readonly string[],
+): { readonly type: IssuePropertyType; readonly options: readonly string[] } {
+  const type: IssuePropertyType | undefined = ISSUE_PROPERTY_TYPES.find(candidate => candidate === inputType)
+  if (type === undefined) throw invalid(`unknown property type ${JSON.stringify(inputType)}`)
+  const propertyOptions: string[] = []
+  if (type === "select" || type === "multi") {
+    const seen = new Set<string>()
+    for (const raw of inputOptions ?? []) {
+      const label = raw.trim()
+      if (label === "" || seen.has(label)) continue
+      seen.add(label)
+      propertyOptions.push(label)
+    }
+    if (propertyOptions.length === 0) throw invalid(`${type} properties need at least one option`)
+  } else if ((inputOptions ?? []).length > 0) {
+    throw invalid("only select and multi properties take options")
+  }
+  return { type, options: propertyOptions }
+}
+
+function sameOptions(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((entry, index) => entry === right[index])
+}
+
 /**
  * Create one workspace-level custom property.
  * @param db - database handle.
@@ -578,21 +615,7 @@ export function createIssueProperty(
     const name = input.name.trim()
     if (name === "") throw invalid("property name must not be blank")
     if (name.length > 80) throw invalid("property name exceeds 80 characters")
-    const type: IssuePropertyType | undefined = ISSUE_PROPERTY_TYPES.find(candidate => candidate === input.type)
-    if (type === undefined) throw invalid(`unknown property type ${JSON.stringify(input.type)}`)
-    let propertyOptions: string[] = []
-    if (type === "select" || type === "multi") {
-      const seen = new Set<string>()
-      for (const raw of input.options ?? []) {
-        const label = raw.trim()
-        if (label === "" || seen.has(label)) continue
-        seen.add(label)
-        propertyOptions.push(label)
-      }
-      if (propertyOptions.length === 0) throw invalid(`${type} properties need at least one option`)
-    } else if ((input.options ?? []).length > 0) {
-      throw invalid("only select and multi properties take options")
-    }
+    const { type, options: propertyOptions } = propertyTypeAndOptions(input.type, input.options)
     const existing = tx.issueProperties.list(actor.workspaceId)
     if (existing.some(property => property.name.toLowerCase() === name.toLowerCase())) {
       throw invalid(`property name ${JSON.stringify(name)} already exists`)
@@ -609,6 +632,38 @@ export function createIssueProperty(
     }
     tx.issueProperties.insert(property)
     return property
+  })
+}
+
+/**
+ * Change one workspace-level custom property's type and option labels.
+ * Stored values are cleared whenever the definition changes.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - property id, replacement type and options.
+ * @param options - clock override.
+ * @returns the updated property.
+ */
+export function updateIssueProperty(
+  db: MatterDb,
+  actor: ActorContext,
+  input: UpdateIssuePropertyInput,
+  options: IssueOptions = {},
+): IssuePropertyRecord {
+  void options
+  return db.transaction((tx) => {
+    const property = tx.issueProperties.get(input.propertyId)
+    if (property === undefined || property.workspaceId !== actor.workspaceId) {
+      throw invalid(`unknown issue property ${JSON.stringify(input.propertyId)}`)
+    }
+    const { type, options: propertyOptions } = propertyTypeAndOptions(input.type, input.options)
+    const changed = type !== property.type || !sameOptions(propertyOptions, property.options)
+    if (!changed) return property
+    if (type !== property.type || !sameOptions(propertyOptions, property.options)) {
+      tx.issueProperties.clearValues(property.id)
+    }
+    tx.issueProperties.update(property.workspaceId, property.id, type, propertyOptions)
+    return { ...property, type, options: propertyOptions }
   })
 }
 

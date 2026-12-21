@@ -23,6 +23,7 @@ import type {
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
+  UpdateIssuePropertyRequest,
   UpdateIssueRequest,
 } from "@matter/issue-controller/types"
 import type {
@@ -102,6 +103,7 @@ export type {
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
   UpdateIssueContentRequest,
+  UpdateIssuePropertyRequest,
   UpdateIssueRequest,
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
@@ -170,6 +172,8 @@ export interface MatterIssueSource {
   listIssueProperties?(): Promise<readonly IssuePropertyDto[]>
   /** Create one workspace custom work-item property. */
   createIssueProperty?(request: CreateIssuePropertyRequest): Promise<IssuePropertyDto>
+  /** Update one workspace custom work-item property's type and options. */
+  updateIssueProperty?(request: UpdateIssuePropertyRequest): Promise<IssuePropertyDto>
   /** Delete one workspace custom work-item property and its values. */
   deleteIssueProperty?(request: DeleteIssuePropertyRequest): Promise<void>
   /** Replace the body through exactly one content channel. */

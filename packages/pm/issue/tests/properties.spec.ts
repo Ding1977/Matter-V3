@@ -10,6 +10,7 @@ import {
   deleteIssueProperty,
   listIssueProperties,
   updateIssue,
+  updateIssueProperty,
 } from "../src/index.ts"
 
 const dirs: string[] = []
@@ -151,6 +152,44 @@ describe("issue custom properties", () => {
       [person.id]: "小帮手",
       [relation.id]: "ISS-21",
     })
+    handle.close()
+  })
+
+  it("updates a property type or options and clears stored values on definition changes", () => {
+    const handle = db()
+    const property = createIssueProperty(handle, actor, { name: "风险", type: "select", options: ["高", "中"] })
+    const issue = seedIssue(handle)
+    const withValue = updateIssue(handle, actor, {
+      issueId: issue.id,
+      baseRev: issue.rev,
+      patch: { customFields: { [property.id]: "高" } },
+    })
+    const unchanged = updateIssueProperty(handle, actor, { propertyId: property.id, type: "select", options: ["高", "中"] })
+    expect(unchanged).toEqual(property)
+    expect(handle.read(tx => tx.issueProperties.values(issue.id))).toEqual({ [property.id]: "高" })
+
+    const asText = updateIssueProperty(handle, actor, { propertyId: property.id, type: "text" })
+    expect(asText).toMatchObject({ id: property.id, type: "text", options: [] })
+    expect(handle.read(tx => tx.issueProperties.values(issue.id))).toEqual({})
+    const withText = updateIssue(handle, actor, {
+      issueId: issue.id,
+      baseRev: withValue.rev,
+      patch: { customFields: { [property.id]: "需要复核" } },
+    })
+    expect(handle.read(tx => tx.issueProperties.values(issue.id))).toEqual({ [property.id]: "需要复核" })
+
+    const asCheckbox = updateIssueProperty(handle, actor, { propertyId: property.id, type: "checkbox" })
+    expect(asCheckbox).toMatchObject({ id: property.id, type: "checkbox", options: [] })
+    expect(handle.read(tx => tx.issueProperties.values(issue.id))).toEqual({})
+    expect(withText.rev).toBe(withValue.rev + 1)
+    expect(() => updateIssueProperty(handle, actor, { propertyId: "PRP-999", type: "text" }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => updateIssueProperty(handle, actor, { propertyId: property.id, type: "formula" }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => updateIssueProperty(handle, actor, { propertyId: property.id, type: "select", options: [" "] }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => updateIssueProperty(handle, actor, { propertyId: property.id, type: "text", options: ["a"] }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     handle.close()
   })
 

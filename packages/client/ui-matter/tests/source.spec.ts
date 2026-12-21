@@ -396,11 +396,13 @@ describe("sample source", () => {
     await source.setAssignees({ issueId: "ISS-1", memberIds: ["USR-2"] })
     await source.unlinkDocument({ issueId: "ISS-1", documentId: "DOC-1", role: "reference" })
     await source.getIssueReferences("ISS-1")
-    if (source.listIssueProperties === undefined || source.createIssueProperty === undefined || source.deleteIssueProperty === undefined) {
+    if (source.listIssueProperties === undefined || source.createIssueProperty === undefined
+      || source.updateIssueProperty === undefined || source.deleteIssueProperty === undefined) {
       throw new Error("client-data source is missing property methods")
     }
     await source.listIssueProperties()
     await source.createIssueProperty({ name: "风险", type: "select", options: ["高"] })
+    await source.updateIssueProperty({ propertyId: "PRP-1", type: "checkbox" })
     await source.deleteIssueProperty({ propertyId: "PRP-1" })
     expect(calls).toEqual([
       { method: "matterIssues/get", args: { issueId: "ISS-1" } },
@@ -413,6 +415,7 @@ describe("sample source", () => {
       { method: "matterReferences/issueReferences", args: { issueId: "ISS-1" } },
       { method: "matterIssues/listProperties" },
       { method: "matterIssues/createProperty", args: { request: { name: "风险", type: "select", options: ["高"] } } },
+      { method: "matterIssues/updateProperty", args: { request: { propertyId: "PRP-1", type: "checkbox" } } },
       { method: "matterIssues/deleteProperty", args: { request: { propertyId: "PRP-1" } } },
     ])
   })

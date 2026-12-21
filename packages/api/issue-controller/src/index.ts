@@ -22,6 +22,7 @@ export {
   type SetAssigneesRequest,
   type SetStatusRequest,
   type UpdateIssueContentRequest,
+  type UpdateIssuePropertyRequest,
   type UpdateIssueRequest,
 } from "./dto.ts"
 export { IssueService, type IssueCaller } from "./service.ts"

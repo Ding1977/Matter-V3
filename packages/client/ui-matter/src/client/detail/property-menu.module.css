@@ -322,6 +322,31 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.typeTrigger {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.typeTriggerContent { display: inline-flex; align-items: center; gap: 5px; }
+.typeTrigger:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .typeTrigger:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+}
+.typeMenu { z-index: 1300; }
+
 .section {
   display: flex;
   flex-direction: column;

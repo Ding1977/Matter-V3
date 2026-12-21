@@ -32,6 +32,7 @@ const FIND_BY_NAME = `
 SELECT id, workspace_id, name, type, options_json, position, created_at
 FROM issue_property WHERE workspace_id = ? AND name = ?
 `
+const UPDATE_DEFINITION = "UPDATE issue_property SET type = ?, options_json = ? WHERE workspace_id = ? AND id = ?"
 const REMOVE_VALUES = "DELETE FROM issue_property_value WHERE property_id = ?"
 const REMOVE = "DELETE FROM issue_property WHERE workspace_id = ? AND id = ?"
 const VALUES = "SELECT property_id, value_json FROM issue_property_value WHERE issue_id = ? ORDER BY property_id ASC"
@@ -108,6 +109,11 @@ export function createIssuePropertyStore(prepare: Prepare): IssuePropertyStore {
         record.position,
         record.createdAt,
       )
+    },
+    update: (workspaceId, id, type, options) =>
+      Number(prepare(UPDATE_DEFINITION).run(type, JSON.stringify(options), workspaceId, id).changes) > 0,
+    clearValues: (propertyId) => {
+      prepare(REMOVE_VALUES).run(propertyId)
     },
     remove: (workspaceId, id) => {
       const current = prepare(GET).get(id) as Record<string, unknown> | undefined

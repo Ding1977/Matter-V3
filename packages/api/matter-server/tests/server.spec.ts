@@ -131,6 +131,10 @@ describe("standalone Matter server", () => {
       request: { name: "X", type: "formula" },
     })
     expect(invalidShape.body).toMatchObject({ ok: false, error: { code: "http/invalid-request" } })
+    const updatedProperty = await call(server, seeded.memberToken, "matterIssues/updateProperty", {
+      request: { propertyId: "PRP-2", type: "url" },
+    })
+    expect(updatedProperty.body).toMatchObject({ ok: true, value: { id: "PRP-2", type: "url", options: [] } })
 
     const deleted = await call(server, seeded.memberToken, "matterIssues/deleteProperty", {
       request: { propertyId: "PRP-1" },
@@ -138,7 +142,7 @@ describe("standalone Matter server", () => {
     expect(deleted.status).toBe(200)
     expect(deleted.body.ok).toBe(true)
     const detail = await call(server, seeded.viewerToken, "matterIssues/get", { issueId: issue.body.value.id })
-    expect(detail.body.value.issue.customFields).toEqual({ "PRP-2": true })
+    expect(detail.body.value.issue.customFields).toBeUndefined()
   })
 
   it("enforces viewer read-only policy and deny-by-default delete actions", async () => {

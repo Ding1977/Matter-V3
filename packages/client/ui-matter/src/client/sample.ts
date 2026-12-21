@@ -8,7 +8,7 @@
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
 import { DOCUMENT_LINK_ROLES, ISSUE_PROPERTY_TYPES } from "@matter/vocab"
-import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateProjectRequest } from "./contract/index.ts"
+import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
@@ -1242,6 +1242,36 @@ export function createSampleIssueSource(): MatterIssueSource {
       }
       issueProperties.push(property)
       return Promise.resolve({ ...property, options: [...property.options] })
+    },
+    updateIssueProperty: (request: UpdateIssuePropertyRequest): Promise<IssuePropertyDto> => {
+      const index = issueProperties.findIndex(entry => entry.id === request.propertyId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no property ${request.propertyId}`))
+      if (!(ISSUE_PROPERTY_TYPES as readonly string[]).includes(request.type)) {
+        return Promise.reject(new Error(`unknown property type ${request.type}`))
+      }
+      const property = issueProperties[index]!
+      let options: string[] = []
+      if (request.type === "select" || request.type === "multi") {
+        options = [...new Set((request.options ?? []).map(option => option.trim()).filter(option => option !== ""))]
+        if (options.length === 0) return Promise.reject(new Error(`${request.type} properties need at least one option`))
+      } else if ((request.options ?? []).length > 0) {
+        return Promise.reject(new Error("only select and multi properties take options"))
+      }
+      const sameOptions = options.length === property.options.length
+        && options.every((entry, current) => entry === property.options[current])
+      if (property.type === request.type && sameOptions) return Promise.resolve({ ...property, options: [...property.options] })
+      const updated: IssuePropertyDto = { ...property, type: request.type, options }
+      issueProperties[index] = updated
+      for (const entry of [...issues]) {
+        const existing = entry.customFields
+        if (existing === undefined || !(request.propertyId in existing)) continue
+        const next: Record<string, IssueCustomValue> = {}
+        for (const [key, value] of Object.entries(existing)) {
+          if (key !== request.propertyId) next[key] = value
+        }
+        replaceIssue(withCustomFields(entry, next))
+      }
+      return Promise.resolve({ ...updated, options: [...updated.options] })
     },
     deleteIssueProperty: (request: DeleteIssuePropertyRequest): Promise<void> => {
       const index = issueProperties.findIndex(entry => entry.id === request.propertyId)

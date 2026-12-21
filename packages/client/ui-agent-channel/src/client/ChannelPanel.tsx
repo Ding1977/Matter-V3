@@ -8,9 +8,12 @@ import { runChannelEventStream } from "./channel-stream.ts"
 import css from "./AgentChannel.module.css"
 import { WebhookManagement, type RegisterWebhookDraft, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
 import { ChannelPolicyEditor, type ChannelPolicyPatch } from "./ChannelPolicyEditor.tsx"
+import { UsageLedger } from "./UsageLedger.tsx"
 
 export { WebhookManagement, WebhookPolicyEditor } from "./WebhookManagement.tsx"
 export { ChannelPolicyEditor, channelPolicyFormFromJson, channelPolicyPatchFromForm, type ChannelPolicyEditorProps, type ChannelPolicyField, type ChannelPolicyFormState, type ChannelPolicyPatch } from "./ChannelPolicyEditor.tsx"
+export { UsageLedger, type UsageLedgerProps } from "./UsageLedger.tsx"
+export { summarizeUsage, formatMicrosAsUsd, type UsageLedgerRow, type UsageSummary } from "./usage-ledger.ts"
 export type { WebhookAlertView, WebhookDeliveryView, WebhookGovernancePolicy, WebhookManagementProps, WebhookPolicyEditorProps, WebhookRegistrationResult, WebhookSubscriptionView, RegisterWebhookDraft } from "./WebhookManagement.tsx"
 
 /** Global populated by the Host plugin's index injection before the client boots. */
@@ -457,7 +460,8 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
             <p className={css.hint}>只读历史；待审批请求在弹窗中由频道所有者决定。拒绝始终 fail-closed；允许只对当前租约的一次工具调用生效，租约丢失或超时后自动失效。请核对工具描述后再决定。</p>
             {approvalError !== null && pendingApproval === undefined && <p role="alert" data-approval-error={approvalError.id} className={css.errorText}>{approvalError.message}</p>}
           </section>}
-          <p className={css.meta}>显式用量账本：{detail.usage?.length ?? 0} 条 · Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
+          <UsageLedger usage={detail.usage} />
+          <p className={css.meta}>Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
           <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} webhookAlerts={detail.webhookAlerts ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onAcknowledge={acknowledgeWebhookAlert} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onUpdate={updateWebhook} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
           <ChannelPolicyEditor key={`${selected ?? ""}:${String(detail.channel.policyJson ?? "")}`} policyJson={String(detail.channel.policyJson ?? "{}")} onUpdate={updateChannelPolicy} />
           <div className={css.toolbar}><button type="button" onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>暂停新 Handoff</button><button type="button" onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>恢复运行</button></div>

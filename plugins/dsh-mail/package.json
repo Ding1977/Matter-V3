@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-mail",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Mail inside DeepSeek Harness: accounts, reading, annotation, drafts and confirmed sending.",
   "main": "./lib/index.js",
   "private": true,
@@ -47,9 +47,10 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "prepare": "node scripts/prepare-git.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
-    "check": "npm run typecheck && npm run typecheck:client && npm run build && npm test",
+    "check": "pnpm run typecheck && pnpm run typecheck:client && pnpm run build && pnpm test",
     "typecheck:client": "tsc --noEmit -p tsconfig.client.json"
   },
   "keywords": [],
@@ -61,8 +62,6 @@
     "@deepseek-ai/dsh-home-paths": "0.3.0-rc.3",
     "@deepseek-ai/dsh-tools": "0.3.0-rc.3",
     "@deepseek-ai/schemastery": "3.20.1",
-    "@matter/blocks": "file:../../packages/storage/blocks",
-    "@matter/ui-matter": "file:../../packages/client/ui-matter",
     "@napi-rs/keyring": "^2.1.3",
     "clsx": "^2.1.1",
     "html-to-text": "^10.0.1",
@@ -74,6 +73,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.3",
+    "@matter/blocks": "link:../../packages/storage/blocks",
+    "@matter/ui-matter": "link:../../packages/client/ui-matter",
     "@types/html-to-text": "^9.0.4",
     "@types/node": "^24.19.5",
     "@types/nodemailer": "^8.0.2",

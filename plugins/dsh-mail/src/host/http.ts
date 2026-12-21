@@ -112,7 +112,7 @@ async function addAttachment(service: any, caller: Actor, input: any): Promise<u
 /** Strict request boundaries. Unknown fields, malformed types and missing revisions are rejected before service calls. */
 const routes: Route[] = [...accountsRoutes, ...messagesRoutes, ...annotationsRoutes, ...draftsRoutes, ...sendRoutes, ...settingsRoutes, ...aiRoutes]
 const routesByPath = new Map(routes.map(route => [route.path, route]))
-const STATUS = { name: 'dsh-mail', version: '0.1.0', ownerOnly: true, liveMailTested: false, deliveryIsExplicit: true, maxRequestBytes: 1024, maxAttachmentBytes: 32 * 1024 * 1024 }
+const STATUS = { name: 'dsh-mail', version: '0.1.1', ownerOnly: true, liveMailTested: false, deliveryIsExplicit: true, maxRequestBytes: 1024, maxAttachmentBytes: 32 * 1024 * 1024 }
 // status is answered without instantiating storage or exposing paths and configuration secrets.
 const STATUS_PATH = '/api/mail/status'
 

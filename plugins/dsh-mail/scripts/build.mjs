@@ -1,9 +1,13 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 
 const shared = { bundle: true, logLevel: 'warning', legalComments: 'none' }
+const manifest = JSON.parse(await readFile('package.json', 'utf8'))
+// Host runtime dependencies stay external. Repository-only block helpers are
+// devDependencies, so bundling them keeps a Git-installed package self-contained.
+const hostExternal = Object.keys(manifest.dependencies).flatMap(name => [name, `${name}/*`])
 // Same Node host boundary as before; only rebuild into lib when the client build has succeeded.
-const host = await build({ ...shared, entryPoints: ['src/host/index.ts'], outfile: 'lib/index.js', format: 'esm', platform: 'node', target: 'node22', sourcemap: false, packages: 'external', write: false })
+const host = await build({ ...shared, entryPoints: ['src/host/index.ts'], outfile: 'lib/index.js', format: 'esm', platform: 'node', target: 'node22', sourcemap: false, external: hostExternal, write: false })
 
 /**
  * React and its JSX runtime come from the DSH module loader. Bundling a second

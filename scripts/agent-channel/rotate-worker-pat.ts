@@ -11,17 +11,26 @@
  * process argument; canonical/temporary values are never persisted elsewhere
  * in plaintext.
  *
+ * Batch coordination adds non-mutating `status` and compensating `abort`:
+ * `abort` is only allowed while the original canonical credential remains
+ * live; it revokes the temporary replacement, restores the canonical config
+ * and removes the temporary Keychain account. Once old revocation committed,
+ * `abort` is a canonical no-op and never revokes the surviving new credential.
+ *
  * Run on the Worker machine in its logged-in `gui/<uid>` domain so Keychain is
  * available. Phase `prepare` verifies the canonical Keychain PAT is live, issues
  * a replacement for the same member, stores it only in a temporary Keychain
  * account, proves both authenticate via Worker RPC, and atomically switches the
  * non-secret Worker config reference. Restart/prove the Worker with a real task.
- * Phase `revoke` reads both Keychain accounts, revokes only the old live token,
+ * A failed prepare self-cleans the newly issued unused token, temporary
+ * Keychain item and any config switch. Phase `revoke` is recoverable if the old
+ * token was already revoked or the canonical item was already promoted. It
+ * reads both Keychain accounts, revokes only the old live token when present,
  * checks old rejection/new acceptance, promotes the new secret to the canonical
  * Keychain account, deletes the temporary account, restores the canonical config
  * reference, and writes ID/status-only evidence.
  *
- * Env for prepare/revoke: MATTER_ROTATE_PHASE; MATTER_ROTATE_SERVICE (default
+ * Env for prepare/revoke/abort/status: MATTER_ROTATE_PHASE; MATTER_ROTATE_SERVICE (default
  * matter-agent-channel); MATTER_ROTATE_OLD_ACCOUNT; MATTER_ROTATE_NEW_ACCOUNT;
  * MATTER_ROTATE_USER_ID; MATTER_ROTATE_WORKER_CONFIG; optional
  * MATTER_ROTATE_WORKSPACE_ID (WS-1), MATTER_ROTATE_BASE_URL,
@@ -97,7 +106,7 @@ function remoteAuthority(): Authority {
   }
   return {
     async issue(input) { return call("authority-issue", input) as { readonly tokenId: string; readonly token: string } },
-    async inspect(userId, tokens) { return call("authority-inspect", { userId, tokens }) as readonly TokenInfo[] },
+    async inspect(userId, tokens) { return (call("authority-inspect", { userId, tokens }) as readonly (TokenInfo | null)[]).map(record => record ?? undefined) },
     async revoke(userId, tokenId) { return call("authority-revoke", { userId, tokenId }) === true },
   }
 }
@@ -127,7 +136,7 @@ if (command !== undefined) {
 }
 
 const phase = required("MATTER_ROTATE_PHASE")
-if (phase !== "prepare" && phase !== "revoke") throw new Error("MATTER_ROTATE_PHASE must be prepare or revoke")
+if (phase !== "prepare" && phase !== "revoke" && phase !== "abort" && phase !== "status") throw new Error("MATTER_ROTATE_PHASE must be prepare, revoke, abort or status")
 const oldAccount = required("MATTER_ROTATE_OLD_ACCOUNT")
 const newAccount = required("MATTER_ROTATE_NEW_ACCOUNT")
 if (oldAccount === newAccount) throw new Error("old and temporary rotation accounts must differ")
@@ -217,39 +226,78 @@ function appendEvidence(row: Record<string, unknown>): void {
 const authorityMode = env("MATTER_ROTATE_AUTHORITY_SSH") === undefined ? "local-db" : "remote-ssh-stdio"
 const local = authorityMode === "local-db" ? localAuthority() : undefined
 const authority = local?.authority ?? remoteAuthority()
-const isActive = (record: TokenInfo | undefined): record is TokenInfo => record !== undefined && record.revokedAt === undefined
+const isActive = (record: TokenInfo | undefined): record is TokenInfo => record !== undefined && record !== null && record.revokedAt === undefined
 try {
-  const configView = readWorkerConfig(phase === "prepare" ? oldAccount : newAccount)
+  const configView = parseWorkerConfig()
+  const configAccount = configView.raw.token?.keychain?.service === service && typeof configView.raw.token?.keychain?.account === "string" ? configView.raw.token.keychain.account as string : undefined
   const target = { userId, workerId: configView.workerId ?? null, runtimeKind: configView.runtimeKind, authorityMode }
+
   if (phase === "prepare") {
+    readWorkerConfig(oldAccount)
     if (keychainTryRead(newAccount) !== undefined) throw new Error(`temporary Keychain account ${newAccount} already exists; finish or clean the prior rotation first`)
     const oldToken = keychainRead(oldAccount)
     const oldRecord = (await authority.inspect(userId, [oldToken]))[0]
     if (!isActive(oldRecord)) throw new Error(`no live PAT for ${userId} matches Keychain account ${oldAccount}`)
     if (!oldRecord.scopes.includes("channel.work")) throw new Error("existing PAT does not have channel.work scope")
-    const issued = await authority.issue({ userId, requestId: `worker-pat-rotation-${userId}-${configView.workerId ?? "worker"}-${String(Date.now())}`, name: `worker-rotation-${new Date().toISOString()}` })
-    keychainWrite(newAccount, issued.token)
-    const stored = keychainRead(newAccount)
-    if (stored !== issued.token) throw new Error("temporary Keychain account did not return the newly issued token")
     const oldStatus = await rpcStatus(oldToken)
-    const newStatus = await rpcStatus(stored)
-    if (oldStatus !== 200 || newStatus !== 200) throw new Error(`pre-revoke authentication failed: old=${String(oldStatus)} new=${String(newStatus)}`)
-    setWorkerAccount(newAccount)
-    appendEvidence({
-      ...target, oldTokenId: oldRecord.id, newTokenId: issued.tokenId, tempAccount: newAccount,
-      preRevoke: { oldRpcStatus: oldStatus, newRpcStatus: newStatus },
-      newStoredInKeychain: true, workerConfigAccount: newAccount,
-    })
-  } else {
+    if (oldStatus !== 200) throw new Error(`canonical credential preflight failed with Worker RPC ${String(oldStatus)}`)
+    let issued: { readonly tokenId: string; readonly token: string } | undefined
+    let tempWritten = false
+    let configSwitched = false
+    try {
+      issued = await authority.issue({ userId, requestId: `worker-pat-rotation-${userId}-${configView.workerId ?? "worker"}-${String(Date.now())}`, name: `worker-rotation-${new Date().toISOString()}` })
+      keychainWrite(newAccount, issued.token)
+      tempWritten = true
+      const stored = keychainRead(newAccount)
+      if (stored !== issued.token) throw new Error("temporary Keychain account did not return the newly issued token")
+      const newStatus = await rpcStatus(stored)
+      if (newStatus !== 200) throw new Error(`replacement credential authentication failed with Worker RPC ${String(newStatus)}`)
+      setWorkerAccount(newAccount)
+      configSwitched = true
+      appendEvidence({
+        ...target, oldTokenId: oldRecord.id, newTokenId: issued.tokenId, tempAccount: newAccount,
+        preRevoke: { oldRpcStatus: oldStatus, newRpcStatus: newStatus },
+        newStoredInKeychain: true, workerConfigAccount: newAccount,
+      })
+    } catch (error: unknown) {
+      let cleaned = true
+      if (issued !== undefined) {
+        try { if (!await authority.revoke(userId, issued.tokenId)) cleaned = false } catch { cleaned = false }
+      }
+      if (tempWritten || keychainTryRead(newAccount) !== undefined) {
+        try { keychainDelete(newAccount) } catch { cleaned = false }
+      }
+      if (configSwitched) {
+        try { setWorkerAccount(oldAccount) } catch { cleaned = false }
+      }
+      const detail = error instanceof Error ? error.message : String(error)
+      throw new Error(`prepare failed: ${detail}; automatic cleanup ${cleaned ? "succeeded" : "failed"}`)
+    }
+  } else if (phase === "revoke") {
+    readWorkerConfig(newAccount)
     const oldToken = keychainRead(oldAccount)
     const newToken = keychainRead(newAccount)
     const [oldBefore, newBefore] = await authority.inspect(userId, [oldToken, newToken])
-    if (!isActive(oldBefore) || !isActive(newBefore) || oldBefore.id === newBefore.id) throw new Error("rotation expected distinct live old and new PATs matching both Keychain accounts")
-    if (!oldBefore.scopes.includes("channel.work") || !newBefore.scopes.includes("channel.work")) throw new Error("both rotating PATs must have channel.work scope")
+    if (!isActive(newBefore)) throw new Error("temporary replacement credential is not live; refusing revoke")
+    if (!newBefore.scopes.includes("channel.work")) throw new Error("replacement PAT does not have channel.work scope")
+    if (oldBefore !== undefined && oldBefore.id !== newBefore.id && !oldBefore.scopes.includes("channel.work")) throw new Error("old rotating PAT does not have channel.work scope")
     const beforeOld = await rpcStatus(oldToken)
     const beforeNew = await rpcStatus(newToken)
-    if (beforeOld !== 200 || beforeNew !== 200) throw new Error(`expected both credentials active before revoke, got old=${String(beforeOld)} new=${String(beforeNew)}`)
-    if (!await authority.revoke(userId, oldBefore.id)) throw new Error("revoke returned false")
+    if (beforeNew !== 200) throw new Error(`expected replacement credential active before revoke, got Worker RPC ${String(beforeNew)}`)
+    const canonicalAlreadyPromoted = oldBefore !== undefined && oldBefore.id === newBefore.id
+    let oldRevokedHere = false
+    if (oldBefore !== undefined && oldBefore.id !== newBefore.id) {
+      if (!isActive(oldBefore)) {
+        // Retry/recovery after a prior revoke stopped before canonical promotion.
+        if (beforeOld !== 401) throw new Error(`old PAT is marked revoked but its stored credential returned Worker RPC ${String(beforeOld)}`)
+      } else {
+        if (beforeOld !== 200) throw new Error(`expected old credential active before revoke, got Worker RPC ${String(beforeOld)}`)
+        if (!await authority.revoke(userId, oldBefore.id)) throw new Error("revoke returned false")
+        oldRevokedHere = true
+      }
+    } else if (!canonicalAlreadyPromoted) {
+      throw new Error("rotation could not identify the old credential against canonical Keychain storage")
+    }
     const [oldAfter, newAfter] = await authority.inspect(userId, [oldToken, newToken])
     const oldAcceptedAfter = isActive(oldAfter)
     const newAcceptedAfter = isActive(newAfter) && newAfter.id === newBefore.id
@@ -260,15 +308,93 @@ try {
     if (keychainRead(oldAccount) !== newToken) throw new Error(`canonical Keychain account ${oldAccount} did not match the new credential`)
     keychainDelete(newAccount)
     setWorkerAccount(oldAccount)
-    if (oldAcceptedAfter || oldRpcAfter !== 401 || !newAcceptedAfter || newRpcAfter !== 200) {
-      throw new Error(`rotation verification failed after canonical promotion: oldAccepted=${String(oldAcceptedAfter)} oldRpc=${String(oldRpcAfter)} newAccepted=${String(newAcceptedAfter)} newRpc=${String(newRpcAfter)}`)
+    if (oldRevokedHere || canonicalAlreadyPromoted) {
+      if (!canonicalAlreadyPromoted && (oldAcceptedAfter || oldRpcAfter !== 401)) {
+        throw new Error(`rotation verification failed after canonical promotion: oldAccepted=${String(oldAcceptedAfter)} oldRpc=${String(oldRpcAfter)} newAccepted=${String(newAcceptedAfter)} newRpc=${String(newRpcAfter)}`)
+      }
+      if (canonicalAlreadyPromoted && (oldRpcAfter !== 200 || !newAcceptedAfter || newRpcAfter !== 200)) {
+        throw new Error(`canonical promotion recovery verification failed: accepted=${String(oldAcceptedAfter)} rpc=${String(oldRpcAfter)} newAccepted=${String(newAcceptedAfter)} newRpc=${String(newRpcAfter)}`)
+      }
+      if (!canonicalAlreadyPromoted && (!newAcceptedAfter || newRpcAfter !== 200)) {
+        throw new Error(`rotation verification failed after canonical promotion: oldAccepted=${String(oldAcceptedAfter)} oldRpc=${String(oldRpcAfter)} newAccepted=${String(newAcceptedAfter)} newRpc=${String(newRpcAfter)}`)
+      }
+    } else {
+      // Old was already inactive when this retry began; require the surviving replacement to remain live.
+      if (oldAcceptedAfter || oldRpcAfter !== 401 || !newAcceptedAfter || newRpcAfter !== 200) {
+        throw new Error(`rotation recovery verification failed after canonical promotion: oldAccepted=${String(oldAcceptedAfter)} oldRpc=${String(oldRpcAfter)} newAccepted=${String(newAcceptedAfter)} newRpc=${String(newRpcAfter)}`)
+      }
     }
     appendEvidence({
-      ...target, oldTokenId: oldBefore.id, newTokenId: newAfter?.id ?? newBefore.id,
+      ...target, oldTokenId: oldBefore?.id ?? null, newTokenId: newAfter?.id ?? newBefore.id,
       before: { oldRpcStatus: beforeOld, newRpcStatus: beforeNew },
       afterRevoke: { oldAccepted: oldAcceptedAfter, oldRpcStatus: oldRpcAfter, newAccepted: newAcceptedAfter, newRpcStatus: newRpcAfter },
       canonicalAccount: oldAccount, temporaryAccountDeleted: true, workerConfigAccount: oldAccount,
+      recoveredFromAlreadyRevoked: !oldRevokedHere && !canonicalAlreadyPromoted,
+      recoveredCanonicalAlreadyPromoted: canonicalAlreadyPromoted,
     })
+  } else if (phase === "abort") {
+    if (configAccount !== oldAccount && configAccount !== newAccount) throw new Error(`worker config must reference canonical or temporary rotation account, found ${String(configAccount)}`)
+    const oldToken = keychainTryRead(oldAccount)
+    if (oldToken === undefined) throw new Error("canonical Keychain credential is unavailable; cannot rollback safely")
+    const oldRecord = (await authority.inspect(userId, [oldToken]))[0]
+    if (!isActive(oldRecord) || !oldRecord.scopes.includes("channel.work")) {
+      throw new Error("canonical credential is no longer live; rotation already committed or requires forward recovery, refusing abort")
+    }
+    const oldRpcBefore = await rpcStatus(oldToken)
+    if (oldRpcBefore !== 200) throw new Error(`canonical credential must be usable before abort, got Worker RPC ${String(oldRpcBefore)}`)
+    const newToken = keychainTryRead(newAccount)
+    let revokedNew = false
+    let newRecordId: string | null = null
+    if (newToken !== undefined) {
+      const newRecord = (await authority.inspect(userId, [newToken]))[0]
+      if (newRecord !== undefined) {
+        newRecordId = newRecord.id
+        if (newRecord.id === oldRecord.id) throw new Error("canonical and temporary Keychain accounts unexpectedly contain the same live credential")
+        if (isActive(newRecord)) {
+          if (!newRecord.scopes.includes("channel.work")) throw new Error("temporary replacement PAT does not have channel.work scope")
+          if (!await authority.revoke(userId, newRecord.id)) throw new Error("temporary credential revoke returned false")
+          revokedNew = true
+        }
+      }
+    }
+    const newAfter = newToken === undefined ? undefined : (await authority.inspect(userId, [newToken]))[0]
+    if (newAfter !== undefined && newAfter.id !== oldRecord.id) {
+      if (isActive(newAfter)) throw new Error("temporary credential remained live after abort; refusing to remove Keychain or restore config")
+      const newRpcAfter = await rpcStatus(newToken as string)
+      if (newRpcAfter !== 401) throw new Error(`temporary credential was revoked but returned Worker RPC ${String(newRpcAfter)}`)
+    }
+    setWorkerAccount(oldAccount)
+    if (keychainTryRead(newAccount) !== undefined) keychainDelete(newAccount)
+    if (keychainTryRead(newAccount) !== undefined) throw new Error("temporary Keychain account still exists after abort cleanup")
+    const oldRpcAfter = await rpcStatus(oldToken)
+    if (oldRpcAfter !== 200) throw new Error(`canonical credential failed after abort, got Worker RPC ${String(oldRpcAfter)}`)
+    appendEvidence({
+      ...target, oldTokenId: oldRecord.id, newTokenId: newRecordId, revokedNew,
+      canonicalAccount: oldAccount, temporaryAccountDeleted: true, workerConfigAccount: oldAccount,
+      afterAbort: { oldRpcStatus: oldRpcAfter, canonicalAccepted: true },
+      alreadyClean: newToken === undefined,
+    })
+  } else {
+    const canonicalToken = keychainTryRead(oldAccount)
+    const temporaryToken = keychainTryRead(newAccount)
+    const [canonicalRecord, temporaryRecord] = await authority.inspect(userId, [canonicalToken ?? "", temporaryToken ?? ""])
+    const safeRpc = async (token: string | undefined): Promise<number | undefined> => {
+      if (token === undefined) return undefined
+      try { return await rpcStatus(token) } catch { return undefined }
+    }
+    const canonicalRpcStatus = await safeRpc(canonicalToken)
+    const temporaryRpcStatus = await safeRpc(temporaryToken)
+    const describe = (token: string | undefined, record: TokenInfo | undefined, rpc: number | undefined) => ({
+      present: token !== undefined,
+      ...(record === undefined ? {} : { tokenId: record.id, live: isActive(record), scopeOk: record.scopes.includes("channel.work"), ...(record.revokedAt === undefined ? {} : { revokedAt: record.revokedAt }) }),
+      ...(rpc === undefined ? {} : { rpcStatus: rpc }),
+    })
+    console.log(JSON.stringify({
+      ...target, phase: "status", canonicalAccount: oldAccount, temporaryAccount: newAccount, configAccount,
+      configMatchesCanonical: configAccount === oldAccount, configMatchesTemporary: configAccount === newAccount,
+      canonical: describe(canonicalToken, canonicalRecord, canonicalRpcStatus),
+      temporary: describe(temporaryToken, temporaryRecord, temporaryRpcStatus),
+    }))
   }
 } finally {
   local?.close()

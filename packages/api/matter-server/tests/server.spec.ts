@@ -252,6 +252,7 @@ describe("standalone Matter server", () => {
     const streamed = declared.filter(endpoint => actionOfEndpoint(endpoint) !== undefined && endpoint === "matterEvents/follow")
     expect(streamed).toEqual(["matterEvents/follow"])
     expect([...registered].sort()).toEqual(declared.filter(endpoint => endpoint !== "matterEvents/follow").sort())
-    expect([...registered, ...streamed].sort()).toEqual([...mappedEndpoints()].sort())
+    // Agent Channels are served by the dedicated authenticated Matter Host, not this standalone data service.
+    expect([...registered, ...streamed].sort()).toEqual([...mappedEndpoints()].filter(endpoint => !endpoint.startsWith("matterChannels/")).sort())
   })
 })

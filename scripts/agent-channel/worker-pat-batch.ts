@@ -302,7 +302,7 @@ export async function executeWorkerPatBatch(phase: BatchPhase, options: WorkerPa
       }
       return { batchId, phase, startedAt, finishedAt: now(), outcome: "prepared", steps, health: healthRecords, prepared, committed, rolledBack }
     } catch (error: unknown) {
-      failure = { ...(failure ?? {}), stage: failure?.stage ?? "prepare", ...(failure?.targetId === undefined ? {} : { targetId: failure.targetId }), message: failure?.message ?? (error instanceof Error ? error.message : String(error)) }
+      failure = { ...failure, stage: failure?.stage ?? "prepare", ...(failure?.targetId === undefined ? {} : { targetId: failure.targetId }), message: failure?.message ?? (error instanceof Error ? error.message : String(error)) }
       if (options.rollbackOnPrepareFailure !== false && prepared.length > 0) {
         const rollbackOutcome = await rollback(prepared.map(id => targets.find(item => item.id === id)!))
         return { batchId, phase, startedAt, finishedAt: now(), outcome: rollbackOutcome.allOk ? (rollbackOutcome.healthy ? "rolled-back" : "rolled-back-health-failed") : "rollback-failed", steps, health: healthRecords, prepared, committed, rolledBack, failure }

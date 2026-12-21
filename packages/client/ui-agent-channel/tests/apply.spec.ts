@@ -7,14 +7,14 @@ import { ChannelPanel, configuredApiBase, normalizePanelUrl, RUNTIME_CONFIG_GLOB
 import { apply as applyHost, normalizePanelUrl as normalizeHostPanelUrl } from "../src/index.ts"
 
 it("declares the slots service dependency required by its apply function", () => {
-  expect(inject).toEqual(["slots"])
+  expect(inject).toEqual(["slots", "locale"])
 })
 
 it("registers central panel and sidebar entry with the same id", () => {
   const main: unknown[] = []; const side: unknown[] = []
-  const ctx = { slots: { inject: (_name: string, fn: () => unknown) => fn(), register: (spec: { key?: string; id?: string }) => { (spec.key ? main : side).push(spec); return () => {} } } }
+  const ctx = { effect: (fn: () => unknown) => fn(), locale: { register: () => undefined }, slots: { inject: (_name: string, fn: () => unknown) => fn(), register: (spec: { key?: string; id?: string; locale?: string }) => { (spec.key ? main : side).push(spec); return () => {} } } }
   apply(ctx)
-  expect(main).toEqual([{ name: "main", key: PANEL_ID }])
+  expect(main).toEqual([{ name: "main", key: PANEL_ID, locale: "agentChannel" }])
   expect(side[0]).toMatchObject({ name: "sidebar.panellist", id: PANEL_ID, order: 6 })
 })
 

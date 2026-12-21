@@ -6,6 +6,7 @@ import {
 } from "./channel-auth.ts"
 import { runChannelEventStream } from "./channel-stream.ts"
 import css from "./AgentChannel.module.css"
+import { useUiCopy, type UiTranslate } from "./ui-copy.ts"
 import { WebhookManagement, type RegisterWebhookDraft, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
 import { ChannelPolicyEditor, type ChannelPolicyPatch } from "./ChannelPolicyEditor.tsx"
 import { UsageLedger } from "./UsageLedger.tsx"
@@ -54,7 +55,8 @@ export function configuredApiBase(configured?: string): string {
  * Matter session auth rides the browser's HttpOnly cookie plus CSRF header;
  * the optional staging PAT is held only in component memory and never stored.
  */
-export function ChannelPanel({ src, navigate }: { readonly src?: string; readonly navigate?: (url: string) => void } = {}): ReactNode {
+export function ChannelPanel({ src, navigate, t: injectedT }: { readonly src?: string; readonly navigate?: (url: string) => void; readonly t?: UiTranslate } = {}): ReactNode {
+  const t = injectedT ?? useUiCopy()
   const [base] = useState(() => configuredApiBase(src))
   const sessionSupported = supportsMatterSession(base)
   const [mode, setMode] = useState<"session" | "pat">(() => sessionSupported ? "session" : "pat")
@@ -373,38 +375,38 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
   }
 
   return <div className={`${css.root} ${css.controlSurface}`} data-agent-channels-native="true">
-    <h2 className={css.pageTitle}>Agent Channels</h2>
-    <div className={css.toolbar} role="group" aria-label="认证方式">
-      <label>Matter API <code>{base}</code></label>
-      <button type="button" disabled={!sessionSupported || busy} aria-pressed={mode === "session"} onClick={() => switchMode("session")}>Matter 账号登录</button>
-      <button type="button" disabled={busy} aria-pressed={mode === "pat"} onClick={() => switchMode("pat")}>PAT（暂存）</button>
-      {!sessionSupported && <span className={css.hint}>会话登录仅支持面板与 Matter API 同主机；当前使用 PAT 暂存路径</span>}
+    <h2 className={css.pageTitle}>{t("Agent Channels")}</h2>
+    <div className={css.toolbar} role="group" aria-label={t("认证方式")}>
+      <label>{t("Matter API ")}<code>{base}</code></label>
+      <button type="button" disabled={!sessionSupported || busy} aria-pressed={mode === "session"} onClick={() => switchMode("session")}>{t("Matter 账号登录")}</button>
+      <button type="button" disabled={busy} aria-pressed={mode === "pat"} onClick={() => switchMode("pat")}>{t("PAT（暂存）")}</button>
+      {!sessionSupported && <span className={css.hint}>{t("会话登录仅支持面板与 Matter API 同主机；当前使用 PAT 暂存路径")}</span>}
     </div>
     {mode === "session" && auth?.kind === "session" && user !== null
       ? <>
         <div className={css.toolbar}>
-          <span data-matter-session-user={user.userId}>已登录 Matter：{user.userId} · {user.role} · {user.workspaceId}</span>
-          <button type="button" onClick={() => setRevision(value => value + 1)}>刷新</button>
-          <button type="button" disabled={busy} onClick={() => { void signOut() }}>退出 Matter</button>
-          <span className={css.status} aria-live="polite" title="状态">{status} {live ? " · 实时" : ""}</span>
+          <span data-matter-session-user={user.userId}>{t("已登录 Matter：")}{user.userId} · {user.role} · {user.workspaceId}</span>
+          <button type="button" onClick={() => setRevision(value => value + 1)}>{t("刷新")}</button>
+          <button type="button" disabled={busy} onClick={() => { void signOut() }}>{t("退出 Matter")}</button>
+          <span className={css.status} aria-live="polite" title={t("状态")}>{status} {live ? " · 实时" : ""}</span>
         </div>
         {oidc !== null && <div className={`${css.toolbar} ${css.cardCompact}`} data-matter-oidc-links={oidc.provider}>
-          <strong>{oidc.displayName} 外部身份：</strong>
+          <strong>{oidc.displayName}{t(" 外部身份：")}</strong>
           {oidcIdentities === undefined
-            ? <span>正在读取身份绑定…</span>
+            ? <span>{t("正在读取身份绑定…")}</span>
             : oidcIdentities === null
-              ? <span>{oidc.displayName} 身份绑定信息暂不可用</span>
+              ? <span>{oidc.displayName}{t(" 身份绑定信息暂不可用")}</span>
               : <>
-                {oidcIdentities.identities.length === 0 && <span>尚未绑定外部账号</span>}
+                {oidcIdentities.identities.length === 0 && <span>{t("尚未绑定外部账号")}</span>}
                 {oidcIdentities.identities.map(identity => {
                   const label = identity.login ?? identity.externalId
                   return confirmUnlink === identity.externalId
-                    ? <span key={identity.externalId} data-matter-oidc-identity={identity.externalId} data-unlink-confirming="true">确认解除 {identity.provider} · {label} · 已验证 @ {String(identity.verifiedAt)}？
+                    ? <span key={identity.externalId} data-matter-oidc-identity={identity.externalId} data-unlink-confirming="true">{t("确认解除 ")}{identity.provider} · {label}{t(" · 已验证 @ ")}{String(identity.verifiedAt)}？
                       <button type="button" disabled={busy} data-matter-oidc-unlink-confirm={identity.externalId} onClick={() => { void unlinkOidcAccount(identity.externalId) }}>{busy ? "正在解绑…" : `确认解绑 ${label}`}</button>
-                      <button type="button" disabled={busy} onClick={() => setConfirmUnlink(null)}>取消解绑</button>
+                      <button type="button" disabled={busy} onClick={() => setConfirmUnlink(null)}>{t("取消解绑")}</button>
                     </span>
-                    : <span key={identity.externalId} data-matter-oidc-identity={identity.externalId} data-unlink-confirming="false">{identity.provider} · {label} · 已验证 @ {String(identity.verifiedAt)}
-                      <button type="button" disabled={busy} data-matter-oidc-unlink={identity.externalId} onClick={() => { setConfirmUnlink(identity.externalId); setStatus(`请确认是否解除 ${identity.provider} · ${label} 的绑定`) }}>解除绑定 {label}</button>
+                    : <span key={identity.externalId} data-matter-oidc-identity={identity.externalId} data-unlink-confirming="false">{identity.provider} · {label}{t(" · 已验证 @ ")}{String(identity.verifiedAt)}
+                      <button type="button" disabled={busy} data-matter-oidc-unlink={identity.externalId} onClick={() => { setConfirmUnlink(identity.externalId); setStatus(`请确认是否解除 ${identity.provider} · ${label} 的绑定`) }}>{t("解除绑定 ")}{label}</button>
                     </span>
                 })}
                 {confirmUnlink === null && <button type="button" disabled={busy} data-matter-oidc-link="true" onClick={() => { void linkOidcAccount() }}>{oidcIdentities.identities.length === 0 ? `绑定 ${oidc.displayName} 账号` : `绑定其他 ${oidc.displayName} 账号`}</button>}
@@ -412,44 +414,44 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
         </div>}
       </>
       : mode === "session" && checking
-        ? <p className={css.status} aria-live="polite">正在检查 Matter 会话…</p>
+        ? <p className={css.status} aria-live="polite">{t("正在检查 Matter 会话…")}</p>
         : mode === "session"
-          ? <form className={css.formColumn} aria-label="Matter 登录" onSubmit={event => { void signIn(event) }}>
+          ? <form className={css.formColumn} aria-label={t("Matter 登录")} onSubmit={event => { void signIn(event) }}>
             <div className={css.toolbar}>
-              <label>邮箱 <input aria-label="Matter 邮箱" type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} /></label>
-              <label>密码 <input aria-label="Matter 密码" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
+              <label>{t("邮箱 ")}<input aria-label={t("Matter 邮箱")} type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} /></label>
+              <label>{t("密码 ")}<input aria-label={t("Matter 密码")} type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
               <button className={css.primary} type="submit" disabled={busy}>{busy ? "登录中…" : "登录 Matter"}</button>
             </div>
             {oidc !== null && <div className={css.toolbar} data-matter-oidc-available={oidc.provider}>
-              <a href={oidcLoginUrl(base)} data-matter-oidc-login="true" className={css.buttonLink}>使用 {oidc.displayName} 登录</a>
-              <span className={css.hint}>浏览器跳转到受信身份提供方，由 Matter 后端完成授权码、PKCE、签名与 nonce 校验；不向面板发送令牌或客户端密钥。</span>
+              <a href={oidcLoginUrl(base)} data-matter-oidc-login="true" className={css.buttonLink}>{t("使用 ")}{oidc.displayName}{t(" 登录")}</a>
+              <span className={css.hint}>{t("浏览器跳转到受信身份提供方，由 Matter 后端完成授权码、PKCE、签名与 nonce 校验；不向面板发送令牌或客户端密钥。")}</span>
             </div>}
-            <p className={css.hint}>使用既有 Matter 账号登录；密码仅在本次登录期间保存在组件内存，提交完成即清空；会话由 HttpOnly cookie 持有，写操作使用同源 CSRF 令牌，面板不持久化密码或会话令牌。</p>
-            <span className={css.status} aria-live="polite" title="状态">{status}</span>
+            <p className={css.hint}>{t("使用既有 Matter 账号登录；密码仅在本次登录期间保存在组件内存，提交完成即清空；会话由 HttpOnly cookie 持有，写操作使用同源 CSRF 令牌，面板不持久化密码或会话令牌。")}</p>
+            <span className={css.status} aria-live="polite" title={t("状态")}>{status}</span>
           </form>
           : <form className={css.toolbar} onSubmit={event => { event.preventDefault(); if (patInput.trim() === "") { setStatus("请输入 PAT"); return } setAuth({ kind: "pat", token: patInput.trim() }); setStatus("正在连接") }}>
-            <label>PAT <input aria-label="Matter PAT" type="password" autoComplete="off" value={patInput} onChange={event => setPatInput(event.target.value)} /></label>
-            <button className={css.primary} type="submit">连接</button>
-            <button type="button" onClick={() => setRevision(value => value + 1)}>刷新</button>
-            <span className={css.status} aria-live="polite" title="状态">{status} {auth?.kind === "pat" && live ? "· 实时" : ""}</span>
+            <label>{t("PAT ")}<input aria-label={t("Matter PAT")} type="password" autoComplete="off" value={patInput} onChange={event => setPatInput(event.target.value)} /></label>
+            <button className={css.primary} type="submit">{t("连接")}</button>
+            <button type="button" onClick={() => setRevision(value => value + 1)}>{t("刷新")}</button>
+            <span className={css.status} aria-live="polite" title={t("状态")}>{status} {auth?.kind === "pat" && live ? "· 实时" : ""}</span>
           </form>}
     <div className={css.workspace}>
       <section className={`${css.card} ${css.channelsCard}`}>
-        <h3 className={css.sectionTitle}>频道</h3>
+        <h3 className={css.sectionTitle}>{t("频道")}</h3>
         <div className={css.channelList}>
           {channels.map(channel => <div key={channel.id} className={css.channelItem}><button type="button" className={css.channelButton} aria-current={channel.id === selected ? "true" : undefined} onClick={() => setSelected(channel.id)}>{channel.id} · {channel.name}</button></div>)}
         </div>
       </section>
       <section className={`${css.card} ${css.detailCard}`}>
-        {detail === null ? <p className={css.meta}>选择频道</p> : <>
+        {detail === null ? <p className={css.meta}>{t("选择频道")}</p> : <>
           <h3 className={`${css.sectionTitle} ${css.detailTitle}`}>{detail.channel.id} · {detail.channel.name}</h3>
-          <p className={css.meta}>参与者：{detail.participants.map((p: any) => `${p.memberId}(${p.role})`).join(", ")}</p>
-          <p className={css.meta}>运行状态：{detail.channel.pausedAt ? "已暂停（不接新单，进行中任务可收尾）" : "运行中"}</p>
-          <DispatcherHealth health={detail.dispatcherHealth} />
-          <p className={css.meta}>游标：read {String(detail.cursor.lastReadSeq)} / ack {String(detail.cursor.lastAckedSeq)}</p>
-          <p className={css.meta}>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
-          {approvals.length > 0 && <section className={css.approvalHistory} data-runtime-approvals="true" aria-label="运行时权限审批记录">
-            <h4 className={css.subsectionTitle}>运行时权限审批记录</h4>
+          <p className={css.meta}>{t("参与者：")}{detail.participants.map((p: any) => `${p.memberId}(${p.role})`).join(", ")}</p>
+          <p className={css.meta}>{t("运行状态：")}{detail.channel.pausedAt ? "已暂停（不接新单，进行中任务可收尾）" : "运行中"}</p>
+          <DispatcherHealth health={detail.dispatcherHealth} t={t} />
+          <p className={css.meta}>{t("游标：read ")}{String(detail.cursor.lastReadSeq)}{t(" / ack ")}{String(detail.cursor.lastAckedSeq)}</p>
+          <p className={css.meta}>{t("Handoff：")}{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
+          {approvals.length > 0 && <section className={css.approvalHistory} data-runtime-approvals="true" aria-label={t("运行时权限审批记录")}>
+            <h4 className={css.subsectionTitle}>{t("运行时权限审批记录")}</h4>
             {approvals.map((approval: any) => {
               const statusLabel = approval.status === "pending" ? "待审批（弹窗中）" : approval.status === "approved" ? "已允许一次" : approval.status === "denied" ? "已拒绝" : approval.status === "expired" ? "已过期" : approval.status === "canceled" ? "已取消" : String(approval.status)
               const tone = approval.status === "pending" ? css.statePending : approval.status === "approved" ? css.stateApproved : approval.status === "denied" ? css.stateDenied : css.stateNeutral
@@ -457,44 +459,44 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
               const decided = approval.decidedBy === undefined ? "" : ` · ${String(approval.decidedBy)} @ ${String(approval.decidedAt)}`
               const closed = approval.decidedBy === undefined && (approval.status === "expired" || approval.status === "canceled") ? ` @ ${String(approval.decidedAt)}` : ""
               return <div key={approval.id} className={css.approvalRow} data-runtime-approval={approval.id} data-approval-status={approval.status}>
-                {approval.id} · {approval.handoffId} 租约 v{String(approval.leaseVersion)} · {tool}{approval.toolKind === undefined ? "" : `（${String(approval.toolKind)}）`} · <span className={tone}>{statusLabel}</span>{decided}{closed} · 到期 {String(approval.expiresAt)}
+                {approval.id} · {approval.handoffId}{t(" 租约 v")}{String(approval.leaseVersion)} · {tool}{approval.toolKind === undefined ? "" : `（${String(approval.toolKind)}）`} · <span className={tone}>{statusLabel}</span>{decided}{closed}{t(" · 到期 ")}{String(approval.expiresAt)}
               </div>
             })}
-            <p className={css.hint}>只读历史；待审批请求在弹窗中由频道所有者决定。拒绝始终 fail-closed；允许只对当前租约的一次工具调用生效，租约丢失或超时后自动失效。请核对工具描述后再决定。</p>
+            <p className={css.hint}>{t("只读历史；待审批请求在弹窗中由频道所有者决定。拒绝始终 fail-closed；允许只对当前租约的一次工具调用生效，租约丢失或超时后自动失效。请核对工具描述后再决定。")}</p>
             {approvalError !== null && pendingApproval === undefined && <p role="alert" data-approval-error={approvalError.id} className={css.errorText}>{approvalError.message}</p>}
           </section>}
-          <UsageLedger usage={detail.usage} />
-          <p className={css.meta}>Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
-          <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} webhookAlerts={detail.webhookAlerts ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onAcknowledge={acknowledgeWebhookAlert} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onUpdate={updateWebhook} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
-          <ChannelPolicyEditor key={`${selected ?? ""}:${String(detail.channel.policyJson ?? "")}`} policyJson={String(detail.channel.policyJson ?? "{}")} onUpdate={updateChannelPolicy} />
-          <div className={css.toolbar}><button type="button" onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>暂停新 Handoff</button><button type="button" onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>恢复运行</button></div>
-          <h3 className={css.sectionTitle}>消息</h3>
+          <UsageLedger usage={detail.usage} t={t} />
+          <p className={css.meta}>{t("Webhook 投递：")}{detail.webhookDeliveries?.length ?? 0}{t(" 条")}</p>
+          <WebhookManagement key={selected} t={t} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} webhookAlerts={detail.webhookAlerts ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onAcknowledge={acknowledgeWebhookAlert} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onUpdate={updateWebhook} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
+          <ChannelPolicyEditor t={t} key={`${selected ?? ""}:${String(detail.channel.policyJson ?? "")}`} policyJson={String(detail.channel.policyJson ?? "{}")} onUpdate={updateChannelPolicy} />
+          <div className={css.toolbar}><button type="button" onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>{t("暂停新 Handoff")}</button><button type="button" onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>{t("恢复运行")}</button></div>
+          <h3 className={css.sectionTitle}>{t("消息")}</h3>
           <div className={css.messages}>{messages.map(message => <div key={message.id} className={css.messageRow}>{message.seq} · {message.kind} · {message.senderId}: {message.bodyMd}</div>)}</div>
-          <h3 className={css.sectionTitle}>发送</h3>
+          <h3 className={css.sectionTitle}>{t("发送")}</h3>
           <div className={css.composer}>
-            <select aria-label="发送类型" value={kind} onChange={event => setKind(event.target.value === "request" ? "request" : "post")}><option value="post">消息</option><option value="request">执行请求</option></select>
-            <textarea aria-label="消息正文" rows={2} value={body} onChange={event => setBody(event.target.value)} />
-            {kind === "request" && <input aria-label="Assignee" value={assignee} onChange={event => setAssignee(event.target.value)} />}
-            <button className={css.primary} type="button" onClick={() => { const requestId = `native-${String(Date.now())}`; const args = kind === "request" ? { requestId, channelId: selected, assigneeId: assignee, bodyMd: body } : { requestId, channelId: selected, bodyMd: body }; void act(kind, args, kind === "request" ? "已发送执行请求" : "已发送").then(() => setBody("")) }}>发送</button>
+            <select aria-label={t("发送类型")} value={kind} onChange={event => setKind(event.target.value === "request" ? "request" : "post")}><option value="post">{t("消息")}</option><option value="request">{t("执行请求")}</option></select>
+            <textarea aria-label={t("消息正文")} rows={2} value={body} onChange={event => setBody(event.target.value)} />
+            {kind === "request" && <input aria-label={t("Assignee")} value={assignee} onChange={event => setAssignee(event.target.value)} />}
+            <button className={css.primary} type="button" onClick={() => { const requestId = `native-${String(Date.now())}`; const args = kind === "request" ? { requestId, channelId: selected, assigneeId: assignee, bodyMd: body } : { requestId, channelId: selected, bodyMd: body }; void act(kind, args, kind === "request" ? "已发送执行请求" : "已发送").then(() => setBody("")) }}>{t("发送")}</button>
           </div>
-          <h3 className={css.sectionTitle}>Handoff 人工控制</h3>
+          <h3 className={css.sectionTitle}>{t("Handoff 人工控制")}</h3>
           <div className={`${css.toolbar} ${css.handoffControls}`}>
-            <input aria-label="Handoff" value={handoffId} onChange={event => setHandoffId(event.target.value)} />
-            <button type="button" onClick={() => act("cancel", { requestId: `cancel-${String(Date.now())}`, handoffId }, "已取消")}>取消</button>
-            <button type="button" onClick={() => act("retry", { requestId: `retry-${String(Date.now())}`, handoffId }, "已创建新的重试请求")}>重试失败/死信</button>
+            <input aria-label={t("Handoff")} value={handoffId} onChange={event => setHandoffId(event.target.value)} />
+            <button type="button" onClick={() => act("cancel", { requestId: `cancel-${String(Date.now())}`, handoffId }, "已取消")}>{t("取消")}</button>
+            <button type="button" onClick={() => act("retry", { requestId: `retry-${String(Date.now())}`, handoffId }, "已创建新的重试请求")}>{t("重试失败/死信")}</button>
           </div>
         </>}
       </section>
     </div>
     {pendingApproval !== undefined && <dialog ref={runtimeApprovalDialog} className={css.approvalDialog} onCancel={event => { event.preventDefault() }} role="alertdialog" aria-modal="true" aria-labelledby="matter-runtime-approval-title" aria-describedby="matter-runtime-approval-detail matter-runtime-approval-help" data-runtime-approval-dialog={pendingApproval.id}>
-      <h4 id="matter-runtime-approval-title" className={css.approvalTitle}>运行时权限请求 · {pendingApproval.id}</h4>
-      <p id="matter-runtime-approval-detail" className={css.approvalDetail}><strong>{pendingApproval.toolTitle ?? pendingApproval.toolCallId ?? "受保护的运行时操作"}</strong>{pendingApproval.toolKind === undefined ? "" : ` · ${String(pendingApproval.toolKind)}`}<br /><span className={css.approvalMeta}>{pendingApproval.handoffId} 租约 v{String(pendingApproval.leaseVersion)} · 到期 {String(pendingApproval.expiresAt)}</span></p>
+      <h4 id="matter-runtime-approval-title" className={css.approvalTitle}>{t("运行时权限请求 · ")}{pendingApproval.id}</h4>
+      <p id="matter-runtime-approval-detail" className={css.approvalDetail}><strong>{pendingApproval.toolTitle ?? pendingApproval.toolCallId ?? "受保护的运行时操作"}</strong>{pendingApproval.toolKind === undefined ? "" : ` · ${String(pendingApproval.toolKind)}`}<br /><span className={css.approvalMeta}>{pendingApproval.handoffId}{t(" 租约 v")}{String(pendingApproval.leaseVersion)}{t(" · 到期 ")}{String(pendingApproval.expiresAt)}</span></p>
       {approvalError !== null && <p role="alert" data-approval-error={approvalError.id} className={css.errorText}>{approvalError.message}</p>}
       <div className={css.approvalActions}>
         <button ref={approvalDenyButton} className={css.danger} type="button" disabled={approvalBusy !== null} data-approval-deny={pendingApproval.id} onClick={() => { void decideRuntimeApproval(pendingApproval.id, "deny") }}>{approvalBusy?.id === pendingApproval.id && approvalBusy?.decision === "deny" ? "正在拒绝…" : `拒绝审批 ${pendingApproval.id}`}</button>
         <button className={css.primary} type="button" disabled={approvalBusy !== null} data-approval-allow-once={pendingApproval.id} onClick={() => { void decideRuntimeApproval(pendingApproval.id, "approve") }}>{approvalBusy?.id === pendingApproval.id && approvalBusy?.decision === "approve" ? "正在允许一次…" : `允许一次 ${pendingApproval.id}`}</button>
       </div>
-      <p id="matter-runtime-approval-help" className={css.approvalHelp}>仅频道所有者可决定。默认焦点在拒绝；允许仅对当前租约的这一次工具调用生效，拒绝或超时后受保护操作不会执行。</p>
+      <p id="matter-runtime-approval-help" className={css.approvalHelp}>{t("仅频道所有者可决定。默认焦点在拒绝；允许仅对当前租约的这一次工具调用生效，拒绝或超时后受保护操作不会执行。")}</p>
     </dialog>}
   </div>
 }

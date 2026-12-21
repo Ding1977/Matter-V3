@@ -44,6 +44,8 @@ Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / ca
 
 **Remote gateway。** `@matter/agent-channel-controller` 把上述领域服务发布为 DSH Typert Remote 命名空间 `matterChannels`（33 个显式方法，DTO 与错误形状见包 README/`src/remote.ts`）。它覆盖参与者可用的频道/消息/游标、Handoff 人控、可选项目引用、审批决定、策略与 Webhook 治理；Worker 的接单、租约、尝试结算与权限请求/兑换仍只在 `channel.work` HTTP RPC。`@matter/auth-host` 将频道 endpoint 映射到 `channel.read/post/manage`，项目引用沿用 `issue.write/document.write`；非空 PAT scopes 仅按对应 `channel.*` action 收窄且与 workspace 角色取交集，session 与空 scopes 保持角色约定。频道参与关系、channel owner、活跃租约与幂等仍由领域按每次调用判定；领域 `ChannelError` 统一投影为 `channel/failure` 加稳定 `details.domainCode`，未知/跨工作区 principal fail-closed。注册/轮换 Webhook 的一次性 `signingSecret` 是唯一带密钥的返回，其他读模型永不含它。真实 DSH `/api` 验收由包的隔离 profile 脚本执行，不连接生产 Host。
 
+**原生用量与费用口径。** `@matter/ui-agent-channel` 的只读 `UsageLedger` 由 GET 频道详情 `usage` 派生：仅对有效非负安全整数 `costMicros` 以 BigInt 累加并展示精确 USD 小数（1 USD=1,000,000 µUSD）；缺失/畸形成本与指标保持未知、不计入合计且不补零，显式上报 0 才显示 0。token units 与工具调用按记录逐条展示，标注非货币且不跨来源合计、不推算金额或换汇；DSH 缺失成本不估算。原生面板不把该视图作为可写 API，生产渲染与测试证据见包 README。
+
 **授权分两层。** `@matter/authorize` 的 `channel.read / channel.post / channel.manage` 先按 workspace 角色判定；领域再要求 participant。observer 只读，worker 可发消息/接单，owner 管理频道。`member.kind` 不参与判定。频道内写入资格不依赖如 `comment.write` 的通用动作。
 
 **事件仅摘要。** Outbox 事件包括 `channel/created`、`channel/message`、`handoff/queued|leased|retry-scheduled|completed|failed|dead|canceled` 等；payload 只含频道/消息/Handoff ID、seq、成员 ID、状态与版本，不包含 `bodyMd`、`result` 或租约凭证。频道历史只在消息表，不写公共 Issue activity/timeline/FTS。

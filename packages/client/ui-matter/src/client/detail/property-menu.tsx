@@ -42,6 +42,8 @@ import type { CreateIssuePropertyRequest, IssuePropertyType, UpdateIssueProperty
 import type { Translate } from "../locale.ts"
 import { SelectMenu } from "../components/SelectMenu.tsx"
 import { SlidersIcon } from "../views/icons.tsx"
+import { PropertyIcon } from "../components/PropertyIcon.tsx"
+import { IconPickerButton } from "../components/IconPicker.tsx"
 import { visiblePropertyKeys, type PropertyDropPosition } from "./layout.ts"
 import {
   animatePropertyRowReorder,
@@ -126,7 +128,7 @@ function StaticPropertyLabel(props: { readonly info: PropertyInfo }): ReactNode 
   const { info } = props
   return (
     <span className={css.staticLabel}>
-      <span className={css.staticIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+      <span className={css.staticIcon} aria-hidden="true"><PropertyIcon propertyKey={info.key} kind={info.kind} /></span>
       <span className={css.staticName}>{info.name}</span>
     </span>
   )
@@ -261,6 +263,7 @@ function PropertyMenu(props: PropertyRowMenuProps & {
       // Nested pickers rendered through a body portal (for example the
       // property-type SelectMenu) belong to the open cascade panel.
       if (target instanceof Element) {
+        if (target.closest('[data-property-icon-picker]') !== null) return
         const nestedMenu = target.closest('[role="menu"]')
         if (nestedMenu !== null && nestedMenu.hasAttribute("data-property-menu") === false) return
       }
@@ -268,6 +271,7 @@ function PropertyMenu(props: PropertyRowMenuProps & {
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return
+      if (document.querySelector('[data-property-icon-picker]') !== null) return
       event.preventDefault()
       event.stopPropagation()
       if (section !== null) {
@@ -490,7 +494,7 @@ function PropertyMenu(props: PropertyRowMenuProps & {
           data-property-menu-trigger={info.key}
           onClick={toggleMenu}
         >
-          <span className={css.typeIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+          <span className={css.typeIcon} aria-hidden="true"><PropertyIcon propertyKey={info.key} kind={info.kind} /></span>
           <span className={css.triggerName}>{info.name}</span>
         </button>
       </span>
@@ -736,7 +740,7 @@ function EditPropertyPanel(props: {
     return (
       <>
         <div className={css.panelHead}>
-          <span className={css.panelIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+          <IconPickerButton propertyKey={info.key} kind={info.kind} t={t} />
           <span className={css.panelTitle}>{info.name}</span>
         </div>
         <div className={css.metaRow} data-property-type-row="">
@@ -793,7 +797,7 @@ function EditPropertyPanel(props: {
       }}
     >
       <div className={css.panelHead}>
-        <span className={css.panelIcon} aria-hidden="true"><PropertyTypeIcon kind={draftType} /></span>
+        <IconPickerButton propertyKey={info.key} kind={draftType} t={t} />
         <span className={css.panelTitle}>{info.name}</span>
       </div>
       <div className={css.metaRow} data-property-type-row="">
@@ -873,7 +877,7 @@ function VisibilityPanel(props: {
           return (
             <div key={entry.key} className={css.visibilityRow} data-property-visibility={entry.key}>
               <span className={css.visibilityName}>
-                <span className={css.metaIcon} aria-hidden="true"><PropertyTypeIcon kind={entry.kind} /></span>
+                <span className={css.metaIcon} aria-hidden="true"><PropertyIcon propertyKey={entry.key} kind={entry.kind} /></span>
                 <span className={css.visibilityLabel}>{entry.name}</span>
               </span>
               <Switch

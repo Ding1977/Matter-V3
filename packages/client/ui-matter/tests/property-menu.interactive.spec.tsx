@@ -107,6 +107,51 @@ function visibilitySwitch(field: string): HTMLButtonElement | null {
 }
 
 describe("detail property management", () => {
+  it("picks a property icon from DSH system icons and Lucide, remembers recent icons and removes the override", async () => {
+    await openIssue()
+    await click(trigger("areas"))
+    await click(menuItem("edit"))
+    const editPanel = cascade()
+    const iconButton = editPanel?.querySelector<HTMLButtonElement>('button[aria-label="更换图标"]')
+    expect(iconButton).toBeTruthy()
+    await click(iconButton)
+    const picker = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="图标"]')
+    expect(picker).toBeTruthy()
+    expect(picker?.querySelector('[data-icon-group="system"]')).toBeTruthy()
+    expect(picker?.querySelector('[data-icon-option="dsh:folder-open-outline"]')).toBeTruthy()
+    expect(picker?.querySelector('[data-icon-group="people"]')).toBeTruthy()
+    expect(picker?.querySelector('button[data-icon-option="lucide:Briefcase"]')).toBeTruthy()
+    expect(Array.from(picker?.querySelectorAll("button") ?? []).find(button => button.textContent?.trim() === t("iconPickerRemove"))?.hasAttribute("disabled")).toBe(true)
+
+    const search = picker?.querySelector<HTMLInputElement>('input[aria-label="筛选…"]')
+    await fill(search, "folder")
+    const folderOptions = Array.from(picker?.querySelectorAll<HTMLElement>("[data-icon-group] [data-icon-option]") ?? []).map(node => node.getAttribute("data-icon-option"))
+    expect(folderOptions).toContain("dsh:folder-open-outline")
+    await click(picker?.querySelector('[data-icon-option="dsh:folder-open-outline"]'))
+    await flush()
+    expect(window.localStorage.getItem("matter.ui-matter.property-icons.v1")).toContain("dsh:folder-open-outline")
+    expect(trigger("areas")?.querySelector('svg[data-icon="dsw-icon-folder-open-outline-regular"]')).toBeTruthy()
+
+    await click(cascade()?.querySelector('button[aria-label="更换图标"]'))
+    const picker2 = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="图标"]')
+    await fill(picker2?.querySelector<HTMLInputElement>('input[aria-label="筛选…"]'), "briefcase")
+    expect(Array.from(picker2?.querySelectorAll<HTMLElement>("[data-icon-group] [data-icon-option]") ?? []).map(node => node.getAttribute("data-icon-option"))).toEqual(["lucide:Briefcase"])
+    await click(picker2?.querySelector('[data-icon-option="lucide:Briefcase"]'))
+    await flush()
+    expect(window.localStorage.getItem("matter.ui-matter.property-icons.v1")).toContain("lucide:Briefcase")
+    expect(trigger("areas")?.querySelector("svg")?.getAttribute("class") ?? "").toContain("lucide-briefcase")
+
+    await click(cascade()?.querySelector('button[aria-label="更换图标"]'))
+    const picker3 = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="图标"]')
+    expect(picker3?.textContent).toContain(t("iconPickerRecent"))
+    const remove = Array.from(picker3?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(button => button.textContent?.trim() === t("iconPickerRemove"))
+    expect(remove?.disabled).toBe(false)
+    await click(remove)
+    await flush()
+    expect(window.localStorage.getItem("matter.ui-matter.property-icons.v1")).not.toContain("Briefcase")
+    expect(trigger("areas")?.querySelector('svg[data-icon="dsw-icon-folder-open-outline-regular"]')).toBeNull()
+  })
+
   it("opens a two-layer property menu and cascades the edit panel to the right", async () => {
     await openIssue()
     await click(trigger("status"))

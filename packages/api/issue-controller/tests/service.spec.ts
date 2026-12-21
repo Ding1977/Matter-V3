@@ -117,6 +117,24 @@ describe("IssueService", () => {
     handle.close()
   })
 
+  it("returns newest-first local activity pages with normalized detail and cursor", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const issue = service.create(caller, { requestId: "r1", title: "活动", issueType: "task" })
+    service.update(caller, { issueId: issue.id, baseRev: 1, patch: { title: "改名" } })
+    service.setStatus(caller, { issueId: issue.id, baseRev: 2, status: "in_progress" })
+    const latest = service.getActivity(caller, { issueId: issue.id, limit: 2 })
+    expect(latest.items.map(item => item.eventType)).toEqual(["issue/status", "issue/changed"])
+    expect(latest.items[0]).toMatchObject({ id: `matter:activity:${String(latest.items[0]?.seq ?? 0)}`, source: "matter", kind: "event", actorId: "owner" })
+    expect(JSON.parse(latest.items[0]?.payloadJson ?? "{}")).toEqual({ fields: { status: { from: "todo", to: "in_progress" } } })
+    expect(latest.nextBeforeSeq).toBe(latest.items[1]?.seq)
+    const older = service.getActivity(caller, { issueId: issue.id, limit: 10, beforeSeq: latest.nextBeforeSeq })
+    expect(older.items.map(item => item.eventType)).toEqual(["issue/created"])
+    expect(older.nextBeforeSeq).toBeUndefined()
+    expect(() => service.getActivity(caller, { issueId: "ISS-404" })).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    handle.close()
+  })
+
   it("trashes, restores, and replaces assignees", () => {
     const handle = db()
     const service = new IssueService(handle)
@@ -140,6 +158,37 @@ describe("IssueService", () => {
     service.update(caller, { issueId: issue.id, baseRev: 1, patch: { title: "b" } })
     expect(() => service.update(caller, { issueId: issue.id, baseRev: 1, patch: { title: "c" } }))
       .toThrowError(expect.objectContaining({ code: "storage/conflict" }))
+    handle.close()
+  })
+
+  it("manages custom properties and keeps values on every issue projection", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const created = service.create(caller, { requestId: "r1", title: "自定义属性", issueType: "task" })
+    expect(service.listProperties(caller)).toEqual([])
+    const property = service.createProperty(caller, {
+      name: "风险",
+      type: "select",
+      options: ["高", "低"],
+    })
+    expect(property).toMatchObject({ id: "PRP-1", name: "风险", type: "select", options: ["高", "低"] })
+    expect(service.listProperties(caller)).toEqual([property])
+
+    const updated = service.update(caller, {
+      issueId: created.id,
+      baseRev: created.rev,
+      patch: { customFields: { [property.id]: "高" } },
+    })
+    expect(updated.customFields).toEqual({ [property.id]: "高" })
+    expect(service.get(caller, created.id).issue.customFields).toEqual({ [property.id]: "高" })
+    const status = service.setStatus(caller, { issueId: created.id, baseRev: updated.rev, status: "in_progress" })
+    expect(status.customFields).toEqual({ [property.id]: "高" })
+
+    service.deleteProperty(caller, { propertyId: property.id })
+    expect(service.listProperties(caller)).toEqual([])
+    expect(service.get(caller, created.id).issue.customFields).toBeUndefined()
+    expect(() => service.deleteProperty(caller, { propertyId: property.id }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     handle.close()
   })
 })

@@ -15,7 +15,7 @@ import type { IssuesView } from "./contract/index.ts"
 export type IssueGroupBy = "status" | "priority" | "type" | "none"
 
 /** Sort rule for the work-item list. */
-export type IssueSort = "manual" | "priority" | "updated" | "due" | "title"
+export type IssueSort = "manual" | "priority" | "created" | "updated" | "due" | "title"
 
 /** Sort direction for {@link IssueSort}. */
 export type SortDirection = "asc" | "desc"
@@ -24,7 +24,7 @@ export type SortDirection = "asc" | "desc"
 export type CompletedPolicy = "all" | "hide" | "only"
 
 /** Trailing property that can be shown or hidden on a row. */
-export type DisplayProperty = "labels" | "due" | "type"
+export type DisplayProperty = "labels" | "due" | "type" | "created" | "updated"
 
 /** Field a filter condition tests. */
 export type FilterField = "status" | "priority" | "type" | "labels" | "title"
@@ -55,6 +55,8 @@ export interface DisplayProperties {
   readonly labels: boolean
   readonly due: boolean
   readonly type: boolean
+  readonly created: boolean
+  readonly updated: boolean
 }
 
 /** One saved view's complete configuration. */
@@ -89,7 +91,7 @@ export const VIEW_STORAGE_KEY = "matter.ui-matter.views.v1"
 export const BUILTIN_VIEW_ID = "all"
 
 /** Default trailing-property visibility. */
-export const DEFAULT_PROPERTIES: DisplayProperties = { labels: true, due: true, type: true }
+export const DEFAULT_PROPERTIES: DisplayProperties = { labels: true, due: true, type: true, created: true, updated: true }
 
 /** Default (empty) filter. */
 export const EMPTY_FILTER: IssueFilter = { logic: "and", conditions: [] }
@@ -164,7 +166,7 @@ export function resetDisplay(view: IssueViewConfig): IssueViewConfig {
  * @returns default direction.
  */
 export function defaultSortDir(sort: IssueSort): SortDirection {
-  return sort === "updated" ? "desc" : "asc"
+  return sort === "updated" || sort === "created" ? "desc" : "asc"
 }
 
 export function isDisplayDefault(view: IssueViewConfig): boolean {
@@ -179,6 +181,8 @@ export function isDisplayDefault(view: IssueViewConfig): boolean {
     && view.properties.labels
     && view.properties.due
     && view.properties.type
+    && view.properties.created
+    && view.properties.updated
 }
 
 /**
@@ -402,7 +406,7 @@ function oneOf<T extends string>(allowed: readonly T[], value: unknown): T | und
   return typeof value === "string" && (allowed as readonly string[]).includes(value) ? value as T : undefined
 }
 
-const SORTS: readonly IssueSort[] = ["manual", "priority", "updated", "due", "title"]
+const SORTS: readonly IssueSort[] = ["manual", "priority", "created", "updated", "due", "title"]
 const GROUP_BYS: readonly IssueGroupBy[] = ["status", "priority", "type", "none"]
 const DIRECTIONS: readonly SortDirection[] = ["asc", "desc"]
 const COMPLETED: readonly CompletedPolicy[] = ["all", "hide", "only"]
@@ -447,6 +451,8 @@ function normalizeView(raw: unknown): IssueViewConfig | undefined {
       labels: rawProperties.labels !== false,
       due: rawProperties.due !== false,
       type: rawProperties.type !== false,
+      created: rawProperties.created !== false,
+      updated: rawProperties.updated !== false,
     },
     filter: {
       logic: oneOf(LOGICS, rawFilter?.logic) ?? "and",

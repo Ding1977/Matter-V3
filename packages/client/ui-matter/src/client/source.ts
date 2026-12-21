@@ -18,14 +18,21 @@ import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import type {
+  CreateIssuePropertyRequest,
   CreateIssueRequest,
+  DeleteIssuePropertyRequest,
+  GetIssueActivityRequest,
+  IssueActivityItemDto,
+  IssueActivityPageDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
+  IssuePropertyDto,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
+  UpdateIssuePropertyRequest,
   UpdateIssueRequest,
 } from "@matter/issue-controller/types"
 import type {
@@ -82,6 +89,7 @@ interface RemoteResult<T> {
 export interface MatterIssuesNamespace {
   list(): Promise<RemoteResult<readonly IssueDto[]>>
   get(issueId: string): Promise<RemoteResult<IssueDetailDto>>
+  getActivity(request: GetIssueActivityRequest): Promise<RemoteResult<IssueActivityPageDto>>
   create(request: CreateIssueRequest): Promise<RemoteResult<IssueDto>>
   getForEditor(issueId: string): Promise<RemoteResult<IssueEditorDto>>
   updateContent(request: UpdateIssueContentRequest): Promise<RemoteResult<IssueDto>>
@@ -90,6 +98,10 @@ export interface MatterIssuesNamespace {
   setAssignees(request: SetAssigneesRequest): Promise<RemoteResult<readonly string[]>>
   linkDocument(request: LinkDocumentRequest): Promise<RemoteResult<void>>
   unlinkDocument(request: LinkDocumentRequest): Promise<RemoteResult<boolean>>
+  listProperties?(): Promise<RemoteResult<readonly IssuePropertyDto[]>>
+  createProperty?(request: CreateIssuePropertyRequest): Promise<RemoteResult<IssuePropertyDto>>
+  updateProperty?(request: UpdateIssuePropertyRequest): Promise<RemoteResult<IssuePropertyDto>>
+  deleteProperty?(request: DeleteIssuePropertyRequest): Promise<RemoteResult<void>>
 }
 
 /** The generated `matterProjects` namespace surface this client reads. */
@@ -194,6 +206,7 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
   return {
     list: () => read<readonly IssueDto[]>("matterIssues/list"),
     get: issueId => read<IssueDetailDto>("matterIssues/get", { issueId }),
+    getIssueActivity: request => read<IssueActivityPageDto>("matterIssues/getActivity", { request }),
     create: request => write<IssueDto>("matterIssues/create", { request }),
     getForEditor: issueId => read<IssueEditorDto>("matterIssues/getForEditor", { issueId }),
     updateContent: request => write<IssueDto>("matterIssues/updateContent", { request }),
@@ -202,7 +215,11 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     setAssignees: request => write<readonly string[]>("matterIssues/setAssignees", { request }),
     linkDocument: async request => { await write<void>("matterIssues/linkDocument", { request }) },
     unlinkDocument: request => write<boolean>("matterIssues/unlinkDocument", { request }),
-    listProjects: () => read<readonly ProjectDto[]>("matterProjects/list"),
+    listIssueProperties: () => read<readonly IssuePropertyDto[]>("matterIssues/listProperties"),
+    createIssueProperty: request => write<IssuePropertyDto>("matterIssues/createProperty", { request }),
+    updateIssueProperty: request => write<IssuePropertyDto>("matterIssues/updateProperty", { request }),
+    deleteIssueProperty: async request => { await write<void>("matterIssues/deleteProperty", { request }) },
+    listProjects: options => read<readonly ProjectDto[]>("matterProjects/list", { options: options ?? {} }),
     createProject: request => write<ProjectDto>("matterProjects/create", { request }),
     updateProject: request => write<ProjectDto>("matterProjects/update", { request }),
     archiveProject: request => write<ProjectDto>("matterProjects/archive", { request }),
@@ -295,6 +312,9 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async get(issueId) {
       return unwrap(await (await issues()).get(issueId))
     },
+    async getIssueActivity(request) {
+      return unwrap(await (await issues()).getActivity(request))
+    },
     async create(request) {
       return unwrap(await (await issues()).create(request))
     },
@@ -318,6 +338,26 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async unlinkDocument(request) {
       return unwrap(await (await issues()).unlinkDocument(request))
+    },
+    async listIssueProperties() {
+      const ns = await issues()
+      if (ns.listProperties === undefined) throw new Error("matterIssues.listProperties Remote method is unavailable")
+      return unwrap(await ns.listProperties())
+    },
+    async createIssueProperty(request) {
+      const ns = await issues()
+      if (ns.createProperty === undefined) throw new Error("matterIssues.createProperty Remote method is unavailable")
+      return unwrap(await ns.createProperty(request))
+    },
+    async updateIssueProperty(request) {
+      const ns = await issues()
+      if (ns.updateProperty === undefined) throw new Error("matterIssues.updateProperty Remote method is unavailable")
+      return unwrap(await ns.updateProperty(request))
+    },
+    async deleteIssueProperty(request) {
+      const ns = await issues()
+      if (ns.deleteProperty === undefined) throw new Error("matterIssues.deleteProperty Remote method is unavailable")
+      unwrapVoid(await ns.deleteProperty(request))
     },
     async listProjects(options) {
       return unwrap(await (await projects()).list(options ?? {}))
@@ -443,6 +483,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       switch (method) {
         case "matterIssues/list": return rawSource.list()
         case "matterIssues/get": return rawSource.get(String(args?.["issueId"]))
+        case "matterIssues/getActivity": return rawSource.getIssueActivity!(request as GetIssueActivityRequest)
         case "matterIssues/create": return rawSource.create(request as CreateIssueRequest)
         case "matterIssues/getForEditor": return rawSource.getForEditor!(String(args?.["issueId"]))
         case "matterIssues/updateContent": return rawSource.updateContent!(request as UpdateIssueContentRequest)
@@ -451,7 +492,11 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIssues/setAssignees": return rawSource.setAssignees!(request as SetAssigneesRequest)
         case "matterIssues/linkDocument": return rawSource.linkDocument!(request as LinkDocumentRequest)
         case "matterIssues/unlinkDocument": return rawSource.unlinkDocument!(request as LinkDocumentRequest)
-        case "matterProjects/list": return rawSource.listProjects!()
+        case "matterIssues/listProperties": return rawSource.listIssueProperties!()
+        case "matterIssues/createProperty": return rawSource.createIssueProperty!(request as CreateIssuePropertyRequest)
+        case "matterIssues/updateProperty": return rawSource.updateIssueProperty!(request as UpdateIssuePropertyRequest)
+        case "matterIssues/deleteProperty": return rawSource.deleteIssueProperty!(request as DeleteIssuePropertyRequest)
+        case "matterProjects/list": return rawSource.listProjects!(args?.["options"] as { readonly includeArchived?: boolean } | undefined)
         case "matterProjects/create": return rawSource.createProject!(request as CreateProjectRequest)
         case "matterProjects/update": return rawSource.updateProject!(request as UpdateProjectRequest)
         case "matterProjects/archive": return rawSource.archiveProject!(request as { readonly projectId: string; readonly baseRev: number })
@@ -520,12 +565,18 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async get(issueId) {
       return readIssue("matterIssues/get", { issueId }, () => baseSource.get(issueId))
     },
+    async getIssueActivity(request) {
+      const page = await baseSource.getIssueActivity!(request)
+      depend("matterIssues/getActivity", { request }, `issue:${request.issueId}`)
+      return page
+    },
     async getForEditor(issueId) {
       return readIssue("matterIssues/getForEditor", { issueId }, () => baseSource.getForEditor!(issueId))
     },
-    async listProjects() {
-      const projects = await baseSource.listProjects!()
-      depend("matterProjects/list", undefined, "project:*")
+    async listProjects(options) {
+      const requestOptions = options ?? {}
+      const projects = await baseSource.listProjects!(requestOptions)
+      depend("matterProjects/list", { options: requestOptions }, "project:*")
       return projects
     },
     async listDocuments() {

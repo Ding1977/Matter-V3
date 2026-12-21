@@ -1,6 +1,6 @@
 /**
  * Project properties detail block. It uses the same capsule language and
- * local Popover/native property pickers as the issue properties block, backed
+ * shared property pickers as the issue properties block, backed
  * by `updateProject` and `setProjectMembers` under the project's current `rev`.
  * Title editing stays in the shared inline detail title.
  *
@@ -12,14 +12,19 @@ import { ISSUE_PRIORITIES, PROJECT_DATE_RESOLUTIONS, PROJECT_STATUSES } from "@m
 import type { MatterIssueSource, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
-import { ChoiceField, TagCapsules, TextFieldProps, splitList } from "./IssuePropertiesBlock.tsx"
+import { ChoiceField, DateFieldProps, TagCapsules, TextFieldProps, splitList } from "./IssuePropertiesBlock.tsx"
 import {
+  Capsule,
+  CapsuleList,
   PersonCapsule,
   PriorityCapsuleIcon,
-  PropertyCapsule,
-  PropertyChipList,
   type CapsuleTone,
-} from "./PropertyCapsule.tsx"
+} from "../components/Capsule.tsx"
+import { visiblePropertyKeys } from "./layout.ts"
+import { PropertyRowMenu } from "./property-menu.tsx"
+import { useDetailPropertyLayout } from "./property-layout.tsx"
+import type { PropertyFieldKind, PropertyInfo, PropertyOption } from "./property-info.tsx"
+import propertyCss from "./property-editor.module.css"
 
 /** Props of the project properties block. */
 export interface ProjectPropertiesBlockProps {
@@ -67,6 +72,7 @@ function healthTone(health: string): CapsuleTone {
  */
 export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): ReactNode {
   const { source, project, t, archived, onProjectChange } = props
+  const propertyLayout = useDetailPropertyLayout()
   const updateProject = source.updateProject
   const setProjectMembers = source.setProjectMembers
   const canPatch = !archived && updateProject !== undefined
@@ -129,27 +135,27 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
   const labels = project.labels ?? []
   const members = project.memberIds ?? []
   const priorityValue = project.priority === undefined || project.priority === "none"
-    ? <PropertyCapsule label={t("noValue")} empty />
-    : <PropertyCapsule label={t(`priority_${project.priority}`)} icon={<PriorityCapsuleIcon priority={project.priority} />} />
+    ? <Capsule label={t("noValue")} empty />
+    : <Capsule label={t(`priority_${project.priority}`)} icon={<PriorityCapsuleIcon priority={project.priority} />} />
   const statusValue = (
-    <PropertyCapsule
+    <Capsule
       label={t(`projectStatus_${project.status}`)}
       tone={projectStatusTone(project.status)}
     />
   )
   const leadValue = project.leadId === undefined || project.leadId === ""
-    ? <PropertyCapsule label={t("unassigned")} empty />
+    ? <Capsule label={t("unassigned")} empty />
     : <PersonCapsule label={project.leadId} />
   const labelsValue = <TagCapsules tags={labels} t={t} />
   const membersValue = members.length === 0
-    ? <PropertyCapsule label={t("unassigned")} empty />
-    : <PropertyChipList>{members.map(member => <PersonCapsule key={member} label={member} />)}</PropertyChipList>
+    ? <Capsule label={t("unassigned")} empty />
+    : <CapsuleList>{members.map(member => <PersonCapsule key={member} label={member} />)}</CapsuleList>
   const dateValue = (value: string | undefined): ReactNode => value === undefined
-    ? <PropertyCapsule label={t("projectNoDate")} dot={false} empty />
-    : <PropertyCapsule label={value} dot={false} />
+    ? <Capsule label={t("projectNoDate")} dot={false} empty />
+    : <Capsule label={value} dot={false} />
   const resolutionOptions = PROJECT_DATE_RESOLUTIONS.map(value => ({ value, label: t(`projectResolution_${value}`) }))
   const resolutionValue = (value: string | undefined): ReactNode => (
-    <PropertyCapsule label={t(`projectResolution_${value ?? "day"}`)} />
+    <Capsule label={t(`projectResolution_${value ?? "day"}`)} />
   )
 
   const fields: TemplateField[] = [
@@ -244,11 +250,10 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       key: "start", label: t("projectStart"),
       value: canPatch
         ? (
-          <TextFieldProps
+          <DateFieldProps
             label={t("projectStart")}
             trigger={dateValue(project.startDate)}
-            initial={project.startDate ?? ""}
-            kind="date"
+            value={project.startDate ?? ""}
             t={t}
             onReload={reload}
             onSave={(value) => patchProject(value === ""
@@ -280,11 +285,10 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       key: "target", label: t("projectEnd"),
       value: canPatch
         ? (
-          <TextFieldProps
+          <DateFieldProps
             label={t("projectEnd")}
             trigger={dateValue(project.targetDate)}
-            initial={project.targetDate ?? ""}
-            kind="date"
+            value={project.targetDate ?? ""}
             t={t}
             onReload={reload}
             onSave={(value) => patchProject(value === ""
@@ -315,10 +319,70 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
     {
       key: "health", label: t("projectHealth"),
       value: project.health === undefined
-        ? <PropertyCapsule label={t("projectView_unreported")} empty dot={false} />
-        : <PropertyCapsule label={t(`health_${project.health}`)} tone={healthTone(project.health)} />,
+        ? <Capsule label={t("projectView_unreported")} empty dot={false} />
+        : <Capsule label={t(`health_${project.health}`)} tone={healthTone(project.health)} />,
     },
   ]
 
-  return <DetailFields fields={fields} />
+  const defaultKeys = fields.map((field) => field.key)
+  const kindByKey: Readonly<Record<string, PropertyFieldKind>> = {
+    status: "status",
+    priority: "select",
+    lead: "person",
+    labels: "multi",
+    members: "person",
+    start: "date",
+    startResolution: "select",
+    target: "date",
+    targetResolution: "select",
+    health: "status",
+  }
+  const propertyResolutionOptions: readonly PropertyOption[] = PROJECT_DATE_RESOLUTIONS.map((value) => ({
+    id: value,
+    label: t(`projectResolution_${value}`),
+  }))
+  const optionsByKey: Readonly<Record<string, readonly PropertyOption[] | undefined>> = {
+    status: PROJECT_STATUSES.map((status) => ({ id: status, label: t(`projectStatus_${status}`) })),
+    priority: ISSUE_PRIORITIES.map((priority) => ({
+      id: priority,
+      label: t(`priority_${priority}`),
+      icon: <PriorityCapsuleIcon priority={priority} />,
+    })),
+    startResolution: propertyResolutionOptions,
+    targetResolution: propertyResolutionOptions,
+  }
+  const infos: readonly PropertyInfo[] = fields.map((field) => {
+    const name = typeof field.label === "string" ? field.label : field.key
+    const options = optionsByKey[field.key]
+    return {
+      key: field.key,
+      name,
+      kind: kindByKey[field.key] ?? "text",
+      ...(options === undefined ? {} : { options }),
+    }
+  })
+  const infoByKey = new Map(infos.map((info) => [info.key, info]))
+  const fieldByKey = new Map(fields.map((field) => [field.key, field]))
+  const visibleFields: TemplateField[] = []
+  for (const key of visiblePropertyKeys(defaultKeys, propertyLayout?.properties)) {
+    const field = fieldByKey.get(key)
+    const info = infoByKey.get(key)
+    if (field === undefined || info === undefined) continue
+    visibleFields.push({
+      ...field,
+      label: <PropertyRowMenu info={info} infos={infos} t={t} />,
+      rowMenu: true,
+    })
+  }
+  if (fields.length > 0 && visibleFields.length === 0) {
+    return (
+      <div className={propertyCss.allHidden} data-property-all-hidden="">
+        <span>{t("propertyAllHidden")}</span>
+        <button type="button" className={propertyCss.resetLayoutBtn} onClick={() => { propertyLayout?.reset() }}>
+          {t("propertyResetLayout")}
+        </button>
+      </div>
+    )
+  }
+  return <DetailFields fields={visibleFields} />
 }

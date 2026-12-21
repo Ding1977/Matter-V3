@@ -1,34 +1,67 @@
 /**
  * Cordis host entry for the work-item Remote surface.
  *
+ * Local mode (default) injects `matterDb` and mounts the in-process service.
+ * Remote mode (`remote: { url, tokenEnv? }`) opens no database and forwards the
+ * same Remote methods to the standalone Matter data service over HTTP.
+ *
  * @module @matter/issue-controller/host
  */
 
 import type { Context } from "@deepseek-ai/cordis"
 import { actorOfInvocation } from "@matter/identity"
+import { createMatterHttpClient } from "@matter/matter-http-client"
 import type { ActorContext, MatterDb } from "@matter/storage"
 import { IssueRemoteService } from "./remote.ts"
-import { IssueService } from "./service.ts"
+import { IssueRemoteBackend } from "./remote-backend.ts"
+import { IssueService, type IssueBackend } from "./service.ts"
 
 /** Loader label. */
 export const name = "matter-issue-controller"
 
-/** Services required before this plugin may mount. */
-export const inject = ["matterDb"] as const
+/** Services required before this plugin may mount; local `matterDb` is resolved lazily. */
+export const inject = [] as const
+
+/** Remote backend selection. */
+export interface RemoteBackendConfig {
+  /** Base URL of the standalone Matter data service, for example `http://192.168.3.153:3211`. */
+  readonly url: string
+  /** Environment variable holding the personal token; defaults to `MATTER_TOKEN`. */
+  readonly tokenEnv?: string
+}
 
 /** Deployment choices for the controller. */
 export interface Config {
-  /** Workspace every call acts in; defaults to `default`. */
+  /** Workspace every local call acts in; defaults to `default`. */
   readonly workspaceId?: string
+  /** When set, forward to the standalone service instead of opening a local database. */
+  readonly remote?: RemoteBackendConfig
 }
 
 /**
  * Publish the work-item Remote service.
  * @param ctx - owning context.
- * @param config - workspace override.
+ * @param config - workspace, remote backend or both.
  */
 export function apply(ctx: Context, config: Config = {}): void {
-  const db = ctx.get("matterDb") as MatterDb
-  const owner: ActorContext = { kind: "owner", actorId: "owner", workspaceId: config.workspaceId ?? "default" }
-  void new IssueRemoteService(ctx, new IssueService(db), (invocation) => actorOfInvocation(invocation, owner))
+  const workspaceId = config.workspaceId ?? "default"
+  const owner: ActorContext = { kind: "owner", actorId: "owner", workspaceId }
+  const mount = (backend: IssueBackend): void => {
+    void new IssueRemoteService(ctx, backend, (invocation) => actorOfInvocation(invocation, owner))
+  }
+  if (config.remote !== undefined) {
+    const tokenEnv = config.remote.tokenEnv ?? "MATTER_TOKEN"
+    const client = createMatterHttpClient({ baseUrl: config.remote.url, token: () => process.env[tokenEnv] })
+    mount(new IssueRemoteBackend(client))
+    return
+  }
+  const db = ctx.get("matterDb") as MatterDb | undefined
+  if (db !== undefined) {
+    mount(new IssueService(db))
+    return
+  }
+  ctx.inject(["matterDb"], (dbCtx) => {
+    const late = dbCtx.get("matterDb") as MatterDb
+    mount(new IssueService(late))
+  })
 }

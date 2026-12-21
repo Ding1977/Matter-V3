@@ -25,7 +25,6 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
 import type { MembershipCache } from "@matter/authorize"
 import type { Principal as DshPrincipal } from "@deepseek-ai/dsh-typert-protocol"
-import { HarnessError } from "@deepseek-ai/dsh-error"
 import { StorageError, type ActorContext, type MatterDb, type UserRecord } from "@matter/storage"
 import type { MemberKind, MemberRole } from "@matter/vocab"
 
@@ -69,13 +68,18 @@ export type PrincipalErrorCode =
   | "identity/unknown-principal"
 
 /** Principal-mapping failure carrying a stable code. */
-export class PrincipalError extends HarnessError {
+export class PrincipalError extends Error {
+  /** Stable machine-routable failure code; route on this, never parse the message. */
+  readonly code: PrincipalErrorCode
+
   /**
    * @param code - stable failure code.
    * @param message - human-readable detail; never parsed.
    */
   constructor(code: PrincipalErrorCode, message: string) {
-    super(message, code)
+    super(message)
+    this.code = code
+    this.name = new.target.name
   }
 }
 

@@ -8,13 +8,15 @@
 
 import { buildClientBundle } from "../../../../scripts/build-client-bundle.mjs"
 
-// Everything stays inlined except React itself; the package no longer imports
-// any official Harness client packages.
+// React and the shared official primitives come from the host's client module
+// table, like the official plugins do; everything else stays inlined.
 const report = await buildClientBundle(".", {
   external: [
     "react",
     "react-dom",
     "react-dom/client",
+    "@deepseek-ai/dsh-client-ui-primitives",
+    "@deepseek-ai/dsh-client-ui-primitives/*",
   ],
 })
 console.log(

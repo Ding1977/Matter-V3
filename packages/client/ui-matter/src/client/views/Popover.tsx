@@ -27,6 +27,8 @@ export interface PopoverProps {
   readonly width: number
   /** Horizontal alignment against the trigger. */
   readonly align?: "start" | "end"
+  /** Optional fixed stacking order for panels opened above a modal. */
+  readonly zIndex?: number
   /** Trigger renderer; receives the click toggle. */
   readonly trigger: (toggle: () => void) => ReactNode
   /** Panel content. */
@@ -48,7 +50,7 @@ interface Position {
  * @returns the trigger and, when open, the portaled panel.
  */
 export function Popover(props: PopoverProps): ReactNode {
-  const { open, onOpenChange, label, width, align = "end", trigger, children } = props
+  const { open, onOpenChange, label, width, align = "end", zIndex, trigger, children } = props
   const anchorRef = useRef<HTMLSpanElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<Position | null>(null)
@@ -129,6 +131,7 @@ export function Popover(props: PopoverProps): ReactNode {
               left: position.left,
               width: position.width,
               maxHeight: position.maxHeight,
+              ...(zIndex === undefined ? {} : { zIndex }),
               ...(position.bottom === undefined ? { top: position.top } : { bottom: position.bottom }),
             }}
           >

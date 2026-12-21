@@ -7,8 +7,8 @@
  */
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
-import { DOCUMENT_LINK_ROLES } from "@matter/vocab"
-import type { CreateDocumentRequest, CreateProjectRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateProjectRequest } from "./contract/index.ts"
+import { DOCUMENT_LINK_ROLES, ISSUE_PROPERTY_TYPES } from "@matter/vocab"
+import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
@@ -299,12 +299,58 @@ function sampleDocumentBlocks(documentId: string, md: string): Block[] {
   return sampleBlocksFromMd(documentId.toLowerCase(), md)
 }
 
+/** Copy one issue with a replaced custom-field map (an empty map removes the field). */
+function withCustomFields(issue: IssueDto, customFields: Readonly<Record<string, IssueCustomValue>> | undefined): IssueDto {
+  const { customFields: _previous, ...rest } = issue
+  return { ...rest, ...(customFields === undefined || Object.keys(customFields).length === 0 ? {} : { customFields }) }
+}
+
+/** Validate one sample custom value against its property definition. */
+function validateSampleCustomValue(property: IssuePropertyDto, raw: IssueCustomValue): IssueCustomValue {
+  switch (property.type) {
+    case "text":
+      if (typeof raw !== "string") throw new Error(`property ${property.name} expects text`)
+      return raw
+    case "number":
+      if (typeof raw !== "number" || !Number.isFinite(raw)) throw new Error(`property ${property.name} expects a number`)
+      return raw
+    case "date":
+      if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(raw)) throw new Error(`property ${property.name} expects a YYYY-MM-DD date`)
+      return raw
+    case "select":
+      if (typeof raw !== "string" || !property.options.includes(raw)) throw new Error(`property ${property.name} expects one of its options`)
+      return raw
+    case "multi": {
+      if (!Array.isArray(raw) || raw.some(entry => typeof entry !== "string" || !property.options.includes(entry))) {
+        throw new Error(`property ${property.name} expects option labels`)
+      }
+      return [...new Set(raw)]
+    }
+    case "checkbox":
+      if (typeof raw !== "boolean") throw new Error(`property ${property.name} expects a boolean`)
+      return raw
+    case "url":
+      if (typeof raw !== "string") throw new Error(`property ${property.name} expects a URL string`)
+      return raw
+    case "person":
+      if (typeof raw !== "string") throw new Error(`property ${property.name} expects a person string`)
+      return raw
+    case "relation":
+      if (typeof raw !== "string") throw new Error(`property ${property.name} expects a relation id`)
+      return raw
+    default:
+      throw new Error(`unknown property type ${String(property.type)}`)
+  }
+}
+
 export function createSampleIssueSource(): MatterIssueSource {
   const projects: ProjectDto[] = SAMPLE_PROJECTS.map((entry) => ({ ...entry }))
   const documents: DocumentDto[] = SAMPLE_DOCUMENTS.map((entry) => ({ ...entry }))
   const documentBlocks = new Map<string, readonly Block[]>(documents.filter(entry => entry.kind === "doc").map(entry => [entry.id, sampleDocumentBlocks(entry.id, entry.md ?? "")]))
   const projectRequests = new Map<string, ProjectDto>()
   const documentRequests = new Map<string, DocumentDto>()
+  const issueProperties: IssuePropertyDto[] = []
+  let nextPropertyPosition = 0
   const nextProjectId = (): string => {
     const highest = projects.reduce((max, entry) => {
       const match = /^PRJ-(\d+)$/.exec(entry.id)
@@ -336,6 +382,47 @@ export function createSampleIssueSource(): MatterIssueSource {
     entry.id,
     sampleBlocksFromMd(entry.id, entry.md ?? ""),
   ]))
+  let activitySeq = 0
+  const activities = new Map<string, IssueActivityItemDto[]>()
+  const recordActivity = (
+    issueId: string,
+    eventType: string,
+    payload?: Readonly<Record<string, unknown>>,
+    at: number = Date.now(),
+    actorId = "owner",
+  ): void => {
+    activitySeq += 1
+    const item: IssueActivityItemDto = {
+      id: `matter:activity:${String(activitySeq)}`,
+      source: "matter",
+      kind: "event",
+      eventType,
+      seq: activitySeq,
+      actorId,
+      at,
+      ...(payload === undefined ? {} : { payloadJson: JSON.stringify(payload) }),
+    }
+    const list = activities.get(issueId)
+    if (list === undefined) activities.set(issueId, [item])
+    else list.push(item)
+  }
+  for (const entry of issues) {
+    recordActivity(entry.id, "issue/created", { title: entry.title, status: "backlog", issueType: entry.issueType }, CREATED + activitySeq)
+    if (entry.status !== "backlog") {
+      recordActivity(entry.id, "issue/status", {
+        fields: { status: { from: "backlog", to: entry.status === "done" ? "in_review" : entry.status } },
+      }, CREATED + 100 + activitySeq)
+      if (entry.status === "done") {
+        recordActivity(entry.id, "issue/status", { fields: { status: { from: "in_review", to: "done" } } }, CREATED + 200 + activitySeq)
+      }
+    }
+    if (entry.priority !== undefined && entry.priority !== "none") {
+      recordActivity(entry.id, "issue/changed", { fields: { priority: entry.priority } }, CREATED + 50 + activitySeq)
+    }
+    for (const link of LINKS[entry.id] ?? []) {
+      recordActivity(entry.id, "link/created", { documentId: link.documentId, role: link.role }, CREATED + 150 + activitySeq)
+    }
+  }
   const replaceIssue = (updated: IssueDto): void => {
     const index = issues.findIndex((entry) => entry.id === updated.id)
     if (index >= 0) issues[index] = updated
@@ -494,6 +581,18 @@ export function createSampleIssueSource(): MatterIssueSource {
         ? Promise.reject(new Error(`sample source has no issue ${issueId}`))
         : Promise.resolve(detail)
     },
+    getIssueActivity: (request: GetIssueActivityRequest): Promise<IssueActivityPageDto> => {
+      if (!details.has(request.issueId)) return Promise.reject(new Error(`sample source has no issue ${request.issueId}`))
+      const all = activities.get(request.issueId) ?? []
+      const filtered = request.beforeSeq === undefined ? all : all.filter(item => item.seq < request.beforeSeq!)
+      const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
+      const page = filtered.slice(Math.max(0, filtered.length - limit))
+      const oldest = page[0]
+      return Promise.resolve({
+        items: [...page].reverse(),
+        ...(filtered.length > page.length && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
+      })
+    },
     create: (request) => {
       if (request.title.trim() === "") return Promise.reject(new Error("sample source: title is required"))
       const now = Date.now()
@@ -521,6 +620,7 @@ export function createSampleIssueSource(): MatterIssueSource {
       issues.push(created)
       details.set(created.id, { issue: created, assignees: request.assignees ?? [], links: [] })
       blocksById.set(created.id, sampleBlocksFromMd(created.id, created.md ?? ""))
+      recordActivity(created.id, "issue/created", { title: created.title, status: created.status, issueType: created.issueType })
       return Promise.resolve(created)
     },
     getForEditor: (issueId): Promise<IssueEditorDto> => {
@@ -563,6 +663,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         updatedAt: Date.now(),
       }
       replaceIssue(updated)
+      recordActivity(updated.id, "issue/content", { contentRev: updated.contentRev })
       return Promise.resolve(updated)
     },
     updateIssue: (request: UpdateIssueRequest): Promise<IssueDto> => {
@@ -579,8 +680,26 @@ export function createSampleIssueSource(): MatterIssueSource {
         const target = milestoneRecords.find(entry => entry.id === nextMilestoneId)
         if (target === undefined || target.projectId !== nextProjectId) return Promise.reject(new Error("milestone does not belong to the issue project"))
       }
+      let nextCustomFields = issue.customFields === undefined ? undefined : { ...issue.customFields }
+      if (patch.customFields !== undefined) {
+        const merged: Record<string, IssueCustomValue> = { ...(nextCustomFields ?? {}) }
+        for (const [propertyId, raw] of Object.entries(patch.customFields)) {
+          const property = issueProperties.find(entry => entry.id === propertyId)
+          if (property === undefined) return Promise.reject(new Error(`unknown issue property ${propertyId}`))
+          if (raw === null) {
+            delete merged[propertyId]
+            continue
+          }
+          try {
+            merged[propertyId] = validateSampleCustomValue(property, raw)
+          } catch (error: unknown) {
+            return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+          }
+        }
+        nextCustomFields = Object.keys(merged).length === 0 ? undefined : merged
+      }
       const updated: IssueDto = {
-        ...issue,
+        ...withCustomFields(issue, nextCustomFields),
         rev: issue.rev + 1,
         updatedAt: Date.now(),
         ...(nextMilestoneId === undefined ? { milestoneId: undefined } : { milestoneId: nextMilestoneId }),
@@ -598,6 +717,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         ...(patch.parentId === undefined ? {} : { parentId: patch.parentId ?? undefined }),
       }
       replaceIssue(updated)
+      recordActivity(updated.id, "issue/changed", { fields: patch })
       return Promise.resolve(updated)
     },
     setStatus: (request: SetStatusRequest): Promise<IssueDto> => {
@@ -612,6 +732,9 @@ export function createSampleIssueSource(): MatterIssueSource {
         ...(request.noDeliverableReason === undefined ? {} : { noDeliverableReason: request.noDeliverableReason }),
       }
       replaceIssue(updated)
+      recordActivity(updated.id, "issue/status", {
+        fields: { status: { from: detail.issue.status, to: request.status } },
+      })
       return Promise.resolve(updated)
     },
     setAssignees: (request: SetAssigneesRequest): Promise<readonly string[]> => {
@@ -621,6 +744,7 @@ export function createSampleIssueSource(): MatterIssueSource {
       const updated: IssueDto = { ...detail.issue, rev: detail.issue.rev + 1, updatedAt: Date.now(), assignees: memberIds }
       replaceIssue(updated)
       details.set(updated.id, { ...detail, issue: updated, assignees: memberIds })
+      recordActivity(updated.id, "issue/assigned", { assignees: memberIds })
       return Promise.resolve(memberIds)
     },
     listProjects: (options) => Promise.resolve(projects
@@ -1137,6 +1261,7 @@ export function createSampleIssueSource(): MatterIssueSource {
       const nextDetail: IssueDetailDto = { ...detail, issue: updated, links: [...detail.links, { documentId: request.documentId, role: request.role }] }
       replaceIssue(updated)
       details.set(updated.id, nextDetail)
+      recordActivity(updated.id, "link/created", { documentId: request.documentId, role: request.role })
       return Promise.resolve()
     },
     unlinkDocument: (request: LinkDocumentRequest): Promise<boolean> => {
@@ -1147,7 +1272,82 @@ export function createSampleIssueSource(): MatterIssueSource {
       const updated: IssueDto = { ...detail.issue, rev: detail.issue.rev + 1, updatedAt: Date.now() }
       replaceIssue(updated)
       details.set(updated.id, { ...detail, issue: updated, links: remaining })
+      recordActivity(updated.id, "link/removed", { documentId: request.documentId, role: request.role })
       return Promise.resolve(true)
+    },
+    listIssueProperties: (): Promise<readonly IssuePropertyDto[]> => Promise.resolve(
+      issueProperties.map(entry => ({ ...entry, options: [...entry.options] })),
+    ),
+    createIssueProperty: (request: CreateIssuePropertyRequest): Promise<IssuePropertyDto> => {
+      const name = request.name.trim()
+      if (name === "") return Promise.reject(new Error("property name must not be blank"))
+      if (issueProperties.some(entry => entry.name.toLowerCase() === name.toLowerCase())) {
+        return Promise.reject(new Error(`property name ${name} already exists`))
+      }
+      if (!(ISSUE_PROPERTY_TYPES as readonly string[]).includes(request.type)) {
+        return Promise.reject(new Error(`unknown property type ${request.type}`))
+      }
+      let options: string[] = []
+      if (request.type === "select" || request.type === "multi") {
+        options = [...new Set((request.options ?? []).map(option => option.trim()).filter(option => option !== ""))]
+        if (options.length === 0) return Promise.reject(new Error(`${request.type} properties need at least one option`))
+      } else if ((request.options ?? []).length > 0) {
+        return Promise.reject(new Error("only select and multi properties take options"))
+      }
+      nextPropertyPosition += 1
+      const property: IssuePropertyDto = {
+        id: `PRP-${String(nextPropertyPosition)}`,
+        name,
+        type: request.type,
+        options,
+        createdAt: Date.now(),
+      }
+      issueProperties.push(property)
+      return Promise.resolve({ ...property, options: [...property.options] })
+    },
+    updateIssueProperty: (request: UpdateIssuePropertyRequest): Promise<IssuePropertyDto> => {
+      const index = issueProperties.findIndex(entry => entry.id === request.propertyId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no property ${request.propertyId}`))
+      if (!(ISSUE_PROPERTY_TYPES as readonly string[]).includes(request.type)) {
+        return Promise.reject(new Error(`unknown property type ${request.type}`))
+      }
+      const property = issueProperties[index]!
+      let options: string[] = []
+      if (request.type === "select" || request.type === "multi") {
+        options = [...new Set((request.options ?? []).map(option => option.trim()).filter(option => option !== ""))]
+        if (options.length === 0) return Promise.reject(new Error(`${request.type} properties need at least one option`))
+      } else if ((request.options ?? []).length > 0) {
+        return Promise.reject(new Error("only select and multi properties take options"))
+      }
+      const sameOptions = options.length === property.options.length
+        && options.every((entry, current) => entry === property.options[current])
+      if (property.type === request.type && sameOptions) return Promise.resolve({ ...property, options: [...property.options] })
+      const updated: IssuePropertyDto = { ...property, type: request.type, options }
+      issueProperties[index] = updated
+      for (const entry of [...issues]) {
+        const existing = entry.customFields
+        if (existing === undefined || !(request.propertyId in existing)) continue
+        const next: Record<string, IssueCustomValue> = {}
+        for (const [key, value] of Object.entries(existing)) {
+          if (key !== request.propertyId) next[key] = value
+        }
+        replaceIssue(withCustomFields(entry, next))
+      }
+      return Promise.resolve({ ...updated, options: [...updated.options] })
+    },
+    deleteIssueProperty: (request: DeleteIssuePropertyRequest): Promise<void> => {
+      const index = issueProperties.findIndex(entry => entry.id === request.propertyId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no property ${request.propertyId}`))
+      issueProperties.splice(index, 1)
+      for (const entry of [...issues]) {
+        if (entry.customFields === undefined || !(request.propertyId in entry.customFields)) continue
+        const next: Record<string, IssueCustomValue> = {}
+        for (const [key, value] of Object.entries(entry.customFields)) {
+          if (key !== request.propertyId) next[key] = value
+        }
+        replaceIssue(withCustomFields(entry, next))
+      }
+      return Promise.resolve()
     },
     getIssueSessions: (issueId): Promise<readonly SessionLinkDto[]> => Promise.resolve(SESSIONS[issueId] ?? []),
     getSessionReviews: (sessionId): Promise<readonly SessionReviewDto[]> => Promise.resolve(REVIEWS[sessionId] ?? []),

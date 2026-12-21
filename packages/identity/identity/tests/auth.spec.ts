@@ -21,8 +21,8 @@ function host(): {
 } {
   const dir = mkdtempSync(join(tmpdir(), "matter-auth-"))
   dirs.push(dir)
-  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default" })
   let clock = START
+  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default", now: () => clock })
   const identity = createIdentityService(db, { now: () => clock })
   return { db, identity, advance: (ms) => { clock += ms } }
 }

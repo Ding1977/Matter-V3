@@ -8,17 +8,26 @@ import type { Context } from "@deepseek-ai/cordis"
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
 import { StorageError, type ActorContext } from "@matter/storage"
 import type {
+  CreateIssuePropertyRequest,
   CreateIssueRequest,
+  DeleteIssuePropertyRequest,
+  GetIssueActivityRequest,
+  IssueActivityItemDto,
+  IssueActivityPageDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
+  IssuePropertyDto,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
+  UpdateIssuePropertyRequest,
   UpdateIssueRequest,
 } from "./dto.ts"
-import type { IssueService } from "./service.ts"
+import type { IssueBackend } from "./service.ts"
+import { issueFailureOf } from "./errors.ts"
+import { MatterRemoteError } from "@matter/matter-http-client"
 
 declare module "@deepseek-ai/dsh-typert-protocol" {
   interface RemoteErrorDetailsMap {
@@ -43,7 +52,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   constructor(
     ctx: Context,
-    private readonly service: IssueService,
+    private readonly service: IssueBackend,
     private readonly resolveCaller: IssueCallerResolver,
   ) {
     super(ctx, "matterIssues")
@@ -70,6 +79,16 @@ export class IssueRemoteService extends TypertRemoteService {
    * @param issueId - work-item id.
    * @returns Markdown, serialized blocks, and the content revision.
    */
+  /**
+   * Read one issue's normalized activity page, newest first.
+   * @param request - issue, page size and exclusive sequence cursor.
+   * @returns newest-first page plus the next older cursor.
+   */
+  @Remote("getActivity")
+  async getActivity(request: GetIssueActivityRequest): Promise<IssueActivityPageDto> {
+    return translate(() => this.service.getActivity({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
   @Remote("getForEditor")
   async getForEditor(issueId: string): Promise<IssueEditorDto> {
     return translate(() => this.service.getForEditor({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))
@@ -131,7 +150,7 @@ export class IssueRemoteService extends TypertRemoteService {
    */
   @Remote("linkDocument")
   async linkDocument(request: LinkDocumentRequest): Promise<void> {
-    translate(() => {
+    return translate(() => {
       this.service.linkDocument({ actor: this.resolveCaller(this.ctx.invocation) }, request)
     })
   }
@@ -165,6 +184,43 @@ export class IssueRemoteService extends TypertRemoteService {
   async restore(issueId: string): Promise<IssueDto> {
     return translate(() => this.service.restore({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))
   }
+
+  /** List custom work-item properties in creation order. */
+  @Remote("listProperties")
+  async listProperties(): Promise<readonly IssuePropertyDto[]> {
+    return translate(() => this.service.listProperties({ actor: this.resolveCaller(this.ctx.invocation) }))
+  }
+
+  /**
+   * Create one custom work-item property.
+   * @param request - wire request.
+   * @returns the created property.
+   */
+  @Remote("createProperty")
+  async createProperty(request: CreateIssuePropertyRequest): Promise<IssuePropertyDto> {
+    return translate(() => this.service.createProperty({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
+  /**
+   * Update one custom work-item property's type and options.
+   * @param request - wire request.
+   * @returns the updated property.
+   */
+  @Remote("updateProperty")
+  async updateProperty(request: UpdateIssuePropertyRequest): Promise<IssuePropertyDto> {
+    return translate(() => this.service.updateProperty({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
+  /**
+   * Delete one custom work-item property.
+   * @param request - wire request.
+   */
+  @Remote("deleteProperty")
+  async deleteProperty(request: DeleteIssuePropertyRequest): Promise<void> {
+    return translate(() => {
+      this.service.deleteProperty({ actor: this.resolveCaller(this.ctx.invocation) }, request)
+    })
+  }
 }
 
 /**
@@ -172,9 +228,9 @@ export class IssueRemoteService extends TypertRemoteService {
  * @param run - domain call.
  * @returns its result.
  */
-function translate<T>(run: () => T): T {
+async function translate<T>(run: () => T | Promise<T>): Promise<T> {
   try {
-    return run()
+    return await run()
   } catch (error) {
     throw remoteErrorOf(error)
   }
@@ -186,26 +242,10 @@ function translate<T>(run: () => T): T {
  * @returns the Remote failure.
  */
 function remoteErrorOf(error: unknown): unknown {
-  if (error instanceof StorageError) {
-    if (error.code === "storage/conflict") {
-      const cause = error.cause
-      const detail = cause !== null && typeof cause === "object" ? cause : {}
-      return new RemoteError("issue/conflict", error.message, {
-        issueId: String(Reflect.get(detail, "id") ?? ""),
-        rev: Number(Reflect.get(detail, "rev") ?? 0),
-      })
-    }
-    if (error.code === "storage/not-found") {
-      return new RemoteError("issue/not-found", error.message, { issueId: "" })
-    }
-    if (error.code === "storage/invalid-request") {
-      const detail = error.cause !== null && typeof error.cause === "object" ? error.cause : {}
-      const issueId = Reflect.get(detail, "issueId")
-      if (Reflect.get(detail, "role") === "deliverable" && typeof issueId === "string") {
-        return new RemoteError("issue/deliverable-required", error.message, { issueId })
-      }
-    }
-    return new RemoteError("gateway/bad-request", error.message, {})
+  if (error instanceof MatterRemoteError) {
+    return new RemoteError(error.code as never, error.message, (error.details ?? {}) as never)
   }
-  return error
+  const failure = issueFailureOf(error)
+  if (failure === undefined) return error
+  return new RemoteError(failure.code as never, failure.message, failure.details as never)
 }

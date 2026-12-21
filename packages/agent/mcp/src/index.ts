@@ -38,6 +38,9 @@ export {
   type HttpHandler,
   type MatterHttpOptions,
   type MatterHttpsOptions,
+  createMcpHttpHandler,
+  type McpHttpHandler,
+  type McpHttpOptions,
 } from "./http.ts"
 
 export { CHANNEL_PANEL_HTML } from "./channel-panel.ts"

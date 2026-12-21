@@ -18,6 +18,8 @@ import {
   type ActorContext,
   type DocumentLinkRecord,
   type IssuePatch,
+  type IssuePropertyRecord,
+  type IssuePropertyValue,
   type IssueRecord,
   type MatterDb,
   type MatterTransaction,
@@ -25,10 +27,12 @@ import {
 import {
   DOCUMENT_LINK_ROLES,
   ISSUE_PRIORITIES,
+  ISSUE_PROPERTY_TYPES,
   ISSUE_STATUSES,
   ISSUE_TYPES,
   type DocumentLinkRole,
   type IssuePriority,
+  type IssuePropertyType,
   type IssueStatus,
   type IssueType,
 } from "@matter/vocab"
@@ -114,6 +118,28 @@ export interface IssueFieldsPatch {
   readonly projectId?: string | null
   /** Parent; `null` clears it. */
   readonly parentId?: string | null
+  /** Custom property values by property id; `null` clears one value. */
+  readonly customFields?: Readonly<Record<string, IssuePropertyValue | null>>
+}
+
+/** Custom property definition input. */
+export interface CreateIssuePropertyInput {
+  /** Display name, unique per workspace. */
+  readonly name: string
+  /** Property type. */
+  readonly type: string
+  /** Ordered option labels for select and multi properties. */
+  readonly options?: readonly string[]
+}
+
+/** Custom property type/options update input. */
+export interface UpdateIssuePropertyInput {
+  /** Property id. */
+  readonly propertyId: string
+  /** Replacement property type. */
+  readonly type: string
+  /** Ordered option labels for select and multi properties. */
+  readonly options?: readonly string[]
 }
 
 /** Longest accepted title. */
@@ -220,8 +246,14 @@ export function updateIssue(
       if (nextProjectId === undefined) throw invalid("issue needs a project before it can join a project milestone")
       assertMilestoneJoinable(tx, actor.workspaceId, nextProjectId, patch.milestoneId)
     }
+    if (input.patch.customFields !== undefined) {
+      applyCustomFieldPatch(tx, actor.workspaceId, input.issueId, input.patch.customFields, now)
+    }
     const updated = tx.issues.update(input.issueId, input.baseRev, patch, now)
-    record(tx, actor, updated, now, "issue/changed", `${updated.id}:changed:${String(updated.rev)}`, { fields: patch })
+    record(tx, actor, updated, now, "issue/changed", `${updated.id}:changed:${String(updated.rev)}`, {
+      fields: patch,
+      ...(input.patch.customFields === undefined ? {} : { customFields: Object.keys(input.patch.customFields) }),
+    })
     tx.search.upsert({ entityKind: "issue", entityId: updated.id, title: updated.title, body: updated.md ?? "" })
     return updated
   })
@@ -385,8 +417,7 @@ export function setIssueStatus(
       ...(reason === undefined ? {} : { noDeliverableReason: reason }),
     }, now)
     record(tx, actor, updated, now, "issue/status", `${updated.id}:status:${String(updated.rev)}`, {
-      from: current.status,
-      to: updated.status,
+      fields: { status: { from: current.status, to: updated.status } },
     })
     return updated
   })
@@ -527,6 +558,205 @@ function assertMilestoneJoinable(tx: MatterTransaction, workspaceId: string, pro
  * @param patch - caller patch.
  * @returns the storage patch.
  */
+/**
+ * List custom work-item properties for one workspace in creation order.
+ * @param db - database handle.
+ * @param workspaceId - owning workspace.
+ * @returns property definitions.
+ */
+export function listIssueProperties(db: MatterDb, workspaceId: string): readonly IssuePropertyRecord[] {
+  return db.read(tx => tx.issueProperties.list(workspaceId))
+}
+
+/** Validate and normalize a property type and its option labels. */
+function propertyTypeAndOptions(
+  inputType: string,
+  inputOptions?: readonly string[],
+): { readonly type: IssuePropertyType; readonly options: readonly string[] } {
+  const type: IssuePropertyType | undefined = ISSUE_PROPERTY_TYPES.find(candidate => candidate === inputType)
+  if (type === undefined) throw invalid(`unknown property type ${JSON.stringify(inputType)}`)
+  const propertyOptions: string[] = []
+  if (type === "select" || type === "multi") {
+    const seen = new Set<string>()
+    for (const raw of inputOptions ?? []) {
+      const label = raw.trim()
+      if (label === "" || seen.has(label)) continue
+      seen.add(label)
+      propertyOptions.push(label)
+    }
+    if (propertyOptions.length === 0) throw invalid(`${type} properties need at least one option`)
+  } else if ((inputOptions ?? []).length > 0) {
+    throw invalid("only select and multi properties take options")
+  }
+  return { type, options: propertyOptions }
+}
+
+function sameOptions(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((entry, index) => entry === right[index])
+}
+
+/**
+ * Create one workspace-level custom property.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - name, type and select options.
+ * @param options - clock override.
+ * @returns the created property.
+ */
+export function createIssueProperty(
+  db: MatterDb,
+  actor: ActorContext,
+  input: CreateIssuePropertyInput,
+  options: IssueOptions = {},
+): IssuePropertyRecord {
+  const now = (options.now ?? Date.now)()
+  return db.transaction((tx) => {
+    const name = input.name.trim()
+    if (name === "") throw invalid("property name must not be blank")
+    if (name.length > 80) throw invalid("property name exceeds 80 characters")
+    const { type, options: propertyOptions } = propertyTypeAndOptions(input.type, input.options)
+    const existing = tx.issueProperties.list(actor.workspaceId)
+    if (existing.some(property => property.name.toLowerCase() === name.toLowerCase())) {
+      throw invalid(`property name ${JSON.stringify(name)} already exists`)
+    }
+    const position = tx.sequences.next("issueProperty")
+    const property: IssuePropertyRecord = {
+      id: `PRP-${String(position)}`,
+      workspaceId: actor.workspaceId,
+      name,
+      type,
+      options: propertyOptions,
+      position,
+      createdAt: now,
+    }
+    tx.issueProperties.insert(property)
+    return property
+  })
+}
+
+/**
+ * Change one workspace-level custom property's type and option labels.
+ * Stored values are cleared whenever the definition changes.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - property id, replacement type and options.
+ * @param options - clock override.
+ * @returns the updated property.
+ */
+export function updateIssueProperty(
+  db: MatterDb,
+  actor: ActorContext,
+  input: UpdateIssuePropertyInput,
+  options: IssueOptions = {},
+): IssuePropertyRecord {
+  void options
+  return db.transaction((tx) => {
+    const property = tx.issueProperties.get(input.propertyId)
+    if (property === undefined || property.workspaceId !== actor.workspaceId) {
+      throw invalid(`unknown issue property ${JSON.stringify(input.propertyId)}`)
+    }
+    const { type, options: propertyOptions } = propertyTypeAndOptions(input.type, input.options)
+    const changed = type !== property.type || !sameOptions(propertyOptions, property.options)
+    if (!changed) return property
+    if (type !== property.type || !sameOptions(propertyOptions, property.options)) {
+      tx.issueProperties.clearValues(property.id)
+    }
+    tx.issueProperties.update(property.workspaceId, property.id, type, propertyOptions)
+    return { ...property, type, options: propertyOptions }
+  })
+}
+
+/**
+ * Delete one workspace-level custom property and every value stored under it.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param propertyId - property to delete.
+ * @param options - clock override.
+ */
+export function deleteIssueProperty(
+  db: MatterDb,
+  actor: ActorContext,
+  propertyId: string,
+  options: IssueOptions = {},
+): void {
+  void options
+  db.transaction((tx) => {
+    const property = tx.issueProperties.get(propertyId)
+    if (property === undefined || property.workspaceId !== actor.workspaceId) {
+      throw invalid(`unknown issue property ${JSON.stringify(propertyId)}`)
+    }
+    tx.issueProperties.remove(actor.workspaceId, propertyId)
+  })
+}
+
+/** Validate and normalize one custom value against its property definition. */
+function validateCustomValue(property: IssuePropertyRecord, value: IssuePropertyValue): IssuePropertyValue {
+  switch (property.type) {
+    case "text":
+      if (typeof value !== "string") throw invalid(`property ${property.name} expects text`)
+      return value
+    case "number":
+      if (typeof value !== "number" || !Number.isFinite(value)) throw invalid(`property ${property.name} expects a number`)
+      return value
+    case "date":
+      if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) {
+        throw invalid(`property ${property.name} expects a YYYY-MM-DD date`)
+      }
+      return value
+    case "select":
+      if (typeof value !== "string" || !property.options.includes(value)) {
+        throw invalid(`property ${property.name} expects one of its options`)
+      }
+      return value
+    case "multi": {
+      if (!Array.isArray(value) || value.some(entry => typeof entry !== "string" || !property.options.includes(entry))) {
+        throw invalid(`property ${property.name} expects option labels`)
+      }
+      const seen = new Set<string>()
+      const ordered: string[] = []
+      for (const entry of value) {
+        if (seen.has(entry)) continue
+        seen.add(entry)
+        ordered.push(entry)
+      }
+      return ordered
+    }
+    case "checkbox":
+      if (typeof value !== "boolean") throw invalid(`property ${property.name} expects a boolean`)
+      return value
+    case "url":
+      if (typeof value !== "string") throw invalid(`property ${property.name} expects a URL string`)
+      return value
+    case "person":
+      if (typeof value !== "string") throw invalid(`property ${property.name} expects a person string`)
+      return value
+    case "relation":
+      if (typeof value !== "string") throw invalid(`property ${property.name} expects a relation id`)
+      return value
+    default:
+      throw invalid(`unknown property type ${JSON.stringify(property.type)}`)
+  }
+}
+
+/** Validate and write one custom-field patch for an issue. */
+function applyCustomFieldPatch(
+  tx: MatterTransaction,
+  workspaceId: string,
+  issueId: string,
+  patch: Readonly<Record<string, IssuePropertyValue | null>>,
+  updatedAt: number,
+): void {
+  const cleaned: Record<string, IssuePropertyValue | null> = {}
+  for (const [propertyId, raw] of Object.entries(patch)) {
+    const property = tx.issueProperties.get(propertyId)
+    if (property === undefined || property.workspaceId !== workspaceId) {
+      throw invalid(`unknown issue property ${JSON.stringify(propertyId)}`)
+    }
+    cleaned[propertyId] = raw === null ? null : validateCustomValue(property, raw)
+  }
+  tx.issueProperties.setValues(issueId, cleaned, updatedAt)
+}
+
 function normalizePatch(patch: IssueFieldsPatch): MutableIssuePatch {
   const normalized = {
     ...(patch.title === undefined ? {} : { title: requireTitle(patch.title) }),
@@ -546,7 +776,7 @@ function normalizePatch(patch: IssueFieldsPatch): MutableIssuePatch {
     ...(patch.projectId === undefined ? {} : { projectId: patch.projectId }),
     ...(patch.parentId === undefined ? {} : { parentId: patch.parentId }),
   }
-  if (Object.keys(normalized).length === 0) throw invalid("issue update carries no fields")
+  if (Object.keys(normalized).length === 0 && patch.customFields === undefined) throw invalid("issue update carries no fields")
   return normalized
 }
 

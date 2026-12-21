@@ -14,8 +14,10 @@ import type { IssueDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { IssueBodyProjection } from "../views/IssueBodyProjection.tsx"
 import { IssueReferenceBody } from "../views/IssueReferenceBody.tsx"
+import { AnnotationProvider } from "./annotation.tsx"
 import { BlockSideMenu } from "./BlockSideMenu.tsx"
 import { CompactFormattingToolbar } from "./CompactFormattingToolbar.tsx"
+import { MatterSlashMenuController } from "./slash-menu.tsx"
 import { bootBodyEditor, readBodyEditor } from "./editor.ts"
 import { installEditorStyles } from "./editor-styles.ts"
 import { hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost, parseHostBlocks } from "./host-bridge.ts"
@@ -40,6 +42,8 @@ export interface IssueBodyEditorProps {
   readonly onSaved: (issue: IssueDto) => void
   /** Render the "描述" title; detail blocks hide it because the tab/section owns the title. */
   readonly heading?: boolean
+  /** Optional host context included in prompts sent to the Conversation window. */
+  readonly annotationContext?: string
 }
 
 /** Editor load state. */
@@ -71,7 +75,7 @@ function messageOf(error: unknown): string {
  * @returns the body section.
  */
 export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
-  const { source, issueId, md, t, onSaved, heading = true } = props
+  const { source, issueId, md, t, onSaved, heading = true, annotationContext } = props
   const canEdit = source.getForEditor !== undefined && source.updateContent !== undefined
   const [load, setLoad] = useState<EditorLoad>({ status: "loading" })
   const [reloadKey, setReloadKey] = useState(0)
@@ -243,6 +247,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     theme,
     sideMenu: false,
     formattingToolbar: false,
+    slashMenu: false,
     onChange: () => { handleChange() },
   }
 
@@ -298,12 +303,21 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
           <>
             <div id="matter-issue-body-editor" data-matter-body-editor="issue" className={css.editorShell} aria-busy={saveState === "saving"}>
               {createElement(
-                BlockNoteView,
-                viewProps,
-                createElement(FormattingToolbarController, {
-                  formattingToolbar: CompactFormattingToolbar,
-                }),
-                createElement(SideMenuController, { sideMenu: BlockSideMenu as never }),
+                AnnotationProvider,
+                {
+                  editor,
+                  storageKey: `matter.ui-matter.annotations.issue.${issueId}`,
+                  contextLabel: annotationContext ?? issueId,
+                },
+                createElement(
+                  BlockNoteView,
+                  viewProps,
+                  createElement(FormattingToolbarController, {
+                    formattingToolbar: CompactFormattingToolbar,
+                  }),
+                  createElement(SideMenuController, { sideMenu: BlockSideMenu as never }),
+                  createElement(MatterSlashMenuController),
+                ),
               )}
             </div>
             {error === null

@@ -21,7 +21,7 @@
 
 认证 provider：`@matter/auth-host` 是 Cordis host 插件（`inject = ["connection.authentication", "matterDb", "remoteAccess"]`），做三件事：
 - 在 `connection.authentication` 上注册 `AuthenticationProvider`：优先读 `Authorization: Bearer <pat>` 经 `verifyPersonalToken` 校验；没有 Bearer 时读 `matter_session` Cookie 经 `verifySession` 校验；再经 `resolvePrincipal` 建一个携带 `matter-member` principal 的 `Peer`。无凭证或验证失败返回 `undefined` 让下一个 provider 继续。
-- 在 `remoteAccess` 上注册 `matter-member` 策略：`ENDPOINT_ACTIONS` 把各控制器命名空间的每个 `@Remote` 端点映射到 P4a 的 `AuthorizationAction`（`matterProjects/update` 与 `setMembers` 用 `project.write`，`archive` 与 `unarchive` 用 `project.archive`），`bindings(principal)` 用 `decide` 过滤出该角色允许的端点，返回 `global` 资源上的一条 binding（Matter 方法不声明 `TypertResourceMap` 资源，所以调用只解析到 `global`）。有测试读三份 controller 源码核对端点无遗漏。
+- 在 `remoteAccess` 上注册 `matter-member` 策略：端点 → 授权动作映射的唯一真源在 `@matter/authorize` 的 `endpoints.ts`（`matterProjects/update` 与 `setMembers` 用 `project.write`，`archive` 与 `unarchive` 用 `project.archive`），`bindings(principal)` 用 `decide` 过滤出该角色允许的端点并在 `global` 返回一条 binding；`@matter/auth-host` 只重导出映射。有测试读各 controller 源码的 `@Remote` 核对映射无遗漏。独立数据服务也用同一映射按 Bearer PAT 鉴权，见[独立数据服务](standalone-server.md)。
 - 有 `webServer` 时（`ctx.inject(["webServer"])`，无 webserver 的 CLI/Electron host 不受影响）注册浏览器登录路由，全部 `auth: "anonymous"` 由 Matter 自己验 Cookie：`POST /matter/auth/setup`（空库建 owner 并写会话 Cookie；非空库 409）、`POST /matter/auth/login`、`POST /matter/auth/logout`、`GET /matter/auth/me`、`POST /matter/auth/invites`、`POST /matter/auth/invites/accept`。
 
 Cookie 与 CSRF：`matter_session` 是 `HttpOnly; SameSite=Lax; Path=/`（webserver 为 HTTPS 时加 `Secure`）的会话令牌，值就是 `login` 签发、库里只存 sha256 的明文；`matter_csrf` 是 `SameSite=Lax` 可读的双提交令牌。已登录后的写路由（`logout`、`invites`）要求 `x-matter-csrf` 请求头与 `matter_csrf` Cookie 常量时间相等，否则 403。登出撤销会话并清空两个 Cookie。前后没有会话的 `setup` / `login` / `invites/accept` 靠 `SameSite=Lax` 与 JSON 请求体约束。
@@ -48,6 +48,8 @@ Cookie 与 CSRF：`matter_session` 是 `HttpOnly; SameSite=Lax; Path=/`（webser
 **`granted` 格需要显式授权。** `document.viewPrivate` 对 `member` / `viewer` 是被授权时允许；`owner` / `admin` 直接允许。
 
 **Agent 与 Human 同权是结构性的。** `decide` 的入参里没有成员种类，`MEMBER_KINDS` 只出现在显示层；`verify-matter-authorization-branch` 会在授权源码里出现 `memberKind` / `kind === "agent"` 这类分支时判红。
+
+**错误基础类不依赖 DSH。** `PrincipalError` 是 Matter 自有 `Error` 子类并携带 `code`；`StorageError` 与 `EventError` 同口径，独立服务因此不引入 `@deepseek-ai/dsh-error`。
 
 **撤权立即生效。** 成员或角色变更调用 `invalidate(principalId)`：下一次 `get` / `snapshot` 必然未命中，`version()` 递增，持有旧快照的调用方可以据此发现过期。
 

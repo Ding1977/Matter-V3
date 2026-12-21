@@ -49,6 +49,8 @@
     "@matter/sync-github": "internal",
     "@matter/agent-channel": "internal",
     "@matter/agent-channel-worker": "internal",
-    "@matter/ui-agent-channel": "internal"
+    "@matter/ui-agent-channel": "internal",
+    "@matter/matter-http-client": "internal",
+    "@matter/matter-server": "internal"
   }
 }

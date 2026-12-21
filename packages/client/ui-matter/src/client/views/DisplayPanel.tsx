@@ -1,11 +1,13 @@
 /**
  * Display settings panel: view shape (list/board), grouping, sorting,
  * completed policy, list options, visible properties and display reset.
+ * Dropdowns, switches, pills and buttons use the official DSH primitives.
  *
  * @module @matter/ui-matter/client/views/DisplayPanel
  */
 
 import type { ReactNode } from "react"
+import { Button, Pill, Switch, Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import type { Translate } from "../locale.ts"
 import {
   defaultSortDir,
@@ -16,6 +18,7 @@ import {
   type IssueViewConfig,
 } from "../views.ts"
 import { ArrowDownIcon, ArrowUpIcon, BoardIcon, ListIcon } from "./icons.tsx"
+import { SelectMenu } from "../components/SelectMenu.tsx"
 import css from "./panels.module.css"
 
 /** Props the display panel receives. */
@@ -35,27 +38,9 @@ const PROPERTIES: readonly { readonly id: DisplayProperty; readonly labelKey: st
   { id: "labels", labelKey: "field_labels" },
   { id: "due", labelKey: "sortFieldDue" },
   { id: "type", labelKey: "field_type" },
+  { id: "created", labelKey: "field_created" },
+  { id: "updated", labelKey: "field_updated" },
 ]
-
-/** Small accessible switch for boolean display options. */
-export function Switch(props: {
-  readonly checked: boolean
-  readonly label: string
-  readonly onChange: (next: boolean) => void
-}): ReactNode {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={props.checked}
-      aria-label={props.label}
-      className={css.switch}
-      onClick={() => { props.onChange(!props.checked) }}
-    >
-      <span className={css.switchKnob} aria-hidden="true" />
-    </button>
-  )
-}
 
 /**
  * Render the display panel content.
@@ -63,6 +48,7 @@ export function Switch(props: {
  * @returns the panel content.
  */
 export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): ReactNode {
+  const sortDirLabel = view.sortDir === "desc" ? t("sortDescending") : t("sortAscending")
   return (
     <div className={css.panel}>
       <div className={css.section}>
@@ -90,60 +76,69 @@ export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): 
       <div className={css.section}>
         <div className={css.row}>
           <span className={css.rowLabel}>{t("displayGroupBy")}</span>
-          <select
-            className={`${css.select} ${css.rowSelect}`}
-            aria-label={t("displayGroupBy")}
+          <SelectMenu
+            label={t("displayGroupBy")}
+            name="display-group"
             value={view.groupBy}
-            onChange={(event) => { onPatch({ groupBy: event.target.value as IssueGroupBy }) }}
-          >
-            <option value="none">{t("displayNoGroup")}</option>
-            <option value="status">{t("field_status")}</option>
-            <option value="priority">{t("field_priority")}</option>
-            <option value="type">{t("field_type")}</option>
-          </select>
+            options={[
+              { value: "none", label: t("displayNoGroup") },
+              { value: "status", label: t("field_status") },
+              { value: "priority", label: t("field_priority") },
+              { value: "type", label: t("field_type") },
+            ]}
+            onChange={(value) => { onPatch({ groupBy: value as IssueGroupBy }) }}
+            className={css.rowSelect}
+          />
         </div>
         <div className={css.row}>
           <span className={css.rowLabel}>{t("displaySortBy")}</span>
           <div className={css.range}>
-            <select
-              className={`${css.select} ${css.sortSelect}`}
-              aria-label={t("displaySortBy")}
+            <Tooltip side="bottom" portal label={sortDirLabel}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={css.dirBtn}
+                disabled={view.sort === "manual"}
+                aria-label={sortDirLabel}
+                icon={view.sortDir === "desc" ? <ArrowDownIcon /> : <ArrowUpIcon />}
+                onClick={() => { onPatch({ sortDir: view.sortDir === "asc" ? "desc" : "asc" }) }}
+              />
+            </Tooltip>
+            <SelectMenu
+              label={t("displaySortBy")}
+              name="display-sort"
               value={view.sort}
-              onChange={(event) => {
-                const sort = event.target.value as IssueSort
+              options={[
+                { value: "manual", label: t("displaySortDefault") },
+                { value: "priority", label: t("field_priority") },
+                { value: "created", label: t("sortFieldCreated") },
+                { value: "updated", label: t("sortFieldUpdated") },
+                { value: "due", label: t("sortFieldDue") },
+                { value: "title", label: t("field_title") },
+              ]}
+              onChange={(value) => {
+                const sort = value as IssueSort
                 onPatch({ sort, sortDir: defaultSortDir(sort) })
               }}
-            >
-              <option value="manual">{t("displaySortDefault")}</option>
-              <option value="priority">{t("field_priority")}</option>
-              <option value="updated">{t("sortFieldUpdated")}</option>
-              <option value="due">{t("sortFieldDue")}</option>
-              <option value="title">{t("field_title")}</option>
-            </select>
-            <button
-              type="button"
-              className={css.dirBtn}
-              disabled={view.sort === "manual"}
-              aria-label={view.sortDir === "desc" ? t("sortDescending") : t("sortAscending")}
-              title={view.sortDir === "desc" ? t("sortDescending") : t("sortAscending")}
-              onClick={() => { onPatch({ sortDir: view.sortDir === "asc" ? "desc" : "asc" }) }}
-            >
-              {view.sortDir === "desc" ? <ArrowDownIcon /> : <ArrowUpIcon />}
-            </button>
+              className={css.sortSelect}
+            />
           </div>
         </div>
         <div className={css.row}>
           <span className={css.rowLabel}>{t("displayCompleted")}</span>
-          <select
-            className={`${css.select} ${css.rowSelect}`}
-            aria-label={t("displayCompleted")}
+          <SelectMenu
+            label={t("displayCompleted")}
+            name="display-completed"
             value={view.completed}
-            onChange={(event) => { onPatch({ completed: event.target.value as CompletedPolicy }) }}
-          >
-            <option value="all">{t("completedAll")}</option>
-            <option value="hide">{t("completedHide")}</option>
-            <option value="only">{t("completedOnly")}</option>
-          </select>
+            options={[
+              { value: "all", label: t("completedAll") },
+              { value: "hide", label: t("completedHide") },
+              { value: "only", label: t("completedOnly") },
+            ]}
+            onChange={(value) => { onPatch({ completed: value as CompletedPolicy }) }}
+            className={css.rowSelect}
+          />
         </div>
       </div>
       {view.type === "list"
@@ -175,22 +170,23 @@ export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): 
         <h3 className={css.sectionTitle}>{t("displayProperties")}</h3>
         <div className={css.chips}>
           {PROPERTIES.map((property) => (
-            <button
+            <Pill
               key={property.id}
-              type="button"
-              className={css.chip}
+              active={view.properties[property.id]}
               aria-pressed={view.properties[property.id]}
               onClick={() => {
                 onPatch({ properties: { ...view.properties, [property.id]: !view.properties[property.id] } })
               }}
             >
               {t(property.labelKey)}
-            </button>
+            </Pill>
           ))}
         </div>
       </div>
       <div className={css.panelFooter}>
-        <button type="button" className={css.resetBtn} onClick={onReset}>{t("displayReset")}</button>
+        <Button type="button" variant="ghost" size="sm" className={css.resetBtn} onClick={onReset}>
+          {t("displayReset")}
+        </Button>
       </div>
     </div>
   )

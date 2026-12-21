@@ -8,8 +8,6 @@
  * @module @matter/storage/errors
  */
 
-import { HarnessError } from "@deepseek-ai/dsh-error"
-
 /** Every failure the storage layer can report. */
 export type StorageErrorCode =
   /** A write carried a stale `rev`, `contentRev`, or `blockRev`. */
@@ -32,14 +30,19 @@ export type StorageErrorCode =
   | "storage/corrupt"
 
 /** Storage failure carrying one code from {@link StorageErrorCode}. */
-export class StorageError extends HarnessError {
+export class StorageError extends Error {
+  /** Stable machine-routable failure code; route on this, never parse the message. */
+  readonly code: StorageErrorCode
+
   /**
    * @param code - stable failure code.
    * @param message - human-readable detail; never parsed.
    * @param options - standard error options, typically `{ cause }`.
    */
   constructor(code: StorageErrorCode, message: string, options?: ErrorOptions) {
-    super(message, code, options)
+    super(message, options)
+    this.code = code
+    this.name = new.target.name
   }
 }
 

@@ -26,3 +26,9 @@ export {
   type MembershipCache,
   type MembershipSnapshot,
 } from "./cache.ts"
+
+export {
+  actionOfEndpoint,
+  allowedEndpoints,
+  mappedEndpoints,
+} from "./endpoints.ts"

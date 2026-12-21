@@ -9,15 +9,24 @@
  */
 
 import type {
+  CreateIssuePropertyRequest,
   CreateIssueRequest,
+  DeleteIssuePropertyRequest,
+  GetIssueActivityRequest,
+  IssueActivityItemDto,
+  IssueActivityPageDto,
+  IssueCustomValue,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
   IssueLinkDto,
+  IssuePropertyDto,
+  IssuePropertyType,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
+  UpdateIssuePropertyRequest,
   UpdateIssueRequest,
 } from "@matter/issue-controller/types"
 import type {
@@ -62,19 +71,27 @@ export type {
   IssueReferencesDto,
 
   CreateDocumentRequest,
+  CreateIssuePropertyRequest,
   CreateIssueRequest,
   CreateMilestoneRequest,
   CreateProjectRequest,
   CreateProjectUpdateRequest,
+  DeleteIssuePropertyRequest,
   DeleteMilestoneRequest,
   DeleteProjectUpdateRequest,
   DocumentDto,
   DocumentEditorDto,
   DocumentTreeNodeDto,
+  GetIssueActivityRequest,
+  IssueActivityItemDto,
+  IssueActivityPageDto,
+  IssueCustomValue,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
   IssueLinkDto,
+  IssuePropertyDto,
+  IssuePropertyType,
   LinkDocumentRequest,
   ProjectDto,
   ProjectMilestoneDto,
@@ -92,6 +109,7 @@ export type {
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
   UpdateIssueContentRequest,
+  UpdateIssuePropertyRequest,
   UpdateIssueRequest,
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
@@ -154,8 +172,18 @@ export interface MatterIssueSource {
   get(issueId: string): Promise<IssueDetailDto>
   /** Create one work item from the create dialog. */
   create(request: CreateIssueRequest): Promise<IssueDto>
+  /** Read one issue's normalized activity page, newest first. */
+  getIssueActivity?(request: GetIssueActivityRequest): Promise<IssueActivityPageDto>
   /** Read the editable block tree and its content revision. */
   getForEditor?(issueId: string): Promise<IssueEditorDto>
+  /** Workspace custom work-item properties in creation order. */
+  listIssueProperties?(): Promise<readonly IssuePropertyDto[]>
+  /** Create one workspace custom work-item property. */
+  createIssueProperty?(request: CreateIssuePropertyRequest): Promise<IssuePropertyDto>
+  /** Update one workspace custom work-item property's type and options. */
+  updateIssueProperty?(request: UpdateIssuePropertyRequest): Promise<IssuePropertyDto>
+  /** Delete one workspace custom work-item property and its values. */
+  deleteIssueProperty?(request: DeleteIssuePropertyRequest): Promise<void>
   /** Replace the body through exactly one content channel. */
   updateContent?(request: UpdateIssueContentRequest): Promise<IssueDto>
   /** Update metadata fields under the issue revision check. */

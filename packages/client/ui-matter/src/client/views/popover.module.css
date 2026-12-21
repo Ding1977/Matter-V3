@@ -15,6 +15,6 @@
   box-shadow: var(--dsw-elevation-prominent);
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-family);
-  font-size: 12px;
+  font-size: var(--dsw-font-markdown-small-font-size);
   outline: none;
 }

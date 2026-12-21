@@ -10,6 +10,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { Translate } from "../locale.ts"
+import { Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { Popover } from "./Popover.tsx"
 import { CloseIcon, ComposeIcon, FilterIcon, PlusIcon, SearchIcon, SlidersIcon } from "./icons.tsx"
 import css from "./toolbar.module.css"
@@ -94,8 +95,6 @@ export interface ListToolbarProps<
   readonly actions: ToolbarViewActions<TView, TState>
   /** Visible record count; hidden while loading. */
   readonly count?: number
-  /** Format the count; defaults to the issue-work-item dictionary string. */
-  readonly formatCount?: (count: number) => string
   /** Whether the current data can be searched. */
   readonly searchable: boolean
   /** Override search trigger/input labels for another record domain. */
@@ -133,8 +132,7 @@ export function ListToolbar<
   TState extends ToolbarViewState<TView> = ToolbarViewState<TView>,
 >(props: ListToolbarProps<TView, TState>): ReactNode {
   const {
-    viewState, activeView, onChangeViewState, actions, count, formatCount, searchable,
-    t, filter, display, extraActions, create,
+    viewState, activeView, onChangeViewState, actions, count, searchable, t, filter, display, extraActions, create,
   } = props
   const searchLabel = props.searchLabel ?? t("searchLabel")
   const searchPlaceholder = props.searchPlaceholder ?? t("searchPlaceholder")
@@ -247,38 +245,47 @@ export function ListToolbar<
                   onClick={() => { chooseView(view.id) }}
                   onDoubleClick={() => { startRename(view) }}
                 >
-                  {view.name}
+                  <span>{view.name}</span>
+                  {active && count !== undefined
+                    ? (
+                      <>
+                        {" "}
+                        <span className={css.viewTabCount} data-view-count="">
+                          {count}
+                        </span>
+                      </>
+                    )
+                    : null}
                 </button>
                 {view.builtin === true
                   ? null
                   : (
-                    <button
-                      type="button"
-                      className={css.viewRemove}
-                      aria-label={t("deleteView", { name: view.name })}
-                      title={t("deleteView", { name: view.name })}
-                      onClick={() => { removeView(view.id) }}
-                    >
-                      <CloseIcon />
-                    </button>
+                    <Tooltip side="bottom" portal label={t("deleteView", { name: view.name })}>
+                      <button
+                        type="button"
+                        className={css.viewRemove}
+                        aria-label={t("deleteView", { name: view.name })}
+                        onClick={() => { removeView(view.id) }}
+                      >
+                        <CloseIcon />
+                      </button>
+                    </Tooltip>
                   )}
               </div>
             )
           })}
         </div>
-        <button
-          type="button"
-          className={css.viewAdd}
-          aria-label={t("newView")}
-          title={t("newViewHint")}
-          onClick={createView}
-        >
-          <PlusIcon />
-        </button>
+        <Tooltip side="bottom" portal label={t("newViewHint")}>
+          <button
+            type="button"
+            className={css.viewAdd}
+            aria-label={t("newView")}
+            onClick={createView}
+          >
+            <PlusIcon />
+          </button>
+        </Tooltip>
       </div>
-      {count === undefined
-        ? null
-        : <span className={css.count}>{formatCount === undefined ? t("countIssues", { count }) : formatCount(count)}</span>}
       <div className={css.actions}>
         {showSearch
           ? searchOpen
@@ -300,28 +307,30 @@ export function ListToolbar<
                     onKeyDown={(event) => { if (event.key === "Escape") closeSearch() }}
                   />
                 </div>
-                <button
-                  type="button"
-                  className={css.iconBtn}
-                  aria-label={clearSearchLabel}
-                  title={clearSearchLabel}
-                  onClick={closeSearch}
-                >
-                  <CloseIcon />
-                </button>
+                <Tooltip side="bottom" portal label={clearSearchLabel}>
+                  <button
+                    type="button"
+                    className={css.iconBtn}
+                    aria-label={clearSearchLabel}
+                    onClick={closeSearch}
+                  >
+                    <CloseIcon />
+                  </button>
+                </Tooltip>
               </div>
             )
             : (
-              <button
-                ref={searchButtonRef}
-                type="button"
-                className={searchOpen ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
-                aria-label={searchLabel}
-                title={searchLabel}
-                onClick={() => { setSearchExpanded(true) }}
-              >
-                <SearchIcon />
-              </button>
+              <Tooltip side="bottom" portal label={searchLabel}>
+                <button
+                  ref={searchButtonRef}
+                  type="button"
+                  className={searchOpen ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
+                  aria-label={searchLabel}
+                  onClick={() => { setSearchExpanded(true) }}
+                >
+                  <SearchIcon />
+                </button>
+              </Tooltip>
             )
           : null}
         {filter === undefined
@@ -333,18 +342,19 @@ export function ListToolbar<
               label={filterLabel}
               width={filter.width ?? 344}
               trigger={(toggle) => (
-                <button
-                  type="button"
-                  className={filterCount > 0 ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
-                  aria-label={filterLabel}
-                  title={filterLabel}
-                  aria-haspopup="dialog"
-                  aria-expanded={filterOpen}
-                  onClick={toggle}
-                >
-                  <FilterIcon />
-                  {filterCount > 0 ? <span className={css.activeDot} aria-hidden="true" /> : null}
-                </button>
+                <Tooltip side="bottom" portal label={filterLabel}>
+                  <button
+                    type="button"
+                    className={filterCount > 0 ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
+                    aria-label={filterLabel}
+                    aria-haspopup="dialog"
+                    aria-expanded={filterOpen}
+                    onClick={toggle}
+                  >
+                    <FilterIcon />
+                    {filterCount > 0 ? <span className={css.activeDot} aria-hidden="true" /> : null}
+                  </button>
+                </Tooltip>
               )}
             >
               {filter.panel}
@@ -359,18 +369,19 @@ export function ListToolbar<
               label={displayLabel}
               width={display.width ?? 344}
               trigger={(toggle) => (
-                <button
-                  type="button"
-                  className={displayChanged ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
-                  aria-label={displayLabel}
-                  title={displayLabel}
-                  aria-haspopup="dialog"
-                  aria-expanded={displayOpen}
-                  onClick={toggle}
-                >
-                  <SlidersIcon />
-                  {displayChanged ? <span className={css.activeDot} aria-hidden="true" /> : null}
-                </button>
+                <Tooltip side="bottom" portal label={displayLabel}>
+                  <button
+                    type="button"
+                    className={displayChanged ? `${css.iconBtn} ${css.iconBtnActive}` : css.iconBtn}
+                    aria-label={displayLabel}
+                    aria-haspopup="dialog"
+                    aria-expanded={displayOpen}
+                    onClick={toggle}
+                  >
+                    <SlidersIcon />
+                    {displayChanged ? <span className={css.activeDot} aria-hidden="true" /> : null}
+                  </button>
+                </Tooltip>
               )}
             >
               {display.panel}
@@ -379,19 +390,21 @@ export function ListToolbar<
         {extraActions}
         {create === undefined
           ? null
-          : (
-            <button
-              type="button"
-              className={create.showLabel === true ? `${css.iconBtn} ${css.iconBtnLabeled}` : css.iconBtn}
-              aria-label={create.label}
-              title={create.label}
-              onClick={create.onClick}
-              {...(create.attrs ?? {})}
-            >
-              {create.icon ?? DEFAULT_CREATE_ICON}
-              {create.showLabel === true ? <span>{create.label}</span> : null}
-            </button>
-          )}
+          : (() => {
+            const button = (
+              <button
+                type="button"
+                className={create.showLabel === true ? `${css.iconBtn} ${css.iconBtnLabeled}` : css.iconBtn}
+                aria-label={create.label}
+                onClick={create.onClick}
+                {...(create.attrs ?? {})}
+              >
+                {create.icon ?? DEFAULT_CREATE_ICON}
+                {create.showLabel === true ? <span>{create.label}</span> : null}
+              </button>
+            )
+            return create.showLabel === true ? button : <Tooltip side="bottom" portal label={create.label}>{button}</Tooltip>
+          })()}
       </div>
     </div>
   )

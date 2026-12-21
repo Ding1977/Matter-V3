@@ -7,7 +7,7 @@
 | 目录 | 作用 |
 |---|---|
 | `packages/llm/` | LLM 域的契约、目录、价格、账目与适配器 |
-| `packages/api/` | 设置面读/写 facade |
+| `packages/api/` | 设置面 facade、Matter 控制器与独立数据服务 |
 | `packages/client/` | 设置页与账目页的纯视图模型 |
 | `apps/web/` | 演示页：供应商卡、模型行、用量热力图 |
 | `contracts/`、`compat/` | 既有 provider 契约与兼容快照 |

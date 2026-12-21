@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 24
+export const MATTER_SCHEMA_VERSION = 25
 
 /** One ordered layout change. */
 export interface Migration {
@@ -519,8 +519,32 @@ CREATE INDEX IF NOT EXISTS project_update_project_idx
   ON project_update (workspace_id, project_id, created_at DESC, id DESC);
 `
 
-/** Layout version 13: Agent Channel messages and execution handoffs. */
+/** Layout version 13: workspace custom properties and Agent Channel messages/handoffs (reconciliation migration). */
 const V13 = `
+CREATE TABLE IF NOT EXISTS issue_property (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  type         TEXT NOT NULL,
+  options_json TEXT NOT NULL,
+  position     INTEGER NOT NULL,
+  created_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS issue_property_name_idx
+  ON issue_property (workspace_id, name);
+CREATE INDEX IF NOT EXISTS issue_property_workspace_idx
+  ON issue_property (workspace_id, position ASC, id ASC);
+
+CREATE TABLE IF NOT EXISTS issue_property_value (
+  issue_id    TEXT NOT NULL,
+  property_id TEXT NOT NULL,
+  value_json  TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (issue_id, property_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS issue_property_value_property_idx
+  ON issue_property_value (property_id);
+
 CREATE TABLE IF NOT EXISTS agent_channel (
   id            TEXT PRIMARY KEY,
   workspace_id  TEXT NOT NULL,
@@ -592,8 +616,8 @@ CREATE TABLE IF NOT EXISTS agent_channel_cursor (
 ) STRICT;
 `
 
-/** Layout version 14: owner-controlled running/paused state for Agent Channels. */
-const V14 = `
+/** Layout version 14: reconcile channel base on databases upgraded from main v13 and add paused state. */
+const V14 = `${V13}
 ALTER TABLE agent_channel ADD COLUMN paused_at INTEGER;
 `
 
@@ -737,6 +761,10 @@ CREATE INDEX IF NOT EXISTS channel_approval_channel_idx ON agent_channel_approva
 CREATE INDEX IF NOT EXISTS channel_approval_handoff_idx ON agent_channel_approval (handoff_id, lease_version, status);
 `
 
+/** Layout version 25: reconcile main-line v13 custom properties on existing channel v24 databases and ensure approvals. */
+const V25 = `${V13}
+${V24}`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -763,4 +791,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 22, sql: V22 },
   { version: 23, sql: V23 },
   { version: 24, sql: V24 },
+  { version: 25, sql: V25 },
 ]

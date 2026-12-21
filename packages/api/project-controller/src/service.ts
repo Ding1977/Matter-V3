@@ -38,6 +38,7 @@ import {
   updateProjectMilestoneContent,
   updateProjectUpdate,
 } from "@matter/project"
+import type { AsyncBackend } from "@matter/matter-http-client"
 import { StorageError, type ActorContext, type MatterDb, type ProjectMilestoneRecord, type ProjectRecord, type ProjectUpdateRecord } from "@matter/storage"
 import {
   toProjectDto,
@@ -70,6 +71,9 @@ export interface ProjectCaller {
 }
 
 /** Project orchestration over one database handle. */
+/** Backend port the Remote surface depends on; implemented by the local service and the HTTP adapter. */
+export type ProjectBackend = AsyncBackend<Pick<ProjectService, keyof ProjectService>>
+
 export class ProjectService {
   /**
    * @param db - database handle.

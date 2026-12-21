@@ -103,7 +103,7 @@ describe("IssueDetailView display controller", () => {
     await flush()
     expect(container.querySelectorAll("[role=tablist]")).toHaveLength(1)
     expect(container.querySelector('[role=tablist][aria-label="详情视图"]')).toBeTruthy()
-    expect(Array.from(container.querySelectorAll("[data-detail-block]")).map((node) => node.getAttribute("data-detail-block"))).toEqual(["properties", "body", "links"])
+    expect(Array.from(container.querySelectorAll("[data-detail-block]")).map((node) => node.getAttribute("data-detail-block"))).toEqual(["properties", "body", "links", "activity"])
     expect(container.textContent).toContain("状态")
     expect(container.textContent).toContain("正文内容")
 
@@ -112,6 +112,32 @@ describe("IssueDetailView display controller", () => {
     expect(buttonWith("分组", document.body)).toBeUndefined()
     expect(buttonWith("分栏", document.body)).toBeUndefined()
     expect(window.localStorage.getItem(DETAIL_VIEWS_STORAGE_KEY)).toBeTruthy()
+  })
+
+  it("collapses the properties block and renders the body block with a divider instead of a heading", async () => {
+    await act(async () => { root.render(<IssueDetailView source={source} t={t} issueId="ISS-1" />) })
+    await flush()
+    const properties = container.querySelector<HTMLElement>('[data-detail-block="properties"]')
+    const toggle = properties?.querySelector<HTMLButtonElement>('[data-detail-block-toggle="properties"]')
+    const content = properties?.querySelector<HTMLElement>('[data-detail-block-content="properties"]')
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true")
+    expect(toggle?.getAttribute("aria-label")).toBe("收起 属性")
+    expect(content?.hidden).toBe(false)
+    expect(properties?.querySelector('[data-prop="status"]')).toBeTruthy()
+
+    await click(toggle)
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false")
+    expect(toggle?.getAttribute("aria-label")).toBe("展开 属性")
+    expect(content?.hidden).toBe(true)
+    expect(properties?.querySelector('[data-prop="status"]')).toBeTruthy()
+
+    await click(toggle)
+    expect(content?.hidden).toBe(false)
+
+    const body = container.querySelector<HTMLElement>('[data-detail-block="body"]')
+    expect(body?.querySelector('hr[data-detail-block-divider="body"]')).toBeTruthy()
+    expect(body?.querySelector('[data-detail-block-head="body"]')).toBeNull()
+    expect(body?.textContent).toContain("正文内容")
   })
 
   it("renames and deletes view tabs and drags blocks with switches", async () => {
@@ -134,7 +160,7 @@ describe("IssueDetailView display controller", () => {
     }
 
     expect(viewTabs()).toEqual(["默认视图"])
-    expect(blockOrder()).toEqual(["properties", "body", "links"])
+    expect(blockOrder()).toEqual(["properties", "body", "links", "activity"])
     expect(viewTablist().querySelector('button[aria-label^="删除视图"]')).toBeNull()
     const plus = blockByLabel("新建视图")
     expect(plus).toBeTruthy()
@@ -158,7 +184,7 @@ describe("IssueDetailView display controller", () => {
     await click(hideBody ?? undefined)
     await flush()
     expect(hideBody?.getAttribute("aria-checked")).toBe("false")
-    expect(blockOrder()).toEqual(["properties", "links"])
+    expect(blockOrder()).toEqual(["properties", "links", "activity"])
     expect(container.querySelector('[data-detail-block="body"]')).toBeNull()
 
     const dragHandle = blockByLabel("拖动排序 关联文档")
@@ -172,21 +198,21 @@ describe("IssueDetailView display controller", () => {
       dropRow?.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }))
     })
     await flush()
-    expect(blockOrder()).toEqual(["links", "properties"])
+    expect(blockOrder()).toEqual(["links", "properties", "activity"])
 
     await click(buttonWith("显示", document.body))
     await flush()
     await click(Array.from(viewTablist().querySelectorAll('[role="tab"]')).find((node) => node.textContent?.trim() === "默认视图"))
     await flush()
-    expect(blockOrder()).toEqual(["properties", "body", "links"])
+    expect(blockOrder()).toEqual(["properties", "body", "links", "activity"])
 
     await click(Array.from(viewTablist().querySelectorAll('[role="tab"]')).find((node) => node.textContent?.trim() === "我的视图"))
     await flush()
-    expect(blockOrder()).toEqual(["links", "properties"])
+    expect(blockOrder()).toEqual(["links", "properties", "activity"])
     const stored = readDetailViewsState(window.localStorage)
     expect(stored.views).toHaveLength(2)
     expect(stored.views[1]?.hidden).toEqual(["body"])
-    expect(stored.views[1]?.order).toEqual(["links", "properties", "body"])
+    expect(stored.views[1]?.order).toEqual(["links", "properties", "body", "activity"])
 
     const customTab = Array.from(viewTablist().querySelectorAll('[role="tab"]')).find((node) => node.textContent?.trim() === "我的视图")
     await act(async () => { customTab?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })) })

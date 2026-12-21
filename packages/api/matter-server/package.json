@@ -1,0 +1,37 @@
+{
+  "name": "@matter/matter-server",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Standalone Matter data service: HTTP JSON API, SSE events and MCP over one SQLite writer, with no DSH or LLM dependency.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/authorize": "workspace:*",
+    "@matter/document-controller": "workspace:*",
+    "@matter/identity": "workspace:*",
+    "@matter/issue-controller": "workspace:*",
+    "@matter/mcp": "workspace:*",
+    "@matter/project-controller": "workspace:*",
+    "@matter/realtime-controller": "workspace:*",
+    "@matter/references-controller": "workspace:*",
+    "@matter/storage": "workspace:*",
+    "@matter/storage-sqlite": "workspace:*",
+    "@matter/vocab": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0"
+  }
+}

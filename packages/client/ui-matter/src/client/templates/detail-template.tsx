@@ -31,6 +31,8 @@ export interface TemplateField {
   readonly value?: ReactNode
   /** 值是否可交互（按钮语义）。 */
   readonly interactive?: boolean
+  /** 属性管理行：显示类型图标与悬停行状态（管理菜单由业务标签自带）。 */
+  readonly rowMenu?: boolean
 }
 
 /** 一个侧栏区块：标题 + 内容。 */
@@ -116,7 +118,13 @@ export function DetailFields(props: { readonly fields?: readonly TemplateField[]
   return (
     <dl className={css.fields} data-ui-template="fields">
       {fields.map((field) => (
-        <div className={css.fieldRow} key={field.key} data-prop={field.key} data-interactive={field.interactive === true ? "true" : "false"}>
+        <div
+          className={css.fieldRow}
+          key={field.key}
+          data-prop={field.key}
+          data-interactive={field.interactive === true ? "true" : "false"}
+          data-property-row={field.rowMenu === true ? "true" : undefined}
+        >
           <dt className={css.fieldLabel}>{field.label}</dt>
           <dd className={css.fieldValue}>{field.value ?? <span className={css.fieldEmpty}>—</span>}</dd>
         </div>

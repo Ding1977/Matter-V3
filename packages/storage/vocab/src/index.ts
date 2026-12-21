@@ -43,6 +43,12 @@ export const ISSUE_PRIORITIES = ["p0", "p1", "p2", "p3", "none"] as const
 /** One work-item priority. */
 export type IssuePriority = (typeof ISSUE_PRIORITIES)[number]
 
+/** Workspace-defined custom work-item property types. */
+export const ISSUE_PROPERTY_TYPES = ["text", "number", "date", "select", "multi", "checkbox", "url", "person", "relation"] as const
+
+/** One custom work-item property type. */
+export type IssuePropertyType = (typeof ISSUE_PROPERTY_TYPES)[number]
+
 /**
  * Project workflow status. `archived` is no longer a status: rows written before
  * layout version 10 keep reading it as a legacy value until they are unarchived.

@@ -4,6 +4,7 @@ import PROJECT_REMOTE from "@matter/project-controller/remote"
 import DOCUMENT_REMOTE from "@matter/document-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
+import { getAnnotationSessionBridge, setAnnotationSessionBridge } from "../src/client/editor/annotation-session.ts"
 import {
   apply,
   inject,
@@ -138,6 +139,7 @@ describe("ui-matter client apply", () => {
 
     expect(client.effects).toEqual([
       "ui-matter: locale dictionaries",
+      "ui-matter: annotation session bridge",
       "ui-matter: issues main panel",
       "ui-matter: issues sidebar entry",
       "ui-matter: projects main panel",
@@ -180,10 +182,14 @@ describe("ui-matter client apply", () => {
     })
     apply(client.ctx)
     expect(owned.size).toBe(2)
-    expect(cleanups).toHaveLength(1)
+    expect(cleanups).toHaveLength(2)
+    expect(getAnnotationSessionBridge()).not.toBeNull()
     cleanups[0]?.()
     expect(owned.size).toBe(0)
+    cleanups[1]?.()
+    expect(getAnnotationSessionBridge()).toBeNull()
     expect(() => { apply(client.ctx) }).not.toThrow()
+    setAnnotationSessionBridge(null)
   })
 
   it("mounts the five generated Remote contributions when a gateway exists", () => {

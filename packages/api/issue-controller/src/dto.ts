@@ -8,7 +8,7 @@
  * @module @matter/issue-controller/dto
  */
 
-import type { DocumentLinkRecord, IssueRecord } from "@matter/storage"
+import type { ActivityRow, DocumentLinkRecord, IssuePropertyRecord, IssueRecord } from "@matter/storage"
 
 /** One work item as list and detail reads expose it. */
 export interface IssueDto {
@@ -60,6 +60,54 @@ export interface IssueDto {
   readonly updatedAt: number
   /** External system links (for example the mirrored GitHub issue); reads fill this. */
   readonly externalLinks?: readonly IssueExternalLinkDto[]
+  /** Values of workspace custom properties, keyed by property id. */
+  readonly customFields?: Readonly<Record<string, IssueCustomValue>>
+}
+
+/** One stored custom property value; type depends on the property definition. */
+export type IssueCustomValue = string | number | boolean | readonly string[]
+
+/** Supported custom property types. */
+export type IssuePropertyType = "text" | "number" | "date" | "select" | "multi" | "checkbox" | "url" | "person" | "relation"
+
+/** One workspace-level custom property definition. */
+export interface IssuePropertyDto {
+  /** Property id, `PRP-<n>`. */
+  readonly id: string
+  /** Display name, unique per workspace. */
+  readonly name: string
+  /** Property type. */
+  readonly type: IssuePropertyType
+  /** Ordered option labels for select and multi properties. */
+  readonly options: readonly string[]
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** Create one custom property on the wire. */
+export interface CreateIssuePropertyRequest {
+  /** Display name, unique per workspace. */
+  readonly name: string
+  /** Property type. */
+  readonly type: IssuePropertyType
+  /** Ordered option labels for select and multi properties. */
+  readonly options?: readonly string[]
+}
+
+/** Update one custom property's type and options on the wire. */
+export interface UpdateIssuePropertyRequest {
+  /** Property to update. */
+  readonly propertyId: string
+  /** Replacement property type. */
+  readonly type: IssuePropertyType
+  /** Ordered option labels for select and multi properties. */
+  readonly options?: readonly string[]
+}
+
+/** Delete one custom property on the wire. */
+export interface DeleteIssuePropertyRequest {
+  /** Property to delete. */
+  readonly propertyId: string
 }
 
 /** One external system link as the client receives it. */
@@ -80,6 +128,58 @@ export interface IssueLinkDto {
   readonly documentId: string
   /** Role the document plays. */
   readonly role: string
+}
+
+/** One normalized activity entry; source and kind are open so future adapters register more. */
+export interface IssueActivityItemDto {
+  /** Stable per-source item id. */
+  readonly id: string
+  /** Owning source, for example `matter`; external sources keep their own identity. */
+  readonly source: string
+  /** Normalized item kind, for example `event`, `comment`, `session`, `pull-request`. */
+  readonly kind: string
+  /** Source event name for `event` items; diagnostics and registry lookup only. */
+  readonly eventType: string
+  /** Source-local sequence for stable within-source ordering, when one exists. */
+  readonly seq: number
+  /** Acting principal id as recorded by the source. */
+  readonly actorId: string
+  /** Activity instant in epoch milliseconds. */
+  readonly at: number
+  /** Serialized detail payload; JSON text keeps arbitrary event fields across Typert. */
+  readonly payloadJson?: string
+}
+
+/** Request for one issue's activity page. */
+export interface GetIssueActivityRequest {
+  /** Work-item id. */
+  readonly issueId: string
+  /** Maximum items in this page; defaults to 20, capped at 100. */
+  readonly limit?: number
+  /** Exclusive source sequence cursor for older items. */
+  readonly beforeSeq?: number
+}
+
+/** One newest-first activity page. */
+export interface IssueActivityPageDto {
+  /** Items newest first. */
+  readonly items: readonly IssueActivityItemDto[]
+  /** Cursor for the next older page; absent when no older item remains. */
+  readonly nextBeforeSeq?: number
+}
+
+/** Project one local activity row onto the normalized wire item. */
+export function toIssueActivityDto(row: ActivityRow): IssueActivityItemDto {
+  return {
+    id: `matter:activity:${String(row.seq)}`,
+    source: "matter",
+    kind: "event",
+    eventType: row.event,
+    seq: row.seq,
+    actorId: row.actorId,
+    at: row.at,
+    ...(row.payload === undefined ? {} : { payloadJson: JSON.stringify(row.payload) }),
+  }
 }
 
 /** Detail read: the item plus its relations. */
@@ -170,6 +270,8 @@ export interface UpdateIssueRequest {
     readonly projectId?: string | null
     /** New parent. */
     readonly parentId?: string | null
+    /** Custom property values keyed by property id; `null` clears one value. */
+    readonly customFields?: Readonly<Record<string, IssueCustomValue | null>>
   }
 }
 
@@ -244,6 +346,21 @@ export function toIssueDto(record: IssueRecord): IssueDto {
     ...(record.noDeliverableReason === undefined ? {} : { noDeliverableReason: record.noDeliverableReason }),
     ...(record.md === undefined ? {} : { md: record.md }),
     ...(record.deletedAt === undefined ? {} : { deletedAt: record.deletedAt }),
+  }
+}
+
+/**
+ * Project one stored custom property onto the wire shape.
+ * @param record - stored property.
+ * @returns the wire value.
+ */
+export function toIssuePropertyDto(record: IssuePropertyRecord): IssuePropertyDto {
+  return {
+    id: record.id,
+    name: record.name,
+    type: record.type as IssuePropertyType,
+    options: record.options,
+    createdAt: record.createdAt,
   }
 }
 

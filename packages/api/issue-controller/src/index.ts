@@ -5,9 +5,19 @@
  */
 
 export {
+  toIssueActivityDto,
   toIssueDto,
   toIssueLinkDto,
+  toIssuePropertyDto,
+  type CreateIssuePropertyRequest,
   type CreateIssueRequest,
+  type DeleteIssuePropertyRequest,
+  type GetIssueActivityRequest,
+  type IssueActivityItemDto,
+  type IssueActivityPageDto,
+  type IssueCustomValue,
+  type IssuePropertyDto,
+  type IssuePropertyType,
   type IssueDetailDto,
   type IssueDto,
   type IssueEditorDto,
@@ -16,6 +26,7 @@ export {
   type SetAssigneesRequest,
   type SetStatusRequest,
   type UpdateIssueContentRequest,
+  type UpdateIssuePropertyRequest,
   type UpdateIssueRequest,
 } from "./dto.ts"
 export { IssueService, type IssueCaller } from "./service.ts"

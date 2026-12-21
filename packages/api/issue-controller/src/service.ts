@@ -11,8 +11,12 @@
 import { parseBlockArray } from "@matter/blocks"
 import {
   createIssue,
+  createIssueProperty,
+  deleteIssueProperty,
+  updateIssueProperty,
   getIssue,
   linkDocument,
+  listIssueProperties,
   listIssues,
   restoreIssue,
   setAssignees,
@@ -23,19 +27,28 @@ import {
   updateIssueContent,
   type CreateIssueInput,
 } from "@matter/issue"
+import type { AsyncBackend } from "@matter/matter-http-client"
 import { StorageError, type ActorContext, type IssueRecord, type MatterDb } from "@matter/storage"
 import {
+  toIssueActivityDto,
   toIssueDto,
   toIssueLinkDto,
+  toIssuePropertyDto,
   type IssueExternalLinkDto,
+  type CreateIssuePropertyRequest,
   type CreateIssueRequest,
+  type DeleteIssuePropertyRequest,
   type IssueDetailDto,
   type IssueDto,
+  type GetIssueActivityRequest,
+  type IssueActivityPageDto,
   type IssueEditorDto,
+  type IssuePropertyDto,
   type LinkDocumentRequest,
   type SetAssigneesRequest,
   type SetStatusRequest,
   type UpdateIssueContentRequest,
+  type UpdateIssuePropertyRequest,
   type UpdateIssueRequest,
 } from "./dto.ts"
 
@@ -46,6 +59,9 @@ export interface IssueCaller {
 }
 
 /** Work-item orchestration over one database handle. */
+/** Backend port the Remote surface depends on; implemented by the local service and the HTTP adapter. */
+export type IssueBackend = AsyncBackend<Pick<IssueService, keyof IssueService>>
+
 export class IssueService {
   /**
    * @param db - database handle.
@@ -66,7 +82,7 @@ export class IssueService {
     return listIssues(this.db, workspaceId).map(record => {
       const externalLinks = this.externalLinksOf(workspaceId, record.id)
       return {
-        ...toIssueDto(record),
+        ...this.dto(record),
         assignees: this.db.read(tx => tx.issues.assignees(record.id)),
         ...(externalLinks.length === 0 ? {} : { externalLinks }),
       }
@@ -84,11 +100,32 @@ export class IssueService {
     const externalLinks = this.externalLinksOf(caller.actor.workspaceId, view.issue.id)
     return {
       issue: {
-        ...toIssueDto(view.issue),
+        ...this.dto(view.issue),
         ...(externalLinks.length === 0 ? {} : { externalLinks }),
       },
       assignees: view.assignees,
       links: view.links.map(link => toIssueLinkDto(link)),
+    }
+  }
+
+  /**
+   * Read one issue's local activity newest first; external source adapters add
+   * normalized items without changing this pagination contract.
+   * @param caller - acting principal.
+   * @param request - issue, page size and exclusive sequence cursor.
+   * @returns newest-first page plus the next older cursor.
+   */
+  getActivity(caller: IssueCaller, request: GetIssueActivityRequest): IssueActivityPageDto {
+    getIssue(this.db, caller.actor.workspaceId, request.issueId)
+    const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
+    const rows = this.db.read(tx => tx.activity.list("issue", request.issueId, 1000))
+      .filter(row => request.beforeSeq === undefined || row.seq < request.beforeSeq)
+    const pageRows = rows.slice(Math.max(0, rows.length - limit))
+    const oldest = pageRows[0]
+    const hasOlder = rows.length > pageRows.length
+    return {
+      items: [...pageRows].reverse().map(toIssueActivityDto),
+      ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
     }
   }
 
@@ -146,7 +183,7 @@ export class IssueService {
       ...(request.md === undefined ? {} : { md: request.md }),
       ...(request.blocksJson === undefined ? {} : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }),
     }
-    return toIssueDto(createIssue(this.db, caller.actor, input, this.options()))
+    return this.dto(createIssue(this.db, caller.actor, input, this.options()))
   }
 
   /**
@@ -156,7 +193,7 @@ export class IssueService {
    * @returns the updated item.
    */
   update(caller: IssueCaller, request: UpdateIssueRequest): IssueDto {
-    return toIssueDto(updateIssue(this.db, caller.actor, {
+    return this.dto(updateIssue(this.db, caller.actor, {
       issueId: request.issueId,
       baseRev: request.baseRev,
       patch: {
@@ -172,6 +209,7 @@ export class IssueService {
         ...(request.patch.dueDate === undefined ? {} : { dueDate: request.patch.dueDate }),
         ...(request.patch.projectId === undefined ? {} : { projectId: request.patch.projectId }),
         ...(request.patch.parentId === undefined ? {} : { parentId: request.patch.parentId }),
+        ...(request.patch.customFields === undefined ? {} : { customFields: request.patch.customFields }),
       },
     }, this.options()))
   }
@@ -187,7 +225,7 @@ export class IssueService {
     const channel = request.blocksJson === undefined
       ? { md: requireMd(request.md) }
       : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }
-    return toIssueDto(updateIssueContent(this.db, caller.actor, {
+    return this.dto(updateIssueContent(this.db, caller.actor, {
       issueId: request.issueId,
       baseContentRev: request.baseContentRev,
       channel,
@@ -211,7 +249,7 @@ export class IssueService {
    * @returns the updated item.
    */
   setStatus(caller: IssueCaller, request: SetStatusRequest): IssueDto {
-    return toIssueDto(setIssueStatus(this.db, caller.actor, {
+    return this.dto(setIssueStatus(this.db, caller.actor, {
       issueId: request.issueId,
       baseRev: request.baseRev,
       status: request.status as never,
@@ -254,7 +292,7 @@ export class IssueService {
    * @returns the trashed item.
    */
   trash(caller: IssueCaller, issueId: string): IssueDto {
-    return toIssueDto(trashIssue(this.db, caller.actor, { issueId }, this.options()))
+    return this.dto(trashIssue(this.db, caller.actor, { issueId }, this.options()))
   }
 
   /**
@@ -264,7 +302,62 @@ export class IssueService {
    * @returns the restored item.
    */
   restore(caller: IssueCaller, issueId: string): IssueDto {
-    return toIssueDto(restoreIssue(this.db, caller.actor, { issueId }, this.options()))
+    return this.dto(restoreIssue(this.db, caller.actor, { issueId }, this.options()))
+  }
+
+  /**
+   * List workspace custom work-item properties in creation order.
+   * @param caller - acting principal.
+   * @returns custom property definitions.
+   */
+  listProperties(caller: IssueCaller): readonly IssuePropertyDto[] {
+    return listIssueProperties(this.db, caller.actor.workspaceId).map(record => toIssuePropertyDto(record))
+  }
+
+  /**
+   * Create one workspace custom work-item property.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the created property.
+   */
+  createProperty(caller: IssueCaller, request: CreateIssuePropertyRequest): IssuePropertyDto {
+    return toIssuePropertyDto(createIssueProperty(this.db, caller.actor, {
+      name: request.name,
+      type: request.type,
+      ...(request.options === undefined ? {} : { options: request.options }),
+    }, this.options()))
+  }
+
+  /**
+   * Update one workspace custom work-item property's type and options.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the updated property.
+   */
+  updateProperty(caller: IssueCaller, request: UpdateIssuePropertyRequest): IssuePropertyDto {
+    return toIssuePropertyDto(updateIssueProperty(this.db, caller.actor, {
+      propertyId: request.propertyId,
+      type: request.type,
+      ...(request.options === undefined ? {} : { options: request.options }),
+    }, this.options()))
+  }
+
+  /**
+   * Delete one workspace custom work-item property and its stored values.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   */
+  deleteProperty(caller: IssueCaller, request: DeleteIssuePropertyRequest): void {
+    deleteIssueProperty(this.db, caller.actor, request.propertyId, this.options())
+  }
+
+  /** Project one stored issue with its custom property values. */
+  private dto(record: IssueRecord): IssueDto {
+    const values = this.db.read(tx => tx.issueProperties.values(record.id))
+    return {
+      ...toIssueDto(record),
+      ...(Object.keys(values).length === 0 ? {} : { customFields: values }),
+    }
   }
 
   /**

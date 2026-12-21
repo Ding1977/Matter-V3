@@ -17,6 +17,17 @@ export const PROJECT_DETAIL_VIEWS_STORAGE_KEY = "matter.ui-matter.project-detail
 /** Stable id of the built-in default detail view. */
 export const DEFAULT_DETAIL_VIEW_ID = "default"
 
+/** Where a dragged property lands relative to the row under the pointer. */
+export type PropertyDropPosition = "before" | "after"
+
+/** Per-view visibility and order of fields inside the properties block. */
+export interface DetailPropertyLayoutConfig {
+  /** Preferred property keys; unknown keys are ignored. */
+  readonly order: readonly string[]
+  /** Property keys hidden in this view. */
+  readonly hidden: readonly string[]
+}
+
 /** One configured detail page/variant. */
 export interface DetailViewConfig {
   readonly id: string
@@ -27,6 +38,8 @@ export interface DetailViewConfig {
   readonly order: readonly string[]
   /** Blocks hidden in this view. */
   readonly hidden: readonly string[]
+  /** Optional per-view layout inside the properties block; absent means registration defaults. */
+  readonly properties?: DetailPropertyLayoutConfig
 }
 
 /** Persisted detail view set and current selection. */
@@ -63,6 +76,15 @@ function stringList(value: unknown): string[] {
   return result
 }
 
+/** Validate and sanitize one persisted per-view property layout. */
+function normalizePropertyLayout(value: unknown): DetailPropertyLayoutConfig | undefined {
+  if (typeof value !== "object" || value === null) return undefined
+  const raw = value as Record<string, unknown>
+  const order = stringList(raw.order)
+  const hidden = stringList(raw.hidden)
+  return order.length === 0 && hidden.length === 0 ? undefined : { order, hidden }
+}
+
 /** Validate and sanitize one persisted view. */
 function normalizeView(value: unknown): DetailViewConfig | undefined {
   if (typeof value !== "object" || value === null) return undefined
@@ -71,12 +93,14 @@ function normalizeView(value: unknown): DetailViewConfig | undefined {
   if (id === undefined) return undefined
   const builtin = raw.builtin === true || id === DEFAULT_DETAIL_VIEW_ID
   const nameValue = typeof raw.name === "string" ? raw.name.trim() : ""
+  const properties = normalizePropertyLayout(raw.properties)
   return {
     id,
     name: nameValue,
     builtin,
     order: stringList(raw.order),
     hidden: stringList(raw.hidden),
+    ...(properties === undefined ? {} : { properties }),
   }
 }
 
@@ -220,6 +244,169 @@ export function moveDetailViewBlock(
   return { ...view, order: next }
 }
 
+/** Drop an empty property layout so the view stays at its default shape. */
+function withoutPropertyLayout(view: DetailViewConfig): DetailViewConfig {
+  const { id, name, builtin, order, hidden } = view
+  return { id, name, builtin, order, hidden }
+}
+
+/**
+ * Order registered property keys by a view's preferred order, then registration order.
+ * @param defaultKeys - property keys in registration order.
+ * @param properties - stored per-view property layout.
+ * @returns effective key order.
+ */
+export function orderedPropertyKeys(
+  defaultKeys: readonly string[],
+  properties: DetailPropertyLayoutConfig | undefined,
+): readonly string[] {
+  const known = new Set(defaultKeys)
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const key of properties?.order ?? []) {
+    if (!known.has(key) || seen.has(key)) continue
+    seen.add(key)
+    result.push(key)
+  }
+  for (const key of defaultKeys) {
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(key)
+  }
+  return result
+}
+
+/**
+ * Visible property keys in a view's effective order.
+ * @param defaultKeys - property keys in registration order.
+ * @param properties - stored per-view property layout.
+ * @returns visible keys in display order.
+ */
+export function visiblePropertyKeys(
+  defaultKeys: readonly string[],
+  properties: DetailPropertyLayoutConfig | undefined,
+): readonly string[] {
+  const hidden = new Set(properties?.hidden ?? [])
+  return orderedPropertyKeys(defaultKeys, properties).filter((key) => !hidden.has(key))
+}
+
+/**
+ * Whether a view customizes the properties block layout.
+ * @param view - view configuration.
+ * @returns true when a property order or hidden key is stored.
+ */
+export function hasCustomPropertyLayout(view: DetailViewConfig): boolean {
+  return view.properties !== undefined
+    && (view.properties.order.length > 0 || view.properties.hidden.length > 0)
+}
+
+/**
+ * Move one visible property one visible step within the properties block.
+ * @param view - view configuration.
+ * @param defaultKeys - property keys in registration order.
+ * @param key - property to move.
+ * @param delta - -1 for up, 1 for down.
+ * @returns updated view (unchanged when the move leaves the visible order).
+ */
+export function moveDetailViewProperty(
+  view: DetailViewConfig,
+  defaultKeys: readonly string[],
+  key: string,
+  delta: -1 | 1,
+): DetailViewConfig {
+  const order = orderedPropertyKeys(defaultKeys, view.properties)
+  const hidden = new Set(view.properties?.hidden ?? [])
+  const visible = order.filter((entry) => !hidden.has(entry))
+  const index = visible.indexOf(key)
+  const target = index + delta
+  const other = visible[target]
+  if (index < 0 || target < 0 || target >= visible.length || other === undefined) return view
+  const from = order.indexOf(key)
+  const to = order.indexOf(other)
+  if (from < 0 || to < 0) return view
+  const next = [...order]
+  next[from] = other
+  next[to] = key
+  return {
+    ...view,
+    properties: {
+      order: next,
+      hidden: view.properties?.hidden === undefined ? [] : [...view.properties.hidden],
+    },
+  }
+}
+
+/**
+ * Move one visible property next to another visible property by drag-drop.
+ * With a pointer position the source lands before or after the target row;
+ * without one, dropping downward places the source after the target and
+ * dropping upward places it before.
+ * @param view - view configuration.
+ * @param defaultKeys - property keys in registration order.
+ * @param sourceKey - dragged property key.
+ * @param targetKey - drop target property key.
+ * @param position - pointer half of the target row, when known.
+ * @returns updated view (unchanged for equal or unknown keys).
+ */
+export function reorderDetailViewProperty(
+  view: DetailViewConfig,
+  defaultKeys: readonly string[],
+  sourceKey: string,
+  targetKey: string,
+  position?: PropertyDropPosition,
+): DetailViewConfig {
+  if (sourceKey === targetKey) return view
+  const order = orderedPropertyKeys(defaultKeys, view.properties)
+  const hidden = new Set(view.properties?.hidden ?? [])
+  const isVisible = (key: string): boolean => order.includes(key) && !hidden.has(key)
+  if (!isVisible(sourceKey) || !isVisible(targetKey)) return view
+  const sourceIndex = order.indexOf(sourceKey)
+  const targetIndex = order.indexOf(targetKey)
+  if (sourceIndex < 0 || targetIndex < 0) return view
+  const next = [...order]
+  const [moved] = next.splice(sourceIndex, 1)
+  if (moved === undefined) return view
+  const afterRemoval = next.indexOf(targetKey)
+  const insertAt = position === "before"
+    ? afterRemoval
+    : position === "after"
+      ? afterRemoval + 1
+      : sourceIndex < targetIndex ? afterRemoval + 1 : afterRemoval
+  next.splice(insertAt, 0, moved)
+  return {
+    ...view,
+    properties: {
+      order: next,
+      hidden: view.properties?.hidden === undefined ? [] : [...view.properties.hidden],
+    },
+  }
+}
+
+/**
+ * Toggle one property's visibility in this view.
+ * @param view - view configuration.
+ * @param key - property key to hide or show.
+ * @returns updated view.
+ */
+export function toggleDetailViewProperty(view: DetailViewConfig, key: string): DetailViewConfig {
+  const hidden = new Set(view.properties?.hidden ?? [])
+  if (hidden.has(key)) hidden.delete(key)
+  else hidden.add(key)
+  const order = view.properties?.order ?? []
+  const properties = { order: [...order], hidden: [...hidden] }
+  if (properties.order.length === 0 && properties.hidden.length === 0) return withoutPropertyLayout(view)
+  return { ...view, properties }
+}
+
+/**
+ * Restore registration order and visibility for the properties block.
+ * @param view - view configuration.
+ * @returns updated view without per-property layout.
+ */
+export function resetDetailViewProperties(view: DetailViewConfig): DetailViewConfig {
+  return view.properties === undefined ? view : withoutPropertyLayout(view)
+}
+
 /**
  * Reorder a view by dropping one block onto another.
  * Dropping downward places the source after the target; dropping upward places it before.
@@ -299,6 +486,9 @@ export function addDetailView(state: DetailViewsState, name: string, from: Detai
     builtin: false,
     order: [...from.order],
     hidden: [...from.hidden],
+    ...(from.properties === undefined ? {} : {
+      properties: { order: [...from.properties.order], hidden: [...from.properties.hidden] },
+    }),
   }
   return { views: [...state.views, view], activeViewId: id }
 }

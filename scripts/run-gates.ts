@@ -118,6 +118,7 @@ export function gatesForMode(mode: string): Gate[] {
         tsx('matter-credential-storage', 'Matter credential storage', 'verify-matter-credential-storage.ts'),
         tsx('matter-revocation', 'Matter membership revocation', 'verify-matter-revocation.ts'),
         tsx('matter-presence-memory', 'Matter presence stays in memory', 'verify-matter-presence-memory.ts'),
+        tsx('matter-standalone-isolation', 'Matter standalone service isolation', 'verify-matter-standalone-isolation.ts'),
       ]
     case 'catalogs':
       return [

@@ -25,6 +25,14 @@
     "./remote": {
       "types": "./lib/typert.remote-client.d.ts",
       "default": "./lib/typert.remote-client.js"
+    },
+    "./service": {
+      "types": "./src/service.ts",
+      "default": "./src/service.ts"
+    },
+    "./errors": {
+      "types": "./src/errors.ts",
+      "default": "./src/errors.ts"
     }
   },
   "scripts": {
@@ -39,7 +47,8 @@
     "@matter/identity": "workspace:*",
     "@matter/storage": "workspace:*",
     "@matter/vocab": "workspace:*",
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "@matter/matter-http-client": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",

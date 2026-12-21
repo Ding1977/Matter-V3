@@ -185,25 +185,27 @@ describe("editable issue properties", () => {
     expect(container.textContent).toContain("PRJ-1")
   })
 
-  it("opens the status menu on its checked option, walks with arrow keys and returns focus on Escape", async () => {
+  it("opens the status picker with the shared official Menu, walks with arrow keys and returns focus on Escape", async () => {
     await openProperties(createSampleIssueSource())
     const trigger = buttonByLabel(t("editField", { field: t("field_status") }))
     expect(trigger).toBeTruthy()
     await click(trigger)
-    const menu = document.body.querySelector<HTMLElement>(`[role="menu"][aria-label="${t("field_status")}"]`)
+    const menu = document.body.querySelector<HTMLElement>('[role="menu"]')
     expect(menu).toBeTruthy()
-    const items = Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])
+    const items = Array.from(menu?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]') ?? [])
     expect(items.length).toBeGreaterThan(1)
-    const checked = items.findIndex((item) => item.getAttribute("aria-checked") === "true")
-    expect(checked).toBeGreaterThanOrEqual(0)
-    expect(document.activeElement).toBe(items[checked])
+    expect(trigger?.getAttribute("aria-haspopup")).toBe("menu")
+    expect(trigger?.getAttribute("aria-expanded")).toBe("true")
+    expect(items[0]?.querySelector("svg")).toBeTruthy()
+    expect(items.some((item) => item.querySelector('svg[class*="check"]') !== null)).toBe(true)
+    expect(document.activeElement).toBe(items[0])
 
     await pressKey("ArrowDown")
-    expect(document.activeElement).toBe(items[(checked + 1) % items.length])
+    expect(document.activeElement).toBe(items[1])
     await pressKey("ArrowUp")
-    expect(document.activeElement).toBe(items[checked])
+    expect(document.activeElement).toBe(items[0])
     await pressKey("ArrowUp")
-    expect(document.activeElement).toBe(items[(checked - 1 + items.length) % items.length])
+    expect(document.activeElement).toBe(items[items.length - 1])
 
     await pressKey("Escape")
     expect(document.body.querySelector('[role="menu"]')).toBeNull()
@@ -241,7 +243,7 @@ describe("editable issue properties", () => {
     expect(container.textContent).toContain(t("field_github"))
   })
 
-  it("edits a date with the native date input inside the value menu", async () => {
+  it("edits a date from the shared calendar picker", async () => {
     const sample = createSampleIssueSource()
     const patchCalls: unknown[] = []
     const originalUpdate = sample.updateIssue
@@ -256,15 +258,15 @@ describe("editable issue properties", () => {
     await openProperties(source, "ISS-18")
 
     await click(buttonByLabel(t("editField", { field: t("field_due") })))
-    const input = inputByLabel(t("field_due"))
-    expect(input).toBeTruthy()
-    expect(input?.type).toBe("date")
-    expect(document.activeElement).toBe(input)
-    await type(input as HTMLInputElement, "2026-12-25")
-    await submit(input as HTMLInputElement)
+    await flush()
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')
+    expect(dialog).toBeTruthy()
+    expect(buttonByLabel("2026-12-18", dialog ?? undefined)?.getAttribute("data-selected")).toBe("true")
+    await click(buttonByLabel("2026-12-25", document.body))
     await flush()
     expect(patchCalls[0]).toMatchObject({ issueId: "ISS-18", patch: { dueDate: "2026-12-25" } })
     expect(container.textContent).toContain("2026-12-25")
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it("links a project milestone by id through the same-project picker", async () => {

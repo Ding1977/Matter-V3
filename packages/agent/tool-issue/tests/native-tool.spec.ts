@@ -9,7 +9,8 @@ import { describe, expect, it } from "vitest"
 import { StorageError } from "@matter/storage"
 import { openMatterDb } from "@matter/storage-sqlite"
 import { apply, createMatterIssueTool } from "../src/host.ts"
-import { ToolIssueAbortError, ToolIssueError, ToolIssueNormalizedError } from "../src/errors.ts"
+import { ToolIssueError } from "../src/errors.ts"
+import { normalizeToolIssueFailure, ToolIssueAbortError, ToolIssueNormalizedError } from "../src/host.ts"
 import { ISSUE_TOOL_ACTIONS, ISSUE_TOOL_PARAMETERS, issueToolMcpSchema } from "../src/contract.ts"
 import { runIssueAction } from "../src/operations.ts"
 
@@ -264,7 +265,7 @@ describe("native DSH matter_issue tool", () => {
       const denied = await tool.execute({
         action: "create", requestId: "viewer-r1", title: "越权需求", issueType: "feature",
       }, exec).then(() => undefined, (error: unknown) => error)
-      expect(denied).toBeInstanceOf(ToolIssueError)
+      expect(denied).toBeInstanceOf(ToolIssueNormalizedError)
       expect(denied).toBeInstanceOf(HarnessError)
       expect(denied).toMatchObject({ name: "ToolIssueError", code: "TOOL_ISSUE_PERMISSION_DENIED" })
       expect((denied as Error).message).toMatch(/forbidden: role viewer may not call matter_issue\/create \(issue.write\)/)

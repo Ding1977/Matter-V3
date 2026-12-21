@@ -108,14 +108,15 @@ describe("filterIssues", () => {
 
 describe("sortIssues and completed policy", () => {
   const items = [
-    issue("A", "todo", { priority: "p2", updatedAt: 10, title: "bravo" }),
-    issue("B", "done", { priority: "p0", updatedAt: 30, title: "alpha", dueDate: "2026-12-20" }),
-    issue("C", "todo", { priority: "none", updatedAt: 20, title: "charlie", dueDate: "2026-12-18" }),
+    issue("A", "todo", { priority: "p2", createdAt: 30, updatedAt: 10, title: "bravo" }),
+    issue("B", "done", { priority: "p0", createdAt: 10, updatedAt: 30, title: "alpha", dueDate: "2026-12-20" }),
+    issue("C", "todo", { priority: "none", createdAt: 20, updatedAt: 20, title: "charlie", dueDate: "2026-12-18" }),
   ]
 
   it("sorts by priority, updated, due and title with direction", () => {
     expect(sortIssues(items, "manual", "asc").map((entry) => entry.id)).toEqual(["A", "B", "C"])
     expect(sortIssues(items, "priority", "asc").map((entry) => entry.id)).toEqual(["B", "A", "C"])
+    expect(sortIssues(items, "created", "desc").map((entry) => entry.id)).toEqual(["A", "C", "B"])
     expect(sortIssues(items, "updated", "desc").map((entry) => entry.id)).toEqual(["B", "C", "A"])
     expect(sortIssues(items, "due", "asc").map((entry) => entry.id)).toEqual(["C", "B", "A"])
     expect(sortIssues(items, "title", "asc").map((entry) => entry.id)).toEqual(["B", "A", "C"])

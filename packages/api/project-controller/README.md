@@ -12,6 +12,10 @@
 
 None. Construct the service with a `MatterDb` and hand the Remote service a caller resolver; the production host mounts it through `/host`. Endpoint writes are mapped by `@matter/auth-host`: create needs `project.create`, metadata/roster/milestone/update writes need `project.write`, archive/unarchive need `project.archive`; all reads need `resource.view`.
 
+## Remote backend
+
+`apply(ctx, config)` defaults to local mode (resolves `matterDb` and mounts `ProjectService`). With `config.remote = { url, tokenEnv? }` it opens no database and mounts `ProjectRemoteBackend` over `@matter/matter-http-client` to the standalone Matter data service, forwarding the same `matterProjects` methods. `./service` and `./errors` subpaths expose the transport-neutral service port and wire failure map.
+
 ## Model Experience
 
 #### What the model sees

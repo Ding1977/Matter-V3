@@ -1,12 +1,14 @@
 /**
  * Project view filter and display panels. They are the business slots rendered
- * inside the shared ListToolbar popovers and reuse FilterPanel/DisplayPanel
- * classes and switches so project and issue controls stay one visual system.
+ * inside the shared ListToolbar popovers and use the official DSH Menu, Input,
+ * Button, Pill/Switch and Tooltip primitives so project and issue controls stay
+ * one visual system.
  *
  * @module @matter/ui-matter/client/views/ProjectViewPanels
  */
 
 import type { ReactNode } from "react"
+import { Button, Input, Switch, Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { ISSUE_PRIORITIES, PROJECT_STATUSES } from "@matter/vocab"
 import type { Translate } from "../locale.ts"
 import {
@@ -18,7 +20,7 @@ import {
   type ProjectViewConfig,
 } from "../project-views.ts"
 import { ArrowDownIcon, ArrowUpIcon, BoardIcon, CloseIcon, ListIcon, TimelineIcon } from "./icons.tsx"
-import { Switch } from "./DisplayPanel.tsx"
+import { SelectMenu } from "../components/SelectMenu.tsx"
 import css from "./panels.module.css"
 
 /** Props of the project filter popover content. */
@@ -40,47 +42,85 @@ export function ProjectFilterPanel(props: ProjectFilterPanelProps): ReactNode {
   return (
     <div className={css.panel} data-project-filters>
       <div className={css.section}>
-        <label className={css.row}>
+        <div className={css.row}>
           <span className={css.rowLabel}>{t("field_status")}</span>
-          <select className={css.select} name="project-filter-status" value={filters.status} onChange={(event) => { onChange({ status: event.target.value }) }}>
-            <option value="all">{t("projectView_all")}</option>
-            {[...PROJECT_STATUSES, "archived"].map(status => <option key={status} value={status}>{t(`projectStatus_${status}`)}</option>)}
-          </select>
-        </label>
-        <label className={css.row}>
+          <SelectMenu
+            label={t("field_status")}
+            name="project-filter-status"
+            value={filters.status}
+            options={[
+              { value: "all", label: t("projectView_all") },
+              ...[...PROJECT_STATUSES, "archived"].map((status) => ({ value: status, label: t(`projectStatus_${status}`) })),
+            ]}
+            onChange={(value) => { onChange({ status: value }) }}
+            className={css.rowSelect}
+          />
+        </div>
+        <div className={css.row}>
           <span className={css.rowLabel}>{t("field_priority")}</span>
-          <select className={css.select} name="project-filter-priority" value={filters.priority} onChange={(event) => { onChange({ priority: event.target.value }) }}>
-            <option value="all">{t("projectView_all")}</option>
-            {ISSUE_PRIORITIES.map(priority => <option key={priority} value={priority}>{t(`priority_${priority}`)}</option>)}
-          </select>
-        </label>
-        <label className={css.row}>
+          <SelectMenu
+            label={t("field_priority")}
+            name="project-filter-priority"
+            value={filters.priority}
+            options={[
+              { value: "all", label: t("projectView_all") },
+              ...ISSUE_PRIORITIES.map((priority) => ({ value: priority, label: t(`priority_${priority}`) })),
+            ]}
+            onChange={(value) => { onChange({ priority: value }) }}
+            className={css.rowSelect}
+          />
+        </div>
+        <div className={css.row}>
           <span className={css.rowLabel}>{t("projectHealth")}</span>
-          <select className={css.select} name="project-filter-health" value={filters.health} onChange={(event) => { onChange({ health: event.target.value }) }}>
-            <option value="all">{t("projectView_all")}</option>
-            <option value="on-track">{t("health_on-track")}</option>
-            <option value="at-risk">{t("health_at-risk")}</option>
-            <option value="off-track">{t("health_off-track")}</option>
-            <option value="unreported">{t("projectView_unreported")}</option>
-          </select>
-        </label>
-        <label className={css.row}>
+          <SelectMenu
+            label={t("projectHealth")}
+            name="project-filter-health"
+            value={filters.health}
+            options={[
+              { value: "all", label: t("projectView_all") },
+              { value: "on-track", label: t("health_on-track") },
+              { value: "at-risk", label: t("health_at-risk") },
+              { value: "off-track", label: t("health_off-track") },
+              { value: "unreported", label: t("projectView_unreported") },
+            ]}
+            onChange={(value) => { onChange({ health: value }) }}
+            className={css.rowSelect}
+          />
+        </div>
+        <div className={css.row}>
           <span className={css.rowLabel}>{t("projectLead")}</span>
-          <input className={css.rowInput} name="project-filter-lead" value={filters.lead} onChange={(event) => { onChange({ lead: event.target.value }) }} />
-        </label>
-        <label className={css.row}>
+          <Input
+            className={css.rowInput}
+            name="project-filter-lead"
+            aria-label={t("projectLead")}
+            value={filters.lead}
+            onChange={(event) => { onChange({ lead: event.currentTarget.value }) }}
+          />
+        </div>
+        <div className={css.row}>
           <span className={css.rowLabel}>{t("field_labels")}</span>
-          <input className={css.rowInput} name="project-filter-label" value={filters.label} onChange={(event) => { onChange({ label: event.target.value }) }} />
-        </label>
+          <Input
+            className={css.rowInput}
+            name="project-filter-label"
+            aria-label={t("field_labels")}
+            value={filters.label}
+            onChange={(event) => { onChange({ label: event.currentTarget.value }) }}
+          />
+        </div>
       </div>
       {activeCount === 0
         ? null
         : (
           <div className={css.panelFooter}>
-            <button type="button" className={css.clearBtn} onClick={onClear}>
-              <CloseIcon />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              icon={<CloseIcon />}
+              onClick={onClear}
+            >
               {t("projectView_clear")}
-            </button>
+            </Button>
           </div>
         )}
     </div>
@@ -121,11 +161,12 @@ function ViewTypeGlyph({ type }: { readonly type: ProjectViewConfig["type"] }): 
  */
 export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode {
   const { view, onPatch, onReset, t } = props
+  const sortDirLabel = view.sortDir === "desc" ? t("sortDescending") : t("sortAscending")
   return (
     <div className={css.panel} data-project-display>
       <div className={css.section}>
         <div className={`${css.viewTypeGrid} ${css.viewTypeGridThree}`} role="group" aria-label={t("projectView_display")}>
-          {PROJECT_VIEW_TYPES.map(type => (
+          {PROJECT_VIEW_TYPES.map((type) => (
             <button
               key={type}
               type="button"
@@ -142,42 +183,42 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
       <div className={css.section}>
         <div className={css.row}>
           <span className={css.rowLabel}>{t("projectView_groupBy")}</span>
-          <select
-            className={`${css.select} ${css.rowSelect}`}
+          <SelectMenu
+            label={t("projectView_groupBy")}
             name="project-view-group"
-            aria-label={t("projectView_groupBy")}
             value={view.groupBy}
+            options={PROJECT_GROUP_BYS.map((group) => ({ value: group, label: groupOptionLabel(group, t) }))}
+            onChange={(value) => { onPatch({ groupBy: value as ProjectViewConfig["groupBy"] }) }}
+            className={css.rowSelect}
             disabled={view.type === "timeline"}
-            onChange={(event) => { onPatch({ groupBy: event.target.value as ProjectViewConfig["groupBy"] }) }}
-          >
-            {PROJECT_GROUP_BYS.map(group => <option key={group} value={group}>{groupOptionLabel(group, t)}</option>)}
-          </select>
+          />
         </div>
         <div className={css.row}>
           <span className={css.rowLabel}>{t("projectView_sortBy")}</span>
           <div className={css.range}>
-            <select
-              className={`${css.select} ${css.sortSelect}`}
+            <Tooltip side="bottom" portal label={sortDirLabel}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={css.dirBtn}
+                aria-label={sortDirLabel}
+                disabled={view.sort === "manual"}
+                icon={view.sortDir === "desc" ? <ArrowDownIcon /> : <ArrowUpIcon />}
+                onClick={() => { onPatch({ sortDir: view.sortDir === "asc" ? "desc" : "asc" }) }}
+              />
+            </Tooltip>
+            <SelectMenu
+              label={t("projectView_sortBy")}
               name="project-view-sort"
-              aria-label={t("projectView_sortBy")}
               value={view.sort}
-              onChange={(event) => {
-                const sort = event.target.value as ProjectViewConfig["sort"]
+              options={PROJECT_SORTS.map((sort) => ({ value: sort, label: t(`projectView_sort_${sort}`) }))}
+              onChange={(value) => {
+                const sort = value as ProjectViewConfig["sort"]
                 onPatch({ sort, sortDir: defaultProjectSortDir(sort) })
               }}
-            >
-              {PROJECT_SORTS.map(sort => <option key={sort} value={sort}>{t(`projectView_sort_${sort}`)}</option>)}
-            </select>
-            <button
-              type="button"
-              className={css.dirBtn}
-              aria-label={view.sortDir === "desc" ? t("sortDescending") : t("sortAscending")}
-              title={view.sortDir === "desc" ? t("sortDescending") : t("sortAscending")}
-              disabled={view.sort === "manual"}
-              onClick={() => { onPatch({ sortDir: view.sortDir === "asc" ? "desc" : "asc" }) }}
-            >
-              {view.sortDir === "desc" ? <ArrowDownIcon /> : <ArrowUpIcon />}
-            </button>
+              className={css.sortSelect}
+            />
           </div>
         </div>
       </div>
@@ -204,7 +245,9 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
           : null}
       </div>
       <div className={css.panelFooter}>
-        <button type="button" className={css.resetBtn} onClick={onReset}>{t("displayReset")}</button>
+        <Button type="button" variant="ghost" size="sm" className={css.resetBtn} onClick={onReset}>
+          {t("displayReset")}
+        </Button>
       </div>
     </div>
   )

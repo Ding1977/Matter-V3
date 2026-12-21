@@ -17,7 +17,9 @@ import type {
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "./dto.ts"
-import type { DocumentService } from "./service.ts"
+import type { DocumentBackend } from "./service.ts"
+import { documentFailureOf } from "./errors.ts"
+import { MatterRemoteError } from "@matter/matter-http-client"
 
 declare module "@deepseek-ai/dsh-typert-protocol" {
   interface RemoteErrorDetailsMap {
@@ -40,7 +42,7 @@ export class DocumentRemoteService extends TypertRemoteService {
    */
   constructor(
     ctx: Context,
-    private readonly service: DocumentService,
+    private readonly service: DocumentBackend,
     private readonly resolveCaller: DocumentCallerResolver,
   ) {
     super(ctx, "matterDocuments")
@@ -144,9 +146,9 @@ export class DocumentRemoteService extends TypertRemoteService {
  * @param run - domain call.
  * @returns its result.
  */
-function translate<T>(run: () => T): T {
+async function translate<T>(run: () => T | Promise<T>): Promise<T> {
   try {
-    return run()
+    return await run()
   } catch (error) {
     throw remoteErrorOf(error)
   }
@@ -158,19 +160,10 @@ function translate<T>(run: () => T): T {
  * @returns the Remote failure.
  */
 function remoteErrorOf(error: unknown): unknown {
-  if (error instanceof StorageError) {
-    if (error.code === "storage/conflict") {
-      const cause = error.cause
-      const detail = cause !== null && typeof cause === "object" ? cause : {}
-      return new RemoteError("document/conflict", error.message, {
-        documentId: String(Reflect.get(detail, "id") ?? ""),
-        rev: Number(Reflect.get(detail, "rev") ?? 0),
-      })
-    }
-    if (error.code === "storage/not-found") {
-      return new RemoteError("document/not-found", error.message, { documentId: "" })
-    }
-    return new RemoteError("gateway/bad-request", error.message, {})
+  if (error instanceof MatterRemoteError) {
+    return new RemoteError(error.code as never, error.message, (error.details ?? {}) as never)
   }
-  return error
+  const failure = documentFailureOf(error)
+  if (failure === undefined) return error
+  return new RemoteError(failure.code as never, failure.message, failure.details as never)
 }

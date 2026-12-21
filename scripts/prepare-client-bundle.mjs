@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
  */
 export function prepareClientBundle(importer) {
   const packageDir = resolve(dirname(fileURLToPath(importer)), '..')
-  const repoRoot = resolve(packageDir, '../../../..')
+  const repoRoot = resolve(packageDir, '../../..')
   const { name } = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'))
   const pnpm = process.env.npm_execpath
   const run = (args) => {

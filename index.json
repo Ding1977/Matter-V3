@@ -32,7 +32,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "11f706d4b54dc159ca4d80ae00ca76fa0da756e2",
+            "commit": "e4312f26e64f88982ad73a537b5f13cbab1d0737",
             "path": "packages/client/ui-agent-channel"
           },
           "engines": {
@@ -64,7 +64,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "11f706d4b54dc159ca4d80ae00ca76fa0da756e2",
+            "commit": "e4312f26e64f88982ad73a537b5f13cbab1d0737",
             "path": "packages/client/ui-matter"
           },
           "engines": {
@@ -96,7 +96,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "11f706d4b54dc159ca4d80ae00ca76fa0da756e2",
+            "commit": "e4312f26e64f88982ad73a537b5f13cbab1d0737",
             "path": "packages/client/ui-workspace-hub"
           },
           "engines": {
@@ -128,7 +128,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "11f706d4b54dc159ca4d80ae00ca76fa0da756e2",
+            "commit": "e4312f26e64f88982ad73a537b5f13cbab1d0737",
             "path": "plugins/dsh-calendar"
           },
           "engines": {
@@ -160,7 +160,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "11f706d4b54dc159ca4d80ae00ca76fa0da756e2",
+            "commit": "e4312f26e64f88982ad73a537b5f13cbab1d0737",
             "path": "plugins/dsh-mail"
           },
           "engines": {

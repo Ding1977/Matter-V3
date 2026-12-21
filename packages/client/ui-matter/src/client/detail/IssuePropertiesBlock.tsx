@@ -1,13 +1,13 @@
 /**
  * Issue properties detail block. Renders every canonical property value as a
- * capsule; when the source exposes write methods the capsules open local
- * value pickers (Popover + native controls) and save with the issue's current
- * revision.
+ * capsule; when the source exposes write methods, single-choice capsules open
+ * the shared SelectMenu primitive picker and text/date/list capsules open local
+ * Popover editors, saving with the issue's current revision.
  *
  * @module @matter/ui-matter/client/detail/IssuePropertiesBlock
  */
 
-import { useCallback, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Check } from "lucide-react"
 import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
 import type {
@@ -29,6 +29,7 @@ import {
   PriorityCapsuleIcon,
   StatusCapsuleIcon,
 } from "../components/Capsule.tsx"
+import { SelectMenu, type SelectMenuOption } from "../components/SelectMenu.tsx"
 import { visiblePropertyKeys } from "./layout.ts"
 import { PropertyRowMenu } from "./property-menu.tsx"
 import {
@@ -109,24 +110,12 @@ function usePropertyEditor(onReload: () => Promise<void>, onDone: () => void) {
   return { busy, error, run, reload, clearError }
 }
 
-/** One selectable option of a choice menu. */
-interface ChoiceOption {
-  readonly value: string
-  readonly label: string
-  readonly icon?: ReactNode
-}
-
-/** Enabled options of an open choice menu, in DOM order. */
-function enabledOptions(menu: HTMLElement): HTMLButtonElement[] {
-  return Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)'))
-}
-
-/** Single-choice value picker for status, priority and type; the checked item receives focus on open. */
+/** Single-choice value picker for status, priority, type and select options, sharing the list SelectMenu. */
 export function ChoiceField(props: {
   readonly label: string
   readonly trigger: ReactNode
   readonly current: string
-  readonly options: readonly ChoiceOption[]
+  readonly options: readonly SelectMenuOption[]
   readonly t: Translate
   readonly onReload: () => Promise<void>
   readonly onSave: (value: string) => Promise<void>
@@ -134,71 +123,30 @@ export function ChoiceField(props: {
   const { label, trigger, current, options, t, onReload, onSave } = props
   const [open, setOpen] = useState(false)
   const editor = usePropertyEditor(onReload, () => { setOpen(false) })
-  const focusMenuOnMount = useCallback((menu: HTMLDivElement | null) => {
-    if (menu === null) return
-    const items = enabledOptions(menu)
-    const target = items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0]
-    target?.focus({ preventScroll: true })
-  }, [])
-  const moveMenuFocus = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
-    const items = enabledOptions(event.currentTarget)
-    if (items.length === 0) return
-    event.preventDefault()
-    const step = event.key === "ArrowDown" ? 1 : -1
-    const current = items.findIndex((item) => item === document.activeElement)
-    const start = current < 0 ? (step > 0 ? -1 : 0) : current
-    items[(start + step + items.length) % items.length]?.focus({ preventScroll: true })
-  }
   return (
-    <Popover
+    <SelectMenu
+      label={label}
+      triggerLabel={t("editField", { field: label })}
+      trigger={trigger}
+      triggerClassName={css.trigger}
       open={open}
       onOpenChange={(next) => {
         if (editor.busy) return
         setOpen(next)
         if (!next) editor.clearError()
       }}
-      label={label}
-      width={220}
-      align="start"
-      trigger={(toggle) => (
-        <button
-          type="button"
-          className={css.trigger}
-          disabled={editor.busy}
-          aria-label={t("editField", { field: label })}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => {
-            if (editor.busy) return
-            editor.clearError()
-            toggle()
-          }}
-        >
-          {trigger}
-        </button>
-      )}
+      value={current}
+      options={options.map((option) => ({
+        ...option,
+        disabled: editor.busy || option.disabled === true,
+      }))}
+      onChange={(value) => { editor.run(() => onSave(value)) }}
+      listClassName={css.choiceMenu}
     >
-      <div ref={focusMenuOnMount} className={css.menu} role="menu" aria-label={label} onKeyDown={moveMenuFocus}>
-        {options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            role="menuitemradio"
-            aria-checked={option.value === current}
-            disabled={editor.busy}
-            className={option.value === current ? `${css.option} ${css.optionSelected}` : css.option}
-            onClick={() => { editor.run(() => onSave(option.value)) }}
-          >
-            {option.icon === undefined ? null : <span className={css.optionIcon} aria-hidden="true">{option.icon}</span>}
-            <span>{option.label}</span>
-          </button>
-        ))}
-        {editor.error === null
-          ? null
-          : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
-      </div>
-    </Popover>
+      {editor.error === null
+        ? null
+        : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
+    </SelectMenu>
   )
 }
 

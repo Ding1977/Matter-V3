@@ -18,7 +18,7 @@ import {
   type IssueViewConfig,
 } from "../views.ts"
 import { ArrowDownIcon, ArrowUpIcon, BoardIcon, ListIcon } from "./icons.tsx"
-import { SelectMenu } from "./SelectMenu.tsx"
+import { SelectMenu } from "../components/SelectMenu.tsx"
 import css from "./panels.module.css"
 
 /** Props the display panel receives. */

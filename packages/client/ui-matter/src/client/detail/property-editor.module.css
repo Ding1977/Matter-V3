@@ -1,5 +1,9 @@
-/* Capsule property triggers; the pickers use the local Popover portal with
-   native controls from this package. */
+/* Capsule property trigger; the choice picker reuses the shared SelectMenu,
+   while text/date/multi pickers use the local Popover portal with native
+   controls from this package. */
+
+.choiceMenu { min-width: min(220px, calc(100vw - 24px)); }
+.choiceMenu .error { margin: 4px 0 0; }
 
 .menu { display: flex; flex-direction: column; gap: 2px; padding: 4px; }
 .option {

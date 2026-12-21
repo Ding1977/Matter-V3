@@ -1,6 +1,7 @@
 /* Filter and display panels rendered inside the toolbar popover.
    Controls and menus come from official DSH primitives; this file owns only
-   the panel layout and the select anchor width/ellipsis. */
+   the panel layout and the select anchor width. The select trigger itself
+   lives in `components/SelectMenu.tsx`. */
 
 .panel { display: flex; flex-direction: column; }
 
@@ -21,15 +22,6 @@
   color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-markdown-small-font-size); white-space: nowrap;
 }
 
-/* Official-Menu select anchor and trigger. The anchor owns width/flex in the
-   panel row; the Button fills it so Menu (surface, keyboard walk, selection
-   check and theme highlight) and Button geometry stay untouched. */
-.selectAnchor { display: inline-flex; min-width: 0; max-width: 100%; }
-.selectTrigger {
-  width: 100%; min-width: 0; justify-content: space-between; gap: 4px;
-  padding: 0 8px; font-weight: 400; text-align: left;
-}
-.triggerLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowSelect { width: 142px; max-width: 62%; }
 .sortSelect { width: 142px; max-width: 100%; }
 

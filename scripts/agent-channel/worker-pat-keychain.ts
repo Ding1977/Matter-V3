@@ -10,6 +10,7 @@
  */
 import { execFileSync } from "node:child_process"
 
+/** Stable failure codes for the Worker PAT Keychain adapter. */
 export type WorkerPatKeychainErrorCode =
   | "KEYCHAIN_NOT_FOUND"
   | "KEYCHAIN_EMPTY"
@@ -17,6 +18,7 @@ export type WorkerPatKeychainErrorCode =
   | "KEYCHAIN_WRITE_FAILED"
   | "KEYCHAIN_DELETE_FAILED"
 
+/** Keychain adapter failure that carries only the non-secret account and child exit code. */
 export class WorkerPatKeychainError extends Error {
   readonly code: WorkerPatKeychainErrorCode
   readonly exitCode?: number
@@ -29,6 +31,7 @@ export class WorkerPatKeychainError extends Error {
   }
 }
 
+/** Allowed stdio modes for the `/usr/bin/security` child process. */
 export type SecurityStdio = readonly ("ignore" | "pipe")[]
 /** Runs `/usr/bin/security` with the given arguments and returns stdout. */
 export type SecurityExec = (args: readonly string[], stdio: SecurityStdio) => string
@@ -46,6 +49,7 @@ function exitSuffix(exitCode: number | undefined): string {
   return exitCode === undefined ? "" : ` (security exit ${String(exitCode)})`
 }
 
+/** Read one Worker PAT; a missing account raises KEYCHAIN_NOT_FOUND rather than returning an empty token. */
 export function readWorkerPatFromKeychain(
   service: string,
   keychainPath: string,
@@ -82,6 +86,10 @@ export function tryReadWorkerPatFromKeychain(
   }
 }
 
+/**
+ * Write one Worker PAT into the temporary rotation account.
+ * A failing child never contributes its message or argv to the thrown error.
+ */
 export function writeWorkerPatToKeychain(
   service: string,
   keychainPath: string,
@@ -98,6 +106,7 @@ export function writeWorkerPatToKeychain(
   }
 }
 
+/** Delete one Worker PAT account; a missing account raises KEYCHAIN_NOT_FOUND. */
 export function deleteWorkerPatFromKeychain(
   service: string,
   keychainPath: string,

@@ -8,6 +8,7 @@
  */
 import type { Server } from "node:http"
 
+/** Inputs for the Host graceful-shutdown coordinator. */
 export interface HostShutdownOptions {
   readonly server: Server
   readonly abortMaintenance: () => void
@@ -17,6 +18,11 @@ export interface HostShutdownOptions {
   readonly forceTimeoutMs?: number
 }
 
+/**
+ * Build the idempotent SIGTERM/SIGINT handler that stops maintenance, closes sockets and releases the database.
+ * @param options - server, maintenance loops and final database/exit actions.
+ * @returns a shutdown function safe to invoke more than once.
+ */
 export function createHostShutdown(options: HostShutdownOptions): () => void {
   const forceTimeoutMs = options.forceTimeoutMs ?? 5_000
   let started = false

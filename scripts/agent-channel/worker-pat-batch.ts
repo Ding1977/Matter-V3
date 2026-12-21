@@ -170,8 +170,8 @@ function sanitizeError(result: WorkerRotationAgentResult): string | undefined {
 
 function sanitizedResult(result: WorkerRotationAgentResult): WorkerRotationAgentResult {
   const data = sanitizedData(result)
-  const error = result.error === undefined ? undefined
-    : result.ok ? redactWorkerPatText(result.error).slice(0, 500) : sanitizeError(result)
+  let error: string | undefined
+  if (result.error !== undefined) error = result.ok ? redactWorkerPatText(result.error).slice(0, 500) : sanitizeError(result)
   return {
     ok: result.ok,
     ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),

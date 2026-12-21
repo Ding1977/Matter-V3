@@ -14,8 +14,10 @@ import { randomBytes } from "node:crypto"
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+/** Stable failure codes for the cross-process rotation lock. */
 export type WorkerPatLockErrorCode = "ROTATION_LOCK_TIMEOUT" | "ROTATION_LOCK_IO_FAILED"
 
+/** Rotation lock refusal; `code` is the stable failure class for callers. */
 export class WorkerPatLockError extends Error {
   readonly code: WorkerPatLockErrorCode
 
@@ -26,6 +28,7 @@ export class WorkerPatLockError extends Error {
   }
 }
 
+/** Tuning and clock overrides for acquiring one rotation lock. */
 export interface AcquireWorkerPatLockOptions {
   readonly timeoutMs?: number
   readonly staleMs?: number
@@ -35,6 +38,7 @@ export interface AcquireWorkerPatLockOptions {
   readonly sleep?: (ms: number) => Promise<void>
 }
 
+/** Held rotation lock; `release()` removes it only when this owner still holds it. */
 export interface WorkerPatLock {
   readonly path: string
   release(): void
@@ -88,7 +92,7 @@ function isLockOwner(value: unknown): value is LockOwner {
 
 function readLockOwner(lockPath: string): LockOwner | undefined {
   try {
-    const parsed = JSON.parse(readFileSync(join(lockPath, "owner.json"), "utf8")) as unknown
+    const parsed: unknown = JSON.parse(readFileSync(join(lockPath, "owner.json"), "utf8"))
     return isLockOwner(parsed) ? parsed : undefined
   } catch (_unreadableOwner) {
     // A missing or partially written owner file is treated as uninitialized; staleness then uses the directory mtime.
@@ -211,6 +215,12 @@ function hasLiveTombstone(baseDir: string, isOwnerAlive: (pid: number) => boolea
 
 const defaultSleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
+/**
+ * Acquire the rotation lock for one base directory.
+ * @param baseDir - directory holding the lock beside the Worker rotation state.
+ * @param options - timeout, staleness, clock and liveness overrides.
+ * @returns the held lock, released through its ownership-checked `release()`.
+ */
 export async function acquireWorkerPatLock(baseDir: string, options: AcquireWorkerPatLockOptions = {}): Promise<WorkerPatLock> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const staleMs = options.staleMs ?? DEFAULT_STALE_MS

@@ -49,6 +49,7 @@ import {
   type GetIssueActivityRequest,
   type IssueActivityPageDto,
   type IssueEditorDto,
+  type IssueListFilters,
   type IssuePropertyDto,
   type LinkDocumentRequest,
   type SetAssigneesRequest,
@@ -82,13 +83,15 @@ export class IssueService {
   ) {}
 
   /**
-   * List the caller's workspace work items.
+   * List the caller's workspace work items, optionally narrowed to a project
+   * and/or milestone by the read surface.
    * @param caller - acting principal.
+   * @param options - project and milestone filters; omitted lists the whole workspace.
    * @returns items in creation order.
    */
-  list(caller: IssueCaller): readonly IssueDto[] {
+  list(caller: IssueCaller, options: IssueListFilters = {}): readonly IssueDto[] {
     const workspaceId = caller.actor.workspaceId
-    return listIssues(this.db, workspaceId).map(record => {
+    return listIssues(this.db, workspaceId, options).map(record => {
       const externalLinks = this.externalLinksOf(workspaceId, record.id)
       return {
         ...this.dto(record),

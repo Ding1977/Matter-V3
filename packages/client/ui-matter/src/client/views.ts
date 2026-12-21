@@ -27,7 +27,7 @@ export type CompletedPolicy = "all" | "hide" | "only"
 export type DisplayProperty = "labels" | "due" | "type" | "created" | "updated"
 
 /** Field a filter condition tests. */
-export type FilterField = "status" | "priority" | "type" | "labels" | "title"
+export type FilterField = "status" | "priority" | "type" | "labels" | "title" | "milestone"
 
 /** How multiple filter conditions combine. */
 export type FilterLogic = "and" | "or"
@@ -97,7 +97,7 @@ export const DEFAULT_PROPERTIES: DisplayProperties = { labels: true, due: true, 
 export const EMPTY_FILTER: IssueFilter = { logic: "and", conditions: [] }
 
 /** Filter fields in display order. */
-export const FILTER_FIELDS: readonly FilterField[] = ["status", "priority", "type", "labels", "title"]
+export const FILTER_FIELDS: readonly FilterField[] = ["status", "priority", "type", "labels", "title", "milestone"]
 
 /** Input kind of a filter field. */
 export type FilterFieldKind = "select" | "labels" | "text"
@@ -323,7 +323,7 @@ export function addView(
  * @returns the input kind.
  */
 export function filterFieldKind(field: FilterField): FilterFieldKind {
-  if (field === "status" || field === "priority" || field === "type") return "select"
+  if (field === "status" || field === "priority" || field === "type" || field === "milestone") return "select"
   if (field === "labels") return "labels"
   return "text"
 }

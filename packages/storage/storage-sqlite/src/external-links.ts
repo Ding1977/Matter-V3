@@ -60,6 +60,10 @@ WHERE workspace_id = ? AND entity_kind = ? AND entity_id = ?
 ORDER BY created_at ASC, id ASC
 `
 
+const DELETE_FOR_ENTITY = `
+DELETE FROM external_link WHERE workspace_id = ? AND entity_kind = ? AND entity_id = ?
+`
+
 /**
  * Build the external-link repository.
  * @param prepare - statement cache accessor.
@@ -117,6 +121,9 @@ export function createExternalLinkStore(prepare: Prepare): ExternalLinkStore {
       .map((row) => linkRow(row as Record<string, unknown>)),
     listForEntity: (workspaceId, entityKind, entityId) => prepare(LIST_FOR_ENTITY).all(workspaceId, entityKind, entityId)
       .map((row) => linkRow(row as Record<string, unknown>)),
+    deleteForEntity: (workspaceId, entityKind, entityId) => {
+      prepare(DELETE_FOR_ENTITY).run(workspaceId, entityKind, entityId)
+    },
   }
 }
 

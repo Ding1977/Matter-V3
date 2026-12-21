@@ -504,8 +504,12 @@ export function getIssue(
  * @param workspaceId - owning workspace.
  * @returns items.
  */
-export function listIssues(db: MatterDb, workspaceId: string): readonly IssueRecord[] {
-  return db.read(tx => tx.issues.list(workspaceId))
+export function listIssues(
+  db: MatterDb,
+  workspaceId: string,
+  options: { readonly projectId?: string; readonly milestoneId?: string } = {},
+): readonly IssueRecord[] {
+  return db.read(tx => tx.issues.list(workspaceId, options))
 }
 
 /**

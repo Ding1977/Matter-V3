@@ -74,7 +74,7 @@ export interface ReorderProjectMilestonesInput {
 }
 
 /** Derived milestone state; storage never persists it. */
-export type MilestoneState = "done" | "overdue" | "open"
+export type MilestoneState = "done" | "overdue" | "next" | "open"
 
 /** Longest milestone title. */
 const MAX_TITLE = 255
@@ -454,16 +454,24 @@ export function summarizeMilestoneIssues(
 }
 
 /**
- * Derive done / overdue / open without persisting a milestone status.
+ * Derive done / overdue / next / open without persisting a milestone status.
+ * `next` marks the single open milestone that is the project's current focus
+ * (the first open one in manual order), passed by the caller after it finds it.
  * @param milestone - stored milestone.
  * @param progress - current derived progress.
  * @param today - current civil date `YYYY-MM-DD`.
+ * @param isFocus - whether this milestone is the first open milestone of its project.
  * @returns derived state.
  */
-export function milestoneState(milestone: Pick<ProjectMilestoneRecord, "targetDate">, progress: ProjectProgress, today: string): MilestoneState {
+export function milestoneState(
+  milestone: Pick<ProjectMilestoneRecord, "targetDate">,
+  progress: ProjectProgress,
+  today: string,
+  isFocus = false,
+): MilestoneState {
   if (progress.scope > 0 && progress.completed === progress.scope) return "done"
   if (milestone.targetDate !== undefined && milestone.targetDate < today) return "overdue"
-  return "open"
+  return isFocus ? "next" : "open"
 }
 
 /**
@@ -505,6 +513,11 @@ function requireMilestone(
  * @param project - project row.
  */
 function assertWritable(project: ProjectRecord): void {
+  if (project.deletedAt !== undefined) {
+    throw new StorageError("storage/invalid-request", `project ${project.id} is trashed; milestones are read-only`, {
+      cause: { reason: "project/trashed", projectId: project.id },
+    })
+  }
   if (project.archivedAt !== undefined || project.status === "archived") {
     throw invalid(`project ${project.id} is archived; milestones are read-only`)
   }

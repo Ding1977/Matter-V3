@@ -18,7 +18,6 @@ import { IssueTitle } from "../detail/IssueTitle.tsx"
 import { snapshotDocumentDetailBlocks, subscribeDocumentDetailBlocks } from "../detail/registry.ts"
 import { resolveDocumentDetailBlocks } from "../detail/resolve.ts"
 import { IssueDetailTemplate } from "../templates/index.ts"
-import { WidthHandle } from "./WidthHandle.tsx"
 import css from "./detail.module.css"
 import { useDetailWidth } from "./useDetailWidth.ts"
 
@@ -164,28 +163,6 @@ export function DocumentDetailView(props: DocumentDetailViewProps): ReactNode {
             body={<DetailDisplayController blocks={blocks} t={t} storageKey="matter.ui-matter.doc-detail-views.v1" />}
             containerProps={{ "data-matter-detail": "document" }}
           />
-          {!embedded && width.geometry.max > width.geometry.min
-            ? (
-              <>
-                <WidthHandle
-                  side="left"
-                  min={width.geometry.min}
-                  max={width.geometry.max}
-                  value={width.geometry.width}
-                  label={t("detailWidthLabelLeft")}
-                  onChange={width.setWidth}
-                />
-                <WidthHandle
-                  side="right"
-                  min={width.geometry.min}
-                  max={width.geometry.max}
-                  value={width.geometry.width}
-                  label={t("detailWidthLabelRight")}
-                  onChange={width.setWidth}
-                />
-              </>
-            )
-            : null}
         </div>
       </div>
     </div>

@@ -76,6 +76,8 @@
   background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
   font: inherit; font-size: 13px; outline: none;
 }
+.fieldSelect { width: 100%; }
+.fieldSelect button { width: 100%; justify-content: space-between; }
 .input, .select { height: 34px; }
 .textarea { min-height: 132px; padding: 8px 10px; line-height: 1.65; resize: vertical; }
 .input::placeholder, .textarea::placeholder { color: var(--dsw-alias-label-tertiary); }

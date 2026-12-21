@@ -1,7 +1,8 @@
 /*
- * Issue detail body: the template rendered in a centred column whose width the
- * two edge handles set, inside a scroll area sized to the right-sidebar pane.
- * The inset is the page's (workspace.module.css `.pageRoot`), resolved there.
+ * Issue detail body: the template rendered in a centred column whose width
+ * follows the stored tier (narrow / standard / wide), inside a scroll area
+ * sized to the pane. The inset is the page's (workspace.module.css `.pageRoot`),
+ * resolved there.
  */
 
 .root {
@@ -20,37 +21,10 @@
 .root[data-matter-detail-embedded="true"] { height: auto; min-height: 0; background: transparent; }
 .root[data-matter-detail-embedded="true"] .scroll { overflow: visible; padding: 12px 16px 24px; }
 
-/* The detail column: width from the edge handles (the default fills up to the
-   cap), centred in the scroll area with its content left-aligned. `max-width`
-   is the floor for a width resolved before the scroll area was measured. */
+/* The detail column: width from the selected tier, centred in the scroll area
+   with its content left-aligned. `max-width` is the floor for a width resolved
+   before the scroll area was measured. */
 .column { position: relative; box-sizing: border-box; max-width: 100%; margin-inline: auto; }
-
-/* Edge drag handles, as the frame's column handle: an 8px hit strip each with
-   no visible pill at rest, centred on the column's edge. The dockkit divider's
-   1px grip fades in on hover and stays while dragging. The outer 4px of each
-   sits in the scroll area's inset, past the column and clear of the scrollbar. */
-.handle {
-  position: absolute; top: 0; bottom: 0; width: 8px;
-  z-index: 1; cursor: col-resize; touch-action: none;
-}
-.handleLeft { left: -4px; }
-.handleRight { right: -4px; }
-.handle::after {
-  content: ''; position: absolute; inset: 0;
-  background: linear-gradient(to bottom, transparent, var(--dsw-alias-label-caption) 50%, transparent) center / 1px 100% no-repeat;
-  opacity: 0; transition: opacity 120ms ease-out;
-}
-@media (hover: hover) {
-  .handle:hover::after { opacity: 1; }
-}
-.handle[data-dragging]::after { opacity: 1; }
-.handle:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
-  outline-offset: -2px; border-radius: var(--dsw-radius-xs);
-}
-@media (prefers-reduced-motion: reduce) {
-  .handle::after { transition: none; }
-}
 
 .state {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;

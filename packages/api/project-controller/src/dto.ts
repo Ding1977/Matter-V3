@@ -8,7 +8,8 @@
  * @module @matter/project-controller/dto
  */
 
-import type { ProjectUpdateSnapshot } from "@matter/project"
+import type { ProjectUpdateDiff, ProjectUpdateSnapshot } from "@matter/project"
+import type { SavedViewConfig } from "@matter/saved-view"
 import type { ProjectMilestoneRecord, ProjectRecord, ProjectUpdateRecord } from "@matter/storage"
 
 /** Derived progress summary as the client receives it. */
@@ -43,6 +44,46 @@ export interface ProjectDtoReadModel {
   readonly health?: string
   /** Instant of the latest health report, when any. */
   readonly healthUpdatedAt?: number
+  /** True when the project's cadence says a fresh health report is due. */
+  readonly healthStale?: boolean
+}
+
+/** One project activity item as the project detail page receives it. */
+export interface ProjectActivityItemDto {
+  /** Stable per-source item id. */
+  readonly id: string
+  /** Owning source, always `matter` for local project activity. */
+  readonly source: string
+  /** Normalized item kind. */
+  readonly kind: string
+  /** Source event name for `event` items. */
+  readonly eventType: string
+  /** Source-local sequence for stable ordering. */
+  readonly seq: number
+  /** Acting principal id as recorded by the source. */
+  readonly actorId: string
+  /** Activity instant in epoch milliseconds. */
+  readonly at: number
+  /** Serialized detail payload; JSON text keeps event fields across Typert. */
+  readonly payloadJson?: string
+}
+
+/** Request for one project activity page. */
+export interface GetProjectActivityRequest {
+  /** Project id. */
+  readonly projectId: string
+  /** Maximum items in this page; defaults to 20, capped at 100. */
+  readonly limit?: number
+  /** Exclusive source sequence cursor for older items. */
+  readonly beforeSeq?: number
+}
+
+/** One newest-first project activity page. */
+export interface ProjectActivityPageDto {
+  /** Items newest first. */
+  readonly items: readonly ProjectActivityItemDto[]
+  /** Cursor for the next older page; absent when no older item remains. */
+  readonly nextBeforeSeq?: number
 }
 
 /** One project as the client receives it. */
@@ -65,6 +106,14 @@ export interface ProjectDto {
   readonly dshWorkspaceId?: string
   /** Flat labels; older peers omit it and clients treat absence as empty. */
   readonly labels?: readonly string[]
+  /** Short project summary. */
+  readonly summary?: string
+  /** Project icon key or emoji. */
+  readonly icon?: string
+  /** Project accent color key from the shared palette. */
+  readonly color?: string
+  /** Desired progress-update cadence. */
+  readonly updateCadence?: string
   /** Planned start civil date. */
   readonly startDate?: string
   /** Planned start granularity. */
@@ -91,6 +140,10 @@ export interface ProjectDto {
   readonly health?: string
   /** Instant of the latest health report, when any. */
   readonly healthUpdatedAt?: number
+  /** True when the configured cadence says a fresh report is due. */
+  readonly healthStale?: boolean
+  /** Soft-delete instant, when trashed. */
+  readonly deletedAt?: number
   /** Metadata revision. */
   readonly rev: number
   /** Creation instant in epoch milliseconds. */
@@ -135,6 +188,12 @@ export function toProjectDto(
     ...(record.overviewDocumentId === undefined ? {} : { overviewDocumentId: record.overviewDocumentId }),
     ...(model.health === undefined ? {} : { health: model.health }),
     ...(model.healthUpdatedAt === undefined ? {} : { healthUpdatedAt: model.healthUpdatedAt }),
+    ...(model.healthStale === true ? { healthStale: true } : {}),
+    ...(record.summary === undefined ? {} : { summary: record.summary }),
+    ...(record.icon === undefined ? {} : { icon: record.icon }),
+    ...(record.color === undefined ? {} : { color: record.color }),
+    ...(record.updateCadence === undefined ? {} : { updateCadence: record.updateCadence }),
+    ...(record.deletedAt === undefined ? {} : { deletedAt: record.deletedAt }),
   }
 }
 
@@ -166,7 +225,7 @@ export function emptyProgress(): ProjectProgressDto {
 export function toProjectMilestoneDto(
   record: ProjectMilestoneRecord,
   progress: ProjectProgressDto,
-  state: "done" | "overdue" | "open",
+  state: "done" | "overdue" | "next" | "open",
 ): ProjectMilestoneDto {
   return {
     id: record.id,
@@ -214,6 +273,14 @@ export interface CreateProjectRequest {
   readonly targetResolution?: string
   /** Additional roster ids. */
   readonly members?: readonly string[]
+  /** Short project summary. */
+  readonly summary?: string
+  /** Project icon key or emoji. */
+  readonly icon?: string
+  /** Project accent color key. */
+  readonly color?: string
+  /** Desired progress-update cadence. */
+  readonly updateCadence?: string
 }
 
 /** Update request on the wire. */
@@ -236,6 +303,14 @@ export interface UpdateProjectRequest {
     readonly dshWorkspaceId?: string | null
     /** Replacement labels. */
     readonly labels?: readonly string[]
+    /** New summary; `null` clears it. */
+    readonly summary?: string | null
+    /** New icon key; `null` clears it. */
+    readonly icon?: string | null
+    /** New color key; `null` clears it. */
+    readonly color?: string | null
+    /** New update cadence; `null` clears it to off. */
+    readonly updateCadence?: string | null
     /** New start date; `null` clears it and its resolution. */
     readonly startDate?: string | null
     /** New start resolution; `null` resets to day. */
@@ -275,6 +350,87 @@ export interface SetProjectMembersRequest {
   readonly memberIds: readonly string[]
 }
 
+/** Trash, restore or purge a project under its revision check. */
+export interface ProjectTrashRequest {
+  /** Project id. */
+  readonly projectId: string
+  /** Revision the caller read. */
+  readonly baseRev: number
+}
+
+/** One project resource link (document or external URL) as clients receive it. */
+export interface ProjectExternalLinkDto {
+  readonly id: string
+  readonly provider: string
+  readonly kind: string
+  readonly externalId: string
+  readonly url?: string
+  readonly label?: string
+}
+
+/** Add one manual external link to a project. */
+export interface AddProjectLinkRequest {
+  readonly projectId: string
+  readonly url: string
+  readonly label?: string
+  readonly requestId?: string
+}
+
+/** One saved view as clients receive it. */
+export interface SavedViewDto {
+  readonly id: string
+  readonly workspaceId: string
+  readonly scopeKind: string
+  readonly scopeId: string
+  readonly name: string
+  readonly config: SavedViewConfig
+  readonly sortKey: string
+  readonly rev: number
+  readonly createdBy: string
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+/** Request one scope's saved views. */
+export interface ListSavedViewsRequest {
+  readonly scopeKind: string
+  readonly scopeId: string
+}
+
+/** Create one saved view on the wire. */
+export interface CreateSavedViewRequest {
+  readonly requestId: string
+  readonly scopeKind: string
+  readonly scopeId: string
+  readonly name: string
+  readonly config: SavedViewConfig
+  readonly sortKey?: string
+}
+
+/** Update one saved view on the wire. */
+export interface UpdateSavedViewRequest {
+  readonly viewId: string
+  readonly baseRev: number
+  readonly patch: {
+    readonly name?: string
+    readonly config?: SavedViewConfig
+    readonly sortKey?: string
+  }
+}
+
+/** Delete one saved view on the wire. */
+export interface DeleteSavedViewRequest {
+  readonly viewId: string
+  readonly baseRev: number
+}
+
+/** Reorder live saved views in one scope on the wire. */
+export interface ReorderSavedViewsRequest {
+  readonly scopeKind: string
+  readonly scopeId: string
+  readonly ids: readonly string[]
+}
+
 /** One milestone as list/detail reads expose it; state and progress are derived. */
 export interface ProjectMilestoneDto {
   /** Milestone id, `MIL-<n>`. */
@@ -295,8 +451,8 @@ export interface ProjectMilestoneDto {
   readonly sortKey: string
   /** Optional target civil date. */
   readonly targetDate?: string
-  /** Derived state: done, overdue or open. */
-  readonly state: "done" | "overdue" | "open"
+  /** Derived state: done, overdue, next (current focus) or open. */
+  readonly state: "done" | "overdue" | "next" | "open"
   /** Derived work-item counts and ratio for items linked to this milestone. */
   readonly progress: ProjectProgressDto
   /** Creator member id. */
@@ -397,6 +553,8 @@ export interface ProjectUpdateDto {
   readonly contentRev: number
   /** Frozen progress reading at first publication. */
   readonly snapshot: ProjectUpdateSnapshot
+  /** Derived change from the previous live snapshot; absent when there is none. */
+  readonly diff?: ProjectUpdateDiff
   /** Last edit instant, when edited. */
   readonly editedAt?: number
   readonly createdAt: number
@@ -441,7 +599,7 @@ export interface DeleteProjectUpdateRequest {
  * @param record - stored update.
  * @returns DTO without blocks.
  */
-export function toProjectUpdateDto(record: ProjectUpdateRecord): ProjectUpdateDto {
+export function toProjectUpdateDto(record: ProjectUpdateRecord, diff?: ProjectUpdateDiff): ProjectUpdateDto {
   return {
     id: record.id,
     workspaceId: record.workspaceId,
@@ -451,9 +609,67 @@ export function toProjectUpdateDto(record: ProjectUpdateRecord): ProjectUpdateDt
     rev: record.rev,
     contentRev: record.contentRev,
     snapshot: record.snapshot as ProjectUpdateSnapshot,
+    ...(diff === undefined ? {} : { diff }),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     ...(record.md === undefined ? {} : { md: record.md }),
     ...(record.editedAt === undefined ? {} : { editedAt: record.editedAt }),
+  }
+}
+
+/**
+ * Project one local activity row onto the normalized project activity DTO.
+ * @param row - stored activity row.
+ * @returns wire activity item.
+ */
+export function toProjectActivityDto(row: {
+  readonly seq: number
+  readonly event: string
+  readonly actorId: string
+  readonly at: number
+  readonly payload?: unknown
+}): ProjectActivityItemDto {
+  return {
+    id: `matter:activity:${String(row.seq)}`,
+    source: "matter",
+    kind: "event",
+    eventType: row.event,
+    seq: row.seq,
+    actorId: row.actorId,
+    at: row.at,
+    ...(row.payload === undefined ? {} : { payloadJson: JSON.stringify(row.payload) }),
+  }
+}
+
+/**
+ * Project one stored saved view onto the wire shape.
+ * @param record - stored view.
+ * @returns wire DTO.
+ */
+export function toSavedViewDto(record: {
+  readonly id: string
+  readonly workspaceId: string
+  readonly scopeKind: string
+  readonly scopeId: string
+  readonly name: string
+  readonly config: unknown
+  readonly sortKey: string
+  readonly rev: number
+  readonly createdBy: string
+  readonly createdAt: number
+  readonly updatedAt: number
+}): SavedViewDto {
+  return {
+    id: record.id,
+    workspaceId: record.workspaceId,
+    scopeKind: record.scopeKind,
+    scopeId: record.scopeId,
+    name: record.name,
+    config: record.config as SavedViewConfig,
+    sortKey: record.sortKey,
+    rev: record.rev,
+    createdBy: record.createdBy,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
   }
 }

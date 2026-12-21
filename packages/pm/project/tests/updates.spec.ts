@@ -72,7 +72,7 @@ describe("project progress updates", () => {
       plan: { status: "active", targetDate: "2027-01-15", targetResolution: "day" },
     })
     expect(snapshot.milestones).toEqual([
-      { id: "MIL-1", title: "Beta", state: "open", progress: 0.5, counts: { total: 2, scope: 2, completed: 1, started: 1, unstarted: 0, excluded: 0, canceled: 0, duplicate: 0 }, targetDate: "2027-01-10" },
+      { id: "MIL-1", title: "Beta", state: "next", progress: 0.5, counts: { total: 2, scope: 2, completed: 1, started: 1, unstarted: 0, excluded: 0, canceled: 0, duplicate: 0 }, targetDate: "2027-01-10" },
       { id: "MIL-2", title: "Alpha", state: "open", progress: null, counts: { total: 1, scope: 0, completed: 0, started: 0, unstarted: 0, excluded: 1, canceled: 1, duplicate: 0 } },
     ])
     expect(createProjectUpdate(handle, member, { requestId: "u1", projectId: "PRJ-1", health: "on-track" }, { now: () => NOW })).toEqual(created)

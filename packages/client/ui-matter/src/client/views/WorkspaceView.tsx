@@ -335,8 +335,9 @@ function IssuesSection(props: {
   readonly onRetry: () => void
   readonly onCreate: () => void
   readonly onRowContextMenu?: (issue: IssueDto, point: { readonly x: number; readonly y: number }) => void
+  readonly milestones?: readonly import("../contract/index.ts").ProjectMilestoneDto[]
 }): ReactNode {
-  const { load, viewState, onViewStateChange, t, onOpenIssue, onRetry, onCreate, onRowContextMenu } = props
+  const { load, viewState, onViewStateChange, t, onOpenIssue, onRetry, onCreate, onRowContextMenu, milestones = [] } = props
   const activeView: IssueViewConfig = viewState.views.find((view) => view.id === viewState.activeId)
     ?? viewState.views[0]!
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
@@ -387,6 +388,7 @@ function IssuesSection(props: {
           <FilterPanel
             filter={activeView.filter}
             onChange={(filter) => { patch({ filter }) }}
+            milestones={milestones}
             t={t}
           />
         ),
@@ -546,6 +548,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   const [sectionState, setSection] = useState<MatterSection>(fixedSection ?? "issues")
   const [viewState, setViewState] = useState<IssueViewState>(() => loadViewState(undefined, t("defaultViewName")))
   const [load, setLoad] = useState<Load>({ status: "loading" })
+  const [milestones, setMilestones] = useState<readonly import("../contract/index.ts").ProjectMilestoneDto[]>([])
   const [reload, setReload] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [contextMenu, setContextMenu] = useState<{ readonly issue: IssueDto; readonly x: number; readonly y: number } | null>(null)
@@ -579,6 +582,28 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
     })
     return () => { alive = false }
   }, [source, reload, refreshKey])
+
+  useEffect(() => {
+    if (load.status !== "ready" || props.source.listMilestones === undefined) {
+      setMilestones([])
+      return
+    }
+    const listMilestones = props.source.listMilestones
+    const projectIds = [...new Set(load.issues.map(issue => issue.projectId).filter((id): id is string => id !== undefined))]
+    if (projectIds.length === 0) {
+      setMilestones([])
+      return
+    }
+    let alive = true
+    Promise.all(projectIds.map(projectId => listMilestones.call(props.source, projectId).catch(() => [])))
+      .then((groups) => {
+        if (alive) setMilestones(groups.flat())
+      })
+      .catch(() => {
+        if (alive) setMilestones([])
+      })
+    return () => { alive = false }
+  }, [load, props.source])
 
   const retry = (): void => { setReload((value) => value + 1) }
 
@@ -631,6 +656,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               onRetry={retry}
               onCreate={() => { setCreateOpen(true) }}
               onRowContextMenu={(issue, point) => { setContextMenu({ issue, x: point.x, y: point.y }) }}
+              milestones={milestones}
             />
           )
           : section === "projects"

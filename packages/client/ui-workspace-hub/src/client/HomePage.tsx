@@ -24,7 +24,22 @@ const SHORTCUT_ID = "workspace-hub.toggle"
 const OVERVIEW_TAB_ID = "overview"
 const FILTERS: readonly HomeFilter[] = ["all", "running", "waiting", "blocked", "attention"]
 const ARCHIVED_STORAGE_KEY = "matter.home.archived.v1"
+const FOCUS_WORKSPACE_STORAGE_KEY = "matter.workspaceHub.focusWorkspace"
 const NO_SESSION_ACCESS = (): boolean => false
+
+/** Read and consume the workspace id requested by another panel (for example Matter projects). */
+function readFocusWorkspace(): string {
+  try {
+    const value = globalThis.localStorage?.getItem(FOCUS_WORKSPACE_STORAGE_KEY)
+    if (typeof value === "string" && value !== "") {
+      globalThis.localStorage?.removeItem(FOCUS_WORKSPACE_STORAGE_KEY)
+      return value
+    }
+  } catch {
+    // Storage is optional; fall back to the all-workspaces scope.
+  }
+  return "all"
+}
 
 type SelectorHook<T> = <R>(selector: (state: T) => R) => R
 
@@ -1388,6 +1403,10 @@ export function HomePage(props: HomePageProps) {
   } | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
   const [selectedScope, setSelectedScope] = useState<string>("all")
+  useEffect(() => {
+    const focused = readFocusWorkspace()
+    if (focused !== "all") setSelectedScope(focused)
+  }, [])
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [searchOpen, setSearchOpen] = useState(false)

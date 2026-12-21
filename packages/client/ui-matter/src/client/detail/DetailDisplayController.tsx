@@ -31,6 +31,7 @@ import {
   type PropertyDropPosition,
 } from "./layout.ts"
 import { DetailPropertyLayoutProvider } from "./property-layout.tsx"
+import { DetailWidthSetting } from "./DetailWidthSetting.tsx"
 import { Popover } from "../views/Popover.tsx"
 import { ChevronIcon, CloseIcon, PlusIcon, SlidersIcon } from "../views/icons.tsx"
 import css from "./detail-display.module.css"
@@ -499,6 +500,7 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
                   })}
                 </div>
               </section>
+              <DetailWidthSetting t={t} />
             </div>
           </Popover>
         </div>

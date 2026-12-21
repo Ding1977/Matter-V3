@@ -25,6 +25,9 @@
       "@matter/project": [
         "./packages/pm/project/src/index.ts"
       ],
+      "@matter/saved-view": [
+        "./packages/pm/saved-view/src/index.ts"
+      ],
       "@matter/blocks": [
         "./packages/storage/blocks/src/index.ts"
       ],
@@ -73,6 +76,9 @@
       "@matter/references-controller": [
         "./packages/api/references-controller/src/index.ts"
       ],
+      "@matter/tool-project": [
+        "./packages/agent/tool-project/src/index.ts"
+      ],
       "@matter/agent-channel-controller": [
         "./packages/api/agent-channel-controller/src/index.ts"
       ],
@@ -103,6 +109,9 @@
     },
     {
       "path": "./packages/pm/project"
+    },
+    {
+      "path": "./packages/pm/saved-view"
     },
     {
       "path": "./packages/storage/blocks"
@@ -151,6 +160,9 @@
     },
     {
       "path": "./packages/api/references-controller"
+    },
+    {
+      "path": "./packages/agent/tool-project"
     }
   ]
 }

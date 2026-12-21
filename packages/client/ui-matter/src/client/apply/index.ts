@@ -24,6 +24,7 @@
 import { createElement, type ReactNode } from "react"
 import { createTranslator, en, zh, type Translate } from "../locale.ts"
 import { createMatterSource } from "../source.ts"
+import type { MatterIssueSource } from "../contract/index.ts"
 import { matterDetailBlocksService, type MatterDetailBlocksService } from "../detail/registry.ts"
 import {
   createMatterAnnotationSessionBridge,
@@ -169,10 +170,23 @@ export function apply(ctx: MatterClientContext): void {
     const dispose = handle.dispose
     ctx.effect(() => dispose, "ui-matter: live event feed")
   }
+  const baseSource: MatterIssueSource = {
+    ...handle.source,
+    openWorkspaceHub: (workspaceId?: string) => {
+      try {
+        if (workspaceId !== undefined && workspaceId !== "") {
+          globalThis.localStorage?.setItem("matter.workspaceHub.focusWorkspace", workspaceId)
+        }
+      } catch {
+        // Storage is optional; selecting the hub panel still navigates.
+      }
+      openPanel(ctx, "workspace-hub")
+    },
+  }
   const source = ctx.sidebarRight === undefined
-    ? handle.source
+    ? baseSource
     : {
-      ...handle.source,
+      ...baseSource,
       openSessionResource: (address: string) => {
         // The official right sidebar has no mounted session surface while a
         // central panel is active; do not throw from a central-panel click.

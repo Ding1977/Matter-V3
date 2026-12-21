@@ -53,6 +53,7 @@ export interface IssueToolSummary {
   readonly projectId?: string
   readonly parentId?: string
   readonly milestone?: string
+  readonly milestoneId?: string
   readonly startDate?: string
   readonly dueDate?: string
   readonly noDeliverableReason?: string
@@ -141,6 +142,7 @@ export function summaryOf(issue: IssueRecord): IssueToolSummary {
     ...(issue.areas.length === 0 ? {} : { areas: [...issue.areas] }),
     ...(issue.labels.length === 0 ? {} : { labels: [...issue.labels] }),
     ...(issue.projectId === undefined ? {} : { projectId: issue.projectId }),
+    ...(issue.milestoneId === undefined ? {} : { milestoneId: issue.milestoneId }),
     ...(issue.parentId === undefined ? {} : { parentId: issue.parentId }),
     ...(issue.milestone === undefined ? {} : { milestone: issue.milestone }),
     ...(issue.startDate === undefined ? {} : { startDate: issue.startDate }),
@@ -164,7 +166,14 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
       const query = optionalText(args, "query")?.trim().toLowerCase()
       const status = optionalText(args, "status")
       const limit = optionalNumber(args, "limit")
-      const issues = listIssues(db, workspaceId)
+      const rawProject = args["projectId"]
+      const rawMilestone = args["milestoneId"]
+      const projectId = typeof rawProject === "string" && rawProject !== "" ? rawProject : undefined
+      const milestoneId = typeof rawMilestone === "string" && rawMilestone !== "" ? rawMilestone : undefined
+      const issues = listIssues(db, workspaceId, {
+        ...(projectId === undefined ? {} : { projectId }),
+        ...(milestoneId === undefined ? {} : { milestoneId }),
+      })
         .filter((issue) => status === undefined || issue.status === status)
         .filter((issue) => query === undefined || query === ""
           || issue.id.toLowerCase().includes(query)

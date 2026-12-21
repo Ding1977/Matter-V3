@@ -47,6 +47,24 @@ SELECT ${COLUMNS} FROM issue WHERE workspace_id = ? AND deleted_at IS NULL
 ORDER BY created_at ASC, id ASC
 `
 
+const LIST_LIVE_PROJECT = `
+SELECT ${COLUMNS} FROM issue
+WHERE workspace_id = ? AND deleted_at IS NULL AND project_id = ?
+ORDER BY created_at ASC, id ASC
+`
+
+const LIST_LIVE_PROJECT_MILESTONE = `
+SELECT ${COLUMNS} FROM issue
+WHERE workspace_id = ? AND deleted_at IS NULL AND project_id = ? AND milestone_id = ?
+ORDER BY created_at ASC, id ASC
+`
+
+const LIST_LIVE_MILESTONE = `
+SELECT ${COLUMNS} FROM issue
+WHERE workspace_id = ? AND deleted_at IS NULL AND milestone_id = ?
+ORDER BY created_at ASC, id ASC
+`
+
 const WRITE_META = `
 UPDATE issue
 SET title = ?, status = ?, issue_type = ?, start_date = ?, kind = ?, priority = ?, areas_json = ?,
@@ -128,9 +146,21 @@ export function createIssueStore(prepare: Prepare): IssueStore {
       return row === undefined ? undefined : issueRow(row)
     },
     list: (workspaceId, options) => {
-      const rows = options?.includeDeleted === true
-        ? prepare(LIST).all(workspaceId)
-        : prepare(LIST_LIVE).all(workspaceId)
+      if (options?.includeDeleted === true) {
+        const projectId = options.projectId
+        const milestoneId = options.milestoneId
+        return prepare(LIST).all(workspaceId)
+          .map(row => issueRow(row))
+          .filter(record => (projectId === undefined || record.projectId === projectId)
+            && (milestoneId === undefined || record.milestoneId === milestoneId))
+      }
+      const rows = options?.projectId !== undefined && options.milestoneId !== undefined
+        ? prepare(LIST_LIVE_PROJECT_MILESTONE).all(workspaceId, options.projectId, options.milestoneId)
+        : options?.projectId !== undefined
+          ? prepare(LIST_LIVE_PROJECT).all(workspaceId, options.projectId)
+          : options?.milestoneId !== undefined
+            ? prepare(LIST_LIVE_MILESTONE).all(workspaceId, options.milestoneId)
+            : prepare(LIST_LIVE).all(workspaceId)
       return rows.map(row => issueRow(row))
     },
     update: (id, baseRev, patch, updatedAt) => {

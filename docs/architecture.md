@@ -13,7 +13,7 @@
 | `contracts/`、`compat/` | 既有 provider 契约与兼容快照 |
 | `packages/storage/` | 词表、块引擎、存储端口与唯一 SQLite provider |
 | `packages/pm/`、`packages/kb/` | 项目、工单与双源文档树 |
-| `packages/agent/` | MCP 工具、Agent Channel 与 Worker 适配器 |
+| `packages/agent/` | MCP、Channel 与 Worker |
 | `default-workspace/` | DSH 上游依赖图查询入口，不是运行时 |
 
 ## 2. 核心包

@@ -2,7 +2,7 @@
 
 ## Summary
 
-Agent Channel 的运行时无关 Worker 循环：以独立 Agent member 身份轮询自己的 inbox，接单取租约，在执行期间心跳续租，把运行时结果写为 result 消息并 complete；`execute` 返回字符串或 `{ output, usage }`，显式 usage 随 complete/fail 经 RPC 进入 Host 账本。显式分类的失败进入 retry_wait/dead，未知副作用失败默认不自动重试。内置 `DshAcpRuntime`：每个 Handoff 启动专用 `dsh --profile acp` 子进程，完成初始化/new/prompt，按 `permission` 策略处理权限（缺省 `deny`、固定 `allow-once` 或回调委托 `ask`）并按 toolCallId 记录 `tool_call/tool_call_update` 的 title/kind 供请求提示，收集已提交 assistant 文本、`usage_update.used` 高水位与唯一 `tool_call` id；`OpenCodeCliRuntime` 用专用 session id 调用 `opencode run --format json --session …`，汇总 `step_finish.tokens`、`step_finish.cost`（转整数 micro-USD）与唯一 `tool_use` id，纯文本兼容输出仍回退为文本但不伪造 usage；固定模型/agent/工作目录，默认不启用 `--auto`，处理超时、取消与失败分类并保留已发生的显式用量。`OpenCodeAcpRuntime` 通过 `opencode acp` 的 ACP v1 权限通道逐 Handoff 建立 fresh session，批准只选 `allow_once`，拒绝/超时/取消映射为无重试的明确权限失败并保留 ACP 已报告的用量。
+Agent Channel 运行时无关 Worker：认证后轮询 inbox、接单租约/心跳/回写结果，经受限 RPC 上报显式 usage；未知异常不自动重试。
 
 ## Use this package
 
@@ -36,7 +36,17 @@ await worker.run(stop.signal)
 
 ## Model Experience
 
+#### What the model sees
+
 不向模型注入提示词。Worker 宿主接收运行时的最终文本作为结果消息；运行时内部工具/权限由 DSH ACP 或 OpenCode 适配器拥有。
+
+#### Token effect
+
+无额外封装层提示词；消耗由外部运行时会话、任务内容与显式回报的 usage 决定。
+
+#### KV Cache effect
+
+无；本包不修改模型提示词前缀。
 
 ## Known Limitations and Deferred Work
 

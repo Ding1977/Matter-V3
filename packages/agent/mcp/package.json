@@ -17,6 +17,10 @@
     "./http": {
       "types": "./src/http.ts",
       "default": "./src/http.ts"
+    },
+    "./mcp-http": {
+      "types": "./src/mcp-http.ts",
+      "default": "./src/mcp-http.ts"
     }
   },
   "bin": {

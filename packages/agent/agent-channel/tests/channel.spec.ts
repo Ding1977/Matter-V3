@@ -374,4 +374,35 @@ describe("Agent Channel optional project references (AC-09)", () => {
     expectCode(() => channel.linkDocument(ALICE, second.handoff.id, "DOC-404"), "channel/not-found")
     expectCode(() => channel.linkDocument({ ...ALICE, role: "viewer" }, second.handoff.id, doc.id), "channel/forbidden")
   })
+
+  it("runtime updatePolicy accepts and atomically clears the complete lease, retry, throttle, chain-budget and webhook policy", () => {
+    const env = host()
+    const created = env.channel.createChannel(ALICE, { requestId: "full-runtime-policy", name: "Full Runtime Policy" })
+    const updated = env.channel.updatePolicy(ALICE, { channelId: created.id, policy: {
+      leaseMs: 123_456, maxAttempts: 5, retryBaseMs: 12_345, retryCapMs: 654_321,
+      maxRequestsPerWindow: 7, requestWindowMs: 60_000, maxRequestDepth: 9, maxTokensPerChain: 88_000, maxToolCallsPerChain: 11, maxCostMicrosPerChain: 5_000, webhookFailureThreshold: 4, webhookReplayCooldownMs: 0, webhookMaxReplays: 0, webhookProbeIntervalMs: 2_500, webhookProbeMaxIntervalMs: 40_000, webhookProbeJitterPercent: 35,
+    } })
+    expect(JSON.parse(updated.policyJson)).toEqual({
+      leaseMs: 123_456, maxAttempts: 5, retryBaseMs: 12_345, retryCapMs: 654_321,
+      maxRequestsPerWindow: 7, requestWindowMs: 60_000, maxRequestDepth: 9, maxTokensPerChain: 88_000, maxToolCallsPerChain: 11, maxCostMicrosPerChain: 5_000,
+      webhookFailureThreshold: 4, webhookReplayCooldownMs: 0, webhookMaxReplays: 0, webhookProbeIntervalMs: 2_500, webhookProbeMaxIntervalMs: 40_000, webhookProbeJitterPercent: 35,
+    })
+    expect(env.channel.listChannels(ALICE).find(channel => channel.id === created.id)?.policyJson).toBe(updated.policyJson)
+    expect(env.channel.getChannel(ALICE, created.id).channel.policyJson).toBe(updated.policyJson)
+    expect(JSON.parse(updated.policyJson)).toMatchObject({ maxCostMicrosPerChain: 5_000, webhookProbeJitterPercent: 35 })
+    // Clearing optional runtime limits/throttle while setting valid explicit defaults removes those keys; required four stay positive.
+    const cleared = env.channel.updatePolicy(ALICE, { channelId: created.id, policy: {
+      maxRequestsPerWindow: null, requestWindowMs: null, maxRequestDepth: null, maxTokensPerChain: null, maxToolCallsPerChain: null, maxCostMicrosPerChain: null,
+      webhookProbeMaxIntervalMs: 90_000, webhookProbeJitterPercent: null,
+    } })
+    expect(JSON.parse(cleared.policyJson)).toMatchObject({ leaseMs: 123_456, maxAttempts: 5, retryBaseMs: 12_345, retryCapMs: 654_321, webhookFailureThreshold: 4, webhookReplayCooldownMs: 0, webhookMaxReplays: 0, webhookProbeIntervalMs: 2_500, webhookProbeMaxIntervalMs: 90_000, webhookProbeJitterPercent: 20 })
+    for (const key of ["maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain"]) expect(JSON.parse(cleared.policyJson)).not.toHaveProperty(key)
+    // A half-supplied throttle pair or out-of-range values is rejected without mutating the persisted policy.
+    expectCode(() => env.channel.updatePolicy(ALICE, { channelId: created.id, policy: { maxRequestsPerWindow: 2 } }), "channel/invalid-request")
+    expectCode(() => env.channel.updatePolicy(ALICE, { channelId: created.id, policy: { maxRequestsPerWindow: 2, requestWindowMs: null } as never }), "channel/invalid-request")
+    expectCode(() => env.channel.updatePolicy(ALICE, { channelId: created.id, policy: { maxCostMicrosPerChain: 0 } }), "channel/invalid-request")
+    expectCode(() => env.channel.updatePolicy(ALICE, { channelId: created.id, policy: { webhookProbeJitterPercent: 101 } }), "channel/invalid-request")
+    expect(env.channel.getChannel(ALICE, created.id).channel.policyJson).toBe(cleared.policyJson)
+    env.db.close()
+  })
 })

@@ -5,9 +5,11 @@ import {
   type ChannelAuth, type MatterOidcIdentities, type MatterOidcStatus, type MatterSessionUser,
 } from "./channel-auth.ts"
 import { runChannelEventStream } from "./channel-stream.ts"
-import { WebhookManagement, WebhookPolicyEditor, type RegisterWebhookDraft, type WebhookGovernancePolicy, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
+import { WebhookManagement, type RegisterWebhookDraft, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
+import { ChannelPolicyEditor, type ChannelPolicyPatch } from "./ChannelPolicyEditor.tsx"
 
 export { WebhookManagement, WebhookPolicyEditor } from "./WebhookManagement.tsx"
+export { ChannelPolicyEditor, channelPolicyFormFromJson, channelPolicyPatchFromForm, type ChannelPolicyEditorProps, type ChannelPolicyField, type ChannelPolicyFormState, type ChannelPolicyPatch } from "./ChannelPolicyEditor.tsx"
 export type { WebhookAlertView, WebhookDeliveryView, WebhookGovernancePolicy, WebhookManagementProps, WebhookPolicyEditorProps, WebhookRegistrationResult, WebhookSubscriptionView, RegisterWebhookDraft } from "./WebhookManagement.tsx"
 
 /** Global populated by the Host plugin's index injection before the client boots. */
@@ -231,13 +233,13 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
     } catch (error) { fail(error, auth.kind); throw error }
   }
 
-  const updateWebhookPolicy = async (policy: WebhookGovernancePolicy): Promise<void> => {
+  const updateChannelPolicy = async (policy: ChannelPolicyPatch): Promise<void> => {
     if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
     try {
       const updated = await channelAction(base, auth, "updatePolicy", { channelId: selected, policy })
       if (updated?.id !== selected || typeof updated.policyJson !== "string") throw new Error("策略更新响应与原频道不匹配")
       setRevision(value => value + 1)
-      setStatus(`已更新 ${selected} Webhook 治理策略`)
+      setStatus(`已更新 ${selected} 租约、预算与 Webhook 策略`)
     } catch (error) { fail(error, auth.kind); throw error }
   }
 
@@ -392,7 +394,7 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
           <p>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
           <p>显式用量账本：{detail.usage?.length ?? 0} 条 · Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
           <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} webhookAlerts={detail.webhookAlerts ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onAcknowledge={acknowledgeWebhookAlert} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onUpdate={updateWebhook} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
-          <WebhookPolicyEditor key={`${selected ?? ""}:${String(detail.channel.policyJson ?? "")}`} policyJson={String(detail.channel.policyJson ?? "{}")} onUpdate={updateWebhookPolicy} />
+          <ChannelPolicyEditor key={`${selected ?? ""}:${String(detail.channel.policyJson ?? "")}`} policyJson={String(detail.channel.policyJson ?? "{}")} onUpdate={updateChannelPolicy} />
           <div style={row}><button style={button} onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>暂停新 Handoff</button><button style={button} onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>恢复运行</button></div>
           <h3 style={heading}>消息</h3>
           {messages.map(message => <div key={message.id} style={{ padding: "5px 0", borderBottom: "1px solid var(--border, #ddd)" }}>{message.seq} · {message.kind} · {message.senderId}: {message.bodyMd}</div>)}

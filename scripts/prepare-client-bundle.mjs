@@ -67,7 +67,17 @@ export function prepareClientBundle(importer) {
       if (importers[normalized] !== undefined) queue.push(normalized)
     }
   }
-  const names = [...closure].map(directory => JSON.parse(readFileSync(join(repoRoot, directory, 'package.json'), 'utf8')).name)
-  const filters = names.flatMap(name => ['--filter', name])
-  run([...filters, 'build'])
+  // Build dependencies before their dependents; a filtered recursive run does
+  // not sort the selected packages.
+  const remaining = new Set(closure)
+  while (remaining.size > 0) {
+    const ready = [...remaining].filter(directory =>
+      [...(links.get(directory) ?? [])].every(target => !remaining.has(target)))
+    const batch = ready.length > 0 ? ready : [...remaining]
+    for (const directory of batch) {
+      const name = JSON.parse(readFileSync(join(repoRoot, directory, 'package.json'), 'utf8')).name
+      run(['--filter', name, 'build'])
+      remaining.delete(directory)
+    }
+  }
 }

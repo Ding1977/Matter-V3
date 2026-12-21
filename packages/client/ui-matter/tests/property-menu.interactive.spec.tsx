@@ -441,6 +441,7 @@ describe("detail property management", () => {
     await flush()
     const textType = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
       .find((entry) => entry.textContent?.trim() === t("propertyTypeText"))
+    await act(async () => { textType?.dispatchEvent(new Event("pointerdown", { bubbles: true })) })
     await click(textType)
     await flush()
     expect(cascade()?.textContent).toContain(t("propertyTypeText"))

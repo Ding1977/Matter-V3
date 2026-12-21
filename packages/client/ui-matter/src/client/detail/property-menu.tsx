@@ -258,6 +258,12 @@ function PropertyMenu(props: PropertyRowMenuProps & {
       if (triggerRef.current?.contains(target) === true) return
       if (menuRef.current?.contains(target) === true) return
       if (panelRef.current?.contains(target) === true) return
+      // Nested pickers rendered through a body portal (for example the
+      // property-type SelectMenu) belong to the open cascade panel.
+      if (target instanceof Element) {
+        const nestedMenu = target.closest('[role="menu"]')
+        if (nestedMenu !== null && nestedMenu.hasAttribute("data-property-menu") === false) return
+      }
       close(false)
     }
     const onKeyDown = (event: KeyboardEvent): void => {

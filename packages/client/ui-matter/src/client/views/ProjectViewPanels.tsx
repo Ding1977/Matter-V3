@@ -20,7 +20,7 @@ import {
   type ProjectViewConfig,
 } from "../project-views.ts"
 import { ArrowDownIcon, ArrowUpIcon, BoardIcon, CloseIcon, ListIcon, TimelineIcon } from "./icons.tsx"
-import { SelectMenu } from "./SelectMenu.tsx"
+import { SelectMenu } from "../components/SelectMenu.tsx"
 import css from "./panels.module.css"
 
 /** Props of the project filter popover content. */

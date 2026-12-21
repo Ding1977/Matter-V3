@@ -1,0 +1,9 @@
+/* Shared select trigger geometry: list panels use the outline Button trigger,
+   detail values pass their own capsule trigger class. */
+
+.anchor { display: inline-flex; min-width: 0; max-width: 100%; }
+.trigger {
+  width: 100%; min-width: 0; justify-content: space-between; gap: 4px;
+  padding: 0 8px; font-weight: 400; text-align: left;
+}
+.triggerLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

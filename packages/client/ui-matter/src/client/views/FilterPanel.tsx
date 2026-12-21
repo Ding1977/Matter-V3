@@ -26,7 +26,7 @@ import {
   type IssueFilter,
 } from "../views.ts"
 import { CloseIcon, PlusIcon, TrashIcon } from "./icons.tsx"
-import { SelectMenu } from "./SelectMenu.tsx"
+import { SelectMenu } from "../components/SelectMenu.tsx"
 import css from "./panels.module.css"
 
 /** Props the filter panel receives. */

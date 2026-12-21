@@ -1,6 +1,6 @@
 /**
  * Project properties detail block. It uses the same capsule language and
- * local Popover/native property pickers as the issue properties block, backed
+ * shared property pickers as the issue properties block, backed
  * by `updateProject` and `setProjectMembers` under the project's current `rev`.
  * Title editing stays in the shared inline detail title.
  *

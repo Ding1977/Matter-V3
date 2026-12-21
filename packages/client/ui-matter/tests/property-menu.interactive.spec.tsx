@@ -396,7 +396,7 @@ describe("detail property management", () => {
 
     await click(container.querySelector('button[aria-label="编辑风险"]'))
     await flush()
-    const option = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]'))
+    const option = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
       .find((button) => button.textContent?.trim() === "高")
     await click(option)
     await flush()

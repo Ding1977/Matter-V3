@@ -14,6 +14,7 @@ import { PriorityIcon, StatusIcon } from "../views/icons.tsx"
 import {
   activityActorOf,
   describeActivityEvent,
+  formatActivityRelativeTime,
   formatActivityTime,
   type ActivityChangeView,
   type ActivityIconKey,
@@ -25,6 +26,8 @@ import css from "./issue-activity.module.css"
 export interface ActivityKindRendererProps {
   readonly item: IssueActivityItemDto
   readonly t: Translate
+  /** Current epoch milliseconds, refreshed while the timeline is mounted. */
+  readonly now?: number
 }
 
 /** One kind renderer. */
@@ -118,7 +121,7 @@ function ChangePills({ changes, t }: { readonly changes: readonly ActivityChange
 }
 
 /** Core renderer for local atomic events. */
-function EventActivityRow({ item, t }: ActivityKindRendererProps): ReactNode {
+function EventActivityRow({ item, t, now = Date.now() }: ActivityKindRendererProps): ReactNode {
   const description = describeActivityEvent(item, t)
   const actor = activityActorOf(item, t)
   const roleIcon = description.changes?.find(change => change.kind === "status")?.rawTo
@@ -145,8 +148,8 @@ function EventActivityRow({ item, t }: ActivityKindRendererProps): ReactNode {
             : actor.system ? <span className={css.actorSystem} aria-hidden="true">••</span> : <PersonAvatar name={actor.label} decorative />}
           <span className={css.actor}>{actor.label}</span>
           <span className={css.summary}>{description.summary}</span>
-          <time className={css.time} dateTime={new Date(item.at).toISOString()} title={new Date(item.at).toISOString()}>
-            {formatActivityTime(item.at)}
+          <time className={css.time} dateTime={new Date(item.at).toISOString()} title={formatActivityTime(item.at)}>
+            {formatActivityRelativeTime(item.at, now, t)}
           </time>
         </div>
         {description.changes !== undefined && description.changes.length > 0

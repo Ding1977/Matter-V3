@@ -444,9 +444,9 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
             <div className={css.pageBlocks}>
               {visibleBlocks.map((block) => renderBlock(
                 block,
-                block.id === "properties"
-                  ? { collapsed: collapsedBlocks.has(block.id), toggle: () => { toggleBlockCollapsed(block.id) } }
-                  : undefined,
+                block.id === "body"
+                  ? undefined
+                  : { collapsed: collapsedBlocks.has(block.id), toggle: () => { toggleBlockCollapsed(block.id) } },
                 t,
               ))}
             </div>

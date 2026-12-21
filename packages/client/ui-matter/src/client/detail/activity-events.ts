@@ -236,3 +236,26 @@ export function formatActivityTime(at: number): string {
   const pad = (value: number): string => String(value).padStart(2, "0")
   return `${String(date.getUTCFullYear())}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`
 }
+
+/**
+ * Relative age of an activity timestamp ("5 分钟前", "3 小时前", …). Uses the
+ * same buckets and dictionary keys as list cells; future timestamps clamp to
+ * "just now". The absolute UTC time stays in the element's `title`.
+ * @param at - epoch milliseconds of the activity item.
+ * @param now - current epoch milliseconds.
+ * @param t - dictionary lookup.
+ * @returns localized relative time, or an em dash for invalid timestamps.
+ */
+export function formatActivityRelativeTime(at: number, now: number, t: Translate): string {
+  if (!Number.isFinite(at)) return "—"
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000)
+  if (minutes < 1) return t("time_now")
+  if (minutes < 60) return `${String(minutes)}${t("time_minutes")}`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${String(hours)}${t("time_hours")}`
+  const days = Math.floor(hours / 24)
+  if (days < 31) return `${String(days)}${t("time_days")}`
+  const months = Math.floor(days / 30)
+  if (months < 12) return `${String(months)}${t("time_months")}`
+  return `${String(Math.floor(months / 12))}${t("time_years")}`
+}

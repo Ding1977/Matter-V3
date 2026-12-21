@@ -246,7 +246,9 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
           </div>
           <div className={css.properties}>
             <span className={css.propertyPill}>
-              <span className={css.propertyIcon} aria-hidden="true"><span className={css.typeDot} /></span>
+              <span className={css.propertyIcon} aria-hidden="true">
+                <span className={css.typeDot} style={{ background: labelColorHex(typeColor(issueType)) }} />
+              </span>
               <SelectMenu
                 label={t("field_type")}
                 triggerVariant="ghost"

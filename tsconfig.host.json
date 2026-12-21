@@ -84,7 +84,6 @@
       ],
       "@matter/agent-channel": [
         "./packages/agent/agent-channel/src/index.ts"
-      }
       ]
     }
   },

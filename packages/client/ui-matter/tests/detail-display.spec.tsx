@@ -114,6 +114,32 @@ describe("IssueDetailView display controller", () => {
     expect(window.localStorage.getItem(DETAIL_VIEWS_STORAGE_KEY)).toBeTruthy()
   })
 
+  it("collapses the properties block and renders the body block with a divider instead of a heading", async () => {
+    await act(async () => { root.render(<IssueDetailView source={source} t={t} issueId="ISS-1" />) })
+    await flush()
+    const properties = container.querySelector<HTMLElement>('[data-detail-block="properties"]')
+    const toggle = properties?.querySelector<HTMLButtonElement>('[data-detail-block-toggle="properties"]')
+    const content = properties?.querySelector<HTMLElement>('[data-detail-block-content="properties"]')
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true")
+    expect(toggle?.getAttribute("aria-label")).toBe("收起 属性")
+    expect(content?.hidden).toBe(false)
+    expect(properties?.querySelector('[data-prop="status"]')).toBeTruthy()
+
+    await click(toggle)
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false")
+    expect(toggle?.getAttribute("aria-label")).toBe("展开 属性")
+    expect(content?.hidden).toBe(true)
+    expect(properties?.querySelector('[data-prop="status"]')).toBeTruthy()
+
+    await click(toggle)
+    expect(content?.hidden).toBe(false)
+
+    const body = container.querySelector<HTMLElement>('[data-detail-block="body"]')
+    expect(body?.querySelector('hr[data-detail-block-divider="body"]')).toBeTruthy()
+    expect(body?.querySelector('[data-detail-block-head="body"]')).toBeNull()
+    expect(body?.textContent).toContain("正文内容")
+  })
+
   it("renames and deletes view tabs and drags blocks with switches", async () => {
     await act(async () => { root.render(<IssueDetailView source={source} t={t} issueId="ISS-1" />) })
     await flush()

@@ -5,6 +5,7 @@
 | Package | Runtime dependencies |
 |---|---|
 | `@matter/agent-channel` | `@matter/authorize` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
+| `@matter/agent-channel-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/agent-channel` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`zod` (`4.6.6`) |
 | `@matter/agent-channel-worker` | `@matter/agent-channel` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
 | `@matter/auth-host` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/authorize` | `@matter/vocab` (`workspace:*`) |

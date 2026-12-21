@@ -156,7 +156,7 @@ stateDiagram-v2
 
 - **后端领域**：`packages/agent/channel` → `@matter/agent-channel` 候选包，拥有 Channel/Message/Handoff/Cursor 类型与领域操作。它只依赖 storage 端口、identity/authorize 契约、events/outbox 端口，不依赖前端、OpenCode 或 DSH。
 - **存储**：端口进 `@matter/storage`；迁移、仓储与唯一 SQL 留在 `@matter/storage-sqlite`。新表仅围绕 channel/participant/message/handoff/cursor，不建第二套通用活动/通知表。
-- **后端接入**：`@matter/mcp` 增加频道工具/资源 URI（或共享契约包 `@matter/tool-channel` 投影给 MCP/DSH native，沿用 `@matter/tool-issue` 的单一契约模式）；后续 `@matter/agent-channel-controller` 暴露 Remote 给 UI。Controller 只做传输/DTO，业务在领域。
+- **后端接入**：`@matter/mcp` 增加频道工具/资源 URI（或共享契约包 `@matter/tool-channel` 投影给 MCP/DSH native，沿用 `@matter/tool-issue` 的单一契约模式）；`@matter/agent-channel-controller` 已把领域服务发布为 DSH Typert Remote 命名空间 `matterChannels`（33 个显式方法）供未来 UI/Remote 客户端使用；Controller 只做 principal 解析、传输/DTO 与错误映射，业务、参与关系、owner、租约与幂等在领域。Worker-only `channel.work` RPC 不进入用户面；非空 PAT scopes 只按 `channel.*` action 收窄并与角色取交集。原生面板和生产独立 Bun Host 目前仍用 HTTPS/MCP/SSE，尚未消费该 Remote。
 - **前端**：后续可选 `ui-agent-channel`/Matter 内频道面板，只读后端读模型与调用后端操作；不存真相、不做权限过滤、不直接连 Worker。第一版可以完全没有专用前端，由 MCP 工具/脚本/API 驱动。
 - **Worker**：DSH、OpenCode 连接器为 Matter 外部的集成组件。DSH 用专用 ACP 会话；OpenCode 用专用后台会话并固定兼容版本。它们经认证的 Matter MCP/HTTP 访问，不打开数据库。现有本机 `dsh_sessions` 单向桥只用于同步直接调用，不是 Channel 的替代或运行时核心。
 
@@ -219,7 +219,7 @@ stateDiagram-v2
 - 频道 UI、通知、Issue 关联属于后续增强；首版没有 UI 时通过 API/MCP/脚本验证，不能把前端当作领域依赖。
 - 需要修订既有 P6 文档中「Agent 间不建私聊总线」的绝对表述；这是新增需求驱动的架构决策变更，不能一边声称完全符合原文一边做独立 Channel。
 
-当前状态仍为 proposed：独立通信域、受信 Tailscale HTTPS、原生 UI、V14–V24 存储/治理/审批与真实生产 IN/OUT 路径已逐步落地，其中 V24 真人审批已通过真实打包 Electron 对真实 mini DSH 的拒绝以及真实 Air OpenCode 2.6.4 的 allow-once 执行/拒绝两条路径验证；原生面板已完成 DSH token/CSS Module 规范化、真实浅/深色与900px折叠侧栏/真实审批弹窗复核，并作为稳定构建artifact写入Air日常desktop profile的link/bundle/patch（备份可回滚）。但计划中的全部能力与验收尚未关闭，至少仍缺生产外部 OIDC IdP 的 issuer/client_id/client_secret/callback 注册与真实账号、整机无人值守重启后的 Keychain 解锁恢复、多币种/汇率/统一费用及 DSH 缺失成本口径、Matter Remote/typert gateway、非 Webhook 告警通道（邮件/Slack等）以及 leader/多规则配额治理 UI。外部 IdP 凭据必须由管理员安全提供，不能用本地 `oidc-provider` 夹具代替；在这些缺口关闭并完成最终回归前，本提案不得迁入 `implemented/`。
+当前状态仍为 proposed：独立通信域、受信 Tailscale HTTPS、原生 UI、V14–V24 存储/治理/审批与真实生产 IN/OUT 路径已逐步落地，其中 V24 真人审批已通过真实打包 Electron 对真实 mini DSH 的拒绝以及真实 Air OpenCode 2.6.4 的 allow-once 执行/拒绝两条路径验证；原生面板已完成 DSH token/CSS Module 规范化、真实浅/深色与900px折叠侧栏/真实审批弹窗复核，并作为稳定构建artifact写入Air日常desktop profile的link/bundle/patch（备份可回滚）。`@matter/agent-channel-controller` 提供 `matterChannels` Typert Remote 用户面，auth-host 映射 workspace/channel 动作并按非空 PAT scopes 收窄 `channel.*`；已通过隔离真实 DSH 0.3.0-rc.4 profile 的 loopback `/api` 驱动全部 33 个方法、134 项断言，验证角色与 scope 拒绝、领域 `channel/failure + domainCode`、审批 owner-only 决定经活跃租约兑换、策略原子回滚与 Webhook 密钥不回读；该验收不连接生产数据库或模型，生产独立 Host 与原生面板尚未迁移消费 Remote。计划中的全部能力与验收仍未关闭，至少仍缺生产外部 OIDC IdP 的 issuer/client_id/client_secret/callback 注册与真实账号、整机无人值守重启后的 Keychain 解锁恢复、多币种/汇率/统一费用及 DSH 缺失成本口径、非 Webhook 告警通道（邮件/Slack等）、leader/多规则配额治理 UI，以及生产 Host/原生面板对 Remote gateway 的迁移验收。外部 IdP 凭据必须由管理员安全提供，不能用本地 `oidc-provider` 夹具代替；在这些缺口关闭并完成最终回归前，本提案不得迁入 `implemented/`。
 
 要求的验证：
 

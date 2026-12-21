@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Matter V3 plugins",
+    "zh": "Matter V3 插件"
+  },
+  "description": {
+    "en": "DSH plugins developed in the Matter V3 repository.",
+    "zh": "Matter V3 仓库内开发的 DSH 插件。"
+  },
+  "plugins": [
+    {
+      "name": "@matter/dsh-calendar",
+      "title": {
+        "en": "Calendar",
+        "zh": "日历"
+      },
+      "description": {
+        "en": "Plan local events in DSH, with an optional read-only view of calendars and reminders through the host connection. Local events stay on this device; reading native reminders requires an explicit request, and native changes and notifications are not available.",
+        "zh": "在 DSH 中安排保存在本机的日程，并可通过宿主连接只读查看日历与提醒。提醒需主动点击读取；不修改系统数据，不发送通知。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDM2IDM2IiBmaWxsPSJub25lIj4KICA8cmVjdCB4PSI4IiB5PSIxMCIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE5IiByeD0iMy41IiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPHBhdGggZD0iTTggMTYuNWgyMCIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS13aWR0aD0iMiIvPgogIDxwYXRoIGQ9Ik0xMyA3LjV2NU0yMyA3LjV2NSIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPGNpcmNsZSBjeD0iMTgiIGN5PSIyMi41IiByPSIyLjI1IiBmaWxsPSJjdXJyZW50Q29sb3IiLz4KPC9zdmc+Cg==",
+      "homepage": "https://github.com/Ding1977/Matter-V3/tree/main/plugins/dsh-calendar",
+      "repository": {
+        "url": "https://github.com/Ding1977/Matter-V3",
+        "directory": "plugins/dsh-calendar"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797885824,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Ding1977/Matter-V3",
+            "commit": "13814ae6aa87300eba06c01646ace6e485ff2c71",
+            "path": "plugins/dsh-calendar"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2 <0.4.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@local/dsh-mail",
+      "title": {
+        "en": "Mail",
+        "zh": "邮件"
+      },
+      "description": {
+        "en": "A local mail workspace in DeepSeek Harness with drafts, annotations and confirmation before sending.",
+        "zh": "DeepSeek Harness 内的本地邮件工作区，支持草稿、批注和确认后发送。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJNYWlsIj4KICA8cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxNSIgZmlsbD0iIzI2NGI2OCIvPgogIDxyZWN0IHg9IjEyIiB5PSIxOCIgd2lkdGg9IjQwIiBoZWlnaHQ9IjI5IiByeD0iNCIgZmlsbD0iI2YzZjZmOCIvPgogIDxwYXRoIGQ9Ik0xNCAyM2wxOCAxNCAxOC0xNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjY0YjY4IiBzdHJva2Utd2lkdGg9IjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogIDxjaXJjbGUgY3g9IjQ3IiBjeT0iMjAiIHI9IjYiIGZpbGw9IiNlNmFkNDIiIHN0cm9rZT0iIzI2NGI2OCIgc3Ryb2tlLXdpZHRoPSIyIi8+Cjwvc3ZnPgo=",
+      "homepage": "https://github.com/Ding1977/Matter-V3/tree/main/plugins/dsh-mail",
+      "repository": {
+        "url": "https://github.com/Ding1977/Matter-V3",
+        "directory": "plugins/dsh-mail"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797653299,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Ding1977/Matter-V3",
+            "commit": "13814ae6aa87300eba06c01646ace6e485ff2c71",
+            "path": "plugins/dsh-mail"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        }
+      ]
+    }
+  ]
+}

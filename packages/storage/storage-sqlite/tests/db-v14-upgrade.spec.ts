@@ -271,7 +271,7 @@ describe("Agent Channel v14 merge reconciliation", () => {
     createFrozenDb(file, MAINLINE_V14_MIGRATIONS, 14)
     const buggy = new DatabaseSync(file)
     buggy.exec("BEGIN IMMEDIATE")
-    for (const migration of MIGRATIONS.filter(entry => entry.version > 14)) buggy.exec(migration.sql)
+    for (const migration of MIGRATIONS.filter(entry => entry.version > 14 && entry.version <= 26)) buggy.exec(migration.sql)
     buggy.exec("UPDATE matter_meta SET version = 26 WHERE singleton = 1")
     buggy.prepare("INSERT INTO agent_channel (id, workspace_id, name, policy_json, created_by, created_at, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run("CHN-BUGGY", "ws-1", "already 26", "{}", "USR-A", 1, null)

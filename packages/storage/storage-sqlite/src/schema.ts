@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 26
+export const MATTER_SCHEMA_VERSION = 27
 
 /** One ordered layout change. */
 export interface Migration {
@@ -794,6 +794,11 @@ CREATE INDEX IF NOT EXISTS label_workspace_idx
   ON label (workspace_id, created_at ASC, id ASC);
 `
 
+/** Layout version 27: workspace user labels on document rows. */
+const V27 = `
+ALTER TABLE document ADD COLUMN labels_json TEXT;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -822,4 +827,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 24, sql: V24 },
   { version: 25, sql: V25 },
   { version: 26, sql: V26 },
+  { version: 27, sql: V27 },
 ]

@@ -68,6 +68,7 @@ async function click(element: Element | null | undefined): Promise<void> {
 describe("activity event descriptors and extension registry", () => {
   it("describes every local issue activity event type and falls back for unknown future events", () => {
     expect(Object.keys(ACTIVITY_EVENT_DESCRIPTORS).sort()).toEqual([
+      "document/changed", "document/content", "document/created", "document/deleted", "document/moved", "document/rebuilt",
       "issue/assigned", "issue/changed", "issue/content", "issue/created", "issue/external-conflict",
       "issue/restored", "issue/status", "issue/trashed", "link/created", "link/removed",
     ])

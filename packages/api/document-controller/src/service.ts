@@ -17,11 +17,16 @@ import {
   updateDocumentMeta,
   type CreateDocumentInput,
 } from "@matter/document"
+import type { ActivityRow } from "@matter/storage"
 import type { AsyncBackend } from "@matter/matter-http-client"
 import { StorageError, type ActorContext, type DocumentRecord, type MatterDb } from "@matter/storage"
 import {
+  toDocumentActivityDto,
   toDocumentDto,
   type CreateDocumentRequest,
+  type DocumentActivityPageDto,
+  type DocumentLinkSummaryDto,
+  type GetDocumentActivityRequest,
   type DeleteDocumentRequest,
   type DocumentDto,
   type DocumentEditorDto,
@@ -101,7 +106,63 @@ export class DocumentService {
    * @returns the node.
    */
   get(caller: DocumentCaller, documentId: string): DocumentDto {
-    return toDocumentDto(getDocument(this.db, caller.actor.workspaceId, documentId))
+    const record = getDocument(this.db, caller.actor.workspaceId, documentId)
+    this.assertVisible(caller, record)
+    return toDocumentDto(record)
+  }
+
+  /**
+   * Read one node's local activity newest first.
+   * @param caller - acting principal.
+   * @param request - document, page size and exclusive sequence cursor.
+   * @returns newest-first page plus the next older cursor.
+   */
+  getActivity(caller: DocumentCaller, request: GetDocumentActivityRequest): DocumentActivityPageDto {
+    const record = getDocument(this.db, caller.actor.workspaceId, request.documentId)
+    this.assertVisible(caller, record)
+    const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
+    const rows = this.db.read(tx => tx.activity.listNewest("document", request.documentId, {
+      limit: limit + 1,
+      ...(request.beforeSeq === undefined ? {} : { beforeSeq: request.beforeSeq }),
+    }))
+    const hasOlder = rows.length > limit
+    const pageRows = rows.slice(0, limit)
+    const oldest = pageRows[pageRows.length - 1]
+    return {
+      items: pageRows.map((row: ActivityRow) => toDocumentActivityDto(row)),
+      ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
+    }
+  }
+
+  /**
+   * List the work items linked to one document, with readable summaries only.
+   * @param caller - acting principal.
+   * @param documentId - document id.
+   * @returns links in creation order.
+   */
+  listLinks(caller: DocumentCaller, documentId: string): readonly DocumentLinkSummaryDto[] {
+    const record = getDocument(this.db, caller.actor.workspaceId, documentId)
+    this.assertVisible(caller, record)
+    return this.db.read(tx => tx.links.listByDocument(documentId).flatMap((link) => {
+      const issue = tx.issues.get(link.issueId)
+      const readable = issue !== undefined
+        && issue.workspaceId === caller.actor.workspaceId
+        && issue.deletedAt === undefined
+      return [{
+        documentId: link.documentId,
+        issueId: link.issueId,
+        role: link.role,
+        createdAt: link.createdAt,
+        ...(readable ? { title: issue.title, status: issue.status } : {}),
+      }]
+    }))
+  }
+
+  private assertVisible(caller: DocumentCaller, record: DocumentRecord): void {
+    const canView = this.viewOf(caller)
+    if (canView !== undefined && !canView(record)) {
+      throw new StorageError("storage/not-found", `no document ${record.id}`)
+    }
   }
 
   /**
@@ -111,7 +172,9 @@ export class DocumentService {
    * @returns Markdown, serialized blocks, and the content revision.
    */
   getForEditor(caller: DocumentCaller, documentId: string): DocumentEditorDto {
-    return editorOf(getDocument(this.db, caller.actor.workspaceId, documentId))
+    const record = getDocument(this.db, caller.actor.workspaceId, documentId)
+    this.assertVisible(caller, record)
+    return editorOf(record)
   }
 
   /**
@@ -121,6 +184,9 @@ export class DocumentService {
    * @returns the created node.
    */
   create(caller: DocumentCaller, request: CreateDocumentRequest): DocumentDto {
+    if (request.parentId !== undefined) {
+      this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.parentId))
+    }
     const input: CreateDocumentInput = {
       requestId: request.requestId,
       kind: request.kind as CreateDocumentInput["kind"],
@@ -133,6 +199,8 @@ export class DocumentService {
       ...(request.repoId === undefined ? {} : { repoId: request.repoId }),
       ...(request.repoPath === undefined ? {} : { repoPath: request.repoPath }),
       ...(request.repoRef === undefined ? {} : { repoRef: request.repoRef }),
+      ...(request.docTier === undefined ? {} : { docTier: request.docTier }),
+      ...(request.labels === undefined ? {} : { labels: request.labels }),
       ...(request.lifecycle === undefined ? {} : { lifecycle: request.lifecycle }),
       ...(request.contentHash === undefined ? {} : { contentHash: request.contentHash }),
     }
@@ -146,6 +214,7 @@ export class DocumentService {
    * @returns the updated node.
    */
   update(caller: DocumentCaller, request: UpdateDocumentRequest): DocumentDto {
+    this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
     return toDocumentDto(updateDocumentMeta(this.db, caller.actor, {
       documentId: request.documentId,
       baseRev: request.baseRev,
@@ -153,6 +222,7 @@ export class DocumentService {
         ...(request.patch.title === undefined ? {} : { title: request.patch.title }),
         ...(request.patch.status === undefined ? {} : { status: request.patch.status }),
         ...(request.patch.visibility === undefined ? {} : { visibility: request.patch.visibility }),
+        ...(request.patch.labels === undefined ? {} : { labels: request.patch.labels }),
       },
     }, this.options()))
   }
@@ -164,6 +234,7 @@ export class DocumentService {
    * @returns the updated node.
    */
   updateContent(caller: DocumentCaller, request: UpdateDocumentContentRequest): DocumentDto {
+    this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
     requireOneChannel(request.md, request.blocksJson)
     const channel = request.blocksJson === undefined
       ? { md: requireMd(request.md) }
@@ -182,6 +253,10 @@ export class DocumentService {
    * @returns the moved node.
    */
   move(caller: DocumentCaller, request: MoveDocumentRequest): DocumentDto {
+    this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
+    if (request.parentId !== null) {
+      this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.parentId))
+    }
     return toDocumentDto(moveDocument(this.db, caller.actor, {
       documentId: request.documentId,
       baseRev: request.baseRev,
@@ -197,6 +272,7 @@ export class DocumentService {
    * @returns how many nodes were soft-deleted.
    */
   delete(caller: DocumentCaller, request: DeleteDocumentRequest): number {
+    this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
     return deleteDocument(this.db, caller.actor, {
       documentId: request.documentId,
       mode: request.mode,
@@ -210,6 +286,7 @@ export class DocumentService {
    * @returns whether the stored Markdown changed.
    */
   rebuildMd(caller: DocumentCaller, documentId: string): boolean {
+    this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, documentId))
     return rebuildDocumentMd(this.db, caller.actor, { documentId }, this.options()).changed
   }
 

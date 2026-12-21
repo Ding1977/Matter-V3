@@ -10,7 +10,7 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState, type 
 import { BlockNoteView } from "@blocknote/mantine"
 import { FormattingToolbarController, SideMenuController } from "@blocknote/react"
 import type { Block } from "@matter/blocks"
-import type { IssueDetailDto, IssueDto, MatterIssueSource } from "../contract/index.ts"
+import type { DocumentDto, IssueDetailDto, IssueDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { FileText } from "lucide-react"
 import { IssueBodyProjection } from "../views/IssueBodyProjection.tsx"
@@ -34,14 +34,18 @@ import css from "./body-editor.module.css"
 export interface IssueBodyEditorProps {
   /** Source exposing getForEditor / updateContent. */
   readonly source: MatterIssueSource
-  /** Work item whose body is edited. */
-  readonly issueId: string
+  /** Work item whose body is edited. Omit when editing a document body. */
+  readonly issueId?: string
+  /** Document whose body is edited; switches reads and writes to the document namespace. */
+  readonly documentId?: string
   /** Markdown projection used while loading and for read-only fallbacks. */
   readonly md?: string
   /** Dictionary lookup. */
   readonly t: Translate
   /** Called with the updated issue after an autosave succeeds. */
-  readonly onSaved: (issue: IssueDto) => void
+  readonly onSaved?: (issue: IssueDto) => void
+  /** Called with the updated document after a document autosave succeeds. */
+  readonly onDocumentSaved?: (document: DocumentDto) => void
   /** Current document links; shown by the slash menu's linked-documents dialog. */
   readonly links?: IssueDetailDto["links"]
   /** Replace the loaded detail after the linked-documents dialog writes a link. */
@@ -81,23 +85,29 @@ function messageOf(error: unknown): string {
  * @returns the body section.
  */
 export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
-  const { source, issueId, md, t, onSaved, links = [], onDetailUpdated, heading = true, annotationContext } = props
-  const canEdit = source.getForEditor !== undefined && source.updateContent !== undefined
+  const { source, issueId, documentId, md, t, onSaved, onDocumentSaved, links = [], onDetailUpdated, heading = true, annotationContext } = props
+  const targetId = documentId ?? issueId ?? ""
+  const documentMode = documentId !== undefined
+  const canEdit = documentMode
+    ? source.getDocumentForEditor !== undefined && source.updateDocumentContent !== undefined
+    : source.getForEditor !== undefined && source.updateContent !== undefined
   const [load, setLoad] = useState<EditorLoad>({ status: "loading" })
   const [reloadKey, setReloadKey] = useState(0)
   const [saveState, setSaveState] = useState<SaveState>("idle")
   const [error, setError] = useState<string | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
   const closeLinks = useCallback((): void => { setLinksOpen(false) }, [])
-  const slashCommands = useMemo<readonly MatterSlashCommand[]>(() => [
-    {
-      key: "link_documents",
-      title: t("linkDocumentAdd"),
-      aliases: ["document", "doc", "link", "文档", "关联"],
-      icon: <FileText size={16} strokeWidth={1.5} aria-hidden="true" />,
-      onItemClick: () => { setLinksOpen(true) },
-    },
-  ], [t])
+  const slashCommands = useMemo<readonly MatterSlashCommand[]>(() => documentMode
+    ? []
+    : [
+      {
+        key: "link_documents",
+        title: t("linkDocumentAdd"),
+        aliases: ["document", "doc", "link", "文档", "关联"],
+        icon: <FileText size={16} strokeWidth={1.5} aria-hidden="true" />,
+        onItemClick: () => { setLinksOpen(true) },
+      },
+    ], [documentMode, t])
   const theme = useDocumentTheme()
 
   useEffect(() => installEditorStyles(), [])
@@ -130,9 +140,13 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     if (!canEdit) return
     let alive = true
     setLoad({ status: "loading" })
-    const read = source.getForEditor
-    if (read === undefined) return
-    read.call(source, issueId).then((editor) => {
+    const readDocument = source.getDocumentForEditor
+    const readIssue = source.getForEditor
+    if (documentMode ? readDocument === undefined : readIssue === undefined) return
+    const request = documentMode
+      ? readDocument!.call(source, targetId)
+      : readIssue!.call(source, targetId)
+    request.then((editor) => {
       if (!alive) return
       try {
         const host = parseHostBlocks(editor.blocksJson)
@@ -148,7 +162,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       if (alive) setLoad({ status: "error", message: `${t("editorLoadFailed")}: ${messageOf(caught)}` })
     })
     return () => { alive = false }
-  }, [source, issueId, reloadKey, t, canEdit])
+  }, [source, targetId, documentMode, reloadKey, t, canEdit])
 
   const editorLocale = t("editorLocale")
   const editor = useMemo(() => {
@@ -181,7 +195,9 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       state.timer = null
     }
     const liveEditor = editorRef.current
-    const update = source.updateContent
+    const updateDocument = source.updateDocumentContent
+    const updateIssue = source.updateContent
+    const update = documentMode ? updateDocument : updateIssue
     if (liveEditor === null || update === undefined || state.saving || !state.dirty) return
     const session = sessionRef.current
     const seq = state.changeSeq
@@ -193,11 +209,17 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     }
     try {
       const host = ourBlocksToHost(readBodyEditor(liveEditor), state.host)
-      const updated = await update.call(source, {
-        issueId,
-        baseContentRev: state.contentRev,
-        blocksJson: JSON.stringify(host),
-      })
+      const updated = documentMode
+        ? await (update as NonNullable<typeof updateDocument>).call(source, {
+          documentId: targetId,
+          baseContentRev: state.contentRev,
+          blocksJson: JSON.stringify(host),
+        })
+        : await (update as NonNullable<typeof updateIssue>).call(source, {
+          issueId: targetId,
+          baseContentRev: state.contentRev,
+          blocksJson: JSON.stringify(host),
+        })
       if (session !== sessionRef.current) return
       state.host = host
       state.contentRev = updated.contentRev
@@ -211,7 +233,8 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
         }
         return
       }
-      onSaved(updated)
+      if (documentMode) onDocumentSaved?.(updated as DocumentDto)
+      else onSaved?.(updated as IssueDto)
       if (state.changeSeq !== seq) {
         state.dirty = true
         setSaveState("saving")
@@ -227,7 +250,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       setSaveState("error")
       setError(`${t("editorSaveFailed")}: ${messageOf(caught)}`)
     }
-  }, [issueId, onSaved, scheduleSave, source, t])
+  }, [targetId, documentMode, onSaved, onDocumentSaved, scheduleSave, source, t])
   saveNowRef.current = saveNow
 
   const handleChange = useCallback((): void => {
@@ -292,7 +315,11 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
           </div>
         )
         : null}
-      {!canEdit ? <IssueReferenceBody source={source} issueId={issueId} md={md} t={t} /> : null}
+      {!canEdit
+        ? (documentMode
+          ? <IssueBodyProjection md={md} t={t} />
+          : <IssueReferenceBody source={source} issueId={targetId} md={md} t={t} />)
+        : null}
       {canEdit && load.status === "loading" ? <IssueBodyProjection md={md} t={t} /> : null}
       {canEdit && load.status === "error"
         ? (
@@ -310,7 +337,9 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       {canEdit && load.status === "unsupported"
         ? (
           <>
-            <IssueReferenceBody source={source} issueId={issueId} md={md} t={t} />
+            {documentMode
+              ? <IssueBodyProjection md={md} t={t} />
+              : <IssueReferenceBody source={source} issueId={targetId} md={md} t={t} />}
             <p className={css.notice} role="status">{t("editorUnsupportedBlocks")}</p>
           </>
         )
@@ -318,13 +347,13 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       {canEdit && load.status === "ready" && editor !== null
         ? (
           <>
-            <div id="matter-issue-body-editor" data-matter-body-editor="issue" className={css.editorShell} aria-busy={saveState === "saving"}>
+            <div id={`matter-${documentMode ? "document" : "issue"}-body-editor`} data-matter-body-editor={documentMode ? "document" : "issue"} className={css.editorShell} aria-busy={saveState === "saving"}>
               {createElement(
                 AnnotationProvider,
                 {
                   editor,
-                  storageKey: `matter.ui-matter.annotations.issue.${issueId}`,
-                  contextLabel: annotationContext ?? issueId,
+                  storageKey: `matter.ui-matter.annotations.${documentMode ? "document" : "issue"}.${targetId}`,
+                  contextLabel: annotationContext ?? targetId,
                 },
                 createElement(
                   BlockNoteView,
@@ -337,13 +366,13 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
                 ),
               )}
             </div>
-            {linksOpen
+            {!documentMode && linksOpen
               ? (
                 <IssueLinksDialog
                   links={links}
                   t={t}
                   source={source}
-                  issueId={issueId}
+                  issueId={targetId}
                   {...(onDetailUpdated === undefined ? {} : { onDetailUpdated })}
                   onClose={closeLinks}
                 />

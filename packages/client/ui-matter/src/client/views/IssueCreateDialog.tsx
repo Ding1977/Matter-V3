@@ -13,12 +13,16 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { ISSUE_PRIORITIES, ISSUE_TYPES } from "@matter/vocab"
-import { Button, Menu, Switch } from "@deepseek-ai/dsh-client-ui-primitives/client"
+import { Switch } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { Calendar, Layers, Tag } from "lucide-react"
 import type { CreateIssueRequest, IssueDto, MatterIssueSource, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
-import { labelTone, priorityLabelKey, typeLabelKey } from "../domain/index.ts"
+import { priorityLabelKey, typeLabelKey } from "../domain/index.ts"
+import { areaColor, labelColorHex, SYSTEM_AREA_TAGS, typeColor } from "../domain/labels.ts"
 import { DatePicker } from "../components/DatePicker.tsx"
+import { LabelsPicker } from "../components/LabelsPicker.tsx"
+import { SelectMenu } from "../components/SelectMenu.tsx"
+import { useLabelCatalog } from "../components/useLabelCatalog.ts"
 import { CloseIcon, DswIcon, PlusIcon, PriorityIcon } from "./icons.tsx"
 import css from "./issue-create.module.css"
 
@@ -44,161 +48,6 @@ function newRequestId(): string {
   return `create-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-/** One compact select rendered inside a create property pill. */
-function CreateSelect(props: {
-  readonly label: string
-  readonly searchLabel: string
-  readonly emptyMessage: string
-  readonly value: string
-  readonly options: readonly { readonly value: string; readonly label: string; readonly icon?: ReactNode }[]
-  readonly onChange: (value: string) => void
-  readonly disabled?: boolean
-}): ReactNode {
-  const { label, searchLabel, emptyMessage, value, options, onChange, disabled = false } = props
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState("")
-  const current = options.find((option) => option.value === value)
-  const filtered = query.trim() === ""
-    ? options
-    : options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase()))
-  const items = filtered.map((option) => ({ id: option.value, label: option.label, ...(option.icon === undefined ? {} : { icon: option.icon }) }))
-  const close = (): void => {
-    setOpen(false)
-    setQuery("")
-  }
-  return (
-    <Menu
-      open={open && !disabled}
-      anchor={(
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={css.propertyTrigger}
-          aria-label={label}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          disabled={disabled}
-          onClick={() => { setOpen((next) => !next) }}
-        >
-          <span className={css.propertyTriggerLabel}>{current?.label ?? ""}</span>
-          <DswIcon name="chevron-down-outline" size={14} />
-        </Button>
-      )}
-      items={items}
-      selectedId={value}
-      onSelect={(id) => {
-        close()
-        onChange(id)
-      }}
-      onClose={close}
-      search={{
-        label: searchLabel,
-        value: query,
-        onChange: setQuery,
-        emptyMessage,
-      }}
-      portal
-      align="start"
-      side="bottom"
-      autoFocus
-      minWidthFromAnchor
-      listClassName={css.createMenu}
-    />
-  )
-}
-
-/** Prefix used for the synthetic "add new value" menu row. */
-const ADD_VALUE_PREFIX = "add-value:"
-
-/** One multi-value tag menu rendered inside a create property pill. */
-function CreateTagSelect(props: {
-  readonly label: string
-  readonly placeholder: string
-  readonly searchLabel: string
-  readonly emptyMessage: string
-  readonly addLabel: (value: string) => string
-  readonly values: readonly string[]
-  readonly options: readonly string[]
-  readonly renderIcon: (value: string) => ReactNode
-  readonly onChange: (next: readonly string[]) => void
-  readonly disabled?: boolean
-}): ReactNode {
-  const { label, placeholder, searchLabel, emptyMessage, addLabel, values, options, renderIcon, onChange, disabled = false } = props
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState("")
-  const allOptions = [...options]
-  for (const selected of values) {
-    if (!allOptions.includes(selected)) allOptions.push(selected)
-  }
-  const trimmed = query.trim()
-  const filtered = trimmed === ""
-    ? allOptions
-    : allOptions.filter((value) => value.toLowerCase().includes(trimmed.toLowerCase()))
-  const canAdd = trimmed !== "" && !allOptions.some((value) => value.toLowerCase() === trimmed.toLowerCase())
-  const items = [
-    ...filtered.map((value) => ({ id: value, label: value, icon: renderIcon(value) })),
-    ...(canAdd ? [{ id: `${ADD_VALUE_PREFIX}${trimmed}`, label: addLabel(trimmed), icon: <DswIcon name="plus-outline" size={14} /> }] : []),
-  ]
-  const close = (): void => {
-    setOpen(false)
-    setQuery("")
-  }
-  const toggle = (value: string): void => {
-    onChange(values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value])
-  }
-  const display = values.length === 0
-    ? placeholder
-    : values.length <= 2
-      ? values.join(", ")
-      : `${values.slice(0, 2).join(", ")} +${String(values.length - 2)}`
-  return (
-    <Menu
-      open={open && !disabled}
-      anchor={(
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={css.propertyTrigger}
-          aria-label={label}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          title={values.length === 0 ? undefined : values.join(", ")}
-          disabled={disabled}
-          onClick={() => { setOpen((next) => !next) }}
-        >
-          <span className={css.propertyTriggerLabel} data-placeholder={values.length === 0 ? "" : undefined}>{display}</span>
-          <DswIcon name="chevron-down-outline" size={14} />
-        </Button>
-      )}
-      items={items}
-      selectedIds={values}
-      onSelect={(id) => {
-        if (id.startsWith(ADD_VALUE_PREFIX)) {
-          toggle(id.slice(ADD_VALUE_PREFIX.length))
-          setQuery("")
-        } else {
-          toggle(id)
-        }
-      }}
-      onClose={close}
-      search={{
-        label: searchLabel,
-        value: query,
-        onChange: setQuery,
-        ...(trimmed === "" ? {} : { emptyMessage }),
-      }}
-      portal
-      align="start"
-      side="bottom"
-      autoFocus
-      minWidthFromAnchor
-      listClassName={css.createMenu}
-    />
-  )
-}
-
 /** Focusable elements inside the dialog for the Tab trap. */
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
@@ -214,8 +63,9 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
   const [priority, setPriority] = useState("none")
   const [labels, setLabels] = useState<readonly string[]>([])
   const [areas, setAreas] = useState<readonly string[]>([])
-  const [labelOptions, setLabelOptions] = useState<readonly string[]>([])
   const [areaOptions, setAreaOptions] = useState<readonly string[]>([])
+  const [labelMenuOpen, setLabelMenuOpen] = useState(false)
+  const labelCatalog = useLabelCatalog(source)
   const [projectId, setProjectId] = useState("")
   const [projects, setProjects] = useState<readonly ProjectDto[]>([])
   const [dueDate, setDueDate] = useState("")
@@ -247,13 +97,10 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
     source.list().then((issues) => {
       if (!alive) return
       const nextAreas = new Set<string>()
-      const nextLabels = new Set<string>()
       for (const issue of issues) {
         for (const area of issue.areas ?? []) nextAreas.add(area)
-        for (const label of issue.labels ?? []) nextLabels.add(label)
       }
       setAreaOptions([...nextAreas])
-      setLabelOptions([...nextLabels])
     }).catch(() => undefined)
     return () => { alive = false }
   }, [source])
@@ -399,9 +246,13 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
           </div>
           <div className={css.properties}>
             <span className={css.propertyPill}>
-              <span className={css.propertyIcon} aria-hidden="true"><span className={css.typeDot} /></span>
-              <CreateSelect
+              <span className={css.propertyIcon} aria-hidden="true">
+                <span className={css.typeDot} style={{ background: labelColorHex(typeColor(issueType)) }} />
+              </span>
+              <SelectMenu
                 label={t("field_type")}
+                triggerVariant="ghost"
+                triggerClassName={css.propertyTrigger}
                 searchLabel={t("searchOptions")}
                 emptyMessage={t("noOptionsMatch")}
                 value={issueType}
@@ -409,7 +260,7 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
                 options={ISSUE_TYPES.map((type) => ({
                   value: type,
                   label: t(typeLabelKey(type)),
-                  icon: <span className={css.menuDot} aria-hidden="true" />,
+                  icon: <span className={css.menuDot} style={{ background: labelColorHex(typeColor(type)) }} aria-hidden="true" />,
                 }))}
                 onChange={setIssueType}
               />
@@ -418,8 +269,10 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
               <span className={css.propertyIcon} aria-hidden="true">
                 <PriorityIcon priority={priority === "none" ? undefined : priority} />
               </span>
-              <CreateSelect
+              <SelectMenu
                 label={t("field_priority")}
+                triggerVariant="ghost"
+                triggerClassName={css.propertyTrigger}
                 searchLabel={t("searchOptions")}
                 emptyMessage={t("noOptionsMatch")}
                 value={priority}
@@ -439,8 +292,10 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
                   <span className={css.propertyIcon} aria-hidden="true">
                     <DswIcon name="folder-open-outline" size={14} />
                   </span>
-                  <CreateSelect
+                  <SelectMenu
                     label={t("field_project")}
+                    triggerVariant="ghost"
+                    triggerClassName={css.propertyTrigger}
                     searchLabel={t("searchOptions")}
                     emptyMessage={t("noOptionsMatch")}
                     value={projectId}
@@ -461,34 +316,42 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
               <span className={css.propertyIcon} aria-hidden="true">
                 <Layers size={14} strokeWidth={1.5} />
               </span>
-              <CreateTagSelect
+              <SelectMenu
                 label={t("field_areas")}
+                triggerVariant="ghost"
+                triggerClassName={css.propertyTrigger}
                 placeholder={t("field_areas")}
-                searchLabel={t("searchOrAdd", { field: t("field_areas") })}
+                searchLabel={t("searchOptions")}
                 emptyMessage={t("noOptionsMatch")}
-                addLabel={(value) => t("createAddOption", { value })}
-                values={areas}
-                options={areaOptions}
+                selectedValues={areas}
+                options={Array.from(new Set([...SYSTEM_AREA_TAGS.map(tag => tag.name), ...areaOptions, ...areas])).map((area) => ({
+                  value: area,
+                  label: area,
+                  icon: <span className={css.menuDot} style={{ background: labelColorHex(areaColor(area)) }} aria-hidden="true" />,
+                }))}
+                onSelectedChange={setAreas}
                 disabled={busy}
-                renderIcon={() => <span className={css.menuDot} aria-hidden="true" />}
-                onChange={setAreas}
               />
             </span>
             <span className={css.propertyPill}>
               <span className={css.propertyIcon} aria-hidden="true">
                 <Tag size={14} strokeWidth={1.5} />
               </span>
-              <CreateTagSelect
-                label={t("field_labels")}
-                placeholder={t("field_labels")}
-                searchLabel={t("searchOrAdd", { field: t("field_labels") })}
-                emptyMessage={t("noOptionsMatch")}
-                addLabel={(value) => t("createAddOption", { value })}
-                values={labels}
-                options={labelOptions}
-                disabled={busy}
-                renderIcon={(value) => <span className={css.menuDot} data-tone={String(labelTone(value))} aria-hidden="true" />}
+              <LabelsPicker
+                source={source}
+                value={labels}
                 onChange={setLabels}
+                customLabels={labelCatalog.labels}
+                onCustomLabelsChange={labelCatalog.setLabels}
+                t={t}
+                open={labelMenuOpen}
+                onOpenChange={setLabelMenuOpen}
+                disabled={busy}
+                triggerVariant="ghost"
+                triggerClassName={css.propertyTrigger}
+                placeholder={t("field_labels")}
+                triggerLabel={t("field_labels")}
+                searchLabel={t("searchOrAdd", { field: t("field_labels") })}
               />
             </span>
             <span className={css.propertyPill}>

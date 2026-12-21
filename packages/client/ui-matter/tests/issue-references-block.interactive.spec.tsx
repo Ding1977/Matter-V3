@@ -89,19 +89,19 @@ function referencesBlock(): HTMLElement | null {
 }
 
 describe("IssueReferencesBlock in the detail page", () => {
-  it("is offered only when the source serves issue references and sits between links and review", async () => {
+  it("is offered only when the source serves issue references and sits at the end of the page", async () => {
     const getIssueReferences = vi.fn(async () => issueRefs())
     await renderDetail(withIssueRefs({ getIssueReferences }))
-    expect(blockIds()).toEqual(["properties", "body", "links", "references", "review", "activity", "timeline"])
+    expect(blockIds()).toEqual(["properties", "body", "review", "activity", "timeline", "references"])
     const block = referencesBlock()!
-    expect(block.querySelector("h2")?.textContent).toBe("引用与关联")
+    expect(block.querySelector('[data-detail-block-toggle="references"]')?.textContent).toContain("引用与关联")
     expect(getIssueReferences).toHaveBeenCalledWith("ISS-18")
     expect(block.querySelector('[data-issue-references-block="ready"]')).toBeTruthy()
     // The body stays owned by the body block above; the references block only lists relations.
     expect(block.querySelector('[data-projection-body="true"]')).toBeNull()
     expect(block.textContent).not.toContain("工单正文")
-    // The body block is still present above the links and references blocks.
-    expect(blockIds()).toEqual(["properties", "body", "links", "references", "review", "activity", "timeline"])
+    // The body block is still present above the terminal references block.
+    expect(blockIds()).toEqual(["properties", "body", "review", "activity", "timeline", "references"])
     expect(block.querySelector("[data-reference-lists]")).toBeTruthy()
     // Outgoing citations, incoming citations and linked documents are listed as separate groups, not drawn as a graph.
     expect(Array.from(block.querySelectorAll("[data-references-section]")).map((node) => node.getAttribute("data-references-section"))).toEqual(["outgoing", "incoming", "linked"])
@@ -120,8 +120,26 @@ describe("IssueReferencesBlock in the detail page", () => {
 
   it("keeps the previous block order when the source has no issue references port", async () => {
     await renderDetail(createSampleIssueSource())
-    expect(blockIds()).toEqual(["properties", "body", "links", "review", "activity", "timeline"])
+    expect(blockIds()).toEqual(["properties", "body", "review", "activity", "timeline"])
     expect(referencesBlock()).toBeNull()
+  })
+
+  it("collapses the references block from its head toggle without unmounting the content", async () => {
+    const getIssueReferences = vi.fn(async () => issueRefs())
+    await renderDetail(withIssueRefs({ getIssueReferences }))
+    const block = referencesBlock()!
+    const toggle = block.querySelector<HTMLButtonElement>('[data-detail-block-toggle="references"]')
+    const content = block.querySelector<HTMLElement>('[data-detail-block-content="references"]')
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true")
+    expect(toggle?.getAttribute("aria-label")).toBe("收起 引用与关联")
+    expect(content?.hidden).toBe(false)
+    await click(toggle)
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false")
+    expect(toggle?.getAttribute("aria-label")).toBe("展开 引用与关联")
+    expect(content?.hidden).toBe(true)
+    expect(block.querySelector('[data-issue-references-block="ready"]')).toBeTruthy()
+    await click(toggle)
+    expect(content?.hidden).toBe(false)
   })
 
   it("distinguishes proposals, specs and deliverables that cite the work item by origin and role", async () => {

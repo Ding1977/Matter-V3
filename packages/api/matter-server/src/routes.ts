@@ -22,6 +22,8 @@ import {
   createDocumentSchema,
   createIssuePropertySchema,
   createIssueSchema,
+  createLabelSchema,
+  deleteLabelSchema,
   getIssueActivitySchema,
   createMilestoneSchema,
   createProjectSchema,
@@ -29,6 +31,7 @@ import {
   deleteDocumentSchema,
   deleteIssuePropertySchema,
   updateIssuePropertySchema,
+  updateLabelSchema,
   deleteMilestoneSchema,
   deleteProjectUpdateSchema,
   linkDocumentSchema,
@@ -212,6 +215,16 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       issueService.updateProperty(callerOf(ctx), args.request)),
     endpoint("matterIssues", "deleteProperty", requestArgs(deleteIssuePropertySchema), (ctx, args) =>
       issueService.deleteProperty(callerOf(ctx), args.request)),
+
+    // Workspace custom labels
+    endpoint("matterIssues", "listLabels", object<Record<string, never>>({}), (ctx) =>
+      issueService.listLabels(callerOf(ctx))),
+    endpoint("matterIssues", "createLabel", requestArgs(createLabelSchema), (ctx, args) =>
+      issueService.createLabel(callerOf(ctx), args.request)),
+    endpoint("matterIssues", "updateLabel", requestArgs(updateLabelSchema), (ctx, args) =>
+      issueService.updateLabel(callerOf(ctx), args.request)),
+    endpoint("matterIssues", "deleteLabel", requestArgs(deleteLabelSchema), (ctx, args) =>
+      issueService.deleteLabel(callerOf(ctx), args.request)),
 
     // Documents
     endpoint("matterDocuments", "tree", object<Record<string, never>>({}), (ctx) =>

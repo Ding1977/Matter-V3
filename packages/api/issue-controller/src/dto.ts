@@ -8,7 +8,7 @@
  * @module @matter/issue-controller/dto
  */
 
-import type { ActivityRow, DocumentLinkRecord, IssuePropertyRecord, IssueRecord } from "@matter/storage"
+import type { ActivityRow, DocumentLinkRecord, IssuePropertyRecord, IssueRecord, LabelRecord } from "@matter/storage"
 
 /** One work item as list and detail reads expose it. */
 export interface IssueDto {
@@ -108,6 +108,44 @@ export interface UpdateIssuePropertyRequest {
 export interface DeleteIssuePropertyRequest {
   /** Property to delete. */
   readonly propertyId: string
+}
+
+/** One workspace custom label as the wire exposes it. */
+export interface LabelDto {
+  /** Label id, `LBL-<n>`. */
+  readonly id: string
+  /** Display name. */
+  readonly name: string
+  /** System palette color key. */
+  readonly color: string
+  /** True once removed from selectable labels; existing issue values stay. */
+  readonly archived: boolean
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+}
+
+/** Create one workspace custom label. */
+export interface CreateLabelRequest {
+  /** Display name, unique among active labels in the workspace. */
+  readonly name: string
+  /** System palette color key. */
+  readonly color: string
+}
+
+/** Recolor one active workspace custom label. */
+export interface UpdateLabelRequest {
+  /** Label to recolor. */
+  readonly labelId: string
+  /** System palette color key. */
+  readonly color: string
+}
+
+/** Archive one workspace custom label (historical issue values are kept). */
+export interface DeleteLabelRequest {
+  /** Label to archive. */
+  readonly labelId: string
 }
 
 /** One external system link as the client receives it. */
@@ -371,4 +409,20 @@ export function toIssuePropertyDto(record: IssuePropertyRecord): IssuePropertyDt
  */
 export function toIssueLinkDto(record: DocumentLinkRecord): IssueLinkDto {
   return { documentId: record.documentId, role: record.role }
+}
+
+/**
+ * Project one stored custom label onto the wire shape.
+ * @param record - stored label.
+ * @returns the wire value.
+ */
+export function toLabelDto(record: LabelRecord): LabelDto {
+  return {
+    id: record.id,
+    name: record.name,
+    color: record.color,
+    archived: record.archivedAt !== undefined,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  }
 }

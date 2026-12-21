@@ -7,7 +7,6 @@
  */
 
 import { IssueBodyEditor } from "../editor/IssueBodyEditor.tsx"
-import { IssueLinks } from "../views/IssueLinks.tsx"
 import type { IssueDetailBlockContribution } from "./contract.ts"
 import { IssuePropertiesBlock } from "./IssuePropertiesBlock.tsx"
 import { IssueActivityBlock } from "./IssueActivityBlock.tsx"
@@ -39,7 +38,7 @@ export const issueDetailBuiltinBlocks: readonly IssueDetailBlockContribution[] =
     title: (t) => t("detailTabBody"),
     group: (t) => t("detailGroupContent"),
     defaultActive: true,
-    render: ({ detail: { issue }, source, t, onIssueUpdated }) => (
+    render: ({ detail: { issue, links }, source, t, onIssueUpdated, onDetailUpdated }) => (
       <IssueBodyEditor
         key={issue.id}
         heading={false}
@@ -47,23 +46,9 @@ export const issueDetailBuiltinBlocks: readonly IssueDetailBlockContribution[] =
         issueId={issue.id}
         annotationContext={`${issue.id} ${issue.title}`}
         md={issue.md}
+        links={links}
         t={t}
         onSaved={onIssueUpdated}
-      />
-    ),
-  },
-  {
-    id: "links",
-    scope: "issue",
-    order: 30,
-    title: (t) => t("detailTabLinks"),
-    group: (t) => t("detailGroupContent"),
-    render: ({ detail, source, t, onDetailUpdated }) => (
-      <IssueLinks
-        links={detail.links}
-        t={t}
-        source={source}
-        issueId={detail.issue.id}
         onDetailUpdated={onDetailUpdated}
       />
     ),
@@ -71,7 +56,7 @@ export const issueDetailBuiltinBlocks: readonly IssueDetailBlockContribution[] =
   {
     id: "references",
     scope: "issue",
-    order: 35,
+    order: 60,
     title: (t) => t("detailTabReferences"),
     group: (t) => t("detailGroupContent"),
     available: ({ source }) => typeof source.getIssueReferences === "function",

@@ -528,7 +528,7 @@ describe("detail property management", () => {
     await click(container.querySelector('button[aria-label="编辑平台"]'))
     await flush()
     const pickOption = async (label: string): Promise<void> => {
-      const button = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemcheckbox"]'))
+      const button = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
         .find((entry) => entry.textContent?.trim() === label)
       await click(button)
     }

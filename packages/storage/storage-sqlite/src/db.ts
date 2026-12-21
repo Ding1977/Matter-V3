@@ -46,6 +46,7 @@ import {
 } from "./identity.ts"
 import { createDocumentLinkStore, createIssueStore } from "./issues.ts"
 import { createIssuePropertyStore } from "./issue-properties.ts"
+import { createLabelStore } from "./labels.ts"
 import { createProjectStore } from "./projects.ts"
 import { createProjectMemberStore } from "./project-members.ts"
 import { createProjectMilestoneStore } from "./project-milestones.ts"
@@ -379,6 +380,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const documents = createDocumentStore(prepare)
   const issues = createIssueStore(prepare)
   const issueProperties = createIssuePropertyStore(prepare)
+  const labels = createLabelStore(prepare)
   const links = createDocumentLinkStore(prepare)
   const edges = createEntityEdgeStore(prepare)
   const users = createUserStore(prepare)
@@ -399,7 +401,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const channelApprovals = createChannelApprovalStore(prepare)
   const channelCursors = createChannelCursorStore(prepare)
   const transaction: MatterTransaction = {
-    sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates, documents, issues, issueProperties, links, edges,
+    sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates, documents, issues, issueProperties, labels, links, edges,
     users, workspaces, sessions, externalIdentities, timeline, comments, watches, notifications, externalLinks,
     agentChannels, channelParticipants, channelMessages, channelHandoffs, channelUsage, channelWebhooks, channelApprovals, channelCursors,
   }

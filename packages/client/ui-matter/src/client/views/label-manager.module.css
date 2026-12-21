@@ -1,0 +1,36 @@
+/* Content styles for the custom-label manager; the modal surface reuses
+   `issue-links-dialog.module.css`. */
+
+.createForm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nameInput {
+  flex: 1 1 160px; min-width: 0; height: 30px; padding: 0 10px; box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: 12.5px; outline: none;
+}
+.nameInput:focus-visible { border-color: var(--dsw-alias-state-business-primary); }
+.nameInput::placeholder { color: var(--dsw-alias-label-tertiary); }
+.createButton {
+  display: inline-flex; align-items: center; justify-content: center; height: 30px; padding: 0 12px;
+  border: 0; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+}
+.createButton:disabled { opacity: 0.5; cursor: not-allowed; }
+.createButton:focus-visible, .deleteButton:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.hint, .empty { margin: 12px 0 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 1.5; }
+.error { margin: 8px 0 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 1.5; }
+.list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 0; }
+.name { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.dot { width: 10px; height: 10px; flex: none; border-radius: 50%; corner-shape: round; }
+.nameText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary); font-size: 12.5px; }
+.deleteButton {
+  flex: none; height: 28px; padding: 0 8px; border: 0; border-radius: var(--dsw-radius-sm);
+  background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; cursor: pointer;
+}
+@media (hover: hover) { .deleteButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-state-error-primary); } }
+.deleteButton:disabled { opacity: 0.45; cursor: not-allowed; }
+@media (pointer: coarse) {
+  .nameInput, .createButton { height: 38px; font-size: 16px; }
+  .deleteButton { height: 36px; }
+}

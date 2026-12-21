@@ -20,6 +20,7 @@ import {
   type IssuePatch,
   type IssuePropertyRecord,
   type IssuePropertyValue,
+  type LabelRecord,
   type IssueRecord,
   type MatterDb,
   type MatterTransaction,
@@ -27,6 +28,7 @@ import {
 import {
   DOCUMENT_LINK_ROLES,
   ISSUE_PRIORITIES,
+  LABEL_COLORS,
   ISSUE_PROPERTY_TYPES,
   ISSUE_STATUSES,
   ISSUE_TYPES,
@@ -686,6 +688,132 @@ export function deleteIssueProperty(
       throw invalid(`unknown issue property ${JSON.stringify(propertyId)}`)
     }
     tx.issueProperties.remove(actor.workspaceId, propertyId)
+  })
+}
+
+/** Fields accepted when creating a workspace custom label. */
+export interface CreateLabelInput {
+  /** Display name; unique among active labels in the workspace. */
+  readonly name: string
+  /** System palette color key. */
+  readonly color: string
+}
+
+/** Fields accepted when recoloring a workspace custom label. */
+export interface UpdateLabelInput {
+  /** Label id. */
+  readonly labelId: string
+  /** System palette color key. */
+  readonly color: string
+}
+
+/** Validate a system palette color key. */
+function requireLabelColor(color: string): string {
+  const known = (LABEL_COLORS as readonly string[]).includes(color)
+  if (!known) throw invalid(`unknown label color ${JSON.stringify(color)}`)
+  return color
+}
+
+/**
+ * List custom labels of one workspace, including archived rows so historical
+ * issue values keep their palette color.
+ * @param db - database handle.
+ * @param workspaceId - owning workspace.
+ * @returns labels in creation order.
+ */
+export function listLabels(db: MatterDb, workspaceId: string): readonly LabelRecord[] {
+  return db.read(tx => tx.labels.list(workspaceId))
+}
+
+/**
+ * Create one workspace custom label.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - name and system palette color.
+ * @param options - clock override.
+ * @returns the created label.
+ */
+export function createLabel(
+  db: MatterDb,
+  actor: ActorContext,
+  input: CreateLabelInput,
+  options: IssueOptions = {},
+): LabelRecord {
+  const now = (options.now ?? Date.now)()
+  return db.transaction((tx) => {
+    const name = input.name.trim()
+    if (name === "") throw invalid("label name must not be blank")
+    if (name.length > 40) throw invalid("label name exceeds 40 characters")
+    const color = requireLabelColor(input.color)
+    const active = tx.labels.list(actor.workspaceId).filter(label => label.archivedAt === undefined)
+    if (active.some(label => label.name.toLowerCase() === name.toLowerCase())) {
+      throw invalid(`label name ${JSON.stringify(name)} already exists`)
+    }
+    const position = tx.sequences.next("label")
+    const label: LabelRecord = {
+      id: `LBL-${String(position)}`,
+      workspaceId: actor.workspaceId,
+      name,
+      color,
+      createdAt: now,
+      updatedAt: now,
+    }
+    tx.labels.insert(label)
+    return label
+  })
+}
+
+/**
+ * Recolor one active workspace custom label.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - label id and system palette color.
+ * @param options - clock override.
+ * @returns the updated label.
+ */
+export function updateLabel(
+  db: MatterDb,
+  actor: ActorContext,
+  input: UpdateLabelInput,
+  options: IssueOptions = {},
+): LabelRecord {
+  const now = (options.now ?? Date.now)()
+  return db.transaction((tx) => {
+    const label = tx.labels.get(input.labelId)
+    if (label === undefined || label.workspaceId !== actor.workspaceId || label.archivedAt !== undefined) {
+      throw invalid(`unknown active label ${JSON.stringify(input.labelId)}`)
+    }
+    const color = requireLabelColor(input.color)
+    if (color === label.color) return label
+    tx.labels.updateColor(actor.workspaceId, label.id, color, now)
+    return { ...label, color, updatedAt: now }
+  })
+}
+
+/**
+ * Archive one workspace custom label. Already stored issue/project label names
+ * are kept untouched; archived rows stay readable for palette lookup.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param labelId - label to archive.
+ * @param options - clock override.
+ * @returns the archived label.
+ */
+export function archiveLabel(
+  db: MatterDb,
+  actor: ActorContext,
+  labelId: string,
+  options: IssueOptions = {},
+): LabelRecord {
+  const now = (options.now ?? Date.now)()
+  return db.transaction((tx) => {
+    const label = tx.labels.get(labelId)
+    if (label === undefined || label.workspaceId !== actor.workspaceId) {
+      throw invalid(`unknown label ${JSON.stringify(labelId)}`)
+    }
+    if (label.archivedAt !== undefined) return label
+    tx.labels.archive(actor.workspaceId, label.id, now)
+    return { ...label, archivedAt: now, updatedAt: now }
   })
 }
 

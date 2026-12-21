@@ -63,6 +63,8 @@ export type {
   EntityEdgeStore,
   IssueInsert,
   IssuePatch,
+  LabelRecord,
+  LabelStore,
   IssuePropertyRecord,
   IssuePropertyStore,
   IssuePropertyValue,

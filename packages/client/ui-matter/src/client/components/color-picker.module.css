@@ -1,0 +1,36 @@
+/* System label color picker: compact trigger + 8x2 swatch grid. */
+
+.trigger {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; min-width: 0; padding: 0 8px; box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.trigger:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: -1px; }
+.trigger:disabled { opacity: 0.5; cursor: not-allowed; }
+@media (hover: hover) { .trigger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); } }
+.dot { width: 10px; height: 10px; flex: none; border-radius: 50%; corner-shape: round; }
+.value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.palette {
+  display: grid; grid-template-columns: repeat(8, 20px); gap: 6px;
+  padding: 10px; justify-content: center;
+}
+
+.swatch {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; flex: none; padding: 0;
+  border: 0; border-radius: 50%; corner-shape: round;
+  color: #fff; cursor: pointer;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+  transition: transform 120ms ease;
+}
+.swatch:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+@media (hover: hover) { .swatch:hover { transform: scale(1.12); } }
+@media (pointer: coarse) {
+  .trigger { height: 38px; font-size: 16px; }
+  .palette { grid-template-columns: repeat(8, 28px); gap: 8px; }
+  .swatch { width: 28px; height: 28px; }
+}
+@media (prefers-reduced-motion: reduce) { .swatch { transition: none; } }

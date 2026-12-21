@@ -9,7 +9,7 @@
  * @module @matter/ui-matter/client/editor/slash-menu
  */
 
-import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react"
+import { useCallback, useEffect, useState, type FC, type ReactElement, type ReactNode } from "react"
 import {
   getDefaultReactSlashMenuItems,
   SuggestionMenuController,
@@ -37,6 +37,20 @@ import css from "./slash-menu.module.css"
 /** One slash menu row with its stable key and category. */
 type SlashMenuItem = DefaultReactSuggestionItem & {
   readonly key: string
+}
+
+/** One caller-supplied action row appended after the formatting blocks. */
+export interface MatterSlashCommand {
+  /** Stable row key. */
+  readonly key: string
+  /** Localized row title. */
+  readonly title: string
+  /** Extra search terms; matched case-insensitively alongside the title. */
+  readonly aliases?: readonly string[]
+  /** Leading row icon. */
+  readonly icon: ReactElement
+  /** Runs after BlockNote removes the `/query` text and closes the menu. */
+  readonly onItemClick: () => void
 }
 
 /** Menu rows in display order, grouped by hairline-separated sections. */
@@ -81,7 +95,7 @@ const SLASH_ICONS: Readonly<Record<string, ReactElement>> = {
  * @param query - text typed after `/`.
  * @returns filtered rows in display order.
  */
-function slashItemsFor(editor: unknown, query: string): SlashMenuItem[] {
+export function slashItemsFor(editor: unknown, query: string, commands: readonly MatterSlashCommand[]): SlashMenuItem[] {
   const raw = getDefaultReactSlashMenuItems(editor as never) as unknown as SlashMenuItem[]
   const byKey = new Map(raw.map((item) => [item.key, item]))
   const ordered: SlashMenuItem[] = []
@@ -95,7 +109,15 @@ function slashItemsFor(editor: unknown, query: string): SlashMenuItem[] {
       group: entry.group,
     })
   }
-  return filterSuggestionItems(ordered, query)
+  const custom: SlashMenuItem[] = commands.map((command) => ({
+    key: command.key,
+    title: command.title,
+    ...(command.aliases === undefined ? {} : { aliases: [...command.aliases] }),
+    group: "command",
+    icon: command.icon,
+    onItemClick: () => { command.onItemClick() },
+  }) as SlashMenuItem)
+  return filterSuggestionItems([...ordered, ...custom], query) as SlashMenuItem[]
 }
 
 /**
@@ -160,11 +182,18 @@ export function MatterSlashMenu(props: SuggestionMenuProps<SlashMenuItem>): Reac
  * Mount the custom slash menu controller inside BlockNoteView.
  * @returns the controller element.
  */
-export function MatterSlashMenuController(): ReactNode {
+export interface MatterSlashMenuControllerProps {
+  /** Extra action rows appended after the formatting blocks. */
+  readonly commands?: readonly MatterSlashCommand[]
+}
+
+const NO_COMMANDS: readonly MatterSlashCommand[] = []
+
+export const MatterSlashMenuController: FC<MatterSlashMenuControllerProps> = ({ commands = NO_COMMANDS }) => {
   const editor = useBlockNoteEditor()
   const getItems = useCallback(
-    (query: string) => Promise.resolve(slashItemsFor(editor, query)),
-    [editor],
+    (query: string) => Promise.resolve(slashItemsFor(editor, query, commands)),
+    [editor, commands],
   )
   return (
     <SuggestionMenuController

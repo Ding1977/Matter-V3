@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 25
+export const MATTER_SCHEMA_VERSION = 26
 
 /** One ordered layout change. */
 export interface Migration {
@@ -616,13 +616,25 @@ CREATE TABLE IF NOT EXISTS agent_channel_cursor (
 ) STRICT;
 `
 
-/** Layout version 14: reconcile channel base on databases upgraded from main v13 and add paused state. */
+/** Layout version 14: main-line custom labels plus channel-base/paused reconciliation for existing v13 databases. */
 const V14 = `${V13}
 ALTER TABLE agent_channel ADD COLUMN paused_at INTEGER;
+CREATE TABLE IF NOT EXISTS label (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  color        TEXT NOT NULL,
+  archived_at  INTEGER,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS label_workspace_name_idx
+  ON label (workspace_id, name) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS label_workspace_idx
+  ON label (workspace_id, created_at ASC, id ASC);
 `
-
 /** Layout version 15: causal request-chain metadata and append-only per-attempt usage ledger. */
-const V15 = `
+const V15 = `${V13}
 ALTER TABLE agent_channel_handoff ADD COLUMN root_request_message_id TEXT;
 ALTER TABLE agent_channel_handoff ADD COLUMN chain_depth INTEGER NOT NULL DEFAULT 1;
 UPDATE agent_channel_handoff SET root_request_message_id = request_message_id WHERE root_request_message_id IS NULL;
@@ -765,6 +777,23 @@ CREATE INDEX IF NOT EXISTS channel_approval_handoff_idx ON agent_channel_approva
 const V25 = `${V13}
 ${V24}`
 
+/** Layout version 26: add custom labels to existing Agent Channel v25 databases without altering channel rows. */
+const V26 = `
+CREATE TABLE IF NOT EXISTS label (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  color        TEXT NOT NULL,
+  archived_at  INTEGER,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS label_workspace_name_idx
+  ON label (workspace_id, name) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS label_workspace_idx
+  ON label (workspace_id, created_at ASC, id ASC);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -792,4 +821,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 23, sql: V23 },
   { version: 24, sql: V24 },
   { version: 25, sql: V25 },
+  { version: 26, sql: V26 },
 ]

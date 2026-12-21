@@ -9,9 +9,12 @@ export {
   toIssueDto,
   toIssueLinkDto,
   toIssuePropertyDto,
+  toLabelDto,
   type CreateIssuePropertyRequest,
   type CreateIssueRequest,
+  type CreateLabelRequest,
   type DeleteIssuePropertyRequest,
+  type DeleteLabelRequest,
   type GetIssueActivityRequest,
   type IssueActivityItemDto,
   type IssueActivityPageDto,
@@ -22,12 +25,14 @@ export {
   type IssueDto,
   type IssueEditorDto,
   type IssueLinkDto,
+  type LabelDto,
   type LinkDocumentRequest,
   type SetAssigneesRequest,
   type SetStatusRequest,
   type UpdateIssueContentRequest,
   type UpdateIssuePropertyRequest,
   type UpdateIssueRequest,
+  type UpdateLabelRequest,
 } from "./dto.ts"
 export { IssueService, type IssueCaller } from "./service.ts"
 export { IssueRemoteService, type IssueCallerResolver } from "./remote.ts"

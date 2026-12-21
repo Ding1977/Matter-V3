@@ -20,7 +20,9 @@ import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/t
 import type {
   CreateIssuePropertyRequest,
   CreateIssueRequest,
+  CreateLabelRequest,
   DeleteIssuePropertyRequest,
+  DeleteLabelRequest,
   GetIssueActivityRequest,
   IssueActivityItemDto,
   IssueActivityPageDto,
@@ -28,12 +30,14 @@ import type {
   IssueDto,
   IssueEditorDto,
   IssuePropertyDto,
+  LabelDto,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
   UpdateIssuePropertyRequest,
   UpdateIssueRequest,
+  UpdateLabelRequest,
 } from "@matter/issue-controller/types"
 import type {
   CreateMilestoneRequest,
@@ -102,6 +106,10 @@ export interface MatterIssuesNamespace {
   createProperty?(request: CreateIssuePropertyRequest): Promise<RemoteResult<IssuePropertyDto>>
   updateProperty?(request: UpdateIssuePropertyRequest): Promise<RemoteResult<IssuePropertyDto>>
   deleteProperty?(request: DeleteIssuePropertyRequest): Promise<RemoteResult<void>>
+  listLabels?(): Promise<RemoteResult<readonly LabelDto[]>>
+  createLabel?(request: CreateLabelRequest): Promise<RemoteResult<LabelDto>>
+  updateLabel?(request: UpdateLabelRequest): Promise<RemoteResult<LabelDto>>
+  deleteLabel?(request: DeleteLabelRequest): Promise<RemoteResult<LabelDto>>
 }
 
 /** The generated `matterProjects` namespace surface this client reads. */
@@ -219,6 +227,10 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     createIssueProperty: request => write<IssuePropertyDto>("matterIssues/createProperty", { request }),
     updateIssueProperty: request => write<IssuePropertyDto>("matterIssues/updateProperty", { request }),
     deleteIssueProperty: async request => { await write<void>("matterIssues/deleteProperty", { request }) },
+    listLabels: () => read<readonly LabelDto[]>("matterIssues/listLabels"),
+    createLabel: request => write<LabelDto>("matterIssues/createLabel", { request }),
+    updateLabel: request => write<LabelDto>("matterIssues/updateLabel", { request }),
+    deleteLabel: request => write<LabelDto>("matterIssues/deleteLabel", { request }),
     listProjects: options => read<readonly ProjectDto[]>("matterProjects/list", { options: options ?? {} }),
     createProject: request => write<ProjectDto>("matterProjects/create", { request }),
     updateProject: request => write<ProjectDto>("matterProjects/update", { request }),
@@ -359,6 +371,26 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       if (ns.deleteProperty === undefined) throw new Error("matterIssues.deleteProperty Remote method is unavailable")
       unwrapVoid(await ns.deleteProperty(request))
     },
+    async listLabels() {
+      const ns = await issues()
+      if (ns.listLabels === undefined) throw new Error("matterIssues.listLabels Remote method is unavailable")
+      return unwrap(await ns.listLabels())
+    },
+    async createLabel(request) {
+      const ns = await issues()
+      if (ns.createLabel === undefined) throw new Error("matterIssues.createLabel Remote method is unavailable")
+      return unwrap(await ns.createLabel(request))
+    },
+    async updateLabel(request) {
+      const ns = await issues()
+      if (ns.updateLabel === undefined) throw new Error("matterIssues.updateLabel Remote method is unavailable")
+      return unwrap(await ns.updateLabel(request))
+    },
+    async deleteLabel(request) {
+      const ns = await issues()
+      if (ns.deleteLabel === undefined) throw new Error("matterIssues.deleteLabel Remote method is unavailable")
+      return unwrap(await ns.deleteLabel(request))
+    },
     async listProjects(options) {
       return unwrap(await (await projects()).list(options ?? {}))
     },
@@ -496,6 +528,10 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIssues/createProperty": return rawSource.createIssueProperty!(request as CreateIssuePropertyRequest)
         case "matterIssues/updateProperty": return rawSource.updateIssueProperty!(request as UpdateIssuePropertyRequest)
         case "matterIssues/deleteProperty": return rawSource.deleteIssueProperty!(request as DeleteIssuePropertyRequest)
+        case "matterIssues/listLabels": return rawSource.listLabels!()
+        case "matterIssues/createLabel": return rawSource.createLabel!(request as CreateLabelRequest)
+        case "matterIssues/updateLabel": return rawSource.updateLabel!(request as UpdateLabelRequest)
+        case "matterIssues/deleteLabel": return rawSource.deleteLabel!(request as DeleteLabelRequest)
         case "matterProjects/list": return rawSource.listProjects!(args?.["options"] as { readonly includeArchived?: boolean } | undefined)
         case "matterProjects/create": return rawSource.createProject!(request as CreateProjectRequest)
         case "matterProjects/update": return rawSource.updateProject!(request as UpdateProjectRequest)

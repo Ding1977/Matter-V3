@@ -1,0 +1,13 @@
+/* Label picker option dots and the menu footer manage row. */
+
+.dot { width: 8px; height: 8px; flex: none; border-radius: 50%; corner-shape: round; }
+
+.manage {
+  display: flex; align-items: center; width: 100%; min-height: 30px; margin-top: 4px;
+  padding: 0 8px; box-sizing: border-box;
+  border: 0; border-top: 0.5px solid var(--dsw-alias-border-l2); border-radius: 0;
+  background: transparent; color: var(--dsw-alias-label-secondary);
+  font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.manage:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+@media (hover: hover) { .manage:hover { color: var(--dsw-alias-label-primary); } }

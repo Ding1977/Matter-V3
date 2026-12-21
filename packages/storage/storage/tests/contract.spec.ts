@@ -50,6 +50,7 @@ const TRANSACTION: MatterTransaction = {
     values: () => ({}),
     setValues: () => undefined,
   },
+  labels: { list: () => [], get: () => undefined, insert: () => undefined, updateColor: () => false, archive: () => false },
   links: { add: () => undefined, remove: () => 0, list: () => [], listByDocument: () => [] },
   edges: { list: () => [], listByTarget: () => [], listBySource: () => [], clearSource: () => 0, clearAll: () => 0, insert: () => undefined },
   documents: {

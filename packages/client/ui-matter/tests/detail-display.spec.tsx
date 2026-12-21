@@ -103,7 +103,7 @@ describe("IssueDetailView display controller", () => {
     await flush()
     expect(container.querySelectorAll("[role=tablist]")).toHaveLength(1)
     expect(container.querySelector('[role=tablist][aria-label="详情视图"]')).toBeTruthy()
-    expect(Array.from(container.querySelectorAll("[data-detail-block]")).map((node) => node.getAttribute("data-detail-block"))).toEqual(["properties", "body", "links", "activity"])
+    expect(Array.from(container.querySelectorAll("[data-detail-block]")).map((node) => node.getAttribute("data-detail-block"))).toEqual(["properties", "body", "activity"])
     expect(container.textContent).toContain("状态")
     expect(container.textContent).toContain("正文内容")
 
@@ -138,6 +138,19 @@ describe("IssueDetailView display controller", () => {
     expect(body?.querySelector('hr[data-detail-block-divider="body"]')).toBeTruthy()
     expect(body?.querySelector('[data-detail-block-head="body"]')).toBeNull()
     expect(body?.textContent).toContain("正文内容")
+
+    const activity = container.querySelector<HTMLElement>('[data-detail-block="activity"]')
+    const activityToggle = activity?.querySelector<HTMLButtonElement>('[data-detail-block-toggle="activity"]')
+    const activityContent = activity?.querySelector<HTMLElement>('[data-detail-block-content="activity"]')
+    expect(activityToggle?.getAttribute("aria-expanded")).toBe("true")
+    expect(activityToggle?.getAttribute("aria-label")).toBe("收起 活动")
+    expect(activityToggle?.textContent).toContain("活动")
+    await click(activityToggle)
+    expect(activityToggle?.getAttribute("aria-expanded")).toBe("false")
+    expect(activityToggle?.getAttribute("aria-label")).toBe("展开 活动")
+    expect(activityContent?.hidden).toBe(true)
+    await click(activityToggle)
+    expect(activityContent?.hidden).toBe(false)
   })
 
   it("renames and deletes view tabs and drags blocks with switches", async () => {
@@ -160,7 +173,7 @@ describe("IssueDetailView display controller", () => {
     }
 
     expect(viewTabs()).toEqual(["默认视图"])
-    expect(blockOrder()).toEqual(["properties", "body", "links", "activity"])
+    expect(blockOrder()).toEqual(["properties", "body", "activity"])
     expect(viewTablist().querySelector('button[aria-label^="删除视图"]')).toBeNull()
     const plus = blockByLabel("新建视图")
     expect(plus).toBeTruthy()
@@ -184,10 +197,10 @@ describe("IssueDetailView display controller", () => {
     await click(hideBody ?? undefined)
     await flush()
     expect(hideBody?.getAttribute("aria-checked")).toBe("false")
-    expect(blockOrder()).toEqual(["properties", "links", "activity"])
+    expect(blockOrder()).toEqual(["properties", "activity"])
     expect(container.querySelector('[data-detail-block="body"]')).toBeNull()
 
-    const dragHandle = blockByLabel("拖动排序 关联文档")
+    const dragHandle = blockByLabel("拖动排序 活动")
     const dropRow = document.body.querySelector('[data-detail-block-row="properties"]') as HTMLElement | null
     expect(dragHandle).toBeTruthy()
     expect(dropRow).toBeTruthy()
@@ -198,21 +211,21 @@ describe("IssueDetailView display controller", () => {
       dropRow?.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }))
     })
     await flush()
-    expect(blockOrder()).toEqual(["links", "properties", "activity"])
+    expect(blockOrder()).toEqual(["activity", "properties"])
 
     await click(buttonWith("显示", document.body))
     await flush()
     await click(Array.from(viewTablist().querySelectorAll('[role="tab"]')).find((node) => node.textContent?.trim() === "默认视图"))
     await flush()
-    expect(blockOrder()).toEqual(["properties", "body", "links", "activity"])
+    expect(blockOrder()).toEqual(["properties", "body", "activity"])
 
     await click(Array.from(viewTablist().querySelectorAll('[role="tab"]')).find((node) => node.textContent?.trim() === "我的视图"))
     await flush()
-    expect(blockOrder()).toEqual(["links", "properties", "activity"])
+    expect(blockOrder()).toEqual(["activity", "properties"])
     const stored = readDetailViewsState(window.localStorage)
     expect(stored.views).toHaveLength(2)
     expect(stored.views[1]?.hidden).toEqual(["body"])
-    expect(stored.views[1]?.order).toEqual(["links", "properties", "body", "activity"])
+    expect(stored.views[1]?.order).toEqual(["activity", "properties", "body"])
 
     const customTab = Array.from(viewTablist().querySelectorAll('[role="tab"]')).find((node) => node.textContent?.trim() === "我的视图")
     await act(async () => { customTab?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })) })

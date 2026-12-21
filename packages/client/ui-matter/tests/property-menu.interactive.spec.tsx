@@ -58,6 +58,17 @@ async function click(element: Element | null | undefined): Promise<void> {
   await act(async () => { element?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
 }
 
+/** Build a pointer event with jsdom fallback when PointerEvent is absent. */
+function pointer(type: string, init: { pointerId: number; clientX: number; clientY: number; button?: number }): Event {
+  const { pointerId, ...mouse } = init
+  if (typeof PointerEvent === "function") {
+    return new PointerEvent(type, { ...mouse, pointerId, bubbles: true, cancelable: true })
+  }
+  const event = new MouseEvent(type, { ...mouse, bubbles: true, cancelable: true })
+  Object.defineProperty(event, "pointerId", { value: pointerId })
+  return event
+}
+
 /** Press one key on the currently focused element. */
 async function press(key: string, target: Element | null = document.activeElement): Promise<void> {
   expect(target).toBeTruthy()
@@ -310,50 +321,38 @@ describe("detail property management", () => {
     }
   })
 
-  it("reorders properties by dragging the drag handle and with handle arrow keys", async () => {
+  it("reorders properties by dragging the drag handle with pointer events and with handle arrow keys", async () => {
     await openIssue()
     const handle = container.querySelector<HTMLButtonElement>('[data-property-drag-handle="status"]')
-    expect(handle?.getAttribute("draggable")).toBe("true")
+    expect(handle?.hasAttribute("draggable")).toBe(false)
     expect(handle?.getAttribute("aria-label")).toBe(t("propertyDragHandle", { field: t("field_status") }))
     await click(handle)
     expect(menu()).toBeNull()
     const target = container.querySelector<HTMLElement>('[data-property-row-label="priority"]')
+    target!.getBoundingClientRect = () => ({ top: 100, height: 32, bottom: 132, left: 0, right: 120, width: 120, x: 0, y: 100, toJSON: () => ({}) }) as DOMRect
 
-    const data = new Map<string, string>()
-    const ghosts: Element[] = []
-    const dataTransfer = {
-      effectAllowed: "none",
-      dropEffect: "none",
-      get types() { return [...data.keys()] },
-      setData: (type: string, value: string) => { data.set(type, value) },
-      getData: (type: string) => data.get(type) ?? "",
-      setDragImage: (element: Element) => { ghosts.push(element) },
-    }
-    const drag = async (element: Element | null, type: string): Promise<void> => {
-      expect(element).toBeTruthy()
-      await act(async () => {
-        const event = new Event(type, { bubbles: true, cancelable: true })
-        Object.defineProperty(event, "dataTransfer", { value: dataTransfer })
-        element?.dispatchEvent(event)
-      })
-    }
-
-    await drag(handle, "dragstart")
-    expect(dataTransfer.getData("application/x-matter-property")).toBe("status")
+    await act(async () => {
+      handle?.dispatchEvent(pointer("pointerdown", { pointerId: 1, clientX: 10, clientY: 80, button: 0 }))
+    })
+    await act(async () => {
+      window.dispatchEvent(pointer("pointermove", { pointerId: 1, clientX: 12, clientY: 120 }))
+    })
     expect(container.querySelector('[data-property-row-label="status"]')?.getAttribute("data-property-dragging")).toBe("true")
-    const ghost = ghosts[0]
+    const ghost = document.body.querySelector<HTMLElement>("[data-property-drag-ghost]")
     expect(ghost).toBeTruthy()
     expect(ghost?.getAttribute("aria-hidden")).toBe("true")
     expect(ghost?.hasAttribute("data-property-dragging")).toBe(false)
     expect(ghost?.querySelector<HTMLElement>("[data-property-drag-handle]")?.style.opacity).toBe("1")
     expect(ghost?.querySelector<HTMLElement>('[data-property-menu-trigger] > span:first-child')?.style.opacity).toBe("0")
-
-    await drag(target, "dragover")
     expect(target?.getAttribute("data-property-drop-target")).toBe("true")
-    await drag(target, "drop")
+    expect(target?.getAttribute("data-property-drop-position")).toBe("after")
+
+    await act(async () => {
+      window.dispatchEvent(pointer("pointerup", { pointerId: 1, clientX: 12, clientY: 120 }))
+    })
+    await flush()
     expect(fieldKeys().slice(0, 3)).toEqual(["priority", "status", "type"])
     expect(readDetailViewsState().views[0]?.properties?.order?.slice(0, 3)).toEqual(["priority", "status", "type"])
-    await drag(handle, "dragend")
     expect(ghost?.isConnected).toBe(false)
     expect(target?.getAttribute("data-property-drop-target")).toBeNull()
 
@@ -367,47 +366,33 @@ describe("detail property management", () => {
 
   it("places a dragged property before or after the row half under the pointer", async () => {
     await openIssue()
-    const data = new Map<string, string>()
-    const dataTransfer = {
-      effectAllowed: "none",
-      dropEffect: "none",
-      get types() { return [...data.keys()] },
-      setData: (type: string, value: string) => { data.set(type, value) },
-      getData: (type: string) => data.get(type) ?? "",
-      setDragImage: () => {},
-    }
-    const drag = async (element: Element | null, type: string, clientY?: number): Promise<void> => {
-      expect(element).toBeTruthy()
-      await act(async () => {
-        const event = new Event(type, { bubbles: true, cancelable: true })
-        Object.defineProperty(event, "dataTransfer", { value: dataTransfer })
-        if (clientY !== undefined) Object.defineProperty(event, "clientY", { value: clientY })
-        element?.dispatchEvent(event)
-      })
-    }
     const handle = (): HTMLButtonElement | null =>
       container.querySelector<HTMLButtonElement>('[data-property-drag-handle="status"]')
     const target = (key: string): HTMLElement | null =>
       container.querySelector<HTMLElement>(`[data-property-row-label="${key}"]`)
-    for (const key of ["priority", "type"]) {
+    for (const [key, top] of [["priority", 68], ["type", 100]] as const) {
       const row = target(key)
-      row!.getBoundingClientRect = () => ({ top: 100, height: 32, bottom: 132, left: 0, right: 120, width: 120, x: 0, y: 100, toJSON: () => ({}) }) as DOMRect
+      row!.getBoundingClientRect = () => ({ top, height: 32, bottom: top + 32, left: 0, right: 120, width: 120, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    }
+    const dragTo = async (clientY: number): Promise<void> => {
+      await act(async () => {
+        handle()?.dispatchEvent(pointer("pointerdown", { pointerId: 1, clientX: 10, clientY: 90, button: 0 }))
+      })
+      await act(async () => {
+        window.dispatchEvent(pointer("pointermove", { pointerId: 1, clientX: 12, clientY }))
+      })
+      await act(async () => {
+        window.dispatchEvent(pointer("pointerup", { pointerId: 1, clientX: 12, clientY }))
+      })
+      await flush()
     }
 
-    await drag(handle(), "dragstart")
-    await drag(target("type"), "dragover", 128)
-    expect(target("type")?.getAttribute("data-property-drop-target")).toBe("true")
-    expect(target("type")?.getAttribute("data-property-drop-position")).toBe("after")
-    await drag(target("type"), "drop", 128)
+    await dragTo(128)
+    expect(target("type")?.getAttribute("data-property-drop-position")).toBeNull()
     expect(fieldKeys().slice(0, 4)).toEqual(["priority", "type", "status", "assignees"])
-    await drag(handle(), "dragend")
 
-    await drag(handle(), "dragstart")
-    await drag(target("priority"), "dragover", 104)
-    expect(target("priority")?.getAttribute("data-property-drop-position")).toBe("before")
-    await drag(target("priority"), "drop", 104)
+    await dragTo(75)
     expect(fieldKeys().slice(0, 4)).toEqual(["status", "priority", "type", "assignees"])
-    await drag(handle(), "dragend")
   })
 
   it("creates a custom select property, edits its value and deletes it", async () => {

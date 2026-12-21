@@ -1,8 +1,9 @@
 /**
- * Drag feedback helpers for detail property rows. The browser owns the HTML5
- * drag loop, so the UI supplies the visible process: a floating row ghost,
- * whole-row dimming and insertion line (CSS), and a FLIP slide for rows that
- * change position after a drop or keyboard move.
+ * Drag feedback helpers for detail property rows. Pointer Events own the drag
+ * loop (so embedded web views work without HTML5 drag-and-drop), and the UI
+ * supplies the visible process: a floating row ghost, whole-row dimming and
+ * insertion line (CSS), and a FLIP slide for rows that change position after a
+ * drop or keyboard move.
  *
  * @module @matter/ui-matter/client/detail/property-drag-motion
  */
@@ -57,6 +58,7 @@ export function createPropertyDragGhost(label: HTMLElement): HTMLElement {
   ghost.removeAttribute("data-property-drop-target")
   ghost.removeAttribute("data-property-drop-position")
   ghost.setAttribute("aria-hidden", "true")
+  ghost.setAttribute("data-property-drag-ghost", "")
   ghost.style.cssText = [
     "position:fixed",
     "top:-1000px",

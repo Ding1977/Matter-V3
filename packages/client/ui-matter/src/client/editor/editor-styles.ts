@@ -37,6 +37,13 @@ const editorLocalCss = `
 :is(#matter-issue-body-editor, [data-matter-body-editor]) .matter-body-side-menu {
   width: 24px;
 }
+:is(#matter-issue-body-editor, [data-matter-body-editor]) .bn-side-menu button {
+  touch-action: none;
+  cursor: grab;
+}
+:is(#matter-issue-body-editor, [data-matter-body-editor]) .bn-side-menu button:active {
+  cursor: grabbing;
+}
 `
 
 /** Active editor mounts sharing the injected stylesheets. */

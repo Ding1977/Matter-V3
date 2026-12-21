@@ -3,9 +3,9 @@
  * is rendered (the narrow right sidebar has no room for the add button); the
  * menu and drag behavior come from BlockNote's official DragHandleButton.
  *
- * The handle's vertical center is aligned to the hovered block with a measured
- * translateY because BlockNote's hard-coded per-block offsets assume taller
- * headings than the DSH prose scale.
+ * The handle's top edge is aligned to the hovered block's top edge with a
+ * measured translateY because BlockNote's hard-coded per-block offsets assume
+ * taller headings than the DSH prose scale.
  *
  * @module @matter/ui-matter/client/editor/BlockSideMenu
  */
@@ -19,7 +19,7 @@ type SideMenuStore = {
   readonly subscribe?: (listener: () => void) => (() => void) | void
 }
 
-/** Align the side-menu wrapper's center with the active block's center. */
+/** Align the side-menu wrapper's top edge with the active block's top edge. */
 function useSideMenuAlign(
   editor: { getExtension: (key: string) => unknown },
   holder: RefObject<HTMLDivElement | null>,
@@ -38,7 +38,7 @@ function useSideMenuAlign(
       if (block === null) return
       const b = block.getBoundingClientRect()
       const m = box.getBoundingClientRect()
-      const dy = b.top + b.height / 2 - (m.top + m.height / 2)
+      const dy = b.top - m.top
       node.style.transform = Math.abs(dy) < 0.5 ? "" : `translateY(${dy.toFixed(1)}px)`
     }
     align()

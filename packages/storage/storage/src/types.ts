@@ -1025,7 +1025,7 @@ export interface IssuePropertyRecord {
   readonly workspaceId: string
   /** Display name, unique per workspace. */
   readonly name: string
-  /** Property type: text, number, date, select or multi. */
+  /** Property type: text, number, date, select, multi, checkbox, url, person or relation. */
   readonly type: string
   /** Ordered option labels for select and multi properties. */
   readonly options: readonly string[]
@@ -1035,8 +1035,8 @@ export interface IssuePropertyRecord {
   readonly createdAt: number
 }
 
-/** One custom property value: text, number, date, single option or ordered option labels. */
-export type IssuePropertyValue = string | number | readonly string[]
+/** One custom property value: text, number, date, option labels, checkbox boolean, url, person or relation id. */
+export type IssuePropertyValue = string | number | boolean | readonly string[]
 
 /** Custom work-item property definitions and per-issue values. */
 export interface IssuePropertyStore {

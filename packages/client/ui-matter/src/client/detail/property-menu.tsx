@@ -36,6 +36,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from "lucide-react"
+import { ISSUE_PROPERTY_TYPES } from "@matter/vocab"
 import type { CreateIssuePropertyRequest, IssuePropertyType } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { SlidersIcon } from "../views/icons.tsx"
@@ -65,8 +66,6 @@ export interface PropertyRowMenuProps {
 }
 
 type CascadeSection = "edit" | "visibility" | "create" | "delete"
-
-const PROPERTY_TYPES: readonly IssuePropertyType[] = ["text", "number", "date", "select", "multi"]
 
 /** Readable failure message. */
 function messageOf(error: unknown): string {
@@ -823,7 +822,7 @@ function CreatePropertyPanel(props: {
       <section className={css.section}>
         <h3 className={css.sectionTitle}>{t("propertyCreateType")}</h3>
         <div className={css.typeList} role="radiogroup" aria-label={t("propertyCreateType")}>
-          {PROPERTY_TYPES.map((candidate) => {
+          {(ISSUE_PROPERTY_TYPES as readonly IssuePropertyType[]).map((candidate) => {
             const selected = candidate === type
             return (
               <button

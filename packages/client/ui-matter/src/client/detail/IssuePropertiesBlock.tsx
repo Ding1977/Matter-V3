@@ -15,6 +15,7 @@ import type {
   CreateIssuePropertyRequest,
   IssueCustomValue,
   IssueDetailDto,
+  IssueDto,
   IssuePropertyDto,
   MatterIssueSource,
   ProjectMilestoneDto,
@@ -393,6 +394,7 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
   const propertyLayout = useDetailPropertyLayout()
   const [milestones, setMilestones] = useState<readonly ProjectMilestoneDto[]>([])
   const [customProperties, setCustomProperties] = useState<readonly IssuePropertyDto[]>([])
+  const [relationIssues, setRelationIssues] = useState<readonly IssueDto[]>([])
   const [propertiesError, setPropertiesError] = useState<string | null>(null)
   const [propertiesReloadKey, setPropertiesReloadKey] = useState(0)
   const projectId = issue.projectId
@@ -432,6 +434,20 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
     })
     return () => { alive = false }
   }, [source, propertiesReloadKey])
+
+  useEffect(() => {
+    let alive = true
+    if (!customProperties.some((property) => property.type === "relation")) {
+      setRelationIssues([])
+      return
+    }
+    source.list().then((entries) => {
+      if (alive) setRelationIssues(entries)
+    }).catch(() => {
+      if (alive) setRelationIssues([])
+    })
+    return () => { alive = false }
+  }, [source, customProperties])
 
   const reload = async (): Promise<void> => {
     onDetailUpdated(await source.get(issue.id))
@@ -700,7 +716,8 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
     const value = issue.customFields?.[property.id]
     const display: ReactNode = (() => {
       if (value === undefined) {
-        return <Capsule label={t("noValue")} empty {...(property.type === "date" ? { dot: false } : {})} />
+        const dotless = property.type === "date" || property.type === "checkbox" || property.type === "url" || property.type === "relation"
+        return <Capsule label={t("noValue")} empty {...(dotless ? { dot: false } : {})} />
       }
       if (property.type === "multi") {
         const values = Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []
@@ -709,6 +726,37 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
           : <CapsuleList>{values.map((entry) => <Capsule key={entry} label={entry} />)}</CapsuleList>
       }
       if (property.type === "date") return <Capsule label={String(value)} dot={false} />
+      if (property.type === "checkbox") {
+        if (typeof value !== "boolean") return <Capsule label={t("noValue")} empty dot={false} />
+        return value === true
+          ? <Capsule label={t("propertyYes")} icon={<Check size={12} strokeWidth={1.8} />} />
+          : <Capsule label={t("propertyNo")} dot={false} />
+      }
+      if (property.type === "person") {
+        return typeof value === "string" && value.trim() !== ""
+          ? <PersonCapsule label={value} />
+          : <Capsule label={t("noValue")} empty />
+      }
+      if (property.type === "url") {
+        if (typeof value !== "string" || value.trim() === "") return <Capsule label={t("noValue")} empty dot={false} />
+        if (!/^https?:\/\//iu.test(value)) return <Capsule label={value} dot={false} />
+        return (
+          <a
+            className={css.externalLink}
+            href={value}
+            target="_blank"
+            rel="noreferrer noopener"
+            title={value}
+          >
+            <Capsule label={value} dot={false} />
+          </a>
+        )
+      }
+      if (property.type === "relation") {
+        if (typeof value !== "string" || value === "") return <Capsule label={t("noValue")} empty dot={false} />
+        const target = relationIssues.find((entry) => entry.id === value)
+        return <Capsule label={target?.title ?? value} title={target === undefined ? value : `${target.id} · ${target.title}`} dot={false} />
+      }
       return <Capsule label={String(value)} />
     })()
     const editorValue: ReactNode = (() => {
@@ -785,6 +833,77 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
               t={t}
               onReload={reload}
               onSave={(next) => saveValue(next.length === 0 ? null : next)}
+            />
+          )
+        }
+        case "checkbox":
+          return (
+            <ChoiceField
+              label={property.name}
+              trigger={display}
+              current={value === true ? "true" : value === false ? "false" : ""}
+              options={[
+                { value: "", label: t("noValue") },
+                { value: "true", label: t("propertyYes") },
+                { value: "false", label: t("propertyNo") },
+              ]}
+              t={t}
+              onReload={reload}
+              onSave={(next) => saveValue(next === "" ? null : next === "true")}
+            />
+          )
+        case "url":
+          return (
+            <TextFieldProps
+              label={property.name}
+              trigger={display}
+              initial={typeof value === "string" ? value : ""}
+              kind="text"
+              placeholder={t("propertyUrlPlaceholder")}
+              t={t}
+              onReload={reload}
+              onSave={(next) => {
+                const trimmed = next.trim()
+                return saveValue(trimmed === "" ? null : trimmed)
+              }}
+            />
+          )
+        case "person":
+          return (
+            <TextFieldProps
+              label={property.name}
+              trigger={display}
+              initial={typeof value === "string" ? value : ""}
+              kind="text"
+              placeholder={t("propertyPersonPlaceholder")}
+              t={t}
+              onReload={reload}
+              onSave={(next) => {
+                const trimmed = next.trim()
+                return saveValue(trimmed === "" ? null : trimmed)
+              }}
+            />
+          )
+        case "relation": {
+          const current = typeof value === "string" ? value : ""
+          const options: SelectMenuOption[] = [
+            { value: "", label: t("noValue") },
+            ...relationIssues
+              .filter((entry) => entry.id !== issue.id)
+              .map((entry) => ({ value: entry.id, label: `${entry.id} · ${entry.title}` })),
+          ]
+          if (current !== "" && !options.some((option) => option.value === current)) {
+            options.push({ value: current, label: current })
+          }
+          return (
+            <ChoiceField
+              label={property.name}
+              trigger={display}
+              current={current}
+              options={options}
+              t={t}
+              onReload={reload}
+              onSave={(next) => saveValue(next === "" ? null : next)}
             />
           )
         }

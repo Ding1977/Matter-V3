@@ -65,10 +65,10 @@ export interface IssueDto {
 }
 
 /** One stored custom property value; type depends on the property definition. */
-export type IssueCustomValue = string | number | readonly string[]
+export type IssueCustomValue = string | number | boolean | readonly string[]
 
 /** Supported custom property types. */
-export type IssuePropertyType = "text" | "number" | "date" | "select" | "multi"
+export type IssuePropertyType = "text" | "number" | "date" | "select" | "multi" | "checkbox" | "url" | "person" | "relation"
 
 /** One workspace-level custom property definition. */
 export interface IssuePropertyDto {

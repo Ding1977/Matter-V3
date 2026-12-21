@@ -64,7 +64,7 @@ function parseOptions(raw: string): string[] {
 /** Parse one stored custom value. */
 function parseValue(raw: string): IssuePropertyValue {
   const parsed: unknown = JSON.parse(raw)
-  if (typeof parsed === "string" || typeof parsed === "number") return parsed
+  if (typeof parsed === "string" || typeof parsed === "number" || typeof parsed === "boolean") return parsed
   if (Array.isArray(parsed)) return parsed.filter((entry): entry is string => typeof entry === "string")
   return ""
 }

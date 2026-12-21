@@ -326,6 +326,18 @@ function validateSampleCustomValue(property: IssuePropertyDto, raw: IssueCustomV
       }
       return [...new Set(raw)]
     }
+    case "checkbox":
+      if (typeof raw !== "boolean") throw new Error(`property ${property.name} expects a boolean`)
+      return raw
+    case "url":
+      if (typeof raw !== "string") throw new Error(`property ${property.name} expects a URL string`)
+      return raw
+    case "person":
+      if (typeof raw !== "string") throw new Error(`property ${property.name} expects a person string`)
+      return raw
+    case "relation":
+      if (typeof raw !== "string") throw new Error(`property ${property.name} expects a relation id`)
+      return raw
     default:
       throw new Error(`unknown property type ${String(property.type)}`)
   }

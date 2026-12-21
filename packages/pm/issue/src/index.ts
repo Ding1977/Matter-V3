@@ -667,6 +667,18 @@ function validateCustomValue(property: IssuePropertyRecord, value: IssueProperty
       }
       return ordered
     }
+    case "checkbox":
+      if (typeof value !== "boolean") throw invalid(`property ${property.name} expects a boolean`)
+      return value
+    case "url":
+      if (typeof value !== "string") throw invalid(`property ${property.name} expects a URL string`)
+      return value
+    case "person":
+      if (typeof value !== "string") throw invalid(`property ${property.name} expects a person string`)
+      return value
+    case "relation":
+      if (typeof value !== "string") throw invalid(`property ${property.name} expects a relation id`)
+      return value
     default:
       throw invalid(`unknown property type ${JSON.stringify(property.type)}`)
   }

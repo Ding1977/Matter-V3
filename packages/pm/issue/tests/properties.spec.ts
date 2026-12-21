@@ -44,7 +44,9 @@ describe("issue custom properties", () => {
       options: [" 高 ", "中", "高", ""],
     })
     expect(select).toMatchObject({ id: "PRP-2", type: "select", options: ["高", "中"] })
-    expect(listIssueProperties(handle, "ws-1").map(entry => entry.id)).toEqual(["PRP-1", "PRP-2"])
+    const checkbox = createIssueProperty(handle, actor, { name: "已审核", type: "checkbox" })
+    expect(checkbox).toMatchObject({ id: "PRP-3", type: "checkbox", options: [] })
+    expect(listIssueProperties(handle, "ws-1").map(entry => entry.id)).toEqual(["PRP-1", "PRP-2", "PRP-3"])
     expect(listIssueProperties(handle, "other")).toEqual([])
 
     expect(() => createIssueProperty(handle, actor, { name: "备注", type: "number" }))
@@ -52,6 +54,8 @@ describe("issue custom properties", () => {
     expect(() => createIssueProperty(handle, actor, { name: "空选项", type: "select", options: [" "] }))
       .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     expect(() => createIssueProperty(handle, actor, { name: "文本选项", type: "text", options: ["a"] }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => createIssueProperty(handle, actor, { name: "复选框选项", type: "checkbox", options: ["a"] }))
       .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     expect(() => createIssueProperty(handle, actor, { name: "未知", type: "formula" }))
       .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
@@ -65,6 +69,10 @@ describe("issue custom properties", () => {
     const date = createIssueProperty(handle, actor, { name: "复查", type: "date" })
     const select = createIssueProperty(handle, actor, { name: "风险", type: "select", options: ["高", "中"] })
     const multi = createIssueProperty(handle, actor, { name: "平台", type: "multi", options: ["iOS", "Android", "Web"] })
+    const checkbox = createIssueProperty(handle, actor, { name: "已审核", type: "checkbox" })
+    const url = createIssueProperty(handle, actor, { name: "链接", type: "url" })
+    const person = createIssueProperty(handle, actor, { name: "协作人", type: "person" })
+    const relation = createIssueProperty(handle, actor, { name: "相关工单", type: "relation" })
     const issue = seedIssue(handle)
 
     const updated = updateIssue(handle, actor, {
@@ -77,6 +85,10 @@ describe("issue custom properties", () => {
           [date.id]: "2026-12-31",
           [select.id]: "高",
           [multi.id]: ["Web", "iOS", "Web"],
+          [checkbox.id]: true,
+          [url.id]: "https://example.com/review",
+          [person.id]: "小帮手",
+          [relation.id]: "ISS-21",
         },
       },
     })
@@ -87,21 +99,36 @@ describe("issue custom properties", () => {
       [date.id]: "2026-12-31",
       [select.id]: "高",
       [multi.id]: ["Web", "iOS"],
+      [checkbox.id]: true,
+      [url.id]: "https://example.com/review",
+      [person.id]: "小帮手",
+      [relation.id]: "ISS-21",
     })
 
     const cleared = updateIssue(handle, actor, {
       issueId: issue.id,
       baseRev: updated.rev,
-      patch: { customFields: { [text.id]: null, [multi.id]: [], [select.id]: "中" } },
+      patch: {
+        customFields: {
+          [text.id]: null,
+          [multi.id]: [],
+          [select.id]: "中",
+          [checkbox.id]: false,
+          [url.id]: null,
+        },
+      },
     })
     expect(handle.read(tx => tx.issueProperties.values(issue.id))).toEqual({
       [number.id]: 3,
       [date.id]: "2026-12-31",
       [select.id]: "中",
       [multi.id]: [],
+      [checkbox.id]: false,
+      [person.id]: "小帮手",
+      [relation.id]: "ISS-21",
     })
 
-    const reject = (customFields: Record<string, string | number | readonly string[] | null>): void => {
+    const reject = (customFields: Record<string, string | number | boolean | readonly string[] | null>): void => {
       expect(() => updateIssue(handle, actor, { issueId: issue.id, baseRev: cleared.rev, patch: { customFields } }))
         .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     }
@@ -109,6 +136,10 @@ describe("issue custom properties", () => {
     reject({ [date.id]: "2026/12/31" })
     reject({ [select.id]: "低" })
     reject({ [multi.id]: ["iOS", "Linux"] })
+    reject({ [checkbox.id]: "true" })
+    reject({ [url.id]: 3 })
+    reject({ [person.id]: false })
+    reject({ [relation.id]: ["ISS-21"] })
     reject({ "PRP-999": "x" })
     // Failed writes roll back and leave every stored value untouched.
     expect(handle.read(tx => tx.issueProperties.values(issue.id))).toEqual({
@@ -116,6 +147,9 @@ describe("issue custom properties", () => {
       [date.id]: "2026-12-31",
       [select.id]: "中",
       [multi.id]: [],
+      [checkbox.id]: false,
+      [person.id]: "小帮手",
+      [relation.id]: "ISS-21",
     })
     handle.close()
   })

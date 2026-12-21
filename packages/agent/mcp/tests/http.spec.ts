@@ -146,6 +146,34 @@ describe("Matter authenticated HTTP surfaces", () => {
     expect(accepted.body.result).toMatchObject({ status: "leased", attemptCount: 1 })
   })
 
+  it("releases an unexecuted worker lease over RPC only for the assignee with channel.work scope", async () => {
+    const h = await host()
+    expect((await h.rpc(h.owner, { action: "create", requestId: "release-ch", name: "release-rpc" })).isError).toBe(false)
+    expect((await h.rpc(h.owner, { action: "addParticipant", channelId: "CHN-1", memberId: h.workerId, role: "worker" })).isError).toBe(false)
+    expect((await h.rpc(h.owner, { action: "request", requestId: "release-req", channelId: "CHN-1", assigneeId: h.workerId, bodyMd: "release before execute" })).isError).toBe(false)
+    const accepted = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "accept", requestId: "release-a1", handoffId: "DSP-1" })
+    expect(accepted.body.result).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1 })
+
+    const foreignWorker = h.identity.createPersonalToken({ requestId: "foreign-worker", userId: "USR-1", name: "foreign-host", scopes: ["channel.work"] }).token
+    const missingScope = await h.post("/api/v1/agent-worker", h.readOnly, { operation: "release", requestId: "rel-no-scope", handoffId: "DSP-1", leaseVersion: 1 })
+    expect(missingScope.status).toBe(403)
+    const nonAssignee = await h.post("/api/v1/agent-worker", foreignWorker, { operation: "release", requestId: "rel-non-assignee", handoffId: "DSP-1", leaseVersion: 1 })
+    expect(nonAssignee.status).toBe(403)
+    expect(nonAssignee.body.error).toMatchObject({ code: "channel/forbidden" })
+    const wrongLease = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "release", requestId: "rel-wrong-lease", handoffId: "DSP-1", leaseVersion: 99 })
+    expect(wrongLease.status).toBe(409)
+    expect(wrongLease.body.error).toMatchObject({ code: "channel/lease-invalid" })
+
+    const released = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "release", requestId: "rel-1", handoffId: "DSP-1", leaseVersion: 1 })
+    expect(released.status).toBe(200)
+    expect(released.body.result).toMatchObject({ status: "queued", attemptCount: 0, leaseVersion: 1 })
+    expect((released.body.result as { leaseExpiresAt?: number }).leaseExpiresAt).toBeUndefined()
+    const inbox = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "inbox" })
+    expect((inbox.body.result as { id: string }[]).map(item => item.id)).toEqual(["DSP-1"])
+    const reaccepted = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "accept", requestId: "release-a2", handoffId: "DSP-1" })
+    expect(reaccepted.body.result).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 2 })
+  })
+
   it("enforces exact CORS allowlists on preflight/SSE and channel.read scope on the event stream", async () => {
     const h = await host({ allowedOrigins: ["dsh-app://app"] })
     const preflight = await fetch(h.base + "/api/v1/agent-channels/events", { method: "OPTIONS", headers: { origin: "dsh-app://app", "access-control-request-method": "GET", "access-control-request-headers": "authorization" } })

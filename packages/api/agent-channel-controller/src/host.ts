@@ -24,6 +24,8 @@ export interface Config {
   readonly ownerMemberId?: string
   /** Clock override, mainly for tests. */
   readonly now?: () => number
+  /** Explicit deployment allowlist for non-public webhook receiver hostnames; public hosts stay allowed by default. */
+  readonly webhookAllowedHosts?: readonly string[]
 }
 
 /**
@@ -34,7 +36,7 @@ export interface Config {
 export function apply(ctx: Context, config: Config = {}): void {
   const db = ctx.get("matterDb") as MatterDb
   const workspaceId = config.workspaceId ?? "default"
-  const service = createAgentChannelService(db, { workspaceId, ...(config.now === undefined ? {} : { now: config.now }) })
+  const service = createAgentChannelService(db, { workspaceId, ...(config.now === undefined ? {} : { now: config.now }), ...(config.webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts: config.webhookAllowedHosts }) })
   const resolveCaller = (invocation: Context["invocation"]): ChannelMember | undefined => {
     const principal = invocation?.peer.principal
     if (principal === undefined || principal.kind === "owner") return { memberId: config.ownerMemberId ?? "owner", role: "owner" }

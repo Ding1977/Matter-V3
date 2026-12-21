@@ -22,6 +22,8 @@ export interface WorkerChannelClient {
   heartbeat(member: ChannelMember, handoffId: string, leaseVersion: number): Awaitable<ChannelHandoffRecord>
   complete(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string; readonly usage?: ChannelUsageInput }): Awaitable<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }>
   fail(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean; readonly usage?: ChannelUsageInput }): Awaitable<ChannelHandoffRecord>
+  /** Optional Worker-only release of a lease accepted but never executed; older custom clients may omit it and fall back to lease expiry. */
+  release?(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number }): Awaitable<ChannelHandoffRecord>
   readMessages(member: ChannelMember, channelId: string, options?: { readonly since?: number; readonly limit?: number }): Awaitable<{ readonly messages: readonly ChannelMessageRecord[]; readonly nextSeq: number; readonly cursor: { readonly channelId: string; readonly memberId: string; readonly lastReadSeq: number; readonly lastAckedSeq: number; readonly updatedAt: number } }>
 }
 
@@ -183,6 +185,25 @@ export class ChannelWorker {
   }
 
   /**
+   * Return an accepted but not-yet-executed lease to the queue. Release failures are
+   * best-effort: the lease remains valid for recovery when the RPC cannot be delivered.
+   */
+  private async releaseBeforeExecute(handoff: ChannelHandoffRecord): Promise<void> {
+    const { client, member } = this.options
+    const release = client.release
+    if (release === undefined) return
+    try {
+      await release.call(client, member, {
+        requestId: this.requestIdFor(handoff, "release"),
+        handoffId: handoff.id,
+        leaseVersion: handoff.leaseVersion,
+      })
+    } catch (error: unknown) {
+      this.options.onError?.(error)
+    }
+  }
+
+  /**
    * Claim and execute at most one ready handoff.
    * @param signal - cancellation for the runtime execution.
    * @returns whether a handoff was claimed and settled.
@@ -207,16 +228,25 @@ export class ChannelWorker {
         // Another worker instance won the race, or the item stopped being available.
         continue
       }
-      // Accepted but cancelled: keep the lease for lease recovery instead of writing a terminal failure.
-      if (signal.aborted) return true
+      // Accepted but cancelled before execution: hand the unexecuted lease back instead of writing a terminal failure.
+      if (signal.aborted) {
+        await this.releaseBeforeExecute(handoff)
+        return true
+      }
       let requestMessage: ChannelMessageRecord | undefined
       try {
         requestMessage = await this.requestOf(handoff)
       } catch (error: unknown) {
-        if (signal.aborted) return true
+        if (signal.aborted) {
+          await this.releaseBeforeExecute(handoff)
+          return true
+        }
         throw error
       }
-      if (signal.aborted) return true
+      if (signal.aborted) {
+        await this.releaseBeforeExecute(handoff)
+        return true
+      }
       if (requestMessage === undefined) {
         try {
           await client.fail(member, {

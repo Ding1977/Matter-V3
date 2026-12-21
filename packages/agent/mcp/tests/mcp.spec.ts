@@ -55,6 +55,8 @@ function createHost(): Host {
     workspaceId: "WS-1",
     resolveToken: () => current,
     now: () => clock,
+    // This fixture registers a loopback webhook receiver; non-public targets need an explicit allowlist.
+    webhookAllowedHosts: ["127.0.0.1"],
   })
   return {
     db,

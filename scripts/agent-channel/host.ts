@@ -26,6 +26,8 @@ const base = join(homedir(), "Library/Application Support/matter-agent-channel")
 const dbFile = join(base, "data/matter.sqlite"); mkdirSync(join(base, "data"), { recursive: true }); mkdirSync(join(base, "logs"), { recursive: true })
 const fresh = !existsSync(dbFile)
 const db = openMatterDb({ file: dbFile, workspaceId: "WS-1" })
+/** Explicit opt-in for non-public webhook receiver hostnames; public HTTPS hosts stay allowed by default. */
+const webhookAllowedHosts = process.env["MATTER_WEBHOOK_ALLOWED_HOSTS"]?.split(",").map(value => value.trim()).filter(value => value !== "")
 const identity = createIdentityService(db)
 if (fresh) {
   const bootFile = join(base, "bootstrap.json")
@@ -36,7 +38,7 @@ if (fresh) {
   const ownerPat = identity.createPersonalToken({ requestId: "prod-owner-pat", userId: "USR-1", name: "owner-host", scopes: ["channel.read", "channel.post", "channel.manage"] })
   const ocPat = identity.createPersonalToken({ requestId: "prod-oc-pat", userId: oc.userId, name: "oc-air-worker-host", scopes: ["channel.work"] })
   const dshPat = identity.createPersonalToken({ requestId: "prod-dsh-pat", userId: dsh.userId, name: "dsh-mini-worker-host", scopes: ["channel.work"] })
-  const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
+  const channels = createAgentChannelService(db, { workspaceId: "WS-1", ...(webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts }) })
   const owner = { memberId: "USR-1", role: "owner" as const }
   const ch = channels.createChannel(owner, { requestId: "prod-channel", name: "Air ↔ Mini Production" })
   channels.addParticipant(owner, ch.id, oc.userId, "worker"); channels.addParticipant(owner, ch.id, dsh.userId, "worker")
@@ -98,11 +100,11 @@ const buildOidcConfig = (): OidcConfig | undefined => {
   }
 }
 const oidcConfig = buildOidcConfig()
-const server = createMatterHttpsServer({ db, workspaceId: "WS-1", key, cert, ...(allowedOrigins === undefined || allowedOrigins.length === 0 ? {} : { allowedOrigins }), ...(oidcConfig === undefined ? {} : { oidc: oidcConfig }) })
+const server = createMatterHttpsServer({ db, workspaceId: "WS-1", key, cert, ...(allowedOrigins === undefined || allowedOrigins.length === 0 ? {} : { allowedOrigins }), ...(oidcConfig === undefined ? {} : { oidc: oidcConfig }), ...(webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts }) })
 const maintenance = new AbortController()
-const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
+const channels = createAgentChannelService(db, { workspaceId: "WS-1", ...(webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts }) })
 const schedulerRun = createChannelScheduler({ client: channels, intervalMs: 1000, onError: error => console.error("maintenance error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)
-const webhookRun = createChannelWebhookDispatcher(db, { intervalMs: 1000, maxAttempts: 5, retryBaseMs: 30_000, retryMaxMs: 3_600_000, timeoutMs: 10_000, onError: error => console.error("webhook dispatcher error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)
+const webhookRun = createChannelWebhookDispatcher(db, { intervalMs: 1000, maxAttempts: 5, retryBaseMs: 30_000, retryMaxMs: 3_600_000, timeoutMs: 10_000, ...(webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts }), onError: error => console.error("webhook dispatcher error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)
 const bind = process.env["MATTER_HOST_BIND"] ?? "0.0.0.0"
 if (bind !== "0.0.0.0" && bind !== "127.0.0.1") throw new Error("MATTER_HOST_BIND must be 0.0.0.0 or 127.0.0.1")
 server.listen(config.port, bind, () => console.log(`matter-agent-channel host ready https://${bind}:${String(config.port)}`))

@@ -31,6 +31,8 @@ export interface MatterHttpOptions {
   readonly allowedOrigins?: readonly string[]
   /** Optional OIDC browser SSO provider configuration. Keep client/transaction secrets in process memory, not config.json/logs. */
   readonly oidc?: OidcConfig
+  /** Explicit deployment allowlist for non-public webhook receiver hostnames; public hosts stay allowed by default. */
+  readonly webhookAllowedHosts?: readonly string[]
 }
 
 export interface MatterHttpsOptions extends MatterHttpOptions {
@@ -153,6 +155,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
       const channels = createAgentChannelService(options.db, {
         workspaceId: options.workspaceId,
         ...(options.now === undefined ? {} : { now: options.now }),
+        ...(options.webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts: options.webhookAllowedHosts }),
       })
       if (req.method === "GET" && url.pathname === "/api/v1/agent-channels/events") {
         if (scopes.length > 0 && !scopes.includes("channel.read")) {
@@ -288,6 +291,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
           resolveToken: () => token,
           ...(authKind === "session" ? { resolveCaller: () => ({ actor: { kind: "member" as const, actorId: userId, workspaceId: options.workspaceId }, role: principal.role, scopes: [] as readonly string[] }) } : {}),
           ...(options.now === undefined ? {} : { now: options.now }),
+          ...(options.webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts: options.webhookAllowedHosts }),
         })
         if (body === null || typeof body !== "object" || Array.isArray(body)) {
           send(res, 400, { ok: false, error: { code: "HTTP_BAD_REQUEST", message: "MCP request must be one JSON-RPC object" } })
@@ -331,6 +335,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         }
         case "accept": result = channels.accept(member, { requestId: text("requestId"), handoffId: text("handoffId") }); break
         case "heartbeat": result = channels.heartbeat(member, text("handoffId"), number("leaseVersion")); break
+        case "release": result = channels.release(member, { requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion") }); break
         case "complete": result = channels.complete(member, {
           requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"), bodyMd: text("bodyMd"),
           ...(args["usage"] === undefined ? {} : { usage: args["usage"] as never }),

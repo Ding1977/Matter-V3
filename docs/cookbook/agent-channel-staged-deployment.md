@@ -9,6 +9,7 @@
 - 两台已安装仓库依赖的 macOS 主机，SSH 别名 `mini` 可无交互登录；LaunchAgent 运行在已登录用户的图形会话，`launchctl bootstrap gui/$(id -u)` 需要该会话存在。
 - repository runner：`scripts/agent-channel/host.ts` 在空数据库首次启动时签发 owner、两名 Worker 与频道 `CHN-1`，把令牌写到数据目录 `bootstrap.json`（0600）；后续启动只读非秘密 `config.json` 与持久数据库，不再依赖 bootstrap。`scripts/agent-channel/worker.ts` 只从 `MATTER_WORKER_CONFIG` 读取非秘密配置，并从 keychain/envVar 引用解析 PAT。
 - 数据目录是 `~/Library/Application Support/matter-agent-channel/`；日志在 `logs/`。执行部署前确认目录权限，凭据不得进入仓库、聊天或 plist/环境字面量。
+- Host 默认只允许公网 Webhook 目标；若使用 loopback/内网接收器（例如验证中注册 `https://127.0.0.1:...`），在 Host 进程环境设置逗号分隔的 `MATTER_WEBHOOK_ALLOWED_HOSTS=127.0.0.1`（主机名小写、去括号/尾点后精确匹配）并重启 Host。该变量传给 service、HTTP server 与 dispatcher；未设置时这类 URL 的注册/更新返回 `channel/invalid-request`，已登记的非公网目标在派发时按 `webhook_target_forbidden`/`webhook_target_unresolved` 处理。公网 HTTPS 目标无需 allowlist。
 
 ## 步骤
 

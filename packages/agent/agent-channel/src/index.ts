@@ -32,6 +32,7 @@ import type {
 } from "@matter/storage"
 import type { IssuePriority, IssueType, MemberRole } from "@matter/vocab"
 import { WEBHOOK_ALERT_HISTORY_LIMIT, WEBHOOK_PROBE_JITTER_PERCENT, WEBHOOK_PROBE_MAX_INTERVAL_MS } from "./webhook-probe-policy.ts"
+import { isLoopbackWebhookHost, isWebhookHostnameAllowed, normalizeWebhookAllowedHosts } from "./webhook-target.ts"
 
 /** Stable error codes callers can route without parsing prose. */
 export type ChannelErrorCode =
@@ -454,13 +455,14 @@ const webhookAlertView = (record: ChannelWebhookAlertRecord): ChannelWebhookAler
   }
 }
 
-function validWebhookUrl(raw: unknown): string {
+function validWebhookUrl(raw: unknown, allowedHosts: ReadonlySet<string>): string {
   if (typeof raw !== "string" || raw.trim() === "" || raw.trim().length > 2048) throw new ChannelError("channel/invalid-request", "webhook url must be a non-empty string up to 2048 characters")
   let url: URL
   try { url = new URL(raw.trim()) } catch { throw new ChannelError("channel/invalid-request", "webhook url must be a valid absolute URL") }
-  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]"
+  const loopback = isLoopbackWebhookHost(url.hostname)
   if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) throw new ChannelError("channel/invalid-request", "webhook url must use https (plain http is allowed only for loopback receivers)")
   if (url.username !== "" || url.password !== "") throw new ChannelError("channel/invalid-request", "webhook url must not embed credentials")
+  if (!isWebhookHostnameAllowed(url.hostname, allowedHosts)) throw new ChannelError("channel/invalid-request", "webhook url target host must be public or explicitly allowed by deployment configuration")
   url.hash = ""
   return url.toString()
 }
@@ -566,6 +568,8 @@ function eventSummary(handoff: ChannelHandoffRecord, extra: Record<string, unkno
 export interface AgentChannelOptions {
   readonly now?: () => number
   readonly workspaceId?: string
+  /** Deployment allowlist of non-public webhook hostnames (lowercase, without brackets or trailing dots). Empty or omitted denies all non-public targets. */
+  readonly webhookAllowedHosts?: readonly string[]
 }
 
 export interface CreateChannelInput {
@@ -609,6 +613,11 @@ export interface FailHandoffInput extends HandoffActionInput {
   readonly errorMessage?: string
   readonly retryable: boolean
   readonly usage?: ChannelUsageInput
+}
+
+/** Assignee returns a live lease before any execution started; the handoff becomes claimable again without consuming an attempt. */
+export interface ReleaseHandoffInput extends HandoffActionInput {
+  readonly leaseVersion: number
 }
 
 export interface CancelHandoffInput extends HandoffActionInput {
@@ -807,6 +816,8 @@ export interface AgentChannelService {
   heartbeat(actor: ChannelMember, handoffId: string, leaseVersion: number): ChannelHandoffRecord
   complete(actor: ChannelMember, input: CompleteHandoffInput): { readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }
   fail(actor: ChannelMember, input: FailHandoffInput): ChannelHandoffRecord
+  /** Release an unexecuted lease back to the queue without consuming an attempt. */
+  release(actor: ChannelMember, input: ReleaseHandoffInput): ChannelHandoffRecord
   cancel(actor: ChannelMember, input: CancelHandoffInput): ChannelHandoffRecord
   retry(actor: ChannelMember, input: RetryHandoffInput): { readonly message: ChannelMessageRecord; readonly handoff: ChannelHandoffRecord }
   /** Explicitly reference existing project work; copies no title/status and performs no sync. */
@@ -837,6 +848,7 @@ function permissionLabel(value: string | undefined, name: string, max: number): 
 export function createAgentChannelService(db: MatterDb, options: AgentChannelOptions = {}): AgentChannelService {
   const now = options.now ?? Date.now
   const workspaceId = options.workspaceId ?? "default"
+  const webhookAllowedHosts = normalizeWebhookAllowedHosts(options.webhookAllowedHosts)
 
   const emit = (tx: MatterTransaction, type: string, entityKind: "channel" | "message" | "handoff", entityId: string, actorId: string, at: number, payload: Record<string, unknown>): void => {
     if (Buffer.byteLength(JSON.stringify(payload), "utf8") > MAX_OUTBOX_PAYLOAD_BYTES) {
@@ -1224,7 +1236,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
     },
 
     registerWebhook(actor, input) {
-      const url = validWebhookUrl(input.url)
+      const url = validWebhookUrl(input.url, webhookAllowedHosts)
       if (input.purpose !== undefined && input.purpose !== "business" && input.purpose !== "alerts") throw new ChannelError("channel/invalid-request", "webhook purpose must be business or alerts")
       const purpose: ChannelWebhookPurpose = input.purpose ?? "business"
       const events = validWebhookEvents(input.events, purpose)
@@ -1280,7 +1292,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         const existing = tx.channelWebhooks.getSubscription(input.webhookId)
         if (existing === undefined || existing.workspaceId !== workspaceId || existing.channelId !== input.channelId) throw new ChannelError("webhook/not-found", `no webhook subscription ${input.webhookId} in ${input.channelId}`)
         if (input.url === undefined && input.events === undefined) throw new ChannelError("channel/invalid-request", "updateWebhook requires url and/or events")
-        const url = input.url === undefined ? existing.url : validWebhookUrl(input.url)
+        const url = input.url === undefined ? existing.url : validWebhookUrl(input.url, webhookAllowedHosts)
         const events = input.events === undefined ? existing.events : validWebhookEvents(input.events, existing.purpose)
         const changedFields = [...(url === existing.url ? [] : ["url"]), ...(JSON.stringify(events) === JSON.stringify(existing.events) ? [] : ["events"])]
         if (changedFields.length === 0) return webhookView(existing)
@@ -1307,6 +1319,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (patch === null || typeof patch !== "object" || Array.isArray(patch)) throw new ChannelError("channel/invalid-request", "policy patch must be an object")
         const allowed = new Set<string>(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs", "maxRequestsPerWindow", "requestWindowMs", "requestWindows", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookReplayCooldownMs", "webhookMaxReplays", "webhookProbeIntervalMs", "webhookProbeMaxIntervalMs", "webhookProbeJitterPercent"])
         const required = new Set(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs"])
+        const previousPolicy = policyOf(channel)
         const merged: Record<string, unknown> = { ...policyOf(channel) }
         const changed: string[] = []
         for (const [key, value] of Object.entries(patch)) {
@@ -1325,8 +1338,24 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
           if (requestId !== undefined) tx.idempotency.put(scope, requestId, JSON.stringify(channel), at)
           return channel
         }
-        const policyJson = JSON.stringify(parsePolicy(merged as Partial<ChannelPolicy>))
+        const nextPolicy = parsePolicy(merged as Partial<ChannelPolicy>)
+        const policyJson = JSON.stringify(nextPolicy)
         tx.agentChannels.setPolicy(channel.id, policyJson)
+        if (previousPolicy.webhookProbeIntervalMs !== nextPolicy.webhookProbeIntervalMs) {
+          const interval = nextPolicy.webhookProbeIntervalMs ?? 0
+          for (const subscription of tx.channelWebhooks.listSubscriptions(workspaceId, channel.id)) {
+            if (subscription.enabled) continue
+            if (interval === 0) {
+              if (subscription.nextProbeAt !== undefined || subscription.probeFailures > 0) {
+                tx.channelWebhooks.updateSubscriptionProbe(subscription.id, 0, undefined, at)
+              }
+              continue
+            }
+            if (subscription.consecutiveFailures > 0) {
+              tx.channelWebhooks.updateSubscriptionProbe(subscription.id, subscription.probeFailures, at + interval, at)
+            }
+          }
+        }
         emit(tx, "channel/policy-updated", "channel", channel.id, actor.memberId, at, { channelId: channel.id, changedFields: [...new Set(changed)].sort() })
         const updated: AgentChannelRecord = { ...channel, policyJson }
         if (requestId !== undefined) tx.idempotency.put(scope, requestId, JSON.stringify(updated), at)
@@ -1344,26 +1373,17 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
           throw new ChannelError("webhook/not-found", `no webhook subscription ${webhookId} in ${channelId}`)
         }
         if (typeof enabled !== "boolean") throw new ChannelError("channel/invalid-request", "webhook enabled must be boolean")
-        if (existing.enabled === enabled) {
-          if (!enabled && (existing.nextProbeAt !== undefined || existing.probeFailures > 0)) {
-            const at = now()
-            if (!tx.channelWebhooks.updateSubscriptionHealth(webhookId, false, existing.consecutiveFailures, at)) throw new ChannelError("webhook/invalid-state", `webhook subscription ${webhookId} could not change state`)
-            if (!tx.channelWebhooks.updateSubscriptionProbe(webhookId, 0, undefined, at)) throw new ChannelError("webhook/invalid-state", `webhook subscription ${webhookId} could not change probe state`)
-            const updated: ChannelWebhookRecord = { ...existing, enabled: false, probeFailures: 0, updatedAt: at }
-            delete (updated as { nextProbeAt?: number }).nextProbeAt
-            emit(tx, "channel/webhook-disabled", "channel", channelId, actor.memberId, at, {
-              channelId, webhookId, enabled: false, consecutiveFailures: existing.consecutiveFailures, probeFailures: 0, reason: "manual", by: actor.memberId, at,
-            })
-            return webhookView(updated)
-          }
+        const cleanManualStop = !enabled && existing.enabled === false && existing.consecutiveFailures === 0 && existing.probeFailures === 0 && existing.nextProbeAt === undefined
+        if ((existing.enabled === enabled && enabled) || cleanManualStop) {
           return webhookView(existing)
         }
         const at = now()
-        const consecutiveFailures = enabled ? 0 : existing.consecutiveFailures
-        const probeFailures = enabled ? 0 : existing.probeFailures
+        const consecutiveFailures = 0
+        const probeFailures = 0
         if (!tx.channelWebhooks.updateSubscriptionHealth(webhookId, enabled, consecutiveFailures, at)) throw new ChannelError("webhook/invalid-state", `webhook subscription ${webhookId} could not change state`)
         if (!tx.channelWebhooks.updateSubscriptionProbe(webhookId, probeFailures, undefined, at)) throw new ChannelError("webhook/invalid-state", `webhook subscription ${webhookId} could not change probe state`)
-        const updated: ChannelWebhookRecord = { ...existing, enabled, consecutiveFailures, probeFailures, nextProbeAt: undefined, updatedAt: at }
+        const updated: ChannelWebhookRecord = { ...existing, enabled, consecutiveFailures, probeFailures, updatedAt: at }
+        delete (updated as { nextProbeAt?: number }).nextProbeAt
         emit(tx, enabled ? "channel/webhook-enabled" : "channel/webhook-disabled", "channel", channelId, actor.memberId, at, {
           channelId, webhookId, enabled, consecutiveFailures, probeFailures, reason: "manual", by: actor.memberId, at,
         })
@@ -1739,6 +1759,40 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         tx.idempotency.put(scope, requestId, JSON.stringify(updated), at)
         const eventType = retry ? "handoff/retry-scheduled" : updated.status === "dead" ? "handoff/dead" : "handoff/failed"
         emit(tx, eventType, "handoff", updated.id, actor.memberId, at, eventSummary(updated, { errorCode }))
+        return updated
+      })
+    },
+
+    release(actor, input) {
+      const requestId = requireRequestId(input.requestId)
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.post")
+        const handoff = tx.channelHandoffs.get(input.handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        if (handoff.assigneeId !== actor.memberId) throw new ChannelError("channel/forbidden", "only the assignee may release a handoff")
+        const scope = `agent-channel.release:${handoff.id}:${actor.memberId}`
+        const cached = tx.idempotency.get(scope, requestId)
+        if (cached !== undefined) return JSON.parse(cached) as ChannelHandoffRecord
+        writableParticipant(tx, handoff.channelId, workspaceId, actor.memberId)
+        const at = now()
+        if (handoff.status !== "leased" || handoff.leaseVersion !== input.leaseVersion) {
+          throw new ChannelError("channel/lease-invalid", `handoff ${handoff.id} has no matching lease`)
+        }
+        const updated: ChannelHandoffRecord = {
+          ...handoff,
+          status: "queued",
+          attemptCount: Math.max(0, handoff.attemptCount - 1),
+          leaseExpiresAt: undefined,
+          availableAt: undefined,
+          resultMessageId: undefined,
+          errorCode: undefined,
+          errorMessage: undefined,
+          updatedAt: at,
+          terminalAt: undefined,
+        }
+        tx.channelHandoffs.replace(updated)
+        tx.idempotency.put(scope, requestId, JSON.stringify(updated), at)
+        emit(tx, "handoff/queued", "handoff", updated.id, actor.memberId, at, eventSummary(updated, { released: true }))
         return updated
       })
     },

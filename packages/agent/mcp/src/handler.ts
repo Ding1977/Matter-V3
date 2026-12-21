@@ -86,6 +86,8 @@ export interface McpHandlerOptions {
   readonly resolveCaller?: () => { readonly actor: ActorContext; readonly role: MemberRole; readonly scopes: readonly string[] } | undefined
   /** Clock override. */
   readonly now?: () => number
+  /** Explicit deployment allowlist for non-public webhook receiver hostnames; public hosts stay allowed by default. */
+  readonly webhookAllowedHosts?: readonly string[]
 }
 
 /** The handler signature. */
@@ -101,7 +103,10 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
   const now = options.now ?? Date.now
   const identity = createIdentityService(db, { now })
   const interaction = createInteractionService(db, { now })
-  const channels = createAgentChannelService(db, { now, workspaceId })
+  const channels = createAgentChannelService(db, {
+    now, workspaceId,
+    ...(options.webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts: options.webhookAllowedHosts }),
+  })
 
   /** Resolve the caller for one request, or `undefined` when the token is not usable. */
   const callerOf = (): { readonly actor: ActorContext; readonly role: MemberRole; readonly scopes: readonly string[] } | undefined => {

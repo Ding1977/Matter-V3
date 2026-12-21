@@ -544,3 +544,84 @@ describe("Agent Channel review regressions", () => {
     expect(batch.events).toHaveLength(rows.length)
   })
 })
+
+describe("Agent Channel explicit lease release", () => {
+  it("returns an unexecuted lease to queued without consuming an attempt and keeps lease fencing monotonic", () => {
+    const { db, channel, advance } = setup()
+    channel.requestHandoff(ALICE, { requestId: "rel-req", channelId: "CHN-1", assigneeId: BOB.memberId, bodyMd: "SECRET-WORK-BODY" })
+    expect(channel.accept(BOB, { requestId: "rel-accept-1", handoffId: "DSP-1" })).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1, leaseExpiresAt: 1_100 })
+    advance(5)
+    const released = channel.release(BOB, { requestId: "rel-1", handoffId: "DSP-1", leaseVersion: 1 })
+    expect(released).toMatchObject({ id: "DSP-1", status: "queued", attemptCount: 0, leaseVersion: 1, updatedAt: 1_005 })
+    expect(released.leaseExpiresAt).toBeUndefined()
+    expect(released.availableAt).toBeUndefined()
+    expect(released.terminalAt).toBeUndefined()
+    expect(released.errorCode).toBeUndefined()
+    expect(released.errorMessage).toBeUndefined()
+    expect(released.resultMessageId).toBeUndefined()
+    expect(channel.inbox(BOB).map(h => h.id)).toEqual(["DSP-1"])
+
+    const queuedEvents = db.read(tx => tx.outbox.since(0, 200)).filter(e => e.type === "handoff/queued")
+    expect(queuedEvents).toHaveLength(2)
+    expect(queuedEvents.at(-1)?.payload).toMatchObject({ handoffId: "DSP-1", status: "queued", attemptNo: 0, leaseVersion: 1, released: true })
+    expect(JSON.stringify(queuedEvents)).not.toContain("SECRET-WORK-BODY")
+
+    // Releasing again with the same request id replays the cached result and emits no duplicate event.
+    expect(channel.release(BOB, { requestId: "rel-1", handoffId: "DSP-1", leaseVersion: 1 })).toEqual(released)
+    expect(db.read(tx => tx.outbox.since(0, 200)).filter(e => e.type === "handoff/queued")).toHaveLength(2)
+
+    const acceptedAgain = channel.accept(BOB, { requestId: "rel-accept-2", handoffId: "DSP-1" })
+    expect(acceptedAgain).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 2, leaseExpiresAt: 1_105 })
+    // A cancelled-before-execution attempt never contributes to maxAttempts.
+    expect(channel.release(BOB, { requestId: "rel-2", handoffId: "DSP-1", leaseVersion: 2 })).toMatchObject({ status: "queued", attemptCount: 0, leaseVersion: 2 })
+    expect(channel.accept(BOB, { requestId: "rel-accept-3", handoffId: "DSP-1" })).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 3 })
+
+    // The cached replay does not overwrite later state.
+    expect(channel.release(BOB, { requestId: "rel-1", handoffId: "DSP-1", leaseVersion: 1 })).toEqual(released)
+    expect(channel.getHandoff(ALICE, "DSP-1")).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 3 })
+
+    // An old worker holding the superseded lease can neither settle nor release.
+    expectCode(() => channel.complete(BOB, { requestId: "old-complete", handoffId: "DSP-1", leaseVersion: 1, bodyMd: "stale result" }), "channel/lease-invalid")
+    expectCode(() => channel.fail(BOB, { requestId: "old-fail", handoffId: "DSP-1", leaseVersion: 1, errorCode: "OLD", retryable: true }), "channel/lease-invalid")
+    expectCode(() => channel.release(BOB, { requestId: "old-release", handoffId: "DSP-1", leaseVersion: 1 }), "channel/lease-invalid")
+    expect(channel.getHandoff(ALICE, "DSP-1")).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 3 })
+
+    // After the re-lease completes, the earlier release key still replays its original record without mutating the terminal row.
+    channel.complete(BOB, { requestId: "final-complete", handoffId: "DSP-1", leaseVersion: 3, bodyMd: "done" })
+    expect(channel.release(BOB, { requestId: "rel-1", handoffId: "DSP-1", leaseVersion: 1 })).toEqual(released)
+    expect(channel.getHandoff(ALICE, "DSP-1").status).toBe("completed")
+  })
+
+  it("rejects wrong lease versions, non-assignees, queued or terminal handoffs, and archived channels without caching failures", () => {
+    const { channel } = setup()
+    channel.requestHandoff(ALICE, { requestId: "rel-bad-req", channelId: "CHN-1", assigneeId: BOB.memberId, bodyMd: "work" })
+    expectCode(() => channel.release(BOB, { requestId: "not-leased", handoffId: "DSP-1", leaseVersion: 0 }), "channel/lease-invalid")
+    channel.accept(BOB, { requestId: "rel-bad-accept", handoffId: "DSP-1" })
+    expectCode(() => channel.release(ALICE, { requestId: "not-assignee", handoffId: "DSP-1", leaseVersion: 1 }), "channel/forbidden")
+    expectCode(() => channel.release({ memberId: "USR-X", role: "member" }, { requestId: "not-participant", handoffId: "DSP-1", leaseVersion: 1 }), "channel/forbidden")
+    expectCode(() => channel.release(BOB, { requestId: "wrong-version", handoffId: "DSP-1", leaseVersion: 9 }), "channel/lease-invalid")
+    // Failures are not cached: the same request id succeeds with the matching live lease.
+    expect(channel.release(BOB, { requestId: "wrong-version", handoffId: "DSP-1", leaseVersion: 1 })).toMatchObject({ status: "queued", attemptCount: 0, leaseVersion: 1 })
+    channel.accept(BOB, { requestId: "rel-bad-accept-2", handoffId: "DSP-1" })
+    channel.complete(BOB, { requestId: "rel-done", handoffId: "DSP-1", leaseVersion: 2, bodyMd: "done" })
+    expectCode(() => channel.release(BOB, { requestId: "terminal", handoffId: "DSP-1", leaseVersion: 2 }), "channel/lease-invalid")
+
+    channel.requestHandoff(ALICE, { requestId: "rel-archive-req", channelId: "CHN-1", assigneeId: BOB.memberId, bodyMd: "will be archived" })
+    channel.accept(BOB, { requestId: "rel-archive-accept", handoffId: "DSP-2" })
+    channel.archiveChannel(ALICE, "CHN-1")
+    expectCode(() => channel.release(BOB, { requestId: "archived-release", handoffId: "DSP-2", leaseVersion: 1 }), "channel/archived")
+    expect(channel.getHandoff(ALICE, "DSP-2")).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1 })
+  })
+
+  it("allows release while the channel is paused but keeps the released handoff out of the paused inbox", () => {
+    const { channel } = setup()
+    channel.requestHandoff(ALICE, { requestId: "rel-pause-req", channelId: "CHN-1", assigneeId: BOB.memberId, bodyMd: "paused work" })
+    channel.accept(BOB, { requestId: "rel-pause-accept", handoffId: "DSP-1" })
+    channel.pauseChannel(ALICE, "CHN-1")
+    expect(channel.release(BOB, { requestId: "rel-pause", handoffId: "DSP-1", leaseVersion: 1 })).toMatchObject({ status: "queued", attemptCount: 0, leaseVersion: 1 })
+    expect(channel.inbox(BOB)).toEqual([])
+    channel.resumeChannel(ALICE, "CHN-1")
+    expect(channel.inbox(BOB).map(h => h.id)).toEqual(["DSP-1"])
+    expect(channel.accept(BOB, { requestId: "rel-pause-accept-2", handoffId: "DSP-1" })).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 2 })
+  })
+})

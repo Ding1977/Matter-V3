@@ -32,6 +32,7 @@ function wrapClient(channel: AgentChannelService, overrides: Partial<WorkerChann
     heartbeat: (member, handoffId, leaseVersion) => channel.heartbeat(member, handoffId, leaseVersion),
     complete: (member, input) => channel.complete(member, input),
     fail: (member, input) => channel.fail(member, input),
+    release: (member, input) => channel.release(member, input),
     readMessages: (member, channelId, options) => channel.readMessages(member, channelId, options),
     ...overrides,
   }
@@ -328,11 +329,13 @@ describe("ChannelWorker", () => {
       let aborted = false
       let completeCalls = 0
       let failCalls = 0
+      let releaseCalls = 0
       const errors: unknown[] = []
       const client = wrapClient(channel, {
         heartbeat: async () => { throw makeError() },
         complete: async (...args) => { completeCalls += 1; return await channel.complete(...args) },
         fail: async (...args) => { failCalls += 1; return await channel.fail(...args) },
+        release: async (member, input) => { releaseCalls += 1; return await channel.release(member, input) },
       })
       const runtime: ChannelWorkerRuntime = {
         async execute(task) {
@@ -348,6 +351,7 @@ describe("ChannelWorker", () => {
       expect(aborted).toBe(true)
       expect(completeCalls).toBe(0)
       expect(failCalls).toBe(0)
+      expect(releaseCalls).toBe(0)
       expect(errors.length).toBeGreaterThan(0)
       const handoff = channel.getHandoff(OWNER, "DSP-1")
       expect(handoff).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1 })
@@ -422,11 +426,12 @@ describe("ChannelWorker", () => {
     expect(channel.getHandoff(OWNER, "DSP-1")).toMatchObject({ status: "queued", attemptCount: 0 })
   })
 
-  it("leaves an accepted handoff leased without a false failure when aborted while reading the request message", async () => {
+  it("releases an accepted handoff back to queued without a false failure when aborted while reading the request message", async () => {
     const { channel } = setup()
     const controller = new AbortController()
     let failCalls = 0
     let completeCalls = 0
+    let releaseCalls = 0
     let executeCalls = 0
     const client = wrapClient(channel, {
       readMessages: async (member, channelId, options) => {
@@ -435,6 +440,7 @@ describe("ChannelWorker", () => {
       },
       fail: async (member, input) => { failCalls += 1; return await channel.fail(member, input) },
       complete: async (...args) => { completeCalls += 1; return await channel.complete(...args) },
+      release: async (member, input) => { releaseCalls += 1; return await channel.release(member, input) },
     })
     const runtime: ChannelWorkerRuntime = { async execute() { executeCalls += 1; return "must not run" } }
     const worker = new ChannelWorker({ member: WORKER, client, runtime, heartbeatMs: 1_000, pollMs: 5, onError: silent.warn })
@@ -442,19 +448,101 @@ describe("ChannelWorker", () => {
     expect(executeCalls).toBe(0)
     expect(failCalls).toBe(0)
     expect(completeCalls).toBe(0)
+    expect(releaseCalls).toBe(1)
     const handoff = channel.getHandoff(OWNER, "DSP-1")
-    expect(handoff).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1 })
+    expect(handoff).toMatchObject({ status: "queued", attemptCount: 0, leaseVersion: 1 })
+    expect(handoff.leaseExpiresAt).toBeUndefined()
     expect(handoff.errorCode).toBeUndefined()
     expect(handoff.resultMessageId).toBeUndefined()
     expect(channel.readMessages(OWNER, "CHN-1").messages.map(message => message.kind)).toEqual(["request"])
+    expect(channel.inbox(WORKER).map(item => item.id)).toEqual(["DSP-1"])
+  })
+
+  it("releases an abort right after accept and lets the next accept reuse the handoff with a fresh lease version", async () => {
+    const { channel } = setup()
+    const controller = new AbortController()
+    let releaseCalls = 0
+    let executeCalls = 0
+    const seenLeaseVersions: number[] = []
+    const client = wrapClient(channel, {
+      accept: async (member, input) => {
+        const accepted = await channel.accept(member, input)
+        controller.abort()
+        return accepted
+      },
+      release: async (member, input) => { releaseCalls += 1; return await channel.release(member, input) },
+    })
+    const runtime: ChannelWorkerRuntime = {
+      async execute(task) { executeCalls += 1; seenLeaseVersions.push(task.leaseVersion); return "second accept result" },
+    }
+    const worker = new ChannelWorker({ member: WORKER, client, runtime, heartbeatMs: 1_000, pollMs: 5, onError: silent.warn })
+    expect(await worker.runOnce(controller.signal)).toBe(true)
+    expect(executeCalls).toBe(0)
+    expect(releaseCalls).toBe(1)
+    let handoff = channel.getHandoff(OWNER, "DSP-1")
+    expect(handoff).toMatchObject({ status: "queued", attemptCount: 0, leaseVersion: 1 })
+    expect(handoff.leaseExpiresAt).toBeUndefined()
+    expect(channel.inbox(WORKER).map(item => item.id)).toEqual(["DSP-1"])
+
+    expect(await worker.runOnce(new AbortController().signal)).toBe(true)
+    expect(executeCalls).toBe(1)
+    expect(seenLeaseVersions).toEqual([2])
+    handoff = channel.getHandoff(OWNER, "DSP-1")
+    expect(handoff).toMatchObject({ status: "completed", attemptCount: 1, leaseVersion: 2, resultMessageId: "MSG-2" })
+  })
+
+  it("releases the accepted lease when reading the request message rejects after an abort", async () => {
+    const { channel } = setup()
+    const controller = new AbortController()
+    let releaseCalls = 0
+    let executeCalls = 0
+    const client = wrapClient(channel, {
+      readMessages: async () => {
+        controller.abort()
+        throw new Error("read aborted")
+      },
+      release: async (member, input) => { releaseCalls += 1; return await channel.release(member, input) },
+    })
+    const runtime: ChannelWorkerRuntime = { async execute() { executeCalls += 1; return "must not run" } }
+    const worker = new ChannelWorker({ member: WORKER, client, runtime, heartbeatMs: 1_000, pollMs: 5, onError: silent.warn })
+    expect(await worker.runOnce(controller.signal)).toBe(true)
+    expect(executeCalls).toBe(0)
+    expect(releaseCalls).toBe(1)
+    const handoff = channel.getHandoff(OWNER, "DSP-1")
+    expect(handoff).toMatchObject({ status: "queued", attemptCount: 0, leaseVersion: 1 })
+    expect(handoff.leaseExpiresAt).toBeUndefined()
+  })
+
+  it("reports a failed release and leaves the accepted handoff leased for expiry recovery", async () => {
+    const { channel } = setup()
+    const controller = new AbortController()
+    const errors: unknown[] = []
+    const releaseError = new RemoteWorkerRpcError("WORKER_RPC_FAILED", "release unavailable", 503)
+    let executeCalls = 0
+    const client = wrapClient(channel, {
+      accept: async (member, input) => {
+        const accepted = await channel.accept(member, input)
+        controller.abort()
+        return accepted
+      },
+      release: async () => { throw releaseError },
+    })
+    const runtime: ChannelWorkerRuntime = { async execute() { executeCalls += 1; return "must not run" } }
+    const worker = new ChannelWorker({ member: WORKER, client, runtime, heartbeatMs: 1_000, pollMs: 5, onError: error => { errors.push(error) } })
+    expect(await worker.runOnce(controller.signal)).toBe(true)
+    expect(executeCalls).toBe(0)
+    expect(errors).toEqual([releaseError])
+    expect(channel.getHandoff(OWNER, "DSP-1")).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1 })
   })
 
   it("does not write a non-retryable runtime failure when the caller aborts a running task", async () => {
     const { channel } = setup()
     const controller = new AbortController()
     let failCalls = 0
+    let releaseCalls = 0
     const client = wrapClient(channel, {
       fail: async (member, input) => { failCalls += 1; return await channel.fail(member, input) },
+      release: async (member, input) => { releaseCalls += 1; return await channel.release(member, input) },
     })
     const runtime: ChannelWorkerRuntime = {
       async execute(task) {
@@ -471,6 +559,7 @@ describe("ChannelWorker", () => {
     controller.abort()
     expect(await running).toBe(true)
     expect(failCalls).toBe(0)
+    expect(releaseCalls).toBe(0)
     const handoff = channel.getHandoff(OWNER, "DSP-1")
     expect(handoff).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1 })
     expect(handoff.errorCode).toBeUndefined()

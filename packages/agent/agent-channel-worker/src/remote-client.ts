@@ -114,6 +114,10 @@ export class RemoteWorkerChannelClient implements WorkerChannelClient {
   fail(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean; readonly usage?: ChannelUsageInput }, call?: RemoteWorkerCallOptions): Promise<ChannelHandoffRecord> {
     return this.rpc<ChannelHandoffRecord>("fail", { ...input }, call)
   }
+  /** Return an accepted but unexecuted lease to the queue without consuming an attempt. */
+  release(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number }, call?: RemoteWorkerCallOptions): Promise<ChannelHandoffRecord> {
+    return this.rpc<ChannelHandoffRecord>("release", { ...input }, call)
+  }
   /** Open/reuse a human permission request for the currently leased handoff attempt. */
   requestPermission(input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly toolCallId?: string; readonly toolKind?: string; readonly toolTitle?: string }, call?: RemoteWorkerCallOptions): Promise<ChannelApprovalRecord> {
     return this.rpc<ChannelApprovalRecord>("requestPermission", { ...input }, call)

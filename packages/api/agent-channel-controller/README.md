@@ -6,7 +6,7 @@ Agent Channel 的 DSH Typert Remote 接口：`matterChannels` 的 34 个方法�
 
 ## Use this package
 
-在挂有 `@matter/storage-sqlite/host` 与 `@matter/auth-host` 的 DSH profile 中追加 Host 插件；`config.workspaceId` 必须与存储和认证提供者一致，省略时使用 `default`。`ownerMemberId` 只用于进程内无 invocation 或 DSH `owner` principal 的部署 owner 映射，默认 `owner`；真实成员始终使用认证后的 `USR-*` id。`now` 仅用于测试注入时钟。
+在挂有 `@matter/storage-sqlite/host` 与 `@matter/auth-host` 的 DSH profile 中追加 Host 插件；`config.workspaceId` 必须与存储和认证提供者一致，省略时使用 `default`。`ownerMemberId` 只用于进程内无 invocation 或 DSH `owner` principal 的部署 owner 映射，默认 `owner`；真实成员始终使用认证后的 `USR-*` id。`now` 仅用于测试注入时钟。`webhookAllowedHosts` 是部署级非公网 Webhook 主机名 allowlist（小写、去括号/尾点后精确匹配），传给 Agent Channel service 的注册/更新目标校验；省略时只允许公网目标，独立 Host 还需把同一列表传给 dispatcher 与 HTTP server。
 
 ```yaml
 - insert:

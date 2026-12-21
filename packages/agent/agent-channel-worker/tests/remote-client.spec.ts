@@ -125,3 +125,33 @@ it("aborts an in-flight RPC body read through the caller signal", async () => {
   await expect(pending).rejects.toMatchObject({ code: "WORKER_RPC_ABORTED" })
   expect(Date.now() - started).toBeLessThan(1_000)
 })
+
+it("releases an accepted but unexecuted lease through the remote RPC client", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "matter-worker-remote-release-"))
+  dirs.push(dir)
+  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
+  const identity = createIdentityService(db)
+  identity.createOwner({ requestId: "owner", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W", password: "secret" })
+  const agent = identity.addMember({ requestId: "agent", workspaceId: "WS-1", email: "agent@example.com", name: "Agent", role: "member", kind: "agent" })
+  const pat = identity.createPersonalToken({ requestId: "agent-pat", userId: agent.userId, name: "worker-host", scopes: ["channel.work"] })
+  const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
+  const owner = { memberId: "USR-1", role: "owner" as const }
+  const workerMember = { memberId: agent.userId, role: "member" as const }
+  const channel = channels.createChannel(owner, { requestId: "ch-release", name: "remote release" })
+  channels.addParticipant(owner, channel.id, workerMember.memberId, "worker")
+  channels.requestHandoff(owner, { requestId: "req-release", channelId: channel.id, assigneeId: workerMember.memberId, bodyMd: "release before execution" })
+
+  const server = createMatterHttpServer({ db, workspaceId: "WS-1" })
+  servers.push(server)
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve))
+  const client = new RemoteWorkerChannelClient({ baseUrl: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`, token: pat.token })
+  const accepted = await client.accept(workerMember, { requestId: "remote-accept", handoffId: "DSP-1" })
+  expect(accepted).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 1 })
+  const released = await client.release(workerMember, { requestId: "remote-release", handoffId: accepted.id, leaseVersion: accepted.leaseVersion })
+  expect(released).toMatchObject({ status: "queued", attemptCount: 0, leaseVersion: 1 })
+  expect(released.leaseExpiresAt).toBeUndefined()
+  expect((await client.inbox(workerMember)).map(item => item.id)).toEqual(["DSP-1"])
+  const reaccepted = await client.accept(workerMember, { requestId: "remote-accept-2", handoffId: accepted.id })
+  expect(reaccepted).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 2 })
+  db.close()
+})

@@ -7,7 +7,7 @@
  * @module @matter/ui-matter/client/views/MatterCentralPage
  */
 
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import {
   RightRail,
   RightRailLayout,
@@ -18,8 +18,8 @@ import {
 } from "@matter/ui-right-rail"
 import type { IssueDto, MatterIssueSource, MatterSourceKind, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
-import { ChevronLeftIcon } from "./icons.tsx"
 import { IssueDetailView } from "./IssueDetailView.tsx"
+import { IssueDetailTopBar } from "./IssueDetailTopBar.tsx"
 import { ProjectDetailView } from "./ProjectDetailView.tsx"
 import { WorkspaceView } from "./WorkspaceView.tsx"
 import css from "./central.module.css"
@@ -168,6 +168,36 @@ function MatterIssuesPage(props: {
 }): ReactNode {
   const { source, sourceKind, t, config } = props
   const [selected, setSelected] = useState<IssueDto | undefined>(undefined)
+  const [detailRefresh, setDetailRefresh] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    let issueId: string | null = null
+    try {
+      issueId = new URLSearchParams(window.location.search).get("issue")
+    } catch {
+      issueId = null
+    }
+    if (issueId === null || issueId === "") return
+    source.get(issueId).then((detail) => {
+      if (alive) setSelected(detail.issue)
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [source])
+
+  const backToList = (): void => {
+    setSelected(undefined)
+    try {
+      const url = new URL(window.location.href)
+      if (url.searchParams.has("issue")) {
+        url.searchParams.delete("issue")
+        window.history.replaceState(null, "", url.toString())
+      }
+    } catch {
+      // URL updates are best-effort; the list pane is already visible.
+    }
+  }
+
   return (
     <div className={workspaceCss.pageRoot}>
       <div
@@ -188,19 +218,23 @@ function MatterIssuesPage(props: {
         ? null
         : (
           <div className={workspaceCss.detailPane} data-matter-detail-view="open">
-            <div className={workspaceCss.backBar}>
-              <button
-                type="button"
-                className={workspaceCss.backBtn}
-                aria-label={t("backToList")}
-                onClick={() => { setSelected(undefined) }}
-              >
-                <ChevronLeftIcon />
-                {t("backToList")}
-              </button>
-            </div>
+            <IssueDetailTopBar
+              issue={selected}
+              t={t}
+              onBack={backToList}
+              onRefresh={() => { setDetailRefresh((value) => value + 1) }}
+            />
             <div className={workspaceCss.detailBody}>
-              <IssueDetailView key={selected.id} source={source} t={t} issueId={selected.id} />
+              <IssueDetailView
+                key={selected.id}
+                source={source}
+                t={t}
+                issueId={selected.id}
+                refreshKey={detailRefresh}
+                onIssueUpdated={(updated) => {
+                  setSelected((current) => current?.id === updated.id ? { ...current, ...updated } : current)
+                }}
+              />
             </div>
           </div>
         )}

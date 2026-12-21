@@ -18,6 +18,7 @@
  */
 
 import { decide } from "@matter/authorize"
+import { createAgentChannelService } from "@matter/agent-channel"
 import { createInteractionService } from "@matter/comment"
 import { createDocument, getDocument, listDocuments, updateDocumentContent } from "@matter/document"
 import { createEventStream, listTimeline } from "@matter/events"
@@ -93,8 +94,12 @@ export interface McpHandlerOptions {
    * next call. Returning `undefined` refuses the request.
    */
   readonly resolveToken: () => string | undefined
+  /** Resolve caller from a non-PAT authenticated transport (e.g. verified browser session cookie, CSRF already checked). */
+  readonly resolveCaller?: () => { readonly actor: ActorContext; readonly role: MemberRole; readonly scopes: readonly string[] } | undefined
   /** Clock override. */
   readonly now?: () => number
+  /** Explicit deployment allowlist for non-public webhook receiver hostnames; public hosts stay allowed by default. */
+  readonly webhookAllowedHosts?: readonly string[]
 }
 
 /** The handler signature. */
@@ -110,9 +115,14 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
   const now = options.now ?? Date.now
   const identity = createIdentityService(db, { now })
   const interaction = createInteractionService(db, { now })
+  const channels = createAgentChannelService(db, {
+    now, workspaceId,
+    ...(options.webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts: options.webhookAllowedHosts }),
+  })
 
   /** Resolve the caller for one request, or `undefined` when the token is not usable. */
-  const callerOf = (): { readonly actor: ActorContext; readonly role: MemberRole } | undefined => {
+  const callerOf = (): { readonly actor: ActorContext; readonly role: MemberRole; readonly scopes: readonly string[] } | undefined => {
+    if (options.resolveCaller !== undefined) return options.resolveCaller()
     const token = options.resolveToken()
     if (token === undefined || token === "") return undefined
     const verified = identity.verifyPersonalToken({ token })
@@ -122,6 +132,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
     return {
       actor: { kind: "member", actorId: verified.userId, workspaceId },
       role: principal.role,
+      scopes: verified.scopes,
     }
   }
 
@@ -141,7 +152,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
   const runTool = (
     name: string,
     args: Readonly<Record<string, unknown>>,
-    caller: { readonly actor: ActorContext; readonly role: MemberRole },
+    caller: { readonly actor: ActorContext; readonly role: MemberRole; readonly scopes: readonly string[] },
   ): unknown => {
     const tool = toolOf(name)
     if (tool === undefined) throw new Error(`unknown tool: ${name}`)
@@ -150,6 +161,11 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
     const permission = permissionOf(tool, action)
     if (!allowed(caller.role, permission)) {
       throw new Error(`forbidden: role ${caller.role} may not call ${name}/${action} (${permission})`)
+    }
+    // PAT scopes are additive restrictions for channel tools. Empty scopes keep
+    // the existing owner/member deployment convention for older tools.
+    if (name === "matter_channel" && permission.startsWith("channel.") && caller.scopes.length > 0 && !caller.scopes.includes(permission)) {
+      throw new Error(`forbidden: token scope does not grant ${permission}`)
     }
     const text = (key: string): string => {
       const value = args[key]
@@ -576,6 +592,83 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           ...(typeof args["since"] === "number" ? { since: args["since"] } : {}),
         })
       }
+      case "matter_channel": {
+        const who = { memberId: caller.actor.actorId, role: caller.role }
+        if (action === "list") return channels.listChannels(who)
+        if (action === "get") return channels.getChannel(who, text("channelId"))
+        if (action === "create") {
+          const policy = typeof args["policy"] === "object" && args["policy"] !== null ? args["policy"] as never : undefined
+          return channels.createChannel(who, {
+            requestId: text("requestId"), name: text("name"),
+            ...(optionalText("purposeMd") === undefined ? {} : { purposeMd: text("purposeMd") }),
+            ...(policy === undefined ? {} : { policy }),
+          })
+        }
+        if (action === "addParticipant") return channels.addParticipant(who, text("channelId"), text("memberId"), text("role") as never)
+        if (action === "setParticipantRole") return channels.setParticipantRole(who, text("channelId"), text("memberId"), text("role") as never)
+        if (action === "removeParticipant") return channels.removeParticipant(who, text("channelId"), text("memberId"))
+        if (action === "updatePolicy") {
+          const policy = args["policy"]
+          if (policy === null || typeof policy !== "object" || Array.isArray(policy)) throw new Error("policy must be an object")
+          return channels.updatePolicy(who, { channelId: text("channelId"), policy: policy as never, ...(optionalText("requestId") === undefined ? {} : { requestId: text("requestId") }) })
+        }
+        if (action === "updateWebhook") {
+          const url = optionalText("url"), events = Array.isArray(args["events"]) ? args["events"] as string[] : undefined
+          return channels.updateWebhook(who, { channelId: text("channelId"), webhookId: text("webhookId"), ...(url === undefined ? {} : { url }), ...(events === undefined ? {} : { events }) })
+        }
+        if (action === "registerWebhook") return channels.registerWebhook(who, {
+          channelId: text("channelId"), url: text("url"),
+          ...(Array.isArray(args["events"]) ? { events: args["events"] as string[] } : {}),
+          ...(args["purpose"] === undefined ? {} : { purpose: text("purpose") as never }),
+        })
+        if (action === "listWebhooks") return channels.listWebhooks(who, text("channelId"))
+        if (action === "rotateWebhookSecret") return channels.rotateWebhookSecret(who, text("channelId"), text("webhookId"))
+        if (action === "setWebhookEnabled") {
+          const enabled = args["enabled"]
+          if (typeof enabled !== "boolean") throw new Error("enabled must be boolean")
+          return channels.setWebhookEnabled(who, text("channelId"), text("webhookId"), enabled)
+        }
+        if (action === "removeWebhook") return channels.removeWebhook(who, text("channelId"), text("webhookId"))
+        if (action === "listWebhookDeliveries") return channels.listWebhookDeliveries(who, text("channelId"))
+        if (action === "listWebhookAlerts") return channels.listWebhookAlerts(who, text("channelId"), args["limit"] === undefined ? {} : { limit: number("limit") })
+        if (action === "dispatcherHealth") return channels.getDispatcherHealth(who, text("channelId"))
+        if (action === "acknowledgeWebhookAlert") return channels.acknowledgeWebhookAlert(who, text("channelId"), text("alertId"))
+        if (action === "listApprovals") return channels.listApprovals(who, text("channelId"), args["limit"] === undefined ? {} : { limit: number("limit") })
+        if (action === "decideApproval") return channels.decideApproval(who, text("channelId"), text("approvalId"), text("decision") as never)
+        if (action === "replayWebhookDelivery") return channels.replayWebhookDelivery(who, text("channelId"), text("deliveryId"))
+        if (action === "pause") return channels.pauseChannel(who, text("channelId"))
+        if (action === "resume") return channels.resumeChannel(who, text("channelId"))
+        if (action === "archive") return channels.archiveChannel(who, text("channelId"))
+        if (action === "post") return channels.postMessage(who, {
+          requestId: text("requestId"), channelId: text("channelId"), bodyMd: text("bodyMd"),
+          ...(optionalText("replyToMessageId") === undefined ? {} : { replyToMessageId: text("replyToMessageId") }),
+        })
+        if (action === "read") return channels.readMessages(who, text("channelId"), {
+          ...(typeof args["since"] === "number" ? { since: args["since"] } : {}),
+          ...(typeof args["limit"] === "number" ? { limit: args["limit"] } : {}),
+        })
+        if (action === "ack") return channels.ackMessages(who, text("channelId"), number("throughSeq"))
+        if (action === "cursor") return channels.getCursor(who, text("channelId"))
+        if (action === "request") return channels.requestHandoff(who, {
+          requestId: text("requestId"), channelId: text("channelId"), assigneeId: text("assigneeId"), bodyMd: text("bodyMd"),
+          ...(typeof args["maxAttempts"] === "number" ? { maxAttempts: number("maxAttempts") } : {}),
+          ...(optionalText("replyToMessageId") === undefined ? {} : { replyToMessageId: text("replyToMessageId") }),
+        })
+        if (action === "getHandoff") return channels.getHandoff(who, text("handoffId"))
+        if (action === "cancel") return channels.cancel(who, { requestId: text("requestId"), handoffId: text("handoffId") })
+        if (action === "retry") return channels.retry(who, {
+          requestId: text("requestId"), handoffId: text("handoffId"),
+          ...(optionalText("bodyMd") === undefined ? {} : { bodyMd: text("bodyMd") }),
+        })
+        if (action === "linkIssue") return channels.linkIssue(who, text("handoffId"), text("issueId"))
+        if (action === "linkDocument") return channels.linkDocument(who, text("handoffId"), text("documentId"))
+        if (action === "promoteIssue") return channels.promoteToIssue(who, {
+          requestId: text("requestId"), handoffId: text("handoffId"),
+          ...(optionalText("title") === undefined ? {} : { title: text("title") }),
+          ...(optionalText("issueType") === undefined ? {} : { issueType: text("issueType") as never }),
+          ...(optionalText("priority") === undefined ? {} : { priority: text("priority") as never }),
+        })
+      }
       case "matter_watch": {
         const since = typeof args["since"] === "number" && Number.isFinite(args["since"])
           ? Math.max(0, args["since"])
@@ -583,7 +676,26 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         const limit = typeof args["limit"] === "number" && Number.isFinite(args["limit"]) && args["limit"] > 0
           ? Math.floor(args["limit"])
           : 50
-        return createEventStream(db).poll({ since, limit })
+        const memberId = caller.actor.actorId
+        const visible = (event: { readonly type: string; readonly entity: { readonly kind: string; readonly id: string } }): boolean => {
+          // Channel/Handoff events are visible only to current channel participants.
+          // Non-channel events retain the legacy resource.view behavior.
+          if (event.entity.kind === "channel") return db.read(tx => tx.channelParticipants.get(event.entity.id, memberId) !== undefined)
+          if (event.entity.kind === "message") {
+            return db.read((tx) => {
+              const message = tx.channelMessages.get(event.entity.id)
+              return message !== undefined && tx.channelParticipants.get(message.channelId, memberId) !== undefined
+            })
+          }
+          if (event.entity.kind === "handoff") {
+            return db.read((tx) => {
+              const handoff = tx.channelHandoffs.get(event.entity.id)
+              return handoff !== undefined && tx.channelParticipants.get(handoff.channelId, memberId) !== undefined
+            })
+          }
+          return true
+        }
+        return createEventStream(db).poll({ since, limit, visible })
       }
       default:
         throw new Error(`unknown tool: ${name}`)

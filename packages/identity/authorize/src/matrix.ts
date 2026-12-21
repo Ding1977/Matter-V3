@@ -56,6 +56,9 @@ const MATRIX: Readonly<Record<AuthorizationAction, Readonly<Record<MemberRole, C
   "comment.write": { owner: "allow", admin: "allow", member: "allow", viewer: "allow" },
   "resource.view": { owner: "allow", admin: "allow", member: "allow", viewer: "allow" },
   "document.viewPrivate": { owner: "allow", admin: "allow", member: "granted", viewer: "granted" },
+  "channel.read": { owner: "allow", admin: "allow", member: "allow", viewer: "allow" },
+  "channel.post": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
+  "channel.manage": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
   "token.manageOwn": { owner: "allow", admin: "allow", member: "allow", viewer: "allow" },
   "token.manageAny": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
 }

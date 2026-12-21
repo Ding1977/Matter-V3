@@ -17,6 +17,10 @@
     "./http": {
       "types": "./src/http.ts",
       "default": "./src/http.ts"
+    },
+    "./mcp-http": {
+      "types": "./src/mcp-http.ts",
+      "default": "./src/mcp-http.ts"
     }
   },
   "bin": {
@@ -27,11 +31,13 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
+    "@matter/agent-channel": "workspace:*",
     "@matter/authorize": "workspace:*",
     "@matter/blocks": "workspace:*",
     "@matter/comment": "workspace:*",
     "@matter/document": "workspace:*",
     "@matter/events": "workspace:*",
+    "@matter/auth-host": "workspace:*",
     "@matter/identity": "workspace:*",
     "@matter/issue": "workspace:*",
     "@matter/project": "workspace:*",

@@ -9,6 +9,8 @@
 | [创建与回收 Git 工作树](worktree-workflow.md) | 每个任务一个独立 checkout，可安全回收 |
 | [在隔离 profile 里验证 Matter Remote](matter-host-smoke.md) | 一个挂着三个 Remote 命名空间的 `dsh` 进程，可经 `/api` 调用 |
 | [在真实 profile 上验证权限矩阵](matter-permission-check.md) | 三个非 owner 成员的 PAT 走 `/api`，越权被拒、撤权生效 |
+| [在本机验证 Agent Channel 真实 Worker 往返](agent-channel-live-smoke.md) | 真实 Matter HTTP Host + 独立 Worker PAT驱动 DSH ACP / OpenCode CLI 完成一条 Handoff；含远程注入失败重试 |
+| [暂存部署 Air↔mini 的 Agent Channel Host 与 Worker](agent-channel-staged-deployment.md) | 双机 LaunchAgent、Keychain/过渡凭据、TLS、真实工具与重启恢复取证 |
 | [部署 Matter 独立数据服务](deploy-matter-server.md) | mini 上一个独占 SQLite 的 HTTP/SSE/MCP 服务，Air 的 DSH 与 OC 读同一份数据 |
 
 ## 模板

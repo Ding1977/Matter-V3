@@ -425,6 +425,7 @@ ON CONFLICT (provider, external_id) DO UPDATE SET
       ).get(provider, login)
       return row === undefined ? undefined : externalIdentityRow(row as Record<string, unknown>)
     },
+    remove: (provider, externalId) => Number(prepare("DELETE FROM external_identity WHERE provider = ? AND external_id = ?").run(provider, externalId).changes) > 0,
   }
 }
 

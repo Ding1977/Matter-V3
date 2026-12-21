@@ -18,7 +18,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { decide } from "@matter/authorize"
 import { actionOfEndpoint } from "@matter/authorize"
 import { createIdentityService, type IdentityService } from "@matter/identity"
-import { createMcpHttpHandler } from "@matter/mcp/http"
+import { createMcpHttpHandler } from "@matter/mcp/mcp-http"
 import { createSseHandler, SSE_PATH } from "@matter/realtime-controller/sse"
 import { RealtimeService as EventsService } from "@matter/realtime-controller/service"
 import { openMatterDb } from "@matter/storage-sqlite"

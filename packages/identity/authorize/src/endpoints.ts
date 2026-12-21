@@ -92,6 +92,44 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   // document's own visibility on top of this endpoint gate.
   "matterReferences/documentReferences": "resource.view",
   "matterReferences/issueReferences": "resource.view",
+
+  // Agent Channels: workspace role gates the gateway endpoint; the channel
+  // domain additionally requires participation, channel role, ownership and
+  // active handoff leases. These actions mirror the MCP channel permission map.
+  "matterChannels/list": "channel.read",
+  "matterChannels/get": "channel.read",
+  "matterChannels/readMessages": "channel.read",
+  "matterChannels/ackMessages": "channel.read",
+  "matterChannels/getCursor": "channel.read",
+  "matterChannels/getHandoff": "channel.read",
+  "matterChannels/listApprovals": "channel.read",
+  "matterChannels/listWebhooks": "channel.read",
+  "matterChannels/listWebhookDeliveries": "channel.read",
+  "matterChannels/listWebhookAlerts": "channel.read",
+  "matterChannels/cancel": "channel.read",
+  "matterChannels/create": "channel.manage",
+  "matterChannels/addParticipant": "channel.manage",
+  "matterChannels/setParticipantRole": "channel.manage",
+  "matterChannels/removeParticipant": "channel.manage",
+  "matterChannels/pause": "channel.manage",
+  "matterChannels/resume": "channel.manage",
+  "matterChannels/archive": "channel.manage",
+  "matterChannels/updatePolicy": "channel.manage",
+  "matterChannels/decideApproval": "channel.manage",
+  "matterChannels/registerWebhook": "channel.manage",
+  "matterChannels/rotateWebhookSecret": "channel.manage",
+  "matterChannels/updateWebhook": "channel.manage",
+  "matterChannels/setWebhookEnabled": "channel.manage",
+  "matterChannels/removeWebhook": "channel.manage",
+  "matterChannels/dispatcherHealth": "channel.manage",
+  "matterChannels/acknowledgeWebhookAlert": "channel.manage",
+  "matterChannels/replayWebhookDelivery": "channel.manage",
+  "matterChannels/post": "channel.post",
+  "matterChannels/request": "channel.post",
+  "matterChannels/retry": "channel.post",
+  "matterChannels/linkIssue": "issue.write",
+  "matterChannels/linkDocument": "document.write",
+  "matterChannels/promoteToIssue": "issue.write",
 }
 
 /** Every endpoint the map covers, for tests and diagnostics. */

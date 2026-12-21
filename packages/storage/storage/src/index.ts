@@ -7,6 +7,40 @@
  * @module @matter/storage
  */
 
+export type {
+  AgentChannelRecord,
+  ChannelCursorRecord,
+  ChannelCursorStore,
+  ChannelHandoffRecord,
+  ChannelHandoffStatus,
+  ChannelHandoffStore,
+  ChannelMessageKind,
+  ChannelMessageRecord,
+  ChannelMessageStore,
+  ChannelParticipantRecord,
+  ChannelParticipantRole,
+  ChannelParticipantStore,
+  ChannelStore,
+  ChannelUsageRecord,
+  ChannelUsageStore,
+} from "./channel.ts"
+
+export type {
+  ChannelApprovalRecord,
+  ChannelApprovalStatus,
+  ChannelApprovalStore,
+} from "./approval.ts"
+export type {
+  ChannelWebhookAlertKind,
+  ChannelWebhookAlertRecord,
+  ChannelWebhookDeliveryRecord,
+  ChannelWebhookDeliveryStatus,
+  ChannelWebhookDispatcherLease,
+  ChannelWebhookPurpose,
+  ChannelWebhookRecord,
+  ChannelWebhookStore,
+} from "./webhook.ts"
+
 export {
   assertSynchronous,
   StorageError,

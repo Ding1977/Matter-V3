@@ -10,6 +10,18 @@
  * @module @matter/storage/types
  */
 
+import type {
+  ChannelCursorStore,
+  ChannelHandoffStore,
+  ChannelMessageStore,
+  ChannelParticipantStore,
+  ChannelStore,
+  ChannelUsageStore,
+} from "./channel.ts"
+
+import type { ChannelWebhookStore } from "./webhook.ts"
+import type { ChannelApprovalStore } from "./approval.ts"
+
 /** Who is performing the write. Comes from the principal, never from client input. */
 export interface ActorContext {
   /** Principal family; `owner` is the deployment owner, `member` is a workspace member. */
@@ -265,6 +277,22 @@ export interface MatterTransaction {
   readonly notifications: NotificationStore
   /** External system links (GitHub issues and later PRs). */
   readonly externalLinks: ExternalLinkStore
+  /** Agent Channel containers. */
+  readonly agentChannels: ChannelStore
+  /** Channel-local participant roles. */
+  readonly channelParticipants: ChannelParticipantStore
+  /** Append-only channel messages. */
+  readonly channelMessages: ChannelMessageStore
+  /** Optional reliable execution requests carried by channel messages. */
+  readonly channelHandoffs: ChannelHandoffStore
+  /** Explicit token/tool usage ledger per Handoff attempt. */
+  readonly channelUsage: ChannelUsageStore
+  /** Per-channel webhook subscriptions and durable delivery rows. */
+  readonly channelWebhooks: ChannelWebhookStore
+  /** Human-in-the-loop runtime permission requests bound to leased handoff attempts. */
+  readonly channelApprovals: ChannelApprovalStore
+  /** Per-member read/ack progress inside channels. */
+  readonly channelCursors: ChannelCursorStore
 }
 
 /** One project row. */
@@ -1762,6 +1790,13 @@ export interface ExternalIdentityStore {
    * @returns the matched record, or `undefined`.
    */
   findByLogin(provider: string, login: string): ExternalIdentityRecord | undefined
+  /**
+   * Remove one external binding by provider and provider-side id.
+   * @param provider - provider name.
+   * @param externalId - provider-side id.
+   * @returns whether a row was removed.
+   */
+  remove(provider: string, externalId: string): boolean
 }
 
 /** One projected timeline entry. */

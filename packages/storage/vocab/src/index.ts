@@ -185,7 +185,7 @@ export const MEMBER_KINDS = ["human", "agent"] as const
 export type MemberKind = (typeof MEMBER_KINDS)[number]
 
 /** Resource families the permission matrix covers. */
-export const RESOURCE_KINDS = ["workspace", "project", "issue", "document", "session"] as const
+export const RESOURCE_KINDS = ["workspace", "project", "issue", "document", "session", "channel"] as const
 
 /** One resource family. */
 export type ResourceKind = (typeof RESOURCE_KINDS)[number]
@@ -205,6 +205,9 @@ export const AUTHORIZATION_ACTIONS = [
   "comment.write",
   "resource.view",
   "document.viewPrivate",
+  "channel.read",
+  "channel.post",
+  "channel.manage",
   "token.manageOwn",
   "token.manageAny",
 ] as const

@@ -48,7 +48,5 @@ cache.invalidate("u1") // 撤权：下一次 get 必然未命中，version() 递
 
 ## Known Limitations and Deferred Work
 
-- 未建表：`user` / `workspace` / `member` / `invite` / `auth_session` / `personal_token` / `external_identity` 在下一片落地。
-- 认证未接入：控制器仍固定返回部署所有者；网关的 `ctx.remoteAccess.decide()` 在后续切片接入。
-- 只有「查看」一个粗粒度可见性门，按项目成员与令牌 scope 的收窄未实现。
+- `filterVisible` 只收窄 `document.viewPrivate`；项目成员过滤与频道参与者校验由领域/读模型执行，PAT scope 对 `channel.*` 的收窄在 `@matter/auth-host` 与控制器/MCP 执行。
 - 尚未处理委托与 break-glass 之外的临时授权。

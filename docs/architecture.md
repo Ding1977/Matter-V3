@@ -13,6 +13,7 @@
 | `contracts/`、`compat/` | 既有 provider 契约与兼容快照 |
 | `packages/storage/` | 词表、块引擎、存储端口与唯一 SQLite provider |
 | `packages/pm/`、`packages/kb/` | 项目、工单与双源文档树 |
+| `packages/agent/` | MCP、Channel 与 Worker |
 | `default-workspace/` | DSH 上游依赖图查询入口，不是运行时 |
 
 ## 2. 核心包
@@ -40,6 +41,8 @@
 **账目链**：`PriceSource.fetch()` → `LlmAccounting.refreshPrices()` → `PriceBook` → `LlmAccounting.getQuote()` → `recordUsage()` 固化 `cost/pricingRef` → `LedgerRepository` → `LlmController` → 视图模型。`LlmAccountingController.watchCatalogPrices()` 提供目录升级后重拉价格的接线点，当前 host 尚未接线。
 
 两条链共享 `providerKeyOf/modelKeyOf` 与 `LlmEventBus`；目录变更与价格变更分别触发 `llm/catalog-*` 与 `llm/price-changed`。
+
+**Agent 通道**：Channel 事务写消息/Handoff + outbox 摘要；HTTP/MCP 与 Worker RPC 共享领域，Worker 适配器仅经认证接口运行；见 [`agent-channel.md`](subsystems/agent-channel.md)。
 
 ## 4. Seam
 

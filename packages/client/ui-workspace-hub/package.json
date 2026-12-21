@@ -27,6 +27,7 @@
   ],
   "scripts": {
     "build": "tsc -b && node scripts/build-client.mjs",
+    "prepack": "node scripts/prepare-git.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run"
   },
@@ -46,13 +47,13 @@
   "peerDependencies": {
     "react": "^19.3.1"
   },
-  "dependencies": {
-    "@matter/ui-right-rail": "workspace:*"
-  },
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
+  },
+  "dependencies": {
+    "@matter/ui-right-rail": "workspace:*"
   }
 }

@@ -33,6 +33,7 @@
   ],
   "scripts": {
     "build": "tsc -b && node scripts/build-client.mjs",
+    "prepack": "node scripts/prepare-git.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "peerDependencies": {
@@ -63,7 +64,8 @@
     }
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=24",
+    "dsh": ">=0.3.0-rc.3 <0.4.0"
   },
   "dependencies": {
     "@blocknote/core": "0.57.0",

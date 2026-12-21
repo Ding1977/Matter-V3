@@ -10,6 +10,102 @@
   },
   "plugins": [
     {
+      "name": "@matter/ui-agent-channel",
+      "title": {
+        "en": "Agent Channels",
+        "zh": "Agent 频道"
+      },
+      "description": {
+        "en": "Reference Agent Channel panel with authenticated reads and manual controls.",
+        "zh": "Agent Channel 参考面板：认证读模型与人工控制。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS13aWR0aD0iMS42Ij48cGF0aCBkPSJNNCA1aDE2djExSDlsLTUgNFY1WiIvPjxwYXRoIGQ9Ik04IDloOE04IDEyaDUiLz48L3N2Zz4K",
+      "homepage": "https://github.com/Ding1977/Matter-V3/tree/main/packages/client/ui-agent-channel",
+      "repository": {
+        "url": "https://github.com/Ding1977/Matter-V3",
+        "directory": "packages/client/ui-agent-channel"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797895501,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Ding1977/Matter-V3",
+            "commit": "40fae7bd3b7f1bccf583f2cabc78e5fbec83130b",
+            "path": "packages/client/ui-agent-channel"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.3 <0.4.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@matter/ui-matter",
+      "title": {
+        "en": "Matter",
+        "zh": "Matter"
+      },
+      "description": {
+        "en": "Manage work items, projects, and documents in central panels.",
+        "zh": "在中央面板管理工单、项目与文档。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9Ik1hdHRlciI+CiAgPHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMyNTYzZWIiLz4KICA8cmVjdCB4PSIxNCIgeT0iMTYiIHdpZHRoPSIxMCIgaGVpZ2h0PSIzMiIgcng9IjMiIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iLjcyIi8+CiAgPHJlY3QgeD0iMjciIHk9IjE2IiB3aWR0aD0iMTAiIGhlaWdodD0iMzIiIHJ4PSIzIiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9Ii44OCIvPgogIDxyZWN0IHg9IjQwIiB5PSIxNiIgd2lkdGg9IjEwIiBoZWlnaHQ9IjMyIiByeD0iMyIgZmlsbD0iI2ZmZiIvPgo8L3N2Zz4K",
+      "homepage": "https://github.com/Ding1977/Matter-V3/tree/main/packages/client/ui-matter",
+      "repository": {
+        "url": "https://github.com/Ding1977/Matter-V3",
+        "directory": "packages/client/ui-matter"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797895501,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Ding1977/Matter-V3",
+            "commit": "40fae7bd3b7f1bccf583f2cabc78e5fbec83130b",
+            "path": "packages/client/ui-matter"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.3 <0.4.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@matter/ui-workspace-hub",
+      "title": {
+        "en": "Home",
+        "zh": "主页"
+      },
+      "description": {
+        "en": "A central Home panel for workspaces, session progress and worktree status.",
+        "zh": "汇总工作区、会话进度与工作树状态的中央主页。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij4KICA8cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxNiIgZmlsbD0iIzE3MjMzQSIvPgogIDxwYXRoIGQ9Ik0xMyAyOS41IDMyIDE0bDE5IDE1LjV2MjBhMyAzIDAgMCAxLTMgM0gxNmEzIDMgMCAwIDEtMy0zeiIgZmlsbD0iI0Y0RjdGQyIvPgogIDxwYXRoIGQ9Ik0yMyAzMmg4djhoLTh6TTM1IDMyaDh2OGgtOHoiIGZpbGw9IiM1QzdDRkEiLz4KICA8cGF0aCBkPSJNMjMgNDNoMjB2M0gyM3oiIGZpbGw9IiM5QUE5QzQiLz4KICA8Y2lyY2xlIGN4PSI0OCIgY3k9IjQ3IiByPSI1IiBmaWxsPSIjRkZCNDU0Ii8+Cjwvc3ZnPgo=",
+      "homepage": "https://github.com/Ding1977/Matter-V3/tree/main/packages/client/ui-workspace-hub",
+      "repository": {
+        "url": "https://github.com/Ding1977/Matter-V3",
+        "directory": "packages/client/ui-workspace-hub"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797895501,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Ding1977/Matter-V3",
+            "commit": "40fae7bd3b7f1bccf583f2cabc78e5fbec83130b",
+            "path": "packages/client/ui-workspace-hub"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.3 <0.4.0"
+          }
+        }
+      ]
+    },
+    {
       "name": "@matter/dsh-calendar",
       "title": {
         "en": "Calendar",
@@ -28,11 +124,11 @@
       "versions": [
         {
           "version": "0.1.0",
-          "publishTimestamp": 1797885824,
+          "publishTimestamp": 1797891341,
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "0cecb4aa9febe124b536cc26d57573ff07a52a1b",
+            "commit": "40fae7bd3b7f1bccf583f2cabc78e5fbec83130b",
             "path": "plugins/dsh-calendar"
           },
           "engines": {
@@ -60,11 +156,11 @@
       "versions": [
         {
           "version": "0.1.1",
-          "publishTimestamp": 1797886631,
+          "publishTimestamp": 1797891341,
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "0cecb4aa9febe124b536cc26d57573ff07a52a1b",
+            "commit": "40fae7bd3b7f1bccf583f2cabc78e5fbec83130b",
             "path": "plugins/dsh-mail"
           },
           "engines": {

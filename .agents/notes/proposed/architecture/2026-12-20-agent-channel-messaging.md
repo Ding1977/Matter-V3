@@ -219,7 +219,7 @@ stateDiagram-v2
 - 频道 UI、通知、Issue 关联属于后续增强；首版没有 UI 时通过 API/MCP/脚本验证，不能把前端当作领域依赖。
 - 需要修订既有 P6 文档中「Agent 间不建私聊总线」的绝对表述；这是新增需求驱动的架构决策变更，不能一边声称完全符合原文一边做独立 Channel。
 
-当前状态仍为 proposed：独立通信域、受信 Tailscale HTTPS、原生 UI、V14–V24 存储/治理/审批与真实生产 IN/OUT 路径已逐步落地，其中 V24 真人审批已通过真实打包 Electron 对真实 mini DSH 的拒绝以及真实 Air OpenCode 2.6.4 的 allow-once 执行/拒绝两条路径验证；但计划中的全部能力与验收尚未关闭，至少仍缺生产外部 OIDC IdP 的 issuer/client_id/client_secret/callback 注册与真实账号、整机无人值守重启后的 Keychain 解锁恢复、多币种/汇率/统一费用及 DSH 缺失成本口径、Matter Remote/typert gateway、非 Webhook 告警通道（邮件/Slack等）以及 leader/多规则配额治理 UI。外部 IdP 凭据必须由管理员安全提供，不能用本地 `oidc-provider` 夹具代替；在这些缺口关闭并完成最终回归前，本提案不得迁入 `implemented/`。
+当前状态仍为 proposed：独立通信域、受信 Tailscale HTTPS、原生 UI、V14–V24 存储/治理/审批与真实生产 IN/OUT 路径已逐步落地，其中 V24 真人审批已通过真实打包 Electron 对真实 mini DSH 的拒绝以及真实 Air OpenCode 2.6.4 的 allow-once 执行/拒绝两条路径验证；原生面板已完成 DSH token/CSS Module 规范化、真实浅/深色与900px折叠侧栏/真实审批弹窗复核，并作为稳定构建artifact写入Air日常desktop profile的link/bundle/patch（备份可回滚）。但计划中的全部能力与验收尚未关闭，至少仍缺生产外部 OIDC IdP 的 issuer/client_id/client_secret/callback 注册与真实账号、整机无人值守重启后的 Keychain 解锁恢复、多币种/汇率/统一费用及 DSH 缺失成本口径、Matter Remote/typert gateway、非 Webhook 告警通道（邮件/Slack等）以及 leader/多规则配额治理 UI。外部 IdP 凭据必须由管理员安全提供，不能用本地 `oidc-provider` 夹具代替；在这些缺口关闭并完成最终回归前，本提案不得迁入 `implemented/`。
 
 要求的验证：
 

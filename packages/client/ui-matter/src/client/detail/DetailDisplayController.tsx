@@ -7,7 +7,7 @@
  * @module @matter/ui-matter/client/detail/DetailDisplayController
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import type { Translate } from "../locale.ts"
 import type { ResolvedDetailBlock } from "./contract.ts"
 import {
@@ -43,6 +43,31 @@ export interface DetailDisplayControllerProps {
   readonly t: Translate
   /** Optional namespaced store; issue details keep the default key. */
   readonly storageKey?: string
+}
+
+interface ActiveDisplayDrag {
+  readonly pointerId: number
+  readonly startX: number
+  readonly startY: number
+  readonly sourceId: string
+  active: boolean
+  targetId: string | null
+  cleanup: () => void
+}
+
+/** Resolve the display-panel block row under one pointer Y coordinate. */
+function displayDropTargetAt(clientY: number, sourceId: string): string | null {
+  let best: { readonly id: string; readonly distance: number } | null = null
+  for (const row of document.querySelectorAll<HTMLElement>("[data-detail-block-row]")) {
+    const id = row.getAttribute("data-detail-block-row")
+    if (id === null || id === sourceId) continue
+    const rect = row.getBoundingClientRect()
+    if (rect.height <= 0) continue
+    if (clientY >= rect.top && clientY <= rect.bottom) return id
+    const distance = Math.abs(clientY - (rect.top + rect.height / 2))
+    if (distance <= rect.height / 2 + 8 && (best === null || distance < best.distance)) best = { id, distance }
+  }
+  return best?.id ?? null
 }
 
 /** Localized display name for a view. */
@@ -123,7 +148,17 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
   const renameOriginalRef = useRef("")
   const [dragId, setDragId] = useState<string | null>(null)
   const [dropTargetId, setDropTargetId] = useState<string | null>(null)
+  const pointerDragRef = useRef<ActiveDisplayDrag | null>(null)
   const renameRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    return () => {
+      const drag = pointerDragRef.current
+      if (drag === null) return
+      pointerDragRef.current = null
+      drag.cleanup()
+    }
+  }, [])
 
   const activeView: DetailViewConfig = viewsState.views.find((view) => view.id === viewsState.activeViewId)
     ?? viewsState.views[0]
@@ -214,6 +249,69 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
       const view = current.views.find((entry) => entry.id === current.activeViewId) ?? current.views[0]
       return view === undefined ? current : patchDetailView(current, view.id, reorderDetailViewBlock(blocks, view, sourceId, targetId))
     })
+  }
+
+  const finishDisplayDrag = (drag: ActiveDisplayDrag, commit: boolean): void => {
+    if (pointerDragRef.current !== drag) return
+    pointerDragRef.current = null
+    drag.cleanup()
+    setDragId(null)
+    setDropTargetId(null)
+    if (commit && drag.active && drag.targetId !== null && drag.targetId !== drag.sourceId) {
+      reorderBlock(drag.sourceId, drag.targetId)
+    }
+  }
+
+  const startDisplayDrag = (event: ReactPointerEvent<HTMLButtonElement>, sourceId: string): void => {
+    if (event.button !== 0 || pointerDragRef.current !== null) return
+    event.preventDefault()
+    event.stopPropagation()
+    const pointerId = event.pointerId
+    const startX = event.clientX
+    const startY = event.clientY
+    const drag: ActiveDisplayDrag = {
+      pointerId,
+      startX,
+      startY,
+      sourceId,
+      active: false,
+      targetId: null,
+      cleanup: () => undefined,
+    }
+    const onMove = (move: PointerEvent): void => {
+      if (move.pointerId !== pointerId) return
+      if (!drag.active) {
+        if (Math.hypot(move.clientX - startX, move.clientY - startY) < 5) return
+        drag.active = true
+        setDragId(sourceId)
+        setDropTargetId(null)
+      }
+      move.preventDefault()
+      const next = displayDropTargetAt(move.clientY, sourceId)
+      if (next !== drag.targetId) {
+        drag.targetId = next
+        setDropTargetId(next)
+      }
+    }
+    const onUp = (up: PointerEvent): void => {
+      if (up.pointerId !== pointerId) return
+      const moved = drag.active
+      if (moved) up.preventDefault()
+      finishDisplayDrag(drag, moved)
+    }
+    const onCancel = (cancel: PointerEvent): void => {
+      if (cancel.pointerId !== pointerId) return
+      finishDisplayDrag(drag, false)
+    }
+    window.addEventListener("pointermove", onMove, true)
+    window.addEventListener("pointerup", onUp, true)
+    window.addEventListener("pointercancel", onCancel, true)
+    drag.cleanup = () => {
+      window.removeEventListener("pointermove", onMove, true)
+      window.removeEventListener("pointerup", onUp, true)
+      window.removeEventListener("pointercancel", onCancel, true)
+    }
+    pointerDragRef.current = drag
   }
 
   const updateActiveProperties = (transform: (view: DetailViewConfig) => DetailViewConfig): void => {
@@ -363,45 +461,13 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
                         data-detail-block-row={block.id}
                         data-dragging={dragId === block.id ? "true" : "false"}
                         data-drop-target={dropTargetId === block.id && dragId !== block.id ? "true" : "false"}
-                        onDragOver={(event) => {
-                          if (dragId === null || dragId === block.id) return
-                          event.preventDefault()
-                          event.stopPropagation()
-                          if (event.dataTransfer !== undefined && event.dataTransfer !== null) event.dataTransfer.dropEffect = "move"
-                          setDropTargetId(block.id)
-                        }}
-                        onDragLeave={() => {
-                          if (dropTargetId === block.id) setDropTargetId(null)
-                        }}
-                        onDrop={(event) => {
-                          const source = dragId ?? event.dataTransfer?.getData("text/plain") ?? ""
-                          if (source === "") return
-                          event.preventDefault()
-                          event.stopPropagation()
-                          reorderBlock(source, block.id)
-                          setDragId(null)
-                          setDropTargetId(null)
-                        }}
                       >
                         <button
                           type="button"
                           className={css.dragHandle}
-                          draggable
                           aria-label={t("detailBlockReorder", { block: block.title })}
                           title={t("detailBlockReorder", { block: block.title })}
-                          onDragStart={(event) => {
-                            event.stopPropagation()
-                            setDragId(block.id)
-                            setDropTargetId(null)
-                            if (event.dataTransfer !== undefined && event.dataTransfer !== null) {
-                              event.dataTransfer.effectAllowed = "move"
-                              event.dataTransfer.setData("text/plain", block.id)
-                            }
-                          }}
-                          onDragEnd={() => {
-                            setDragId(null)
-                            setDropTargetId(null)
-                          }}
+                          onPointerDown={(event) => { startDisplayDrag(event, block.id) }}
                           onKeyDown={(event) => {
                             if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
                             event.preventDefault()

@@ -20,6 +20,7 @@ import type { IssueDto, MatterIssueSource, MatterSourceKind, ProjectDto } from "
 import type { Translate } from "../locale.ts"
 import { IssueDetailView } from "./IssueDetailView.tsx"
 import { IssueDetailTopBar } from "./IssueDetailTopBar.tsx"
+import { DeleteIssueDialog } from "./DeleteIssueDialog.tsx"
 import { ProjectDetailView } from "./ProjectDetailView.tsx"
 import { WorkspaceView } from "./WorkspaceView.tsx"
 import css from "./central.module.css"
@@ -169,6 +170,8 @@ function MatterIssuesPage(props: {
   const { source, sourceKind, t, config } = props
   const [selected, setSelected] = useState<IssueDto | undefined>(undefined)
   const [detailRefresh, setDetailRefresh] = useState(0)
+  const [listRefresh, setListRefresh] = useState(0)
+  const [deleteTarget, setDeleteTarget] = useState<IssueDto | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -212,8 +215,25 @@ function MatterIssuesPage(props: {
           fixedSection="issues"
           titleKey={config.titleKey}
           introKey={config.introKey}
+          refreshKey={listRefresh}
         />
       </div>
+      {deleteTarget === null
+        ? null
+        : (
+          <DeleteIssueDialog
+            issue={deleteTarget}
+            t={t}
+            onClose={() => { setDeleteTarget(null) }}
+            onConfirm={async () => {
+              const trash = source.trashIssue
+              if (trash === undefined) return
+              await trash.call(source, deleteTarget.id)
+              backToList()
+              setListRefresh((value) => value + 1)
+            }}
+          />
+        )}
       {selected === undefined
         ? null
         : (
@@ -223,6 +243,7 @@ function MatterIssuesPage(props: {
               t={t}
               onBack={backToList}
               onRefresh={() => { setDetailRefresh((value) => value + 1) }}
+              {...(source.trashIssue === undefined ? {} : { onDelete: () => { setDeleteTarget(selected) } })}
             />
             <div className={workspaceCss.detailBody}>
               <IssueDetailView

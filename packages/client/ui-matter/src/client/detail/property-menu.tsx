@@ -17,8 +17,8 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
 } from "react"
@@ -90,7 +90,6 @@ interface MenuGeometry {
   readonly panel?: CascadePanelGeometry
 }
 
-const PROPERTY_DRAG_MIME = "application/x-matter-property"
 const MENU_WIDTH = 204
 const EDIT_PANEL_WIDTH = 288
 const VISIBILITY_PANEL_WIDTH = 252
@@ -103,12 +102,47 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max))
 }
 
-/** Whether an in-flight drag carries one property row key. */
-function canDropPropertyDrag(event: ReactDragEvent<HTMLElement>, draggingSelf: boolean): boolean {
-  if (draggingSelf) return true
-  const types = event.dataTransfer?.types
-  if (types === undefined || types === null) return false
-  return Array.from(types).includes(PROPERTY_DRAG_MIME)
+interface ActivePropertyDrag {
+  readonly pointerId: number
+  readonly startX: number
+  readonly startY: number
+  active: boolean
+  ghost: HTMLElement | null
+  targetKey: string | null
+  position: PropertyDropPosition | null
+  cleanup: () => void
+}
+
+/** Remove insertion-line markers from every rendered property row. */
+function clearPropertyDropMarkers(): void {
+  for (const row of document.querySelectorAll<HTMLElement>("[data-property-row-label]")) {
+    row.removeAttribute("data-property-drop-target")
+    row.removeAttribute("data-property-drop-position")
+  }
+}
+
+/** Resolve the drop target row and half under one pointer Y coordinate. */
+function propertyDropTargetAt(
+  clientY: number,
+  sourceKey: string,
+  allKeys: readonly string[],
+): { readonly key: string; readonly position: PropertyDropPosition } | null {
+  let best: { readonly key: string; readonly position: PropertyDropPosition; readonly distance: number } | null = null
+  for (const row of document.querySelectorAll<HTMLElement>("[data-property-row-label]")) {
+    const key = row.getAttribute("data-property-row-label")
+    if (key === null || key === sourceKey || !allKeys.includes(key)) continue
+    const rect = row.getBoundingClientRect()
+    if (rect.height <= 0) continue
+    const mid = rect.top + rect.height / 2
+    if (clientY >= rect.top && clientY <= rect.bottom) {
+      return { key, position: clientY < mid ? "before" : "after" }
+    }
+    const distance = Math.abs(clientY - mid)
+    if (distance <= rect.height / 2 + 6 && (best === null || distance < best.distance)) {
+      best = { key, position: clientY < mid ? "before" : "after", distance }
+    }
+  }
+  return best === null ? null : { key: best.key, position: best.position }
 }
 
 /**
@@ -148,14 +182,11 @@ function PropertyMenu(props: PropertyRowMenuProps & {
 
   const [open, setOpen] = useState(false)
   const [dragging, setDragging] = useState(false)
-  const [dropTarget, setDropTarget] = useState(false)
-  const [dropPosition, setDropPosition] = useState<PropertyDropPosition | null>(null)
   const [section, setSection] = useState<CascadeSection | null>(null)
   const [panelFocusTick, setPanelFocusTick] = useState(0)
   const [geometry, setGeometry] = useState<MenuGeometry | null>(null)
   const labelRef = useRef<HTMLSpanElement>(null)
-  const ghostRef = useRef<HTMLElement | null>(null)
-  const dropPositionRef = useRef<PropertyDropPosition | null>(null)
+  const pointerDragRef = useRef<ActivePropertyDrag | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -318,24 +349,13 @@ function PropertyMenu(props: PropertyRowMenuProps & {
 
   useEffect(() => {
     return () => {
-      ghostRef.current?.remove()
-      ghostRef.current = null
-    }
-  }, [])
-
-  useEffect(() => {
-    // A cancelled drag can end without visiting the highlighted row, so clear
-    // insertion feedback globally when any drag finishes.
-    const clearDropFeedback = (): void => {
-      dropPositionRef.current = null
-      setDropTarget(false)
-      setDropPosition(null)
-    }
-    document.addEventListener("dragend", clearDropFeedback)
-    document.addEventListener("drop", clearDropFeedback)
-    return () => {
-      document.removeEventListener("dragend", clearDropFeedback)
-      document.removeEventListener("drop", clearDropFeedback)
+      const drag = pointerDragRef.current
+      if (drag === null) return
+      pointerDragRef.current = null
+      drag.cleanup()
+      drag.ghost?.remove()
+      clearPropertyDropMarkers()
+      document.body.style.removeProperty("user-select")
     }
   }, [])
 
@@ -345,13 +365,95 @@ function PropertyMenu(props: PropertyRowMenuProps & {
     animatePropertyRowReorder(before)
   }
 
-  const clearDragFeedback = (): void => {
-    ghostRef.current?.remove()
-    ghostRef.current = null
-    dropPositionRef.current = null
+  const finishPropertyDrag = (drag: ActivePropertyDrag, commit: boolean): void => {
+    if (pointerDragRef.current !== drag) return
+    pointerDragRef.current = null
+    drag.cleanup()
+    drag.ghost?.remove()
+    clearPropertyDropMarkers()
+    document.body.style.removeProperty("user-select")
     setDragging(false)
-    setDropTarget(false)
-    setDropPosition(null)
+    const targetKey = drag.targetKey
+    const position = drag.position
+    if (commit && drag.active && targetKey !== null && targetKey !== info.key && allKeys.includes(info.key)) {
+      const before = capturePropertyRowTops()
+      layout.reorder(info.key, targetKey, allKeys, position ?? undefined)
+      animatePropertyRowReorder(before)
+      close(false)
+    }
+  }
+
+  const startPropertyDrag = (event: ReactPointerEvent<HTMLButtonElement>): void => {
+    if (event.button !== 0 || pointerDragRef.current !== null) return
+    event.preventDefault()
+    event.stopPropagation()
+    const pointerId = event.pointerId
+    const startX = event.clientX
+    const startY = event.clientY
+    const drag: ActivePropertyDrag = {
+      pointerId,
+      startX,
+      startY,
+      active: false,
+      ghost: null,
+      targetKey: null,
+      position: null,
+      cleanup: () => undefined,
+    }
+    const onMove = (move: PointerEvent): void => {
+      if (move.pointerId !== pointerId) return
+      if (!drag.active) {
+        if (Math.hypot(move.clientX - startX, move.clientY - startY) < 5) return
+        drag.active = true
+        setDragging(true)
+        if (open) close(false)
+        document.body.style.userSelect = "none"
+        const labelElement = labelRef.current
+        if (labelElement !== null) {
+          drag.ghost = createPropertyDragGhost(labelElement)
+          drag.ghost.style.left = `${String(move.clientX + 12)}px`
+          drag.ghost.style.top = `${String(move.clientY - 14)}px`
+        }
+      }
+      move.preventDefault()
+      if (drag.ghost !== null) {
+        drag.ghost.style.left = `${String(move.clientX + 12)}px`
+        drag.ghost.style.top = `${String(move.clientY - 14)}px`
+      }
+      const next = propertyDropTargetAt(move.clientY, info.key, allKeys)
+      if (next?.key !== drag.targetKey || next?.position !== drag.position) {
+        clearPropertyDropMarkers()
+        drag.targetKey = next?.key ?? null
+        drag.position = next?.position ?? null
+        if (next !== null) {
+          for (const row of document.querySelectorAll<HTMLElement>("[data-property-row-label]")) {
+            if (row.getAttribute("data-property-row-label") !== next.key) continue
+            row.setAttribute("data-property-drop-target", "true")
+            row.setAttribute("data-property-drop-position", next.position)
+            break
+          }
+        }
+      }
+    }
+    const onUp = (up: PointerEvent): void => {
+      if (up.pointerId !== pointerId) return
+      const moved = drag.active
+      if (moved) up.preventDefault()
+      finishPropertyDrag(drag, moved)
+    }
+    const onCancel = (cancel: PointerEvent): void => {
+      if (cancel.pointerId !== pointerId) return
+      finishPropertyDrag(drag, false)
+    }
+    window.addEventListener("pointermove", onMove, true)
+    window.addEventListener("pointerup", onUp, true)
+    window.addEventListener("pointercancel", onCancel, true)
+    drag.cleanup = () => {
+      window.removeEventListener("pointermove", onMove, true)
+      window.removeEventListener("pointerup", onUp, true)
+      window.removeEventListener("pointercancel", onCancel, true)
+    }
+    pointerDragRef.current = drag
   }
 
   const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
@@ -408,73 +510,14 @@ function PropertyMenu(props: PropertyRowMenuProps & {
         className={css.labelRoot}
         data-property-row-label={info.key}
         data-property-dragging={dragging ? "true" : undefined}
-        data-property-drop-target={dropTarget ? "true" : undefined}
-        data-property-drop-position={dropTarget && dropPosition !== null ? dropPosition : undefined}
-        onDragOver={(event) => {
-          if (!canDropPropertyDrag(event, dragging)) return
-          event.preventDefault()
-          if (event.dataTransfer !== null && event.dataTransfer !== undefined) event.dataTransfer.dropEffect = "move"
-          if (dragging) return
-          const rect = event.currentTarget.getBoundingClientRect()
-          const pointer: PropertyDropPosition | null = event.clientY > 0 && rect.height > 0
-            ? (event.clientY < rect.top + rect.height / 2 ? "before" : "after")
-            : null
-          if (!dropTarget || dropPositionRef.current !== pointer) {
-            dropPositionRef.current = pointer
-            setDropTarget(true)
-            setDropPosition(pointer)
-          }
-        }}
-        onDragLeave={(event) => {
-          const next = event.relatedTarget
-          if (next instanceof Node && event.currentTarget.contains(next)) return
-          dropPositionRef.current = null
-          setDropTarget(false)
-          setDropPosition(null)
-        }}
-        onDrop={(event) => {
-          if (!canDropPropertyDrag(event, dragging)) return
-          event.preventDefault()
-          const source = event.dataTransfer?.getData(PROPERTY_DRAG_MIME)
-            || event.dataTransfer?.getData("text/plain")
-            || ""
-          const position = dropPositionRef.current
-          clearDragFeedback()
-          if (source === "" || source === info.key || !allKeys.includes(source)) return
-          const before = capturePropertyRowTops()
-          layout.reorder(source, info.key, allKeys, position ?? undefined)
-          animatePropertyRowReorder(before)
-          close(false)
-        }}
       >
         <button
           type="button"
           className={css.handleButton}
-          draggable
           data-property-drag-handle={info.key}
           aria-label={t("propertyDragHandle", { field: info.name })}
           title={t("propertyDragHandle", { field: info.name })}
-          onDragStart={(event) => {
-            const dataTransfer = event.dataTransfer
-            if (dataTransfer !== null && dataTransfer !== undefined) {
-              dataTransfer.effectAllowed = "move"
-              dataTransfer.setData(PROPERTY_DRAG_MIME, info.key)
-              dataTransfer.setData("text/plain", info.key)
-              const labelElement = labelRef.current
-              if (labelElement !== null && typeof dataTransfer.setDragImage === "function") {
-                ghostRef.current?.remove()
-                const ghost = createPropertyDragGhost(labelElement)
-                ghostRef.current = ghost
-                dataTransfer.setDragImage(ghost, 16, 14)
-              }
-            }
-            dropPositionRef.current = null
-            setDragging(true)
-            setDropTarget(false)
-            setDropPosition(null)
-            if (open) close(false)
-          }}
-          onDragEnd={clearDragFeedback}
+          onPointerDown={startPropertyDrag}
           onKeyDown={(event) => {
             if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
             event.preventDefault()

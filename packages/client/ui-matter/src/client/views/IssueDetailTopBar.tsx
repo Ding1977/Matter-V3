@@ -9,9 +9,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Menu } from "@deepseek-ai/dsh-client-ui-primitives/client"
-import { ArrowLeft, ChevronRight, Copy, Ellipsis, Link, RefreshCw, Star } from "lucide-react"
+import { ArrowLeft, ChevronRight, Copy, Ellipsis, Link, RefreshCw, Star, Trash2 } from "lucide-react"
 import type { IssueDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
+import { copyText, issueLink } from "./issue-actions.ts"
 import css from "./detail-topbar.module.css"
 
 /** LocalStorage key for favorited issue ids. */
@@ -35,46 +36,6 @@ function writeFavorites(ids: ReadonlySet<string>): void {
   }
 }
 
-/** Build a shareable link for one issue without leaking the one-time web token. */
-function issueLink(issueId: string): string {
-  const href = globalThis.location?.href ?? "http://localhost/"
-  try {
-    const url = new URL(href)
-    url.searchParams.delete("token")
-    url.searchParams.set("issue", issueId)
-    url.hash = ""
-    return url.toString()
-  } catch {
-    return issueId
-  }
-}
-
-async function copyText(text: string): Promise<boolean> {
-  const nav = globalThis.navigator as (Navigator & { clipboard?: { writeText?: (value: string) => Promise<void> } }) | undefined
-  if (nav?.clipboard !== undefined && typeof nav.clipboard.writeText === "function") {
-    try {
-      await nav.clipboard.writeText(text)
-      return true
-    } catch {
-      // Fall through to the legacy selection copy path.
-    }
-  }
-  try {
-    const area = document.createElement("textarea")
-    area.value = text
-    area.setAttribute("readonly", "")
-    area.style.position = "fixed"
-    area.style.opacity = "0"
-    document.body.appendChild(area)
-    area.select()
-    const copied = typeof document.execCommand === "function" && document.execCommand("copy")
-    area.remove()
-    return copied
-  } catch {
-    return false
-  }
-}
-
 /** Props of the detail top bar. */
 export interface IssueDetailTopBarProps {
   /** Currently selected issue summary (id and title). */
@@ -85,6 +46,8 @@ export interface IssueDetailTopBarProps {
   readonly onBack: () => void
   /** Re-read the detail from the source. */
   readonly onRefresh: () => void
+  /** Ask the owner to confirm moving this issue to Trash. */
+  readonly onDelete?: () => void
 }
 
 /**
@@ -93,7 +56,7 @@ export interface IssueDetailTopBarProps {
  * @returns the top bar element.
  */
 export function IssueDetailTopBar(props: IssueDetailTopBarProps): ReactNode {
-  const { issue, t, onBack, onRefresh } = props
+  const { issue, t, onBack, onRefresh, onDelete } = props
   const [favorite, setFavorite] = useState(() => readFavorites().has(issue.id))
   const [menuOpen, setMenuOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -144,6 +107,12 @@ export function IssueDetailTopBar(props: IssueDetailTopBarProps): ReactNode {
       icon: <Star size={14} strokeWidth={1.5} aria-hidden="true" />,
     },
     { id: "refresh", label: t("detailRefresh"), icon: <RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" /> },
+    ...(onDelete === undefined
+      ? []
+      : [
+        { type: "separator" as const, id: "sep-delete" },
+        { id: "delete", label: t("contextDeleteIssue"), icon: <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />, danger: true },
+      ]),
     { type: "separator" as const, id: "sep-nav" },
     { id: "back", label: t("backToList"), icon: <ArrowLeft size={14} strokeWidth={1.5} aria-hidden="true" /> },
   ]
@@ -201,6 +170,7 @@ export function IssueDetailTopBar(props: IssueDetailTopBarProps): ReactNode {
             else if (id === "copy-title") copy("title")
             else if (id === "favorite") toggleFavorite()
             else if (id === "refresh") onRefresh()
+            else if (id === "delete") onDelete?.()
             else if (id === "back") onBack()
           }}
           onClose={() => { setMenuOpen(false) }}

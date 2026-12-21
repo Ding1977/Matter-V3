@@ -40,6 +40,38 @@ rl.on("line", line => {
 })
 `
 
+const FAKE_OPENCODE = (mode: string): string => `#!/usr/bin/env node
+import readline from "node:readline"
+const mode = "${mode}"
+if (process.argv[2] !== "acp" || process.argv.length !== 3) process.exit(5)
+const rl = readline.createInterface({ input: process.stdin })
+const send = value => process.stdout.write(JSON.stringify(value) + "\\n")
+rl.on("line", line => {
+  const m = JSON.parse(line)
+  if (m.id === 1) send({ jsonrpc: "2.0", id: 1, result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [], agentInfo: { name: "OpenCode", version: "fake-acp" } } })
+  if (m.id === 2) send({ jsonrpc: "2.0", id: 2, result: { sessionId: "session-openCode-approval" } })
+  if (m.id === 3) {
+    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-openCode-approval", update: { sessionUpdate: "tool_call", toolCallId: "call-oc-1", title: "shell", kind: "execute", status: "pending" } } })
+    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-openCode-approval", update: { sessionUpdate: "tool_call_update", toolCallId: "call-oc-1", title: "printf protected-marker", kind: "execute", status: "in_progress" } } })
+    send({ jsonrpc: "2.0", id: 0, method: "session/request_permission", params: { sessionId: "session-openCode-approval", toolCall: { toolCallId: "call-oc-1", title: "printf protected-marker", kind: "execute", status: "pending" }, options: [{ optionId: "once", kind: "allow_once", name: "Allow once" }, { optionId: "always", kind: "allow_always", name: "Always allow" }, { optionId: "reject", kind: "reject_once", name: "Reject" }] } })
+    if (mode === "exit") setTimeout(() => process.exit(7), 180)
+  }
+  if (m.id === 0 && m.result !== undefined) {
+    const selected = m.result.outcome.optionId || m.result.outcome.outcome
+    if (selected === "once") {
+      send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-openCode-approval", update: { sessionUpdate: "tool_call_update", toolCallId: "call-oc-1", title: "printf protected-marker", kind: "execute", status: "completed" } } })
+      send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-openCode-approval", update: { sessionUpdate: "usage_update", used: 17, size: 100 } } })
+      send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-openCode-approval", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "gated opencode allow-once" } } } })
+      send({ jsonrpc: "2.0", id: 3, result: { stopReason: "end_turn" } })
+    } else {
+      if (selected === "reject") send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-openCode-approval", update: { sessionUpdate: "tool_call_update", toolCallId: "call-oc-1", title: "printf protected-marker", kind: "execute", status: "failed" } } })
+      send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-openCode-approval", update: { sessionUpdate: "usage_update", used: 9, size: 100 } } })
+      send({ jsonrpc: "2.0", id: 3, result: { stopReason: "cancelled" } })
+    }
+  }
+})
+`
+
 interface Harness {
   readonly db: ReturnType<typeof openMatterDb>
   readonly channels: AgentChannelService
@@ -53,11 +85,11 @@ interface Harness {
   readonly cwd: string
 }
 
-async function harness(prefix: string, mode = "wait"): Promise<Harness> {
+async function harness(prefix: string, mode = "wait", kind: "dsh" | "opencode" = "dsh"): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), `matter-daemon-${prefix}-`))
   dirs.push(dir)
-  const command = join(dir, "fake-dsh.mjs")
-  writeFileSync(command, FAKE_DSH(mode))
+  const command = join(dir, kind === "dsh" ? "fake-dsh.mjs" : "fake-opencode.mjs")
+  writeFileSync(command, kind === "dsh" ? FAKE_DSH(mode) : FAKE_OPENCODE(mode))
   chmodSync(command, 0o755)
   const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
   const identity = createIdentityService(db)
@@ -70,18 +102,20 @@ async function harness(prefix: string, mode = "wait"): Promise<Harness> {
   const worker: ChannelMember = { memberId: agent.userId, role: "member" }
   const channel = channels.createChannel(owner, { requestId: "ch-runtime", name: "Runtime permission round trip" })
   channels.addParticipant(owner, channel.id, worker.memberId, "worker")
-  channels.requestHandoff(owner, { requestId: "req-runtime", channelId: channel.id, assigneeId: worker.memberId, bodyMd: "run gated DSH tool" })
+  channels.requestHandoff(owner, { requestId: "req-runtime", channelId: channel.id, assigneeId: worker.memberId, bodyMd: "run gated runtime tool" })
   const server = createMatterHttpServer({ db, workspaceId: "WS-1" })
   servers.push(server)
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve))
   return { db, channels, owner, worker, channelId: channel.id, baseUrl: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`, ownerPat, workerPat, command, cwd: dir }
 }
 
-function daemon(h: Harness, overrides: { readonly permissionTimeoutMs?: number; readonly permissionPollMs?: number } = {}) {
+function daemon(h: Harness, overrides: { readonly permissionTimeoutMs?: number; readonly permissionPollMs?: number; readonly kind?: "dsh" | "opencode" } = {}) {
+  const runtime = overrides.kind === "opencode"
+    ? { kind: "opencode" as const, transport: "acp" as const, command: h.command, cwd: h.cwd, timeoutMs: 5_000, startupTimeoutMs: 5_000, permission: "ask" as const, permissionTimeoutMs: overrides.permissionTimeoutMs ?? 5_000, permissionPollMs: overrides.permissionPollMs ?? 10 }
+    : { kind: "dsh" as const, command: h.command, cwd: h.cwd, profile: "acp", permission: "ask" as const, permissionTimeoutMs: overrides.permissionTimeoutMs ?? 5_000, permissionPollMs: overrides.permissionPollMs ?? 10 }
   const parsed = parseWorkerDaemonConfig({
-    member: h.worker, baseUrl: h.baseUrl, token: { envVar: "MATTER_TEST_WORKER_PAT" },
-    runtime: { kind: "dsh", command: h.command, cwd: h.cwd, profile: "acp", permission: "ask", permissionTimeoutMs: overrides.permissionTimeoutMs ?? 5_000, permissionPollMs: overrides.permissionPollMs ?? 10 },
-    workerId: "dsh-runtime-test", heartbeatMs: 60_000, pollMs: 5,
+    member: h.worker, baseUrl: h.baseUrl, token: { envVar: "MATTER_TEST_WORKER_PAT" }, runtime,
+    workerId: overrides.kind === "opencode" ? "opencode-runtime-test" : "dsh-runtime-test", heartbeatMs: 60_000, pollMs: 5,
   })
   return createDaemonWorker(parsed, { MATTER_TEST_WORKER_PAT: h.workerPat })
 }
@@ -170,6 +204,50 @@ it("times out a locally bounded permission wait, withdraws the Host request as t
   const approval = await waitFor(() => h.channels.listApprovals(h.owner, h.channelId)[0])
   expect(approval.status).toBe("canceled")
   expect(h.channels.readMessages(h.owner, h.channelId).messages.at(-1)).toMatchObject({ kind: "result", bodyMd: "gated result reject-once" })
+  const closed = h.db.read(tx => tx.outbox.since(0, 100)).filter(event => event.type === "handoff/approval-closed")
+  expect(closed.map(event => [(event.payload as Record<string, unknown>)["approvalId"], (event.payload as Record<string, unknown>)["reason"]])).toEqual([["APR-1", "timed_out"]])
+  h.db.close()
+})
+
+it("routes a real daemon OpenCode ACP ask through HTTP to one owner approval and executes with only allow-once", async () => {
+  const h = await harness("oc-allow", "wait", "opencode")
+  const running = daemon(h, { kind: "opencode" }).runOnce(new AbortController().signal)
+  const pending = await waitFor(() => h.channels.listApprovals(h.owner, h.channelId)[0])
+  expect(pending).toMatchObject({ id: "APR-1", handoffId: "DSP-1", leaseVersion: 1, clientRequestId: "0", toolCallId: "call-oc-1", toolKind: "execute", toolTitle: "printf protected-marker", status: "pending" })
+  const approvedRaw = await ownerRpc(h, { action: "decideApproval", channelId: h.channelId, approvalId: "APR-1", decision: "approve" })
+  expect(approvedRaw.isError).toBe(false)
+  expect(await running).toBe(true)
+  expect(h.channels.getHandoff(h.owner, "DSP-1")).toMatchObject({ status: "completed", attemptCount: 1, resultMessageId: "MSG-2" })
+  expect(h.channels.readMessages(h.owner, h.channelId).messages.at(-1)).toMatchObject({ kind: "result", bodyMd: "gated opencode allow-once" })
+  expect(h.channels.listUsage(h.owner, h.channelId)).toEqual([expect.objectContaining({ handoffId: "DSP-1", tokenUnits: 17, toolCalls: 1, source: "opencode-acp:usage_update.used.max+unique.tool_call" })])
+  expect(h.channels.listApprovals(h.owner, h.channelId)).toEqual([expect.objectContaining({ id: "APR-1", status: "approved", decidedBy: "USR-1" })])
+  h.db.close()
+})
+
+it("turns an owner denial of a real OpenCode ACP prompt into a non-retryable permission failure without a fabricated result", async () => {
+  const h = await harness("oc-deny", "wait", "opencode")
+  const running = daemon(h, { kind: "opencode" }).runOnce(new AbortController().signal)
+  const pending = await waitFor(() => h.channels.listApprovals(h.owner, h.channelId)[0])
+  expect(pending).toMatchObject({ status: "pending", toolTitle: "printf protected-marker", toolKind: "execute" })
+  // OpenCode's ACP options include allow_always, but Matter only ever sends the explicit deny selection here.
+  expect((await ownerRpc(h, { action: "decideApproval", channelId: h.channelId, approvalId: "APR-1", decision: "deny" })).isError).toBe(false)
+  expect(await running).toBe(true)
+  expect(h.channels.getHandoff(h.owner, "DSP-1")).toMatchObject({ status: "failed", attemptCount: 1, errorCode: "OPENCODE_PERMISSION_DENIED" })
+  expect(h.channels.getHandoff(h.owner, "DSP-1").resultMessageId).toBeUndefined()
+  expect(h.channels.readMessages(h.owner, h.channelId).messages.map(message => message.kind)).toEqual(["request"])
+  expect(h.channels.listUsage(h.owner, h.channelId)).toEqual([expect.objectContaining({ handoffId: "DSP-1", attemptCount: 1, tokenUnits: 9, toolCalls: 1, source: "opencode-acp:usage_update.used.max+unique.tool_call" })])
+  expect(h.channels.listApprovals(h.owner, h.channelId)).toEqual([expect.objectContaining({ id: "APR-1", status: "denied", decidedBy: "USR-1" })])
+  h.db.close()
+})
+
+it("withdraws an OpenCode ACP approval as timed_out at the local deadline and reports a non-retryable expired-permission failure", async () => {
+  const h = await harness("oc-timeout", "wait", "opencode")
+  const running = daemon(h, { kind: "opencode", permissionTimeoutMs: 120, permissionPollMs: 10 }).runOnce(new AbortController().signal)
+  expect(await running).toBe(true)
+  expect(h.channels.getHandoff(h.owner, "DSP-1")).toMatchObject({ status: "failed", attemptCount: 1, errorCode: "OPENCODE_PERMISSION_EXPIRED" })
+  expect(h.channels.readMessages(h.owner, h.channelId).messages.map(message => message.kind)).toEqual(["request"])
+  expect(h.channels.listUsage(h.owner, h.channelId)).toEqual([expect.objectContaining({ handoffId: "DSP-1", tokenUnits: 9, toolCalls: 1, source: "opencode-acp:usage_update.used.max+unique.tool_call" })])
+  expect(h.channels.listApprovals(h.owner, h.channelId)).toEqual([expect.objectContaining({ id: "APR-1", status: "canceled" })])
   const closed = h.db.read(tx => tx.outbox.since(0, 100)).filter(event => event.type === "handoff/approval-closed")
   expect(closed.map(event => [(event.payload as Record<string, unknown>)["approvalId"], (event.payload as Record<string, unknown>)["reason"]])).toEqual([["APR-1", "timed_out"]])
   h.db.close()

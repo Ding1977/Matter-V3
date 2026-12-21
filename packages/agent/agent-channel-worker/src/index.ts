@@ -188,7 +188,9 @@ export function createChannelWorker(options: WorkerOptions): ChannelWorker {
   return new ChannelWorker(options)
 }
 
-export { DshAcpRuntime, type DshAcpRuntimeOptions } from "./dsh-acp.ts"
+export { DshAcpRuntime, type DshAcpRuntimeOptions, type DshPermissionOption, type DshPermissionPrompt, type RuntimePermissionDecision } from "./dsh-acp.ts"
+
+export { OpenCodeAcpRuntime, type OpenCodeAcpRuntimeOptions, type OpenCodePermissionPrompt } from "./opencode-acp.ts"
 
 export { OpenCodeCliRuntime, parseOpenCodeOutput, type OpenCodeCliRuntimeOptions } from "./opencode-cli.ts"
 

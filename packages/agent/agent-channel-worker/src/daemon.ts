@@ -2,19 +2,21 @@
 
 import { RUNTIME_PERMISSION_TTL_MS, type ChannelMember, type RuntimePermissionCancelReason } from "@matter/agent-channel"
 import { resolveWorkerToken, type KeychainReader, type WorkerTokenSource } from "./credentials.ts"
-import { ChannelWorker, type ChannelWorkerRuntime, type WorkerOptions } from "./index.ts"
+import { ChannelWorker, type ChannelWorkerRuntime, type WorkerOptions, type WorkerTaskContext } from "./index.ts"
 import { RemoteWorkerChannelClient, RemoteWorkerRpcError } from "./remote-client.ts"
-import { DshAcpRuntime, type DshPermissionPrompt, type RuntimePermissionDecision } from "./dsh-acp.ts"
+import type { AcpPermissionPrompt } from "./acp-runtime.ts"
+import { DshAcpRuntime, type RuntimePermissionDecision } from "./dsh-acp.ts"
+import { OpenCodeAcpRuntime } from "./opencode-acp.ts"
 import { OpenCodeCliRuntime } from "./opencode-cli.ts"
 
-type WorkerRuntimeConfig = Extract<WorkerDaemonConfig["runtime"], { readonly kind: "opencode" }>
 export interface WorkerDaemonConfig {
   readonly member: ChannelMember
   readonly baseUrl: string
   readonly token: WorkerTokenSource
   readonly runtime:
     | { readonly kind: "dsh"; readonly command: string; readonly cwd: string; readonly profile?: string; readonly timeoutMs?: number; readonly startupTimeoutMs?: number; readonly permission?: "deny" | "allow-once" | "ask"; readonly permissionTimeoutMs?: number; readonly permissionPollMs?: number }
-    | { readonly kind: "opencode"; readonly command: string; readonly cwd: string; readonly sessionId: string; readonly timeoutMs?: number; readonly model?: string; readonly agent?: string; readonly autoApprove?: boolean }
+    | { readonly kind: "opencode"; readonly command: string; readonly cwd: string; readonly transport?: "cli"; readonly sessionId: string; readonly timeoutMs?: number; readonly model?: string; readonly agent?: string; readonly autoApprove?: boolean }
+    | { readonly kind: "opencode"; readonly command: string; readonly cwd: string; readonly transport: "acp"; readonly timeoutMs?: number; readonly startupTimeoutMs?: number; readonly permission?: "deny" | "ask"; readonly permissionTimeoutMs?: number; readonly permissionPollMs?: number }
   readonly workerId?: string
   readonly heartbeatMs?: number
   readonly pollMs?: number
@@ -39,15 +41,27 @@ export function parseWorkerDaemonConfig(raw: unknown): WorkerDaemonConfig {
   if ("pat" in r || "tokenSecret" in r) throw new Error("worker config must not contain a literal PAT")
   const rt = r["runtime"] as Record<string, unknown> | undefined
   if (rt === undefined || (rt["kind"] !== "dsh" && rt["kind"] !== "opencode") || !text(rt["command"]) || !text(rt["cwd"])) throw new Error("worker config runtime needs kind, command and cwd")
-  if (rt["kind"] === "opencode" && !text(rt["sessionId"])) throw new Error("opencode runtime needs dedicated sessionId")
-  if (rt["kind"] === "dsh") {
-    if (rt["permission"] !== undefined && !["deny", "allow-once", "ask"].includes(String(rt["permission"]))) throw new Error("dsh permission must be deny, allow-once or ask")
+  if (rt["kind"] === "opencode") {
+    const transport = rt["transport"] ?? "cli"
+    if (transport !== "cli" && transport !== "acp") throw new Error("opencode transport must be cli or acp")
+    if (transport === "cli") {
+      if (!text(rt["sessionId"])) throw new Error("opencode runtime needs dedicated sessionId")
+      if (rt["permission"] !== undefined || rt["permissionTimeoutMs"] !== undefined || rt["permissionPollMs"] !== undefined) throw new Error("opencode cli transport has no human permission bridge; use transport acp with permission ask")
+    } else {
+      if (rt["permission"] !== undefined && !["deny", "ask"].includes(String(rt["permission"]))) throw new Error("opencode ACP permission must be deny or ask")
+      if (rt["autoApprove"] === true) throw new Error("opencode ACP does not allow autoApprove; use permission deny or ask")
+      if (rt["sessionId"] !== undefined || rt["model"] !== undefined || rt["agent"] !== undefined || rt["autoApprove"] !== undefined) throw new Error("opencode ACP transport does not accept CLI sessionId, model, agent or autoApprove fields")
+    }
+  }
+  const permissionRuntime = rt["kind"] === "dsh" ? "dsh" : rt["kind"] === "opencode" && (rt["transport"] ?? "cli") === "acp" ? "opencode acp" : undefined
+  if (permissionRuntime !== undefined) {
+    if (rt["kind"] === "dsh" && rt["permission"] !== undefined && !["deny", "allow-once", "ask"].includes(String(rt["permission"]))) throw new Error("dsh permission must be deny, allow-once or ask")
     for (const field of ["timeoutMs", "startupTimeoutMs", "permissionTimeoutMs", "permissionPollMs"] as const) {
       const value = rt[field]
-      if (value !== undefined && (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)) throw new Error(`dsh ${field} must be a positive integer`)
+      if (value !== undefined && (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)) throw new Error(`${permissionRuntime} ${field} must be a positive integer`)
     }
-    if (typeof rt["permissionTimeoutMs"] === "number" && rt["permissionTimeoutMs"] > RUNTIME_PERMISSION_TTL_MS) throw new Error(`dsh permissionTimeoutMs must not exceed the Host approval lifetime ${String(RUNTIME_PERMISSION_TTL_MS)}ms`)
-    if (typeof rt["permissionPollMs"] === "number" && rt["permissionPollMs"] > RUNTIME_PERMISSION_TTL_MS) throw new Error("dsh permissionPollMs must not exceed the Host approval lifetime")
+    if (typeof rt["permissionTimeoutMs"] === "number" && rt["permissionTimeoutMs"] > RUNTIME_PERMISSION_TTL_MS) throw new Error(`${permissionRuntime} permissionTimeoutMs must not exceed the Host approval lifetime ${String(RUNTIME_PERMISSION_TTL_MS)}ms`)
+    if (typeof rt["permissionPollMs"] === "number" && rt["permissionPollMs"] > RUNTIME_PERMISSION_TTL_MS) throw new Error(`${permissionRuntime} permissionPollMs must not exceed the Host approval lifetime`)
   }
   if ((token.keychain as { service?: unknown; account?: unknown } | undefined) !== undefined) {
     const k = token.keychain as { service?: unknown; account?: unknown }
@@ -67,7 +81,22 @@ export function parseWorkerDaemonConfig(raw: unknown): WorkerDaemonConfig {
           ...(rt["permissionTimeoutMs"] === undefined ? {} : { permissionTimeoutMs: rt["permissionTimeoutMs"] as number }),
           ...(rt["permissionPollMs"] === undefined ? {} : { permissionPollMs: rt["permissionPollMs"] as number }),
         }
-      : rt as unknown as WorkerRuntimeConfig,
+      : (rt["transport"] ?? "cli") === "acp"
+        ? {
+            kind: "opencode" as const, transport: "acp" as const, command: rt["command"] as string, cwd: rt["cwd"] as string,
+            ...(rt["timeoutMs"] === undefined ? {} : { timeoutMs: rt["timeoutMs"] as number }),
+            ...(rt["startupTimeoutMs"] === undefined ? {} : { startupTimeoutMs: rt["startupTimeoutMs"] as number }),
+            ...(rt["permission"] === undefined ? {} : { permission: rt["permission"] as "deny" | "ask" }),
+            ...(rt["permissionTimeoutMs"] === undefined ? {} : { permissionTimeoutMs: rt["permissionTimeoutMs"] as number }),
+            ...(rt["permissionPollMs"] === undefined ? {} : { permissionPollMs: rt["permissionPollMs"] as number }),
+          }
+        : {
+            kind: "opencode" as const, command: rt["command"] as string, cwd: rt["cwd"] as string, sessionId: rt["sessionId"] as string,
+            ...(rt["timeoutMs"] === undefined ? {} : { timeoutMs: rt["timeoutMs"] as number }),
+            ...(text(rt["model"]) ? { model: rt["model"] as string } : {}),
+            ...(text(rt["agent"]) ? { agent: rt["agent"] as string } : {}),
+            ...(typeof rt["autoApprove"] === "boolean" ? { autoApprove: rt["autoApprove"] } : {}),
+          },
     ...(text(r["workerId"]) ? { workerId: r["workerId"] as string } : {}),
     ...(typeof r["heartbeatMs"] === "number" ? { heartbeatMs: r["heartbeatMs"] } : {}),
     ...(typeof r["pollMs"] === "number" ? { pollMs: r["pollMs"] } : {}),
@@ -95,7 +124,7 @@ function resolvedPermission(status: string): RuntimePermissionDecision | undefin
  * Bridge an ACP permission prompt to the Matter Host approval inbox. Transport failures retry with the same
  * request id until the bounded deadline; any timeout, abort, lease loss or malformed response fails closed.
  */
-async function askHumanPermission(client: RemoteWorkerChannelClient, task: Parameters<DshAcpRuntime["execute"]>[0], prompt: DshPermissionPrompt, signal: AbortSignal, timeoutMs: number, pollMs: number): Promise<RuntimePermissionDecision> {
+async function askHumanPermission(client: RemoteWorkerChannelClient, task: WorkerTaskContext, prompt: AcpPermissionPrompt, signal: AbortSignal, timeoutMs: number, pollMs: number): Promise<RuntimePermissionDecision> {
   const boundedTimeout = Math.min(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : RUNTIME_PERMISSION_TTL_MS, RUNTIME_PERMISSION_TTL_MS)
   const boundedPoll = Number.isSafeInteger(pollMs) && pollMs > 0 ? Math.min(pollMs, boundedTimeout) : 250
   const deadline = Date.now() + boundedTimeout
@@ -140,12 +169,25 @@ async function askHumanPermission(client: RemoteWorkerChannelClient, task: Param
 export function createDaemonWorker(config: WorkerDaemonConfig, env: NodeJS.ProcessEnv = process.env, exec?: KeychainReader): ChannelWorker {
   const token = resolveWorkerToken(config.token, env, exec)
   const client = new RemoteWorkerChannelClient({ baseUrl: config.baseUrl, token })
-  const runtime: ChannelWorkerRuntime = config.runtime.kind === "dsh"
-    ? new DshAcpRuntime({
-        ...config.runtime,
-        ...(config.runtime.permission === "ask" ? { onPermissionRequest: (task, prompt, signal) => askHumanPermission(client, task, prompt, signal, config.runtime.kind === "dsh" ? config.runtime.permissionTimeoutMs ?? 120_000 : 120_000, config.runtime.kind === "dsh" ? config.runtime.permissionPollMs ?? 250 : 250) } : {}),
-      })
-    : new OpenCodeCliRuntime(config.runtime)
+  let runtime: ChannelWorkerRuntime
+  if (config.runtime.kind === "dsh") {
+    const dsh = config.runtime
+    runtime = new DshAcpRuntime({
+      ...dsh,
+      ...(dsh.permission === "ask" ? { onPermissionRequest: (task, prompt, signal) => askHumanPermission(client, task, prompt, signal, dsh.permissionTimeoutMs ?? RUNTIME_PERMISSION_TTL_MS, dsh.permissionPollMs ?? 250) } : {}),
+    })
+  } else if (config.runtime.transport === "acp") {
+    const openCode = config.runtime
+    runtime = new OpenCodeAcpRuntime({
+      command: openCode.command, cwd: openCode.cwd,
+      ...(openCode.timeoutMs === undefined ? {} : { timeoutMs: openCode.timeoutMs }),
+      ...(openCode.startupTimeoutMs === undefined ? {} : { startupTimeoutMs: openCode.startupTimeoutMs }),
+      permission: openCode.permission ?? "deny",
+      ...(openCode.permission === "ask" ? { onPermissionRequest: (task, prompt, signal) => askHumanPermission(client, task, prompt, signal, openCode.permissionTimeoutMs ?? RUNTIME_PERMISSION_TTL_MS, openCode.permissionPollMs ?? 250) } : {}),
+    })
+  } else {
+    runtime = new OpenCodeCliRuntime(config.runtime)
+  }
   const options: WorkerOptions = {
     member: config.member, client, runtime,
     ...(config.workerId === undefined ? {} : { workerId: config.workerId }),

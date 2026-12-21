@@ -11,7 +11,9 @@
 import type {
   CreateIssuePropertyRequest,
   CreateIssueRequest,
+  CreateLabelRequest,
   DeleteIssuePropertyRequest,
+  DeleteLabelRequest,
   GetIssueActivityRequest,
   IssueActivityItemDto,
   IssueActivityPageDto,
@@ -22,12 +24,14 @@ import type {
   IssueLinkDto,
   IssuePropertyDto,
   IssuePropertyType,
+  LabelDto,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
   UpdateIssuePropertyRequest,
   UpdateIssueRequest,
+  UpdateLabelRequest,
 } from "@matter/issue-controller/types"
 import type {
   CreateMilestoneRequest,
@@ -73,10 +77,12 @@ export type {
   CreateDocumentRequest,
   CreateIssuePropertyRequest,
   CreateIssueRequest,
+  CreateLabelRequest,
   CreateMilestoneRequest,
   CreateProjectRequest,
   CreateProjectUpdateRequest,
   DeleteIssuePropertyRequest,
+  DeleteLabelRequest,
   DeleteMilestoneRequest,
   DeleteProjectUpdateRequest,
   DocumentDto,
@@ -92,6 +98,7 @@ export type {
   IssueLinkDto,
   IssuePropertyDto,
   IssuePropertyType,
+  LabelDto,
   LinkDocumentRequest,
   ProjectDto,
   ProjectMilestoneDto,
@@ -111,6 +118,7 @@ export type {
   UpdateIssueContentRequest,
   UpdateIssuePropertyRequest,
   UpdateIssueRequest,
+  UpdateLabelRequest,
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
 }
@@ -184,6 +192,14 @@ export interface MatterIssueSource {
   updateIssueProperty?(request: UpdateIssuePropertyRequest): Promise<IssuePropertyDto>
   /** Delete one workspace custom work-item property and its values. */
   deleteIssueProperty?(request: DeleteIssuePropertyRequest): Promise<void>
+  /** Workspace custom labels, including archived rows for historical colors. */
+  listLabels?(): Promise<readonly LabelDto[]>
+  /** Create one workspace custom label. */
+  createLabel?(request: CreateLabelRequest): Promise<LabelDto>
+  /** Recolor one active workspace custom label. */
+  updateLabel?(request: UpdateLabelRequest): Promise<LabelDto>
+  /** Archive one workspace custom label; values already on issues stay. */
+  deleteLabel?(request: DeleteLabelRequest): Promise<LabelDto>
   /** Replace the body through exactly one content channel. */
   updateContent?(request: UpdateIssueContentRequest): Promise<IssueDto>
   /** Update metadata fields under the issue revision check. */

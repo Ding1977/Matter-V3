@@ -1,0 +1,148 @@
+/**
+ * Shared label picker for the create dialog and issue detail properties. Lists
+ * system collaboration labels and workspace custom labels in groups, keeps
+ * archived labels that are already selected, and opens the custom label
+ * manager from the menu footer.
+ *
+ * @module @matter/ui-matter/client/components/LabelsPicker
+ */
+
+import { useState, type ReactNode } from "react"
+import type { LabelDto, MatterIssueSource } from "../contract/index.ts"
+import type { Translate } from "../locale.ts"
+import { activeCustomLabels, labelColorHex, labelColorFor, SYSTEM_COLLAB_TAGS } from "../domain/labels.ts"
+import { LabelManagerDialog } from "../views/LabelManagerDialog.tsx"
+import { SelectMenu, type SelectMenuOption } from "./SelectMenu.tsx"
+import css from "./labels-picker.module.css"
+
+/** Props of the shared label picker. */
+export interface LabelsPickerProps {
+  /** Source used by the custom label manager. */
+  readonly source: MatterIssueSource
+  /** Currently selected label names. */
+  readonly value: readonly string[]
+  /** Called with the toggled label names. */
+  readonly onChange: (next: readonly string[]) => void
+  /** Full custom label catalog (including archived rows). */
+  readonly customLabels: readonly LabelDto[]
+  /** Replace the catalog after manager writes. */
+  readonly onCustomLabelsChange: (labels: readonly LabelDto[]) => void
+  /** Dictionary lookup. */
+  readonly t: Translate
+  /** Controlled open state. */
+  readonly open: boolean
+  /** Open state callback. */
+  readonly onOpenChange: (open: boolean) => void
+  /** Disable the trigger. */
+  readonly disabled?: boolean
+  /** Default trigger style. */
+  readonly triggerVariant?: "outline" | "ghost"
+  /** Extra trigger class. */
+  readonly triggerClassName?: string
+  /** Placeholder in the default trigger. */
+  readonly placeholder?: string
+  /** Accessible trigger name. */
+  readonly triggerLabel?: string
+  /** Custom trigger content, such as a detail capsule. */
+  readonly trigger?: ReactNode
+  /** Search placeholder label. */
+  readonly searchLabel?: string
+  /** Extra menu footer content, such as save/cancel actions. */
+  readonly children?: ReactNode
+}
+
+/** Color dot option icon for one label. */
+function labelOption(name: string, customLabels: readonly LabelDto[], group: string): SelectMenuOption {
+  return {
+    value: name,
+    label: name,
+    group,
+    icon: <span className={css.dot} style={{ background: labelColorHex(labelColorFor(name, customLabels)) }} aria-hidden="true" />,
+  }
+}
+
+/**
+ * Render the grouped label multi-select with a custom label manager footer row.
+ * @param props - selection, catalog, dictionary and callbacks.
+ * @returns the shared select menu (and manager modal when opened).
+ */
+export function LabelsPicker(props: LabelsPickerProps): ReactNode {
+  const {
+    source,
+    value,
+    onChange,
+    customLabels,
+    onCustomLabelsChange,
+    t,
+    open,
+    onOpenChange,
+    disabled = false,
+    triggerVariant,
+    triggerClassName,
+    placeholder,
+    triggerLabel,
+    trigger,
+    searchLabel,
+    children,
+  } = props
+  const [managerOpen, setManagerOpen] = useState(false)
+  const active = activeCustomLabels(customLabels)
+  const archivedSelected = customLabels.filter(label => label.archived && value.includes(label.name))
+  const options: SelectMenuOption[] = [
+    ...SYSTEM_COLLAB_TAGS.map(tag => labelOption(tag.name, customLabels, t("labelSystemGroup"))),
+    ...active.map(label => labelOption(label.name, customLabels, t("labelCustomGroup"))),
+    ...archivedSelected.map(label => labelOption(label.name, customLabels, t("labelCustomGroup"))),
+  ]
+  const known = new Set(options.map(option => option.value))
+  for (const selected of value) {
+    if (!known.has(selected)) options.push(labelOption(selected, customLabels, t("labelCustomGroup")))
+  }
+  const canManage = source.createLabel !== undefined && source.updateLabel !== undefined && source.deleteLabel !== undefined
+  return (
+    <>
+      <SelectMenu
+        label={triggerLabel ?? t("field_labels")}
+        triggerLabel={triggerLabel}
+        selectedValues={value}
+        options={options}
+        onSelectedChange={onChange}
+        open={open}
+        onOpenChange={onOpenChange}
+        disabled={disabled}
+        {...(triggerVariant === undefined ? {} : { triggerVariant })}
+        {...(triggerClassName === undefined ? {} : { triggerClassName })}
+        {...(placeholder === undefined ? {} : { placeholder })}
+        {...(trigger === undefined ? {} : { trigger })}
+        searchLabel={searchLabel ?? t("searchOptions")}
+        emptyMessage={t("noOptionsMatch")}
+      >
+        {children}
+        {canManage
+          ? (
+            <button
+              type="button"
+              className={css.manage}
+              onClick={() => {
+                onOpenChange(false)
+                setManagerOpen(true)
+              }}
+            >
+              {t("labelManage")}
+            </button>
+          )
+          : null}
+      </SelectMenu>
+      {managerOpen
+        ? (
+          <LabelManagerDialog
+            source={source}
+            labels={customLabels}
+            t={t}
+            onChange={onCustomLabelsChange}
+            onClose={() => { setManagerOpen(false) }}
+          />
+        )
+        : null}
+    </>
+  )
+}

@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react"
-import { Button, Menu } from "@deepseek-ai/dsh-client-ui-primitives/client"
+import { Button, Menu, type MenuEntry } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { DswIcon } from "../views/icons.tsx"
 import css from "./select-menu.module.css"
 
@@ -24,6 +24,8 @@ export interface SelectMenuOption {
   readonly icon?: ReactNode
   /** Disable this option while keeping the menu open. */
   readonly disabled?: boolean
+  /** Optional group heading rendered above the first option of the group. */
+  readonly group?: string
 }
 
 /** Props of the shared select control. */
@@ -137,17 +139,29 @@ export function SelectMenu(props: SelectMenuProps): ReactNode {
   const canCreate = onCreate !== undefined
     && trimmed !== ""
     && !mergedOptions.some((option) => option.label.toLowerCase() === normalized)
-  const items = [
-    ...visible.map((option) => ({
+  const items: MenuEntry[] = []
+  let lastGroup: string | undefined
+  for (const option of visible) {
+    if (option.group !== undefined && option.group !== lastGroup) {
+      items.push({ type: "label", id: `group:${option.group}`, text: option.group })
+      lastGroup = option.group
+    } else if (option.group === undefined) {
+      lastGroup = undefined
+    }
+    items.push({
       id: option.value,
       label: option.label,
       ...(option.icon === undefined ? {} : { icon: option.icon }),
       ...(option.disabled === undefined ? {} : { disabled: option.disabled }),
-    })),
-    ...(canCreate
-      ? [{ id: `${CREATE_PREFIX}${trimmed}`, label: createLabel === undefined ? trimmed : createLabel(trimmed), icon: <DswIcon name="plus-outline" size={14} /> }]
-      : []),
-  ]
+    })
+  }
+  if (canCreate) {
+    items.push({
+      id: `${CREATE_PREFIX}${trimmed}`,
+      label: createLabel === undefined ? trimmed : createLabel(trimmed),
+      icon: <DswIcon name="plus-outline" size={14} />,
+    })
+  }
   const selectedList = selectedValues ?? []
   const current = mergedOptions.find((option) => option.value === value)
   const selectedLabels = selectedList.map((entry) => mergedOptions.find((option) => option.value === entry)?.label ?? entry)

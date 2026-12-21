@@ -61,6 +61,7 @@ describe("Matter remote-access policy", () => {
       "matterIssues/getActivity",
       "matterIssues/getForEditor",
       "matterIssues/list",
+      "matterIssues/listLabels",
       "matterIssues/listProperties",
       "matterProjects/get",
       "matterProjects/getMilestoneForEditor",

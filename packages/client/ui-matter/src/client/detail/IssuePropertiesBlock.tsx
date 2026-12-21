@@ -32,7 +32,11 @@ import {
   StatusCapsuleIcon,
 } from "../components/Capsule.tsx"
 import { DatePicker } from "../components/DatePicker.tsx"
+import { LabelsPicker } from "../components/LabelsPicker.tsx"
 import { SelectMenu, type SelectMenuOption } from "../components/SelectMenu.tsx"
+import { useLabelCatalog } from "../components/useLabelCatalog.ts"
+import { catalogAreaHex, catalogLabelHex } from "../label-catalog.ts"
+import { areaColor, labelColorHex, SYSTEM_AREA_TAGS, typeColor } from "../domain/labels.ts"
 import { visiblePropertyKeys } from "./layout.ts"
 import { PropertyRowMenu } from "./property-menu.tsx"
 import {
@@ -285,12 +289,13 @@ export function MultiChoiceField(props: {
   readonly label: string
   readonly trigger: ReactNode
   readonly options: readonly string[]
+  readonly optionColors?: Readonly<Record<string, string>>
   readonly current: readonly string[]
   readonly t: Translate
   readonly onReload: () => Promise<void>
   readonly onSave: (next: readonly string[]) => Promise<void>
 }): ReactNode {
-  const { label, trigger, options, current, t, onReload, onSave } = props
+  const { label, trigger, options, optionColors, current, t, onReload, onSave } = props
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<readonly string[]>(current)
   const editor = usePropertyEditor(onReload, () => { setOpen(false) })
@@ -308,7 +313,13 @@ export function MultiChoiceField(props: {
         else editor.clearError()
       }}
       selectedValues={draft}
-      options={options.map((option) => ({ value: option, label: option }))}
+      options={options.map((option) => ({
+        value: option,
+        label: option,
+        ...(optionColors?.[option] === undefined
+          ? {}
+          : { icon: <span className={css.optionDot} style={{ background: optionColors[option] }} aria-hidden="true" /> }),
+      }))}
       onSelectedChange={setDraft}
       searchLabel={t("searchOptions")}
       emptyMessage={t("noOptionsMatch")}
@@ -343,13 +354,86 @@ export function MultiChoiceField(props: {
   )
 }
 
+/** Multi-select label picker for the fixed labels property, with custom label management. */
+export function LabelsField(props: {
+  readonly label: string
+  readonly trigger: ReactNode
+  readonly current: readonly string[]
+  readonly source: MatterIssueSource
+  readonly customLabels: readonly import("../contract/index.ts").LabelDto[]
+  readonly onCustomLabelsChange: (labels: readonly import("../contract/index.ts").LabelDto[]) => void
+  readonly t: Translate
+  readonly onReload: () => Promise<void>
+  readonly onSave: (next: readonly string[]) => Promise<void>
+}): ReactNode {
+  const { label, trigger, current, source, customLabels, onCustomLabelsChange, t, onReload, onSave } = props
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<readonly string[]>(current)
+  const editor = usePropertyEditor(onReload, () => { setOpen(false) })
+  return (
+    <LabelsPicker
+      source={source}
+      value={draft}
+      onChange={setDraft}
+      customLabels={customLabels}
+      onCustomLabelsChange={onCustomLabelsChange}
+      t={t}
+      open={open}
+      onOpenChange={(next) => {
+        if (editor.busy) return
+        setOpen(next)
+        if (next) setDraft(current)
+        else editor.clearError()
+      }}
+      disabled={editor.busy}
+      trigger={trigger}
+      triggerClassName={css.trigger}
+      triggerLabel={t("editField", { field: label })}
+      placeholder={label}
+      searchLabel={t("searchOptions")}
+    >
+      <div className={css.multiActions}>
+        <button
+          type="button"
+          className={css.secondaryBtn}
+          disabled={editor.busy}
+          onClick={() => {
+            if (editor.busy) return
+            setOpen(false)
+            editor.clearError()
+          }}
+        >
+          {t("cancel")}
+        </button>
+        <button
+          type="button"
+          className={css.primaryBtn}
+          disabled={editor.busy}
+          onClick={() => { editor.run(() => onSave(draft)) }}
+        >
+          {editor.busy ? t("saving") : t("save")}
+        </button>
+      </div>
+      {editor.error === null
+        ? null
+        : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
+    </LabelsPicker>
+  )
+}
+
 /** One tag/list capsule row trigger. */
-export function TagCapsules(props: { readonly tags: readonly string[]; readonly t: Translate }): ReactNode {
-  const { tags, t } = props
+export function TagCapsules(props: { readonly tags: readonly string[]; readonly t: Translate; readonly kind?: "label" | "area" }): ReactNode {
+  const { tags, t, kind = "label" } = props
   if (tags.length === 0) return <Capsule label={t("noValue")} empty dot={false} />
   return (
     <CapsuleList>
-      {tags.map((tag) => <Capsule key={tag} label={tag} />)}
+      {tags.map((tag) => (
+        <Capsule
+          key={tag}
+          label={tag}
+          dotColor={kind === "area" ? catalogAreaHex(tag) : catalogLabelHex(tag)}
+        />
+      ))}
     </CapsuleList>
   )
 }
@@ -361,6 +445,7 @@ export function TagCapsules(props: { readonly tags: readonly string[]; readonly 
  */
 export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNode {
   const { source, detail, t, onIssueUpdated, onDetailUpdated } = props
+  const labelCatalog = useLabelCatalog(source)
   const { issue, assignees } = detail
   const propertyLayout = useDetailPropertyLayout()
   const [milestones, setMilestones] = useState<readonly ProjectMilestoneDto[]>([])
@@ -486,8 +571,8 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
   const textValue = (value: string | undefined): ReactNode => value === undefined
     ? <Capsule label={t("noValue")} empty />
     : <Capsule label={value} />
-  const labelsValue = <TagCapsules tags={issue.labels} t={t} />
-  const areasValue = <TagCapsules tags={issue.areas} t={t} />
+  const labelsValue = <TagCapsules tags={issue.labels} t={t} kind="label" />
+  const areasValue = <TagCapsules tags={issue.areas} t={t} kind="area" />
   const githubLinks = (issue.externalLinks ?? []).filter((link) => link.provider === "github" && link.kind === "issue")
   const githubValue = githubLinks.length === 0
     ? <Capsule label={t("noValue")} empty dot={false} />
@@ -575,6 +660,7 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
             options={ISSUE_TYPES.map((type) => ({
               value: type,
               label: t(typeLabelKey(type)),
+              icon: <span className={css.optionDot} style={{ background: labelColorHex(typeColor(type)) }} aria-hidden="true" />,
             }))}
             onSave={(value) => savePatch({ issueType: value })}
           />
@@ -669,10 +755,16 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
       key: "labels", label: t("field_labels"),
       value: patchEditable
         ? (
-          <TextFieldProps
-            label={t("field_labels")} trigger={labelsValue} initial={issue.labels.join(", ")} kind="text"
-            placeholder={t("createLabelsPlaceholder")} t={t} onReload={reload}
-            onSave={(value) => savePatch({ labels: splitList(value) })}
+          <LabelsField
+            label={t("field_labels")}
+            trigger={labelsValue}
+            current={issue.labels}
+            source={source}
+            customLabels={labelCatalog.labels}
+            onCustomLabelsChange={labelCatalog.setLabels}
+            t={t}
+            onReload={reload}
+            onSave={(value) => savePatch({ labels: value })}
           />
         )
         : labelsValue,
@@ -681,10 +773,18 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
       key: "areas", label: t("field_areas"),
       value: patchEditable
         ? (
-          <TextFieldProps
-            label={t("field_areas")} trigger={areasValue} initial={issue.areas.join(", ")} kind="text"
-            placeholder={t("createLabelsPlaceholder")} t={t} onReload={reload}
-            onSave={(value) => savePatch({ areas: splitList(value) })}
+          <MultiChoiceField
+            label={t("field_areas")}
+            trigger={areasValue}
+            options={Array.from(new Set([...SYSTEM_AREA_TAGS.map(tag => tag.name), ...issue.areas]))}
+            optionColors={{
+              ...Object.fromEntries(SYSTEM_AREA_TAGS.map(tag => [tag.name, labelColorHex(tag.color)])),
+              ...Object.fromEntries(issue.areas.map(area => [area, labelColorHex(areaColor(area))])),
+            }}
+            current={issue.areas}
+            t={t}
+            onReload={reload}
+            onSave={(value) => savePatch({ areas: value })}
           />
         )
         : areasValue,

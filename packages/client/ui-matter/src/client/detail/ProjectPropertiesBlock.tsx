@@ -20,6 +20,7 @@ import {
   PriorityCapsuleIcon,
   type CapsuleTone,
 } from "../components/Capsule.tsx"
+import { useLabelCatalog } from "../components/useLabelCatalog.ts"
 import { visiblePropertyKeys } from "./layout.ts"
 import { PropertyRowMenu } from "./property-menu.tsx"
 import { useDetailPropertyLayout } from "./property-layout.tsx"
@@ -71,6 +72,7 @@ function healthTone(health: string): CapsuleTone {
  * @returns property rows.
  */
 export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): ReactNode {
+  useLabelCatalog(props.source)
   const { source, project, t, archived, onProjectChange } = props
   const propertyLayout = useDetailPropertyLayout()
   const updateProject = source.updateProject

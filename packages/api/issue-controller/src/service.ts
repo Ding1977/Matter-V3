@@ -10,14 +10,18 @@
 
 import { parseBlockArray } from "@matter/blocks"
 import {
+  archiveLabel,
   createIssue,
   createIssueProperty,
+  createLabel,
   deleteIssueProperty,
   updateIssueProperty,
+  updateLabel,
   getIssue,
   linkDocument,
   listIssueProperties,
   listIssues,
+  listLabels,
   restoreIssue,
   setAssignees,
   setIssueStatus,
@@ -34,8 +38,10 @@ import {
   toIssueDto,
   toIssueLinkDto,
   toIssuePropertyDto,
+  toLabelDto,
   type IssueExternalLinkDto,
   type CreateIssuePropertyRequest,
+  type CreateLabelRequest,
   type CreateIssueRequest,
   type DeleteIssuePropertyRequest,
   type IssueDetailDto,
@@ -47,9 +53,12 @@ import {
   type LinkDocumentRequest,
   type SetAssigneesRequest,
   type SetStatusRequest,
+  type DeleteLabelRequest,
+  type LabelDto,
   type UpdateIssueContentRequest,
   type UpdateIssuePropertyRequest,
   type UpdateIssueRequest,
+  type UpdateLabelRequest,
 } from "./dto.ts"
 
 /** The acting principal for one call. */
@@ -349,6 +358,45 @@ export class IssueService {
    */
   deleteProperty(caller: IssueCaller, request: DeleteIssuePropertyRequest): void {
     deleteIssueProperty(this.db, caller.actor, request.propertyId, this.options())
+  }
+
+  /**
+   * List workspace custom labels in creation order, including archived rows.
+   * @param caller - acting principal.
+   * @returns custom labels.
+   */
+  listLabels(caller: IssueCaller): readonly LabelDto[] {
+    return listLabels(this.db, caller.actor.workspaceId).map(toLabelDto)
+  }
+
+  /**
+   * Create one workspace custom label.
+   * @param caller - acting principal.
+   * @param request - label name and system palette color.
+   * @returns the created label.
+   */
+  createLabel(caller: IssueCaller, request: CreateLabelRequest): LabelDto {
+    return toLabelDto(createLabel(this.db, caller.actor, { name: request.name, color: request.color }, this.options()))
+  }
+
+  /**
+   * Recolor one active workspace custom label.
+   * @param caller - acting principal.
+   * @param request - label id and color.
+   * @returns the updated label.
+   */
+  updateLabel(caller: IssueCaller, request: UpdateLabelRequest): LabelDto {
+    return toLabelDto(updateLabel(this.db, caller.actor, { labelId: request.labelId, color: request.color }, this.options()))
+  }
+
+  /**
+   * Archive one workspace custom label; existing issue values stay intact.
+   * @param caller - acting principal.
+   * @param request - label id.
+   * @returns the archived label.
+   */
+  deleteLabel(caller: IssueCaller, request: DeleteLabelRequest): LabelDto {
+    return toLabelDto(archiveLabel(this.db, caller.actor, request.labelId, this.options()))
   }
 
   /** Project one stored issue with its custom property values. */

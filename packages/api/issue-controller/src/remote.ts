@@ -10,7 +10,9 @@ import { StorageError, type ActorContext } from "@matter/storage"
 import type {
   CreateIssuePropertyRequest,
   CreateIssueRequest,
+  CreateLabelRequest,
   DeleteIssuePropertyRequest,
+  DeleteLabelRequest,
   GetIssueActivityRequest,
   IssueActivityItemDto,
   IssueActivityPageDto,
@@ -18,12 +20,14 @@ import type {
   IssueDto,
   IssueEditorDto,
   IssuePropertyDto,
+  LabelDto,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
   UpdateIssuePropertyRequest,
   UpdateIssueRequest,
+  UpdateLabelRequest,
 } from "./dto.ts"
 import type { IssueBackend } from "./service.ts"
 import { issueFailureOf } from "./errors.ts"
@@ -220,6 +224,42 @@ export class IssueRemoteService extends TypertRemoteService {
     return translate(() => {
       this.service.deleteProperty({ actor: this.resolveCaller(this.ctx.invocation) }, request)
     })
+  }
+
+  /** List workspace custom labels in creation order, including archived rows. */
+  @Remote("listLabels")
+  async listLabels(): Promise<readonly LabelDto[]> {
+    return translate(() => this.service.listLabels({ actor: this.resolveCaller(this.ctx.invocation) }))
+  }
+
+  /**
+   * Create one workspace custom label.
+   * @param request - label name and system palette color.
+   * @returns the created label.
+   */
+  @Remote("createLabel")
+  async createLabel(request: CreateLabelRequest): Promise<LabelDto> {
+    return translate(() => this.service.createLabel({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
+  /**
+   * Recolor one active workspace custom label.
+   * @param request - label id and color.
+   * @returns the updated label.
+   */
+  @Remote("updateLabel")
+  async updateLabel(request: UpdateLabelRequest): Promise<LabelDto> {
+    return translate(() => this.service.updateLabel({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
+  /**
+   * Archive one workspace custom label; existing issue values stay intact.
+   * @param request - label id.
+   * @returns the archived label.
+   */
+  @Remote("deleteLabel")
+  async deleteLabel(request: DeleteLabelRequest): Promise<LabelDto> {
+    return translate(() => this.service.deleteLabel({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 }
 

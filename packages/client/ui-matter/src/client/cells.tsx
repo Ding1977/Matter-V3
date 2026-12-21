@@ -11,6 +11,7 @@
 import type { ReactNode } from "react"
 import { PriorityIcon, StatusIcon, type IssueStatusIcon } from "./issue-icons.tsx"
 import type { Translate } from "./locale.ts"
+import { catalogLabelHex } from "./label-catalog.ts"
 import css from "./cells.module.css"
 
 /** 优先级档位（样例数据只用三档）。 */
@@ -117,7 +118,7 @@ export function TagChips(props: { readonly tags: readonly string[] }): ReactNode
     <span className={css.tagRow} data-cell="tags">
       {props.tags.map((tag) => (
         <span key={tag} className={css.tag}>
-          <span className={css.tagDot} style={{ background: TAG_COLORS[slotOf(tag, TAG_COLORS.length)] }} aria-hidden="true" />
+          <span className={css.tagDot} style={{ background: catalogLabelHex(tag) }} aria-hidden="true" />
           {tag}
         </span>
       ))}

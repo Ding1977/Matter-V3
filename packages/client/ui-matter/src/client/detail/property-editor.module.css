@@ -2,6 +2,7 @@
    SelectMenu (search, menu rows, multi checks), while text/date pickers use
    the local Popover portal with native controls from this package. */
 
+.optionDot { width: 8px; height: 8px; flex: none; border-radius: 50%; corner-shape: round; }
 .choiceMenu .error { margin: 4px 0 0; }
 .choiceMenu .multiActions { padding: 6px 8px 4px; }
 

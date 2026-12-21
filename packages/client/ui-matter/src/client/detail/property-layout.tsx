@@ -8,7 +8,7 @@
  */
 
 import { createContext, useContext, type ReactNode } from "react"
-import type { DetailPropertyLayoutConfig } from "./layout.ts"
+import type { DetailPropertyLayoutConfig, PropertyDropPosition } from "./layout.ts"
 
 /** Per-view property layout controls exposed to properties blocks. */
 export interface DetailPropertyLayoutValue {
@@ -19,7 +19,12 @@ export interface DetailPropertyLayoutValue {
   /** Move one visible property one visible step; `allKeys` is registration order. */
   readonly move: (key: string, delta: -1 | 1, allKeys: readonly string[]) => void
   /** Move one visible property next to another by drag-drop; `allKeys` is registration order. */
-  readonly reorder: (sourceKey: string, targetKey: string, allKeys: readonly string[]) => void
+  readonly reorder: (
+    sourceKey: string,
+    targetKey: string,
+    allKeys: readonly string[],
+    position?: PropertyDropPosition,
+  ) => void
   /** Toggle one property's visibility in the active view. */
   readonly toggle: (key: string) => void
   /** Restore registration order and visibility for the active view. */

@@ -19,13 +19,11 @@
   }
 }
 
-.labelRoot[data-property-drop-target="true"] {
-  background: var(--dsw-alias-interactive-bg-hover);
-  box-shadow: inset 0 0 0 1px var(--dsw-alias-state-business-primary);
-}
-
-.labelRoot[data-property-dragging="true"] {
-  opacity: 0.55;
+/* Drop feedback is painted on the whole field row; keep the label from
+   stacking a second tint on top of it. */
+.labelRoot[data-property-drop-target="true"],
+.labelRoot[data-property-drop-target="true"]:hover {
+  background: transparent;
 }
 
 .trigger {

@@ -66,6 +66,53 @@
   min-height: 28px;
   padding: 2px 0;
 }
+/* 属性行拖拽反馈：被拖行整行淡出；目标行提亮并在上/下边缘显示插入线。 */
+.fieldRow[data-property-row="true"] {
+  position: relative;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+.fieldRow[data-property-row="true"]:has([data-property-dragging="true"]) {
+  opacity: 0.4;
+}
+.fieldRow[data-property-row="true"]:has([data-property-drop-target="true"]) {
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.fieldRow[data-property-row="true"]:has([data-property-drop-target="true"])::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-business-primary);
+  pointer-events: none;
+  animation: property-drop-line 140ms ease-out;
+}
+.fieldRow[data-property-row="true"]:has([data-property-drop-position="before"])::after {
+  top: -1px;
+}
+.fieldRow[data-property-row="true"]:has([data-property-drop-target="true"]:not([data-property-drop-position="before"]))::after {
+  bottom: -1px;
+}
+@keyframes property-drop-line {
+  from {
+    opacity: 0;
+    transform: scaleX(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fieldRow[data-property-row="true"] {
+    transition: none;
+  }
+  .fieldRow[data-property-row="true"]:has([data-property-drop-target="true"])::after {
+    animation: none;
+  }
+}
 .fieldLabel {
   display: flex;
   align-items: center;

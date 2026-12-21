@@ -28,6 +28,7 @@ import {
   visibleDetailViewBlocks,
   writeDetailViewsState,
   type DetailViewConfig,
+  type PropertyDropPosition,
 } from "./layout.ts"
 import { DetailPropertyLayoutProvider } from "./property-layout.tsx"
 import { Popover } from "../views/Popover.tsx"
@@ -180,8 +181,13 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
     move: (key: string, delta: -1 | 1, allKeys: readonly string[]): void => {
       updateActiveProperties((view) => moveDetailViewProperty(view, allKeys, key, delta))
     },
-    reorder: (sourceKey: string, targetKey: string, allKeys: readonly string[]): void => {
-      updateActiveProperties((view) => reorderDetailViewProperty(view, allKeys, sourceKey, targetKey))
+    reorder: (
+      sourceKey: string,
+      targetKey: string,
+      allKeys: readonly string[],
+      position?: PropertyDropPosition,
+    ): void => {
+      updateActiveProperties((view) => reorderDetailViewProperty(view, allKeys, sourceKey, targetKey, position))
     },
     toggle: (key: string): void => {
       updateActiveProperties((view) => toggleDetailViewProperty(view, key))

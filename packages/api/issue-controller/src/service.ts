@@ -13,6 +13,7 @@ import {
   createIssue,
   createIssueProperty,
   deleteIssueProperty,
+  updateIssueProperty,
   getIssue,
   linkDocument,
   listIssueProperties,
@@ -44,6 +45,7 @@ import {
   type SetAssigneesRequest,
   type SetStatusRequest,
   type UpdateIssueContentRequest,
+  type UpdateIssuePropertyRequest,
   type UpdateIssueRequest,
 } from "./dto.ts"
 
@@ -297,6 +299,20 @@ export class IssueService {
   createProperty(caller: IssueCaller, request: CreateIssuePropertyRequest): IssuePropertyDto {
     return toIssuePropertyDto(createIssueProperty(this.db, caller.actor, {
       name: request.name,
+      type: request.type,
+      ...(request.options === undefined ? {} : { options: request.options }),
+    }, this.options()))
+  }
+
+  /**
+   * Update one workspace custom work-item property's type and options.
+   * @param caller - acting principal.
+   * @param request - wire request.
+   * @returns the updated property.
+   */
+  updateProperty(caller: IssueCaller, request: UpdateIssuePropertyRequest): IssuePropertyDto {
+    return toIssuePropertyDto(updateIssueProperty(this.db, caller.actor, {
+      propertyId: request.propertyId,
       type: request.type,
       ...(request.options === undefined ? {} : { options: request.options }),
     }, this.options()))

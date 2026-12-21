@@ -468,6 +468,14 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
       await reloadProperties()
       await reload()
     }
+  const updateProperty = source.updateIssueProperty
+  const updateCustomProperty = updateProperty === undefined
+    ? undefined
+    : async (request: Parameters<NonNullable<MatterIssueSource["updateIssueProperty"]>>[0]): Promise<void> => {
+      await updateProperty.call(source, request)
+      await reloadProperties()
+      await reload()
+    }
   const deleteProperty = source.deleteIssueProperty
   const deleteCustomProperty = deleteProperty === undefined
     ? undefined
@@ -982,6 +990,7 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
           infos={infos}
           t={t}
           {...(createCustomProperty === undefined ? {} : { onCreateProperty: createCustomProperty })}
+          {...(updateCustomProperty === undefined ? {} : { onUpdateProperty: updateCustomProperty })}
           {...(customKeys.has(key) && deleteCustomProperty !== undefined
             ? { onDeleteProperty: () => deleteCustomProperty(key) }
             : {})}

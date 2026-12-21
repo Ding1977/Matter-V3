@@ -19,6 +19,7 @@ import type {
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
+  UpdateIssuePropertyRequest,
   UpdateIssueRequest,
 } from "./dto.ts"
 import type { IssueBackend } from "./service.ts"
@@ -185,6 +186,16 @@ export class IssueRemoteService extends TypertRemoteService {
   @Remote("createProperty")
   async createProperty(request: CreateIssuePropertyRequest): Promise<IssuePropertyDto> {
     return translate(() => this.service.createProperty({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
+  /**
+   * Update one custom work-item property's type and options.
+   * @param request - wire request.
+   * @returns the updated property.
+   */
+  @Remote("updateProperty")
+  async updateProperty(request: UpdateIssuePropertyRequest): Promise<IssuePropertyDto> {
+    return translate(() => this.service.updateProperty({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**

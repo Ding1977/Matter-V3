@@ -27,6 +27,7 @@ import {
   createProjectUpdateSchema,
   deleteDocumentSchema,
   deleteIssuePropertySchema,
+  updateIssuePropertySchema,
   deleteMilestoneSchema,
   deleteProjectUpdateSchema,
   linkDocumentSchema,
@@ -204,6 +205,8 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       issueService.listProperties(callerOf(ctx))),
     endpoint("matterIssues", "createProperty", requestArgs(createIssuePropertySchema), (ctx, args) =>
       issueService.createProperty(callerOf(ctx), args.request)),
+    endpoint("matterIssues", "updateProperty", requestArgs(updateIssuePropertySchema), (ctx, args) =>
+      issueService.updateProperty(callerOf(ctx), args.request)),
     endpoint("matterIssues", "deleteProperty", requestArgs(deleteIssuePropertySchema), (ctx, args) =>
       issueService.deleteProperty(callerOf(ctx), args.request)),
 

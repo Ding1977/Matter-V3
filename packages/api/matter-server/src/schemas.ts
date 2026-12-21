@@ -16,6 +16,7 @@ import type {
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
+  UpdateIssuePropertyRequest,
   UpdateIssueRequest,
 } from "@matter/issue-controller/types"
 import type { CreateIssueRequest } from "@matter/issue-controller/types"
@@ -141,6 +142,13 @@ export const setStatusSchema = object<SetStatusRequest>({
 /** `matterIssues/createProperty` arguments. */
 export const createIssuePropertySchema = object<CreateIssuePropertyRequest>({
   name: string(),
+  type: literal(["text", "number", "date", "select", "multi", "checkbox", "url", "person", "relation"] as const),
+  options: optional(stringList()),
+})
+
+/** `matterIssues/updateProperty` arguments. */
+export const updateIssuePropertySchema = object<UpdateIssuePropertyRequest>({
+  propertyId: string(),
   type: literal(["text", "number", "date", "select", "multi", "checkbox", "url", "person", "relation"] as const),
   options: optional(stringList()),
 })

@@ -29,6 +29,7 @@ import type {
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
+  UpdateIssuePropertyRequest,
   UpdateIssueRequest,
 } from "@matter/issue-controller/types"
 import type {
@@ -95,6 +96,7 @@ export interface MatterIssuesNamespace {
   unlinkDocument(request: LinkDocumentRequest): Promise<RemoteResult<boolean>>
   listProperties?(): Promise<RemoteResult<readonly IssuePropertyDto[]>>
   createProperty?(request: CreateIssuePropertyRequest): Promise<RemoteResult<IssuePropertyDto>>
+  updateProperty?(request: UpdateIssuePropertyRequest): Promise<RemoteResult<IssuePropertyDto>>
   deleteProperty?(request: DeleteIssuePropertyRequest): Promise<RemoteResult<void>>
 }
 
@@ -210,6 +212,7 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     unlinkDocument: request => write<boolean>("matterIssues/unlinkDocument", { request }),
     listIssueProperties: () => read<readonly IssuePropertyDto[]>("matterIssues/listProperties"),
     createIssueProperty: request => write<IssuePropertyDto>("matterIssues/createProperty", { request }),
+    updateIssueProperty: request => write<IssuePropertyDto>("matterIssues/updateProperty", { request }),
     deleteIssueProperty: async request => { await write<void>("matterIssues/deleteProperty", { request }) },
     listProjects: options => read<readonly ProjectDto[]>("matterProjects/list", { options: options ?? {} }),
     createProject: request => write<ProjectDto>("matterProjects/create", { request }),
@@ -337,6 +340,11 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       const ns = await issues()
       if (ns.createProperty === undefined) throw new Error("matterIssues.createProperty Remote method is unavailable")
       return unwrap(await ns.createProperty(request))
+    },
+    async updateIssueProperty(request) {
+      const ns = await issues()
+      if (ns.updateProperty === undefined) throw new Error("matterIssues.updateProperty Remote method is unavailable")
+      return unwrap(await ns.updateProperty(request))
     },
     async deleteIssueProperty(request) {
       const ns = await issues()
@@ -477,6 +485,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIssues/unlinkDocument": return rawSource.unlinkDocument!(request as LinkDocumentRequest)
         case "matterIssues/listProperties": return rawSource.listIssueProperties!()
         case "matterIssues/createProperty": return rawSource.createIssueProperty!(request as CreateIssuePropertyRequest)
+        case "matterIssues/updateProperty": return rawSource.updateIssueProperty!(request as UpdateIssuePropertyRequest)
         case "matterIssues/deleteProperty": return rawSource.deleteIssueProperty!(request as DeleteIssuePropertyRequest)
         case "matterProjects/list": return rawSource.listProjects!(args?.["options"] as { readonly includeArchived?: boolean } | undefined)
         case "matterProjects/create": return rawSource.createProject!(request as CreateProjectRequest)

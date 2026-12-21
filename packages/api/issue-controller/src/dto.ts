@@ -94,6 +94,16 @@ export interface CreateIssuePropertyRequest {
   readonly options?: readonly string[]
 }
 
+/** Update one custom property's type and options on the wire. */
+export interface UpdateIssuePropertyRequest {
+  /** Property to update. */
+  readonly propertyId: string
+  /** Replacement property type. */
+  readonly type: IssuePropertyType
+  /** Ordered option labels for select and multi properties. */
+  readonly options?: readonly string[]
+}
+
 /** Delete one custom property on the wire. */
 export interface DeleteIssuePropertyRequest {
   /** Property to delete. */

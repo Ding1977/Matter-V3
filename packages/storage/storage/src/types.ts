@@ -1065,6 +1065,20 @@ export interface IssuePropertyStore {
    */
   insert(record: IssuePropertyRecord): void
   /**
+   * Replace one property's type and option labels.
+   * @param workspaceId - owning workspace.
+   * @param id - property id.
+   * @param type - property type.
+   * @param options - ordered option labels.
+   * @returns whether a property row was updated.
+   */
+  update(workspaceId: string, id: string, type: string, options: readonly string[]): boolean
+  /**
+   * Delete every stored value for one property.
+   * @param propertyId - property id.
+   */
+  clearValues(propertyId: string): void
+  /**
    * Delete one property and every value stored under it.
    * @param workspaceId - owning workspace.
    * @param id - property id.

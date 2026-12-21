@@ -28,6 +28,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   ChevronRight,
   Eye,
   GripVertical,
@@ -37,8 +38,9 @@ import {
   Trash2,
 } from "lucide-react"
 import { ISSUE_PROPERTY_TYPES } from "@matter/vocab"
-import type { CreateIssuePropertyRequest, IssuePropertyType } from "../contract/index.ts"
+import type { CreateIssuePropertyRequest, IssuePropertyType, UpdateIssuePropertyRequest } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
+import { SelectMenu } from "../components/SelectMenu.tsx"
 import { SlidersIcon } from "../views/icons.tsx"
 import { visiblePropertyKeys, type PropertyDropPosition } from "./layout.ts"
 import {
@@ -61,6 +63,8 @@ export interface PropertyRowMenuProps {
   readonly t: Translate
   /** Create a workspace custom property; enables the 新建属性 menu item. */
   readonly onCreateProperty?: (request: CreateIssuePropertyRequest) => Promise<void>
+  /** Update this custom property's type and options; enables editing on custom rows. */
+  readonly onUpdateProperty?: (request: UpdateIssuePropertyRequest) => Promise<void>
   /** Delete this custom property; enables the 删除属性 menu item on custom rows. */
   readonly onDeleteProperty?: () => Promise<void>
 }
@@ -132,7 +136,7 @@ function StaticPropertyLabel(props: { readonly info: PropertyInfo }): ReactNode 
 function PropertyMenu(props: PropertyRowMenuProps & {
   readonly layout: DetailPropertyLayoutValue
 }): ReactNode {
-  const { info, infos, t, layout, onCreateProperty, onDeleteProperty } = props
+  const { info, infos, t, layout, onCreateProperty, onUpdateProperty, onDeleteProperty } = props
   const allKeys = infos.map((entry) => entry.key)
   const visibleKeys = visiblePropertyKeys(allKeys, layout.properties)
   const hiddenKeys = new Set(layout.properties?.hidden ?? [])
@@ -643,7 +647,21 @@ function PropertyMenu(props: PropertyRowMenuProps & {
                   onKeyDown={onPanelKeyDown}
                 >
                   {section === "edit"
-                    ? <EditPropertyPanel info={info} t={t} />
+                    ? (
+                      <EditPropertyPanel
+                        info={info}
+                        t={t}
+                        onCancel={() => { hideSection("edit") }}
+                        {...(onUpdateProperty === undefined
+                          ? {}
+                          : {
+                            onUpdateProperty: async (request) => {
+                              await onUpdateProperty(request)
+                              close(false)
+                            },
+                          })}
+                      />
+                    )
                     : section === "visibility"
                       ? (
                         <VisibilityPanel
@@ -688,43 +706,144 @@ function PropertyMenu(props: PropertyRowMenuProps & {
   )
 }
 
-/** Second-layer read-only field definition panel. */
+/** Second-layer field definition panel; custom properties can edit type and options. */
 function EditPropertyPanel(props: {
   readonly info: PropertyInfo
   readonly t: Translate
+  readonly onCancel?: () => void
+  readonly onUpdateProperty?: (request: UpdateIssuePropertyRequest) => Promise<void>
 }): ReactNode {
-  const { info, t } = props
+  const { info, t, onCancel, onUpdateProperty } = props
+  const editable = info.custom === true && onUpdateProperty !== undefined
+  const [draftType, setDraftType] = useState<IssuePropertyType>(info.kind === "status" ? "select" : info.kind)
+  const [draftOptions, setDraftOptions] = useState((info.options ?? []).map((option) => option.label).join(", "))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    setDraftType(info.kind === "status" ? "select" : info.kind)
+    setDraftOptions((info.options ?? []).map((option) => option.label).join(", "))
+    setBusy(false)
+    setError(null)
+  }, [info.key])
   const options = info.options ?? []
+  if (!editable || onUpdateProperty === undefined) {
+    return (
+      <>
+        <div className={css.panelHead}>
+          <span className={css.panelIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+          <span className={css.panelTitle}>{info.name}</span>
+        </div>
+        <div className={css.metaRow} data-property-type-row="">
+          <span className={css.metaLabel}>{t("propertyType")}</span>
+          <span className={css.metaValue}>
+            <span className={css.metaIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+            {propertyTypeLabel(info.kind, t)}
+          </span>
+        </div>
+        <section className={css.section}>
+          <h3 className={css.sectionTitle}>{t("propertyOptions")}</h3>
+          {options.length === 0
+            ? <p className={css.note} data-property-no-options="">{t("propertyNoOptions")}</p>
+            : (
+              <ul className={css.optionList}>
+                {options.map((option) => (
+                  <li key={option.id} className={css.optionRow} data-property-option={option.id}>
+                    {option.icon === undefined ? null : <span className={css.optionIcon} aria-hidden="true">{option.icon}</span>}
+                    <span className={css.optionLabel}>{option.label}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
+        <p className={css.fixedNote}>{info.custom === true ? t("propertyCustomNote") : t("propertyTypeFixed")}</p>
+      </>
+    )
+  }
+  const needsOptions = draftType === "select" || draftType === "multi"
+  const submit = (): void => {
+    if (busy) return
+    const nextOptions = [...new Set(draftOptions.split(/[,，\n]/u).map((part) => part.trim()).filter((part) => part !== ""))]
+    if (needsOptions && nextOptions.length === 0) {
+      setError(t("propertyOptionsRequired"))
+      return
+    }
+    setBusy(true)
+    setError(null)
+    onUpdateProperty({
+      propertyId: info.key,
+      type: draftType,
+      ...(needsOptions ? { options: nextOptions } : {}),
+    }).catch((caught: unknown) => {
+      setBusy(false)
+      setError(messageOf(caught))
+    })
+  }
   return (
-    <>
+    <form
+      className={css.createForm}
+      onSubmit={(event) => {
+        event.preventDefault()
+        submit()
+      }}
+    >
       <div className={css.panelHead}>
-        <span className={css.panelIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
+        <span className={css.panelIcon} aria-hidden="true"><PropertyTypeIcon kind={draftType} /></span>
         <span className={css.panelTitle}>{info.name}</span>
       </div>
       <div className={css.metaRow} data-property-type-row="">
         <span className={css.metaLabel}>{t("propertyType")}</span>
-        <span className={css.metaValue}>
-          <span className={css.metaIcon} aria-hidden="true"><PropertyTypeIcon kind={info.kind} /></span>
-          {propertyTypeLabel(info.kind, t)}
-        </span>
+        <SelectMenu
+          label={t("propertyType")}
+          triggerLabel={t("propertyType")}
+          value={draftType}
+          options={(ISSUE_PROPERTY_TYPES as readonly IssuePropertyType[]).map((candidate) => ({
+            value: candidate,
+            label: propertyTypeLabel(candidate, t),
+            icon: <PropertyTypeIcon kind={candidate} />,
+          }))}
+          onChange={(value) => {
+            setDraftType(value as IssuePropertyType)
+            setError(null)
+          }}
+          trigger={(
+            <span className={css.typeTriggerContent}>
+              <span className={css.metaIcon} aria-hidden="true"><PropertyTypeIcon kind={draftType} /></span>
+              <span>{propertyTypeLabel(draftType, t)}</span>
+              <ChevronDown size={12} strokeWidth={1.5} aria-hidden="true" />
+            </span>
+          )}
+          triggerClassName={css.typeTrigger}
+          listClassName={css.typeMenu}
+        />
       </div>
       <section className={css.section}>
         <h3 className={css.sectionTitle}>{t("propertyOptions")}</h3>
-        {options.length === 0
-          ? <p className={css.note} data-property-no-options="">{t("propertyNoOptions")}</p>
-          : (
-            <ul className={css.optionList}>
-              {options.map((option) => (
-                <li key={option.id} className={css.optionRow} data-property-option={option.id}>
-                  {option.icon === undefined ? null : <span className={css.optionIcon} aria-hidden="true">{option.icon}</span>}
-                  <span className={css.optionLabel}>{option.label}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+        {needsOptions
+          ? (
+            <input
+              className={editorCss.input}
+              value={draftOptions}
+              placeholder={t("propertyCreateOptionsPlaceholder")}
+              aria-label={t("propertyOptions")}
+              data-property-edit-options=""
+              disabled={busy}
+              onChange={(event) => { setDraftOptions(event.currentTarget.value); setError(null) }}
+            />
+          )
+          : <p className={css.note} data-property-no-options="">{t("propertyNoOptions")}</p>}
       </section>
-      <p className={css.fixedNote}>{info.custom === true ? t("propertyCustomNote") : t("propertyTypeFixed")}</p>
-    </>
+      <p className={css.note}>{t("propertyEditHint")}</p>
+      {error === null ? null : <p className={css.formError} role="alert">{t("propertyUpdateFailed")}: {error}</p>}
+      <div className={css.formActions}>
+        <button type="button" className={editorCss.secondaryBtn} disabled={busy} onClick={onCancel}>
+          {t("cancel")}
+        </button>
+        <button type="submit" className={editorCss.primaryBtn} disabled={busy} data-property-update-submit="">
+          {busy ? t("saving") : t("save")}
+        </button>
+      </div>
+      <p className={css.fixedNote}>{t("propertyCustomNote")}</p>
+    </form>
   )
 }
 

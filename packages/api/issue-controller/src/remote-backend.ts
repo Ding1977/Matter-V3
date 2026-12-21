@@ -17,6 +17,7 @@ import type {
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
+  UpdateIssuePropertyRequest,
   UpdateIssueRequest,
 } from "./dto.ts"
 import type { IssueBackend, IssueCaller } from "./service.ts"
@@ -86,6 +87,10 @@ export class IssueRemoteBackend implements IssueBackend {
 
   createProperty(_caller: IssueCaller, request: CreateIssuePropertyRequest): Promise<IssuePropertyDto> {
     return this.call("createProperty", { request })
+  }
+
+  updateProperty(_caller: IssueCaller, request: UpdateIssuePropertyRequest): Promise<IssuePropertyDto> {
+    return this.call("updateProperty", { request })
   }
 
   deleteProperty(_caller: IssueCaller, request: DeleteIssuePropertyRequest): Promise<void> {

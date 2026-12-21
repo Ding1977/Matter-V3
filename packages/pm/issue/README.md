@@ -6,11 +6,11 @@ Owns the work-item domain: readable `ISS-<n>` ids, the fields the GitHub mirror 
 
 ## Configuration
 
-None. `createIssue` takes a `requestId` and writes fields plus body in one call; `updateIssue` / `setIssueStatus` take `baseRev`; `updateIssueContent` takes `baseContentRev` and exactly one channel; `setAssignees` replaces the set; `linkDocument` / `unlinkDocument` take a role from the shared vocabulary. `createIssueProperty` takes a unique name, a supported type and option labels for select / multi; `deleteIssueProperty` removes the definition and every stored value.
+None. `createIssue` takes a `requestId` and writes fields plus body in one call; `updateIssue` / `setIssueStatus` take `baseRev`; `updateIssueContent` takes `baseContentRev` and exactly one channel; `setAssignees` replaces the set; `linkDocument` / `unlinkDocument` take a role from the shared vocabulary. `createIssueProperty` takes a unique name, a supported type and option labels for select / multi; `updateIssueProperty` changes a property type/options and clears its stored values whenever the definition changes; `deleteIssueProperty` removes the definition and every stored value.
 
 ## Custom work-item properties
 
-Workspace custom properties (`listIssueProperties`, `createIssueProperty`, `deleteIssueProperty`) are defined with types `text` / `number` / `date` / `select` / `multi` / `checkbox` / `url` / `person` / `relation` and ordered option labels (only select / multi take options); `updateIssue` accepts `patch.customFields` keyed by property id, validates each value against its definition, and clears one value with `null`. Deleting a property removes every stored value.
+Workspace custom properties (`listIssueProperties`, `createIssueProperty`, `updateIssueProperty`, `deleteIssueProperty`) are defined with types `text` / `number` / `date` / `select` / `multi` / `checkbox` / `url` / `person` / `relation` and ordered option labels (only select / multi take options); `updateIssue` accepts `patch.customFields` keyed by property id, validates each value against its definition, and clears one value with `null`. Deleting a property removes every stored value.
 
 ## Model Experience
 

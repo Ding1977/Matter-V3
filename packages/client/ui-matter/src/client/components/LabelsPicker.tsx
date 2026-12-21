@@ -47,6 +47,8 @@ export interface LabelsPickerProps {
   readonly trigger?: ReactNode
   /** Search placeholder label. */
   readonly searchLabel?: string
+  /** Disable option rows while a write is in flight without closing the menu. */
+  readonly optionsDisabled?: boolean
   /** Extra menu footer content, such as save/cancel actions. */
   readonly children?: ReactNode
 }
@@ -83,6 +85,7 @@ export function LabelsPicker(props: LabelsPickerProps): ReactNode {
     triggerLabel,
     trigger,
     searchLabel,
+    optionsDisabled = false,
     children,
   } = props
   const [managerOpen, setManagerOpen] = useState(false)
@@ -97,6 +100,7 @@ export function LabelsPicker(props: LabelsPickerProps): ReactNode {
   for (const selected of value) {
     if (!known.has(selected)) options.push(labelOption(selected, customLabels, t("labelCustomGroup")))
   }
+  const finalOptions = optionsDisabled ? options.map(option => ({ ...option, disabled: true })) : options
   const canManage = source.createLabel !== undefined && source.updateLabel !== undefined && source.deleteLabel !== undefined
   return (
     <>
@@ -104,7 +108,7 @@ export function LabelsPicker(props: LabelsPickerProps): ReactNode {
         label={triggerLabel ?? t("field_labels")}
         triggerLabel={triggerLabel}
         selectedValues={value}
-        options={options}
+        options={finalOptions}
         onSelectedChange={onChange}
         open={open}
         onOpenChange={onOpenChange}
@@ -122,6 +126,7 @@ export function LabelsPicker(props: LabelsPickerProps): ReactNode {
             <button
               type="button"
               className={css.manage}
+              disabled={optionsDisabled}
               onClick={() => {
                 onOpenChange(false)
                 setManagerOpen(true)

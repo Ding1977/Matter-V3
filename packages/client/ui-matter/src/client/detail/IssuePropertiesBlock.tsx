@@ -284,7 +284,11 @@ export function TextFieldProps(props: {
   )
 }
 
-/** Multi-option custom property picker: toggles ordered options, saves once through the shared SelectMenu. */
+/**
+ * Multi-option custom property picker: toggles ordered options through the
+ * shared SelectMenu. `immediate` saves on every toggle (no save step);
+ * otherwise the draft is confirmed with the footer actions.
+ */
 export function MultiChoiceField(props: {
   readonly label: string
   readonly trigger: ReactNode
@@ -294,11 +298,19 @@ export function MultiChoiceField(props: {
   readonly t: Translate
   readonly onReload: () => Promise<void>
   readonly onSave: (next: readonly string[]) => Promise<void>
+  readonly immediate?: boolean
 }): ReactNode {
-  const { label, trigger, options, optionColors, current, t, onReload, onSave } = props
+  const { label, trigger, options, optionColors, current, t, onReload, onSave, immediate = false } = props
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<readonly string[]>(current)
-  const editor = usePropertyEditor(onReload, () => { setOpen(false) })
+  const editor = usePropertyEditor(onReload, immediate ? () => undefined : () => { setOpen(false) })
+  useEffect(() => {
+    if (open) setDraft(current)
+  }, [current, open])
+  const change = (next: readonly string[]): void => {
+    setDraft(next)
+    if (immediate) editor.run(() => onSave(next))
+  }
   return (
     <SelectMenu
       label={label}
@@ -316,37 +328,42 @@ export function MultiChoiceField(props: {
       options={options.map((option) => ({
         value: option,
         label: option,
+        disabled: immediate && editor.busy,
         ...(optionColors?.[option] === undefined
           ? {}
           : { icon: <span className={css.optionDot} style={{ background: optionColors[option] }} aria-hidden="true" /> }),
       }))}
-      onSelectedChange={setDraft}
+      onSelectedChange={change}
       searchLabel={t("searchOptions")}
       emptyMessage={t("noOptionsMatch")}
       listClassName={css.choiceMenu}
     >
-      <div className={css.multiActions}>
-        <button
-          type="button"
-          className={css.secondaryBtn}
-          disabled={editor.busy}
-          onClick={() => {
-            if (editor.busy) return
-            setOpen(false)
-            editor.clearError()
-          }}
-        >
-          {t("cancel")}
-        </button>
-        <button
-          type="button"
-          className={css.primaryBtn}
-          disabled={editor.busy}
-          onClick={() => { editor.run(() => onSave(draft)) }}
-        >
-          {editor.busy ? t("saving") : t("save")}
-        </button>
-      </div>
+      {immediate
+        ? null
+        : (
+          <div className={css.multiActions}>
+            <button
+              type="button"
+              className={css.secondaryBtn}
+              disabled={editor.busy}
+              onClick={() => {
+                if (editor.busy) return
+                setOpen(false)
+                editor.clearError()
+              }}
+            >
+              {t("cancel")}
+            </button>
+            <button
+              type="button"
+              className={css.primaryBtn}
+              disabled={editor.busy}
+              onClick={() => { editor.run(() => onSave(draft)) }}
+            >
+              {editor.busy ? t("saving") : t("save")}
+            </button>
+          </div>
+        )}
       {editor.error === null
         ? null
         : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
@@ -354,7 +371,7 @@ export function MultiChoiceField(props: {
   )
 }
 
-/** Multi-select label picker for the fixed labels property, with custom label management. */
+/** Multi-select label picker for the fixed labels property; each toggle saves immediately. */
 export function LabelsField(props: {
   readonly label: string
   readonly trigger: ReactNode
@@ -369,12 +386,18 @@ export function LabelsField(props: {
   const { label, trigger, current, source, customLabels, onCustomLabelsChange, t, onReload, onSave } = props
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<readonly string[]>(current)
-  const editor = usePropertyEditor(onReload, () => { setOpen(false) })
+  const editor = usePropertyEditor(onReload, () => undefined)
+  useEffect(() => {
+    if (open) setDraft(current)
+  }, [current, open])
   return (
     <LabelsPicker
       source={source}
       value={draft}
-      onChange={setDraft}
+      onChange={(next) => {
+        setDraft(next)
+        editor.run(() => onSave(next))
+      }}
       customLabels={customLabels}
       onCustomLabelsChange={onCustomLabelsChange}
       t={t}
@@ -385,35 +408,13 @@ export function LabelsField(props: {
         if (next) setDraft(current)
         else editor.clearError()
       }}
-      disabled={editor.busy}
+      optionsDisabled={editor.busy}
       trigger={trigger}
       triggerClassName={css.trigger}
       triggerLabel={t("editField", { field: label })}
       placeholder={label}
       searchLabel={t("searchOptions")}
     >
-      <div className={css.multiActions}>
-        <button
-          type="button"
-          className={css.secondaryBtn}
-          disabled={editor.busy}
-          onClick={() => {
-            if (editor.busy) return
-            setOpen(false)
-            editor.clearError()
-          }}
-        >
-          {t("cancel")}
-        </button>
-        <button
-          type="button"
-          className={css.primaryBtn}
-          disabled={editor.busy}
-          onClick={() => { editor.run(() => onSave(draft)) }}
-        >
-          {editor.busy ? t("saving") : t("save")}
-        </button>
-      </div>
       {editor.error === null
         ? null
         : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
@@ -561,7 +562,12 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
   const priorityValue = issue.priority === undefined
     ? <Capsule label={priorityLabel} empty />
     : <Capsule label={priorityLabel} icon={<PriorityCapsuleIcon priority={issue.priority} />} />
-  const typeValue = <Capsule label={t(typeLabelKey(issue.issueType))} />
+  const typeValue = (
+    <Capsule
+      label={t(typeLabelKey(issue.issueType))}
+      dotColor={labelColorHex(typeColor(issue.issueType))}
+    />
+  )
   const assigneesValue = assignees.length === 0
     ? <Capsule label={t("unassigned")} empty />
     : <CapsuleList>{assignees.map((name) => <PersonCapsule key={name} label={name} />)}</CapsuleList>
@@ -782,6 +788,7 @@ export function IssuePropertiesBlock(props: IssuePropertiesBlockProps): ReactNod
               ...Object.fromEntries(issue.areas.map(area => [area, labelColorHex(areaColor(area))])),
             }}
             current={issue.areas}
+            immediate
             t={t}
             onReload={reload}
             onSave={(value) => savePatch({ areas: value })}

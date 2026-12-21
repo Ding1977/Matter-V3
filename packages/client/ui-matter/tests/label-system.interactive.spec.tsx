@@ -8,6 +8,7 @@ import { createSampleIssueSource } from "../src/client/sample.ts"
 import { ColorPicker } from "../src/client/components/ColorPicker.tsx"
 import { LabelsPicker } from "../src/client/components/LabelsPicker.tsx"
 import { useLabelCatalog } from "../src/client/components/useLabelCatalog.ts"
+import { IssueDetailView } from "../src/client/views/IssueDetailView.tsx"
 import { LABEL_COLORS } from "@matter/vocab"
 import { installDomShims } from "./dom-env.ts"
 
@@ -133,5 +134,51 @@ describe("label system controls", () => {
     const issues = await sample.list()
     expect(issues.some(issue => issue.labels.includes("发布"))).toBe(false)
     expect(calls).toEqual(expect.arrayContaining(["create", "delete"]))
+  })
+})
+
+describe("detail property pickers", () => {
+  it("colors the selected type capsule like its menu option and saves area/label toggles immediately", async () => {
+    const source = createSampleIssueSource()
+    await act(async () => { root.render(<IssueDetailView source={source} t={t} issueId="ISS-18" />) })
+    await flush()
+    await flush()
+
+    const typeTrigger = container.querySelector<HTMLButtonElement>('button[aria-label="编辑类型"]')
+    expect(typeTrigger).toBeTruthy()
+    const typeLabel = typeTrigger?.textContent?.trim() ?? ""
+    const triggerDot = container.querySelector<HTMLElement>('[data-prop="type"] [class*="dot"]')?.getAttribute("style")
+    await click(typeTrigger)
+    await flush()
+    const typeItem = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+      .find(button => button.textContent?.trim() === typeLabel)
+    expect(typeItem).toBeTruthy()
+    expect(typeItem?.querySelector<HTMLElement>('[style*="background"]')?.getAttribute("style")).toBe(triggerDot)
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })) })
+    await flush()
+
+    await click(container.querySelector('button[aria-label="编辑领域"]'))
+    await flush()
+    let menu = document.body.querySelector<HTMLElement>('[role="menu"]')
+    expect(menu).toBeTruthy()
+    expect(Array.from(menu?.querySelectorAll("button") ?? []).some(button => button.textContent?.trim() === t("save"))).toBe(false)
+    await click(Array.from(menu?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]') ?? [])
+      .find(button => button.textContent?.trim() === "architecture"))
+    await flush()
+    await flush()
+    expect(container.querySelector('[data-prop="areas"]')?.textContent).toContain("architecture")
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })) })
+    await flush()
+
+    await click(container.querySelector('button[aria-label="编辑标签"]'))
+    await flush()
+    menu = document.body.querySelector<HTMLElement>('[role="menu"]')
+    expect(menu).toBeTruthy()
+    expect(Array.from(menu?.querySelectorAll("button") ?? []).some(button => button.textContent?.trim() === t("save"))).toBe(false)
+    await click(Array.from(menu?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]') ?? [])
+      .find(button => button.textContent?.trim() === "阻塞"))
+    await flush()
+    await flush()
+    expect(container.querySelector('[data-prop="labels"]')?.textContent).toContain("阻塞")
   })
 })

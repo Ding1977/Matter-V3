@@ -1,6 +1,6 @@
 {
   "name": "@matter/ui-workspace-hub",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -27,6 +27,7 @@
   ],
   "scripts": {
     "build": "tsc -b && node scripts/build-client.mjs",
+    "prepare": "node scripts/prepare-git.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run"
   },
@@ -46,10 +47,8 @@
   "peerDependencies": {
     "react": "^19.3.1"
   },
-  "dependencies": {
-    "@matter/ui-right-rail": "workspace:*"
-  },
   "devDependencies": {
+    "@matter/ui-right-rail": "link:../ui-right-rail",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "react": "19.3.1",

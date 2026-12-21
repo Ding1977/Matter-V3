@@ -25,18 +25,24 @@ const commit = commitAt === -1 ? git('rev-parse', 'HEAD') : process.argv[commitA
 if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('--commit must be a full lowercase commit SHA')
 
 const repository = repositoryUrl()
-const pluginRoot = join(root, 'plugins')
-const plugins = readdirSync(pluginRoot, { withFileTypes: true })
-  .filter(entry => entry.isDirectory())
-  .map(entry => entry.name)
-  .sort()
-  .flatMap(directory => {
-    const pluginDir = join(pluginRoot, directory)
+const candidateDirectories = [
+  ...readdirSync(join(root, 'plugins'), { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => `plugins/${entry.name}`),
+  ...readdirSync(join(root, 'packages'), { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .flatMap(entry => readdirSync(join(root, 'packages', entry.name), { withFileTypes: true })
+      .filter(child => child.isDirectory())
+      .map(child => `packages/${entry.name}/${child.name}`)),
+].sort()
+
+const plugins = candidateDirectories
+  .flatMap(relative => {
+    const pluginDir = join(root, relative)
     const manifestPath = join(pluginDir, 'package.json')
     if (!existsSync(manifestPath)) return []
     const manifest = readJson(manifestPath)
     if (manifest.dsh?.bundle === undefined) return []
-    const relative = `plugins/${directory}`
     const icon = readFileSync(join(pluginDir, 'icon.svg')).toString('base64')
     return [{
       name: manifest.name,
@@ -54,7 +60,7 @@ const plugins = readdirSync(pluginRoot, { withFileTypes: true })
     }]
   })
 
-if (plugins.length === 0) throw new Error('No plugins with dsh.bundle under plugins/')
+if (plugins.length === 0) throw new Error('No packages with dsh.bundle under plugins/ or packages/')
 
 const index = {
   format: 1,

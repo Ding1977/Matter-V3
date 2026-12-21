@@ -32,7 +32,7 @@ import {
 } from "./layout.ts"
 import { DetailPropertyLayoutProvider } from "./property-layout.tsx"
 import { Popover } from "../views/Popover.tsx"
-import { CloseIcon, PlusIcon, SlidersIcon } from "../views/icons.tsx"
+import { ChevronIcon, CloseIcon, PlusIcon, SlidersIcon } from "../views/icons.tsx"
 import css from "./detail-display.module.css"
 
 /** Props the detail display controller receives. */
@@ -52,19 +52,58 @@ function viewName(view: DetailViewConfig, t: Translate): string {
 }
 
 /**
- * Render one block section with its title.
+ * Render one block section with its title, collapse toggle or body divider.
  * @param block - resolved block.
+ * @param collapse - collapse state and toggle for the properties block.
+ * @param t - dictionary lookup.
  * @returns block wrapper.
  */
-function renderBlock(block: ResolvedDetailBlock): ReactNode {
+function renderBlock(
+  block: ResolvedDetailBlock,
+  collapse: { readonly collapsed: boolean; readonly toggle: () => void } | undefined,
+  t: Translate,
+): ReactNode {
+  if (block.id === "body") {
+    return (
+      <div className={css.block} key={block.id} data-detail-block={block.id} {...(block.attrs ?? {})}>
+        <hr className={css.bodyDivider} data-detail-block-divider={block.id} />
+        <div className={css.blockContent} data-detail-block-content={block.id}>{block.content}</div>
+      </div>
+    )
+  }
   return (
-    <div className={css.block} key={block.id} data-detail-block={block.id} {...(block.attrs ?? {})}>
-      <div className={css.blockHead}>
-        {block.icon === undefined ? null : <span className={css.blockIcon}>{block.icon}</span>}
-        <h2 className={css.blockTitle}>{block.title}</h2>
+    <div
+      className={css.block}
+      key={block.id}
+      data-detail-block={block.id}
+      {...(collapse === undefined ? {} : { "data-collapsed": collapse.collapsed ? "true" : "false" })}
+      {...(block.attrs ?? {})}
+    >
+      <div className={css.blockHead} data-detail-block-head={block.id}>
+        {collapse === undefined
+          ? (
+            <>
+              {block.icon === undefined ? null : <span className={css.blockIcon}>{block.icon}</span>}
+              <h2 className={css.blockTitle}>{block.title}</h2>
+            </>
+          )
+          : (
+            <button
+              type="button"
+              className={css.blockToggle}
+              aria-expanded={!collapse.collapsed}
+              aria-label={t(collapse.collapsed ? "detailBlockExpand" : "detailBlockCollapse", { block: block.title })}
+              data-detail-block-toggle={block.id}
+              onClick={collapse.toggle}
+            >
+              <ChevronIcon className={css.blockChevron} expanded={!collapse.collapsed} />
+              {block.icon === undefined ? null : <span className={css.blockIcon}>{block.icon}</span>}
+              <span className={css.blockTitle}>{block.title}</span>
+            </button>
+          )}
       </div>
       {block.action === undefined ? null : <div className={css.blockAction}>{block.action}</div>}
-      <div className={css.blockContent}>{block.content}</div>
+      <div className={css.blockContent} data-detail-block-content={block.id} hidden={collapse?.collapsed === true}>{block.content}</div>
     </div>
   )
 }
@@ -80,6 +119,7 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
   const [menuOpen, setMenuOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState("")
+  const [collapsedBlocks, setCollapsedBlocks] = useState<ReadonlySet<string>>(() => new Set())
   const renameOriginalRef = useRef("")
   const [dragId, setDragId] = useState<string | null>(null)
   const [dropTargetId, setDropTargetId] = useState<string | null>(null)
@@ -149,6 +189,15 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
     setViewsState((current) => {
       const view = current.views.find((entry) => entry.id === current.activeViewId) ?? current.views[0]
       return view === undefined ? current : patchDetailView(current, view.id, toggleDetailViewBlock(view, blockId))
+    })
+  }
+
+  const toggleBlockCollapsed = (blockId: string): void => {
+    setCollapsedBlocks((current) => {
+      const next = new Set(current)
+      if (next.has(blockId)) next.delete(blockId)
+      else next.add(blockId)
+      return next
     })
   }
 
@@ -393,7 +442,13 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
           ? <p className={css.emptyBlocks} role="status">{t("detailNoVisibleBlocks")}</p>
           : (
             <div className={css.pageBlocks}>
-              {visibleBlocks.map((block) => renderBlock(block))}
+              {visibleBlocks.map((block) => renderBlock(
+                block,
+                block.id === "properties"
+                  ? { collapsed: collapsedBlocks.has(block.id), toggle: () => { toggleBlockCollapsed(block.id) } }
+                  : undefined,
+                t,
+              ))}
             </div>
           )}
       </DetailPropertyLayoutProvider>

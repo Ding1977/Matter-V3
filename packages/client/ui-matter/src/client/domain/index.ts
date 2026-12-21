@@ -146,6 +146,7 @@ function conditionMatches(issue: IssueDto, condition: FilterCondition): boolean 
     case "type": return matchScalar(issue.issueType, condition)
     case "labels": return matchLabels(issue.labels ?? [], condition)
     case "title": return matchScalar(issue.title, condition)
+    case "milestone": return matchScalar(issue.milestoneId ?? issue.milestone ?? "", condition)
     default: return false
   }
 }
@@ -387,8 +388,47 @@ export function markdownBlocks(markdown: string): readonly MarkdownBlock[] {
 export const DETAIL_WIDTH_MIN = 320
 /** Widest detail column, in CSS pixels: the plugin page's content cap. */
 export const DETAIL_WIDTH_MAX = 960
-/** Detail width before a user drags: fill up to the cap. */
+/** Detail width before a user chooses a tier: fill up to the cap. */
 export const DETAIL_WIDTH_DEFAULT = DETAIL_WIDTH_MAX
+
+/** Named width tiers shown in the detail display settings. */
+export const DETAIL_WIDTH_TIERS = ["narrow", "standard", "wide"] as const
+
+/** One named detail width tier. */
+export type DetailWidthTier = (typeof DETAIL_WIDTH_TIERS)[number]
+
+/** Preferred column width for each named tier, in CSS pixels. */
+export const DETAIL_WIDTH_TIER_PIXELS: Readonly<Record<DetailWidthTier, number>> = {
+  narrow: 480,
+  standard: 720,
+  wide: DETAIL_WIDTH_MAX,
+}
+
+/** Tier used when no valid preference is stored. */
+export const DETAIL_WIDTH_DEFAULT_TIER: DetailWidthTier = "wide"
+
+/**
+ * Normalize a stored tier value; anything unknown falls to the default tier.
+ * @param raw - stored tier string or any other value.
+ * @returns a valid tier.
+ */
+export function normalizeDetailWidthTier(raw: unknown): DetailWidthTier {
+  return typeof raw === "string" && (DETAIL_WIDTH_TIERS as readonly string[]).includes(raw)
+    ? raw as DetailWidthTier
+    : DETAIL_WIDTH_DEFAULT_TIER
+}
+
+/**
+ * Map a legacy numeric width preference onto the nearest named tier.
+ * @param width - previously stored pixel preference.
+ * @returns the nearest tier.
+ */
+export function detailWidthTierFromPixels(width: number): DetailWidthTier {
+  if (!Number.isFinite(width) || width <= 0) return DETAIL_WIDTH_DEFAULT_TIER
+  if (width <= (DETAIL_WIDTH_TIER_PIXELS.narrow + DETAIL_WIDTH_TIER_PIXELS.standard) / 2) return "narrow"
+  if (width <= (DETAIL_WIDTH_TIER_PIXELS.standard + DETAIL_WIDTH_TIER_PIXELS.wide) / 2) return "standard"
+  return "wide"
+}
 
 /** One detail column's resize bounds and the width drawn. */
 export interface DetailWidthGeometry {

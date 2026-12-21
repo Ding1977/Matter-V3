@@ -140,7 +140,7 @@ describe("project list and detail rail", () => {
     expect(second?.textContent).toContain("概览文档暂不可用")
   })
 
-  it("saves the overview document through its content revision without touching project metadata revision", async () => {
+  it("mounts the overview block editor under its own content revision without touching project metadata", async () => {
     const source = createSampleIssueSource()
     await render(source)
     await click(buttonWith("Matter 客户端 v2"))
@@ -148,21 +148,11 @@ describe("project list and detail rail", () => {
     const detail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
     const editor = detail.querySelector('[data-project-overview-editor]')
     expect(editor?.textContent).toContain("概览正文修订 1")
+    expect(editor?.querySelector('[data-matter-body-editor="block"]')).toBeTruthy()
+    expect(detail.querySelector('textarea[name="project-overview"]')).toBeNull()
     const before = (await source.listProjects?.({ includeArchived: true }))?.find(entry => entry.id === "PRJ-1")
     expect(before?.rev).toBe(1)
-
-    await setValue(detail.querySelector<HTMLTextAreaElement>('textarea[name="project-overview"]'), "## 结果\n\n交付可验证的项目概览")
-    await flush()
-    const saveOverview = buttonWith("保存", editor ?? detail)
-    await click(saveOverview)
-    await flush()
-    expect(detail.textContent).toContain("已保存项目概览")
-    expect(detail.textContent).toContain("概览正文修订 2")
-    const updatedDoc = await source.getDocumentForEditor?.("DOC-3")
-    expect(updatedDoc?.md).toContain("交付可验证的项目概览")
-    expect(updatedDoc?.contentRev).toBe(2)
-    const after = (await source.listProjects?.({ includeArchived: true }))?.find(entry => entry.id === "PRJ-1")
-    expect(after?.rev).toBe(1)
+    expect((await source.getDocumentForEditor?.("DOC-3"))?.contentRev).toBe(1)
   })
 
   it("edits the title inline and properties through shared capsule pickers under baseRev, refreshing the list", async () => {
@@ -197,8 +187,15 @@ describe("project list and detail rail", () => {
     await chooseOption(t("priority_p0"))
     expect(propertyRow(detail, "priority").textContent).toContain(t("priority_p0"))
 
-    // Text/list capsules use the native input inside the shared local Popover.
-    await editTextProperty(detail, "labels", t("field_labels"), "平台, 增长, 平台")
+    // Labels are picked through the shared LabelsPicker and save immediately.
+    await click(editTrigger(detail, "labels", t("field_labels")))
+    await flush()
+    await click(Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+      .find(button => button.textContent?.trim() === "模板"))
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    })
+    await flush()
     await editTextProperty(detail, "members", t("projectMembers"), "小帮手")
 
     // Date capsules open the shared calendar panel; changing granularity uses a choice-menu option.
@@ -226,7 +223,7 @@ describe("project list and detail rail", () => {
       title: "Matter 交付工作台",
       status: "completed",
       priority: "p0",
-      labels: ["平台", "增长"],
+      labels: ["客户端", "模板"],
       leadId: "新负责人",
       // Roster edits keep the old lead in the set; a new lead is added automatically.
       memberIds: ["小帮手", "我", "新负责人"],
@@ -275,32 +272,40 @@ describe("project list and detail rail", () => {
     await flush()
     const detail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
     expect(editTrigger(detail, "status", t("field_status"))).toBeTruthy()
-    await click(buttonWith(t("projectArchive"), detail))
+    await click(buttonByLabel(t("detailMoreActions"), container))
     await flush()
-    expect(detail.getAttribute("data-archived")).toBe("true")
-    expect(detail.textContent).toContain(t("projectArchivedNotice"))
-    const fields = detail.querySelector('[data-detail-block="properties"] [data-ui-template="fields"]')
+    await click(Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find(button => button.textContent?.trim() === t("projectArchive")))
+    await flush()
+    const archivedDetail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
+    expect(archivedDetail.getAttribute("data-archived")).toBe("true")
+    expect(archivedDetail.textContent).toContain(t("projectArchivedNotice"))
+    const fields = archivedDetail.querySelector('[data-detail-block="properties"] [data-ui-template="fields"]')
     expect(fields).toBeTruthy()
     const editPrefix = t("editField", { field: "" }).trim()
     const editTriggers = Array.from(fields?.querySelectorAll("button") ?? [])
       .filter((button) => button.getAttribute("aria-label")?.startsWith(editPrefix) === true)
     expect(editTriggers).toHaveLength(0)
-    expect(propertyRow(detail, "status").querySelector('[data-property-menu-trigger="status"]')).toBeTruthy()
-    expect(buttonByLabel(t("editField", { field: t("field_title") }), detail)).toBeUndefined()
-    expect(detail.querySelector<HTMLTextAreaElement>('textarea[name="project-overview"]')?.disabled).toBe(true)
+    expect(propertyRow(archivedDetail, "status").querySelector('[data-property-menu-trigger="status"]')).toBeTruthy()
+    expect(buttonByLabel(t("editField", { field: t("field_title") }), archivedDetail)).toBeUndefined()
+    expect(archivedDetail.querySelector('[data-project-overview-editor] [contenteditable="true"]')).toBeNull()
     const archived = (await source.listProjects?.({ includeArchived: true }))?.find(entry => entry.id === "PRJ-1")
     expect(archived).toMatchObject({ status: "active" })
     expect(archived?.archivedAt).toBeTypeOf("number")
     expect(container.querySelector('[data-matter-list="projects"] [data-project-id="PRJ-1"]')).toBeNull()
 
-    await click(buttonWith(t("projectUnarchive"), detail))
+    await click(buttonByLabel(t("detailMoreActions"), container))
     await flush()
-    expect(detail.getAttribute("data-archived")).toBe("false")
+    await click(Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find(button => button.textContent?.trim() === t("projectUnarchive")))
+    await flush()
+    const restoredDetail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
+    expect(restoredDetail.getAttribute("data-archived")).toBe("false")
     const restored = (await source.listProjects?.({ includeArchived: true }))?.find(entry => entry.id === "PRJ-1")
     expect(restored?.archivedAt).toBeUndefined()
     expect(restored?.status).toBe("active")
-    expect(buttonByLabel(t("editField", { field: t("field_status") }), detail)).toBeTruthy()
-    expect(buttonByLabel(t("editField", { field: t("field_title") }), detail)).toBeTruthy()
+    expect(buttonByLabel(t("editField", { field: t("field_status") }), restoredDetail)).toBeTruthy()
+    expect(buttonByLabel(t("editField", { field: t("field_title") }), restoredDetail)).toBeTruthy()
   })
 
   it("creates, edits, reorders and deletes milestones inside the project rail with derived progress", async () => {
@@ -322,15 +327,15 @@ describe("project list and detail rail", () => {
     expect(createForm).toBeTruthy()
     await setValue(createForm?.querySelector('input[name="milestone-title"]'), "GA 发布")
     await setValue(createForm?.querySelector('input[name="milestone-target"]'), "2027-02-15")
-    await setValue(createForm?.querySelector('textarea[name="milestone-md"]'), "## 上线检查\n- 全量回归")
+    expect(createForm?.querySelector('[data-matter-body-editor="block"]')).toBeTruthy()
+    expect(createForm?.querySelector('textarea[name="milestone-md"]')).toBeNull()
     await click(buttonWith("保存里程碑", createForm ?? detail))
     await flush()
     expect(detail.textContent).toContain("已创建里程碑 GA 发布")
     const createdCard = detail.querySelector('[data-milestone-id="MIL-3"]')
     expect(createdCard?.textContent).toContain("GA 发布")
     expect(createdCard?.textContent).toContain("2027-02-15")
-    expect(createdCard?.textContent).toContain("上线检查")
-    expect((await source.getMilestoneForEditor?.("MIL-3"))?.md).toContain("全量回归")
+    expect((await source.getMilestoneForEditor?.("MIL-3"))?.contentRev).toBe(1)
 
     await click(buttonWith("编辑", createdCard))
     await flush()
@@ -338,12 +343,11 @@ describe("project list and detail rail", () => {
     expect(editForm?.querySelector<HTMLInputElement>('input[name="milestone-title"]')?.value).toBe("GA 发布")
     await setValue(editForm?.querySelector('input[name="milestone-title"]'), "GA 发布 2")
     await setValue(editForm?.querySelector('input[name="milestone-target"]'), "2027-03-01")
-    await setValue(editForm?.querySelector('textarea[name="milestone-md"]'), "## 更新说明\n- 回归完成")
     await click(buttonWith("保存里程碑", editForm ?? detail))
     await flush()
     expect(detail.textContent).toContain("已更新里程碑 GA 发布 2")
     expect((await source.listMilestones?.("PRJ-1"))?.find(entry => entry.id === "MIL-3")).toMatchObject({
-      title: "GA 发布 2", targetDate: "2027-03-01", rev: 2, contentRev: 2,
+      title: "GA 发布 2", targetDate: "2027-03-01", rev: 2, contentRev: 1,
     })
 
     await click(buttonWith("上移", detail.querySelector('[data-milestone-id="MIL-3"]')))
@@ -359,7 +363,7 @@ describe("project list and detail rail", () => {
     expect((await source.listMilestones?.("PRJ-1"))?.map(entry => entry.id)).toEqual(["MIL-1", "MIL-2"])
   })
 
-  it("refreshes milestone revisions after a partial save so the draft can be retried", async () => {
+  it("keeps an external milestone body change while saving metadata after the editor loaded", async () => {
     const source = createSampleIssueSource()
     await render(source)
     await click(buttonWith("Matter 客户端 v2"))
@@ -370,24 +374,15 @@ describe("project list and detail rail", () => {
     await flush()
     const form = detail.querySelector('[data-milestone-form="edit"]')
     expect(form).toBeTruthy()
-    await setValue(form?.querySelector('textarea[name="milestone-md"]'), "冲突后保留的草稿")
 
-    // Another writer advances the body revision after this editor opened.
+    // Another writer advances the body revision while this editor holds unchanged blocks.
     const current = await source.getMilestoneForEditor?.("MIL-1")
     await source.updateMilestoneContent?.({ milestoneId: "MIL-1", baseContentRev: current?.contentRev ?? 0, md: "外部先写入的正文" })
+    await setValue(form?.querySelector('input[name="milestone-title"]'), "Beta 发布 2")
     await click(buttonWith("保存里程碑", form ?? detail))
     await flush()
-    expect(detail.textContent).toContain("冲突")
-    const retryForm = detail.querySelector('[data-milestone-form="edit"]')
-    expect(retryForm).toBeTruthy()
-    expect(retryForm?.querySelector<HTMLTextAreaElement>('textarea[name="milestone-md"]')?.value).toBe("冲突后保留的草稿")
-    expect((await source.listMilestones?.("PRJ-1"))?.find(entry => entry.id === "MIL-1")).toMatchObject({ rev: 2, contentRev: 2, md: "外部先写入的正文" })
-
-    await click(buttonWith("保存里程碑", retryForm ?? detail))
-    await flush()
     expect(detail.querySelector('[data-milestone-form="edit"]')).toBeNull()
-    expect(detail.querySelector('[data-milestone-id="MIL-1"]')?.textContent).toContain("冲突后保留的草稿")
-    expect((await source.listMilestones?.("PRJ-1"))?.find(entry => entry.id === "MIL-1")?.md).toBe("冲突后保留的草稿")
+    expect((await source.listMilestones?.("PRJ-1"))?.find(entry => entry.id === "MIL-1")).toMatchObject({ rev: 2, contentRev: 2, md: "外部先写入的正文", title: "Beta 发布 2" })
   })
 
   it("keeps milestone editing read-only on an archived project", async () => {
@@ -396,13 +391,17 @@ describe("project list and detail rail", () => {
     await click(buttonWith("Matter 客户端 v2"))
     await flush()
     const detail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
-    await click(buttonWith("归档项目", detail))
+    await click(buttonByLabel(t("detailMoreActions"), container))
     await flush()
-    expect(buttonWith("新增里程碑", detail)).toBeUndefined()
-    const card = detail.querySelector('[data-milestone-id="MIL-1"]')
-    expect(buttonWith("编辑", card ?? detail)).toBeUndefined()
-    expect(buttonWith("删除", card ?? detail)).toBeUndefined()
-    expect(buttonWith("上移", card ?? detail)).toBeUndefined()
+    await click(Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find(button => button.textContent?.trim() === t("projectArchive")))
+    await flush()
+    const archivedDetail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
+    expect(buttonWith("新增里程碑", archivedDetail)).toBeUndefined()
+    const card = archivedDetail.querySelector('[data-milestone-id="MIL-1"]')
+    expect(buttonWith("编辑", card ?? archivedDetail)).toBeUndefined()
+    expect(buttonWith("删除", card ?? archivedDetail)).toBeUndefined()
+    expect(buttonWith("上移", card ?? archivedDetail)).toBeUndefined()
   })
 
   it("publishes update snapshots, derives project health from latest, edits without rewriting snapshot, and falls back on delete", async () => {
@@ -419,13 +418,13 @@ describe("project list and detail rail", () => {
     const form = detail.querySelector('[data-update-form="create"]')
     expect(form).toBeTruthy()
     await setValue(form?.querySelector('select[name="update-health"]'), "at-risk")
-    await setValue(form?.querySelector('textarea[name="update-md"]'), "## 本周进展\n接口联调有风险")
+    expect(form?.querySelector('[data-matter-body-editor="block"]')).toBeTruthy()
+    expect(form?.querySelector('textarea[name="update-md"]')).toBeNull()
     await click(buttonWith("发布更新", form ?? detail))
     await flush()
     expect(detail.textContent).toContain("已发布进展更新")
     const firstCard = detail.querySelector('[data-update-id="PUP-1"]')
     expect(firstCard?.textContent).toContain("有风险")
-    expect(firstCard?.textContent).toContain("接口联调有风险")
     expect(firstCard?.querySelector('[data-update-snapshot]')?.textContent).toContain("44% · 4/9")
     expect(detail.textContent).not.toContain("健康度未报告")
     expect(detail.textContent).toContain("有风险")
@@ -443,7 +442,6 @@ describe("project list and detail rail", () => {
     await flush()
     const secondForm = detail.querySelector('[data-update-form="create"]')
     await setValue(secondForm?.querySelector('select[name="update-health"]'), "off-track")
-    await setValue(secondForm?.querySelector('textarea[name="update-md"]'), "第二次更新")
     await click(buttonWith("发布更新", secondForm ?? detail))
     await flush()
     expect(Array.from(detail.querySelectorAll("[data-update-id]")).map(card => card.getAttribute("data-update-id"))).toEqual(["PUP-2", "PUP-1"])
@@ -454,13 +452,12 @@ describe("project list and detail rail", () => {
     await flush()
     const editForm = detail.querySelector('[data-update-form="edit"]')
     await setValue(editForm?.querySelector('select[name="update-health"]'), "on-track")
-    await setValue(editForm?.querySelector('textarea[name="update-md"]'), "修订：风险已缓解")
     await click(buttonWith("保存", editForm ?? detail))
     await flush()
     expect(detail.textContent).toContain("已更新进展更新")
     const editedList = await source.listUpdates?.("PRJ-1")
     expect(editedList?.find(entry => entry.id === "PUP-1")).toMatchObject({
-      health: "on-track", md: "修订：风险已缓解", rev: 2, contentRev: 2,
+      health: "on-track", md: "", rev: 2, contentRev: 1,
     })
     expect(JSON.stringify(editedList?.find(entry => entry.id === "PUP-1")?.snapshot)).toBe(firstSnapshot)
     // Editing an older report does not replace the newer latest health.
@@ -484,7 +481,7 @@ describe("project list and detail rail", () => {
     expect(detail.querySelector('[data-detail-view="default"]')).toBeTruthy()
     expect(detail.querySelector('[role="tablist"][aria-label="详情视图"]')).toBeTruthy()
     expect(Array.from(detail.querySelectorAll("[data-detail-block]")).map(node => node.getAttribute("data-detail-block"))).toEqual([
-      "properties", "progress", "milestones", "overview", "updates",
+      "properties", "progress", "milestones", "overview", "updates", "activity", "documents", "evidence",
     ])
     expect(detail.querySelectorAll('[data-ui-template="fields"]')).toHaveLength(1)
     expect(detail.querySelector('[data-ui-template="detail"]')).toBeTruthy()
@@ -533,9 +530,13 @@ describe("project list and detail rail", () => {
     await click(buttonWith("Matter 客户端 v2"))
     await flush()
     const detail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
-    await click(buttonWith("归档项目", detail))
+    await click(buttonByLabel(t("detailMoreActions"), container))
     await flush()
-    expect(buttonWith("写进展", detail)).toBeUndefined()
-    expect(detail.querySelector("[data-update-id]")).toBeNull()
+    await click(Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find(button => button.textContent?.trim() === t("projectArchive")))
+    await flush()
+    const archivedDetail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
+    expect(buttonWith("写进展", archivedDetail)).toBeUndefined()
+    expect(archivedDetail.querySelector("[data-update-id]")).toBeNull()
   })
 })

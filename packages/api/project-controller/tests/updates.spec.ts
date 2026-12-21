@@ -45,7 +45,7 @@ describe("ProjectService progress updates and derived health", () => {
       plan: { status: "active" },
     })
     expect(update.snapshot.milestones).toHaveLength(1)
-    expect(update.snapshot.milestones[0]).toMatchObject({ id: "MIL-1", title: "Beta", state: "open", progress: 0.5 })
+    expect(update.snapshot.milestones[0]).toMatchObject({ id: "MIL-1", title: "Beta", state: "next", progress: 0.5 })
     const editor = service.getUpdateForEditor({ actor: owner }, "PUP-1")
     expect(editor.md).toContain("接口延期")
     expect(JSON.parse(editor.blocksJson)).toHaveLength(2)

@@ -45,7 +45,7 @@ export interface ProjectUpdateMilestoneSnapshot {
   readonly id: string
   readonly title: string
   readonly targetDate?: string
-  readonly state: "done" | "overdue" | "open"
+  readonly state: "done" | "overdue" | "next" | "open"
   readonly progress: number | null
   readonly counts: ProjectUpdateSnapshotCounts
 }
@@ -64,6 +64,118 @@ export interface ProjectUpdateSnapshot {
     readonly targetResolution?: string
     readonly leadId?: string
   }
+}
+
+/**
+ * Summary of what changed between two adjacent live progress snapshots.
+ * Derived at read time; never frozen into storage.
+ */
+export interface ProjectUpdateDiff {
+  readonly counts: {
+    readonly completed: number
+    readonly started: number
+    readonly unstarted: number
+    readonly scope: number
+    readonly total: number
+  }
+  /** Progress ratio change when both readings are measurable; otherwise null. */
+  readonly progressDelta: number | null
+  readonly milestones: readonly {
+    readonly id: string
+    readonly title: string
+    readonly change: "added" | "removed" | "changed" | "unchanged"
+    readonly progressDelta: number | null
+    readonly completedDelta: number
+  }[]
+  /** Plan fields that differ between the two snapshots. */
+  readonly planChanges: readonly string[]
+}
+
+/**
+ * Compare two adjacent live update snapshots. The caller supplies the previous
+ * live snapshot and the current one in chronological order; when either is
+ * missing the result is undefined.
+ * @param previous - older live snapshot, when one exists.
+ * @param current - newer live snapshot.
+ * @returns derived difference, or undefined when there is nothing to compare.
+ */
+export function summarizeUpdateDiff(
+  previous: ProjectUpdateSnapshot | undefined,
+  current: ProjectUpdateSnapshot,
+): ProjectUpdateDiff | undefined {
+  if (previous === undefined) return undefined
+  const beforeById = new Map(previous.milestones.map(entry => [entry.id, entry]))
+  const afterById = new Map(current.milestones.map(entry => [entry.id, entry]))
+  const milestoneIds = [...new Set([...previous.milestones.map(entry => entry.id), ...current.milestones.map(entry => entry.id)])]
+  const milestones = milestoneIds.map((id) => {
+    const before = beforeById.get(id)
+    const after = afterById.get(id)
+    if (before === undefined && after !== undefined) {
+      return { id, title: after.title, change: "added" as const, progressDelta: null, completedDelta: after.counts.completed }
+    }
+    if (before !== undefined && after === undefined) {
+      return { id, title: before.title, change: "removed" as const, progressDelta: null, completedDelta: -before.counts.completed }
+    }
+    if (before === undefined || after === undefined) {
+      // Not reachable with the branches above; kept for the explicit contract.
+      return { id, title: "", change: "unchanged" as const, progressDelta: null, completedDelta: 0 }
+    }
+    const progressDelta = before.progress !== null && after.progress !== null ? after.progress - before.progress : null
+    const completedDelta = after.counts.completed - before.counts.completed
+    const changed = progressDelta !== 0 || completedDelta !== 0 || before.title !== after.title || before.state !== after.state
+    return {
+      id,
+      title: after.title,
+      change: changed ? "changed" as const : "unchanged" as const,
+      progressDelta,
+      completedDelta,
+    }
+  })
+  const planChanges = (["status", "priority", "targetDate", "targetResolution", "leadId"] as const)
+    .filter(key => previous.plan[key] !== current.plan[key])
+  const progressDelta = previous.progress !== null && current.progress !== null
+    ? current.progress - previous.progress
+    : null
+  return {
+    counts: {
+      completed: current.counts.completed - previous.counts.completed,
+      started: current.counts.started - previous.counts.started,
+      unstarted: current.counts.unstarted - previous.counts.unstarted,
+      scope: current.counts.scope - previous.counts.scope,
+      total: current.counts.total - previous.counts.total,
+    },
+    progressDelta,
+    milestones,
+    planChanges,
+  }
+}
+
+/** Days between expected progress updates for each cadence. */
+const CADENCE_DAYS: Readonly<Record<string, number>> = {
+  weekly: 7,
+  biweekly: 14,
+  monthly: 30,
+}
+
+/**
+ * Derive whether a project's latest health report is stale for its cadence.
+ * `off` or an unset cadence never marks stale; a project expecting reports with
+ * no report yet is stale.
+ * @param healthUpdatedAt - latest live update instant, when any.
+ * @param cadence - configured update cadence.
+ * @param now - current instant, epoch ms.
+ * @returns true when a fresh report is due.
+ */
+export function healthStale(
+  healthUpdatedAt: number | undefined,
+  cadence: string | undefined,
+  now: number,
+): boolean {
+  if (cadence === undefined || cadence === "off") return false
+  const days = CADENCE_DAYS[cadence]
+  if (days === undefined) return false
+  if (healthUpdatedAt === undefined) return false
+  return now - healthUpdatedAt > days * 24 * 60 * 60 * 1_000
 }
 
 /** Input for {@link createProjectUpdate}. */
@@ -305,17 +417,20 @@ function captureSnapshot(tx: MatterTransaction, project: ProjectRecord, now: num
   const issues = tx.issues.list(project.workspaceId)
   const progress = classifyProject(issues, project.id)
   const today = new Date(now).toISOString().slice(0, 10)
-  const milestones = tx.projectMilestones.list(project.workspaceId, project.id).map((milestone) => {
+  const liveMilestones = tx.projectMilestones.list(project.workspaceId, project.id)
+  const readings = liveMilestones.map((milestone) => {
     const derived = summarizeMilestoneIssues(issues, milestone)
-    return {
-      id: milestone.id,
-      title: milestone.title,
-      state: milestoneState(milestone, derived, today),
-      progress: derived.progress,
-      counts: countsOf(derived),
-      ...(milestone.targetDate === undefined ? {} : { targetDate: milestone.targetDate }),
-    }
+    return { milestone, derived, base: milestoneState(milestone, derived, today) }
   })
+  const focus = readings.find(reading => reading.base === "open")
+  const milestones = readings.map(({ milestone, derived, base }) => ({
+    id: milestone.id,
+    title: milestone.title,
+    state: base === "open" && milestone.id === focus?.milestone.id ? "next" as const : base,
+    progress: derived.progress,
+    counts: countsOf(derived),
+    ...(milestone.targetDate === undefined ? {} : { targetDate: milestone.targetDate }),
+  }))
   return {
     schema: 1,
     capturedAt: now,

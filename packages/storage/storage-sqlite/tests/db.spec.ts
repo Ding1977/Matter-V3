@@ -30,7 +30,7 @@ describe("openMatterDb ownership and layout", () => {
 
     const raw = new DatabaseSync(file, { readOnly: true })
     expect(Number(raw.prepare("PRAGMA application_id").get()?.application_id)).toBe(0x4d545233)
-    expect(Number(raw.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(14)
+    expect(Number(raw.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(15)
     const tables = raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()
       .map(row => String(row.name))
     expect(tables).toContain("activity")
@@ -93,7 +93,7 @@ describe("openMatterDb ownership and layout", () => {
     expect(backups).toHaveLength(1)
     expect(existsSync(join(dir, backups[0] ?? ""))).toBe(true)
     const upgraded = new DatabaseSync(file, { readOnly: true })
-    expect(Number(upgraded.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(14)
+    expect(Number(upgraded.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(15)
     upgraded.close()
   })
 })
@@ -380,7 +380,7 @@ describe("layout version 11 legacy milestone migration", () => {
     const db = open(file)
     db.close()
     const upgraded = new DatabaseSync(file, { readOnly: true })
-    expect(Number(upgraded.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(14)
+    expect(Number(upgraded.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(15)
     const milestones = upgraded.prepare("SELECT id, workspace_id, project_id, title, sort_key, blocks_json, md, rev, content_rev, created_by, created_at FROM project_milestone ORDER BY sort_key").all()
       .map(row => ({ ...row }))
     expect(milestones).toEqual([

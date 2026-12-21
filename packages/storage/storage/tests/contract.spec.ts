@@ -61,6 +61,15 @@ const TRANSACTION: MatterTransaction = {
     get: () => undefined,
     list: () => [],
     update: () => ({ id: "PRJ-1", workspaceId: "ws", key: "K", title: "t", status: "planned", labels: [], rev: 2, createdAt: 0, updatedAt: 0 }),
+    delete: () => undefined,
+  },
+  savedViews: {
+    insert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+    update: () => ({ id: "SV-1", workspaceId: "ws", scopeKind: "project", scopeId: "PRJ-1", name: "v", config: {}, sortKey: "0000001000", rev: 2, createdBy: "owner", createdAt: 0, updatedAt: 0 }),
+    softDelete: () => ({ id: "SV-1", workspaceId: "ws", scopeKind: "project", scopeId: "PRJ-1", name: "v", config: {}, sortKey: "0000001000", rev: 2, createdBy: "owner", createdAt: 0, updatedAt: 0 }),
+    reorder: () => undefined,
   },
   projectMembers: {
     list: () => [],

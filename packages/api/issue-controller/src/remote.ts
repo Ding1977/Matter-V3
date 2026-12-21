@@ -19,6 +19,7 @@ import type {
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
+  IssueListFilters,
   IssuePropertyDto,
   LabelDto,
   LinkDocumentRequest,
@@ -62,10 +63,15 @@ export class IssueRemoteService extends TypertRemoteService {
     super(ctx, "matterIssues")
   }
 
-  /** List work items in the caller's workspace. */
+  /**
+   * List work items in the caller's workspace, optionally filtered by project
+   * and/or milestone.
+   * @param options - optional project/milestone filter.
+   * @returns work items in creation order.
+   */
   @Remote("list")
-  async list(): Promise<readonly IssueDto[]> {
-    return translate(() => this.service.list({ actor: this.resolveCaller(this.ctx.invocation) }))
+  async list(options?: IssueListFilters): Promise<readonly IssueDto[]> {
+    return translate(() => this.service.list({ actor: this.resolveCaller(this.ctx.invocation) }, options ?? {}))
   }
 
   /**

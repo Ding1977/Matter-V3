@@ -8,11 +8,15 @@
  */
 
 import type { ReactNode } from "react"
-import { ISSUE_PRIORITIES, PROJECT_DATE_RESOLUTIONS, PROJECT_STATUSES } from "@matter/vocab"
+import { ISSUE_PRIORITIES, LABEL_COLORS, PROJECT_DATE_RESOLUTIONS, PROJECT_STATUSES, PROJECT_UPDATE_CADENCES } from "@matter/vocab"
 import type { MatterIssueSource, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
-import { ChoiceField, DateFieldProps, TagCapsules, TextFieldProps, splitList } from "./IssuePropertiesBlock.tsx"
+import {
+  ChoiceField, DateFieldProps, LabelsField, TagCapsules, TextFieldProps, splitList,
+} from "./IssuePropertiesBlock.tsx"
+import { PersonPicker } from "../components/PersonPicker.tsx"
+import { LABEL_COLOR_HEX, LABEL_COLOR_NAME_KEYS } from "../domain/labels.ts"
 import {
   Capsule,
   CapsuleList,
@@ -72,7 +76,7 @@ function healthTone(health: string): CapsuleTone {
  * @returns property rows.
  */
 export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): ReactNode {
-  useLabelCatalog(props.source)
+  const labelCatalog = useLabelCatalog(props.source)
   const { source, project, t, archived, onProjectChange } = props
   const propertyLayout = useDetailPropertyLayout()
   const updateProject = source.updateProject
@@ -201,16 +205,32 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       key: "lead", label: t("projectLead"),
       value: canPatch
         ? (
-          <TextFieldProps
-            label={t("projectLead")}
-            trigger={leadValue}
-            initial={project.leadId ?? ""}
-            kind="text"
-            placeholder={t("projectLeadPlaceholder")}
-            t={t}
-            onReload={reload}
-            onSave={saveLead}
-          />
+          source.listMembers !== undefined
+            ? (
+              <PersonPicker
+                source={source}
+                label={t("projectLead")}
+                trigger={leadValue}
+                value={project.leadId === undefined || project.leadId === "" ? [] : [project.leadId]}
+                t={t}
+                onReload={reload}
+                onSave={async (ids) => {
+                  await saveLead(ids[0] ?? "")
+                }}
+              />
+            )
+            : (
+              <TextFieldProps
+                label={t("projectLead")}
+                trigger={leadValue}
+                initial={project.leadId ?? ""}
+                kind="text"
+                placeholder={t("projectLeadPlaceholder")}
+                t={t}
+                onReload={reload}
+                onSave={saveLead}
+              />
+            )
         )
         : leadValue,
     },
@@ -218,15 +238,16 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       key: "labels", label: t("field_labels"),
       value: canPatch
         ? (
-          <TextFieldProps
+          <LabelsField
             label={t("field_labels")}
             trigger={labelsValue}
-            initial={labels.join(", ")}
-            kind="text"
-            placeholder={t("projectLabelsPlaceholder")}
+            current={labels}
+            source={source}
+            customLabels={labelCatalog.labels}
+            onCustomLabelsChange={labelCatalog.setLabels}
             t={t}
             onReload={reload}
-            onSave={(value) => patchProject({ labels: splitList(value) })}
+            onSave={(value) => patchProject({ labels: value })}
           />
         )
         : labelsValue,
@@ -235,18 +256,125 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       key: "members", label: t("projectMembers"),
       value: canEditMembers
         ? (
-          <TextFieldProps
-            label={t("projectMembers")}
-            trigger={membersValue}
-            initial={members.join(", ")}
-            kind="text"
-            placeholder={t("projectMembersPlaceholder")}
-            t={t}
-            onReload={reload}
-            onSave={saveMembers}
-          />
+          source.listMembers !== undefined
+            ? (
+              <PersonPicker
+                source={source}
+                label={t("projectMembers")}
+                trigger={membersValue}
+                value={members}
+                multiple
+                t={t}
+                onReload={reload}
+                onSave={async (ids) => {
+                  if (setProjectMembers === undefined) throw new Error(t("projectNoPort"))
+                  const next = ids.includes(project.leadId ?? "") || project.leadId === undefined || project.leadId === ""
+                    ? ids
+                    : [...ids, project.leadId]
+                  const updated = await setProjectMembers.call(source, {
+                    projectId: project.id,
+                    baseRev: project.rev,
+                    memberIds: next,
+                  })
+                  onProjectChange(updated, true)
+                }}
+              />
+            )
+            : (
+              <TextFieldProps
+                label={t("projectMembers")}
+                trigger={membersValue}
+                initial={members.join(", ")}
+                kind="text"
+                placeholder={t("projectMembersPlaceholder")}
+                t={t}
+                onReload={reload}
+                onSave={saveMembers}
+              />
+            )
         )
         : membersValue,
+    },
+    {
+      key: "summary", label: t("projectSummary"),
+      value: canPatch
+        ? (
+          <TextFieldProps
+            label={t("projectSummary")}
+            trigger={project.summary === undefined || project.summary === ""
+              ? <Capsule label={t("noValue")} empty dot={false} />
+              : <Capsule label={project.summary} />}
+            initial={project.summary ?? ""}
+            kind="text"
+            placeholder={t("projectSummaryPlaceholder")}
+            t={t}
+            onReload={reload}
+            onSave={(value) => patchProject({ summary: value.trim() === "" ? null : value })}
+          />
+        )
+        : (project.summary === undefined || project.summary === ""
+          ? <Capsule label={t("noValue")} empty dot={false} />
+          : <Capsule label={project.summary} />),
+    },
+    {
+      key: "icon", label: t("projectIcon"),
+      value: canPatch
+        ? (
+          <ChoiceField
+            label={t("projectIcon")}
+            trigger={project.icon === undefined ? <Capsule label={t("noValue")} empty dot={false} /> : <Capsule label={project.icon} />}
+            current={project.icon ?? ""}
+            options={[
+              { value: "", label: t("noValue") },
+              ...["🚀", "🎯", "📦", "🧭", "🛠", "🧪", "📚", "🌱", "💡", "📐"].map(icon => ({ value: icon, label: icon })),
+              ...(project.icon === undefined || ["🚀", "🎯", "📦", "🧭", "🛠", "🧪", "📚", "🌱", "💡", "📐"].includes(project.icon)
+                ? []
+                : [{ value: project.icon, label: project.icon }]),
+            ]}
+            t={t}
+            onReload={reload}
+            onSave={(value) => patchProject({ icon: value === "" ? null : value })}
+          />
+        )
+        : <Capsule label={project.icon ?? t("noValue")} empty={project.icon === undefined} dot={false} />,
+    },
+    {
+      key: "color", label: t("projectColor"),
+      value: canPatch
+        ? (
+          <ChoiceField
+            label={t("projectColor")}
+            trigger={project.color === undefined
+              ? <Capsule label={t("noValue")} empty dot={false} />
+              : <Capsule label={t(LABEL_COLOR_NAME_KEYS[project.color as keyof typeof LABEL_COLOR_NAME_KEYS] ?? "field_color")} dotColor={LABEL_COLOR_HEX[project.color as keyof typeof LABEL_COLOR_HEX]} />}
+            current={project.color ?? "gray"}
+            options={LABEL_COLORS.map(color => ({
+              value: color,
+              label: t(LABEL_COLOR_NAME_KEYS[color]),
+              icon: <span className={propertyCss.optionDot} style={{ background: LABEL_COLOR_HEX[color] }} aria-hidden="true" />,
+            }))}
+            t={t}
+            onReload={reload}
+            onSave={(value) => patchProject({ color: value })}
+          />
+        )
+        : <Capsule label={project.color ?? t("noValue")} empty={project.color === undefined} dot={false} />,
+    },
+    {
+      key: "updateCadence", label: t("projectUpdateCadence"),
+      value: canPatch
+        ? (
+          <ChoiceField
+            label={t("projectUpdateCadence")}
+            trigger={<Capsule label={t(`projectCadence_${project.updateCadence ?? "off"}`)} />}
+            current={project.updateCadence ?? "off"}
+            options={PROJECT_UPDATE_CADENCES.map(cadence => ({ value: cadence, label: t(`projectCadence_${cadence}`) }))}
+            t={t}
+            onReload={reload}
+            onSave={(value) => patchProject({ updateCadence: value })}
+          />
+        )
+        : <Capsule label={t(`projectCadence_${project.updateCadence ?? "off"}`)} />,
     },
     {
       key: "start", label: t("projectStart"),
@@ -320,9 +448,16 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       }]),
     {
       key: "health", label: t("projectHealth"),
-      value: project.health === undefined
-        ? <Capsule label={t("projectView_unreported")} empty dot={false} />
-        : <Capsule label={t(`health_${project.health}`)} tone={healthTone(project.health)} />,
+      value: (
+        <>
+          {project.health === undefined
+            ? <Capsule label={t("projectView_unreported")} empty dot={false} />
+            : <Capsule label={t(`health_${project.health}`)} tone={healthTone(project.health)} />}
+          {project.healthStale === true
+            ? <Capsule label={t("projectHealthStale")} tone="warning" />
+            : null}
+        </>
+      ),
     },
   ]
 
@@ -333,6 +468,10 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
     lead: "person",
     labels: "multi",
     members: "person",
+    summary: "text",
+    icon: "select",
+    color: "select",
+    updateCadence: "select",
     start: "date",
     startResolution: "select",
     target: "date",
@@ -350,6 +489,7 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       label: t(`priority_${priority}`),
       icon: <PriorityCapsuleIcon priority={priority} />,
     })),
+    updateCadence: PROJECT_UPDATE_CADENCES.map((cadence) => ({ id: cadence, label: t(`projectCadence_${cadence}`) })),
     startResolution: propertyResolutionOptions,
     targetResolution: propertyResolutionOptions,
   }

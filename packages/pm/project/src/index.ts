@@ -26,9 +26,11 @@ import {
   ISSUE_PRIORITIES,
   PROJECT_DATE_RESOLUTIONS,
   PROJECT_STATUSES,
+  PROJECT_UPDATE_CADENCES,
   type IssuePriority,
   type ProjectDateResolution,
   type ProjectStatus,
+  type ProjectUpdateCadence,
 } from "@matter/vocab"
 
 /** Clock used by the domain when the caller does not supply one. */
@@ -58,6 +60,14 @@ export interface CreateProjectInput {
   readonly dshWorkspaceId?: string
   /** Flat project labels. */
   readonly labels?: readonly string[]
+  /** Short project summary shown beside the title. */
+  readonly summary?: string
+  /** Project icon key or emoji. */
+  readonly icon?: string
+  /** Project accent color key. */
+  readonly color?: string
+  /** Progress-update cadence; `off` disables stale hints. */
+  readonly updateCadence?: ProjectUpdateCadence
   /** Planned start civil date, when set. */
   readonly startDate?: string
   /** Granularity of the start date; defaults to day. */
@@ -94,6 +104,10 @@ export interface UpdateProjectInput {
     readonly leadId?: string | null
     readonly dshWorkspaceId?: string | null
     readonly labels?: readonly string[]
+    readonly summary?: string | null
+    readonly icon?: string | null
+    readonly color?: string | null
+    readonly updateCadence?: ProjectUpdateCadence | null
     readonly startDate?: string | null
     readonly startResolution?: ProjectDateResolution | null
     readonly targetDate?: string | null
@@ -181,6 +195,10 @@ export function createProject(
   const labels = input.labels === undefined ? [] : normalizeLabels(input.labels)
   const start = resolveDatePair(input.startDate, input.startResolution, "start")
   const target = resolveDatePair(input.targetDate, input.targetResolution, "target")
+  const summary = input.summary === undefined ? undefined : requireSummary(input.summary)
+  const icon = input.icon === undefined ? undefined : requireDisplayKey(input.icon, "icon")
+  const color = input.color === undefined ? undefined : requireDisplayKey(input.color, "color")
+  const updateCadence = input.updateCadence === undefined ? undefined : requireUpdateCadence(input.updateCadence)
   const now = (options.now ?? Date.now)()
   requireRequestId(input.requestId)
   if (input.leadId !== undefined) requireNonBlank(input.leadId, "leadId")
@@ -223,6 +241,10 @@ export function createProject(
       ...(priority === undefined ? {} : { priority }),
       ...(input.leadId === undefined ? {} : { leadId: input.leadId }),
       ...(input.dshWorkspaceId === undefined ? {} : { dshWorkspaceId: input.dshWorkspaceId }),
+      ...(summary === undefined ? {} : { summary }),
+      ...(icon === undefined ? {} : { icon }),
+      ...(color === undefined ? {} : { color }),
+      ...(updateCadence === undefined ? {} : { updateCadence }),
       ...(start.date === undefined ? {} : { startDate: start.date, startResolution: start.resolution }),
       ...(target.date === undefined ? {} : { targetDate: target.date, targetResolution: target.resolution }),
       ...(input.props === undefined ? {} : { props: input.props }),
@@ -305,6 +327,18 @@ export function updateProject(
       }
     }
     if (input.patch.labels !== undefined) patch.labels = normalizeLabels(input.patch.labels)
+    if (input.patch.summary !== undefined) {
+      patch.summary = input.patch.summary === null ? null : requireSummary(input.patch.summary)
+    }
+    if (input.patch.icon !== undefined) {
+      patch.icon = input.patch.icon === null ? null : requireDisplayKey(input.patch.icon, "icon")
+    }
+    if (input.patch.color !== undefined) {
+      patch.color = input.patch.color === null ? null : requireDisplayKey(input.patch.color, "color")
+    }
+    if (input.patch.updateCadence !== undefined) {
+      patch.updateCadence = input.patch.updateCadence === null ? null : requireUpdateCadence(input.patch.updateCadence)
+    }
     if (input.patch.props !== undefined) patch.props = input.patch.props
 
     const start = patchDatePair(current, "start", input.patch.startDate, input.patch.startResolution)
@@ -312,9 +346,15 @@ export function updateProject(
     const target = patchDatePair(current, "target", input.patch.targetDate, input.patch.targetResolution)
     Object.assign(patch, target)
 
+    let autoStart = false
     if (input.patch.status !== undefined) {
       const nextStatus = requireStatus(input.patch.status)
       Object.assign(patch, lifecycleForChange(current, nextStatus, now))
+      if (nextStatus === "active" && current.startDate === undefined && input.patch.startDate === undefined) {
+        patch.startDate = civilToday(now)
+        patch.startResolution = "day"
+        autoStart = true
+      }
     }
 
     if (Object.keys(patch).length === 0) {
@@ -330,7 +370,7 @@ export function updateProject(
       actorId: actor.actorId,
       at: now,
       uid: `${project.id}:changed:${String(project.rev)}`,
-      payload: { fields },
+      payload: { fields, ...(autoStart ? { autoStart: true } : {}) },
     })
     tx.outbox.append({
       type: "project/changed",
@@ -525,6 +565,160 @@ export function unarchiveProject(
 }
 
 /**
+ * Trash a project, hiding it from default lists while keeping its facts.
+ * Archive stays orthogonal: trashing does not change workflow status.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - project id and revision.
+ * @param options - clock override.
+ * @returns the trashed project.
+ */
+export function trashProject(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly projectId: string; readonly baseRev: number },
+  options: ProjectOptions = {},
+): ProjectRecord {
+  const now = (options.now ?? Date.now)()
+  return db.transaction(tx => {
+    const current = requireStored(tx.projects.get(input.projectId), input.projectId)
+    assertSameWorkspace(current, actor)
+    if (current.deletedAt !== undefined) throw invalid(`project ${current.id} is already trashed`)
+    const project = tx.projects.update(input.projectId, input.baseRev, { deletedAt: now }, now)
+    tx.activity.append({
+      entityKind: "project",
+      entityId: project.id,
+      event: "project/trashed",
+      actorId: actor.actorId,
+      at: now,
+      uid: `${project.id}:trashed:${String(project.rev)}`,
+      payload: { deletedAt: now },
+    })
+    tx.outbox.append({
+      type: "project/trashed",
+      entityKind: "project",
+      entityId: project.id,
+      rev: project.rev,
+      actorId: actor.actorId,
+      at: now,
+      payload: { deletedAt: now },
+    })
+    tx.search.remove("project", project.id)
+    return project
+  })
+}
+
+/**
+ * Restore a trashed project.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - project id and revision.
+ * @param options - clock override.
+ * @returns the restored project.
+ */
+export function restoreProject(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly projectId: string; readonly baseRev: number },
+  options: ProjectOptions = {},
+): ProjectRecord {
+  const now = (options.now ?? Date.now)()
+  return db.transaction(tx => {
+    const current = requireStored(tx.projects.get(input.projectId), input.projectId)
+    assertSameWorkspace(current, actor)
+    if (current.deletedAt === undefined) throw invalid(`project ${current.id} is not trashed`)
+    const project = tx.projects.update(input.projectId, input.baseRev, { deletedAt: null }, now)
+    tx.activity.append({
+      entityKind: "project",
+      entityId: project.id,
+      event: "project/restored",
+      actorId: actor.actorId,
+      at: now,
+      uid: `${project.id}:restored:${String(project.rev)}`,
+      payload: { restoredAt: now },
+    })
+    tx.outbox.append({
+      type: "project/restored",
+      entityKind: "project",
+      entityId: project.id,
+      rev: project.rev,
+      actorId: actor.actorId,
+      at: now,
+      payload: { restoredAt: now },
+    })
+    tx.search.upsert({ entityKind: "project", entityId: project.id, title: project.title, body: project.summary ?? "" })
+    return project
+  })
+}
+
+/**
+ * Permanently purge a trashed project. Refuses while any work item references
+ * the project or any live document other than the project overview remains;
+ * purging soft-deletes the overview, milestones, updates and roster inside one
+ * transaction so no dangling references survive.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - project id and revision.
+ * @param options - clock override.
+ * @returns the purged project row as it stood before removal.
+ */
+export function purgeProject(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly projectId: string; readonly baseRev: number },
+  options: ProjectOptions = {},
+): ProjectRecord {
+  const now = (options.now ?? Date.now)()
+  return db.transaction(tx => {
+    const current = requireStored(tx.projects.get(input.projectId), input.projectId)
+    assertSameWorkspace(current, actor)
+    if (current.deletedAt === undefined) throw invalid(`project ${current.id} must be trashed before purge`)
+    const issues = tx.issues.list(actor.workspaceId, { includeDeleted: true, projectId: current.id })
+    if (issues.length > 0) throw invalid(`project ${current.id} still has work items; move them before purging`)
+    const liveDocs = tx.documents.list(actor.workspaceId)
+      .filter(doc => doc.projectId === current.id && doc.id !== current.overviewDocumentId)
+    if (liveDocs.length > 0) throw invalid(`project ${current.id} still has documents; move them before purging`)
+    if (current.overviewDocumentId !== undefined) {
+      const overview = tx.documents.get(current.overviewDocumentId)
+      if (overview !== undefined && overview.deletedAt === undefined) tx.documents.softDelete(overview.id, now)
+    }
+    for (const milestone of tx.projectMilestones.list(actor.workspaceId, current.id)) {
+      tx.projectMilestones.softDelete(milestone.id, milestone.rev, now, now)
+    }
+    for (const update of tx.projectUpdates.list(actor.workspaceId, current.id)) {
+      tx.projectUpdates.softDelete(update.id, update.rev, now, now)
+    }
+    tx.projectMembers.replace(current.id, [], actor.actorId, now)
+    if (current.rev !== input.baseRev) {
+      throw new StorageError("storage/conflict", `project ${current.id} is at rev ${String(current.rev)}, not ${String(input.baseRev)}`, {
+        cause: { id: current.id, rev: current.rev, baseRev: input.baseRev },
+      })
+    }
+    tx.projects.delete(current.id)
+    tx.activity.append({
+      entityKind: "project",
+      entityId: current.id,
+      event: "project/purged",
+      actorId: actor.actorId,
+      at: now,
+      uid: `${current.id}:purged:${String(now)}`,
+      payload: { key: current.key, title: current.title },
+    })
+    tx.outbox.append({
+      type: "project/purged",
+      entityKind: "project",
+      entityId: current.id,
+      rev: current.rev,
+      actorId: actor.actorId,
+      at: now,
+      payload: { key: current.key, title: current.title },
+    })
+    tx.search.remove("project", current.id)
+    return current
+  })
+}
+
+/**
  * Read one project.
  * @param db - database handle.
  * @param workspaceId - owning workspace.
@@ -673,6 +867,50 @@ function requireNonBlank(value: string, field: string): string {
   const trimmed = value.trim()
   if (trimmed === "") throw invalid(`${field} must not be blank`)
   return trimmed
+}
+
+/**
+ * Validate a project summary: trim, cap length.
+ * @param raw - caller summary.
+ * @returns normalized summary.
+ */
+function requireSummary(raw: string): string {
+  if (typeof raw !== "string") throw invalid("project summary must be a string")
+  const trimmed = raw.trim()
+  if (trimmed.length > 500) throw invalid("project summary exceeds 500 characters")
+  return trimmed
+}
+
+/**
+ * Validate a short display key such as icon or color.
+ * @param raw - caller value.
+ * @param field - field name for messages.
+ * @returns trimmed value.
+ */
+function requireDisplayKey(raw: string, field: string): string {
+  const trimmed = requireNonBlank(raw, field)
+  if (trimmed.length > 64) throw invalid(`project ${field} exceeds 64 characters`)
+  return trimmed
+}
+
+/**
+ * Validate an update cadence value.
+ * @param raw - caller cadence.
+ * @returns validated cadence.
+ */
+function requireUpdateCadence(raw: string): ProjectUpdateCadence {
+  const match = PROJECT_UPDATE_CADENCES.find(candidate => candidate === raw)
+  if (match === undefined) throw invalid(`unknown update cadence ${JSON.stringify(raw)}; expected ${PROJECT_UPDATE_CADENCES.join(", ")}`)
+  return match
+}
+
+/**
+ * Current civil date `YYYY-MM-DD` in UTC for a timestamp.
+ * @param now - epoch milliseconds.
+ * @returns civil date.
+ */
+function civilToday(now: number): string {
+  return new Date(now).toISOString().slice(0, 10)
 }
 
 /**
@@ -991,6 +1229,7 @@ function fieldDiff(before: ProjectRecord, after: ProjectRecord): Record<string, 
   const diff: Record<string, { from: unknown; to: unknown }> = {}
   const keys: (keyof ProjectRecord)[] = [
     "title", "status", "priority", "leadId", "dshWorkspaceId", "labels",
+    "summary", "icon", "color", "updateCadence", "deletedAt",
     "startDate", "startResolution", "targetDate", "targetResolution",
     "startedAt", "completedAt", "canceledAt", "archivedAt", "overviewDocumentId",
   ]

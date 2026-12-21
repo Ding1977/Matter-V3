@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 14
+export const MATTER_SCHEMA_VERSION = 15
 
 /** One ordered layout change. */
 export interface Migration {
@@ -563,6 +563,33 @@ CREATE INDEX IF NOT EXISTS label_workspace_idx
   ON label (workspace_id, created_at ASC, id ASC);
 `
 
+/** Layout version 15: project v3 fields and saved view configurations. */
+const V15 = `
+ALTER TABLE project ADD COLUMN summary TEXT;
+ALTER TABLE project ADD COLUMN icon TEXT;
+ALTER TABLE project ADD COLUMN color TEXT;
+ALTER TABLE project ADD COLUMN update_cadence TEXT;
+
+CREATE TABLE IF NOT EXISTS saved_view (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  scope_kind   TEXT NOT NULL CHECK (scope_kind IN ('project', 'workspace')),
+  scope_id     TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  config_json  TEXT NOT NULL,
+  sort_key     TEXT NOT NULL,
+  rev          INTEGER NOT NULL,
+  created_by   TEXT NOT NULL,
+  deleted_at   INTEGER,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS saved_view_name_idx
+  ON saved_view (workspace_id, scope_kind, scope_id, name) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS saved_view_scope_idx
+  ON saved_view (workspace_id, scope_kind, scope_id, sort_key, id);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -579,4 +606,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 12, sql: V12 },
   { version: 13, sql: V13 },
   { version: 14, sql: V14 },
+  { version: 15, sql: V15 },
 ]

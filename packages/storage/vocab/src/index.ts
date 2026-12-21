@@ -85,6 +85,12 @@ export const PROJECT_HEALTHS = ["on-track", "at-risk", "off-track"] as const
 /** One project health value. */
 export type ProjectHealth = (typeof PROJECT_HEALTHS)[number]
 
+/** How often a project expects a progress update; `off` disables stale hints. */
+export const PROJECT_UPDATE_CADENCES = ["off", "weekly", "biweekly", "monthly"] as const
+
+/** One project update cadence. */
+export type ProjectUpdateCadence = (typeof PROJECT_UPDATE_CADENCES)[number]
+
 /**
  * Where a document's正文 truth lives. `matter` keeps the block tree as truth;
  * `repo` treats the Markdown file in Git as truth and stores no blocks.
@@ -218,6 +224,7 @@ export const VOCABULARIES = {
   PROJECT_STATUSES,
   PROJECT_DATE_RESOLUTIONS,
   PROJECT_HEALTHS,
+  PROJECT_UPDATE_CADENCES,
   DOCUMENT_SOURCES,
   DOCUMENT_NODE_KINDS,
   DOCUMENT_VISIBILITIES,

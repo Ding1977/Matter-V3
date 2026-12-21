@@ -51,6 +51,7 @@ import { createProjectStore } from "./projects.ts"
 import { createProjectMemberStore } from "./project-members.ts"
 import { createProjectMilestoneStore } from "./project-milestones.ts"
 import { createProjectUpdateStore } from "./project-updates.ts"
+import { createSavedViewStore } from "./saved-views.ts"
 import { createExternalLinkStore } from "./external-links.ts"
 import { createCommentStore, createNotificationStore, createWatchStore } from "./interaction.ts"
 import { createTimelineStore } from "./timeline.ts"
@@ -367,6 +368,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const projectMembers = createProjectMemberStore(prepare)
   const projectMilestones = createProjectMilestoneStore(prepare)
   const projectUpdates = createProjectUpdateStore(prepare)
+  const savedViews = createSavedViewStore(prepare)
   const documents = createDocumentStore(prepare)
   const issues = createIssueStore(prepare)
   const issueProperties = createIssuePropertyStore(prepare)
@@ -383,7 +385,9 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const notifications = createNotificationStore(prepare)
   const externalLinks = createExternalLinkStore(prepare)
   const transaction: MatterTransaction = {
-    sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates, documents, issues, issueProperties, labels, links, edges,
+    sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates,
+    savedViews,
+    documents, issues, issueProperties, labels, links, edges,
     users, workspaces, sessions, externalIdentities, timeline, comments, watches, notifications, externalLinks,
   }
 

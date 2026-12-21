@@ -71,6 +71,7 @@ export const ISSUE_TOOL_PARAMETERS: readonly IssueToolParameterSpec[] = [
   { key: "projectId", type: "string", nullable: true, description: "Project id; null clears it on update." },
   { key: "parentId", type: "string", nullable: true, description: "Parent work-item id; null clears it on update." },
   { key: "milestone", type: "string", nullable: true, description: "Milestone; null clears it on update." },
+  { key: "milestoneId", type: "string", description: "Project-owned milestone id; also filters list." },
   { key: "startDate", type: "string", nullable: true, description: "Start date as ISO date; null clears it on update." },
   { key: "dueDate", type: "string", nullable: true, description: "Due date as ISO date; null clears it on update." },
   { key: "areas", type: "stringArray", description: "Area values." },

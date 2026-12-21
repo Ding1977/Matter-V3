@@ -22,6 +22,7 @@ import type {
   IssueDto,
   IssueEditorDto,
   IssueLinkDto,
+  IssueListFilters,
   IssuePropertyDto,
   IssuePropertyType,
   LabelDto,
@@ -34,24 +35,36 @@ import type {
   UpdateLabelRequest,
 } from "@matter/issue-controller/types"
 import type {
+  AddProjectLinkRequest,
   CreateMilestoneRequest,
   CreateProjectRequest,
   CreateProjectUpdateRequest,
+  CreateSavedViewRequest,
   DeleteMilestoneRequest,
   DeleteProjectUpdateRequest,
+  DeleteSavedViewRequest,
+  GetProjectActivityRequest,
+  ListSavedViewsRequest,
+  ProjectActivityItemDto,
+  ProjectActivityPageDto,
   ProjectDto,
+  ProjectExternalLinkDto,
   ProjectMilestoneDto,
   ProjectMilestoneEditorDto,
   ProjectProgressDto,
+  ProjectTrashRequest,
   ProjectUpdateDto,
   ProjectUpdateEditorDto,
   ReorderMilestonesRequest,
+  ReorderSavedViewsRequest,
+  SavedViewDto,
   SetProjectMembersRequest,
   UnarchiveProjectRequest,
   UpdateMilestoneContentRequest,
   UpdateMilestoneRequest,
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
+  UpdateSavedViewRequest,
 } from "@matter/project-controller/types"
 import type {
   CreateDocumentRequest,
@@ -67,13 +80,16 @@ import type {
   IssueReferencesDto,
   IssueReferencesAvailableDto,
 } from "@matter/references-controller/types"
+import type { SavedViewConfig } from "@matter/saved-view"
 
 export type {
+  SavedViewConfig,
   DocumentReferencesAvailableDto,
   DocumentReferencesDto,
   IssueReferencesAvailableDto,
   IssueReferencesDto,
 
+  AddProjectLinkRequest,
   CreateDocumentRequest,
   CreateIssuePropertyRequest,
   CreateIssueRequest,
@@ -81,10 +97,12 @@ export type {
   CreateMilestoneRequest,
   CreateProjectRequest,
   CreateProjectUpdateRequest,
+  CreateSavedViewRequest,
   DeleteIssuePropertyRequest,
   DeleteLabelRequest,
   DeleteMilestoneRequest,
   DeleteProjectUpdateRequest,
+  DeleteSavedViewRequest,
   DocumentDto,
   DocumentEditorDto,
   DocumentTreeNodeDto,
@@ -96,17 +114,26 @@ export type {
   IssueDto,
   IssueEditorDto,
   IssueLinkDto,
+  IssueListFilters,
   IssuePropertyDto,
   IssuePropertyType,
   LabelDto,
   LinkDocumentRequest,
+  ListSavedViewsRequest,
+  GetProjectActivityRequest,
+  ProjectActivityItemDto,
+  ProjectActivityPageDto,
   ProjectDto,
+  ProjectExternalLinkDto,
   ProjectMilestoneDto,
   ProjectMilestoneEditorDto,
   ProjectProgressDto,
+  ProjectTrashRequest,
   ProjectUpdateDto,
   ProjectUpdateEditorDto,
   ReorderMilestonesRequest,
+  ReorderSavedViewsRequest,
+  SavedViewDto,
   SetAssigneesRequest,
   SetProjectMembersRequest,
   SetStatusRequest,
@@ -121,6 +148,7 @@ export type {
   UpdateLabelRequest,
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
+  UpdateSavedViewRequest,
 }
 
 /** Session-link role from the session_link contract. */
@@ -172,10 +200,21 @@ export interface SessionTimelineDto {
   readonly updatedAt?: number
 }
 
+/** One workspace member option exposed by the optional member directory. */
+export interface MemberDto {
+  readonly workspaceId: string
+  readonly userId: string
+  readonly email: string
+  readonly name: string
+  readonly role: string
+  readonly kind: string
+  readonly status: string
+}
+
 /** Reads the work-item screens consume. */
 export interface MatterIssueSource {
-  /** All work items of the workspace. */
-  list(): Promise<readonly IssueDto[]>
+  /** Work items of the workspace, optionally filtered by project and/or milestone. */
+  list(options?: IssueListFilters): Promise<readonly IssueDto[]>
   /** One work item with its assignees and document links. */
   get(issueId: string): Promise<IssueDetailDto>
   /** Create one work item from the create dialog. */
@@ -212,8 +251,8 @@ export interface MatterIssueSource {
   setStatus?(request: SetStatusRequest): Promise<IssueDto>
   /** Replace the assignee set; the returned ids are the canonical assignees. */
   setAssignees?(request: SetAssigneesRequest): Promise<readonly string[]>
-  /** Projects of the workspace; archived rows are hidden unless requested. */
-  listProjects?(options?: { readonly includeArchived?: boolean }): Promise<readonly ProjectDto[]>
+  /** Projects of the workspace; archived and trashed rows are hidden unless requested. */
+  listProjects?(options?: { readonly includeArchived?: boolean; readonly includeDeleted?: boolean }): Promise<readonly ProjectDto[]>
   /** Create one project and its overview document; the key is derived when omitted. */
   createProject?(request: CreateProjectRequest): Promise<ProjectDto>
   /** Update a project's metadata under its revision check. */
@@ -224,6 +263,30 @@ export interface MatterIssueSource {
   archiveProject?(request: { readonly projectId: string; readonly baseRev: number }): Promise<ProjectDto>
   /** Restore an archived project. */
   unarchiveProject?(request: UnarchiveProjectRequest): Promise<ProjectDto>
+  /** Move one project to the trash; archive and workflow status stay. */
+  trashProject?(request: ProjectTrashRequest): Promise<ProjectDto>
+  /** Restore one trashed project. */
+  restoreProject?(request: ProjectTrashRequest): Promise<ProjectDto>
+  /** Permanently purge one trashed project with no remaining live children. */
+  purgeProject?(request: ProjectTrashRequest): Promise<ProjectDto>
+  /** Read one project's local activity page, newest first. */
+  listProjectActivity?(request: GetProjectActivityRequest): Promise<ProjectActivityPageDto>
+  /** List one project's external resource links. */
+  listProjectLinks?(projectId: string): Promise<readonly ProjectExternalLinkDto[]>
+  /** Add one manual external resource link to a project. */
+  addProjectLink?(request: AddProjectLinkRequest): Promise<ProjectExternalLinkDto>
+  /** Open the DSH workspace hub, optionally focusing one DSH workspace id. */
+  openWorkspaceHub?(workspaceId?: string): void
+  /** Saved views of one scope; project scope is active in v1. */
+  listViews?(request: ListSavedViewsRequest): Promise<readonly SavedViewDto[]>
+  /** Create one saved view inside a scope. */
+  createView?(request: CreateSavedViewRequest): Promise<SavedViewDto>
+  /** Update one saved view under its revision check. */
+  updateView?(request: UpdateSavedViewRequest): Promise<SavedViewDto>
+  /** Soft-delete one saved view. */
+  deleteView?(request: DeleteSavedViewRequest): Promise<SavedViewDto>
+  /** Reorder every live saved view in one scope. */
+  reorderViews?(request: ReorderSavedViewsRequest): Promise<readonly SavedViewDto[]>
   /** Live milestones of one project in manual order with derived progress/state. */
   listMilestones?(projectId: string): Promise<readonly ProjectMilestoneDto[]>
   /** Read one milestone's editable description. */
@@ -278,6 +341,8 @@ export interface MatterIssueSource {
   getDocumentReferences?(documentId: string): Promise<DocumentReferencesDto>
   /** Read-only projected body and citations of one work item as the current reader. */
   getIssueReferences?(issueId: string): Promise<IssueReferencesDto>
+  /** Workspace member directory when the source exposes it. */
+  listMembers?(): Promise<readonly MemberDto[]>
   /** Subscribe to live entity invalidations from the remote event feed. */
   subscribeChanges?(listener: (change: MatterIssueChange) => void): () => void
 }

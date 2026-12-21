@@ -29,6 +29,7 @@ import type {
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
+  IssueListFilters,
   IssuePropertyDto,
   LabelDto,
   LinkDocumentRequest,
@@ -40,23 +41,34 @@ import type {
   UpdateLabelRequest,
 } from "@matter/issue-controller/types"
 import type {
+  AddProjectLinkRequest,
   CreateMilestoneRequest,
   CreateProjectRequest,
   CreateProjectUpdateRequest,
+  CreateSavedViewRequest,
   DeleteMilestoneRequest,
   DeleteProjectUpdateRequest,
+  DeleteSavedViewRequest,
+  GetProjectActivityRequest,
+  ListSavedViewsRequest,
+  ProjectActivityPageDto,
   ProjectDto,
+  ProjectExternalLinkDto,
   ProjectMilestoneDto,
   ProjectMilestoneEditorDto,
+  ProjectTrashRequest,
   ProjectUpdateDto,
   ProjectUpdateEditorDto,
   ReorderMilestonesRequest,
+  ReorderSavedViewsRequest,
+  SavedViewDto,
   SetProjectMembersRequest,
   UnarchiveProjectRequest,
   UpdateMilestoneContentRequest,
   UpdateMilestoneRequest,
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
+  UpdateSavedViewRequest,
 } from "@matter/project-controller/types"
 import type {
   CreateDocumentRequest,
@@ -91,7 +103,7 @@ interface RemoteResult<T> {
 
 /** The generated `matterIssues` namespace surface this client reads. */
 export interface MatterIssuesNamespace {
-  list(): Promise<RemoteResult<readonly IssueDto[]>>
+  list(options?: IssueListFilters): Promise<RemoteResult<readonly IssueDto[]>>
   get(issueId: string): Promise<RemoteResult<IssueDetailDto>>
   getActivity(request: GetIssueActivityRequest): Promise<RemoteResult<IssueActivityPageDto>>
   create(request: CreateIssueRequest): Promise<RemoteResult<IssueDto>>
@@ -116,12 +128,23 @@ export interface MatterIssuesNamespace {
 
 /** The generated `matterProjects` namespace surface this client reads. */
 export interface MatterProjectsNamespace {
-  list(options?: { readonly includeArchived?: boolean }): Promise<RemoteResult<readonly ProjectDto[]>>
+  list(options?: { readonly includeArchived?: boolean; readonly includeDeleted?: boolean }): Promise<RemoteResult<readonly ProjectDto[]>>
   create(request: CreateProjectRequest): Promise<RemoteResult<ProjectDto>>
   update(request: UpdateProjectRequest): Promise<RemoteResult<ProjectDto>>
   setMembers?(request: SetProjectMembersRequest): Promise<RemoteResult<ProjectDto>>
   archive(request: { readonly projectId: string; readonly baseRev: number }): Promise<RemoteResult<ProjectDto>>
   unarchive?(request: UnarchiveProjectRequest): Promise<RemoteResult<ProjectDto>>
+  trash?(request: ProjectTrashRequest): Promise<RemoteResult<ProjectDto>>
+  restore?(request: ProjectTrashRequest): Promise<RemoteResult<ProjectDto>>
+  purge?(request: ProjectTrashRequest): Promise<RemoteResult<ProjectDto>>
+  listActivity?(request: GetProjectActivityRequest): Promise<RemoteResult<ProjectActivityPageDto>>
+  listLinks?(projectId: string): Promise<RemoteResult<readonly ProjectExternalLinkDto[]>>
+  addLink?(request: AddProjectLinkRequest): Promise<RemoteResult<ProjectExternalLinkDto>>
+  listViews?(request: ListSavedViewsRequest): Promise<RemoteResult<readonly SavedViewDto[]>>
+  createView?(request: CreateSavedViewRequest): Promise<RemoteResult<SavedViewDto>>
+  updateView?(request: UpdateSavedViewRequest): Promise<RemoteResult<SavedViewDto>>
+  deleteView?(request: DeleteSavedViewRequest): Promise<RemoteResult<SavedViewDto>>
+  reorderViews?(request: ReorderSavedViewsRequest): Promise<RemoteResult<readonly SavedViewDto[]>>
   listMilestones?(projectId: string): Promise<RemoteResult<readonly ProjectMilestoneDto[]>>
   getMilestoneForEditor?(milestoneId: string): Promise<RemoteResult<ProjectMilestoneEditorDto>>
   createMilestone?(request: CreateMilestoneRequest): Promise<RemoteResult<ProjectMilestoneDto>>
@@ -214,7 +237,9 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     return client.write<T>(method, args)
   }
   return {
-    list: () => read<readonly IssueDto[]>("matterIssues/list"),
+    list: options => options === undefined
+      ? read<readonly IssueDto[]>("matterIssues/list")
+      : read<readonly IssueDto[]>("matterIssues/list", { options }),
     get: issueId => read<IssueDetailDto>("matterIssues/get", { issueId }),
     getIssueActivity: request => read<IssueActivityPageDto>("matterIssues/getActivity", { request }),
     create: request => write<IssueDto>("matterIssues/create", { request }),
@@ -238,7 +263,19 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     listProjects: options => read<readonly ProjectDto[]>("matterProjects/list", { options: options ?? {} }),
     createProject: request => write<ProjectDto>("matterProjects/create", { request }),
     updateProject: request => write<ProjectDto>("matterProjects/update", { request }),
+    openWorkspaceHub: () => undefined,
     archiveProject: request => write<ProjectDto>("matterProjects/archive", { request }),
+    trashProject: request => write<ProjectDto>("matterProjects/trash", { request }),
+    restoreProject: request => write<ProjectDto>("matterProjects/restore", { request }),
+    purgeProject: request => write<ProjectDto>("matterProjects/purge", { request }),
+    listProjectActivity: request => read<ProjectActivityPageDto>("matterProjects/listActivity", { request }),
+    listProjectLinks: projectId => read<readonly ProjectExternalLinkDto[]>("matterProjects/listLinks", { projectId }),
+    addProjectLink: request => write<ProjectExternalLinkDto>("matterProjects/addLink", { request }),
+    listViews: request => read<readonly SavedViewDto[]>("matterProjects/listViews", { request }),
+    createView: request => write<SavedViewDto>("matterProjects/createView", { request }),
+    updateView: request => write<SavedViewDto>("matterProjects/updateView", { request }),
+    deleteView: request => write<SavedViewDto>("matterProjects/deleteView", { request }),
+    reorderViews: request => write<readonly SavedViewDto[]>("matterProjects/reorderViews", { request }),
     listDocuments: () => read<readonly DocumentDto[]>("matterDocuments/list"),
     documentTree: () => read<readonly DocumentTreeNodeDto[]>("matterDocuments/tree"),
     getDocument: documentId => read<DocumentDto>("matterDocuments/get", { documentId }),
@@ -322,8 +359,8 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   }
 
   const rawSource: MatterIssueSource = {
-    async list() {
-      return unwrap(await (await issues()).list())
+    async list(options) {
+      return unwrap(await (await issues()).list(options))
     },
     async get(issueId) {
       return unwrap(await (await issues()).get(issueId))
@@ -427,6 +464,61 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       if (ns.unarchive === undefined) throw new Error("matterProjects.unarchive Remote method is unavailable")
       return unwrap(await ns.unarchive(request))
     },
+    async trashProject(request) {
+      const ns = await projects()
+      if (ns.trash === undefined) throw new Error("matterProjects.trash Remote method is unavailable")
+      return unwrap(await ns.trash(request))
+    },
+    async restoreProject(request) {
+      const ns = await projects()
+      if (ns.restore === undefined) throw new Error("matterProjects.restore Remote method is unavailable")
+      return unwrap(await ns.restore(request))
+    },
+    async purgeProject(request) {
+      const ns = await projects()
+      if (ns.purge === undefined) throw new Error("matterProjects.purge Remote method is unavailable")
+      return unwrap(await ns.purge(request))
+    },
+    async listProjectActivity(request) {
+      const ns = await projects()
+      if (ns.listActivity === undefined) throw new Error("matterProjects.listActivity Remote method is unavailable")
+      return unwrap(await ns.listActivity(request))
+    },
+    async listProjectLinks(projectId) {
+      const ns = await projects()
+      if (ns.listLinks === undefined) throw new Error("matterProjects.listLinks Remote method is unavailable")
+      return unwrap(await ns.listLinks(projectId))
+    },
+    async addProjectLink(request) {
+      const ns = await projects()
+      if (ns.addLink === undefined) throw new Error("matterProjects.addLink Remote method is unavailable")
+      return unwrap(await ns.addLink(request))
+    },
+    async listViews(request) {
+      const ns = await projects()
+      if (ns.listViews === undefined) throw new Error("matterProjects.listViews Remote method is unavailable")
+      return unwrap(await ns.listViews(request))
+    },
+    async createView(request) {
+      const ns = await projects()
+      if (ns.createView === undefined) throw new Error("matterProjects.createView Remote method is unavailable")
+      return unwrap(await ns.createView(request))
+    },
+    async updateView(request) {
+      const ns = await projects()
+      if (ns.updateView === undefined) throw new Error("matterProjects.updateView Remote method is unavailable")
+      return unwrap(await ns.updateView(request))
+    },
+    async deleteView(request) {
+      const ns = await projects()
+      if (ns.deleteView === undefined) throw new Error("matterProjects.deleteView Remote method is unavailable")
+      return unwrap(await ns.deleteView(request))
+    },
+    async reorderViews(request) {
+      const ns = await projects()
+      if (ns.reorderViews === undefined) throw new Error("matterProjects.reorderViews Remote method is unavailable")
+      return unwrap(await ns.reorderViews(request))
+    },
     async listMilestones(projectId) {
       const ns = await projects()
       if (ns.listMilestones === undefined) throw new Error("matterProjects.listMilestones Remote method is unavailable")
@@ -527,7 +619,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async call(method, args) {
       const request = args?.["request"]
       switch (method) {
-        case "matterIssues/list": return rawSource.list()
+        case "matterIssues/list": return rawSource.list(args?.["options"] as IssueListFilters | undefined)
         case "matterIssues/get": return rawSource.get(String(args?.["issueId"]))
         case "matterIssues/getActivity": return rawSource.getIssueActivity!(request as GetIssueActivityRequest)
         case "matterIssues/create": return rawSource.create(request as CreateIssueRequest)
@@ -548,10 +640,21 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIssues/createLabel": return rawSource.createLabel!(request as CreateLabelRequest)
         case "matterIssues/updateLabel": return rawSource.updateLabel!(request as UpdateLabelRequest)
         case "matterIssues/deleteLabel": return rawSource.deleteLabel!(request as DeleteLabelRequest)
-        case "matterProjects/list": return rawSource.listProjects!(args?.["options"] as { readonly includeArchived?: boolean } | undefined)
+        case "matterProjects/list": return rawSource.listProjects!(args?.["options"] as { readonly includeArchived?: boolean; readonly includeDeleted?: boolean } | undefined)
         case "matterProjects/create": return rawSource.createProject!(request as CreateProjectRequest)
         case "matterProjects/update": return rawSource.updateProject!(request as UpdateProjectRequest)
         case "matterProjects/archive": return rawSource.archiveProject!(request as { readonly projectId: string; readonly baseRev: number })
+        case "matterProjects/trash": return rawSource.trashProject!(request as ProjectTrashRequest)
+        case "matterProjects/restore": return rawSource.restoreProject!(request as ProjectTrashRequest)
+        case "matterProjects/purge": return rawSource.purgeProject!(request as ProjectTrashRequest)
+        case "matterProjects/listActivity": return rawSource.listProjectActivity!(request as GetProjectActivityRequest)
+        case "matterProjects/listLinks": return rawSource.listProjectLinks!(String(args?.["projectId"]))
+        case "matterProjects/addLink": return rawSource.addProjectLink!(request as AddProjectLinkRequest)
+        case "matterProjects/listViews": return rawSource.listViews!(request as ListSavedViewsRequest)
+        case "matterProjects/createView": return rawSource.createView!(request as CreateSavedViewRequest)
+        case "matterProjects/updateView": return rawSource.updateView!(request as UpdateSavedViewRequest)
+        case "matterProjects/deleteView": return rawSource.deleteView!(request as DeleteSavedViewRequest)
+        case "matterProjects/reorderViews": return rawSource.reorderViews!(request as ReorderSavedViewsRequest)
         case "matterDocuments/list": return rawSource.listDocuments!()
         case "matterDocuments/tree": return rawSource.documentTree!()
         case "matterDocuments/get": return rawSource.getDocument!(String(args?.["documentId"]))
@@ -609,9 +712,9 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
 
   const source: MatterIssueSource = {
     ...baseSource,
-    async list() {
-      const issues = await baseSource.list()
-      depend("matterIssues/list", undefined, "issue:*")
+    async list(options) {
+      const issues = await baseSource.list(options)
+      depend("matterIssues/list", options === undefined ? undefined : { options }, "issue:*")
       return issues
     },
     async get(issueId) {
@@ -630,6 +733,21 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       const projects = await baseSource.listProjects!(requestOptions)
       depend("matterProjects/list", { options: requestOptions }, "project:*")
       return projects
+    },
+    async listProjectActivity(request) {
+      const page = await baseSource.listProjectActivity!(request)
+      depend("matterProjects/listActivity", { request }, `project:${request.projectId}`)
+      return page
+    },
+    async listProjectLinks(projectId) {
+      const links = await baseSource.listProjectLinks!(projectId)
+      depend("matterProjects/listLinks", { projectId }, `project:${projectId}`)
+      return links
+    },
+    async listViews(request) {
+      const views = await baseSource.listViews!(request)
+      depend("matterProjects/listViews", { request }, request.scopeKind === "project" ? `project:${request.scopeId}` : "project:*")
+      return views
     },
     async listDocuments() {
       const documents = await baseSource.listDocuments!()

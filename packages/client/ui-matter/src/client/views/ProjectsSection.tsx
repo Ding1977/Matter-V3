@@ -9,11 +9,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
-import type { MatterIssueSource, ProjectDto, ProjectProgressDto } from "../contract/index.ts"
+import { ArrowUpRight, Copy, Link as LinkIcon, Trash2 } from "lucide-react"
+import type { MatterIssueSource, MemberDto, ProjectDto, ProjectMilestoneDto, ProjectProgressDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import {
   activeProjectView,
   browserProjectViewStorage,
+  EMPTY_PROJECT_FILTERS,
   deleteProjectView,
   duplicateProjectView,
   groupProjects,
@@ -45,6 +47,10 @@ import {
 import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ListToolbar } from "./ListToolbar.tsx"
 import { ProjectDisplayPanel, ProjectFilterPanel } from "./ProjectViewPanels.tsx"
+import { ContextMenu } from "./ContextMenu.tsx"
+import { DeleteProjectDialog } from "./DeleteProjectDialog.tsx"
+import { copyText, projectLink } from "./issue-actions.ts"
+import { LABEL_COLOR_HEX } from "../domain/labels.ts"
 import { PlusIcon, PriorityIcon, RefreshIcon } from "./icons.tsx"
 import { Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { ProjectCreateDialog } from "./ProjectCreateDialog.tsx"
@@ -142,6 +148,10 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
   const [reload, setReload] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [milestonesByProject, setMilestonesByProject] = useState<ReadonlyMap<string, readonly ProjectMilestoneDto[]>>(new Map())
+  const [members, setMembers] = useState<readonly MemberDto[]>([])
+  const [contextMenu, setContextMenu] = useState<{ readonly project: ProjectDto; readonly x: number; readonly y: number } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<ProjectDto | null>(null)
   const [viewState, setViewState] = useState<ProjectViewState>(() =>
     loadProjectViewState(browserProjectViewStorage(), t("projectView_default")))
   const listProjects = source.listProjects
@@ -167,7 +177,7 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
     }
     let alive = true
     setLoad({ status: "loading" })
-    listProjects.call(source, { includeArchived: true }).then((projects) => {
+    listProjects.call(source, { includeArchived: true, includeDeleted: true }).then((projects) => {
       if (alive) setLoad({ status: "ready", projects })
     }).catch((error: unknown) => {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
@@ -181,33 +191,77 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
   }, [])
 
   const projects = load.status === "ready" ? load.projects : []
+  useEffect(() => {
+    if (source.listMembers === undefined) {
+      setMembers([])
+      return
+    }
+    let alive = true
+    source.listMembers().then((list) => {
+      if (alive) setMembers(list)
+    }).catch(() => {
+      if (alive) setMembers([])
+    })
+    return () => { alive = false }
+  }, [source])
+
+  useEffect(() => {
+    const listMilestones = source.listMilestones
+    if (load.status !== "ready" || listMilestones === undefined) {
+      setMilestonesByProject(new Map())
+      return
+    }
+    let alive = true
+    const ids = load.projects.map(project => project.id)
+    Promise.all(ids.map(id => listMilestones.call(source, id).catch(() => []))).then((groups) => {
+      if (!alive) return
+      const map = new Map<string, readonly ProjectMilestoneDto[]>()
+      ids.forEach((id, index) => map.set(id, groups[index] ?? []))
+      setMilestonesByProject(map)
+    }).catch(() => {
+      if (alive) setMilestonesByProject(new Map())
+    })
+    return () => { alive = false }
+  }, [load, source])
   const shaped = useMemo(() => shapeProjects(projects, view), [projects, view])
   const grouped = useMemo(() => groupProjects(shaped, view), [shaped, view])
   const patchActive = (patch: Partial<Omit<ProjectViewConfig, "id" | "name" | "builtin">>): void => {
     setViewState(current => patchProjectView(current, current.activeId, patch))
   }
-  const patchFilters = (patch: Partial<ProjectFilters>): void => {
-    patchActive({ filters: { ...view.filters, ...patch } })
+  const patchFilter = (next: ProjectFilters): void => {
+    patchActive({ filters: next })
   }
   const clearFilters = (): void => {
-    patchActive({ filters: { ...view.filters, status: "all", priority: "all", health: "all", lead: "", label: "" }, query: "" })
+    patchActive({ filters: EMPTY_PROJECT_FILTERS, query: "" })
   }
-  const activeFilterCount = [
-    view.filters.status !== "all", view.filters.priority !== "all", view.filters.health !== "all",
-    view.filters.lead.trim() !== "", view.filters.label.trim() !== "",
-  ].filter(Boolean).length
+  const activeFilterCount = view.filters.conditions.length
   const noMatches = load.status === "ready" && projects.length > 0 && shaped.length === 0
   const filterLabel = activeFilterCount > 0 ? t("filterActive", { count: activeFilterCount }) : t("filterLabel")
 
   const rowOf = (project: ProjectDto): TemplateRow => {
     const labels = project.labels ?? []
     const archived = isProjectArchived(project)
+    const properties = view.properties
+    const colorHex = project.color === undefined ? undefined : (LABEL_COLOR_HEX as Readonly<Record<string, string>>)[project.color]
     return {
       key: project.id,
       leading: project.priority === undefined || project.priority === "none"
         ? <span className={css.stateDot} data-status={project.status} aria-hidden="true" />
         : <span className={css.prioChip} title={t(`priority_${project.priority}`)}><PriorityIcon priority={project.priority} /></span>,
-      title: project.title,
+      title: (
+        <span className={vcss.projectRowTitle}>
+          {colorHex === undefined
+            ? null
+            : <span className={vcss.projectColorDot} data-project-color={project.color} style={{ background: colorHex }} aria-hidden="true" />}
+          {project.icon === undefined || project.icon === ""
+            ? null
+            : <span className={vcss.projectIcon} data-project-icon={project.icon} aria-hidden="true">{project.icon}</span>}
+          <span className={vcss.projectRowName}>{project.title}</span>
+          {properties.summary && project.summary !== undefined && project.summary !== ""
+            ? <span className={vcss.projectSummary} data-project-summary>{project.summary}</span>
+            : null}
+        </span>
+      ),
       selected: selectedProjectId === project.id,
       trailing: (
         <>
@@ -219,20 +273,26 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
           {project.priority !== undefined && project.priority !== "none"
             ? <span className={css.prioChip}>{t(`priority_${project.priority}`)}</span>
             : null}
-          {project.leadId !== undefined && project.leadId !== ""
+          {properties.lead && project.leadId !== undefined && project.leadId !== ""
             ? <span className={css.lead}>{t("projectLead")} · <span className={css.leadName}>{project.leadId}</span></span>
             : null}
-          {project.health !== undefined
+          {properties.health && project.health !== undefined
             ? <span className={css.stateChip} data-project-health={project.health}>{t(`health_${project.health}`)}</span>
             : null}
-          {project.targetDate !== undefined
+          {properties.health && project.healthStale === true
+            ? <span className={css.stateChip} data-project-health-stale>{t("projectHealthStale")}</span>
+            : null}
+          {properties.target && project.targetDate !== undefined
             ? <span className={css.created} title={t("projectEnd")}>{project.targetDate}</span>
             : null}
           {archived ? <span className={css.chip}>{t("projectStatus_archived")}</span> : null}
-          {labels.length > 0
+          {project.deletedAt !== undefined ? <span className={css.chip}>{t("projectDeleted")}</span> : null}
+          {properties.labels && labels.length > 0
             ? <span className={css.chip} title={labels.join(", ")}>{labels[0]}{labels.length > 1 ? ` +${String(labels.length - 1)}` : ""}</span>
             : null}
-          <span className={css.created} data-project-progress>{progressLabel(project.progress, t)}</span>
+          {properties.progress
+            ? <span className={css.created} data-project-progress>{progressLabel(project.progress, t)}</span>
+            : null}
         </>
       ),
       rowProps: { "data-project-id": project.id },
@@ -282,10 +342,12 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
         label: filterLabel,
         panel: (
           <ProjectFilterPanel
-            filters={view.filters}
+            filter={view.filters}
             activeCount={activeFilterCount}
-            onChange={patchFilters}
+            onChange={patchFilter}
             onClear={clearFilters}
+            members={members}
+            labels={[...new Set(projects.flatMap(project => project.labels ?? []))]}
             t={t}
           />
         ),
@@ -371,6 +433,11 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
         onRowClick={(key) => {
           if (load.status === "ready") openByKey(key)
         }}
+        onRowContextMenu={(key, point) => {
+          if (load.status !== "ready") return
+          const project = projects.find(entry => entry.id === key)
+          if (project !== undefined) setContextMenu({ project, x: point.x, y: point.y })
+        }}
         containerProps={{ "data-matter-list": "projects" }}
       />
     )
@@ -388,9 +455,21 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
         cards: group.projects.map((project) => {
           const percent = projectProgressPercent(project.progress)
           const labels = project.labels ?? []
+          const properties = view.properties
+          const colorHex = project.color === undefined ? undefined : (LABEL_COLOR_HEX as Readonly<Record<string, string>>)[project.color]
           return {
             key: project.id,
-            title: project.title,
+            title: (
+              <span className={vcss.projectRowTitle}>
+                {colorHex === undefined
+                  ? null
+                  : <span className={vcss.projectColorDot} data-project-color={project.color} style={{ background: colorHex }} aria-hidden="true" />}
+                {project.icon === undefined || project.icon === ""
+                  ? null
+                  : <span className={vcss.projectIcon} data-project-icon={project.icon} aria-hidden="true">{project.icon}</span>}
+                <span className={vcss.projectRowName}>{project.title}</span>
+              </span>
+            ),
             selected: selectedProjectId === project.id,
             attrs: { "data-project-id": project.id },
             meta: (
@@ -403,22 +482,30 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
                 {project.priority !== undefined && project.priority !== "none"
                   ? <span className={css.chip}>{t(`priority_${project.priority}`)}</span>
                   : null}
-                {project.health !== undefined
+                {properties.summary && project.summary !== undefined && project.summary !== ""
+                  ? <span className={vcss.projectSummary} data-project-summary>{project.summary}</span>
+                  : null}
+                {properties.health && project.health !== undefined
                   ? <span className={css.chip} data-project-health={project.health}>{t(`health_${project.health}`)}</span>
                   : null}
-                {project.targetDate !== undefined ? <span>{project.targetDate}</span> : null}
-                {project.leadId !== undefined ? <span>{t("projectLead")} · {project.leadId}</span> : null}
-                {labels.slice(0, 2).map(label => <span key={label} className={css.chip}>{label}</span>)}
+                {properties.health && project.healthStale === true
+                  ? <span className={css.chip} data-project-health-stale>{t("projectHealthStale")}</span>
+                  : null}
+                {properties.target && project.targetDate !== undefined ? <span>{project.targetDate}</span> : null}
+                {properties.lead && project.leadId !== undefined ? <span>{t("projectLead")} · {project.leadId}</span> : null}
+                {properties.labels ? labels.slice(0, 2).map(label => <span key={label} className={css.chip}>{label}</span>) : null}
               </span>
             ),
-            details: percent === null
-              ? <span className={wcss.stateHint}>{t("projectProgressEmpty")}</span>
-              : (
-                <>
-                  <span className={vcss.boardCardMeta} data-project-progress>{progressLabel(project.progress, t)}</span>
-                  <span className={vcss.meter} aria-hidden="true"><span className={vcss.meterFill} style={{ width: `${String(percent)}%`, display: "block" }} /></span>
-                </>
-              ),
+            details: !properties.progress
+              ? null
+              : percent === null
+                ? <span className={wcss.stateHint}>{t("projectProgressEmpty")}</span>
+                : (
+                  <>
+                    <span className={vcss.boardCardMeta} data-project-progress>{progressLabel(project.progress, t)}</span>
+                    <span className={vcss.meter} aria-hidden="true"><span className={vcss.meterFill} style={{ width: `${String(percent)}%`, display: "block" }} /></span>
+                  </>
+                ),
           }
         }),
       }))
@@ -455,13 +542,39 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
                       onClick={() => { openProject(project) }}
                     >
                       <span className={vcss.timelineName}>
-                        <span className={vcss.timelineTitle}>{project.title}</span>
+                        <span className={vcss.timelineTitle}>
+                          {project.color !== undefined
+                            ? <span className={vcss.projectColorDot} data-project-color={project.color} style={{ background: (LABEL_COLOR_HEX as Readonly<Record<string, string>>)[project.color] }} aria-hidden="true" />
+                            : null}
+                          {project.icon !== undefined && project.icon !== "" ? <span className={vcss.projectIcon} aria-hidden="true">{project.icon}</span> : null}
+                          {project.title}
+                        </span>
                         <span className={vcss.timelineKey}>{project.key} · {t(statusKey(project.status))}</span>
                       </span>
                       <span className={vcss.timelineTrack}>
                         <span className={vcss.timelineBar} data-status={project.status} style={{ left: `${String(bar.left)}%`, width: `${String(bar.width)}%` }}>
                           <span className={vcss.timelineBarText}>{label}</span>
                         </span>
+                        {(milestonesByProject.get(project.id) ?? [])
+                          .filter(milestone => milestone.targetDate !== undefined)
+                          .map(milestone => {
+                            const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(milestone.targetDate ?? "")
+                            if (match === null) return null
+                            const day = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 86_400_000
+                            const span = Math.max(1, bounds.maxDay - bounds.minDay + 1)
+                            const left = Math.max(0, Math.min(100, ((day - bounds.minDay) / span) * 100))
+                            return (
+                              <span
+                                key={milestone.id}
+                                className={vcss.milestoneDiamond}
+                                data-milestone-id={milestone.id}
+                                data-milestone-state={milestone.state}
+                                style={{ left: `${String(left)}%` }}
+                                title={`${milestone.title} · ${milestone.targetDate ?? ""}`}
+                                aria-hidden="true"
+                              />
+                            )
+                          })}
                       </span>
                     </button>
                   )
@@ -499,6 +612,44 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
         {notice !== null ? <p className={css.notice} role="status">{notice}</p> : null}
         {content}
       </div>
+      {deleteTarget === null
+        ? null
+        : (
+          <DeleteProjectDialog
+            project={deleteTarget}
+            t={t}
+            onClose={() => { setDeleteTarget(null) }}
+            onConfirm={async () => {
+              if (source.trashProject === undefined) return
+              await source.trashProject({ projectId: deleteTarget.id, baseRev: deleteTarget.rev })
+              setDeleteTarget(null)
+              setReload(value => value + 1)
+            }}
+          />
+        )}
+      <ContextMenu
+        open={contextMenu !== null}
+        point={contextMenu === null ? null : { x: contextMenu.x, y: contextMenu.y }}
+        label={t("projectContextMenu")}
+        items={contextMenu === null
+          ? []
+          : [
+            { id: "open", label: t("contextOpenIssue"), icon: <ArrowUpRight size={14} strokeWidth={1.5} />, onSelect: () => { openProject(contextMenu.project) } },
+            { id: "copy-link", label: t("contextCopyLink"), icon: <LinkIcon size={14} strokeWidth={1.5} />, onSelect: () => { void copyText(projectLink(contextMenu.project.id)) } },
+            { id: "copy-id", label: t("contextCopyId"), icon: <Copy size={14} strokeWidth={1.5} />, onSelect: () => { void copyText(contextMenu.project.id) } },
+            ...(source.trashProject === undefined
+              ? []
+              : [{
+                id: "delete",
+                label: t("deleteProjectTitle"),
+                icon: <Trash2 size={14} strokeWidth={1.5} />,
+                danger: true,
+                separatorBefore: true,
+                onSelect: () => { setDeleteTarget(contextMenu.project) },
+              }]),
+          ]}
+        onClose={() => { setContextMenu(null) }}
+      />
       {createOpen
         ? (
           <ProjectCreateDialog

@@ -40,7 +40,7 @@ describe("ProjectService milestones", () => {
     expect(JSON.parse(editor.blocksJson)).toHaveLength(2)
 
     const alpha = service.createMilestone(caller, { requestId: "m2", projectId: "PRJ-1", title: "Alpha" })
-    expect(alpha.state).toBe("open")
+    expect(alpha.state).toBe("next")
     handle.transaction(tx => {
       tx.issues.insert({ id: "ISS-1", workspaceId: "ws-1", projectId: "PRJ-1", milestoneId: "MIL-1", title: "A", status: "done", issueType: "task", sortKey: "a", createdBy: "owner", createdAt: 1 })
       tx.issues.insert({ id: "ISS-2", workspaceId: "ws-1", projectId: "PRJ-1", milestoneId: "MIL-1", title: "B", status: "in_progress", issueType: "task", sortKey: "b", createdBy: "owner", createdAt: 2 })
@@ -53,7 +53,7 @@ describe("ProjectService milestones", () => {
     const renamed = service.updateMilestone(caller, {
       milestoneId: "MIL-1", baseRev: 1, patch: { title: "Beta 2", targetDate: null },
     })
-    expect(renamed).toMatchObject({ title: "Beta 2", state: "open", rev: 2, contentRev: 1 })
+    expect(renamed).toMatchObject({ title: "Beta 2", state: "next", rev: 2, contentRev: 1 })
     expect(renamed.targetDate).toBeUndefined()
     const content = service.updateMilestoneContent(caller, {
       milestoneId: "MIL-1", baseContentRev: 1, md: "新说明",

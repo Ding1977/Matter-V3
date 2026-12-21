@@ -24,6 +24,7 @@
     "@matter/llm-pricing": "internal",
     "@matter/llm-serving": "internal",
     "@matter/project": "internal",
+    "@matter/saved-view": "internal",
     "@matter/document": "internal",
     "@matter/issue": "internal",
     "@matter/project-controller": "internal",
@@ -47,6 +48,7 @@
     "@matter/references-controller": "internal",
     "@matter/sync-github": "internal",
     "@matter/matter-http-client": "internal",
-    "@matter/matter-server": "internal"
+    "@matter/matter-server": "internal",
+    "@matter/tool-project": "internal"
   }
 }

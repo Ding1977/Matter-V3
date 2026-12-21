@@ -5,7 +5,7 @@
  * and block spacing are owned by IssueDetailTemplate/DetailDisplayController.
  */
 
-.root { display: flex; flex-direction: column; min-height: 0; }
+.root { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .sectionTitle { margin: 0; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--dsw-alias-label-primary); }
@@ -90,6 +90,44 @@
 }
 .milestoneState[data-state="done"] { color: var(--dsw-alias-state-success-primary); }
 .milestoneState[data-state="overdue"] { color: var(--dsw-alias-state-error-primary); }
+.milestoneState[data-state="next"] { color: var(--dsw-alias-state-business-primary); }
+.milestoneDrag { touch-action: none; cursor: grab; }
+.blockEditorWrap {
+  min-width: 0; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+  padding: 6px 8px; background: var(--dsw-alias-bg-layer-1);
+}
+.activityList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.activityRow {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding: 5px 0; border-bottom: .5px solid var(--dsw-alias-border-l1); font-size: 12px;
+}
+.activityRow:last-child { border-bottom: 0; }
+.activityEvent { color: var(--dsw-alias-label-primary); min-width: 0; overflow-wrap: anywhere; }
+.activityMeta { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.docList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.docRow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; padding: 4px 0; }
+.docMeta { color: var(--dsw-alias-label-tertiary); font-size: 11px; flex: none; }
+.diffLine { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 11.5px; }
+.healthTrend { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 6px; padding: 0; list-style: none; font-size: 11.5px; color: var(--dsw-alias-label-secondary); }
+.staleBadge {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-state-warn-primary); font-size: 11.5px;
+}
+.pageTabs {
+  display: flex; align-items: center; gap: 16px; min-width: 0;
+  border-bottom: .5px solid var(--dsw-alias-border-l1);
+}
+.pageTab {
+  display: inline-flex; align-items: center; height: 34px; padding: 0; position: relative;
+  border: 0; background: transparent; color: var(--dsw-alias-label-secondary);
+  font: inherit; font-size: 13px; cursor: pointer;
+}
+.pageTab[aria-selected="true"] { color: var(--dsw-alias-label-primary); font-weight: 500; }
+.pageTab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: var(--dsw-alias-label-primary); border-radius: var(--dsw-radius-sm);
+}
+.pageTab:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .milestoneActions { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; flex: none; }
 .btnCompact { height: 26px; padding: 0 8px; font-size: 12px; }
 .milestoneBody { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -103,3 +141,16 @@
 .milestoneTextarea { min-height: 92px; }
 
 .updateCard { background: var(--dsw-alias-bg-layer-1); }
+
+.linkSection { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 8px; }
+.linkForm { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.linkForm .input { flex: 1 1 auto; min-width: 0; }
+
+.headerColorDot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; vertical-align: middle; }
+.headerIcon { display: inline-flex; align-items: center; margin-left: 4px; font-size: 18px; line-height: 1; }
+.headerSummary { margin-left: 8px; color: var(--dsw-alias-label-tertiary); font-weight: 400; font-size: 12px; }
+.headerStale {
+  display: inline-flex; align-items: center; height: 20px; margin-left: 8px; padding: 0 7px;
+  border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-state-warn-primary);
+  font-size: 11.5px; font-weight: 400; vertical-align: middle;
+}

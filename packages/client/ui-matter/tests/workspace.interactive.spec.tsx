@@ -547,8 +547,8 @@ describe("create work item", () => {
     await addTagValue(dialog?.querySelector('button[aria-label="领域"]'), "pm")
     await addTagValue(dialog?.querySelector('button[aria-label="领域"]'), "ui")
     await click(dialog?.querySelector('button[aria-label="领域"]'))
-    await addTagValue(dialog?.querySelector('button[aria-label="标签"]'), "界面")
-    await addTagValue(dialog?.querySelector('button[aria-label="标签"]'), "列表")
+    await addTagValue(dialog?.querySelector('button[aria-label="标签"]'), "阻塞")
+    await addTagValue(dialog?.querySelector('button[aria-label="标签"]'), "需要设计")
     await click(dialog?.querySelector('button[aria-label="标签"]'))
     await click(dialog?.querySelector('button[aria-label="截止"]'))
     await flush()
@@ -569,7 +569,7 @@ describe("create work item", () => {
       priority: "p0",
       projectId: "PRJ-1",
       areas: ["pm", "ui"],
-      labels: ["界面", "列表"],
+      labels: ["阻塞", "需要设计"],
       dueDate: dueValue,
       md: "描述正文",
     })

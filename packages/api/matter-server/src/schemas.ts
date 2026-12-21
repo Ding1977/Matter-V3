@@ -10,7 +10,9 @@
 
 import type {
   CreateIssuePropertyRequest,
+  CreateLabelRequest,
   DeleteIssuePropertyRequest,
+  DeleteLabelRequest,
   GetIssueActivityRequest,
   IssueCustomValue,
   LinkDocumentRequest,
@@ -19,6 +21,7 @@ import type {
   UpdateIssueContentRequest,
   UpdateIssuePropertyRequest,
   UpdateIssueRequest,
+  UpdateLabelRequest,
 } from "@matter/issue-controller/types"
 import type { CreateIssueRequest } from "@matter/issue-controller/types"
 import type {
@@ -164,6 +167,23 @@ export const updateIssuePropertySchema = object<UpdateIssuePropertyRequest>({
 /** `matterIssues/deleteProperty` arguments. */
 export const deleteIssuePropertySchema = object<DeleteIssuePropertyRequest>({
   propertyId: string(),
+})
+
+/** `matterIssues/createLabel` arguments. */
+export const createLabelSchema = object<CreateLabelRequest>({
+  name: string(),
+  color: string(),
+})
+
+/** `matterIssues/updateLabel` arguments. */
+export const updateLabelSchema = object<UpdateLabelRequest>({
+  labelId: string(),
+  color: string(),
+})
+
+/** `matterIssues/deleteLabel` arguments. */
+export const deleteLabelSchema = object<DeleteLabelRequest>({
+  labelId: string(),
 })
 
 /** `matterIssues/linkDocument` and `unlinkDocument` arguments. */

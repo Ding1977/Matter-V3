@@ -7,8 +7,8 @@
  */
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
-import { DOCUMENT_LINK_ROLES, ISSUE_PROPERTY_TYPES } from "@matter/vocab"
-import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest } from "./contract/index.ts"
+import { DOCUMENT_LINK_ROLES, ISSUE_PROPERTY_TYPES, LABEL_COLORS } from "@matter/vocab"
+import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateLabelRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DeleteLabelRequest, LabelDto, UpdateLabelRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
@@ -351,6 +351,12 @@ export function createSampleIssueSource(): MatterIssueSource {
   const documentRequests = new Map<string, DocumentDto>()
   const issueProperties: IssuePropertyDto[] = []
   let nextPropertyPosition = 0
+  const customLabels: LabelDto[] = [
+    { id: "LBL-1", name: "客户端", color: "blue", archived: false, createdAt: CREATED, updatedAt: CREATED },
+    { id: "LBL-2", name: "模板", color: "purple", archived: false, createdAt: CREATED, updatedAt: CREATED },
+    { id: "LBL-3", name: "P3.5", color: "gray", archived: false, createdAt: CREATED, updatedAt: CREATED },
+  ]
+  let nextLabelPosition = customLabels.length
   const nextProjectId = (): string => {
     const highest = projects.reduce((max, entry) => {
       const match = /^PRJ-(\d+)$/.exec(entry.id)
@@ -1348,6 +1354,49 @@ export function createSampleIssueSource(): MatterIssueSource {
         replaceIssue(withCustomFields(entry, next))
       }
       return Promise.resolve()
+    },
+    listLabels: (): Promise<readonly LabelDto[]> => Promise.resolve(customLabels.map(label => ({ ...label }))),
+    createLabel: (request: CreateLabelRequest): Promise<LabelDto> => {
+      const name = request.name.trim()
+      if (name === "") return Promise.reject(new Error("label name must not be blank"))
+      if (name.length > 40) return Promise.reject(new Error("label name exceeds 40 characters"))
+      if (!(LABEL_COLORS as readonly string[]).includes(request.color)) {
+        return Promise.reject(new Error(`unknown label color ${request.color}`))
+      }
+      if (customLabels.some(label => !label.archived && label.name.toLowerCase() === name.toLowerCase())) {
+        return Promise.reject(new Error(`label name ${name} already exists`))
+      }
+      nextLabelPosition += 1
+      const now = Date.now()
+      const label: LabelDto = {
+        id: `LBL-${String(nextLabelPosition)}`,
+        name,
+        color: request.color,
+        archived: false,
+        createdAt: now,
+        updatedAt: now,
+      }
+      customLabels.push(label)
+      return Promise.resolve({ ...label })
+    },
+    updateLabel: (request: UpdateLabelRequest): Promise<LabelDto> => {
+      const index = customLabels.findIndex(label => label.id === request.labelId && !label.archived)
+      if (index < 0) return Promise.reject(new Error(`sample source has no active label ${request.labelId}`))
+      if (!(LABEL_COLORS as readonly string[]).includes(request.color)) {
+        return Promise.reject(new Error(`unknown label color ${request.color}`))
+      }
+      const updated: LabelDto = { ...customLabels[index]!, color: request.color, updatedAt: Date.now() }
+      customLabels[index] = updated
+      return Promise.resolve({ ...updated })
+    },
+    deleteLabel: (request: DeleteLabelRequest): Promise<LabelDto> => {
+      const index = customLabels.findIndex(label => label.id === request.labelId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no label ${request.labelId}`))
+      const current = customLabels[index]!
+      if (current.archived) return Promise.resolve({ ...current })
+      const archived: LabelDto = { ...current, archived: true, updatedAt: Date.now() }
+      customLabels[index] = archived
+      return Promise.resolve({ ...archived })
     },
     getIssueSessions: (issueId): Promise<readonly SessionLinkDto[]> => Promise.resolve(SESSIONS[issueId] ?? []),
     getSessionReviews: (sessionId): Promise<readonly SessionReviewDto[]> => Promise.resolve(REVIEWS[sessionId] ?? []),

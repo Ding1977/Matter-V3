@@ -28,12 +28,14 @@ export function Capsule(props: {
   readonly title?: string
   /** Replace the dot with a v2-style status / priority icon. */
   readonly icon?: ReactNode
+  /** Explicit system label color hex; takes precedence over the semantic tone. */
+  readonly dotColor?: string
 }): ReactNode {
-  const { label, tone = "neutral", dot = true, empty = false, title, icon } = props
+  const { label, tone = "neutral", dot = true, empty = false, title, icon, dotColor } = props
   return (
     <span className={css.capsule} title={title ?? label}>
       {icon === undefined
-        ? (dot ? <span className={css.dot} data-tone={empty ? "empty" : tone} aria-hidden="true" /> : null)
+        ? (dot ? <span className={css.dot} data-tone={empty ? "empty" : tone} {...(dotColor === undefined || empty ? {} : { style: { background: dotColor } })} aria-hidden="true" /> : null)
         : <span className={css.capsuleIcon} aria-hidden="true">{icon}</span>}
       <span className={css.capsuleLabel}>{label}</span>
     </span>

@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 13
+export const MATTER_SCHEMA_VERSION = 14
 
 /** One ordered layout change. */
 export interface Migration {
@@ -546,6 +546,23 @@ CREATE INDEX IF NOT EXISTS issue_property_value_property_idx
   ON issue_property_value (property_id);
 `
 
+/** Layout version 14: workspace-defined custom labels (soft-archived, never deleted). */
+const V14 = `
+CREATE TABLE IF NOT EXISTS label (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  color        TEXT NOT NULL,
+  archived_at  INTEGER,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS label_workspace_name_idx
+  ON label (workspace_id, name) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS label_workspace_idx
+  ON label (workspace_id, created_at ASC, id ASC);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -561,4 +578,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 11, sql: V11 },
   { version: 12, sql: V12 },
   { version: 13, sql: V13 },
+  { version: 14, sql: V14 },
 ]

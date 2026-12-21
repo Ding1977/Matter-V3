@@ -43,6 +43,18 @@ export const ISSUE_PRIORITIES = ["p0", "p1", "p2", "p3", "none"] as const
 /** One work-item priority. */
 export type IssuePriority = (typeof ISSUE_PRIORITIES)[number]
 
+/**
+ * System label color keys. Labels store the key, never a hex value, so the
+ * client maps one palette onto light and dark themes with consistent contrast.
+ */
+export const LABEL_COLORS = [
+  "gray", "red", "orange", "amber", "yellow", "lime", "green", "teal",
+  "cyan", "blue", "indigo", "purple", "pink", "rose", "brown", "slate",
+] as const
+
+/** One system label color key. */
+export type LabelColor = (typeof LABEL_COLORS)[number]
+
 /** Workspace-defined custom work-item property types. */
 export const ISSUE_PROPERTY_TYPES = ["text", "number", "date", "select", "multi", "checkbox", "url", "person", "relation"] as const
 
@@ -202,6 +214,7 @@ export const VOCABULARIES = {
   ISSUE_STATUSES,
   ISSUE_TYPES,
   ISSUE_PRIORITIES,
+  LABEL_COLORS,
   PROJECT_STATUSES,
   PROJECT_DATE_RESOLUTIONS,
   PROJECT_HEALTHS,

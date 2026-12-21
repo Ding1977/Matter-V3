@@ -239,6 +239,8 @@ export interface MatterTransaction {
   readonly issues: IssueStore
   /** Workspace-defined custom work-item properties and their values. */
   readonly issueProperties: IssuePropertyStore
+  /** Workspace-defined custom labels (archived rows retained for display). */
+  readonly labels: LabelStore
   /** Work item to document links. */
   readonly links: DocumentLinkStore
   /** Derived citation edges. Tooling only: domains never write these by hand. */
@@ -1033,6 +1035,38 @@ export interface IssuePropertyRecord {
   readonly position: number
   /** Creation instant. */
   readonly createdAt: number
+}
+
+/** One workspace-defined custom label. */
+export interface LabelRecord {
+  /** Label id, `LBL-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Display name, unique among active labels in the workspace. */
+  readonly name: string
+  /** System palette color key (see `@matter/vocab` `LABEL_COLORS`). */
+  readonly color: string
+  /** Archive instant; archived labels stay readable for historical issue values. */
+  readonly archivedAt?: number
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+}
+
+/** Workspace-defined custom labels. */
+export interface LabelStore {
+  /** List all labels of a workspace, including archived rows. */
+  list(workspaceId: string): readonly LabelRecord[]
+  /** Read one label. */
+  get(id: string): LabelRecord | undefined
+  /** Insert one label. */
+  insert(record: LabelRecord): void
+  /** Update one label's palette color. */
+  updateColor(workspaceId: string, id: string, color: string, updatedAt: number): boolean
+  /** Archive one label; issue values that already carry its name stay intact. */
+  archive(workspaceId: string, id: string, archivedAt: number): boolean
 }
 
 /** One custom property value: text, number, date, option labels, checkbox boolean, url, person or relation id. */

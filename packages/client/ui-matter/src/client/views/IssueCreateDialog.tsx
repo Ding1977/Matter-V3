@@ -17,9 +17,12 @@ import { Switch } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { Calendar, Layers, Tag } from "lucide-react"
 import type { CreateIssueRequest, IssueDto, MatterIssueSource, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
-import { labelTone, priorityLabelKey, typeLabelKey } from "../domain/index.ts"
+import { priorityLabelKey, typeLabelKey } from "../domain/index.ts"
+import { areaColor, labelColorHex, SYSTEM_AREA_TAGS, typeColor } from "../domain/labels.ts"
 import { DatePicker } from "../components/DatePicker.tsx"
+import { LabelsPicker } from "../components/LabelsPicker.tsx"
 import { SelectMenu } from "../components/SelectMenu.tsx"
+import { useLabelCatalog } from "../components/useLabelCatalog.ts"
 import { CloseIcon, DswIcon, PlusIcon, PriorityIcon } from "./icons.tsx"
 import css from "./issue-create.module.css"
 
@@ -60,8 +63,9 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
   const [priority, setPriority] = useState("none")
   const [labels, setLabels] = useState<readonly string[]>([])
   const [areas, setAreas] = useState<readonly string[]>([])
-  const [labelOptions, setLabelOptions] = useState<readonly string[]>([])
   const [areaOptions, setAreaOptions] = useState<readonly string[]>([])
+  const [labelMenuOpen, setLabelMenuOpen] = useState(false)
+  const labelCatalog = useLabelCatalog(source)
   const [projectId, setProjectId] = useState("")
   const [projects, setProjects] = useState<readonly ProjectDto[]>([])
   const [dueDate, setDueDate] = useState("")
@@ -93,13 +97,10 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
     source.list().then((issues) => {
       if (!alive) return
       const nextAreas = new Set<string>()
-      const nextLabels = new Set<string>()
       for (const issue of issues) {
         for (const area of issue.areas ?? []) nextAreas.add(area)
-        for (const label of issue.labels ?? []) nextLabels.add(label)
       }
       setAreaOptions([...nextAreas])
-      setLabelOptions([...nextLabels])
     }).catch(() => undefined)
     return () => { alive = false }
   }, [source])
@@ -257,7 +258,7 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
                 options={ISSUE_TYPES.map((type) => ({
                   value: type,
                   label: t(typeLabelKey(type)),
-                  icon: <span className={css.menuDot} aria-hidden="true" />,
+                  icon: <span className={css.menuDot} style={{ background: labelColorHex(typeColor(type)) }} aria-hidden="true" />,
                 }))}
                 onChange={setIssueType}
               />
@@ -318,20 +319,15 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
                 triggerVariant="ghost"
                 triggerClassName={css.propertyTrigger}
                 placeholder={t("field_areas")}
-                searchLabel={t("searchOrAdd", { field: t("field_areas") })}
+                searchLabel={t("searchOptions")}
                 emptyMessage={t("noOptionsMatch")}
-                createLabel={(value) => t("createAddOption", { value })}
                 selectedValues={areas}
-                options={areaOptions.map((area) => ({
+                options={Array.from(new Set([...SYSTEM_AREA_TAGS.map(tag => tag.name), ...areaOptions, ...areas])).map((area) => ({
                   value: area,
                   label: area,
-                  icon: <span className={css.menuDot} aria-hidden="true" />,
+                  icon: <span className={css.menuDot} style={{ background: labelColorHex(areaColor(area)) }} aria-hidden="true" />,
                 }))}
                 onSelectedChange={setAreas}
-                onCreate={(value) => {
-                  setAreas((current) => current.includes(value) ? current : [...current, value])
-                  setAreaOptions((current) => current.includes(value) ? current : [...current, value])
-                }}
                 disabled={busy}
               />
             </span>
@@ -339,26 +335,21 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
               <span className={css.propertyIcon} aria-hidden="true">
                 <Tag size={14} strokeWidth={1.5} />
               </span>
-              <SelectMenu
-                label={t("field_labels")}
+              <LabelsPicker
+                source={source}
+                value={labels}
+                onChange={setLabels}
+                customLabels={labelCatalog.labels}
+                onCustomLabelsChange={labelCatalog.setLabels}
+                t={t}
+                open={labelMenuOpen}
+                onOpenChange={setLabelMenuOpen}
+                disabled={busy}
                 triggerVariant="ghost"
                 triggerClassName={css.propertyTrigger}
                 placeholder={t("field_labels")}
+                triggerLabel={t("field_labels")}
                 searchLabel={t("searchOrAdd", { field: t("field_labels") })}
-                emptyMessage={t("noOptionsMatch")}
-                createLabel={(value) => t("createAddOption", { value })}
-                selectedValues={labels}
-                options={labelOptions.map((label) => ({
-                  value: label,
-                  label,
-                  icon: <span className={css.menuDot} data-tone={String(labelTone(label))} aria-hidden="true" />,
-                }))}
-                onSelectedChange={setLabels}
-                onCreate={(value) => {
-                  setLabels((current) => current.includes(value) ? current : [...current, value])
-                  setLabelOptions((current) => current.includes(value) ? current : [...current, value])
-                }}
-                disabled={busy}
               />
             </span>
             <span className={css.propertyPill}>

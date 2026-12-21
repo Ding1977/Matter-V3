@@ -8,19 +8,23 @@ import type { MatterHttpClient } from "@matter/matter-http-client"
 import type {
   CreateIssuePropertyRequest,
   CreateIssueRequest,
+  CreateLabelRequest,
   DeleteIssuePropertyRequest,
+  DeleteLabelRequest,
   GetIssueActivityRequest,
   IssueActivityPageDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
   IssuePropertyDto,
+  LabelDto,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
   UpdateIssuePropertyRequest,
   UpdateIssueRequest,
+  UpdateLabelRequest,
 } from "./dto.ts"
 import type { IssueBackend, IssueCaller } from "./service.ts"
 
@@ -101,5 +105,21 @@ export class IssueRemoteBackend implements IssueBackend {
 
   deleteProperty(_caller: IssueCaller, request: DeleteIssuePropertyRequest): Promise<void> {
     return this.call("deleteProperty", { request })
+  }
+
+  listLabels(_caller: IssueCaller): Promise<readonly LabelDto[]> {
+    return this.call("listLabels", {})
+  }
+
+  createLabel(_caller: IssueCaller, request: CreateLabelRequest): Promise<LabelDto> {
+    return this.call("createLabel", { request })
+  }
+
+  updateLabel(_caller: IssueCaller, request: UpdateLabelRequest): Promise<LabelDto> {
+    return this.call("updateLabel", { request })
+  }
+
+  deleteLabel(_caller: IssueCaller, request: DeleteLabelRequest): Promise<LabelDto> {
+    return this.call("deleteLabel", { request })
   }
 }

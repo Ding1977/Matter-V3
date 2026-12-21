@@ -12,6 +12,8 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import { Capsule, PersonAvatar, PriorityCapsuleIcon } from "../components/Capsule.tsx"
+import { useLabelCatalog } from "../components/useLabelCatalog.ts"
+import { catalogLabelHex } from "../label-catalog.ts"
 import type {
   IssueDto,
   MatterIssueSource,
@@ -24,7 +26,6 @@ import {
   applyIssueView,
   countIssues,
   groupIssuesBy,
-  labelTone,
   priorityLabelKey,
   sortIssues,
   statusLabelKey,
@@ -159,7 +160,7 @@ function rowOf(issue: IssueDto, t: Translate, properties: DisplayProperties): Te
     for (const label of shownLabels) {
       trailing.push(
         <span key={`label:${label}`} className={css.labelChip} title={label}>
-          <span className={css.labelDot} data-tone={String(labelTone(label))} aria-hidden="true" />
+          <span className={css.labelDot} style={{ background: catalogLabelHex(label) }} aria-hidden="true" />
           <span className={css.labelText}>{label}</span>
         </span>,
       )
@@ -521,6 +522,7 @@ function EmptySection({ section, t }: { readonly section: MatterSection; readonl
  * @returns the workspace element.
  */
 export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
+  useLabelCatalog(props.source)
   const {
     source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions,
     onOpenProject, selectedProjectId, projectsRefreshKey, includeArchivedProjects,

@@ -103,6 +103,7 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterChannels/updateWebhook": "channel.manage",
   "matterChannels/setWebhookEnabled": "channel.manage",
   "matterChannels/removeWebhook": "channel.manage",
+  "matterChannels/dispatcherHealth": "channel.manage",
   "matterChannels/acknowledgeWebhookAlert": "channel.manage",
   "matterChannels/replayWebhookDelivery": "channel.manage",
   "matterChannels/post": "channel.post",

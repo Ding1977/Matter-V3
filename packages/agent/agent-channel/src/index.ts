@@ -79,6 +79,19 @@ export interface ChannelMember {
   readonly role: MemberRole
 }
 
+/** One named sliding-window quota; every configured rule is enforced independently. */
+export interface ChannelRequestWindowRule {
+  /** Stable non-empty label used in refusals and governance; unique within a channel (case-insensitive). */
+  readonly name: string
+  /** Positive maximum number of new handoffs (including manual retries) in the window. */
+  readonly maxRequests: number
+  /** Positive sliding window length in milliseconds. */
+  readonly windowMs: number
+}
+
+/** Maximum number of named request-window rules stored in one policy. */
+export const MAX_REQUEST_WINDOW_RULES = 16
+
 /** Per-channel execution policy; persisted as JSON on the channel row. */
 export interface ChannelPolicy {
   readonly leaseMs: number
@@ -89,6 +102,8 @@ export interface ChannelPolicy {
   readonly maxRequestsPerWindow?: number
   /** Sliding window in milliseconds; required and positive when maxRequestsPerWindow is configured. */
   readonly requestWindowMs?: number
+  /** Optional named multi-rule/multi-window quotas; all rules (and the legacy pair when set) are enforced together. */
+  readonly requestWindows?: readonly ChannelRequestWindowRule[]
   /** Maximum causal request depth per root chain; root requests are depth 1. */
   readonly maxRequestDepth?: number
   /** Maximum cumulative explicitly reported token units per root chain; unknown values are not inferred. */
@@ -162,6 +177,8 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
     const maxRequestsPerWindow = optional("maxRequestsPerWindow")
     const requestWindowMs = optional("requestWindowMs")
     const throttle = maxRequestsPerWindow !== undefined && requestWindowMs !== undefined ? { maxRequestsPerWindow, requestWindowMs } : {}
+    let requestWindows: readonly ChannelRequestWindowRule[] = []
+    try { requestWindows = parseRequestWindowRules(raw["requestWindows"]) } catch { requestWindows = [] }
     const maxRequestDepth = optional("maxRequestDepth")
     const maxTokensPerChain = optional("maxTokensPerChain")
     const maxToolCallsPerChain = optional("maxToolCallsPerChain")
@@ -173,6 +190,7 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
       retryBaseMs: value("retryBaseMs", DEFAULT_CHANNEL_POLICY.retryBaseMs),
       retryCapMs: value("retryCapMs", DEFAULT_CHANNEL_POLICY.retryCapMs),
       ...throttle,
+      ...(requestWindows.length === 0 ? {} : { requestWindows }),
       ...(maxRequestDepth === undefined ? {} : { maxRequestDepth }),
       ...(maxTokensPerChain === undefined ? {} : { maxTokensPerChain }),
       ...(maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain }),
@@ -198,6 +216,31 @@ function requireBody(value: string, label: string): string {
 function requireRequestId(value: string): string {
   if (typeof value !== "string" || value.trim().length === 0) throw new ChannelError("channel/invalid-request", "requestId must be non-empty")
   return value
+}
+
+function parseRequestWindowRules(input: unknown): readonly ChannelRequestWindowRule[] {
+  if (input === undefined || input === null) return []
+  if (!Array.isArray(input)) throw new ChannelError("channel/invalid-request", "policy.requestWindows must be an array of request-window rules")
+  if (input.length > MAX_REQUEST_WINDOW_RULES) throw new ChannelError("channel/invalid-request", `policy.requestWindows supports at most ${String(MAX_REQUEST_WINDOW_RULES)} rules`)
+  const names = new Set<string>()
+  const rules: ChannelRequestWindowRule[] = []
+  for (const [index, candidate] of input.entries()) {
+    if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) throw new ChannelError("channel/invalid-request", `policy.requestWindows[${String(index)}] must be an object`)
+    const raw = candidate as Record<string, unknown>
+    const rawName = raw["name"]
+    if (typeof rawName !== "string") throw new ChannelError("channel/invalid-request", `policy.requestWindows[${String(index)}].name must be a non-empty string`)
+    const name = rawName.trim()
+    if (name.length === 0 || name.length > 64 || /[\u0000-\u001f\u007f]/.test(name)) throw new ChannelError("channel/invalid-request", `policy.requestWindows[${String(index)}].name must be 1-64 printable characters`)
+    const key = name.toLowerCase()
+    if (names.has(key)) throw new ChannelError("channel/invalid-request", `policy.requestWindows has duplicate rule name ${JSON.stringify(name)}`)
+    names.add(key)
+    const maxRequests = raw["maxRequests"]
+    const windowMs = raw["windowMs"]
+    if (!Number.isSafeInteger(maxRequests) || (maxRequests as number) <= 0) throw new ChannelError("channel/invalid-request", `policy.requestWindows[${String(index)}].maxRequests must be a positive integer`)
+    if (!Number.isSafeInteger(windowMs) || (windowMs as number) <= 0) throw new ChannelError("channel/invalid-request", `policy.requestWindows[${String(index)}].windowMs must be a positive integer`)
+    rules.push({ name, maxRequests: maxRequests as number, windowMs: windowMs as number })
+  }
+  return rules
 }
 
 function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
@@ -228,6 +271,7 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
   if ((merged.maxRequestsPerWindow === undefined) !== (merged.requestWindowMs === undefined)) {
     throw new ChannelError("channel/invalid-request", "policy.maxRequestsPerWindow and policy.requestWindowMs must be provided together")
   }
+  const requestWindows = parseRequestWindowRules(merged.requestWindows)
   return {
     leaseMs: merged.leaseMs,
     maxAttempts: merged.maxAttempts,
@@ -235,6 +279,7 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
     retryCapMs: merged.retryCapMs,
     ...(merged.maxRequestsPerWindow === undefined ? {} : { maxRequestsPerWindow: merged.maxRequestsPerWindow }),
     ...(merged.requestWindowMs === undefined ? {} : { requestWindowMs: merged.requestWindowMs }),
+    ...(requestWindows.length === 0 ? {} : { requestWindows }),
     ...(merged.maxRequestDepth === undefined ? {} : { maxRequestDepth: merged.maxRequestDepth }),
     ...(merged.maxTokensPerChain === undefined ? {} : { maxTokensPerChain: merged.maxTokensPerChain }),
     ...(merged.maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain: merged.maxToolCallsPerChain }),
@@ -250,11 +295,23 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
 
 function enforceRequestBudget(tx: MatterTransaction, channel: AgentChannelRecord, at: number): void {
   const policy = policyOf(channel)
-  if (policy.maxRequestsPerWindow === undefined || policy.requestWindowMs === undefined) return
-  const windowStart = at - policy.requestWindowMs
-  const recent = tx.channelHandoffs.listByChannel(channel.id).filter(handoff => handoff.createdAt > windowStart && handoff.createdAt <= at).length
-  if (recent >= policy.maxRequestsPerWindow) {
-    throw new ChannelError("channel/rate-limited", `channel ${channel.id} allows ${String(policy.maxRequestsPerWindow)} new handoffs per ${String(policy.requestWindowMs)}ms; retry after the window opens`)
+  const named = policy.requestWindows ?? []
+  const legacy = policy.maxRequestsPerWindow !== undefined && policy.requestWindowMs !== undefined
+  if (!legacy && named.length === 0) return
+  const handoffs = tx.channelHandoffs.listByChannel(channel.id)
+  if (legacy && policy.maxRequestsPerWindow !== undefined && policy.requestWindowMs !== undefined) {
+    const windowStart = at - policy.requestWindowMs
+    const recent = handoffs.filter(handoff => handoff.createdAt > windowStart && handoff.createdAt <= at).length
+    if (recent >= policy.maxRequestsPerWindow) {
+      throw new ChannelError("channel/rate-limited", `channel ${channel.id} allows ${String(policy.maxRequestsPerWindow)} new handoffs per ${String(policy.requestWindowMs)}ms; retry after the window opens`)
+    }
+  }
+  for (const rule of named) {
+    const windowStart = at - rule.windowMs
+    const recent = handoffs.filter(handoff => handoff.createdAt > windowStart && handoff.createdAt <= at).length
+    if (recent >= rule.maxRequests) {
+      throw new ChannelError("channel/rate-limited", `channel ${channel.id} request quota ${JSON.stringify(rule.name)} allows ${String(rule.maxRequests)} new handoffs per ${String(rule.windowMs)}ms; retry after the window opens`)
+    }
   }
 }
 
@@ -666,6 +723,18 @@ export interface RuntimePermissionRequestInput {
   readonly toolTitle?: string
 }
 
+/** Sanitized governance read of the durable webhook-dispatcher leader lease; never a credential. */
+export interface ChannelDispatcherHealthView {
+  readonly state: "active" | "expired" | "released" | "unclaimed"
+  readonly observedAt: number
+  readonly remainingMs: number
+  readonly leaderId?: string
+  readonly fencingToken?: number
+  readonly leaseExpiresAt?: number
+  readonly acquiredAt?: number
+  readonly renewedAt?: number
+}
+
 export type RuntimeApprovalView = ChannelApprovalRecord
 export type RuntimeApprovalDecision = "approve" | "deny"
 export type RuntimePermissionCancelReason = "aborted" | "runtime_closed" | "timed_out"
@@ -710,6 +779,8 @@ export interface AgentChannelService {
   listWebhookDeliveries(actor: ChannelMember, channelId: string): readonly ChannelWebhookDeliveryView[]
   /** Read bounded non-secret webhook operational alerts newest-first after participant authorization. */
   listWebhookAlerts(actor: ChannelMember, channelId: string, options?: { readonly limit?: number }): readonly ChannelWebhookAlertView[]
+  /** Channel-owner governance read of the durable dispatcher lease; expiry is evaluated at the domain clock without mutating it. */
+  getDispatcherHealth(actor: ChannelMember, channelId: string): ChannelDispatcherHealthView
   /** Owner acknowledgement is immutable/idempotent and emits one non-secret audit event only on the first acknowledgement. */
   acknowledgeWebhookAlert(actor: ChannelMember, channelId: string, alertId: string): ChannelWebhookAlertView
   /** Requeue a terminal dead delivery under the same delivery id/event while its subscription exists. */
@@ -1216,7 +1287,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         channelOwner(tx, input.channelId, channel.workspaceId, actor.memberId)
         const patch = input.policy as Record<string, unknown>
         if (patch === null || typeof patch !== "object" || Array.isArray(patch)) throw new ChannelError("channel/invalid-request", "policy patch must be an object")
-        const allowed = new Set<string>(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs", "maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookReplayCooldownMs", "webhookMaxReplays", "webhookProbeIntervalMs", "webhookProbeMaxIntervalMs", "webhookProbeJitterPercent"])
+        const allowed = new Set<string>(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs", "maxRequestsPerWindow", "requestWindowMs", "requestWindows", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookReplayCooldownMs", "webhookMaxReplays", "webhookProbeIntervalMs", "webhookProbeMaxIntervalMs", "webhookProbeJitterPercent"])
         const required = new Set(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs"])
         const merged: Record<string, unknown> = { ...policyOf(channel) }
         const changed: string[] = []
@@ -1293,6 +1364,23 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         requireChannel(tx, channelId, workspaceId)
         participant(tx, channelId, actor.memberId)
         return tx.channelWebhooks.listAlerts(workspaceId, channelId, limit).map(webhookAlertView)
+      })
+    },
+
+    getDispatcherHealth(actor, channelId) {
+      requireAction(actor, "channel.manage")
+      return db.read((tx) => {
+        const channel = requireChannel(tx, channelId, workspaceId)
+        const membership = participant(tx, channelId, actor.memberId)
+        if (membership.role !== "owner") throw new ChannelError("channel/forbidden", `only a channel owner may inspect dispatcher health for ${channelId}`)
+        const observedAt = now()
+        const lease = tx.channelWebhooks.getDispatcherLease()
+        if (lease === undefined) return { state: "unclaimed", observedAt, remainingMs: 0 }
+        const state: ChannelDispatcherHealthView["state"] = lease.leaseExpiresAt === 0 ? "released" : lease.leaseExpiresAt > observedAt ? "active" : "expired"
+        return {
+          state, observedAt, remainingMs: state === "active" ? lease.leaseExpiresAt - observedAt : 0,
+          leaderId: lease.ownerId, fencingToken: lease.fencingToken, leaseExpiresAt: lease.leaseExpiresAt, acquiredAt: lease.acquiredAt, renewedAt: lease.renewedAt,
+        }
       })
     },
 

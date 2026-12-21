@@ -326,11 +326,18 @@ export async function runGatewayCheck(): Promise<GatewayReport> {
       channel: { id: string }; participants: readonly { memberId: string; role: string }[]; handoffs: readonly { id: string }[];
       usage: readonly unknown[]; approvals: readonly { id: string; status: string; toolTitle?: string; toolCallId?: string }[];
       webhooks: readonly unknown[]; webhookDeliveries: readonly unknown[]; webhookAlerts: readonly unknown[];
+      dispatcherHealth?: { readonly state: string; readonly remainingMs: number };
     }>(await okCall("owner get", tokens.owner, "matterChannels/get", { channelId }))
     check("read model carries the complete bounded projection", detailSeed.channel.id === channelId && detailSeed.participants.length === 5
       && detailSeed.handoffs.length === 2 && detailSeed.usage.length === 0 && detailSeed.approvals.length === 2
       && detailSeed.webhooks.length === 0 && detailSeed.webhookDeliveries.length === 0 && detailSeed.webhookAlerts.length === 0)
     check("pending approvals expose tool labels only through authorized read model", detailSeed.approvals.some(a => a.id === fixture.approvedApprovalId && a.status === "pending" && a.toolTitle === "gateway approved command" && a.toolCallId === "call_gateway_approve"))
+    const healthSeed = valueOf<{ state: string; observedAt: number; remainingMs: number; leaderId?: string }>(await okCall("owner dispatcherHealth", tokens.owner, "matterChannels/dispatcherHealth", { channelId }))
+    check("owner reads dispatcher health as an observational sanitized projection", healthSeed.state === "unclaimed" && typeof healthSeed.observedAt === "number" && healthSeed.remainingMs === 0 && healthSeed.leaderId === undefined)
+    check("owner detail includes the same optional dispatcher projection while other participants do not", detailSeed.dispatcherHealth?.state === "unclaimed")
+    await denied("viewer dispatcherHealth", tokens.viewer, "matterChannels/dispatcherHealth", { channelId }, { code: "remote-access/denied" })
+    await denied("agentWorker dispatcherHealth", tokens.agentWorker, "matterChannels/dispatcherHealth", { channelId }, { code: "remote-access/denied" })
+    await denied("memberFull dispatcherHealth not channel owner", tokens.memberFull, "matterChannels/dispatcherHealth", { channelId }, { domainCode: "channel/forbidden" })
     await denied("outsider get participating id", tokens.outsider, "matterChannels/get", { channelId }, { domainCode: "channel/forbidden" })
     await denied("owner get missing id", tokens.owner, "matterChannels/get", { channelId: "CHN-404" }, { domainCode: "channel/not-found" })
     await denied("memberFull get missing id", tokens.memberFull, "matterChannels/get", { channelId: "CHN-404" }, { domainCode: "channel/not-found" })
@@ -481,18 +488,22 @@ export async function runGatewayCheck(): Promise<GatewayReport> {
     check("gateway reads the domain completion and result reference", completedRead.id === fixture.approvedHandoffId && completedRead.status === "completed" && completedRead.resultMessageId === completed.message.id)
 
     // Policy patch, validation and atomic rollback over the gateway.
+    const requestWindows = [{ name: "burst", maxRequests: 2, windowMs: 1_000 }, { name: "sustained", maxRequests: 8, windowMs: 60_000 }]
     const patched = valueOf<{ policyJson: string }>(
-      await okCall("owner updatePolicy", tokens.owner, "matterChannels/updatePolicy", { request: { channelId, policy: { leaseMs: 30_000, maxRequestsPerWindow: 5, requestWindowMs: 60_000, maxTokensPerChain: 500 }, requestId: "gateway-policy-1" } }),
+      await okCall("owner updatePolicy", tokens.owner, "matterChannels/updatePolicy", { request: { channelId, policy: { leaseMs: 30_000, maxRequestsPerWindow: 5, requestWindowMs: 60_000, requestWindows, maxTokensPerChain: 500 }, requestId: "gateway-policy-1" } }),
     )
-    check("updatePolicy persists the patch while preserving omitted policy fields", JSON.parse(patched.policyJson).leaseMs === 30_000 && JSON.parse(patched.policyJson).maxRequestsPerWindow === 5
-      && JSON.parse(patched.policyJson).requestWindowMs === 60_000 && JSON.parse(patched.policyJson).maxTokensPerChain === 500 && JSON.parse(patched.policyJson).maxAttempts === 3)
+    check("updatePolicy persists the patch including multi-window rules while preserving omitted policy fields", JSON.parse(patched.policyJson).leaseMs === 30_000 && JSON.parse(patched.policyJson).maxRequestsPerWindow === 5
+      && JSON.parse(patched.policyJson).requestWindowMs === 60_000 && JSON.parse(patched.policyJson).maxTokensPerChain === 500 && JSON.parse(patched.policyJson).maxAttempts === 3
+      && JSON.stringify(JSON.parse(patched.policyJson).requestWindows) === JSON.stringify(requestWindows))
     const snapshotInvalid = valueOf<{ channel: { policyJson: string } }>(await okCall("owner get before invalid patch", tokens.owner, "matterChannels/get", { channelId }))
     await denied("owner updatePolicy partial pair rejected", tokens.owner, "matterChannels/updatePolicy", { request: { channelId, policy: { requestWindowMs: null } } }, { domainCode: "channel/invalid-request" })
     await denied("owner updatePolicy invalid lease rejected", tokens.owner, "matterChannels/updatePolicy", { request: { channelId, policy: { leaseMs: 0 } } }, { domainCode: "channel/invalid-request" })
+    await denied("owner updatePolicy duplicate quota rule rejected", tokens.owner, "matterChannels/updatePolicy", { request: { channelId, policy: { requestWindows: [{ name: "Burst", maxRequests: 1, windowMs: 100 }, { name: "burst", maxRequests: 2, windowMs: 200 }] } } }, { domainCode: "channel/invalid-request" })
     const unchanged = valueOf<{ channel: { policyJson: string } }>(await okCall("owner get after invalid patch", tokens.owner, "matterChannels/get", { channelId }))
     check("rejected policy patch leaves policyJson byte-identical", unchanged.channel.policyJson === snapshotInvalid.channel.policyJson)
     const cleared = valueOf<{ policyJson: string }>(await okCall("owner updatePolicy clear optional", tokens.owner, "matterChannels/updatePolicy", { request: { channelId, policy: { maxTokensPerChain: null } } }))
-    check("nullable optional policy field clears back to default omission", JSON.parse(cleared.policyJson).maxTokensPerChain === undefined && JSON.parse(cleared.policyJson).leaseMs === 30_000 && JSON.parse(cleared.policyJson).maxRequestsPerWindow === 5)
+    check("nullable optional policy field clears back to default omission while named rules remain", JSON.parse(cleared.policyJson).maxTokensPerChain === undefined && JSON.parse(cleared.policyJson).leaseMs === 30_000 && JSON.parse(cleared.policyJson).maxRequestsPerWindow === 5
+      && JSON.stringify(JSON.parse(cleared.policyJson).requestWindows) === JSON.stringify(requestWindows))
 
     // Webhook governance: one-time secret only in registration/rotation results, never in reads.
     const registered = valueOf<{ webhook: { id: string; url: string; events: readonly string[]; purpose: string; enabled: boolean; channelId: string }; signingSecret: string }>(
@@ -533,6 +544,9 @@ export async function runGatewayCheck(): Promise<GatewayReport> {
     const archived = valueOf<{ id: string; archivedAt?: number }>(await okCall("owner archive", tokens.owner, "matterChannels/archive", { channelId: created.id }))
     check("archive records archivedAt", archived.id === created.id && typeof archived.archivedAt === "number")
     await denied("memberFull post archived channel", tokens.memberFull, "matterChannels/post", { request: { requestId: "gateway-post-archived", channelId: created.id, bodyMd: "archived" } }, { domainCode: "channel/archived" })
+    const archivedHealth = valueOf<{ state: string; remainingMs: number }>(await okCall("owner dispatcherHealth archived channel", tokens.owner, "matterChannels/dispatcherHealth", { channelId: created.id }))
+    check("archived channel remains readable for owner dispatcher governance", archivedHealth.state === "unclaimed" && archivedHealth.remainingMs === 0)
+    await denied("memberFull dispatcherHealth archived channel", tokens.memberFull, "matterChannels/dispatcherHealth", { channelId: created.id }, { domainCode: "channel/forbidden" })
     const finalDetail = valueOf<{
       channel: { id: string; policyJson: string; archivedAt?: number }; handoffs: readonly { id: string; status: string; errorCode?: string }[];
       usage: readonly { handoffId: string; tokenUnits?: number; toolCalls?: number; costMicros?: number; source: string }[];

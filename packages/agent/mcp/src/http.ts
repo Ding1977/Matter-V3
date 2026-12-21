@@ -207,12 +207,17 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         }
         if (parts.length === 1) {
           const detail = channels.getChannel(member, channelId)
+          let dispatcherHealth: ReturnType<typeof channels.getDispatcherHealth> | undefined
+          try { dispatcherHealth = channels.getDispatcherHealth(member, channelId) } catch (error) {
+            if (!(error instanceof ChannelError) || error.code !== "channel/forbidden") throw error
+          }
           send(res, 200, {
             ok: true,
             result: {
               channel: detail.channel, participants: detail.participants,
               handoffs: channels.listHandoffs(member, channelId), usage: channels.listUsage(member, channelId), cursor: channels.getCursor(member, channelId),
               webhooks: channels.listWebhooks(member, channelId), webhookDeliveries: channels.listWebhookDeliveries(member, channelId), webhookAlerts: channels.listWebhookAlerts(member, channelId), approvals: channels.listApprovals(member, channelId),
+              ...(dispatcherHealth === undefined ? {} : { dispatcherHealth }),
             },
           })
           return

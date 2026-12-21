@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ run: vi.fn() }))
 vi.mock("../src/client/channel-stream.ts", () => ({ runChannelEventStream: (...args: unknown[]) => mocks.run(...args) }))
 
 import { RUNTIME_CONFIG_GLOBAL, ChannelPanel } from "../src/client/ChannelPanel.tsx"
-import { ChannelPolicyEditor, channelPolicyFormFromJson, channelPolicyPatchFromForm, type ChannelPolicyFormState, type ChannelPolicyPatch } from "../src/client/ChannelPolicyEditor.tsx"
+import { ChannelPolicyEditor, MAX_CHANNEL_REQUEST_WINDOWS, channelPolicyFormFromJson, channelPolicyPatchFromForm, channelRequestWindowsFromJson, type ChannelPolicyFormState, type ChannelPolicyPatch, type ChannelRequestWindowRuleDraft } from "../src/client/ChannelPolicyEditor.tsx"
 
 ; (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let container: HTMLDivElement
@@ -264,4 +264,84 @@ describe("complete native channel runtime policy editor", () => {
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
   })
+
+  it("projects, validates, adds, edits, removes and clears named multi-window request quota rules", async () => {
+    const rules = [{ name: "burst", maxRequests: 2, windowMs: 1_000 }, { name: "sustained", maxRequests: 5, windowMs: 60_000 }]
+    const withRules = JSON.stringify({ ...PERSISTED_POLICY, requestWindows: rules })
+    const drafts = channelRequestWindowsFromJson(withRules)
+    expect(drafts).toEqual([{ name: "burst", maxRequests: "2", windowMs: "1000" }, { name: "sustained", maxRequests: "5", windowMs: "60000" }])
+    expect(channelRequestWindowsFromJson(JSON.stringify(PERSISTED_POLICY))).toEqual([])
+    expect(channelRequestWindowsFromJson(JSON.stringify({ requestWindows: "broken" }))).toEqual([])
+    expect(channelRequestWindowsFromJson(JSON.stringify({ requestWindows: [null, { name: 7, maxRequests: -1, windowMs: "x" }] }))).toEqual([{ name: "", maxRequests: "-1", windowMs: "" }])
+    const form = channelPolicyFormFromJson(withRules)
+    expect(channelPolicyPatchFromForm(withRules, form, drafts).requestWindows).toEqual(rules)
+    const edited: readonly ChannelRequestWindowRuleDraft[] = [{ name: " burst ", maxRequests: " 3 ", windowMs: " 2000 " }, { name: "生长窗口", maxRequests: "9", windowMs: "300000" }]
+    const patch = channelPolicyPatchFromForm(withRules, form, edited)
+    expect(patch.requestWindows).toEqual([{ name: "burst", maxRequests: 3, windowMs: 2_000 }, { name: "生长窗口", maxRequests: 9, windowMs: 300_000 }])
+    expect(patch).toMatchObject({ maxRequestsPerWindow: 7, requestWindowMs: 60_000 })
+    expect(channelPolicyPatchFromForm(withRules, form, [])).toMatchObject({ requestWindows: null })
+    expect(channelPolicyPatchFromForm(JSON.stringify(PERSISTED_POLICY), form, [])).not.toHaveProperty("requestWindows")
+    const invalid: readonly [readonly ChannelRequestWindowRuleDraft[], RegExp][] = [
+      [[{ name: "", maxRequests: "1", windowMs: "1" }], /规则名/],
+      [[{ name: "  ", maxRequests: "1", windowMs: "1" }], /规则名/],
+      [[{ name: "x".repeat(65), maxRequests: "1", windowMs: "1" }], /规则名/],
+      [[{ name: "bad\nname", maxRequests: "1", windowMs: "1" }], /规则名/],
+      [[{ name: "Burst", maxRequests: "1", windowMs: "1" }, { name: " burst ", maxRequests: "2", windowMs: "2" }], /重复/],
+      [[{ name: "burst", maxRequests: "0", windowMs: "1" }], /上限 必须是正整数/],
+      [[{ name: "burst", maxRequests: "1.5", windowMs: "1" }], /上限 必须是正整数/],
+      [[{ name: "burst", maxRequests: "1", windowMs: "-1" }], /窗口毫秒 必须是正整数/],
+      [[{ name: "burst", maxRequests: "1", windowMs: "9007199254740992" }], /窗口毫秒 必须是正整数/],
+      [Array.from({ length: MAX_CHANNEL_REQUEST_WINDOWS + 1 }, (_, index) => ({ name: `r${String(index)}`, maxRequests: "1", windowMs: "1" })), /最多 16 条/],
+    ]
+    for (const [candidate, pattern] of invalid) expect(() => channelPolicyPatchFromForm(withRules, form, candidate)).toThrow(pattern)
+
+    const updates: ChannelPolicyPatch[] = []
+    await act(async () => { root.render(createElement(ChannelPolicyEditor, { key: "rules-edit", policyJson: withRules, onUpdate: async value => { updates.push(value) } })) })
+    expect(container.querySelector("[data-channel-policy-request-windows]")).not.toBeNull()
+    expect(container.querySelectorAll("[data-channel-policy-rule]")).toHaveLength(2)
+    expect(input("配额规则名 1").value).toBe("burst")
+    expect(input("配额规则上限 1").value).toBe("2")
+    expect(input("配额规则窗口毫秒 1").value).toBe("1000")
+    expect(input("配额规则名 2").value).toBe("sustained")
+    await act(async () => { button("添加配额规则").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    expect(container.querySelectorAll("[data-channel-policy-rule]")).toHaveLength(3)
+    await act(async () => {
+      typeInto(input("配额规则上限 2"), "6")
+      typeInto(input("配额规则名 3"), " daily ")
+      typeInto(input("配额规则上限 3"), "9")
+      typeInto(input("配额规则窗口毫秒 3"), "300000")
+      button("更新频道策略").dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    await until(() => { expect(updates).toHaveLength(1) })
+    expect(updates[0]?.requestWindows).toEqual([
+      { name: "burst", maxRequests: 2, windowMs: 1_000 },
+      { name: "sustained", maxRequests: 6, windowMs: 60_000 },
+      { name: "daily", maxRequests: 9, windowMs: 300_000 },
+    ])
+
+    const clears: ChannelPolicyPatch[] = []
+    await act(async () => { root.render(createElement(ChannelPolicyEditor, { key: "rules-clear", policyJson: withRules, onUpdate: async value => { clears.push(value) } })) })
+    for (let remaining = 2; remaining > 0; remaining -= 1) {
+      const remove = container.querySelector('[data-channel-policy-remove-rule="0"]') as HTMLButtonElement | null
+      expect(remove).not.toBeNull()
+      await act(async () => { remove?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+      expect(container.querySelectorAll("[data-channel-policy-rule]")).toHaveLength(remaining - 1)
+    }
+    await act(async () => { button("更新频道策略").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(clears).toHaveLength(1) })
+    expect(clears[0]?.requestWindows).toBeNull()
+    expect(clears[0]).toMatchObject({ maxRequestsPerWindow: 7, requestWindowMs: 60_000 })
+    expect(container.querySelectorAll("[data-channel-policy-rule]")).toHaveLength(0)
+
+    const refusal = vi.fn(async () => { throw new Error("backend refused rules") })
+    await act(async () => { root.render(createElement(ChannelPolicyEditor, { key: "rules-local-error", policyJson: withRules, onUpdate: refusal })) })
+    await act(async () => {
+      typeInto(input("配额规则名 2"), "BURST")
+      button("更新频道策略").dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    await until(() => { expect(container.querySelector("[data-channel-policy-error]")?.textContent).toContain("重复（不区分大小写）") })
+    expect(refusal).not.toHaveBeenCalled()
+    expect(input("配额规则名 2").value).toBe("BURST")
+  })
+
 })

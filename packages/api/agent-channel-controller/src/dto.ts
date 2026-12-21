@@ -15,6 +15,13 @@ export type ChannelApprovalStatusDto = "pending" | "approved" | "denied" | "expi
 export type ChannelWebhookPurposeDto = "business" | "alerts"
 export type ChannelWebhookDeliveryStatusDto = "pending" | "delivered" | "dead"
 
+/** One named sliding-window request quota. */
+export interface ChannelPolicyRequestWindowDto {
+  readonly name: string
+  readonly maxRequests: number
+  readonly windowMs: number
+}
+
 /** Complete persisted channel policy accepted by create. */
 export interface ChannelPolicyDto {
   readonly leaseMs?: number
@@ -23,6 +30,7 @@ export interface ChannelPolicyDto {
   readonly retryCapMs?: number
   readonly maxRequestsPerWindow?: number
   readonly requestWindowMs?: number
+  readonly requestWindows?: readonly ChannelPolicyRequestWindowDto[]
   readonly maxRequestDepth?: number
   readonly maxTokensPerChain?: number
   readonly maxToolCallsPerChain?: number
@@ -43,6 +51,7 @@ export interface ChannelPolicyPatchDto {
   readonly retryCapMs?: number
   readonly maxRequestsPerWindow?: number | null
   readonly requestWindowMs?: number | null
+  readonly requestWindows?: readonly ChannelPolicyRequestWindowDto[] | null
   readonly maxRequestDepth?: number | null
   readonly maxTokensPerChain?: number | null
   readonly maxToolCallsPerChain?: number | null
@@ -214,6 +223,18 @@ export interface WebhookAlertDto {
   readonly acknowledgedBy?: string
 }
 
+/** Non-secret owner governance projection of the durable webhook-dispatcher leader lease. */
+export interface DispatcherHealthDto {
+  readonly state: "active" | "expired" | "released" | "unclaimed"
+  readonly observedAt: number
+  readonly remainingMs: number
+  readonly leaderId?: string
+  readonly fencingToken?: number
+  readonly leaseExpiresAt?: number
+  readonly acquiredAt?: number
+  readonly renewedAt?: number
+}
+
 /** Composite authenticated read model for one channel. */
 export interface ChannelDetailDto {
   readonly channel: ChannelDto
@@ -224,6 +245,8 @@ export interface ChannelDetailDto {
   readonly webhooks: readonly WebhookDto[]
   readonly webhookDeliveries: readonly WebhookDeliveryDto[]
   readonly webhookAlerts: readonly WebhookAlertDto[]
+  /** Present only when the caller is this channel's owner with channel.manage. */
+  readonly dispatcherHealth?: DispatcherHealthDto
 }
 
 export interface MessageReadOptionsDto {

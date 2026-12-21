@@ -72,6 +72,11 @@ describe("matterChannels Remote gateway", () => {
     expect(page.nextSeq).toBe(2)
     expect(page.cursor).toMatchObject({ channelId: "CHN-1", memberId: "USR-V", lastReadSeq: 2, lastAckedSeq: 0 })
     expect(await owner.getHandoff("DSP-1")).toEqual(requested.handoff)
+    expect(await owner.dispatcherHealth("CHN-1")).toMatchObject({ state: "unclaimed", remainingMs: 0 })
+    expect(await owner.get("CHN-1")).toMatchObject({ dispatcherHealth: { state: "unclaimed", remainingMs: 0 } })
+    expect(await viewer.get("CHN-1")).not.toHaveProperty("dispatcherHealth")
+    await expect(viewer.dispatcherHealth("CHN-1")).rejects.toMatchObject({ code: "channel/failure", details: { domainCode: "channel/forbidden" } })
+    await expect(worker.dispatcherHealth("CHN-1")).rejects.toMatchObject({ code: "channel/failure", details: { domainCode: "channel/forbidden" } })
 
     expect(await owner.cancel({ requestId: "cancel-1", handoffId: "DSP-1" })).toMatchObject({ id: "DSP-1", status: "canceled" })
     const second = await owner.request({ requestId: "request-2", channelId: "CHN-1", assigneeId: "USR-2", bodyMd: "will fail once" })
@@ -88,8 +93,14 @@ describe("matterChannels Remote gateway", () => {
     expect(await owner.decideApproval({ channelId: "CHN-1", approvalId: approval.id, decision: "approve" })).toMatchObject({ id: approval.id, status: "approved", decidedBy: "USR-1" })
     expect(await owner.decideApproval({ channelId: "CHN-1", approvalId: approval.id, decision: "approve" })).toMatchObject({ status: "approved", decidedAt: expect.any(Number) })
 
-    const updatedPolicy = await owner.updatePolicy({ channelId: "CHN-1", policy: { leaseMs: 2_000, maxRequestsPerWindow: 2, requestWindowMs: 60_000 } })
-    expect(JSON.parse(updatedPolicy.policyJson)).toMatchObject({ leaseMs: 2_000, maxAttempts: 4, maxRequestsPerWindow: 2, requestWindowMs: 60_000 })
+    const requestWindows = [{ name: "burst", maxRequests: 2, windowMs: 1_000 }, { name: "sustained", maxRequests: 5, windowMs: 60_000 }]
+    const updatedPolicy = await owner.updatePolicy({ channelId: "CHN-1", policy: { leaseMs: 2_000, maxRequestsPerWindow: 2, requestWindowMs: 60_000, requestWindows } })
+    expect(JSON.parse(updatedPolicy.policyJson)).toMatchObject({ leaseMs: 2_000, maxAttempts: 4, maxRequestsPerWindow: 2, requestWindowMs: 60_000, requestWindows })
+    await expect(owner.updatePolicy({ channelId: "CHN-1", policy: { requestWindows: [{ name: "burst", maxRequests: 0, windowMs: 1_000 }] } })).rejects.toMatchObject({ code: "channel/failure", details: { domainCode: "channel/invalid-request" } })
+    expect((await owner.get("CHN-1")).channel.policyJson).toBe(updatedPolicy.policyJson)
+    const clearedWindows = await owner.updatePolicy({ channelId: "CHN-1", policy: { requestWindows: null } })
+    expect(JSON.parse(clearedWindows.policyJson)).not.toHaveProperty("requestWindows")
+    expect(JSON.parse(clearedWindows.policyJson)).toMatchObject({ maxRequestsPerWindow: 2, requestWindowMs: 60_000 })
     await expect(worker.updatePolicy({ channelId: "CHN-1", policy: { leaseMs: 5_000 } })).rejects.toMatchObject({ code: "channel/failure", details: { domainCode: "channel/forbidden" } })
 
     const registered = await owner.registerWebhook({ channelId: "CHN-1", url: "https://receiver.example/hook", events: ["channel/message"] })
@@ -127,6 +138,8 @@ describe("matterChannels Remote gateway", () => {
     expect(await owner.resume("CHN-1")).toMatchObject({ id: "CHN-1" })
     expect((await owner.resume("CHN-1"))).not.toHaveProperty("pausedAt")
     expect(await owner.archive("CHN-1")).toMatchObject({ id: "CHN-1", archivedAt: expect.any(Number) })
+    expect(await owner.dispatcherHealth("CHN-1")).toMatchObject({ state: "unclaimed", remainingMs: 0 })
+    expect(await owner.get("CHN-1")).toMatchObject({ dispatcherHealth: { state: "unclaimed", remainingMs: 0 } })
     await expect(worker.post({ requestId: "archived-post", channelId: "CHN-1", bodyMd: "no" })).rejects.toMatchObject({ code: "channel/failure", details: { domainCode: "channel/archived" } })
     db.close()
   })

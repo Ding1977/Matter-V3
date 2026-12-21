@@ -9,11 +9,13 @@ import css from "./AgentChannel.module.css"
 import { WebhookManagement, type RegisterWebhookDraft, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
 import { ChannelPolicyEditor, type ChannelPolicyPatch } from "./ChannelPolicyEditor.tsx"
 import { UsageLedger } from "./UsageLedger.tsx"
+import { DispatcherHealth } from "./DispatcherHealth.tsx"
 
 export { WebhookManagement, WebhookPolicyEditor } from "./WebhookManagement.tsx"
-export { ChannelPolicyEditor, channelPolicyFormFromJson, channelPolicyPatchFromForm, type ChannelPolicyEditorProps, type ChannelPolicyField, type ChannelPolicyFormState, type ChannelPolicyPatch } from "./ChannelPolicyEditor.tsx"
+export { ChannelPolicyEditor, MAX_CHANNEL_REQUEST_WINDOWS, channelPolicyFormFromJson, channelPolicyPatchFromForm, channelRequestWindowsFromJson, type ChannelPolicyEditorProps, type ChannelPolicyField, type ChannelPolicyFormState, type ChannelPolicyPatch, type ChannelRequestWindowRule, type ChannelRequestWindowRuleDraft } from "./ChannelPolicyEditor.tsx"
 export { UsageLedger, type UsageLedgerProps } from "./UsageLedger.tsx"
 export { summarizeUsage, formatMicrosAsUsd, type UsageLedgerRow, type UsageSummary } from "./usage-ledger.ts"
+export { DispatcherHealth, type DispatcherHealthProps, type DispatcherHealthView } from "./DispatcherHealth.tsx"
 export type { WebhookAlertView, WebhookDeliveryView, WebhookGovernancePolicy, WebhookManagementProps, WebhookPolicyEditorProps, WebhookRegistrationResult, WebhookSubscriptionView, RegisterWebhookDraft } from "./WebhookManagement.tsx"
 
 /** Global populated by the Host plugin's index injection before the client boots. */
@@ -443,6 +445,7 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
           <h3 className={`${css.sectionTitle} ${css.detailTitle}`}>{detail.channel.id} · {detail.channel.name}</h3>
           <p className={css.meta}>参与者：{detail.participants.map((p: any) => `${p.memberId}(${p.role})`).join(", ")}</p>
           <p className={css.meta}>运行状态：{detail.channel.pausedAt ? "已暂停（不接新单，进行中任务可收尾）" : "运行中"}</p>
+          <DispatcherHealth health={detail.dispatcherHealth} />
           <p className={css.meta}>游标：read {String(detail.cursor.lastReadSeq)} / ack {String(detail.cursor.lastAckedSeq)}</p>
           <p className={css.meta}>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
           {approvals.length > 0 && <section className={css.approvalHistory} data-runtime-approvals="true" aria-label="运行时权限审批记录">

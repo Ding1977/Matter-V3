@@ -24,6 +24,7 @@ import type {
   ChannelDto,
   CursorDto,
   DecideApprovalRequest,
+  DispatcherHealthDto,
   HandoffControlRequest,
   HandoffDto,
   LinkDocumentRequest,
@@ -97,6 +98,10 @@ export class AgentChannelRemoteService extends TypertRemoteService {
     return translate(() => {
       const actor = this.member("channel.read")
       const visible = this.service.getChannel(actor, channelId)
+      let dispatcherHealth: DispatcherHealthDto | undefined
+      try { dispatcherHealth = this.service.getDispatcherHealth(actor, channelId) } catch (error) {
+        if (!(error instanceof ChannelError) || error.code !== "channel/forbidden") throw error
+      }
       return {
         channel: visible.channel,
         participants: visible.participants,
@@ -106,6 +111,7 @@ export class AgentChannelRemoteService extends TypertRemoteService {
         webhooks: this.service.listWebhooks(actor, channelId),
         webhookDeliveries: this.service.listWebhookDeliveries(actor, channelId),
         webhookAlerts: this.service.listWebhookAlerts(actor, channelId),
+        ...(dispatcherHealth === undefined ? {} : { dispatcherHealth }),
       }
     })
   }
@@ -285,6 +291,12 @@ export class AgentChannelRemoteService extends TypertRemoteService {
   @Remote("listWebhookAlerts")
   async listWebhookAlerts(channelId: string, options?: ListLimitOptionsDto): Promise<readonly WebhookAlertDto[]> {
     return translate(() => this.service.listWebhookAlerts(this.member("channel.read"), channelId, options ?? {}))
+  }
+
+  /** Channel-owner read of durable webhook-dispatcher leader health; non-owner callers receive the same forbidden failure as other owner actions. */
+  @Remote("dispatcherHealth")
+  async dispatcherHealth(channelId: string): Promise<DispatcherHealthDto> {
+    return translate(() => this.service.getDispatcherHealth(this.member("channel.manage"), channelId))
   }
 
   /** Owner acknowledgement of an alert; immutable and idempotent. */

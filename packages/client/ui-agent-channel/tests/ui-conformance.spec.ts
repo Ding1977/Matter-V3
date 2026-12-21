@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 
 const root = fileURLToPath(new URL("../src/client/", import.meta.url))
-const components = ["ChannelPanel.tsx", "ChannelPolicyEditor.tsx", "WebhookManagement.tsx", "UsageLedger.tsx"] as const
+const components = ["ChannelPanel.tsx", "ChannelPolicyEditor.tsx", "WebhookManagement.tsx", "UsageLedger.tsx", "DispatcherHealth.tsx"] as const
 const read = (name: string): string => readFileSync(root + name, "utf8")
 const css = read("AgentChannel.module.css")
 

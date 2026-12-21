@@ -1,6 +1,20 @@
 import { useState, type ReactNode } from "react"
 import css from "./AgentChannel.module.css"
 
+/** One validated named sliding-window quota sent to updatePolicy. */
+export interface ChannelRequestWindowRule {
+  readonly name: string
+  readonly maxRequests: number
+  readonly windowMs: number
+}
+
+/** String draft of one named request-window rule; rows are UI-only and never persisted locally. */
+export interface ChannelRequestWindowRuleDraft {
+  readonly name: string
+  readonly maxRequests: string
+  readonly windowMs: string
+}
+
 /** Nullable patch values accepted by the owner-only matter_channel updatePolicy action. */
 export interface ChannelPolicyPatch {
   readonly leaseMs: number
@@ -9,6 +23,7 @@ export interface ChannelPolicyPatch {
   readonly retryCapMs: number
   readonly maxRequestsPerWindow?: number | null
   readonly requestWindowMs?: number | null
+  readonly requestWindows?: readonly ChannelRequestWindowRule[] | null
   readonly maxRequestDepth?: number | null
   readonly maxTokensPerChain?: number | null
   readonly maxToolCallsPerChain?: number | null
@@ -21,7 +36,7 @@ export interface ChannelPolicyPatch {
   readonly webhookProbeJitterPercent: number
 }
 
-export type ChannelPolicyField = keyof ChannelPolicyPatch
+export type ChannelPolicyField = Exclude<keyof ChannelPolicyPatch, "requestWindows">
 /** String form state for every editable field; optional empty string means "not configured". */
 export type ChannelPolicyFormState = Readonly<Record<ChannelPolicyField, string>>
 
@@ -74,11 +89,36 @@ export function channelPolicyFormFromJson(policyJson: string): ChannelPolicyForm
 }
 
 /**
+ * Project persisted named request-window rules into editable string drafts. Malformed stored shapes are ignored until
+ * the backend supplies authoritative policyJson; absent and empty arrays both produce no rows.
+ */
+export function channelRequestWindowsFromJson(policyJson: string): readonly ChannelRequestWindowRuleDraft[] {
+  const raw = rawPolicy(policyJson)["requestWindows"]
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((entry): readonly ChannelRequestWindowRuleDraft[] => {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return []
+    const row = entry as Record<string, unknown>
+    return [{
+      name: typeof row["name"] === "string" ? row["name"] : "",
+      maxRequests: typeof row["maxRequests"] === "number" && Number.isSafeInteger(row["maxRequests"]) ? String(row["maxRequests"]) : "",
+      windowMs: typeof row["windowMs"] === "number" && Number.isSafeInteger(row["windowMs"]) ? String(row["windowMs"]) : "",
+    }]
+  })
+}
+
+/** Maximum named request-window rules accepted by the domain policy. */
+export const MAX_CHANNEL_REQUEST_WINDOWS = 16
+
+/**
  * Validate form strings and produce a partial patch:
  * required and webhook governance values are always present; optional budgets are omitted while never configured,
  * set when numeric, and explicitly null only when clearing a previously persisted optional field.
  */
-export function channelPolicyPatchFromForm(policyJson: string, form: ChannelPolicyFormState): ChannelPolicyPatch {
+export function channelPolicyPatchFromForm(
+  policyJson: string,
+  form: ChannelPolicyFormState,
+  rules: readonly ChannelRequestWindowRuleDraft[] = channelRequestWindowsFromJson(policyJson),
+): ChannelPolicyPatch {
   const original = rawPolicy(policyJson)
   const integer = (field: ChannelPolicyField, label: string, min: number, max = Number.MAX_SAFE_INTEGER): number => {
     const text = form[field].trim()
@@ -103,6 +143,27 @@ export function channelPolicyPatchFromForm(policyJson: string, form: ChannelPoli
     maxRequestsPerWindow = integer("maxRequestsPerWindow", "请求窗口上限", 1)
     requestWindowMs = integer("requestWindowMs", "请求窗口毫秒", 1)
   }
+  let requestWindows: readonly ChannelRequestWindowRule[] | null | undefined
+  if (rules.length > MAX_CHANNEL_REQUEST_WINDOWS) throw new Error(`多规则请求配额最多 ${String(MAX_CHANNEL_REQUEST_WINDOWS)} 条`)
+  if (rules.length === 0) {
+    if (Object.prototype.hasOwnProperty.call(original, "requestWindows")) requestWindows = null
+  } else {
+    const names = new Set<string>()
+    requestWindows = rules.map((draft, index) => {
+      const position = index + 1
+      const name = draft.name.trim()
+      if (name === "" || name.length > 64 || /[\u0000-\u001f\u007f]/.test(name)) throw new Error(`配额规则 ${String(position)} 规则名必须是 1 到 64 个可打印字符`)
+      const key = name.toLowerCase()
+      if (names.has(key)) throw new Error(`配额规则 ${String(position)} 规则名 ${JSON.stringify(name)} 重复（不区分大小写）`)
+      names.add(key)
+      const number = (text: string, label: string): number => {
+        const trimmed = text.trim(); const value = Number(trimmed)
+        if (trimmed === "" || !Number.isSafeInteger(value) || value < 1) throw new Error(`配额规则 ${String(position)} ${label} 必须是正整数`)
+        return value
+      }
+      return { name, maxRequests: number(draft.maxRequests, "上限"), windowMs: number(draft.windowMs, "窗口毫秒") }
+    })
+  }
   const optionalPositive = (field: "maxRequestDepth" | "maxTokensPerChain" | "maxToolCallsPerChain" | "maxCostMicrosPerChain", label: string): number | null | undefined => {
     const text = form[field].trim()
     if (text === "") return Object.prototype.hasOwnProperty.call(original, field) ? null : undefined
@@ -124,6 +185,7 @@ export function channelPolicyPatchFromForm(policyJson: string, form: ChannelPoli
     leaseMs, maxAttempts, retryBaseMs, retryCapMs,
     ...(maxRequestsPerWindow === undefined ? {} : { maxRequestsPerWindow }),
     ...(requestWindowMs === undefined ? {} : { requestWindowMs }),
+    ...(requestWindows === undefined ? {} : { requestWindows }),
     ...(maxRequestDepth === undefined ? {} : { maxRequestDepth }),
     ...(maxTokensPerChain === undefined ? {} : { maxTokensPerChain }),
     ...(maxToolCallsPerChain === undefined ? {} : { maxToolCallsPerChain }),
@@ -138,16 +200,20 @@ export function channelPolicyPatchFromForm(policyJson: string, form: ChannelPoli
  */
 export function ChannelPolicyEditor({ policyJson, onUpdate }: ChannelPolicyEditorProps): ReactNode {
   const [form, setForm] = useState<ChannelPolicyFormState>(() => channelPolicyFormFromJson(policyJson))
+  const [rules, setRules] = useState<readonly ChannelRequestWindowRuleDraft[]>(() => channelRequestWindowsFromJson(policyJson))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const update = (field: ChannelPolicyField): ((event: { readonly target: { readonly value: string } }) => void) => event => {
     setForm(previous => ({ ...previous, [field]: event.target.value }))
   }
+  const updateRule = (index: number, field: keyof ChannelRequestWindowRuleDraft): ((event: { readonly target: { readonly value: string } }) => void) => event => {
+    setRules(previous => previous.map((rule, position) => position === index ? { ...rule, [field]: event.target.value } : rule))
+  }
   const save = async (event: { preventDefault: () => void }): Promise<void> => {
     event.preventDefault()
     if (saving) return
     let patch: ChannelPolicyPatch
-    try { patch = channelPolicyPatchFromForm(policyJson, form) } catch (cause) {
+    try { patch = channelPolicyPatchFromForm(policyJson, form, rules) } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause)); return
     }
     setSaving(true); setError(null)
@@ -172,7 +238,21 @@ export function ChannelPolicyEditor({ policyJson, onUpdate }: ChannelPolicyEdito
       {field("每链 Token", "maxTokensPerChain", "策略最大Token用量", 1, undefined, "未限制")}
       {field("每链工具调用", "maxToolCallsPerChain", "策略最大工具调用数", 1, undefined, "未限制")}
       {field("每链成本 µUSD", "maxCostMicrosPerChain", "策略最大成本微美元", 1, undefined, "未限制")}
-      <span className={css.hint}>频控两项同时填写启用、同时留空关闭；预算字段留空表示未设置且不会把缺失用量估算为零。成本只接受显式 provider 上报的整数微美元（1 USD = 1,000,000 µUSD），不做币种换算或 DSH 缺失成本估算。请求深度按根请求链计，预算超限由后端拒绝新 Handoff。空值保存只清除原本已持久化的可选限制。</span>
+      <div className={css.quotaRules} data-channel-policy-request-windows="true">
+        <div className={css.quotaHeader}>
+          <span className={css.subsectionTitle}>多规则请求配额（每条规则独立生效）</span>
+          <button type="button" disabled={saving || rules.length >= MAX_CHANNEL_REQUEST_WINDOWS} data-channel-policy-add-rule="true" onClick={() => setRules(previous => [...previous, { name: "", maxRequests: "", windowMs: "" }])}>添加配额规则</button>
+        </div>
+        {rules.length === 0 && <span className={css.hint}>未配置命名规则；上方兼容单窗口与新增规则可同时使用。</span>}
+        {rules.map((rule, index) => <div className={css.quotaRuleRow} key={String(index)} data-channel-policy-rule={index}>
+          <label>规则名 <input aria-label={`配额规则名 ${String(index + 1)}`} autoComplete="off" maxLength={64} value={rule.name} onChange={updateRule(index, "name")} /></label>
+          <label>请求上限 <input aria-label={`配额规则上限 ${String(index + 1)}`} type="number" inputMode="numeric" min={1} step={1} value={rule.maxRequests} onChange={updateRule(index, "maxRequests")} /></label>
+          <label>窗口 ms <input aria-label={`配额规则窗口毫秒 ${String(index + 1)}`} type="number" inputMode="numeric" min={1} step={1} value={rule.windowMs} onChange={updateRule(index, "windowMs")} /></label>
+          <button type="button" disabled={saving} data-channel-policy-remove-rule={index} aria-label={`删除配额规则 ${String(index + 1)}`} onClick={() => setRules(previous => previous.filter((_, position) => position !== index))}>删除规则</button>
+        </div>)}
+        <span className={css.hint}>最多 {String(MAX_CHANNEL_REQUEST_WINDOWS)} 条；规则名去除首尾空白后 1–64 个可打印字符且不区分大小写唯一，上限与窗口均为正整数毫秒。所有命名规则与上方兼容单窗口分别按其滑动窗口统计新 Handoff（含手动重试），任一达到上限即拒绝；清空全部规则时显式提交 null 清除已持久化规则。</span>
+      </div>
+      <span className={css.hint}>频控两项同时填写启用、同时留空关闭；命名规则与兼容单窗口同时生效。预算字段留空表示未设置且不会把缺失用量估算为零。成本只接受显式 provider 上报的整数微美元（1 USD = 1,000,000 µUSD），不做币种换算或 DSH 缺失成本估算。请求深度按根请求链计，预算超限由后端拒绝新 Handoff。空值保存只清除原本已持久化的可选限制。</span>
     </section>
     <section className={css.policySection} data-channel-policy-webhook="true">
       <h4 className={css.subsectionTitle}>Webhook 治理</h4>

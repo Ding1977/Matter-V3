@@ -565,7 +565,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   return (
     <div className={css.root} data-matter-view="workspace">
       <header className={css.header}>
-        <div className={css.headerBar}>
+        <div className={css.headerBar} data-window-drag="true">
           <div className={css.heading}>
             <h1 className={css.title}>{t(titleKey ?? "panel")}</h1>
             <div className={css.introRow}>
@@ -574,30 +574,30 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
             </div>
           </div>
           {headerActions === undefined ? null : <div className={css.headerActions}>{headerActions}</div>}
-        </div>
-        {fixedSection === undefined
-          ? (
-            <div className={css.tabsWrap}>
-              <div className={css.tabs} role="tablist" aria-label={t("tabsLabel")}>
-                {MATTER_SECTIONS.map((entry) => {
-                  const selected = entry.id === section
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      className={selected ? `${css.tab} ${css.tabActive}` : css.tab}
-                      onClick={() => { setSection(entry.id) }}
-                    >
-                      {t(entry.labelKey)}
-                    </button>
-                  )
-                })}
+          {fixedSection === undefined
+            ? (
+              <div className={css.tabsWrap}>
+                <div className={css.tabs} role="tablist" aria-label={t("tabsLabel")}>
+                  {MATTER_SECTIONS.map((entry) => {
+                    const selected = entry.id === section
+                    return (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        className={selected ? `${css.tab} ${css.tabActive}` : css.tab}
+                        onClick={() => { setSection(entry.id) }}
+                      >
+                        {t(entry.labelKey)}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-            </div>
-          )
-          : null}
+            )
+            : null}
+        </div>
       </header>
       <div className={css.body}>
         {section === "issues"

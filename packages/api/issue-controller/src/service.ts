@@ -30,6 +30,7 @@ import {
 import type { AsyncBackend } from "@matter/matter-http-client"
 import { StorageError, type ActorContext, type IssueRecord, type MatterDb } from "@matter/storage"
 import {
+  toIssueActivityDto,
   toIssueDto,
   toIssueLinkDto,
   toIssuePropertyDto,
@@ -39,6 +40,8 @@ import {
   type DeleteIssuePropertyRequest,
   type IssueDetailDto,
   type IssueDto,
+  type GetIssueActivityRequest,
+  type IssueActivityPageDto,
   type IssueEditorDto,
   type IssuePropertyDto,
   type LinkDocumentRequest,
@@ -102,6 +105,27 @@ export class IssueService {
       },
       assignees: view.assignees,
       links: view.links.map(link => toIssueLinkDto(link)),
+    }
+  }
+
+  /**
+   * Read one issue's local activity newest first; external source adapters add
+   * normalized items without changing this pagination contract.
+   * @param caller - acting principal.
+   * @param request - issue, page size and exclusive sequence cursor.
+   * @returns newest-first page plus the next older cursor.
+   */
+  getActivity(caller: IssueCaller, request: GetIssueActivityRequest): IssueActivityPageDto {
+    getIssue(this.db, caller.actor.workspaceId, request.issueId)
+    const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
+    const rows = this.db.read(tx => tx.activity.list("issue", request.issueId, 1000))
+      .filter(row => request.beforeSeq === undefined || row.seq < request.beforeSeq)
+    const pageRows = rows.slice(Math.max(0, rows.length - limit))
+    const oldest = pageRows[0]
+    const hasOlder = rows.length > pageRows.length
+    return {
+      items: [...pageRows].reverse().map(toIssueActivityDto),
+      ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
     }
   }
 

@@ -11,6 +11,7 @@
 import type {
   CreateIssuePropertyRequest,
   DeleteIssuePropertyRequest,
+  GetIssueActivityRequest,
   IssueCustomValue,
   LinkDocumentRequest,
   SetAssigneesRequest,
@@ -53,6 +54,13 @@ export interface ProjectListOptions {
 /** `matterProjects/list` arguments. */
 export const projectListOptions: Schema<ProjectListOptions> = object<ProjectListOptions>({
   includeArchived: optional(boolean()),
+})
+
+/** `matterIssues/getActivity` arguments. */
+export const getIssueActivitySchema = object<GetIssueActivityRequest>({
+  issueId: string(),
+  limit: optional(number()),
+  beforeSeq: optional(number()),
 })
 
 /** `matterIssues/create` arguments. */

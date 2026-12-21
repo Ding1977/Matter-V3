@@ -2,7 +2,7 @@
 
 ## Summary
 
-`IssueService` exposes `list` / `get` / `getForEditor` / `create` / `update` / `updateContent` / `setAssignees` / `setStatus` / `linkDocument` / `unlinkDocument` / `trash` / `restore` / `listProperties` / `createProperty` / `updateProperty` / `deleteProperty`; `IssueRemoteService` binds them to the `matterIssues` Remote namespace and maps failures to `issue/conflict`, `issue/not-found`, and `issue/deliverable-required`. Reads carry Markdown only; the block tree crosses the boundary as serialized text on `getForEditor`. `IssueDto.customFields` carries workspace custom-property values keyed by property id, `UpdateIssueRequest.patch.customFields` writes or clears them, and the property definition methods manage definitions (`IssuePropertyDto`: `id`, `name`, `type`, `options`, `createdAt`).
+`IssueService` exposes list / get / getActivity / getForEditor / create / update / updateContent / setAssignees / setStatus / linkDocument / unlinkDocument / trash / restore / listProperties / createProperty / updateProperty / deleteProperty; `IssueRemoteService` binds them to `matterIssues`. Failures map to `issue/conflict`, `issue/not-found`, `issue/deliverable-required`. `getActivity` reads existing `activity` rows newest first with `beforeSeq` pagination; no new table. Reads carry Markdown only; the block tree crosses on `getForEditor`. Custom-property definitions and values cross through `IssuePropertyDto` and `IssueDto.customFields` / update patches.
 
 ## Configuration
 

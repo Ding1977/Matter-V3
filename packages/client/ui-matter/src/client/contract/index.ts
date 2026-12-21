@@ -12,6 +12,9 @@ import type {
   CreateIssuePropertyRequest,
   CreateIssueRequest,
   DeleteIssuePropertyRequest,
+  GetIssueActivityRequest,
+  IssueActivityItemDto,
+  IssueActivityPageDto,
   IssueCustomValue,
   IssueDetailDto,
   IssueDto,
@@ -79,6 +82,9 @@ export type {
   DocumentDto,
   DocumentEditorDto,
   DocumentTreeNodeDto,
+  GetIssueActivityRequest,
+  IssueActivityItemDto,
+  IssueActivityPageDto,
   IssueCustomValue,
   IssueDetailDto,
   IssueDto,
@@ -166,6 +172,8 @@ export interface MatterIssueSource {
   get(issueId: string): Promise<IssueDetailDto>
   /** Create one work item from the create dialog. */
   create(request: CreateIssueRequest): Promise<IssueDto>
+  /** Read one issue's normalized activity page, newest first. */
+  getIssueActivity?(request: GetIssueActivityRequest): Promise<IssueActivityPageDto>
   /** Read the editable block tree and its content revision. */
   getForEditor?(issueId: string): Promise<IssueEditorDto>
   /** Workspace custom work-item properties in creation order. */

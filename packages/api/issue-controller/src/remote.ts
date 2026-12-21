@@ -11,6 +11,9 @@ import type {
   CreateIssuePropertyRequest,
   CreateIssueRequest,
   DeleteIssuePropertyRequest,
+  GetIssueActivityRequest,
+  IssueActivityItemDto,
+  IssueActivityPageDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
@@ -76,6 +79,16 @@ export class IssueRemoteService extends TypertRemoteService {
    * @param issueId - work-item id.
    * @returns Markdown, serialized blocks, and the content revision.
    */
+  /**
+   * Read one issue's normalized activity page, newest first.
+   * @param request - issue, page size and exclusive sequence cursor.
+   * @returns newest-first page plus the next older cursor.
+   */
+  @Remote("getActivity")
+  async getActivity(request: GetIssueActivityRequest): Promise<IssueActivityPageDto> {
+    return translate(() => this.service.getActivity({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
   @Remote("getForEditor")
   async getForEditor(issueId: string): Promise<IssueEditorDto> {
     return translate(() => this.service.getForEditor({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))

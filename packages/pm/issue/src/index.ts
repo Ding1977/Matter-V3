@@ -417,8 +417,7 @@ export function setIssueStatus(
       ...(reason === undefined ? {} : { noDeliverableReason: reason }),
     }, now)
     record(tx, actor, updated, now, "issue/status", `${updated.id}:status:${String(updated.rev)}`, {
-      from: current.status,
-      to: updated.status,
+      fields: { status: { from: current.status, to: updated.status } },
     })
     return updated
   })

@@ -10,7 +10,7 @@ None. `createIssue` takes a `requestId` and writes fields plus body in one call;
 
 ## Custom work-item properties
 
-Workspace custom properties (`listIssueProperties`, `createIssueProperty`, `deleteIssueProperty`) are defined with types `text` / `number` / `date` / `select` / `multi` and ordered option labels; `updateIssue` accepts `patch.customFields` keyed by property id, validates each value against its definition, and clears one value with `null`. Deleting a property removes every stored value.
+Workspace custom properties (`listIssueProperties`, `createIssueProperty`, `deleteIssueProperty`) are defined with types `text` / `number` / `date` / `select` / `multi` / `checkbox` / `url` / `person` / `relation` and ordered option labels (only select / multi take options); `updateIssue` accepts `patch.customFields` keyed by property id, validates each value against its definition, and clears one value with `null`. Deleting a property removes every stored value.
 
 ## Model Experience
 

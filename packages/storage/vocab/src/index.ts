@@ -44,7 +44,7 @@ export const ISSUE_PRIORITIES = ["p0", "p1", "p2", "p3", "none"] as const
 export type IssuePriority = (typeof ISSUE_PRIORITIES)[number]
 
 /** Workspace-defined custom work-item property types. */
-export const ISSUE_PROPERTY_TYPES = ["text", "number", "date", "select", "multi"] as const
+export const ISSUE_PROPERTY_TYPES = ["text", "number", "date", "select", "multi", "checkbox", "url", "person", "relation"] as const
 
 /** One custom work-item property type. */
 export type IssuePropertyType = (typeof ISSUE_PROPERTY_TYPES)[number]

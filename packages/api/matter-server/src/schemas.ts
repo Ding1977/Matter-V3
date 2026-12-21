@@ -80,7 +80,7 @@ function customFieldsSchema(): Schema<Readonly<Record<string, IssueCustomValue |
       if (!isRecord(value)) throw new ValidationError(path, "expected object of custom field values")
       const out: Record<string, IssueCustomValue | null> = {}
       for (const [key, raw] of Object.entries(value)) {
-        if (raw === null || typeof raw === "string" || (typeof raw === "number" && Number.isFinite(raw))) {
+        if (raw === null || typeof raw === "string" || typeof raw === "boolean" || (typeof raw === "number" && Number.isFinite(raw))) {
           out[key] = raw
           continue
         }
@@ -88,7 +88,7 @@ function customFieldsSchema(): Schema<Readonly<Record<string, IssueCustomValue |
           out[key] = raw as readonly string[]
           continue
         }
-        throw new ValidationError(`${path}.${key}`, "expected string, number, string array or null")
+        throw new ValidationError(`${path}.${key}`, "expected string, number, boolean, string array or null")
       }
       return out
     },
@@ -141,7 +141,7 @@ export const setStatusSchema = object<SetStatusRequest>({
 /** `matterIssues/createProperty` arguments. */
 export const createIssuePropertySchema = object<CreateIssuePropertyRequest>({
   name: string(),
-  type: literal(["text", "number", "date", "select", "multi"] as const),
+  type: literal(["text", "number", "date", "select", "multi", "checkbox", "url", "person", "relation"] as const),
   options: optional(stringList()),
 })
 

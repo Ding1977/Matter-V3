@@ -412,6 +412,64 @@ describe("detail property management", () => {
     expect(document.body.querySelector('[data-property-cascade="delete"]')).toBeNull()
   })
 
+  it("creates checkbox, url, person and relation custom properties and edits their values", async () => {
+    await openIssue()
+    const createPanel = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[data-property-cascade="create"]')
+    const createCustom = async (name: string, type: string): Promise<void> => {
+      await click(trigger("status"))
+      await click(menuItem("create"))
+      const panel = createPanel()
+      await fill(panel?.querySelector("[data-property-create-name]"), name)
+      await click(panel?.querySelector(`[data-property-create-type="${type}"]`))
+      expect(panel?.querySelector("[data-property-create-options]")).toBeNull()
+      await nativeClick(panel?.querySelector("[data-property-create-submit]"))
+      await flush()
+    }
+    const editInput = async (name: string, value: string): Promise<void> => {
+      await click(container.querySelector(`button[aria-label="${t("editField", { field: name })}"]`))
+      await flush()
+      const input = Array.from(document.body.querySelectorAll<HTMLInputElement>("input"))
+        .find((entry) => entry.getAttribute("aria-label") === name)
+      await fill(input, value)
+      const save = Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+        .find((entry) => entry.textContent?.trim() === t("save"))
+      await nativeClick(save)
+      await flush()
+    }
+    const pickOption = async (label: string, contains = false): Promise<void> => {
+      const item = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+        .find((entry) => contains
+          ? entry.textContent?.includes(label) === true
+          : entry.textContent?.trim() === label)
+      await click(item)
+      await flush()
+    }
+
+    await createCustom("已审核", "checkbox")
+    expect(container.querySelector('[data-prop="PRP-1"]')).toBeTruthy()
+    await click(container.querySelector(`button[aria-label="${t("editField", { field: "已审核" })}"]`))
+    await flush()
+    await pickOption(t("propertyYes"))
+    expect(container.querySelector('[data-prop="PRP-1"]')?.textContent).toContain(t("propertyYes"))
+
+    await createCustom("链接", "url")
+    await editInput("链接", "https://example.com/review")
+    const link = container.querySelector<HTMLAnchorElement>('[data-prop="PRP-2"] a')
+    expect(link?.getAttribute("href")).toBe("https://example.com/review")
+    expect(link?.getAttribute("target")).toBe("_blank")
+
+    await createCustom("协作人", "person")
+    await editInput("协作人", "小帮手")
+    expect(container.querySelector('[data-prop="PRP-3"]')?.textContent).toContain("小帮手")
+
+    await createCustom("相关工单", "relation")
+    await flush()
+    await click(container.querySelector(`button[aria-label="${t("editField", { field: "相关工单" })}"]`))
+    await flush()
+    await pickOption("ISS-18", true)
+    expect(container.querySelector('[data-prop="PRP-4"]')?.textContent).toContain("工单看板按状态分栏")
+  })
+
   it("creates a custom multi-select property and saves its option list", async () => {
     await openIssue()
     await click(trigger("status"))

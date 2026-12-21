@@ -14,6 +14,7 @@ import {
   Hash,
   Link as LinkIcon,
   List,
+  SquareCheck,
   Type as TypeIcon,
   User,
 } from "lucide-react"
@@ -30,6 +31,7 @@ export type PropertyFieldKind =
   | "url"
   | "relation"
   | "text"
+  | "checkbox"
 
 /** One read-only option shown in the edit-property cascade panel. */
 export interface PropertyOption {
@@ -67,6 +69,7 @@ export function propertyTypeLabel(kind: PropertyFieldKind, t: Translate): string
     case "url": return t("propertyTypeUrl")
     case "relation": return t("propertyTypeRelation")
     case "text": return t("propertyTypeText")
+    case "checkbox": return t("propertyTypeCheckbox")
   }
 }
 
@@ -87,5 +90,6 @@ export function PropertyTypeIcon(props: { readonly kind: PropertyFieldKind }): R
     case "url": return <LinkIcon {...common} />
     case "relation": return <ArrowUpRight {...common} />
     case "text": return <TypeIcon {...common} />
+    case "checkbox": return <SquareCheck {...common} />
   }
 }

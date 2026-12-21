@@ -107,17 +107,22 @@ describe("standalone Matter server", () => {
       ok: true,
       value: { id: "PRP-1", name: "风险", type: "select", options: ["高", "低"] },
     })
+    const checkbox = await call(server, seeded.memberToken, "matterIssues/createProperty", {
+      request: { name: "已审核", type: "checkbox" },
+    })
+    expect(checkbox.status).toBe(200)
+    expect(checkbox.body).toMatchObject({ ok: true, value: { id: "PRP-2", name: "已审核", type: "checkbox" } })
     const list = await call(server, seeded.viewerToken, "matterIssues/listProperties", {})
-    expect(list.body).toMatchObject({ ok: true, value: [{ id: "PRP-1" }] })
+    expect(list.body).toMatchObject({ ok: true, value: [{ id: "PRP-1" }, { id: "PRP-2" }] })
     const denied = await call(server, seeded.viewerToken, "matterIssues/createProperty", {
       request: { name: "只读", type: "text" },
     })
     expect(denied.body).toMatchObject({ ok: false, error: { code: "remote-access/denied" } })
 
     const updated = await call(server, seeded.memberToken, "matterIssues/update", {
-      request: { issueId: issue.body.value.id, baseRev: 1, patch: { customFields: { "PRP-1": "高" } } },
+      request: { issueId: issue.body.value.id, baseRev: 1, patch: { customFields: { "PRP-1": "高", "PRP-2": true } } },
     })
-    expect(updated.body).toMatchObject({ ok: true, value: { customFields: { "PRP-1": "高" } } })
+    expect(updated.body).toMatchObject({ ok: true, value: { customFields: { "PRP-1": "高", "PRP-2": true } } })
     const invalidValue = await call(server, seeded.memberToken, "matterIssues/update", {
       request: { issueId: issue.body.value.id, baseRev: 2, patch: { customFields: { "PRP-1": 7 } } },
     })
@@ -133,7 +138,7 @@ describe("standalone Matter server", () => {
     expect(deleted.status).toBe(200)
     expect(deleted.body.ok).toBe(true)
     const detail = await call(server, seeded.viewerToken, "matterIssues/get", { issueId: issue.body.value.id })
-    expect(detail.body.value.issue.customFields).toBeUndefined()
+    expect(detail.body.value.issue.customFields).toEqual({ "PRP-2": true })
   })
 
   it("enforces viewer read-only policy and deny-by-default delete actions", async () => {

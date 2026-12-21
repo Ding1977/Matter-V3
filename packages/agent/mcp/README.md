@@ -35,7 +35,7 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 
 资源 URI：`matter://issue/{id}` 返回 `getIssue` 结果，`matter://doc/{id}` 返回 `getDocument`，`matter://timeline/{kind}/{id}` 返回该实体的时间线。
 
-`matter_channel` 投影频道、消息、游标、可选 Handoff、暂停/恢复与 Webhook 订阅/死信重放动作；权限动作是 `channel.read / channel.post / channel.manage`，由领域继续校验 participant、owner、暂停状态、请求数/深度/用量预算、Webhook secret 与租约，模型调用不能伪造发送者或 sender。request 的 `replyToMessageId` 关联因果链；usage 账本只能由 Worker RPC 的结算上报；Webhook 签名 secret 只在注册结果返回一次。
+`matter_channel` 投影频道、消息、游标、可选 Handoff、暂停/恢复、命名多窗口请求配额策略、owner dispatcher leader 健康（`dispatcherHealth`，`channel.manage` + 频道 owner，归档频道 owner仍可读）与 Webhook 订阅/死信重放动作；权限动作是 `channel.read / channel.post / channel.manage`，由领域继续校验 participant、owner、暂停状态、请求数/深度/用量预算、Webhook secret 与租约，模型调用不能伪造发送者或 sender。request 的 `replyToMessageId` 关联因果链；usage 账本只能由 Worker RPC 的结算上报；Webhook 签名 secret 只在注册结果返回一次。
 
 `matter_watch/poll` 调 `createEventStream(db).poll({ since, limit })`，返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50，权限 `resource.view`。
 
@@ -58,7 +58,7 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 ## Known Limitations and Deferred Work
 
 - HTTP `/mcp` 是 Streamable HTTP 的 JSON 响应模式（单 POST 单 JSON-RPC），尚无 SSE 推送/GET 流/会话恢复；`createMatterHttpServer` 为明文未绑定 server，`createMatterHttpsServer({key,cert})` 可由部署方传入 PEM 直接终止 TLS，证书签发/轮换/保密和绑定由部署层负责。
-- `matter_channel` 只含模型安全动作；`/api/v1/agent-worker` 是独立 `channel.work` scope 的受限租约 RPC，只接受 Bearer PAT，拒绝浏览器 cookie 会话。`GET /channels` 仍是自包含参考面板；当前 DSH 原生 React/SSE 面板由 `@matter/ui-agent-channel` 提供，支持同主机 auth-host 账号 cookie 会话（写操作要 CSRF）、配置 OIDC 后的同主机 SSO 导航按钮及手工内存 PAT 回退；尚无 Matter Remote gateway 或生产外部 IdP 配置。
+- `matter_channel` 只含模型安全动作；`/api/v1/agent-worker` 是独立 `channel.work` scope 的受限租约 RPC，只接受 Bearer PAT，拒绝浏览器 cookie 会话。`GET /channels` 仍是自包含参考面板；当前 DSH 原生 React/SSE 面板由 `@matter/ui-agent-channel` 提供，支持同主机 auth-host 账号 cookie 会话（写操作要 CSRF）、配置 OIDC 后的同主机 SSO 导航按钮及手工内存 PAT 回退；已另行交付隔离验收的 Matter Remote gateway controller（原生面板尚不消费）或生产外部 IdP 配置。
 - CLI 令牌来自环境变量 `MATTER_TOKEN`，没有 HTTP header 入口；每次请求仍要有效 PAT。
 - `matter_session` / `matter_todo` 等资源未实现；来源会话尚未落 `session_link`。
 - `@matter/mcp` 只负责 MCP 传输/handler/stdio CLI；原生工具注册在 `@matter/tool-issue/host`。

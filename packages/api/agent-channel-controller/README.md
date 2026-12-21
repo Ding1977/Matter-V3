@@ -2,7 +2,7 @@
 
 ## Summary
 
-Agent Channel 的 DSH Typert Remote 接口：`matterChannels` 的 33 个方法覆盖频道读写、Handoff 人控、项目引用、审批、策略与 Webhook 治理；Controller 只做 principal、DTO 与错误映射，领域保有授权、幂等和租约，不含 Worker RPC。
+Agent Channel 的 DSH Typert Remote 接口：`matterChannels` 的 34 个方法覆盖频道读写、Handoff 人控、项目引用、审批、策略与 Webhook 治理；Controller 只做 principal、DTO 与错误映射，领域保有授权、幂等和租约，不含 Worker RPC。
 
 ## Use this package
 
@@ -23,13 +23,14 @@ Agent Channel 的 DSH Typert Remote 接口：`matterChannels` 的 33 个方法�
 
 客户端可以 `ctx.remote.$mount` 导入 `@matter/agent-channel-controller/remote` 的生成贡献，或经 DSH `/api/matterChannels/<method>` 调用。生成物 `lib/typert.host.*`、`lib/typert.remote-client.*` 由 `pnpm --filter @matter/agent-channel-controller generate:typert` 产出，不手改。`types` 子路导出线协议 DTO。
 
-验证真实网关：`pnpm --filter @matter/agent-channel-controller smoke:gateway`（默认使用 `/Applications/DeepSeek Harness.app` 内的 `dsh 0.3.0-rc.4`，可用 `DSH_EXEC` 与 `DSH_BIN` 覆盖可执行文件与入口，仅 macOS；脚本以 `ELECTRON_RUN_AS_NODE=1` 无窗口运行）。脚本在临时 DSH home 挂真实存储、认证策略与控制器，只通过 loopback `/api` 驱动全部 33 个方法并覆盖角色/scope 拒绝、幂等、审批决定经领域活跃租约兑换、策略原子拒绝与 Webhook 密钥不回读；PAT 与签名密钥只在进程内存，报告只含断言与错误码。它不连接生产数据库或模型额度。
+验证真实网关：`pnpm --filter @matter/agent-channel-controller smoke:gateway`（默认使用 `/Applications/DeepSeek Harness.app` 内的 `dsh 0.3.0-rc.4`，可用 `DSH_EXEC` 与 `DSH_BIN` 覆盖可执行文件与入口，仅 macOS；脚本以 `ELECTRON_RUN_AS_NODE=1` 无窗口运行）。脚本在临时 DSH home 挂真实存储、认证策略与控制器，只通过 loopback `/api` 驱动全部 34 个方法并覆盖角色/scope 拒绝、幂等、审批决定经领域活跃租约兑换、策略原子拒绝与 Webhook 密钥不回读；PAT 与签名密钥只在进程内存，报告只含断言与错误码。它不连接生产数据库或模型额度。
 
 ## Understand the implementation
 
 - **读模型走领域真相。** `get` 组合同一授权的 `getChannel/listHandoffs/listUsage/listApprovals/listWebhooks/listWebhookDeliveries/listWebhookAlerts`；`readMessages` 与 `ackMessages` 只推进调用者自己的游标；`getCursor` 不写入。`PromotedIssueDto` 是 `promoteToIssue` 创建工单的显式标量投影，不含自由形态 `props/blocks`。
 - **写方法一一委托。** `create/addParticipant/setParticipantRole/removeParticipant/pause/resume/archive/post/request/cancel/retry/updatePolicy` 与 `registerWebhook/rotateWebhookSecret/updateWebhook/setWebhookEnabled/removeWebhook/acknowledgeWebhookAlert/replayWebhookDelivery` 保留领域幂等键、频道 owner、暂停/归档与租约规则。`linkIssue/linkDocument/promoteToIssue` 只接受同工作区已有引用或从 request 正文创建工单，不复制/同步工单状态。
 - **双层授权。** `@matter/auth-host` 的 endpoint 策略按 workspace 角色映射 `channel.read / channel.post / channel.manage`；`linkIssue/promoteToIssue` 映射 `issue.write`，`linkDocument` 映射 `document.write`，与 `matter_channel` 一致。非空 PAT `scopes` 只收窄 `channel.*` action（会话与空 scopes 保持角色约定），且与角色取交集，授权永不扩权；`issue.write/document.write` 与既有 Remote 端点一样只按角色判定，频道内仍要求 requester 或 owner。Controller 在委托前再次核对 `channel.*` scope，未知/跨工作区/其他 principal kind 一律 `channel/failure` + `domainCode: channel/forbidden`。频道参与关系、channel role 与 owner 仍由领域按每次调用判定。
+- **多窗口配额与 leader 健康。** `ChannelPolicyDto`/patch 的 `requestWindows` 是命名滑动窗口规则数组；`updatePolicy` 原子校验名称（1–64可打印字符、trim后不区分大小写唯一）和正整数 `maxRequests/windowMs`，最多16条，空数组/normalize省略或显式 `null` 清除；每条规则与兼容旧 `maxRequestsPerWindow/requestWindowMs` 同时独立计数新 Handoff/手动重试。`dispatcherHealth` 及 owner 的详情投影只返回持久 dispatcher lease 的脱敏状态（`active/expired/released/unclaimed`、leaderId、fencingToken、时刻与剩余毫秒）；需要 `channel.manage` 且为当前频道 owner，归档频道仍可由 owner只读查看，非 owner 被拒；它不是 Worker/租约结算接口，不参与选主。
 - **运行时审批。** `listApprovals` 为参与者可读；`decideApproval` 仅频道 owner（`channel.manage` + channel owner）可提交 `approve|deny`。`approve` 只记录当前请求/活跃租约/TTL 内一次决定，状态与失效规则由领域管理；Worker 的 `requestPermission/permissionDecision/cancelPermission` 不暴露给此 Remote，不能经用户面自批或轮询。
 - **错误与秘密。** `ChannelError` 统一映射为 `RemoteError` code `channel/failure`，`details.domainCode` 是稳定领域码（如 `channel/forbidden`、`channel/lease-invalid`、`webhook/not-found`）； Gateway 角色的拒绝先表现为 `remote-access/denied` 或 HTTP 401。`signingSecret` 只出现在 `registerWebhook`/`rotateWebhookSecret` 的单次结果，列表、频道详情、投递与告警投影永不含旧或新密钥；Webhook 仍是摘要事件的至少一次投递，不传正文，不含 exactly-once。
 

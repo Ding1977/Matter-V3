@@ -38,6 +38,7 @@ export function IssueActivityBlock(props: {
   const [epoch, setEpoch] = useState(0)
   const [busyOlder, setBusyOlder] = useState(false)
   const [olderError, setOlderError] = useState<string | null>(null)
+  const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     if (read === undefined) {
@@ -54,6 +55,11 @@ export function IssueActivityBlock(props: {
     })
     return () => { alive = false }
   }, [source, issueId, read, epoch])
+
+  useEffect(() => {
+    const timer = setInterval(() => { setNow(Date.now()) }, 60_000)
+    return () => { clearInterval(timer) }
+  }, [])
 
   useEffect(() => {
     const subscribe = source.subscribeChanges
@@ -105,7 +111,7 @@ export function IssueActivityBlock(props: {
         </div>
       )
     }
-    return <div className={css.itemWrap} key={item.id}>{renderer({ item, t })}</div>
+    return <div className={css.itemWrap} key={item.id}>{renderer({ item, t, now })}</div>
   }
 
   return (

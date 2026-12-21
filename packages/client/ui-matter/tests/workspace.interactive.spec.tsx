@@ -653,13 +653,11 @@ describe("IssueDetailView", () => {
     expect(container.textContent).toContain("目标")
     expect(container.querySelector('[role="tablist"][aria-label="详情视图"]')).toBeTruthy()
     expect(Array.from(container.querySelectorAll("[data-detail-block]")).map((node) => node.getAttribute("data-detail-block"))).toEqual([
-      "properties", "body", "links", "review", "activity", "timeline",
+      "properties", "body", "review", "activity", "timeline",
     ])
     expect(container.textContent).toContain("进行中")
     expect(container.textContent).toContain("我")
     expect(container.textContent).toContain("小帮手")
-    expect(container.textContent).toContain("DOC-3")
-    expect(container.textContent).toContain("交付物")
     expect(container.querySelectorAll("ul li").length).toBeGreaterThan(0)
   })
 

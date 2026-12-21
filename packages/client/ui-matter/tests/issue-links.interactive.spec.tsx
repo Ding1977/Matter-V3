@@ -7,6 +7,7 @@ import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import { installDomShims } from "./dom-env.ts"
 import { IssueLinks } from "../src/client/views/IssueLinks.tsx"
+import { IssueLinksDialog } from "../src/client/views/IssueLinksDialog.tsx"
 
 const t = createTranslator()
 let container: HTMLDivElement
@@ -215,5 +216,40 @@ describe("IssueLinks", () => {
     // The deliverable link on the issue stays and has no remove button.
     expect(current.links).toContainEqual({ documentId: "DOC-3", role: "deliverable" })
     expect(container.querySelector('li[data-link-role="deliverable"] button[aria-label*="移除"]')).toBeNull()
+  })
+})
+
+describe("IssueLinksDialog", () => {
+  it("renders the linked-documents surface as a modal and closes on Escape, mask or close button", async () => {
+    const onClose = vi.fn()
+    const source = createSampleIssueSource()
+    await act(async () => {
+      root.render(
+        <IssueLinksDialog
+          links={[{ documentId: "DOC-3", role: "deliverable" }]}
+          t={t}
+          source={source}
+          issueId="ISS-18"
+          onClose={onClose}
+        />,
+      )
+    })
+    await flush()
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-label="关联文档"]')
+    expect(dialog?.getAttribute("aria-modal")).toBe("true")
+    expect(document.querySelector("[data-matter-links-dialog]")).toBeTruthy()
+    expect(dialog?.textContent).toContain("DOC-3")
+    expect(dialog?.textContent).toContain("交付物")
+    expect(Array.from(dialog?.querySelectorAll("button") ?? []).some((button) => button.textContent?.includes("关联文档"))).toBe(true)
+
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })) })
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    await click(dialog?.querySelector('button[aria-label="关闭"]'))
+    expect(onClose).toHaveBeenCalledTimes(2)
+
+    const mask = document.querySelector<HTMLElement>("[data-matter-links-dialog] > [aria-hidden='true']")
+    await click(mask)
+    expect(onClose).toHaveBeenCalledTimes(3)
   })
 })

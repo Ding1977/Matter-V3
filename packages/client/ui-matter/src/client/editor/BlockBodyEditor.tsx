@@ -275,7 +275,7 @@ export function BlockBodyEditor(props: BlockBodyEditorProps): ReactNode {
             formattingToolbar: CompactFormattingToolbar,
           }),
           createElement(SideMenuController, { sideMenu: BlockSideMenu as never }),
-          createElement(MatterSlashMenuController),
+          createElement(MatterSlashMenuController, {}),
         ),
       )}
     </div>

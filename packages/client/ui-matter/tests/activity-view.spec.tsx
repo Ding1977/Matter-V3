@@ -8,6 +8,7 @@ import {
   ACTIVITY_EVENT_DESCRIPTORS,
   activityActorOf,
   describeActivityEvent,
+  formatActivityRelativeTime,
   formatActivityTime,
   parseActivityPayload,
 } from "../src/client/detail/activity-events.ts"
@@ -93,6 +94,18 @@ describe("activity event descriptors and extension registry", () => {
     expect(formatActivityTime(Number.NaN)).toBe("—")
   })
 
+  it("formats activity timestamps as relative age while keeping the exact time for the title", () => {
+    const now = Date.UTC(2026, 11, 21, 12, 0)
+    expect(formatActivityRelativeTime(now - 20_000, now, t)).toBe("刚刚")
+    expect(formatActivityRelativeTime(now - 8 * 60_000, now, t)).toBe("8 分钟前")
+    expect(formatActivityRelativeTime(now - 3 * 3_600_000, now, t)).toBe("3 小时前")
+    expect(formatActivityRelativeTime(now - 2 * 86_400_000, now, t)).toBe("2 天前")
+    expect(formatActivityRelativeTime(now - 65 * 86_400_000, now, t)).toBe("2 个月前")
+    expect(formatActivityRelativeTime(now - 800 * 86_400_000, now, t)).toBe("2 年前")
+    expect(formatActivityRelativeTime(now + 60_000, now, t)).toBe("刚刚")
+    expect(formatActivityRelativeTime(Number.NaN, now, t)).toBe("—")
+  })
+
   it("registers renderers by normalized kind and removes only its own registration", () => {
     const original = activityKindRendererOf("event")
     expect(original).toBeTypeOf("function")
@@ -127,6 +140,25 @@ describe("IssueActivityBlock", () => {
     expect(container.textContent).toContain(t("activityChangedStatus"))
     expect(container.querySelector('[data-activity-status="in_progress"]')).toBeTruthy()
     expect(container.querySelectorAll("time").length).toBe(rows.length)
+    for (const time of Array.from(container.querySelectorAll("time"))) {
+      expect(time.textContent).toMatch(/刚刚|前$/)
+      expect(time.getAttribute("title")).toMatch(/UTC$/)
+    }
+  })
+
+  it("shows the age of an event against the current clock", async () => {
+    const sample = createSampleIssueSource()
+    const now = Date.UTC(2026, 11, 21, 12, 0)
+    vi.spyOn(Date, "now").mockReturnValue(now)
+    const source: MatterIssueSource = {
+      ...sample,
+      getIssueActivity: () => Promise.resolve({ items: [item(1, "issue/created", undefined, { at: now - 8 * 60_000 })] }),
+    }
+    await act(async () => { root.render(<IssueActivityBlock source={source} issueId="ISS-18" t={t} />) })
+    await flush()
+    const time = container.querySelector("time")
+    expect(time?.textContent).toBe("8 分钟前")
+    expect(time?.getAttribute("title")).toBe("2026-12-21 11:52 UTC")
   })
 
   it("loads earlier pages on demand and appends without duplicates", async () => {

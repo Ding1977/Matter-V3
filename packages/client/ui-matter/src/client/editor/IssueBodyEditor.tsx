@@ -10,14 +10,16 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState, type 
 import { BlockNoteView } from "@blocknote/mantine"
 import { FormattingToolbarController, SideMenuController } from "@blocknote/react"
 import type { Block } from "@matter/blocks"
-import type { IssueDto, MatterIssueSource } from "../contract/index.ts"
+import type { IssueDetailDto, IssueDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
+import { FileText } from "lucide-react"
 import { IssueBodyProjection } from "../views/IssueBodyProjection.tsx"
+import { IssueLinksDialog } from "../views/IssueLinksDialog.tsx"
 import { IssueReferenceBody } from "../views/IssueReferenceBody.tsx"
 import { AnnotationProvider } from "./annotation.tsx"
 import { BlockSideMenu } from "./BlockSideMenu.tsx"
 import { CompactFormattingToolbar } from "./CompactFormattingToolbar.tsx"
-import { MatterSlashMenuController } from "./slash-menu.tsx"
+import { MatterSlashMenuController, type MatterSlashCommand } from "./slash-menu.tsx"
 import { bootBodyEditor, readBodyEditor } from "./editor.ts"
 import { installEditorStyles } from "./editor-styles.ts"
 import { hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost, parseHostBlocks } from "./host-bridge.ts"
@@ -40,6 +42,10 @@ export interface IssueBodyEditorProps {
   readonly t: Translate
   /** Called with the updated issue after an autosave succeeds. */
   readonly onSaved: (issue: IssueDto) => void
+  /** Current document links; shown by the slash menu's linked-documents dialog. */
+  readonly links?: IssueDetailDto["links"]
+  /** Replace the loaded detail after the linked-documents dialog writes a link. */
+  readonly onDetailUpdated?: (detail: IssueDetailDto) => void
   /** Render the "描述" title; detail blocks hide it because the tab/section owns the title. */
   readonly heading?: boolean
   /** Optional host context included in prompts sent to the Conversation window. */
@@ -75,12 +81,23 @@ function messageOf(error: unknown): string {
  * @returns the body section.
  */
 export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
-  const { source, issueId, md, t, onSaved, heading = true, annotationContext } = props
+  const { source, issueId, md, t, onSaved, links = [], onDetailUpdated, heading = true, annotationContext } = props
   const canEdit = source.getForEditor !== undefined && source.updateContent !== undefined
   const [load, setLoad] = useState<EditorLoad>({ status: "loading" })
   const [reloadKey, setReloadKey] = useState(0)
   const [saveState, setSaveState] = useState<SaveState>("idle")
   const [error, setError] = useState<string | null>(null)
+  const [linksOpen, setLinksOpen] = useState(false)
+  const closeLinks = useCallback((): void => { setLinksOpen(false) }, [])
+  const slashCommands = useMemo<readonly MatterSlashCommand[]>(() => [
+    {
+      key: "link_documents",
+      title: t("linkDocumentAdd"),
+      aliases: ["document", "doc", "link", "文档", "关联"],
+      icon: <FileText size={16} strokeWidth={1.5} aria-hidden="true" />,
+      onItemClick: () => { setLinksOpen(true) },
+    },
+  ], [t])
   const theme = useDocumentTheme()
 
   useEffect(() => installEditorStyles(), [])
@@ -316,10 +333,22 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
                     formattingToolbar: CompactFormattingToolbar,
                   }),
                   createElement(SideMenuController, { sideMenu: BlockSideMenu as never }),
-                  createElement(MatterSlashMenuController),
+                  createElement(MatterSlashMenuController, { commands: slashCommands }),
                 ),
               )}
             </div>
+            {linksOpen
+              ? (
+                <IssueLinksDialog
+                  links={links}
+                  t={t}
+                  source={source}
+                  issueId={issueId}
+                  {...(onDetailUpdated === undefined ? {} : { onDetailUpdated })}
+                  onClose={closeLinks}
+                />
+              )
+              : null}
             {error === null
               ? null
               : (

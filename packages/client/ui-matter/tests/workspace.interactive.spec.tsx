@@ -157,6 +157,9 @@ describe("WorkspaceView", () => {
     expect(container.textContent).toContain("ISS-18")
     expect(container.textContent).toContain("工单看板按状态分栏")
     expect(container.textContent).toContain("示例数据")
+    const headerBar = container.querySelector<HTMLElement>("header > [data-window-drag=\"true\"]")
+    expect(headerBar).toBeTruthy()
+    expect(headerBar?.querySelector('[role="tablist"]')).toBeTruthy()
 
     await click(buttonWith("ISS-18"))
     expect(onOpenIssue).toHaveBeenCalledTimes(1)

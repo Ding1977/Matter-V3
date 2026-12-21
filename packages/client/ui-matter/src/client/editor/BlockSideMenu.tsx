@@ -139,19 +139,15 @@ function useBlockPointerDrag(
   holder: RefObject<HTMLDivElement | null>,
 ): (event: ReactPointerEvent<HTMLDivElement>) => void {
   const dragRef = useRef<ActiveBlockDrag | null>(null)
-  useEffect(() => () => {
-    const drag = dragRef.current
-    if (drag === null) return
-    dragRef.current = null
-    drag.cleanup()
-    drag.ghostLine?.remove()
-    if (drag.dimmed !== null) drag.dimmed.style.opacity = drag.dimmedOpacity
-    document.body.style.removeProperty("user-select")
-  }, [])
   return (event) => {
     const target = event.target
-    if (!(target instanceof Element) || target.closest("button") === null) return
-    if (event.button !== 0 || dragRef.current !== null) return
+    if (!(target instanceof Element)) return
+    const button = target.closest("button")
+    if (button === null || event.button !== 0 || dragRef.current !== null) return
+    // Drop BlockNote's native HTML5 drag so Pointer Events stay authoritative
+    // inside embedded browsers.
+    button.draggable = false
+    button.removeAttribute("draggable")
     const extension = editor.getExtension?.("sideMenu") as { readonly store?: SideMenuStore } | undefined
     const sourceId = extension?.store?.state?.block?.id
     if (typeof sourceId !== "string" || sourceId === "") return
@@ -216,9 +212,9 @@ function useBlockPointerDrag(
       line.style.top = `${String(targetBlock.placement === "before" ? targetBlock.rect.top - 2 : targetBlock.rect.bottom + 2)}px`
     }
     const cleanupInteraction = (): void => {
-      window.removeEventListener("pointermove", onMove)
-      window.removeEventListener("pointerup", onUp)
-      window.removeEventListener("pointercancel", onCancel)
+      window.removeEventListener("pointermove", onMove, true)
+      window.removeEventListener("pointerup", onUp, true)
+      window.removeEventListener("pointercancel", onCancel, true)
       dragRef.current = null
       drag.ghostLine?.remove()
       drag.ghostLine = null
@@ -254,9 +250,9 @@ function useBlockPointerDrag(
       if (cancel.pointerId !== pointerId) return
       cleanupInteraction()
     }
-    window.addEventListener("pointermove", onMove)
-    window.addEventListener("pointerup", onUp)
-    window.addEventListener("pointercancel", onCancel)
+    window.addEventListener("pointermove", onMove, true)
+    window.addEventListener("pointerup", onUp, true)
+    window.addEventListener("pointercancel", onCancel, true)
     drag.cleanup = cleanupInteraction
     dragRef.current = drag
   }
@@ -271,6 +267,20 @@ export function BlockSideMenu(): ReactElement {
   const holder = useRef<HTMLDivElement | null>(null)
   useSideMenuAlign(editor as { getExtension: (key: string) => unknown }, holder)
   const onPointerDown = useBlockPointerDrag(editor, holder)
+  useEffect(() => {
+    const node = holder.current
+    if (node === null) return
+    const sync = (): void => {
+      for (const button of node.querySelectorAll<HTMLButtonElement>("button")) {
+        if (button.draggable) button.draggable = false
+        if (button.hasAttribute("draggable")) button.removeAttribute("draggable")
+      }
+    }
+    sync()
+    const watcher = typeof MutationObserver === "undefined" ? null : new MutationObserver(sync)
+    watcher?.observe(node, { childList: true, subtree: true, attributes: true, attributeFilter: ["draggable"] })
+    return () => { watcher?.disconnect() }
+  }, [])
   return (
     <div
       ref={holder}

@@ -42,7 +42,7 @@ function plainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function loadManifest(path: string): Manifest {
-  const raw = JSON.parse(readFileSync(path, "utf8")) as unknown
+  const raw = JSON.parse(readFileSync(path, "utf8"))
   if (!plainRecord(raw) || raw.version !== 1) throw new Error("rotation batch manifest version must be 1")
   if (typeof raw.batchId !== "string" || !/^[A-Za-z0-9._-]{1,56}$/.test(raw.batchId)) throw new Error("rotation batch manifest requires a safe batchId")
   if (!Array.isArray(raw.targets) || raw.targets.length === 0 || raw.targets.length > 32) throw new Error("rotation batch manifest requires 1..32 targets")
@@ -161,9 +161,9 @@ class GuiLaunchdRotator implements WorkerRotationAgent {
       let parsed: Record<string, unknown> | undefined
       for (let index = lines.length - 1; index >= 0 && parsed === undefined; index -= 1) {
         try {
-          const value = JSON.parse(lines[index]!) as unknown
+          const value = JSON.parse(lines[index]!)
           if (plainRecord(value)) parsed = value
-        } catch { /* non-JSON console lines are ignored */ }
+        } catch (_error) { /* non-JSON console lines are ignored */ }
       }
       if (exitCode !== 0 || parsed === undefined) {
         return { ok: false, exitCode, error: `worker action ${action} exited ${String(exitCode)}${stderr.trim() === "" ? "" : `: ${stderr.trim().slice(-400)}`}` }
@@ -228,7 +228,7 @@ class NativeWorkerHealth implements WorkerHealthController {
           if (after.pid !== undefined && after.pid !== before.pid && (after.runs === undefined || before.runs === undefined || after.runs > before.runs)) {
             return { ok: true, ...(before.pid === undefined ? {} : { pidBefore: before.pid }), pidAfter: after.pid }
           }
-        } catch { /* launchd briefly unloads/restarts the Worker; retry until its new pid is visible */ }
+        } catch (_error) { /* launchd briefly unloads/restarts the Worker; retry until its new pid is visible */ }
       }
       return { ok: false, ...(before.pid === undefined ? {} : { pidBefore: before.pid }), error: "Worker pid did not change after kickstart" }
     } catch (error: unknown) {

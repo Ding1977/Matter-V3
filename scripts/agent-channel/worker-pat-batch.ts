@@ -10,9 +10,12 @@
  */
 import { randomUUID } from "node:crypto"
 
+/** Worker-side credential action executed by one target. */
 export type WorkerRotationAction = "prepare" | "revoke" | "abort" | "status"
+/** Coordinator phase; revoke is the commit boundary. */
 export type BatchPhase = "prepare" | "commit" | "rollback" | "status"
 
+/** Non-secret structured result from one worker-side action. */
 export interface WorkerRotationAgentResult {
   readonly ok: boolean
   readonly exitCode?: number | null
@@ -25,6 +28,7 @@ export interface WorkerRotationAgent {
   run(target: WorkerRotationTarget, action: WorkerRotationAction): Promise<WorkerRotationAgentResult>
 }
 
+/** Stable target identifiers used in manifests and reports. */
 export interface WorkerRotationTarget {
   readonly id: string
   readonly userId: string
@@ -32,6 +36,7 @@ export interface WorkerRotationTarget {
   readonly runtimeKind?: string
 }
 
+/** Before/after PIDs observed after restarting a Worker launchd job. */
 export interface WorkerRestartObservation {
   readonly ok: boolean
   readonly pidBefore?: string
@@ -39,6 +44,7 @@ export interface WorkerRestartObservation {
   readonly error?: string
 }
 
+/** Result of a real marker task proving the selected credential can work. */
 export interface WorkerTaskObservation {
   readonly ok: boolean
   readonly handoffId?: string
@@ -53,6 +59,7 @@ export interface WorkerHealthController {
   verifyRealTask(target: WorkerRotationTarget, input: { readonly marker: string; readonly stage: "prepared" | "canonical"; readonly batchId: string }): Promise<WorkerTaskObservation>
 }
 
+/** Dependencies, batch identity, clock and rollback policy for one saga run. */
 export interface WorkerPatBatchOptions {
   readonly batchId?: string
   readonly targets: readonly WorkerRotationTarget[]
@@ -66,6 +73,7 @@ export interface WorkerPatBatchOptions {
   readonly rollbackUncommittedOnCommitFailure?: boolean
 }
 
+/** Bounded non-secret outcome of one worker action. */
 export interface BatchStepRecord {
   readonly action: WorkerRotationAction
   readonly targetId: string
@@ -75,6 +83,7 @@ export interface BatchStepRecord {
   readonly error?: string
 }
 
+/** Non-secret health proof for one target and credential stage. */
 export interface BatchHealthRecord {
   readonly targetId: string
   readonly stage: "prepared" | "canonical"
@@ -84,8 +93,10 @@ export interface BatchHealthRecord {
   readonly ok: boolean
 }
 
+/** Classified live credential location after an action. */
 export type WorkerCredentialState = "prepared" | "canonical-only" | "temporary-only" | "unsafe" | "unavailable"
 
+/** Final classification and agent result for one target. */
 export interface BatchTargetRecord {
   readonly id: string
   readonly userId: string
@@ -95,6 +106,7 @@ export interface BatchTargetRecord {
   readonly result: WorkerRotationAgentResult
 }
 
+/** Closed set of saga outcomes reported to operators. */
 export type BatchOutcome =
   | "prepared"
   | "committed"
@@ -108,6 +120,7 @@ export type BatchOutcome =
   | "committed-verification-failed"
   | "failed"
 
+/** Complete non-secret batch report persisted as evidence. */
 export interface WorkerPatBatchReport {
   readonly batchId: string
   readonly phase: BatchPhase
@@ -181,6 +194,7 @@ function sortedUnique(values: readonly string[]): string[] {
   return [...new Set(values)]
 }
 
+/** Execute one idempotent prepare/commit/rollback/status coordinator pass and return a non-secret report. */
 export async function executeWorkerPatBatch(phase: BatchPhase, options: WorkerPatBatchOptions): Promise<WorkerPatBatchReport> {
   const now = options.now ?? Date.now
   const batchId = options.batchId ?? `batch-${randomUUID()}`
@@ -361,11 +375,16 @@ export async function executeWorkerPatBatch(phase: BatchPhase, options: WorkerPa
       const proof = await probeHealth(item, "canonical")
       if (!proof.ok) forwardHealthy = false
     }
-    const outcome: BatchOutcome = state === "temporary-only"
-      ? (forwardHealthy ? "recovery-required" : "recovery-required-health-failed")
-      : committed.length > 0
-        ? (rolloutBack.allOk && rolloutBack.healthy && forwardHealthy ? "partial-rollback" : "partial-rollback-health-failed")
-        : (rolloutBack.allOk ? (rolloutBack.healthy && forwardHealthy ? "rolled-back" : "rolled-back-health-failed") : "rollback-failed")
+    let outcome: BatchOutcome
+    if (state === "temporary-only") {
+      outcome = forwardHealthy ? "recovery-required" : "recovery-required-health-failed"
+    } else if (committed.length > 0) {
+      outcome = rolloutBack.allOk && rolloutBack.healthy && forwardHealthy ? "partial-rollback" : "partial-rollback-health-failed"
+    } else if (!rolloutBack.allOk) {
+      outcome = "rollback-failed"
+    } else {
+      outcome = rolloutBack.healthy && forwardHealthy ? "rolled-back" : "rolled-back-health-failed"
+    }
     return { batchId, phase, startedAt, finishedAt: now(), outcome, steps, health: healthRecords, prepared, committed, rolledBack, failure }
   }
 

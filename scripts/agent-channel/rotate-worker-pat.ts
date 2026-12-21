@@ -102,7 +102,7 @@ function remoteAuthority(): Authority {
     const stdout = execFileSync("/usr/bin/ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host, runtime, script, command], {
       encoding: "utf8", input: JSON.stringify(input), stdio: ["pipe", "pipe", "pipe"], maxBuffer: 1024 * 1024,
     })
-    return JSON.parse(stdout) as unknown
+    return JSON.parse(stdout)
   }
   return {
     async issue(input) { return call("authority-issue", input) as { readonly tokenId: string; readonly token: string } },
@@ -111,6 +111,7 @@ function remoteAuthority(): Authority {
   }
 }
 
+async function main(): Promise<void> {
 const positionalCommand = process.argv[2]
 const command = env("MATTER_ROTATE_COMMAND") ?? (positionalCommand === "authority-issue" || positionalCommand === "authority-inspect" || positionalCommand === "authority-revoke" ? positionalCommand : undefined)
 if (command !== undefined) {
@@ -399,3 +400,9 @@ try {
 } finally {
   local?.close()
 }
+}
+
+void main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exitCode = 1
+})

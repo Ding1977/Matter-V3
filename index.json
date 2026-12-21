@@ -32,7 +32,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "13814ae6aa87300eba06c01646ace6e485ff2c71",
+            "commit": "0cecb4aa9febe124b536cc26d57573ff07a52a1b",
             "path": "plugins/dsh-calendar"
           },
           "engines": {
@@ -59,12 +59,12 @@
       },
       "versions": [
         {
-          "version": "0.1.0",
-          "publishTimestamp": 1797653299,
+          "version": "0.1.1",
+          "publishTimestamp": 1797886631,
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "13814ae6aa87300eba06c01646ace6e485ff2c71",
+            "commit": "0cecb4aa9febe124b536cc26d57573ff07a52a1b",
             "path": "plugins/dsh-mail"
           },
           "engines": {

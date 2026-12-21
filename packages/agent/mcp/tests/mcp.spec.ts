@@ -502,6 +502,44 @@ describe("mcp agent channel", () => {
     host.db.close()
   })
 
+  it("registers dedicated alert-notification sinks and acknowledges bounded alerts owner-only through MCP", () => {
+    const host = createHost()
+    expect(payloadOf(callTool(host, "matter_channel", { action: "create", requestId: "sink-ch", name: "alerts" })).isError).toBe(false)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "addParticipant", channelId: "CHN-1", memberId: "USR-3", role: "worker" })).isError).toBe(false)
+    const sinkResult = payloadOf(callTool(host, "matter_channel", { action: "registerWebhook", channelId: "CHN-1", url: "https://hooks.example/alerts", purpose: "alerts" }))
+    expect(sinkResult.isError).toBe(false)
+    const sink = JSON.parse(sinkResult.text) as { webhook: { id: string; purpose: string; events: string[]; secret?: string }; signingSecret: string }
+    expect(sink.webhook).toMatchObject({ id: "WHK-1", purpose: "alerts", events: ["*"] })
+    expect(sink.webhook).not.toHaveProperty("secret")
+    expect(sinkResult.text).not.toContain('"secret"')
+    expect(sink.signingSecret).toMatch(/^whsec_/)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "registerWebhook", channelId: "CHN-1", url: "https://hooks.example/bad", purpose: "email" })).isError).toBe(true)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "registerWebhook", channelId: "CHN-1", url: "https://hooks.example/bad", purpose: "alerts", events: ["channel/message"] })).isError).toBe(true)
+    const sinkList = JSON.parse(payloadOf(callTool(host, "matter_channel", { action: "listWebhooks", channelId: "CHN-1" })).text) as { readonly id: string; readonly purpose: string }[]
+    expect(sinkList.map(hook => [hook.id, hook.purpose])).toEqual([["WHK-1", "alerts"]])
+    host.db.transaction(tx => tx.channelWebhooks.insertAlert({ id: "WHA-1", workspaceId: "WS-1", channelId: "CHN-1", subscriptionId: "WHK-2", kind: "auto_disabled", createdAt: 900, payloadJson: JSON.stringify({ webhookId: "WHK-2", consecutiveFailures: 1, threshold: 1, reason: "dead_delivery" }) }))
+    const before = JSON.parse(payloadOf(callTool(host, "matter_channel", { action: "listWebhookAlerts", channelId: "CHN-1" })).text) as Record<string, unknown>[]
+    expect(before[0]).not.toHaveProperty("acknowledgedAt")
+    expect(before[0]).not.toHaveProperty("acknowledgedBy")
+    host.setToken(host.tokens.worker)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "acknowledgeWebhookAlert", channelId: "CHN-1", alertId: "WHA-1" })).isError).toBe(true)
+    host.setToken(host.tokens.viewer)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "acknowledgeWebhookAlert", channelId: "CHN-1", alertId: "WHA-1" })).isError).toBe(true)
+    host.setToken(host.tokens.owner)
+    const ack = payloadOf(callTool(host, "matter_channel", { action: "acknowledgeWebhookAlert", channelId: "CHN-1", alertId: "WHA-1" }))
+    expect(ack.isError).toBe(false)
+    const parsedAck = JSON.parse(ack.text) as Record<string, unknown>
+    expect(parsedAck).toMatchObject({ id: "WHA-1", channelId: "CHN-1", webhookId: "WHK-2", kind: "auto_disabled", at: 900, consecutiveFailures: 1, threshold: 1, reason: "dead_delivery", acknowledgedAt: 1_000, acknowledgedBy: "USR-1" })
+    expect(ack.text).not.toContain(sink.signingSecret)
+    const after = JSON.parse(payloadOf(callTool(host, "matter_channel", { action: "listWebhookAlerts", channelId: "CHN-1" })).text) as Record<string, unknown>[]
+    expect(after[0]).toEqual(parsedAck)
+    expect(payloadOf(callTool(host, "matter_channel", { action: "acknowledgeWebhookAlert", channelId: "CHN-1", alertId: "WHA-1" })).text).toBe(ack.text)
+    const missing = payloadOf(callTool(host, "matter_channel", { action: "acknowledgeWebhookAlert", channelId: "CHN-1", alertId: "WHA-404" }))
+    expect(missing.isError).toBe(true)
+    expect(missing.text).toMatch(/no webhook alert/)
+    host.db.close()
+  })
+
   it("filters channel and handoff events out of matter_watch for non-participants", () => {
     const host = createHost()
     expect(payloadOf(callTool(host, "matter_channel", { action: "create", requestId: "watch-ch", name: "private" })).isError).toBe(false)

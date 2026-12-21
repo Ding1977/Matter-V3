@@ -749,6 +749,121 @@ describe("Agent Channel webhook registration", () => {
     db.close()
   })
 
+  it("delivers signed alert notifications only to dedicated alert-purpose sinks, never forwards business telemetry or its own alerts, and records owner acknowledgement immutably", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    expectCode(() => channel.registerWebhook(OWNER, { channelId, url: "https://hooks.example/x", purpose: "email" as never }), "channel/invalid-request")
+    expectCode(() => channel.registerWebhook(OWNER, { channelId, url: "https://hooks.example/x", purpose: "alerts", events: ["channel/message"] }), "channel/invalid-request")
+    expectCode(() => channel.registerWebhook(OWNER, { channelId, url: "https://hooks.example/x", purpose: "alerts", events: ["*", "channel/message"] }), "channel/invalid-request")
+    const business = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/business", events: ["*"] })
+    const sink = channel.registerWebhook(OWNER, { channelId, url: "https://hooks.example/alerts", purpose: "alerts" })
+    expect(business.webhook).toMatchObject({ id: "WHK-1", purpose: "business", events: ["*"] })
+    expect(sink.webhook).toMatchObject({ id: "WHK-2", purpose: "alerts", events: ["*"] })
+    expect(channel.listWebhooks(WORKER, channelId).map(hook => [hook.id, hook.purpose])).toEqual([["WHK-1", "business"], ["WHK-2", "alerts"]])
+    expect(JSON.stringify(channel.listWebhooks(OWNER, channelId))).not.toContain(sink.signingSecret)
+    channel.postMessage(OWNER, { requestId: "alert-sink-business", channelId, bodyMd: "ALERT-SINK-SENSITIVE-BODY" })
+    const calls: { url: string; type: string | undefined; attempt: string | undefined; body: Record<string, any>; signatureValid: boolean }[] = []
+    const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input), headers = init?.headers as Record<string, string>, raw = String(init?.body), type = headers["matter-event-type"]
+      let signatureValid = false
+      if (type === "webhook/probe") signatureValid = headers["matter-signature"] === `t=${String(headers["matter-timestamp"])},v1=${signWebhookPayload(sink.signingSecret, Number(headers["matter-timestamp"]), raw)}`
+      else if (url === sink.webhook.url) signatureValid = headers["matter-signature"] === `t=${String(headers["matter-timestamp"])},v1=${signWebhookPayload(sink.signingSecret, Number(headers["matter-timestamp"]), raw)}`
+      else signatureValid = headers["matter-signature"] === `t=${String(headers["matter-timestamp"])},v1=${signWebhookPayload(business.signingSecret, Number(headers["matter-timestamp"]), raw)}`
+      calls.push({ url, type, attempt: headers["matter-delivery-attempt"], body: JSON.parse(raw) as Record<string, any>, signatureValid })
+      return new Response(null, { status: url === business.webhook.url ? 400 : 204 })
+    }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 3, timeoutMs: 1_000 })
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1, delivered: 0 })
+    expect(calls.map(call => [call.url, call.type])).toEqual([["https://receiver.example/business", "channel/message"]])
+    const disabledAlert = channel.listWebhookAlerts(OWNER, channelId)[0]!
+    expect(disabledAlert).toMatchObject({ id: "WHA-1", kind: "auto_disabled", webhookId: "WHK-1", deliveryId: channel.listWebhookDeliveries(OWNER, channelId)[0]!.id, consecutiveFailures: 1 })
+    expect(disabledAlert).not.toHaveProperty("acknowledgedAt")
+    // The alert event is in outbox immediately, but only the alert sink receives it; signed business subscription never receives channel/webhook-* telemetry.
+    const alertEvents = db.read(tx => tx.outbox.since(0, 400)).filter(event => event.type === "channel/webhook-alert")
+    expect(alertEvents).toHaveLength(1)
+    expect(alertEvents[0]?.payload).toMatchObject({ alertId: "WHA-1", channelId, webhookId: "WHK-1", kind: "auto_disabled", reason: "dead_delivery", at: now() })
+    expect(JSON.stringify(alertEvents)).not.toContain("ALERT-SINK-SENSITIVE-BODY")
+    expect(JSON.stringify(alertEvents)).not.toContain(sink.signingSecret)
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, delivered: 1, dead: 0, retried: 0 })
+    expect(calls).toHaveLength(2)
+    const notification = calls[1]!
+    expect(notification).toMatchObject({ url: "https://hooks.example/alerts", type: "channel/webhook-alert", attempt: "1", signatureValid: true })
+    expect(notification.body).toMatchObject({ type: "channel/webhook-alert", channelId, data: { alertId: "WHA-1", webhookId: "WHK-1", kind: "auto_disabled", deliveryId: disabledAlert.deliveryId, reason: "dead_delivery", at: now() } })
+    expect(JSON.stringify(notification.body)).not.toContain("ALERT-SINK-SENSITIVE-BODY")
+    expect(JSON.stringify(notification.body)).not.toContain(sink.signingSecret)
+    const deliveries = channel.listWebhookDeliveries(OWNER, channelId)
+    expect(deliveries).toHaveLength(2)
+    expect(deliveries.find(item => item.subscriptionId === "WHK-1")).toMatchObject({ status: "dead", eventType: "channel/message", attemptCount: 1, lastHttpStatus: 400 })
+    expect(deliveries.find(item => item.subscriptionId === "WHK-2")).toMatchObject({ status: "delivered", eventType: "channel/webhook-alert", attemptCount: 1, lastHttpStatus: 204, deliveredAt: now() })
+    expect(channel.listWebhooks(OWNER, channelId).find(hook => hook.id === "WHK-2")).toMatchObject({ enabled: true, consecutiveFailures: 0, probeFailures: 0 })
+    // Delivering an alert does not generate another alert or echo its own telemetry back to any sink.
+    expect(channel.listWebhookAlerts(OWNER, channelId)).toHaveLength(1)
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 0, delivered: 0, dead: 0, probesAttempted: 0 })
+    expect(calls).toHaveLength(2)
+
+    // Owner acknowledgement is immutable/idempotent, audited once, and never delivered as a business or alert notification.
+    expectCode(() => channel.acknowledgeWebhookAlert(WORKER, channelId, "WHA-1"), "channel/forbidden")
+    expectCode(() => channel.acknowledgeWebhookAlert({ memberId: "USR-OUTSIDER", role: "member" }, channelId, "WHA-1"), "channel/forbidden")
+    expectCode(() => channel.acknowledgeWebhookAlert(OWNER, channelId, "WHA-404"), "webhook/not-found")
+    const other = channel.createChannel(OWNER, { requestId: "other-alert-ack", name: "other" })
+    expectCode(() => channel.acknowledgeWebhookAlert(OWNER, other.id, "WHA-1"), "webhook/not-found")
+    const headBeforeAck = db.read(tx => tx.outbox.head())
+    const ackAt = now()
+    const acked = channel.acknowledgeWebhookAlert(OWNER, channelId, "WHA-1")
+    expect(acked).toMatchObject({ ...disabledAlert, acknowledgedAt: ackAt, acknowledgedBy: OWNER.memberId })
+    expect(channel.listWebhookAlerts(OWNER, channelId)[0]).toEqual(acked)
+    expect(channel.listWebhookAlerts(WORKER, channelId)[0]).toMatchObject({ acknowledgedAt: ackAt, acknowledgedBy: OWNER.memberId })
+    const ackEvents = db.read(tx => tx.outbox.since(headBeforeAck, 100))
+    expect(ackEvents.filter(event => event.type === "channel/webhook-alert-acknowledged")).toHaveLength(1)
+    expect(ackEvents.find(event => event.type === "channel/webhook-alert-acknowledged")?.payload).toEqual({ channelId, alertId: "WHA-1", webhookId: "WHK-1", acknowledgedBy: OWNER.memberId, acknowledgedAt: ackAt })
+    expect(JSON.stringify(ackEvents)).not.toContain("ALERT-SINK-SENSITIVE-BODY")
+    const headAfterAck = db.read(tx => tx.outbox.head())
+    advance(500)
+    expect(channel.acknowledgeWebhookAlert(OWNER, channelId, "WHA-1")).toEqual(acked)
+    expect(db.read(tx => tx.outbox.head())).toBe(headAfterAck)
+    expect(channel.listWebhookAlerts(OWNER, channelId)[0]).toEqual(acked)
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 0, delivered: 0, dead: 0 })
+    expect(calls).toHaveLength(2)
+    // Replaying/rotating a business subscription preserves its purpose; an alert sink accepts URL edits only with ["*"].
+    const rotated = channel.rotateWebhookSecret(OWNER, channelId, "WHK-2")
+    expect(rotated.webhook.purpose).toBe("alerts")
+    expect(channel.updateWebhook(OWNER, { channelId, webhookId: "WHK-2", url: "https://hooks.example/alerts-v2" }).url).toBe("https://hooks.example/alerts-v2")
+    expectCode(() => channel.updateWebhook(OWNER, { channelId, webhookId: "WHK-2", events: ["channel/message"] }), "channel/invalid-request")
+    expect(channel.updateWebhook(OWNER, { channelId, webhookId: "WHK-1", events: ["*"] })).toMatchObject({ id: "WHK-1", purpose: "business", events: ["*"] })
+    const businessClose = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/business-close", events: ["channel/message"] }).webhook
+    expect(businessClose.events).toEqual(["channel/message"])
+    db.close()
+  })
+
+  it("auto-disables a failing alert sink once, records the sink failure alert, and never echoes that own alert back to the disabled sink", async () => {
+    const { db, channel, channelId, now } = setup()
+    const business = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/business-fails", events: ["channel/message"] })
+    const sink = channel.registerWebhook(OWNER, { channelId, url: "https://hooks.example/alerts-fail", purpose: "alerts" })
+    channel.postMessage(OWNER, { requestId: "sink-failure-business", channelId, bodyMd: "SINK-FAILURE-BODY" })
+    const calls: string[] = []
+    const fakeFetch = (async (input: string | URL | Request) => { calls.push(String(input)); return new Response(null, { status: 400 }) }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 3, timeoutMs: 1_000 })
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, dead: 1, delivered: 0 })
+    expect(calls).toEqual([business.webhook.url])
+    expect(channel.listWebhookAlerts(OWNER, channelId).map(alert => [alert.kind, alert.webhookId])).toEqual([["auto_disabled", business.webhook.id]])
+    // Next tick: sink receives business auto-disable alert, returns400, dies, disables itself and creates WHA-2 about the sink.
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 1, delivered: 0, dead: 1, retried: 0 })
+    expect(calls).toEqual([business.webhook.url, sink.webhook.url])
+    expect(channel.listWebhooks(OWNER, channelId).find(hook => hook.id === sink.webhook.id)).toMatchObject({ purpose: "alerts", enabled: false, consecutiveFailures: 1, probeFailures: 0 })
+    const alerts = channel.listWebhookAlerts(OWNER, channelId)
+    expect(alerts.map(alert => [alert.kind, alert.webhookId, alert.reason])).toEqual([["auto_disabled", sink.webhook.id, "dead_delivery"], ["auto_disabled", business.webhook.id, "dead_delivery"]])
+    expect(alerts[0]).toMatchObject({ id: "WHA-2", consecutiveFailures: 1, threshold: 1, lastHttpStatus: 400, lastError: "http_400", deliveryId: channel.listWebhookDeliveries(OWNER, channelId).find(item => item.subscriptionId === sink.webhook.id)?.id })
+    expect(alerts.every(alert => alert.acknowledgedAt === undefined)).toBe(true)
+    expect(db.read(tx => tx.outbox.since(0, 500)).filter(event => event.type === "channel/webhook-alert")).toHaveLength(2)
+    // Sink is now auto-disabled, so its own WHA-2 is never sent back; no further HTTP attempt or self-amplifying alert loop occurs.
+    for (let index = 0; index < 3; index += 1) expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 0, delivered: 0, dead: 0, probesAttempted: 0 })
+    expect(calls).toHaveLength(2)
+    expect(channel.listWebhookAlerts(OWNER, channelId)).toHaveLength(2)
+    expect(channel.listWebhookDeliveries(OWNER, channelId).map(delivery => [delivery.subscriptionId, delivery.eventType, delivery.status, delivery.attemptCount, delivery.lastHttpStatus])).toEqual([
+      ["WHK-1", "channel/message", "dead", 1, 400], ["WHK-2", "channel/webhook-alert", "dead", 1, 400],
+    ])
+    db.close()
+  })
+
   it("elects one durable dispatcher leader across database connections, fences stale leaders, and fails over without duplicate sends", async () => {
     const { db, channel, channelId, now, advance, file } = setup()
     const peer = openMatterDb({ file, workspaceId: "WS-1", now })

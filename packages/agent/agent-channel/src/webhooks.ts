@@ -63,9 +63,16 @@ function webhookProbeInterval(policyJson: string | undefined): number {
 
 function subscribeEvent(record: ChannelWebhookRecord, event: OutboxRow): boolean {
   if (event.payload === null || typeof event.payload !== "object") return false
-  // Dispatcher/replay telemetry describes deliveries and must never be delivered as a new event to wildcard subscribers (self-amplification).
+  const payload = event.payload as Record<string, unknown>
+  if (payload["channelId"] !== record.channelId) return false
+  if (record.purpose === "alerts") {
+    // Dedicated notification endpoints receive only operational alert-opened events, never business content or their own alerts (bounded loops).
+    if (event.type !== "channel/webhook-alert") return false
+    if (payload["webhookId"] === record.id) return false
+    return record.events.includes("*") || record.events.includes(event.type)
+  }
+  // Dispatcher/replay telemetry describes deliveries/alerts and must never be delivered as a new event to business wildcard subscribers (self-amplification).
   if (event.type.startsWith("channel/webhook-")) return false
-  if ((event.payload as Record<string, unknown>)["channelId"] !== record.channelId) return false
   return record.events.includes("*") || record.events.includes(event.type)
 }
 
@@ -122,12 +129,15 @@ export class ChannelWebhookDispatcher {
     readonly payload: Readonly<Record<string, unknown>>
   }, time: number): void {
     const id = `WHA-${String(tx.sequences.next("channel_webhook_alert"))}`
+    const alertPayload = { alertId: id, channelId: input.channelId, at: time, webhookId: input.subscriptionId, kind: input.kind, ...input.payload }
     tx.channelWebhooks.insertAlert({
       id, workspaceId: input.workspaceId, channelId: input.channelId, subscriptionId: input.subscriptionId,
       kind: input.kind, createdAt: time,
       payloadJson: JSON.stringify({ webhookId: input.subscriptionId, ...input.payload }),
     })
     tx.channelWebhooks.pruneAlerts(input.workspaceId, input.channelId, WEBHOOK_ALERT_HISTORY_LIMIT)
+    // Only dedicated purpose=alerts subscriptions may forward this internal event; business subscriptions explicitly ignore all channel/webhook-* telemetry.
+    tx.outbox.append({ type: "channel/webhook-alert", entityKind: "channel", entityId: input.channelId, actorId: "system:webhook-dispatcher", at: time, payload: alertPayload })
   }
 
   /**

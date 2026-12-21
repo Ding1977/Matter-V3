@@ -13,6 +13,8 @@ export interface WebhookSubscriptionView {
   readonly url: string
   readonly events: readonly string[]
   readonly enabled: boolean
+  /** Defaults to business when omitted; alerts means dedicated operational-notification sink. */
+  readonly purpose?: "business" | "alerts"
   /** Consecutive terminal dead deliveries; visible governance metadata, never content or signing material. */
   readonly consecutiveFailures?: number
   readonly probeFailures?: number
@@ -53,16 +55,19 @@ export interface WebhookAlertView {
   readonly lastHttpStatus?: number
   readonly lastError?: string
   readonly reason?: string
+  readonly acknowledgedAt?: number
+  readonly acknowledgedBy?: string
 }
 
 export interface RegisterWebhookDraft {
   readonly url: string
   readonly events: readonly string[]
+  readonly purpose?: "business" | "alerts"
 }
 
 /** Backend registration result; `signingSecret` is displayed once and held only in component memory. */
 export interface WebhookRegistrationResult {
-  readonly webhook: { readonly id: string; readonly url: string; readonly events: readonly string[]; readonly enabled?: boolean }
+  readonly webhook: { readonly id: string; readonly url: string; readonly events: readonly string[]; readonly enabled?: boolean; readonly purpose?: "business" | "alerts" }
   readonly signingSecret: string
 }
 
@@ -77,6 +82,8 @@ export interface WebhookManagementProps {
   readonly onUpdate: (webhookId: string, draft: RegisterWebhookDraft) => Promise<WebhookSubscriptionView>
   readonly onSetEnabled: (webhookId: string, enabled: boolean) => Promise<WebhookSubscriptionView>
   readonly onRemove: (webhookId: string) => Promise<boolean>
+  /** Optional owner callback; when omitted alert history stays read-only. */
+  readonly onAcknowledge?: (alertId: string) => Promise<void>
 }
 
 /** Split comma/whitespace-separated exact event names; empty input falls back to the wildcard. */
@@ -97,20 +104,21 @@ interface SecretNotice {
 
 /** Pure display projection for a non-secret webhook operational alert. */
 export function formatWebhookAlert(alert: WebhookAlertView): string {
+  const ack = alert.acknowledgedAt === undefined ? "" : ` · 已确认 ${alert.acknowledgedBy ?? "?"} @ ${String(alert.acknowledgedAt)}`
   const http = alert.lastHttpStatus === undefined ? "" : ` · HTTP ${String(alert.lastHttpStatus)}`
   const error = alert.lastError === undefined ? "" : ` · ${alert.lastError}`
   const next = alert.nextProbeAt === undefined ? "" : ` · 下次探测 ${String(alert.nextProbeAt)}`
   if (alert.kind === "auto_disabled") {
-    return `${String(alert.at)} · ${alert.webhookId} · 自动停用 · 连续终态失败 ${String(alert.consecutiveFailures ?? 0)}/${String(alert.threshold ?? 1)} · 投递 ${alert.deliveryId ?? "?"} 尝试 ${String(alert.attemptCount ?? 0)}${http}${error}${next}`
+    return `${String(alert.at)} · ${alert.webhookId} · 自动停用 · 连续终态失败 ${String(alert.consecutiveFailures ?? 0)}/${String(alert.threshold ?? 1)} · 投递 ${alert.deliveryId ?? "?"} 尝试 ${String(alert.attemptCount ?? 0)}${http}${error}${next}${ack}`
   }
   if (alert.kind === "probe_failed") {
     const jitter = alert.jitterMs ?? 0
-    return `${String(alert.at)} · ${alert.webhookId} · 自动探测失败 · 探测 #${String(alert.probeAttempt ?? 0)} · 连续失败 ${String(alert.probeFailures ?? 0)} · 等待 ${String(alert.delayMs ?? 0)}ms（基准 ${String(alert.nominalDelayMs ?? 0)}，抖动 ${jitter >= 0 ? "+" : ""}${String(jitter)}，上限${alert.capped === true ? "已触达" : "未触达"}）${next}${http}${error}`
+    return `${String(alert.at)} · ${alert.webhookId} · 自动探测失败 · 探测 #${String(alert.probeAttempt ?? 0)} · 连续失败 ${String(alert.probeFailures ?? 0)} · 等待 ${String(alert.delayMs ?? 0)}ms（基准 ${String(alert.nominalDelayMs ?? 0)}，抖动 ${jitter >= 0 ? "+" : ""}${String(jitter)}，上限${alert.capped === true ? "已触达" : "未触达"}）${next}${http}${error}${ack}`
   }
   if (alert.kind === "probe_recovered") {
-    return `${String(alert.at)} · ${alert.webhookId} · 自动探测恢复 · 探测 #${String(alert.probeAttempt ?? 0)} · 此前连续失败 ${String(alert.failedProbes ?? 0)}${http}`
+    return `${String(alert.at)} · ${alert.webhookId} · 自动探测恢复 · 探测 #${String(alert.probeAttempt ?? 0)} · 此前连续失败 ${String(alert.failedProbes ?? 0)}${http}${ack}`
   }
-  return `${String(alert.at)} · ${alert.webhookId} · ${alert.kind}`
+  return `${String(alert.at)} · ${alert.webhookId} · ${alert.kind}${ack}`
 }
 
 /**
@@ -118,8 +126,9 @@ export function formatWebhookAlert(alert: WebhookAlertView): string {
  * Inventory comes from GET reads; actions go through the owner-authorized MCP handler.
  * Signing secrets never enter browser storage, status text, URLs or logs.
  */
-export function WebhookManagement({ webhooks, deliveries, webhookAlerts = [], onReplay, onRegister, onRotate, onUpdate, onSetEnabled, onRemove }: WebhookManagementProps): ReactNode {
+export function WebhookManagement({ webhooks, deliveries, webhookAlerts = [], onReplay, onRegister, onRotate, onUpdate, onSetEnabled, onRemove, onAcknowledge }: WebhookManagementProps): ReactNode {
   const [url, setUrl] = useState("")
+  const [purpose, setPurpose] = useState<"business" | "alerts">("business")
   const [eventsInput, setEventsInput] = useState("*")
   const [registering, setRegistering] = useState(false)
   const [confirmRemovalId, setConfirmRemovalId] = useState<string | null>(null)
@@ -131,21 +140,22 @@ export function WebhookManagement({ webhooks, deliveries, webhookAlerts = [], on
   const [editEvents, setEditEvents] = useState("*")
   const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [ackingId, setAckingId] = useState<string | null>(null)
   const [secret, setSecret] = useState<SecretNotice | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const mutating = registering || removingId !== null || rotatingId !== null || updatingId !== null || togglingId !== null
+  const mutating = registering || removingId !== null || rotatingId !== null || updatingId !== null || togglingId !== null || ackingId !== null
 
   const register = async (event: { preventDefault: () => void }): Promise<void> => {
     event.preventDefault()
     if (mutating) return
     if (url.trim() === "") { setError("Webhook URL 不能为空"); return }
-    const draft: RegisterWebhookDraft = { url: url.trim(), events: parseWebhookEvents(eventsInput) }
+    const draft: RegisterWebhookDraft = { url: url.trim(), events: purpose === "alerts" ? ["*"] : parseWebhookEvents(eventsInput), ...(purpose === "alerts" ? { purpose: "alerts" as const } : {}) }
     setRegistering(true); setError(null)
     try {
       const result = await onRegister(draft)
       if (result === null || typeof result !== "object" || typeof result.webhook?.id !== "string" || result.webhook.id === "" || typeof result.signingSecret !== "string" || result.signingSecret === "") throw new Error("注册响应缺少订阅标识或一次性签名密钥")
       setSecret({ id: result.webhook.id, url: typeof result.webhook.url === "string" ? result.webhook.url : draft.url, signingSecret: result.signingSecret })
-      setUrl(""); setEventsInput("*")
+      setUrl(""); setEventsInput("*"); setPurpose("business")
     } catch (cause) { setError(messageOf(cause)) } finally { setRegistering(false) }
   }
 
@@ -161,14 +171,15 @@ export function WebhookManagement({ webhooks, deliveries, webhookAlerts = [], on
   }
 
   const startEdit = (hook: WebhookSubscriptionView): void => {
-    setEditingId(hook.id); setEditUrl(hook.url); setEditEvents(hook.events.join(", ")); setError(null); setConfirmRemovalId(null); setConfirmRotationId(null)
+    setEditingId(hook.id); setEditUrl(hook.url); setEditEvents(hook.purpose === "alerts" ? "*" : hook.events.join(", ")); setError(null); setConfirmRemovalId(null); setConfirmRotationId(null)
   }
   const saveEdit = async (webhookId: string): Promise<void> => {
     if (mutating) return
     if (editUrl.trim() === "") { setError("Webhook URL 不能为空"); return }
     setUpdatingId(webhookId); setError(null)
     try {
-      const updated = await onUpdate(webhookId, { url: editUrl.trim(), events: parseWebhookEvents(editEvents) })
+      const editingHook = webhooks.find(hook => hook.id === webhookId)
+      const updated = await onUpdate(webhookId, { url: editUrl.trim(), events: editingHook?.purpose === "alerts" ? ["*"] : parseWebhookEvents(editEvents) })
       if (updated === null || typeof updated !== "object" || updated.id !== webhookId) throw new Error("更新响应与原订阅不匹配")
       setEditingId(null)
     } catch (cause) { setError(messageOf(cause)) } finally { setUpdatingId(null) }
@@ -195,13 +206,20 @@ export function WebhookManagement({ webhooks, deliveries, webhookAlerts = [], on
     } catch (cause) { setError(messageOf(cause)) } finally { setRemovingId(null) }
   }
 
+  const acknowledge = async (alertId: string): Promise<void> => {
+    if (mutating || onAcknowledge === undefined) return
+    setAckingId(alertId); setError(null)
+    try { await onAcknowledge(alertId) } catch (cause) { setError(messageOf(cause)) } finally { setAckingId(null) }
+  }
+
   return <div data-webhook-management="true">
     <h3 style={heading}>Webhook 管理</h3>
     <form noValidate aria-label="注册 Webhook" onSubmit={event => { void register(event) }} style={{ ...row, marginBottom: 8 }}>
+      <label>用途 <select aria-label="Webhook 用途" value={purpose} onChange={event => { const next = event.target.value === "alerts" ? "alerts" : "business"; setPurpose(next); if (next === "alerts") setEventsInput("*") }}><option value="business">频道业务事件</option><option value="alerts">告警通知</option></select></label>
       <label>接收 URL <input aria-label="Webhook URL" type="url" autoComplete="off" placeholder="https://receiver.example/hook 或 http://127.0.0.1:<port>/hook" size={44} value={url} onChange={event => setUrl(event.target.value)} /></label>
-      <label>事件 <input aria-label="Webhook 事件" autoComplete="off" size={24} value={eventsInput} onChange={event => setEventsInput(event.target.value)} /></label>
+      {purpose === "business" && <label>事件 <input aria-label="Webhook 事件" autoComplete="off" size={24} value={eventsInput} onChange={event => setEventsInput(event.target.value)} /></label>}
       <button style={button} type="submit" disabled={mutating}>{registering ? "注册中…" : "注册 Webhook"}</button>
-      <span style={{ opacity: 0.75 }}>事件用逗号或空格分隔；<code>*</code> 表示注册后全部频道事件。</span>
+      <span style={{ opacity: 0.8 }}>{purpose === "alerts" ? "告警通知订阅只接收非秘密内部运维告警事件，不接收频道消息/结果正文或内部投递遥测；不会回送自己的告警。" : <>事件用逗号或空格分隔；<code>*</code> 表示注册后全部频道事件。</>}</span>
     </form>
     {error !== null && <p role="alert" data-webhook-error="true" style={errorStyle}>{error}</p>}
     {secret !== null && <section style={notice} role="status" data-webhook-signing-secret={secret.id}>
@@ -215,12 +233,12 @@ export function WebhookManagement({ webhooks, deliveries, webhookAlerts = [], on
     {webhooks.length === 0 ? <p>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} data-webhook-subscription={hook.id} data-webhook-enabled={hook.enabled ? "true" : "false"} style={{ ...row, padding: "4px 0" }}>
       {editingId === hook.id ? <>
         <input aria-label={`编辑 Webhook URL ${hook.id}`} type="url" autoComplete="off" size={40} value={editUrl} onChange={event => setEditUrl(event.target.value)} />
-        <input aria-label={`编辑 Webhook 事件 ${hook.id}`} autoComplete="off" size={24} value={editEvents} onChange={event => setEditEvents(event.target.value)} />
+        {hook.purpose !== "alerts" && <input aria-label={`编辑 Webhook 事件 ${hook.id}`} autoComplete="off" size={24} value={editEvents} onChange={event => setEditEvents(event.target.value)} />}
         <button style={button} type="button" disabled={mutating} data-webhook-save-edit={hook.id} onClick={() => { void saveEdit(hook.id) }}>{updatingId === hook.id ? "正在保存…" : `保存订阅 ${hook.id}`}</button>
         <button style={button} type="button" disabled={mutating} onClick={() => setEditingId(null)}>取消编辑</button>
-        <span role="note">仅改目标 URL/事件过滤；ID、secret、enabled、失败streak、已有投递与重放账本保留。后续新扫描事件按新过滤，已入队/重试投递会发往新URL。</span>
+        <span role="note">{hook.purpose === "alerts" ? "告警通知仅可编辑目标 URL，事件固定为 *；ID、用途、secret、enabled、失败streak、已有投递与重放账本保留。" : "仅改目标 URL/事件过滤；ID、secret、enabled、失败streak、已有投递与重放账本保留。后续新扫描事件按新过滤，已入队/重试投递会发往新URL。"}</span>
       </> : <>
-        <span>{hook.id} · {hook.url} · 事件 {hook.events.join(", ")} · {hook.enabled ? "启用" : "停用"}{(hook.consecutiveFailures ?? 0) > 0 ? ` · 连续终态失败 ${String(hook.consecutiveFailures)}` : ""}{(hook.probeFailures ?? 0) > 0 ? ` · 探测失败 ${String(hook.probeFailures)}` : ""}{!hook.enabled && hook.nextProbeAt !== undefined ? " · 自动探测待执行" : ""}</span>
+        <span>{hook.id} · {hook.url} · {hook.purpose === "alerts" ? "告警通知" : `事件 ${hook.events.join(", ")}`} · {hook.enabled ? "启用" : "停用"}{(hook.consecutiveFailures ?? 0) > 0 ? ` · 连续终态失败 ${String(hook.consecutiveFailures)}` : ""}{(hook.probeFailures ?? 0) > 0 ? ` · 探测失败 ${String(hook.probeFailures)}` : ""}{!hook.enabled && hook.nextProbeAt !== undefined ? " · 自动探测待执行" : ""}</span>
         <button style={{ ...button }} type="button" disabled={mutating} data-webhook-edit={hook.id} onClick={() => startEdit(hook)}>编辑订阅 {hook.id}</button>
       </>}
       {!hook.enabled && <button style={button} type="button" disabled={mutating} data-webhook-enable={hook.id} onClick={() => { void enable(hook.id) }}>{togglingId === hook.id ? "正在启用…" : `重新启用 ${hook.id}`}</button>}
@@ -235,7 +253,7 @@ export function WebhookManagement({ webhooks, deliveries, webhookAlerts = [], on
         ? <>
           <button style={button} type="button" disabled={mutating} data-webhook-confirm-remove={hook.id} onClick={() => { void remove(hook.id) }}>{removingId === hook.id ? "正在删除…" : `确认删除 ${hook.id}`}</button>
           <button style={button} type="button" disabled={mutating} onClick={() => setConfirmRemovalId(null)}>取消删除</button>
-          <span role="note">将同时删除该订阅的投递记录，无法恢复。</span>
+          <span role="note">将同时删除该订阅的投递记录，无法恢复；删除订阅也会删除其告警历史。</span>
         </>
         : <button style={button} type="button" disabled={mutating} data-webhook-remove={hook.id} onClick={() => { setConfirmRemovalId(hook.id); setConfirmRotationId(null); setError(null) }}>删除订阅 {hook.id}</button>}
     </div>)}
@@ -245,7 +263,10 @@ export function WebhookManagement({ webhooks, deliveries, webhookAlerts = [], on
     </div>)}
     {webhookAlerts.length > 0 && <section data-webhook-alerts="true" aria-label="Webhook 告警历史">
       <h4 style={subheading}>告警历史（显示 {String(webhookAlerts.length)} 条，最新在前；服务端每频道最多保留 200 条）</h4>
-      {webhookAlerts.map(alert => <div key={alert.id} data-webhook-alert={alert.id} data-alert-kind={alert.kind} style={{ padding: "3px 0", fontSize: 13 }}>{formatWebhookAlert(alert)}</div>)}
+      {webhookAlerts.map(alert => <div key={alert.id} data-webhook-alert={alert.id} data-alert-kind={alert.kind} data-alert-acknowledged={alert.acknowledgedAt === undefined ? "false" : "true"} style={{ ...row, padding: "3px 0", fontSize: 13 }}>
+        <span>{formatWebhookAlert(alert)}</span>
+        {onAcknowledge !== undefined && alert.acknowledgedAt === undefined && <button style={button} type="button" disabled={mutating} data-webhook-alert-ack={alert.id} onClick={() => { void acknowledge(alert.id) }}>{ackingId === alert.id ? "正在确认…" : `确认告警 ${alert.id}`}</button>}
+      </div>)}
     </section>}
   </div>
 }

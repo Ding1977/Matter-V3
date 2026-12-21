@@ -302,6 +302,60 @@ describe("native webhook management controls", () => {
     expect(container.querySelector("[data-webhook-alerts]")).toBeNull()
   })
 
+  it("registers dedicated alert-notification sinks with fixed wildcard events, labels them, and invokes only the acknowledgement callback for unacknowledged alerts", async () => {
+    const alerts = [
+      { id: "WHA-3", webhookId: "WHK-2", kind: "probe_recovered", at: 4000, probeAttempt: 3, failedProbes: 2, lastHttpStatus: 204, reason: "probe_succeeded", acknowledgedAt: 4500, acknowledgedBy: "USR-1" },
+      { id: "WHA-2", webhookId: "WHK-2", kind: "auto_disabled", at: 2000, deliveryId: "WHK-2:7", attemptCount: 1, consecutiveFailures: 1, threshold: 1, lastHttpStatus: 400, lastError: "http_400", reason: "dead_delivery" },
+    ] as const
+    const alertHook = { id: "WHK-2", url: "https://hooks.example/alerts", events: ["*"], enabled: true, purpose: "alerts" as const }
+    const businessHook = { id: "WHK-1", url: "https://receiver.example/business", events: ["channel/message"], enabled: true, purpose: "business" as const }
+    const drafts: RegisterWebhookDraft[] = []
+    const alertsAcknowledged: string[] = []
+    const alertResult: WebhookRegistrationResult = { webhook: { id: "WHK-8", url: "https://hooks.example/new-alerts", events: ["*"], enabled: true, purpose: "alerts" }, signingSecret: "whsec_alert-sink-once" }
+    await act(async () => {
+      root.render(createElement(WebhookManagement, {
+        webhooks: [businessHook, alertHook], deliveries: [], webhookAlerts: alerts,
+        onReplay: () => {}, onRegister: async draft => { drafts.push(draft); return alertResult }, onRotate: async () => alertResult, onUpdate: async () => alertHook, onSetEnabled: async () => alertHook, onRemove: async () => true,
+        onAcknowledge: async alertId => { alertsAcknowledged.push(alertId) },
+      }))
+    })
+    expect(container.querySelector('[data-webhook-subscription="WHK-2"] span')?.textContent).toContain("WHK-2 · https://hooks.example/alerts · 告警通知 · 启用")
+    expect(container.querySelector('[data-webhook-subscription="WHK-1"] span')?.textContent).toContain("事件 channel/message · 启用")
+    const alertRows = [...container.querySelectorAll("[data-webhook-alert]")]
+    expect(alertRows.map(row => [row.getAttribute("data-webhook-alert"), row.getAttribute("data-alert-acknowledged")])).toEqual([["WHA-3", "true"], ["WHA-2", "false"]])
+    expect(alertRows[0]?.textContent).toContain("自动探测恢复 · 探测 #3 · 此前连续失败 2 · HTTP 204 · 已确认 USR-1 @ 4500")
+    expect(container.querySelector('[data-webhook-alert-ack="WHA-3"]')).toBeNull()
+    await act(async () => { button("确认告警 WHA-2").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(alertsAcknowledged).toEqual(["WHA-2"]) })
+    const purposeSelect = container.querySelector('[aria-label="Webhook 用途"]') as HTMLSelectElement
+    expect(purposeSelect.value).toBe("business")
+    expect(input("Webhook 事件").value).toBe("*")
+    await act(async () => {
+      typeInto(input("Webhook 事件"), "channel/message")
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(purposeSelect, "alerts")
+      purposeSelect.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    expect(container.querySelector('[aria-label="Webhook 事件"]')).toBeNull()
+    expect(container.textContent).toContain("告警通知订阅只接收非秘密内部运维告警事件")
+    await act(async () => { typeInto(input("Webhook URL"), " https://hooks.example/new-alerts "); button("注册 Webhook").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(drafts).toEqual([{ url: "https://hooks.example/new-alerts", events: ["*"], purpose: "alerts" }]); expect(container.querySelector("[data-webhook-signing-secret]")?.getAttribute("data-webhook-signing-secret")).toBe("WHK-8") })
+    // Successful registration resets purpose to business and restores editable event filters; secret stays only in read-only notice memory.
+    expect((container.querySelector('[aria-label="Webhook 用途"]') as HTMLSelectElement).value).toBe("business")
+    expect(input("Webhook 事件").value).toBe("*")
+    expect(input("Webhook 签名密钥 WHK-8").readOnly).toBe(true)
+    expect(container.querySelector("[data-webhook-signing-secret]")?.textContent).not.toContain(alertResult.signingSecret)
+    // Editing an alert sink hides its fixed event filter and sends only URL plus ["*"].
+    const edits: { id: string; draft: RegisterWebhookDraft }[] = []
+    await act(async () => {
+      root.render(createElement(WebhookManagement, { key: "edit-alert", webhooks: [businessHook, alertHook], deliveries: [], onReplay: () => {}, onRegister: async () => alertResult, onRotate: async () => alertResult, onUpdate: async (id, draft) => { edits.push({ id, draft }); return { ...alertHook, url: draft.url } }, onSetEnabled: async () => alertHook, onRemove: async () => true }))
+    })
+    await act(async () => { button("编辑订阅 WHK-2").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    expect(container.querySelector('[aria-label="编辑 Webhook 事件 WHK-2"]')).toBeNull()
+    expect(container.textContent).toContain("告警通知仅可编辑目标 URL，事件固定为 *")
+    await act(async () => { typeInto(input("编辑 Webhook URL WHK-2"), "https://hooks.example/alerts-v2"); button("保存订阅 WHK-2").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(edits).toEqual([{ id: "WHK-2", draft: { url: "https://hooks.example/alerts-v2", events: ["*"] } }]) })
+  })
+
   it("edits only URL and event filter with save/cancel and refreshes from projection", async () => {
     let seen: any[] = []
     const updatedView = { ...hook, url: "https://receiver.example/updated", events: ["handoff/queued", "channel/message"] }

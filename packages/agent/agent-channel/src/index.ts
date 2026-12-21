@@ -22,6 +22,7 @@ import type {
   ChannelWebhookAlertKind,
   ChannelWebhookAlertRecord,
   ChannelWebhookDeliveryRecord,
+  ChannelWebhookPurpose,
   ChannelWebhookRecord,
   IssueRecord,
   MatterDb,
@@ -337,7 +338,7 @@ function recordAttemptUsage(tx: MatterTransaction, channel: AgentChannelRecord, 
 }
 
 const webhookView = (record: ChannelWebhookRecord): ChannelWebhookView => ({
-  id: record.id, workspaceId: record.workspaceId, channelId: record.channelId, url: record.url, events: record.events,
+  id: record.id, workspaceId: record.workspaceId, channelId: record.channelId, url: record.url, events: record.events, purpose: record.purpose,
   enabled: record.enabled, consecutiveFailures: record.consecutiveFailures, probeFailures: record.probeFailures,
   ...(record.nextProbeAt === undefined ? {} : { nextProbeAt: record.nextProbeAt }),
   createdBy: record.createdBy, createdAt: record.createdAt, updatedAt: record.updatedAt,
@@ -362,7 +363,7 @@ const webhookAlertView = (record: ChannelWebhookAlertRecord): ChannelWebhookAler
   const str = (key: string): string | undefined => typeof payload[key] === "string" ? payload[key] as string : undefined
   const num = (key: string): number | undefined => typeof payload[key] === "number" && Number.isFinite(payload[key] as number) ? payload[key] as number : undefined
   return {
-    id: record.id, channelId: record.channelId, webhookId: record.subscriptionId, kind: record.kind, at: record.createdAt,
+    id: record.id, channelId: record.channelId, webhookId: record.subscriptionId, kind: record.kind, at: record.createdAt, ...(record.acknowledgedAt === undefined ? {} : { acknowledgedAt: record.acknowledgedAt }), ...(record.acknowledgedBy === undefined ? {} : { acknowledgedBy: record.acknowledgedBy }),
     ...(str("deliveryId") === undefined ? {} : { deliveryId: str("deliveryId") }),
     ...(str("eventType") === undefined ? {} : { eventType: str("eventType") }),
     ...(num("attemptCount") === undefined ? {} : { attemptCount: num("attemptCount") }),
@@ -393,8 +394,12 @@ function validWebhookUrl(raw: unknown): string {
   return url.toString()
 }
 
-function validWebhookEvents(raw: unknown): readonly string[] {
+function validWebhookEvents(raw: unknown, purpose: ChannelWebhookPurpose = "business"): readonly string[] {
   if (raw === undefined) return ["*"]
+  if (purpose === "alerts") {
+    if (!Array.isArray(raw) || raw.length !== 1 || raw[0] !== "*") throw new ChannelError("channel/invalid-request", "alert notification subscriptions only accept events [\"*\"]")
+    return ["*"]
+  }
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > 32) throw new ChannelError("channel/invalid-request", "webhook events must be a non-empty array of at most 32 names")
   const events: string[] = []
   for (const item of raw) {
@@ -572,6 +577,8 @@ export interface RegisterWebhookInput {
   readonly url: string
   /** Exact channel/handoff event types or ["*"]. Omit for all future channel events. */
   readonly events?: readonly string[]
+  /** `business` forwards selected channel summaries; `alerts` forwards only non-secret internal operational alert events. Defaults to business. */
+  readonly purpose?: ChannelWebhookPurpose
 }
 
 /** Webhook subscription view returned to callers after registration; never contains the signing secret. */
@@ -581,6 +588,7 @@ export interface ChannelWebhookView {
   readonly channelId: string
   readonly url: string
   readonly events: readonly string[]
+  readonly purpose: ChannelWebhookPurpose
   readonly enabled: boolean
   /** Number of consecutive terminal dead deliveries; reset by a delivered result or explicit re-enable. */
   readonly consecutiveFailures: number
@@ -635,6 +643,9 @@ export interface ChannelWebhookAlertView {
   readonly lastHttpStatus?: number
   readonly lastError?: string
   readonly reason?: string
+  /** Present only after an owner acknowledges this alert; immutable once set. */
+  readonly acknowledgedAt?: number
+  readonly acknowledgedBy?: string
 }
 
 /** Bound domain service. */
@@ -669,6 +680,8 @@ export interface AgentChannelService {
   listWebhookDeliveries(actor: ChannelMember, channelId: string): readonly ChannelWebhookDeliveryView[]
   /** Read bounded non-secret webhook operational alerts newest-first after participant authorization. */
   listWebhookAlerts(actor: ChannelMember, channelId: string, options?: { readonly limit?: number }): readonly ChannelWebhookAlertView[]
+  /** Owner acknowledgement is immutable/idempotent and emits one non-secret audit event only on the first acknowledgement. */
+  acknowledgeWebhookAlert(actor: ChannelMember, channelId: string, alertId: string): ChannelWebhookAlertView
   /** Requeue a terminal dead delivery under the same delivery id/event while its subscription exists. */
   replayWebhookDelivery(actor: ChannelMember, channelId: string, deliveryId: string): ChannelWebhookDeliveryView
   inbox(actor: ChannelMember): readonly ChannelHandoffRecord[]
@@ -1039,7 +1052,9 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
 
     registerWebhook(actor, input) {
       const url = validWebhookUrl(input.url)
-      const events = validWebhookEvents(input.events)
+      if (input.purpose !== undefined && input.purpose !== "business" && input.purpose !== "alerts") throw new ChannelError("channel/invalid-request", "webhook purpose must be business or alerts")
+      const purpose: ChannelWebhookPurpose = input.purpose ?? "business"
+      const events = validWebhookEvents(input.events, purpose)
       return db.transaction((tx) => {
         requireAction(actor, "channel.manage")
         const channel = requireChannel(tx, input.channelId, workspaceId)
@@ -1049,7 +1064,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         const head = tx.outbox.head()
         const secret = `whsec_${randomBytes(32).toString("base64url")}`
         const record: ChannelWebhookRecord = {
-          id: `WHK-${String(tx.sequences.next("agent_channel_webhook"))}`, workspaceId, channelId: channel.id, url, events, secret,
+          id: `WHK-${String(tx.sequences.next("agent_channel_webhook"))}`, workspaceId, channelId: channel.id, url, events, purpose, secret,
           enabled: true, startSeq: head, lastScannedSeq: head, createdBy: actor.memberId, createdAt: at, updatedAt: at, consecutiveFailures: 0, probeFailures: 0,
         }
         tx.channelWebhooks.insertSubscription(record)
@@ -1093,7 +1108,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (existing === undefined || existing.workspaceId !== workspaceId || existing.channelId !== input.channelId) throw new ChannelError("webhook/not-found", `no webhook subscription ${input.webhookId} in ${input.channelId}`)
         if (input.url === undefined && input.events === undefined) throw new ChannelError("channel/invalid-request", "updateWebhook requires url and/or events")
         const url = input.url === undefined ? existing.url : validWebhookUrl(input.url)
-        const events = input.events === undefined ? existing.events : validWebhookEvents(input.events)
+        const events = input.events === undefined ? existing.events : validWebhookEvents(input.events, existing.purpose)
         const changedFields = [...(url === existing.url ? [] : ["url"]), ...(JSON.stringify(events) === JSON.stringify(existing.events) ? [] : ["events"])]
         if (changedFields.length === 0) return webhookView(existing)
         const at = now()
@@ -1188,6 +1203,24 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         requireChannel(tx, channelId, workspaceId)
         participant(tx, channelId, actor.memberId)
         return tx.channelWebhooks.listAlerts(workspaceId, channelId, limit).map(webhookAlertView)
+      })
+    },
+
+    acknowledgeWebhookAlert(actor, channelId, alertId) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.manage")
+        const channel = requireChannel(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        const existing = tx.channelWebhooks.getAlert(alertId)
+        if (existing === undefined || existing.workspaceId !== workspaceId || existing.channelId !== channelId) {
+          throw new ChannelError("webhook/not-found", `no webhook alert ${alertId} in ${channelId}`)
+        }
+        if (existing.acknowledgedAt !== undefined) return webhookAlertView(existing)
+        const at = now()
+        if (!tx.channelWebhooks.acknowledgeAlert(alertId, actor.memberId, at)) return webhookAlertView(tx.channelWebhooks.getAlert(alertId) ?? existing)
+        const updated = { ...existing, acknowledgedAt: at, acknowledgedBy: actor.memberId }
+        emit(tx, "channel/webhook-alert-acknowledged", "channel", channelId, actor.memberId, at, { channelId, alertId, webhookId: existing.subscriptionId, acknowledgedBy: actor.memberId, acknowledgedAt: at })
+        return webhookAlertView(updated)
       })
     },
 

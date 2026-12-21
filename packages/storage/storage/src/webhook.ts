@@ -1,6 +1,8 @@
 /** Durable per-channel webhook subscriptions and signed-delivery state. */
 
 export type ChannelWebhookDeliveryStatus = "pending" | "delivered" | "dead"
+/** Business subscriptions forward channel summaries; alert subscriptions only forward non-secret internal alert events. */
+export type ChannelWebhookPurpose = "business" | "alerts"
 
 /** Subscription stored by the Host. `secret` is never returned by list/read APIs. */
 export interface ChannelWebhookRecord {
@@ -9,6 +11,8 @@ export interface ChannelWebhookRecord {
   readonly channelId: string
   readonly url: string
   readonly events: readonly string[]
+  /** Defaults to business for pre-V23 rows. */
+  readonly purpose: ChannelWebhookPurpose
   readonly secret: string
   readonly enabled: boolean
   readonly startSeq: number
@@ -70,6 +74,8 @@ export interface ChannelWebhookAlertRecord {
   readonly kind: ChannelWebhookAlertKind
   readonly createdAt: number
   readonly payloadJson: string
+  readonly acknowledgedAt?: number
+  readonly acknowledgedBy?: string
 }
 
 export interface ChannelWebhookStore {
@@ -94,6 +100,8 @@ export interface ChannelWebhookStore {
   updateDelivery(record: ChannelWebhookDeliveryRecord): void
   removeDeliveriesForSubscription(subscriptionId: string): number
   insertAlert(record: ChannelWebhookAlertRecord): void
+  getAlert(id: string): ChannelWebhookAlertRecord | undefined
+  acknowledgeAlert(id: string, acknowledgedBy: string, acknowledgedAt: number): boolean
   listAlerts(workspaceId: string, channelId: string, limit: number): readonly ChannelWebhookAlertRecord[]
   pruneAlerts(workspaceId: string, channelId: string, keep: number): number
   removeAlertsForSubscription(subscriptionId: string): number

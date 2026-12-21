@@ -67,9 +67,13 @@ describe("native channel panel webhook administration wiring", () => {
         const { action, ...args } = rpc.params.arguments; actions.push({ action, args })
         let result: unknown
         if (action === "registerWebhook") {
-          if (args["url"] !== "https://receiver.example/new" || JSON.stringify(args["events"]) !== JSON.stringify(["channel/message", "handoff/queued"])) throw new Error("unexpected register draft")
-          const view = { id: "WHK-9", workspaceId: "WS-1", channelId: "CHN-1", url: args["url"], events: args["events"], enabled: true, createdBy: "USR-1", createdAt: 100, updatedAt: 100 }
-          webhooks.push(view); result = { webhook: view, signingSecret: "whsec_ephemeral-browser-only-secret" }
+          if (args["url"] === "https://receiver.example/new" && !("purpose" in args) && JSON.stringify(args["events"]) === JSON.stringify(["channel/message", "handoff/queued"])) {
+            const view = { id: "WHK-9", workspaceId: "WS-1", channelId: "CHN-1", url: args["url"], events: args["events"], enabled: true, purpose: "business", createdBy: "USR-1", createdAt: 100, updatedAt: 100 }
+            webhooks.push(view); result = { webhook: view, signingSecret: "whsec_ephemeral-browser-only-secret" }
+          } else if (args["url"] === "https://hooks.example/alerts-ui" && args["purpose"] === "alerts" && JSON.stringify(args["events"]) === JSON.stringify(["*"])) {
+            const view = { id: "WHK-10", workspaceId: "WS-1", channelId: "CHN-1", url: args["url"], events: ["*"], enabled: true, purpose: "alerts", createdBy: "USR-1", createdAt: 103, updatedAt: 103 }
+            webhooks.push(view); result = { webhook: view, signingSecret: "whsec_alert-sink-memory-only" }
+          } else throw new Error("unexpected register draft")
         } else if (action === "rotateWebhookSecret") {
           if (args["webhookId"] !== "WHK-9" || webhooks.length !== 1) throw new Error("unexpected rotation target")
           webhooks = webhooks.map(hook => hook.id === args["webhookId"] ? { ...hook, updatedAt: 101 } : hook)
@@ -169,6 +173,19 @@ describe("native channel panel webhook administration wiring", () => {
       expect(container.querySelector("[data-webhook-signing-secret]")).toBeNull()
     })
     expect(writes.filter(write => write.path === "/mcp").every(write => new Headers(write.init?.headers).get("authorization") === "Bearer memory-owner-pat")).toBe(true)
+    // Register a dedicated alert-notification sink through the native form; the MCP call includes purpose=alerts and fixed wildcard events.
+    const purposeSelect = container.querySelector('[aria-label="Webhook 用途"]') as HTMLSelectElement
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(purposeSelect, "alerts"); purposeSelect.dispatchEvent(new Event("change", { bubbles: true })) })
+    expect(container.querySelector('[aria-label="Webhook 事件"]')).toBeNull()
+    await act(async () => { typeInto(input("Webhook URL"), "https://hooks.example/alerts-ui"); button("注册 Webhook").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(actions.filter(action => action.action === "registerWebhook").at(-1)).toEqual({ action: "registerWebhook", args: { channelId: "CHN-1", url: "https://hooks.example/alerts-ui", events: ["*"], purpose: "alerts" } })
+      expect(container.querySelector('[data-webhook-subscription="WHK-10"] span')?.textContent).toContain("告警通知 · 启用")
+      expect(container.querySelector("[data-webhook-signing-secret=WHK-10]")).not.toBeNull()
+      expect(input("Webhook 签名密钥 WHK-10").readOnly).toBe(true)
+    })
+    expect(container.textContent).not.toContain("whsec_alert-sink-memory-only")
+    expect((container.querySelector('[aria-label="Webhook 用途"]') as HTMLSelectElement).value).toBe("business")
     expect(storageSet).not.toHaveBeenCalled()
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
@@ -176,6 +193,7 @@ describe("native channel panel webhook administration wiring", () => {
 
   it("reflects an auto-disabled subscription from GET and re-enables it only through owner MCP", async () => {
     let webhooks: any[] = [{ id: "WHK-10", workspaceId: "WS-1", channelId: "CHN-1", url: "https://receiver.example/disabled", events: ["channel/message"], enabled: false, consecutiveFailures: 1, createdBy: "USR-1", createdAt: 90, updatedAt: 100 }]
+    let alerts: any[] = [{ id: "WHA-2", channelId: "CHN-1", webhookId: "WHK-10", kind: "probe_failed", at: 200, probeAttempt: 1, probeFailures: 1, nominalDelayMs: 200, jitterMs: -40, delayMs: 160, capped: false, nextProbeAt: 360, lastHttpStatus: 503, lastError: "http_503", reason: "probe_failed" }, { id: "WHA-1", channelId: "CHN-1", webhookId: "WHK-10", kind: "auto_disabled", at: 100, deliveryId: "WHK-10:1", eventType: "channel/message", attemptCount: 1, consecutiveFailures: 1, threshold: 1, nextProbeAt: 200, lastHttpStatus: 400, lastError: "http_400", reason: "dead_delivery" }]
     const actions: { action: string; args: Record<string, unknown> }[] = []
     const writes: { path: string; init?: RequestInit }[] = []
     const fetchImpl = vi.fn(async (inputArg: string | URL | Request, init?: RequestInit) => {
@@ -183,14 +201,18 @@ describe("native channel panel webhook administration wiring", () => {
       if (method === "POST") writes.push({ path: url.pathname, ...(init === undefined ? {} : { init }) })
       if (url.pathname === "/api/v1/agent-channels") return json({ ok: true, result: { channels: [{ id: "CHN-1", name: "Auto Disabled" }] } })
       if (url.pathname === "/api/v1/agent-channels/CHN-1") return json({ ok: true, result: {
-        channel: { id: "CHN-1", name: "Auto Disabled" }, participants: [{ memberId: "USR-1", role: "owner" }], handoffs: [], usage: [], webhooks: [...webhooks], webhookDeliveries: [{ id: "WHK-10:1", subscriptionId: "WHK-10", channelId: "CHN-1", eventSeq: 1, eventType: "channel/message", status: "dead", attemptCount: 1, nextAttemptAt: 100, lastAttemptAt: 100, lastHttpStatus: 400, lastError: "http_400", replayCount: 0 }], webhookAlerts: [{ id: "WHA-2", channelId: "CHN-1", webhookId: "WHK-10", kind: "probe_failed", at: 200, probeAttempt: 1, probeFailures: 1, nominalDelayMs: 200, jitterMs: -40, delayMs: 160, capped: false, nextProbeAt: 360, lastHttpStatus: 503, lastError: "http_503", reason: "probe_failed" }, { id: "WHA-1", channelId: "CHN-1", webhookId: "WHK-10", kind: "auto_disabled", at: 100, deliveryId: "WHK-10:1", eventType: "channel/message", attemptCount: 1, consecutiveFailures: 1, threshold: 1, nextProbeAt: 200, lastHttpStatus: 400, lastError: "http_400", reason: "dead_delivery" }], cursor: { lastReadSeq: 1, lastAckedSeq: 1 },
+        channel: { id: "CHN-1", name: "Auto Disabled" }, participants: [{ memberId: "USR-1", role: "owner" }], handoffs: [], usage: [], webhooks: [...webhooks], webhookDeliveries: [{ id: "WHK-10:1", subscriptionId: "WHK-10", channelId: "CHN-1", eventSeq: 1, eventType: "channel/message", status: "dead", attemptCount: 1, nextAttemptAt: 100, lastAttemptAt: 100, lastHttpStatus: 400, lastError: "http_400", replayCount: 0 }], webhookAlerts: [...alerts], cursor: { lastReadSeq: 1, lastAckedSeq: 1 },
       } })
       if (url.pathname === "/api/v1/agent-channels/CHN-1/messages") return json({ ok: true, result: { messages: [] } })
       if (url.pathname === "/mcp") {
         const rpc = JSON.parse(String(init?.body)) as { params: { arguments: { action: string } & Record<string, unknown> } }
         const { action, ...args } = rpc.params.arguments; actions.push({ action, args })
         let result: unknown
-        if (action === "setWebhookEnabled") {
+        if (action === "acknowledgeWebhookAlert") {
+          if (args["channelId"] !== "CHN-1" || args["alertId"] !== "WHA-2") throw new Error("unexpected acknowledgement arguments")
+          alerts = alerts.map(alert => alert.id === "WHA-2" ? { ...alert, acknowledgedAt: 101, acknowledgedBy: "USR-1" } : alert)
+          result = alerts.find(alert => alert.id === "WHA-2")
+        } else if (action === "setWebhookEnabled") {
           if (args["channelId"] !== "CHN-1" || args["webhookId"] !== "WHK-10" || args["enabled"] !== true) throw new Error("unexpected enable arguments")
           webhooks = webhooks.map(hook => hook.id === "WHK-10" ? { ...hook, enabled: true, consecutiveFailures: 0, updatedAt: 101 } : hook); result = webhooks[0]
         } else throw new Error(`unexpected action ${action}`)
@@ -223,6 +245,19 @@ describe("native channel panel webhook administration wiring", () => {
     })
     expect(writes.filter(write => write.path === "/mcp")).toHaveLength(1)
     expect(new Headers(writes[0]?.init?.headers).get("authorization")).toBe("Bearer memory-owner-pat")
+    // Owner acknowledges the newest alert via MCP; revision refresh replaces the button with immutable acknowledgement metadata.
+    await act(async () => { button("确认告警 WHA-2").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(actions.at(-1)).toEqual({ action: "acknowledgeWebhookAlert", args: { channelId: "CHN-1", alertId: "WHA-2" } })
+      expect(actions.filter(action => action.action === "acknowledgeWebhookAlert")).toHaveLength(1)
+      expect(container.querySelector('[data-webhook-alert="WHA-2"]')?.getAttribute("data-alert-acknowledged")).toBe("true")
+      expect(container.querySelector('[data-webhook-alert="WHA-2"]')?.textContent).toContain("已确认 USR-1 @ 101")
+      expect(container.querySelector('[data-webhook-alert-ack="WHA-2"]')).toBeNull()
+      expect(container.querySelector('[data-webhook-alert="WHA-1"]')?.getAttribute("data-alert-acknowledged")).toBe("false")
+    })
+    expect(button("确认告警 WHA-1")).toBeTruthy()
+    expect(writes.filter(write => write.path === "/mcp")).toHaveLength(2)
+    expect(writes.every(write => new Headers(write.init?.headers).get("authorization") === "Bearer memory-owner-pat")).toBe(true)
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
   })

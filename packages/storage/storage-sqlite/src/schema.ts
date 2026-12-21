@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 22
+export const MATTER_SCHEMA_VERSION = 23
 
 /** One ordered layout change. */
 export interface Migration {
@@ -707,6 +707,13 @@ CREATE INDEX IF NOT EXISTS channel_webhook_alert_channel_idx ON agent_channel_we
 CREATE INDEX IF NOT EXISTS channel_webhook_alert_subscription_idx ON agent_channel_webhook_alert (subscription_id, created_at DESC);
 `
 
+/** Layout version 23: explicit alert-notification subscriptions and immutable webhook alert acknowledgement metadata. */
+const V23 = `
+ALTER TABLE agent_channel_webhook ADD COLUMN purpose TEXT NOT NULL DEFAULT 'business' CHECK (purpose IN ('business', 'alerts'));
+ALTER TABLE agent_channel_webhook_alert ADD COLUMN acknowledged_at INTEGER;
+ALTER TABLE agent_channel_webhook_alert ADD COLUMN acknowledged_by TEXT;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -731,4 +738,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 20, sql: V20 },
   { version: 21, sql: V21 },
   { version: 22, sql: V22 },
+  { version: 23, sql: V23 },
 ]

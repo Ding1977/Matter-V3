@@ -169,7 +169,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
   const registerWebhook = async (draft: RegisterWebhookDraft): Promise<WebhookRegistrationResult> => {
     if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
     try {
-      const result = await channelAction(base, auth, "registerWebhook", { channelId: selected, url: draft.url, events: [...draft.events] }) as WebhookRegistrationResult
+      const result = await channelAction(base, auth, "registerWebhook", { channelId: selected, url: draft.url, events: [...draft.events], ...(draft.purpose === "alerts" ? { purpose: "alerts" } : {}) }) as WebhookRegistrationResult
       setRevision(value => value + 1)
       setStatus(`已注册 ${result.webhook.id}；签名密钥只显示一次，请立即保存`)
       return result
@@ -183,6 +183,15 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
       setRevision(value => value + 1)
       setStatus(`已轮换 ${webhookId} 签名密钥；新密钥只显示一次，旧密钥不再用于后续投递`)
       return result
+    } catch (error) { fail(error, auth.kind); throw error }
+  }
+
+  const acknowledgeWebhookAlert = async (alertId: string): Promise<void> => {
+    if (auth === null) throw new Error("请先登录 Matter 或连接 PAT")
+    try {
+      await channelAction(base, auth, "acknowledgeWebhookAlert", { channelId: selected, alertId })
+      setRevision(value => value + 1)
+      setStatus(`已确认告警 ${alertId}；确认记录不可修改`)
     } catch (error) { fail(error, auth.kind); throw error }
   }
 
@@ -311,7 +320,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
           <p>游标：read {String(detail.cursor.lastReadSeq)} / ack {String(detail.cursor.lastAckedSeq)}</p>
           <p>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
           <p>显式用量账本：{detail.usage?.length ?? 0} 条 · Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
-          <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} webhookAlerts={detail.webhookAlerts ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onUpdate={updateWebhook} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
+          <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} webhookAlerts={detail.webhookAlerts ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onAcknowledge={acknowledgeWebhookAlert} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onUpdate={updateWebhook} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
           <WebhookPolicyEditor key={`${selected ?? ""}:${String(detail.channel.policyJson ?? "")}`} policyJson={String(detail.channel.policyJson ?? "{}")} onUpdate={updateWebhookPolicy} />
           <div style={row}><button style={button} onClick={() => act("pause", { channelId: selected }, "频道已暂停")}>暂停新 Handoff</button><button style={button} onClick={() => act("resume", { channelId: selected }, "频道已恢复")}>恢复运行</button></div>
           <h3 style={heading}>消息</h3>

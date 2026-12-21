@@ -27,7 +27,7 @@
   ],
   "scripts": {
     "build": "tsc -b && node scripts/build-client.mjs",
-    "prepare": "node scripts/prepare-git.mjs",
+    "prepack": "node scripts/prepare-git.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run"
   },

@@ -102,30 +102,33 @@ export function apply(ctx: Context, config: Config = {}): void {
     "matter-auth-host: matter-member policy",
   )
 
-  /** Resolve a caller account through a PAT or a browser session cookie. */
-  const authenticateUserId = (headers: ConnectionTrustRequest["headers"]): string | undefined => {
+  /** Resolve a caller account and, for a personal token, its scope restrictions. */
+  const authenticateCaller = (headers: ConnectionTrustRequest["headers"]): { readonly userId: string; readonly scopes?: readonly string[] } | undefined => {
     const bearer = bearerOf(headers)
     if (bearer !== undefined) {
       const verified = identity.verifyPersonalToken({ token: bearer })
-      return verified?.userId
+      if (verified === undefined) return undefined
+      return verified.scopes.length === 0 ? { userId: verified.userId } : { userId: verified.userId, scopes: verified.scopes }
     }
     const cookie = cookieOfHeaders(headers, SESSION_COOKIE)
     if (cookie === undefined) return undefined
-    return identity.verifySession({ token: cookie })?.userId
+    const userId = identity.verifySession({ token: cookie })?.userId
+    return userId === undefined ? undefined : { userId }
   }
 
   const removeProvider = auth.register({
     authenticate(request) {
-      const userId = authenticateUserId(request.headers)
-      if (userId === undefined) return undefined
-      const principal = identity.resolvePrincipal({ workspaceId, userId })
+      const caller = authenticateCaller(request.headers)
+      if (caller === undefined) return undefined
+      const principal = identity.resolvePrincipal({ workspaceId, userId: caller.userId })
       if (principal === undefined) return undefined
       const peer = new Peer(ctx, {
         principal: {
           kind: "matter-member",
-          memberId: userId,
+          memberId: caller.userId,
           workspaceId,
           role: principal.role,
+          ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
         },
       })
       peers.push(peer)

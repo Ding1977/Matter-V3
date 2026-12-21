@@ -47,6 +47,13 @@ export interface MatterMemberPrincipal {
   readonly workspaceId: string
   /** Workspace role; the authorization input. */
   readonly role: MemberRole
+  /**
+   * Scopes of the PAT that authenticated this invocation. Absent for browser
+   * sessions and for token kinds without scopes. A non-empty list restricts
+   * channel Remote actions to the matching `channel.*` scope; other endpoints
+   * keep their workspace-role policy.
+   */
+  readonly scopes?: readonly string[]
 }
 
 declare module "@deepseek-ai/dsh-typert-protocol" {

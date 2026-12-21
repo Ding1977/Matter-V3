@@ -7,7 +7,7 @@
  * `global` alone; the binding there is what admits or refuses it.
  *
  * The map is exhaustive by test, not by convention: `policy.spec.ts` reads the
- * `@Remote` decorators out of the three controller sources and fails when an
+ * `@Remote` decorators out of the controller sources and fails when an
  * endpoint is missing. A new controller method therefore cannot ship without an
  * access decision.
  *
@@ -74,6 +74,46 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   // document's own visibility on top of this endpoint gate.
   "matterReferences/documentReferences": "resource.view",
   "matterReferences/issueReferences": "resource.view",
+
+  // Agent Channels: workspace role gates the gateway endpoint; the channel
+  // domain additionally requires participation, channel role, ownership and
+  // active handoff leases. These actions mirror the MCP channel permission map.
+  "matterChannels/list": "channel.read",
+  "matterChannels/get": "channel.read",
+  "matterChannels/readMessages": "channel.read",
+  "matterChannels/ackMessages": "channel.read",
+  "matterChannels/getCursor": "channel.read",
+  "matterChannels/getHandoff": "channel.read",
+  "matterChannels/listApprovals": "channel.read",
+  "matterChannels/listWebhooks": "channel.read",
+  "matterChannels/listWebhookDeliveries": "channel.read",
+  "matterChannels/listWebhookAlerts": "channel.read",
+  "matterChannels/cancel": "channel.read",
+  "matterChannels/create": "channel.manage",
+  "matterChannels/addParticipant": "channel.manage",
+  "matterChannels/setParticipantRole": "channel.manage",
+  "matterChannels/removeParticipant": "channel.manage",
+  "matterChannels/pause": "channel.manage",
+  "matterChannels/resume": "channel.manage",
+  "matterChannels/archive": "channel.manage",
+  "matterChannels/updatePolicy": "channel.manage",
+  "matterChannels/decideApproval": "channel.manage",
+  "matterChannels/registerWebhook": "channel.manage",
+  "matterChannels/rotateWebhookSecret": "channel.manage",
+  "matterChannels/updateWebhook": "channel.manage",
+  "matterChannels/setWebhookEnabled": "channel.manage",
+  "matterChannels/removeWebhook": "channel.manage",
+  "matterChannels/acknowledgeWebhookAlert": "channel.manage",
+  "matterChannels/replayWebhookDelivery": "channel.manage",
+  "matterChannels/post": "channel.post",
+  "matterChannels/request": "channel.post",
+  "matterChannels/retry": "channel.post",
+
+  // Optional project references use the same workspace actions as matter_channel;
+  // the domain additionally requires the requester or channel owner.
+  "matterChannels/linkIssue": "issue.write",
+  "matterChannels/linkDocument": "document.write",
+  "matterChannels/promoteToIssue": "issue.write",
 }
 
 /** Every endpoint the map covers, for tests and diagnostics. */
@@ -127,13 +167,34 @@ export interface MatterPolicy {
 }
 
 /**
+ * Channel actions admitted by a token's scopes. Sessions and empty-scope
+ * tokens keep the role-only convention used by `matter_channel`; a non-empty
+ * list must explicitly carry the endpoint's `channel.*` action. Scopes narrow
+ * only the channel namespace, leaving every other Remote endpoint unchanged.
+ * @param principal - caller with optional PAT scopes.
+ * @returns actions admitted for channel endpoints.
+ */
+function channelScopesOf(principal: MatterMemberPrincipal): readonly string[] {
+  const scopes = principal.scopes
+  if (scopes === undefined || scopes.length === 0) return ["channel.read", "channel.post", "channel.manage"]
+  return scopes
+}
+
+/**
  * Build the remote-access policy for `matter-member` principals.
  * @returns the policy.
  */
 export function createMatterPolicy(): MatterPolicy {
   return {
     bindings(principal): readonly MatterPolicyBinding[] {
-      const actions = allowedEndpoints(principal.role)
+      const scoped = channelScopesOf(principal)
+      const actions = allowedEndpoints(principal.role).filter((endpoint) => {
+        if (!endpoint.startsWith("matterChannels/")) return true
+        const action = actionOfEndpoint(endpoint) ?? ""
+        // Only channel.* actions are PAT-scoped, mirroring matter_channel. Project
+        // references stay governed by the workspace role action alone.
+        return action.startsWith("channel.") ? scoped.includes(action) : true
+      })
       if (actions.length === 0) return []
       // Matter declares no Typert resource kinds, so every call resolves to
       // `global`; the role's action list is the whole grant.

@@ -43,6 +43,7 @@
     "@matter/auth-host": "internal",
     "@matter/mcp": "internal",
     "@matter/tool-issue": "internal",
+    "@matter/agent-channel-controller": "internal",
     "@matter/realtime-controller": "internal",
     "@matter/references-controller": "internal",
     "@matter/sync-github": "internal",

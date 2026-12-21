@@ -182,6 +182,10 @@ export interface MatterIssueSource {
   create(request: CreateIssueRequest): Promise<IssueDto>
   /** Read one issue's normalized activity page, newest first. */
   getIssueActivity?(request: GetIssueActivityRequest): Promise<IssueActivityPageDto>
+  /** Move one work item to Trash (soft delete). */
+  trashIssue?(issueId: string): Promise<IssueDto>
+  /** Restore one work item from Trash. */
+  restoreIssue?(issueId: string): Promise<IssueDto>
   /** Read the editable block tree and its content revision. */
   getForEditor?(issueId: string): Promise<IssueEditorDto>
   /** Workspace custom work-item properties in creation order. */

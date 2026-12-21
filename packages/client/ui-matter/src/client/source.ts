@@ -100,6 +100,8 @@ export interface MatterIssuesNamespace {
   update(request: UpdateIssueRequest): Promise<RemoteResult<IssueDto>>
   setStatus(request: SetStatusRequest): Promise<RemoteResult<IssueDto>>
   setAssignees(request: SetAssigneesRequest): Promise<RemoteResult<readonly string[]>>
+  trash?(issueId: string): Promise<RemoteResult<IssueDto>>
+  restore?(issueId: string): Promise<RemoteResult<IssueDto>>
   linkDocument(request: LinkDocumentRequest): Promise<RemoteResult<void>>
   unlinkDocument(request: LinkDocumentRequest): Promise<RemoteResult<boolean>>
   listProperties?(): Promise<RemoteResult<readonly IssuePropertyDto[]>>
@@ -221,6 +223,8 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     updateIssue: request => write<IssueDto>("matterIssues/update", { request }),
     setStatus: request => write<IssueDto>("matterIssues/setStatus", { request }),
     setAssignees: request => write<readonly string[]>("matterIssues/setAssignees", { request }),
+    trashIssue: issueId => write<IssueDto>("matterIssues/trash", { issueId }),
+    restoreIssue: issueId => write<IssueDto>("matterIssues/restore", { issueId }),
     linkDocument: async request => { await write<void>("matterIssues/linkDocument", { request }) },
     unlinkDocument: request => write<boolean>("matterIssues/unlinkDocument", { request }),
     listIssueProperties: () => read<readonly IssuePropertyDto[]>("matterIssues/listProperties"),
@@ -344,6 +348,16 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async setAssignees(request) {
       return unwrap(await (await issues()).setAssignees(request))
+    },
+    async trashIssue(issueId) {
+      const ns = await issues()
+      if (ns.trash === undefined) throw new Error("matterIssues.trash Remote method is unavailable")
+      return unwrap(await ns.trash(issueId))
+    },
+    async restoreIssue(issueId) {
+      const ns = await issues()
+      if (ns.restore === undefined) throw new Error("matterIssues.restore Remote method is unavailable")
+      return unwrap(await ns.restore(issueId))
     },
     async linkDocument(request) {
       unwrapVoid(await (await issues()).linkDocument(request))
@@ -522,6 +536,8 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIssues/update": return rawSource.updateIssue!(request as UpdateIssueRequest)
         case "matterIssues/setStatus": return rawSource.setStatus!(request as SetStatusRequest)
         case "matterIssues/setAssignees": return rawSource.setAssignees!(request as SetAssigneesRequest)
+        case "matterIssues/trash": return rawSource.trashIssue!(String(args?.["issueId"]))
+        case "matterIssues/restore": return rawSource.restoreIssue!(String(args?.["issueId"]))
         case "matterIssues/linkDocument": return rawSource.linkDocument!(request as LinkDocumentRequest)
         case "matterIssues/unlinkDocument": return rawSource.unlinkDocument!(request as LinkDocumentRequest)
         case "matterIssues/listProperties": return rawSource.listIssueProperties!()

@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react"
+import { ArrowUpRight, Copy, Link as LinkIcon, Trash2 } from "lucide-react"
 import { Capsule, PersonAvatar, PriorityCapsuleIcon } from "../components/Capsule.tsx"
 import { useLabelCatalog } from "../components/useLabelCatalog.ts"
 import { catalogLabelHex } from "../label-catalog.ts"
@@ -50,6 +51,9 @@ import {
   type IssueViewState,
 } from "../views.ts"
 import { ListTemplate, type TemplateGroup, type TemplateListState, type TemplateRow } from "../templates/index.ts"
+import { ContextMenu } from "./ContextMenu.tsx"
+import { DeleteIssueDialog } from "./DeleteIssueDialog.tsx"
+import { copyText, issueLink } from "./issue-actions.ts"
 import { ListToolbar } from "./ListToolbar.tsx"
 import { FilterPanel } from "./FilterPanel.tsx"
 import { DisplayPanel } from "./DisplayPanel.tsx"
@@ -103,6 +107,8 @@ export interface WorkspaceViewProps {
   readonly projectsRefreshKey?: number
   /** Include archived projects in the projects list. */
   readonly includeArchivedProjects?: boolean
+  /** Bump to refresh the issues list after an external write such as delete. */
+  readonly refreshKey?: number
 }
 
 /** Load state of the work-item list. */
@@ -328,8 +334,9 @@ function IssuesSection(props: {
   readonly onOpenIssue: (issue: IssueDto) => void
   readonly onRetry: () => void
   readonly onCreate: () => void
+  readonly onRowContextMenu?: (issue: IssueDto, point: { readonly x: number; readonly y: number }) => void
 }): ReactNode {
-  const { load, viewState, onViewStateChange, t, onOpenIssue, onRetry, onCreate } = props
+  const { load, viewState, onViewStateChange, t, onOpenIssue, onRetry, onCreate, onRowContextMenu } = props
   const activeView: IssueViewConfig = viewState.views.find((view) => view.id === viewState.activeId)
     ?? viewState.views[0]!
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
@@ -487,6 +494,15 @@ function IssuesSection(props: {
           const issue = load.issues.find((entry) => entry.id === key)
           if (issue !== undefined) onOpenIssue(issue)
         }}
+        {...(onRowContextMenu === undefined
+          ? {}
+          : {
+            onRowContextMenu: (key: string, point: { readonly x: number; readonly y: number }) => {
+              if (load.status !== "ready") return
+              const issue = load.issues.find((entry) => entry.id === key)
+              if (issue !== undefined) onRowContextMenu(issue, point)
+            },
+          })}
         containerProps={{ "data-matter-list": "issues" }}
       />
     )
@@ -525,13 +541,15 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   useLabelCatalog(props.source)
   const {
     source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions,
-    onOpenProject, selectedProjectId, projectsRefreshKey, includeArchivedProjects,
+    onOpenProject, selectedProjectId, projectsRefreshKey, includeArchivedProjects, refreshKey,
   } = props
   const [sectionState, setSection] = useState<MatterSection>(fixedSection ?? "issues")
   const [viewState, setViewState] = useState<IssueViewState>(() => loadViewState(undefined, t("defaultViewName")))
   const [load, setLoad] = useState<Load>({ status: "loading" })
   const [reload, setReload] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
+  const [contextMenu, setContextMenu] = useState<{ readonly issue: IssueDto; readonly x: number; readonly y: number } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<IssueDto | null>(null)
 
   useEffect(() => {
     if (fixedSection !== undefined) setSection(fixedSection)
@@ -560,7 +578,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
     })
     return () => { alive = false }
-  }, [source, reload])
+  }, [source, reload, refreshKey])
 
   const retry = (): void => { setReload((value) => value + 1) }
 
@@ -612,6 +630,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               onOpenIssue={onOpenIssue}
               onRetry={retry}
               onCreate={() => { setCreateOpen(true) }}
+              onRowContextMenu={(issue, point) => { setContextMenu({ issue, x: point.x, y: point.y }) }}
             />
           )
           : section === "projects"
@@ -629,6 +648,59 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               ? <DocsSection source={source} t={t} />
               : <EmptySection section={section} t={t} />}
       </div>
+      <ContextMenu
+        open={contextMenu !== null}
+        point={contextMenu === null ? null : { x: contextMenu.x, y: contextMenu.y }}
+        label={t("issueContextMenu")}
+        items={contextMenu === null
+          ? []
+          : [
+            {
+              id: "open",
+              label: t("contextOpenIssue"),
+              icon: <ArrowUpRight size={14} strokeWidth={1.5} />,
+              onSelect: () => { onOpenIssue(contextMenu.issue) },
+            },
+            {
+              id: "copy-link",
+              label: t("contextCopyLink"),
+              icon: <LinkIcon size={14} strokeWidth={1.5} />,
+              onSelect: () => { void copyText(issueLink(contextMenu.issue.id)) },
+            },
+            {
+              id: "copy-id",
+              label: t("contextCopyId"),
+              icon: <Copy size={14} strokeWidth={1.5} />,
+              onSelect: () => { void copyText(contextMenu.issue.id) },
+            },
+            ...(source.trashIssue === undefined
+              ? []
+              : [{
+                id: "delete",
+                label: t("contextDeleteIssue"),
+                icon: <Trash2 size={14} strokeWidth={1.5} />,
+                danger: true,
+                separatorBefore: true,
+                onSelect: () => { setDeleteTarget(contextMenu.issue) },
+              }]),
+          ]}
+        onClose={() => { setContextMenu(null) }}
+      />
+      {deleteTarget === null
+        ? null
+        : (
+          <DeleteIssueDialog
+            issue={deleteTarget}
+            t={t}
+            onClose={() => { setDeleteTarget(null) }}
+            onConfirm={async () => {
+              const trash = source.trashIssue
+              if (trash === undefined) return
+              await trash.call(source, deleteTarget.id)
+              setReload((value) => value + 1)
+            }}
+          />
+        )}
       {createOpen
         ? (
           <IssueCreateDialog

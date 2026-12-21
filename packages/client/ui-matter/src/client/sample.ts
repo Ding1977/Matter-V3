@@ -753,6 +753,29 @@ export function createSampleIssueSource(): MatterIssueSource {
       recordActivity(updated.id, "issue/assigned", { assignees: memberIds })
       return Promise.resolve(memberIds)
     },
+    trashIssue: (issueId: string): Promise<IssueDto> => {
+      const detail = details.get(issueId)
+      if (detail === undefined) return Promise.reject(new Error(`sample source has no issue ${issueId}`))
+      if (detail.issue.deletedAt !== undefined) return Promise.resolve(detail.issue)
+      const now = Date.now()
+      const updated: IssueDto = { ...detail.issue, deletedAt: now, rev: detail.issue.rev + 1, updatedAt: now }
+      replaceIssue(updated)
+      details.set(issueId, { ...detail, issue: updated })
+      recordActivity(issueId, "issue/trashed", {})
+      return Promise.resolve(updated)
+    },
+    restoreIssue: (issueId: string): Promise<IssueDto> => {
+      const detail = details.get(issueId)
+      if (detail === undefined) return Promise.reject(new Error(`sample source has no issue ${issueId}`))
+      if (detail.issue.deletedAt === undefined) return Promise.reject(new Error(`issue ${issueId} is not in the trash`))
+      const { deletedAt: _deletedAt, ...rest } = detail.issue
+      const now = Date.now()
+      const updated: IssueDto = { ...rest, rev: detail.issue.rev + 1, updatedAt: now }
+      replaceIssue(updated)
+      details.set(issueId, { ...detail, issue: updated })
+      recordActivity(issueId, "issue/restored", {})
+      return Promise.resolve(updated)
+    },
     listProjects: (options) => Promise.resolve(projects
       .filter((entry) => options?.includeArchived === true || (entry.archivedAt === undefined && entry.status !== "archived"))
       .map((entry) => projectView({ ...entry }))),

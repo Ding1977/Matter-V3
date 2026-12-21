@@ -145,6 +145,7 @@ describe("MatterCentralPage", () => {
       t("detailCopyTitle"),
       t("detailFavorite"),
       t("detailRefresh"),
+      t("contextDeleteIssue"),
       t("backToList"),
     ])
     const back = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))

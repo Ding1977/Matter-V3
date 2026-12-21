@@ -10,7 +10,7 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 /Users/dingshaopeng/Projects/Matter-V3/plugins/dsh-mail
 ```
 
-安装通过官方插件管理完成，不需要手改宿主配置。源码检出后先运行 `npm ci && npm run build` 生成 `lib/index.js` 与 `lib/client.js`；`lib/` 不纳入版本库。修改源码后需重新构建并由宿主重新加载插件。发布包包含 `lib/`、`locale/`、`docs/`、`icon.svg`、`cordis.patch.yml`、`LICENSE` 与 `README.md`，React 与 React DOM 由宿主加载器提供。
+安装通过官方插件管理完成，不需要手改宿主配置。源码检出后先在仓库根目录运行 `pnpm install`，再在本目录运行 `pnpm install`；`prepare` 会构建 `lib/index.js` 与 `lib/client.js`。`lib/` 不纳入版本库。修改源码后需重新构建并由宿主重新加载插件。发布包包含 `lib/`、`locale/`、`docs/`、`icon.svg`、`cordis.patch.yml`、`LICENSE` 与 `README.md`，React 与 React DOM 由宿主加载器提供。
 
 ## 使用与数据
 
@@ -136,13 +136,13 @@ client/apply ──► contract + domain + views
 ## 开发验证
 
 ```sh
-npm run build      # esbuild 产出 lib/index.js 与 lib/client.js
-npm run typecheck  # 宿主侧 tsc --noEmit
-npm run typecheck:client  # 客户端 tsc --noEmit -p tsconfig.client.json
-npm run test       # node --test，184 个用例
-npm run check      # 依次跑上面四项
+pnpm run build      # esbuild 产出 lib/index.js 与 lib/client.js
+pnpm run typecheck  # 宿主侧 tsc --noEmit
+pnpm run typecheck:client  # 客户端 tsc --noEmit -p tsconfig.client.json
+pnpm run test       # node --test，184 个用例
+pnpm run check      # 依次跑上面四项
 ```
 
-`npm run build` 打包客户端时使用 esbuild 的 CSS Modules (`local-css`)，并把编译后的样式文本随 `lib/client.js` 一起交给插件在自身 fiber 生命周期内安装。`@matter/ui-matter/editor` 指向 TSX 源码入口，由 `scripts/build.mjs` 直接打包（无需先构建 ui-matter）；当前实测产物为 `lib/index.js` 315,446 字节、`lib/client.js` 8,724,703 字节（约 8.7 MB，未 gzip；基线约 306 KB 客户端产物，增量来自 BlockNote/Mantine）。
+`pnpm run build` 打包客户端时使用 esbuild 的 CSS Modules (`local-css`)，并把编译后的样式文本随 `lib/client.js` 一起交给插件在自身 fiber 生命周期内安装。`@matter/ui-matter/editor` 指向 TSX 源码入口，由 `scripts/build.mjs` 直接打包（无需先构建 ui-matter）；宿主入口会把 `@matter/blocks` 一并打包，因此安装后的包不依赖仓库内的包。当前实测产物为 `lib/index.js` 343,757 字节、`lib/client.js` 8,817,804 字节（约 8.7 MB，未 gzip；基线约 306 KB 客户端产物，增量来自 BlockNote/Mantine）。
 
 单元测试与真实宿主验收不是同一件事：测试通过不代表插件在运行中的 DSH 里显示正确，安装与真实交互以运行中的桌面应用为准。

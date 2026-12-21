@@ -36,7 +36,8 @@
     "smoke:matter-host": "tsx packages/api/issue-controller/scripts/host-smoke.ts",
     "check-all": "tsx scripts/run-gates.ts check-all",
     "build:web": "vite build --config apps/web/vite.config.ts",
-    "desktop:live": "tsx scripts/llm-admin-server.ts"
+    "desktop:live": "tsx scripts/llm-admin-server.ts",
+    "plugin-index": "node scripts/generate-plugin-index.mjs"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.2",

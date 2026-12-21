@@ -53,6 +53,16 @@ import { createProjectMilestoneStore } from "./project-milestones.ts"
 import { createProjectUpdateStore } from "./project-updates.ts"
 import { createExternalLinkStore } from "./external-links.ts"
 import { createCommentStore, createNotificationStore, createWatchStore } from "./interaction.ts"
+import {
+  createChannelCursorStore,
+  createChannelHandoffStore,
+  createChannelMessageStore,
+  createChannelParticipantStore,
+  createChannelStore,
+  createChannelApprovalStore,
+  createChannelUsageStore,
+  createChannelWebhookStore,
+} from "./channel.ts"
 import { createTimelineStore } from "./timeline.ts"
 import { MATTER_APPLICATION_ID, MATTER_SCHEMA_VERSION, MIGRATIONS } from "./schema.ts"
 
@@ -382,9 +392,18 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const watches = createWatchStore(prepare)
   const notifications = createNotificationStore(prepare)
   const externalLinks = createExternalLinkStore(prepare)
+  const agentChannels = createChannelStore(prepare)
+  const channelParticipants = createChannelParticipantStore(prepare)
+  const channelMessages = createChannelMessageStore(prepare)
+  const channelHandoffs = createChannelHandoffStore(prepare)
+  const channelUsage = createChannelUsageStore(prepare)
+  const channelWebhooks = createChannelWebhookStore(prepare)
+  const channelApprovals = createChannelApprovalStore(prepare)
+  const channelCursors = createChannelCursorStore(prepare)
   const transaction: MatterTransaction = {
     sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates, documents, issues, issueProperties, labels, links, edges,
     users, workspaces, sessions, externalIdentities, timeline, comments, watches, notifications, externalLinks,
+    agentChannels, channelParticipants, channelMessages, channelHandoffs, channelUsage, channelWebhooks, channelApprovals, channelCursors,
   }
 
   return {

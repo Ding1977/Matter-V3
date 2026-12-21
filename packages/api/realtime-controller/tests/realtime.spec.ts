@@ -216,3 +216,25 @@ describe("RealtimeRemoteService.follow", () => {
     db.close()
   })
 })
+
+describe("Agent Channel event visibility", () => {
+  it("shows channel events only to current participants and other events normally", () => {
+    const db = host()
+    db.transaction((tx) => {
+      tx.agentChannels.insert({ id: "CHN-1", workspaceId: "WS-1", name: "pair", policyJson: "{}", createdBy: "USR-A", createdAt: 1 })
+      tx.channelParticipants.add({ channelId: "CHN-1", memberId: "USR-A", role: "owner", joinedAt: 1 })
+      tx.channelMessages.insert({ id: "MSG-1", channelId: "CHN-1", seq: 1, senderId: "USR-A", kind: "message", bodyMd: "x", createdAt: 1 })
+      tx.channelHandoffs.insert({ id: "DSP-1", workspaceId: "WS-1", channelId: "CHN-1", requestMessageId: "MSG-1", requesterId: "USR-A", assigneeId: "USR-B", status: "queued", attemptCount: 0, maxAttempts: 3, leaseVersion: 0, createdAt: 1, updatedAt: 1 })
+    })
+    emit(db, 1)
+    db.transaction((tx) => {
+      tx.outbox.append({ type: "channel/message", entityKind: "message", entityId: "MSG-1", actorId: "USR-A", at: 2, payload: { messageId: "MSG-1" } })
+      tx.outbox.append({ type: "handoff/queued", entityKind: "handoff", entityId: "DSP-1", actorId: "USR-A", at: 3, payload: { handoffId: "DSP-1" } })
+      tx.outbox.append({ type: "channel/created", entityKind: "channel", entityId: "CHN-1", actorId: "USR-A", at: 4, payload: { channelId: "CHN-1" } })
+    })
+    const service = new RealtimeService(db)
+    const events = db.read(tx => tx.outbox.since(0, 100).map(row => ({ seq: row.seq, type: row.type, entity: { kind: row.entityKind, id: row.entityId }, at: row.at })))
+    expect(events.map(event => service.canSeeChannelEvent(event as never, "USR-A"))).toEqual([true, true, true, true])
+    expect(events.map(event => service.canSeeChannelEvent(event as never, "USR-X"))).toEqual([true, false, false, false])
+  })
+})

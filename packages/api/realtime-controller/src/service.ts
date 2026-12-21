@@ -35,13 +35,40 @@ export interface FollowOptions {
 
 /** Real-time orchestration over one database handle. */
 /** Backend port the Remote surface depends on; implemented by the local service and the HTTP adapter. */
-export type RealtimeBackend = Pick<RealtimeService, "follow">
+export type RealtimeBackend = Pick<RealtimeService, "follow"> & Partial<Pick<RealtimeService, "canSeeChannelEvent">>
 
 export class RealtimeService {
   /**
    * @param db - database handle.
    */
   constructor(private readonly db: MatterDb) {}
+
+  /**
+   * Re-check private Agent Channel event visibility for one member. Non-channel
+   * events keep the existing resource.view rule; channel/Handoff events are only
+   * visible to current participants (read on every poll, never cached).
+   * @param event - candidate event.
+   * @param memberId - authenticated member id, or deployment owner fallback.
+   * @returns whether the member may receive this event.
+   */
+  canSeeChannelEvent(event: MatterEvent, memberId: string): boolean {
+    if (event.entity.kind === "channel") {
+      return this.db.read(tx => tx.channelParticipants.get(event.entity.id, memberId) !== undefined)
+    }
+    if (event.entity.kind === "message") {
+      return this.db.read((tx) => {
+        const message = tx.channelMessages.get(event.entity.id)
+        return message !== undefined && tx.channelParticipants.get(message.channelId, memberId) !== undefined
+      })
+    }
+    if (event.entity.kind === "handoff") {
+      return this.db.read((tx) => {
+        const handoff = tx.channelHandoffs.get(event.entity.id)
+        return handoff !== undefined && tx.channelParticipants.get(handoff.channelId, memberId) !== undefined
+      })
+    }
+    return true
+  }
 
   /**
    * Follow the event stream from a cursor.

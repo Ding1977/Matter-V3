@@ -99,7 +99,7 @@ function cookieOf(req: IncomingMessage, name: string): string | undefined {
  * @param deps - identity service and workspace.
  * @returns the role, or `undefined` when unauthenticated or not a member.
  */
-function roleOf(req: IncomingMessage, deps: SseHandlerDeps): MemberRole | undefined {
+function roleOf(req: IncomingMessage, deps: SseHandlerDeps): { readonly role: MemberRole; readonly userId: string } | undefined {
   const authorization = headerOf(req, "authorization")
   const bearer = authorization === undefined ? undefined : /^Bearer\s+(.+)$/i.exec(authorization.trim())?.[1]?.trim()
   let userId: string | undefined
@@ -110,7 +110,8 @@ function roleOf(req: IncomingMessage, deps: SseHandlerDeps): MemberRole | undefi
     if (cookie !== undefined && cookie !== "") userId = deps.identity.verifySession({ token: cookie })?.userId
   }
   if (userId === undefined) return undefined
-  return deps.identity.resolvePrincipal({ workspaceId: deps.workspaceId, userId })?.role
+  const role = deps.identity.resolvePrincipal({ workspaceId: deps.workspaceId, userId })?.role
+  return role === undefined ? undefined : { role, userId }
 }
 
 /**
@@ -181,9 +182,10 @@ export function createSseHandler(deps: SseHandlerDeps): SseHandler {
     if (typeof heartbeat.unref === "function") heartbeat.unref()
 
     // Re-read the role on every event so revocation lands without reconnecting.
-    const visible = (): boolean => {
-      const role = roleOf(req, deps)
-      return role !== undefined && decide({ role, action: "resource.view" }).allowed
+    const visible = (event: import("@matter/events").MatterEvent): boolean => {
+      const caller = roleOf(req, deps)
+      return caller !== undefined && decide({ role: caller.role, action: "resource.view" }).allowed
+        && service.canSeeChannelEvent(event, caller.userId)
     }
 
     try {

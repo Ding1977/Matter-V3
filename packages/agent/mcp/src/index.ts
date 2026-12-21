@@ -32,7 +32,18 @@ export {
 export { serveStdio, type StdioLike } from "./serve.ts"
 
 export {
+  createMatterHttpHandler,
+  createMatterHttpServer,
+  createMatterHttpsServer,
+  type HttpHandler,
+  type MatterHttpOptions,
+  type MatterHttpsOptions,
+} from "./http.ts"
+
+export {
   createMcpHttpHandler,
   type McpHttpHandler,
   type McpHttpOptions,
-} from "./http.ts"
+} from "./mcp-http.ts"
+
+export { CHANNEL_PANEL_HTML } from "./channel-panel.ts"

@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 14
+export const MATTER_SCHEMA_VERSION = 26
 
 /** One ordered layout change. */
 export interface Migration {
@@ -519,7 +519,7 @@ CREATE INDEX IF NOT EXISTS project_update_project_idx
   ON project_update (workspace_id, project_id, created_at DESC, id DESC);
 `
 
-/** Layout version 13: workspace-defined work-item custom properties and values. */
+/** Layout version 13: workspace custom properties and Agent Channel messages/handoffs (reconciliation migration). */
 const V13 = `
 CREATE TABLE IF NOT EXISTS issue_property (
   id           TEXT PRIMARY KEY,
@@ -544,10 +544,241 @@ CREATE TABLE IF NOT EXISTS issue_property_value (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS issue_property_value_property_idx
   ON issue_property_value (property_id);
+
+CREATE TABLE IF NOT EXISTS agent_channel (
+  id            TEXT PRIMARY KEY,
+  workspace_id  TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  purpose_md    TEXT,
+  policy_json   TEXT NOT NULL,
+  created_by    TEXT NOT NULL,
+  created_at    INTEGER NOT NULL,
+  archived_at   INTEGER
+) STRICT;
+CREATE INDEX IF NOT EXISTS agent_channel_workspace_idx ON agent_channel (workspace_id, created_at, id);
+
+CREATE TABLE IF NOT EXISTS agent_channel_participant (
+  channel_id  TEXT NOT NULL,
+  member_id   TEXT NOT NULL,
+  role        TEXT NOT NULL CHECK (role IN ('owner', 'worker', 'observer')),
+  joined_at   INTEGER NOT NULL,
+  PRIMARY KEY (channel_id, member_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_participant_member_idx ON agent_channel_participant (member_id, channel_id);
+
+CREATE TABLE IF NOT EXISTS agent_channel_message (
+  id                    TEXT PRIMARY KEY,
+  channel_id            TEXT NOT NULL,
+  seq                   INTEGER NOT NULL,
+  sender_id             TEXT NOT NULL,
+  kind                  TEXT NOT NULL CHECK (kind IN ('message', 'request', 'reply', 'result')),
+  body_md               TEXT NOT NULL,
+  reply_to_message_id   TEXT,
+  request_message_id    TEXT,
+  created_at            INTEGER NOT NULL,
+  UNIQUE (channel_id, seq)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_message_channel_idx ON agent_channel_message (channel_id, seq);
+
+CREATE TABLE IF NOT EXISTS agent_channel_handoff (
+  id                    TEXT PRIMARY KEY,
+  workspace_id          TEXT NOT NULL,
+  channel_id            TEXT NOT NULL,
+  request_message_id    TEXT NOT NULL UNIQUE,
+  requester_id          TEXT NOT NULL,
+  assignee_id           TEXT NOT NULL,
+  status                TEXT NOT NULL CHECK (status IN ('queued', 'leased', 'retry_wait', 'completed', 'failed', 'dead', 'canceled')),
+  attempt_count         INTEGER NOT NULL,
+  max_attempts          INTEGER NOT NULL,
+  lease_version         INTEGER NOT NULL,
+  lease_expires_at      INTEGER,
+  available_at          INTEGER,
+  result_message_id     TEXT,
+  linked_issue_id       TEXT,
+  linked_document_id    TEXT,
+  error_code            TEXT,
+  error_message         TEXT,
+  created_at            INTEGER NOT NULL,
+  updated_at            INTEGER NOT NULL,
+  terminal_at           INTEGER
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_handoff_channel_idx ON agent_channel_handoff (channel_id, created_at);
+CREATE INDEX IF NOT EXISTS channel_handoff_assignee_idx ON agent_channel_handoff (assignee_id, status);
+CREATE INDEX IF NOT EXISTS channel_handoff_status_idx ON agent_channel_handoff (status, available_at);
+
+CREATE TABLE IF NOT EXISTS agent_channel_cursor (
+  channel_id     TEXT NOT NULL,
+  member_id      TEXT NOT NULL,
+  last_read_seq  INTEGER NOT NULL,
+  last_acked_seq INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  PRIMARY KEY (channel_id, member_id)
+) STRICT;
 `
 
-/** Layout version 14: workspace-defined custom labels (soft-archived, never deleted). */
-const V14 = `
+/** Layout version 14: main-line custom labels plus channel-base/paused reconciliation for existing v13 databases. */
+const V14 = `${V13}
+ALTER TABLE agent_channel ADD COLUMN paused_at INTEGER;
+CREATE TABLE IF NOT EXISTS label (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  color        TEXT NOT NULL,
+  archived_at  INTEGER,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS label_workspace_name_idx
+  ON label (workspace_id, name) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS label_workspace_idx
+  ON label (workspace_id, created_at ASC, id ASC);
+`
+/** Layout version 15: causal request-chain metadata and append-only per-attempt usage ledger. */
+const V15 = `${V13}
+ALTER TABLE agent_channel_handoff ADD COLUMN root_request_message_id TEXT;
+ALTER TABLE agent_channel_handoff ADD COLUMN chain_depth INTEGER NOT NULL DEFAULT 1;
+UPDATE agent_channel_handoff SET root_request_message_id = request_message_id WHERE root_request_message_id IS NULL;
+CREATE TABLE IF NOT EXISTS agent_channel_usage (
+  handoff_id             TEXT NOT NULL,
+  workspace_id           TEXT NOT NULL,
+  channel_id             TEXT NOT NULL,
+  attempt_count          INTEGER NOT NULL,
+  root_request_message_id TEXT NOT NULL,
+  token_units            INTEGER,
+  tool_calls             INTEGER,
+  source                 TEXT NOT NULL,
+  recorded_at            INTEGER NOT NULL,
+  PRIMARY KEY (handoff_id, attempt_count)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_usage_root_idx ON agent_channel_usage (workspace_id, root_request_message_id, recorded_at);
+CREATE INDEX IF NOT EXISTS channel_usage_channel_idx ON agent_channel_usage (workspace_id, channel_id, recorded_at);
+`
+
+/** Layout version 16: explicit provider-reported cost per attempt in integer micro-USD. */
+const V16 = `
+ALTER TABLE agent_channel_usage ADD COLUMN cost_micros INTEGER;
+`
+
+/** Layout version 17: per-channel webhook subscriptions and signed delivery state. */
+const V17 = `
+CREATE TABLE IF NOT EXISTS agent_channel_webhook (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  channel_id         TEXT NOT NULL,
+  url                TEXT NOT NULL,
+  events_json        TEXT NOT NULL,
+  secret             TEXT NOT NULL,
+  enabled            INTEGER NOT NULL,
+  start_seq          INTEGER NOT NULL,
+  last_scanned_seq   INTEGER NOT NULL,
+  created_by         TEXT NOT NULL,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_webhook_channel_idx ON agent_channel_webhook (workspace_id, channel_id, id);
+CREATE TABLE IF NOT EXISTS agent_channel_webhook_delivery (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  subscription_id    TEXT NOT NULL,
+  channel_id         TEXT NOT NULL,
+  event_seq          INTEGER NOT NULL,
+  event_type         TEXT NOT NULL,
+  payload_json       TEXT NOT NULL,
+  status             TEXT NOT NULL,
+  attempt_count      INTEGER NOT NULL,
+  next_attempt_at    INTEGER NOT NULL,
+  last_attempt_at    INTEGER,
+  last_http_status   INTEGER,
+  last_error         TEXT,
+  delivered_at       INTEGER,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL,
+  UNIQUE (subscription_id, event_seq)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_webhook_delivery_due_idx ON agent_channel_webhook_delivery (status, next_attempt_at, id);
+CREATE INDEX IF NOT EXISTS channel_webhook_delivery_channel_idx ON agent_channel_webhook_delivery (workspace_id, channel_id, event_seq);
+`
+
+/** Layout version 18: persistent manual replay accounting and cooldown timestamps on webhook deliveries. */
+const V18 = `
+ALTER TABLE agent_channel_webhook_delivery ADD COLUMN replay_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE agent_channel_webhook_delivery ADD COLUMN last_replayed_at INTEGER;
+`
+
+/** Layout version 19: consecutive terminal delivery failures for configurable webhook auto-disable. */
+const V19 = `
+ALTER TABLE agent_channel_webhook ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0;
+`
+
+/** Layout version 20: automatic recovery probe schedule/accounting for disabled webhook subscriptions. */
+const V20 = `
+ALTER TABLE agent_channel_webhook ADD COLUMN probe_failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE agent_channel_webhook ADD COLUMN next_probe_at INTEGER;
+`
+
+/** Layout version 21: durable leader lease/fencing for the webhook dispatcher across concurrent Host processes. */
+const V21 = `
+CREATE TABLE IF NOT EXISTS agent_channel_webhook_dispatcher_lease (
+  singleton          INTEGER PRIMARY KEY CHECK (singleton = 1),
+  owner_id           TEXT NOT NULL,
+  fencing_token      INTEGER NOT NULL,
+  lease_expires_at   INTEGER NOT NULL,
+  acquired_at        INTEGER NOT NULL,
+  renewed_at         INTEGER NOT NULL
+) STRICT;
+`
+
+/** Layout version 22: bounded non-secret operational alert history for auto-disabled webhook subscriptions. */
+const V22 = `
+CREATE TABLE IF NOT EXISTS agent_channel_webhook_alert (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  channel_id         TEXT NOT NULL,
+  subscription_id    TEXT NOT NULL,
+  kind               TEXT NOT NULL,
+  created_at         INTEGER NOT NULL,
+  payload_json       TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_webhook_alert_channel_idx ON agent_channel_webhook_alert (workspace_id, channel_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS channel_webhook_alert_subscription_idx ON agent_channel_webhook_alert (subscription_id, created_at DESC);
+`
+
+/** Layout version 23: explicit alert-notification subscriptions and immutable webhook alert acknowledgement metadata. */
+const V23 = `
+ALTER TABLE agent_channel_webhook ADD COLUMN purpose TEXT NOT NULL DEFAULT 'business' CHECK (purpose IN ('business', 'alerts'));
+ALTER TABLE agent_channel_webhook_alert ADD COLUMN acknowledged_at INTEGER;
+ALTER TABLE agent_channel_webhook_alert ADD COLUMN acknowledged_by TEXT;
+`
+
+/** Layout version 24: human runtime-permission approvals bound to a leased channel handoff attempt. */
+const V24 = `
+CREATE TABLE IF NOT EXISTS agent_channel_approval (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  channel_id         TEXT NOT NULL,
+  handoff_id         TEXT NOT NULL,
+  lease_version      INTEGER NOT NULL,
+  client_request_id  TEXT NOT NULL,
+  tool_call_id       TEXT,
+  tool_kind          TEXT,
+  tool_title         TEXT,
+  status             TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'denied', 'expired', 'canceled')),
+  created_at         INTEGER NOT NULL,
+  expires_at         INTEGER NOT NULL,
+  decided_at         INTEGER,
+  decided_by         TEXT,
+  UNIQUE (handoff_id, lease_version, client_request_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_approval_channel_idx ON agent_channel_approval (workspace_id, channel_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS channel_approval_handoff_idx ON agent_channel_approval (handoff_id, lease_version, status);
+`
+
+/** Layout version 25: reconcile main-line v13 custom properties on existing channel v24 databases and ensure approvals. */
+const V25 = `${V13}
+${V24}`
+
+/** Layout version 26: add custom labels to existing Agent Channel v25 databases without altering channel rows. */
+const V26 = `
 CREATE TABLE IF NOT EXISTS label (
   id           TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,
@@ -579,4 +810,16 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 12, sql: V12 },
   { version: 13, sql: V13 },
   { version: 14, sql: V14 },
+  { version: 15, sql: V15 },
+  { version: 16, sql: V16 },
+  { version: 17, sql: V17 },
+  { version: 18, sql: V18 },
+  { version: 19, sql: V19 },
+  { version: 20, sql: V20 },
+  { version: 21, sql: V21 },
+  { version: 22, sql: V22 },
+  { version: 23, sql: V23 },
+  { version: 24, sql: V24 },
+  { version: 25, sql: V25 },
+  { version: 26, sql: V26 },
 ]

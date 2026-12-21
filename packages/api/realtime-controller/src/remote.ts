@@ -60,7 +60,8 @@ export class RealtimeRemoteService extends TypertRemoteService {
       // without waiting for the client to reconnect.
       const caller = resolve()
       if (caller === undefined) return false
-      return decide({ role: caller.role, action: "resource.view" }).allowed
+      if (!decide({ role: caller.role, action: "resource.view" }).allowed) return false
+      return this.service.canSeeChannelEvent?.(event, caller.actor.actorId) ?? true
     }
     return wrapStream(this.service.follow({ since, signal, visible }))
   }

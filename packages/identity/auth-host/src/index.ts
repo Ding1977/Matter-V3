@@ -23,6 +23,7 @@ import { createIdentityService, type IdentityService } from "@matter/identity"
 import type { MatterDb } from "@matter/storage"
 import { createMatterPolicy, type MatterPolicy } from "./policy.ts"
 import { SESSION_COOKIE, cookieOfHeaders, registerAuthRoutes, type WebServerLike } from "./routes.ts"
+import { OidcClient, type OidcConfig } from "./oidc.ts"
 
 /** Loader label. */
 export const name = "matter-auth-host"
@@ -38,6 +39,8 @@ export interface Config {
   readonly now?: () => number
   /** Force the `Secure` cookie attribute; defaults to the webserver protocol. */
   readonly secureCookie?: boolean
+  /** Optional OIDC browser SSO provider; secrets must be injected in memory, never committed to config files. */
+  readonly oidc?: OidcConfig
 }
 
 /**
@@ -90,6 +93,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     registerPolicy(kind: string, policy: MatterPolicy): () => void
   }
   const peers: Peer[] = []
+  const oidc = config.oidc === undefined ? undefined : new OidcClient(config.oidc, { ...(config.now === undefined ? {} : { now: config.now }) })
 
   // Registering the policy is what turns the role matrix into admission decisions:
   // every non-owner call resolves to `global` and is decided against these bindings.
@@ -98,30 +102,33 @@ export function apply(ctx: Context, config: Config = {}): void {
     "matter-auth-host: matter-member policy",
   )
 
-  /** Resolve a caller account through a PAT or a browser session cookie. */
-  const authenticateUserId = (headers: ConnectionTrustRequest["headers"]): string | undefined => {
+  /** Resolve a caller account and, for a personal token, its scope restrictions. */
+  const authenticateCaller = (headers: ConnectionTrustRequest["headers"]): { readonly userId: string; readonly scopes?: readonly string[] } | undefined => {
     const bearer = bearerOf(headers)
     if (bearer !== undefined) {
       const verified = identity.verifyPersonalToken({ token: bearer })
-      return verified?.userId
+      if (verified === undefined) return undefined
+      return verified.scopes.length === 0 ? { userId: verified.userId } : { userId: verified.userId, scopes: verified.scopes }
     }
     const cookie = cookieOfHeaders(headers, SESSION_COOKIE)
     if (cookie === undefined) return undefined
-    return identity.verifySession({ token: cookie })?.userId
+    const userId = identity.verifySession({ token: cookie })?.userId
+    return userId === undefined ? undefined : { userId }
   }
 
   const removeProvider = auth.register({
     authenticate(request) {
-      const userId = authenticateUserId(request.headers)
-      if (userId === undefined) return undefined
-      const principal = identity.resolvePrincipal({ workspaceId, userId })
+      const caller = authenticateCaller(request.headers)
+      if (caller === undefined) return undefined
+      const principal = identity.resolvePrincipal({ workspaceId, userId: caller.userId })
       if (principal === undefined) return undefined
       const peer = new Peer(ctx, {
         principal: {
           kind: "matter-member",
-          memberId: userId,
+          memberId: caller.userId,
           workspaceId,
           role: principal.role,
+          ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
         },
       })
       peers.push(peer)
@@ -149,8 +156,30 @@ export function apply(ctx: Context, config: Config = {}): void {
         workspaceId,
         secureCookie,
         ...(config.now === undefined ? {} : { now: config.now }),
+        ...(oidc === undefined ? {} : { oidc }),
       }, webServer)
       return () => { for (const dispose of disposers) dispose() }
     }, "matter-auth-host: auth routes")
   })
 }
+
+export {
+  createAuthRoutes,
+  cookieOf,
+  SESSION_COOKIE,
+  CSRF_COOKIE,
+  CSRF_HEADER,
+  type AuthRouteDeps,
+  type AuthRoute,
+} from "./routes.ts"
+export {
+  OidcClient,
+  OidcError,
+  OidcTransactionCodec,
+  OIDC_TRANSACTION_COOKIE,
+  OIDC_TRANSACTION_TTL_SECONDS,
+  type OidcConfig,
+  type OidcDiscovery,
+  type OidcTransaction,
+  type VerifiedOidcIdentity,
+} from "./oidc.ts"

@@ -72,6 +72,12 @@
       ],
       "@matter/references-controller": [
         "./packages/api/references-controller/src/index.ts"
+      ],
+      "@matter/agent-channel-controller": [
+        "./packages/api/agent-channel-controller/src/index.ts"
+      ],
+      "@matter/agent-channel": [
+        "./packages/agent/agent-channel/src/index.ts"
       ]
     }
   },
@@ -136,6 +142,9 @@
     },
     {
       "path": "./packages/api/llm-accounting-controller"
+    },
+    {
+      "path": "./packages/api/agent-channel-controller"
     },
     {
       "path": "./packages/api/realtime-controller"

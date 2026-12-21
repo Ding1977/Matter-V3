@@ -20,6 +20,21 @@
       "file": "scripts/llm-admin-server.ts",
       "reason": "The local admin server is exercised by the desktop run; its data path is covered by the LLM e2e suite.",
       "lane": "desktop:live"
+    },
+    {
+      "file": "scripts/agent-channel/host.ts",
+      "reason": "Deployment composition is verified by the real mini/Air staged deployment and restart acceptance evidence; domain pieces have unit suites.",
+      "lane": "test:gates"
+    },
+    {
+      "file": "scripts/agent-channel/rotate-worker-pat.ts",
+      "reason": "Credential rotation safety is covered by the production two-phase rotation evidence and the worker PAT batch saga spec; this file is the deployable runner.",
+      "lane": "test:gates"
+    },
+    {
+      "file": "scripts/agent-channel/rotate-worker-pat-batch.ts",
+      "reason": "Batch launcher behavior is covered by worker-pat-batch.spec.ts plus the real Air/mini prepare-commit-rollback evidence; this file is the deployable runner.",
+      "lane": "test:gates"
     }
   ]
 }

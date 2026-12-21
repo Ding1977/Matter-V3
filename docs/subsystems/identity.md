@@ -12,8 +12,8 @@
 |---|---|
 | `MEMBER_ROLES` | `owner` / `admin` / `member` / `viewer` |
 | `MEMBER_KINDS` | `human` / `agent`（只用于显示与审计，**不参与授权**） |
-| `RESOURCE_KINDS` | `workspace` / `project` / `issue` / `document` / `session` |
-| `AUTHORIZATION_ACTIONS` | `<资源>.<动作>` 形式，共 15 条；含 `project.create` / `project.write` / `project.archive` |
+| `RESOURCE_KINDS` | `workspace` / `project` / `issue` / `document` / `session` / `channel` |
+| `AUTHORIZATION_ACTIONS` | `<资源>.<动作>` 形式，共 18 条；含 `project.create` / `project.write` / `project.archive` 与 `channel.read` / `channel.post` / `channel.manage` |
 
 `@matter/identity` 提供域操作与两个哈希接缝：`createOwner` / `createWorkspace` / `addMember` / `setRole` / `removeMember` / `listMembers` / `resolvePrincipal` / `authenticate`，以及 `PasswordHasher`（当前 scrypt 实现，记录算法与参数）与 `hashToken`。
 

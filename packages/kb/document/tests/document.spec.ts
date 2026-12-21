@@ -94,11 +94,12 @@ describe("createDocument", () => {
     handle.close()
   })
 
-  it("refuses to nest under a document and refuses to exceed the depth limit", () => {
+  it("nests documents under another document and refuses to exceed the depth limit", () => {
     const handle = db()
     const doc = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "d" })
-    expect(() => createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "f", parentId: doc.id }))
-      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    const child = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "子文档", parentId: doc.id })
+    expect(child.parentId).toBe(doc.id)
+    expect(child.path).toBe(`/${doc.id}/${child.id}`)
 
     let parentId: string | undefined
     for (let depth = 0; depth < 8; depth += 1) {
@@ -242,6 +243,49 @@ describe("reads", () => {
     const renamed = updateDocumentMeta(handle, actor, { documentId: doc.id, baseRev: doc.rev, patch: { title: "新" } })
     expect(renamed.rev).toBe(doc.rev + 1)
     expect(renamed.contentRev).toBe(doc.contentRev)
+    handle.close()
+  })
+})
+
+describe("document labels", () => {
+  it("normalizes labels on create and metadata update without touching contentRev", () => {
+    const handle = db()
+    const doc = createDocument(handle, actor, {
+      requestId: request(),
+      kind: "doc",
+      source: "matter",
+      title: "规范",
+      md: "# 规范",
+      labels: [" 评审 ", "设计", "评审"],
+    })
+
+    expect(doc.labels).toEqual(["评审", "设计"])
+    expect(doc.contentRev).toBe(1)
+
+    const labeled = updateDocumentMeta(handle, actor, {
+      documentId: doc.id,
+      baseRev: doc.rev,
+      patch: { labels: ["交付物"] },
+    })
+
+    expect(labeled.labels).toEqual(["交付物"])
+    expect(labeled.contentRev).toBe(doc.contentRev)
+    expect(labeled.rev).toBe(doc.rev + 1)
+    expect(getDocument(handle, actor.workspaceId, doc.id).labels).toEqual(["交付物"])
+
+    const cleared = updateDocumentMeta(handle, actor, {
+      documentId: doc.id,
+      baseRev: labeled.rev,
+      patch: { labels: [] },
+    })
+    expect(cleared.labels).toEqual([])
+    expect(cleared.contentRev).toBe(doc.contentRev)
+
+    expect(() => updateDocumentMeta(handle, actor, {
+      documentId: doc.id,
+      baseRev: cleared.rev,
+      patch: { labels: ["   "] },
+    })).toThrow(/must not be blank/)
     handle.close()
   })
 })

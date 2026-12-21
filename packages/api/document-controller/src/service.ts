@@ -17,11 +17,16 @@ import {
   updateDocumentMeta,
   type CreateDocumentInput,
 } from "@matter/document"
+import type { ActivityRow } from "@matter/storage"
 import type { AsyncBackend } from "@matter/matter-http-client"
 import { StorageError, type ActorContext, type DocumentRecord, type MatterDb } from "@matter/storage"
 import {
+  toDocumentActivityDto,
   toDocumentDto,
   type CreateDocumentRequest,
+  type DocumentActivityPageDto,
+  type DocumentLinkSummaryDto,
+  type GetDocumentActivityRequest,
   type DeleteDocumentRequest,
   type DocumentDto,
   type DocumentEditorDto,
@@ -101,7 +106,59 @@ export class DocumentService {
    * @returns the node.
    */
   get(caller: DocumentCaller, documentId: string): DocumentDto {
-    return toDocumentDto(getDocument(this.db, caller.actor.workspaceId, documentId))
+    const record = getDocument(this.db, caller.actor.workspaceId, documentId)
+    this.assertVisible(caller, record)
+    return toDocumentDto(record)
+  }
+
+  /**
+   * Read one node's local activity newest first.
+   * @param caller - acting principal.
+   * @param request - document, page size and exclusive sequence cursor.
+   * @returns newest-first page plus the next older cursor.
+   */
+  getActivity(caller: DocumentCaller, request: GetDocumentActivityRequest): DocumentActivityPageDto {
+    const record = getDocument(this.db, caller.actor.workspaceId, request.documentId)
+    this.assertVisible(caller, record)
+    const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
+    const rows = this.db.read(tx => tx.activity.list("document", request.documentId, 1000))
+      .filter(row => request.beforeSeq === undefined || row.seq < request.beforeSeq)
+    const pageRows = rows.slice(Math.max(0, rows.length - limit))
+    const oldest = pageRows[0]
+    const hasOlder = rows.length > pageRows.length
+    return {
+      items: [...pageRows].reverse().map((row: ActivityRow) => toDocumentActivityDto(row)),
+      ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
+    }
+  }
+
+  /**
+   * List the work items linked to one document, with readable summaries only.
+   * @param caller - acting principal.
+   * @param documentId - document id.
+   * @returns links in creation order.
+   */
+  listLinks(caller: DocumentCaller, documentId: string): readonly DocumentLinkSummaryDto[] {
+    const record = getDocument(this.db, caller.actor.workspaceId, documentId)
+    this.assertVisible(caller, record)
+    return this.db.read(tx => tx.links.listByDocument(documentId).flatMap((link) => {
+      const issue = tx.issues.get(link.issueId)
+      if (issue !== undefined && issue.workspaceId !== caller.actor.workspaceId) return []
+      return [{
+        documentId: link.documentId,
+        issueId: link.issueId,
+        role: link.role,
+        createdAt: link.createdAt,
+        ...(issue === undefined ? {} : { title: issue.title, status: issue.status }),
+      }]
+    }))
+  }
+
+  private assertVisible(caller: DocumentCaller, record: DocumentRecord): void {
+    const canView = this.viewOf(caller)
+    if (canView !== undefined && !canView(record)) {
+      throw new StorageError("storage/not-found", `no document ${record.id}`)
+    }
   }
 
   /**
@@ -111,7 +168,9 @@ export class DocumentService {
    * @returns Markdown, serialized blocks, and the content revision.
    */
   getForEditor(caller: DocumentCaller, documentId: string): DocumentEditorDto {
-    return editorOf(getDocument(this.db, caller.actor.workspaceId, documentId))
+    const record = getDocument(this.db, caller.actor.workspaceId, documentId)
+    this.assertVisible(caller, record)
+    return editorOf(record)
   }
 
   /**
@@ -133,6 +192,8 @@ export class DocumentService {
       ...(request.repoId === undefined ? {} : { repoId: request.repoId }),
       ...(request.repoPath === undefined ? {} : { repoPath: request.repoPath }),
       ...(request.repoRef === undefined ? {} : { repoRef: request.repoRef }),
+      ...(request.docTier === undefined ? {} : { docTier: request.docTier }),
+      ...(request.labels === undefined ? {} : { labels: request.labels }),
       ...(request.lifecycle === undefined ? {} : { lifecycle: request.lifecycle }),
       ...(request.contentHash === undefined ? {} : { contentHash: request.contentHash }),
     }
@@ -153,6 +214,7 @@ export class DocumentService {
         ...(request.patch.title === undefined ? {} : { title: request.patch.title }),
         ...(request.patch.status === undefined ? {} : { status: request.patch.status }),
         ...(request.patch.visibility === undefined ? {} : { visibility: request.patch.visibility }),
+        ...(request.patch.labels === undefined ? {} : { labels: request.patch.labels }),
       },
     }, this.options()))
   }

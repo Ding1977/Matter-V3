@@ -2,13 +2,15 @@
 
 ## Summary
 
-`DocumentService` exposes `tree` / `list` / `get` / `getForEditor` / `create` / `update` / `updateContent` / `move` / `delete` / `rebuildMd`; `DocumentRemoteService` binds them to the `matterDocuments` Remote namespace and maps failures to `document/conflict` and `document/not-found`. Reads carry Markdown only; the block tree crosses the boundary as serialized text on `getForEditor`.
+`DocumentService` exposes `tree` / `list` / `get` / `getForEditor` / `create` / `update` / `updateContent` / `move` / `delete` / `rebuildMd` / `getActivity` / `listLinks`; `DocumentRemoteService` binds them to the `matterDocuments` namespace and maps failures to `document/conflict` and `document/not-found`. Reads carry Markdown only; the block tree crosses the boundary as serialized text on `getForEditor`.
 
 ## Configuration
 
 None. Construct the service with a `MatterDb` and hand the Remote service a caller resolver; `apply`-style host mounting arrives with the host assembly stage.
 
 ## Remote backend
+
+Document DTOs carry user `labels` plus derived `docTier`/`repoRef`; `create` and `update` accept labels and `create` persists `docTier`. `getActivity` returns normalized activity newest first, and `listLinks` returns `document_link` rows with readable work-item title/status; detail and activity/link reads apply the host visibility predicate.
 
 `apply(ctx, config)` defaults to local mode (resolves `matterDb` and applies the role visibility predicate). With `config.remote = { url, tokenEnv? }` it opens no database and mounts `DocumentRemoteBackend` over `@matter/matter-http-client`; the standalone service applies document visibility from the configured token's role. `./service` and `./errors` subpaths expose the service port and wire failure map.
 

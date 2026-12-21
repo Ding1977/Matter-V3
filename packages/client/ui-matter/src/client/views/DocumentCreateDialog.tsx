@@ -11,6 +11,8 @@ import { createPortal } from "react-dom"
 import { DOCUMENT_SOURCES } from "@matter/vocab"
 import type { CreateDocumentRequest, DocumentDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
+import { LabelsPicker } from "../components/LabelsPicker.tsx"
+import { useLabelCatalog } from "../components/useLabelCatalog.ts"
 import { CloseIcon } from "./icons.tsx"
 import css from "./form-dialog.module.css"
 
@@ -56,6 +58,9 @@ export function DocumentCreateDialog({ source, t, folders, defaultParentId, onCl
   const [repoId, setRepoId] = useState("")
   const [repoPath, setRepoPath] = useState("")
   const [md, setMd] = useState("")
+  const [labels, setLabels] = useState<readonly string[]>([])
+  const [labelMenuOpen, setLabelMenuOpen] = useState(false)
+  const labelCatalog = useLabelCatalog(source)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const requestIdRef = useRef(newRequestId())
@@ -127,6 +132,7 @@ export function DocumentCreateDialog({ source, t, folders, defaultParentId, onCl
       source: isRepo ? "repo" : "matter",
       title: trimmed,
       ...(parentId === "" ? {} : { parentId }),
+      ...(labels.length === 0 ? {} : { labels }),
       ...(isRepo
         ? { repoId: trimmedRepoId, repoPath: trimmedRepoPath, md }
         : isFolder || md === "" ? {} : { md }),
@@ -225,6 +231,24 @@ export function DocumentCreateDialog({ source, t, folders, defaultParentId, onCl
                   ))}
                 </select>
               </label>
+            </div>
+            <div className={css.row}>
+              <span className={css.field}>
+                <span className={css.label}>{t("field_labels")}</span>
+                <LabelsPicker
+                  source={source}
+                  value={labels}
+                  onChange={setLabels}
+                  customLabels={labelCatalog.labels}
+                  onCustomLabelsChange={labelCatalog.setLabels}
+                  t={t}
+                  open={labelMenuOpen}
+                  onOpenChange={setLabelMenuOpen}
+                  disabled={busy}
+                  placeholder={t("docLabelsAdd")}
+                  triggerLabel={t("field_labels")}
+                />
+              </span>
             </div>
             {kind === "doc" && docSource === "repo"
               ? (

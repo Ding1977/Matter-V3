@@ -48,6 +48,8 @@ export interface CreateDocumentInput {
   readonly source: DocumentSource
   /** Display title. */
   readonly title: string
+  /** Workspace user labels; system tags are derived, never stored. */
+  readonly labels?: readonly string[]
   /** Parent node; omitted for a root node. */
   readonly parentId?: string
   /** Project scope. */
@@ -172,6 +174,7 @@ export function createDocument(
       path,
       sortKey: sortKeyOf(sequence),
       title,
+      labels: normalizeLabels(input.labels),
       createdBy: actor.actorId,
       visibility: input.visibility === undefined ? "inherit" : requireVisibility(input.visibility),
       createdAt: now,
@@ -229,6 +232,8 @@ export function updateDocumentMeta(
       readonly title?: string
       readonly status?: string | null
       readonly visibility?: string
+      /** Replacement user labels; an empty array clears. */
+      readonly labels?: readonly string[]
       readonly props?: unknown
       /** New repository path; moving a repository document keeps its id. */
       readonly repoPath?: string
@@ -249,6 +254,7 @@ export function updateDocumentMeta(
       ...(input.patch.title === undefined ? {} : { title: requireTitle(input.patch.title) }),
       ...(input.patch.status === undefined ? {} : { status: input.patch.status }),
       ...(input.patch.visibility === undefined ? {} : { visibility: requireVisibility(input.patch.visibility) }),
+      ...(input.patch.labels === undefined ? {} : { labels: normalizeLabels(input.patch.labels) }),
       ...(input.patch.props === undefined ? {} : { props: input.patch.props }),
       ...(input.patch.repoPath === undefined ? {} : { repoPath: requireNonEmpty(input.patch.repoPath, "repoPath") }),
       ...(input.patch.docTier === undefined ? {} : { docTier: requireNonEmpty(input.patch.docTier, "docTier") }),
@@ -264,7 +270,10 @@ export function updateDocumentMeta(
       actorId: actor.actorId,
       at: now,
       uid: `${updated.id}:changed:${String(updated.rev)}`,
-      payload: { fields: { title: { from: input.patch.title === undefined ? updated.title : input.patch.title, to: updated.title } } },
+      payload: {
+        fields: { title: { from: input.patch.title === undefined ? updated.title : input.patch.title, to: updated.title } },
+        ...(input.patch.labels === undefined ? {} : { labels: updated.labels }),
+      },
     })
     tx.outbox.append({
       type: "document/changed",
@@ -627,7 +636,6 @@ function requireDocument(tx: MatterTransaction, id: string): DocumentRecord {
 function requireParent(all: readonly DocumentRecord[], id: string): DocumentRecord {
   const parent = all.find(node => node.id === id)
   if (parent === undefined) throw new StorageError("storage/not-found", `no document ${id}`)
-  if (parent.kind !== "folder") throw invalid(`document ${id} is not a folder`)
   return parent
 }
 
@@ -773,6 +781,23 @@ function requireSource(source: string): DocumentSource {
   const match = DOCUMENT_SOURCES.find(candidate => candidate === source)
   if (match === undefined) throw invalid(`unknown document source ${JSON.stringify(source)}`)
   return match
+}
+
+/**
+ * Normalize user labels: trim, reject blanks, drop duplicates, preserve order.
+ * @param raw - caller labels, or undefined for an empty set.
+ * @returns normalized labels.
+ */
+function normalizeLabels(raw: readonly string[] | undefined): readonly string[] {
+  if (raw === undefined) return []
+  const out: string[] = []
+  for (const entry of raw) {
+    if (typeof entry !== "string") throw invalid("document labels must be strings")
+    const value = entry.trim()
+    if (value === "") throw invalid("document label must not be blank")
+    if (!out.includes(value)) out.push(value)
+  }
+  return out
 }
 
 /**

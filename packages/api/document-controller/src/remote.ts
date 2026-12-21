@@ -10,9 +10,12 @@ import { StorageError, type ActorContext } from "@matter/storage"
 import type {
   CreateDocumentRequest,
   DeleteDocumentRequest,
+  DocumentActivityPageDto,
   DocumentDto,
   DocumentEditorDto,
+  DocumentLinkSummaryDto,
   DocumentTreeNodeDto,
+  GetDocumentActivityRequest,
   MoveDocumentRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
@@ -78,6 +81,26 @@ export class DocumentRemoteService extends TypertRemoteService {
   @Remote("getForEditor")
   async getForEditor(documentId: string): Promise<DocumentEditorDto> {
     return translate(() => this.service.getForEditor({ actor: this.resolveCaller(this.ctx.invocation) }, documentId))
+  }
+
+  /**
+   * Read one node's local activity newest first.
+   * @param request - document, page size and exclusive sequence cursor.
+   * @returns newest-first page plus the next older cursor.
+   */
+  @Remote("getActivity")
+  async getActivity(request: GetDocumentActivityRequest): Promise<DocumentActivityPageDto> {
+    return translate(() => this.service.getActivity({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
+  /**
+   * List the work items linked to one document.
+   * @param documentId - document id.
+   * @returns links with work-item summaries.
+   */
+  @Remote("listLinks")
+  async listLinks(documentId: string): Promise<readonly DocumentLinkSummaryDto[]> {
+    return translate(() => this.service.listLinks({ actor: this.resolveCaller(this.ctx.invocation) }, documentId))
   }
 
   /**

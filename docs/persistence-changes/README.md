@@ -19,6 +19,10 @@
 4. 迁移与兼容结论（只写观察到的事实）。
 5. 验证方式（fixture、读取测试、生成器）。
 
+## 变更记录
+
+- [`2026-12-22-document-labels.md`](2026-12-22-document-labels.md)：`document.labels_json`（布局版本 15）。
+
 ## 命名
 
 - 变更确认：`YYYY-MM-DD-<topic>.md`

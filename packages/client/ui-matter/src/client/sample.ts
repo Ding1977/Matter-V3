@@ -8,7 +8,7 @@
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
 import { DOCUMENT_LINK_ROLES, ISSUE_PROPERTY_TYPES, LABEL_COLORS } from "@matter/vocab"
-import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateLabelRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DeleteLabelRequest, LabelDto, UpdateLabelRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest } from "./contract/index.ts"
+import type { CreateDocumentRequest, DeleteDocumentRequest, DocumentLinkSummaryDto, CreateIssuePropertyRequest, CreateLabelRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DeleteLabelRequest, LabelDto, UpdateLabelRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
@@ -1209,6 +1209,7 @@ export function createSampleIssueSource(): MatterIssueSource {
       const created: DocumentDto = {
         id,
         workspaceId: WORKSPACE,
+        labels: request.labels ?? [],
         ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
         ...(parent === undefined ? {} : { parentId: parent.id }),
         kind: request.kind,
@@ -1242,6 +1243,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         title,
         ...(request.patch.status === undefined ? {} : { status: request.patch.status ?? undefined }),
         ...(request.patch.visibility === undefined ? {} : { visibility: request.patch.visibility }),
+        ...(request.patch.labels === undefined ? {} : { labels: request.patch.labels }),
         rev: current.rev + 1,
         updatedAt: Date.now(),
       }
@@ -1276,6 +1278,42 @@ export function createSampleIssueSource(): MatterIssueSource {
       documents[index] = updated
       return Promise.resolve({ ...updated })
     },
+    deleteDocument: (request: DeleteDocumentRequest): Promise<number> => {
+      const index = documents.findIndex((entry) => entry.id === request.documentId)
+      if (index < 0) return Promise.resolve(0)
+      let removed = 1
+      documents.splice(index, 1)
+      if (request.mode === "cascade") {
+        const children = documents.filter((entry) => entry.parentId === request.documentId).map((entry) => entry.id)
+        for (const id of children) {
+          const childIndex = documents.findIndex((entry) => entry.id === id)
+          if (childIndex >= 0) {
+            documents.splice(childIndex, 1)
+            removed += 1
+          }
+        }
+      }
+      return Promise.resolve(removed)
+    },
+    listDocumentLinks: (documentId: string): Promise<readonly DocumentLinkSummaryDto[]> => {
+      const items: DocumentLinkSummaryDto[] = []
+      for (const detail of details.values()) {
+        if (detail.issue.deletedAt !== undefined) continue
+        for (const link of detail.links) {
+          if (link.documentId !== documentId) continue
+          items.push({
+            documentId,
+            issueId: detail.issue.id,
+            role: link.role,
+            title: detail.issue.title,
+            status: detail.issue.status,
+            createdAt: detail.issue.createdAt,
+          })
+        }
+      }
+      return Promise.resolve(items)
+    },
+    getDocumentActivity: () => Promise.resolve({ items: [] }),
     linkDocument: (request: LinkDocumentRequest): Promise<void> => {
       const detail = details.get(request.issueId)
       if (detail === undefined) return Promise.reject(new Error(`sample source has no issue ${request.issueId}`))

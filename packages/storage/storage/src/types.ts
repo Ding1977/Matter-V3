@@ -650,6 +650,8 @@ export interface DocumentRecord {
   readonly title: string
   /** Document status. */
   readonly status?: string
+  /** Workspace user labels; system tags (source, tier, lifecycle) are derived, never stored. */
+  readonly labels: readonly string[]
   /** Visibility, defaulting to inherited. */
   readonly visibility: string
   /** Member id of the author. */
@@ -700,6 +702,8 @@ export interface DocumentInsert {
   readonly projectId?: string
   /** Document status. */
   readonly status?: string
+  /** Workspace user labels. */
+  readonly labels?: readonly string[]
   /** Canonical Markdown, when the node starts with content. */
   readonly md?: string
   /** Block tree, when the node starts with content. */
@@ -728,6 +732,8 @@ export interface DocumentMetaPatch {
   readonly status?: string | null
   /** New visibility. */
   readonly visibility?: string
+  /** Replacement user labels; an empty array clears. */
+  readonly labels?: readonly string[]
   /** New parent; `null` moves to the root. */
   readonly parentId?: string | null
   /** New materialized path. */

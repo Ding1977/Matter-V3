@@ -8,7 +8,8 @@
 import { useEffect, useState, type ReactNode } from "react"
 import type { DocumentLinkSummaryDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
-import { Capsule } from "../components/Capsule.tsx"
+import { Capsule, statusCapsuleTone } from "../components/Capsule.tsx"
+import { roleLabelKey, statusLabelKey } from "../domain/index.ts"
 import css from "../views/detail.module.css"
 
 /** Props of the document links block. */
@@ -52,6 +53,16 @@ export function DocumentLinksBlock({ source, documentId, t }: DocumentLinksBlock
     return () => { alive = false }
   }, [source, documentId, read, reload])
 
+  useEffect(() => {
+    const subscribe = source.subscribeChanges
+    if (subscribe === undefined) return
+    return subscribe((change) => {
+      if (change.kind === "reset" || change.kind === "issue" || change.kind === "document") {
+        setReload((value) => value + 1)
+      }
+    })
+  }, [source])
+
   if (state.status === "unavailable") return <p className={css.linkStatus}>{t("docLinksUnavailable")}</p>
   if (state.status === "loading") return <p className={css.linkStatus} role="status">{t("loading")}</p>
   if (state.status === "error") {
@@ -70,7 +81,16 @@ export function DocumentLinksBlock({ source, documentId, t }: DocumentLinksBlock
           <span className={css.linkHead}>
             <span className={css.linkId}>{link.issueId}</span>
             <span className={css.linkTitle}>{link.title ?? link.issueId}</span>
-            <Capsule label={link.role} dot={false} />
+            <Capsule label={t(roleLabelKey(link.role))} dot={false} />
+            {link.status === undefined
+              ? null
+              : (
+                <Capsule
+                  label={t(statusLabelKey(link.status))}
+                  tone={statusCapsuleTone(link.status)}
+                  dot
+                />
+              )}
           </span>
         </li>
       ))}

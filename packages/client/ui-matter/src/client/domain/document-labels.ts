@@ -51,12 +51,18 @@ export const DOCUMENT_SOURCE_META: Readonly<Record<string, DocumentSystemTagMeta
   repo: { label: "仓库", color: "slate" },
 }
 
+/** Normalize a tier key for map lookups without losing the original fallback. */
+function tierLookupKey(tier: string): string {
+  const lower = tier.toLowerCase()
+  return lower.startsWith("notes/") ? "notes" : lower
+}
+
 /** Resolve one tier value to its display metadata. */
 export function documentTierMeta(tier: string | undefined): DocumentSystemTagMeta | undefined {
   if (tier === undefined || tier === "") return undefined
-  const direct = DOCUMENT_TIER_META[tier]
+  const key = tierLookupKey(tier)
+  const direct = DOCUMENT_TIER_META[key]
   if (direct !== undefined) return direct
-  if (tier.startsWith("notes/")) return { label: "决策笔记", color: "indigo" }
   return { label: tier, color: "gray" }
 }
 
@@ -74,7 +80,7 @@ export function documentSourceMeta(source: string): DocumentSystemTagMeta {
 /** Localized label for a tier value, falling back to its meta label or raw value. */
 export function documentTierLabel(tier: string | undefined, t: Translate): string {
   if (tier === undefined || tier === "") return t("docNoTier")
-  const key = tier.startsWith("notes/") ? "docTier_notes" : `docTier_${tier}`
+  const key = `docTier_${tierLookupKey(tier)}`
   const translated = t(key)
   if (translated !== key) return translated
   return documentTierMeta(tier)?.label ?? tier

@@ -6,7 +6,7 @@ import type { RemoteInvocation } from "@deepseek-ai/dsh-typert-protocol"
 import { afterEach, describe, expect, it } from "vitest"
 import { decide } from "@matter/authorize"
 import { actorOfInvocation } from "@matter/identity"
-import { createDocument } from "@matter/document"
+import { createDocument, getDocument } from "@matter/document"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { ActorContext, DocumentRecord, MatterDb } from "@matter/storage"
 import type { MemberRole } from "@matter/vocab"
@@ -122,6 +122,49 @@ describe("document list visibility", () => {
     expect(tree.map((node) => node.document.title)).toContain("公开子页")
     expect(tree.map((node) => node.document.title)).not.toContain("私有目录")
     void ctx
+    db.close()
+  })
+})
+
+describe("document write and detail visibility", () => {
+  const member: ActorContext = { kind: "member", actorId: "USR-2", workspaceId: "default" }
+
+  it("hides private detail and activity/link reads from a member without a grant", () => {
+    const { db } = host("member")
+    const service = new DocumentService(db, undefined, visibilityFor("member"))
+    const privateDoc = createDocument(db, OWNER, {
+      requestId: "p-detail", kind: "doc", source: "matter", title: "私有详情", visibility: "private",
+    })
+    expect(() => service.get({ actor: member }, privateDoc.id)).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.getForEditor({ actor: member }, privateDoc.id)).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.getActivity({ actor: member }, { documentId: privateDoc.id })).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.listLinks({ actor: member }, privateDoc.id)).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    db.close()
+  })
+
+  it("rejects writes, moves, deletes and child creation against an invisible document", () => {
+    const { db } = host("member")
+    const service = new DocumentService(db, undefined, visibilityFor("member"))
+    const privateDoc = createDocument(db, OWNER, {
+      requestId: "p-write", kind: "doc", source: "matter", title: "私有写", visibility: "private",
+    })
+    const visible = createDocument(db, OWNER, { requestId: "v-write", kind: "doc", source: "matter", title: "公开" })
+    expect(() => service.update({ actor: member }, { documentId: privateDoc.id, baseRev: privateDoc.rev, patch: { title: "改" } }))
+      .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.updateContent({ actor: member }, { documentId: privateDoc.id, baseContentRev: privateDoc.contentRev, md: "改" }))
+      .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.move({ actor: member }, { documentId: privateDoc.id, baseRev: privateDoc.rev, parentId: null }))
+      .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.move({ actor: member }, { documentId: visible.id, baseRev: visible.rev, parentId: privateDoc.id }))
+      .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.delete({ actor: member }, { documentId: privateDoc.id, mode: "cascade" }))
+      .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.rebuildMd({ actor: member }, privateDoc.id))
+      .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.create({ actor: member }, {
+      requestId: "c-hidden", kind: "doc", source: "matter", title: "子", parentId: privateDoc.id,
+    })).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(getDocument(db, "default", privateDoc.id).title).toBe("私有写")
     db.close()
   })
 })

@@ -410,13 +410,19 @@ export function deleteDocument(
     }
     const affected = input.mode === "cascade" ? [current.id, ...descendants] : [current.id]
     if (input.mode === "reparent") {
+      const parent = current.parentId === undefined ? undefined : requireParent(all, current.parentId)
       for (const childId of directChildren(all, current.id)) {
         const child = all.find(node => node.id === childId)
         if (child === undefined) continue
-        const nextPath = current.parentId === undefined
-          ? `/${child.id}`
-          : `${requireParent(all, current.parentId).path}/${child.id}`
+        const nextPath = parent === undefined ? `/${child.id}` : `${parent.path}/${child.id}`
         tx.documents.updateMeta(child.id, child.rev, { parentId: current.parentId ?? null, path: nextPath }, now)
+        const rewrites = subtreePathRewrites(all, child.id, nextPath, current.parentId, undefined)
+        for (const rewrite of rewrites) {
+          if (rewrite.id === child.id) continue
+          const node = all.find(entry => entry.id === rewrite.id)
+          if (node === undefined) continue
+          tx.documents.updateMeta(node.id, node.rev, { path: rewrite.path }, now)
+        }
       }
     }
     for (const id of affected) {

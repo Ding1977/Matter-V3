@@ -43,7 +43,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 ## 已知限制
 
-- 列表可见性按文档 `private` 与资源 `teamId` 过滤（`DocumentService` 由 host 组装谓词）；私有文档经 `resource_grant` 的 `document.viewPrivate` 授权，未授权按不存在处理；工单与项目没有 `visibility` 字段。
+- 文档列表、详情与写方法按文档 `private` 与角色判定（`DocumentService` 由 host 组装谓词）；非 owner 对私有文档按不存在处理，资源级授权与 `teamId` 过滤尚未接入；工单与项目没有 `visibility` 字段。
 - 列表未分页；更新提醒、ACL 与外链待补；个人视图存本机。
 - `comment`、`external_link` 与仓库文档索引只在 schema 预留，业务分别在实时协作与外部集成阶段落地。
 - 仓库文档的 Git 扫描、搬家识别与在线建议修改归后续插件。

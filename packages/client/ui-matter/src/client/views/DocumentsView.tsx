@@ -52,7 +52,7 @@ import { DocumentFilterPanel } from "./DocumentFilterPanel.tsx"
 import { DocumentLabelsDialog } from "./DocumentLabelsDialog.tsx"
 import { ListToolbar } from "./ListToolbar.tsx"
 import { copyText, issueLink } from "./issue-actions.ts"
-import { DocIcon, FolderIcon, PlusIcon, RefreshIcon } from "./icons.tsx"
+import { DocIcon, PlusIcon, RefreshIcon } from "./icons.tsx"
 import css from "./documents.module.css"
 
 /** Props of the document list view. */
@@ -421,20 +421,6 @@ export function DocumentsView({ source, t, onOpenDocument, refreshKey = 0 }: Doc
           >
             <RefreshIcon />
           </button>
-          {canCreate
-            ? (
-              <button
-                type="button"
-                className={css.textBtn}
-                onClick={() => { setCreateParent(null) }}
-                data-matter-action="create-folder"
-                aria-label={t("newFolder")}
-                title={t("newFolder")}
-              >
-                <FolderIcon />
-              </button>
-            )
-            : null}
         </span>
       )}
       create={canCreate
@@ -495,6 +481,7 @@ export function DocumentsView({ source, t, onOpenDocument, refreshKey = 0 }: Doc
             t={t}
             folders={folders}
             defaultParentId={createParent}
+            allowFolder={false}
             onClose={() => { setCreateParent(undefined) }}
             onCreated={(created) => {
               setNotice(t("docCreated", { title: created.title }))

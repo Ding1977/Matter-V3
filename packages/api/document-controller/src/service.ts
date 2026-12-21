@@ -121,13 +121,15 @@ export class DocumentService {
     const record = getDocument(this.db, caller.actor.workspaceId, request.documentId)
     this.assertVisible(caller, record)
     const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
-    const rows = this.db.read(tx => tx.activity.list("document", request.documentId, 1000))
-      .filter(row => request.beforeSeq === undefined || row.seq < request.beforeSeq)
-    const pageRows = rows.slice(Math.max(0, rows.length - limit))
-    const oldest = pageRows[0]
-    const hasOlder = rows.length > pageRows.length
+    const rows = this.db.read(tx => tx.activity.listNewest("document", request.documentId, {
+      limit: limit + 1,
+      ...(request.beforeSeq === undefined ? {} : { beforeSeq: request.beforeSeq }),
+    }))
+    const hasOlder = rows.length > limit
+    const pageRows = rows.slice(0, limit)
+    const oldest = pageRows[pageRows.length - 1]
     return {
-      items: [...pageRows].reverse().map((row: ActivityRow) => toDocumentActivityDto(row)),
+      items: pageRows.map((row: ActivityRow) => toDocumentActivityDto(row)),
       ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
     }
   }
@@ -143,13 +145,15 @@ export class DocumentService {
     this.assertVisible(caller, record)
     return this.db.read(tx => tx.links.listByDocument(documentId).flatMap((link) => {
       const issue = tx.issues.get(link.issueId)
-      if (issue !== undefined && issue.workspaceId !== caller.actor.workspaceId) return []
+      const readable = issue !== undefined
+        && issue.workspaceId === caller.actor.workspaceId
+        && issue.deletedAt === undefined
       return [{
         documentId: link.documentId,
         issueId: link.issueId,
         role: link.role,
         createdAt: link.createdAt,
-        ...(issue === undefined ? {} : { title: issue.title, status: issue.status }),
+        ...(readable ? { title: issue.title, status: issue.status } : {}),
       }]
     }))
   }
@@ -180,6 +184,9 @@ export class DocumentService {
    * @returns the created node.
    */
   create(caller: DocumentCaller, request: CreateDocumentRequest): DocumentDto {
+    if (request.parentId !== undefined) {
+      this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.parentId))
+    }
     const input: CreateDocumentInput = {
       requestId: request.requestId,
       kind: request.kind as CreateDocumentInput["kind"],
@@ -207,6 +214,7 @@ export class DocumentService {
    * @returns the updated node.
    */
   update(caller: DocumentCaller, request: UpdateDocumentRequest): DocumentDto {
+    this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
     return toDocumentDto(updateDocumentMeta(this.db, caller.actor, {
       documentId: request.documentId,
       baseRev: request.baseRev,
@@ -226,6 +234,7 @@ export class DocumentService {
    * @returns the updated node.
    */
   updateContent(caller: DocumentCaller, request: UpdateDocumentContentRequest): DocumentDto {
+    this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
     requireOneChannel(request.md, request.blocksJson)
     const channel = request.blocksJson === undefined
       ? { md: requireMd(request.md) }
@@ -244,6 +253,10 @@ export class DocumentService {
    * @returns the moved node.
    */
   move(caller: DocumentCaller, request: MoveDocumentRequest): DocumentDto {
+    this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
+    if (request.parentId !== null) {
+      this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.parentId))
+    }
     return toDocumentDto(moveDocument(this.db, caller.actor, {
       documentId: request.documentId,
       baseRev: request.baseRev,
@@ -259,6 +272,7 @@ export class DocumentService {
    * @returns how many nodes were soft-deleted.
    */
   delete(caller: DocumentCaller, request: DeleteDocumentRequest): number {
+    this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
     return deleteDocument(this.db, caller.actor, {
       documentId: request.documentId,
       mode: request.mode,
@@ -272,6 +286,7 @@ export class DocumentService {
    * @returns whether the stored Markdown changed.
    */
   rebuildMd(caller: DocumentCaller, documentId: string): boolean {
+    this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, documentId))
     return rebuildDocumentMd(this.db, caller.actor, { documentId }, this.options()).changed
   }
 

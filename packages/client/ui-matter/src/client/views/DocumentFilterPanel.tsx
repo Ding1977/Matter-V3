@@ -18,7 +18,7 @@ import {
   type DocumentFilter,
   type DocumentFilterField,
 } from "../doc-views.ts"
-import { DOCUMENT_LIFECYCLE_META, DOCUMENT_TIER_META, documentTierMeta } from "../domain/document-labels.ts"
+import { DOCUMENT_LIFECYCLE_META, DOCUMENT_TIER_META, documentTierLabel } from "../domain/document-labels.ts"
 import { FilterBuilder, type FilterFieldSpec } from "./FilterBuilder.tsx"
 
 /** Props of the document filter panel. */
@@ -42,7 +42,7 @@ function documentSpecs(
   t: Translate,
 ): readonly FilterFieldSpec[] {
   const tierValues = [...new Set([...Object.keys(DOCUMENT_TIER_META), ...tiers])].sort((left, right) =>
-    (documentTierMeta(left)?.label ?? left).localeCompare(documentTierMeta(right)?.label ?? right, "zh"))
+    documentTierLabel(left, t).localeCompare(documentTierLabel(right, t), "zh"))
   return DOCUMENT_FILTER_FIELDS.map((field: DocumentFilterField) => ({
     field,
     label: t(documentFilterFieldLabelKey(field)),
@@ -52,7 +52,7 @@ function documentSpecs(
     options: field === "source"
       ? ["matter", "repo"].map((value) => ({ value, label: t(`docSource_${value}`) }))
       : field === "tier"
-        ? tierValues.map((value) => ({ value, label: documentTierMeta(value)?.label ?? value }))
+        ? tierValues.map((value) => ({ value, label: documentTierLabel(value, t) }))
         : field === "lifecycle"
           ? Object.keys(DOCUMENT_LIFECYCLE_META).map((value) => ({ value, label: t(`docLifecycle_${value}`) }))
           : field === "labels"

@@ -119,6 +119,12 @@ describe("DocumentsView", () => {
     const children = container.querySelector("[data-doc-children]")
     expect(children?.textContent ?? "").toContain("嵌套文档 1 篇")
     expect(children?.textContent ?? "").toContain("子文档")
+    // Pressing Enter on the nested child button must not bubble to the row link.
+    const childButton = children?.querySelector("button")
+    await act(async () => {
+      childButton?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+    })
+    expect(onOpenDocument).not.toHaveBeenCalled()
   })
 
   it("edits labels from the row context menu and saves under the document revision", async () => {

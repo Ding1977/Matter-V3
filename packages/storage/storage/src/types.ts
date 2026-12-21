@@ -134,6 +134,17 @@ export interface ActivityStore {
    */
   list(entityKind: string, entityId: string, limit?: number): readonly ActivityRow[]
   /**
+   * Read one entity's newest activity rows in descending sequence order.
+   * @param entityKind - entity family.
+   * @param entityId - entity id inside that family.
+   * @param options - exclusive upper sequence cursor and page size.
+   * @returns newest-first rows.
+   */
+  listNewest(entityKind: string, entityId: string, options?: {
+    readonly beforeSeq?: number
+    readonly limit?: number
+  }): readonly ActivityRow[]
+  /**
    * Read one workspace's history in ascending order, for projections.
    * @param workspaceId - owning workspace.
    * @param options - cursor and page size; omit `since` to start at the beginning.

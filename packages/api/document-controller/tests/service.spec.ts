@@ -148,3 +148,47 @@ describe("DocumentService activity and links", () => {
     handle.close()
   })
 })
+
+describe("DocumentService paging and trashed links", () => {
+  it("returns newest activity first and pages older rows beyond 1000 events", () => {
+    const handle = db()
+    const service = new DocumentService(handle)
+    const doc = service.create(caller, { requestId: "r-activity", kind: "doc", source: "matter", title: "活动" })
+    handle.transaction((tx) => {
+      for (let index = 0; index < 1100; index += 1) {
+        tx.activity.append({
+          entityKind: "document",
+          entityId: doc.id,
+          event: `bulk/${String(index)}`,
+          actorId: actor.actorId,
+          at: 1000 + index,
+          uid: `bulk-${String(index)}`,
+        })
+      }
+    })
+    const first = service.getActivity(caller, { documentId: doc.id, limit: 3 })
+    expect(first.items.map((item) => item.eventType)).toEqual(["bulk/1099", "bulk/1098", "bulk/1097"])
+    expect(first.nextBeforeSeq).toBe(first.items[2]?.seq)
+    const second = service.getActivity(caller, { documentId: doc.id, limit: 2, beforeSeq: first.nextBeforeSeq })
+    expect(second.items.map((item) => item.eventType)).toEqual(["bulk/1096", "bulk/1095"])
+    handle.close()
+  })
+
+  it("does not leak title or status of a trashed work item through listLinks", () => {
+    const handle = db()
+    const service = new DocumentService(handle)
+    const doc = service.create(caller, { requestId: "r-links", kind: "doc", source: "matter", title: "链接" })
+    handle.transaction((tx) => {
+      tx.issues.insert({
+        id: "ISS-1", workspaceId: actor.workspaceId, title: "被删单", status: "todo", issueType: "task",
+        sortKey: "0001", createdBy: actor.actorId, createdAt: 1,
+      })
+      tx.links.add({ issueId: "ISS-1", documentId: doc.id, role: "reference", createdBy: actor.actorId, createdAt: 2 })
+      tx.issues.setDeleted("ISS-1", 3, 3)
+    })
+    expect(service.listLinks(caller, doc.id)).toEqual([
+      { documentId: doc.id, issueId: "ISS-1", role: "reference", createdAt: 2 },
+    ])
+    handle.close()
+  })
+})

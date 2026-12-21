@@ -60,7 +60,9 @@ function RepositoryBody({ source, document: doc, t }: {
     return () => { alive = false }
   }, [source, doc.id, read, reload])
 
-  const badge = <p className={css.linkStatus} data-doc-body-source="repo">{t("docBodyReadonly")}</p>
+  const badge = doc.source === "repo"
+    ? <p className={css.linkStatus} data-doc-body-source="repo">{t("docBodyReadonly")}</p>
+    : <p className={css.linkStatus} data-doc-body-source="readonly">{t("docBodyReadonlyProjection")}</p>
   if (read === undefined) {
     return (
       <>

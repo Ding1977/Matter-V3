@@ -211,25 +211,64 @@ export function restoreDocumentViewState(raw: unknown, builtinName: string): Doc
   if (typeof raw !== "object" || raw === null) return fallback
   const candidate = raw as { views?: unknown; activeId?: unknown }
   if (!Array.isArray(candidate.views)) return fallback
+  const fields = new Set<string>(DOCUMENT_FILTER_FIELDS)
+  const ops = new Set<string>(["is", "is_not", "is_empty", "is_not_empty", "contains", "eq", "neq"])
+  const groupBys = new Set<string>(["none", "labels", "tier", "source", "lifecycle"])
+  const sorts = new Set<string>(["manual", "title", "updated", "created", "tier"])
+  const bool = (value: unknown, fallbackValue: boolean): boolean =>
+    typeof value === "boolean" ? value : fallbackValue
   const views: DocumentViewConfig[] = []
   for (const entry of candidate.views) {
     if (typeof entry !== "object" || entry === null) continue
     const view = entry as Partial<DocumentViewConfig>
     if (typeof view.id !== "string" || typeof view.name !== "string") continue
+    const rawProperties = view.properties !== null && typeof view.properties === "object"
+      ? view.properties as Partial<DocumentDisplayProperties>
+      : {}
+    const properties: DocumentDisplayProperties = {
+      labels: bool(rawProperties.labels, DEFAULT_DOC_PROPERTIES.labels),
+      tier: bool(rawProperties.tier, DEFAULT_DOC_PROPERTIES.tier),
+      source: bool(rawProperties.source, DEFAULT_DOC_PROPERTIES.source),
+      lifecycle: bool(rawProperties.lifecycle, DEFAULT_DOC_PROPERTIES.lifecycle),
+      project: bool(rawProperties.project, DEFAULT_DOC_PROPERTIES.project),
+      updated: bool(rawProperties.updated, DEFAULT_DOC_PROPERTIES.updated),
+    }
+    const rawConditions = Array.isArray(view.filter?.conditions) ? view.filter.conditions : []
+    const conditions: DocumentFilterCondition[] = []
+    for (const condition of rawConditions) {
+      if (condition === null || typeof condition !== "object") continue
+      const field = (condition as { field?: unknown }).field
+      const op = (condition as { op?: unknown }).op
+      const value = (condition as { value?: unknown }).value
+      if (typeof field !== "string" || !fields.has(field)) continue
+      if (typeof op !== "string" || !ops.has(op)) continue
+      if (value !== undefined && typeof value !== "string") continue
+      conditions.push({
+        field: field as DocumentFilterField,
+        op: op as DocumentFilterOp,
+        ...(value === undefined ? {} : { value }),
+      })
+    }
+    const base = defaultDocumentView(view.name)
     views.push({
-      ...defaultDocumentView(view.name),
-      ...view,
+      ...base,
+      ...(typeof view.compact === "boolean" ? { compact: view.compact } : {}),
+      ...(typeof view.showEmptyGroups === "boolean" ? { showEmptyGroups: view.showEmptyGroups } : {}),
+      ...(typeof view.showSubdocs === "boolean" ? { showSubdocs: view.showSubdocs } : {}),
       id: view.id,
       name: view.name,
-      ...(view.builtin === true ? { builtin: true } : { builtin: undefined }),
-      properties: { ...DEFAULT_DOC_PROPERTIES, ...(view.properties ?? {}) },
+      builtin: view.id === DOC_BUILTIN_VIEW_ID || view.builtin === true,
+      type: "list",
+      groupBy: typeof view.groupBy === "string" && groupBys.has(view.groupBy) ? view.groupBy as DocumentGroupBy : base.groupBy,
+      sort: typeof view.sort === "string" && sorts.has(view.sort) ? view.sort as DocumentSort : base.sort,
+      sortDir: view.sortDir === "desc" ? "desc" : "asc",
+      properties,
       filter: {
         logic: view.filter?.logic === "or" ? "or" : "and",
-        conditions: Array.isArray(view.filter?.conditions) ? view.filter.conditions.filter((condition) =>
-          condition !== null && typeof condition === "object" && typeof condition.field === "string" && typeof condition.op === "string") : [],
+        conditions,
       },
       query: typeof view.query === "string" ? view.query : "",
-    } as DocumentViewConfig)
+    })
   }
   if (views.length === 0 || !views.some(view => view.id === DOC_BUILTIN_VIEW_ID)) return fallback
   const activeId = typeof candidate.activeId === "string" && views.some(view => view.id === candidate.activeId)
@@ -336,6 +375,8 @@ function valuesOf(field: DocumentFilterField, doc: DocumentDto): readonly string
       return doc.lifecycle === undefined ? [] : [doc.lifecycle]
     case "title":
       return [doc.title]
+    default:
+      return []
   }
 }
 

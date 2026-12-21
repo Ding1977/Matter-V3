@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { DocumentDto, LabelDto } from "../src/client/contract/index.ts"
+import { createTranslator, en } from "../src/client/locale.ts"
+import { documentTierLabel, documentTierMeta } from "../src/client/domain/document-labels.ts"
 import {
   DOC_BUILTIN_VIEW_ID,
+  DEFAULT_DOC_PROPERTIES,
   addDocumentView,
   childDocuments,
   defaultDocumentView,
@@ -73,6 +76,24 @@ describe("document views", () => {
     expect(restoreDocumentViewState(JSON.parse(JSON.stringify(patched)), "全部")).toEqual(patched)
     expect(restoreDocumentViewState({ views: "bad" }, "全部").views).toHaveLength(1)
     expect(restoreDocumentViewState(JSON.parse("null"), "全部").activeId).toBe(DOC_BUILTIN_VIEW_ID)
+    const corrupt = restoreDocumentViewState({
+      views: [{
+        id: "all",
+        name: "全部",
+        groupBy: "bogus",
+        sort: "bogus",
+        properties: { labels: "yes" },
+        filter: { logic: "xor", conditions: [{ field: "bogus", op: "is_empty" }, { field: "source", op: "bogus" }, { field: "source", op: "is", value: "repo" }] },
+      }],
+      activeId: "all",
+    }, "全部")
+    expect(corrupt.views[0]).toMatchObject({
+      builtin: true,
+      groupBy: "none",
+      sort: "manual",
+      properties: DEFAULT_DOC_PROPERTIES,
+      filter: { logic: "and", conditions: [{ field: "source", op: "is", value: "repo" }] },
+    })
   })
 
   it("resets display settings without touching filter or query", () => {
@@ -145,5 +166,20 @@ describe("document views", () => {
     ]
     expect(childDocuments(docs, "DOC-1").map((d) => d.id)).toEqual(["DOC-2", "DOC-3"])
     expect(selectDocumentView(defaultDocumentViewState("全部"), "missing").activeId).toBe(DOC_BUILTIN_VIEW_ID)
+  })
+})
+
+describe("document system tier labels", () => {
+  it("maps real repository paths including docs/AGENTS.md and notes in both locales", () => {
+    const zh = createTranslator()
+    const english = createTranslator(en)
+    expect(documentTierLabel("AGENTS", zh)).toBe("子树规则")
+    expect(documentTierLabel("AGENTS", english)).toBe("Subtree rules")
+    expect(documentTierLabel("architecture", zh)).toBe("架构地图")
+    expect(documentTierLabel("subsystems", en ? english : zh)).toBe("Subsystem reference")
+    expect(documentTierLabel("notes/architecture", zh)).toBe("决策笔记")
+    expect(documentTierLabel("core-guidelines", zh)).toBe("编码规则")
+    expect(documentTierMeta("AGENTS")).toMatchObject({ color: "slate" })
+    expect(documentTierLabel("unknown-tier", zh)).toBe("unknown-tier")
   })
 })

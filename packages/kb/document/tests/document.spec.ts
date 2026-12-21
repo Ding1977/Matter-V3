@@ -289,3 +289,19 @@ describe("document labels", () => {
     handle.close()
   })
 })
+
+describe("document reparent delete", () => {
+  it("rewrites full descendant paths when reparenting a nested subtree", () => {
+    const handle = db()
+    const root = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "根" })
+    const middle = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "中间", parentId: root.id })
+    const leaf = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "叶", parentId: middle.id })
+    const deep = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "深", parentId: leaf.id })
+
+    deleteDocument(handle, actor, { documentId: middle.id, mode: "reparent" })
+
+    expect(getDocument(handle, actor.workspaceId, leaf.id)).toMatchObject({ parentId: root.id, path: `/${root.id}/${leaf.id}` })
+    expect(getDocument(handle, actor.workspaceId, deep.id)).toMatchObject({ parentId: leaf.id, path: `/${root.id}/${leaf.id}/${deep.id}` })
+    handle.close()
+  })
+})

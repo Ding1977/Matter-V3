@@ -1,11 +1,5 @@
-import { useState, type CSSProperties, type ReactNode } from "react"
-
-const heading: CSSProperties = { margin: "0 0 10px", fontSize: 20 }
-const subheading: CSSProperties = { margin: "8px 0", fontSize: 15 }
-const row: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }
-const button: CSSProperties = { cursor: "pointer", padding: "4px 10px" }
-const notice: CSSProperties = { border: "1px solid #d69e2e", borderRadius: 6, padding: 10, margin: "8px 0" }
-const errorStyle: CSSProperties = { color: "#c53030", margin: "4px 0" }
+import { useState, type ReactNode } from "react"
+import css from "./AgentChannel.module.css"
 
 /** Minimal subscription projection needed by the native management view; never includes a signing secret. */
 export interface WebhookSubscriptionView {
@@ -212,60 +206,60 @@ export function WebhookManagement({ webhooks, deliveries, webhookAlerts = [], on
     try { await onAcknowledge(alertId) } catch (cause) { setError(messageOf(cause)) } finally { setAckingId(null) }
   }
 
-  return <div data-webhook-management="true">
-    <h3 style={heading}>Webhook 管理</h3>
-    <form noValidate aria-label="注册 Webhook" onSubmit={event => { void register(event) }} style={{ ...row, marginBottom: 8 }}>
+  return <div data-webhook-management="true" className={`${css.controlSurface} ${css.webhookManagement}`}>
+    <h3 className={css.sectionTitle}>Webhook 管理</h3>
+    <form noValidate aria-label="注册 Webhook" onSubmit={event => { void register(event) }} className={css.webhookForm}>
       <label>用途 <select aria-label="Webhook 用途" value={purpose} onChange={event => { const next = event.target.value === "alerts" ? "alerts" : "business"; setPurpose(next); if (next === "alerts") setEventsInput("*") }}><option value="business">频道业务事件</option><option value="alerts">告警通知</option></select></label>
       <label>接收 URL <input aria-label="Webhook URL" type="url" autoComplete="off" placeholder="https://receiver.example/hook 或 http://127.0.0.1:<port>/hook" size={44} value={url} onChange={event => setUrl(event.target.value)} /></label>
       {purpose === "business" && <label>事件 <input aria-label="Webhook 事件" autoComplete="off" size={24} value={eventsInput} onChange={event => setEventsInput(event.target.value)} /></label>}
-      <button style={button} type="submit" disabled={mutating}>{registering ? "注册中…" : "注册 Webhook"}</button>
-      <span style={{ opacity: 0.8 }}>{purpose === "alerts" ? "告警通知订阅只接收非秘密内部运维告警事件，不接收频道消息/结果正文或内部投递遥测；不会回送自己的告警。" : <>事件用逗号或空格分隔；<code>*</code> 表示注册后全部频道事件。</>}</span>
+      <button className={css.primary} type="submit" disabled={mutating}>{registering ? "注册中…" : "注册 Webhook"}</button>
+      <span className={css.hint}>{purpose === "alerts" ? "告警通知订阅只接收非秘密内部运维告警事件，不接收频道消息/结果正文或内部投递遥测；不会回送自己的告警。" : <>事件用逗号或空格分隔；<code>*</code> 表示注册后全部频道事件。</>}</span>
     </form>
-    {error !== null && <p role="alert" data-webhook-error="true" style={errorStyle}>{error}</p>}
-    {secret !== null && <section style={notice} role="status" data-webhook-signing-secret={secret.id}>
-      <h4 style={subheading}>签名密钥只显示一次 · {secret.id}</h4>
+    {error !== null && <p role="alert" data-webhook-error="true" className={css.errorText}>{error}</p>}
+    {secret !== null && <section className={css.secretNotice} role="status" data-webhook-signing-secret={secret.id}>
+      <h4 className={css.subsectionTitle}>签名密钥只显示一次 · {secret.id}</h4>
       <p>订阅：<code>{secret.url}</code>。请立即把下面的密钥保存到接收方密钥仓库；关闭提示、切换频道或离开面板后无法再次查看，丢失只能删除重建订阅。</p>
-      <div style={row}>
-        <input aria-label={`Webhook 签名密钥 ${secret.id}`} data-webhook-secret-value="true" type="text" readOnly autoComplete="off" spellCheck={false} size={58} value={secret.signingSecret} onFocus={event => event.currentTarget.select()} style={{ fontFamily: "monospace" }} />
-        <button style={button} type="button" onClick={() => setSecret(null)}>隐藏签名密钥</button>
+      <div className={css.toolbar}>
+        <input aria-label={`Webhook 签名密钥 ${secret.id}`} data-webhook-secret-value="true" type="text" readOnly autoComplete="off" spellCheck={false} size={58} value={secret.signingSecret} onFocus={event => event.currentTarget.select()} />
+        <button type="button" onClick={() => setSecret(null)}>隐藏签名密钥</button>
       </div>
     </section>}
-    {webhooks.length === 0 ? <p>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} data-webhook-subscription={hook.id} data-webhook-enabled={hook.enabled ? "true" : "false"} style={{ ...row, padding: "4px 0" }}>
+    {webhooks.length === 0 ? <p className={css.meta}>尚无订阅</p> : webhooks.map(hook => <div key={hook.id} className={css.webhookRow} data-webhook-subscription={hook.id} data-webhook-enabled={hook.enabled ? "true" : "false"}>
       {editingId === hook.id ? <>
         <input aria-label={`编辑 Webhook URL ${hook.id}`} type="url" autoComplete="off" size={40} value={editUrl} onChange={event => setEditUrl(event.target.value)} />
         {hook.purpose !== "alerts" && <input aria-label={`编辑 Webhook 事件 ${hook.id}`} autoComplete="off" size={24} value={editEvents} onChange={event => setEditEvents(event.target.value)} />}
-        <button style={button} type="button" disabled={mutating} data-webhook-save-edit={hook.id} onClick={() => { void saveEdit(hook.id) }}>{updatingId === hook.id ? "正在保存…" : `保存订阅 ${hook.id}`}</button>
-        <button style={button} type="button" disabled={mutating} onClick={() => setEditingId(null)}>取消编辑</button>
+        <button className={css.primary} type="button" disabled={mutating} data-webhook-save-edit={hook.id} onClick={() => { void saveEdit(hook.id) }}>{updatingId === hook.id ? "正在保存…" : `保存订阅 ${hook.id}`}</button>
+        <button type="button" disabled={mutating} onClick={() => setEditingId(null)}>取消编辑</button>
         <span role="note">{hook.purpose === "alerts" ? "告警通知仅可编辑目标 URL，事件固定为 *；ID、用途、secret、enabled、失败streak、已有投递与重放账本保留。" : "仅改目标 URL/事件过滤；ID、secret、enabled、失败streak、已有投递与重放账本保留。后续新扫描事件按新过滤，已入队/重试投递会发往新URL。"}</span>
       </> : <>
         <span>{hook.id} · {hook.url} · {hook.purpose === "alerts" ? "告警通知" : `事件 ${hook.events.join(", ")}`} · {hook.enabled ? "启用" : "停用"}{(hook.consecutiveFailures ?? 0) > 0 ? ` · 连续终态失败 ${String(hook.consecutiveFailures)}` : ""}{(hook.probeFailures ?? 0) > 0 ? ` · 探测失败 ${String(hook.probeFailures)}` : ""}{!hook.enabled && hook.nextProbeAt !== undefined ? " · 自动探测待执行" : ""}</span>
-        <button style={{ ...button }} type="button" disabled={mutating} data-webhook-edit={hook.id} onClick={() => startEdit(hook)}>编辑订阅 {hook.id}</button>
+        <button type="button" disabled={mutating} data-webhook-edit={hook.id} onClick={() => startEdit(hook)}>编辑订阅 {hook.id}</button>
       </>}
-      {!hook.enabled && <button style={button} type="button" disabled={mutating} data-webhook-enable={hook.id} onClick={() => { void enable(hook.id) }}>{togglingId === hook.id ? "正在启用…" : `重新启用 ${hook.id}`}</button>}
+      {!hook.enabled && <button className={css.primary} type="button" disabled={mutating} data-webhook-enable={hook.id} onClick={() => { void enable(hook.id) }}>{togglingId === hook.id ? "正在启用…" : `重新启用 ${hook.id}`}</button>}
       {confirmRotationId === hook.id
         ? <>
-          <button style={button} type="button" disabled={mutating} data-webhook-confirm-rotate={hook.id} onClick={() => { void rotate(hook.id) }}>{rotatingId === hook.id ? "正在轮换…" : `确认轮换 ${hook.id}`}</button>
-          <button style={button} type="button" disabled={mutating} onClick={() => setConfirmRotationId(null)}>取消轮换</button>
+          <button className={css.danger} type="button" disabled={mutating} data-webhook-confirm-rotate={hook.id} onClick={() => { void rotate(hook.id) }}>{rotatingId === hook.id ? "正在轮换…" : `确认轮换 ${hook.id}`}</button>
+          <button type="button" disabled={mutating} onClick={() => setConfirmRotationId(null)}>取消轮换</button>
           <span role="note">旧签名密钥立即不再用于后续投递；订阅、投递记录与人工重放账本保留，不重放历史消息。</span>
         </>
-        : <button style={button} type="button" disabled={mutating} data-webhook-rotate={hook.id} onClick={() => { setConfirmRotationId(hook.id); setConfirmRemovalId(null); setError(null) }}>轮换签名密钥 {hook.id}</button>}
+        : <button type="button" disabled={mutating} data-webhook-rotate={hook.id} onClick={() => { setConfirmRotationId(hook.id); setConfirmRemovalId(null); setError(null) }}>轮换签名密钥 {hook.id}</button>}
       {confirmRemovalId === hook.id
         ? <>
-          <button style={button} type="button" disabled={mutating} data-webhook-confirm-remove={hook.id} onClick={() => { void remove(hook.id) }}>{removingId === hook.id ? "正在删除…" : `确认删除 ${hook.id}`}</button>
-          <button style={button} type="button" disabled={mutating} onClick={() => setConfirmRemovalId(null)}>取消删除</button>
+          <button className={css.danger} type="button" disabled={mutating} data-webhook-confirm-remove={hook.id} onClick={() => { void remove(hook.id) }}>{removingId === hook.id ? "正在删除…" : `确认删除 ${hook.id}`}</button>
+          <button type="button" disabled={mutating} onClick={() => setConfirmRemovalId(null)}>取消删除</button>
           <span role="note">将同时删除该订阅的投递记录，无法恢复；删除订阅也会删除其告警历史。</span>
         </>
-        : <button style={button} type="button" disabled={mutating} data-webhook-remove={hook.id} onClick={() => { setConfirmRemovalId(hook.id); setConfirmRotationId(null); setError(null) }}>删除订阅 {hook.id}</button>}
+        : <button className={css.danger} type="button" disabled={mutating} data-webhook-remove={hook.id} onClick={() => { setConfirmRemovalId(hook.id); setConfirmRotationId(null); setError(null) }}>删除订阅 {hook.id}</button>}
     </div>)}
-    {deliveries.map(delivery => <div key={delivery.id} data-webhook-delivery={delivery.id} data-status={delivery.status} style={{ ...row, padding: "4px 0" }}>
+    {deliveries.map(delivery => <div key={delivery.id} className={css.webhookRow} data-webhook-delivery={delivery.id} data-status={delivery.status}>
       <span>{delivery.id} · {delivery.eventType} · {delivery.status} · attempt {String(delivery.attemptCount)}{(delivery.replayCount ?? 0) > 0 ? ` · 人工重放 ${String(delivery.replayCount)}` : ""}{delivery.lastHttpStatus === undefined ? "" : ` · HTTP ${String(delivery.lastHttpStatus)}`}{delivery.lastError === undefined ? "" : ` · ${delivery.lastError}`}</span>
-      {delivery.status === "dead" && <button style={button} data-webhook-replay={delivery.id} onClick={() => onReplay(delivery.id)}>重放死信 {delivery.id}</button>}
+      {delivery.status === "dead" && <button type="button" data-webhook-replay={delivery.id} onClick={() => onReplay(delivery.id)}>重放死信 {delivery.id}</button>}
     </div>)}
-    {webhookAlerts.length > 0 && <section data-webhook-alerts="true" aria-label="Webhook 告警历史">
-      <h4 style={subheading}>告警历史（显示 {String(webhookAlerts.length)} 条，最新在前；服务端每频道最多保留 200 条）</h4>
-      {webhookAlerts.map(alert => <div key={alert.id} data-webhook-alert={alert.id} data-alert-kind={alert.kind} data-alert-acknowledged={alert.acknowledgedAt === undefined ? "false" : "true"} style={{ ...row, padding: "3px 0", fontSize: 13 }}>
+    {webhookAlerts.length > 0 && <section className={css.alertsSection} data-webhook-alerts="true" aria-label="Webhook 告警历史">
+      <h4 className={css.subsectionTitle}>告警历史（显示 {String(webhookAlerts.length)} 条，最新在前；服务端每频道最多保留 200 条）</h4>
+      {webhookAlerts.map(alert => <div key={alert.id} className={css.webhookAlertRow} data-webhook-alert={alert.id} data-alert-kind={alert.kind} data-alert-acknowledged={alert.acknowledgedAt === undefined ? "false" : "true"}>
         <span>{formatWebhookAlert(alert)}</span>
-        {onAcknowledge !== undefined && alert.acknowledgedAt === undefined && <button style={button} type="button" disabled={mutating} data-webhook-alert-ack={alert.id} onClick={() => { void acknowledge(alert.id) }}>{ackingId === alert.id ? "正在确认…" : `确认告警 ${alert.id}`}</button>}
+        {onAcknowledge !== undefined && alert.acknowledgedAt === undefined && <button className={css.primary} type="button" disabled={mutating} data-webhook-alert-ack={alert.id} onClick={() => { void acknowledge(alert.id) }}>{ackingId === alert.id ? "正在确认…" : `确认告警 ${alert.id}`}</button>}
       </div>)}
     </section>}
   </div>
@@ -332,16 +326,16 @@ export function WebhookPolicyEditor({ policyJson, onUpdate }: WebhookPolicyEdito
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally { setSaving(false) }
   }
-  return <form noValidate aria-label="Webhook 治理策略" onSubmit={event => { void save(event) }} style={{ ...row, margin: "12px 0", padding: 10, border: "1px solid var(--border, #ccc)", borderRadius: 8 }}>
-    <h3 style={{ ...heading, width: "100%", margin: 0 }}>Webhook 治理策略</h3>
-    <label>自动停用阈值 <input aria-label="Webhook 自动停用阈值" type="number" min={1} step={1} value={threshold} onChange={event => setThreshold(event.target.value)} style={{ width: 80 }} /></label>
-    <label>重放冷却 ms <input aria-label="Webhook 重放冷却毫秒" type="number" min={0} step={1} value={cooldown} onChange={event => setCooldown(event.target.value)} style={{ width: 110 }} /></label>
-    <label>重放次数上限 <input aria-label="Webhook 重放次数上限" type="number" min={0} step={1} value={maxReplays} onChange={event => setMaxReplays(event.target.value)} style={{ width: 80 }} /></label>
-    <label>自动探测间隔 ms <input aria-label="Webhook 自动探测间隔毫秒" type="number" min={0} step={1} value={probeInterval} onChange={event => setProbeInterval(event.target.value)} style={{ width: 110 }} /></label>
-    <label>最大探测间隔 ms <input aria-label="Webhook 最大探测间隔毫秒" type="number" min={1} step={1} value={probeMaxInterval} onChange={event => setProbeMaxInterval(event.target.value)} style={{ width: 120 }} /></label>
-    <label>探测抖动 % <input aria-label="Webhook 探测抖动百分比" type="number" min={0} max={100} step={1} value={probeJitterPercent} onChange={event => setProbeJitterPercent(event.target.value)} style={{ width: 90 }} /></label>
-    <button style={button} type="submit" disabled={saving}>{saving ? "正在更新策略…" : "更新 Webhook 治理策略"}</button>
-    <span style={{ opacity: 0.75 }}>阈值按连续终态失败计；冷却/上限 0 分别禁用等待/人工重放；自动探测间隔 0 关闭（默认），正值仅探测自动停用的订阅并经签名健康检查成功后恢复。第 N 次失败名义等待 min(上限, 间隔×2^(N-1))，再施加对称抖动并夹在 [0,上限]；上限须不小于间隔，抖动 0–100%，默认 1 小时/20%。仅 owner 可改。</span>
-    {error !== null && <p role="alert" data-webhook-policy-error="true" style={{ ...errorStyle, width: "100%" }}>{error}</p>}
+  return <form noValidate aria-label="Webhook 治理策略" onSubmit={event => { void save(event) }} className={`${css.controlSurface} ${css.policyEditor}`}>
+    <h3 className={css.sectionTitle}>Webhook 治理策略</h3>
+    <label>自动停用阈值 <input aria-label="Webhook 自动停用阈值" type="number" min={1} step={1} value={threshold} onChange={event => setThreshold(event.target.value)} /></label>
+    <label>重放冷却 ms <input aria-label="Webhook 重放冷却毫秒" type="number" min={0} step={1} value={cooldown} onChange={event => setCooldown(event.target.value)} /></label>
+    <label>重放次数上限 <input aria-label="Webhook 重放次数上限" type="number" min={0} step={1} value={maxReplays} onChange={event => setMaxReplays(event.target.value)} /></label>
+    <label>自动探测间隔 ms <input aria-label="Webhook 自动探测间隔毫秒" type="number" min={0} step={1} value={probeInterval} onChange={event => setProbeInterval(event.target.value)} /></label>
+    <label>最大探测间隔 ms <input aria-label="Webhook 最大探测间隔毫秒" type="number" min={1} step={1} value={probeMaxInterval} onChange={event => setProbeMaxInterval(event.target.value)} /></label>
+    <label>探测抖动 % <input aria-label="Webhook 探测抖动百分比" type="number" min={0} max={100} step={1} value={probeJitterPercent} onChange={event => setProbeJitterPercent(event.target.value)} /></label>
+    <button className={css.primary} type="submit" disabled={saving}>{saving ? "正在更新策略…" : "更新 Webhook 治理策略"}</button>
+    <span className={css.hint}>阈值按连续终态失败计；冷却/上限 0 分别禁用等待/人工重放；自动探测间隔 0 关闭（默认），正值仅探测自动停用的订阅并经签名健康检查成功后恢复。第 N 次失败名义等待 min(上限, 间隔×2^(N-1))，再施加对称抖动并夹在 [0,上限]；上限须不小于间隔，抖动 0–100%，默认 1 小时/20%。仅 owner 可改。</span>
+    {error !== null && <p role="alert" data-webhook-policy-error="true" className={css.errorText}>{error}</p>}
   </form>
 }

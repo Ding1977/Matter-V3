@@ -1,11 +1,5 @@
-import { useState, type CSSProperties, type ReactNode } from "react"
-
-const row: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }
-const section: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", width: "100%", paddingTop: 8, borderTop: "1px solid var(--border, #ddd)" }
-const button: CSSProperties = { cursor: "pointer", padding: "4px 10px" }
-const inputStyle: CSSProperties = { width: 120 }
-const errorStyle: CSSProperties = { color: "#c53030", margin: "4px 0", width: "100%" }
-const hint: CSSProperties = { opacity: 0.78, width: "100%", fontSize: 13 }
+import { useState, type ReactNode } from "react"
+import css from "./AgentChannel.module.css"
 
 /** Nullable patch values accepted by the owner-only matter_channel updatePolicy action. */
 export interface ChannelPolicyPatch {
@@ -160,38 +154,38 @@ export function ChannelPolicyEditor({ policyJson, onUpdate }: ChannelPolicyEdito
     try { await onUpdate(patch) } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setSaving(false) }
   }
   const field = (label: string, name: ChannelPolicyField, ariaLabel: string, min: number, max?: number, placeholder?: string): ReactNode =>
-    <label>{label} <input aria-label={ariaLabel} type="number" inputMode="numeric" min={min} {...(max === undefined ? {} : { max })} step={1} placeholder={placeholder} value={form[name]} onChange={update(name)} style={inputStyle} /></label>
-  return <form noValidate aria-label="频道运行与 Webhook 策略" onSubmit={event => { void save(event) }} data-channel-policy-editor="true" style={{ ...row, margin: "12px 0", padding: 10, border: "1px solid var(--border, #ccc)", borderRadius: 8 }}>
-    <h3 style={{ margin: 0, fontSize: 16, width: "100%" }}>频道运行、预算与 Webhook 策略</h3>
-    <section style={section} data-channel-policy-runtime="true">
-      <h4 style={{ margin: 0, width: "100%", fontSize: 14 }}>租约与重试</h4>
+    <label>{label} <input aria-label={ariaLabel} type="number" inputMode="numeric" min={min} {...(max === undefined ? {} : { max })} step={1} placeholder={placeholder} value={form[name]} onChange={update(name)} /></label>
+  return <form noValidate aria-label="频道运行与 Webhook 策略" onSubmit={event => { void save(event) }} data-channel-policy-editor="true" className={`${css.controlSurface} ${css.policyEditor}`}>
+    <h3 className={css.sectionTitle}>频道运行、预算与 Webhook 策略</h3>
+    <section className={css.policySection} data-channel-policy-runtime="true">
+      <h4 className={css.subsectionTitle}>租约与重试</h4>
       {field("租约 ms", "leaseMs", "策略租约毫秒", 1)}
       {field("最大尝试", "maxAttempts", "策略最大尝试次数", 1)}
       {field("重试基础 ms", "retryBaseMs", "策略重试基础毫秒", 1)}
       {field("重试上限 ms", "retryCapMs", "策略重试上限毫秒", 1)}
     </section>
-    <section style={section} data-channel-policy-budgets="true">
-      <h4 style={{ margin: 0, width: "100%", fontSize: 14 }}>请求频控、深度与显式预算</h4>
+    <section className={css.policySection} data-channel-policy-budgets="true">
+      <h4 className={css.subsectionTitle}>请求频控、深度与显式预算</h4>
       {field("请求窗口上限", "maxRequestsPerWindow", "策略请求窗口上限", 1, undefined, "未启用")}
       {field("请求窗口 ms", "requestWindowMs", "策略请求窗口毫秒", 1, undefined, "未启用")}
       {field("最大请求深度", "maxRequestDepth", "策略最大请求深度", 1, undefined, "未限制")}
       {field("每链 Token", "maxTokensPerChain", "策略最大Token用量", 1, undefined, "未限制")}
       {field("每链工具调用", "maxToolCallsPerChain", "策略最大工具调用数", 1, undefined, "未限制")}
       {field("每链成本 µUSD", "maxCostMicrosPerChain", "策略最大成本微美元", 1, undefined, "未限制")}
-      <span style={hint}>频控两项同时填写启用、同时留空关闭；预算字段留空表示未设置且不会把缺失用量估算为零。成本只接受显式 provider 上报的整数微美元（1 USD = 1,000,000 µUSD），不做币种换算或 DSH 缺失成本估算。请求深度按根请求链计，预算超限由后端拒绝新 Handoff。空值保存只清除原本已持久化的可选限制。</span>
+      <span className={css.hint}>频控两项同时填写启用、同时留空关闭；预算字段留空表示未设置且不会把缺失用量估算为零。成本只接受显式 provider 上报的整数微美元（1 USD = 1,000,000 µUSD），不做币种换算或 DSH 缺失成本估算。请求深度按根请求链计，预算超限由后端拒绝新 Handoff。空值保存只清除原本已持久化的可选限制。</span>
     </section>
-    <section style={section} data-channel-policy-webhook="true">
-      <h4 style={{ margin: 0, width: "100%", fontSize: 14 }}>Webhook 治理</h4>
+    <section className={css.policySection} data-channel-policy-webhook="true">
+      <h4 className={css.subsectionTitle}>Webhook 治理</h4>
       {field("停止阈值", "webhookFailureThreshold", "Webhook 自动停用阈值", 1)}
       {field("重放冷却 ms", "webhookReplayCooldownMs", "Webhook 重放冷却毫秒", 0)}
       {field("重放上限", "webhookMaxReplays", "Webhook 重放次数上限", 0)}
       {field("探测基础 ms", "webhookProbeIntervalMs", "Webhook 自动探测间隔毫秒", 0)}
       {field("探测最大 ms", "webhookProbeMaxIntervalMs", "Webhook 最大探测间隔毫秒", 1)}
       {field("抖动 %", "webhookProbeJitterPercent", "Webhook 探测抖动百分比", 0, 100)}
-      <span style={hint}>阈值按连续终态失败计；冷却/重放上限 0 分别禁用等待/人工重放；探测基础间隔 0 关闭，正值仅探测自动停用的订阅。第 N 次失败名义等待 min(上限, 基础×2^(N-1))，施加对称抖动并夹在 [0,上限]；上限须不小于基础间隔，抖动 0–100%，默认 1 小时/20%。</span>
+      <span className={css.hint}>阈值按连续终态失败计；冷却/重放上限 0 分别禁用等待/人工重放；探测基础间隔 0 关闭，正值仅探测自动停用的订阅。第 N 次失败名义等待 min(上限, 基础×2^(N-1))，施加对称抖动并夹在 [0,上限]；上限须不小于基础间隔，抖动 0–100%，默认 1 小时/20%。</span>
     </section>
-    <button style={button} type="submit" disabled={saving}>{saving ? "正在更新策略…" : "更新频道策略"}</button>
-    <span style={{ opacity: 0.78 }}>仅频道 owner 可修改；后端原子校验完整策略，每次成功后重新读取 GET 权威配置与运行行为。Webhook 管理区的专用编辑器和本完整策略编辑器不是两份存储，均提交 updatePolicy。</span>
-    {error !== null && <p role="alert" data-channel-policy-error="true" style={errorStyle}>{error}</p>}
+    <button className={css.primary} type="submit" disabled={saving}>{saving ? "正在更新策略…" : "更新频道策略"}</button>
+    <span className={css.hint}>仅频道 owner 可修改；后端原子校验完整策略，每次成功后重新读取 GET 权威配置与运行行为。Webhook 管理区的专用编辑器和本完整策略编辑器不是两份存储，均提交 updatePolicy。</span>
+    {error !== null && <p role="alert" data-channel-policy-error="true" className={css.errorText}>{error}</p>}
   </form>
 }

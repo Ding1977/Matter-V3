@@ -1,0 +1,701 @@
+/*
+ * Agent Channel native panel styling.
+ *
+ * Colors, surfaces, typography, radii, focus rings and elevation come from
+ * DSH's published CSS custom properties so light/dark appearance stays owned
+ * by the host. Geometry stays package-local; no global tokens are declared.
+ */
+
+.controlSurface,
+.controlSurface * {
+  box-sizing: border-box;
+}
+
+.controlSurface {
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: 22px;
+}
+
+.controlSurface strong,
+.controlSurface b {
+  font-weight: 500;
+}
+
+.controlSurface code {
+  font-family: var(--ds-font-family-code);
+  font-size: 0.92em;
+}
+
+/* Interactive controls: DSH outline default, primary and destructive variants. */
+.controlSurface button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, ease), opacity var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, ease);
+}
+
+.controlSurface button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.controlSurface button:focus-visible,
+.controlSurface input:focus-visible,
+.controlSurface select:focus-visible,
+.controlSurface textarea:focus-visible,
+.controlSurface .buttonLink:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+.controlSurface button[aria-pressed="true"] {
+  background: var(--dsw-alias-interactive-bg-active);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l4);
+}
+
+.controlSurface .primary {
+  background: var(--dsw-alias-button-primary-fill);
+  box-shadow: none;
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.controlSurface .danger {
+  background: transparent;
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.controlSurface .buttonLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: var(--dsw-radius-md);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .controlSurface button:hover:not(:disabled),
+  .controlSurface .buttonLink:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .controlSurface .primary:hover:not(:disabled) {
+    background: var(--dsw-alias-button-primary-hover);
+  }
+
+  .controlSurface .danger:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover-danger);
+  }
+}
+
+.controlSurface button:active:not(:disabled),
+.controlSurface .buttonLink:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.controlSurface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.controlSurface select,
+.controlSurface textarea {
+  min-width: 0;
+  max-width: 100%;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.controlSurface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.controlSurface select {
+  height: 32px;
+  padding: 0 10px;
+}
+
+.controlSurface textarea {
+  padding: 8px 10px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.controlSurface input::placeholder,
+.controlSurface textarea::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.controlSurface input:focus-visible,
+.controlSurface select:focus-visible,
+.controlSurface textarea:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+
+.controlSurface label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Approved vertical rhythm and type roles from the host panel system. */
+.pageTitle {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsw-font-markdown-h3-font-size, 20px);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.subsectionTitle {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.formColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.card {
+  min-width: 0;
+  padding: 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.cardCompact {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.errorText {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* Main Agent Channels panel. Container query follows its slot, not window width. */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 560px;
+  /* DSH entry-page geometry: clear the macOS window strip and, when the sidebar
+   * is collapsed, its leading window-control seat. Expanded windows resolve the
+   * leading fallback to the normal 16px content inset. */
+  padding-block: max(16px, var(--dsh-frame-top-clearance, 0px)) 16px;
+  padding-inline: max(16px, var(--dsh-frame-leading-clearance, 0px)) 16px;
+  overflow: auto;
+  background: var(--dsw-alias-bg-base);
+  container-name: agent-channel;
+  container-type: inline-size;
+}
+
+.root input[type="password"] {
+  width: 300px;
+}
+
+.root > .toolbar:first-of-type {
+  padding-bottom: 10px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.channelsCard {
+  align-self: start;
+  padding: 12px;
+}
+
+.channelList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(68vh, 680px);
+  margin: 0 -4px;
+  padding: 0 4px;
+  overflow-y: auto;
+}
+
+.channelItem {
+  min-width: 0;
+}
+
+.controlSurface .channelButton {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 34px;
+  padding: 7px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.controlSurface .channelButton[aria-current="true"] {
+  background: var(--dsw-alias-interactive-bg-active);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+@media (hover: hover) {
+  .controlSurface .channelButton:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+
+  .controlSurface .channelButton[aria-current="true"]:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-active);
+  }
+}
+
+.detailCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.detailTitle {
+  font-size: var(--dsw-font-markdown-h3-font-size, 20px);
+}
+
+.meta {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.approvalHistory {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.approvalRow {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.approvalRow + .approvalRow {
+  padding-top: 6px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.statePending {
+  color: var(--dsw-alias-state-warn-primary);
+  font-weight: 500;
+}
+
+.stateApproved {
+  color: var(--dsw-alias-state-success-primary);
+  font-weight: 500;
+}
+
+.stateDenied {
+  color: var(--dsw-alias-state-error-primary);
+  font-weight: 500;
+}
+
+.stateNeutral {
+  color: var(--dsw-alias-label-tertiary);
+  font-weight: 500;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.messageRow {
+  padding: 9px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.composer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.composer select {
+  flex: 0 0 auto;
+}
+
+.composer textarea {
+  flex: 1 1 280px;
+  width: auto;
+  min-height: 64px;
+}
+
+.composer input {
+  flex: 0 0 140px;
+  width: 140px;
+}
+
+.handoffControls input {
+  width: 180px;
+}
+
+/* Native modal permission dialog; DSH's mask/elevation/radius tokens own appearance. */
+.approvalDialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 24px;
+  overflow: auto;
+  border: 0;
+  border-radius: var(--dsw-radius-panel);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: 22px;
+}
+
+.approvalDialog::backdrop {
+  background: var(--dsw-alias-bg-mask-1);
+  backdrop-filter: var(--dsw-mask-blur);
+}
+
+.approvalDialog[open] {
+  animation: agentChannelDialogEnter var(--ds-transition-duration, 200ms) var(--ds-ease-in-out, ease);
+}
+
+.approvalTitle {
+  margin: 0 0 10px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.approvalDetail {
+  margin: 0 0 12px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.approvalDetail strong {
+  font-weight: 500;
+}
+
+.approvalMeta {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.approvalActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* The modal moves focus onto Deny programmatically; paint its keyboard ring even
+ * when Chromium's focus-visible heuristic would otherwise hide it. */
+.approvalDialog button:focus {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+.approvalHelp {
+  margin: 14px 0 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@keyframes agentChannelDialogEnter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Webhook management and policy forms. */
+.webhookManagement {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.webhookForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.webhookManagement input[aria-label="Webhook URL"],
+.webhookManagement input[aria-label^="编辑 Webhook URL"] {
+  width: min(360px, 100%);
+}
+
+.webhookManagement input[aria-label="Webhook 事件"],
+.webhookManagement input[aria-label^="编辑 Webhook 事件"] {
+  width: 190px;
+}
+
+.webhookManagement input[data-webhook-secret-value] {
+  flex: 1 1 360px;
+  width: auto;
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+}
+
+.secretNotice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 0.5px solid var(--dsw-alias-state-warn-primary);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.secretNotice p {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.webhookRow,
+.webhookAlertRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.webhookRow > span,
+.webhookAlertRow > span {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.webhookRow > span:first-child,
+.webhookAlertRow > span:first-child {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.webhookRow > span[role="note"] {
+  flex-basis: 100%;
+  order: 10;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.webhookAlertRow {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.alertsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.policyEditor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.policyEditor > .sectionTitle {
+  flex: 1 1 100%;
+}
+
+.policySection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  width: 100%;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.policySection > .subsectionTitle {
+  flex: 1 1 100%;
+}
+
+.policyEditor input[type="number"] {
+  width: 120px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 520px) {
+  .approvalActions button {
+    flex: 1 1 140px;
+  }
+}
+
+@media (pointer: coarse) {
+  .controlSurface button,
+  .controlSurface .buttonLink {
+    min-height: 36px;
+  }
+
+  .controlSurface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .controlSurface select {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .controlSurface textarea {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .approvalDialog[open] {
+    animation: none;
+  }
+
+  .controlSurface button,
+  .controlSurface .buttonLink {
+    transition: none;
+  }
+}
+
+@container agent-channel (max-width: 760px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .channelList {
+    max-height: 220px;
+  }
+}

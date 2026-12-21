@@ -101,4 +101,45 @@ describe("identity: verified external identities and fail-closed SSO sessions", 
     expect(identity.loginWithExternalIdentity({ workspaceId: "WS-1", provider: "corp-oidc", externalId: "sub-owner" })).toBeDefined()
     db.close()
   })
+
+  it("lists and unlinks only the caller's bindings while protecting passwordless accounts from losing their last verified sign-in method", () => {
+    const { db, identity } = setup()
+    identity.linkExternalIdentity({ userId: "USR-1", workspaceId: "WS-1", provider: "corp-oidc", externalId: "sub-owner", login: "owner-idp" })
+    identity.linkExternalIdentity({ userId: "USR-1", workspaceId: "WS-1", provider: "backup-oidc", externalId: "sub-owner-2" })
+    db.transaction(tx => tx.externalIdentities.upsert({ memberId: "USR-1", provider: "legacy", externalId: "unverified-owner", login: "legacy-login", verifiedAt: undefined }))
+    expect(identity.listExternalIdentities("USR-1")).toEqual([
+      { provider: "backup-oidc", externalId: "sub-owner-2", verifiedAt: 10_000 },
+      { provider: "corp-oidc", externalId: "sub-owner", login: "owner-idp", verifiedAt: 10_000 },
+      { provider: "legacy", externalId: "unverified-owner", login: "legacy-login" },
+    ])
+    expect(identity.listExternalIdentities("USR-404")).toEqual([])
+    expect(identity.unlinkExternalIdentity({ userId: "USR-2", provider: "corp-oidc", externalId: "sub-owner" })).toBe(false)
+    expect(identity.unlinkExternalIdentity({ userId: "USR-1", provider: "missing", externalId: "sub-owner" })).toBe(false)
+    expect(identity.unlinkExternalIdentity({ userId: "USR-1", provider: "corp-oidc", externalId: "missing" })).toBe(false)
+    expect(identity.unlinkExternalIdentity({ userId: "USR-404", provider: "corp-oidc", externalId: "sub-owner" })).toBe(false)
+    expect(db.read(tx => tx.externalIdentities.get("corp-oidc", "sub-owner"))?.memberId).toBe("USR-1")
+    // Password-backed owner may unlink any own binding, including the currently linked sign-in; existing sessions are not implicitly revoked.
+    const session = identity.loginWithExternalIdentity({ workspaceId: "WS-1", provider: "corp-oidc", externalId: "sub-owner" })!
+    expect(identity.unlinkExternalIdentity({ userId: "USR-1", provider: "corp-oidc", externalId: "sub-owner" })).toBe(true)
+    expect(identity.unlinkExternalIdentity({ userId: "USR-1", provider: "corp-oidc", externalId: "sub-owner" })).toBe(false)
+    expect(identity.loginWithExternalIdentity({ workspaceId: "WS-1", provider: "corp-oidc", externalId: "sub-owner" })).toBeUndefined()
+    expect(identity.verifySession({ token: session.token })).toMatchObject({ userId: "USR-1" })
+    expect(identity.listExternalIdentities("USR-1").map(record => record.externalId)).toEqual(["sub-owner-2", "unverified-owner"])
+    expect(identity.unlinkExternalIdentity({ userId: "USR-1", provider: "legacy", externalId: "unverified-owner" })).toBe(true)
+    // Bob was created without a password. His sole verified external binding is the only sign-in method and cannot be removed.
+    identity.linkExternalIdentity({ userId: "USR-2", workspaceId: "WS-1", provider: "corp-oidc", externalId: "sub-bob" })
+    expect(() => identity.unlinkExternalIdentity({ userId: "USR-2", provider: "corp-oidc", externalId: "sub-bob" })).toThrowError(expect.objectContaining({ code: "storage/conflict" }))
+    expect(db.read(tx => tx.externalIdentities.get("corp-oidc", "sub-bob"))?.memberId).toBe("USR-2")
+    expect(identity.loginWithExternalIdentity({ workspaceId: "WS-1", provider: "corp-oidc", externalId: "sub-bob" })?.userId).toBe("USR-2")
+    // An unverified legacy row does not count as a usable second sign-in method; another verified binding does.
+    db.transaction(tx => tx.externalIdentities.upsert({ memberId: "USR-2", provider: "legacy", externalId: "unverified-bob", login: "legacy-bob", verifiedAt: undefined }))
+    expect(() => identity.unlinkExternalIdentity({ userId: "USR-2", provider: "corp-oidc", externalId: "sub-bob" })).toThrowError(/only sign-in method/)
+    identity.linkExternalIdentity({ userId: "USR-2", workspaceId: "WS-1", provider: "backup-oidc", externalId: "sub-bob-2" })
+    expect(identity.unlinkExternalIdentity({ userId: "USR-2", provider: "corp-oidc", externalId: "sub-bob" })).toBe(true)
+    expect(identity.loginWithExternalIdentity({ workspaceId: "WS-1", provider: "corp-oidc", externalId: "sub-bob" })).toBeUndefined()
+    expect(identity.loginWithExternalIdentity({ workspaceId: "WS-1", provider: "backup-oidc", externalId: "sub-bob-2" })?.userId).toBe("USR-2")
+    expect(() => identity.unlinkExternalIdentity({ userId: "USR-2", provider: "backup-oidc", externalId: "sub-bob-2" })).toThrowError(/only sign-in method/)
+    expect(identity.listExternalIdentities("USR-2").map(record => [record.provider, record.externalId])).toEqual([["backup-oidc", "sub-bob-2"], ["legacy", "unverified-bob"]])
+    db.close()
+  })
 })

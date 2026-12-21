@@ -145,6 +145,72 @@ export function oidcLoginUrl(base: string): string {
   return `${base}/matter/auth/oidc/login`
 }
 
+export interface MatterLinkedIdentity {
+  readonly provider: string
+  readonly externalId: string
+  readonly login?: string
+  readonly verifiedAt: number
+}
+
+export interface MatterOidcIdentities {
+  readonly provider: string
+  readonly displayName: string
+  readonly identities: readonly MatterLinkedIdentity[]
+}
+
+function requireCsrfForSession(): string {
+  const csrf = readCookie(CSRF_COOKIE)
+  if (csrf === undefined) throw new ChannelHttpError("缺少 Matter CSRF cookie，无法修改外部身份绑定", 403, "csrf")
+  return csrf
+}
+
+/** Read the signed-in member's own verified OIDC bindings; 404 means SSO is not configured on this Host. */
+export async function fetchMatterOidcIdentities(base: string, fetchImpl: typeof globalThis.fetch = globalThis.fetch): Promise<MatterOidcIdentities | undefined> {
+  const response = await fetchImpl(`${base}/matter/auth/oidc/identities`, { credentials: "include", cache: "no-store", headers: { accept: "application/json" } })
+  if (response.status === 404) return undefined
+  const payload = await payloadOf(response) as { readonly provider?: unknown; readonly displayName?: unknown; readonly identities?: unknown } | undefined
+  if (!response.ok) rejectFor(response, payload)
+  if (payload === undefined || typeof payload.provider !== "string" || typeof payload.displayName !== "string" || !Array.isArray(payload.identities)) throw new ChannelHttpError("外部身份绑定响应格式无效", 502, "oidc-invalid-response")
+  const identities: MatterLinkedIdentity[] = []
+  for (const item of payload.identities) {
+    if (item === null || typeof item !== "object") throw new ChannelHttpError("外部身份绑定响应格式无效", 502, "oidc-invalid-response")
+    const value = item as Record<string, unknown>
+    if (value["provider"] !== payload.provider || typeof value["externalId"] !== "string" || value["externalId"] === "" || typeof value["verifiedAt"] !== "number" || !Number.isFinite(value["verifiedAt"]) || (value["login"] !== undefined && typeof value["login"] !== "string")) throw new ChannelHttpError("外部身份绑定响应格式无效", 502, "oidc-invalid-response")
+    identities.push({ provider: value["provider"], externalId: value["externalId"] as string, verifiedAt: value["verifiedAt"] as number, ...(typeof value["login"] === "string" ? { login: value["login"] } : {}) })
+  }
+  return { provider: payload.provider, displayName: payload.displayName, identities }
+}
+
+/** Start explicit external-identity linking with session + CSRF; returns only the provider navigation URL. */
+export async function startMatterOidcLink(base: string, returnTo?: string, fetchImpl: typeof globalThis.fetch = globalThis.fetch): Promise<{ readonly authorizationUrl: string }> {
+  const csrf = requireCsrfForSession()
+  const response = await fetchImpl(`${base}/matter/auth/oidc/link/start`, {
+    method: "POST", credentials: "include", cache: "no-store",
+    headers: { accept: "application/json", "content-type": "application/json", [CSRF_HEADER]: csrf },
+    body: JSON.stringify(returnTo === undefined ? {} : { returnTo }),
+  })
+  const payload = await payloadOf(response) as { readonly authorizationUrl?: unknown } | undefined
+  if (!response.ok) rejectFor(response, payload)
+  if (payload === undefined || typeof payload.authorizationUrl !== "string") throw new ChannelHttpError("绑定启动响应缺少授权地址", 502, "oidc-invalid-response")
+  let url: URL
+  try { url = new URL(payload.authorizationUrl) } catch { throw new ChannelHttpError("绑定授权地址无效", 502, "oidc-invalid-response") }
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username !== "" || url.password !== "") throw new ChannelHttpError("绑定授权地址无效", 502, "oidc-invalid-response")
+  return { authorizationUrl: url.toString() }
+}
+
+/** Remove one own verified OIDC binding using session + CSRF; backend refuses removing the sole passwordless sign-in method. */
+export async function unlinkMatterOidcIdentity(base: string, externalId: string, fetchImpl: typeof globalThis.fetch = globalThis.fetch): Promise<void> {
+  if (externalId.trim() === "") throw new ChannelHttpError("缺少外部身份标识", 400, "oidc-invalid-subject")
+  const csrf = requireCsrfForSession()
+  const response = await fetchImpl(`${base}/matter/auth/oidc/identities/unlink`, {
+    method: "POST", credentials: "include", cache: "no-store",
+    headers: { accept: "application/json", "content-type": "application/json", [CSRF_HEADER]: csrf },
+    body: JSON.stringify({ externalId }),
+  })
+  const payload = await payloadOf(response) as { readonly ok?: unknown } | undefined
+  if (!response.ok || payload?.ok !== true) rejectFor(response, payload)
+}
+
 /** Verify and describe the browser's current Matter session; the session token itself is never returned. */
 export async function fetchMatterSessionUser(base: string, fetchImpl: typeof globalThis.fetch = globalThis.fetch): Promise<MatterSessionUser> {
   const response = await fetchImpl(`${base}/matter/auth/me`, {

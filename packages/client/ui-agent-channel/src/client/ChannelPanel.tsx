@@ -1,8 +1,8 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import {
   ChannelHttpError, channelActionRequest as channelAction, channelRequestJson as requestJson,
-  fetchMatterOidcStatus, fetchMatterSessionUser, loginMatterSession, logoutMatterSession, oidcLoginUrl, supportsMatterSession,
-  type ChannelAuth, type MatterOidcStatus, type MatterSessionUser,
+  fetchMatterOidcIdentities, fetchMatterOidcStatus, fetchMatterSessionUser, loginMatterSession, logoutMatterSession, oidcLoginUrl, startMatterOidcLink, supportsMatterSession, unlinkMatterOidcIdentity,
+  type ChannelAuth, type MatterOidcIdentities, type MatterOidcStatus, type MatterSessionUser,
 } from "./channel-auth.ts"
 import { runChannelEventStream } from "./channel-stream.ts"
 import { WebhookManagement, WebhookPolicyEditor, type RegisterWebhookDraft, type WebhookGovernancePolicy, type WebhookRegistrationResult, type WebhookSubscriptionView } from "./WebhookManagement.tsx"
@@ -51,7 +51,7 @@ const button: CSSProperties = { cursor: "pointer", padding: "4px 10px" }
  * Matter session auth rides the browser's HttpOnly cookie plus CSRF header;
  * the optional staging PAT is held only in component memory and never stored.
  */
-export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode {
+export function ChannelPanel({ src, navigate }: { readonly src?: string; readonly navigate?: (url: string) => void } = {}): ReactNode {
   const [base] = useState(() => configuredApiBase(src))
   const sessionSupported = supportsMatterSession(base)
   const [mode, setMode] = useState<"session" | "pat">(() => sessionSupported ? "session" : "pat")
@@ -59,6 +59,8 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
   const [user, setUser] = useState<MatterSessionUser | null>(null)
   const [checking, setChecking] = useState(sessionSupported)
   const [oidc, setOidc] = useState<MatterOidcStatus | null>(null)
+  const [oidcIdentities, setOidcIdentities] = useState<MatterOidcIdentities | null | undefined>(undefined)
+  const [confirmUnlink, setConfirmUnlink] = useState<string | null>(null)
   const [probing, setProbing] = useState(0)
   const [busy, setBusy] = useState(false)
   const [email, setEmail] = useState("")
@@ -115,6 +117,20 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
     void fetchMatterOidcStatus(base).then(info => { if (active) setOidc(info ?? null) }).catch(() => { if (active) setOidc(null) })
     return () => { active = false }
   }, [base, mode, sessionSupported, probing])
+
+  // Authenticated members can inspect only their own verified SSO bindings. The server remains the source of truth after link/unlink navigation.
+  useEffect(() => {
+    if (mode !== "session" || !sessionSupported || oidc === null || auth?.kind !== "session" || user === null) {
+      setOidcIdentities(undefined); setConfirmUnlink(null); return
+    }
+    let active = true
+    void fetchMatterOidcIdentities(base).then(value => { if (active) setOidcIdentities(value ?? null) }).catch(error => {
+      if (!active) return
+      setOidcIdentities(null)
+      if (error instanceof ChannelHttpError && error.status === 401) fail(error, "session")
+    })
+    return () => { active = false }
+  }, [base, mode, sessionSupported, oidc, auth, user, probing])
 
   useEffect(() => {
     if (auth === null) { setChannels([]); setLive(false); return }
@@ -238,7 +254,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
   const switchMode = (next: "session" | "pat"): void => {
     if (next === mode || busy) return
     setAuth(null); setUser(null); setChannels([]); setSelected(null); setDetail(null); setMessages([])
-    setLive(false); setEmail(""); setPassword(""); setPatInput("")
+    setLive(false); setEmail(""); setPassword(""); setPatInput(""); setOidcIdentities(undefined); setConfirmUnlink(null)
     setChecking(next === "session" && sessionSupported); setBusy(false)
     setStatus(next === "session" ? "正在检查 Matter 会话" : "请使用 PAT 连接")
     setMode(next)
@@ -263,6 +279,36 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
     } finally { setBusy(false); setPassword("") }
   }
 
+  const linkOidcAccount = async (): Promise<void> => {
+    if (busy || oidc === null) return
+    setBusy(true)
+    try {
+      const path = typeof window === "undefined" ? undefined : window.location.pathname
+      const returnTo = path !== undefined && path.startsWith("/") && !path.startsWith("//") && !path.includes("\\") && !/[\u0000-\u001f]/.test(path) && path.length <= 1024 ? path : undefined
+      const started = await startMatterOidcLink(base, returnTo)
+      setStatus(`正在跳转到 ${oidc.displayName} 绑定外部账号`)
+      if (navigate !== undefined) navigate(started.authorizationUrl)
+      else window.location.assign(started.authorizationUrl)
+    } catch (error) { fail(error, "session") } finally { setBusy(false) }
+  }
+
+  const unlinkOidcAccount = async (externalId: string): Promise<void> => {
+    if (busy || oidc === null) return
+    setBusy(true)
+    try {
+      await unlinkMatterOidcIdentity(base, externalId)
+      let refreshed: MatterOidcIdentities | undefined
+      try { refreshed = await fetchMatterOidcIdentities(base) } catch { /* keep optimistic authoritative response below; reload will reconcile */ }
+      setOidcIdentities(previous => refreshed ?? (previous === null || previous === undefined ? previous ?? null : { ...previous, identities: previous.identities.filter(item => item.externalId !== externalId) }))
+      setConfirmUnlink(null)
+      setStatus(`已解除外部账号 ${externalId} 的绑定；现有 Matter 会话保持有效`)
+    } catch (error) {
+      if (error instanceof ChannelHttpError && error.code === "oidc-last-sign-in-method") setStatus("无法解绑：这是该 Matter 账号唯一的登录方式，请先设置 Matter 密码或绑定另一个外部账号")
+      else if (error instanceof ChannelHttpError && error.code === "oidc-identity-not-found") { setConfirmUnlink(null); setStatus("该外部身份绑定已不存在") }
+      else fail(error, "session")
+    } finally { setBusy(false) }
+  }
+
   const signOut = async (): Promise<void> => {
     if (busy) return
     setBusy(true)
@@ -270,6 +316,7 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
     try { await logoutMatterSession(base) } catch (error) { message = error instanceof Error ? `服务器会话未撤销：${error.message}` : String(error) }
     setPassword("")
     setAuth(null); setUser(null); setChannels([]); setSelected(null); setDetail(null); setMessages([]); setLive(false)
+    setOidcIdentities(undefined); setConfirmUnlink(null)
     setBusy(false); setStatus(message)
   }
 
@@ -282,12 +329,36 @@ export function ChannelPanel({ src }: { readonly src?: string } = {}): ReactNode
       {!sessionSupported && <span>会话登录仅支持面板与 Matter API 同主机；当前使用 PAT 暂存路径</span>}
     </div>
     {mode === "session" && auth?.kind === "session" && user !== null
-      ? <div style={row}>
-        <span data-matter-session-user={user.userId}>已登录 Matter：{user.userId} · {user.role} · {user.workspaceId}</span>
-        <button style={button} type="button" onClick={() => setRevision(value => value + 1)}>刷新</button>
-        <button style={button} type="button" disabled={busy} onClick={() => { void signOut() }}>退出 Matter</button>
-        <span aria-live="polite" title="状态">{status} {live ? "· 实时" : ""}</span>
-      </div>
+      ? <>
+        <div style={row}>
+          <span data-matter-session-user={user.userId}>已登录 Matter：{user.userId} · {user.role} · {user.workspaceId}</span>
+          <button style={button} type="button" onClick={() => setRevision(value => value + 1)}>刷新</button>
+          <button style={button} type="button" disabled={busy} onClick={() => { void signOut() }}>退出 Matter</button>
+          <span aria-live="polite" title="状态">{status} {live ? " · 实时" : ""}</span>
+        </div>
+        {oidc !== null && <div style={{ ...row, padding: "6px 8px", border: "1px solid var(--border, #ccc)", borderRadius: 8 }} data-matter-oidc-links={oidc.provider}>
+          <strong>{oidc.displayName} 外部身份：</strong>
+          {oidcIdentities === undefined
+            ? <span>正在读取身份绑定…</span>
+            : oidcIdentities === null
+              ? <span>{oidc.displayName} 身份绑定信息暂不可用</span>
+              : <>
+                {oidcIdentities.identities.length === 0 && <span>尚未绑定外部账号</span>}
+                {oidcIdentities.identities.map(identity => {
+                  const label = identity.login ?? identity.externalId
+                  return confirmUnlink === identity.externalId
+                    ? <span key={identity.externalId} data-matter-oidc-identity={identity.externalId} data-unlink-confirming="true">确认解除 {identity.provider} · {label} · 已验证 @ {String(identity.verifiedAt)}？
+                      <button style={button} type="button" disabled={busy} data-matter-oidc-unlink-confirm={identity.externalId} onClick={() => { void unlinkOidcAccount(identity.externalId) }}>{busy ? "正在解绑…" : `确认解绑 ${label}`}</button>
+                      <button style={button} type="button" disabled={busy} onClick={() => setConfirmUnlink(null)}>取消解绑</button>
+                    </span>
+                    : <span key={identity.externalId} data-matter-oidc-identity={identity.externalId} data-unlink-confirming="false">{identity.provider} · {label} · 已验证 @ {String(identity.verifiedAt)}
+                      <button style={button} type="button" disabled={busy} data-matter-oidc-unlink={identity.externalId} onClick={() => { setConfirmUnlink(identity.externalId); setStatus(`请确认是否解除 ${identity.provider} · ${label} 的绑定`) }}>解除绑定 {label}</button>
+                    </span>
+                })}
+                {confirmUnlink === null && <button style={button} type="button" disabled={busy} data-matter-oidc-link="true" onClick={() => { void linkOidcAccount() }}>{oidcIdentities.identities.length === 0 ? `绑定 ${oidc.displayName} 账号` : `绑定其他 ${oidc.displayName} 账号`}</button>}
+              </>}
+        </div>}
+      </>
       : mode === "session" && checking
         ? <p aria-live="polite">正在检查 Matter 会话…</p>
         : mode === "session"

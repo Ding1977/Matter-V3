@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   ChannelHttpError, channelActionRequest, channelRequestJson, CSRF_COOKIE, CSRF_HEADER,
-  fetchMatterOidcStatus, fetchMatterSessionUser, loginMatterSession, logoutMatterSession, oidcLoginUrl, readCookie, supportsMatterSession,
+  fetchMatterOidcIdentities, fetchMatterOidcStatus, fetchMatterSessionUser, loginMatterSession, logoutMatterSession, oidcLoginUrl, readCookie, startMatterOidcLink, supportsMatterSession, unlinkMatterOidcIdentity,
 } from "../src/client/channel-auth.ts"
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -116,5 +116,71 @@ describe("Matter browser session transport", () => {
     const denied = (async () => json({ error: "invalid-credentials" }, 401)) as typeof fetch
     await expect(loginMatterSession("http://localhost:17444", "owner@example.com", "wrong", denied)).rejects.toMatchObject({ name: "ChannelHttpError", status: 401, code: "invalid-credentials" })
     await expect(fetchMatterSessionUser("http://localhost:17444", denied)).rejects.toMatchObject({ status: 401 })
+  })
+
+  it("reads only the authenticated member's verified OIDC bindings and rejects malformed/unauthorized responses", async () => {
+    const calls: { url: string; init?: RequestInit }[] = []
+    const responses: Response[] = [
+      json({ provider: "corp-oidc", displayName: "Corp SSO", identities: [{ provider: "corp-oidc", externalId: "sub-alice", login: "alice", verifiedAt: 1234 }, { provider: "corp-oidc", externalId: "sub-alice-2", verifiedAt: 5678 }] }),
+      json({ error: "not_found" }, 404),
+      json({ error: "unauthorized" }, 401),
+      json({ provider: "corp-oidc", displayName: "Corp SSO", identities: [{ provider: "other", externalId: "sub", verifiedAt: 1 }] }),
+      json({ provider: "corp-oidc", displayName: "Corp SSO", identities: [{ provider: "corp-oidc", externalId: "", verifiedAt: 1 }] }),
+      json({ provider: "corp-oidc", displayName: "Corp SSO", identities: "not-array" }),
+    ]
+    const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => { calls.push({ url: String(url), ...(init === undefined ? {} : { init }) }); return responses.shift() as Response }) as typeof fetch
+    document.cookie = `${CSRF_COOKIE}=csrf-must-not-be-sent; path=/`
+    await expect(fetchMatterOidcIdentities("https://matter.example.test", fetchImpl)).resolves.toEqual({ provider: "corp-oidc", displayName: "Corp SSO", identities: [{ provider: "corp-oidc", externalId: "sub-alice", login: "alice", verifiedAt: 1234 }, { provider: "corp-oidc", externalId: "sub-alice-2", verifiedAt: 5678 }] })
+    await expect(fetchMatterOidcIdentities("https://matter.example.test", fetchImpl)).resolves.toBeUndefined()
+    await expect(fetchMatterOidcIdentities("https://matter.example.test", fetchImpl)).rejects.toMatchObject({ name: "ChannelHttpError", status: 401, code: "unauthorized" })
+    await expect(fetchMatterOidcIdentities("https://matter.example.test", fetchImpl)).rejects.toMatchObject({ status: 502, code: "oidc-invalid-response" })
+    await expect(fetchMatterOidcIdentities("https://matter.example.test", fetchImpl)).rejects.toMatchObject({ status: 502, code: "oidc-invalid-response" })
+    await expect(fetchMatterOidcIdentities("https://matter.example.test", fetchImpl)).rejects.toMatchObject({ status: 502, code: "oidc-invalid-response" })
+    expect(calls).toHaveLength(6)
+    expect(calls.every(call => call.url === "https://matter.example.test/matter/auth/oidc/identities")).toBe(true)
+    for (const call of calls) {
+      expect(call.init).toMatchObject({ credentials: "include", cache: "no-store" })
+      expect(call.init?.method).toBeUndefined()
+      expect(new Headers(call.init?.headers).get("authorization")).toBeNull()
+      expect(new Headers(call.init?.headers).get(CSRF_HEADER)).toBeNull()
+    }
+  })
+
+  it("starts explicit linking and unlinks only through same-session credentials + CSRF, validating navigation URLs and typed backend refusals", async () => {
+    let calls: { url: string; init?: RequestInit }[] = []
+    const responses: Response[] = [
+      json({ authorizationUrl: "https://idp.example.test/authorize?state=public-state&code_challenge=public", expiresAt: 9999 }),
+      json({ authorizationUrl: "javascript:alert(1)" }),
+      json({ authorizationUrl: "https://user:pass@idp.example.test/authorize" }),
+      json({ ok: true, removed: true, provider: "corp-oidc" }),
+      json({ error: "oidc-last-sign-in-method" }, 409),
+      json({ error: "oidc-identity-not-found" }, 404),
+    ]
+    const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => { calls.push({ url: String(url), ...(init === undefined ? {} : { init }) }); return responses.shift() as Response }) as typeof fetch
+    // Missing readable CSRF never falls back to PAT or sends an unauthenticated mutation.
+    await expect(startMatterOidcLink("https://matter.example.test", "/channels", fetchImpl)).rejects.toMatchObject({ status: 403, code: "csrf" })
+    await expect(unlinkMatterOidcIdentity("https://matter.example.test", "sub-alice", fetchImpl)).rejects.toMatchObject({ status: 403, code: "csrf" })
+    expect(calls).toHaveLength(0)
+    document.cookie = `${CSRF_COOKIE}=csrf-bind-1; path=/`
+    await expect(startMatterOidcLink("https://matter.example.test", "/channels?tab=1", fetchImpl)).resolves.toEqual({ authorizationUrl: "https://idp.example.test/authorize?state=public-state&code_challenge=public" })
+    expect(calls[0]?.url).toBe("https://matter.example.test/matter/auth/oidc/link/start")
+    expect(calls[0]?.init).toMatchObject({ method: "POST", credentials: "include", cache: "no-store", body: JSON.stringify({ returnTo: "/channels?tab=1" }) })
+    expect(new Headers(calls[0]?.init?.headers).get(CSRF_HEADER)).toBe("csrf-bind-1")
+    expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBeNull()
+    expect(new Headers(calls[0]?.init?.headers).get("content-type")).toBe("application/json")
+    await expect(startMatterOidcLink("https://matter.example.test", undefined, fetchImpl)).rejects.toMatchObject({ status: 502, code: "oidc-invalid-response" })
+    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({})
+    await expect(startMatterOidcLink("https://matter.example.test", undefined, fetchImpl)).rejects.toMatchObject({ status: 502, code: "oidc-invalid-response" })
+    await expect(unlinkMatterOidcIdentity("https://matter.example.test", "sub-alice", fetchImpl)).resolves.toBeUndefined()
+    expect(calls[3]?.url).toBe("https://matter.example.test/matter/auth/oidc/identities/unlink")
+    expect(calls[3]?.init).toMatchObject({ method: "POST", credentials: "include", cache: "no-store", body: JSON.stringify({ externalId: "sub-alice" }) })
+    expect(new Headers(calls[3]?.init?.headers).get(CSRF_HEADER)).toBe("csrf-bind-1")
+    expect(new Headers(calls[3]?.init?.headers).get("authorization")).toBeNull()
+    await expect(unlinkMatterOidcIdentity("https://matter.example.test", "sub-alice", fetchImpl)).rejects.toMatchObject({ status: 409, code: "oidc-last-sign-in-method" })
+    await expect(unlinkMatterOidcIdentity("https://matter.example.test", "missing", fetchImpl)).rejects.toMatchObject({ status: 404, code: "oidc-identity-not-found" })
+    await expect(unlinkMatterOidcIdentity("https://matter.example.test", "   ", fetchImpl)).rejects.toMatchObject({ status: 400, code: "oidc-invalid-subject" })
+    expect(calls).toHaveLength(6)
+    // Provider navigation URL/tokens are never persisted; only the returned external authorization URL is passed to navigation.
+    expect(calls.every(call => !call.url.includes("csrf-bind-1"))).toBe(true)
   })
 })

@@ -242,6 +242,108 @@ describe("native channel panel Matter session UI", () => {
     expect(mocks.run).not.toHaveBeenCalled()
   })
 
+  it("binds and double-confirms unbinding the member's own SSO identity with CSRF, surfaces last-sign-in refusal, and never stores provider URLs or secrets", async () => {
+    document.cookie = `${CSRF_COOKIE}=csrf-oidc-link; path=/`
+    let linked = [{ provider: "corp-oidc", externalId: "sub-alice", login: "alice", verifiedAt: 1234 }]
+    let rejectUnlink = true
+    const calls: Captured[] = []
+    const navigated: string[] = []
+    const storageSet = vi.spyOn(Storage.prototype, "setItem")
+    const fetchImpl = vi.fn(async (inputArg: string | URL | Request, initArg?: RequestInit) => {
+      const url = new URL(String(inputArg), window.location.origin); const init = initArg ?? {}; const method = init.method ?? "GET"
+      calls.push({ path: url.pathname, method, init })
+      if (url.pathname === "/matter/auth/me") return json({ userId: "USR-1", workspaceId: "WS-1", role: "owner" })
+      if (url.pathname === "/matter/auth/oidc/status") return json({ enabled: true, provider: "corp-oidc", displayName: "Corp SSO" })
+      if (url.pathname === "/matter/auth/oidc/identities") {
+        if (method !== "GET") throw new Error("identities must be read-only GET")
+        return json({ provider: "corp-oidc", displayName: "Corp SSO", identities: [...linked] })
+      }
+      if (url.pathname === "/matter/auth/oidc/link/start") {
+        if (method !== "POST" || init.credentials !== "include" || new Headers(init.headers).get(CSRF_HEADER) !== "csrf-oidc-link" || new Headers(init.headers).get("authorization") !== null) throw new Error("link start missing session CSRF")
+        if (JSON.stringify(JSON.parse(String(init.body))) !== JSON.stringify({ returnTo: "/" })) throw new Error("unexpected returnTo")
+        return json({ authorizationUrl: "https://idp.example.test/authorize?state=public-link-state&code_challenge=public-challenge", expiresAt: 9999 })
+      }
+      if (url.pathname === "/matter/auth/oidc/identities/unlink") {
+        if (method !== "POST" || init.credentials !== "include" || new Headers(init.headers).get(CSRF_HEADER) !== "csrf-oidc-link" || new Headers(init.headers).get("authorization") !== null) throw new Error("unlink missing session CSRF")
+        if (JSON.stringify(JSON.parse(String(init.body))) !== JSON.stringify({ externalId: "sub-alice" })) throw new Error("unexpected unlink subject")
+        if (rejectUnlink) return json({ error: "oidc-last-sign-in-method" }, 409)
+        linked = []
+        return json({ ok: true, removed: true, provider: "corp-oidc" })
+      }
+      if (url.pathname === "/api/v1/agent-channels") return json({ ok: true, result: { channels: [] } })
+      throw new Error(`unexpected ${method} ${url.pathname}`)
+    })
+    vi.stubGlobal("fetch", fetchImpl)
+    await act(async () => { root.render(createElement(ChannelPanel as any, { navigate: (url: string) => { navigated.push(url) } })) })
+    await until(() => {
+      expect(container.querySelector("[data-matter-oidc-links]")?.getAttribute("data-matter-oidc-links")).toBe("corp-oidc")
+      expect(container.querySelector('[data-matter-oidc-identity="sub-alice"]')?.textContent).toContain("corp-oidc · alice · 已验证 @ 1234")
+      expect(container.querySelector('[data-matter-oidc-unlink="sub-alice"]')?.textContent).toBe("解除绑定 alice")
+      expect(container.querySelector('[data-matter-oidc-link="true"]')?.textContent).toBe("绑定其他 Corp SSO 账号")
+    })
+    expect(container.querySelector("[data-matter-session-user]")?.textContent).toBe("已登录 Matter：USR-1 · owner · WS-1")
+    const identitiesRead = calls.find(call => call.path === "/matter/auth/oidc/identities")!
+    expect(identitiesRead).toMatchObject({ method: "GET" })
+    expect(identitiesRead.init).toMatchObject({ credentials: "include", cache: "no-store" })
+    expect(new Headers(identitiesRead.init?.headers).get("authorization")).toBeNull()
+    expect(new Headers(identitiesRead.init?.headers).get(CSRF_HEADER)).toBeNull()
+
+    // Linking requires an explicit click, posts only returnTo/CSRF, then hands the validated authorization URL to browser navigation.
+    await act(async () => { (container.querySelector('[data-matter-oidc-link="true"]') as HTMLButtonElement).dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => { expect(navigated).toEqual(["https://idp.example.test/authorize?state=public-link-state&code_challenge=public-challenge"]) })
+    const startCall = calls.find(call => call.path === "/matter/auth/oidc/link/start")!
+    expect(startCall.method).toBe("POST")
+    expect(new Headers(startCall.init?.headers).get("authorization")).toBeNull()
+    expect(navigated[0]).not.toContain("csrf-oidc-link")
+    expect(container.innerHTML).not.toContain("public-link-state")
+    expect(container.textContent).not.toContain("code_challenge")
+
+    // Unlink is always double-confirmed locally; cancel sends no request.
+    const unlinksBefore = calls.filter(call => call.path === "/matter/auth/oidc/identities/unlink").length
+    await act(async () => { (container.querySelector('[data-matter-oidc-unlink="sub-alice"]') as HTMLButtonElement).dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    expect(container.querySelector('[data-matter-oidc-identity="sub-alice"]')?.getAttribute("data-unlink-confirming")).toBe("true")
+    expect(container.querySelector('[data-matter-oidc-identity="sub-alice"]')?.textContent).toContain("确认解除 corp-oidc · alice · 已验证 @ 1234")
+    expect(container.querySelector('[data-matter-oidc-link]')).toBeNull()
+    expect(calls.filter(call => call.path === "/matter/auth/oidc/identities/unlink").length).toBe(unlinksBefore)
+    await act(async () => { button("取消解绑").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    expect(container.querySelector('[data-matter-oidc-identity="sub-alice"]')?.getAttribute("data-unlink-confirming")).toBe("false")
+    expect(calls.filter(call => call.path === "/matter/auth/oidc/identities/unlink").length).toBe(unlinksBefore)
+
+    // Backend refuses removing the sole sign-in method: binding remains visible, confirmation stays open, no optimistic removal.
+    await act(async () => { button("解除绑定 alice").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await act(async () => { button("确认解绑 alice").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(container.textContent).toContain("无法解绑：这是该 Matter 账号唯一的登录方式")
+      expect(calls.filter(call => call.path === "/matter/auth/oidc/identities/unlink").length).toBe(unlinksBefore + 1)
+    })
+    expect(container.querySelector('[data-matter-oidc-identity="sub-alice"]')?.getAttribute("data-unlink-confirming")).toBe("true")
+    expect(container.querySelector('[data-matter-oidc-identity="sub-alice"]')?.textContent).toContain("corp-oidc · alice")
+    expect(calls.at(-1)?.path).toBe("/matter/auth/oidc/identities/unlink")
+
+    // After policy remediation backend accepts; client re-reads authoritative identities, removes confirmation and exposes remaining link action.
+    rejectUnlink = false
+    const identitiesBeforeSuccess = calls.filter(call => call.path === "/matter/auth/oidc/identities").length
+    await act(async () => { button("确认解绑 alice").dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+    await until(() => {
+      expect(container.querySelector('[data-matter-oidc-identity="sub-alice"]')).toBeNull()
+      expect(container.textContent).toContain("尚未绑定外部账号")
+      expect(container.querySelector('[data-matter-oidc-link="true"]')?.textContent).toBe("绑定 Corp SSO 账号")
+      expect(container.textContent).toContain("已解除外部账号 sub-alice 的绑定；现有 Matter 会话保持有效")
+    })
+    expect(calls.filter(call => call.path === "/matter/auth/oidc/identities/unlink").length).toBe(unlinksBefore + 2)
+    expect(calls.filter(call => call.path === "/matter/auth/oidc/identities").length).toBeGreaterThan(identitiesBeforeSuccess)
+    const finalUnlink = calls.filter(call => call.path === "/matter/auth/oidc/identities/unlink").at(-1)!
+    expect(finalUnlink.method).toBe("POST")
+    expect(finalUnlink.init).toMatchObject({ credentials: "include", cache: "no-store" })
+    expect(new Headers(finalUnlink.init?.headers).get(CSRF_HEADER)).toBe("csrf-oidc-link")
+    expect(new Headers(finalUnlink.init?.headers).get("authorization")).toBeNull()
+    expect(storageSet).not.toHaveBeenCalled()
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+    expect(document.cookie).toContain(`${CSRF_COOKIE}=csrf-oidc-link`)
+    expect(document.cookie).not.toContain("matter_session")
+  })
+
   it("keeps the PAT fallback for a cross-host packaged origin and disables cookie login there", async () => {
     ;(globalThis as Record<string, unknown>)[RUNTIME_CONFIG_GLOBAL] = { panelUrl: "http://127.0.0.1:17444/channels" }
     const fetchImpl = vi.fn()

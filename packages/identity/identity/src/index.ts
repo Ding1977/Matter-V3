@@ -410,6 +410,25 @@ export interface IdentityService {
     readonly ttlMs?: number
   }): { readonly userId: string; readonly sessionId: string; readonly token: string; readonly expiresAt: number } | undefined
   /**
+   * List one account's external bindings for self-service identity management. Returns only
+   * provider/subject/login/verification metadata, never credentials or session material.
+   * @param userId - owning account.
+   * @returns verified and unverified external bindings.
+   */
+  listExternalIdentities(userId: string): readonly { readonly provider: string; readonly externalId: string; readonly login?: string; readonly verifiedAt?: number }[]
+  /**
+   * Remove one external binding owned by this account. Passwordless accounts cannot remove
+   * their only verified external sign-in method (storage/conflict); unknown/foreign bindings return false.
+   * Existing Matter sessions are not revoked by unlinking; they are revoked by normal logout/disable.
+   * @param input - owner account, provider and provider-side subject.
+   * @returns whether the binding was removed.
+   */
+  unlinkExternalIdentity(input: {
+    readonly userId: string
+    readonly provider: string
+    readonly externalId: string
+  }): boolean
+  /**
    * Verify a personal access token.
    * @param input - plaintext token.
    * @returns account id, token id and scopes, or `undefined` when expired or revoked.
@@ -761,6 +780,32 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
         const expiresAt = at + (input.ttlMs ?? SESSION_TTL_MS)
         tx.sessions.insertSession({ id: sessionId, userId: user.id, tokenHash: hashToken(secret), expiresAt, createdAt: at })
         return { userId: user.id, sessionId, token: secret, expiresAt }
+      })
+    },
+
+    listExternalIdentities(userId) {
+      return db.read((tx) => tx.externalIdentities.listForMember(userId).map((record) => ({
+        provider: record.provider, externalId: record.externalId,
+        ...(record.login === undefined ? {} : { login: record.login }),
+        ...(record.verifiedAt === undefined ? {} : { verifiedAt: record.verifiedAt }),
+      })))
+    },
+
+    unlinkExternalIdentity(input) {
+      return db.transaction((tx) => {
+        const provider = input.provider.trim()
+        const externalId = input.externalId.trim()
+        if (provider === "" || externalId === "") return false
+        const user = tx.users.get(input.userId)
+        if (user === undefined) return false
+        const bindings = tx.externalIdentities.listForMember(input.userId)
+        const target = bindings.find((record) => record.provider === provider && record.externalId === externalId)
+        if (target === undefined) return false
+        const hasAnotherVerifiedSignIn = bindings.some((record) => record.verifiedAt !== undefined && !(record.provider === provider && record.externalId === externalId))
+        if (user.passwordHash === undefined && !hasAnotherVerifiedSignIn) {
+          throw new StorageError("storage/conflict", "cannot unlink the only sign-in method of a passwordless account")
+        }
+        return tx.externalIdentities.remove(provider, externalId)
       })
     },
 

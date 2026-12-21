@@ -379,6 +379,45 @@ export function createAuthRoutes(deps: AuthRouteDeps): readonly AuthRoute[] {
         sendRedirect(res, 303, transaction.returnTo, [oidcTransactionCookie("", secure, 0)])
       },
     },
+    {
+      method: "GET",
+      path: "/matter/auth/oidc/identities",
+      async handler(req, res) {
+        const session = requireSession(req, res)
+        if (session === undefined) return
+        const oidc = deps.oidc as OidcClient
+        const identities = identity.listExternalIdentities(session.userId)
+          .filter(record => record.provider === oidc.providerKey && record.verifiedAt !== undefined)
+          .map(record => ({
+            provider: record.provider, externalId: record.externalId, ...(record.login === undefined ? {} : { login: record.login }), verifiedAt: record.verifiedAt as number,
+          }))
+        sendJson(res, 200, { provider: oidc.providerKey, displayName: oidc.config.displayName, identities })
+      },
+    },
+    {
+      method: "POST",
+      path: "/matter/auth/oidc/identities/unlink",
+      async handler(req, res) {
+        if (!requirePost(req, res)) return
+        const session = requireSession(req, res)
+        if (session === undefined) return
+        if (!csrfOk(req)) return refuse(res, 403, "csrf")
+        const body = await readJson(req)
+        if (body === undefined) return refuse(res, 400, "invalid-json")
+        const externalId = typeof body["externalId"] === "string" ? body["externalId"].trim() : ""
+        if (externalId === "" || externalId.length > 255 || /[\u0000-\u001f]/.test(externalId)) return refuse(res, 400, "oidc-invalid-subject")
+        if (body["provider"] !== undefined && body["provider"] !== (deps.oidc as OidcClient).providerKey) return refuse(res, 400, "oidc-invalid-provider")
+        const oidc = deps.oidc as OidcClient
+        try {
+          const removed = identity.unlinkExternalIdentity({ userId: session.userId, provider: oidc.providerKey, externalId })
+          if (!removed) return refuse(res, 404, "oidc-identity-not-found")
+        } catch (error) {
+          if (error instanceof StorageError && error.code === "storage/conflict") return refuse(res, 409, "oidc-last-sign-in-method")
+          return refuse(res, 500, "oidc-unlink-failed")
+        }
+        sendJson(res, 200, { ok: true, removed: true, provider: oidc.providerKey })
+      },
+    },
   ]
 
   return [

@@ -126,6 +126,7 @@ const TRANSACTION: MatterTransaction = {
     get: () => undefined,
     listForMember: () => [],
     findByLogin: () => undefined,
+    remove: () => false,
   },
   timeline: {
     insert: () => false,

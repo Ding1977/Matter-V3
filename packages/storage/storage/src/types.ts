@@ -1577,6 +1577,13 @@ export interface ExternalIdentityStore {
    * @returns the matched record, or `undefined`.
    */
   findByLogin(provider: string, login: string): ExternalIdentityRecord | undefined
+  /**
+   * Remove one external binding by provider and provider-side id.
+   * @param provider - provider name.
+   * @param externalId - provider-side id.
+   * @returns whether a row was removed.
+   */
+  remove(provider: string, externalId: string): boolean
 }
 
 /** One projected timeline entry. */

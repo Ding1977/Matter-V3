@@ -68,9 +68,13 @@ import type {
 } from "@matter/project-controller/types"
 import type {
   CreateDocumentRequest,
+  DeleteDocumentRequest,
+  DocumentActivityPageDto,
   DocumentDto,
   DocumentEditorDto,
+  DocumentLinkSummaryDto,
   DocumentTreeNodeDto,
+  GetDocumentActivityRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
@@ -91,6 +95,10 @@ export type {
 
   AddProjectLinkRequest,
   CreateDocumentRequest,
+  DeleteDocumentRequest,
+  DocumentActivityPageDto,
+  DocumentLinkSummaryDto,
+  GetDocumentActivityRequest,
   CreateIssuePropertyRequest,
   CreateIssueRequest,
   CreateLabelRequest,
@@ -325,6 +333,12 @@ export interface MatterIssueSource {
   updateDocument?(request: UpdateDocumentRequest): Promise<DocumentDto>
   /** Replace document body through exactly one content channel. */
   updateDocumentContent?(request: UpdateDocumentContentRequest): Promise<DocumentDto>
+  /** Read one document's local activity newest first. */
+  getDocumentActivity?(request: GetDocumentActivityRequest): Promise<DocumentActivityPageDto>
+  /** List the work items linked to one document, with summaries. */
+  listDocumentLinks?(documentId: string): Promise<readonly DocumentLinkSummaryDto[]>
+  /** Soft-delete one document and return how many nodes were removed. */
+  deleteDocument?(request: DeleteDocumentRequest): Promise<number>
   /** Attach a document to a work item under one link role. */
   linkDocument?(request: LinkDocumentRequest): Promise<void>
   /** Detach a document link; resolves whether a link was removed. */

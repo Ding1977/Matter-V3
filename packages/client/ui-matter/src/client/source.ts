@@ -72,9 +72,13 @@ import type {
 } from "@matter/project-controller/types"
 import type {
   CreateDocumentRequest,
+  DeleteDocumentRequest,
+  DocumentActivityPageDto,
   DocumentDto,
   DocumentEditorDto,
+  DocumentLinkSummaryDto,
   DocumentTreeNodeDto,
+  GetDocumentActivityRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
@@ -168,6 +172,9 @@ export interface MatterDocumentsNamespace {
   create(request: CreateDocumentRequest): Promise<RemoteResult<DocumentDto>>
   update?(request: UpdateDocumentRequest): Promise<RemoteResult<DocumentDto>>
   updateContent?(request: UpdateDocumentContentRequest): Promise<RemoteResult<DocumentDto>>
+  getActivity?(request: GetDocumentActivityRequest): Promise<RemoteResult<DocumentActivityPageDto>>
+  listLinks?(documentId: string): Promise<RemoteResult<readonly DocumentLinkSummaryDto[]>>
+  delete?(request: DeleteDocumentRequest): Promise<RemoteResult<number>>
 }
 
 /** The generated `matterReferences` namespace surface this client reads. */
@@ -281,6 +288,11 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     getDocument: documentId => read<DocumentDto>("matterDocuments/get", { documentId }),
     getDocumentForEditor: documentId => read<DocumentEditorDto>("matterDocuments/getForEditor", { documentId }),
     createDocument: request => write<DocumentDto>("matterDocuments/create", { request }),
+    updateDocument: request => write<DocumentDto>("matterDocuments/update", { request }),
+    updateDocumentContent: request => write<DocumentDto>("matterDocuments/updateContent", { request }),
+    deleteDocument: request => write<number>("matterDocuments/delete", { request }),
+    getDocumentActivity: request => read<DocumentActivityPageDto>("matterDocuments/getActivity", { request }),
+    listDocumentLinks: documentId => read<readonly DocumentLinkSummaryDto[]>("matterDocuments/listLinks", { documentId }),
     getDocumentReferences: documentId => read<DocumentReferencesDto>("matterReferences/documentReferences", { documentId }),
     getIssueReferences: issueId => read<IssueReferencesDto>("matterReferences/issueReferences", { issueId }),
   }
@@ -604,6 +616,21 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       if (ns.updateContent === undefined) throw new Error("matterDocuments.updateContent Remote method is unavailable")
       return unwrap(await ns.updateContent(request))
     },
+    async deleteDocument(request) {
+      const ns = await documents()
+      if (ns.delete === undefined) throw new Error("matterDocuments.delete Remote method is unavailable")
+      return unwrap(await ns.delete(request))
+    },
+    async getDocumentActivity(request) {
+      const ns = await documents()
+      if (ns.getActivity === undefined) throw new Error("matterDocuments.getActivity Remote method is unavailable")
+      return unwrap(await ns.getActivity(request))
+    },
+    async listDocumentLinks(documentId) {
+      const ns = await documents()
+      if (ns.listLinks === undefined) throw new Error("matterDocuments.listLinks Remote method is unavailable")
+      return unwrap(await ns.listLinks(documentId))
+    },
     async getDocumentReferences(documentId) {
       return unwrap(await (await references()).documentReferences(documentId))
     },
@@ -660,6 +687,11 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterDocuments/get": return rawSource.getDocument!(String(args?.["documentId"]))
         case "matterDocuments/getForEditor": return rawSource.getDocumentForEditor!(String(args?.["documentId"]))
         case "matterDocuments/create": return rawSource.createDocument!(request as CreateDocumentRequest)
+        case "matterDocuments/update": return rawSource.updateDocument!(request as UpdateDocumentRequest)
+        case "matterDocuments/updateContent": return rawSource.updateDocumentContent!(request as UpdateDocumentContentRequest)
+        case "matterDocuments/delete": return rawSource.deleteDocument!(request as DeleteDocumentRequest)
+        case "matterDocuments/getActivity": return rawSource.getDocumentActivity!(request as GetDocumentActivityRequest)
+        case "matterDocuments/listLinks": return rawSource.listDocumentLinks!(String(args?.["documentId"]))
         case "matterReferences/documentReferences": return rawSource.getDocumentReferences!(String(args?.["documentId"]))
         case "matterReferences/issueReferences": return rawSource.getIssueReferences!(String(args?.["issueId"]))
         default: throw new Error(`matter client transport: unknown method ${method}`)
@@ -774,6 +806,34 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       depend("matterReferences/documentReferences", { documentId }, "document:*")
       depend("matterReferences/documentReferences", { documentId }, "issue:*")
       return dto
+    },
+    async updateDocument(request) {
+      const updated = await baseSource.updateDocument!(request)
+      depend("matterDocuments/update", { request }, `document:${request.documentId}`)
+      depend("matterDocuments/update", { request }, "document:*")
+      return updated
+    },
+    async updateDocumentContent(request) {
+      const updated = await baseSource.updateDocumentContent!(request)
+      depend("matterDocuments/updateContent", { request }, `document:${request.documentId}`)
+      depend("matterDocuments/updateContent", { request }, "document:*")
+      return updated
+    },
+    async deleteDocument(request) {
+      const count = await baseSource.deleteDocument!(request)
+      depend("matterDocuments/delete", { request }, "document:*")
+      return count
+    },
+    async getDocumentActivity(request) {
+      const page = await baseSource.getDocumentActivity!(request)
+      depend("matterDocuments/getActivity", { request }, `document:${request.documentId}`)
+      return page
+    },
+    async listDocumentLinks(documentId) {
+      const links = await baseSource.listDocumentLinks!(documentId)
+      depend("matterDocuments/listLinks", { documentId }, `document:${documentId}`)
+      depend("matterDocuments/listLinks", { documentId }, "issue:*")
+      return links
     },
     async getIssueReferences(issueId) {
       const dto = await baseSource.getIssueReferences!(issueId)

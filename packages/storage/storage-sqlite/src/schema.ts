@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 27
+export const MATTER_SCHEMA_VERSION = 28
 
 /** One ordered layout change. */
 export interface Migration {
@@ -794,8 +794,13 @@ CREATE INDEX IF NOT EXISTS label_workspace_idx
   ON label (workspace_id, created_at ASC, id ASC);
 `
 
-/** Layout version 27: project v3 fields and saved view configurations. */
+/** Layout version 27: workspace user labels on document rows. */
 const V27 = `
+ALTER TABLE document ADD COLUMN labels_json TEXT;
+`
+
+/** Layout version 28: project v3 fields and saved view configurations. */
+const V28 = `
 ALTER TABLE project ADD COLUMN summary TEXT;
 ALTER TABLE project ADD COLUMN icon TEXT;
 ALTER TABLE project ADD COLUMN color TEXT;
@@ -820,7 +825,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS saved_view_name_idx
 CREATE INDEX IF NOT EXISTS saved_view_scope_idx
   ON saved_view (workspace_id, scope_kind, scope_id, sort_key, id);
 `
-
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -850,4 +854,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 25, sql: V25 },
   { version: 26, sql: V26 },
   { version: 27, sql: V27 },
+  { version: 28, sql: V28 },
 ]

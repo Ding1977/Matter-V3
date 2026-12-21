@@ -51,6 +51,7 @@ import type {
 import type {
   CreateDocumentRequest,
   DeleteDocumentRequest,
+  GetDocumentActivityRequest,
   MoveDocumentRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
@@ -423,6 +424,8 @@ export const createDocumentSchema = object<CreateDocumentRequest>({
   repoId: optional(string()),
   repoPath: optional(string()),
   repoRef: optional(string()),
+  docTier: optional(string()),
+  labels: optional(stringList()),
   lifecycle: optional(string()),
   contentHash: optional(string()),
 })
@@ -435,7 +438,15 @@ export const updateDocumentSchema = object<UpdateDocumentRequest>({
     title: optional(string()),
     status: optional(nullable(string())),
     visibility: optional(string()),
+    labels: optional(stringList()),
   }),
+})
+
+/** `matterDocuments/getActivity` arguments. */
+export const getDocumentActivitySchema = object<GetDocumentActivityRequest>({
+  documentId: string(),
+  limit: optional(number()),
+  beforeSeq: optional(number()),
 })
 
 /** `matterDocuments/updateContent` arguments. */

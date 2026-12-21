@@ -38,6 +38,7 @@ import {
   createProjectSchema,
   createProjectUpdateSchema,
   deleteDocumentSchema,
+  getDocumentActivitySchema,
   deleteIssuePropertySchema,
   updateIssuePropertySchema,
   updateLabelSchema,
@@ -268,6 +269,10 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       documentServiceFor(ctx.caller.role).get(callerOf(ctx), args.documentId)),
     endpoint("matterDocuments", "getForEditor", documentIdArgs, (ctx, args) =>
       documentServiceFor(ctx.caller.role).getForEditor(callerOf(ctx), args.documentId)),
+    endpoint("matterDocuments", "getActivity", requestArgs(getDocumentActivitySchema), (ctx, args) =>
+      documentServiceFor(ctx.caller.role).getActivity(callerOf(ctx), args.request)),
+    endpoint("matterDocuments", "listLinks", documentIdArgs, (ctx, args) =>
+      documentServiceFor(ctx.caller.role).listLinks(callerOf(ctx), args.documentId)),
     endpoint("matterDocuments", "create", requestArgs(createDocumentSchema), (ctx, args) =>
       documentServiceFor(ctx.caller.role).create(callerOf(ctx), args.request)),
     endpoint("matterDocuments", "update", requestArgs(updateDocumentSchema), (ctx, args) =>

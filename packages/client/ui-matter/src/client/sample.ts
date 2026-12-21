@@ -8,7 +8,7 @@
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
 import { DOCUMENT_LINK_ROLES, ISSUE_PROPERTY_TYPES, LABEL_COLORS } from "@matter/vocab"
-import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateLabelRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DeleteLabelRequest, LabelDto, UpdateLabelRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest, ProjectActivityPageDto, ProjectActivityItemDto, GetProjectActivityRequest, ListSavedViewsRequest, SavedViewDto, CreateSavedViewRequest, UpdateSavedViewRequest, DeleteSavedViewRequest, ReorderSavedViewsRequest, ProjectTrashRequest, AddProjectLinkRequest, ProjectExternalLinkDto } from "./contract/index.ts"
+import type { CreateDocumentRequest, DeleteDocumentRequest, DocumentLinkSummaryDto, CreateIssuePropertyRequest, CreateLabelRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DeleteLabelRequest, LabelDto, UpdateLabelRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest, ProjectActivityPageDto, ProjectActivityItemDto, GetProjectActivityRequest, ListSavedViewsRequest, SavedViewDto, CreateSavedViewRequest, UpdateSavedViewRequest, DeleteSavedViewRequest, ReorderSavedViewsRequest, ProjectTrashRequest, AddProjectLinkRequest, ProjectExternalLinkDto } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
@@ -295,6 +295,32 @@ function sampleDocumentTree(all: readonly DocumentDto[]): readonly DocumentTreeN
     else parent.children.push(node)
   }
   return roots
+}
+
+/** Normalize sample user labels: trim, reject blanks, dedupe, preserve order. */
+function normalizeSampleLabels(raw: readonly string[] | undefined): readonly string[] {
+  if (raw === undefined) return []
+  const out: string[] = []
+  for (const entry of raw) {
+    const value = entry.trim()
+    if (value === "") throw new Error("document/invalid: document label must not be blank")
+    if (!out.includes(value)) out.push(value)
+  }
+  return out
+}
+
+/** Collect every descendant id of one sample document node. */
+function sampleDescendants(all: readonly DocumentDto[], id: string): readonly string[] {
+  const out: string[] = []
+  const visit = (parentId: string): void => {
+    for (const entry of all) {
+      if (entry.parentId !== parentId) continue
+      out.push(entry.id)
+      visit(entry.id)
+    }
+  }
+  visit(id)
+  return out
 }
 
 /** Markdown used for a sample document's block projection. */
@@ -1369,7 +1395,6 @@ export function createSampleIssueSource(): MatterIssueSource {
       if (request.source !== "matter" && request.source !== "repo") return Promise.reject(new Error(`document/invalid: unknown source ${request.source}`))
       const parent = request.parentId === undefined ? undefined : documents.find((entry) => entry.id === request.parentId)
       if (request.parentId !== undefined && parent === undefined) return Promise.reject(new Error(`sample source has no document ${request.parentId}`))
-      if (parent !== undefined && parent.kind !== "folder") return Promise.reject(new Error(`document ${parent.id} is not a folder`))
       if (request.kind === "folder" && (request.md !== undefined || request.blocksJson !== undefined)) {
         return Promise.reject(new Error("document/invalid: a folder carries no content"))
       }
@@ -1398,9 +1423,16 @@ export function createSampleIssueSource(): MatterIssueSource {
           md = request.md ?? ""
         }
       }
+      let labels: readonly string[]
+      try {
+        labels = normalizeSampleLabels(request.labels)
+      } catch (error: unknown) {
+        return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+      }
       const created: DocumentDto = {
         id,
         workspaceId: WORKSPACE,
+        labels,
         ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
         ...(parent === undefined ? {} : { parentId: parent.id }),
         kind: request.kind,
@@ -1410,6 +1442,8 @@ export function createSampleIssueSource(): MatterIssueSource {
         visibility: "inherit",
         ...(request.repoId === undefined ? {} : { repoId: request.repoId }),
         ...(request.repoPath === undefined ? {} : { repoPath: request.repoPath }),
+        ...(request.repoRef === undefined ? {} : { repoRef: request.repoRef }),
+        ...(request.docTier === undefined ? {} : { docTier: request.docTier }),
         ...(request.lifecycle === undefined ? {} : { lifecycle: request.lifecycle }),
         ...(md === undefined ? {} : { md }),
         rev: 1,
@@ -1434,6 +1468,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         title,
         ...(request.patch.status === undefined ? {} : { status: request.patch.status ?? undefined }),
         ...(request.patch.visibility === undefined ? {} : { visibility: request.patch.visibility }),
+        ...(request.patch.labels === undefined ? {} : { labels: normalizeSampleLabels(request.patch.labels) }),
         rev: current.rev + 1,
         updatedAt: Date.now(),
       }
@@ -1468,6 +1503,69 @@ export function createSampleIssueSource(): MatterIssueSource {
       documents[index] = updated
       return Promise.resolve({ ...updated })
     },
+    deleteDocument: (request: DeleteDocumentRequest): Promise<number> => {
+      const target = documents.find((entry) => entry.id === request.documentId)
+      if (target === undefined) return Promise.resolve(0)
+      const now = Date.now()
+      const descendants = sampleDescendants(documents, target.id)
+      let removed: number
+      if (request.mode === "cascade") {
+        const remove = new Set([target.id, ...descendants])
+        removed = remove.size
+        for (let index = documents.length - 1; index >= 0; index -= 1) {
+          if (remove.has(documents[index]!.id)) documents.splice(index, 1)
+        }
+        return Promise.resolve(removed)
+      }
+      if (request.mode === "reparent") {
+        const parent = target.parentId === undefined ? undefined : documents.find((entry) => entry.id === target.parentId)
+        const nextParentId = parent?.id
+        const rewrites = new Map<string, { readonly path: string; readonly parentId?: string }>()
+        const walk = (oldParentId: string, newParentPath: string, directParentId: string | undefined): void => {
+          for (const child of documents.filter((entry) => entry.parentId === oldParentId)) {
+            const path = newParentPath === "" ? `/${child.id}` : `${newParentPath}/${child.id}`
+            rewrites.set(child.id, { path, ...(directParentId === undefined ? {} : { parentId: directParentId }) })
+            walk(child.id, path, child.id)
+          }
+        }
+        walk(target.id, parent?.path ?? "", nextParentId)
+        for (const entry of documents) {
+          const rewrite = rewrites.get(entry.id)
+          if (rewrite === undefined) continue
+          const next: DocumentDto = {
+            ...entry,
+            path: rewrite.path,
+            ...(entry.parentId === target.id ? { parentId: rewrite.parentId } : {}),
+            rev: entry.rev + 1,
+            updatedAt: now,
+          }
+          documents[documents.findIndex((candidate) => candidate.id === entry.id)] = next
+        }
+      }
+      const index = documents.findIndex((entry) => entry.id === target.id)
+      if (index >= 0) documents.splice(index, 1)
+      removed = 1
+      return Promise.resolve(removed)
+    },
+    listDocumentLinks: (documentId: string): Promise<readonly DocumentLinkSummaryDto[]> => {
+      const items: DocumentLinkSummaryDto[] = []
+      for (const detail of details.values()) {
+        if (detail.issue.deletedAt !== undefined) continue
+        for (const link of detail.links) {
+          if (link.documentId !== documentId) continue
+          items.push({
+            documentId,
+            issueId: detail.issue.id,
+            role: link.role,
+            title: detail.issue.title,
+            status: detail.issue.status,
+            createdAt: detail.issue.createdAt,
+          })
+        }
+      }
+      return Promise.resolve(items)
+    },
+    getDocumentActivity: () => Promise.resolve({ items: [] }),
     linkDocument: (request: LinkDocumentRequest): Promise<void> => {
       const detail = details.get(request.issueId)
       if (detail === undefined) return Promise.reject(new Error(`sample source has no issue ${request.issueId}`))

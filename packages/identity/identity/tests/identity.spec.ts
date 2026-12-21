@@ -17,7 +17,7 @@ const NOW = Date.parse("2026-12-14T10:00:00+08:00")
 function host(): { readonly db: MatterDb; readonly identity: IdentityService } {
   const dir = mkdtempSync(join(tmpdir(), "matter-identity-"))
   dirs.push(dir)
-  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default" })
+  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default", now: () => NOW })
   return { db, identity: createIdentityService(db, { now: () => NOW }) }
 }
 
@@ -207,7 +207,7 @@ describe("identity: membership cache coherence", () => {
   function host(): { readonly db: MatterDb; readonly identity: IdentityService; readonly cache: MembershipCache } {
     const dir = mkdtempSync(join(tmpdir(), "matter-identity-cache-"))
     dirs.push(dir)
-    const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default" })
+    const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default", now: () => NOW })
     const cache = createMembershipCache()
     return { db, identity: createIdentityService(db, { now: () => NOW, memberships: cache }), cache }
   }
@@ -253,7 +253,7 @@ describe("identity: addition revokes the snapshot too", () => {
   it("invalidates a stale snapshot when a member is added", () => {
     const dir = mkdtempSync(join(tmpdir(), "matter-identity-add-"))
     dirs.push(dir)
-    const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default" })
+    const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default", now: () => NOW })
     const cache = createMembershipCache()
     const identity = createIdentityService(db, { now: () => NOW, memberships: cache })
     identity.createOwner({

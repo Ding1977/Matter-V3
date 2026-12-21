@@ -164,7 +164,7 @@ stateDiagram-v2
 
 - Worker 启动后向服务端认证并声明可接单的实例能力；在线状态用于路由/是否可立即 lease，不作为授权依据。离线时请求保持 queued，不租给不在线的实例。
 - 事件定向：`channel/message` 只有在频道策略为可唤醒且目标是该 Worker/明确 request 时提示；`handoff/queued`、到期重试提示 assignee；`handoff/completed`、最终失败/死信提示 requester。普通回复、进度、heartbeat、确认不默认唤醒模型。
-- Worker 接收摘要提示或轮询自己的 inbox → 读取授权内容 → accept 取租约 → 在专用会话执行 → 进度/结果作为普通/结果消息写回 → complete/fail。每台机器专用会话和工作区沙箱；越权/网络/删除等保持人工批准，不启用全局 `--auto` 或自动 `allow-once`。DSH 只有显式配置 `permission:"ask"` 才把 ACP 权限提示挂起交给频道 owner；批准仅一次且只属于当前活跃租约，默认拒绝/超时/失租/回调异常都 fail-closed（D11）。
+- Worker 接收摘要提示或轮询自己的 inbox → 读取授权内容 → accept 取租约 → 在专用会话执行 → 进度/结果作为普通/结果消息写回 → complete/fail。每台机器专用会话和工作区沙箱；越权/网络/删除等保持人工批准，不启用全局 `--auto` 或自动 `allow-once`。DSH 只有显式配置 `permission:"ask"` 才把 ACP 权限提示挂起交给频道 owner；OpenCode 在 `transport:"acp",permission:"ask"` 并由其自身 permission 规则配置 `ask` 时走同一审批；批准仅一次且只属于当前活跃租约，默认拒绝/超时/失租/回调异常都 fail-closed（D11）。
 - 防止无限 Agent 对话：完成通知不自动生成新 request；request/reply 链受根请求深度、每时间窗请求数、token/调用预算限制；默认每 Worker 单并发；人工可 pause 频道/取消请求/处理死信。对端消息是不可信数据，不是系统授权或用户指令；不泄露其他频道、凭据或主机文件。
 
 ### D9 · 分阶段交付与依赖
@@ -187,8 +187,8 @@ stateDiagram-v2
 - **Host 拥有审批状态，Worker 只有受限来回。** `ChannelApprovalRecord` 绑定 `handoffId + leaseVersion + clientRequestId`；只有活跃租约的 assignee 可打开、轮询和撤回，只有频道 owner 可决定 allow-once/deny。参与者可读有界请求信息，但 outbox/Webhook 不广播运行点标签或工具参数；Worker 凭据不能自批，`member.kind` 不参与授权。
 - **等待有明确上限且失效可证明。** 请求 TTL 固定120秒；pending 在到期或租约丢失后关闭为 `expired/canceled`。owner 决定原子绑定当前租约/TTL；Worker 每次兑换批准都再次验证同一租约仍活跃且未过期，否则持久失效并 fail-closed。历史已作出的 owner 决定不被普通读取篡改，只有 Worker 撤回或尝试兑换时能观察到失效。
 - **原生弹窗只表达一次人工决定。** 原生 React 面板显示 GET 返回的同一记录：默认焦点在拒绝、Escape 不能无决定关闭、提交期间禁用、成功/拒绝后重读权威 GET、局部显示错误且不乐观改状态。批准对应 ACP `allow_once`，拒绝/超时对应 `reject_once`，取消返回 `cancelled`；禁用 `allow_always` 和自动批准。
-- **Worker 侧超时/退出也撤销。** DSH 子进程退出、任务 abort 或本地截止都让 Worker 用自己的 RPC 撤回 pending/尚未使用的批准并终止等待。传输失败不自动批准；未知/畸形响应只重试到截止。审批超时或拒绝不自动重跑模型任务，因此可能已发生的工具副作用不会重复。
-- **验收以真实运行时拒绝为边界。** 自动化覆盖领域状态机/V24迁移、HTTP/RPC权限隔离、守护桥接超时/退出以及 jsdom 弹窗；真实生产还必须由真实 DSH 模型触发 `session/request_permission`，经打包原生 Electron 的受信 HTTPS 弹窗点击拒绝，并验证真实 Worker 收到 reject-once、结果提交且受保护文件不存在。本地模拟 ACP 只算单元回归，不冒充真人运行路径。
+- **Worker 侧超时/退出也撤销。** 运行时的 ACP 子进程退出、任务 abort 或本地截止都让 Worker 用自己的 RPC 撤回 pending/尚未使用的批准并终止等待。传输失败不自动批准；未知/畸形响应只重试到截止。审批超时或拒绝不自动重跑模型任务，因此可能已发生的工具副作用不会重复。
+- **验收以真实运行时决定为边界。** 自动化覆盖领域状态机/V24迁移、HTTP/RPC权限隔离、守护桥接超时/退出、DSH 与 OpenCode ACP 两种子进程以及 jsdom 弹窗；真实生产还必须由真实 DSH 与 OpenCode 模型分别触发 `session/request_permission`，经打包原生 Electron 的受信 HTTPS 弹窗点击拒绝，验证 reject-once 与受保护文件不存在。OpenCode 另行验收 owner 点击 allow-once 后仅选择一次批准、真实工具执行并提交结果，不使用 `allow_always` 或 `--auto`；DSH 另行由真实集成测试验证批准路径。本地模拟 ACP 只算单元回归，不冒充真人运行路径。
 
 ## Alternatives considered
 
@@ -219,7 +219,7 @@ stateDiagram-v2
 - 频道 UI、通知、Issue 关联属于后续增强；首版没有 UI 时通过 API/MCP/脚本验证，不能把前端当作领域依赖。
 - 需要修订既有 P6 文档中「Agent 间不建私聊总线」的绝对表述；这是新增需求驱动的架构决策变更，不能一边声称完全符合原文一边做独立 Channel。
 
-当前状态仍为 proposed：独立通信域、受信 Tailscale HTTPS、原生 UI、V14–V24 存储/治理/审批与真实生产 IN/OUT 路径已逐步落地，其中 V24 DSH 真人审批拒绝已通过真实打包 Electron + 真实 mini DSH 证据；但计划中的全部能力与验收尚未关闭，至少仍缺生产外部 OIDC IdP 的 issuer/client_id/client_secret/callback 注册与真实账号、整机无人值守重启后的 Keychain 解锁恢复、多币种/汇率/统一费用及 DSH 缺失成本口径、Matter Remote/typert gateway、非 Webhook 告警通道（邮件/Slack等）以及 leader/多规则配额治理 UI。外部 IdP 凭据必须由管理员安全提供，不能用本地 `oidc-provider` 夹具代替；在这些缺口关闭并完成最终回归前，本提案不得迁入 `implemented/`。
+当前状态仍为 proposed：独立通信域、受信 Tailscale HTTPS、原生 UI、V14–V24 存储/治理/审批与真实生产 IN/OUT 路径已逐步落地，其中 V24 真人审批已通过真实打包 Electron 对真实 mini DSH 的拒绝以及真实 Air OpenCode 2.6.4 的 allow-once 执行/拒绝两条路径验证；但计划中的全部能力与验收尚未关闭，至少仍缺生产外部 OIDC IdP 的 issuer/client_id/client_secret/callback 注册与真实账号、整机无人值守重启后的 Keychain 解锁恢复、多币种/汇率/统一费用及 DSH 缺失成本口径、Matter Remote/typert gateway、非 Webhook 告警通道（邮件/Slack等）以及 leader/多规则配额治理 UI。外部 IdP 凭据必须由管理员安全提供，不能用本地 `oidc-provider` 夹具代替；在这些缺口关闭并完成最终回归前，本提案不得迁入 `implemented/`。
 
 要求的验证：
 

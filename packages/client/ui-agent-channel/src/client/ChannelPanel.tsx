@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import {
   ChannelHttpError, channelActionRequest as channelAction, channelRequestJson as requestJson,
   fetchMatterOidcIdentities, fetchMatterOidcStatus, fetchMatterSessionUser, loginMatterSession, logoutMatterSession, oidcLoginUrl, startMatterOidcLink, supportsMatterSession, unlinkMatterOidcIdentity,
@@ -79,6 +79,10 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
   const [assignee, setAssignee] = useState("USR-2")
   const [handoffId, setHandoffId] = useState("")
   const [live, setLive] = useState(false)
+  const [approvalBusy, setApprovalBusy] = useState<{ readonly id: string; readonly decision: "approve" | "deny" } | null>(null)
+  const [approvalError, setApprovalError] = useState<{ readonly id: string; readonly message: string } | null>(null)
+  const runtimeApprovalDialog = useRef<HTMLDialogElement>(null)
+  const approvalDenyButton = useRef<HTMLButtonElement>(null)
 
   const fail = (error: unknown, authKind: ChannelAuth["kind"] | "none" = auth?.kind ?? "none"): void => {
     setLive(false)
@@ -178,6 +182,51 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
   }, [base, auth])
 
   useEffect(() => { if (detail !== null && handoffId === "") setHandoffId(detail.handoffs?.[0]?.id ?? "") }, [detail, handoffId])
+
+  const approvals: any[] = detail?.approvals ?? []
+  const pendingApproval = approvals.find((approval: any) => approval.status === "pending") as any | undefined
+  const pendingApprovalId = pendingApproval?.id as string | undefined
+  useEffect(() => {
+    if (pendingApprovalId !== undefined && approvalError !== null && approvalError.id !== pendingApprovalId) setApprovalError(null)
+  }, [pendingApprovalId, approvalError?.id])
+  useEffect(() => {
+    const dialog = runtimeApprovalDialog.current
+    if (dialog === null) return
+    const close = (): void => {
+      if (!dialog.open) { dialog.removeAttribute("open"); return }
+      if (typeof dialog.close === "function") { try { dialog.close(); return } catch { /* jsdom or embedded webview lacks native modal teardown */ } }
+      dialog.removeAttribute("open")
+    }
+    if (pendingApprovalId !== undefined) {
+      if (!dialog.open) {
+        if (typeof dialog.showModal === "function") {
+          try { dialog.showModal() } catch { dialog.setAttribute("open", "") }
+        } else dialog.setAttribute("open", "")
+      }
+      // Explicitly land focus on the fail-closed action; Enter alone must never approve a runtime tool call.
+      approvalDenyButton.current?.focus()
+    } else close()
+    return close
+  }, [pendingApprovalId, auth, selected])
+
+  const decideRuntimeApproval = async (approvalId: string, decision: "approve" | "deny"): Promise<void> => {
+    if (auth === null) { setStatus("请先登录 Matter 或连接 PAT"); return }
+    if (approvalBusy !== null) return
+    setApprovalBusy({ id: approvalId, decision })
+    setApprovalError(null)
+    try {
+      await channelAction(base, auth, "decideApproval", { channelId: selected, approvalId, decision })
+      setStatus(decision === "deny" ? `已拒绝运行时审批 ${approvalId}；受保护操作不会执行` : `已允许 ${approvalId} 一次；仅当前活跃租约可兑换`)
+      setRevision(value => value + 1)
+    } catch (error) {
+      fail(error, auth.kind)
+      setApprovalError({ id: approvalId, message: error instanceof Error ? error.message : String(error) })
+      // Re-read authoritative state because an expiry/lease race closes the prompt even when this click lost.
+      setRevision(value => value + 1)
+    } finally {
+      setApprovalBusy(null)
+    }
+  }
 
   const act = async (action: string, args: Record<string, unknown>, message: string): Promise<void> => {
     if (auth === null) { setStatus("请先登录 Matter 或连接 PAT"); return }
@@ -392,6 +441,20 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
           <p>运行状态：{detail.channel.pausedAt ? "已暂停（不接新单，进行中任务可收尾）" : "运行中"}</p>
           <p>游标：read {String(detail.cursor.lastReadSeq)} / ack {String(detail.cursor.lastAckedSeq)}</p>
           <p>Handoff：{detail.handoffs.length === 0 ? "无" : detail.handoffs.map((h: any) => `${h.id} ${h.status} attempt ${String(h.attemptCount)}`).join(" | ")}</p>
+          {approvals.length > 0 && <section data-runtime-approvals="true" aria-label="运行时权限审批记录" style={{ border: "1px solid var(--border, #ccc)", borderRadius: 8, padding: 8, margin: "8px 0" }}>
+            <h4 style={{ margin: "0 0 6px", fontSize: 15, fontWeight: 500 }}>运行时权限审批记录</h4>
+            {approvals.map((approval: any) => {
+              const statusLabel = approval.status === "pending" ? "待审批（弹窗中）" : approval.status === "approved" ? "已允许一次" : approval.status === "denied" ? "已拒绝" : approval.status === "expired" ? "已过期" : approval.status === "canceled" ? "已取消" : String(approval.status)
+              const tool = approval.toolTitle ?? approval.toolCallId ?? "受保护的运行时操作"
+              const decided = approval.decidedBy === undefined ? "" : ` · ${String(approval.decidedBy)} @ ${String(approval.decidedAt)}`
+              const closed = approval.decidedBy === undefined && (approval.status === "expired" || approval.status === "canceled") ? ` @ ${String(approval.decidedAt)}` : ""
+              return <div key={approval.id} data-runtime-approval={approval.id} data-approval-status={approval.status} style={{ padding: "4px 0", overflowWrap: "anywhere" }}>
+                {approval.id} · {approval.handoffId} 租约 v{String(approval.leaseVersion)} · {tool}{approval.toolKind === undefined ? "" : `（${String(approval.toolKind)}）`} · {statusLabel}{decided}{closed} · 到期 {String(approval.expiresAt)}
+              </div>
+            })}
+            <p style={{ margin: "4px 0 0", opacity: 0.8 }}>只读历史；待审批请求在弹窗中由频道所有者决定。拒绝始终 fail-closed；允许只对当前租约的一次工具调用生效，租约丢失或超时后自动失效。请核对工具描述后再决定。</p>
+            {approvalError !== null && pendingApproval === undefined && <p role="alert" data-approval-error={approvalError.id} style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>{approvalError.message}</p>}
+          </section>}
           <p>显式用量账本：{detail.usage?.length ?? 0} 条 · Webhook 投递：{detail.webhookDeliveries?.length ?? 0} 条</p>
           <WebhookManagement key={selected} webhooks={detail.webhooks ?? []} deliveries={detail.webhookDeliveries ?? []} webhookAlerts={detail.webhookAlerts ?? []} onReplay={deliveryId => act("replayWebhookDelivery", { channelId: selected, deliveryId }, "死信已重新排队")} onAcknowledge={acknowledgeWebhookAlert} onRegister={registerWebhook} onRotate={rotateWebhookSecret} onUpdate={updateWebhook} onSetEnabled={setWebhookEnabled} onRemove={removeWebhook} />
           <ChannelPolicyEditor key={`${selected ?? ""}:${String(detail.channel.policyJson ?? "")}`} policyJson={String(detail.channel.policyJson ?? "{}")} onUpdate={updateChannelPolicy} />
@@ -414,5 +477,15 @@ export function ChannelPanel({ src, navigate }: { readonly src?: string; readonl
         </>}
       </section>
     </div>
+    {pendingApproval !== undefined && <dialog ref={runtimeApprovalDialog} onCancel={event => { event.preventDefault() }} role="alertdialog" aria-modal="true" aria-labelledby="matter-runtime-approval-title" aria-describedby="matter-runtime-approval-detail matter-runtime-approval-help" data-runtime-approval-dialog={pendingApproval.id} style={{ boxSizing: "border-box", width: "min(520px, calc(100vw - 32px))", maxHeight: "calc(100vh - 32px)", overflow: "auto", padding: 16, border: "1px solid var(--border, #888)", borderRadius: 10, backgroundColor: "Canvas", color: "CanvasText", font: "14px system-ui", boxShadow: "0 12px 32px rgba(0, 0, 0, 0.3)" }}>
+      <h4 id="matter-runtime-approval-title" style={{ margin: "0 0 8px", fontSize: 16, fontWeight: 500 }}>运行时权限请求 · {pendingApproval.id}</h4>
+      <p id="matter-runtime-approval-detail" style={{ margin: "0 0 8px", overflowWrap: "anywhere" }}><strong style={{ fontWeight: 500 }}>{pendingApproval.toolTitle ?? pendingApproval.toolCallId ?? "受保护的运行时操作"}</strong>{pendingApproval.toolKind === undefined ? "" : ` · ${String(pendingApproval.toolKind)}`}<br />{pendingApproval.handoffId} 租约 v{String(pendingApproval.leaseVersion)} · 到期 {String(pendingApproval.expiresAt)}</p>
+      {approvalError !== null && <p role="alert" data-approval-error={approvalError.id} style={{ margin: "0 0 8px", overflowWrap: "anywhere" }}>{approvalError.message}</p>}
+      <div style={row}>
+        <button ref={approvalDenyButton} style={button} type="button" disabled={approvalBusy !== null} data-approval-deny={pendingApproval.id} onClick={() => { void decideRuntimeApproval(pendingApproval.id, "deny") }}>{approvalBusy?.id === pendingApproval.id && approvalBusy?.decision === "deny" ? "正在拒绝…" : `拒绝审批 ${pendingApproval.id}`}</button>
+        <button style={button} type="button" disabled={approvalBusy !== null} data-approval-allow-once={pendingApproval.id} onClick={() => { void decideRuntimeApproval(pendingApproval.id, "approve") }}>{approvalBusy?.id === pendingApproval.id && approvalBusy?.decision === "approve" ? "正在允许一次…" : `允许一次 ${pendingApproval.id}`}</button>
+      </div>
+      <p id="matter-runtime-approval-help" style={{ margin: "8px 0 0", opacity: 0.8 }}>仅频道所有者可决定。默认焦点在拒绝；允许仅对当前租约的这一次工具调用生效，拒绝或超时后受保护操作不会执行。</p>
+    </dialog>}
   </div>
 }

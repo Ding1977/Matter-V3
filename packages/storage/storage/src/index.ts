@@ -26,6 +26,11 @@ export type {
 } from "./channel.ts"
 
 export type {
+  ChannelApprovalRecord,
+  ChannelApprovalStatus,
+  ChannelApprovalStore,
+} from "./approval.ts"
+export type {
   ChannelWebhookAlertKind,
   ChannelWebhookAlertRecord,
   ChannelWebhookDeliveryRecord,

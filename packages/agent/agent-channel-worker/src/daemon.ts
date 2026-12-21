@@ -1,18 +1,19 @@
 /** Long-running worker daemon configuration and launchd plist rendering. */
 
-import type { ChannelMember } from "@matter/agent-channel"
+import { RUNTIME_PERMISSION_TTL_MS, type ChannelMember, type RuntimePermissionCancelReason } from "@matter/agent-channel"
 import { resolveWorkerToken, type KeychainReader, type WorkerTokenSource } from "./credentials.ts"
 import { ChannelWorker, type ChannelWorkerRuntime, type WorkerOptions } from "./index.ts"
-import { RemoteWorkerChannelClient } from "./remote-client.ts"
-import { DshAcpRuntime } from "./dsh-acp.ts"
+import { RemoteWorkerChannelClient, RemoteWorkerRpcError } from "./remote-client.ts"
+import { DshAcpRuntime, type DshPermissionPrompt, type RuntimePermissionDecision } from "./dsh-acp.ts"
 import { OpenCodeCliRuntime } from "./opencode-cli.ts"
 
+type WorkerRuntimeConfig = Extract<WorkerDaemonConfig["runtime"], { readonly kind: "opencode" }>
 export interface WorkerDaemonConfig {
   readonly member: ChannelMember
   readonly baseUrl: string
   readonly token: WorkerTokenSource
   readonly runtime:
-    | { readonly kind: "dsh"; readonly command: string; readonly cwd: string; readonly profile?: string; readonly timeoutMs?: number; readonly permission?: "deny" | "allow-once" }
+    | { readonly kind: "dsh"; readonly command: string; readonly cwd: string; readonly profile?: string; readonly timeoutMs?: number; readonly startupTimeoutMs?: number; readonly permission?: "deny" | "allow-once" | "ask"; readonly permissionTimeoutMs?: number; readonly permissionPollMs?: number }
     | { readonly kind: "opencode"; readonly command: string; readonly cwd: string; readonly sessionId: string; readonly timeoutMs?: number; readonly model?: string; readonly agent?: string; readonly autoApprove?: boolean }
   readonly workerId?: string
   readonly heartbeatMs?: number
@@ -39,6 +40,15 @@ export function parseWorkerDaemonConfig(raw: unknown): WorkerDaemonConfig {
   const rt = r["runtime"] as Record<string, unknown> | undefined
   if (rt === undefined || (rt["kind"] !== "dsh" && rt["kind"] !== "opencode") || !text(rt["command"]) || !text(rt["cwd"])) throw new Error("worker config runtime needs kind, command and cwd")
   if (rt["kind"] === "opencode" && !text(rt["sessionId"])) throw new Error("opencode runtime needs dedicated sessionId")
+  if (rt["kind"] === "dsh") {
+    if (rt["permission"] !== undefined && !["deny", "allow-once", "ask"].includes(String(rt["permission"]))) throw new Error("dsh permission must be deny, allow-once or ask")
+    for (const field of ["timeoutMs", "startupTimeoutMs", "permissionTimeoutMs", "permissionPollMs"] as const) {
+      const value = rt[field]
+      if (value !== undefined && (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)) throw new Error(`dsh ${field} must be a positive integer`)
+    }
+    if (typeof rt["permissionTimeoutMs"] === "number" && rt["permissionTimeoutMs"] > RUNTIME_PERMISSION_TTL_MS) throw new Error(`dsh permissionTimeoutMs must not exceed the Host approval lifetime ${String(RUNTIME_PERMISSION_TTL_MS)}ms`)
+    if (typeof rt["permissionPollMs"] === "number" && rt["permissionPollMs"] > RUNTIME_PERMISSION_TTL_MS) throw new Error("dsh permissionPollMs must not exceed the Host approval lifetime")
+  }
   if ((token.keychain as { service?: unknown; account?: unknown } | undefined) !== undefined) {
     const k = token.keychain as { service?: unknown; account?: unknown }
     if (!text(k.service) || !text(k.account)) throw new Error("token keychain needs service and account")
@@ -47,11 +57,83 @@ export function parseWorkerDaemonConfig(raw: unknown): WorkerDaemonConfig {
     member: { memberId: member["memberId"] as string, role: member["role"] as ChannelMember["role"] },
     baseUrl: r["baseUrl"] as string,
     token,
-    runtime: rt as unknown as WorkerDaemonConfig["runtime"],
+    runtime: rt["kind"] === "dsh"
+      ? {
+          kind: "dsh" as const, command: rt["command"] as string, cwd: rt["cwd"] as string,
+          ...(text(rt["profile"]) ? { profile: rt["profile"] as string } : {}),
+          ...(rt["timeoutMs"] === undefined ? {} : { timeoutMs: rt["timeoutMs"] as number }),
+          ...(rt["startupTimeoutMs"] === undefined ? {} : { startupTimeoutMs: rt["startupTimeoutMs"] as number }),
+          ...(rt["permission"] === undefined ? {} : { permission: rt["permission"] as "deny" | "allow-once" | "ask" }),
+          ...(rt["permissionTimeoutMs"] === undefined ? {} : { permissionTimeoutMs: rt["permissionTimeoutMs"] as number }),
+          ...(rt["permissionPollMs"] === undefined ? {} : { permissionPollMs: rt["permissionPollMs"] as number }),
+        }
+      : rt as unknown as WorkerRuntimeConfig,
     ...(text(r["workerId"]) ? { workerId: r["workerId"] as string } : {}),
     ...(typeof r["heartbeatMs"] === "number" ? { heartbeatMs: r["heartbeatMs"] } : {}),
     ...(typeof r["pollMs"] === "number" ? { pollMs: r["pollMs"] } : {}),
   }
+}
+
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise(resolve => {
+    const timer = setTimeout(done, ms)
+    function done(): void { clearTimeout(timer); signal.removeEventListener("abort", done); resolve() }
+    signal.addEventListener("abort", done, { once: true })
+  })
+}
+
+async function withdrawHumanPermission(client: RemoteWorkerChannelClient, handoffId: string, leaseVersion: number, approvalId: string, reason: RuntimePermissionCancelReason): Promise<void> {
+  try { await client.cancelPermission({ handoffId, leaseVersion, approvalId, reason }) } catch { /* Local fail-closed outcome stands; Host expiry/lease reconciliation remains authoritative. */ }
+}
+
+function resolvedPermission(status: string): RuntimePermissionDecision | undefined {
+  return status === "approved" ? "approved" : status === "denied" ? "denied" : status === "expired" ? "expired" : status === "canceled" ? "canceled" : undefined
+}
+
+/**
+ * Bridge an ACP permission prompt to the Matter Host approval inbox. Transport failures retry with the same
+ * request id until the bounded deadline; any timeout, abort, lease loss or malformed response fails closed.
+ */
+async function askHumanPermission(client: RemoteWorkerChannelClient, task: Parameters<DshAcpRuntime["execute"]>[0], prompt: DshPermissionPrompt, signal: AbortSignal, timeoutMs: number, pollMs: number): Promise<RuntimePermissionDecision> {
+  const boundedTimeout = Math.min(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : RUNTIME_PERMISSION_TTL_MS, RUNTIME_PERMISSION_TTL_MS)
+  const boundedPoll = Number.isSafeInteger(pollMs) && pollMs > 0 ? Math.min(pollMs, boundedTimeout) : 250
+  const deadline = Date.now() + boundedTimeout
+  let approvalId: string | undefined
+  while (!signal.aborted && Date.now() < deadline) {
+    let record: Awaited<ReturnType<RemoteWorkerChannelClient["requestPermission"]>> | undefined
+    try {
+      if (approvalId === undefined) {
+        record = await client.requestPermission({ requestId: prompt.requestId, handoffId: task.handoff.id, leaseVersion: task.leaseVersion, ...(prompt.toolCallId === undefined ? {} : { toolCallId: prompt.toolCallId }), ...(prompt.toolKind === undefined ? {} : { toolKind: prompt.toolKind }), ...(prompt.toolTitle === undefined ? {} : { toolTitle: prompt.toolTitle }) })
+        approvalId = record.id
+      } else {
+        record = await client.permissionDecision({ handoffId: task.handoff.id, leaseVersion: task.leaseVersion, approvalId })
+      }
+    } catch (error: unknown) {
+      // Lease/authorization loss is terminal; transient transport/RPC failures retry only until the local deadline and never auto-approve.
+      if (error instanceof RemoteWorkerRpcError && (error.code === "channel/lease-invalid" || error.code === "approval/not-found" || error.code === "handoff/not-found" || error.code === "channel/forbidden" || error.code === "channel/not-found")) return "canceled"
+    }
+    if (record !== undefined) {
+      const outcome = resolvedPermission(record.status)
+      if (record.expiresAt <= Date.now() && (outcome === undefined || outcome === "approved")) {
+        // Local clock expiry withdraws through the same Worker-only RPC; Host time stays authoritative if clocks differ.
+        if (approvalId !== undefined) await withdrawHumanPermission(client, task.handoff.id, task.leaseVersion, approvalId, "timed_out")
+        return "expired"
+      }
+      if (outcome !== undefined) {
+        if (signal.aborted) {
+          if (outcome === "approved" && approvalId !== undefined) await withdrawHumanPermission(client, task.handoff.id, task.leaseVersion, approvalId, "aborted")
+          return "canceled"
+        }
+        return outcome
+      }
+    }
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) break
+    await delay(Math.min(boundedPoll, remaining), signal)
+  }
+  if (approvalId !== undefined) await withdrawHumanPermission(client, task.handoff.id, task.leaseVersion, approvalId, signal.aborted ? "aborted" : "timed_out")
+  return signal.aborted ? "canceled" : "expired"
 }
 
 /** Build a live daemon worker from config, resolving the PAT only at start. */
@@ -59,7 +141,10 @@ export function createDaemonWorker(config: WorkerDaemonConfig, env: NodeJS.Proce
   const token = resolveWorkerToken(config.token, env, exec)
   const client = new RemoteWorkerChannelClient({ baseUrl: config.baseUrl, token })
   const runtime: ChannelWorkerRuntime = config.runtime.kind === "dsh"
-    ? new DshAcpRuntime(config.runtime)
+    ? new DshAcpRuntime({
+        ...config.runtime,
+        ...(config.runtime.permission === "ask" ? { onPermissionRequest: (task, prompt, signal) => askHumanPermission(client, task, prompt, signal, config.runtime.kind === "dsh" ? config.runtime.permissionTimeoutMs ?? 120_000 : 120_000, config.runtime.kind === "dsh" ? config.runtime.permissionPollMs ?? 250 : 250) } : {}),
+      })
     : new OpenCodeCliRuntime(config.runtime)
   const options: WorkerOptions = {
     member: config.member, client, runtime,

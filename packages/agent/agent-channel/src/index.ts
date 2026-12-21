@@ -13,6 +13,8 @@ import { decide } from "@matter/authorize"
 import { createIssue } from "@matter/issue"
 import type {
   AgentChannelRecord,
+  ChannelApprovalRecord,
+  ChannelApprovalStatus,
   ChannelCursorRecord,
   ChannelHandoffRecord,
   ChannelMessageRecord,
@@ -43,6 +45,9 @@ export type ChannelErrorCode =
   | "channel/usage-required"
   | "webhook/not-found"
   | "webhook/invalid-state"
+  | "approval/not-found"
+  | "approval/invalid-state"
+  | "approval/expired"
   | "webhook/replay-throttled"
   | "webhook/unauthorized"
   | "channel/invalid-request"
@@ -55,6 +60,8 @@ export type ChannelErrorCode =
 export const WEBHOOK_REPLAY_COOLDOWN_MS = 60_000
 /** Maximum lifetime manual replays per delivery; normal dispatcher retry attempts do not consume this budget. */
 export const WEBHOOK_MAX_REPLAYS = 3
+/** Hard upper bound for one interactive runtime permission request; human decision must arrive before expiry. */
+export const RUNTIME_PERMISSION_TTL_MS = 120_000
 
 /** Domain failure. */
 export class ChannelError extends Error {
@@ -648,6 +655,29 @@ export interface ChannelWebhookAlertView {
   readonly acknowledgedBy?: string
 }
 
+/** Worker request to surface one ACP/runtime permission prompt for human decision. */
+export interface RuntimePermissionRequestInput {
+  /** Deterministic client idempotency key for this ACP prompt/lease attempt. */
+  readonly requestId: string
+  readonly handoffId: string
+  readonly leaseVersion: number
+  readonly toolCallId?: string
+  readonly toolKind?: string
+  readonly toolTitle?: string
+}
+
+export type RuntimeApprovalView = ChannelApprovalRecord
+export type RuntimeApprovalDecision = "approve" | "deny"
+export type RuntimePermissionCancelReason = "aborted" | "runtime_closed" | "timed_out"
+
+/** Worker withdrawal of its own undecided prompt; an already-issued decision is returned unchanged. */
+export interface RuntimePermissionCancelInput {
+  readonly handoffId: string
+  readonly leaseVersion: number
+  readonly approvalId: string
+  readonly reason: RuntimePermissionCancelReason
+}
+
 /** Bound domain service. */
 export interface AgentChannelService {
   createChannel(actor: ChannelMember, input: CreateChannelInput): AgentChannelRecord
@@ -684,6 +714,16 @@ export interface AgentChannelService {
   acknowledgeWebhookAlert(actor: ChannelMember, channelId: string, alertId: string): ChannelWebhookAlertView
   /** Requeue a terminal dead delivery under the same delivery id/event while its subscription exists. */
   replayWebhookDelivery(actor: ChannelMember, channelId: string, deliveryId: string): ChannelWebhookDeliveryView
+  /** Assignee Worker opens a bounded pending human permission request for its live leased attempt. */
+  requestPermission(actor: ChannelMember, input: RuntimePermissionRequestInput): RuntimeApprovalView
+  /** Worker polls the decision for its own request; approved is only usable while that exact lease remains live. */
+  permissionDecision(actor: ChannelMember, handoffId: string, leaseVersion: number, approvalId: string): RuntimeApprovalView
+  /** Worker withdraws an undecided prompt when its runtime exits, the task aborts, or its local wait ends. */
+  cancelPermission(actor: ChannelMember, input: RuntimePermissionCancelInput): RuntimeApprovalView
+  /** Channel participants read bounded recent approvals newest pending first; expiry and lease loss are reconciled lazily. */
+  listApprovals(actor: ChannelMember, channelId: string, options?: { readonly limit?: number }): readonly RuntimeApprovalView[]
+  /** Owner decides a live pending allow-once/deny; repeated same decision is idempotent only while still valid. */
+  decideApproval(actor: ChannelMember, channelId: string, approvalId: string, decision: RuntimeApprovalDecision): RuntimeApprovalView
   inbox(actor: ChannelMember): readonly ChannelHandoffRecord[]
   accept(actor: ChannelMember, input: HandoffActionInput): ChannelHandoffRecord
   heartbeat(actor: ChannelMember, handoffId: string, leaseVersion: number): ChannelHandoffRecord
@@ -700,6 +740,16 @@ export interface AgentChannelService {
   recoverExpired(now?: number): readonly ChannelHandoffRecord[]
 }
 
+const approvalView = (record: ChannelApprovalRecord): RuntimeApprovalView => ({ ...record })
+
+/** Normalize bounded non-content permission labels (tool title/kind may help a human, never persisted to outbox). */
+function permissionLabel(value: string | undefined, name: string, max: number): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== "string") throw new ChannelError("channel/invalid-request", `${name} must be a string`)
+  const normalized = value.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max)
+  return normalized === "" ? undefined : normalized
+}
+
 /**
  * Bind Agent Channel operations to one database.
  * @param db - open Matter database.
@@ -712,6 +762,46 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
 
   const emit = (tx: MatterTransaction, type: string, entityKind: "channel" | "message" | "handoff", entityId: string, actorId: string, at: number, payload: Record<string, unknown>): void => {
     tx.outbox.append({ type, entityKind, entityId, rev: 1, actorId, at, payload })
+  }
+
+  const approvalLeaseLive = (tx: MatterTransaction, approval: ChannelApprovalRecord, at: number): boolean => {
+    const handoff = tx.channelHandoffs.get(approval.handoffId)
+    return handoff !== undefined && handoff.workspaceId === approval.workspaceId && handoff.channelId === approval.channelId
+      && handoff.status === "leased" && handoff.leaseVersion === approval.leaseVersion && handoff.leaseExpiresAt !== undefined && handoff.leaseExpiresAt > at
+  }
+
+  /** Close one pending prompt on expiry or lease loss. Owner decisions are historical and never rewritten by reads. */
+  const reconcileApproval = (tx: MatterTransaction, approval: ChannelApprovalRecord, actorId: string, at: number): RuntimeApprovalView => {
+    if (approval.status !== "pending") return approvalView(approval)
+    let closed: ChannelApprovalRecord | undefined
+    let reason: string | undefined
+    if (approval.expiresAt <= at) {
+      closed = { ...approval, status: "expired", decidedAt: at }
+      reason = "expired"
+    } else if (!approvalLeaseLive(tx, approval, at)) {
+      closed = { ...approval, status: "canceled", decidedAt: at }
+      reason = "lease_lost"
+    }
+    if (closed === undefined) return approvalView(approval)
+    tx.channelApprovals.replace(closed)
+    emit(tx, "handoff/approval-closed", "handoff", closed.handoffId, actorId, at, {
+      channelId: closed.channelId, handoffId: closed.handoffId, approvalId: closed.id, leaseVersion: closed.leaseVersion, status: closed.status, reason, at,
+    })
+    return approvalView(closed)
+  }
+
+  /** Effective allow-once check for a Worker retry/redeem; invalid approvals close lazily without rewriting other history. */
+  const effectiveApprovalForWorker = (tx: MatterTransaction, approval: ChannelApprovalRecord, actorId: string, at: number): RuntimeApprovalView => {
+    const current = reconcileApproval(tx, approval, actorId, at)
+    if (current.status !== "approved") return current
+    if (approvalLeaseLive(tx, current, at) && current.expiresAt > at) return current
+    const status: ChannelApprovalStatus = current.expiresAt <= at ? "expired" : "canceled"
+    const closed: ChannelApprovalRecord = { ...current, status, decidedAt: current.decidedAt }
+    tx.channelApprovals.replace(closed)
+    emit(tx, "handoff/approval-closed", "handoff", closed.handoffId, actorId, at, {
+      channelId: closed.channelId, handoffId: closed.handoffId, approvalId: closed.id, leaseVersion: closed.leaseVersion, status, reason: status === "expired" ? "expired" : "lease_lost", at,
+    })
+    return approvalView(closed)
   }
 
   const createHandoff = (
@@ -1266,6 +1356,119 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         })
         return webhookDeliveryView(updated)
       })
+    },
+
+    requestPermission(actor, input) {
+      const clientRequestId = requireRequestId(input.requestId)
+      if (clientRequestId.length > 300) throw new ChannelError("channel/invalid-request", "permission requestId must be at most 300 characters")
+      if (!Number.isSafeInteger(input.leaseVersion) || input.leaseVersion < 1) throw new ChannelError("channel/invalid-request", "leaseVersion must be a positive integer")
+      const toolCallId = permissionLabel(input.toolCallId, "toolCallId", 200)
+      const toolKind = permissionLabel(input.toolKind, "toolKind", 64)
+      const toolTitle = permissionLabel(input.toolTitle, "toolTitle", 300)
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.post")
+        const handoff = tx.channelHandoffs.get(input.handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        if (handoff.assigneeId !== actor.memberId) throw new ChannelError("channel/forbidden", "only the assignee may request runtime permission")
+        writableParticipant(tx, handoff.channelId, workspaceId, actor.memberId)
+        const at = now()
+        if (handoff.status !== "leased" || handoff.leaseVersion !== input.leaseVersion || handoff.leaseExpiresAt === undefined || handoff.leaseExpiresAt <= at) {
+          throw new ChannelError("channel/lease-invalid", `handoff ${handoff.id} has no matching live lease for runtime permission`)
+        }
+        const existing = tx.channelApprovals.getByClientRequest(handoff.id, input.leaseVersion, clientRequestId)
+        if (existing !== undefined) return effectiveApprovalForWorker(tx, existing, actor.memberId, at)
+        const record: ChannelApprovalRecord = {
+          id: `APR-${String(tx.sequences.next("channel_approval"))}`, workspaceId, channelId: handoff.channelId, handoffId: handoff.id, leaseVersion: handoff.leaseVersion,
+          clientRequestId, ...(toolCallId === undefined ? {} : { toolCallId }), ...(toolKind === undefined ? {} : { toolKind }), ...(toolTitle === undefined ? {} : { toolTitle }),
+          status: "pending", createdAt: at, expiresAt: at + RUNTIME_PERMISSION_TTL_MS,
+        }
+        tx.channelApprovals.insert(record)
+        // Runtime prompt labels/tool arguments are available only to authorized participants via GET/MCP and never broadcast to outbox/webhooks.
+        emit(tx, "handoff/approval-requested", "handoff", handoff.id, actor.memberId, at, {
+          channelId: handoff.channelId, handoffId: handoff.id, approvalId: record.id, leaseVersion: handoff.leaseVersion, createdAt: at, expiresAt: record.expiresAt,
+        })
+        return approvalView(record)
+      })
+    },
+
+    permissionDecision(actor, handoffId, leaseVersion, approvalId) {
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.post")
+        const approval = tx.channelApprovals.get(approvalId)
+        if (approval === undefined || approval.workspaceId !== workspaceId || approval.handoffId !== handoffId || approval.leaseVersion !== leaseVersion) {
+          throw new ChannelError("approval/not-found", `no permission approval ${approvalId} for handoff ${handoffId} lease ${String(leaseVersion)}`)
+        }
+        const handoff = tx.channelHandoffs.get(handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${handoffId}`)
+        if (approval.handoffId !== handoff.id || handoff.assigneeId !== actor.memberId) throw new ChannelError("channel/forbidden", "only the assignee may read its runtime permission decision")
+        participant(tx, handoff.channelId, actor.memberId)
+        return effectiveApprovalForWorker(tx, approval, actor.memberId, now())
+      })
+    },
+
+    cancelPermission(actor, input) {
+      if (!["aborted", "runtime_closed", "timed_out"].includes(input.reason)) throw new ChannelError("channel/invalid-request", "permission cancel reason must be aborted, runtime_closed or timed_out")
+      if (!Number.isSafeInteger(input.leaseVersion) || input.leaseVersion < 1) throw new ChannelError("channel/invalid-request", "leaseVersion must be a positive integer")
+      return db.transaction((tx) => {
+        requireAction(actor, "channel.post")
+        const approval = tx.channelApprovals.get(input.approvalId)
+        if (approval === undefined || approval.workspaceId !== workspaceId || approval.handoffId !== input.handoffId || approval.leaseVersion !== input.leaseVersion) {
+          throw new ChannelError("approval/not-found", `no permission approval ${input.approvalId} for handoff ${input.handoffId} lease ${String(input.leaseVersion)}`)
+        }
+        const handoff = tx.channelHandoffs.get(input.handoffId)
+        if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        if (handoff.assigneeId !== actor.memberId) throw new ChannelError("channel/forbidden", "only the assignee may cancel its runtime permission request")
+        participant(tx, handoff.channelId, actor.memberId)
+        const at = now()
+        const current = effectiveApprovalForWorker(tx, approval, actor.memberId, at)
+        if (current.status !== "pending" && current.status !== "approved") return current
+        // An issued, still-live allow-once may be withdrawn by its own Worker before the ACP answer is committed; owner identity stays recorded.
+        const closed: ChannelApprovalRecord = { ...current, status: "canceled", decidedAt: current.status === "approved" ? current.decidedAt : at }
+        tx.channelApprovals.replace(closed)
+        emit(tx, "handoff/approval-closed", "handoff", closed.handoffId, actor.memberId, at, {
+          channelId: closed.channelId, handoffId: closed.handoffId, approvalId: closed.id, leaseVersion: closed.leaseVersion, status: "canceled", reason: input.reason, at,
+        })
+        return approvalView(closed)
+      })
+    },
+
+    listApprovals(actor, channelId, options = {}) {
+      requireAction(actor, "channel.read")
+      const limit = options.limit ?? 100
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw new ChannelError("channel/invalid-request", "approval limit must be an integer between 1 and 200")
+      return db.transaction((tx) => {
+        const channel = requireChannel(tx, channelId, workspaceId)
+        participant(tx, channelId, actor.memberId)
+        const at = now()
+        return tx.channelApprovals.listByChannel(workspaceId, channelId, limit).map(approval => reconcileApproval(tx, approval, actor.memberId, at))
+      })
+    },
+
+    decideApproval(actor, channelId, approvalId, decision) {
+      if (decision !== "approve" && decision !== "deny") throw new ChannelError("channel/invalid-request", "approval decision must be approve or deny")
+      const outcome = db.transaction((tx): { readonly view?: RuntimeApprovalView; readonly failure?: ChannelError } => {
+        requireAction(actor, "channel.manage")
+        const channel = requireChannel(tx, channelId, workspaceId)
+        channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
+        if (channel.archivedAt !== undefined) throw new ChannelError("channel/archived", `channel ${channelId} is archived`)
+        const approval = tx.channelApprovals.get(approvalId)
+        if (approval === undefined || approval.workspaceId !== workspaceId || approval.channelId !== channelId) throw new ChannelError("approval/not-found", `no permission approval ${approvalId} in ${channelId}`)
+        const at = now()
+        const current = reconcileApproval(tx, approval, actor.memberId, at)
+        if (current.status === "pending") {
+          const status: ChannelApprovalStatus = decision === "approve" ? "approved" : "denied"
+          const decided: ChannelApprovalRecord = { ...current, status, decidedAt: at, decidedBy: actor.memberId }
+          tx.channelApprovals.replace(decided)
+          emit(tx, "handoff/approval-decided", "handoff", decided.handoffId, actor.memberId, at, { channelId, handoffId: decided.handoffId, approvalId: decided.id, leaseVersion: decided.leaseVersion, decision, status, decidedBy: actor.memberId, decidedAt: at })
+          return { view: approvalView(decided) }
+        }
+        const previous = current.status === "approved" ? "approve" : current.status === "denied" ? "deny" : undefined
+        if (previous === decision) return { view: current }
+        if (current.status === "expired") return { failure: new ChannelError("approval/expired", `runtime approval ${approvalId} expired before a human decision`) }
+        return { failure: new ChannelError("approval/invalid-state", `runtime approval ${approvalId} is already ${current.status}`) }
+      })
+      if (outcome.failure !== undefined) throw outcome.failure
+      return outcome.view as RuntimeApprovalView
     },
 
     inbox(actor) {

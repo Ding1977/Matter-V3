@@ -1,7 +1,7 @@
 /** Remote Worker RPC client for the authenticated Matter `/api/v1/agent-worker` endpoint. */
 
-import type { ChannelMember, ChannelUsageInput } from "@matter/agent-channel"
-import type { ChannelHandoffRecord, ChannelMessageRecord } from "@matter/storage"
+import type { ChannelMember, ChannelUsageInput, RuntimePermissionCancelInput } from "@matter/agent-channel"
+import type { ChannelApprovalRecord, ChannelHandoffRecord, ChannelMessageRecord } from "@matter/storage"
 import type { WorkerChannelClient } from "./index.ts"
 
 export class RemoteWorkerRpcError extends Error {
@@ -73,6 +73,18 @@ export class RemoteWorkerChannelClient implements WorkerChannelClient {
   }
   fail(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean; readonly usage?: ChannelUsageInput }): Promise<ChannelHandoffRecord> {
     return this.rpc<ChannelHandoffRecord>("fail", { ...input })
+  }
+  /** Open/reuse a human permission request for the currently leased handoff attempt. */
+  requestPermission(input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly toolCallId?: string; readonly toolKind?: string; readonly toolTitle?: string }): Promise<ChannelApprovalRecord> {
+    return this.rpc<ChannelApprovalRecord>("requestPermission", { ...input })
+  }
+  /** Poll the authoritative status; approved is only usable while that exact lease remains live. */
+  permissionDecision(input: { readonly handoffId: string; readonly leaseVersion: number; readonly approvalId: string }): Promise<ChannelApprovalRecord> {
+    return this.rpc<ChannelApprovalRecord>("permissionDecision", { ...input })
+  }
+  /** Withdraw this Worker's own uncommitted request when runtime/task/timer closes the wait. */
+  cancelPermission(input: RuntimePermissionCancelInput): Promise<ChannelApprovalRecord> {
+    return this.rpc<ChannelApprovalRecord>("cancelPermission", { ...input })
   }
   async readMessages(member: ChannelMember, channelId: string, options: { readonly since?: number; readonly limit?: number } = {}) {
     const messages = await this.rpc<ChannelMessageRecord[]>("readMessages", {

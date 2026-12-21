@@ -12,6 +12,18 @@ import readline from "node:readline"
 import type { ChannelUsageInput } from "@matter/agent-channel"
 import { WorkerTaskError, type ChannelWorkerRuntime, type WorkerTaskResult, type WorkerTaskContext } from "./index.ts"
 
+export type RuntimePermissionDecision = "approved" | "denied" | "expired" | "canceled"
+
+export interface DshPermissionOption { readonly optionId: string; readonly kind: string }
+export interface DshPermissionPrompt {
+  /** Stable per-prompt JSON-RPC id from the ACP child. */
+  readonly requestId: string
+  readonly toolCallId?: string
+  readonly toolKind?: string
+  readonly toolTitle?: string
+  readonly options: readonly DshPermissionOption[]
+}
+
 export interface DshAcpRuntimeOptions {
   readonly command: string
   readonly profile?: string
@@ -19,8 +31,10 @@ export interface DshAcpRuntimeOptions {
   readonly env?: Readonly<Record<string, string>>
   readonly timeoutMs?: number
   readonly startupTimeoutMs?: number
-  /** One-shot permission answer for worker tool calls; default rejects escalation. */
-  readonly permission?: "deny" | "allow-once"
+  /** One-shot permission answer for worker tool calls; default rejects escalation. `ask` delegates every prompt to onPermissionRequest and fails closed when absent/errored. */
+  readonly permission?: "deny" | "allow-once" | "ask"
+  /** Human-in-the-loop decision callback for `permission: "ask"`; it must observe expiry/abort and never returns allow by default. */
+  readonly onPermissionRequest?: (task: WorkerTaskContext, prompt: DshPermissionPrompt, signal: AbortSignal) => Promise<RuntimePermissionDecision>
 }
 
 interface Pending {
@@ -68,10 +82,17 @@ export class DshAcpRuntime implements ChannelWorkerRuntime {
     const pending = new Map<number, Pending>()
     let nextId = 1
     let sessionId: string | undefined
+    const toolLabels = new Map<string, { readonly title?: string; readonly kind?: string }>()
     let assistant = ""
     let stderr = ""
     let exited = false
     let terminalError: Error | undefined
+    // Abort in-flight human permission waits when the child exits or execute unwinds. task.signal remains caller-owned.
+    const runtimeController = new AbortController()
+    const stopRuntime = (): void => { if (!runtimeController.signal.aborted) runtimeController.abort() }
+    const stopOnTaskAbort = (): void => { stopRuntime() }
+    if (task.signal.aborted) stopRuntime()
+    else task.signal.addEventListener("abort", stopOnTaskAbort, { once: true })
 
     const rejectAll = (error: Error): void => {
       for (const [id, entry] of pending) {
@@ -115,18 +136,48 @@ export class DshAcpRuntime implements ChannelWorkerRuntime {
             const used = update?.["used"]
             if (typeof used === "number" && Number.isFinite(used) && used >= 0) maxUsedTokens = Math.max(maxUsedTokens ?? 0, Math.floor(used))
           } else if (updateType === "tool_call" || updateType === "tool_call_update") {
-            const id = update?.["toolCallId"]
-            if (typeof id === "string" && id !== "") toolCalls.add(id)
+            const toolCallId = update?.["toolCallId"]
+            if (typeof toolCallId === "string" && toolCallId !== "") {
+              toolCalls.add(toolCallId)
+              const previous = toolLabels.get(toolCallId)
+              const title = typeof update?.["title"] === "string" && update["title"].trim() !== "" ? update["title"] : previous?.title
+              const kind = typeof update?.["kind"] === "string" && update["kind"].trim() !== "" ? update["kind"] : previous?.kind
+              if (title !== undefined || kind !== undefined) toolLabels.set(toolCallId, { ...(title === undefined ? {} : { title }), ...(kind === undefined ? {} : { kind }) })
+            }
           }
           return
         }
         if (method === "session/request_permission") {
-          const options = ((message["params"] as Message | undefined)?.["options"] as { optionId?: string; kind?: string }[] | undefined) ?? []
-          const allow = this.options.permission === "allow-once"
-          const choice = options.find(option => option.kind === (allow ? "allow_once" : "reject_once"))
-          respond(id, choice === undefined
-            ? { outcome: { outcome: "cancelled" } }
-            : { outcome: { outcome: "selected", optionId: choice.optionId } })
+          const params = (message["params"] as Message | undefined) ?? {}
+          const rawOptions = (params["options"] as { optionId?: unknown; kind?: unknown }[] | undefined) ?? []
+          const options: DshPermissionOption[] = rawOptions.flatMap(option => typeof option.optionId === "string" && option.optionId !== "" && typeof option.kind === "string" ? [{ optionId: option.optionId, kind: option.kind }] : [])
+          const finish = (decision: RuntimePermissionDecision): void => {
+            if (exited) return
+            if (decision === "canceled" || task.signal.aborted || runtimeController.signal.aborted) { try { respond(id, { outcome: { outcome: "cancelled" } }) } catch {} ; return }
+            const allow = decision === "approved"
+            const choice = options.find(option => option.kind === (allow ? "allow_once" : "reject_once"))
+            try { respond(id, choice === undefined ? { outcome: { outcome: "cancelled" } } : { outcome: { outcome: "selected", optionId: choice.optionId } }) } catch {}
+          }
+          if (this.options.permission === "ask") {
+            const callback = this.options.onPermissionRequest
+            if (callback === undefined) { finish("denied"); return }
+            const tool = (params["toolCall"] as Message | undefined) ?? {}
+            const toolCallId = typeof tool["toolCallId"] === "string" && tool["toolCallId"] !== "" ? tool["toolCallId"] : undefined
+            const labeled = toolCallId === undefined ? undefined : toolLabels.get(toolCallId)
+            const kind = typeof tool["kind"] === "string" && tool["kind"].trim() !== "" ? tool["kind"] : labeled?.kind
+            const title = typeof tool["title"] === "string" && tool["title"].trim() !== "" ? tool["title"] : labeled?.title
+            const prompt: DshPermissionPrompt = {
+              requestId: String(id ?? "permission"), options,
+              ...(toolCallId === undefined ? {} : { toolCallId }),
+              ...(kind === undefined ? {} : { toolKind: kind }),
+              ...(title === undefined ? {} : { toolTitle: title }),
+            }
+            try {
+              void Promise.resolve(callback(task, prompt, runtimeController.signal)).then(finish, () => finish("denied"))
+            } catch { finish("denied") }
+            return
+          }
+          finish(this.options.permission === "allow-once" ? "approved" : "denied")
           return
         }
         respond(id, undefined)
@@ -145,9 +196,10 @@ export class DshAcpRuntime implements ChannelWorkerRuntime {
     child.stderr.setEncoding("utf8")
     child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-2_000) })
     const death = new Promise<never>((_resolve, reject) => {
-      child.once("error", (error) => { exited = true; terminalError = error; rejectAll(error); reject(error) })
+      child.once("error", (error) => { exited = true; terminalError = error; stopRuntime(); rejectAll(error); reject(error) })
       child.once("exit", (code, signal) => {
         exited = true
+        stopRuntime()
         const error = terminalError ?? new Error(`DSH ACP exited (code=${String(code)}, signal=${String(signal)})`)
         rejectAll(error)
         reject(error)
@@ -180,7 +232,7 @@ export class DshAcpRuntime implements ChannelWorkerRuntime {
         request("session/prompt", { sessionId, prompt: [{ type: "text", text: task.requestMessage.bodyMd }] }, timeoutMs),
         death,
       ]) as { stopReason?: unknown }
-      if (response.stopReason === "cancelled" && task.signal.aborted) {
+      if (task.signal.aborted) {
         throw new WorkerTaskError("ABORTED", "DSH task cancelled", false, usage())
       }
       const result = assistant.trim()
@@ -193,7 +245,9 @@ export class DshAcpRuntime implements ChannelWorkerRuntime {
       const suffix = stderr.trim() === "" ? "" : `; stderr: ${stderr.trim().slice(-500)}`
       throw new WorkerTaskError("DSH_ACP_FAILED", `${error instanceof Error ? error.message : String(error)}${suffix}`, false, usage())
     } finally {
+      stopRuntime()
       task.signal.removeEventListener("abort", cancel)
+      task.signal.removeEventListener("abort", stopOnTaskAbort)
       if (sessionId !== undefined && !exited) {
         try { send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } }) } catch {}
       }

@@ -20,6 +20,7 @@ import type {
 } from "./channel.ts"
 
 import type { ChannelWebhookStore } from "./webhook.ts"
+import type { ChannelApprovalStore } from "./approval.ts"
 
 /** Who is performing the write. Comes from the principal, never from client input. */
 export interface ActorContext {
@@ -282,6 +283,8 @@ export interface MatterTransaction {
   readonly channelUsage: ChannelUsageStore
   /** Per-channel webhook subscriptions and durable delivery rows. */
   readonly channelWebhooks: ChannelWebhookStore
+  /** Human-in-the-loop runtime permission requests bound to leased handoff attempts. */
+  readonly channelApprovals: ChannelApprovalStore
   /** Per-member read/ack progress inside channels. */
   readonly channelCursors: ChannelCursorStore
 }

@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 23
+export const MATTER_SCHEMA_VERSION = 24
 
 /** One ordered layout change. */
 export interface Migration {
@@ -714,6 +714,29 @@ ALTER TABLE agent_channel_webhook_alert ADD COLUMN acknowledged_at INTEGER;
 ALTER TABLE agent_channel_webhook_alert ADD COLUMN acknowledged_by TEXT;
 `
 
+/** Layout version 24: human runtime-permission approvals bound to a leased channel handoff attempt. */
+const V24 = `
+CREATE TABLE IF NOT EXISTS agent_channel_approval (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  channel_id         TEXT NOT NULL,
+  handoff_id         TEXT NOT NULL,
+  lease_version      INTEGER NOT NULL,
+  client_request_id  TEXT NOT NULL,
+  tool_call_id       TEXT,
+  tool_kind          TEXT,
+  tool_title         TEXT,
+  status             TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'denied', 'expired', 'canceled')),
+  created_at         INTEGER NOT NULL,
+  expires_at         INTEGER NOT NULL,
+  decided_at         INTEGER,
+  decided_by         TEXT,
+  UNIQUE (handoff_id, lease_version, client_request_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_approval_channel_idx ON agent_channel_approval (workspace_id, channel_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS channel_approval_handoff_idx ON agent_channel_approval (handoff_id, lease_version, status);
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -739,4 +762,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 21, sql: V21 },
   { version: 22, sql: V22 },
   { version: 23, sql: V23 },
+  { version: 24, sql: V24 },
 ]

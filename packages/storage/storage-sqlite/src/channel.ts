@@ -17,6 +17,9 @@ import type {
   ChannelUsageRecord,
   ChannelUsageStore,
   ChannelWebhookDeliveryRecord,
+  ChannelApprovalRecord,
+  ChannelApprovalStatus,
+  ChannelApprovalStore,
   ChannelWebhookAlertKind,
   ChannelWebhookAlertRecord,
   ChannelWebhookDeliveryStatus,
@@ -336,5 +339,28 @@ export function createChannelWebhookStore(prepare: Prepare): ChannelWebhookStore
     listAlerts: (workspaceId, channelId, limit) => prepare(`SELECT ${ALERT_COLUMNS} FROM agent_channel_webhook_alert WHERE workspace_id = ? AND channel_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`).all(workspaceId, channelId, limit).map(row => alertRow(row as Row)),
     pruneAlerts: (workspaceId, channelId, keep) => Number(prepare(`DELETE FROM agent_channel_webhook_alert WHERE workspace_id = ? AND channel_id = ? AND rowid NOT IN (SELECT rowid FROM agent_channel_webhook_alert WHERE workspace_id = ? AND channel_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`).run(workspaceId, channelId, workspaceId, channelId, keep).changes),
     removeAlertsForSubscription: (subscriptionId) => Number(prepare("DELETE FROM agent_channel_webhook_alert WHERE subscription_id = ?").run(subscriptionId).changes),
+  }
+}
+
+const APPROVAL_COLUMNS = "id, workspace_id, channel_id, handoff_id, lease_version, client_request_id, tool_call_id, tool_kind, tool_title, status, created_at, expires_at, decided_at, decided_by"
+const approvalRow = (row: Row): ChannelApprovalRecord => ({
+  id: String(row["id"]), workspaceId: String(row["workspace_id"]), channelId: String(row["channel_id"]), handoffId: String(row["handoff_id"]),
+  leaseVersion: Number(row["lease_version"]), clientRequestId: String(row["client_request_id"]),
+  ...(optStr(row, "tool_call_id") === undefined ? {} : { toolCallId: optStr(row, "tool_call_id") as string }),
+  ...(optStr(row, "tool_kind") === undefined ? {} : { toolKind: optStr(row, "tool_kind") as string }),
+  ...(optStr(row, "tool_title") === undefined ? {} : { toolTitle: optStr(row, "tool_title") as string }),
+  status: String(row["status"]) as ChannelApprovalStatus, createdAt: Number(row["created_at"]), expiresAt: Number(row["expires_at"]),
+  ...(numOrUndefined(row, "decided_at") === undefined ? {} : { decidedAt: numOrUndefined(row, "decided_at") as number }),
+  ...(optStr(row, "decided_by") === undefined ? {} : { decidedBy: optStr(row, "decided_by") as string }),
+})
+
+/** Durable permission approvals tied to one handoff/lease attempt; expiry/cancel decisions live in the domain. */
+export function createChannelApprovalStore(prepare: Prepare): ChannelApprovalStore {
+  return {
+    insert: (r) => { prepare(`INSERT INTO agent_channel_approval (${APPROVAL_COLUMNS}) VALUES (${Array(14).fill("?").join(", ")})`).run(r.id, r.workspaceId, r.channelId, r.handoffId, r.leaseVersion, r.clientRequestId, r.toolCallId ?? null, r.toolKind ?? null, r.toolTitle ?? null, r.status, r.createdAt, r.expiresAt, r.decidedAt ?? null, r.decidedBy ?? null) },
+    get: (id) => { const row = prepare(`SELECT ${APPROVAL_COLUMNS} FROM agent_channel_approval WHERE id = ?`).get(id); return row === undefined ? undefined : approvalRow(row as Row) },
+    getByClientRequest: (handoffId, leaseVersion, clientRequestId) => { const row = prepare(`SELECT ${APPROVAL_COLUMNS} FROM agent_channel_approval WHERE handoff_id = ? AND lease_version = ? AND client_request_id = ?`).get(handoffId, leaseVersion, clientRequestId); return row === undefined ? undefined : approvalRow(row as Row) },
+    replace: (r) => { prepare(`UPDATE agent_channel_approval SET status = ?, expires_at = ?, decided_at = ?, decided_by = ?, tool_call_id = ?, tool_kind = ?, tool_title = ? WHERE id = ?`).run(r.status, r.expiresAt, r.decidedAt ?? null, r.decidedBy ?? null, r.toolCallId ?? null, r.toolKind ?? null, r.toolTitle ?? null, r.id) },
+    listByChannel: (workspaceId, channelId, limit) => prepare(`SELECT ${APPROVAL_COLUMNS} FROM agent_channel_approval WHERE workspace_id = ? AND channel_id = ? ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC, rowid DESC LIMIT ?`).all(workspaceId, channelId, limit).map(row => approvalRow(row as Row)),
   }
 }

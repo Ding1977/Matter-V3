@@ -38,3 +38,21 @@ it("renders user LaunchAgent plist with escaped non-secret env and blocks PAT le
   expect(() => renderLaunchdPlist({ label: "x", programArguments: ["bun"], environment: { MATTER_TOKEN: "gho_abc" } })).toThrow(/must not contain secrets/)
   expect(() => renderLaunchdPlist({ label: "bad label", programArguments: ["bun"] })).toThrow(/label/)
 })
+
+it("validates DSH human-approval runtime options and preserves only bounded non-secret permission settings", () => {
+  const base = { ...config, token: { envVar: "MATTER_WORKER_PAT" }, runtime: { kind: "dsh", command: "/opt/dsh", cwd: "/Users/worker/work", profile: "acp", timeoutMs: 180000, startupTimeoutMs: 30000, permission: "ask", permissionTimeoutMs: 120000, permissionPollMs: 250 } }
+  const parsed = parseWorkerDaemonConfig(base)
+  expect(parsed.runtime).toEqual(base.runtime)
+  expect(() => parseWorkerDaemonConfig({ ...base, runtime: { ...base.runtime, permission: "auto-allow" } })).toThrow(/permission must be/)
+  for (const field of ["timeoutMs", "permissionTimeoutMs", "permissionPollMs"] as const) {
+    for (const invalid of [0, -1, 1.5, "250", Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => parseWorkerDaemonConfig({ ...base, runtime: { ...base.runtime, [field]: invalid } })).toThrow(new RegExp(`${field} must be a positive integer`))
+    }
+  }
+  expect(() => parseWorkerDaemonConfig({ ...base, runtime: { ...base.runtime, permissionTimeoutMs: 120001 } })).toThrow(/must not exceed the Host approval lifetime 120000ms/)
+  expect(() => parseWorkerDaemonConfig({ ...base, runtime: { ...base.runtime, permissionPollMs: 120001 } })).toThrow(/must not exceed the Host approval lifetime/)
+  expect(() => parseWorkerDaemonConfig({ ...base, runtime: { ...base.runtime, permission: undefined } })).not.toThrow()
+  // Unknown runtime fields are not copied into DSH options; secrets stay credential references.
+  const sanitized = parseWorkerDaemonConfig({ ...base, runtime: { ...base.runtime, env: { NODE_OPTIONS: "ignored" }, extra: "ignored" } })
+  expect(sanitized.runtime).toEqual(base.runtime)
+})

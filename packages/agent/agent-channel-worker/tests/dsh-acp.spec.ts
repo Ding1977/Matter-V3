@@ -28,7 +28,7 @@ rl.on("line", line => {
     send({ jsonrpc: "2.0", id: 77, method: "session/request_permission", params: { sessionId: "session-test", toolCall: { toolCallId: "t1" }, options: [{ optionId: "allow-once", kind: "allow_once" }, { optionId: "reject-once", kind: "reject_once" }] } })
   }
   if (m.id === 77 && m.result !== undefined) {
-    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-test", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "world " + m.result.outcome.optionId } } } })
+    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-test", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "world " + (m.result.outcome.optionId ?? m.result.outcome.outcome) } } } })
     send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-test", update: { sessionUpdate: "usage_update", used: 10, size: 100 } } })
     send({ jsonrpc: "2.0", id: 3, result: { stopReason: "end_turn" } })
   }
@@ -61,4 +61,47 @@ it("rejects escalation by default and reports ACP failures as non-retryable work
     handoff: {}, requestMessage: { bodyMd: "x" }, leaseVersion: 1,
     signal: new AbortController().signal, heartbeat: () => { throw new Error("unused") },
   } as never)).rejects.toMatchObject({ code: "DSH_ACP_FAILED", retryable: false })
+})
+
+it("delegates DSH ask-mode permission prompts to an async human decision callback and fails closed on denial/error/absence", async () => {
+  const { command, cwd } = fakeDsh()
+  const task = { handoff: { id: "DSP-human" }, requestMessage: { bodyMd: "run dsh" }, leaseVersion: 1, signal: new AbortController().signal, heartbeat: () => { throw new Error("unused") } } as never
+  const prompts: unknown[] = []
+  const approved = new DshAcpRuntime({ command, cwd, permission: "ask", timeoutMs: 5_000, onPermissionRequest: async (_task, prompt) => { prompts.push(prompt); await new Promise(resolve => setTimeout(resolve, 10)); return "approved" } })
+  expect(await approved.execute(task)).toMatchObject({ output: "hello world allow-once", usage: { tokenUnits: 10, toolCalls: 1 } })
+  expect(prompts).toEqual([{ requestId: "77", toolCallId: "t1", toolTitle: "bash", options: [{ optionId: "allow-once", kind: "allow_once" }, { optionId: "reject-once", kind: "reject_once" }] }])
+  const denied = new DshAcpRuntime({ command, cwd, permission: "ask", timeoutMs: 5_000, onPermissionRequest: async () => "denied" })
+  expect(await denied.execute(task)).toMatchObject({ output: "hello world reject-once" })
+  const expired = new DshAcpRuntime({ command, cwd, permission: "ask", timeoutMs: 5_000, onPermissionRequest: async () => "expired" })
+  expect(await expired.execute(task)).toMatchObject({ output: "hello world reject-once" })
+  const errored = new DshAcpRuntime({ command, cwd, permission: "ask", timeoutMs: 5_000, onPermissionRequest: async () => { throw new Error("approval transport unavailable") } })
+  expect(await errored.execute(task)).toMatchObject({ output: "hello world reject-once" })
+  const missingCallback = new DshAcpRuntime({ command, cwd, permission: "ask", timeoutMs: 5_000 })
+  expect(await missingCallback.execute(task)).toMatchObject({ output: "hello world reject-once" })
+})
+
+it("propagates caller abort into pending human permission callbacks and cancels the ACP prompt without an allow", async () => {
+  const { command, cwd } = fakeDsh()
+  const controller = new AbortController()
+  let observedAbort = false
+  let notify: (() => void) | undefined
+  const waiting = new Promise<void>(resolve => { notify = resolve })
+  const runtime = new DshAcpRuntime({
+    command, cwd, permission: "ask", timeoutMs: 5_000,
+    onPermissionRequest: async (_task, _prompt, signal) => {
+      notify?.()
+      return await new Promise(resolve => {
+        signal.addEventListener("abort", () => { observedAbort = true; resolve("canceled") }, { once: true })
+      })
+    },
+  })
+  const result = runtime.execute({ handoff: {}, requestMessage: { bodyMd: "run dsh" }, leaseVersion: 1, signal: controller.signal, heartbeat: () => { throw new Error("unused") } } as never).then(
+    value => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }),
+  )
+  await waiting
+  expect(observedAbort).toBe(false)
+  controller.abort()
+  await expect(result).resolves.toMatchObject({ ok: false, error: { code: "ABORTED", retryable: false } })
+  expect(observedAbort).toBe(true)
 })

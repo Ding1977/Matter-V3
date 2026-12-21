@@ -73,8 +73,8 @@ function errorOf(error: unknown): { readonly status: number; readonly body: unkn
   if (error instanceof ChannelError) {
     const status = error.code === "channel/forbidden" ? 403
       : error.code === "channel/rate-limited" || error.code === "webhook/replay-throttled" ? 429
-        : error.code === "channel/not-found" || error.code === "handoff/not-found" || error.code === "webhook/not-found" ? 404
-          : error.code === "channel/paused" || error.code === "channel/budget-exhausted" || error.code === "channel/depth-exceeded" || error.code.includes("conflict") || error.code.includes("state") || error.code.includes("lease") ? 409 : 400
+        : error.code === "channel/not-found" || error.code === "handoff/not-found" || error.code === "webhook/not-found" || error.code === "approval/not-found" ? 404
+          : error.code === "channel/paused" || error.code === "channel/budget-exhausted" || error.code === "channel/depth-exceeded" || error.code === "approval/expired" || error.code.includes("conflict") || error.code.includes("state") || error.code.includes("lease") ? 409 : 400
     return { status, body: { ok: false, error: { code: error.code, message: error.message } } }
   }
   const status = typeof (error as { status?: unknown })?.status === "number" ? (error as { status: number }).status : 500
@@ -212,7 +212,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
             result: {
               channel: detail.channel, participants: detail.participants,
               handoffs: channels.listHandoffs(member, channelId), usage: channels.listUsage(member, channelId), cursor: channels.getCursor(member, channelId),
-              webhooks: channels.listWebhooks(member, channelId), webhookDeliveries: channels.listWebhookDeliveries(member, channelId), webhookAlerts: channels.listWebhookAlerts(member, channelId),
+              webhooks: channels.listWebhooks(member, channelId), webhookDeliveries: channels.listWebhookDeliveries(member, channelId), webhookAlerts: channels.listWebhookAlerts(member, channelId), approvals: channels.listApprovals(member, channelId),
             },
           })
           return
@@ -294,6 +294,16 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
           } as never)
           break
         }
+        case "requestPermission":
+          result = channels.requestPermission(member, {
+            requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"),
+            ...(typeof args["toolCallId"] === "string" ? { toolCallId: args["toolCallId"] } : {}),
+            ...(typeof args["toolKind"] === "string" ? { toolKind: args["toolKind"] } : {}),
+            ...(typeof args["toolTitle"] === "string" ? { toolTitle: args["toolTitle"] } : {}),
+          }); break
+        case "permissionDecision": result = channels.permissionDecision(member, text("handoffId"), number("leaseVersion"), text("approvalId")); break
+        case "cancelPermission":
+          result = channels.cancelPermission(member, { handoffId: text("handoffId"), leaseVersion: number("leaseVersion"), approvalId: text("approvalId"), reason: text("reason") as never }); break
         default:
           send(res, 400, { ok: false, error: { code: "WORKER_UNKNOWN_OPERATION", message: `unknown worker operation: ${operation}` } })
           return

@@ -685,6 +685,33 @@ importers:
       '@mantine/hooks':
         specifier: 8.3.11
         version: 8.3.11(react@19.3.1)
+      '@matter/blocks':
+        specifier: workspace:*
+        version: link:../../storage/blocks
+      '@matter/client-data':
+        specifier: workspace:*
+        version: link:../client-data
+      '@matter/document-controller':
+        specifier: workspace:*
+        version: link:../../api/document-controller
+      '@matter/issue-controller':
+        specifier: workspace:*
+        version: link:../../api/issue-controller
+      '@matter/project-controller':
+        specifier: workspace:*
+        version: link:../../api/project-controller
+      '@matter/realtime-controller':
+        specifier: workspace:*
+        version: link:../../api/realtime-controller
+      '@matter/references-controller':
+        specifier: workspace:*
+        version: link:../../api/references-controller
+      '@matter/saved-view':
+        specifier: workspace:*
+        version: link:../../pm/saved-view
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
       lucide-react:
         specifier: ^1.94.0
         version: 1.94.0(@types/react@19.3.3)(react@19.3.1)
@@ -692,33 +719,6 @@ importers:
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: 0.3.0-rc.4
         version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.0)
-      '@matter/blocks':
-        specifier: link:../../storage/blocks
-        version: link:../../storage/blocks
-      '@matter/client-data':
-        specifier: link:../client-data
-        version: link:../client-data
-      '@matter/document-controller':
-        specifier: link:../../api/document-controller
-        version: link:../../api/document-controller
-      '@matter/issue-controller':
-        specifier: link:../../api/issue-controller
-        version: link:../../api/issue-controller
-      '@matter/project-controller':
-        specifier: link:../../api/project-controller
-        version: link:../../api/project-controller
-      '@matter/realtime-controller':
-        specifier: link:../../api/realtime-controller
-        version: link:../../api/realtime-controller
-      '@matter/references-controller':
-        specifier: link:../../api/references-controller
-        version: link:../../api/references-controller
-      '@matter/saved-view':
-        specifier: link:../../pm/saved-view
-        version: link:../../pm/saved-view
-      '@matter/vocab':
-        specifier: link:../../storage/vocab
-        version: link:../../storage/vocab
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
@@ -751,10 +751,11 @@ importers:
         version: 19.3.1(react@19.3.1)
 
   packages/client/ui-workspace-hub:
-    devDependencies:
+    dependencies:
       '@matter/ui-right-rail':
-        specifier: link:../ui-right-rail
+        specifier: workspace:*
         version: link:../ui-right-rail
+    devDependencies:
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3

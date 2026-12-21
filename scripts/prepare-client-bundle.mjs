@@ -8,7 +8,7 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
@@ -80,4 +80,18 @@ export function prepareClientBundle(importer) {
       remaining.delete(directory)
     }
   }
+
+  // The packaged bundle is self-contained: its host entry has no workspace
+  // imports and the client bundle inlines them. Drop the checkout-only
+  // workspace ranges from the packed manifest so pnpm does not try to resolve
+  // them from the registry when installing the packed package.
+  const packed = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'))
+  for (const group of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    for (const [name, range] of Object.entries(packed[group] ?? {})) {
+      if (typeof range === 'string' && (range.startsWith('workspace:') || range.startsWith('link:'))) {
+        delete packed[group][name]
+      }
+    }
+  }
+  writeFileSync(join(packageDir, 'package.json'), `${JSON.stringify(packed, null, 2)}\n`)
 }

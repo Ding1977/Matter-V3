@@ -27,17 +27,17 @@ export function checkDependencies(
   const declared = runtimeDependencies(pkg.manifest)
   const names = all.map(item => item.manifest.name ?? '').filter(Boolean)
   const usedWorkspace = new Set<string>()
-  const devDependencies = pkg.manifest.devDependencies ?? {}
 
   for (const specifier of imports) {
     if (specifier.startsWith('.') || isBuiltin(specifier)) continue
     const owner = workspaceOwner(specifier, names)
     if (owner !== null) {
       usedWorkspace.add(owner)
-      if (!(owner in declared) && !(owner in devDependencies)) errors.push(`uses workspace package ${owner} without declaring it`)
+      if (!(owner in declared)) errors.push(`uses workspace package ${owner} without declaring it`)
       continue
     }
     const packageName = packageNameOf(specifier)
+    const devDependencies = pkg.manifest.devDependencies ?? {}
     if (!(specifier in declared) && !(packageName in declared)
       && !(specifier in devDependencies) && !(packageName in devDependencies)) {
       errors.push(`imports ${specifier} without declaring it`)

@@ -41,15 +41,6 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.4",
-    "@matter/blocks": "link:../../storage/blocks",
-    "@matter/client-data": "link:../client-data",
-    "@matter/document-controller": "link:../../api/document-controller",
-    "@matter/issue-controller": "link:../../api/issue-controller",
-    "@matter/project-controller": "link:../../api/project-controller",
-    "@matter/saved-view": "link:../../pm/saved-view",
-    "@matter/realtime-controller": "link:../../api/realtime-controller",
-    "@matter/references-controller": "link:../../api/references-controller",
-    "@matter/vocab": "link:../../storage/vocab",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "clsx": "2.1.1",
@@ -82,6 +73,15 @@
     "@blocknote/react": "0.57.0",
     "@mantine/core": "8.3.11",
     "@mantine/hooks": "8.3.11",
+    "@matter/blocks": "workspace:*",
+    "@matter/client-data": "workspace:*",
+    "@matter/document-controller": "workspace:*",
+    "@matter/issue-controller": "workspace:*",
+    "@matter/project-controller": "workspace:*",
+    "@matter/saved-view": "workspace:*",
+    "@matter/realtime-controller": "workspace:*",
+    "@matter/references-controller": "workspace:*",
+    "@matter/vocab": "workspace:*",
     "lucide-react": "^1.94.0"
   }
 }

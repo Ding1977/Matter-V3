@@ -14,14 +14,6 @@ describe('verify-package-dependencies', () => {
     expect(checkDependencies(app, [core, app], ['@demo/core'])).toEqual([])
   })
 
-  it('accepts a workspace import declared as a dev dependency', () => {
-    const bundled: PackageInfo = {
-      ...app,
-      manifest: { name: '@demo/app', devDependencies: { '@demo/core': 'link:../core' } },
-    }
-    expect(checkDependencies(bundled, [core, bundled], ['@demo/core'])).toEqual([])
-  })
-
   it('rejects an undeclared workspace import', () => {
     const bare: PackageInfo = { ...app, manifest: { name: '@demo/app' } }
     expect(checkDependencies(bare, [core, bare], ['@demo/core'])[0]).toContain('without declaring')

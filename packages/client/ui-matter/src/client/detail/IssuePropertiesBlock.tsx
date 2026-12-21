@@ -144,6 +144,8 @@ export function ChoiceField(props: {
         disabled: editor.busy || option.disabled === true,
       }))}
       onChange={(value) => { editor.run(() => onSave(value)) }}
+      searchLabel={t("searchOptions")}
+      emptyMessage={t("noOptionsMatch")}
       listClassName={css.choiceMenu}
     >
       {editor.error === null
@@ -278,7 +280,7 @@ export function TextFieldProps(props: {
   )
 }
 
-/** Multi-option custom property picker: toggles ordered options, saves once. */
+/** Multi-option custom property picker: toggles ordered options, saves once through the shared SelectMenu. */
 export function MultiChoiceField(props: {
   readonly label: string
   readonly trigger: ReactNode
@@ -292,83 +294,52 @@ export function MultiChoiceField(props: {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<readonly string[]>(current)
   const editor = usePropertyEditor(onReload, () => { setOpen(false) })
-  const close = (): void => {
-    if (editor.busy) return
-    setOpen(false)
-    editor.clearError()
-  }
   return (
-    <Popover
+    <SelectMenu
+      label={label}
+      triggerLabel={t("editField", { field: label })}
+      trigger={trigger}
+      triggerClassName={css.trigger}
       open={open}
       onOpenChange={(next) => {
-        if (next) {
-          setOpen(true)
-          return
-        }
-        close()
+        if (editor.busy) return
+        setOpen(next)
+        if (next) setDraft(current)
+        else editor.clearError()
       }}
-      label={label}
-      width={236}
-      align="start"
-      trigger={(toggle) => (
+      selectedValues={draft}
+      options={options.map((option) => ({ value: option, label: option }))}
+      onSelectedChange={setDraft}
+      searchLabel={t("searchOptions")}
+      emptyMessage={t("noOptionsMatch")}
+      listClassName={css.choiceMenu}
+    >
+      <div className={css.multiActions}>
         <button
           type="button"
-          className={css.trigger}
+          className={css.secondaryBtn}
           disabled={editor.busy}
-          aria-label={t("editField", { field: label })}
-          aria-haspopup="dialog"
-          aria-expanded={open}
           onClick={() => {
             if (editor.busy) return
+            setOpen(false)
             editor.clearError()
-            setDraft(current)
-            toggle()
           }}
         >
-          {trigger}
+          {t("cancel")}
         </button>
-      )}
-    >
-      <div className={css.menu} role="menu" aria-label={label}>
-        {options.map((option) => {
-          const checked = draft.includes(option)
-          return (
-            <button
-              key={option}
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={checked}
-              disabled={editor.busy}
-              className={checked ? `${css.option} ${css.optionSelected}` : css.option}
-              onClick={() => {
-                setDraft((entries) => checked ? entries.filter((entry) => entry !== option) : [...entries, option])
-              }}
-            >
-              <span className={css.optionCheck} aria-hidden="true">
-                {checked ? <Check size={14} strokeWidth={1.8} /> : null}
-              </span>
-              <span>{option}</span>
-            </button>
-          )
-        })}
-        <div className={css.multiActions}>
-          <button type="button" className={css.secondaryBtn} disabled={editor.busy} onClick={close}>
-            {t("cancel")}
-          </button>
-          <button
-            type="button"
-            className={css.primaryBtn}
-            disabled={editor.busy}
-            onClick={() => { editor.run(() => onSave(draft)) }}
-          >
-            {editor.busy ? t("saving") : t("save")}
-          </button>
-        </div>
-        {editor.error === null
-          ? null
-          : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
+        <button
+          type="button"
+          className={css.primaryBtn}
+          disabled={editor.busy}
+          onClick={() => { editor.run(() => onSave(draft)) }}
+        >
+          {editor.busy ? t("saving") : t("save")}
+        </button>
       </div>
-    </Popover>
+      {editor.error === null
+        ? null
+        : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}
+    </SelectMenu>
   )
 }
 

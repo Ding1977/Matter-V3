@@ -116,11 +116,7 @@
   font-size: 12px; line-height: 18px; font-weight: 400;
 }
 .propertyTrigger:hover:not(:disabled) { background: transparent; }
-.propertyTriggerLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.propertyTriggerLabel[data-placeholder] { color: var(--dsw-alias-label-tertiary); }
 .propertyTrigger:focus-visible { outline: none; }
-.createMenu { z-index: 1300; min-width: 220px; }
-.createMenu [role="menuitem"][class*="_selected"] { background: var(--dsw-alias-interactive-bg-hover); }
 .menuDot {
   width: 8px; height: 8px; flex: none; border-radius: 50%; corner-shape: round;
   background: var(--dsw-alias-label-secondary);

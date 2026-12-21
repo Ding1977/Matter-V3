@@ -17,6 +17,9 @@ export const PROJECT_DETAIL_VIEWS_STORAGE_KEY = "matter.ui-matter.project-detail
 /** Stable id of the built-in default detail view. */
 export const DEFAULT_DETAIL_VIEW_ID = "default"
 
+/** Where a dragged property lands relative to the row under the pointer. */
+export type PropertyDropPosition = "before" | "after"
+
 /** Per-view visibility and order of fields inside the properties block. */
 export interface DetailPropertyLayoutConfig {
   /** Preferred property keys; unknown keys are ignored. */
@@ -335,11 +338,14 @@ export function moveDetailViewProperty(
 
 /**
  * Move one visible property next to another visible property by drag-drop.
- * Dropping downward places the source after the target; dropping upward places it before.
+ * With a pointer position the source lands before or after the target row;
+ * without one, dropping downward places the source after the target and
+ * dropping upward places it before.
  * @param view - view configuration.
  * @param defaultKeys - property keys in registration order.
  * @param sourceKey - dragged property key.
  * @param targetKey - drop target property key.
+ * @param position - pointer half of the target row, when known.
  * @returns updated view (unchanged for equal or unknown keys).
  */
 export function reorderDetailViewProperty(
@@ -347,6 +353,7 @@ export function reorderDetailViewProperty(
   defaultKeys: readonly string[],
   sourceKey: string,
   targetKey: string,
+  position?: PropertyDropPosition,
 ): DetailViewConfig {
   if (sourceKey === targetKey) return view
   const order = orderedPropertyKeys(defaultKeys, view.properties)
@@ -360,7 +367,11 @@ export function reorderDetailViewProperty(
   const [moved] = next.splice(sourceIndex, 1)
   if (moved === undefined) return view
   const afterRemoval = next.indexOf(targetKey)
-  const insertAt = sourceIndex < targetIndex ? afterRemoval + 1 : afterRemoval
+  const insertAt = position === "before"
+    ? afterRemoval
+    : position === "after"
+      ? afterRemoval + 1
+      : sourceIndex < targetIndex ? afterRemoval + 1 : afterRemoval
   next.splice(insertAt, 0, moved)
   return {
     ...view,

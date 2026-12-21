@@ -183,6 +183,18 @@ describe("detail property layout", () => {
     expect(reorderDetailViewProperty(hidden, KEYS, "missing", "priority")).toBe(hidden)
   })
 
+  it("honors the pointer half when dropping onto a property row", () => {
+    const view = builtinDetailView()
+    const before = reorderDetailViewProperty(view, KEYS, "status", "type", "before")
+    expect(visiblePropertyKeys(KEYS, before.properties)).toEqual(["priority", "status", "type", "labels"])
+    const after = reorderDetailViewProperty(view, KEYS, "status", "type", "after")
+    expect(visiblePropertyKeys(KEYS, after.properties)).toEqual(["priority", "type", "status", "labels"])
+    const upwardBefore = reorderDetailViewProperty(view, KEYS, "labels", "priority", "before")
+    expect(visiblePropertyKeys(KEYS, upwardBefore.properties)).toEqual(["status", "labels", "priority", "type"])
+    const upwardAfter = reorderDetailViewProperty(view, KEYS, "labels", "priority", "after")
+    expect(visiblePropertyKeys(KEYS, upwardAfter.properties)).toEqual(["status", "priority", "labels", "type"])
+  })
+
   it("copies property layout into custom views and normalizes persisted layouts", () => {
     const initial = { views: [builtinDetailView()], activeViewId: DEFAULT_DETAIL_VIEW_ID }
     const hidden = {

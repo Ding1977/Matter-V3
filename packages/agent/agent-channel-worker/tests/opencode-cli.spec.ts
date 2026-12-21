@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, it } from "vitest"
@@ -12,6 +12,7 @@ function fakeOpenCode(): { command: string; cwd: string } {
   dirs.push(dir)
   const command = join(dir, "fake-opencode.mjs")
   writeFileSync(command, `#!/usr/bin/env node
+import { writeFileSync } from "node:fs"
 const args = process.argv.slice(2)
 if (process.env.FAKE_OPENCODE_CWD !== process.cwd()) process.exit(9)
 if (args[0] !== "run" || args[1] !== "--format" || args[2] !== "json" || args[3] !== "--session") process.exit(5)
@@ -29,7 +30,14 @@ if (prompt === "json usage") {
   for (const event of events) process.stdout.write(JSON.stringify(event) + "\\n")
   process.exit(0)
 }
-process.stdout.write("OPENCODE:" + args.slice(2).join("|") + "\\n")
+if (prompt === "ignore term") {
+  process.on("SIGTERM", () => {})
+  writeFileSync(process.env.FAKE_OPENCODE_PID_FILE, String(process.pid))
+  process.stdout.write(JSON.stringify({ type: "text", part: { text: "partial" } }) + "\\n")
+  setInterval(() => {}, 1000)
+} else {
+  process.stdout.write("OPENCODE:" + args.slice(2).join("|") + "\\n")
+}
 `)
   chmodSync(command, 0o755)
   return { command, cwd: dir }
@@ -76,3 +84,19 @@ it("classifies exit failures, empty output, missing binaries and pre-aborted tas
   await expect(runtime.execute(task("x", aborted.signal))).rejects.toMatchObject({ code: "ABORTED", retryable: false })
   expect(new WorkerTaskError("X", "x", false)).toBeInstanceOf(Error)
 })
+
+it("escalates SIGTERM to SIGKILL and waits for an unresponsive OpenCode child to exit", async () => {
+  const { command, cwd } = fakeOpenCode()
+  const pidFile = join(cwd, "opencode.pid")
+  const runtime = new OpenCodeCliRuntime({
+    command, cwd, sessionId: "s",
+    env: { FAKE_OPENCODE_CWD: realpathSync(cwd), FAKE_OPENCODE_PID_FILE: pidFile },
+    timeoutMs: 2_000,
+  })
+  const started = Date.now()
+  await expect(runtime.execute(task("ignore term"))).rejects.toMatchObject({ code: "OPENCODE_TIMEOUT", retryable: false })
+  const pid = Number(readFileSync(pidFile, "utf8"))
+  expect(Number.isInteger(pid) && pid > 0).toBe(true)
+  expect(() => process.kill(pid, 0)).toThrow()
+  expect(Date.now() - started).toBeLessThan(8_000)
+}, 15_000)

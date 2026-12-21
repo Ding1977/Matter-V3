@@ -26,7 +26,7 @@ CLI / agent 调用方带 `Authorization: Bearer <personal-token>`；浏览器经
 
 插件卸载时撤销 provider 注册并 dispose 此前创建的每个 Peer。
 
-访问策略：`ENDPOINT_ACTIONS` 把三个命名空间的每个 `@Remote` 端点映射到一个 `AuthorizationAction`；`allowedEndpoints(role)` 用 `decide` 过滤。viewer 只有读端点（list / get / getForEditor / tree）；member 有读写但不能调 `trash` / `restore` / `delete`（映射到 `entity.deleteAny`）；owner 与 admin 全量。有测试读 controller 源码核对「每个声明的端点都在表里」。
+访问策略：`ENDPOINT_ACTIONS` 把三个命名空间的每个 `@Remote` 端点映射到一个 `AuthorizationAction`；`allowedEndpoints(role)` 用 `decide` 过滤。viewer 只有读端点（list / get / getForEditor / tree）；member 有读写但不能调 `trash` / `restore` / `delete`（映射到 `entity.deleteAny`）；owner 与 admin 全量。非空 PAT `scopes` 只收窄 `matterChannels` 的 `channel.*` 端点，与角色允许的端点取交集；session 与空 scopes 保持角色约定，项目引用等其他端点不受 scope 限制。有测试读 controller 源码核对「每个声明的端点都在表里」。
 
 ## 原理
 
@@ -59,7 +59,7 @@ Matter 的 Remote 方法不声明 `TypertResourceMap` 资源，所以网关把�
 - 登录路由是 JSON API，OIDC login 直接 302 到提供方，回调成功 303 同源相对路径；失败为泛化 JSON，无 HTML 错误页或密码重置。
 - 尚无外部 IdP 注销联动/后端登出、token 刷新、组/角色 claims 映射、自动 provisioning/JIT、密码设置/重置流程或管理员列出他人绑定；外部身份仅显式自服务绑定/解绑，subject 为唯一登录依据。原生面板提供绑定导航、自有列表、两步确认解绑和错误展示；无多 provider 管理界面。
 - 每实例至多一个 OIDC 配置和 provider namespace；`MATTER_OIDC_*` 需部署方在真实外部 provider 注册 client、redirect URI 和 PKCE 后配置，client/transaction secret 必须只在进程内存或 Keychain；生产外部 IdP 尚未配置/验收。无 Matter Remote gateway。
-- 令牌 scope 未参与策略：bindings 只看角色。
+- 令牌 scope 收窄只覆盖 `matterChannels` 的 `channel.*` action；其他 Remote 端点仍只看角色。
 - 策略不区分资源：所有调用都是 `global`，没有按 issue / document 细粒度授权。
 - 一个 provider 服务一个工作区（`config.workspaceId`）；多工作区需要按请求解析或注册多个。
 - 每次请求新建一个 Peer，连接断开后的复用与回收由 DSH 的 Peer 生命周期处理。

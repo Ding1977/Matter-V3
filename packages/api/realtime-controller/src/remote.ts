@@ -55,22 +55,73 @@ export class RealtimeRemoteService extends TypertRemoteService {
         return undefined
       }
     }
+    const canSeeChannelEvent = this.service.canSeeChannelEvent?.bind(this.service)
     const visible = (event: MatterEvent): boolean => {
       // Read the principal on every event so a removal or a role change lands
       // without waiting for the client to reconnect.
       const caller = resolve()
       if (caller === undefined) return false
       if (!decide({ role: caller.role, action: "resource.view" }).allowed) return false
-      return this.service.canSeeChannelEvent?.(event, caller.actor.actorId) ?? true
+      if (!isChannelFrame({ type: event.type, entityKind: event.entity.kind, entityId: event.entity.id })) return true
+      if (canSeeChannelEvent === undefined || !isChannelEntityKind(event.entity.kind)) return false
+      return canSeeChannelEvent(event, caller.actor.actorId)
     }
-    return wrapStream(this.service.follow({ since, signal, visible }))
+    // The output is the authority: a backend may drop `visible` (the remote SSE
+    // adapter does), so every frame is checked again here. A backend without
+    // caller-scoped channel visibility fails closed for private channel shapes.
+    const frameVisible = (frame: EventFrameDto): boolean => {
+      const caller = resolve()
+      if (caller === undefined) return false
+      if (!decide({ role: caller.role, action: "resource.view" }).allowed) return false
+      if (!isChannelFrame(frame)) return true
+      if (canSeeChannelEvent === undefined || !isChannelEntityKind(frame.entityKind)) return false
+      const event: MatterEvent = {
+        seq: frame.seq,
+        type: frame.type,
+        entity: { kind: frame.entityKind, id: frame.entityId },
+        rev: frame.rev,
+        actorId: frame.actorId,
+        at: frame.at,
+        patch: undefined,
+      }
+      try {
+        return canSeeChannelEvent(event, caller.actor.actorId)
+      } catch {
+        return false
+      }
+    }
+    return wrapStream(this.service.follow({ since, signal, visible }), frameVisible)
   }
 }
 
+/**
+ * Whether a frame carries an Agent Channel or Handoff event. The check uses
+ * both the type prefix and the entity family so an adapter cannot launder a
+ * channel frame under an unrelated event type.
+ * @param frame - wire frame fields.
+ * @returns true for channel/handoff-scoped frames.
+ */
+function isChannelFrame(frame: Pick<EventFrameDto, "type" | "entityKind" | "entityId">): boolean {
+  return frame.type.startsWith("channel/")
+    || frame.type.startsWith("handoff/")
+    || isChannelEntityKind(frame.entityKind)
+}
+
+/**
+ * Entity families whose membership the local visibility check understands.
+ * @param kind - event entity kind.
+ * @returns true when channel participation can decide visibility.
+ */
+function isChannelEntityKind(kind: string): boolean {
+  return kind === "channel" || kind === "handoff" || kind === "message"
+}
+
 /** Re-throw a transport failure with its stable Remote code. */
-async function *wrapStream(source: AsyncIterable<EventFrameDto>): AsyncIterable<EventFrameDto> {
+async function *wrapStream(source: AsyncIterable<EventFrameDto>, visible: (frame: EventFrameDto) => boolean): AsyncIterable<EventFrameDto> {
   try {
-    for await (const frame of source) yield frame
+    for await (const frame of source) {
+      if (visible(frame)) yield frame
+    }
   } catch (error) {
     if (error instanceof MatterRemoteError) {
       throw new RemoteError(error.code as never, error.message, (error.details ?? {}) as never)

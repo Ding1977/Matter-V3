@@ -142,15 +142,15 @@ export class ChannelWebhookDispatcher {
 
   /**
    * Apply a definitive delivery outcome inside the caller's immediate transaction. The attempt
-   * counter fences settlement; only this path changes subscription failure streaks and emits telemetry.
+   * counter and replay generation fence settlement; only this path changes subscription failure streaks and emits telemetry.
    */
   private settleDelivery(
     tx: MatterTransaction,
     current: ChannelWebhookDeliveryRecord | undefined,
-    input: { readonly success: boolean; readonly retryable: boolean; readonly attempt: number; readonly httpStatus?: number; readonly errorCode?: string },
+    input: { readonly success: boolean; readonly retryable: boolean; readonly attempt: number; readonly replayCount: number; readonly httpStatus?: number; readonly errorCode?: string },
     time: number,
   ): "delivered" | "retried" | "dead" | "stale" {
-    if (current === undefined || current.status !== "pending" || current.attemptCount !== input.attempt) return "stale"
+    if (current === undefined || current.status !== "pending" || current.attemptCount !== input.attempt || (current.replayCount ?? 0) !== input.replayCount) return "stale"
     let updated: ChannelWebhookDeliveryRecord
     if (input.success) {
       updated = { ...current, status: "delivered", attemptCount: input.attempt, nextAttemptAt: time, lastAttemptAt: time, ...(input.httpStatus === undefined ? {} : { lastHttpStatus: input.httpStatus }), deliveredAt: time, updatedAt: time }
@@ -302,7 +302,7 @@ export class ChannelWebhookDispatcher {
         }
         // A crash after reserving the final allowed attempt leaves pending state until this visibility deadline. Never send a further HTTP attempt.
         if (delivery.attemptCount >= this.maxAttempts) {
-          const outcome = this.settleDelivery(tx, delivery, { success: false, retryable: false, attempt: delivery.attemptCount, errorCode: "delivery_attempts_exhausted" }, time)
+          const outcome = this.settleDelivery(tx, delivery, { success: false, retryable: false, attempt: delivery.attemptCount, replayCount: delivery.replayCount ?? 0, errorCode: "delivery_attempts_exhausted" }, stepAt)
           if (outcome === "dead") dead += 1
           return {}
         }
@@ -318,7 +318,9 @@ export class ChannelWebhookDispatcher {
         continue
       }
       const attempt = attemptRecord.attemptCount
-      const timestamp = Math.floor(time / 1_000)
+      // The request may be sent after earlier attempts in this tick took time; sign with the current domain clock.
+      const sentAt = Math.max(time, this.now())
+      const timestamp = Math.floor(sentAt / 1_000)
       const rawBody = JSON.stringify({ id: attemptRecord.id, type: attemptRecord.eventType, channelId: attemptRecord.channelId, createdAt: attemptRecord.createdAt, data: JSON.parse(attemptRecord.payloadJson) as unknown })
       const signature = signWebhookPayload(target.secret, timestamp, rawBody)
       let httpStatus: number | undefined
@@ -347,7 +349,9 @@ export class ChannelWebhookDispatcher {
         errorCode = error instanceof Error && error.name === "AbortError" ? "delivery_timeout" : "delivery_transport_failed"
         retryable = true
       } finally { clearTimeout(timer) }
-      const outcome = this.db.transaction(tx => this.settleDelivery(tx, tx.channelWebhooks.getDelivery(attemptRecord.id), { success, retryable, attempt, ...(httpStatus === undefined ? {} : { httpStatus }), ...(errorCode === undefined ? {} : { errorCode }) }, time))
+      // A slow response/timeout must not be dated at the tick start: backoff and alerts use the settlement time.
+      const settledAt = Math.max(time, this.now())
+      const outcome = this.db.transaction(tx => this.settleDelivery(tx, tx.channelWebhooks.getDelivery(attemptRecord.id), { success, retryable, attempt, replayCount: attemptRecord.replayCount ?? 0, ...(httpStatus === undefined ? {} : { httpStatus }), ...(errorCode === undefined ? {} : { errorCode }) }, settledAt))
       if (outcome === "delivered") delivered += 1
       else if (outcome === "retried") retried += 1
       else if (outcome === "dead") dead += 1
@@ -376,10 +380,11 @@ export class ChannelWebhookDispatcher {
       const claimExpiresAt = reservation.claimExpiresAt
       probesAttempted += 1
       const probeAttempt = current.probeFailures + 1
-      const timestamp = Math.floor(time / 1_000)
-      const probeId = `probe:${current.id}:${String(time)}:${String(probeAttempt)}`
+      const probeSentAt = Math.max(time, this.now())
+      const timestamp = Math.floor(probeSentAt / 1_000)
+      const probeId = `probe:${current.id}:${String(probeSentAt)}:${String(probeAttempt)}`
       // Synthetic signed health probe uses the current subscription URL/secret; it never enters the business delivery/usage ledger.
-      const rawBody = JSON.stringify({ id: probeId, type: "webhook/probe", channelId: current.channelId, createdAt: time, data: { probe: true, attempt: probeAttempt } })
+      const rawBody = JSON.stringify({ id: probeId, type: "webhook/probe", channelId: current.channelId, createdAt: probeSentAt, data: { probe: true, attempt: probeAttempt } })
       const signature = signWebhookPayload(current.secret, timestamp, rawBody)
       let httpStatus: number | undefined
       let errorCode: string | undefined
@@ -408,26 +413,27 @@ export class ChannelWebhookDispatcher {
         const latest = tx.channelWebhooks.getSubscription(current.id)
         // Only the dispatcher holding this exact claim may settle the probe.
         if (latest === undefined || latest.enabled || latest.nextProbeAt !== claimExpiresAt) return
+        const probeSettledAt = Math.max(time, this.now())
         if (success) {
           const failedProbes = latest.probeFailures
-          tx.channelWebhooks.updateSubscriptionHealth(latest.id, true, 0, time)
-          tx.channelWebhooks.updateSubscriptionProbe(latest.id, 0, undefined, time)
+          tx.channelWebhooks.updateSubscriptionHealth(latest.id, true, 0, probeSettledAt)
+          tx.channelWebhooks.updateSubscriptionProbe(latest.id, 0, undefined, probeSettledAt)
           probesSucceeded += 1
           this.appendAlert(tx, {
             workspaceId: latest.workspaceId, channelId: latest.channelId, subscriptionId: latest.id, kind: "probe_recovered",
             payload: { probeAttempt, failedProbes, reason: "probe_succeeded", ...(httpStatus === undefined ? {} : { lastHttpStatus: httpStatus }) },
-          }, time)
+          }, probeSettledAt)
           tx.outbox.append({
-            type: "channel/webhook-enabled", entityKind: "channel", entityId: latest.channelId, actorId: "system:webhook-dispatcher", at: time,
-            payload: { channelId: latest.channelId, webhookId: latest.id, enabled: true, consecutiveFailures: 0, probeFailures: 0, probeAttempt, reason: "probe_succeeded", by: "system:webhook-dispatcher", at: time },
+            type: "channel/webhook-enabled", entityKind: "channel", entityId: latest.channelId, actorId: "system:webhook-dispatcher", at: probeSettledAt,
+            payload: { channelId: latest.channelId, webhookId: latest.id, enabled: true, consecutiveFailures: 0, probeFailures: 0, probeAttempt, reason: "probe_succeeded", by: "system:webhook-dispatcher", at: probeSettledAt },
           })
         } else {
           const probeFailures = latest.probeFailures + 1
           const interval = webhookProbeInterval(tx.agentChannels.get(latest.channelId)?.policyJson)
           const backoff = webhookProbeBackoffPolicy(tx.agentChannels.get(latest.channelId)?.policyJson)
-          const schedule = nextWebhookProbeFailureSchedule({ ...backoff, baseMs: interval }, probeFailures, time, this.random())
+          const schedule = nextWebhookProbeFailureSchedule({ ...backoff, baseMs: interval }, probeFailures, probeSettledAt, this.random())
           const nextProbeAt = schedule.nextProbeAt
-          tx.channelWebhooks.updateSubscriptionProbe(latest.id, probeFailures, nextProbeAt, time)
+          tx.channelWebhooks.updateSubscriptionProbe(latest.id, probeFailures, nextProbeAt, probeSettledAt)
           probesFailed += 1
           this.appendAlert(tx, {
             workspaceId: latest.workspaceId, channelId: latest.channelId, subscriptionId: latest.id, kind: "probe_failed",
@@ -438,11 +444,11 @@ export class ChannelWebhookDispatcher {
               ...(httpStatus === undefined ? {} : { lastHttpStatus: httpStatus }),
               ...(errorCode === undefined ? {} : { lastError: errorCode }),
             },
-          }, time)
+          }, probeSettledAt)
           tx.outbox.append({
-            type: "channel/webhook-probe-failed", entityKind: "channel", entityId: latest.channelId, actorId: "system:webhook-dispatcher", at: time,
+            type: "channel/webhook-probe-failed", entityKind: "channel", entityId: latest.channelId, actorId: "system:webhook-dispatcher", at: probeSettledAt,
             payload: {
-              channelId: latest.channelId, webhookId: latest.id, enabled: false, probeAttempt, probeFailures, nominalDelayMs: schedule.nominalDelayMs, jitterMs: schedule.jitterMs, delayMs: schedule.delayMs, capped: schedule.capped, reason: "probe_failed", by: "system:webhook-dispatcher", at: time,
+              channelId: latest.channelId, webhookId: latest.id, enabled: false, probeAttempt, probeFailures, nominalDelayMs: schedule.nominalDelayMs, jitterMs: schedule.jitterMs, delayMs: schedule.delayMs, capped: schedule.capped, reason: "probe_failed", by: "system:webhook-dispatcher", at: probeSettledAt,
               ...(nextProbeAt === undefined ? {} : { nextProbeAt }),
               ...(httpStatus === undefined ? {} : { lastHttpStatus: httpStatus }),
               ...(errorCode === undefined ? {} : { lastError: errorCode }),

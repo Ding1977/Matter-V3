@@ -13,7 +13,7 @@ export const name = "ui-agent-channel"
 export const RUNTIME_CONFIG_GLOBAL = "__MATTER_UI_AGENT_CHANNEL_CONFIG__"
 export const DEFAULT_PANEL_URL = "/channels"
 
-/** Validated Host config: a same-origin path or credential-free HTTP(S) URL. */
+/** Validated Host config: a same-origin path, an HTTPS URL, or a loopback HTTP URL. */
 export const Config = z.object({
   panelUrl: z.string().default(DEFAULT_PANEL_URL).description("Matter HTTP(S) origin serving /channels; relative paths stay on the DSH origin."),
 })
@@ -30,7 +30,11 @@ export interface AgentChannelIndexInjection {
   readonly text: string
 }
 
-/** Normalize configured URL; an empty or unsafe value falls back to same-origin /channels. */
+function loopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]"
+}
+
+/** Normalize configured URL; plain HTTP is limited to literal loopback hosts and unsafe values fall back to /channels. */
 export function normalizePanelUrl(value: unknown): string {
   if (typeof value !== "string") return DEFAULT_PANEL_URL
   const trimmed = value.trim()
@@ -38,7 +42,8 @@ export function normalizePanelUrl(value: unknown): string {
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed
   try {
     const url = new URL(trimmed)
-    if ((url.protocol === "https:" || url.protocol === "http:") && url.username === "" && url.password === "") return url.toString()
+    if (url.username !== "" || url.password !== "") return DEFAULT_PANEL_URL
+    if (url.protocol === "https:" || (url.protocol === "http:" && loopbackHost(url.hostname))) return url.toString()
   } catch {
     // Fall through to the default below.
   }

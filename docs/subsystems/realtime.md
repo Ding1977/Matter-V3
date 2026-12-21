@@ -2,17 +2,17 @@
 
 ## 职责
 
-把「发生了什么」变成可订阅的事件流，并把活动记录投影成时间线。这一页只写当前契约；评论、关注、通知与传输层在后续切片。
+把「发生了什么」变成可订阅的事件流，并把活动记录投影成时间线。这一页只写当前契约。
 
 ## 类型定义
 
-事件类型与实体种类目前是字符串：客户端对未知 `type` / `kind` 必须忽略，服务端先发版不能让旧客户端白屏，所以出站口不做白名单。等传输层落地时它们进 `@matter/vocab` 的封闭联合，客户端据此收窄。
+事件类型与实体种类目前是字符串：客户端对未知 `type` / `kind` 必须忽略，服务端先发版不能让旧客户端白屏，所以出站口不做白名单；它们尚未进入 `@matter/vocab` 的封闭联合。
 
 `@matter/realtime-controller` 把事件流暴露成三条通道，共用 `RealtimeService.follow` 的同一个游标循环（「读 outbox → 产出 → 睡 → 再读」，没有订阅表，断开即停止轮询）：
 
-- Remote stream：`matterEvents/follow(request: { since }, signal): AsyncIterable<EventFrameDto>`；每次事件判定都重读 `ctx.invocation` 的 principal，撤权在下一条事件生效。
+- Remote stream：`matterEvents/follow(request: { since }, signal): AsyncIterable<EventFrameDto>`；每次事件判定都重读 `ctx.invocation` 的 principal，撤权在下一条事件生效。输出侧逐帧重验 `resource.view` 与频道可见性：本地 backend 按当前 participant 过滤 `channel/`、`handoff/` 事件和 channel/handoff/message 实体；没有 `canSeeChannelEvent` 的 backend（包括远程 SSE 适配器）对这些帧 fail-closed。
 - `@matter/ui-matter` 的 remote source 挂载 `matterEvents/follow`，把帧交给缓存 `dispatch`；断线后从缓存 cursor 重连，`reset` 时 `dispatchReset`，卸载时 abort signal。
-- SSE：`GET /api/v1/events?since=N`（`SSE_PATH`），`text/event-stream`，每帧 `id: <seq>` / `event: <type>` / `data: <EventFrameDto JSON>`。`sse.ts` 导出 `createSseHandler` / `registerSseRoute` / `sseFrame`；鉴权接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie（`@matter/auth-host` 写入的那一个），未认证 401 且不回 `reset`；每条事件前重新解析角色，撤权后不再投递。`host.ts` 在 `webServer` 存在时以 `auth: "anonymous"` 注册该 exact 路由，无 webserver 时只发布 Remote stream。独立数据服务复用同一 `createSseHandler`；DSH 远程模式下 `host.ts` 用 `createRemoteSseProxy` 原样转发调用方 Authorization/Cookie，`matterEvents/follow` 由 `RealtimeRemoteBackend` 读取上游 SSE 帧。
+- SSE：`GET /api/v1/events?since=N`（`SSE_PATH`），`text/event-stream`，每帧 `id: <seq>` / `event: <type>` / `data: <EventFrameDto JSON>`。`sse.ts` 导出 `createSseHandler` / `registerSseRoute` / `sseFrame`；鉴权接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie（`@matter/auth-host` 写入的那一个），未认证 401 且不回 `reset`；每条事件前重新解析角色并校验 `resource.view`，频道/Handoff 事件按当前参与者过滤，撤权后不再投递。`host.ts` 在 `webServer` 存在时以 `auth: "anonymous"` 注册该 exact 路由，无 webserver 时只发布 Remote stream。独立数据服务复用同一 `createSseHandler`；DSH 远程模式下 `host.ts` 用 `createRemoteSseProxy` 原样转发调用方 Authorization/Cookie，`matterEvents/follow` 由 `RealtimeRemoteBackend` 读取上游 SSE 帧。
 - MCP：`@matter/mcp` 的 `matter_watch` 工具（`poll`）按 `since` 拉取 `{ events, next, reset }` 批次。
 
 SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` / `rev?` / `actorId?` / `at` / `fieldsJson?` / `ids?` / `invalidate?`，reset 帧是 `seq: 0`、`type: "reset"`、`reset: true`。
@@ -53,7 +53,7 @@ SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` /
 
 ## 已知限制
 
-- 过滤谓词由调用方提供：`@matter/events` 不读 principal，也不认识角色；把 `decide` 接进 `poll` 的组装归传输层（P5c）。
+- 过滤谓词由调用方提供：`@matter/events` 不读 principal，也不认识角色；`@matter/realtime-controller` 在 Remote/SSE 组装角色与参与者过滤，MCP `matter_watch/poll` 同样按调用者过滤频道事件。
 - 为什么不用 `remoteAccess.allows()`：它判定的是「当前 endpoint action 在该资源上是否允许」，Matter 的策略只给 `global` 一条 binding，于是 `allows({kind:"global"})` 对四个角色恒真、`allows({kind:"issue", id})` 恒假。它是开关而不是过滤器。
 - 传输层是轮询式的（默认 500ms，SSE 每 15s 一条 `: ping` 心跳），没有服务端推送 hub。
 - SSE 只读；没有 SSE 客户端断线重连封装。

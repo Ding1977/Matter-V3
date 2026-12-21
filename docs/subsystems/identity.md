@@ -17,11 +17,11 @@
 
 `@matter/identity` 提供域操作与两个哈希接缝：`createOwner` / `createWorkspace` / `addMember` / `setRole` / `removeMember` / `listMembers` / `resolvePrincipal` / `authenticate`，以及 `PasswordHasher`（当前 scrypt 实现，记录算法与参数）与 `hashToken`。
 
-调用者身份：`@matter/identity` 通过 `PrincipalMap` 声明 `matter-member`（`{ kind, memberId, workspaceId, role }`），并提供 `actorOfInvocation(invocation, fallback)`——三个控制器的 `CallerResolver` 接收 `ctx.invocation`，无调用信息或 `owner` 回退部署所有者，`matter-member` 映射为 `{ kind: "member", actorId, workspaceId }`，其它种类抛 `identity/unknown-principal`。
+调用者身份：`@matter/identity` 通过 `PrincipalMap` 声明 `matter-member`（`{ kind, memberId, workspaceId, role, scopes? }`；`scopes` 来自 PAT，session 与空 scope 令牌省略），并提供 `actorOfInvocation(invocation, fallback)`——三个控制器的 `CallerResolver` 接收 `ctx.invocation`，无调用信息或 `owner` 回退部署所有者，`matter-member` 映射为 `{ kind: "member", actorId, workspaceId }`，其它种类抛 `identity/unknown-principal`。
 
 认证 provider：`@matter/auth-host` 是 Cordis host 插件（`inject = ["connection.authentication", "matterDb", "remoteAccess"]`），做三件事：
 - 在 `connection.authentication` 上注册 `AuthenticationProvider`：优先读 `Authorization: Bearer <pat>` 经 `verifyPersonalToken` 校验；没有 Bearer 时读 `matter_session` Cookie 经 `verifySession` 校验；再经 `resolvePrincipal` 建一个携带 `matter-member` principal 的 `Peer`。无凭证或验证失败返回 `undefined` 让下一个 provider 继续。
-- 在 `remoteAccess` 上注册 `matter-member` 策略：端点 → 授权动作映射的唯一真源在 `@matter/authorize` 的 `endpoints.ts`（`matterProjects/update` 与 `setMembers` 用 `project.write`，`archive` 与 `unarchive` 用 `project.archive`），`bindings(principal)` 用 `decide` 过滤出该角色允许的端点并在 `global` 返回一条 binding；`@matter/auth-host` 只重导出映射。有测试读各 controller 源码的 `@Remote` 核对映射无遗漏。独立数据服务也用同一映射按 Bearer PAT 鉴权，见[独立数据服务](standalone-server.md)。
+- 在 `remoteAccess` 上注册 `matter-member` 策略：端点 → 授权动作映射的唯一真源在 `@matter/authorize` 的 `endpoints.ts`（`matterProjects/update` 与 `setMembers` 用 `project.write`，`archive` 与 `unarchive` 用 `project.archive`），`bindings(principal)` 用 `decide` 过滤出该角色允许的端点并在 `global` 返回一条 binding；`matterChannels` 的 `channel.*` action 另按非空 PAT `scopes` 取交集，session 与空 scopes 沿用角色约定，项目引用等非频道端点不受 scope 限制；`@matter/auth-host` 只重导出映射。有测试读各 controller 源码的 `@Remote` 核对映射无遗漏。独立数据服务也用同一映射按 Bearer PAT 鉴权，见[独立数据服务](standalone-server.md)。
 - 有 `webServer` 时（`ctx.inject(["webServer"])`，无 webserver 的 CLI/Electron host 不受影响）注册浏览器登录路由，全部 `auth: "anonymous"` 由 Matter 自己验 Cookie：`POST /matter/auth/setup`（空库建 owner 并写会话 Cookie；非空库 409）、`POST /matter/auth/login`、`POST /matter/auth/logout`、`GET /matter/auth/me`、`POST /matter/auth/invites`、`POST /matter/auth/invites/accept`。
 
 Cookie 与 CSRF：`matter_session` 是 `HttpOnly; SameSite=Lax; Path=/`（webserver 为 HTTPS 时加 `Secure`）的会话令牌，值就是 `login` 签发、库里只存 sha256 的明文；`matter_csrf` 是 `SameSite=Lax` 可读的双提交令牌。已登录后的写路由（`logout`、`invites`）要求 `x-matter-csrf` 请求头与 `matter_csrf` Cookie 常量时间相等，否则 403。登出撤销会话并清空两个 Cookie。前后没有会话的 `setup` / `login` / `invites/accept` 靠 `SameSite=Lax` 与 JSON 请求体约束。
@@ -57,5 +57,5 @@ Cookie 与 CSRF：`matter_session` 是 `HttpOnly; SameSite=Lax; Path=/`（webser
 
 - 没有密码重置与邮件发送；邀请链接由调用方送达。
 - 登录路由是 JSON API，不带浏览器 HTML 表单；前端登录页在后续切片。
-- 令牌 scope 不参与策略：`matter-member` 的 bindings 只看角色；PAT 的 scope 收窄未实现。
-- 矩阵只有「查看」一个粗粒度门；按项目成员与令牌 scope 的收窄在 P4b。
+- 令牌 scope 收窄只覆盖 `matterChannels` 的 `channel.*` action（`@matter/mcp` 的 `matter_channel` 同样按 scope 收窄）；其他 Remote 端点仍只看角色。
+- 本包只提供角色矩阵与资源可见性谓词；项目成员过滤与频道参与者校验分别由对应的领域/读模型执行。

@@ -31,7 +31,11 @@ const required = (name: string): string => {
 }
 const baseUrl = required("MATTER_CHANNEL_BASE_URL").replace(/\/+$/, "")
 const ownerToken = required("MATTER_CHANNEL_OWNER_PAT")
+// Runtime children inherit process.env (acp-runtime.ts / opencode-cli.ts spread it into spawn).
+// Remove both PATs before constructing any runtime so model/tool subprocesses cannot read them.
+delete process.env["MATTER_CHANNEL_OWNER_PAT"]
 const workerToken = required("MATTER_WORKER_PAT")
+delete process.env["MATTER_WORKER_PAT"]
 const channelId = env("MATTER_CHANNEL_CHANNEL_ID") ?? "CHN-1"
 const assigneeId = required("MATTER_CHANNEL_ASSIGNEE_ID")
 const runtimeKind = env("MATTER_CHANNEL_RUNTIME") ?? "opencode"

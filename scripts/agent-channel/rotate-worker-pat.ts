@@ -45,6 +45,9 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { createIdentityService, hashToken } from "../../packages/identity/identity/src/index.ts"
 import { openMatterDb } from "../../packages/storage/storage-sqlite/src/index.ts"
+import { deleteWorkerPatFromKeychain, readWorkerPatFromKeychain, tryReadWorkerPatFromKeychain, writeWorkerPatToKeychain } from "./worker-pat-keychain.ts"
+import { acquireWorkerPatLock, type WorkerPatLock } from "./worker-pat-lock.ts"
+import { redactWorkerPatText } from "./worker-pat-redact.ts"
 
 const env = (name: string): string | undefined => {
   const value = process.env[name]?.trim()
@@ -149,27 +152,19 @@ const workerConfigPath = env("MATTER_ROTATE_WORKER_CONFIG") ?? join(base, "worke
 const evidencePath = join(base, "logs/worker-pat-rotation.json")
 
 function keychainRead(account: string): string {
-  const token = execFileSync("/usr/bin/security", ["find-generic-password", "-s", service, "-a", account, "-w", keychainPath], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-  }).trim()
-  if (token === "") throw new Error(`Keychain account ${account} returned an empty credential`)
-  return token
+  return readWorkerPatFromKeychain(service, keychainPath, account)
 }
 
 function keychainTryRead(account: string): string | undefined {
-  try { return keychainRead(account) } catch { return undefined }
+  return tryReadWorkerPatFromKeychain(service, keychainPath, account)
 }
 
 function keychainWrite(account: string, token: string): void {
-  execFileSync("/usr/bin/security", ["add-generic-password", "-U", "-a", account, "-s", service, "-w", token, keychainPath], {
-    stdio: ["ignore", "ignore", "pipe"], // token is not echoed on failure or logged here
-  })
+  writeWorkerPatToKeychain(service, keychainPath, account, token)
 }
 
 function keychainDelete(account: string): void {
-  execFileSync("/usr/bin/security", ["delete-generic-password", "-a", account, "-s", service, keychainPath], {
-    stdio: ["ignore", "ignore", "ignore"],
-  })
+  deleteWorkerPatFromKeychain(service, keychainPath, account)
 }
 
 async function rpcStatus(token: string): Promise<number> {
@@ -228,7 +223,9 @@ const authorityMode = env("MATTER_ROTATE_AUTHORITY_SSH") === undefined ? "local-
 const local = authorityMode === "local-db" ? localAuthority() : undefined
 const authority = local?.authority ?? remoteAuthority()
 const isActive = (record: TokenInfo | undefined): record is TokenInfo => record !== undefined && record !== null && record.revokedAt === undefined
+let rotationLock: WorkerPatLock | undefined
 try {
+  if (phase !== "status") rotationLock = await acquireWorkerPatLock(base)
   const configView = parseWorkerConfig()
   const configAccount = configView.raw.token?.keychain?.service === service && typeof configView.raw.token?.keychain?.account === "string" ? configView.raw.token.keychain.account as string : undefined
   const target = { userId, workerId: configView.workerId ?? null, runtimeKind: configView.runtimeKind, authorityMode }
@@ -265,13 +262,17 @@ try {
       if (issued !== undefined) {
         try { if (!await authority.revoke(userId, issued.tokenId)) cleaned = false } catch { cleaned = false }
       }
-      if (tempWritten || keychainTryRead(newAccount) !== undefined) {
+      let temporaryAccountPresent = tempWritten
+      if (!temporaryAccountPresent) {
+        try { temporaryAccountPresent = keychainTryRead(newAccount) !== undefined } catch { cleaned = false }
+      }
+      if (temporaryAccountPresent) {
         try { keychainDelete(newAccount) } catch { cleaned = false }
       }
       if (configSwitched) {
         try { setWorkerAccount(oldAccount) } catch { cleaned = false }
       }
-      const detail = error instanceof Error ? error.message : String(error)
+      const detail = redactWorkerPatText(error instanceof Error ? error.message : String(error))
       throw new Error(`prepare failed: ${detail}; automatic cleanup ${cleaned ? "succeeded" : "failed"}`)
     }
   } else if (phase === "revoke") {
@@ -399,10 +400,11 @@ try {
   }
 } finally {
   local?.close()
+  rotationLock?.release()
 }
 }
 
 void main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error))
+  console.error(redactWorkerPatText(error instanceof Error ? error.message : String(error)))
   process.exitCode = 1
 })

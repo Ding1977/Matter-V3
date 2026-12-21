@@ -197,4 +197,22 @@ describe("matterChannels Remote gateway", () => {
     db.close()
   })
 
+  it("projects dispatcherHealth only when the caller may channel.manage and keeps the explicit owner call gated", async () => {
+    const { ctx, db } = mounted()
+    const manageOwner = as(ctx, "USR-1", "owner", ["channel.read", "channel.manage"])
+    const readOnlyOwner = as(ctx, "USR-1", "owner", ["channel.read"])
+    const unrestrictedOwner = as(ctx, "USR-1", "owner", [])
+    const channel = await manageOwner.create({ requestId: "health-scope", name: "Health Scope" })
+    expect((await manageOwner.get(channel.id)).dispatcherHealth).toMatchObject({ state: "unclaimed", remainingMs: 0 })
+    expect((await unrestrictedOwner.get(channel.id)).dispatcherHealth).toMatchObject({ state: "unclaimed", remainingMs: 0 })
+    const readOnlyDetail = await readOnlyOwner.get(channel.id)
+    expect(readOnlyDetail).not.toHaveProperty("dispatcherHealth")
+    expect(readOnlyDetail.channel.id).toBe(channel.id)
+    expect(readOnlyDetail.participants.map(participant => participant.memberId)).toEqual(["USR-1"])
+    expect(readOnlyDetail.handoffs).toEqual([])
+    await expect(readOnlyOwner.dispatcherHealth(channel.id)).rejects.toMatchObject({ code: "channel/failure", details: { domainCode: "channel/forbidden" } })
+    expect(await manageOwner.dispatcherHealth(channel.id)).toMatchObject({ state: "unclaimed", remainingMs: 0 })
+    db.close()
+  })
+
 })

@@ -24,16 +24,16 @@ export function UsageLedger({ usage, t: translate }: UsageLedgerProps): ReactNod
     {summary.totalRecords === 0
       ? <p className={css.usageEmpty} data-usage-empty="true">{t("尚无显式用量记录；缺失成本不会按 0 显示。")}</p>
       : <>
-        <p className={css.usageSummary} data-usage-cost-summary={summary.knownCostMicros === null ? "none" : "reported"}>{t("已报告成本合计：")}{summary.knownCostMicros === null ? "无可汇总值" : `${summary.knownCostMicros.toString()} µUSD（${formatMicrosAsUsd(summary.knownCostMicros)} USD）`}
+        <p className={css.usageSummary} data-usage-cost-summary={summary.knownCostMicros === null ? "none" : "reported"}>{t("已报告成本合计：")}{summary.knownCostMicros === null ? t("无可汇总值") : `${summary.knownCostMicros.toString()} µUSD（${formatMicrosAsUsd(summary.knownCostMicros)} USD）`}
           {" · "}{t("显式上报 ")}{String(summary.reportedCostRows)}{t(" 条 · 未知 ")}{String(summary.unknownCostRows)}{t(" 条（未计入合计）")}</p>
         <p className={css.hint} data-usage-nonmonetary-summary="true">{t("token units 有报告 ")}{String(summary.reportedTokenRows)}{t(" 条 / 未知 ")}{String(summary.unknownTokenRows)}{t(" 条，仅按各 provider 原始单位逐条展示，不跨来源合计、不视为货币；工具调用有报告 ")}{String(summary.reportedToolCallRows)}{t(" 条 / 未知 ")}{String(summary.unknownToolCallRows)}{t(" 条。")}</p>
         <ul className={css.usageRows} data-usage-list="true" aria-label={t("显式用量记录")}>
           {summary.rows.map(row => <li key={`${String(row.index)}:${row.handoffId ?? "unknown"}:${row.attemptCount === undefined ? "unknown" : String(row.attemptCount)}`} className={css.usageRow} data-usage-row={`${row.handoffId ?? "unknown"}:${row.attemptCount === undefined ? "unknown" : String(row.attemptCount)}:${String(row.index)}`} data-usage-handoff={row.handoffId ?? "unknown"} data-usage-attempt={row.attemptCount === undefined ? "unknown" : String(row.attemptCount)} data-usage-source={row.source ?? "unknown"}>
             <div className={css.usageRowHead}>
-              <span className={css.usageRecord} data-usage-record="true">{row.handoffId ?? "未注明 Handoff"}{t(" · attempt ")}{row.attemptCount === undefined ? "未知" : String(row.attemptCount)}</span>
-              <span className={css.usageRecordedAt} data-usage-recorded-at="true">{row.recordedAt === undefined ? "记录时间未注明" : `记录时间 ${String(row.recordedAt)}`}</span>
+              <span className={css.usageRecord} data-usage-record="true">{row.handoffId ?? t("未注明 Handoff")}{t(" · attempt ")}{row.attemptCount === undefined ? t("未知") : String(row.attemptCount)}</span>
+              <span className={css.usageRecordedAt} data-usage-recorded-at="true">{row.recordedAt === undefined ? t("记录时间未注明") : <>{t("记录时间 ")}{String(row.recordedAt)}</>}</span>
             </div>
-            <code className={css.usageSource} data-usage-source-label={row.source ?? "unknown"}>{row.source ?? "来源未注明"}</code>
+            <code className={css.usageSource} data-usage-source-label={row.source ?? "unknown"}>{row.source ?? t("来源未注明")}</code>
             <div className={css.usageMetrics}>
               <span className={css.usageMetric}>{t("Token units（非货币） ")}<span className={css.usageValue} data-usage-token={row.tokenUnits === undefined ? "unknown" : "reported"}>{row.tokenUnits === undefined ? <span className={css.usageUnknown}>{t("未知")}</span> : String(row.tokenUnits)}</span></span>
               <span className={css.usageMetric}>{t("工具调用 ")}<span className={css.usageValue} data-usage-tool-calls={row.toolCalls === undefined ? "unknown" : "reported"}>{row.toolCalls === undefined ? <span className={css.usageUnknown}>{t("未知")}</span> : String(row.toolCalls)}</span></span>

@@ -98,3 +98,30 @@ it("round-trips runtime permission request/poll RPCs and only denies after the h
   expect(channels.listApprovals(owner, channel.id)).toEqual([denied])
   db.close()
 })
+
+it("keeps the RPC deadline active while reading a response body that never finishes", async () => {
+  const hangingFetch = (async () => ({
+    ok: true,
+    status: 200,
+    json: () => new Promise<never>(() => {}),
+  }) as unknown as Response) as typeof globalThis.fetch
+  const client = new RemoteWorkerChannelClient({ baseUrl: "http://127.0.0.1:1", token: "test-token", fetch: hangingFetch, timeoutMs: 40 })
+  const started = Date.now()
+  await expect(client.inbox({ memberId: "USR-B", role: "member" })).rejects.toMatchObject({ code: "WORKER_RPC_TIMEOUT" })
+  expect(Date.now() - started).toBeLessThan(1_000)
+})
+
+it("aborts an in-flight RPC body read through the caller signal", async () => {
+  const hangingFetch = (async () => ({
+    ok: true,
+    status: 200,
+    json: () => new Promise<never>(() => {}),
+  }) as unknown as Response) as typeof globalThis.fetch
+  const client = new RemoteWorkerChannelClient({ baseUrl: "http://127.0.0.1:1", token: "test-token", fetch: hangingFetch, timeoutMs: 60_000 })
+  const controller = new AbortController()
+  const pending = client.permissionDecision({ handoffId: "DSP-1", leaseVersion: 1, approvalId: "APR-1" }, { signal: controller.signal })
+  setTimeout(() => controller.abort(), 20)
+  const started = Date.now()
+  await expect(pending).rejects.toMatchObject({ code: "WORKER_RPC_ABORTED" })
+  expect(Date.now() - started).toBeLessThan(1_000)
+})

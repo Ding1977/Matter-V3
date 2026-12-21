@@ -81,13 +81,52 @@ it("exposes a native React component entry with no iframe or browser-storage cre
 })
 
 
-it("accepts only relative paths or credential-free HTTP(S) panel URLs", () => {
+it("accepts only relative paths, HTTPS or loopback HTTP panel URLs", () => {
   expect(normalizePanelUrl("https://matter.example.test/channels?view=wide")).toBe("https://matter.example.test/channels?view=wide")
   expect(normalizePanelUrl("http://127.0.0.1:17444/channels")).toBe("http://127.0.0.1:17444/channels")
+  expect(normalizePanelUrl("http://localhost:17444/channels")).toBe("http://localhost:17444/channels")
+  expect(normalizePanelUrl("http://[::1]:17444/channels")).toBe("http://[::1]:17444/channels")
+  expect(normalizePanelUrl("http://matter.example.test/channels")).toBe("/channels")
+  expect(normalizePanelUrl("http://evil.example/channels")).toBe("/channels")
   expect(normalizePanelUrl("javascript:alert(1)")).toBe("/channels")
   expect(normalizePanelUrl("//evil.example/channels")).toBe("/channels")
   expect(normalizePanelUrl("https://user:pass@example.test/channels")).toBe("/channels")
+  expect(normalizeHostPanelUrl("http://evil.example/channels")).toBe("/channels")
+  expect(normalizeHostPanelUrl("http://127.0.0.1:17444/channels")).toBe("http://127.0.0.1:17444/channels")
+  expect(normalizeHostPanelUrl("https://matter.example.test/channels")).toBe("https://matter.example.test/channels")
   expect(normalizeHostPanelUrl("data:text/html,hi")).toBe("/channels")
+})
+
+it("hands the locale registration disposer to ctx.effect so cleanup unregisters and re-apply succeeds", () => {
+  const registered = new Set<string>()
+  const effects: (() => unknown)[] = []
+  const side: { label?: () => string }[] = []
+  const locale = {
+    register: (namespace: string, dictionaries: { zh: Record<string, string>; en: Record<string, string> }) => {
+      expect(namespace).toBe("agentChannel")
+      expect(Object.keys(dictionaries.en)).toEqual(Object.keys(dictionaries.zh))
+      if (registered.has(namespace)) throw new Error(`duplicate locale namespace ${namespace}`)
+      registered.add(namespace)
+      return () => { registered.delete(namespace) }
+    },
+    bind: (_namespace: string) => (key: string) => `bound:${key}`,
+  }
+  const disposers: (() => void)[] = []
+  const ctx = {
+    effect: (fn: () => unknown) => { effects.push(fn); const dispose = fn(); if (typeof dispose === "function") disposers.push(dispose as () => void); return dispose },
+    locale,
+    slots: { inject: (_name: string, fn: () => unknown) => fn(), register: (spec: { name?: string }) => { if (spec.name === "sidebar.panellist") side.push(spec as { label?: () => string }); return () => {} } },
+  }
+  apply(ctx)
+  expect(effects).toHaveLength(1)
+  expect(registered.has("agentChannel")).toBe(true)
+  expect(disposers).toHaveLength(1)
+  disposers[0]!()
+  expect(registered.has("agentChannel")).toBe(false)
+  apply(ctx)
+  expect(registered.has("agentChannel")).toBe(true)
+  expect(disposers).toHaveLength(2)
+  expect(side.at(-1)?.label?.()).toBe("bound:Agent Channels")
 })
 
 it("derives the API origin from Host-injected Matter URL and explicit src override", () => {

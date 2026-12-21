@@ -26,7 +26,7 @@ export interface ChannelEventStreamOptions {
 
 /** Parse one complete SSE block. Returns a validated channel event, or undefined for ready/keepalive/other events. */
 export function parseChannelEventBlock(block: string): ChannelEventFrame | undefined {
-  const lines = block.split("\n").map(line => line.endsWith("\r") ? line.slice(0, -1) : line)
+  const lines = block.split(/\r\n|\r|\n/)
   if (!lines.includes("event: channel-event")) return undefined
   const data = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n")
   if (data === "") return undefined
@@ -40,6 +40,26 @@ export function parseChannelEventBlock(block: string): ChannelEventFrame | undef
     seq: parsed["seq"], type: parsed["type"], channelId: parsed["channelId"], at: parsed["at"],
     payload: parsed["payload"] as Readonly<Record<string, unknown>>,
   }
+}
+
+/** Whether a complete SSE block is a valid host `ready` handshake. Ready proves liveness, not delivery progress. */
+export function isChannelReadyBlock(block: string): boolean {
+  const lines = block.split(/\r\n|\r|\n/)
+  if (!lines.some(line => line.startsWith("event:") && line.slice(6).trim() === "ready")) return false
+  const data = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n")
+  if (data === "") return false
+  try {
+    const parsed = JSON.parse(data) as unknown
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false
+    const since = (parsed as { readonly since?: unknown }).since
+    return typeof since === "number" && Number.isSafeInteger(since) && since >= 0
+  } catch { return false }
+}
+
+/** Comment-only blocks (host keepalives) prove the connection is still open. */
+export function isChannelKeepaliveBlock(block: string): boolean {
+  const lines = block.split(/\r\n|\r|\n/).filter(line => line.trim() !== "")
+  return lines.length > 0 && lines.every(line => line.startsWith(":"))
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -74,20 +94,46 @@ export async function runChannelEventStream(options: ChannelEventStreamOptions):
         if (response.status === 401 || response.status === 403) { options.onState?.("reconnecting", failures, error); return }
         throw error
       }
-      failures = 0
-      options.onState?.("live", failures)
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        let boundary = buffer.indexOf("\n\n")
-        while (boundary >= 0) {
-          const block = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2)
-          const frame = parseChannelEventBlock(block)
-          if (frame !== undefined && frame.seq > since) { since = frame.seq; options.onEvent(frame) }
-          boundary = buffer.indexOf("\n\n")
+      let live = false
+      let healthyTimer: ReturnType<typeof setTimeout> | undefined
+      const announceLive = (): void => {
+        if (live) return
+        live = true
+        options.onState?.("live", failures)
+      }
+      const markHealthy = (): void => {
+        const hadFailures = failures > 0
+        failures = 0
+        if (!live) { live = true; options.onState?.("live", failures) }
+        else if (hadFailures) options.onState?.("live", failures)
+      }
+      // Ready/keepalive and a stream that stays open beyond the retry base prove liveness. Only a validated channel
+      // event or sustained connection time clears the failure count, so a ready-only 200 followed by immediate EOF
+      // still escalates reconnect delays instead of resetting backoff every second.
+      healthyTimer = setTimeout(markHealthy, retryBaseMs + 1)
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          // SSE frames may use CRLF, CR or LF endings; a blank line is any two consecutive line terminators. Scanning the raw
+          // buffer keeps a CRLF pair split across chunks intact instead of turning its halves into a false frame boundary.
+          let boundary = /(?:\r\n|\r(?!\n)|\n){2}/.exec(buffer)
+          while (boundary !== null) {
+            const block = buffer.slice(0, boundary.index); buffer = buffer.slice(boundary.index + boundary[0].length)
+            const frame = parseChannelEventBlock(block)
+            if (frame !== undefined) {
+              markHealthy()
+              if (frame.seq > since) { since = frame.seq; options.onEvent(frame) }
+            } else if (isChannelReadyBlock(block) || isChannelKeepaliveBlock(block)) {
+              announceLive()
+            }
+            boundary = /(?:\r\n|\r(?!\n)|\n){2}/.exec(buffer)
+          }
         }
+      } finally {
+        if (healthyTimer !== undefined) clearTimeout(healthyTimer)
       }
       if (options.signal.aborted) break
       failures += 1

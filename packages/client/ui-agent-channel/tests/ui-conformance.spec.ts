@@ -49,4 +49,13 @@ describe("native Agent Channels frontend conformance", () => {
     expect([...referenced].filter(name => !declared.has(name))).toEqual([])
     expect([...declared].filter(name => !referenced.has(name))).toEqual([])
   })
+
+  it("never selects on localized text and styles inputs through stable data hooks", () => {
+    expect(css).not.toMatch(/[\u3400-\u9fff]/)
+    expect(css).not.toContain("aria-label")
+    for (const hook of ["data-webhook-url-input", "data-webhook-events-input", "data-webhook-edit-url", "data-webhook-edit-events", "data-channel-policy-rule-name"]) {
+      expect(css).toContain(`[${hook}]`)
+      expect(components.some(name => read(name).includes(hook))).toBe(true)
+    }
+  })
 })

@@ -30,7 +30,7 @@ export interface DispatcherHealthProps {
 export function DispatcherHealth({ health, t: translate }: DispatcherHealthProps): ReactNode {
   const t = translate ?? useUiCopy()
   if (health === undefined || health === null) return null
-  const stateLabel = health.state === "active" ? "主节点活跃" : health.state === "expired" ? "主节点租约已过期" : health.state === "released" ? "主节点已释放，等待接任" : "尚无主节点租约"
+  const stateLabel = health.state === "active" ? t("主节点活跃") : health.state === "expired" ? t("主节点租约已过期") : health.state === "released" ? t("主节点已释放，等待接任") : t("尚无主节点租约")
   const tone = health.state === "active" ? css.stateApproved : health.state === "expired" ? css.statePending : css.stateNeutral
   return <section className={css.approvalHistory} data-dispatcher-health={health.state} aria-label={t("Webhook Dispatcher Leader 健康")}>
     <h4 className={css.subsectionTitle}>{t("Webhook Dispatcher · Leader 健康")}</h4>

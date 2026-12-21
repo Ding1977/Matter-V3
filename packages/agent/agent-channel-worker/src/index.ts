@@ -9,6 +9,7 @@
  * @module @matter/agent-channel-worker
  */
 
+import { randomUUID } from "node:crypto"
 import type { ChannelMember, ChannelUsageInput } from "@matter/agent-channel"
 import type { ChannelHandoffRecord, ChannelMessageRecord } from "@matter/storage"
 
@@ -70,8 +71,74 @@ export interface WorkerOptions {
   readonly onError?: (error: unknown) => void
 }
 
-function requestIdFor(workerId: string, handoff: ChannelHandoffRecord, phase: string): string {
-  return `${workerId}:${handoff.id}:${String(handoff.leaseVersion)}:${phase}`
+function requestIdFor(workerId: string, instanceNonce: string, handoff: ChannelHandoffRecord, phase: string): string {
+  return `${workerId}:${handoff.id}:${String(handoff.leaseVersion)}:${phase}:${instanceNonce}`
+}
+
+const LEASE_LOST_CODES = new Set([
+  "channel/lease-invalid",
+  "channel/forbidden",
+  "channel/archived",
+  "channel/not-found",
+  "handoff/not-found",
+  "handoff/invalid-state",
+  // Host credential loss (revoked PAT / changed scopes) also disqualifies this worker
+  // from keeping its lease or executing the task.
+  "unauthorized",
+  "forbidden",
+])
+
+const CREDENTIAL_LOST_CODES = new Set([
+  "unauthorized",
+  "forbidden",
+  "WORKER_TOKEN_MISSING",
+  "WORKER_URL_MISSING",
+])
+
+const DETERMINISTIC_COMPLETE_CODES = new Set([
+  "channel/invalid-request",
+  "WORKER_BAD_REQUEST",
+  "WORKER_UNKNOWN_OPERATION",
+  "HTTP_BAD_REQUEST",
+  "HTTP_BODY_TOO_LARGE",
+])
+
+const NON_RETRYABLE_COMPLETE_CODES = new Set([
+  ...LEASE_LOST_CODES,
+  ...CREDENTIAL_LOST_CODES,
+  ...DETERMINISTIC_COMPLETE_CODES,
+])
+
+function errorCodeOf(error: unknown): string | undefined {
+  if (error === null || typeof error !== "object") return undefined
+  const code = (error as { code?: unknown }).code
+  return typeof code === "string" ? code : undefined
+}
+
+function isLeaseLostError(error: unknown): boolean {
+  const code = errorCodeOf(error)
+  return code !== undefined && LEASE_LOST_CODES.has(code)
+}
+
+function errorStatusOf(error: unknown): number | undefined {
+  if (error === null || typeof error !== "object") return undefined
+  const status = (error as { status?: unknown }).status
+  return typeof status === "number" && Number.isFinite(status) ? status : undefined
+}
+
+function isDeterministicCompleteError(error: unknown): boolean {
+  if (isLeaseLostError(error)) return false
+  const code = errorCodeOf(error)
+  if (code !== undefined && CREDENTIAL_LOST_CODES.has(code)) return false
+  if (code !== undefined && DETERMINISTIC_COMPLETE_CODES.has(code)) return true
+  const status = errorStatusOf(error)
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429
+}
+
+function completeErrorRetryable(error: unknown): boolean {
+  const code = errorCodeOf(error)
+  if (code !== undefined && NON_RETRYABLE_COMPLETE_CODES.has(code)) return false
+  return !isDeterministicCompleteError(error)
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -90,9 +157,18 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 /** One polling worker bound to a single authenticated Agent member identity. */
 export class ChannelWorker {
   private readonly workerId: string
+  private readonly instanceNonce: string
 
   constructor(private readonly options: WorkerOptions) {
     this.workerId = options.workerId ?? options.member.memberId
+    // Accept/complete/fail idempotency keys must not be shared across independent worker
+    // instances: two hosts running the same member may race the same queued handoff and
+    // would otherwise both replay the domain's cached accept result.
+    this.instanceNonce = randomUUID()
+  }
+
+  private requestIdFor(handoff: ChannelHandoffRecord, phase: string): string {
+    return requestIdFor(this.workerId, this.instanceNonce, handoff, phase)
   }
 
   private async requestOf(handoff: ChannelHandoffRecord): Promise<ChannelMessageRecord | undefined> {
@@ -112,21 +188,44 @@ export class ChannelWorker {
    * @returns whether a handoff was claimed and settled.
    */
   async runOnce(signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return false
     const { client, member, runtime } = this.options
-    for (const candidate of await client.inbox(member)) {
+    let candidates: readonly ChannelHandoffRecord[]
+    try {
+      candidates = await client.inbox(member)
+    } catch (error: unknown) {
+      if (signal.aborted) return false
+      throw error
+    }
+    if (signal.aborted) return false
+    for (const candidate of candidates) {
+      if (signal.aborted) return false
       let handoff: ChannelHandoffRecord
       try {
-        handoff = await client.accept(member, { requestId: requestIdFor(this.workerId, candidate, "accept"), handoffId: candidate.id })
+        handoff = await client.accept(member, { requestId: this.requestIdFor(candidate, "accept"), handoffId: candidate.id })
       } catch {
         // Another worker instance won the race, or the item stopped being available.
         continue
       }
-      const requestMessage = await this.requestOf(handoff)
+      // Accepted but cancelled: keep the lease for lease recovery instead of writing a terminal failure.
+      if (signal.aborted) return true
+      let requestMessage: ChannelMessageRecord | undefined
+      try {
+        requestMessage = await this.requestOf(handoff)
+      } catch (error: unknown) {
+        if (signal.aborted) return true
+        throw error
+      }
+      if (signal.aborted) return true
       if (requestMessage === undefined) {
-        await client.fail(member, {
-          requestId: requestIdFor(this.workerId, handoff, "fail"), handoffId: handoff.id, leaseVersion: handoff.leaseVersion,
-          errorCode: "REQUEST_MESSAGE_MISSING", retryable: false,
-        })
+        try {
+          await client.fail(member, {
+            requestId: this.requestIdFor(handoff, "fail"), handoffId: handoff.id, leaseVersion: handoff.leaseVersion,
+            errorCode: "REQUEST_MESSAGE_MISSING", retryable: false,
+          })
+        } catch (failError: unknown) {
+          this.options.onError?.(failError)
+        }
         return true
       }
       const heartbeat = (): Awaitable<ChannelHandoffRecord> => client.heartbeat(member, handoff.id, handoff.leaseVersion)
@@ -135,32 +234,111 @@ export class ChannelWorker {
       const heartbeatMs = leaseWindowMs !== undefined && Number.isFinite(leaseWindowMs) && leaseWindowMs > 0
         ? Math.max(1, Math.min(this.options.heartbeatMs, Math.floor(leaseWindowMs / 2)))
         : this.options.heartbeatMs
+      const runtimeController = new AbortController()
+      let leaseLost = false
+      let heartbeatInFlight = false
+      const forwardAbort = (): void => { if (!runtimeController.signal.aborted) runtimeController.abort(signal.reason) }
+      if (signal.aborted) forwardAbort()
+      else signal.addEventListener("abort", forwardAbort, { once: true })
       const timer = setInterval(() => {
-        void Promise.resolve(heartbeat()).catch(() => {})
+        if (leaseLost || runtimeController.signal.aborted || heartbeatInFlight) return
+        heartbeatInFlight = true
+        void Promise.resolve().then(heartbeat).then(
+          () => { heartbeatInFlight = false },
+          (error: unknown) => {
+            heartbeatInFlight = false
+            this.options.onError?.(error)
+            if (isLeaseLostError(error)) {
+              leaseLost = true
+              runtimeController.abort(error instanceof Error ? error : new Error(String(error)))
+            }
+          },
+        )
       }, heartbeatMs)
       if (typeof timer.unref === "function") timer.unref()
       try {
-        const rawResult = await runtime.execute({ handoff, requestMessage, leaseVersion: handoff.leaseVersion, signal, heartbeat })
+        let rawResult: string | WorkerTaskResult
+        try {
+          rawResult = await runtime.execute({ handoff, requestMessage, leaseVersion: handoff.leaseVersion, signal: runtimeController.signal, heartbeat })
+        } catch (error: unknown) {
+          // Lease loss or cancellation is not a runtime failure: leave the handoff leased for recovery.
+          if (leaseLost || signal.aborted || runtimeController.signal.aborted) return true
+          const retryable = error instanceof WorkerTaskError && error.retryable
+          const code = error instanceof WorkerTaskError ? error.code : "WORKER_RUNTIME_FAILED"
+          const message = error instanceof Error ? error.message : String(error)
+          const usage = error instanceof WorkerTaskError ? error.usage : undefined
+          try {
+            await client.fail(member, {
+              requestId: this.requestIdFor(handoff, "fail"), handoffId: handoff.id,
+              leaseVersion: handoff.leaseVersion, errorCode: code, errorMessage: message.slice(0, 2_000), retryable,
+              ...(usage === undefined ? {} : { usage }),
+            })
+          } catch (failError: unknown) {
+            this.options.onError?.(failError)
+          }
+          return true
+        }
+        if (leaseLost || signal.aborted || runtimeController.signal.aborted) return true
         const result = typeof rawResult === "string" ? { output: rawResult } : rawResult
-        await client.complete(member, {
-          requestId: requestIdFor(this.workerId, handoff, "complete"), handoffId: handoff.id,
-          leaseVersion: handoff.leaseVersion, bodyMd: result.output,
-          ...(result.usage === undefined ? {} : { usage: result.usage }),
-        })
-      } catch (error: unknown) {
-        const retryable = error instanceof WorkerTaskError && error.retryable
-        const code = error instanceof WorkerTaskError ? error.code : "WORKER_RUNTIME_FAILED"
-        const message = error instanceof Error ? error.message : String(error)
-        const usage = error instanceof WorkerTaskError ? error.usage : undefined
-        await client.fail(member, {
-          requestId: requestIdFor(this.workerId, handoff, "fail"), handoffId: handoff.id,
-          leaseVersion: handoff.leaseVersion, errorCode: code, errorMessage: message.slice(0, 2_000), retryable,
-          ...(usage === undefined ? {} : { usage }),
-        })
+        // Settlement is separate from runtime failure classification: a failed complete must
+        // never rewrite a successful runtime result as a failed handoff.
+        let completeError: unknown
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          if (leaseLost || runtimeController.signal.aborted) break
+          try {
+            await client.complete(member, {
+              requestId: this.requestIdFor(handoff, "complete"), handoffId: handoff.id,
+              leaseVersion: handoff.leaseVersion, bodyMd: result.output,
+              ...(result.usage === undefined ? {} : { usage: result.usage }),
+            })
+            completeError = undefined
+            break
+          } catch (error: unknown) {
+            completeError = error
+            if (attempt === 3 || !completeErrorRetryable(error) || leaseLost || runtimeController.signal.aborted) break
+            await sleep(Math.max(1, Math.min(this.options.pollMs, 1_000)), runtimeController.signal)
+          }
+        }
+        if (completeError !== undefined) {
+          this.options.onError?.(completeError)
+          const completeCode = errorCodeOf(completeError)
+          const leaseOrCredentialLost = isLeaseLostError(completeError)
+            || (completeCode !== undefined && CREDENTIAL_LOST_CODES.has(completeCode))
+          // A deterministic rejection of an otherwise successful result (for example an
+          // oversized body or invalid usage) cannot be repaired by retrying complete. If
+          // the lease is still ours, settle it terminally as a rejected result so the task
+          // is not re-executed forever after the lease expires.
+          if (!leaseOrCredentialLost && isDeterministicCompleteError(completeError)
+            && !leaseLost && !runtimeController.signal.aborted) {
+            let leaseConfirmed = false
+            try {
+              await client.heartbeat(member, handoff.id, handoff.leaseVersion)
+              leaseConfirmed = true
+            } catch (confirmError: unknown) {
+              this.options.onError?.(confirmError)
+              if (isLeaseLostError(confirmError)) leaseLost = true
+            }
+            if (leaseConfirmed && !leaseLost && !runtimeController.signal.aborted) {
+              const detail = completeError instanceof Error ? completeError.message : String(completeError)
+              try {
+                await client.fail(member, {
+                  requestId: this.requestIdFor(handoff, "fail"), handoffId: handoff.id,
+                  leaseVersion: handoff.leaseVersion, errorCode: "RESULT_REJECTED",
+                  errorMessage: `${completeCode ?? "WORKER_RPC_FAILED"}: ${detail}`.slice(0, 2_000),
+                  retryable: false,
+                  ...(result.usage === undefined ? {} : { usage: result.usage }),
+                })
+              } catch (failError: unknown) {
+                this.options.onError?.(failError)
+              }
+            }
+          }
+        }
+        return true
       } finally {
         clearInterval(timer)
+        signal.removeEventListener("abort", forwardAbort)
       }
-      return true
     }
     return false
   }
@@ -196,7 +374,7 @@ export { OpenCodeCliRuntime, parseOpenCodeOutput, type OpenCodeCliRuntimeOptions
 
 export { ChannelScheduler, createChannelScheduler, type ChannelSchedulerOptions } from "./scheduler.ts"
 
-export { RemoteWorkerChannelClient, RemoteWorkerRpcError, createRemoteWorkerClient, type RemoteWorkerClientOptions } from "./remote-client.ts"
+export { RemoteWorkerChannelClient, RemoteWorkerRpcError, createRemoteWorkerClient, type RemoteWorkerCallOptions, type RemoteWorkerClientOptions } from "./remote-client.ts"
 
 export {
   readKeychainToken,

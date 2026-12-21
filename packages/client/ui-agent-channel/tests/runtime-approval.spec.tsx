@@ -49,12 +49,16 @@ function typeInto(element: HTMLInputElement, value: string): void {
 
 describe("native human runtime approval inbox", () => {
   it("shows pending/decided approval metadata, sends explicit deny and allow-once owner MCP decisions, refreshes GET truth, and keeps backend errors local", async () => {
+    const expiry = {
+      first: Date.now() + 600_000, second: Date.now() + 600_001, third: Date.now() + 600_002,
+      denied: Date.now() - 10_000, expired: Date.now() - 20_000,
+    }
     let approvals: any[] = [
-      { id: "APR-1", workspaceId: "WS-1", channelId: "CHN-1", handoffId: "DSP-1", leaseVersion: 1, clientRequestId: "acp-1", toolCallId: "call-1", toolKind: "file", toolTitle: "写入受保护文件 A", status: "pending", createdAt: 100, expiresAt: 121000 },
-      { id: "APR-2", workspaceId: "WS-1", channelId: "CHN-1", handoffId: "DSP-1", leaseVersion: 1, clientRequestId: "acp-2", toolKind: "shell", toolTitle: "执行受保护命令 B", status: "pending", createdAt: 101, expiresAt: 121001 },
-      { id: "APR-3", workspaceId: "WS-1", channelId: "CHN-1", handoffId: "DSP-2", leaseVersion: 2, clientRequestId: "acp-3", toolCallId: "call-3", toolTitle: "即将过期的操作 C", status: "pending", createdAt: 102, expiresAt: 121002 },
-      { id: "APR-4", workspaceId: "WS-1", channelId: "CHN-1", handoffId: "DSP-0", leaseVersion: 1, clientRequestId: "acp-old", toolTitle: "历史操作", status: "denied", createdAt: 50, expiresAt: 120050, decidedAt: 60, decidedBy: "USR-1" },
-      { id: "APR-5", workspaceId: "WS-1", channelId: "CHN-1", handoffId: "DSP-0", leaseVersion: 1, clientRequestId: "acp-expired", status: "expired", createdAt: 40, expiresAt: 120040, decidedAt: 120040 },
+      { id: "APR-1", workspaceId: "WS-1", channelId: "CHN-1", handoffId: "DSP-1", leaseVersion: 1, clientRequestId: "acp-1", toolCallId: "call-1", toolKind: "file", toolTitle: "写入受保护文件 A", status: "pending", createdAt: 100, expiresAt: expiry.first },
+      { id: "APR-2", workspaceId: "WS-1", channelId: "CHN-1", handoffId: "DSP-1", leaseVersion: 1, clientRequestId: "acp-2", toolKind: "shell", toolTitle: "执行受保护命令 B", status: "pending", createdAt: 101, expiresAt: expiry.second },
+      { id: "APR-3", workspaceId: "WS-1", channelId: "CHN-1", handoffId: "DSP-2", leaseVersion: 2, clientRequestId: "acp-3", toolCallId: "call-3", toolTitle: "即将过期的操作 C", status: "pending", createdAt: 102, expiresAt: expiry.third },
+      { id: "APR-4", workspaceId: "WS-1", channelId: "CHN-1", handoffId: "DSP-0", leaseVersion: 1, clientRequestId: "acp-old", toolTitle: "历史操作", status: "denied", createdAt: 50, expiresAt: expiry.denied, decidedAt: 60, decidedBy: "USR-1" },
+      { id: "APR-5", workspaceId: "WS-1", channelId: "CHN-1", handoffId: "DSP-0", leaseVersion: 1, clientRequestId: "acp-expired", status: "expired", createdAt: 40, expiresAt: expiry.expired, decidedAt: 120040 },
     ]
     const actions: { readonly action: string; readonly args: Record<string, unknown> }[] = []
     const writes: { readonly path: string; readonly method: string; readonly init?: RequestInit }[] = []
@@ -98,16 +102,16 @@ describe("native human runtime approval inbox", () => {
     await until(() => {
       expect(container.querySelector("[data-runtime-approvals]")?.getAttribute("aria-label")).toBe("运行时权限审批记录")
       expect(container.querySelectorAll("[data-runtime-approval]")).toHaveLength(5)
-      expect(container.querySelector('[data-runtime-approval="APR-1"]')?.textContent).toContain("APR-1 · DSP-1 租约 v1 · 写入受保护文件 A（file） · 待审批（弹窗中） · 到期 121000")
+      expect(container.querySelector('[data-runtime-approval="APR-1"]')?.textContent).toContain(`APR-1 · DSP-1 租约 v1 · 写入受保护文件 A（file） · 待审批（弹窗中） · 到期 ${String(expiry.first)}`)
       expect(container.querySelector('[data-runtime-approval="APR-2"]')?.textContent).toContain("APR-2 · DSP-1 租约 v1 · 执行受保护命令 B（shell） · 待审批（弹窗中）")
       expect(container.querySelector('[data-runtime-approval="APR-4"]')?.textContent).toContain("历史操作 · 已拒绝 · USR-1 @ 60")
-      expect(container.querySelector('[data-runtime-approval="APR-5"]')?.textContent).toContain("已过期 @ 120040 · 到期 120040")
+      expect(container.querySelector('[data-runtime-approval="APR-5"]')?.textContent).toContain(`已过期 @ 120040 · 到期 ${String(expiry.expired)}`)
       const dialog = container.querySelector('dialog[role="alertdialog"][open]')
       expect(dialog?.getAttribute("aria-modal")).toBe("true")
       expect(dialog?.getAttribute("data-runtime-approval-dialog")).toBe("APR-1")
       expect(dialog?.textContent).toContain("运行时权限请求 · APR-1")
       expect(dialog?.textContent).toContain("写入受保护文件 A · file")
-      expect(dialog?.textContent).toContain("DSP-1 租约 v1 · 到期 121000")
+      expect(dialog?.textContent).toContain(`DSP-1 租约 v1 · 到期 ${String(expiry.first)}`)
       expect(dialog?.textContent).toContain("仅频道所有者可决定。默认焦点在拒绝")
       expect(dialog?.querySelector("[data-approval-deny]")?.getAttribute("data-approval-deny")).toBe("APR-1")
       expect(dialog?.querySelector("[data-approval-allow-once]")?.getAttribute("data-approval-allow-once")).toBe("APR-1")

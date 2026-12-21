@@ -148,6 +148,9 @@ export const DEFAULT_CHANNEL_POLICY: ChannelPolicy = {
 }
 
 const MAX_BODY = 65_536
+const MAX_ERROR_CODE = 200
+const MAX_HANDOFF_ATTEMPTS = 20
+const MAX_OUTBOX_PAYLOAD_BYTES = 16 * 1024
 
 function requireAction(actor: ChannelMember, action: "channel.read" | "channel.post" | "channel.manage"): void {
   const decision = decide({ role: actor.role, action })
@@ -186,7 +189,8 @@ function policyOf(channel: AgentChannelRecord): ChannelPolicy {
     const webhookFailureThreshold = optional("webhookFailureThreshold")
     return {
       leaseMs: value("leaseMs", DEFAULT_CHANNEL_POLICY.leaseMs),
-      maxAttempts: value("maxAttempts", DEFAULT_CHANNEL_POLICY.maxAttempts),
+      // Legacy persisted policies could exceed the supported range; clamp on read so they stay usable.
+      maxAttempts: Math.min(MAX_HANDOFF_ATTEMPTS, value("maxAttempts", DEFAULT_CHANNEL_POLICY.maxAttempts)),
       retryBaseMs: value("retryBaseMs", DEFAULT_CHANNEL_POLICY.retryBaseMs),
       retryCapMs: value("retryCapMs", DEFAULT_CHANNEL_POLICY.retryCapMs),
       ...throttle,
@@ -249,6 +253,9 @@ function parsePolicy(input: Partial<ChannelPolicy> | undefined): ChannelPolicy {
     if (!Number.isSafeInteger(merged[key]) || merged[key] <= 0) {
       throw new ChannelError("channel/invalid-request", `policy.${key} must be a positive integer`)
     }
+  }
+  if (merged.maxAttempts > MAX_HANDOFF_ATTEMPTS) {
+    throw new ChannelError("channel/invalid-request", `policy.maxAttempts must be an integer from 1 to ${String(MAX_HANDOFF_ATTEMPTS)}`)
   }
   for (const key of ["maxRequestsPerWindow", "requestWindowMs", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookProbeMaxIntervalMs"] as const) {
     const value = merged[key]
@@ -832,6 +839,9 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
   const workspaceId = options.workspaceId ?? "default"
 
   const emit = (tx: MatterTransaction, type: string, entityKind: "channel" | "message" | "handoff", entityId: string, actorId: string, at: number, payload: Record<string, unknown>): void => {
+    if (Buffer.byteLength(JSON.stringify(payload), "utf8") > MAX_OUTBOX_PAYLOAD_BYTES) {
+      throw new ChannelError("channel/invalid-request", `event ${type} payload exceeds ${String(MAX_OUTBOX_PAYLOAD_BYTES)} bytes`)
+    }
     tx.outbox.append({ type, entityKind, entityId, rev: 1, actorId, at, payload })
   }
 
@@ -889,8 +899,8 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
     enforceRequestBudget(tx, channel, at)
     const policy = policyOf(channel)
     const maxAttempts = maxAttemptsInput ?? policy.maxAttempts
-    if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 20) {
-      throw new ChannelError("channel/invalid-request", "maxAttempts must be an integer from 1 to 20")
+    if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > MAX_HANDOFF_ATTEMPTS) {
+      throw new ChannelError("channel/invalid-request", `maxAttempts must be an integer from 1 to ${String(MAX_HANDOFF_ATTEMPTS)}`)
     }
     const parent = chain?.replyToMessageId === undefined ? undefined : tx.channelMessages.get(chain.replyToMessageId)
     if (chain?.replyToMessageId !== undefined && (parent === undefined || parent.channelId !== channel.id)) {
@@ -966,7 +976,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         tx.agentChannels.insert(channel)
         tx.channelParticipants.add({ channelId: channel.id, memberId: actor.memberId, role: "owner", joinedAt: at })
         tx.idempotency.put(scope, requestId, JSON.stringify(channel), at)
-        emit(tx, "channel/created", "channel", channel.id, actor.memberId, at, { channelId: channel.id, name: channel.name, createdBy: actor.memberId })
+        emit(tx, "channel/created", "channel", channel.id, actor.memberId, at, { channelId: channel.id, createdBy: actor.memberId })
         return channel
       })
     },
@@ -987,7 +997,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
 
     addParticipant(actor, channelId, memberId, role) {
       if (role !== "worker" && role !== "observer") throw new ChannelError("channel/invalid-request", "role must be worker or observer")
-      if (typeof memberId !== "string" || memberId.trim() === "") throw new ChannelError("channel/invalid-request", "memberId must be non-empty")
+      if (typeof memberId !== "string" || memberId.trim() === "" || memberId.length > 200) throw new ChannelError("channel/invalid-request", "memberId must be non-empty and at most 200 characters")
       return db.transaction((tx) => {
         requireAction(actor, "channel.manage")
         const channel = requireWritable(tx, channelId, workspaceId)
@@ -1116,14 +1126,16 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
       return db.transaction((tx) => {
         requireChannel(tx, channelId, workspaceId)
         participant(tx, channelId, actor.memberId)
-        const messages = tx.channelMessages.list(channelId, since, limit)
-        const last = messages.at(-1)?.seq ?? since
+        const head = tx.channelMessages.maxSeq(channelId)
+        const boundedSince = Math.min(since, head)
+        const messages = tx.channelMessages.list(channelId, boundedSince, limit)
+        const last = messages.at(-1)?.seq ?? boundedSince
         const current = tx.channelCursors.get(channelId, actor.memberId)
         const at = now()
         const cursor: ChannelCursorRecord = {
           channelId,
           memberId: actor.memberId,
-          lastReadSeq: Math.max(current?.lastReadSeq ?? 0, last),
+          lastReadSeq: Math.min(head, Math.max(current?.lastReadSeq ?? 0, last)),
           lastAckedSeq: current?.lastAckedSeq ?? 0,
           updatedAt: at,
         }
@@ -1281,10 +1293,16 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
     },
 
     updatePolicy(actor, input) {
+      const requestId = input.requestId === undefined ? undefined : requireRequestId(input.requestId)
       return db.transaction((tx) => {
         requireAction(actor, "channel.manage")
         const channel = requireChannel(tx, input.channelId, workspaceId)
         channelOwner(tx, input.channelId, channel.workspaceId, actor.memberId)
+        const scope = `agent-channel.policy:${input.channelId}:${actor.memberId}`
+        if (requestId !== undefined) {
+          const cached = tx.idempotency.get(scope, requestId)
+          if (cached !== undefined) return JSON.parse(cached) as AgentChannelRecord
+        }
         const patch = input.policy as Record<string, unknown>
         if (patch === null || typeof patch !== "object" || Array.isArray(patch)) throw new ChannelError("channel/invalid-request", "policy patch must be an object")
         const allowed = new Set<string>(["leaseMs", "maxAttempts", "retryBaseMs", "retryCapMs", "maxRequestsPerWindow", "requestWindowMs", "requestWindows", "maxRequestDepth", "maxTokensPerChain", "maxToolCallsPerChain", "maxCostMicrosPerChain", "webhookFailureThreshold", "webhookReplayCooldownMs", "webhookMaxReplays", "webhookProbeIntervalMs", "webhookProbeMaxIntervalMs", "webhookProbeJitterPercent"])
@@ -1302,11 +1320,17 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
           }
           changed.push(key)
         }
-        if (changed.length === 0) return channel
+        const at = now()
+        if (changed.length === 0) {
+          if (requestId !== undefined) tx.idempotency.put(scope, requestId, JSON.stringify(channel), at)
+          return channel
+        }
         const policyJson = JSON.stringify(parsePolicy(merged as Partial<ChannelPolicy>))
         tx.agentChannels.setPolicy(channel.id, policyJson)
-        emit(tx, "channel/policy-updated", "channel", channel.id, actor.memberId, now(), { channelId: channel.id, changedFields: [...new Set(changed)].sort() })
-        return { ...channel, policyJson }
+        emit(tx, "channel/policy-updated", "channel", channel.id, actor.memberId, at, { channelId: channel.id, changedFields: [...new Set(changed)].sort() })
+        const updated: AgentChannelRecord = { ...channel, policyJson }
+        if (requestId !== undefined) tx.idempotency.put(scope, requestId, JSON.stringify(updated), at)
+        return updated
       })
     },
 
@@ -1320,7 +1344,20 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
           throw new ChannelError("webhook/not-found", `no webhook subscription ${webhookId} in ${channelId}`)
         }
         if (typeof enabled !== "boolean") throw new ChannelError("channel/invalid-request", "webhook enabled must be boolean")
-        if (existing.enabled === enabled) return webhookView(existing)
+        if (existing.enabled === enabled) {
+          if (!enabled && (existing.nextProbeAt !== undefined || existing.probeFailures > 0)) {
+            const at = now()
+            if (!tx.channelWebhooks.updateSubscriptionHealth(webhookId, false, existing.consecutiveFailures, at)) throw new ChannelError("webhook/invalid-state", `webhook subscription ${webhookId} could not change state`)
+            if (!tx.channelWebhooks.updateSubscriptionProbe(webhookId, 0, undefined, at)) throw new ChannelError("webhook/invalid-state", `webhook subscription ${webhookId} could not change probe state`)
+            const updated: ChannelWebhookRecord = { ...existing, enabled: false, probeFailures: 0, updatedAt: at }
+            delete (updated as { nextProbeAt?: number }).nextProbeAt
+            emit(tx, "channel/webhook-disabled", "channel", channelId, actor.memberId, at, {
+              channelId, webhookId, enabled: false, consecutiveFailures: existing.consecutiveFailures, probeFailures: 0, reason: "manual", by: actor.memberId, at,
+            })
+            return webhookView(updated)
+          }
+          return webhookView(existing)
+        }
         const at = now()
         const consecutiveFailures = enabled ? 0 : existing.consecutiveFailures
         const probeFailures = enabled ? 0 : existing.probeFailures
@@ -1460,11 +1497,11 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (handoff.assigneeId !== actor.memberId) throw new ChannelError("channel/forbidden", "only the assignee may request runtime permission")
         writableParticipant(tx, handoff.channelId, workspaceId, actor.memberId)
         const at = now()
+        const existing = tx.channelApprovals.getByClientRequest(handoff.id, input.leaseVersion, clientRequestId)
+        if (existing !== undefined) return effectiveApprovalForWorker(tx, existing, actor.memberId, at)
         if (handoff.status !== "leased" || handoff.leaseVersion !== input.leaseVersion || handoff.leaseExpiresAt === undefined || handoff.leaseExpiresAt <= at) {
           throw new ChannelError("channel/lease-invalid", `handoff ${handoff.id} has no matching live lease for runtime permission`)
         }
-        const existing = tx.channelApprovals.getByClientRequest(handoff.id, input.leaseVersion, clientRequestId)
-        if (existing !== undefined) return effectiveApprovalForWorker(tx, existing, actor.memberId, at)
         const record: ChannelApprovalRecord = {
           id: `APR-${String(tx.sequences.next("channel_approval"))}`, workspaceId, channelId: handoff.channelId, handoffId: handoff.id, leaseVersion: handoff.leaseVersion,
           clientRequestId, ...(toolCallId === undefined ? {} : { toolCallId }), ...(toolKind === undefined ? {} : { toolKind }), ...(toolTitle === undefined ? {} : { toolTitle }),
@@ -1670,7 +1707,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
 
     fail(actor, input) {
       const requestId = requireRequestId(input.requestId)
-      const errorCode = requireBody(input.errorCode, "errorCode").trim()
+      const errorCode = requireBody(input.errorCode, "errorCode").trim().slice(0, MAX_ERROR_CODE)
       return db.transaction((tx) => {
         requireAction(actor, "channel.post")
         const handoff = tx.channelHandoffs.get(input.handoffId)
@@ -1712,6 +1749,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         requireAction(actor, "channel.read")
         const handoff = tx.channelHandoffs.get(input.handoffId)
         if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        requireWritable(tx, handoff.channelId, workspaceId)
         const membership = participant(tx, handoff.channelId, actor.memberId)
         if (handoff.requesterId !== actor.memberId && membership.role !== "owner") throw new ChannelError("channel/forbidden", "only the requester or channel owner may cancel")
         const scope = `agent-channel.cancel:${handoff.id}`
@@ -1756,6 +1794,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (!decide({ role: actor.role, action: "issue.write" }).allowed) throw new ChannelError("channel/forbidden", `role ${actor.role} may not link an issue`)
         const handoff = tx.channelHandoffs.get(handoffId)
         if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${handoffId}`)
+        requireWritable(tx, handoff.channelId, workspaceId)
         const membership = participant(tx, handoff.channelId, actor.memberId)
         if (handoff.requesterId !== actor.memberId && membership.role !== "owner") throw new ChannelError("channel/forbidden", "only the requester or channel owner may link project work")
         const issue = tx.issues.get(issueId)
@@ -1772,6 +1811,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         if (!decide({ role: actor.role, action: "document.write" }).allowed) throw new ChannelError("channel/forbidden", `role ${actor.role} may not link a document`)
         const handoff = tx.channelHandoffs.get(handoffId)
         if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${handoffId}`)
+        requireWritable(tx, handoff.channelId, workspaceId)
         const membership = participant(tx, handoff.channelId, actor.memberId)
         if (handoff.requesterId !== actor.memberId && membership.role !== "owner") throw new ChannelError("channel/forbidden", "only the requester or channel owner may link project work")
         const document = tx.documents.get(documentId)
@@ -1788,10 +1828,15 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
       return db.transaction((tx) => {
         const scope = `agent-channel.promote:${input.handoffId}:${actor.memberId}`
         const cached = tx.idempotency.get(scope, requestId)
-        if (cached !== undefined) return JSON.parse(cached) as { readonly issue: IssueRecord; readonly handoff: ChannelHandoffRecord }
+        if (cached !== undefined) {
+          const result = JSON.parse(cached) as { readonly issue: IssueRecord; readonly handoff: ChannelHandoffRecord }
+          requireWritable(tx, result.handoff.channelId, workspaceId)
+          return result
+        }
         if (!decide({ role: actor.role, action: "issue.write" }).allowed) throw new ChannelError("channel/forbidden", `role ${actor.role} may not promote work to an issue`)
         const handoff = tx.channelHandoffs.get(input.handoffId)
         if (handoff === undefined || handoff.workspaceId !== workspaceId) throw new ChannelError("handoff/not-found", `no handoff ${input.handoffId}`)
+        requireWritable(tx, handoff.channelId, workspaceId)
         const membership = participant(tx, handoff.channelId, actor.memberId)
         if (handoff.requesterId !== actor.memberId && membership.role !== "owner") throw new ChannelError("channel/forbidden", "only the requester or channel owner may promote work")
         const request = tx.channelMessages.get(handoff.requestMessageId)
@@ -1799,7 +1844,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
         const at = now()
         const derived = request.bodyMd.split("\n")[0]?.trim().slice(0, 120) || "Agent Channel request"
         const issue = createIssue(db, { kind: "member", actorId: actor.memberId, workspaceId }, {
-          requestId: `agent-channel-promote:${actor.memberId}:${requestId}`,
+          requestId: `agent-channel-promote:${actor.memberId}:${handoff.id}:${requestId}`,
           title: input.title?.trim() || derived,
           issueType: input.issueType ?? "task",
           ...(input.priority === undefined ? {} : { priority: input.priority }),

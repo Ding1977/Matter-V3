@@ -112,31 +112,103 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-async function withdrawHumanPermission(client: RemoteWorkerChannelClient, handoffId: string, leaseVersion: number, approvalId: string, reason: RuntimePermissionCancelReason): Promise<void> {
-  try { await client.cancelPermission({ handoffId, leaseVersion, approvalId, reason }) } catch { /* Local fail-closed outcome stands; Host expiry/lease reconciliation remains authoritative. */ }
+function boundedCall<T>(promise: Promise<T>, timeoutMs: number, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted === true) {
+    promise.catch(() => {})
+    return Promise.reject(new RemoteWorkerRpcError("WORKER_RPC_ABORTED", "worker RPC was aborted"))
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const finish = (callback: () => void): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", onAbort)
+      callback()
+    }
+    const onAbort = (): void => { finish(() => reject(new RemoteWorkerRpcError("WORKER_RPC_ABORTED", "worker RPC was aborted"))) }
+    const timer = setTimeout(() => {
+      finish(() => reject(new RemoteWorkerRpcError("WORKER_RPC_TIMEOUT", `worker RPC timed out after ${String(timeoutMs)}ms`)))
+    }, Math.max(1, timeoutMs))
+    signal?.addEventListener("abort", onAbort, { once: true })
+    promise.then(
+      value => finish(() => resolve(value)),
+      error => finish(() => reject(error)),
+    )
+    if (signal?.aborted === true) onAbort()
+  })
+}
+
+async function withdrawHumanPermission(client: RemoteWorkerChannelClient, handoffId: string, leaseVersion: number, approvalId: string, reason: RuntimePermissionCancelReason, signal: AbortSignal, timeoutMs: number): Promise<void> {
+  try {
+    await boundedCall(client.cancelPermission({ handoffId, leaseVersion, approvalId, reason }, {
+      timeoutMs,
+      ...(signal.aborted ? {} : { signal }),
+    }), timeoutMs, signal.aborted ? undefined : signal)
+  } catch { /* Local fail-closed outcome stands; Host expiry/lease reconciliation remains authoritative. */ }
 }
 
 function resolvedPermission(status: string): RuntimePermissionDecision | undefined {
   return status === "approved" ? "approved" : status === "denied" ? "denied" : status === "expired" ? "expired" : status === "canceled" ? "canceled" : undefined
 }
 
+type ApprovalRecord = Awaited<ReturnType<RemoteWorkerChannelClient["requestPermission"]>>
+
+const APPROVAL_STATUSES = new Set(["pending", "approved", "denied", "expired", "canceled"])
+
+function isApprovalRecord(value: unknown, handoffId: string, leaseVersion: number, approvalId?: string): value is ApprovalRecord {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  const id = record["id"]
+  if (typeof id !== "string" || id.trim() === "") return false
+  if (approvalId !== undefined && id !== approvalId) return false
+  const status = record["status"]
+  if (typeof status !== "string" || !APPROVAL_STATUSES.has(status)) return false
+  if (typeof record["expiresAt"] !== "number" || !Number.isFinite(record["expiresAt"])) return false
+  if (record["handoffId"] !== handoffId || record["leaseVersion"] !== leaseVersion) return false
+  return true
+}
+
 /**
  * Bridge an ACP permission prompt to the Matter Host approval inbox. Transport failures retry with the same
  * request id until the bounded deadline; any timeout, abort, lease loss or malformed response fails closed.
  */
-async function askHumanPermission(client: RemoteWorkerChannelClient, task: WorkerTaskContext, prompt: AcpPermissionPrompt, signal: AbortSignal, timeoutMs: number, pollMs: number): Promise<RuntimePermissionDecision> {
+export async function askHumanPermission(client: RemoteWorkerChannelClient, task: WorkerTaskContext, prompt: AcpPermissionPrompt, signal: AbortSignal, timeoutMs: number, pollMs: number, onError?: (error: unknown) => void): Promise<RuntimePermissionDecision> {
   const boundedTimeout = Math.min(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : RUNTIME_PERMISSION_TTL_MS, RUNTIME_PERMISSION_TTL_MS)
   const boundedPoll = Number.isSafeInteger(pollMs) && pollMs > 0 ? Math.min(pollMs, boundedTimeout) : 250
   const deadline = Date.now() + boundedTimeout
+  const remainingMs = (): number => Math.max(1, deadline - Date.now())
+  const cancelTimeoutMs = Math.min(1_000, Math.max(250, boundedTimeout))
+  const reconcileTimeoutMs = Math.min(500, Math.max(200, boundedTimeout))
+  const permissionInput = {
+    requestId: prompt.requestId, handoffId: task.handoff.id, leaseVersion: task.leaseVersion,
+    ...(prompt.toolCallId === undefined ? {} : { toolCallId: prompt.toolCallId }),
+    ...(prompt.toolKind === undefined ? {} : { toolKind: prompt.toolKind }),
+    ...(prompt.toolTitle === undefined ? {} : { toolTitle: prompt.toolTitle }),
+  }
+  let requestPermissionSent = false
   let approvalId: string | undefined
   while (!signal.aborted && Date.now() < deadline) {
-    let record: Awaited<ReturnType<RemoteWorkerChannelClient["requestPermission"]>> | undefined
+    let record: ApprovalRecord | undefined
     try {
       if (approvalId === undefined) {
-        record = await client.requestPermission({ requestId: prompt.requestId, handoffId: task.handoff.id, leaseVersion: task.leaseVersion, ...(prompt.toolCallId === undefined ? {} : { toolCallId: prompt.toolCallId }), ...(prompt.toolKind === undefined ? {} : { toolKind: prompt.toolKind }), ...(prompt.toolTitle === undefined ? {} : { toolTitle: prompt.toolTitle }) })
-        approvalId = record.id
+        requestPermissionSent = true
+        const budget = remainingMs()
+        const requested: unknown = await boundedCall(client.requestPermission(permissionInput, { signal, timeoutMs: budget }), budget, signal)
+        if (isApprovalRecord(requested, task.handoff.id, task.leaseVersion)) {
+          approvalId = requested.id
+          record = requested
+        } else {
+          onError?.(new RemoteWorkerRpcError("WORKER_BAD_APPROVAL_RESPONSE", "requestPermission returned a malformed approval record"))
+        }
       } else {
-        record = await client.permissionDecision({ handoffId: task.handoff.id, leaseVersion: task.leaseVersion, approvalId })
+        const budget = remainingMs()
+        const polled: unknown = await boundedCall(client.permissionDecision({ handoffId: task.handoff.id, leaseVersion: task.leaseVersion, approvalId }, { signal, timeoutMs: budget }), budget, signal)
+        if (isApprovalRecord(polled, task.handoff.id, task.leaseVersion, approvalId)) {
+          record = polled
+        } else {
+          onError?.(new RemoteWorkerRpcError("WORKER_BAD_APPROVAL_RESPONSE", "permissionDecision returned a malformed approval record"))
+        }
       }
     } catch (error: unknown) {
       // Lease/authorization loss is terminal; transient transport/RPC failures retry only until the local deadline and never auto-approve.
@@ -146,12 +218,12 @@ async function askHumanPermission(client: RemoteWorkerChannelClient, task: Worke
       const outcome = resolvedPermission(record.status)
       if (record.expiresAt <= Date.now() && (outcome === undefined || outcome === "approved")) {
         // Local clock expiry withdraws through the same Worker-only RPC; Host time stays authoritative if clocks differ.
-        if (approvalId !== undefined) await withdrawHumanPermission(client, task.handoff.id, task.leaseVersion, approvalId, "timed_out")
+        if (approvalId !== undefined) await withdrawHumanPermission(client, task.handoff.id, task.leaseVersion, approvalId, "timed_out", signal, cancelTimeoutMs)
         return "expired"
       }
       if (outcome !== undefined) {
         if (signal.aborted) {
-          if (outcome === "approved" && approvalId !== undefined) await withdrawHumanPermission(client, task.handoff.id, task.leaseVersion, approvalId, "aborted")
+          if (outcome === "approved" && approvalId !== undefined) await withdrawHumanPermission(client, task.handoff.id, task.leaseVersion, approvalId, "aborted", signal, cancelTimeoutMs)
           return "canceled"
         }
         return outcome
@@ -161,7 +233,16 @@ async function askHumanPermission(client: RemoteWorkerChannelClient, task: Worke
     if (remaining <= 0) break
     await delay(Math.min(boundedPoll, remaining), signal)
   }
-  if (approvalId !== undefined) await withdrawHumanPermission(client, task.handoff.id, task.leaseVersion, approvalId, signal.aborted ? "aborted" : "timed_out")
+  if (approvalId === undefined && requestPermissionSent) {
+    // The Host may have committed a pending approval before the original response
+    // was lost to abort/timeout. Re-read it idempotently with the same request id and
+    // withdraw it; this reconciliation never changes the fail-closed local outcome.
+    try {
+      const reconciled: unknown = await boundedCall(client.requestPermission(permissionInput, { timeoutMs: reconcileTimeoutMs }), reconcileTimeoutMs)
+      if (isApprovalRecord(reconciled, task.handoff.id, task.leaseVersion)) approvalId = reconciled.id
+    } catch { /* Local fail-closed outcome stands; Host expiry/lease reconciliation remains authoritative. */ }
+  }
+  if (approvalId !== undefined) await withdrawHumanPermission(client, task.handoff.id, task.leaseVersion, approvalId, signal.aborted ? "aborted" : "timed_out", signal, cancelTimeoutMs)
   return signal.aborted ? "canceled" : "expired"
 }
 
@@ -174,7 +255,7 @@ export function createDaemonWorker(config: WorkerDaemonConfig, env: NodeJS.Proce
     const dsh = config.runtime
     runtime = new DshAcpRuntime({
       ...dsh,
-      ...(dsh.permission === "ask" ? { onPermissionRequest: (task, prompt, signal) => askHumanPermission(client, task, prompt, signal, dsh.permissionTimeoutMs ?? RUNTIME_PERMISSION_TTL_MS, dsh.permissionPollMs ?? 250) } : {}),
+      ...(dsh.permission === "ask" ? { onPermissionRequest: (task, prompt, signal) => askHumanPermission(client, task, prompt, signal, dsh.permissionTimeoutMs ?? RUNTIME_PERMISSION_TTL_MS, dsh.permissionPollMs ?? 250, config.onError) } : {}),
     })
   } else if (config.runtime.transport === "acp") {
     const openCode = config.runtime
@@ -183,7 +264,7 @@ export function createDaemonWorker(config: WorkerDaemonConfig, env: NodeJS.Proce
       ...(openCode.timeoutMs === undefined ? {} : { timeoutMs: openCode.timeoutMs }),
       ...(openCode.startupTimeoutMs === undefined ? {} : { startupTimeoutMs: openCode.startupTimeoutMs }),
       permission: openCode.permission ?? "deny",
-      ...(openCode.permission === "ask" ? { onPermissionRequest: (task, prompt, signal) => askHumanPermission(client, task, prompt, signal, openCode.permissionTimeoutMs ?? RUNTIME_PERMISSION_TTL_MS, openCode.permissionPollMs ?? 250) } : {}),
+      ...(openCode.permission === "ask" ? { onPermissionRequest: (task, prompt, signal) => askHumanPermission(client, task, prompt, signal, openCode.permissionTimeoutMs ?? RUNTIME_PERMISSION_TTL_MS, openCode.permissionPollMs ?? 250, config.onError) } : {}),
     })
   } else {
     runtime = new OpenCodeCliRuntime(config.runtime)
@@ -223,7 +304,7 @@ export interface LaunchdWorkerSpec {
 export function renderLaunchdPlist(spec: LaunchdWorkerSpec): string {
   if (!/^[A-Za-z0-9._-]+$/.test(spec.label) || spec.programArguments.length === 0) throw new Error("launchd label and programArguments are required")
   for (const [key, value] of Object.entries(spec.environment ?? {})) {
-    if (/PAT|TOKEN|SECRET|PASSWORD/i.test(key) || /gho_|Bearer\s|channel\.work/.test(value)) throw new Error(`launchd environment ${key} must not contain secrets; use token.envVar/keychain reference`)
+    if (/PAT|TOKEN|SECRET|PASSWORD/i.test(key) || /gho_|Bearer\s|channel\.work|(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/i.test(value)) throw new Error(`launchd environment ${key} must not contain secrets; use token.envVar/keychain reference`)
   }
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',

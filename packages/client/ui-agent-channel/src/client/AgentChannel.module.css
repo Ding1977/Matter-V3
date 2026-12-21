@@ -656,13 +656,13 @@
   min-width: 0;
 }
 
-.webhookManagement input[aria-label="Webhook URL"],
-.webhookManagement input[aria-label^="编辑 Webhook URL"] {
+.webhookManagement input[data-webhook-url-input],
+.webhookManagement input[data-webhook-edit-url] {
   width: min(360px, 100%);
 }
 
-.webhookManagement input[aria-label="Webhook 事件"],
-.webhookManagement input[aria-label^="编辑 Webhook 事件"] {
+.webhookManagement input[data-webhook-events-input],
+.webhookManagement input[data-webhook-edit-events] {
   width: 190px;
 }
 
@@ -799,7 +799,7 @@
   background: var(--dsw-alias-bg-layer-2);
 }
 
-.quotaRuleRow input[aria-label^="配额规则名"] {
+.quotaRuleRow input[data-channel-policy-rule-name] {
   width: 160px;
 }
 

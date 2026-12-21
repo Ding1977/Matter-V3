@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, it } from "vitest"
@@ -13,6 +13,7 @@ function fakeDsh(): { command: string; cwd: string } {
   const command = join(dir, "fake-dsh.mjs")
   writeFileSync(command, `#!/usr/bin/env node
 import readline from "node:readline"
+import { writeFileSync } from "node:fs"
 const rl = readline.createInterface({ input: process.stdin })
 const send = value => process.stdout.write(JSON.stringify(value) + "\\n")
 let permissionId
@@ -21,6 +22,12 @@ rl.on("line", line => {
   if (m.id === 1) send({ jsonrpc: "2.0", id: 1, result: { protocolVersion: 1 } })
   if (m.id === 2) send({ jsonrpc: "2.0", id: 2, result: { sessionId: "session-test" } })
   if (m.id === 3) {
+    if (m.params.prompt[0].text === "ignore term") {
+      process.on("SIGTERM", () => {})
+      writeFileSync(process.env.FAKE_DSH_PID_FILE, String(process.pid))
+      setInterval(() => {}, 1000)
+      return
+    }
     if (m.params.prompt[0].text !== "run dsh") process.exit(2)
     send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "session-test", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hello " } } } })
     permissionId = 77
@@ -105,3 +112,19 @@ it("propagates caller abort into pending human permission callbacks and cancels 
   await expect(result).resolves.toMatchObject({ ok: false, error: { code: "ABORTED", retryable: false } })
   expect(observedAbort).toBe(true)
 })
+
+it("escalates SIGTERM to SIGKILL and waits for an unresponsive ACP child to exit", async () => {
+  const { command, cwd } = fakeDsh()
+  const pidFile = join(cwd, "dsh.pid")
+  const runtime = new DshAcpRuntime({ command, cwd, permission: "deny", timeoutMs: 300, startupTimeoutMs: 5_000, env: { FAKE_DSH_PID_FILE: pidFile } } as never)
+  const started = Date.now()
+  await expect(runtime.execute({
+    handoff: { id: "DSP-1" }, requestMessage: { bodyMd: "ignore term" }, leaseVersion: 1,
+    signal: new AbortController().signal, heartbeat: () => { throw new Error("unused") },
+  } as never)).rejects.toMatchObject({ code: "DSH_ACP_FAILED", retryable: false })
+  const rawPid = readFileSync(pidFile, "utf8")
+  const pid = Number(rawPid)
+  expect(Number.isInteger(pid) && pid > 0).toBe(true)
+  expect(() => process.kill(pid, 0)).toThrow()
+  expect(Date.now() - started).toBeLessThan(5_000)
+}, 15_000)

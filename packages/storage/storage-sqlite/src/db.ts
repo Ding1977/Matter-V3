@@ -468,6 +468,11 @@ function claimOwnership(db: DatabaseSync, file: string): void {
 
 /**
  * Bring an open database to {@link MATTER_SCHEMA_VERSION}.
+ *
+ * After ordered migrations, reconcile columns whose only ALTER lives in a
+ * version mainline databases already stamped past (see
+ * {@link reconcileAgentChannelPausedAt}) and run the same check on
+ * already-current databases.
  * @param db - open connection.
  * @param options - clock and backup location.
  */
@@ -484,26 +489,64 @@ function migrate(db: DatabaseSync, options: MatterDbOptions): void {
     )
   }
   const pending = MIGRATIONS.filter(migration => migration.version > version)
-  if (pending.length === 0) return
-  if (hasMeta) {
-    const directory = options.backupDir ?? dirname(options.file)
-    mkdirSync(directory, { recursive: true })
-    const stamp = (options.now ?? (() => Date.now()))()
-    backupTo(db, `${directory}/matter-pre-migration-v${String(version)}-${String(stamp)}.bak`, stamp)
-  }
-  for (const migration of pending) {
-    db.exec("BEGIN IMMEDIATE")
-    try {
-      db.exec(migration.sql)
-      if (migration.version === 11) migrateLegacyMilestones(db)
-      db.prepare(
-        "INSERT INTO matter_meta (singleton, version) VALUES (1, ?) ON CONFLICT (singleton) DO UPDATE SET version = excluded.version",
-      ).run(migration.version)
-      db.exec("COMMIT")
-    } catch (error) {
-      db.exec("ROLLBACK")
-      throw error
+  if (pending.length > 0) {
+    if (hasMeta) {
+      const directory = options.backupDir ?? dirname(options.file)
+      mkdirSync(directory, { recursive: true })
+      const stamp = (options.now ?? (() => Date.now()))()
+      backupTo(db, `${directory}/matter-pre-migration-v${String(version)}-${String(stamp)}.bak`, stamp)
     }
+    for (const migration of pending) {
+      db.exec("BEGIN IMMEDIATE")
+      try {
+        db.exec(migration.sql)
+        if (migration.version === 11) migrateLegacyMilestones(db)
+        db.prepare(
+          "INSERT INTO matter_meta (singleton, version) VALUES (1, ?) ON CONFLICT (singleton) DO UPDATE SET version = excluded.version",
+        ).run(migration.version)
+        db.exec("COMMIT")
+      } catch (error) {
+        db.exec("ROLLBACK")
+        throw error
+      }
+    }
+  }
+  reconcileAgentChannelPausedAt(db)
+}
+
+/**
+ * Add `agent_channel.paused_at` when a database skipped the main-line v14 ALTER.
+ *
+ * Mainline v14 only introduced labels; this branch added `paused_at` in its own
+ * v14, while v15 derives its channel base-table batch from v13 without that
+ * column. A mainline v14 database therefore runs v15–v26 and lands on version
+ * 26 without `paused_at`; the same happens to databases already stamped 26 by
+ * an earlier build. SQLite has no conditional ADD COLUMN, so inspect the live
+ * table under the write lock and alter only when the column is absent.
+ * @param db - connection after ordered migrations have run.
+ */
+function reconcileAgentChannelPausedAt(db: DatabaseSync): void {
+  const table = db.prepare(
+    "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'agent_channel'",
+  ).get()
+  if (num(table, "count") === 0) return
+  const present = db.prepare(
+    "SELECT COUNT(*) AS count FROM pragma_table_info('agent_channel') WHERE name = 'paused_at'",
+  ).get()
+  if (num(present, "count") > 0) return
+  db.exec("BEGIN IMMEDIATE")
+  try {
+    const stillMissing = num(
+      db.prepare(
+        "SELECT COUNT(*) AS count FROM pragma_table_info('agent_channel') WHERE name = 'paused_at'",
+      ).get(),
+      "count",
+    ) === 0
+    if (stillMissing) db.exec("ALTER TABLE agent_channel ADD COLUMN paused_at INTEGER")
+    db.exec("COMMIT")
+  } catch (error) {
+    db.exec("ROLLBACK")
+    throw error
   }
 }
 

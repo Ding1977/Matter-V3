@@ -20,6 +20,7 @@ import { createIdentityService } from "../../packages/identity/identity/src/inde
 import { createMatterHttpsServer } from "../../packages/agent/mcp/src/http.ts"
 import { openMatterDb } from "../../packages/storage/storage-sqlite/src/index.ts"
 import type { OidcConfig } from "../../packages/identity/auth-host/src/oidc.ts"
+import { createHostShutdown } from "./host-shutdown.ts"
 
 const base = join(homedir(), "Library/Application Support/matter-agent-channel")
 const dbFile = join(base, "data/matter.sqlite"); mkdirSync(join(base, "data"), { recursive: true }); mkdirSync(join(base, "logs"), { recursive: true })
@@ -105,10 +106,11 @@ const webhookRun = createChannelWebhookDispatcher(db, { intervalMs: 1000, maxAtt
 const bind = process.env["MATTER_HOST_BIND"] ?? "0.0.0.0"
 if (bind !== "0.0.0.0" && bind !== "127.0.0.1") throw new Error("MATTER_HOST_BIND must be 0.0.0.0 or 127.0.0.1")
 server.listen(config.port, bind, () => console.log(`matter-agent-channel host ready https://${bind}:${String(config.port)}`))
-let closing = false
-const shutdown = (): void => {
-  if (closing) return; closing = true
-  maintenance.abort()
-  void Promise.allSettled([schedulerRun, webhookRun]).finally(() => server.close(() => { db.close(); process.exit(0) }))
-}
+const shutdown = createHostShutdown({
+  server,
+  abortMaintenance: () => maintenance.abort(),
+  maintenanceRuns: [schedulerRun, webhookRun],
+  closeDb: () => db.close(),
+  exit: code => process.exit(code),
+})
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, shutdown)

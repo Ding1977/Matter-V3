@@ -271,6 +271,35 @@ describe("OIDC relying-party discovery, PKCE transaction and token verification"
     await expectReject(client.verifyIdToken(signJwt({ alg: "ES256", kid: "ec-1" }, claims(), EC.privateKey), "expected-nonce-value"), "oidc-jwt-signature-invalid")
   })
 
+  it("bounds provider responses while streaming and cancels oversized bodies", async () => {
+    let streamCancelled = false
+    const streamingBody = new ReadableStream<Uint8Array>({
+      pull(controller) { controller.enqueue(new Uint8Array(256 * 1024 + 1)) },
+      cancel() { streamCancelled = true },
+    })
+    const streaming = new OidcClient(CONFIG, {
+      fetch: async () => new Response(streamingBody, { status: 200, headers: { "content-type": "application/json" } }),
+      now: () => NOW_MS,
+    })
+    await expectReject(streaming.discovery(), "oidc-discovery-failed")
+    expect(streamCancelled).toBe(true)
+
+    let declaredCancelled = false
+    const declaredBody = new ReadableStream<Uint8Array>({
+      pull(controller) { controller.enqueue(new Uint8Array(1024)) },
+      cancel() { declaredCancelled = true },
+    })
+    const declared = new OidcClient(CONFIG, {
+      fetch: async () => new Response(declaredBody, {
+        status: 200,
+        headers: { "content-type": "application/json", "content-length": String(256 * 1024 + 1) },
+      }),
+      now: () => NOW_MS,
+    })
+    await expectReject(declared.discovery(), "oidc-discovery-failed")
+    expect(declaredCancelled).toBe(true)
+  })
+
   it("fails closed on discovery inconsistencies and rejects unsafe relying-party configuration", async () => {
     const badDiscovery: readonly [Record<string, unknown>, string][] = [
       [{ issuer: "https://evil.example.test" }, "oidc-discovery-issuer-mismatch"],

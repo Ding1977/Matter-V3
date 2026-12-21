@@ -39,7 +39,7 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 
 `matter_watch/poll` 调 `createEventStream(db).poll({ since, limit })`，返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50，权限 `resource.view`。
 
-`cli.ts` 从环境变量读数据库、工作区与 PAT，启动 stdio 循环；诊断只写 stderr。
+`cli.ts` 从环境变量读数据库、工作区与 PAT，启动 stdio 循环；诊断只写 stderr。`createMcpHttpHandler` 从 `@matter/mcp/mcp-http` 导入（包根入口也重导出）；`@matter/mcp/http` 提供 `createMatterHttpHandler/createMatterHttpServer/createMatterHttpsServer` 与频道 HTTP/SSE 路由，不再导出 `createMcpHttpHandler`。
 
 ## Model Experience
 

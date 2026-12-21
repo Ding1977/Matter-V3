@@ -99,8 +99,10 @@ export class AgentChannelRemoteService extends TypertRemoteService {
       const actor = this.member("channel.read")
       const visible = this.service.getChannel(actor, channelId)
       let dispatcherHealth: DispatcherHealthDto | undefined
-      try { dispatcherHealth = this.service.getDispatcherHealth(actor, channelId) } catch (error) {
-        if (!(error instanceof ChannelError) || error.code !== "channel/forbidden") throw error
+      if (this.scopesAllow("channel.manage")) {
+        try { dispatcherHealth = this.service.getDispatcherHealth(actor, channelId) } catch (error) {
+          if (!(error instanceof ChannelError) || error.code !== "channel/forbidden") throw error
+        }
       }
       return {
         channel: visible.channel,
@@ -321,14 +323,18 @@ export class AgentChannelRemoteService extends TypertRemoteService {
     if (resolved === undefined) {
       throw new RemoteError("channel/failure", "an authenticated Matter channel member is required", { domainCode: "channel/forbidden" })
     }
-    const principal = this.ctx.invocation?.peer.principal as MatterMemberPrincipal | undefined
-    if (principal?.kind === "matter-member" && action.startsWith("channel.")) {
-      const scopes = principal.scopes
-      if (scopes !== undefined && scopes.length > 0 && !scopes.includes(action)) {
-        throw new RemoteError("channel/failure", `PAT scope does not include ${action}`, { domainCode: "channel/forbidden" })
-      }
+    if (action.startsWith("channel.") && !this.scopesAllow(action as ChannelAction)) {
+      throw new RemoteError("channel/failure", `PAT scope does not include ${action}`, { domainCode: "channel/forbidden" })
     }
     return resolved
+  }
+
+  /** Whether the invocation's PAT scopes allow one channel action; sessions and unrestricted principals pass. */
+  private scopesAllow(action: ChannelAction): boolean {
+    const principal = this.ctx.invocation?.peer.principal as MatterMemberPrincipal | undefined
+    if (principal?.kind !== "matter-member") return true
+    const scopes = principal.scopes
+    return scopes === undefined || scopes.length === 0 || scopes.includes(action)
   }
 }
 

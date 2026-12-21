@@ -15,7 +15,7 @@ DSH 桌面 App 与 OpenCode 都是客户端：DSH 的会话、模型与配置仍
 | `ProjectBackend`、`IssueBackend`、`DocumentBackend`、`ReferencesBackend`、`RealtimeBackend` | 五个控制器包 | Remote 服务依赖的后端端口；本地 Service 与远程 HTTP 适配器都实现它 |
 | `ProjectFailure`、`IssueFailure`、`DocumentFailure` | 三个控制器包的 `errors.ts` | 领域失败到稳定 `code` / `message` / `details` 的映射，DSH Remote 与独立服务共用 |
 | `actionOfEndpoint`、`mappedEndpoints`、`allowedEndpoints` | `@matter/authorize` | 端点 → 授权动作映射的唯一真源；`@matter/auth-host` 只重导出 |
-| `createMcpHttpHandler` | `@matter/mcp/http` | `POST /mcp` 的 HTTP 传输处理函数，复用现有工具面 |
+| `createMcpHttpHandler` | `@matter/mcp/mcp-http` | `POST /mcp` 的 HTTP 传输处理函数，复用现有工具面 |
 
 ## 语义
 
@@ -23,7 +23,7 @@ DSH 桌面 App 与 OpenCode 都是客户端：DSH 的会话、模型与配置仍
 - **状态码**：缺少/无效/撤销令牌返回 `401`（`identity/unauthorized`）；请求体不是合法 JSON 返回 `400`；未知端点 `404`；错误 HTTP 方法 `405`；超大请求体 `413`；通过鉴权后的领域失败、越权与参数校验失败返回 HTTP `200`，由信封的 `error.code` 区分（如 `project/conflict`、`remote-access/denied`、`http/invalid-request`）。
 - **鉴权**：每个请求 `verifyPersonalToken` → `resolvePrincipal` → `decide({ role, action })`；actor 只从令牌 principal 构造，成员种类不参与授权，令牌撤销下一次请求即失效。`matterDocuments` 端点的可见性按解析出的角色现判。
 - **事件流**：复用 `GET /api/v1/events?since=N` 的 SSE 帧形状与 `reset` 语义；接受 Bearer PAT，每条事件前重读角色。远程模式下 DSH 宿主的 `matterEvents/follow` 消费本服务的 SSE，其 `/api/v1/events` 路由用 `createRemoteSseProxy` 原样转发调用方的 Authorization/Cookie，上游仍是唯一鉴权方。
-- **MCP**：`POST /mcp` 实现 MCP Streamable HTTP 的 JSON 响应路径，支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`；Bearer PAT 在 HTTP 层现验，缺失或无效返回 `401` 与 JSON-RPC `-32001`；通知返回 `202`；解析错误 `-32700`、非法请求 `-32600`。工具目录与权限表仍来自 `@matter/mcp`。
+- **MCP**：`POST /mcp` 由 `@matter/mcp/mcp-http` 的 `createMcpHttpHandler` 实现 MCP Streamable HTTP 的 JSON 响应路径，支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`；Bearer PAT 在 HTTP 层现验，缺失或无效返回 `401` 与 JSON-RPC `-32001`；通知返回 `202`；解析错误 `-32700`、非法请求 `-32600`。工具目录与权限表仍来自 `@matter/mcp`；`@matter/mcp/http` 只提供 Matter HTTP 入口与频道 HTTP/SSE 路由。
 - **进程与数据**：`--host` 必须是具体本机地址并拒绝通配符，`--port` 默认 3211，`--db` 默认 `~/.dsh-matter-v3/data/matter.sqlite`，`--workspace` 默认 `default`。启动时在数据库旁写 `.server-lock`（内容为 pid），同一库第二个服务实例与在线时的离线 `admin` 命令都会被拒绝；关闭数据库后释放锁。`GET /healthz` 返回 `{ "ok": true }`。
 - **离线管理**：`admin bootstrap` 创建首个 owner 并附着到目标 workspace、签发令牌；`admin member add`、`admin token issue`、`admin token revoke` 分别管理成员与 PAT。令牌明文只在签发输出出现一次，库中只存哈希。
 - **DSH 控制器远程模式**：`ProjectRemoteService`、`IssueRemoteService`、`DocumentRemoteService`、`ReferencesRemoteService`、`RealtimeRemoteService` 的 Service 参数改为对应 `*Backend` 端口；`host.ts` 在 `remote: { url, tokenEnv? }` 下用 `@matter/matter-http-client` 和 `remote-backend.ts` 构造适配器，不读取 `matterDb`。本地模式行为与配置不变。错误基础类（`StorageError`、`PrincipalError`、`EventError`）是 Matter 自有 `Error` 子类，携带 `code`，不再依赖 `@deepseek-ai/dsh-error`。

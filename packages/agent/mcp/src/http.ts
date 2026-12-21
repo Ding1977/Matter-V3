@@ -167,25 +167,69 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         })
         res.write(`retry: 1000\nevent: ready\ndata: ${JSON.stringify({ since: cursor })}\n\n`)
         let ticks = 0
-        const tick = (): void => {
-          if (res.destroyed) return
-          const rows = options.db.read(tx => tx.outbox.since(cursor, 200))
-          for (const row of rows) {
-            cursor = Math.max(cursor, row.seq)
-            if (!row.type.startsWith("channel/") && !row.type.startsWith("handoff/")) continue
-            const payload = row.payload !== null && typeof row.payload === "object" ? row.payload as Record<string, unknown> : {}
-            const channelId = typeof payload["channelId"] === "string" ? payload["channelId"] : undefined
-            if (channelId === undefined) continue
-            const visible = options.db.read(tx => tx.channelParticipants.get(channelId, member.memberId) !== undefined)
-            if (!visible) continue
-            res.write(`id: ${String(row.seq)}\nevent: channel-event\ndata: ${JSON.stringify({ seq: row.seq, type: row.type, channelId, at: row.at, payload })}\n\n`)
+        let timer: ReturnType<typeof setInterval> | undefined
+        const stop = (end: boolean): void => {
+          if (timer !== undefined) { clearInterval(timer); timer = undefined }
+          if (end && !res.writableEnded) res.end()
+        }
+        // Re-verify the credential that opened this stream on every tick. Logout,
+        // token revocation, account disable or workspace removal must end an
+        // already-open stream instead of only blocking future connections.
+        const activeMember = (): ChannelMember | undefined => {
+          try {
+            let currentUserId: string | undefined
+            let currentScopes: readonly string[]
+            if (authKind === "pat") {
+              if (token === undefined) return undefined
+              const current = identity.verifyPersonalToken({ token })
+              if (current === undefined) return undefined
+              currentUserId = current.userId
+              currentScopes = current.scopes
+            } else {
+              if (sessionToken === undefined) return undefined
+              const current = identity.verifySession({ token: sessionToken })
+              if (current === undefined) return undefined
+              currentUserId = current.userId
+              currentScopes = []
+            }
+            if (currentScopes.length > 0 && !currentScopes.includes("channel.read")) return undefined
+            const currentPrincipal = identity.resolvePrincipal({ workspaceId: options.workspaceId, userId: currentUserId })
+            if (currentPrincipal === undefined) return undefined
+            return { memberId: currentUserId, role: currentPrincipal.role }
+          } catch {
+            return undefined
           }
-          if (++ticks % 15 === 0) res.write(": keepalive\n\n")
+        }
+        const tick = (): void => {
+          if (res.destroyed || res.writableEnded) return
+          try {
+            const active = activeMember()
+            if (active === undefined) { stop(true); return }
+            const rows = options.db.read(tx => tx.outbox.since(cursor, 200))
+            for (const row of rows) {
+              cursor = Math.max(cursor, row.seq)
+              if (!row.type.startsWith("channel/") && !row.type.startsWith("handoff/")) continue
+              const payload = row.payload !== null && typeof row.payload === "object" ? row.payload as Record<string, unknown> : {}
+              const channelId = typeof payload["channelId"] === "string" ? payload["channelId"] : undefined
+              if (channelId === undefined) continue
+              const visible = options.db.read((tx) => {
+                const channel = tx.agentChannels.get(channelId)
+                return channel !== undefined && channel.workspaceId === options.workspaceId
+                  && tx.channelParticipants.get(channelId, active.memberId) !== undefined
+              })
+              if (!visible) continue
+              res.write(`id: ${String(row.seq)}\nevent: channel-event\ndata: ${JSON.stringify({ seq: row.seq, type: row.type, channelId, at: row.at, payload })}\n\n`)
+            }
+            if (++ticks % 15 === 0) res.write(": keepalive\n\n")
+          } catch {
+            stop(true)
+          }
         }
         tick()
-        const timer = setInterval(tick, 250)
+        if (res.writableEnded || res.destroyed) return
+        timer = setInterval(tick, 250)
         if (typeof timer.unref === "function") timer.unref()
-        req.once("close", () => clearInterval(timer))
+        req.once("close", () => stop(false))
         return
       }
       if (isReadModel) {
@@ -208,8 +252,10 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         if (parts.length === 1) {
           const detail = channels.getChannel(member, channelId)
           let dispatcherHealth: ReturnType<typeof channels.getDispatcherHealth> | undefined
-          try { dispatcherHealth = channels.getDispatcherHealth(member, channelId) } catch (error) {
-            if (!(error instanceof ChannelError) || error.code !== "channel/forbidden") throw error
+          if (scopes.length === 0 || scopes.includes("channel.manage")) {
+            try { dispatcherHealth = channels.getDispatcherHealth(member, channelId) } catch (error) {
+              if (!(error instanceof ChannelError) || error.code !== "channel/forbidden") throw error
+            }
           }
           send(res, 200, {
             ok: true,

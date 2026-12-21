@@ -1096,4 +1096,142 @@ describe("Agent Channel webhook registration", () => {
     expect(channel.listWebhookDeliveries(OWNER, channelId)).toHaveLength(1)
     db.close()
   })
+
+  it("fences a pre-replay in-flight attempt from settling the new attempt 1 after a dead-letter replay", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    const { webhook } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/replay-fence", events: ["channel/message"] })
+    channel.postMessage(OWNER, { requestId: "replay-fence-message", channelId, bodyMd: "FENCE-BODY" })
+    const releases: ((response: Response) => void)[] = []
+    const sentAttempts: string[] = []
+    const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      sentAttempts.push(String((init?.headers as Record<string, string>)["matter-delivery-attempt"]))
+      return await new Promise<Response>(resolve => { releases.push(resolve) })
+    }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, ownerId: "fence-leader", timeoutMs: 100, leaseTtlMs: 1_000, claimTtlMs: 300, maxAttempts: 1, retryBaseMs: 100 })
+    const oldAt = now()
+    const oldTick = dispatcher.tick(oldAt)
+    expect(sentAttempts).toEqual(["1"])
+    const deliveryId = channel.listWebhookDeliveries(OWNER, channelId)[0]!.id
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).toMatchObject({ id: deliveryId, status: "pending", attemptCount: 1, nextAttemptAt: oldAt + 300 })
+    // The leader's claim deadline expires with its final allowed attempt still in flight; the next tick dead-letters the crashed attempt without sending again.
+    advance(2_000)
+    expect(await dispatcher.tick(now())).toMatchObject({ dead: 1, delivered: 0, retried: 0, enqueued: 0 })
+    expect(sentAttempts).toEqual(["1"])
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).toMatchObject({ id: deliveryId, status: "dead", attemptCount: 1, lastError: "delivery_attempts_exhausted" })
+    expect(channel.listWebhooks(OWNER, channelId)[0]?.enabled).toBe(false)
+    // Re-enable and replay the same dead delivery; a new attempt 1 is now in flight under replayCount 1.
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, true)).toMatchObject({ enabled: true })
+    expect(channel.replayWebhookDelivery(OWNER, channelId, deliveryId)).toMatchObject({ id: deliveryId, status: "pending", attemptCount: 0, replayCount: 1 })
+    const newTick = dispatcher.tick(now())
+    expect(sentAttempts).toEqual(["1", "1"])
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).toMatchObject({ id: deliveryId, status: "pending", attemptCount: 1, replayCount: 1, nextAttemptAt: now() + 300 })
+    // The old attempt's late permanent failure must be fenced out by the replay generation, leaving the new attempt pending.
+    const headBeforeLate = db.read(tx => tx.outbox.head())
+    releases[0]!(new Response("late old failure", { status: 400 }))
+    expect(await oldTick).toMatchObject({ delivered: 0, retried: 0, dead: 0 })
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).toMatchObject({ id: deliveryId, status: "pending", attemptCount: 1, replayCount: 1 })
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).not.toHaveProperty("lastHttpStatus")
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).not.toHaveProperty("deliveredAt")
+    expect(db.read(tx => tx.outbox.head())).toBe(headBeforeLate)
+    expect(channel.listWebhooks(OWNER, channelId)[0]).toMatchObject({ enabled: true, consecutiveFailures: 0 })
+    // The replay's own attempt still settles normally.
+    releases[1]!(new Response(null, { status: 204 }))
+    expect(await newTick).toMatchObject({ delivered: 1, dead: 0 })
+    expect(channel.listWebhookDeliveries(OWNER, channelId)[0]).toMatchObject({ id: deliveryId, status: "delivered", attemptCount: 1, replayCount: 1, lastHttpStatus: 204 })
+    db.close()
+  })
+
+  it("treats manual false on an auto-disabled probed subscription as a real disable that clears its probe schedule", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    channel.updatePolicy(OWNER, { channelId, policy: { webhookFailureThreshold: 1, webhookProbeIntervalMs: 1_000 } })
+    const { webhook } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/manual-probe-off", events: ["channel/message"] })
+    channel.postMessage(OWNER, { requestId: "manual-probe-message", channelId, bodyMd: "MANUAL-PROBE-BODY" })
+    const sentTypes: string[] = []
+    const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      sentTypes.push(String((init?.headers as Record<string, string>)["matter-event-type"]))
+      return new Response(null, { status: 400 })
+    }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, random: () => 0.5, maxAttempts: 3, retryBaseMs: 100, timeoutMs: 1_000 })
+    const firstAt = now()
+    expect(await dispatcher.tick(firstAt)).toMatchObject({ enqueued: 1, dead: 1, probesAttempted: 0 })
+    const view = () => channel.listWebhooks(OWNER, channelId)[0]!
+    expect(view()).toMatchObject({ id: webhook.id, enabled: false, consecutiveFailures: 1, probeFailures: 0, nextProbeAt: firstAt + 1_000 })
+    expect(sentTypes).toEqual(["channel/message"])
+    const headBeforeDisable = db.read(tx => tx.outbox.head())
+    const disabledAt = now()
+    const manuallyDisabled = channel.setWebhookEnabled(OWNER, channelId, webhook.id, false)
+    expect(manuallyDisabled).toMatchObject({ id: webhook.id, enabled: false, consecutiveFailures: 1, probeFailures: 0, updatedAt: disabledAt })
+    expect(manuallyDisabled).not.toHaveProperty("nextProbeAt")
+    expect(view()).not.toHaveProperty("nextProbeAt")
+    expect(db.read(tx => tx.channelWebhooks.getSubscription(webhook.id))?.nextProbeAt).toBeUndefined()
+    expect(db.read(tx => tx.channelWebhooks.getSubscription(webhook.id))?.probeFailures).toBe(0)
+    const disableEvents = db.read(tx => tx.outbox.since(headBeforeDisable, 100)).filter(event => event.type === "channel/webhook-disabled")
+    expect(disableEvents).toHaveLength(1)
+    expect(disableEvents[0]?.payload).toMatchObject({ channelId, webhookId: webhook.id, enabled: false, reason: "manual", by: OWNER.memberId, at: disabledAt })
+    const headAfterDisable = db.read(tx => tx.outbox.head())
+    expect(channel.setWebhookEnabled(OWNER, channelId, webhook.id, false)).toEqual(manuallyDisabled)
+    expect(db.read(tx => tx.outbox.head())).toBe(headAfterDisable)
+    // No recovery probe is sent after the manual disable; the subscription stays off.
+    advance(10_000)
+    expect(await dispatcher.tick(now())).toMatchObject({ enqueued: 0, probesAttempted: 0, probesSucceeded: 0, probesFailed: 0 })
+    expect(sentTypes).toEqual(["channel/message"])
+    expect(view()).toMatchObject({ enabled: false, probeFailures: 0 })
+    expect(view()).not.toHaveProperty("nextProbeAt")
+    expect(await dispatcher.tick(now() + 60_000)).toMatchObject({ probesAttempted: 0 })
+    expect(sentTypes).toEqual(["channel/message"])
+    db.close()
+  })
+
+  it("does not let pending deliveries of a disabled subscription starve enabled subscriptions", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/starve-source" })
+    for (let index = 0; index < 25; index += 1) channel.postMessage(OWNER, { requestId: `starve-${String(index)}`, channelId, bodyMd: `STARVE-${String(index)}` })
+    const other = channel.createChannel(OWNER, { requestId: "starve-other-channel", name: "other" })
+    channel.registerWebhook(OWNER, { channelId: other.id, url: "https://receiver.example/starve-target" })
+    channel.postMessage(OWNER, { requestId: "starve-target-message", channelId: other.id, bodyMd: "hello" })
+    const calls: string[] = []
+    const fakeFetch = (async (input: string | URL | Request) => {
+      calls.push(String(input))
+      return new Response(null, { status: 400 })
+    }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 3, retryBaseMs: 100, timeoutMs: 1_000, maxDeliveriesPerTick: 20 })
+    // The first tick trips the 20-delivery page fully inside the first subscription and auto-disables it,
+    // leaving its remaining due deliveries pending and earlier than the other subscription's.
+    expect(await dispatcher.tick(now())).toMatchObject({ dead: 1, skipped: 19 })
+    expect(calls).toEqual(["https://receiver.example/starve-source"])
+    expect(channel.listWebhookDeliveries(OWNER, other.id)[0]).toMatchObject({ status: "pending", attemptCount: 0 })
+    advance(100)
+    expect(await dispatcher.tick(now())).toMatchObject({ dead: 1, skipped: 0 })
+    expect(calls).toEqual(["https://receiver.example/starve-source", "https://receiver.example/starve-target"])
+    expect(channel.listWebhookDeliveries(OWNER, other.id)[0]).toMatchObject({ status: "dead", attemptCount: 1, lastHttpStatus: 400 })
+    db.close()
+  })
+
+  it("dates backoff, status timestamps and signatures at actual send/settlement time after a slow response", async () => {
+    const { db, channel, channelId, now, advance } = setup()
+    const { signingSecret } = channel.registerWebhook(OWNER, { channelId, url: "https://receiver.example/slow" })
+    channel.postMessage(OWNER, { requestId: "slow-1", channelId, bodyMd: "first" })
+    channel.postMessage(OWNER, { requestId: "slow-2", channelId, bodyMd: "second" })
+    const startedAt = now()
+    const seen: { timestamp: number; signatureValid: boolean }[] = []
+    const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>
+      const timestamp = Number(headers["matter-timestamp"])
+      seen.push({ timestamp, signatureValid: headers["matter-signature"] === `t=${String(timestamp)},v1=${signWebhookPayload(signingSecret, timestamp, String(init?.body))}` })
+      advance(5_000)
+      return new Response(null, { status: 500 })
+    }) as typeof fetch
+    const dispatcher = createChannelWebhookDispatcher(db, { fetch: fakeFetch, now, maxAttempts: 3, retryBaseMs: 1_000, timeoutMs: 10_000 })
+    await dispatcher.tick(startedAt)
+    // The second attempt in the same tick is sent after the first slow response; its signature must not be stale.
+    expect(seen).toEqual([
+      { timestamp: Math.floor(startedAt / 1_000), signatureValid: true },
+      { timestamp: Math.floor((startedAt + 5_000) / 1_000), signatureValid: true },
+    ])
+    expect(channel.listWebhookDeliveries(OWNER, channelId)).toEqual([
+      expect.objectContaining({ attemptCount: 1, status: "pending", lastAttemptAt: startedAt + 5_000, nextAttemptAt: startedAt + 6_000 }),
+      expect.objectContaining({ attemptCount: 1, status: "pending", lastAttemptAt: startedAt + 10_000, nextAttemptAt: startedAt + 11_000 }),
+    ])
+    db.close()
+  })
 })

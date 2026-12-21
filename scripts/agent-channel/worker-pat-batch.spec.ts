@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { classifyWorkerCredential, executeWorkerPatBatch, summarizeWorkerPatBatch, type WorkerHealthController, type WorkerRestartObservation, type WorkerRotationAction, type WorkerRotationAgent, type WorkerRotationAgentResult, type WorkerRotationTarget, type WorkerTaskObservation } from "./worker-pat-batch.ts"
+import { classifyWorkerCredential, executeWorkerPatBatch, isWorkerPatBatchSuccessful, summarizeWorkerPatBatch, type WorkerHealthController, type WorkerRestartObservation, type WorkerRotationAction, type WorkerRotationAgent, type WorkerRotationAgentResult, type WorkerRotationTarget, type WorkerTaskObservation } from "./worker-pat-batch.ts"
 
 interface FakeToken { readonly id: string; revoked: boolean }
 interface FakeTargetState { canonicalId: string; temporaryId?: string; config: "canonical" | "temporary" }
@@ -14,6 +14,8 @@ class FakeWorld implements WorkerRotationAgent, WorkerHealthController {
   readonly states = new Map<string, FakeTargetState>()
   readonly actions: string[] = []
   readonly tasks: { readonly targetId: string; readonly stage: string; readonly marker: string; readonly ok: boolean; readonly credentialId: string }[] = []
+  readonly requestIds: { readonly targetId: string; readonly stage: string; readonly requestId: string }[] = []
+  private readonly cachedRequests = new Map<string, string>()
   readonly restarts: string[] = []
   readonly pids = new Map<string, number>()
   readonly revokeHook = new Map<string, (target: WorkerRotationTarget) => "fail-before" | "fail-after-swap" | "temporary-only" | undefined>()
@@ -118,6 +120,13 @@ class FakeWorld implements WorkerRotationAgent, WorkerHealthController {
   }
 
   async verifyRealTask(target: WorkerRotationTarget, input: { readonly marker: string; readonly stage: "prepared" | "canonical"; readonly batchId: string }): Promise<WorkerTaskObservation> {
+    const requestId = `worker-pat-batch-${input.batchId}-${input.marker}`
+    this.requestIds.push({ targetId: target.id, stage: input.stage, requestId })
+    const cachedTarget = this.cachedRequests.get(requestId)
+    if (cachedTarget !== undefined) {
+      return { ok: true, handoffId: `DSP-${cachedTarget}`, resultMessageId: `MSG-${input.marker}`, attemptCount: 1 }
+    }
+    this.cachedRequests.set(requestId, target.id)
     const credential = this.usable(target)
     let ok = credential.usable
     if (this.taskFailure.has(`${target.id}:${input.stage}`)) {
@@ -252,7 +261,8 @@ describe("Worker PAT batch rotation saga", () => {
     world.states.get("mini-dsh")!.config = "canonical"
     const actionsBefore = world.actions.length
     const report = await executeWorkerPatBatch("commit", { ...base, nonce: "q2" })
-    expect(report.outcome).toBe("rolled-back")
+    expect(report.outcome).toBe("failed")
+    expect(isWorkerPatBatchSuccessful("commit", report.outcome)).toBe(false)
     expect(report.failure).toMatchObject({ stage: "commit-preflight", targetId: "mini-dsh" })
     expect(report.committed).toEqual([])
     expect(report.prepared).toEqual(["air-oc"])
@@ -263,6 +273,73 @@ describe("Worker PAT batch rotation saga", () => {
     expect(world.states.get("mini-dsh")).toMatchObject({ canonicalId: "PAT-old-mini-dsh", config: "canonical" })
     expect(report.rolledBack).toEqual(["air-oc"])
     expect(world.tasks.slice(-1)[0]).toMatchObject({ targetId: "air-oc", stage: "canonical", ok: true, credentialId: "PAT-old-air-oc" })
+  })
+
+  it("keeps preflight failed when compensation is disabled and leaves prepared targets for operator recovery", async () => {
+    const world = new FakeWorld([AIR, MINI])
+    const base = { batchId: "batch-preflight-norollback", targets: [AIR, MINI], agent: world, health: world }
+    expect((await executeWorkerPatBatch("prepare", { ...base, nonce: "nr1" })).outcome).toBe("prepared")
+    world.tokens.get("PAT-new-mini-dsh-2")!.revoked = true
+    delete world.states.get("mini-dsh")!.temporaryId
+    world.states.get("mini-dsh")!.config = "canonical"
+    const actionsBefore = world.actions.length
+    const report = await executeWorkerPatBatch("commit", { ...base, nonce: "nr2", rollbackUncommittedOnCommitFailure: false })
+    expect(report.outcome).toBe("recovery-required")
+    expect(isWorkerPatBatchSuccessful("commit", report.outcome)).toBe(false)
+    expect(report.failure).toMatchObject({ stage: "commit-preflight", targetId: "mini-dsh" })
+    expect(report.prepared).toEqual(["air-oc"])
+    expect(report.rolledBack).toEqual([])
+    expect(world.actions.slice(actionsBefore)).toEqual(["air-oc:status", "mini-dsh:status"])
+    expect(world.states.get("air-oc")).toMatchObject({ canonicalId: "PAT-old-air-oc", temporaryId: "PAT-new-air-oc-1", config: "temporary" })
+    expect(world.tokens.get("PAT-new-air-oc-1")?.revoked).toBe(false)
+    expect(world.tokens.get("PAT-old-air-oc")?.revoked).toBe(false)
+  })
+
+  it("fails commit preflight when no target is prepared instead of reporting a clean rollback", async () => {
+    const world = new FakeWorld([AIR, MINI])
+    const report = await executeWorkerPatBatch("commit", { batchId: "batch-preflight-empty", nonce: "e1", targets: [AIR, MINI], agent: world, health: world })
+    expect(report.outcome).toBe("failed")
+    expect(isWorkerPatBatchSuccessful("commit", report.outcome)).toBe(false)
+    expect(report.failure).toMatchObject({ stage: "commit-preflight", targetId: "mini-dsh" })
+    expect(report.prepared).toEqual([])
+    expect(report.committed).toEqual([])
+    expect(report.rolledBack).toEqual([])
+    expect(world.actions).toEqual(["air-oc:status", "mini-dsh:status"])
+    expect(world.states.get("air-oc")).toMatchObject({ canonicalId: "PAT-old-air-oc", config: "canonical" })
+  })
+
+  it("gives ids that sanitize to the same readable slug distinct markers and real verification tasks", async () => {
+    const COLLIDING: WorkerRotationTarget = { ...AIR, id: "air_oc" }
+    const world = new FakeWorld([AIR, COLLIDING])
+    const options = { batchId: "batch-marker-collision", nonce: "same", targets: [AIR, COLLIDING], agent: world, health: world }
+    const report = await executeWorkerPatBatch("prepare", options)
+    expect(report.outcome).toBe("prepared")
+    const preparedTasks = world.tasks.filter(task => task.stage === "prepared")
+    expect(preparedTasks.map(task => task.targetId)).toEqual(["air-oc", "air_oc"])
+    expect(new Set(preparedTasks.map(task => task.marker)).size).toBe(2)
+    const preparedRequests = world.requestIds.filter(item => item.stage === "prepared")
+    expect(preparedRequests).toHaveLength(2)
+    expect(new Set(preparedRequests.map(item => item.requestId)).size).toBe(2)
+    expect(world.tokens.get("PAT-new-air-oc-1")?.revoked).toBe(false)
+    expect(world.tokens.get("PAT-new-air_oc-2")?.revoked).toBe(false)
+  })
+
+  it("redacts PAT-shaped text from agent errors, thrown diagnostics and persisted reports", async () => {
+    const TOKEN = "cd".repeat(32)
+    const world = new FakeWorld([AIR])
+    world.run = async () => ({ ok: false, exitCode: 1, error: `Command failed: /usr/bin/security add-generic-password -w ${TOKEN}` })
+    const statusReport = await executeWorkerPatBatch("status", { batchId: "batch-redact-status", targets: [AIR], agent: world, health: world })
+    expect(statusReport.outcome).toBe("failed")
+    expect(JSON.stringify(statusReport)).not.toContain(TOKEN)
+    expect(JSON.stringify(statusReport)).not.toContain(TOKEN.slice(0, 32))
+    expect(JSON.stringify(summarizeWorkerPatBatch(statusReport))).not.toContain(TOKEN)
+
+    const throwing = new FakeWorld([AIR])
+    throwing.run = async () => { throw new Error(`prepare failed while writing ${TOKEN}`) }
+    const prepareReport = await executeWorkerPatBatch("prepare", { batchId: "batch-redact-prepare", targets: [AIR], agent: throwing, health: throwing })
+    expect(prepareReport.outcome).toBe("failed")
+    expect(prepareReport.failure?.message).not.toContain(TOKEN)
+    expect(JSON.stringify(prepareReport)).not.toContain(TOKEN)
   })
 
   it("on commit failure keeps irreversibly committed targets on new credentials and automatically compensates remaining uncommitted Workers", async () => {
@@ -347,5 +424,12 @@ describe("Worker PAT batch rotation saga", () => {
     expect(classifyWorkerCredential(status({ ...live, scopeOk: false }, { present: false }, true, false))).toBe("unsafe")
     expect(classifyWorkerCredential(status(live, { present: false }, true, false))).toBe("canonical-only")
     expect(classifyWorkerCredential(status({ ...live, rpcStatus: 500 }, { present: false }, true, false))).toBe("unsafe")
+    expect(isWorkerPatBatchSuccessful("prepare", "prepared")).toBe(true)
+    expect(isWorkerPatBatchSuccessful("commit", "committed")).toBe(true)
+    expect(isWorkerPatBatchSuccessful("rollback", "rolled-back")).toBe(true)
+    expect(isWorkerPatBatchSuccessful("status", "prepared")).toBe(true)
+    expect(isWorkerPatBatchSuccessful("commit", "failed")).toBe(false)
+    expect(isWorkerPatBatchSuccessful("commit", "recovery-required")).toBe(false)
+    expect(isWorkerPatBatchSuccessful("commit", "rollback-failed")).toBe(false)
   })
 })

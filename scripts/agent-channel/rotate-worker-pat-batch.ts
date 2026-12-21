@@ -10,7 +10,8 @@ import { randomBytes } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { executeWorkerPatBatch, summarizeWorkerPatBatch, type BatchPhase, type WorkerHealthController, type WorkerRestartObservation, type WorkerRotationAction, type WorkerRotationAgent, type WorkerRotationAgentResult, type WorkerRotationTarget, type WorkerTaskObservation } from "./worker-pat-batch.ts"
+import { executeWorkerPatBatch, isWorkerPatBatchSuccessful, summarizeWorkerPatBatch, type BatchPhase, type WorkerHealthController, type WorkerRestartObservation, type WorkerRotationAction, type WorkerRotationAgent, type WorkerRotationAgentResult, type WorkerRotationTarget, type WorkerTaskObservation } from "./worker-pat-batch.ts"
+import { redactWorkerPatText } from "./worker-pat-redact.ts"
 
 const envValue = (name: string): string | undefined => {
   const value = process.env[name]?.trim()
@@ -166,11 +167,12 @@ class GuiLaunchdRotator implements WorkerRotationAgent {
         } catch (_error) { /* non-JSON console lines are ignored */ }
       }
       if (exitCode !== 0 || parsed === undefined) {
-        return { ok: false, exitCode, error: `worker action ${action} exited ${String(exitCode)}${stderr.trim() === "" ? "" : `: ${stderr.trim().slice(-400)}`}` }
+        const detail = redactWorkerPatText(stderr.trim())
+        return { ok: false, exitCode, error: `worker action ${action} exited ${String(exitCode)}${detail === "" ? "" : `: ${detail.slice(-400)}`}` }
       }
       return { ok: true, exitCode, data: parsed }
     } catch (error: unknown) {
-      return { ok: false, error: `worker action ${action} launcher failed: ${error instanceof Error ? error.message : String(error)}` }
+      return { ok: false, error: redactWorkerPatText(`worker action ${action} launcher failed: ${error instanceof Error ? error.message : String(error)}`) }
     } finally {
       if (bootstrapped) this.tryExec(item, `/bin/launchctl bootout ${shellQuote(`gui/${String(uid)}/${label}`)} 2>/dev/null`)
       if (item.execution.mode === "ssh") this.tryExec(item, `/bin/rm -f -- ${shellQuote(remotePlist)} ${shellQuote(remoteOut)} ${shellQuote(remoteErr)}`)
@@ -232,7 +234,7 @@ class NativeWorkerHealth implements WorkerHealthController {
       }
       return { ok: false, ...(before.pid === undefined ? {} : { pidBefore: before.pid }), error: "Worker pid did not change after kickstart" }
     } catch (error: unknown) {
-      return { ok: false, error: `Worker restart failed: ${error instanceof Error ? error.message : String(error)}` }
+      return { ok: false, error: redactWorkerPatText(`Worker restart failed: ${error instanceof Error ? error.message : String(error)}`) }
     }
   }
 
@@ -295,11 +297,11 @@ class NativeWorkerHealth implements WorkerHealthController {
           if (handoff.status === "failed" || handoff.status === "dead" || handoff.status === "canceled") {
             return { ok: false, handoffId, attemptCount: handoff.attemptCount, error: `Worker task ended ${handoff.status}${handoff.errorCode === undefined ? "" : ` (${handoff.errorCode})`}` }
           }
-        } catch (error: unknown) { lastError = error instanceof Error ? error.message : String(error) }
+        } catch (error: unknown) { lastError = redactWorkerPatText(error instanceof Error ? error.message : String(error)) }
       }
       return { ok: false, handoffId, error: `Worker real-task verification timed out${lastError === undefined ? "" : `: ${lastError}`}` }
     } catch (error: unknown) {
-      return { ok: false, error: `Worker task request failed: ${error instanceof Error ? error.message : String(error)}` }
+      return { ok: false, error: `Worker task request failed: ${redactWorkerPatText(error instanceof Error ? error.message : String(error))}` }
     }
   }
 }
@@ -324,11 +326,11 @@ async function main(): Promise<void> {
   if (!existsSync(reportPath)) throw new Error("rotation batch report was not written")
   const summary = summarizeWorkerPatBatch(report)
   console.log(JSON.stringify({ ...summary, reportPath }))
-  const successful = phase === "status" ? report.outcome === "prepared" : report.outcome === "prepared" || report.outcome === "committed" || report.outcome === "rolled-back"
+  const successful = isWorkerPatBatchSuccessful(phase, report.outcome)
   if (!successful) process.exitCode = 1
 }
 
 main().catch((error: unknown) => {
-  console.error(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }))
+  console.error(JSON.stringify({ ok: false, error: redactWorkerPatText(error instanceof Error ? error.message : String(error)) }))
   process.exitCode = 1
 })

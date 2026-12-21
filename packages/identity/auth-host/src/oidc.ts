@@ -287,9 +287,40 @@ export class OidcClient {
     try {
       response = await this.fetchImpl(url, { ...init, redirect: "error", signal: AbortSignal.timeout(this.config.httpTimeoutMs), headers: { accept: "application/json", ...(init.headers as Record<string, string> | undefined) } })
     } catch { throw new OidcError(code, "provider request failed") }
+    const declaredLength = response.headers.get("content-length")
+    if (declaredLength !== null) {
+      const length = Number(declaredLength)
+      if (Number.isFinite(length) && length > MAX_JSON_BYTES) {
+        try { await response.body?.cancel() } catch { /* body already closed */ }
+        throw new OidcError(code, "provider response exceeded size limit")
+      }
+    }
     let text: string
-    try { text = await response.text() } catch { throw new OidcError(code, "provider response was unreadable") }
-    if (Buffer.byteLength(text) > MAX_JSON_BYTES) throw new OidcError(code, "provider response exceeded size limit")
+    if (response.body === null) {
+      text = ""
+    } else {
+      const reader = response.body.getReader()
+      const chunks: Uint8Array[] = []
+      let size = 0
+      try {
+        for (;;) {
+          const chunk = await reader.read()
+          if (chunk.done) break
+          size += chunk.value.byteLength
+          if (size > MAX_JSON_BYTES) {
+            await reader.cancel().catch(() => undefined)
+            throw new OidcError(code, "provider response exceeded size limit")
+          }
+          chunks.push(chunk.value)
+        }
+      } catch (error) {
+        if (error instanceof OidcError) throw error
+        throw new OidcError(code, "provider response was unreadable")
+      } finally {
+        try { reader.releaseLock() } catch { /* already released */ }
+      }
+      text = Buffer.concat(chunks).toString("utf8")
+    }
     return { status: response.status, ok: response.ok, text }
   }
 

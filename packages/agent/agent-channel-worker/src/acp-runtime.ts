@@ -10,6 +10,7 @@ import { spawn } from "node:child_process"
 import readline from "node:readline"
 import type { ChannelUsageInput } from "@matter/agent-channel"
 import { WorkerTaskError, type ChannelWorkerRuntime, type WorkerTaskResult, type WorkerTaskContext } from "./index.ts"
+import { terminateChildProcess, waitForChildExit } from "./terminate.ts"
 
 export type RuntimePermissionDecision = "approved" | "denied" | "expired" | "canceled"
 
@@ -108,6 +109,12 @@ export class AcpRuntimeCore implements ChannelWorkerRuntime {
     const runtimeController = new AbortController()
     const stopRuntime = (): void => { if (!runtimeController.signal.aborted) runtimeController.abort() }
     const stopOnTaskAbort = (): void => { stopRuntime() }
+    let rejectAborted: (error: Error) => void = () => {}
+    const abortedDeath = new Promise<never>((_resolve, reject) => { rejectAborted = reject })
+    const onTaskAbort = (): void => { rejectAborted(new WorkerTaskError("ABORTED", `${this.profile.codeName} task cancelled`, false)) }
+    if (task.signal.aborted) onTaskAbort()
+    else task.signal.addEventListener("abort", onTaskAbort, { once: true })
+    abortedDeath.catch(() => {})
     if (task.signal.aborted) stopRuntime()
     else task.signal.addEventListener("abort", stopOnTaskAbort, { once: true })
 
@@ -243,16 +250,19 @@ export class AcpRuntimeCore implements ChannelWorkerRuntime {
           clientInfo: { name: "matter-agent-channel-worker", version: "0.0.0" },
         }, this.options.startupTimeoutMs ?? 120_000),
         death,
+        abortedDeath,
       ])
       const opened = await Promise.race([
         request("session/new", { cwd: this.options.cwd, mcpServers: [] }, this.options.startupTimeoutMs ?? 120_000),
         death,
+        abortedDeath,
       ]) as { sessionId?: unknown }
       if (typeof opened.sessionId !== "string") throw new Error(`${this.profile.displayName} ACP session/new returned no sessionId`)
       sessionId = opened.sessionId
       const response = await Promise.race([
         request("session/prompt", { sessionId, prompt: [{ type: "text", text: task.requestMessage.bodyMd }] }, timeoutMs),
         death,
+        abortedDeath,
       ]) as { stopReason?: unknown }
       if (task.signal.aborted) {
         throw new WorkerTaskError("ABORTED", `${this.profile.codeName} task cancelled`, false, usage())
@@ -273,15 +283,12 @@ export class AcpRuntimeCore implements ChannelWorkerRuntime {
       stopRuntime()
       task.signal.removeEventListener("abort", cancel)
       task.signal.removeEventListener("abort", stopOnTaskAbort)
+      task.signal.removeEventListener("abort", onTaskAbort)
       if (sessionId !== undefined && !exited) {
         try { send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } }) } catch {}
       }
       try { child.stdin.end() } catch {}
-      await new Promise<void>(resolve => {
-        if (exited || child.exitCode !== null) { resolve(); return }
-        const timer = setTimeout(() => { try { child.kill("SIGTERM") } catch {}; resolve() }, 2_000)
-        child.once("exit", () => { clearTimeout(timer); resolve() })
-      })
+      if (!(await waitForChildExit(child, 250))) await terminateChildProcess(child, 1_000)
     }
   }
 }

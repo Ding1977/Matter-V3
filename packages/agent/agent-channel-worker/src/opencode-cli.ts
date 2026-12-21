@@ -11,6 +11,7 @@
 import { spawn } from "node:child_process"
 import type { ChannelUsageInput } from "@matter/agent-channel"
 import { WorkerTaskError, type ChannelWorkerRuntime, type WorkerTaskResult, type WorkerTaskContext } from "./index.ts"
+import { terminateChildProcess } from "./terminate.ts"
 
 export interface OpenCodeCliRuntimeOptions {
   readonly command: string
@@ -107,39 +108,48 @@ export class OpenCodeCliRuntime implements ChannelWorkerRuntime {
       let stdout = ""
       let stderr = ""
       let settled = false
+      let failure: WorkerTaskError | undefined
+      let timer: NodeJS.Timeout | undefined
       const parsed = (): ParsedOpenCodeOutput => parseOpenCodeOutput(stdout)
-      const finish = (error: WorkerTaskError | undefined, result?: WorkerTaskResult): void => {
+      const settle = (error: WorkerTaskError | undefined, result?: WorkerTaskResult): void => {
         if (settled) return
         settled = true
-        clearTimeout(timer)
+        if (timer !== undefined) clearTimeout(timer)
         task.signal.removeEventListener("abort", abort)
         if (error === undefined) resolve(result ?? { output: "" })
         else reject(error)
       }
-      const abort = (): void => {
-        try { child.kill("SIGTERM") } catch {}
-        const usage = parsed().usage
-        finish(new WorkerTaskError("ABORTED", "OpenCode task cancelled", false, usage))
+      const cancel = (error: WorkerTaskError): void => {
+        if (settled || failure !== undefined) return
+        failure = error
+        // Keep the request pending until the child has actually exited (SIGTERM, bounded grace, SIGKILL).
+        void terminateChildProcess(child, 1_000).then(() => settle(error), () => settle(error))
       }
-      const timer = setTimeout(() => {
-        try { child.kill("SIGTERM") } catch {}
-        const usage = parsed().usage
-        finish(new WorkerTaskError("OPENCODE_TIMEOUT", `OpenCode run exceeded ${String(this.options.timeoutMs ?? 1_200_000)}ms`, false, usage))
+      const abort = (): void => {
+        cancel(new WorkerTaskError("ABORTED", "OpenCode task cancelled", false, parsed().usage))
+      }
+      timer = setTimeout(() => {
+        cancel(new WorkerTaskError("OPENCODE_TIMEOUT", `OpenCode run exceeded ${String(this.options.timeoutMs ?? 1_200_000)}ms`, false, parsed().usage))
       }, this.options.timeoutMs ?? 1_200_000)
       if (typeof timer.unref === "function") timer.unref()
       task.signal.addEventListener("abort", abort, { once: true })
+      if (task.signal.aborted) abort()
       child.stdout.setEncoding("utf8")
       child.stderr.setEncoding("utf8")
       child.stdout.on("data", (chunk: string) => { stdout = (stdout + chunk).slice(-200_000) })
       child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4_000) })
-      child.once("error", (error) => finish(new WorkerTaskError("OPENCODE_START_FAILED", error.message, false)))
+      child.once("error", (error) => {
+        if (failure !== undefined) { settle(failure); return }
+        settle(new WorkerTaskError("OPENCODE_START_FAILED", error.message, false))
+      })
       child.once("exit", (code, signal) => {
         if (settled) return
+        if (failure !== undefined) { settle(failure); return }
         const result = parsed()
-        if (code === 0 && result.output !== "") { finish(undefined, { output: result.output, ...(result.usage === undefined ? {} : { usage: result.usage }) }); return }
-        if (code === 0) { finish(new WorkerTaskError("OPENCODE_EMPTY_RESULT", "OpenCode exited successfully without assistant output", false, result.usage)); return }
+        if (code === 0 && result.output !== "") { settle(undefined, { output: result.output, ...(result.usage === undefined ? {} : { usage: result.usage }) }); return }
+        if (code === 0) { settle(new WorkerTaskError("OPENCODE_EMPTY_RESULT", "OpenCode exited successfully without assistant output", false, result.usage)); return }
         const detail = stderr.trim().slice(-500)
-        finish(new WorkerTaskError("OPENCODE_FAILED", `OpenCode exited code=${String(code)} signal=${String(signal)}${detail === "" ? "" : `; stderr: ${detail}`}`, false, result.usage))
+        settle(new WorkerTaskError("OPENCODE_FAILED", `OpenCode exited code=${String(code)} signal=${String(signal)}${detail === "" ? "" : `; stderr: ${detail}`}`, false, result.usage))
       })
     })
   }

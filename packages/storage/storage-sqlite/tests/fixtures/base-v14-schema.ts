@@ -1,0 +1,588 @@
+/**
+ * Frozen copy of packages/storage/storage-sqlite/src/schema.ts at mainline cd1c8efb.
+ * Regression fixtures build old databases from these definitions, never from the
+ * current migration list. Do not refresh this file when head migrations change.
+ */
+
+/**
+ * Physical layout of the Matter database: the ownership stamp, the version
+ * table, and the ordered migrations.
+ *
+ * Versioning uses `matter_meta` instead of `PRAGMA user_version` because DSH
+ * already stamps `user_version` for its own KV layout. Sharing that axis means
+ * two packages can each believe they own the number and neither reports a
+ * mismatch, which is exactly the failure this table prevents.
+ *
+ * @module @matter/storage-sqlite/schema
+ */
+
+/**
+ * `PRAGMA application_id` of the Matter database.
+ *
+ * `0x4D545233` is ASCII `MTR3`. It must stay distinct from DSH's
+ * `0x44534851` (session search) and `0x44534853` (storage KV), because the
+ * stamp is how an opener answers "is this file mine" without reading rows.
+ */
+export const MATTER_APPLICATION_ID = 0x4d545233
+
+/** Highest layout version this build understands. */
+export const MATTER_SCHEMA_VERSION = 14
+
+/** One ordered layout change. */
+export interface Migration {
+  /** Target version, applied when the stored version is lower. */
+  readonly version: number
+  /** Statements to run inside one transaction. */
+  readonly sql: string
+}
+
+/** Layout version 1: every table P3.1 writes. */
+const V1 = `
+CREATE TABLE IF NOT EXISTS matter_meta (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  version   INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS id_sequence (
+  workspace_id TEXT NOT NULL,
+  entity_kind  TEXT NOT NULL,
+  next_val     INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, entity_kind)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS idempotency_key (
+  scope       TEXT NOT NULL,
+  request_id  TEXT NOT NULL,
+  result_json TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  PRIMARY KEY (scope, request_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS idempotency_expiry_idx ON idempotency_key (expires_at);
+
+CREATE TABLE IF NOT EXISTS activity (
+  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  entity_kind TEXT NOT NULL,
+  entity_id   TEXT NOT NULL,
+  event       TEXT NOT NULL,
+  actor_id    TEXT NOT NULL,
+  at          INTEGER NOT NULL,
+  payload_json TEXT,
+  uid         TEXT NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS activity_uid_idx ON activity (workspace_id, uid);
+CREATE INDEX IF NOT EXISTS activity_entity_idx ON activity (entity_kind, entity_id, seq);
+
+CREATE TABLE IF NOT EXISTS outbox (
+  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  type        TEXT NOT NULL,
+  entity_kind TEXT NOT NULL,
+  entity_id   TEXT NOT NULL,
+  rev         INTEGER,
+  actor_id    TEXT NOT NULL,
+  at          INTEGER NOT NULL,
+  payload_json TEXT,
+  ids_json    TEXT
+) STRICT;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS matter_fts USING fts5(
+  entity_kind UNINDEXED,
+  entity_id   UNINDEXED,
+  title,
+  body,
+  tokenize = 'trigram'
+);
+`
+
+/** Layout version 2: projects. */
+const V2 = `
+CREATE TABLE IF NOT EXISTS project (
+  id               TEXT PRIMARY KEY,
+  workspace_id     TEXT NOT NULL,
+  key              TEXT NOT NULL,
+  title            TEXT NOT NULL,
+  status           TEXT NOT NULL,
+  priority         TEXT,
+  lead_id          TEXT,
+  dsh_workspace_id TEXT,
+  rev              INTEGER NOT NULL,
+  props_json       TEXT,
+  deleted_at       INTEGER,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS project_key_idx
+  ON project (workspace_id, key) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS project_status_idx ON project (workspace_id, status);
+`
+
+/** Layout version 3: the document tree. */
+const V3 = `
+CREATE TABLE IF NOT EXISTS document (
+  id               TEXT PRIMARY KEY,
+  workspace_id     TEXT NOT NULL,
+  project_id       TEXT,
+  parent_id        TEXT,
+  kind             TEXT NOT NULL,
+  source           TEXT NOT NULL,
+  repo_id          TEXT,
+  repo_path        TEXT,
+  repo_ref         TEXT,
+  doc_tier         TEXT,
+  lifecycle        TEXT,
+  content_hash     TEXT,
+  path             TEXT NOT NULL,
+  sort_key         TEXT NOT NULL,
+  title            TEXT NOT NULL,
+  status           TEXT,
+  visibility       TEXT NOT NULL,
+  created_by       TEXT NOT NULL,
+  rev              INTEGER NOT NULL,
+  content_rev      INTEGER NOT NULL,
+  props_json       TEXT,
+  md               TEXT,
+  blocks_json      TEXT,
+  deleted_at       INTEGER,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS document_path_idx
+  ON document (workspace_id, path) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS document_parent_idx ON document (workspace_id, parent_id, sort_key);
+CREATE INDEX IF NOT EXISTS document_project_idx ON document (workspace_id, project_id);
+CREATE UNIQUE INDEX IF NOT EXISTS document_repo_idx
+  ON document (workspace_id, repo_id, repo_path)
+  WHERE deleted_at IS NULL AND repo_id IS NOT NULL;
+`
+
+/** Layout version 4: work items, assignees, and document links. */
+const V4 = `
+CREATE TABLE IF NOT EXISTS issue (
+  id                    TEXT PRIMARY KEY,
+  workspace_id          TEXT NOT NULL,
+  project_id            TEXT,
+  parent_id             TEXT,
+  title                 TEXT NOT NULL,
+  status                TEXT NOT NULL,
+  issue_type            TEXT NOT NULL,
+  kind                  TEXT,
+  priority              TEXT,
+  areas_json            TEXT,
+  labels_json           TEXT,
+  milestone             TEXT,
+  start_date            TEXT,
+  due_date              TEXT,
+  sort_key              TEXT NOT NULL,
+  created_by            TEXT NOT NULL,
+  no_deliverable_reason TEXT,
+  rev                   INTEGER NOT NULL,
+  content_rev           INTEGER NOT NULL,
+  props_json            TEXT,
+  md                    TEXT,
+  blocks_json           TEXT,
+  deleted_at            INTEGER,
+  created_at            INTEGER NOT NULL,
+  updated_at            INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS issue_status_idx ON issue (workspace_id, status, sort_key);
+CREATE INDEX IF NOT EXISTS issue_project_idx ON issue (workspace_id, project_id);
+
+CREATE TABLE IF NOT EXISTS issue_assignee (
+  issue_id    TEXT NOT NULL,
+  member_id   TEXT NOT NULL,
+  assigned_at INTEGER NOT NULL,
+  PRIMARY KEY (issue_id, member_id)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS document_link (
+  issue_id    TEXT NOT NULL,
+  document_id TEXT NOT NULL,
+  role        TEXT NOT NULL,
+  created_by  TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (issue_id, document_id, role)
+) STRICT;
+CREATE INDEX IF NOT EXISTS document_link_document_idx ON document_link (document_id);
+`
+
+
+/**
+ * Layout version 5: identity.
+ *
+ * `user.kind` and `member.role` are separate on purpose: kind is display/audit
+ * (human or agent), role is the authorization input. No row stores a permission
+ * derived from kind.
+ *
+ * Token rows keep only a hash. The plaintext exists once, in the response that
+ * created it; `token_hash` is unique so a lookup is an index hit, not a scan.
+ */
+const V5 = `
+CREATE TABLE IF NOT EXISTS user (
+  id            TEXT PRIMARY KEY,
+  email         TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  password_hash TEXT,
+  status        TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS user_email_idx ON user (email);
+
+CREATE TABLE IF NOT EXISTS workspace (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  slug          TEXT NOT NULL,
+  settings_json TEXT,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS workspace_slug_idx ON workspace (slug);
+
+CREATE TABLE IF NOT EXISTS member (
+  workspace_id TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  role         TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, user_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS member_user_idx ON member (user_id);
+
+CREATE TABLE IF NOT EXISTS invite (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  email        TEXT NOT NULL,
+  role         TEXT NOT NULL,
+  token_hash   TEXT NOT NULL,
+  expires_at   INTEGER NOT NULL,
+  accepted_at  INTEGER,
+  created_by   TEXT NOT NULL,
+  created_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS invite_token_idx ON invite (token_hash);
+CREATE INDEX IF NOT EXISTS invite_workspace_idx ON invite (workspace_id, created_at);
+
+CREATE TABLE IF NOT EXISTS auth_session (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS auth_session_token_idx ON auth_session (token_hash);
+CREATE INDEX IF NOT EXISTS auth_session_user_idx ON auth_session (user_id);
+
+CREATE TABLE IF NOT EXISTS personal_token (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  scopes_json TEXT NOT NULL,
+  token_hash  TEXT NOT NULL,
+  expires_at  INTEGER,
+  revoked_at  INTEGER,
+  created_at  INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS personal_token_hash_idx ON personal_token (token_hash);
+CREATE INDEX IF NOT EXISTS personal_token_user_idx ON personal_token (user_id);
+
+/* Optional mapping from a Matter member to an external account (GitHub, ...).
+   Human and agent bind the same way; nothing here grants permission. */
+CREATE TABLE IF NOT EXISTS external_identity (
+  member_id   TEXT NOT NULL,
+  provider    TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  login       TEXT,
+  verified_at INTEGER,
+  PRIMARY KEY (provider, external_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS external_identity_member_idx ON external_identity (member_id);
+`
+
+
+/**
+ * Layout version 6: the event stream's projection.
+ *
+ * `timeline_entry` is derived, never authoritative: it is rebuilt from `activity`
+ * and its uniqueness is `(source_kind, source_id)`, which is what makes a rebuild
+ * idempotent instead of duplicating history.
+ */
+const V6 = `
+CREATE TABLE IF NOT EXISTS timeline_entry (
+  seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  subject_kind TEXT NOT NULL,
+  subject_id   TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  session_id   TEXT,
+  at           INTEGER NOT NULL,
+  payload_json TEXT,
+  visibility   TEXT NOT NULL,
+  source_kind  TEXT NOT NULL,
+  source_id    TEXT NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS timeline_source_idx ON timeline_entry (source_kind, source_id);
+CREATE INDEX IF NOT EXISTS timeline_subject_idx ON timeline_entry (subject_kind, subject_id, seq);
+CREATE INDEX IF NOT EXISTS timeline_workspace_idx ON timeline_entry (workspace_id, seq);
+
+/* Retention pruning reads by time. */
+CREATE INDEX IF NOT EXISTS outbox_at_idx ON outbox (at);
+`
+
+
+/**
+ * Layout version 7: comments, watches and notifications.
+ *
+ * Notifications are deduplicated by `(member_id, kind, source_id)`: a comment can
+ * be re-delivered by a retry, but the same member must never see two rows for the
+ * same cause. `source_id` is the comment id today and the entity id for
+ * assignment notifications later.
+ */
+const V7 = `
+CREATE TABLE IF NOT EXISTS comment (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  entity_kind  TEXT NOT NULL,
+  entity_id    TEXT NOT NULL,
+  block_id     TEXT,
+  parent_id    TEXT,
+  author_id    TEXT NOT NULL,
+  md           TEXT NOT NULL,
+  blocks_json  TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  deleted_at   INTEGER
+) STRICT;
+CREATE INDEX IF NOT EXISTS comment_entity_idx ON comment (entity_kind, entity_id, created_at);
+CREATE INDEX IF NOT EXISTS comment_parent_idx ON comment (parent_id);
+
+CREATE TABLE IF NOT EXISTS watch (
+  workspace_id TEXT NOT NULL,
+  entity_kind  TEXT NOT NULL,
+  entity_id    TEXT NOT NULL,
+  member_id    TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, entity_kind, entity_id, member_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS watch_member_idx ON watch (member_id);
+
+CREATE TABLE IF NOT EXISTS notification (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  member_id    TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  entity_kind  TEXT NOT NULL,
+  entity_id    TEXT NOT NULL,
+  source_id    TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  payload_json TEXT,
+  read_at      INTEGER,
+  created_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS notification_source_idx ON notification (member_id, kind, source_id);
+CREATE INDEX IF NOT EXISTS notification_member_idx ON notification (member_id, created_at);
+CREATE INDEX IF NOT EXISTS notification_unread_idx ON notification (member_id) WHERE read_at IS NULL;
+`
+
+/**
+ * Layout version 8: external links.
+ *
+ * One row maps one Matter entity to one remote object (a GitHub issue today). The
+ * `sync_hash` is the fingerprint of the projection last written to the remote;
+ * inbound polling compares the remote's hash against it to tell an echo of our
+ * own write from a genuine external edit.
+ */
+const V8 = `
+CREATE TABLE IF NOT EXISTS external_link (
+  id                  TEXT PRIMARY KEY,
+  workspace_id        TEXT NOT NULL,
+  entity_kind         TEXT NOT NULL,
+  entity_id           TEXT NOT NULL,
+  provider            TEXT NOT NULL,
+  kind                TEXT NOT NULL,
+  external_id         TEXT NOT NULL,
+  url                 TEXT,
+  state_json          TEXT,
+  sync_hash           TEXT,
+  external_updated_at INTEGER,
+  synced_at           INTEGER NOT NULL,
+  created_at          INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS external_link_entity_idx
+  ON external_link (workspace_id, entity_kind, entity_id, provider, kind);
+CREATE UNIQUE INDEX IF NOT EXISTS external_link_external_idx
+  ON external_link (workspace_id, provider, kind, external_id);
+`
+
+/**
+ * Layout version 9: derived citation edges.
+ *
+ * `entity_edge` holds only what a read-only extraction produced from block trees
+ * and repository Markdown. It is not truth: rows can be deleted and rebuilt at
+ * any time, and the table has no user-facing write path. One row is one
+ * reference occurrence. The primary key includes both the locator (block id, or
+ * line in repository Markdown) and the occurrence ordinal, so two identical
+ * links in the same block or line stay two rows and rebuilding yields the same
+ * rows in the same order.
+ */
+const V9 = `
+CREATE TABLE IF NOT EXISTS entity_edge (
+  workspace_id TEXT NOT NULL,
+  source_kind  TEXT NOT NULL,
+  source_id    TEXT NOT NULL,
+  target_kind  TEXT NOT NULL,
+  target_id    TEXT NOT NULL,
+  anchor       TEXT NOT NULL DEFAULT '',
+  origin       TEXT NOT NULL,
+  locator      TEXT NOT NULL,
+  author_text  TEXT NOT NULL,
+  snippet      TEXT NOT NULL,
+  line         INTEGER NOT NULL DEFAULT 0,
+  ordinal      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (workspace_id, source_kind, source_id, locator, ordinal)
+) STRICT;
+CREATE INDEX IF NOT EXISTS entity_edge_target_idx ON entity_edge (workspace_id, target_kind, target_id);
+CREATE INDEX IF NOT EXISTS entity_edge_source_idx ON entity_edge (workspace_id, source_kind, source_id);
+`
+
+/** Layout version 10: project v2 fields and roster. */
+const V10 = `
+ALTER TABLE project ADD COLUMN labels_json TEXT;
+ALTER TABLE project ADD COLUMN start_date TEXT;
+ALTER TABLE project ADD COLUMN start_resolution TEXT;
+ALTER TABLE project ADD COLUMN target_date TEXT;
+ALTER TABLE project ADD COLUMN target_resolution TEXT;
+ALTER TABLE project ADD COLUMN started_at INTEGER;
+ALTER TABLE project ADD COLUMN completed_at INTEGER;
+ALTER TABLE project ADD COLUMN canceled_at INTEGER;
+ALTER TABLE project ADD COLUMN archived_at INTEGER;
+ALTER TABLE project ADD COLUMN overview_document_id TEXT;
+
+UPDATE project SET archived_at = updated_at WHERE status = 'archived';
+
+CREATE INDEX IF NOT EXISTS project_archived_idx ON project (workspace_id, archived_at);
+
+CREATE TABLE IF NOT EXISTS project_member (
+  project_id TEXT NOT NULL,
+  member_id  TEXT NOT NULL,
+  added_by   TEXT NOT NULL,
+  added_at   INTEGER NOT NULL,
+  PRIMARY KEY (project_id, member_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS project_member_member_idx ON project_member (member_id, project_id);
+`
+
+/** Layout version 11: project milestones and the canonical issue reference. */
+const V11 = `
+CREATE TABLE IF NOT EXISTS project_milestone (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  project_id   TEXT NOT NULL,
+  title        TEXT NOT NULL,
+  blocks_json  TEXT,
+  md           TEXT,
+  content_rev  INTEGER NOT NULL,
+  rev          INTEGER NOT NULL,
+  sort_key     TEXT NOT NULL,
+  target_date  TEXT,
+  created_by   TEXT NOT NULL,
+  deleted_at   INTEGER,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS project_milestone_title_idx
+  ON project_milestone (project_id, title) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS project_milestone_project_idx
+  ON project_milestone (workspace_id, project_id, sort_key);
+
+ALTER TABLE issue ADD COLUMN milestone_id TEXT;
+CREATE INDEX IF NOT EXISTS issue_milestone_idx ON issue (project_id, milestone_id);
+`
+
+/** Layout version 12: project progress updates and health reports. */
+const V12 = `
+CREATE TABLE IF NOT EXISTS project_update (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  project_id   TEXT NOT NULL,
+  author_id    TEXT NOT NULL,
+  health       TEXT NOT NULL,
+  blocks_json  TEXT,
+  md           TEXT,
+  content_rev  INTEGER NOT NULL,
+  rev          INTEGER NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  edited_at    INTEGER,
+  deleted_at   INTEGER,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS project_update_project_idx
+  ON project_update (workspace_id, project_id, created_at DESC, id DESC);
+`
+
+/** Layout version 13: workspace-defined work-item custom properties and values. */
+const V13 = `
+CREATE TABLE IF NOT EXISTS issue_property (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  type         TEXT NOT NULL,
+  options_json TEXT NOT NULL,
+  position     INTEGER NOT NULL,
+  created_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS issue_property_name_idx
+  ON issue_property (workspace_id, name);
+CREATE INDEX IF NOT EXISTS issue_property_workspace_idx
+  ON issue_property (workspace_id, position ASC, id ASC);
+
+CREATE TABLE IF NOT EXISTS issue_property_value (
+  issue_id    TEXT NOT NULL,
+  property_id TEXT NOT NULL,
+  value_json  TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (issue_id, property_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS issue_property_value_property_idx
+  ON issue_property_value (property_id);
+`
+
+/** Layout version 14: workspace-defined custom labels (soft-archived, never deleted). */
+const V14 = `
+CREATE TABLE IF NOT EXISTS label (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  color        TEXT NOT NULL,
+  archived_at  INTEGER,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS label_workspace_name_idx
+  ON label (workspace_id, name) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS label_workspace_idx
+  ON label (workspace_id, created_at ASC, id ASC);
+`
+
+/** Ordered migrations; never edit a released entry, append a new one. */
+export const MIGRATIONS: readonly Migration[] = [
+  { version: 1, sql: V1 },
+  { version: 2, sql: V2 },
+  { version: 3, sql: V3 },
+  { version: 4, sql: V4 },
+  { version: 5, sql: V5 },
+  { version: 6, sql: V6 },
+  { version: 7, sql: V7 },
+  { version: 8, sql: V8 },
+  { version: 9, sql: V9 },
+  { version: 10, sql: V10 },
+  { version: 11, sql: V11 },
+  { version: 12, sql: V12 },
+  { version: 13, sql: V13 },
+  { version: 14, sql: V14 },
+]

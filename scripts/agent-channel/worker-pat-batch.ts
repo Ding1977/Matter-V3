@@ -8,7 +8,8 @@
  * forward-fixed on their surviving replacement and never silently reverted to
  * a revoked old credential; remaining uncommitted targets are compensated.
  */
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
+import { redactWorkerPatText } from "./worker-pat-redact.ts"
 
 /** Worker-side credential action executed by one target. */
 export type WorkerRotationAction = "prepare" | "revoke" | "abort" | "status"
@@ -142,7 +143,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 function sanitize(value: unknown, depth = 0): unknown {
   if (depth > 5) return "[truncated]"
   if (value === null || typeof value === "boolean" || typeof value === "number") return value
-  if (typeof value === "string") return value.length > 300 ? `${value.slice(0, 300)}…` : value
+  if (typeof value === "string") {
+    const redacted = redactWorkerPatText(value)
+    return redacted.length > 300 ? `${redacted.slice(0, 300)}…` : redacted
+  }
   if (Array.isArray(value)) return value.slice(0, 100).map(item => sanitize(item, depth + 1))
   if (!isRecord(value)) return String(value)
   const out: Record<string, unknown> = {}
@@ -161,7 +165,23 @@ function sanitizedData(result: WorkerRotationAgentResult): Record<string, unknow
 function sanitizeError(result: WorkerRotationAgentResult): string | undefined {
   if (result.ok) return undefined
   const base = result.error?.trim() || `worker action exited ${String(result.exitCode ?? "without status")}`
-  return base.replace(/(?:Bearer\s+)?[A-Za-z0-9_-]{32,}/g, "[redacted]").slice(0, 500)
+  return redactWorkerPatText(base).replace(/[A-Za-z0-9_-]{32,}/g, "[redacted]").slice(0, 500)
+}
+
+function sanitizedResult(result: WorkerRotationAgentResult): WorkerRotationAgentResult {
+  const data = sanitizedData(result)
+  const error = result.error === undefined ? undefined
+    : result.ok ? redactWorkerPatText(result.error).slice(0, 500) : sanitizeError(result)
+  return {
+    ok: result.ok,
+    ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),
+    ...(data === undefined ? {} : { data }),
+    ...(error === undefined ? {} : { error }),
+  }
+}
+
+function errorText(error: unknown): string {
+  return redactWorkerPatText(error instanceof Error ? error.message : String(error)).slice(0, 500)
 }
 
 function activeCredential(value: unknown): value is Record<string, unknown> {
@@ -187,7 +207,9 @@ export function classifyWorkerCredential(result: WorkerRotationAgentResult): Wor
 }
 
 function marker(nonce: string, targetId: string, stage: "prepared" | "canonical"): string {
-  return `batchrotation-${nonce}-${targetId.replace(/[^A-Za-z0-9]/g, "-")}-${stage}`
+  const readable = targetId.replace(/[^A-Za-z0-9]/g, "-")
+  const digest = createHash("sha256").update(targetId, "utf8").digest("hex").slice(0, 16)
+  return `batchrotation-${nonce}-${readable}-${digest}-${stage}`
 }
 
 function sortedUnique(values: readonly string[]): string[] {
@@ -233,13 +255,15 @@ export async function executeWorkerPatBatch(phase: BatchPhase, options: WorkerPa
   const probeHealth = async (target: WorkerRotationTarget, stage: "prepared" | "canonical"): Promise<BatchHealthRecord> => {
     const proofMarker = marker(nonce, target.id, stage)
     let restart: WorkerRestartObservation
-    try { restart = await health.restartWorker(target) } catch (error: unknown) { restart = { ok: false, error: error instanceof Error ? error.message : String(error) } }
+    try { restart = await health.restartWorker(target) } catch (error: unknown) { restart = { ok: false, error: errorText(error) } }
     let task: WorkerTaskObservation
     if (!restart.ok) task = { ok: false, error: "worker restart failed" }
     else {
-      try { task = await health.verifyRealTask(target, { marker: proofMarker, stage, batchId }) } catch (error: unknown) { task = { ok: false, error: error instanceof Error ? error.message : String(error) } }
+      try { task = await health.verifyRealTask(target, { marker: proofMarker, stage, batchId }) } catch (error: unknown) { task = { ok: false, error: errorText(error) } }
     }
-    const record: BatchHealthRecord = { targetId: target.id, stage, marker: proofMarker, restart, task, ok: restart.ok && task.ok }
+    const safeRestart: WorkerRestartObservation = { ...restart, ...(restart.error === undefined ? {} : { error: redactWorkerPatText(restart.error).slice(0, 500) }) }
+    const safeTask: WorkerTaskObservation = { ...task, ...(task.error === undefined ? {} : { error: redactWorkerPatText(task.error).slice(0, 500) }) }
+    const record: BatchHealthRecord = { targetId: target.id, stage, marker: proofMarker, restart: safeRestart, task: safeTask, ok: restart.ok && task.ok }
     healthRecords.push(record)
     return record
   }
@@ -260,7 +284,7 @@ export async function executeWorkerPatBatch(phase: BatchPhase, options: WorkerPa
   if (phase === "status") {
     for (const target of targets) {
       const result = await call(target, "status")
-      targetRecords.set(target.id, { id: target.id, userId: target.userId, ...(target.workerId === undefined ? {} : { workerId: target.workerId }), ...(target.runtimeKind === undefined ? {} : { runtimeKind: target.runtimeKind }), state: classifyWorkerCredential(result), result: { ...result, ...(sanitizedData(result) === undefined ? {} : { data: sanitizedData(result) }) } })
+      targetRecords.set(target.id, { id: target.id, userId: target.userId, ...(target.workerId === undefined ? {} : { workerId: target.workerId }), ...(target.runtimeKind === undefined ? {} : { runtimeKind: target.runtimeKind }), state: classifyWorkerCredential(result), result: sanitizedResult(result) })
     }
     const available = [...targetRecords.values()].every(item => item.result.ok)
     return { batchId, phase, startedAt, finishedAt: now(), outcome: available ? "prepared" : "failed", steps, health: healthRecords, prepared: [], committed: [], rolledBack, ...(available ? {} : { failure: { stage: "status", message: "one or more worker credential status probes failed" } }), targets: [...targetRecords.values()] }
@@ -302,7 +326,7 @@ export async function executeWorkerPatBatch(phase: BatchPhase, options: WorkerPa
       }
       return { batchId, phase, startedAt, finishedAt: now(), outcome: "prepared", steps, health: healthRecords, prepared, committed, rolledBack }
     } catch (error: unknown) {
-      failure = { ...failure, stage: failure?.stage ?? "prepare", ...(failure?.targetId === undefined ? {} : { targetId: failure.targetId }), message: failure?.message ?? (error instanceof Error ? error.message : String(error)) }
+      failure = { ...failure, stage: failure?.stage ?? "prepare", ...(failure?.targetId === undefined ? {} : { targetId: failure.targetId }), message: failure?.message ?? errorText(error) }
       if (options.rollbackOnPrepareFailure !== false && prepared.length > 0) {
         const rollbackOutcome = await rollback(prepared.map(id => targets.find(item => item.id === id)!))
         return { batchId, phase, startedAt, finishedAt: now(), outcome: rollbackOutcome.allOk ? (rollbackOutcome.healthy ? "rolled-back" : "rolled-back-health-failed") : "rollback-failed", steps, health: healthRecords, prepared, committed, rolledBack, failure }
@@ -330,9 +354,17 @@ export async function executeWorkerPatBatch(phase: BatchPhase, options: WorkerPa
   }
   if (failedPreflight !== undefined) {
     const candidates = targets.filter(target => baseline.get(target.id) === "prepared")
-    const rollbackOutcome = options.rollbackUncommittedOnCommitFailure === false ? { allOk: true, healthy: true } : await rollback(candidates)
-    const rolled = rollbackOutcome.allOk && rollbackOutcome.healthy
-    return { batchId, phase, startedAt, finishedAt: now(), outcome: rollbackOutcome.allOk ? (rolled ? "rolled-back" : "rolled-back-health-failed") : "rollback-failed", steps, health: healthRecords, prepared: candidates.map(item => item.id), committed, rolledBack, failure: failedPreflight }
+    const preparedTargetIds = candidates.map(item => item.id)
+    if (options.rollbackUncommittedOnCommitFailure === false) {
+      // No compensation was requested: prepared targets still need operator recovery even though preflight failed.
+      return { batchId, phase, startedAt, finishedAt: now(), outcome: candidates.length > 0 ? "recovery-required" : "failed", steps, health: healthRecords, prepared: preparedTargetIds, committed, rolledBack, failure: failedPreflight }
+    }
+    const rollbackOutcome = await rollback(candidates)
+    let outcome: BatchOutcome
+    if (!rollbackOutcome.allOk) outcome = "rollback-failed"
+    else if (!rollbackOutcome.healthy) outcome = "rolled-back-health-failed"
+    else outcome = "failed"
+    return { batchId, phase, startedAt, finishedAt: now(), outcome, steps, health: healthRecords, prepared: preparedTargetIds, committed, rolledBack, failure: failedPreflight }
   }
   prepared.push(...targets.map(item => item.id))
 
@@ -406,4 +438,10 @@ export function summarizeWorkerPatBatch(report: WorkerPatBatchReport): Record<st
     health: report.health.map(item => ({ targetId: item.targetId, stage: item.stage, marker: item.marker, ok: item.ok, restart: item.restart, task: item.task })),
     ...(report.targets === undefined ? {} : { targets: report.targets.map(item => ({ id: item.id, userId: item.userId, ...(item.workerId === undefined ? {} : { workerId: item.workerId }), ...(item.runtimeKind === undefined ? {} : { runtimeKind: item.runtimeKind }), state: item.state })) }),
   }
+}
+
+/** CLI success predicate: only a fully prepared, committed or cleanly rolled back batch exits 0. */
+export function isWorkerPatBatchSuccessful(phase: BatchPhase, outcome: BatchOutcome): boolean {
+  if (phase === "status") return outcome === "prepared"
+  return outcome === "prepared" || outcome === "committed" || outcome === "rolled-back"
 }

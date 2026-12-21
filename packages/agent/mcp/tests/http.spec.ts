@@ -23,6 +23,7 @@ async function host(options: { readonly allowedOrigins?: readonly string[] } = {
   const identity = createIdentityService(db)
   identity.createOwner({ requestId: "owner", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W", password: "secret" })
   const owner = identity.createPersonalToken({ requestId: "ot", userId: "USR-1", name: "owner-model", scopes: ["channel.read", "channel.post", "channel.manage"] })
+  const ownerReadOnly = identity.createPersonalToken({ requestId: "ort", userId: "USR-1", name: "owner-observe", scopes: ["channel.read"] })
   const worker = identity.addMember({ requestId: "wm", workspaceId: "WS-1", email: "agent@example.com", name: "Agent", role: "member", kind: "agent" })
   const workerPat = identity.createPersonalToken({ requestId: "wt", userId: worker.userId, name: "worker-host", scopes: ["channel.work"] })
   const readOnly = identity.createPersonalToken({ requestId: "rt", userId: worker.userId, name: "observe", scopes: ["channel.read"] })
@@ -43,13 +44,17 @@ async function host(options: { readonly allowedOrigins?: readonly string[] } = {
     const result = response.body.result as { isError?: boolean; content?: { text?: string }[] }
     return { status: response.status, isError: result?.isError === true, text: result?.content?.[0]?.text ?? "" }
   }
-  return { db, base, post, rpc, owner: owner.token, workerPat: workerPat.token, readOnly: readOnly.token, workerId: worker.userId }
+  return {
+    db, identity, base, post, rpc, owner: owner.token, ownerTokenId: owner.tokenId, ownerReadOnly: ownerReadOnly.token,
+    workerPat: workerPat.token, readOnly: readOnly.token, readOnlyTokenId: readOnly.tokenId, workerId: worker.userId,
+  }
 }
 
 interface SseFrame { readonly seq: number; readonly type: string; readonly channelId: string; readonly payload: Record<string, unknown> }
-function openSse(base: string, token: string, since: number) {
+function openSse(base: string, credential: string | Readonly<Record<string, string>>, since: number) {
   const controller = new AbortController()
-  const response = fetch(`${base}/api/v1/agent-channels/events?since=${String(since)}`, { headers: { authorization: `Bearer ${token}`, accept: "text/event-stream" }, signal: controller.signal })
+  const auth = typeof credential === "string" ? { authorization: `Bearer ${credential}` } : credential
+  const response = fetch(`${base}/api/v1/agent-channels/events?since=${String(since)}`, { headers: { accept: "text/event-stream", ...auth }, signal: controller.signal })
   const state = { buffer: "", frames: [] as SseFrame[], ready: false }
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   const consume = async (until: (frames: readonly SseFrame[]) => boolean, timeoutMs = 5_000): Promise<readonly SseFrame[]> => {
@@ -203,6 +208,79 @@ describe("Matter authenticated HTTP surfaces", () => {
     expect(resumedFrames.every(f => f.seq > firstWorker.seq)).toBe(true)
   })
 
+  it("revalidates the SSE token on every tick and closes the stream after revocation", async () => {
+    const h = await host()
+    await h.rpc(h.owner, { action: "create", requestId: "sse-revoke-ch", name: "revoke-stream" })
+    await h.rpc(h.owner, { action: "addParticipant", channelId: "CHN-1", memberId: h.workerId, role: "worker" })
+    const startSeq = h.db.read(tx => tx.outbox.head())
+    const stream = openSse(h.base, h.readOnly, startSeq)
+    expect((await stream.response).status).toBe(200)
+    const first = JSON.parse((await h.rpc(h.owner, { action: "post", requestId: "sse-revoke-m1", channelId: "CHN-1", bodyMd: "before revoke" })).text) as { id: string }
+    await stream.consume(frames => frames.some(frame => frame.payload["messageId"] === first.id))
+    expect(h.identity.revokePersonalToken({ userId: h.workerId, tokenId: h.readOnlyTokenId })).toBe(true)
+    const second = JSON.parse((await h.rpc(h.owner, { action: "post", requestId: "sse-revoke-m2", channelId: "CHN-1", bodyMd: "after revoke" })).text) as { id: string }
+    const ended = await stream.consume(frames => frames.some(frame => frame.payload["messageId"] === second.id), 1_500)
+      .then(() => false, (error: unknown) => String(error).includes("SSE ended before expected event"))
+    expect(ended).toBe(true)
+    expect(stream.state.frames.some(frame => frame.payload["messageId"] === second.id)).toBe(false)
+    stream.controller.abort()
+  })
+
+  it("closes an SSE stream authenticated by a browser session after logout", async () => {
+    const h = await host()
+    await h.rpc(h.owner, { action: "create", requestId: "sse-logout-ch", name: "logout-stream" })
+    const session = h.identity.login({ email: "owner@example.com", password: "secret" })
+    expect(session).toBeDefined()
+    const startSeq = h.db.read(tx => tx.outbox.head())
+    const stream = openSse(h.base, { cookie: `matter_session=${session?.token ?? ""}` }, startSeq)
+    expect((await stream.response).status).toBe(200)
+    const first = JSON.parse((await h.rpc(h.owner, { action: "post", requestId: "sse-logout-m1", channelId: "CHN-1", bodyMd: "before logout" })).text) as { id: string }
+    await stream.consume(frames => frames.some(frame => frame.payload["messageId"] === first.id))
+    h.identity.logout({ sessionId: session?.sessionId ?? "" })
+    const second = JSON.parse((await h.rpc(h.owner, { action: "post", requestId: "sse-logout-m2", channelId: "CHN-1", bodyMd: "after logout" })).text) as { id: string }
+    const ended = await stream.consume(frames => frames.some(frame => frame.payload["messageId"] === second.id), 1_500)
+      .then(() => false, (error: unknown) => String(error).includes("SSE ended before expected event"))
+    expect(ended).toBe(true)
+    expect(stream.state.frames.some(frame => frame.payload["messageId"] === second.id)).toBe(false)
+    stream.controller.abort()
+  })
+
+  it("closes an existing SSE stream when the account is disabled", async () => {
+    const h = await host()
+    await h.rpc(h.owner, { action: "create", requestId: "sse-disable-ch", name: "disable-stream" })
+    await h.rpc(h.owner, { action: "addParticipant", channelId: "CHN-1", memberId: h.workerId, role: "worker" })
+    const startSeq = h.db.read(tx => tx.outbox.head())
+    const stream = openSse(h.base, h.readOnly, startSeq)
+    expect((await stream.response).status).toBe(200)
+    const first = JSON.parse((await h.rpc(h.owner, { action: "post", requestId: "sse-disable-m1", channelId: "CHN-1", bodyMd: "before disable" })).text) as { id: string }
+    await stream.consume(frames => frames.some(frame => frame.payload["messageId"] === first.id))
+    h.db.transaction(tx => tx.users.setStatus(h.workerId, "disabled", Date.now()))
+    const second = JSON.parse((await h.rpc(h.owner, { action: "post", requestId: "sse-disable-m2", channelId: "CHN-1", bodyMd: "after disable" })).text) as { id: string }
+    const ended = await stream.consume(frames => frames.some(frame => frame.payload["messageId"] === second.id), 1_500)
+      .then(() => false, (error: unknown) => String(error).includes("SSE ended before expected event"))
+    expect(ended).toBe(true)
+    expect(stream.state.frames.some(frame => frame.payload["messageId"] === second.id)).toBe(false)
+    stream.controller.abort()
+  })
+
+  it("does not deliver channel events for channels outside the handler workspace", async () => {
+    const h = await host()
+    await h.rpc(h.owner, { action: "create", requestId: "sse-ws-ch", name: "workspace-scoped" })
+    const startSeq = h.db.read(tx => tx.outbox.head())
+    h.db.transaction((tx) => {
+      tx.agentChannels.insert({ id: "CHN-OTHER", workspaceId: "WS-OTHER", name: "foreign", policyJson: "{}", createdBy: "USR-1", createdAt: 1 })
+      tx.channelParticipants.add({ channelId: "CHN-OTHER", memberId: "USR-1", role: "owner", joinedAt: 1 })
+      tx.outbox.append({ type: "channel/message", entityKind: "message", entityId: "MSG-OTHER", actorId: "USR-1", at: 10, payload: { channelId: "CHN-OTHER", messageId: "MSG-OTHER" } })
+    })
+    const stream = openSse(h.base, h.owner, startSeq)
+    expect((await stream.response).status).toBe(200)
+    const own = JSON.parse((await h.rpc(h.owner, { action: "post", requestId: "sse-ws-m1", channelId: "CHN-1", bodyMd: "own workspace" })).text) as { id: string }
+    const frames = await stream.consume(items => items.some(frame => frame.payload["messageId"] === own.id))
+    expect(frames.some(frame => frame.channelId === "CHN-OTHER")).toBe(false)
+    expect(frames.some(frame => frame.channelId === "CHN-1")).toBe(true)
+    stream.controller.abort()
+  })
+
   it("authenticates browser Matter login sessions with HttpOnly cookies, requires CSRF for session mutations, and denies Worker RPC to cookie sessions", async () => {
     const h = await host({ allowedOrigins: ["dsh-app://app"] })
     const login = await fetch(h.base + "/matter/auth/login", { method: "POST", headers: { "content-type": "application/json", origin: "dsh-app://app" }, body: JSON.stringify({ email: "owner@example.com", password: "secret" }) })
@@ -293,6 +371,12 @@ describe("Matter authenticated HTTP surfaces", () => {
     expect(detail.body.result?.["cursor"]).toMatchObject({ channelId: "CHN-1", lastReadSeq: 0 })
     expect(detail.body.result?.["webhookAlerts"]).toEqual([])
     expect(detail.body.result?.["dispatcherHealth"]).toMatchObject({ state: "unclaimed", remainingMs: 0 })
+    const readOnlyOwnerDetail = await get("/api/v1/agent-channels/CHN-1", h.ownerReadOnly)
+    expect(readOnlyOwnerDetail.status).toBe(200)
+    expect(readOnlyOwnerDetail.body.result).not.toHaveProperty("dispatcherHealth")
+    expect(readOnlyOwnerDetail.body.result?.["channel"]).toMatchObject({ id: "CHN-1" })
+    expect((readOnlyOwnerDetail.body.result?.["participants"] as unknown[]).length).toBe(2)
+    expect((await h.rpc(h.ownerReadOnly, { action: "dispatcherHealth", channelId: "CHN-1" })).text).toMatch(/channel\.manage/)
     const participantDetail = await get("/api/v1/agent-channels/CHN-1", h.readOnly)
     expect(participantDetail.status).toBe(200)
     expect(participantDetail.body.result).not.toHaveProperty("dispatcherHealth")

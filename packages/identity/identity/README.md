@@ -71,9 +71,7 @@ identity.verifyPersonalToken({ token: pat.token })
 
 ## Known Limitations and Deferred Work
 
-- 传输层未接：Cookie 下发、CSRF 双提交、Bearer 解析与网关鉴权在 P4c；本包只提供判定所需的结果。
+- 本包只提供身份判定与凭据原语；Cookie 下发、CSRF 双提交、Bearer/Cookie 到 Peer 的转换与网关鉴权由 `@matter/auth-host` 提供。
 - 没有密码重置与邮件发送；邀请链接需要由调用方送达。
-- 认证 provider 未注册到 DSH 的 `connection.authentication`：Cookie / Bearer 到 Peer 的转换在 P4c2，`remoteAccess` 的 Matter 策略在 P4c3。
-- 没有密码重置、邮件发送与 CSRF 双提交；这些随登录一起落地。
 - `external_identity` 提供基础读写与上述 link/login/list/unlink 方法；尚无管理员跨账号绑定管理、自动 provisioning、角色 claims 映射或密码设置流程；GitHub 同步投射在 P6。
 - 成员快照是进程内缓存，多进程部署需要共享失效通道。

@@ -242,8 +242,9 @@ describe("human runtime permission approvals", () => {
     expect(env.channel.permissionDecision(WORKER, handoffId, 1, pending.id).status).toBe("canceled")
     expect(env.db.read(tx => tx.outbox.since(0, 500)).filter(event => event.type === "handoff/approval-decided" && payloadOf(event)["approvalId"] === pending.id)).toHaveLength(0)
     expect(env.db.read(tx => tx.outbox.since(0, 500)).filter(event => event.type === "handoff/approval-closed" && payloadOf(event)["approvalId"] === pending.id).map(event => payloadOf(event)["reason"])).toEqual(["lease_lost"])
-    // Retrying the same ACP request id cannot resurrect or return a decision once that lease is gone; a live new lease must open a new request.
-    expectCode(() => env.channel.requestPermission(WORKER, { requestId: "acp-stale-owner", handoffId, leaseVersion: 1, toolTitle: "replay after lease loss" }), "channel/lease-invalid")
+    // Retrying the same ACP request id returns the persisted terminal decision; a new request id still needs a live lease.
+    expect(env.channel.requestPermission(WORKER, { requestId: "acp-stale-owner", handoffId, leaseVersion: 1, toolTitle: "replay after lease loss" })).toMatchObject({ id: pending.id, status: "canceled" })
+    expectCode(() => env.channel.requestPermission(WORKER, { requestId: "new-after-stale-owner", handoffId, leaseVersion: 1 }), "channel/lease-invalid")
 
     const secondEnv = setup({ leaseMs: 1_000 })
     const secondHandoff = leased(secondEnv.channel, secondEnv.channelId, "approved-stale-owner")
@@ -259,6 +260,41 @@ describe("human runtime permission approvals", () => {
     // Only the Worker's attempt to redeem after lease loss observes and records the effective invalidation.
     expect(secondEnv.channel.permissionDecision(WORKER, secondHandoff, 1, second.id)).toMatchObject({ id: second.id, status: "canceled", decidedAt: 1_400, decidedBy: OWNER.memberId })
     expect(secondEnv.db.read(tx => tx.channelApprovals.get(second.id)?.status)).toBe("canceled")
+    secondEnv.db.close()
+    env.db.close()
+  })
+
+  it("closes an existing pending or approved request on an idempotent retry after lease expiry, even without a live lease", () => {
+    const env = setup({ leaseMs: 1_000 })
+    const pendingHandoff = leased(env.channel, env.channelId, "retry-expired-pending")
+    const pending = env.channel.requestPermission(WORKER, { requestId: "acp-retry-expired-pending", handoffId: pendingHandoff, leaseVersion: 1, toolTitle: "pending gated action" })
+    env.advance(1_000)
+    expect(env.now()).toBe(2_000)
+    // No other read or decision reconciled the row: it is still pending when the worker retries the same requestId.
+    expect(env.db.read(tx => tx.channelApprovals.get(pending.id)?.status)).toBe("pending")
+    const closedPending = env.channel.requestPermission(WORKER, { requestId: "acp-retry-expired-pending", handoffId: pendingHandoff, leaseVersion: 1, toolTitle: "changed retry label" })
+    expect(closedPending).toMatchObject({ id: pending.id, status: "canceled", decidedAt: 2_000 })
+    expect(env.db.read(tx => tx.channelApprovals.get(pending.id)?.status)).toBe("canceled")
+    const pendingClosures = env.db.read(tx => tx.outbox.since(0, 500)).filter(event => event.type === "handoff/approval-closed" && payloadOf(event)["approvalId"] === pending.id)
+    expect(pendingClosures).toHaveLength(1)
+    expect(payloadOf(pendingClosures[0]!)).toMatchObject({ channelId: env.channelId, handoffId: pendingHandoff, approvalId: pending.id, leaseVersion: 1, status: "canceled", reason: "lease_lost", at: 2_000 })
+    // A second retry is idempotent and does not emit another closure. A brand-new request id still requires a live lease.
+    const head = env.db.read(tx => tx.outbox.head())
+    expect(env.channel.requestPermission(WORKER, { requestId: "acp-retry-expired-pending", handoffId: pendingHandoff, leaseVersion: 1 })).toEqual(closedPending)
+    expect(env.db.read(tx => tx.outbox.head())).toBe(head)
+    expectCode(() => env.channel.requestPermission(WORKER, { requestId: "acp-new-after-expiry", handoffId: pendingHandoff, leaseVersion: 1 }), "channel/lease-invalid")
+
+    const secondEnv = setup({ leaseMs: 1_000 })
+    const approvedHandoff = leased(secondEnv.channel, secondEnv.channelId, "retry-expired-approved")
+    const approved = secondEnv.channel.requestPermission(WORKER, { requestId: "acp-retry-expired-approved", handoffId: approvedHandoff, leaseVersion: 1 })
+    secondEnv.advance(400)
+    secondEnv.channel.decideApproval(OWNER, secondEnv.channelId, approved.id, "approve")
+    secondEnv.advance(600)
+    expect(secondEnv.db.read(tx => tx.channelApprovals.get(approved.id)?.status)).toBe("approved")
+    const closedApproved = secondEnv.channel.requestPermission(WORKER, { requestId: "acp-retry-expired-approved", handoffId: approvedHandoff, leaseVersion: 1 })
+    expect(closedApproved).toMatchObject({ id: approved.id, status: "canceled", decidedBy: OWNER.memberId })
+    expect(secondEnv.db.read(tx => tx.channelApprovals.get(approved.id)?.status)).toBe("canceled")
+    expect(secondEnv.db.read(tx => tx.outbox.since(0, 500)).filter(event => event.type === "handoff/approval-closed" && payloadOf(event)["approvalId"] === approved.id).map(event => [payloadOf(event)["status"], payloadOf(event)["reason"]])).toEqual([["canceled", "lease_lost"]])
     secondEnv.db.close()
     env.db.close()
   })

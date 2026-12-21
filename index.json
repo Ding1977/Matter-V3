@@ -28,11 +28,11 @@
       "versions": [
         {
           "version": "0.1.0",
-          "publishTimestamp": 1797895501,
+          "publishTimestamp": 1797895538,
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "40fae7bd3b7f1bccf583f2cabc78e5fbec83130b",
+            "commit": "11f706d4b54dc159ca4d80ae00ca76fa0da756e2",
             "path": "packages/client/ui-agent-channel"
           },
           "engines": {
@@ -60,11 +60,11 @@
       "versions": [
         {
           "version": "0.1.0",
-          "publishTimestamp": 1797895501,
+          "publishTimestamp": 1797895538,
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "40fae7bd3b7f1bccf583f2cabc78e5fbec83130b",
+            "commit": "11f706d4b54dc159ca4d80ae00ca76fa0da756e2",
             "path": "packages/client/ui-matter"
           },
           "engines": {
@@ -92,11 +92,11 @@
       "versions": [
         {
           "version": "0.1.0",
-          "publishTimestamp": 1797895501,
+          "publishTimestamp": 1797895538,
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "40fae7bd3b7f1bccf583f2cabc78e5fbec83130b",
+            "commit": "11f706d4b54dc159ca4d80ae00ca76fa0da756e2",
             "path": "packages/client/ui-workspace-hub"
           },
           "engines": {
@@ -128,7 +128,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "40fae7bd3b7f1bccf583f2cabc78e5fbec83130b",
+            "commit": "11f706d4b54dc159ca4d80ae00ca76fa0da756e2",
             "path": "plugins/dsh-calendar"
           },
           "engines": {
@@ -160,7 +160,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "40fae7bd3b7f1bccf583f2cabc78e5fbec83130b",
+            "commit": "11f706d4b54dc159ca4d80ae00ca76fa0da756e2",
             "path": "plugins/dsh-mail"
           },
           "engines": {

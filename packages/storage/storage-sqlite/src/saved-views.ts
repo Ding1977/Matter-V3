@@ -59,6 +59,10 @@ UPDATE saved_view SET sort_key = ?, rev = rev + 1, updated_at = ?
 WHERE id = ? AND workspace_id = ? AND scope_kind = ? AND scope_id = ? AND deleted_at IS NULL
 `
 
+const DELETE_SCOPE = `
+DELETE FROM saved_view WHERE workspace_id = ? AND scope_kind = ? AND scope_id = ?
+`
+
 /**
  * Build the saved-view repository.
  * @param prepare - statement cache accessor.
@@ -123,6 +127,9 @@ export function createSavedViewStore(prepare: Prepare): SavedViewStore {
         const sortKey = String((index + 1) * 1000).padStart(10, "0")
         statement.run(sortKey, updatedAt, ids[index] ?? "", workspaceId, scopeKind, scopeId)
       }
+    },
+    deleteForScope: (workspaceId, scopeKind, scopeId) => {
+      prepare(DELETE_SCOPE).run(workspaceId, scopeKind, scopeId)
     },
   }
 }

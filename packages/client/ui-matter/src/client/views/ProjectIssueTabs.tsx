@@ -301,6 +301,7 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
       return next
     },
     rename: (state: IssueViewState, viewId: string, name: string): IssueViewState => {
+      if (archived || viewId === BUILTIN_ID) return state
       const next = renameView(state, viewId, name)
       if (viewId === BUILTIN_ID) return state
       const server = serverViewsRef.current.get(viewId)
@@ -315,7 +316,7 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
       return next
     },
     remove: (state: IssueViewState, viewId: string): IssueViewState => {
-      if (viewId === BUILTIN_ID) return state
+      if (archived || viewId === BUILTIN_ID) return state
       const next = deleteView(state, viewId)
       const server = serverViewsRef.current.get(viewId)
       if (server !== undefined && source.deleteView !== undefined) {
@@ -464,7 +465,8 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
           />
         ),
       }}
-      extraActions={userViews.length === 0
+      viewsReadOnly={archived}
+      extraActions={archived || userViews.length === 0
         ? undefined
         : (
           <span className={vcss.viewMoveGroup} data-project-view-reorder-group="">

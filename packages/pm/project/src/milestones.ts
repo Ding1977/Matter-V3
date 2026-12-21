@@ -513,6 +513,11 @@ function requireMilestone(
  * @param project - project row.
  */
 function assertWritable(project: ProjectRecord): void {
+  if (project.deletedAt !== undefined) {
+    throw new StorageError("storage/invalid-request", `project ${project.id} is trashed; milestones are read-only`, {
+      cause: { reason: "project/trashed", projectId: project.id },
+    })
+  }
   if (project.archivedAt !== undefined || project.status === "archived") {
     throw invalid(`project ${project.id} is archived; milestones are read-only`)
   }

@@ -228,6 +228,7 @@ export function createProject(
     }, { now: () => now })
 
     const lifecycle = initialLifecycle(status, now)
+    const autoStart = status === "active" && start.date === undefined
     tx.projects.insert({
       id,
       workspaceId: actor.workspaceId,
@@ -245,7 +246,9 @@ export function createProject(
       ...(icon === undefined ? {} : { icon }),
       ...(color === undefined ? {} : { color }),
       ...(updateCadence === undefined ? {} : { updateCadence }),
-      ...(start.date === undefined ? {} : { startDate: start.date, startResolution: start.resolution }),
+      ...(start.date === undefined
+        ? (autoStart ? { startDate: civilToday(now), startResolution: "day" } : {})
+        : { startDate: start.date, startResolution: start.resolution }),
       ...(target.date === undefined ? {} : { targetDate: target.date, targetResolution: target.resolution }),
       ...(input.props === undefined ? {} : { props: input.props }),
     })
@@ -267,6 +270,7 @@ export function createProject(
         key: project.key,
         status: project.status,
         overviewDocumentId: overview.id,
+        ...(autoStart ? { autoStart: true } : {}),
         ...(project.startDate === undefined ? {} : { startDate: project.startDate }),
         ...(project.targetDate === undefined ? {} : { targetDate: project.targetDate }),
       },
@@ -484,6 +488,7 @@ export function archiveProject(
   return db.transaction(tx => {
     const current = requireStored(tx.projects.get(input.projectId), input.projectId)
     assertSameWorkspace(current, actor)
+    if (current.deletedAt !== undefined) throw projectTrashed(current)
     if (isArchived(current)) throw invalid(`project ${current.id} is already archived`)
     const project = tx.projects.update(input.projectId, input.baseRev, { archivedAt: now }, now)
     tx.activity.append({
@@ -529,6 +534,7 @@ export function unarchiveProject(
   return db.transaction(tx => {
     const current = requireStored(tx.projects.get(input.projectId), input.projectId)
     assertSameWorkspace(current, actor)
+    if (current.deletedAt !== undefined) throw projectTrashed(current)
     if (!isArchived(current)) throw invalid(`project ${current.id} is not archived`)
     const patch: MutablePatch = { archivedAt: null }
     if (current.status === LEGACY_ARCHIVED) {
@@ -654,8 +660,9 @@ export function restoreProject(
 /**
  * Permanently purge a trashed project. Refuses while any work item references
  * the project or any live document other than the project overview remains;
- * purging soft-deletes the overview, milestones, updates and roster inside one
- * transaction so no dangling references survive.
+ * purging soft-deletes the overview, milestones, updates and roster and clears
+ * saved views and external links inside one transaction so no dangling
+ * references survive.
  * @param db - database handle.
  * @param actor - who is writing.
  * @param input - project id and revision.
@@ -689,6 +696,8 @@ export function purgeProject(
       tx.projectUpdates.softDelete(update.id, update.rev, now, now)
     }
     tx.projectMembers.replace(current.id, [], actor.actorId, now)
+    tx.savedViews.deleteForScope(actor.workspaceId, "project", current.id)
+    tx.externalLinks.deleteForEntity(actor.workspaceId, "project", current.id)
     if (current.rev !== input.baseRev) {
       throw new StorageError("storage/conflict", `project ${current.id} is at rev ${String(current.rev)}, not ${String(input.baseRev)}`, {
         cause: { id: current.id, rev: current.rev, baseRev: input.baseRev },
@@ -1086,10 +1095,22 @@ export function isArchived(project: ProjectRecord): boolean {
 }
 
 /**
- * Refuse metadata/member changes on an archived project.
+ * Build the stable wire-mapped failure for writes against a trashed project.
+ * @param project - stored project.
+ * @returns invalid-request StorageError carrying the project/trashed reason.
+ */
+function projectTrashed(project: ProjectRecord): StorageError {
+  return new StorageError("storage/invalid-request", `project ${project.id} is trashed; restore it before editing`, {
+    cause: { reason: "project/trashed", projectId: project.id },
+  })
+}
+
+/**
+ * Refuse metadata/member changes on a trashed or archived project.
  * @param project - stored project.
  */
 function assertWritable(project: ProjectRecord): void {
+  if (project.deletedAt !== undefined) throw projectTrashed(project)
   if (isArchived(project)) throw invalid(`project ${project.id} is archived; unarchive it before editing`)
 }
 

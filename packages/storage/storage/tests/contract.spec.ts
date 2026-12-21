@@ -78,6 +78,7 @@ const TRANSACTION: MatterTransaction = {
     update: () => ({ id: "SV-1", workspaceId: "ws", scopeKind: "project", scopeId: "PRJ-1", name: "v", config: {}, sortKey: "0000001000", rev: 2, createdBy: "owner", createdAt: 0, updatedAt: 0 }),
     softDelete: () => ({ id: "SV-1", workspaceId: "ws", scopeKind: "project", scopeId: "PRJ-1", name: "v", config: {}, sortKey: "0000001000", rev: 2, createdBy: "owner", createdAt: 0, updatedAt: 0 }),
     reorder: () => undefined,
+    deleteForScope: () => undefined,
   },
   projectMembers: {
     list: () => [],
@@ -180,6 +181,7 @@ const TRANSACTION: MatterTransaction = {
     update: () => { throw new Error("unused") },
     list: () => [],
     listForEntity: () => [],
+    deleteForEntity: () => undefined,
   },
 }
 

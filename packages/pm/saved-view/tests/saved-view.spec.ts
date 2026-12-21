@@ -109,4 +109,23 @@ describe("saved-view domain", () => {
     })).toThrow(/not available/)
     handle.close()
   })
+
+  it("keeps workspace scope disabled and rejects writes to archived projects", () => {
+    const handle = db()
+    expect(() => createSavedView(handle, actor, {
+      requestId: "w1", scopeKind: "workspace", scopeId: actor.workspaceId, name: "工作区", config,
+    })).toThrow(/not enabled/)
+    const view = createSavedView(handle, actor, {
+      requestId: "r1", scopeKind: "project", scopeId: "PRJ-1", name: "归档前", config,
+    })
+    handle.transaction(tx => { tx.projects.update("PRJ-1", 1, { archivedAt: 5 }, 5) })
+    expect(() => createSavedView(handle, actor, {
+      requestId: "r2", scopeKind: "project", scopeId: "PRJ-1", name: "归档后", config,
+    })).toThrow(/archived/)
+    expect(() => updateSavedView(handle, actor, { viewId: view.id, baseRev: view.rev, patch: { name: "改名" } })).toThrow(/archived/)
+    expect(() => deleteSavedView(handle, actor, { viewId: view.id, baseRev: view.rev })).toThrow(/archived/)
+    expect(() => reorderSavedViews(handle, actor, { scopeKind: "project", scopeId: "PRJ-1", ids: [view.id] })).toThrow(/archived/)
+    expect(listSavedViews(handle, actor.workspaceId, "project", "PRJ-1").map(entry => entry.id)).toEqual([view.id])
+    handle.close()
+  })
 })

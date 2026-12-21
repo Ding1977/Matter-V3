@@ -105,6 +105,31 @@ function activityTime(at: number): string {
   }
 }
 
+/** Stable locale keys for project activity event names. */
+const PROJECT_ACTIVITY_EVENT_KEYS: Readonly<Record<string, string>> = {
+  "project/created": "projectActivityEvent_project_created",
+  "project/changed": "projectActivityEvent_project_changed",
+  "project/archived": "projectActivityEvent_project_archived",
+  "project/unarchived": "projectActivityEvent_project_unarchived",
+  "project/trashed": "projectActivityEvent_project_trashed",
+  "project/restored": "projectActivityEvent_project_restored",
+  "project/purged": "projectActivityEvent_project_purged",
+  "project-milestone/created": "projectActivityEvent_project_milestone_created",
+  "project-milestone/changed": "projectActivityEvent_project_milestone_changed",
+  "project-milestone/content-updated": "projectActivityEvent_project_milestone_content_updated",
+  "project-milestone/deleted": "projectActivityEvent_project_milestone_deleted",
+  "project-milestone/reordered": "projectActivityEvent_project_milestone_reordered",
+  "project-update/created": "projectActivityEvent_project_update_created",
+  "project-update/changed": "projectActivityEvent_project_update_changed",
+  "project-update/deleted": "projectActivityEvent_project_update_deleted",
+}
+
+/** Translate one project activity event name, keeping unknown values raw. */
+function projectActivityEventLabel(t: Translate, eventType: string): string {
+  const key = PROJECT_ACTIVITY_EVENT_KEYS[eventType]
+  return key === undefined ? eventType : t(key)
+}
+
 /** Signed integer label for a delta. */
 function signed(value: number): string {
   return value > 0 ? `+${String(value)}` : String(value)
@@ -257,6 +282,8 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
   const [updateForm, setUpdateForm] = useState<UpdateForm | undefined>(undefined)
   const [updateReload, setUpdateReload] = useState(0)
   const [activity, setActivity] = useState<readonly ProjectActivityItemDto[]>([])
+  const [activityNextBeforeSeq, setActivityNextBeforeSeq] = useState<number | undefined>(undefined)
+  const [activityMoreBusy, setActivityMoreBusy] = useState(false)
   const [activityError, setActivityError] = useState<string | undefined>(undefined)
   const [documents, setDocuments] = useState<readonly DocumentDto[]>([])
   const [links, setLinks] = useState<readonly ProjectExternalLinkDto[]>([])
@@ -311,14 +338,19 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
         })
       }
       setActivityError(undefined)
+      setActivityNextBeforeSeq(undefined)
       if (source.listProjectActivity === undefined) {
         setActivity([])
       } else {
-        source.listProjectActivity({ projectId }).then((page) => {
-          if (alive) setActivity(page.items)
+        source.listProjectActivity({ projectId, limit: 20 }).then((page) => {
+          if (alive) {
+            setActivity(page.items)
+            setActivityNextBeforeSeq(page.nextBeforeSeq)
+          }
         }).catch((error: unknown) => {
           if (alive) {
             setActivity([])
+            setActivityNextBeforeSeq(undefined)
             setActivityError(messageOf(error))
           }
         })
@@ -385,6 +417,24 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
     })
     return () => { alive = false }
   }, [source, projectId, reload, refreshKey])
+
+  const loadMoreActivity = async (): Promise<void> => {
+    if (source.listProjectActivity === undefined || activityNextBeforeSeq === undefined || activityMoreBusy) return
+    setActivityMoreBusy(true)
+    setActivityError(undefined)
+    try {
+      const page = await source.listProjectActivity({ projectId, beforeSeq: activityNextBeforeSeq, limit: 20 })
+      setActivity(current => {
+        const seen = new Set(current.map(entry => entry.id))
+        return [...current, ...page.items.filter(entry => !seen.has(entry.id))]
+      })
+      setActivityNextBeforeSeq(page.nextBeforeSeq)
+    } catch (error: unknown) {
+      setActivityError(messageOf(error))
+    } finally {
+      setActivityMoreBusy(false)
+    }
+  }
 
   const addLink = async (): Promise<void> => {
     if (linkBusy || source.addProjectLink === undefined || project === undefined) return
@@ -471,7 +521,8 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
         }
         const excluded = issue.status === "canceled" || issue.status === "duplicate"
         const hasDeliverable = links.some(link => link.role === "deliverable")
-        if (!excluded && !hasDeliverable) missingDeliverable.push(issue)
+        const hasNoDeliverableReason = (issue.noDeliverableReason ?? "").trim() !== ""
+        if (!excluded && !hasDeliverable && !hasNoDeliverableReason) missingDeliverable.push(issue)
       })
       setEvidence({
         missingDeliverable,
@@ -1289,14 +1340,29 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
             : activity.length === 0 && activityError === undefined
               ? <p className={css.muted}>{t("projectActivityEmpty")}</p>
               : (
-                <ol className={css.activityList} data-project-activity-list>
-                  {activity.map(entry => (
-                    <li key={entry.id} className={css.activityRow} data-activity-event={entry.eventType}>
-                      <span className={css.activityEvent}>{entry.eventType}</span>
-                      <span className={css.activityMeta}>{entry.actorId} · {activityTime(entry.at)}</span>
-                    </li>
-                  ))}
-                </ol>
+                <>
+                  <ol className={css.activityList} data-project-activity-list>
+                    {activity.map(entry => (
+                      <li key={entry.id} className={css.activityRow} data-activity-event={entry.eventType}>
+                        <span className={css.activityEvent}>{projectActivityEventLabel(t, entry.eventType)}</span>
+                        <span className={css.activityMeta}>{entry.actorId} · {activityTime(entry.at)}</span>
+                      </li>
+                    ))}
+                  </ol>
+                  {activityNextBeforeSeq === undefined
+                    ? null
+                    : (
+                      <button
+                        type="button"
+                        className={`${css.btn} ${css.btnCompact}`}
+                        data-project-activity-more
+                        disabled={activityMoreBusy}
+                        onClick={() => { void loadMoreActivity() }}
+                      >
+                        {activityMoreBusy ? t("loading") : t("projectActivityLoadMore")}
+                      </button>
+                    )}
+                </>
               )}
         </>
       ),

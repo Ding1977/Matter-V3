@@ -13,9 +13,19 @@ const t = createTranslator()
 let container: HTMLDivElement
 let root: Root
 
+/** jsdom lacks layout geometry ProseMirror reads while handling Enter. */
+function installEditorGeometry(): void {
+  const rect = (): DOMRect => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }) as DOMRect
+  Range.prototype.getClientRects = Range.prototype.getClientRects ?? (() => [] as unknown as DOMRectList)
+  Range.prototype.getBoundingClientRect = Range.prototype.getBoundingClientRect ?? rect
+  HTMLElement.prototype.getClientRects = HTMLElement.prototype.getClientRects ?? (() => [] as unknown as DOMRectList)
+  HTMLElement.prototype.getBoundingClientRect = HTMLElement.prototype.getBoundingClientRect ?? rect
+}
+
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   installDomShims()
+  installEditorGeometry()
   window.localStorage.clear()
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -111,6 +121,18 @@ async function editTextProperty(detail: ParentNode, key: string, label: string, 
   await flush()
 }
 
+/** Trigger one document edit through the real BlockNote editor shell. */
+async function editBlockEditor(scope: ParentNode | null | undefined): Promise<void> {
+  const editable = scope?.querySelector<HTMLElement>(".tiptap.ProseMirror")
+  expect(editable).toBeTruthy()
+  await act(async () => {
+    editable?.focus()
+    editable?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }))
+    await new Promise((resolve) => { setTimeout(resolve, 30) })
+  })
+  await flush()
+}
+
 async function render(source: MatterIssueSource): Promise<void> {
   await act(async () => {
     root.render(<MatterCentralPage domain="projects" source={source} sourceKind="sample" t={t} />)
@@ -152,7 +174,37 @@ describe("project list and detail rail", () => {
     expect(detail.querySelector('textarea[name="project-overview"]')).toBeNull()
     const before = (await source.listProjects?.({ includeArchived: true }))?.find(entry => entry.id === "PRJ-1")
     expect(before?.rev).toBe(1)
-    expect((await source.getDocumentForEditor?.("DOC-3"))?.contentRev).toBe(1)
+    const beforeDoc = await source.getDocumentForEditor?.("DOC-3")
+    expect(beforeDoc?.contentRev).toBe(1)
+
+    await editBlockEditor(editor)
+    const saveOverview = buttonWith(t("save"), detail.querySelector('[data-detail-block="overview"]') ?? detail)
+    expect(saveOverview?.disabled).toBe(false)
+    await click(saveOverview)
+    await flush()
+    expect(detail.textContent).toContain(t("projectOverviewSaved"))
+    const savedDoc = await source.getDocumentForEditor?.("DOC-3")
+    expect(savedDoc?.contentRev).toBe(2)
+    expect(savedDoc?.blocksJson).not.toBe(beforeDoc?.blocksJson)
+    expect((await source.listProjects?.({ includeArchived: true }))?.find(entry => entry.id === "PRJ-1")?.rev).toBe(1)
+  })
+
+  it("keeps the overview draft and reports a conflict when content moves externally", async () => {
+    const source = createSampleIssueSource()
+    await render(source)
+    await click(buttonWith("Matter 客户端 v2"))
+    await flush()
+    const detail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
+    const editor = detail.querySelector('[data-project-overview-editor]')
+    await editBlockEditor(editor)
+    await source.updateDocumentContent?.({ documentId: "DOC-3", baseContentRev: 1, md: "外部先写入的概览" })
+    await click(buttonWith(t("save"), detail.querySelector('[data-detail-block="overview"]') ?? detail))
+    await flush()
+    expect(detail.textContent).toContain("document/conflict")
+    expect(detail.querySelector('[data-project-overview-editor] [data-matter-body-editor="block"]')).toBeTruthy()
+    expect((await source.getDocumentForEditor?.("DOC-3"))?.contentRev).toBe(2)
+    expect((await source.getDocumentForEditor?.("DOC-3"))?.md).toContain("外部先写入的概览")
+    expect(buttonWith(t("save"), detail.querySelector('[data-detail-block="overview"]') ?? detail)?.disabled).toBe(false)
   })
 
   it("edits the title inline and properties through shared capsule pickers under baseRev, refreshing the list", async () => {
@@ -329,25 +381,29 @@ describe("project list and detail rail", () => {
     await setValue(createForm?.querySelector('input[name="milestone-target"]'), "2027-02-15")
     expect(createForm?.querySelector('[data-matter-body-editor="block"]')).toBeTruthy()
     expect(createForm?.querySelector('textarea[name="milestone-md"]')).toBeNull()
+    await editBlockEditor(createForm?.querySelector('[data-milestone-editor]'))
     await click(buttonWith("保存里程碑", createForm ?? detail))
     await flush()
     expect(detail.textContent).toContain("已创建里程碑 GA 发布")
     const createdCard = detail.querySelector('[data-milestone-id="MIL-3"]')
     expect(createdCard?.textContent).toContain("GA 发布")
     expect(createdCard?.textContent).toContain("2027-02-15")
-    expect((await source.getMilestoneForEditor?.("MIL-3"))?.contentRev).toBe(1)
+    const createdEditor = await source.getMilestoneForEditor?.("MIL-3")
+    expect(createdEditor?.contentRev).toBe(1)
+    expect(createdEditor?.blocksJson).not.toBe("[]")
 
     await click(buttonWith("编辑", createdCard))
     await flush()
     const editForm = detail.querySelector('[data-milestone-form="edit"]')
     expect(editForm?.querySelector<HTMLInputElement>('input[name="milestone-title"]')?.value).toBe("GA 发布")
+    await editBlockEditor(editForm?.querySelector('[data-milestone-editor]'))
     await setValue(editForm?.querySelector('input[name="milestone-title"]'), "GA 发布 2")
     await setValue(editForm?.querySelector('input[name="milestone-target"]'), "2027-03-01")
     await click(buttonWith("保存里程碑", editForm ?? detail))
     await flush()
     expect(detail.textContent).toContain("已更新里程碑 GA 发布 2")
     expect((await source.listMilestones?.("PRJ-1"))?.find(entry => entry.id === "MIL-3")).toMatchObject({
-      title: "GA 发布 2", targetDate: "2027-03-01", rev: 2, contentRev: 1,
+      title: "GA 发布 2", targetDate: "2027-03-01", rev: 2, contentRev: 2,
     })
 
     await click(buttonWith("上移", detail.querySelector('[data-milestone-id="MIL-3"]')))
@@ -363,7 +419,7 @@ describe("project list and detail rail", () => {
     expect((await source.listMilestones?.("PRJ-1"))?.map(entry => entry.id)).toEqual(["MIL-1", "MIL-2"])
   })
 
-  it("keeps an external milestone body change while saving metadata after the editor loaded", async () => {
+  it("refreshes milestone revisions after a partial save so the draft can be retried", async () => {
     const source = createSampleIssueSource()
     await render(source)
     await click(buttonWith("Matter 客户端 v2"))
@@ -374,15 +430,27 @@ describe("project list and detail rail", () => {
     await flush()
     const form = detail.querySelector('[data-milestone-form="edit"]')
     expect(form).toBeTruthy()
+    await editBlockEditor(form?.querySelector('[data-milestone-editor]'))
 
-    // Another writer advances the body revision while this editor holds unchanged blocks.
+    // Another writer advances the body revision after this editor opened with a draft.
     const current = await source.getMilestoneForEditor?.("MIL-1")
     await source.updateMilestoneContent?.({ milestoneId: "MIL-1", baseContentRev: current?.contentRev ?? 0, md: "外部先写入的正文" })
     await setValue(form?.querySelector('input[name="milestone-title"]'), "Beta 发布 2")
     await click(buttonWith("保存里程碑", form ?? detail))
     await flush()
+    expect(detail.textContent).toContain("project-milestone/conflict")
+    const retryForm = detail.querySelector('[data-milestone-form="edit"]')
+    expect(retryForm).toBeTruthy()
+    expect((await source.listMilestones?.("PRJ-1"))?.find(entry => entry.id === "MIL-1")).toMatchObject({ rev: 2, contentRev: 2, md: "外部先写入的正文" })
+
+    await click(buttonWith("保存里程碑", retryForm ?? detail))
+    await flush()
     expect(detail.querySelector('[data-milestone-form="edit"]')).toBeNull()
-    expect((await source.listMilestones?.("PRJ-1"))?.find(entry => entry.id === "MIL-1")).toMatchObject({ rev: 2, contentRev: 2, md: "外部先写入的正文", title: "Beta 发布 2" })
+    const finalEditor = await source.getMilestoneForEditor?.("MIL-1")
+    expect(finalEditor?.contentRev).toBe(3)
+    expect(finalEditor?.md).not.toBe("外部先写入的正文")
+    expect(finalEditor?.md).toContain("发布前检查")
+    expect(detail.textContent).toContain("已更新里程碑 Beta 发布 2")
   })
 
   it("keeps milestone editing read-only on an archived project", async () => {
@@ -420,6 +488,7 @@ describe("project list and detail rail", () => {
     await setValue(form?.querySelector('select[name="update-health"]'), "at-risk")
     expect(form?.querySelector('[data-matter-body-editor="block"]')).toBeTruthy()
     expect(form?.querySelector('textarea[name="update-md"]')).toBeNull()
+    await editBlockEditor(form?.querySelector('[data-update-editor]'))
     await click(buttonWith("发布更新", form ?? detail))
     await flush()
     expect(detail.textContent).toContain("已发布进展更新")
@@ -432,6 +501,7 @@ describe("project list and detail rail", () => {
     const firstList = await source.listUpdates?.("PRJ-1")
     const firstSnapshot = JSON.stringify(firstList?.[0]?.snapshot)
     expect(firstList?.[0]).toMatchObject({ id: "PUP-1", health: "at-risk", rev: 1, contentRev: 1 })
+    expect((await source.getUpdateForEditor?.("PUP-1"))?.blocksJson).not.toBe("[]")
 
     // Change work items after publication: current progress moves, historical snapshot does not.
     await source.setStatus?.({ issueId: "ISS-4", baseRev: 1, status: "canceled" })
@@ -452,12 +522,13 @@ describe("project list and detail rail", () => {
     await flush()
     const editForm = detail.querySelector('[data-update-form="edit"]')
     await setValue(editForm?.querySelector('select[name="update-health"]'), "on-track")
+    await editBlockEditor(editForm?.querySelector('[data-update-editor]'))
     await click(buttonWith("保存", editForm ?? detail))
     await flush()
     expect(detail.textContent).toContain("已更新进展更新")
     const editedList = await source.listUpdates?.("PRJ-1")
     expect(editedList?.find(entry => entry.id === "PUP-1")).toMatchObject({
-      health: "on-track", md: "", rev: 2, contentRev: 1,
+      health: "on-track", rev: 2, contentRev: 2,
     })
     expect(JSON.stringify(editedList?.find(entry => entry.id === "PUP-1")?.snapshot)).toBe(firstSnapshot)
     // Editing an older report does not replace the newer latest health.

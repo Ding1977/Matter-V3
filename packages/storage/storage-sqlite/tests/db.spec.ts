@@ -547,6 +547,30 @@ describe("layout version 11 legacy milestone migration", () => {
     upgraded.close()
   })
 
+  it("migrates a fixed v26 database to v27 preserving projects and adding saved_view plus project fields", () => {
+    const dir = tempDir()
+    const file = join(dir, "matter.sqlite")
+    const raw = new DatabaseSync(file)
+    raw.exec(`PRAGMA application_id = ${String(MATTER_APPLICATION_ID)}`)
+    raw.exec("BEGIN IMMEDIATE")
+    for (const migration of MIGRATIONS.filter(entry => entry.version <= 26)) raw.exec(migration.sql)
+    raw.exec("INSERT INTO matter_meta (singleton, version) VALUES (1, 26)")
+    raw.prepare("INSERT INTO project (id, workspace_id, key, title, status, rev, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, 1)")
+      .run("PRJ-OLD", "ws-1", "OLD", "Old project", "active")
+    raw.exec("COMMIT")
+    raw.close()
+    open(file).close()
+    expect(readdirSync(dir).filter(name => name.startsWith("matter-pre-migration-v26-"))).toHaveLength(1)
+    const upgraded = new DatabaseSync(file, { readOnly: true })
+    expect(Number(upgraded.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(27)
+    const columns = upgraded.prepare("SELECT name FROM pragma_table_info('project') ORDER BY cid").all().map(row => String((row as { name: string }).name))
+    expect(columns).toEqual(expect.arrayContaining(["summary", "icon", "color", "update_cadence"]))
+    expect({ ...upgraded.prepare("SELECT id, title FROM project WHERE id = ?").get("PRJ-OLD") }).toEqual({ id: "PRJ-OLD", title: "Old project" })
+    const savedViewSql = upgraded.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'saved_view'").get() as { sql?: string } | undefined
+    expect(savedViewSql?.sql).toContain("STRICT")
+    upgraded.close()
+  })
+
   it("migrates an existing channel-v24 database to v25 by adding main-line custom properties without losing approvals", () => {
     const dir = tempDir()
     const file = join(dir, "matter.sqlite")

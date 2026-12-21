@@ -146,6 +146,7 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
     const timelineRows = Array.from(container.querySelectorAll("[data-project-timeline] [data-project-id]"))
     expect(timelineRows.map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+    expect(container.querySelectorAll('[data-project-timeline] [data-project-id="PRJ-1"] [data-milestone-id]')).toHaveLength(2)
     expect(container.textContent).toContain("未排期")
     expect(container.textContent).toContain("2027-01-15")
 
@@ -434,6 +435,44 @@ describe("project workspace views reuse the shared list framework", () => {
     stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as typeof stored
     expect(stored.views?.[0]?.properties?.summary).toBe(true)
     expect(stored.views?.[0]?.properties?.progress).toBe(true)
+  })
+
+  it("keeps milestone diamonds off archived and trashed projects in the timeline", async () => {
+    const base = createSampleIssueSource()
+    const source: MatterIssueSource = {
+      ...base,
+      listProjects: async options => (await base.listProjects?.(options) ?? []).map(project =>
+        project.id === "PRJ-1" ? { ...project, archivedAt: 500 }
+          : project.id === "PRJ-2" ? { ...project, deletedAt: 600 }
+            : project),
+      listMilestones: async projectId => {
+        if (projectId === "PRJ-2") {
+          return [{
+            id: "MIL-9", workspaceId: "default", projectId: "PRJ-2", title: "隐藏里程碑", targetDate: "2027-01-10",
+            state: "open",
+            progress: { total: 0, scope: 0, completed: 0, started: 0, unstarted: 0, excluded: 0, canceled: 0, duplicate: 0, progress: null },
+            rev: 1, contentRev: 1, sortKey: "0000009000", createdBy: "我", createdAt: 1000, updatedAt: 1000,
+          }]
+        }
+        return base.listMilestones?.(projectId) ?? []
+      },
+    }
+    await render(source)
+    await click(displayButton())
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="含归档"]'))
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="含已删除"]'))
+    await flush()
+    await click(panelButton(t("projectView_type_timeline")))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(dialog()).toBeNull()
+    expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
+    const rows = Array.from(container.querySelectorAll("[data-project-timeline] [data-project-id]"))
+    expect(rows.map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+    expect(container.querySelectorAll("[data-project-timeline] [data-milestone-id]")).toHaveLength(0)
   })
 
   it("sorts descending and toggles compact list density from the shared display popover", async () => {

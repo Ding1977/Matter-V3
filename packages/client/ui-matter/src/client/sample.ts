@@ -904,7 +904,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         ...(patch.updateCadence === undefined ? {} : patch.updateCadence === null ? { updateCadence: undefined } : { updateCadence: patch.updateCadence }),
         ...(patch.startDate === undefined ? {} : patch.startDate === null ? { startDate: undefined, startResolution: undefined } : { startDate: patch.startDate, startResolution: patch.startResolution ?? "day" }),
         ...(nextStatus === "active" && current.startDate === undefined && patch.startDate === undefined
-          ? { startDate: now.toString().slice(0, 10), startResolution: "day" }
+          ? { startDate: new Date(now).toISOString().slice(0, 10), startResolution: "day" }
           : {}),
         ...(patch.startDate === undefined && patch.startResolution !== undefined ? patch.startResolution === null ? { startResolution: "day" } : { startResolution: patch.startResolution } : {}),
         ...(patch.targetDate === undefined ? {} : patch.targetDate === null ? { targetDate: undefined, targetResolution: undefined } : { targetDate: patch.targetDate, targetResolution: patch.targetResolution ?? "day" }),

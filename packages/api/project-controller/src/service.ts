@@ -26,6 +26,7 @@ import {
   getProjectProgress,
   getProjectUpdate,
   healthStale,
+  isArchived,
   listProjectMembers,
   listProjectMilestones,
   listProjectUpdates,
@@ -277,7 +278,16 @@ export class ProjectService {
   listActivity(caller: ProjectCaller, request: GetProjectActivityRequest): ProjectActivityPageDto {
     getProject(this.db, caller.actor.workspaceId, request.projectId)
     const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
-    const rows = this.db.read(tx => tx.activity.list("project", request.projectId, 1000))
+    const rows = this.db.read((tx) => {
+      const projectRows = tx.activity.list("project", request.projectId, 1000)
+      const milestones = tx.projectMilestones.list(caller.actor.workspaceId, request.projectId, { includeDeleted: true })
+      const updates = tx.projectUpdates.list(caller.actor.workspaceId, request.projectId, { includeDeleted: true })
+      const childRows = [
+        ...milestones.flatMap(entry => tx.activity.list("project-milestone", entry.id, 1000)),
+        ...updates.flatMap(entry => tx.activity.list("project-update", entry.id, 1000)),
+      ]
+      return [...projectRows, ...childRows].sort((a, b) => a.seq - b.seq)
+    })
       .filter(row => request.beforeSeq === undefined || row.seq < request.beforeSeq)
     const pageRows = rows.slice(Math.max(0, rows.length - limit))
     const oldest = pageRows[0]
@@ -317,6 +327,12 @@ export class ProjectService {
    */
   addLink(caller: ProjectCaller, request: AddProjectLinkRequest): ProjectExternalLinkDto {
     const project = getProject(this.db, caller.actor.workspaceId, request.projectId)
+    if (project.deletedAt !== undefined) {
+      throw new StorageError("storage/invalid-request", `project ${project.id} is trashed; links are read-only`, {
+        cause: { reason: "project/trashed", projectId: project.id },
+      })
+    }
+    if (isArchived(project)) throw new StorageError("storage/invalid-request", `project ${project.id} is archived; links are read-only`)
     const url = request.url.trim()
     if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new StorageError("storage/invalid-request", "project link URL must be an http(s) URL")
     const label = request.label?.trim()
@@ -687,7 +703,7 @@ export class ProjectService {
    * @param scopeId - owning project or workspace id.
    */
   private assertScopeVisible(caller: ProjectCaller, scopeKind: string, scopeId: string): void {
-    if (scopeKind === "workspace") return
+    if (scopeKind === "workspace") throw new StorageError("storage/invalid-request", "workspace-scoped saved views are not enabled yet")
     if (scopeKind !== "project") throw new StorageError("storage/invalid-request", `unknown saved-view scope ${scopeKind}`)
     getProject(this.db, caller.actor.workspaceId, scopeId)
   }

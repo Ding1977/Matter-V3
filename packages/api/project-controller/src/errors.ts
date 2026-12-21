@@ -48,5 +48,13 @@ export function projectFailureOf(error: unknown): ProjectFailure | undefined {
     if (typeof viewId === "string") return { code: "view/not-found", message: error.message, details: { viewId } }
     return { code: "project/not-found", message: error.message, details: { projectId: "" } }
   }
+  if (error.code === "storage/invalid-request") {
+    const cause = error.cause
+    const detail = cause !== null && typeof cause === "object" ? cause : {}
+    if (Reflect.get(detail, "reason") === "project/trashed") {
+      const projectId = Reflect.get(detail, "projectId")
+      return { code: "project/trashed", message: error.message, details: { projectId: typeof projectId === "string" ? projectId : "" } }
+    }
+  }
   return { code: "gateway/bad-request", message: error.message, details: {} }
 }

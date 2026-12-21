@@ -39,6 +39,7 @@ describe("matter_project native tool operations", () => {
       citations: readonly { id: string }[]
     }
     expect(draft.draft).toBe(true)
+    expect(draft).not.toHaveProperty("health")
     expect(draft.md).toContain("进展草稿")
     expect(draft.citations[0]?.id).toBe(project.id)
     expect(getProject(handle, "ws-1", project.id).rev).toBe(1)

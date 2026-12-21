@@ -286,7 +286,16 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           const record = getProject(db, workspaceId, projectId)
           const limit = typeof args["limit"] === "number" ? Math.min(100, Math.max(1, Math.floor(args["limit"]))) : 20
           const beforeSeq = typeof args["beforeSeq"] === "number" ? args["beforeSeq"] : undefined
-          const rows = db.read(tx => tx.activity.list("project", projectId, 1000))
+          const rows = db.read((tx) => {
+            const projectRows = tx.activity.list("project", projectId, 1000)
+            const milestones = tx.projectMilestones.list(workspaceId, projectId, { includeDeleted: true })
+            const updates = tx.projectUpdates.list(workspaceId, projectId, { includeDeleted: true })
+            const childRows = [
+              ...milestones.flatMap(entry => tx.activity.list("project-milestone", entry.id, 1000)),
+              ...updates.flatMap(entry => tx.activity.list("project-update", entry.id, 1000)),
+            ]
+            return [...projectRows, ...childRows].sort((a, b) => a.seq - b.seq)
+          })
             .filter(row => beforeSeq === undefined || row.seq < beforeSeq)
           const pageRows = rows.slice(Math.max(0, rows.length - limit))
           const oldest = pageRows[0]
@@ -379,7 +388,6 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           return {
             projectId,
             draft: true,
-            health: "on-track",
             md: lines.join("\n"),
             citations: [
               { kind: "project", id: projectId },

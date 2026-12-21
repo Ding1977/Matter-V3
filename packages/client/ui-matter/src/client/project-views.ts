@@ -246,11 +246,12 @@ function projectConditionMatches(project: ProjectDto, condition: ProjectFilterCo
       : condition.field === "health" ? (project.health ?? "unreported")
         : condition.field === "lead" ? (project.leadId ?? "")
           : (isProjectArchived(project) ? "archived" : "active")
+  const isBlank = actual === "" || (condition.field === "health" && actual === "unreported")
   switch (condition.op) {
     case "is": return actual === expected
     case "is_not": return actual !== expected
-    case "is_empty": return actual === ""
-    case "is_not_empty": return actual !== ""
+    case "is_empty": return isBlank
+    case "is_not_empty": return !isBlank
   }
 }
 

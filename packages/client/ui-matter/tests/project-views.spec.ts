@@ -145,6 +145,8 @@ describe("project filters, sorting, grouping", () => {
     expect(filterProjects(ALL, view({ filters: filterOf({ field: "label", op: "is", value: "知识" }) })).map(entry => entry.id)).toEqual(["PRJ-2"])
     expect(filterProjects(ALL, view({ filters: filterOf({ field: "health", op: "is", value: "on-track" }) })).map(entry => entry.id)).toEqual(["PRJ-2"])
     expect(filterProjects(ALL, view({ filters: filterOf({ field: "health", op: "is", value: "unreported" }) })).map(entry => entry.id)).toEqual(["PRJ-4"])
+    expect(filterProjects(ALL, view({ showArchived: true, filters: filterOf({ field: "health", op: "is_empty" }) })).map(entry => entry.id)).toEqual(["PRJ-3", "PRJ-4"])
+    expect(filterProjects(ALL, view({ filters: filterOf({ field: "health", op: "is_not_empty" }) })).map(entry => entry.id)).toEqual(["PRJ-1", "PRJ-2"])
     // Condition rows combine with all/any logic and can target archived state directly.
     expect(filterProjects(ALL, view({ filters: { logic: "or", conditions: [
       { field: "status", op: "is", value: "active" },

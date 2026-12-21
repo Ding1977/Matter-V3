@@ -555,7 +555,9 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
                         <span className={vcss.timelineBar} data-status={project.status} style={{ left: `${String(bar.left)}%`, width: `${String(bar.width)}%` }}>
                           <span className={vcss.timelineBarText}>{label}</span>
                         </span>
-                        {(milestonesByProject.get(project.id) ?? [])
+                        {(project.deletedAt !== undefined || isProjectArchived(project)
+                          ? []
+                          : milestonesByProject.get(project.id) ?? [])
                           .filter(milestone => milestone.targetDate !== undefined)
                           .map(milestone => {
                             const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(milestone.targetDate ?? "")

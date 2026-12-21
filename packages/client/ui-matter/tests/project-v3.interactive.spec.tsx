@@ -209,6 +209,89 @@ describe("Project v3 page tabs, saved views, trash and evidence", () => {
     expect(evidence?.querySelector('[data-evidence-todo]')).toBeNull()
   })
 
+  it("localizes project activity events and loads older pages from the cursor", async () => {
+    const base = createSampleIssueSource()
+    const requests: Array<{ readonly projectId: string; readonly beforeSeq?: number; readonly limit?: number }> = []
+    const source: MatterIssueSource = {
+      ...base,
+      listProjectActivity: async (request) => {
+        requests.push(request)
+        if (request.beforeSeq === undefined) {
+          return {
+            items: [
+              { id: "act-3", source: "matter", kind: "event", eventType: "project-milestone/created", seq: 3, actorId: "owner", at: 3000 },
+              { id: "act-2", source: "matter", kind: "event", eventType: "project/created", seq: 2, actorId: "owner", at: 2000 },
+            ],
+            nextBeforeSeq: 2,
+          }
+        }
+        return {
+          items: [{ id: "act-1", source: "matter", kind: "event", eventType: "project/changed", seq: 1, actorId: "owner", at: 1000 }],
+        }
+      },
+    }
+    await openProject(source)
+    const activity = container.querySelector("[data-project-activity]")
+    expect(activity?.textContent).toContain("创建里程碑")
+    expect(activity?.textContent).toContain("创建项目")
+    expect(activity?.textContent).not.toContain("project-milestone/created")
+    expect(requests[0]).toMatchObject({ projectId: "PRJ-1" })
+    const more = activity?.querySelector<HTMLButtonElement>("[data-project-activity-more]")
+    expect(more).toBeTruthy()
+    await click(more)
+    await flush()
+    expect(requests[1]).toMatchObject({ projectId: "PRJ-1", beforeSeq: 2 })
+    expect(activity?.textContent).toContain("修改项目")
+    expect(activity?.querySelector("[data-project-activity-more]")).toBeNull()
+  })
+
+  it("hides saved-view write controls and skips server writes on archived projects", async () => {
+    const base = createSampleIssueSource()
+    const deleteView = vi.fn(base.deleteView ?? (() => Promise.reject(new Error("missing deleteView"))))
+    const updateView = vi.fn(base.updateView ?? (() => Promise.reject(new Error("missing updateView"))))
+    const source: MatterIssueSource = { ...base, deleteView, updateView }
+    await openProject(source)
+    await click(container.querySelector('[data-project-page-tab="issues"]'))
+    await flush()
+    await click(container.querySelector('[data-project-issue-tabs] button[aria-label="新建视图"]'))
+    await flush()
+    const rename = container.querySelector<HTMLInputElement>('input[aria-label="视图名称"]')
+    await type(rename, "只读视图")
+    await act(async () => {
+      rename?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    })
+    await flush()
+    deleteView.mockClear()
+    updateView.mockClear()
+    await click(container.querySelector('[data-matter-detail-topbar] button[aria-label="' + t("detailMoreActions") + '"]'))
+    await flush()
+    const archiveItem = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find(button => button.textContent?.trim() === t("projectArchive"))
+    await click(archiveItem)
+    await flush()
+    expect(container.querySelector('[data-matter-project-detail="PRJ-1"]')?.getAttribute("data-archived")).toBe("true")
+    expect(container.querySelector('[data-project-issue-tabs]')).toBeTruthy()
+    expect(container.querySelector('[data-project-issue-tabs] button[aria-label^="删除视图"]')).toBeNull()
+    expect(container.querySelector('[data-project-issue-tabs] button[aria-label="新建视图"]')).toBeNull()
+    expect(container.querySelector('[data-project-view-reorder-group]')).toBeNull()
+    expect((await source.listViews?.({ scopeKind: "project", scopeId: "PRJ-1" }))?.map(view => view.name)).toEqual(["只读视图"])
+    expect(deleteView).not.toHaveBeenCalled()
+    expect(updateView).not.toHaveBeenCalled()
+  })
+
+  it("does not count work items with an explicit no-deliverable reason as evidence gaps", async () => {
+    const base = createSampleIssueSource()
+    const source: MatterIssueSource = {
+      ...base,
+      list: async (options) => (await base.list(options)).map(issue =>
+        issue.id === "ISS-21" ? { ...issue, noDeliverableReason: "评审稿无需交付" } : issue),
+    }
+    await openProject(source)
+    const evidence = container.querySelector("[data-project-evidence]")
+    expect(evidence?.querySelector('[data-evidence-gap="ISS-21"]')).toBeNull()
+    expect(evidence?.querySelector('[data-evidence-gap="ISS-22"]')).toBeTruthy()
+  })
+
   it("renders the project evidence block with gaps, link roles and an unavailable session bridge", async () => {
     const source = createSampleIssueSource()
     await openProject(source)

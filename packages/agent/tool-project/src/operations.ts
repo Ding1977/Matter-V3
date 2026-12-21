@@ -111,7 +111,6 @@ export function runProjectAction(context: ProjectOperationContext, action: strin
       return {
         projectId,
         draft: true,
-        health: "on-track",
         md: lines.join("\n"),
         citations: [
           { kind: "project", id: projectId },

@@ -28,7 +28,7 @@ None. It emits no request content and does not affect message ordering or cache 
 
 ## Known Limitations and Deferred Work
 
-- Archive is reversible and orthogonal to workflow status; trash/restore/purge hides a project from default lists and purge refuses while work items or non-overview documents still reference it (overview, milestones and updates are soft-deleted on purge). Legacy pre-v10 `status = archived` rows keep their raw status until restored with an explicit new status.
+- Archive is reversible and orthogonal to workflow status; trash/restore/purge hides a project from default lists and rejects writes while trashed (mapped as `project/trashed` on the wire); purge refuses while work items or non-overview documents still reference it (overview, milestones and updates are soft-deleted and saved views plus external links are removed on purge). Legacy pre-v10 `status = archived` rows keep their raw status until restored with an explicit new status.
 - Workflow statuses are the fixed shared vocabulary; custom per-team or per-workspace project statuses are not configurable yet.
 - Roster membership is an audience with no per-project authorization; only seeded workspace members can be added, with an owner-only database without member rows accepting local ids.
 - Plan dates normalize coarse periods to their first civil day; there is no dependency graph, automatic timeline shift or forecast.

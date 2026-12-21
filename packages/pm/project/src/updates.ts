@@ -159,8 +159,8 @@ const CADENCE_DAYS: Readonly<Record<string, number>> = {
 
 /**
  * Derive whether a project's latest health report is stale for its cadence.
- * `off` or an unset cadence never marks stale; a project expecting reports with
- * no report yet is stale.
+ * `off` or an unset cadence never marks stale; a project with no live report
+ * yet is not marked stale because there is no report timestamp to compare.
  * @param healthUpdatedAt - latest live update instant, when any.
  * @param cadence - configured update cadence.
  * @param now - current instant, epoch ms.
@@ -552,6 +552,11 @@ function requireUpdate(tx: MatterTransaction, workspaceId: string, updateId: str
  * @param project - project row.
  */
 function assertWritable(project: ProjectRecord): void {
+  if (project.deletedAt !== undefined) {
+    throw new StorageError("storage/invalid-request", `project ${project.id} is trashed; updates are read-only`, {
+      cause: { reason: "project/trashed", projectId: project.id },
+    })
+  }
   if (project.archivedAt !== undefined || project.status === "archived") {
     throw invalid(`project ${project.id} is archived; updates are read-only`)
   }

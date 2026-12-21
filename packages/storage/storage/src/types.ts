@@ -544,6 +544,8 @@ export interface SavedViewStore {
   update(id: string, baseRev: number, patch: SavedViewPatch, updatedAt: number): SavedViewRecord
   softDelete(id: string, baseRev: number, deletedAt: number | null, updatedAt: number): SavedViewRecord
   reorder(workspaceId: string, scopeKind: string, scopeId: string, ids: readonly string[], updatedAt: number): void
+  /** Remove every live or soft-deleted row in one scope during a project purge. */
+  deleteForScope(workspaceId: string, scopeKind: string, scopeId: string): void
 }
 
 /** One project roster row; membership is an audience, never an authorization grant. */
@@ -2169,4 +2171,6 @@ export interface ExternalLinkStore {
    * @returns rows in creation order.
    */
   listForEntity(workspaceId: string, entityKind: string, entityId: string): readonly ExternalLinkRecord[]
+  /** Remove every link attached to one Matter entity during a project purge. */
+  deleteForEntity(workspaceId: string, entityKind: string, entityId: string): void
 }

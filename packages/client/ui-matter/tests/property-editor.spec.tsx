@@ -243,7 +243,7 @@ describe("editable issue properties", () => {
     expect(container.textContent).toContain(t("field_github"))
   })
 
-  it("edits a date with the native date input inside the value menu", async () => {
+  it("edits a date from the shared calendar picker", async () => {
     const sample = createSampleIssueSource()
     const patchCalls: unknown[] = []
     const originalUpdate = sample.updateIssue
@@ -258,15 +258,15 @@ describe("editable issue properties", () => {
     await openProperties(source, "ISS-18")
 
     await click(buttonByLabel(t("editField", { field: t("field_due") })))
-    const input = inputByLabel(t("field_due"))
-    expect(input).toBeTruthy()
-    expect(input?.type).toBe("date")
-    expect(document.activeElement).toBe(input)
-    await type(input as HTMLInputElement, "2026-12-25")
-    await submit(input as HTMLInputElement)
+    await flush()
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')
+    expect(dialog).toBeTruthy()
+    expect(buttonByLabel("2026-12-18", dialog ?? undefined)?.getAttribute("data-selected")).toBe("true")
+    await click(buttonByLabel("2026-12-25", document.body))
     await flush()
     expect(patchCalls[0]).toMatchObject({ issueId: "ISS-18", patch: { dueDate: "2026-12-25" } })
     expect(container.textContent).toContain("2026-12-25")
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it("links a project milestone by id through the same-project picker", async () => {

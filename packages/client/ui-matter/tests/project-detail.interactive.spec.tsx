@@ -171,7 +171,7 @@ describe("project list and detail rail", () => {
     await click(buttonWith("Matter 客户端 v2"))
     await flush()
     const detail = container.querySelector('[data-matter-project-detail="PRJ-1"]')!
-    // Exactly one property surface, built from the same DetailFields + local Popover/native picker language as issues.
+    // Exactly one property surface, built from the same DetailFields + shared property picker language as issues.
     expect(detail.querySelectorAll('[data-ui-template="fields"]')).toHaveLength(1)
     expect(detail.querySelector('[data-detail-block="properties"] [data-ui-template="fields"]')).toBeTruthy()
     expect(detail.querySelector('[data-detail-block="attributes"]')).toBeNull()
@@ -201,14 +201,17 @@ describe("project list and detail rail", () => {
     await editTextProperty(detail, "labels", t("field_labels"), "平台, 增长, 平台")
     await editTextProperty(detail, "members", t("projectMembers"), "小帮手")
 
-    // Date capsules use a native date input; changing granularity uses a choice-menu option.
+    // Date capsules open the shared calendar panel; changing granularity uses a choice-menu option.
     await click(editTrigger(detail, "target", t("projectEnd")))
     await flush()
-    const targetInput = menuInput(t("projectEnd"))
-    expect(targetInput.type).toBe("date")
-    await setValue(targetInput, "2027-06-30")
-    await submitForm(targetInput)
+    expect(document.body.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(buttonByLabel("2027-01-15", document.body)?.getAttribute("data-selected")).toBe("true")
+    for (let step = 0; step < 5; step += 1) {
+      await click(buttonByLabel(t("calendarNext"), document.body))
+    }
+    await click(buttonByLabel("2027-06-30", document.body))
     await flush()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
     expect(propertyRow(detail, "targetResolution")).toBeTruthy()
     await click(editTrigger(detail, "targetResolution", t("projectResolution")))
     await flush()

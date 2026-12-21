@@ -15,6 +15,7 @@ import type {
   DeleteLabelRequest,
   GetIssueActivityRequest,
   IssueCustomValue,
+  IssueListFilters,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
@@ -25,23 +26,32 @@ import type {
 } from "@matter/issue-controller/types"
 import type { CreateIssueRequest } from "@matter/issue-controller/types"
 import type {
+  AddProjectLinkRequest,
   ArchiveProjectRequest,
   CreateMilestoneRequest,
   CreateProjectRequest,
   CreateProjectUpdateRequest,
+  CreateSavedViewRequest,
   DeleteMilestoneRequest,
   DeleteProjectUpdateRequest,
+  DeleteSavedViewRequest,
+  GetProjectActivityRequest,
+  ListSavedViewsRequest,
+  ProjectTrashRequest,
   ReorderMilestonesRequest,
+  ReorderSavedViewsRequest,
   SetProjectMembersRequest,
   UnarchiveProjectRequest,
   UpdateMilestoneContentRequest,
   UpdateMilestoneRequest,
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
+  UpdateSavedViewRequest,
 } from "@matter/project-controller/types"
 import type {
   CreateDocumentRequest,
   DeleteDocumentRequest,
+  GetDocumentActivityRequest,
   MoveDocumentRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
@@ -52,11 +62,29 @@ import { boolean, isRecord, literal, nullable, number, object, optional, string,
 /** Optional project-list filter. */
 export interface ProjectListOptions {
   readonly includeArchived?: boolean
+  readonly includeDeleted?: boolean
 }
 
 /** `matterProjects/list` arguments. */
 export const projectListOptions: Schema<ProjectListOptions> = object<ProjectListOptions>({
   includeArchived: optional(boolean()),
+  includeDeleted: optional(boolean()),
+})
+
+/** Raw saved-view config: domain validation owns the versioned shape. */
+function savedViewConfigSchema(): Schema<never> {
+  return {
+    parse(value, path) {
+      if (!isRecord(value)) throw new ValidationError(path, "expected saved-view config object")
+      return value as never
+    },
+  }
+}
+
+/** `matterIssues/list` arguments. */
+export const issueListOptions: Schema<IssueListFilters> = object<IssueListFilters>({
+  projectId: optional(string()),
+  milestoneId: optional(string()),
 })
 
 /** `matterIssues/getActivity` arguments. */
@@ -208,6 +236,10 @@ export const createProjectSchema = object<CreateProjectRequest>({
   targetDate: optional(string()),
   targetResolution: optional(string()),
   members: optional(stringList()),
+  summary: optional(string()),
+  icon: optional(string()),
+  color: optional(string()),
+  updateCadence: optional(string()),
 })
 
 /** `matterProjects/update` arguments. */
@@ -221,6 +253,10 @@ export const updateProjectSchema = object<UpdateProjectRequest>({
     leadId: optional(nullable(string())),
     dshWorkspaceId: optional(nullable(string())),
     labels: optional(stringList()),
+    summary: optional(nullable(string())),
+    icon: optional(nullable(string())),
+    color: optional(nullable(string())),
+    updateCadence: optional(nullable(string())),
     startDate: optional(nullable(string())),
     startResolution: optional(nullable(string())),
     targetDate: optional(nullable(string())),
@@ -246,6 +282,67 @@ export const setProjectMembersSchema = object<SetProjectMembersRequest>({
   projectId: string(),
   baseRev: number(),
   memberIds: stringList(),
+})
+
+/** `matterProjects/trash`, `restore` and `purge` arguments. */
+export const projectTrashSchema = object<ProjectTrashRequest>({
+  projectId: string(),
+  baseRev: number(),
+})
+
+/** `matterProjects/addLink` arguments. */
+export const addProjectLinkSchema = object<AddProjectLinkRequest>({
+  projectId: string(),
+  url: string(),
+  label: optional(string()),
+  requestId: optional(string()),
+})
+
+/** `matterProjects/listActivity` arguments. */
+export const listProjectActivitySchema = object<GetProjectActivityRequest>({
+  projectId: string(),
+  limit: optional(number()),
+  beforeSeq: optional(number()),
+})
+
+/** `matterProjects/listViews` arguments. */
+export const listSavedViewsSchema = object<ListSavedViewsRequest>({
+  scopeKind: string(),
+  scopeId: string(),
+})
+
+/** `matterProjects/createView` arguments. */
+export const createSavedViewSchema = object<CreateSavedViewRequest>({
+  requestId: string(),
+  scopeKind: string(),
+  scopeId: string(),
+  name: string(),
+  config: savedViewConfigSchema(),
+  sortKey: optional(string()),
+})
+
+/** `matterProjects/updateView` arguments. */
+export const updateSavedViewSchema = object<UpdateSavedViewRequest>({
+  viewId: string(),
+  baseRev: number(),
+  patch: object<NonNullable<UpdateSavedViewRequest["patch"]>>({
+    name: optional(string()),
+    config: optional(savedViewConfigSchema()),
+    sortKey: optional(string()),
+  }),
+})
+
+/** `matterProjects/deleteView` arguments. */
+export const deleteSavedViewSchema = object<DeleteSavedViewRequest>({
+  viewId: string(),
+  baseRev: number(),
+})
+
+/** `matterProjects/reorderViews` arguments. */
+export const reorderSavedViewsSchema = object<ReorderSavedViewsRequest>({
+  scopeKind: string(),
+  scopeId: string(),
+  ids: stringList(),
 })
 
 /** `matterProjects/createMilestone` arguments. */
@@ -327,6 +424,8 @@ export const createDocumentSchema = object<CreateDocumentRequest>({
   repoId: optional(string()),
   repoPath: optional(string()),
   repoRef: optional(string()),
+  docTier: optional(string()),
+  labels: optional(stringList()),
   lifecycle: optional(string()),
   contentHash: optional(string()),
 })
@@ -339,7 +438,15 @@ export const updateDocumentSchema = object<UpdateDocumentRequest>({
     title: optional(string()),
     status: optional(nullable(string())),
     visibility: optional(string()),
+    labels: optional(stringList()),
   }),
+})
+
+/** `matterDocuments/getActivity` arguments. */
+export const getDocumentActivitySchema = object<GetDocumentActivityRequest>({
+  documentId: string(),
+  limit: optional(number()),
+  beforeSeq: optional(number()),
 })
 
 /** `matterDocuments/updateContent` arguments. */

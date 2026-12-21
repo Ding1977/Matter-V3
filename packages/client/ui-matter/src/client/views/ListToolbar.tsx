@@ -107,6 +107,8 @@ export interface ListToolbarProps<
   readonly searchInputName?: string
   /** Accessible name of the view tab list. */
   readonly viewsLabel?: string
+  /** Hide view creation, renaming and deletion (for archived records). */
+  readonly viewsReadOnly?: boolean
   /** Optional filter configuration; omitted hides the filter button. */
   readonly filter?: ListToolbarFilter
   /** Optional display configuration; omitted hides the display button. */
@@ -133,6 +135,7 @@ export function ListToolbar<
 >(props: ListToolbarProps<TView, TState>): ReactNode {
   const {
     viewState, activeView, onChangeViewState, actions, count, searchable, t, filter, display, extraActions, create,
+    viewsReadOnly = false,
   } = props
   const searchLabel = props.searchLabel ?? t("searchLabel")
   const searchPlaceholder = props.searchPlaceholder ?? t("searchPlaceholder")
@@ -169,6 +172,7 @@ export function ListToolbar<
     onChangeViewState((current) => actions.update(current, current.activeId, update))
   }
   const startRename = (view: TView): void => {
+    if (viewsReadOnly) return
     setEditingId(view.id)
     setDraft(view.name)
   }
@@ -179,12 +183,14 @@ export function ListToolbar<
     setEditingId(null)
   }
   const createView = (): void => {
+    if (viewsReadOnly) return
     const next = actions.add(viewState, activeView, (index) => t("viewNamePattern", { n: index }))
     onChangeViewState(() => next.state)
     setEditingId(next.view.id)
     setDraft(next.view.name)
   }
   const removeView = (id: string): void => {
+    if (viewsReadOnly) return
     setEditingId((current) => (current === id ? null : current))
     onChangeViewState((current) => actions.remove(current, id))
   }
@@ -257,7 +263,7 @@ export function ListToolbar<
                     )
                     : null}
                 </button>
-                {view.builtin === true
+                {view.builtin === true || viewsReadOnly
                   ? null
                   : (
                     <Tooltip side="bottom" portal label={t("deleteView", { name: view.name })}>
@@ -275,16 +281,20 @@ export function ListToolbar<
             )
           })}
         </div>
-        <Tooltip side="bottom" portal label={t("newViewHint")}>
-          <button
-            type="button"
-            className={css.viewAdd}
-            aria-label={t("newView")}
-            onClick={createView}
-          >
-            <PlusIcon />
-          </button>
-        </Tooltip>
+        {viewsReadOnly
+          ? null
+          : (
+            <Tooltip side="bottom" portal label={t("newViewHint")}>
+              <button
+                type="button"
+                className={css.viewAdd}
+                aria-label={t("newView")}
+                onClick={createView}
+              >
+                <PlusIcon />
+              </button>
+            </Tooltip>
+          )}
       </div>
       <div className={css.actions}>
         {showSearch

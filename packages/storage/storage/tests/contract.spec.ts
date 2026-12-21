@@ -25,7 +25,7 @@ const TRANSACTION: MatterTransaction = {
   channelApprovals: { insert: () => undefined, get: () => undefined, getByClientRequest: () => undefined, replace: () => undefined, listByChannel: () => [] },
   channelWebhooks: { insertSubscription: () => undefined, getSubscription: () => undefined, getDispatcherLease: () => undefined, putDispatcherLease: () => undefined, listSubscriptions: () => [], listEnabledSubscriptions: () => [], setSubscriptionCursor: () => undefined, rotateSubscriptionSecret: () => false, setSubscriptionEnabled: () => false, updateSubscriptionHealth: () => false, updateSubscriptionProbe: () => false, listDueProbeSubscriptions: () => [], updateSubscriptionConfig: () => false, removeSubscription: () => false, insertDelivery: () => undefined, getDelivery: () => undefined, listDeliveries: () => [], listDueDeliveries: () => [], updateDelivery: () => undefined, removeDeliveriesForSubscription: () => 0, insertAlert: () => undefined, getAlert: () => undefined, acknowledgeAlert: () => false, listAlerts: () => [], pruneAlerts: () => 0, removeAlertsForSubscription: () => 0 },
   idempotency: { get: () => undefined, put: () => undefined, prune: () => 0 },
-  activity: { append: () => ({ seq: 1, entityKind: "issue", entityId: "ISS-1", event: "issue/created", actorId: "owner", at: 0, uid: "u" }), list: () => [], listWorkspace: () => [] },
+  activity: { append: () => ({ seq: 1, entityKind: "issue", entityId: "ISS-1", event: "issue/created", actorId: "owner", at: 0, uid: "u" }), list: () => [], listNewest: () => [], listWorkspace: () => [] },
   outbox: { append: () => ({ seq: 1, type: "issue/created", entityKind: "issue", entityId: "ISS-1", actorId: "owner", at: 0 }), since: () => [], head: () => 0, minSeq: () => 1, prune: () => 0 },
   search: SEARCH,
   issues: {
@@ -59,8 +59,8 @@ const TRANSACTION: MatterTransaction = {
     listByRepo: () => [],
     findByRepoPath: () => undefined,
     list: () => [],
-    updateMeta: () => ({ id: "DOC-1", workspaceId: "ws", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a", title: "t", visibility: "inherit", createdBy: "owner", rev: 2, contentRev: 1, createdAt: 0, updatedAt: 0 }),
-    updateContent: () => ({ id: "DOC-1", workspaceId: "ws", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a", title: "t", visibility: "inherit", createdBy: "owner", rev: 1, contentRev: 2, createdAt: 0, updatedAt: 0 }),
+    updateMeta: () => ({ id: "DOC-1", workspaceId: "ws", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a", title: "t", labels: [], visibility: "inherit", createdBy: "owner", rev: 2, contentRev: 1, createdAt: 0, updatedAt: 0 }),
+    updateContent: () => ({ id: "DOC-1", workspaceId: "ws", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a", title: "t", labels: [], visibility: "inherit", createdBy: "owner", rev: 1, contentRev: 2, createdAt: 0, updatedAt: 0 }),
     softDelete: () => undefined,
     writePaths: () => undefined,
   },
@@ -69,6 +69,16 @@ const TRANSACTION: MatterTransaction = {
     get: () => undefined,
     list: () => [],
     update: () => ({ id: "PRJ-1", workspaceId: "ws", key: "K", title: "t", status: "planned", labels: [], rev: 2, createdAt: 0, updatedAt: 0 }),
+    delete: () => undefined,
+  },
+  savedViews: {
+    insert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+    update: () => ({ id: "SV-1", workspaceId: "ws", scopeKind: "project", scopeId: "PRJ-1", name: "v", config: {}, sortKey: "0000001000", rev: 2, createdBy: "owner", createdAt: 0, updatedAt: 0 }),
+    softDelete: () => ({ id: "SV-1", workspaceId: "ws", scopeKind: "project", scopeId: "PRJ-1", name: "v", config: {}, sortKey: "0000001000", rev: 2, createdBy: "owner", createdAt: 0, updatedAt: 0 }),
+    reorder: () => undefined,
+    deleteForScope: () => undefined,
   },
   projectMembers: {
     list: () => [],
@@ -171,6 +181,7 @@ const TRANSACTION: MatterTransaction = {
     update: () => { throw new Error("unused") },
     list: () => [],
     listForEntity: () => [],
+    deleteForEntity: () => undefined,
   },
 }
 

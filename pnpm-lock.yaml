@@ -151,6 +151,9 @@ importers:
       '@matter/project':
         specifier: workspace:*
         version: link:../../pm/project
+      '@matter/saved-view':
+        specifier: workspace:*
+        version: link:../../pm/saved-view
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -172,6 +175,34 @@ importers:
       '@matter/issue':
         specifier: workspace:*
         version: link:../../pm/issue
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: ~4.2.0
+        version: 4.2.0
+      '@deepseek-ai/dsh-error':
+        specifier: 0.3.0-rc.3
+        version: 0.3.0-rc.3(@deepseek-ai/cordis@4.2.0)
+      '@deepseek-ai/dsh-tools':
+        specifier: 0.3.0-rc.3
+        version: 0.3.0-rc.3(94db4dfe9d1cf52f347398af9ceca146)
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
+  packages/agent/tool-project:
+    dependencies:
+      '@matter/authorize':
+        specifier: workspace:*
+        version: link:../../identity/authorize
+      '@matter/project':
+        specifier: workspace:*
+        version: link:../../pm/project
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -429,6 +460,9 @@ importers:
       '@matter/project':
         specifier: workspace:*
         version: link:../../pm/project
+      '@matter/saved-view':
+        specifier: workspace:*
+        version: link:../../pm/saved-view
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -672,9 +706,9 @@ importers:
       '@matter/references-controller':
         specifier: workspace:*
         version: link:../../api/references-controller
-      '@matter/ui-right-rail':
+      '@matter/saved-view':
         specifier: workspace:*
-        version: link:../ui-right-rail
+        version: link:../../pm/saved-view
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab
@@ -1028,6 +1062,16 @@ importers:
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab
+    devDependencies:
+      '@matter/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
+
+  packages/pm/saved-view:
+    dependencies:
+      '@matter/storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
     devDependencies:
       '@matter/storage-sqlite':
         specifier: workspace:*

@@ -11,6 +11,8 @@ import { createPortal } from "react-dom"
 import { DOCUMENT_SOURCES } from "@matter/vocab"
 import type { CreateDocumentRequest, DocumentDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
+import { LabelsPicker } from "../components/LabelsPicker.tsx"
+import { useLabelCatalog } from "../components/useLabelCatalog.ts"
 import { CloseIcon } from "./icons.tsx"
 import css from "./form-dialog.module.css"
 
@@ -24,6 +26,8 @@ export interface DocumentCreateDialogProps {
   readonly folders: readonly DocumentDto[]
   /** Parent chosen before opening (null for root, undefined for none). */
   readonly defaultParentId?: string | null
+  /** Offer the folder kind choice; set false when the list only manages documents. */
+  readonly allowFolder?: boolean
   /** Close without creating. */
   readonly onClose: () => void
   /** Called after a successful create. */
@@ -48,7 +52,7 @@ const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disa
  * @param props - source, dictionary, folders and callbacks.
  * @returns the portal element.
  */
-export function DocumentCreateDialog({ source, t, folders, defaultParentId, onClose, onCreated }: DocumentCreateDialogProps): ReactNode {
+export function DocumentCreateDialog({ source, t, folders, defaultParentId, allowFolder = true, onClose, onCreated }: DocumentCreateDialogProps): ReactNode {
   const [kind, setKind] = useState<DraftKind>("doc")
   const [docSource, setDocSource] = useState<DraftSource>("matter")
   const [title, setTitle] = useState("")
@@ -56,6 +60,9 @@ export function DocumentCreateDialog({ source, t, folders, defaultParentId, onCl
   const [repoId, setRepoId] = useState("")
   const [repoPath, setRepoPath] = useState("")
   const [md, setMd] = useState("")
+  const [labels, setLabels] = useState<readonly string[]>([])
+  const [labelMenuOpen, setLabelMenuOpen] = useState(false)
+  const labelCatalog = useLabelCatalog(source)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const requestIdRef = useRef(newRequestId())
@@ -127,6 +134,7 @@ export function DocumentCreateDialog({ source, t, folders, defaultParentId, onCl
       source: isRepo ? "repo" : "matter",
       title: trimmed,
       ...(parentId === "" ? {} : { parentId }),
+      ...(labels.length === 0 ? {} : { labels }),
       ...(isRepo
         ? { repoId: trimmedRepoId, repoPath: trimmedRepoPath, md }
         : isFolder || md === "" ? {} : { md }),
@@ -162,23 +170,27 @@ export function DocumentCreateDialog({ source, t, folders, defaultParentId, onCl
         <form className={css.form} onSubmit={onSubmit}>
           <div className={css.content}>
             <div className={css.row}>
-              <label className={css.field}>
-                <span className={css.label}>{t("docKindLabel")}</span>
-                <select
-                  className={css.select}
-                  name="doc-kind"
-                  value={kind}
-                  onChange={(event) => {
-                    const next = event.target.value === "folder" ? "folder" : "doc"
-                    setKind(next)
-                    setError(null)
-                  }}
-                  disabled={busy}
-                >
-                  <option value="doc">{t("docKind_doc")}</option>
-                  <option value="folder">{t("docKind_folder")}</option>
-                </select>
-              </label>
+              {allowFolder
+                ? (
+                  <label className={css.field}>
+                    <span className={css.label}>{t("docKindLabel")}</span>
+                    <select
+                      className={css.select}
+                      name="doc-kind"
+                      value={kind}
+                      onChange={(event) => {
+                        const next = event.target.value === "folder" ? "folder" : "doc"
+                        setKind(next)
+                        setError(null)
+                      }}
+                      disabled={busy}
+                    >
+                      <option value="doc">{t("docKind_doc")}</option>
+                      <option value="folder">{t("docKind_folder")}</option>
+                    </select>
+                  </label>
+                )
+                : null}
               {kind === "doc"
                 ? (
                   <label className={css.field}>
@@ -225,6 +237,24 @@ export function DocumentCreateDialog({ source, t, folders, defaultParentId, onCl
                   ))}
                 </select>
               </label>
+            </div>
+            <div className={css.row}>
+              <span className={css.field}>
+                <span className={css.label}>{t("field_labels")}</span>
+                <LabelsPicker
+                  source={source}
+                  value={labels}
+                  onChange={setLabels}
+                  customLabels={labelCatalog.labels}
+                  onCustomLabelsChange={labelCatalog.setLabels}
+                  t={t}
+                  open={labelMenuOpen}
+                  onOpenChange={setLabelMenuOpen}
+                  disabled={busy}
+                  placeholder={t("docLabelsAdd")}
+                  triggerLabel={t("field_labels")}
+                />
+              </span>
             </div>
             {kind === "doc" && docSource === "repo"
               ? (

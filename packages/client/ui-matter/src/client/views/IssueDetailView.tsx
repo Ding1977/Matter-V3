@@ -17,7 +17,6 @@ import { IssueTitle } from "../detail/IssueTitle.tsx"
 import { snapshotDetailBlocks, subscribeDetailBlocks } from "../detail/registry.ts"
 import { resolveIssueDetailBlocks } from "../detail/resolve.ts"
 import { IssueDetailTemplate } from "../templates/index.ts"
-import { WidthHandle } from "./WidthHandle.tsx"
 import css from "./detail.module.css"
 import { useDetailWidth } from "./useDetailWidth.ts"
 
@@ -29,7 +28,7 @@ export interface IssueDetailViewProps {
   readonly t: Translate
   /** Work item to show. */
   readonly issueId: string
-  /** Render inside the central right rail without the width handles. */
+  /** Render inside the central right rail without the column width preference. */
   readonly embedded?: boolean
   /** Increment to re-read the issue detail from the source. */
   readonly refreshKey?: number
@@ -140,28 +139,6 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
             body={<DetailDisplayController blocks={blocks} t={t} />}
             containerProps={{ "data-matter-detail": "issue" }}
           />
-          {!embedded && width.geometry.max > width.geometry.min
-            ? (
-              <>
-                <WidthHandle
-                  side="left"
-                  min={width.geometry.min}
-                  max={width.geometry.max}
-                  value={width.geometry.width}
-                  label={t("detailWidthLabelLeft")}
-                  onChange={width.setWidth}
-                />
-                <WidthHandle
-                  side="right"
-                  min={width.geometry.min}
-                  max={width.geometry.max}
-                  value={width.geometry.width}
-                  label={t("detailWidthLabelRight")}
-                  onChange={width.setWidth}
-                />
-              </>
-            )
-            : null}
         </div>
       </div>
     </div>

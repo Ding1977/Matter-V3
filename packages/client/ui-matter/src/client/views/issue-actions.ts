@@ -24,6 +24,25 @@ export function issueLink(issueId: string): string {
 }
 
 /**
+ * Build a shareable link for one project without leaking the one-time web token.
+ * @param projectId - project id.
+ * @returns absolute URL with `?project=<id>`, or the raw id when URL fails.
+ */
+export function projectLink(projectId: string): string {
+  const href = globalThis.location?.href ?? "http://localhost/"
+  try {
+    const url = new URL(href)
+    url.searchParams.delete("token")
+    url.searchParams.delete("issue")
+    url.searchParams.set("project", projectId)
+    url.hash = ""
+    return url.toString()
+  } catch {
+    return projectId
+  }
+}
+
+/**
  * Copy text with the Clipboard API and a legacy selection fallback.
  * @param text - text to copy.
  * @returns whether a copy attempt reported success.

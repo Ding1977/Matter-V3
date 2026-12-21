@@ -8,9 +8,12 @@ import type { MatterHttpClient } from "@matter/matter-http-client"
 import type {
   CreateDocumentRequest,
   DeleteDocumentRequest,
+  DocumentActivityPageDto,
   DocumentDto,
   DocumentEditorDto,
+  DocumentLinkSummaryDto,
   DocumentTreeNodeDto,
+  GetDocumentActivityRequest,
   MoveDocumentRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
@@ -42,6 +45,14 @@ export class DocumentRemoteBackend implements DocumentBackend {
 
   getForEditor(_caller: DocumentCaller, documentId: string): Promise<DocumentEditorDto> {
     return this.call("getForEditor", { documentId })
+  }
+
+  getActivity(_caller: DocumentCaller, request: GetDocumentActivityRequest): Promise<DocumentActivityPageDto> {
+    return this.call("getActivity", { request })
+  }
+
+  listLinks(_caller: DocumentCaller, documentId: string): Promise<readonly DocumentLinkSummaryDto[]> {
+    return this.call("listLinks", { documentId })
   }
 
   create(_caller: DocumentCaller, request: CreateDocumentRequest): Promise<DocumentDto> {

@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import type { IssueReferencesDto } from "@matter/references-controller/types"
+import type { DocumentReferencesDto, IssueReferencesDto } from "@matter/references-controller/types"
 import type { MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { hasReferenceRows, ReferenceLists } from "../views/ReferenceLists.tsx"
@@ -20,8 +20,10 @@ import css from "../views/detail.module.css"
 export interface IssueReferencesBlockProps {
   /** Source that serves the read-only references projection. */
   readonly source: MatterIssueSource
-  /** Owning work-item id. */
-  readonly issueId: string
+  /** Owning work-item id; omit when reading a document. */
+  readonly issueId?: string
+  /** Owning document id; switches to the document references projection. */
+  readonly documentId?: string
   /** Dictionary lookup. */
   readonly t: Translate
 }
@@ -29,7 +31,7 @@ export interface IssueReferencesBlockProps {
 /** Load state of the work-item references projection. */
 type LoadState =
   | { readonly status: "loading" }
-  | { readonly status: "ready"; readonly dto: IssueReferencesDto }
+  | { readonly status: "ready"; readonly dto: IssueReferencesDto | DocumentReferencesDto }
   | { readonly status: "error"; readonly message: string }
 
 /**
@@ -37,7 +39,9 @@ type LoadState =
  * @param props - source, work-item id and dictionary.
  * @returns a visible loading, error or unavailable state, or the reference groups.
  */
-export function IssueReferencesBlock({ source, issueId, t }: IssueReferencesBlockProps): ReactNode {
+export function IssueReferencesBlock({ source, issueId, documentId, t }: IssueReferencesBlockProps): ReactNode {
+  const entityId = documentId ?? issueId ?? ""
+  const documentMode = documentId !== undefined
   const [state, setState] = useState<LoadState>({ status: "loading" })
   const [reload, setReload] = useState(0)
   const alive = useRef(true)
@@ -62,13 +66,16 @@ export function IssueReferencesBlock({ source, issueId, t }: IssueReferencesBloc
   }, [])
 
   useEffect(() => {
-    const read = source.getIssueReferences
-    if (read === undefined) return
+    const readDocument = source.getDocumentReferences
+    const readIssue = source.getIssueReferences
+    if (documentMode ? readDocument === undefined : readIssue === undefined) return
     const seq = ++request.current
     setState({ status: "loading" })
     void (async () => {
       try {
-        const dto = await read.call(source, issueId)
+        const dto: IssueReferencesDto | DocumentReferencesDto = documentMode
+          ? await readDocument!.call(source, entityId)
+          : await readIssue!.call(source, entityId)
         if (!alive.current || seq !== request.current) return
         setState({ status: "ready", dto })
       } catch (caught: unknown) {
@@ -76,7 +83,7 @@ export function IssueReferencesBlock({ source, issueId, t }: IssueReferencesBloc
         setState({ status: "error", message: caught instanceof Error ? caught.message : String(caught) })
       }
     })()
-  }, [source, issueId, reload])
+  }, [source, entityId, documentMode, reload])
 
   if (state.status === "loading") {
     return <p className={css.linkStatus} role="status" data-issue-references-block="loading">{t("refsLoading")}</p>
@@ -106,7 +113,7 @@ export function IssueReferencesBlock({ source, issueId, t }: IssueReferencesBloc
         ? <p className={css.linkStatus} role="alert" data-issue-references-content="source-unavailable">{t("projectionSourceUnavailable")}</p>
         : null}
       {hasReferenceRows(dto)
-        ? <ReferenceLists dto={dto} source={source} t={t} />
+        ? <ReferenceLists dto={dto as never} source={source} t={t} />
         : <p className={css.linkStatus} role="status" data-reference-lists-empty="true">{t("refsNone")}</p>}
     </div>
   )

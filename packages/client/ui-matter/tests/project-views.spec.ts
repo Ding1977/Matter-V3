@@ -27,6 +27,7 @@ import {
   saveProjectViewState,
   selectProjectView,
   sortProjects,
+  type ProjectFilterCondition,
   type ProjectViewConfig,
   type ProjectViewState,
 } from "../src/client/project-views.ts"
@@ -40,7 +41,11 @@ function project(id: string, overrides: Partial<ProjectDto> = {}): ProjectDto {
 }
 
 function view(overrides: Partial<ProjectViewConfig> = {}): ProjectViewConfig {
-  return { ...defaultProjectView("All"), ...overrides, filters: { ...EMPTY_PROJECT_FILTERS, ...(overrides.filters ?? {}) } }
+  return { ...defaultProjectView("All"), ...overrides, filters: overrides.filters ?? { ...EMPTY_PROJECT_FILTERS, conditions: [] } }
+}
+
+function filterOf(...conditions: readonly ProjectFilterCondition[]): ProjectViewConfig["filters"] {
+  return { logic: "and", conditions }
 }
 
 const ALL = [
@@ -69,13 +74,13 @@ describe("saved project views", () => {
     expect(defaultProjectSortDir("updated")).toBe("desc")
     expect(defaultProjectSortDir("health")).toBe("asc")
     expect(defaultProjectSortDir("priority")).toBe("asc")
-    const tuned = view({ type: "board", groupBy: "status", sort: "title", sortDir: "desc", showArchived: true, showEmptyGroups: true, compact: true, query: "风险", filters: { ...EMPTY_PROJECT_FILTERS, health: "at-risk" } })
+    const tuned = view({ type: "board", groupBy: "status", sort: "title", sortDir: "desc", showArchived: true, showEmptyGroups: true, compact: true, query: "风险", filters: filterOf({ field: "health", op: "is", value: "at-risk" }) })
     expect(isProjectDisplayDefault(tuned)).toBe(false)
-    expect(isProjectDisplayDefault({ ...base, query: "x", filters: { ...EMPTY_PROJECT_FILTERS, lead: "林" } })).toBe(true)
+    expect(isProjectDisplayDefault({ ...base, query: "x", filters: filterOf({ field: "lead", op: "is", value: "林" }) })).toBe(true)
     const reset = resetProjectDisplay(tuned)
     expect(reset).toMatchObject({
       id: tuned.id, name: tuned.name, type: "list", groupBy: "none", sort: "manual", sortDir: "asc",
-      showArchived: false, showEmptyGroups: false, compact: false, query: "风险", filters: { ...EMPTY_PROJECT_FILTERS, health: "at-risk" },
+      showArchived: false, showEmptyGroups: false, compact: false, query: "风险", filters: filterOf({ field: "health", op: "is", value: "at-risk" }),
     })
     expect(isProjectDisplayDefault(reset)).toBe(true)
   })
@@ -86,8 +91,8 @@ describe("saved project views", () => {
     expect(state.activeId).toBe("copy-1")
     expect(state.views.map(entry => entry.name)).toEqual(["全部项目", "风险视图"])
     expect(state.views[1]?.builtin).toBeUndefined()
-    state = patchProjectView(state, "copy-1", { type: "board", groupBy: "health", showArchived: true, filters: { ...EMPTY_PROJECT_FILTERS, health: "at-risk" } })
-    expect(activeProjectView(state)).toMatchObject({ type: "board", groupBy: "health", showArchived: true, filters: { health: "at-risk" } })
+    state = patchProjectView(state, "copy-1", { type: "board", groupBy: "health", showArchived: true, filters: filterOf({ field: "health", op: "is", value: "at-risk" }) })
+    expect(activeProjectView(state)).toMatchObject({ type: "board", groupBy: "health", showArchived: true, filters: { logic: "and", conditions: [{ field: "health", op: "is", value: "at-risk" }] } })
     state = renameProjectView(state, "copy-1", "  风险看板  ")
     expect(activeProjectView(state).name).toBe("风险看板")
     expect(renameProjectView(state, "copy-1", "   ")).toEqual(state)
@@ -114,7 +119,7 @@ describe("saved project views", () => {
     const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value) } }
     let state = defaultProjectViewState("全部项目")
     state = duplicateProjectView(state, state.activeId, "v2", "交付")
-    state = patchProjectView(state, "v2", { type: "timeline", sort: "target", compact: true, query: "PRJ", filters: { ...EMPTY_PROJECT_FILTERS, status: "active", lead: "林" } })
+    state = patchProjectView(state, "v2", { type: "timeline", sort: "target", compact: true, query: "PRJ", filters: filterOf({ field: "status", op: "is", value: "active" }, { field: "lead", op: "is", value: "林" }) })
     saveProjectViewState(storage, state)
     expect(memory.has(PROJECT_VIEW_STORAGE_KEY)).toBe(true)
     expect(loadProjectViewState(storage, "ignored")).toEqual(state)
@@ -133,12 +138,24 @@ describe("project filters, sorting, grouping", () => {
   it("filters archived visibility, structured fields and text query", () => {
     expect(filterProjects(ALL, view()).map(entry => entry.id)).toEqual(["PRJ-1", "PRJ-2", "PRJ-4"])
     expect(filterProjects(ALL, view({ showArchived: true })).map(entry => entry.id)).toEqual(["PRJ-1", "PRJ-2", "PRJ-3", "PRJ-4"])
-    expect(filterProjects(ALL, view({ filters: { ...EMPTY_PROJECT_FILTERS, status: "active" } })).map(entry => entry.id)).toEqual(["PRJ-1"])
-    expect(filterProjects(ALL, view({ filters: { ...EMPTY_PROJECT_FILTERS, priority: "none" }, showArchived: true })).map(entry => entry.id)).toEqual(["PRJ-3"])
-    expect(filterProjects(ALL, view({ filters: { ...EMPTY_PROJECT_FILTERS, lead: "林" } })).map(entry => entry.id)).toEqual(["PRJ-1"])
-    expect(filterProjects(ALL, view({ filters: { ...EMPTY_PROJECT_FILTERS, label: "知识" } })).map(entry => entry.id)).toEqual(["PRJ-2"])
-    expect(filterProjects(ALL, view({ filters: { ...EMPTY_PROJECT_FILTERS, health: "on-track" } })).map(entry => entry.id)).toEqual(["PRJ-2"])
-    expect(filterProjects(ALL, view({ filters: { ...EMPTY_PROJECT_FILTERS, health: "unreported" } })).map(entry => entry.id)).toEqual(["PRJ-4"])
+    const result = filterProjects(ALL, view({ filters: filterOf({ field: "status", op: "is", value: "active" }) })).map(entry => entry.id)
+    expect(result).toEqual(["PRJ-1"])
+    expect(filterProjects(ALL, view({ showArchived: true, filters: filterOf({ field: "priority", op: "is", value: "none" }) })).map(entry => entry.id)).toEqual(["PRJ-3"])
+    expect(filterProjects(ALL, view({ filters: filterOf({ field: "lead", op: "is", value: "林" }) })).map(entry => entry.id)).toEqual(["PRJ-1"])
+    expect(filterProjects(ALL, view({ filters: filterOf({ field: "label", op: "is", value: "知识" }) })).map(entry => entry.id)).toEqual(["PRJ-2"])
+    expect(filterProjects(ALL, view({ filters: filterOf({ field: "health", op: "is", value: "on-track" }) })).map(entry => entry.id)).toEqual(["PRJ-2"])
+    expect(filterProjects(ALL, view({ filters: filterOf({ field: "health", op: "is", value: "unreported" }) })).map(entry => entry.id)).toEqual(["PRJ-4"])
+    expect(filterProjects(ALL, view({ showArchived: true, filters: filterOf({ field: "health", op: "is_empty" }) })).map(entry => entry.id)).toEqual(["PRJ-3", "PRJ-4"])
+    expect(filterProjects(ALL, view({ filters: filterOf({ field: "health", op: "is_not_empty" }) })).map(entry => entry.id)).toEqual(["PRJ-1", "PRJ-2"])
+    // Condition rows combine with all/any logic and can target archived state directly.
+    expect(filterProjects(ALL, view({ filters: { logic: "or", conditions: [
+      { field: "status", op: "is", value: "active" },
+      { field: "priority", op: "is", value: "none" },
+    ] }, showArchived: true })).map(entry => entry.id)).toEqual(["PRJ-1", "PRJ-3"])
+    expect(filterProjects(ALL, view({ filters: filterOf({ field: "archived", op: "is", value: "archived" }) })).map(entry => entry.id)).toEqual(["PRJ-3"])
+    expect(filterProjects(ALL, view({ showArchived: true, filters: filterOf({ field: "archived", op: "is_not", value: "archived" }) })).map(entry => entry.id)).toEqual(["PRJ-1", "PRJ-2", "PRJ-4"])
+    expect(filterProjects(ALL, view({ filters: filterOf({ field: "lead", op: "is_empty" }) })).map(entry => entry.id)).toEqual(["PRJ-4"])
+    expect(filterProjects(ALL, view({ showArchived: true, filters: filterOf({ field: "label", op: "is_empty" }) })).map(entry => entry.id)).toEqual(["PRJ-3"])
     expect(filterProjects(ALL, view({ query: " 客户端 " })).map(entry => entry.id)).toEqual(["PRJ-1"])
     expect(filterProjects(ALL, view({ query: "p4" })).map(entry => entry.id)).toEqual(["PRJ-4"])
     expect(filterProjects(ALL, view({ query: "does-not-exist" })).map(entry => entry.id)).toEqual([])

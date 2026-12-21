@@ -44,6 +44,7 @@
     "@matter/blocks": "workspace:*",
     "@matter/identity": "workspace:*",
     "@matter/project": "workspace:*",
+    "@matter/saved-view": "workspace:*",
     "@matter/storage": "workspace:*",
     "zod": "4.6.6",
     "@matter/matter-http-client": "workspace:*"

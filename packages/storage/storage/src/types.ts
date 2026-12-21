@@ -134,6 +134,17 @@ export interface ActivityStore {
    */
   list(entityKind: string, entityId: string, limit?: number): readonly ActivityRow[]
   /**
+   * Read one entity's newest activity rows in descending sequence order.
+   * @param entityKind - entity family.
+   * @param entityId - entity id inside that family.
+   * @param options - exclusive upper sequence cursor and page size.
+   * @returns newest-first rows.
+   */
+  listNewest(entityKind: string, entityId: string, options?: {
+    readonly beforeSeq?: number
+    readonly limit?: number
+  }): readonly ActivityRow[]
+  /**
    * Read one workspace's history in ascending order, for projections.
    * @param workspaceId - owning workspace.
    * @param options - cursor and page size; omit `since` to start at the beginning.
@@ -245,6 +256,8 @@ export interface MatterTransaction {
   readonly projectMilestones: ProjectMilestoneStore
   /** Project progress updates (health reports). */
   readonly projectUpdates: ProjectUpdateStore
+  /** Saved project and workspace view configurations (lenses, not records). */
+  readonly savedViews: SavedViewStore
   /** Documents. */
   readonly documents: DocumentStore
   /** Work items. */
@@ -313,6 +326,14 @@ export interface ProjectRecord {
   readonly dshWorkspaceId?: string
   /** Flat project labels; empty when unlabeled. */
   readonly labels: readonly string[]
+  /** Short project summary shown on cards and in search; never a body copy. */
+  readonly summary?: string
+  /** Project icon key or emoji; presentation only. */
+  readonly icon?: string
+  /** Project accent color key from the shared palette; presentation only. */
+  readonly color?: string
+  /** Desired progress-update cadence; off or absent means stale is not derived. */
+  readonly updateCadence?: string
   /** Planned start as a civil date; coarse periods store their first day. */
   readonly startDate?: string
   /** Resolution of startDate; default day when a date is present without one. */
@@ -363,6 +384,14 @@ export interface ProjectInsert {
   readonly dshWorkspaceId?: string
   /** Flat project labels. */
   readonly labels?: readonly string[]
+  /** Short project summary. */
+  readonly summary?: string
+  /** Project icon key or emoji. */
+  readonly icon?: string
+  /** Project accent color key. */
+  readonly color?: string
+  /** Desired progress-update cadence. */
+  readonly updateCadence?: string
   /** Planned start civil date. */
   readonly startDate?: string
   /** Start date resolution. */
@@ -401,6 +430,14 @@ export interface ProjectPatch {
   readonly dshWorkspaceId?: string | null
   /** Replacement labels; empty array clears. */
   readonly labels?: readonly string[]
+  /** New short summary; `null` clears it. */
+  readonly summary?: string | null
+  /** New project icon key; `null` clears it. */
+  readonly icon?: string | null
+  /** New project accent color key; `null` clears it. */
+  readonly color?: string | null
+  /** New update cadence; `null` clears it to off. */
+  readonly updateCadence?: string | null
   /** New start date; `null` clears date and resolution. */
   readonly startDate?: string | null
   /** New start resolution; `null` resets to day when a date exists. */
@@ -419,6 +456,8 @@ export interface ProjectPatch {
   readonly archivedAt?: number | null
   /** Overview document pointer; `null` clears. */
   readonly overviewDocumentId?: string | null
+  /** Soft-delete instant; `null` restores a trashed project. */
+  readonly deletedAt?: number | null
   /** Replacement extension fields. */
   readonly props?: unknown
 }
@@ -453,6 +492,71 @@ export interface ProjectStore {
    * @throws StorageError `storage/conflict` or `storage/not-found`.
    */
   update(id: string, baseRev: number, patch: ProjectPatch, updatedAt: number): ProjectRecord
+  /**
+   * Permanently remove one trashed project row after domain preconditions pass.
+   * @param id - project id.
+   */
+  delete(id: string): void
+}
+
+/** One saved view configuration, a personal or shared lens over records. */
+export interface SavedViewRecord {
+  /** View id, `SV-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Scope family: project or workspace. */
+  readonly scopeKind: string
+  /** Owning project id or workspace id. */
+  readonly scopeId: string
+  /** Display name unique among live views in that scope. */
+  readonly name: string
+  /** Versioned view configuration; never records or query results. */
+  readonly config: unknown
+  /** Manual tab order key inside the scope. */
+  readonly sortKey: string
+  /** Optimistic-lock revision, starting at 1. */
+  readonly rev: number
+  /** Creator member id. */
+  readonly createdBy: string
+  /** Soft-delete instant. */
+  readonly deletedAt?: number
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Last write instant. */
+  readonly updatedAt: number
+}
+
+/** Fields accepted when inserting a saved view. */
+export interface SavedViewInsert {
+  readonly id: string
+  readonly workspaceId: string
+  readonly scopeKind: string
+  readonly scopeId: string
+  readonly name: string
+  readonly config: unknown
+  readonly sortKey: string
+  readonly createdBy: string
+  readonly createdAt: number
+}
+
+/** Mutable saved-view fields. */
+export interface SavedViewPatch {
+  readonly name?: string
+  readonly config?: unknown
+  readonly sortKey?: string
+}
+
+/** Saved-view persistence. */
+export interface SavedViewStore {
+  insert(record: SavedViewInsert): void
+  get(id: string): SavedViewRecord | undefined
+  list(workspaceId: string, scopeKind: string, scopeId: string, options?: { readonly includeDeleted?: boolean }): readonly SavedViewRecord[]
+  update(id: string, baseRev: number, patch: SavedViewPatch, updatedAt: number): SavedViewRecord
+  softDelete(id: string, baseRev: number, deletedAt: number | null, updatedAt: number): SavedViewRecord
+  reorder(workspaceId: string, scopeKind: string, scopeId: string, ids: readonly string[], updatedAt: number): void
+  /** Remove every live or soft-deleted row in one scope during a project purge. */
+  deleteForScope(workspaceId: string, scopeKind: string, scopeId: string): void
 }
 
 /** One project roster row; membership is an audience, never an authorization grant. */
@@ -650,6 +754,8 @@ export interface DocumentRecord {
   readonly title: string
   /** Document status. */
   readonly status?: string
+  /** Workspace user labels; system tags (source, tier, lifecycle) are derived, never stored. */
+  readonly labels: readonly string[]
   /** Visibility, defaulting to inherited. */
   readonly visibility: string
   /** Member id of the author. */
@@ -700,6 +806,8 @@ export interface DocumentInsert {
   readonly projectId?: string
   /** Document status. */
   readonly status?: string
+  /** Workspace user labels. */
+  readonly labels?: readonly string[]
   /** Canonical Markdown, when the node starts with content. */
   readonly md?: string
   /** Block tree, when the node starts with content. */
@@ -728,6 +836,8 @@ export interface DocumentMetaPatch {
   readonly status?: string | null
   /** New visibility. */
   readonly visibility?: string
+  /** Replacement user labels; an empty array clears. */
+  readonly labels?: readonly string[]
   /** New parent; `null` moves to the root. */
   readonly parentId?: string | null
   /** New materialized path. */
@@ -993,7 +1103,7 @@ export interface IssueStore {
    * @param options - include trashed rows.
    * @returns rows.
    */
-  list(workspaceId: string, options?: { readonly includeDeleted?: boolean }): readonly IssueRecord[]
+  list(workspaceId: string, options?: { readonly includeDeleted?: boolean; readonly projectId?: string; readonly milestoneId?: string }): readonly IssueRecord[]
   /**
    * Apply a metadata patch under a revision check.
    * @param id - work-item id.
@@ -2078,4 +2188,6 @@ export interface ExternalLinkStore {
    * @returns rows in creation order.
    */
   listForEntity(workspaceId: string, entityKind: string, entityId: string): readonly ExternalLinkRecord[]
+  /** Remove every link attached to one Matter entity during a project purge. */
+  deleteForEntity(workspaceId: string, entityKind: string, entityId: string): void
 }

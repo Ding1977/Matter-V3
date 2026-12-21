@@ -51,6 +51,7 @@ import { createProjectStore } from "./projects.ts"
 import { createProjectMemberStore } from "./project-members.ts"
 import { createProjectMilestoneStore } from "./project-milestones.ts"
 import { createProjectUpdateStore } from "./project-updates.ts"
+import { createSavedViewStore } from "./saved-views.ts"
 import { createExternalLinkStore } from "./external-links.ts"
 import { createCommentStore, createNotificationStore, createWatchStore } from "./interaction.ts"
 import {
@@ -125,6 +126,14 @@ SELECT seq, entity_kind, entity_id, event, actor_id, at, payload_json, uid
 FROM activity
 WHERE entity_kind = ? AND entity_id = ?
 ORDER BY seq ASC
+LIMIT ?
+`
+
+const ACTIVITY_LIST_NEWEST = `
+SELECT seq, entity_kind, entity_id, event, actor_id, at, payload_json, uid
+FROM activity
+WHERE entity_kind = ? AND entity_id = ? AND seq < ?
+ORDER BY seq DESC
 LIMIT ?
 `
 
@@ -306,6 +315,12 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
         .all(entityKind, entityId, limit)
         .map(row => activityRow(row))
     },
+    listNewest: (entityKind, entityId, options) => {
+      ensureOpen()
+      return prepare(ACTIVITY_LIST_NEWEST)
+        .all(entityKind, entityId, options?.beforeSeq ?? Number.MAX_SAFE_INTEGER, options?.limit ?? 100)
+        .map(row => activityRow(row))
+    },
     listWorkspace: (workspace, options) => {
       ensureOpen()
       const since = options?.since ?? 0
@@ -377,6 +392,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const projectMembers = createProjectMemberStore(prepare)
   const projectMilestones = createProjectMilestoneStore(prepare)
   const projectUpdates = createProjectUpdateStore(prepare)
+  const savedViews = createSavedViewStore(prepare)
   const documents = createDocumentStore(prepare)
   const issues = createIssueStore(prepare)
   const issueProperties = createIssuePropertyStore(prepare)
@@ -401,7 +417,9 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const channelApprovals = createChannelApprovalStore(prepare)
   const channelCursors = createChannelCursorStore(prepare)
   const transaction: MatterTransaction = {
-    sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates, documents, issues, issueProperties, labels, links, edges,
+    sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates,
+    savedViews,
+    documents, issues, issueProperties, labels, links, edges,
     users, workspaces, sessions, externalIdentities, timeline, comments, watches, notifications, externalLinks,
     agentChannels, channelParticipants, channelMessages, channelHandoffs, channelUsage, channelWebhooks, channelApprovals, channelCursors,
   }

@@ -24,11 +24,21 @@ import {
   createIssueSchema,
   createLabelSchema,
   deleteLabelSchema,
+  deleteSavedViewSchema,
   getIssueActivitySchema,
+  issueListOptions,
+  addProjectLinkSchema,
+  listProjectActivitySchema,
+  listSavedViewsSchema,
+  projectTrashSchema,
+  createSavedViewSchema,
+  reorderSavedViewsSchema,
+  updateSavedViewSchema,
   createMilestoneSchema,
   createProjectSchema,
   createProjectUpdateSchema,
   deleteDocumentSchema,
+  getDocumentActivitySchema,
   deleteIssuePropertySchema,
   updateIssuePropertySchema,
   updateLabelSchema,
@@ -145,7 +155,7 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
 
   return [
     // Projects
-    endpoint("matterProjects", "list", object<{ options?: { readonly includeArchived?: boolean } }>({
+    endpoint("matterProjects", "list", object<{ options?: { readonly includeArchived?: boolean; readonly includeDeleted?: boolean } }>({
       options: optional(projectListOptions),
     }), (ctx, args) => projectService.list(callerOf(ctx), args.options ?? {})),
     endpoint("matterProjects", "get", projectIdArgs, (ctx, args) => projectService.get(callerOf(ctx), args.projectId)),
@@ -159,6 +169,28 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       projectService.archive(callerOf(ctx), args.request)),
     endpoint("matterProjects", "unarchive", requestArgs(unarchiveProjectSchema), (ctx, args) =>
       projectService.unarchive(callerOf(ctx), args.request)),
+    endpoint("matterProjects", "trash", requestArgs(projectTrashSchema), (ctx, args) =>
+      projectService.trash(callerOf(ctx), args.request)),
+    endpoint("matterProjects", "restore", requestArgs(projectTrashSchema), (ctx, args) =>
+      projectService.restore(callerOf(ctx), args.request)),
+    endpoint("matterProjects", "purge", requestArgs(projectTrashSchema), (ctx, args) =>
+      projectService.purge(callerOf(ctx), args.request)),
+    endpoint("matterProjects", "listActivity", requestArgs(listProjectActivitySchema), (ctx, args) =>
+      projectService.listActivity(callerOf(ctx), args.request)),
+    endpoint("matterProjects", "listLinks", projectIdArgs, (ctx, args) =>
+      projectService.listLinks(callerOf(ctx), args.projectId)),
+    endpoint("matterProjects", "addLink", requestArgs(addProjectLinkSchema), (ctx, args) =>
+      projectService.addLink(callerOf(ctx), args.request)),
+    endpoint("matterProjects", "listViews", requestArgs(listSavedViewsSchema), (ctx, args) =>
+      projectService.listViews(callerOf(ctx), args.request)),
+    endpoint("matterProjects", "createView", requestArgs(createSavedViewSchema), (ctx, args) =>
+      projectService.createView(callerOf(ctx), args.request)),
+    endpoint("matterProjects", "updateView", requestArgs(updateSavedViewSchema), (ctx, args) =>
+      projectService.updateView(callerOf(ctx), args.request)),
+    endpoint("matterProjects", "deleteView", requestArgs(deleteSavedViewSchema), (ctx, args) =>
+      projectService.deleteView(callerOf(ctx), args.request)),
+    endpoint("matterProjects", "reorderViews", requestArgs(reorderSavedViewsSchema), (ctx, args) =>
+      projectService.reorderViews(callerOf(ctx), args.request)),
     endpoint("matterProjects", "listMilestones", projectIdArgs, (ctx, args) =>
       projectService.listMilestones(callerOf(ctx), args.projectId)),
     endpoint("matterProjects", "getMilestoneForEditor", milestoneIdArgs, (ctx, args) =>
@@ -185,7 +217,9 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       projectService.deleteUpdate(callerOf(ctx), args.request)),
 
     // Work items
-    endpoint("matterIssues", "list", object<Record<string, never>>({}), (ctx) => issueService.list(callerOf(ctx))),
+    endpoint("matterIssues", "list", object<{ options?: import("@matter/issue-controller/types").IssueListFilters }>({
+      options: optional(issueListOptions),
+    }), (ctx, args) => issueService.list(callerOf(ctx), args.options ?? {})),
     endpoint("matterIssues", "get", issueIdArgs, (ctx, args) => issueService.get(callerOf(ctx), args.issueId)),
     endpoint("matterIssues", "getForEditor", issueIdArgs, (ctx, args) =>
       issueService.getForEditor(callerOf(ctx), args.issueId)),
@@ -235,6 +269,10 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       documentServiceFor(ctx.caller.role).get(callerOf(ctx), args.documentId)),
     endpoint("matterDocuments", "getForEditor", documentIdArgs, (ctx, args) =>
       documentServiceFor(ctx.caller.role).getForEditor(callerOf(ctx), args.documentId)),
+    endpoint("matterDocuments", "getActivity", requestArgs(getDocumentActivitySchema), (ctx, args) =>
+      documentServiceFor(ctx.caller.role).getActivity(callerOf(ctx), args.request)),
+    endpoint("matterDocuments", "listLinks", documentIdArgs, (ctx, args) =>
+      documentServiceFor(ctx.caller.role).listLinks(callerOf(ctx), args.documentId)),
     endpoint("matterDocuments", "create", requestArgs(createDocumentSchema), (ctx, args) =>
       documentServiceFor(ctx.caller.role).create(callerOf(ctx), args.request)),
     endpoint("matterDocuments", "update", requestArgs(updateDocumentSchema), (ctx, args) =>

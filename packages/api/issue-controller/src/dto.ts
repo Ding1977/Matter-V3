@@ -64,6 +64,14 @@ export interface IssueDto {
   readonly customFields?: Readonly<Record<string, IssueCustomValue>>
 }
 
+/** Optional list filters on the issue read surface. */
+export interface IssueListFilters {
+  /** Only items belonging to this project. */
+  readonly projectId?: string
+  /** Only items linked to this project-owned milestone. */
+  readonly milestoneId?: string
+}
+
 /** One stored custom property value; type depends on the property definition. */
 export type IssueCustomValue = string | number | boolean | readonly string[]
 

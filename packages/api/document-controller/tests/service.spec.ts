@@ -96,3 +96,99 @@ describe("DocumentService", () => {
     handle.close()
   })
 })
+
+describe("DocumentService labels and tier", () => {
+  it("round-trips labels and docTier through create, update and reads", () => {
+    const handle = db()
+    const service = new DocumentService(handle)
+    const doc = service.create(caller, {
+      requestId: "r-labels",
+      kind: "doc",
+      source: "repo",
+      title: "计划",
+      repoId: "matter-v3",
+      repoPath: "docs/plan.md",
+      docTier: "plan",
+      labels: ["评审"],
+      md: "正文",
+    })
+    expect(doc.labels).toEqual(["评审"])
+    expect(doc.docTier).toBe("plan")
+    expect(service.get(caller, doc.id).labels).toEqual(["评审"])
+
+    const updated = service.update(caller, {
+      documentId: doc.id,
+      baseRev: doc.rev,
+      patch: { labels: ["交付物", "评审"] },
+    })
+    expect(updated.labels).toEqual(["交付物", "评审"])
+    expect(updated.contentRev).toBe(doc.contentRev)
+    handle.close()
+  })
+})
+
+describe("DocumentService activity and links", () => {
+  it("returns newest-first document activity and linked work-item summaries", () => {
+    const handle = db()
+    const service = new DocumentService(handle)
+    const doc = service.create(caller, { requestId: "r-1", kind: "doc", source: "matter", title: "规范", md: "正文" })
+    service.update(caller, { documentId: doc.id, baseRev: doc.rev, patch: { title: "规范 v2" } })
+
+    const activity = service.getActivity(caller, { documentId: doc.id, limit: 10 })
+    expect(activity.items.length).toBeGreaterThanOrEqual(2)
+    expect(activity.items[0]?.eventType).toBe("document/changed")
+    expect(activity.items[0]?.source).toBe("matter")
+
+    handle.transaction((tx) => {
+      tx.links.add({ issueId: "ISS-9", documentId: doc.id, role: "deliverable", createdBy: "owner", createdAt: 5 })
+    })
+    expect(service.listLinks(caller, doc.id)).toEqual([
+      { documentId: doc.id, issueId: "ISS-9", role: "deliverable", createdAt: 5 },
+    ])
+    handle.close()
+  })
+})
+
+describe("DocumentService paging and trashed links", () => {
+  it("returns newest activity first and pages older rows beyond 1000 events", () => {
+    const handle = db()
+    const service = new DocumentService(handle)
+    const doc = service.create(caller, { requestId: "r-activity", kind: "doc", source: "matter", title: "活动" })
+    handle.transaction((tx) => {
+      for (let index = 0; index < 1100; index += 1) {
+        tx.activity.append({
+          entityKind: "document",
+          entityId: doc.id,
+          event: `bulk/${String(index)}`,
+          actorId: actor.actorId,
+          at: 1000 + index,
+          uid: `bulk-${String(index)}`,
+        })
+      }
+    })
+    const first = service.getActivity(caller, { documentId: doc.id, limit: 3 })
+    expect(first.items.map((item) => item.eventType)).toEqual(["bulk/1099", "bulk/1098", "bulk/1097"])
+    expect(first.nextBeforeSeq).toBe(first.items[2]?.seq)
+    const second = service.getActivity(caller, { documentId: doc.id, limit: 2, beforeSeq: first.nextBeforeSeq })
+    expect(second.items.map((item) => item.eventType)).toEqual(["bulk/1096", "bulk/1095"])
+    handle.close()
+  })
+
+  it("does not leak title or status of a trashed work item through listLinks", () => {
+    const handle = db()
+    const service = new DocumentService(handle)
+    const doc = service.create(caller, { requestId: "r-links", kind: "doc", source: "matter", title: "链接" })
+    handle.transaction((tx) => {
+      tx.issues.insert({
+        id: "ISS-1", workspaceId: actor.workspaceId, title: "被删单", status: "todo", issueType: "task",
+        sortKey: "0001", createdBy: actor.actorId, createdAt: 1,
+      })
+      tx.links.add({ issueId: "ISS-1", documentId: doc.id, role: "reference", createdBy: actor.actorId, createdAt: 2 })
+      tx.issues.setDeleted("ISS-1", 3, 3)
+    })
+    expect(service.listLinks(caller, doc.id)).toEqual([
+      { documentId: doc.id, issueId: "ISS-1", role: "reference", createdAt: 2 },
+    ])
+    handle.close()
+  })
+})

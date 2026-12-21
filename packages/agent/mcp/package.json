@@ -41,6 +41,7 @@
     "@matter/identity": "workspace:*",
     "@matter/issue": "workspace:*",
     "@matter/project": "workspace:*",
+    "@matter/saved-view": "workspace:*",
     "@matter/storage": "workspace:*",
     "@matter/tool-issue": "workspace:*",
     "@matter/storage-sqlite": "workspace:*",

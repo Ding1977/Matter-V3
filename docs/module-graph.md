@@ -45,10 +45,12 @@ graph LR
   _matter_references["@matter/references"]
   _matter_references_controller["@matter/references-controller"]
   _matter_repo_docs["@matter/repo-docs"]
+  _matter_saved_view["@matter/saved-view"]
   _matter_storage["@matter/storage"]
   _matter_storage_sqlite["@matter/storage-sqlite"]
   _matter_sync_github["@matter/sync-github"]
   _matter_tool_issue["@matter/tool-issue"]
+  _matter_tool_project["@matter/tool-project"]
   _matter_ui_agent_channel["@matter/ui-agent-channel"]
   _matter_ui_appearance["@matter/ui-appearance"]
   _matter_ui_llm["@matter/ui-llm"]
@@ -72,6 +74,7 @@ graph LR
   _matter_mcp --> _matter_identity
   _matter_mcp --> _matter_issue
   _matter_mcp --> _matter_project
+  _matter_mcp --> _matter_saved_view
   _matter_mcp --> _matter_storage
   _matter_mcp --> _matter_tool_issue
   _matter_mcp --> _matter_storage_sqlite
@@ -80,6 +83,10 @@ graph LR
   _matter_tool_issue --> _matter_issue
   _matter_tool_issue --> _matter_storage
   _matter_tool_issue --> _matter_vocab
+  _matter_tool_project --> _matter_authorize
+  _matter_tool_project --> _matter_project
+  _matter_tool_project --> _matter_storage
+  _matter_tool_project --> _matter_vocab
   _matter_agent_channel_controller --> _matter_agent_channel
   _matter_agent_channel_controller --> _matter_identity
   _matter_agent_channel_controller --> _matter_storage
@@ -123,6 +130,7 @@ graph LR
   _matter_project_controller --> _matter_blocks
   _matter_project_controller --> _matter_identity
   _matter_project_controller --> _matter_project
+  _matter_project_controller --> _matter_saved_view
   _matter_project_controller --> _matter_storage
   _matter_project_controller --> _matter_matter_http_client
   _matter_realtime_controller --> _matter_authorize
@@ -144,9 +152,9 @@ graph LR
   _matter_ui_matter --> _matter_document_controller
   _matter_ui_matter --> _matter_issue_controller
   _matter_ui_matter --> _matter_project_controller
+  _matter_ui_matter --> _matter_saved_view
   _matter_ui_matter --> _matter_realtime_controller
   _matter_ui_matter --> _matter_references_controller
-  _matter_ui_matter --> _matter_ui_right_rail
   _matter_ui_matter --> _matter_vocab
   _matter_ui_workspace_hub --> _matter_ui_right_rail
   _matter_auth_host --> _matter_authorize
@@ -195,5 +203,6 @@ graph LR
   _matter_project --> _matter_document
   _matter_project --> _matter_storage
   _matter_project --> _matter_vocab
+  _matter_saved_view --> _matter_storage
   _matter_storage_sqlite --> _matter_storage
 ```

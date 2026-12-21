@@ -22,16 +22,16 @@ type Prepare = (sql: string) => StatementSync
 
 const COLUMNS = `
   id, workspace_id, project_id, parent_id, kind, source, repo_id, repo_path, repo_ref,
-  doc_tier, lifecycle, content_hash, path, sort_key, title, status, visibility, created_by,
+  doc_tier, lifecycle, content_hash, path, sort_key, title, status, labels_json, visibility, created_by,
   rev, content_rev, props_json, md, blocks_json, deleted_at, created_at, updated_at
 `
 
 const INSERT = `
 INSERT INTO document (
   id, workspace_id, project_id, parent_id, kind, source, repo_id, repo_path, repo_ref,
-  doc_tier, lifecycle, content_hash, path, sort_key, title, status, visibility, created_by,
+  doc_tier, lifecycle, content_hash, path, sort_key, title, status, labels_json, visibility, created_by,
   rev, content_rev, props_json, md, blocks_json, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
 `
 
 const GET = `SELECT ${COLUMNS} FROM document WHERE id = ?`
@@ -46,7 +46,7 @@ ORDER BY path ASC, sort_key ASC
 
 const WRITE_META = `
 UPDATE document
-SET title = ?, status = ?, visibility = ?, parent_id = ?, path = ?, sort_key = ?, project_id = ?,
+SET title = ?, status = ?, labels_json = ?, visibility = ?, parent_id = ?, path = ?, sort_key = ?, project_id = ?,
     props_json = ?, content_hash = ?, repo_ref = ?, repo_path = ?, doc_tier = ?, lifecycle = ?,
     rev = rev + 1, updated_at = ?
 WHERE id = ? AND rev = ?
@@ -97,6 +97,7 @@ export function createDocumentStore(prepare: Prepare): DocumentStore {
         record.sortKey,
         record.title,
         record.status ?? null,
+        JSON.stringify(record.labels ?? []),
         record.visibility,
         record.createdBy,
         serialize(record.props),
@@ -130,6 +131,7 @@ export function createDocumentStore(prepare: Prepare): DocumentStore {
       const changes = Number(prepare(WRITE_META).run(
         next.title,
         next.status ?? null,
+        JSON.stringify(next.labels),
         next.visibility,
         next.parentId ?? null,
         next.path,
@@ -203,6 +205,7 @@ function mergeMeta(current: DocumentRecord, patch: DocumentMetaPatch): DocumentR
     ...current,
     ...(patch.title === undefined ? {} : { title: patch.title }),
     ...(patch.status === undefined ? {} : patch.status === null ? { status: undefined } : { status: patch.status }),
+    ...(patch.labels === undefined ? {} : { labels: patch.labels }),
     ...(patch.visibility === undefined ? {} : { visibility: patch.visibility }),
     ...(patch.parentId === undefined ? {} : patch.parentId === null ? { parentId: undefined } : { parentId: patch.parentId }),
     ...(patch.path === undefined ? {} : { path: patch.path }),
@@ -258,6 +261,7 @@ function documentRow(row: Record<string, unknown>): DocumentRecord {
     path: str(row, "path"),
     sortKey: str(row, "sort_key"),
     title: str(row, "title"),
+    labels: parseList(row, "labels_json"),
     visibility: str(row, "visibility"),
     createdBy: str(row, "created_by"),
     rev: num(row, "rev"),
@@ -287,6 +291,19 @@ function documentRow(row: Record<string, unknown>): DocumentRecord {
  */
 function serialize(value: unknown): string | null {
   return value === undefined ? null : JSON.stringify(value)
+}
+
+/**
+ * Parse a JSON string-list column.
+ * @param row - driver row.
+ * @param key - column name.
+ * @returns strings, or an empty list for SQL NULL.
+ */
+function parseList(row: Record<string, unknown>, key: string): readonly string[] {
+  const raw = optionalStr(row, key)
+  if (raw === undefined) return []
+  const parsed: unknown = JSON.parse(raw)
+  return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === "string") : []
 }
 
 /**

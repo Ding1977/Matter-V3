@@ -228,7 +228,7 @@ describe("edgesFromMarkdown", () => {
 function documentRow(overrides: Partial<DocumentRecord>): DocumentRecord {
   return {
     id: "DOC-1", workspaceId: "WS-1", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a",
-    title: "标题", visibility: "inherit", createdBy: "mem-1", rev: 1, contentRev: 1,
+    title: "标题", labels: [], visibility: "inherit", createdBy: "mem-1", rev: 1, contentRev: 1,
     createdAt: 0, updatedAt: 0, ...overrides,
   }
 }

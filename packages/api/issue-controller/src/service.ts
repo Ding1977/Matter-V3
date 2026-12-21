@@ -49,6 +49,7 @@ import {
   type GetIssueActivityRequest,
   type IssueActivityPageDto,
   type IssueEditorDto,
+  type IssueListFilters,
   type IssuePropertyDto,
   type LinkDocumentRequest,
   type SetAssigneesRequest,
@@ -82,13 +83,15 @@ export class IssueService {
   ) {}
 
   /**
-   * List the caller's workspace work items.
+   * List the caller's workspace work items, optionally narrowed to a project
+   * and/or milestone by the read surface.
    * @param caller - acting principal.
+   * @param options - project and milestone filters; omitted lists the whole workspace.
    * @returns items in creation order.
    */
-  list(caller: IssueCaller): readonly IssueDto[] {
+  list(caller: IssueCaller, options: IssueListFilters = {}): readonly IssueDto[] {
     const workspaceId = caller.actor.workspaceId
-    return listIssues(this.db, workspaceId).map(record => {
+    return listIssues(this.db, workspaceId, options).map(record => {
       const externalLinks = this.externalLinksOf(workspaceId, record.id)
       return {
         ...this.dto(record),
@@ -127,13 +130,15 @@ export class IssueService {
   getActivity(caller: IssueCaller, request: GetIssueActivityRequest): IssueActivityPageDto {
     getIssue(this.db, caller.actor.workspaceId, request.issueId)
     const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
-    const rows = this.db.read(tx => tx.activity.list("issue", request.issueId, 1000))
-      .filter(row => request.beforeSeq === undefined || row.seq < request.beforeSeq)
-    const pageRows = rows.slice(Math.max(0, rows.length - limit))
-    const oldest = pageRows[0]
-    const hasOlder = rows.length > pageRows.length
+    const rows = this.db.read(tx => tx.activity.listNewest("issue", request.issueId, {
+      limit: limit + 1,
+      ...(request.beforeSeq === undefined ? {} : { beforeSeq: request.beforeSeq }),
+    }))
+    const hasOlder = rows.length > limit
+    const pageRows = rows.slice(0, limit)
+    const oldest = pageRows[pageRows.length - 1]
     return {
-      items: [...pageRows].reverse().map(toIssueActivityDto),
+      items: pageRows.map(toIssueActivityDto),
       ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
     }
   }

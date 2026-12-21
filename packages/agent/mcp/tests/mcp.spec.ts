@@ -588,4 +588,34 @@ describe("mcp agent channel", () => {
     host.db.close()
   })
 
+  it("exposes project drafts without inventing health and pages project activity over MCP", () => {
+    const host = createHost()
+    const created = payloadOf(callTool(host, "matter_project", { action: "create", requestId: "mcp-project", title: "MCP 项目" }))
+    expect(created.isError).toBe(false)
+    const projectId = (JSON.parse(created.text) as { id: string }).id
+    const draft = payloadOf(callTool(host, "matter_project", { action: "draftUpdate", projectId }))
+    expect(draft.isError).toBe(false)
+    const draftJson = JSON.parse(draft.text) as Record<string, unknown>
+    expect(draftJson).toMatchObject({ draft: true, projectId })
+    expect(draftJson).not.toHaveProperty("health")
+    expect(payloadOf(callTool(host, "matter_project", {
+      action: "createMilestone", requestId: "mcp-m1", projectId, title: "MCP 里程碑",
+    })).isError).toBe(false)
+    expect(payloadOf(callTool(host, "matter_project", {
+      action: "createUpdate", requestId: "mcp-u1", projectId, health: "at-risk",
+    })).isError).toBe(false)
+    const page1 = JSON.parse(payloadOf(callTool(host, "matter_project", {
+      action: "listActivity", projectId, limit: 1,
+    })).text) as { items: Array<{ id: string; eventType: string }>; nextBeforeSeq?: number }
+    expect(page1.items).toHaveLength(1)
+    expect(page1.items[0]?.eventType).toBe("project-update/created")
+    expect(page1.nextBeforeSeq).toBeTypeOf("number")
+    const page2 = JSON.parse(payloadOf(callTool(host, "matter_project", {
+      action: "listActivity", projectId, limit: 10, beforeSeq: page1.nextBeforeSeq,
+    })).text) as { items: Array<{ id: string; eventType: string }> }
+    expect(page2.items.some(item => page1.items.some(first => first.id === item.id))).toBe(false)
+    expect(page2.items.map(item => item.eventType)).toEqual(expect.arrayContaining(["project-milestone/created", "project/created"]))
+    host.db.close()
+  })
+
 })

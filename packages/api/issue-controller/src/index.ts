@@ -25,6 +25,7 @@ export {
   type IssueDto,
   type IssueEditorDto,
   type IssueLinkDto,
+  type IssueListFilters,
   type LabelDto,
   type LinkDocumentRequest,
   type SetAssigneesRequest,

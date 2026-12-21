@@ -76,9 +76,9 @@
     "@matter/document-controller": "workspace:*",
     "@matter/issue-controller": "workspace:*",
     "@matter/project-controller": "workspace:*",
+    "@matter/saved-view": "workspace:*",
     "@matter/realtime-controller": "workspace:*",
     "@matter/references-controller": "workspace:*",
-    "@matter/ui-right-rail": "workspace:*",
     "@matter/vocab": "workspace:*",
     "lucide-react": "^1.94.0"
   }

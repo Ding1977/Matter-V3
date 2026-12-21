@@ -146,14 +146,16 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
     const timelineRows = Array.from(container.querySelectorAll("[data-project-timeline] [data-project-id]"))
     expect(timelineRows.map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+    expect(container.querySelectorAll('[data-project-timeline] [data-project-id="PRJ-1"] [data-milestone-id]')).toHaveLength(2)
     expect(container.textContent).toContain("未排期")
     expect(container.textContent).toContain("2027-01-15")
 
-    // Selecting from board/timeline still opens the same shared project detail rail.
+    // Selecting from board/timeline still opens the same shared full-page project detail.
     await click(timelineRows.find(row => row.getAttribute("data-project-id") === "PRJ-1"))
     await flush()
     expect(container.querySelector('[data-matter-project-detail="PRJ-1"]')).toBeTruthy()
-    expect(container.querySelector<HTMLElement>("[data-matter-right-rail]")?.hidden).toBe(false)
+    expect(container.querySelector('[data-matter-detail-view="open"]')).toBeTruthy()
+    expect(container.querySelector("[data-matter-right-rail]")).toBeNull()
   })
 
   it("filters from the shared filter popover and search field, persists the active view, and clears back to all projects", async () => {
@@ -174,19 +176,26 @@ describe("project workspace views reuse the shared list framework", () => {
     await click(filterButton())
     await flush()
     expect(dialog()?.querySelector('[data-project-filters]')).toBeTruthy()
-    await chooseMenu(dialog()?.querySelector('button[name="project-filter-status"]'), "进行中")
+    expect(dialog()?.textContent).toContain(t("filterNoConditions"))
+    await click(buttonWith(t("filterAddCondition"), dialog()))
+    await flush()
+    expect(dialog()?.querySelectorAll("[data-project-filter-row]")).toHaveLength(1)
+    await chooseMenu(dialog()?.querySelector(`button[aria-label="${t("filterValue")}"]`), "进行中")
     await flush()
     expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1"])
     expect(filterButton()?.getAttribute("aria-label")).toBe("筛选（1 条）")
-    await chooseMenu(dialog()?.querySelector('button[name="project-filter-status"]'), "全部")
-    await chooseMenu(dialog()?.querySelector('button[name="project-filter-health"]'), "有风险")
+    await chooseMenu(dialog()?.querySelector(`button[aria-label="${t("filterField")}"]`), t("projectHealth"))
+    await flush()
+    await chooseMenu(dialog()?.querySelector(`button[aria-label="${t("filterValue")}"]`), "有风险")
     await flush()
     expect(projectRows()).toHaveLength(0)
     expect(container.querySelector("[data-project-no-matches]")?.textContent).toContain("没有符合条件的项目")
-    const stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as { views?: Array<{ filters?: { health?: string } }> }
-    expect(stored.views?.[0]?.filters?.health).toBe("at-risk")
+    const stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as {
+      views?: Array<{ filters?: { conditions?: Array<{ field?: string; value?: string }> } }>
+    }
+    expect(stored.views?.[0]?.filters?.conditions?.[0]).toMatchObject({ field: "health", value: "at-risk" })
 
-    await click(buttonWith("清除筛选", dialog()))
+    await click(buttonWith(t("projectView_clear"), dialog()))
     await flush()
     expect(projectRows()).toHaveLength(2)
     await click(filterButton())
@@ -205,7 +214,11 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     await click(filterButton())
     await flush()
-    await chooseMenu(dialog()?.querySelector('button[name="project-filter-health"]'), "有风险")
+    await click(buttonWith(t("filterAddCondition"), dialog()))
+    await flush()
+    await chooseMenu(dialog()?.querySelector(`button[aria-label="${t("filterField")}"]`), t("projectHealth"))
+    await flush()
+    await chooseMenu(dialog()?.querySelector(`button[aria-label="${t("filterValue")}"]`), "有风险")
     await flush()
     expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1"])
     expect(projectRows()[0]?.textContent).toContain("有风险")
@@ -231,6 +244,26 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(container.querySelector("[data-view-count]")?.textContent).toBe("2")
     const stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as { views?: Array<{ showArchived?: boolean }> }
     expect(stored.views?.[0]?.showArchived).toBe(true)
+
+    // Archived state is also a filter condition field alongside status/priority/health/lead/label.
+    await click(filterButton())
+    await flush()
+    await click(buttonWith(t("filterAddCondition"), dialog()))
+    await flush()
+    const fieldTrigger = dialog()?.querySelector<HTMLButtonElement>(`button[aria-label="${t("filterField")}"]`)
+    await click(fieldTrigger)
+    await flush()
+    const fieldOptions = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).map(button => button.textContent?.trim())
+    for (const fieldLabel of [t("field_status"), t("field_priority"), t("projectHealth"), t("projectLead"), t("field_labels"), t("field_archived")]) {
+      expect(fieldOptions).toContain(fieldLabel)
+    }
+    const archivedField = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+      .find(button => button.textContent?.trim() === t("field_archived"))
+    await click(archivedField)
+    await flush()
+    await chooseMenu(dialog()?.querySelector(`button[aria-label="${t("filterValue")}"]`), t("projectView_archived"))
+    await flush()
+    expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-2"])
   })
 
   it("creates, renames, configures, persists and deletes a personal saved view through the shared toolbar", async () => {
@@ -343,6 +376,103 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(container.querySelector('[data-matter-action="create-project"]')).toBeNull()
     expect(buttonWith("新建项目")).toBeUndefined()
     expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+  })
+
+  it("renders project icon, color and summary in list rows and board cards, shows stale updates, and honors display property switches", async () => {
+    const base = createSampleIssueSource()
+    const source: MatterIssueSource = {
+      ...base,
+      listProjects: async (options) => (await base.listProjects?.(options) ?? [])
+        .map(project => project.id === "PRJ-1" ? { ...project, healthStale: true } : project),
+    }
+    await render(source)
+    const row = () => container.querySelector('[data-matter-list="projects"] [data-project-id="PRJ-1"]')
+    expect(row()?.querySelector('[data-project-color="blue"]')).toBeTruthy()
+    expect(row()?.querySelector('[data-project-icon="🚀"]')?.textContent).toBe("🚀")
+    expect(row()?.querySelector('[data-project-summary]')?.textContent).toContain("打通工单、项目与文档的桌面协作主链路")
+    expect(row()?.querySelector('[data-project-health-stale]')?.textContent).toContain(t("projectHealthStale"))
+
+    await click(displayButton())
+    await flush()
+    expect(dialog()?.querySelector('button[role="switch"][aria-label="摘要"]')).toBeTruthy()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="摘要"]'))
+    await flush()
+    expect(row()?.querySelector('[data-project-summary]')).toBeNull()
+    let stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as {
+      views?: Array<{ properties?: Record<string, boolean> }>
+    }
+    expect(stored.views?.[0]?.properties?.summary).toBe(false)
+    if (dialog() === null) {
+      await click(displayButton())
+      await flush()
+    }
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="进度"]'))
+    await flush()
+    expect(row()?.querySelector('[data-project-progress]')).toBeNull()
+
+    // Board cards reuse the same property switches: summary stays hidden while stale health remains visible.
+    if (dialog() === null) {
+      await click(displayButton())
+      await flush()
+    }
+    await click(panelButton("看板"))
+    await flush()
+    const card = () => container.querySelector('[data-project-board] [data-project-id="PRJ-1"]')
+    expect(card()).toBeTruthy()
+    expect(card()?.querySelector('[data-project-summary]')).toBeNull()
+    expect(card()?.querySelector('[data-project-progress]')).toBeNull()
+    expect(card()?.querySelector('[data-project-health-stale]')?.textContent).toContain(t("projectHealthStale"))
+
+    // Reset restores all displayed properties and stores the default flags again.
+    if (dialog() === null) {
+      await click(displayButton())
+      await flush()
+    }
+    await click(panelButton(t("displayReset")))
+    await flush()
+    expect(container.querySelector("[data-project-board]")).toBeNull()
+    expect(row()?.querySelector('[data-project-summary]')?.textContent).toContain("打通工单、项目与文档的桌面协作主链路")
+    stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as typeof stored
+    expect(stored.views?.[0]?.properties?.summary).toBe(true)
+    expect(stored.views?.[0]?.properties?.progress).toBe(true)
+  })
+
+  it("keeps milestone diamonds off archived and trashed projects in the timeline", async () => {
+    const base = createSampleIssueSource()
+    const source: MatterIssueSource = {
+      ...base,
+      listProjects: async options => (await base.listProjects?.(options) ?? []).map(project =>
+        project.id === "PRJ-1" ? { ...project, archivedAt: 500 }
+          : project.id === "PRJ-2" ? { ...project, deletedAt: 600 }
+            : project),
+      listMilestones: async projectId => {
+        if (projectId === "PRJ-2") {
+          return [{
+            id: "MIL-9", workspaceId: "default", projectId: "PRJ-2", title: "隐藏里程碑", targetDate: "2027-01-10",
+            state: "open",
+            progress: { total: 0, scope: 0, completed: 0, started: 0, unstarted: 0, excluded: 0, canceled: 0, duplicate: 0, progress: null },
+            rev: 1, contentRev: 1, sortKey: "0000009000", createdBy: "我", createdAt: 1000, updatedAt: 1000,
+          }]
+        }
+        return base.listMilestones?.(projectId) ?? []
+      },
+    }
+    await render(source)
+    await click(displayButton())
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="含归档"]'))
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="含已删除"]'))
+    await flush()
+    await click(panelButton(t("projectView_type_timeline")))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(dialog()).toBeNull()
+    expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
+    const rows = Array.from(container.querySelectorAll("[data-project-timeline] [data-project-id]"))
+    expect(rows.map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+    expect(container.querySelectorAll("[data-project-timeline] [data-milestone-id]")).toHaveLength(0)
   })
 
   it("sorts descending and toggles compact list density from the shared display popover", async () => {

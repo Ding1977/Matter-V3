@@ -12,7 +12,7 @@ Matter 的业务数据与读写接口绑在 DSH 宿主进程里：每个客户�
 
 - `POST /api/<namespace>/<method>` JSON 信封（`{ ok: true, value }` / `{ ok: false, error }`），方法集合镜像控制器 `@Remote` 声明，参数名按方法形参；每个端点用泛型 `object<T>` schema 与 DTO 编译期对齐并在进入领域函数前校验；状态码 401 未认证、400 非法 JSON、404/405/413 传输错误，其余通过鉴权后的领域/越权/参数失败返回 HTTP 200 信封。
 - 复用 `createSseHandler` 提供 `GET /api/v1/events?since=N`。
-- `@matter/mcp/http` 的 `createMcpHttpHandler` 提供 `POST /mcp`（Streamable HTTP 的 JSON 响应路径，单条 JSON-RPC、通知 202、Bearer PAT 现验并返回 401 / `-32001`），工具面仍复用原 `@matter/mcp`。
+- `@matter/mcp/mcp-http` 的 `createMcpHttpHandler` 提供 `POST /mcp`（Streamable HTTP 的 JSON 响应路径，单条 JSON-RPC、通知 202、Bearer PAT 现验并返回 401 / `-32001`），工具面仍复用原 `@matter/mcp`。
 - Bearer PAT 每次请求 `verifyPersonalToken` → `resolvePrincipal` → 共享端点动作映射 `decide`；actor 只从令牌 principal 构造，成员种类不参与授权。
 - 离线 `admin` 子命令（bootstrap、member add、token issue/revoke）与数据库旁 `.server-lock`（pid 存活时拒绝第二实例与在线管理写入）；`--host` 拒绝通配地址。
 

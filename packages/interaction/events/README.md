@@ -44,8 +44,7 @@ const history = listTimeline(db, { subjectKind: "issue", subjectId: "ISS-1" })
 
 ## Known Limitations and Deferred Work
 
-- 过滤谓词由调用方提供；把角色判定接进 `poll` 的组装归传输层。
-- 传输层未接：Remote stream / SSE / MCP watch 都没有。
-- 评论、关注、通知与 presence 未实现。
+- 过滤谓词由调用方提供；本包不读 principal，角色与频道参与者过滤由 `@matter/realtime-controller` 和 MCP `matter_watch` 组装。
+- 评论、关注、通知与 presence 由 `@matter/comment` 与 `@matter/presence` 拥有，不在本包。
 - 时间线条目的 `payload` 暂时为空，摘要随写入路径补。
-- 分发器按 seq 推进、不做推送；拉模式只有调用方自己轮询。
+- 分发器按 seq 推进、不做推送；Remote stream、SSE 与 MCP `matter_watch` 消费本包的 `poll`。

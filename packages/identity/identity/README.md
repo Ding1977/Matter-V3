@@ -45,7 +45,7 @@ identity.verifyPersonalToken({ token: pat.token })
 
 ## Understand the implementation
 
-四条写路径对应存储的四个端口：`users`（账号）、`workspaces`（工作区 / 成员 / 邀请）、`sessions`（登录会话 / PAT）、`externalIdentities`（外部账号绑定）。
+四条写路径对应存储的四个端口：`users`（账号）、`workspaces`（工作区 / 成员 / 邀请）、`sessions`（登录会话 / PAT）、`externalIdentities`（外部账号绑定）。`linkExternalIdentity` 只把已验证 provider subject 显式绑定到现有 active human 工作区成员，其他成员已绑定时 conflict 不重绑；`loginWithExternalIdentity` 仅对该已验证绑定开 Matter session，未知/未验证/非成员/禁用/agent 一律拒绝且不自动建号，明文 session 仅返回一次、库内仍只存 hash。`listExternalIdentities(userId)` 只读自有 provider/externalId/login/verifiedAt 元数据；`unlinkExternalIdentity({userId,provider,externalId})` 只移除自己的匹配绑定，未知/他人返回false，passwordless账号若移除后无其他已验证登录方式则 `storage/conflict` 保留绑定；解绑不自动撤销既有 session。
 
 **密码算法是接缝。** 笔记要求 Argon2id，Node 只带 scrypt；`PasswordHasher` 是接口，当前实现记录自己的算法与参数（`N` / `r` / `p` / `keylen`），因此换实现不需要迁移数据，只影响新哈希，旧哈希仍可验证。
 
@@ -71,9 +71,7 @@ identity.verifyPersonalToken({ token: pat.token })
 
 ## Known Limitations and Deferred Work
 
-- 传输层未接：Cookie 下发、CSRF 双提交、Bearer 解析与网关鉴权在 P4c；本包只提供判定所需的结果。
+- 本包只提供身份判定与凭据原语；Cookie 下发、CSRF 双提交、Bearer/Cookie 到 Peer 的转换与网关鉴权由 `@matter/auth-host` 提供。
 - 没有密码重置与邮件发送；邀请链接需要由调用方送达。
-- 认证 provider 未注册到 DSH 的 `connection.authentication`：Cookie / Bearer 到 Peer 的转换在 P4c2，`remoteAccess` 的 Matter 策略在 P4c3。
-- 没有密码重置、邮件发送与 CSRF 双提交；这些随登录一起落地。
-- `external_identity` 只有基础读写，GitHub 同步的投射在 P6。
+- `external_identity` 提供基础读写与上述 link/login/list/unlink 方法；尚无管理员跨账号绑定管理、自动 provisioning、角色 claims 映射或密码设置流程；GitHub 同步投射在 P6。
 - 成员快照是进程内缓存，多进程部署需要共享失效通道。

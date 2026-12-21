@@ -4,6 +4,9 @@
 
 ```mermaid
 graph LR
+  _matter_agent_channel["@matter/agent-channel"]
+  _matter_agent_channel_controller["@matter/agent-channel-controller"]
+  _matter_agent_channel_worker["@matter/agent-channel-worker"]
   _matter_auth_host["@matter/auth-host"]
   _matter_authorize["@matter/authorize"]
   _matter_blocks["@matter/blocks"]
@@ -46,17 +49,26 @@ graph LR
   _matter_storage_sqlite["@matter/storage-sqlite"]
   _matter_sync_github["@matter/sync-github"]
   _matter_tool_issue["@matter/tool-issue"]
+  _matter_ui_agent_channel["@matter/ui-agent-channel"]
   _matter_ui_appearance["@matter/ui-appearance"]
   _matter_ui_llm["@matter/ui-llm"]
   _matter_ui_matter["@matter/ui-matter"]
   _matter_ui_right_rail["@matter/ui-right-rail"]
   _matter_ui_workspace_hub["@matter/ui-workspace-hub"]
   _matter_vocab["@matter/vocab"]
+  _matter_agent_channel --> _matter_authorize
+  _matter_agent_channel --> _matter_issue
+  _matter_agent_channel --> _matter_storage
+  _matter_agent_channel --> _matter_vocab
+  _matter_agent_channel_worker --> _matter_agent_channel
+  _matter_agent_channel_worker --> _matter_storage
+  _matter_mcp --> _matter_agent_channel
   _matter_mcp --> _matter_authorize
   _matter_mcp --> _matter_blocks
   _matter_mcp --> _matter_comment
   _matter_mcp --> _matter_document
   _matter_mcp --> _matter_events
+  _matter_mcp --> _matter_auth_host
   _matter_mcp --> _matter_identity
   _matter_mcp --> _matter_issue
   _matter_mcp --> _matter_project
@@ -68,6 +80,9 @@ graph LR
   _matter_tool_issue --> _matter_issue
   _matter_tool_issue --> _matter_storage
   _matter_tool_issue --> _matter_vocab
+  _matter_agent_channel_controller --> _matter_agent_channel
+  _matter_agent_channel_controller --> _matter_identity
+  _matter_agent_channel_controller --> _matter_storage
   _matter_document_controller --> _matter_authorize
   _matter_document_controller --> _matter_blocks
   _matter_document_controller --> _matter_document

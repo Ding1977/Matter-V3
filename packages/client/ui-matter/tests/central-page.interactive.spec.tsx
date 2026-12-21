@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import { installDomShims } from "./dom-env.ts"
@@ -71,7 +71,11 @@ describe("MatterCentralPage", () => {
     expect(container.querySelector('[data-matter-detail="ISS-18"]')).toBeTruthy()
     expect(container.querySelector('[data-matter-detail-column]')).toBeTruthy()
     expect(container.querySelector('[data-matter-detail-embedded="true"]')).toBeNull()
-    expect(container.textContent).toContain("返回列表")
+    const topbar = container.querySelector<HTMLElement>("[data-matter-detail-topbar]")
+    expect(topbar).toBeTruthy()
+    expect(topbar?.textContent).toContain("ISS-18")
+    expect(topbar?.textContent).toContain("工单看板按状态分栏")
+    expect(buttonWith("返回列表")?.textContent?.trim()).toBe("工单")
     // The list stays mounted but hidden while the detail page is open.
     expect(container.querySelector('[data-matter-view="workspace"]')).toBe(workspaceRoot)
     expect(container.querySelector('[data-matter-workspace-pane]')?.className).toContain("pagePaneHidden")
@@ -84,6 +88,70 @@ describe("MatterCentralPage", () => {
     expect(container.querySelector('[data-matter-workspace-pane]')?.className).not.toContain("pagePaneHidden")
     expect(container.querySelector('[data-matter-view="workspace"]')).toBe(workspaceRoot)
     expect(container.querySelector('[data-matter-list="issues"]')).toBeTruthy()
+  })
+
+  it("offers breadcrumb actions, favorite persistence, copy link and refresh on the detail top bar", async () => {
+    const sample = createSampleIssueSource()
+    let gets = 0
+    const source = {
+      ...sample,
+      get: (issueId: string) => {
+        gets += 1
+        return sample.get(issueId)
+      },
+    }
+    const writeText = vi.fn((_value: string) => Promise.resolve())
+    Object.defineProperty(window.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    })
+    await act(async () => {
+      root.render(<MatterCentralPage domain="issues" source={source} sourceKind="sample" t={t} />)
+    })
+    await flush()
+    await click(buttonWith("ISS-18"))
+    await flush()
+    const topbar = container.querySelector<HTMLElement>("[data-matter-detail-topbar]")
+    expect(topbar?.getAttribute("data-window-drag")).toBe("true")
+    const favorite = topbar?.querySelector<HTMLButtonElement>('button[aria-label="收藏工单"]')
+    expect(favorite?.getAttribute("aria-pressed")).toBe("false")
+    await click(favorite)
+    expect(favorite?.getAttribute("aria-pressed")).toBe("true")
+    expect(favorite?.getAttribute("aria-label")).toBe("取消收藏")
+    expect(window.localStorage.getItem("matter.ui-matter.favorites.v1")).toContain("ISS-18")
+    await click(favorite)
+    expect(favorite?.getAttribute("aria-pressed")).toBe("false")
+
+    await click(topbar?.querySelector('button[aria-label="复制工单链接"]'))
+    await flush()
+    expect(writeText).toHaveBeenCalledTimes(1)
+    const copied = String(writeText.mock.calls[0]?.[0] ?? "")
+    expect(copied).toContain("issue=ISS-18")
+    expect(copied).not.toContain("token=")
+    expect(topbar?.querySelector('[role="status"]')?.textContent).toBe(t("detailCopiedLink"))
+
+    const getsBefore = gets
+    await click(topbar?.querySelector('button[aria-label="刷新工单"]'))
+    await flush()
+    expect(gets).toBeGreaterThan(getsBefore)
+
+    await click(topbar?.querySelector('button[aria-label="更多操作"]'))
+    await flush()
+    const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .map((button) => button.textContent?.trim())
+    expect(items).toEqual([
+      t("detailCopyLink"),
+      t("detailCopyId"),
+      t("detailCopyTitle"),
+      t("detailFavorite"),
+      t("detailRefresh"),
+      t("backToList"),
+    ])
+    const back = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((button) => button.textContent?.trim() === t("backToList"))
+    await click(back)
+    await flush()
+    expect(container.querySelector('[data-matter-detail-view="open"]')).toBeNull()
   })
 
   it("navigates from a board card to the full-page issue detail", async () => {

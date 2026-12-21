@@ -8,7 +8,7 @@
  * @module @matter/ui-matter/client/views/IssueDetailView
  */
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import type { IssueDetailDto, IssueDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { DetailDisplayController } from "../detail/DetailDisplayController.tsx"
@@ -31,6 +31,10 @@ export interface IssueDetailViewProps {
   readonly issueId: string
   /** Render inside the central right rail without the width handles. */
   readonly embedded?: boolean
+  /** Increment to re-read the issue detail from the source. */
+  readonly refreshKey?: number
+  /** Notify the owning page when a write changes the issue summary. */
+  readonly onIssueUpdated?: (issue: IssueDto) => void
 }
 
 /** Load state of one detail read. */
@@ -50,9 +54,11 @@ function DetailState(props: { readonly t: Translate }): ReactNode {
  * @returns the detail element.
  */
 export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
-  const { source, t, issueId, embedded = false } = props
+  const { source, t, issueId, embedded = false, refreshKey = 0, onIssueUpdated: externalIssueUpdated } = props
   const [load, setLoad] = useState<DetailLoad>({ status: "loading" })
   const [reload, setReload] = useState(0)
+  const externalUpdateRef = useRef(externalIssueUpdated)
+  externalUpdateRef.current = externalIssueUpdated
   const registered = useSyncExternalStore(subscribeDetailBlocks, snapshotDetailBlocks, snapshotDetailBlocks)
   const width = useDetailWidth()
 
@@ -72,12 +78,14 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
       ? current
       : { status: "loading" })
     source.get(issueId).then((detail) => {
-      if (alive) setLoad({ status: "ready", detail })
+      if (!alive) return
+      setLoad({ status: "ready", detail })
+      externalUpdateRef.current?.(detail.issue)
     }).catch((error: unknown) => {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
     })
     return () => { alive = false }
-  }, [source, issueId, reload])
+  }, [source, issueId, reload, refreshKey])
 
   if (load.status === "loading") {
     return <div className={css.root} data-matter-detail="loading"><DetailState t={t} /></div>
@@ -101,6 +109,7 @@ export function IssueDetailView(props: IssueDetailViewProps): ReactNode {
     setLoad((current) => current.status === "ready" && current.detail.issue.id === updated.id
       ? { status: "ready", detail: { ...current.detail, issue: updated } }
       : current)
+    externalUpdateRef.current?.(updated)
   }
   const onDetailUpdated = (detail: IssueDetailDto): void => {
     setLoad((current) => current.status === "ready" && current.detail.issue.id === detail.issue.id

@@ -73,6 +73,17 @@ function buttonWith(text: string, scope: ParentNode = container): HTMLButtonElem
   return Array.from(scope.querySelectorAll("button")).find((button) => button.textContent?.trim().includes(text))
 }
 
+/** Build a pointer event with jsdom fallback when PointerEvent is absent. */
+function pointer(type: string, init: { pointerId: number; clientX: number; clientY: number; button?: number }): Event {
+  const { pointerId, ...mouse } = init
+  if (typeof PointerEvent === "function") {
+    return new PointerEvent(type, { ...mouse, pointerId, bubbles: true, cancelable: true })
+  }
+  const event = new MouseEvent(type, { ...mouse, bubbles: true, cancelable: true })
+  Object.defineProperty(event, "pointerId", { value: pointerId })
+  return event
+}
+
 /** Click one element inside act. */
 async function click(element: Element | null | undefined): Promise<void> {
   await act(async () => { element?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
@@ -204,11 +215,17 @@ describe("IssueDetailView display controller", () => {
     const dropRow = document.body.querySelector('[data-detail-block-row="properties"]') as HTMLElement | null
     expect(dragHandle).toBeTruthy()
     expect(dropRow).toBeTruthy()
-    await act(async () => { dragHandle?.dispatchEvent(new Event("dragstart", { bubbles: true })) })
-    await flush()
+    expect(dragHandle?.hasAttribute("draggable")).toBe(false)
+    dropRow!.getBoundingClientRect = () => ({ top: 100, height: 30, bottom: 130, left: 0, right: 200, width: 200, x: 0, y: 100, toJSON: () => ({}) }) as DOMRect
     await act(async () => {
-      dropRow?.dispatchEvent(new Event("dragover", { bubbles: true, cancelable: true }))
-      dropRow?.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }))
+      dragHandle?.dispatchEvent(pointer("pointerdown", { pointerId: 1, clientX: 10, clientY: 10, button: 0 }))
+    })
+    await act(async () => {
+      window.dispatchEvent(pointer("pointermove", { pointerId: 1, clientX: 10, clientY: 115 }))
+    })
+    expect(dropRow?.getAttribute("data-drop-target")).toBe("true")
+    await act(async () => {
+      window.dispatchEvent(pointer("pointerup", { pointerId: 1, clientX: 10, clientY: 115 }))
     })
     await flush()
     expect(blockOrder()).toEqual(["activity", "properties"])

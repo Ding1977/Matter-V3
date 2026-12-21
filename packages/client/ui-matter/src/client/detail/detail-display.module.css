@@ -112,7 +112,7 @@
   display: inline-flex; align-items: center; justify-content: center;
   width: 20px; height: 26px; flex: 0 0 auto; padding: 0; border: 0;
   border-radius: var(--dsw-radius-sm); background: transparent;
-  color: var(--dsw-alias-label-tertiary); cursor: grab;
+  color: var(--dsw-alias-label-tertiary); cursor: grab; touch-action: none;
 }
 .dragHandle:active { cursor: grabbing; }
 .dragHandle:focus-visible {

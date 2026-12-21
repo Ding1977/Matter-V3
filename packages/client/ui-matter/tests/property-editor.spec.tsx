@@ -198,8 +198,12 @@ describe("editable issue properties", () => {
     expect(trigger?.getAttribute("aria-expanded")).toBe("true")
     expect(items[0]?.querySelector("svg")).toBeTruthy()
     expect(items.some((item) => item.querySelector('svg[class*="check"]') !== null)).toBe(true)
-    expect(document.activeElement).toBe(items[0])
+    const search = document.body.querySelector<HTMLInputElement>('[role="searchbox"], [data-search-field] input')
+    expect(search).toBeTruthy()
+    expect(document.activeElement).toBe(search)
 
+    await pressKey("ArrowDown")
+    expect(document.activeElement).toBe(items[0])
     await pressKey("ArrowDown")
     expect(document.activeElement).toBe(items[1])
     await pressKey("ArrowUp")
@@ -210,6 +214,24 @@ describe("editable issue properties", () => {
     await pressKey("Escape")
     expect(document.body.querySelector('[role="menu"]')).toBeNull()
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it("searches detail property options through the shared SelectMenu search field", async () => {
+    await openProperties(createSampleIssueSource())
+    await click(buttonByLabel(t("editField", { field: t("field_status") })))
+    const search = document.body.querySelector<HTMLInputElement>('[role="searchbox"], [data-search-field] input')
+    expect(search).toBeTruthy()
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set
+      setter?.call(search, "进行")
+      search?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await flush()
+    const labels = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+      .map((item) => item.textContent?.trim())
+    expect(labels).toEqual([t("status_in_progress")])
+    await pressKey("Escape")
+    expect(document.body.querySelector('[role="menu"]')).toBeNull()
   })
 
   it("renders the GitHub issue number and outbound link from externalLinks", async () => {

@@ -1,5 +1,5 @@
-/* Shared select trigger geometry: list panels use the outline Button trigger,
-   detail values pass their own capsule trigger class. */
+/* Shared select geometry: every dropdown (list panels, create dialog, detail
+   property pickers) uses this trigger and list surface. */
 
 .anchor { display: inline-flex; min-width: 0; max-width: 100%; }
 .trigger {
@@ -7,3 +7,9 @@
   padding: 0 8px; font-weight: 400; text-align: left;
 }
 .triggerLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.triggerLabel[data-placeholder] { color: var(--dsw-alias-label-tertiary); }
+
+.list.list.list {
+  z-index: 1300;
+  min-width: min(220px, calc(100vw - 24px));
+}

@@ -13,6 +13,27 @@ export interface CordisPlugin {
   config?: unknown
 }
 
+/**
+ * Workspace package names plus every JavaScript subpath they export, which
+ * DSH accepts as subpath plugin specifiers.
+ */
+export function pluginNames(packages: Pick<PackageInfo, 'manifest'>[]): Set<string> {
+  const names = new Set<string>()
+  for (const { manifest } of packages) {
+    if (manifest.name === undefined || manifest.name === '') continue
+    names.add(manifest.name)
+    if (typeof manifest.exports !== 'object' || manifest.exports === null || Array.isArray(manifest.exports)) continue
+    for (const [key, value] of Object.entries(manifest.exports)) {
+      if (!key.startsWith('./') || key.includes('*')) continue
+      const target = typeof value === 'string'
+        ? value
+        : value !== null && typeof value === 'object' ? (value as { default?: unknown }).default : undefined
+      if (typeof target === 'string' && /\.(?:m?js|cjs)$/u.test(target)) names.add(`${manifest.name}/${key.slice(2)}`)
+    }
+  }
+  return names
+}
+
 /** Validate a Cordis config's plugin rows against the workspace packages. */
 export function checkCordisConfig(plugins: CordisPlugin[], names: Set<string>): string[] {
   const errors: string[] = []
@@ -76,7 +97,7 @@ export function run(): never {
     console.error(`${GATE}: no cordis config files found; Cordis config lane skipped`)
     process.exit(2)
   }
-  const names = new Set(packages.map(pkg => pkg.manifest.name ?? '').filter(Boolean))
+  const names = pluginNames(packages)
   const violations: string[] = []
   for (const file of files) {
     const rows = normalizeRows(parse(readFileSync(file, 'utf8')))

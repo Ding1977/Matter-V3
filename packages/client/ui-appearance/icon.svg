@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Theme">
+  <path d="M18 4.8c-7.2 0-13 5.8-13 13s5.8 13 13 13c1.9 0 3.4-1.4 3.4-3.2 0-.8-.3-1.5-.8-2.1-.4-.5-.6-1.1-.6-1.7 0-1.4 1.1-2.6 2.6-2.6h2c3.4 0 6.2-2.8 6.2-6.2 0-6.2-5.6-10.2-12.8-10.2Z" fill="#F3ECFF" stroke="#7C3AED" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="11.2" cy="16.8" r="2.1" fill="#F59E0B"/>
+  <circle cx="15.5" cy="11" r="2.1" fill="#EC4899"/>
+  <circle cx="21.2" cy="13.5" r="2.1" fill="#3B82F6"/>
+  <circle cx="25" cy="19.1" r="2.1" fill="#10B981"/>
+</svg>

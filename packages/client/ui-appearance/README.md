@@ -10,6 +10,8 @@ The package ships the DSH default plus all 47 OpenCode themes, with OpenCode fir
 
 The Host assembly must mount the package's Host entry so the index can carry the selected tokens and pin the browser tab title to `Matter v3`. The Client assembly must inject `slots`, `locale`, `configForms`, and `theme`; without the official theme service the row still renders, but no token layer is applied.
 
+As a DSH bundle, `cordis.patch.yml` inserts the `ui-appearance` Host row and the manifest declares the Client injection set, so one installed bundle supplies both halves.
+
 `ui-appearance.theme` stores a family id. `dsh` applies no overrides. An unknown id falls back to `dsh` at render and boot time.
 
 ```ts

@@ -6,6 +6,10 @@ Pure view models and the product Models settings extension. It renders a provide
 
 The client half is bundled to `lib/client.js` as a `window.__ModuleLoader__.load` module for the DSH desktop shell; `./client` exports that file.
 
+## Use this package
+
+As a DSH bundle, `cordis.patch.yml` inserts the Models settings row (`@matter/ui-llm`) and its data service (`@matter/ui-llm/models-admin`, built from `@matter/llm-controller/host`). The Client half registers the Models section in Settings.
+
 ## Model Experience
 
 #### What the model sees
@@ -24,7 +28,7 @@ None.
 
 - Formatting uses `Intl.NumberFormat` with `zh-CN`; another locale needs an injected formatter.
 - Styling reads the shell's `--dsw-*` tokens only; rendering outside the shell needs its theme stylesheet. `tests/tokens.spec.ts` keeps colors, font roles, pill radii, and the stylesheet class set on contract.
-- The client section reads and writes through `ModelsSectionSource`; the host assembly must provide a remote adapter over `LlmController` / `LlmAccountingController`.
+- The client section reads and writes through `ModelsSectionSource`; the bundle's Models data service mounts the `llmModelsAdmin` remote adapter over `LlmController` / `LlmAccountingController`.
 - The default HTTP source targets the local admin endpoint; a production remote namespace is still a follow-up.
 - The account tab is read-only for prices and activity; editing stays on the host facade.
 - Provider cards show the latest balance rows but do not reconcile them with usage.

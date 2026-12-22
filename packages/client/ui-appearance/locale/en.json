@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Theme",
+    "description": "Adds a Theme row to Settings → General with the DSH default palette and the OpenCode color families. Light, dark, and system modes stay unchanged."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Models data service",
+    "description": "Provides the provider catalog, balances, and usage behind the Models section in Settings."
+  }
+}

@@ -85,6 +85,12 @@ export const PROJECT_HEALTHS = ["on-track", "at-risk", "off-track"] as const
 /** One project health value. */
 export type ProjectHealth = (typeof PROJECT_HEALTHS)[number]
 
+/** How often a project expects a progress update; `off` disables stale hints. */
+export const PROJECT_UPDATE_CADENCES = ["off", "weekly", "biweekly", "monthly"] as const
+
+/** One project update cadence. */
+export type ProjectUpdateCadence = (typeof PROJECT_UPDATE_CADENCES)[number]
+
 /**
  * Where a document's正文 truth lives. `matter` keeps the block tree as truth;
  * `repo` treats the Markdown file in Git as truth and stores no blocks.
@@ -184,11 +190,42 @@ export const RESOURCE_KINDS = ["workspace", "project", "issue", "document", "ses
 /** One resource family. */
 export type ResourceKind = (typeof RESOURCE_KINDS)[number]
 
+/**
+ * Roles a member can hold on one Agent Channel.
+ *
+ * These are resource-level roles, not workspace roles: the workspace role is
+ * the upper bound, and a channel participant role can only narrow what the
+ * member may do inside that channel.
+ */
+export const CHANNEL_PARTICIPANT_ROLES = ["owner", "worker", "observer"] as const
+
+/** One Agent Channel participant role. */
+export type ChannelParticipantRole = (typeof CHANNEL_PARTICIPANT_ROLES)[number]
+
+/**
+ * Roles a member can hold on one team.
+ *
+ * Team membership narrows visibility of team-private resources; a lead may
+ * manage the team and its roster. Workspace roles remain the upper bound.
+ */
+export const TEAM_ROLES = ["lead", "member"] as const
+
+/** One team member role. */
+export type TeamRole = (typeof TEAM_ROLES)[number]
+
+/** Visibility of a team inside its workspace. */
+export const TEAM_VISIBILITIES = ["workspace", "private"] as const
+
+/** One team visibility. */
+export type TeamVisibility = (typeof TEAM_VISIBILITIES)[number]
+
 /** Actions the matrix distinguishes. Names are `<resource>.<verb>`. */
 export const AUTHORIZATION_ACTIONS = [
   "workspace.settings",
   "member.invite",
   "member.remove",
+  "member.setRole",
+  "member.setStatus",
   "project.create",
   "project.write",
   "project.archive",
@@ -202,12 +239,51 @@ export const AUTHORIZATION_ACTIONS = [
   "channel.read",
   "channel.post",
   "channel.manage",
+  "team.create",
+  "team.manageOwn",
+  "team.manageAny",
+  "team.archive",
   "token.manageOwn",
   "token.manageAny",
+  "identity.manageOwn",
+  "identity.manageAny",
 ] as const
 
 /** One authorization action. */
 export type AuthorizationAction = (typeof AUTHORIZATION_ACTIONS)[number]
+
+/**
+ * Capability scopes that are not business authorization actions.
+ *
+ * These narrow a personal access token to one non-domain operation surface.
+ * `channel.work` permits only the worker control plane; it never grants a
+ * channel read or post action.
+ */
+export const TOKEN_CAPABILITY_SCOPES = ["channel.work"] as const
+
+/** One capability-only token scope. */
+export type TokenCapabilityScope = (typeof TOKEN_CAPABILITY_SCOPES)[number]
+
+/**
+ * Every value a personal access token may carry in `scopes`.
+ *
+ * Business scopes use the authorization action vocabulary directly; the worker
+ * control plane adds its capability scope. An empty scope list keeps the
+ * historical meaning: the token carries the full role.
+ */
+export const TOKEN_SCOPES = [...AUTHORIZATION_ACTIONS, ...TOKEN_CAPABILITY_SCOPES] as const
+
+/** One token scope. */
+export type TokenScope = (typeof TOKEN_SCOPES)[number]
+
+/**
+ * Check whether a value is a known token scope.
+ * @param value - candidate scope string.
+ * @returns whether it belongs to the token scope vocabulary.
+ */
+export function isTokenScope(value: unknown): value is TokenScope {
+  return typeof value === "string" && (TOKEN_SCOPES as readonly string[]).includes(value)
+}
 
 /**
  * Every vocabulary above, keyed by name, so gates and tests can enumerate them
@@ -221,6 +297,7 @@ export const VOCABULARIES = {
   PROJECT_STATUSES,
   PROJECT_DATE_RESOLUTIONS,
   PROJECT_HEALTHS,
+  PROJECT_UPDATE_CADENCES,
   DOCUMENT_SOURCES,
   DOCUMENT_NODE_KINDS,
   DOCUMENT_VISIBILITIES,
@@ -230,7 +307,12 @@ export const VOCABULARIES = {
   MEMBER_ROLES,
   MEMBER_KINDS,
   RESOURCE_KINDS,
+  CHANNEL_PARTICIPANT_ROLES,
+  TEAM_ROLES,
+  TEAM_VISIBILITIES,
   AUTHORIZATION_ACTIONS,
+  TOKEN_CAPABILITY_SCOPES,
+  TOKEN_SCOPES,
 } as const
 
 /**

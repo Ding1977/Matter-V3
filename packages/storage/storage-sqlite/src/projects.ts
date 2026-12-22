@@ -15,20 +15,22 @@ import { StorageError, type ProjectInsert, type ProjectPatch, type ProjectRecord
 export type Prepare = (sql: string) => StatementSync
 
 const COLUMNS = `
-  id, workspace_id, key, title, status, priority, lead_id, dsh_workspace_id,
-  labels_json, start_date, start_resolution, target_date, target_resolution,
+  id, workspace_id, team_id, key, title, status, priority, lead_id, dsh_workspace_id,
+  labels_json, summary, icon, color, update_cadence,
+  start_date, start_resolution, target_date, target_resolution,
   started_at, completed_at, canceled_at, archived_at, overview_document_id,
   rev, props_json, deleted_at, created_at, updated_at
 `
 
 const INSERT = `
 INSERT INTO project (
-  id, workspace_id, key, title, status, priority, lead_id, dsh_workspace_id,
-  labels_json, start_date, start_resolution, target_date, target_resolution,
+  id, workspace_id, team_id, key, title, status, priority, lead_id, dsh_workspace_id,
+  labels_json, summary, icon, color, update_cadence,
+  start_date, start_resolution, target_date, target_resolution,
   started_at, completed_at, canceled_at, archived_at, overview_document_id,
   rev, props_json, created_at, updated_at
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
 `
 
 const GET = `SELECT ${COLUMNS} FROM project WHERE id = ?`
@@ -48,11 +50,14 @@ ORDER BY created_at ASC, id ASC
 const WRITE = `
 UPDATE project
 SET title = ?, status = ?, priority = ?, lead_id = ?, dsh_workspace_id = ?, labels_json = ?,
+    summary = ?, icon = ?, color = ?, update_cadence = ?,
     start_date = ?, start_resolution = ?, target_date = ?, target_resolution = ?,
     started_at = ?, completed_at = ?, canceled_at = ?, archived_at = ?, overview_document_id = ?,
-    props_json = ?, rev = rev + 1, updated_at = ?
+    deleted_at = ?, props_json = ?, team_id = ?, rev = rev + 1, updated_at = ?
 WHERE id = ? AND rev = ?
 `
+
+const DELETE = "DELETE FROM project WHERE id = ?"
 
 /**
  * Build the project repository.
@@ -65,6 +70,7 @@ export function createProjectStore(prepare: Prepare): ProjectStore {
       prepare(INSERT).run(
         record.id,
         record.workspaceId,
+        record.teamId ?? null,
         record.key,
         record.title,
         record.status,
@@ -72,6 +78,10 @@ export function createProjectStore(prepare: Prepare): ProjectStore {
         record.leadId ?? null,
         record.dshWorkspaceId ?? null,
         JSON.stringify(record.labels ?? []),
+        record.summary ?? null,
+        record.icon ?? null,
+        record.color ?? null,
+        record.updateCadence ?? null,
         record.startDate ?? null,
         record.startDate === undefined ? null : record.startResolution ?? "day",
         record.targetDate ?? null,
@@ -109,6 +119,10 @@ export function createProjectStore(prepare: Prepare): ProjectStore {
         next.leadId ?? null,
         next.dshWorkspaceId ?? null,
         JSON.stringify(next.labels),
+        next.summary ?? null,
+        next.icon ?? null,
+        next.color ?? null,
+        next.updateCadence ?? null,
         next.startDate ?? null,
         next.startDate === undefined ? null : next.startResolution ?? "day",
         next.targetDate ?? null,
@@ -118,13 +132,18 @@ export function createProjectStore(prepare: Prepare): ProjectStore {
         next.canceledAt ?? null,
         next.archivedAt ?? null,
         next.overviewDocumentId ?? null,
+        next.deletedAt ?? null,
         serialize(next.props),
+        next.teamId ?? null,
         updatedAt,
         id,
         baseRev,
       ).changes)
       if (changes === 0) throw conflict(requireProject(prepare, id), baseRev)
       return requireProject(prepare, id)
+    },
+    delete: (id) => {
+      prepare(DELETE).run(id)
     },
   }
 }
@@ -153,6 +172,7 @@ function merge(current: ProjectRecord, patch: ProjectPatch): ProjectRecord {
   return {
     ...current,
     ...(patch.title === undefined ? {} : { title: patch.title }),
+    ...(patch.teamId === undefined ? {} : patch.teamId === null ? { teamId: undefined } : { teamId: patch.teamId }),
     ...(patch.status === undefined ? {} : { status: patch.status }),
     ...(patch.priority === undefined
       ? {}
@@ -166,6 +186,11 @@ function merge(current: ProjectRecord, patch: ProjectPatch): ProjectRecord {
         ? { dshWorkspaceId: undefined }
         : { dshWorkspaceId: patch.dshWorkspaceId }),
     ...(patch.labels === undefined ? {} : { labels: [...patch.labels] }),
+    ...(patch.summary === undefined ? {} : patch.summary === null ? { summary: undefined } : { summary: patch.summary }),
+    ...(patch.icon === undefined ? {} : patch.icon === null ? { icon: undefined } : { icon: patch.icon }),
+    ...(patch.color === undefined ? {} : patch.color === null ? { color: undefined } : { color: patch.color }),
+    ...(patch.updateCadence === undefined ? {} : patch.updateCadence === null ? { updateCadence: undefined } : { updateCadence: patch.updateCadence }),
+    ...mergeInstant("deletedAt", current.deletedAt, patch.deletedAt),
     ...start,
     ...target,
     ...mergeInstant("startedAt", current.startedAt, patch.startedAt),
@@ -223,7 +248,7 @@ function mergeDate(
  * @param patch - requested instant; `null` clears.
  * @returns partial record.
  */
-function mergeInstant<K extends "startedAt" | "completedAt" | "canceledAt" | "archivedAt">(
+function mergeInstant<K extends "startedAt" | "completedAt" | "canceledAt" | "archivedAt" | "deletedAt">(
   key: K,
   current: number | undefined,
   patch: number | null | undefined,
@@ -253,6 +278,7 @@ function conflict(current: ProjectRecord, baseRev: number): StorageError {
  * @returns typed project record.
  */
 function projectRow(row: Record<string, unknown>): ProjectRecord {
+  const teamId = optionalStr(row, "team_id")
   const priority = optionalStr(row, "priority")
   const leadId = optionalStr(row, "lead_id")
   const dshWorkspaceId = optionalStr(row, "dsh_workspace_id")
@@ -268,9 +294,14 @@ function projectRow(row: Record<string, unknown>): ProjectRecord {
   const props = optionalStr(row, "props_json")
   const deletedAt = optionalNum(row, "deleted_at")
   const labels = parseLabels(optionalStr(row, "labels_json"))
+  const summary = optionalStr(row, "summary")
+  const icon = optionalStr(row, "icon")
+  const color = optionalStr(row, "color")
+  const updateCadence = optionalStr(row, "update_cadence")
   return {
     id: str(row, "id"),
     workspaceId: str(row, "workspace_id"),
+    ...(teamId === undefined ? {} : { teamId }),
     key: str(row, "key"),
     title: str(row, "title"),
     status: str(row, "status"),
@@ -281,6 +312,10 @@ function projectRow(row: Record<string, unknown>): ProjectRecord {
     ...(priority === undefined ? {} : { priority }),
     ...(leadId === undefined ? {} : { leadId }),
     ...(dshWorkspaceId === undefined ? {} : { dshWorkspaceId }),
+    ...(summary === undefined ? {} : { summary }),
+    ...(icon === undefined ? {} : { icon }),
+    ...(color === undefined ? {} : { color }),
+    ...(updateCadence === undefined ? {} : { updateCadence }),
     ...(startDate === undefined ? {} : { startDate }),
     ...(startResolution === undefined ? {} : { startResolution }),
     ...(targetDate === undefined ? {} : { targetDate }),

@@ -51,6 +51,11 @@ import { createProjectStore } from "./projects.ts"
 import { createProjectMemberStore } from "./project-members.ts"
 import { createProjectMilestoneStore } from "./project-milestones.ts"
 import { createProjectUpdateStore } from "./project-updates.ts"
+import { createSavedViewStore } from "./saved-views.ts"
+import { createTeamMemberStore, createTeamStore } from "./teams.ts"
+import { createResourceGrantStore } from "./grants.ts"
+import { createAgentRegistrationCodeStore } from "./registration-codes.ts"
+import { createSessionLinkStore } from "./session-links.ts"
 import { createExternalLinkStore } from "./external-links.ts"
 import { createCommentStore, createNotificationStore, createWatchStore } from "./interaction.ts"
 import {
@@ -61,6 +66,7 @@ import {
   createChannelStore,
   createChannelApprovalStore,
   createChannelUsageStore,
+  createChannelWorkerStore,
   createChannelWebhookStore,
 } from "./channel.ts"
 import { createTimelineStore } from "./timeline.ts"
@@ -377,6 +383,9 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const projectMembers = createProjectMemberStore(prepare)
   const projectMilestones = createProjectMilestoneStore(prepare)
   const projectUpdates = createProjectUpdateStore(prepare)
+  const savedViews = createSavedViewStore(prepare)
+  const teams = createTeamStore(prepare)
+  const teamMembers = createTeamMemberStore(prepare)
   const documents = createDocumentStore(prepare)
   const issues = createIssueStore(prepare)
   const issueProperties = createIssuePropertyStore(prepare)
@@ -387,6 +396,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const workspaces = createWorkspaceStore(prepare)
   const sessions = createSessionStore(prepare)
   const externalIdentities = createExternalIdentityStore(prepare)
+  const resourceGrants = createResourceGrantStore(prepare)
   const timeline = createTimelineStore(prepare)
   const comments = createCommentStore(prepare)
   const watches = createWatchStore(prepare)
@@ -397,13 +407,20 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const channelMessages = createChannelMessageStore(prepare)
   const channelHandoffs = createChannelHandoffStore(prepare)
   const channelUsage = createChannelUsageStore(prepare)
+  const channelWorkers = createChannelWorkerStore(prepare)
+  const agentRegistrationCodes = createAgentRegistrationCodeStore(prepare)
+  const sessionLinks = createSessionLinkStore(prepare)
   const channelWebhooks = createChannelWebhookStore(prepare)
   const channelApprovals = createChannelApprovalStore(prepare)
   const channelCursors = createChannelCursorStore(prepare)
   const transaction: MatterTransaction = {
-    sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates, documents, issues, issueProperties, labels, links, edges,
-    users, workspaces, sessions, externalIdentities, timeline, comments, watches, notifications, externalLinks,
-    agentChannels, channelParticipants, channelMessages, channelHandoffs, channelUsage, channelWebhooks, channelApprovals, channelCursors,
+    sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates,
+    savedViews,
+    teams, teamMembers,
+    documents, issues, issueProperties, labels, links, edges,
+    users, workspaces, sessions, externalIdentities, resourceGrants, timeline, comments, watches, notifications, externalLinks,
+    agentChannels, channelParticipants, channelMessages, channelHandoffs, channelUsage, channelWebhooks, channelApprovals, channelCursors, channelWorkers,
+    agentRegistrationCodes, sessionLinks,
   }
 
   return {
@@ -484,7 +501,10 @@ function migrate(db: DatabaseSync, options: MatterDbOptions): void {
     )
   }
   const pending = MIGRATIONS.filter(migration => migration.version > version)
-  if (pending.length === 0) return
+  if (pending.length === 0) {
+    if (version === MATTER_SCHEMA_VERSION) reconcileSchema(db)
+    return
+  }
   if (hasMeta) {
     const directory = options.backupDir ?? dirname(options.file)
     mkdirSync(directory, { recursive: true })
@@ -505,6 +525,67 @@ function migrate(db: DatabaseSync, options: MatterDbOptions): void {
       throw error
     }
   }
+  db.exec("BEGIN IMMEDIATE")
+  try {
+    reconcileSchema(db)
+    db.exec("COMMIT")
+  } catch (error) {
+    db.exec("ROLLBACK")
+    throw error
+  }
+}
+
+/**
+ * Idempotently converge schema fragments whose version numbers collided while
+ * mainline (teams/grants/project-v3/saved views) and Agent Channel (v14-v24)
+ * evolved independently. Fresh databases and every older layout end up with
+ * the same columns and tables.
+ * @param db - open connection before version 27 is recorded.
+ */
+function reconcileSchema(db: DatabaseSync): void {
+  const columns = (table: string): readonly string[] =>
+    db.prepare(`PRAGMA table_info(${table})`).all().map(row => String(Reflect.get(row, "name")))
+  const addColumn = (table: string, column: string, definition: string): void => {
+    if (!columns(table).includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  }
+  // Channel tables may be missing on mainline databases that jumped past v14-v16.
+  if (columns("agent_channel").length > 0) addColumn("agent_channel", "paused_at", "INTEGER")
+  if (columns("agent_channel_handoff").length > 0) {
+    addColumn("agent_channel_handoff", "root_request_message_id", "TEXT")
+    addColumn("agent_channel_handoff", "chain_depth", "INTEGER NOT NULL DEFAULT 1")
+    db.exec("UPDATE agent_channel_handoff SET root_request_message_id = request_message_id WHERE root_request_message_id IS NULL")
+  }
+  const hasUsage = db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'agent_channel_usage'").get()
+  if (num(hasUsage as Row, "n") === 0) {
+    db.exec(`CREATE TABLE IF NOT EXISTS agent_channel_usage (
+      handoff_id             TEXT NOT NULL,
+      workspace_id           TEXT NOT NULL,
+      channel_id             TEXT NOT NULL,
+      attempt_count          INTEGER NOT NULL,
+      root_request_message_id TEXT NOT NULL,
+      token_units            INTEGER,
+      tool_calls             INTEGER,
+      source                 TEXT NOT NULL,
+      recorded_at            INTEGER NOT NULL,
+      cost_micros            INTEGER,
+      PRIMARY KEY (handoff_id, attempt_count)
+    ) STRICT`)
+    db.exec("CREATE INDEX IF NOT EXISTS channel_usage_root_idx ON agent_channel_usage (workspace_id, root_request_message_id, recorded_at)")
+    db.exec("CREATE INDEX IF NOT EXISTS channel_usage_channel_idx ON agent_channel_usage (workspace_id, channel_id, recorded_at)")
+  } else {
+    addColumn("agent_channel_usage", "cost_micros", "INTEGER")
+  }
+  // Mainline team attribution and project v3 fields.
+  addColumn("project", "team_id", "TEXT")
+  addColumn("issue", "team_id", "TEXT")
+  addColumn("document", "team_id", "TEXT")
+  addColumn("project", "summary", "TEXT")
+  addColumn("project", "icon", "TEXT")
+  addColumn("project", "color", "TEXT")
+  addColumn("project", "update_cadence", "TEXT")
+  db.exec("CREATE INDEX IF NOT EXISTS project_team_idx ON project (workspace_id, team_id)")
+  db.exec("CREATE INDEX IF NOT EXISTS issue_team_idx ON issue (workspace_id, team_id)")
+  db.exec("CREATE INDEX IF NOT EXISTS document_team_idx ON document (workspace_id, team_id)")
 }
 
 /**

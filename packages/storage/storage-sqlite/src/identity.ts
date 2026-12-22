@@ -203,6 +203,17 @@ VALUES (?, ?, ?, ?, ?, ?)
       const row = prepare(`SELECT ${WORKSPACE_COLUMNS} FROM workspace WHERE slug = ?`).get(slug)
       return row === undefined ? undefined : workspaceRow(row as Record<string, unknown>)
     },
+    updateWorkspace: (id, patch, updatedAt) => {
+      const current = prepare(`SELECT ${WORKSPACE_COLUMNS} FROM workspace WHERE id = ?`).get(id)
+      if (current === undefined) return undefined
+      const existing = workspaceRow(current as Record<string, unknown>)
+      const name = patch.name ?? existing.name
+      const settings = patch.settings ?? existing.settings
+      prepare("UPDATE workspace SET name = ?, settings_json = ?, updated_at = ? WHERE id = ?")
+        .run(name, serialize(settings), updatedAt, id)
+      const row = prepare(`SELECT ${WORKSPACE_COLUMNS} FROM workspace WHERE id = ?`).get(id)
+      return row === undefined ? undefined : workspaceRow(row as Record<string, unknown>)
+    },
     upsertMember: (record: MemberInsert) => {
       prepare(`
 INSERT INTO member (workspace_id, user_id, role, created_at, updated_at)
@@ -253,6 +264,9 @@ VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)
     listInvites: (workspaceId) => prepare(
       "SELECT * FROM invite WHERE workspace_id = ? ORDER BY created_at ASC, id ASC",
     ).all(workspaceId).map((row) => inviteRow(row as Record<string, unknown>)),
+    deleteInvite: (workspaceId, inviteId) => Number(prepare(
+      "DELETE FROM invite WHERE workspace_id = ? AND id = ?",
+    ).run(workspaceId, inviteId).changes) > 0,
   }
 }
 
@@ -358,6 +372,12 @@ VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
     listTokens: (userId) => prepare(
       "SELECT * FROM personal_token WHERE user_id = ? ORDER BY created_at ASC, id ASC",
     ).all(userId).map((row) => tokenRow(row as Record<string, unknown>)),
+    listSessions: (userId) => prepare(
+      "SELECT * FROM auth_session WHERE user_id = ? ORDER BY created_at ASC, id ASC",
+    ).all(userId).map((row) => sessionRow(row as Record<string, unknown>)),
+    revokeTokensForUser: (userId, at) => Number(prepare(
+      "UPDATE personal_token SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+    ).run(at, userId).changes),
   }
 }
 

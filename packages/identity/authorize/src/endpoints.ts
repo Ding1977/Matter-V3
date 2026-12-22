@@ -14,7 +14,7 @@
  */
 
 import type { AuthorizationAction, MemberRole } from "@matter/vocab"
-import { decide } from "./matrix.ts"
+import { decideRequest } from "./decision.ts"
 
 /** Endpoint-to-action map for every Matter Remote method. */
 const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
@@ -37,11 +37,23 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterProjects/deleteUpdate": "project.write",
   "matterProjects/archive": "project.archive",
   "matterProjects/unarchive": "project.archive",
+  "matterProjects/trash": "project.archive",
+  "matterProjects/restore": "project.archive",
+  "matterProjects/purge": "project.archive",
+  "matterProjects/listActivity": "resource.view",
+  "matterProjects/listLinks": "resource.view",
+  "matterProjects/addLink": "project.write",
+  "matterProjects/listViews": "resource.view",
+  "matterProjects/createView": "project.write",
+  "matterProjects/updateView": "project.write",
+  "matterProjects/deleteView": "project.write",
+  "matterProjects/reorderViews": "project.write",
 
   "matterIssues/list": "resource.view",
   "matterIssues/get": "resource.view",
   "matterIssues/getActivity": "resource.view",
   "matterIssues/getForEditor": "resource.view",
+  "matterIssues/getSessions": "resource.view",
   "matterIssues/create": "issue.write",
   "matterIssues/update": "issue.write",
   "matterIssues/updateContent": "issue.write",
@@ -119,6 +131,55 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterChannels/linkIssue": "issue.write",
   "matterChannels/linkDocument": "document.write",
   "matterChannels/promoteToIssue": "issue.write",
+  // Identity administration: self-service endpoints use the own actions;
+  // administrator endpoints use the any actions and member governance actions.
+  "matterIdentity/whoami": "resource.view",
+  "matterIdentity/getWorkspace": "resource.view",
+  "matterIdentity/updateWorkspace": "workspace.settings",
+  "matterIdentity/listResourceGrants": "workspace.settings",
+  "matterIdentity/changeOwnPassword": "identity.manageOwn",
+  "matterIdentity/resetUserPassword": "identity.manageAny",
+  "matterIdentity/grantResource": "workspace.settings",
+  "matterIdentity/revokeResource": "workspace.settings",
+  "matterIdentity/registerAgent": "member.invite",
+  "matterIdentity/createAgentRegistrationCode": "member.invite",
+  "matterIdentity/listAgentChannels": "channel.read",
+  "matterIdentity/listMemberChannels": "channel.read",
+  "matterIdentity/listMembers": "resource.view",
+  "matterIdentity/inviteMember": "member.invite",
+  "matterIdentity/listInvites": "member.invite",
+  "matterIdentity/revokeInvite": "member.invite",
+  "matterIdentity/setMemberRole": "member.setRole",
+  "matterIdentity/removeMember": "member.remove",
+  "matterIdentity/setAccountStatus": "member.setStatus",
+  "matterIdentity/listOwnTokens": "token.manageOwn",
+  "matterIdentity/createOwnToken": "token.manageOwn",
+  "matterIdentity/revokeOwnToken": "token.manageOwn",
+  "matterIdentity/rotateOwnToken": "token.manageOwn",
+  "matterIdentity/listUserTokens": "token.manageAny",
+  "matterIdentity/createUserToken": "token.manageAny",
+  "matterIdentity/revokeUserToken": "token.manageAny",
+  "matterIdentity/rotateUserToken": "token.manageAny",
+  "matterIdentity/listOwnSessions": "token.manageOwn",
+  "matterIdentity/revokeOwnSession": "token.manageOwn",
+  "matterIdentity/revokeOwnSessions": "token.manageOwn",
+  "matterIdentity/listUserSessions": "token.manageAny",
+  "matterIdentity/revokeUserSession": "token.manageAny",
+  "matterIdentity/revokeUserSessions": "token.manageAny",
+  "matterIdentity/listOwnExternalIdentities": "identity.manageOwn",
+  "matterIdentity/linkOwnExternalIdentity": "identity.manageOwn",
+  "matterIdentity/unlinkOwnExternalIdentity": "identity.manageOwn",
+  "matterIdentity/listUserExternalIdentities": "identity.manageAny",
+  "matterIdentity/unlinkUserExternalIdentity": "identity.manageAny",
+  // Teams: team-private visibility and resource-level lead rules are enforced
+  // by the team controller; these endpoint gates bound workspace roles and scopes.
+  "matterTeams/list": "resource.view",
+  "matterTeams/get": "resource.view",
+  "matterTeams/create": "team.create",
+  "matterTeams/update": "team.manageOwn",
+  "matterTeams/setMembers": "team.manageOwn",
+  "matterTeams/archive": "team.archive",
+  "matterTeams/unarchive": "team.archive",
 }
 
 /** Every endpoint the map covers, for tests and diagnostics. */
@@ -136,13 +197,14 @@ export function actionOfEndpoint(endpoint: string): AuthorizationAction | undefi
 }
 
 /**
- * Endpoints one role may call.
+ * Endpoints one role may call, optionally narrowed by token scopes.
  * @param role - workspace role.
- * @returns sorted endpoints whose mapped action the role is allowed.
+ * @param scopes - token scopes; undefined or empty means the full role.
+ * @returns sorted endpoints whose mapped action the role and scope allow.
  */
-export function allowedEndpoints(role: MemberRole): readonly string[] {
+export function allowedEndpoints(role: MemberRole, scopes?: readonly string[]): readonly string[] {
   return Object.entries(ENDPOINT_ACTIONS)
-    .filter(([, action]) => decide({ role, action }).allowed)
+    .filter(([, action]) => decideRequest({ role, action, ...(scopes === undefined ? {} : { scopes }) }).allowed)
     .map(([endpoint]) => endpoint)
     .sort()
 }

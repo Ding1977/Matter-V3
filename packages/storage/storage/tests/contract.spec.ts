@@ -69,6 +69,15 @@ const TRANSACTION: MatterTransaction = {
     get: () => undefined,
     list: () => [],
     update: () => ({ id: "PRJ-1", workspaceId: "ws", key: "K", title: "t", status: "planned", labels: [], rev: 2, createdAt: 0, updatedAt: 0 }),
+    delete: () => undefined,
+  },
+  savedViews: {
+    insert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+    update: () => ({ id: "SV-1", workspaceId: "ws", scopeKind: "project", scopeId: "PRJ-1", name: "v", config: {}, sortKey: "0000001000", rev: 2, createdBy: "owner", createdAt: 0, updatedAt: 0 }),
+    softDelete: () => ({ id: "SV-1", workspaceId: "ws", scopeKind: "project", scopeId: "PRJ-1", name: "v", config: {}, sortKey: "0000001000", rev: 2, createdBy: "owner", createdAt: 0, updatedAt: 0 }),
+    reorder: () => undefined,
   },
   projectMembers: {
     list: () => [],
@@ -103,6 +112,19 @@ const TRANSACTION: MatterTransaction = {
       throw new Error("not implemented")
     },
   },
+  teams: {
+    insert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+    findBySlug: () => undefined,
+    update: () => {
+      throw new Error("not implemented")
+    },
+  },
+  teamMembers: {
+    list: () => [],
+    replace: () => undefined,
+  },
   users: {
     insert: () => undefined,
     get: () => undefined,
@@ -115,6 +137,7 @@ const TRANSACTION: MatterTransaction = {
     insertWorkspace: () => undefined,
     getWorkspace: () => undefined,
     findWorkspaceBySlug: () => undefined,
+    updateWorkspace: () => undefined,
     upsertMember: () => undefined,
     getMember: () => undefined,
     listMembers: () => [],
@@ -123,6 +146,7 @@ const TRANSACTION: MatterTransaction = {
     findInvite: () => undefined,
     acceptInvite: () => undefined,
     listInvites: () => [],
+    deleteInvite: () => false,
   },
   sessions: {
     insertSession: () => undefined,
@@ -133,6 +157,8 @@ const TRANSACTION: MatterTransaction = {
     findToken: () => undefined,
     revokeToken: () => undefined,
     listTokens: () => [],
+    listSessions: () => [],
+    revokeTokensForUser: () => 0,
   },
   externalIdentities: {
     upsert: () => undefined,
@@ -140,6 +166,27 @@ const TRANSACTION: MatterTransaction = {
     listForMember: () => [],
     findByLogin: () => undefined,
     remove: () => false,
+  },
+  resourceGrants: {
+    grant: () => undefined,
+    revoke: () => false,
+    has: () => false,
+    listForResource: () => [],
+  },
+  channelWorkers: {
+    upsert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+  },
+  agentRegistrationCodes: {
+    insert: () => undefined,
+    findByHash: () => undefined,
+    markUsed: () => false,
+  },
+  sessionLinks: {
+    insert: () => false,
+    listByIssue: () => [],
+    listByHandoff: () => [],
   },
   timeline: {
     insert: () => false,

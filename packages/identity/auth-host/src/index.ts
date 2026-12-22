@@ -102,33 +102,45 @@ export function apply(ctx: Context, config: Config = {}): void {
     "matter-auth-host: matter-member policy",
   )
 
-  /** Resolve a caller account and, for a personal token, its scope restrictions. */
-  const authenticateCaller = (headers: ConnectionTrustRequest["headers"]): { readonly userId: string; readonly scopes?: readonly string[] } | undefined => {
+  /** One authenticated caller's account and token facts. */
+  type Credentials = {
+    readonly userId: string
+    readonly tokenId?: string
+    readonly scopes?: readonly string[]
+  }
+
+  /** Resolve a caller account through a PAT or a browser session cookie. */
+  const credentialsOf = (headers: ConnectionTrustRequest["headers"]): Credentials | undefined => {
     const bearer = bearerOf(headers)
     if (bearer !== undefined) {
       const verified = identity.verifyPersonalToken({ token: bearer })
       if (verified === undefined) return undefined
-      return verified.scopes.length === 0 ? { userId: verified.userId } : { userId: verified.userId, scopes: verified.scopes }
+      return {
+        userId: verified.userId,
+        tokenId: verified.tokenId,
+        ...(verified.scopes.length === 0 ? {} : { scopes: verified.scopes }),
+      }
     }
     const cookie = cookieOfHeaders(headers, SESSION_COOKIE)
     if (cookie === undefined) return undefined
-    const userId = identity.verifySession({ token: cookie })?.userId
-    return userId === undefined ? undefined : { userId }
+    const session = identity.verifySession({ token: cookie })
+    return session === undefined ? undefined : { userId: session.userId }
   }
 
   const removeProvider = auth.register({
     authenticate(request) {
-      const caller = authenticateCaller(request.headers)
-      if (caller === undefined) return undefined
-      const principal = identity.resolvePrincipal({ workspaceId, userId: caller.userId })
+      const credentials = credentialsOf(request.headers)
+      if (credentials === undefined) return undefined
+      const principal = identity.resolvePrincipal({ workspaceId, userId: credentials.userId })
       if (principal === undefined) return undefined
       const peer = new Peer(ctx, {
         principal: {
           kind: "matter-member",
-          memberId: caller.userId,
+          memberId: credentials.userId,
           workspaceId,
           role: principal.role,
-          ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
+          ...(credentials.tokenId === undefined ? {} : { tokenId: credentials.tokenId }),
+          ...(credentials.scopes === undefined ? {} : { scopes: credentials.scopes }),
         },
       })
       peers.push(peer)

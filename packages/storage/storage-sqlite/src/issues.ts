@@ -24,7 +24,7 @@ import {
 type Prepare = (sql: string) => StatementSync
 
 const COLUMNS = `
-  id, workspace_id, project_id, parent_id, title, status, issue_type, kind, priority,
+  id, workspace_id, project_id, team_id, parent_id, title, status, issue_type, kind, priority,
   areas_json, labels_json, milestone, milestone_id, start_date, due_date, sort_key, created_by,
   no_deliverable_reason, rev, content_rev, props_json, md, blocks_json, deleted_at,
   created_at, updated_at
@@ -32,10 +32,10 @@ const COLUMNS = `
 
 const INSERT = `
 INSERT INTO issue (
-  id, workspace_id, project_id, parent_id, title, status, issue_type, kind, priority,
+  id, workspace_id, project_id, team_id, parent_id, title, status, issue_type, kind, priority,
   areas_json, labels_json, milestone, milestone_id, start_date, due_date, sort_key, created_by,
   rev, content_rev, props_json, md, blocks_json, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
 `
 
 const GET = `SELECT ${COLUMNS} FROM issue WHERE id = ?`
@@ -47,10 +47,28 @@ SELECT ${COLUMNS} FROM issue WHERE workspace_id = ? AND deleted_at IS NULL
 ORDER BY created_at ASC, id ASC
 `
 
+const LIST_LIVE_PROJECT = `
+SELECT ${COLUMNS} FROM issue
+WHERE workspace_id = ? AND deleted_at IS NULL AND project_id = ?
+ORDER BY created_at ASC, id ASC
+`
+
+const LIST_LIVE_PROJECT_MILESTONE = `
+SELECT ${COLUMNS} FROM issue
+WHERE workspace_id = ? AND deleted_at IS NULL AND project_id = ? AND milestone_id = ?
+ORDER BY created_at ASC, id ASC
+`
+
+const LIST_LIVE_MILESTONE = `
+SELECT ${COLUMNS} FROM issue
+WHERE workspace_id = ? AND deleted_at IS NULL AND milestone_id = ?
+ORDER BY created_at ASC, id ASC
+`
+
 const WRITE_META = `
 UPDATE issue
 SET title = ?, status = ?, issue_type = ?, start_date = ?, kind = ?, priority = ?, areas_json = ?,
-    labels_json = ?, milestone = ?, milestone_id = ?, due_date = ?, project_id = ?, parent_id = ?, sort_key = ?,
+    labels_json = ?, milestone = ?, milestone_id = ?, due_date = ?, project_id = ?, team_id = ?, parent_id = ?, sort_key = ?,
     no_deliverable_reason = ?, props_json = ?, rev = rev + 1, updated_at = ?
 WHERE id = ? AND rev = ?
 `
@@ -102,6 +120,7 @@ export function createIssueStore(prepare: Prepare): IssueStore {
         record.id,
         record.workspaceId,
         record.projectId ?? null,
+        record.teamId ?? null,
         record.parentId ?? null,
         record.title,
         record.status,
@@ -128,9 +147,21 @@ export function createIssueStore(prepare: Prepare): IssueStore {
       return row === undefined ? undefined : issueRow(row)
     },
     list: (workspaceId, options) => {
-      const rows = options?.includeDeleted === true
-        ? prepare(LIST).all(workspaceId)
-        : prepare(LIST_LIVE).all(workspaceId)
+      if (options?.includeDeleted === true) {
+        const projectId = options.projectId
+        const milestoneId = options.milestoneId
+        return prepare(LIST).all(workspaceId)
+          .map(row => issueRow(row))
+          .filter(record => (projectId === undefined || record.projectId === projectId)
+            && (milestoneId === undefined || record.milestoneId === milestoneId))
+      }
+      const rows = options?.projectId !== undefined && options.milestoneId !== undefined
+        ? prepare(LIST_LIVE_PROJECT_MILESTONE).all(workspaceId, options.projectId, options.milestoneId)
+        : options?.projectId !== undefined
+          ? prepare(LIST_LIVE_PROJECT).all(workspaceId, options.projectId)
+          : options?.milestoneId !== undefined
+            ? prepare(LIST_LIVE_MILESTONE).all(workspaceId, options.milestoneId)
+            : prepare(LIST_LIVE).all(workspaceId)
       return rows.map(row => issueRow(row))
     },
     update: (id, baseRev, patch, updatedAt) => {
@@ -150,6 +181,7 @@ export function createIssueStore(prepare: Prepare): IssueStore {
         next.milestoneId ?? null,
         next.dueDate ?? null,
         next.projectId ?? null,
+        next.teamId ?? null,
         next.parentId ?? null,
         next.sortKey,
         next.noDeliverableReason ?? null,
@@ -257,6 +289,7 @@ function mergeIssue(current: IssueRecord, patch: IssuePatch): IssueRecord {
     ...(patch.milestoneId === undefined ? {} : patch.milestoneId === null ? { milestoneId: undefined } : { milestoneId: patch.milestoneId }),
     ...(patch.dueDate === undefined ? {} : patch.dueDate === null ? { dueDate: undefined } : { dueDate: patch.dueDate }),
     ...(patch.projectId === undefined ? {} : patch.projectId === null ? { projectId: undefined } : { projectId: patch.projectId }),
+    ...(patch.teamId === undefined ? {} : patch.teamId === null ? { teamId: undefined } : { teamId: patch.teamId }),
     ...(patch.parentId === undefined ? {} : patch.parentId === null ? { parentId: undefined } : { parentId: patch.parentId }),
     ...(patch.sortKey === undefined ? {} : { sortKey: patch.sortKey }),
     ...(patch.noDeliverableReason === undefined
@@ -289,6 +322,7 @@ function conflict(current: IssueRecord, baseRev: number): StorageError {
  */
 function issueRow(row: Record<string, unknown>): IssueRecord {
   const projectId = optionalStr(row, "project_id")
+  const teamId = optionalStr(row, "team_id")
   const parentId = optionalStr(row, "parent_id")
   const kind = optionalStr(row, "kind")
   const priority = optionalStr(row, "priority")
@@ -316,6 +350,7 @@ function issueRow(row: Record<string, unknown>): IssueRecord {
     createdAt: num(row, "created_at"),
     updatedAt: num(row, "updated_at"),
     ...(projectId === undefined ? {} : { projectId }),
+    ...(teamId === undefined ? {} : { teamId }),
     ...(parentId === undefined ? {} : { parentId }),
     ...(kind === undefined ? {} : { kind }),
     ...(priority === undefined ? {} : { priority }),

@@ -1,0 +1,25 @@
+{
+  "name": "@matter/team",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Team domain: workspace teams, resource-level lead/member rosters, visibility and scope predicates.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@matter/storage-sqlite": "workspace:*",
+    "@matter/identity": "workspace:*"
+  },
+  "dependencies": {
+    "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*"
+  }
+}

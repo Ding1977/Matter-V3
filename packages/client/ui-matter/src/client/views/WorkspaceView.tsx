@@ -347,8 +347,13 @@ function IssuesSection(props: {
   readonly onCreate: () => void
   readonly onRowContextMenu?: (issue: IssueDto, point: { readonly x: number; readonly y: number }) => void
   readonly milestones?: readonly import("../contract/index.ts").ProjectMilestoneDto[]
+  readonly issueNotice?: string | null
+  readonly onRescheduleIssue?: (issue: IssueDto, next: { readonly startDate: string; readonly endDate: string }) => void
 }): ReactNode {
-  const { load, viewState, onViewStateChange, t, onOpenIssue, onRetry, onCreate, onRowContextMenu, milestones = [] } = props
+  const {
+    load, viewState, onViewStateChange, t, onOpenIssue, onRetry, onCreate, onRowContextMenu,
+    milestones = [], issueNotice = null, onRescheduleIssue,
+  } = props
   const activeView: IssueViewConfig = viewState.views.find((view) => view.id === viewState.activeId)
     ?? viewState.views[0]!
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
@@ -480,6 +485,7 @@ function IssuesSection(props: {
         key => groupLabel(activeView.groupBy, key, t),
         activeView.properties,
         t,
+        onRescheduleIssue === undefined ? undefined : { reschedulable: issue => issue.deletedAt === undefined },
       )
       const projectIds = new Set(visible.map(issue => issue.projectId).filter((id): id is string => id !== undefined))
       const markers = activeView.timeline.showMilestones ? issueMilestoneMarkers(milestones, projectIds) : []
@@ -501,6 +507,15 @@ function IssuesSection(props: {
               if (issue !== undefined) onOpenIssue(issue)
             }}
             emptyText={t("projectView_timelineEmpty")}
+            {...(onRescheduleIssue === undefined
+              ? {}
+              : {
+                onReschedule: (id, next) => {
+                  if (load.status !== "ready") return
+                  const issue = load.issues.find(entry => entry.id === id)
+                  if (issue !== undefined) onRescheduleIssue(issue, next)
+                },
+              })}
             {...(activeView.timeline.showUnscheduled && undated.length > 0
               ? { unscheduled: issueTimelineUnscheduled(undated, t) }
               : {})}
@@ -568,6 +583,9 @@ function IssuesSection(props: {
     <div className={css.section}>
       <div className={css.issuesPane}>
         {toolbar}
+        {issueNotice === null
+          ? null
+          : <p className={css.stateHint} role="alert" data-issue-reschedule-error="">{issueNotice}</p>}
         {body}
       </div>
     </div>
@@ -607,6 +625,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   const [createOpen, setCreateOpen] = useState(false)
   const [contextMenu, setContextMenu] = useState<{ readonly issue: IssueDto; readonly x: number; readonly y: number } | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<IssueDto | null>(null)
+  const [issueNotice, setIssueNotice] = useState<string | null>(null)
 
   useEffect(() => {
     if (fixedSection !== undefined) setSection(fixedSection)
@@ -686,6 +705,29 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   }, [load, props.source])
 
   const retry = (): void => { setReload((value) => value + 1) }
+  const rescheduleIssue = (issue: IssueDto, next: { readonly startDate: string; readonly endDate: string }): void => {
+    const updateIssue = source.updateIssue
+    if (updateIssue === undefined) return
+    setIssueNotice(null)
+    const optimistic: IssueDto = { ...issue, startDate: next.startDate, dueDate: next.endDate }
+    setLoad(current => current.status === "ready"
+      ? { status: "ready", issues: current.issues.map(entry => entry.id === issue.id ? optimistic : entry) }
+      : current)
+    void updateIssue.call(source, {
+      issueId: issue.id,
+      baseRev: issue.rev,
+      patch: { startDate: next.startDate, dueDate: next.endDate },
+    }).then((updated) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", issues: current.issues.map(entry => entry.id === updated.id ? updated : entry) }
+        : current)
+    }).catch((caught: unknown) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", issues: current.issues.map(entry => entry.id === issue.id ? issue : entry) }
+        : current)
+      setIssueNotice(caught instanceof Error ? caught.message : String(caught))
+    })
+  }
 
   return (
     <div className={css.root} data-matter-view="workspace">
@@ -737,6 +779,8 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               onCreate={() => { setCreateOpen(true) }}
               onRowContextMenu={(issue, point) => { setContextMenu({ issue, x: point.x, y: point.y }) }}
               milestones={milestones}
+              issueNotice={issueNotice}
+              {...(source.updateIssue === undefined ? {} : { onRescheduleIssue: rescheduleIssue })}
             />
           )
           : section === "projects"

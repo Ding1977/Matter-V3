@@ -145,7 +145,29 @@
   position: absolute; left: 0; top: 0; bottom: 0; pointer-events: none;
   background: color-mix(in srgb, var(--dsw-alias-bg-base) 24%, transparent);
 }
-.barLabel { position: relative; z-index: 1; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barLabel { position: relative; z-index: 1; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.bar[data-draggable="true"] { cursor: grab; touch-action: none; }
+.bar[data-draggable="true"]:active { cursor: grabbing; }
+.resizeHandle {
+  position: absolute; top: 0; bottom: 0; width: 6px; z-index: 2; cursor: ew-resize;
+}
+.resizeHandle[data-resize-edge="start"] { left: 0; }
+.resizeHandle[data-resize-edge="end"] { right: 0; }
+
+.disclosure {
+  flex: none; width: 16px; height: 20px; padding: 0; border: 0; border-radius: var(--dsw-radius-xs);
+  background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 10px;
+  line-height: 1; cursor: pointer;
+}
+.disclosure:focus-visible, .entryOpen:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+.entryOpen {
+  flex: 1 1 auto; min-width: 0; min-height: calc(var(--timeline-row-h) - 8px);
+  display: flex; align-items: center; gap: 8px; padding: 0; border: 0;
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
 
 .milestoneDiamond {
   position: absolute; top: 50%; width: 8px; height: 8px; margin-left: -4px;
@@ -156,6 +178,8 @@
 .milestoneDiamond[data-milestone-state="done"] { background: var(--dsw-alias-state-success-primary); }
 .milestoneDiamond[data-milestone-state="overdue"] { background: var(--dsw-alias-state-error-primary); }
 .milestoneDiamond[data-milestone-state="next"] { background: var(--dsw-alias-state-business-primary); }
+.milestoneDiamond[data-draggable="true"] { cursor: grab; touch-action: none; }
+.milestoneDiamond[data-draggable="true"]:active { cursor: grabbing; }
 
 .empty { margin: 0; padding: 16px 12px; color: var(--dsw-alias-label-tertiary); font-size: 12.5px; line-height: 1.5; }
 

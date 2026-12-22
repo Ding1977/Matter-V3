@@ -1,15 +1,16 @@
 /**
- * Document list page: saved view tabs (only the built-in "all" view exists by
- * default), shared list toolbar with a document-specific filter builder and
- * display panel, label capsules for derived system tags and user labels,
- * optional inline subdocument links, context menu and create dialog. Rows open
- * the full-page document detail owned by the central page.
+ * Documents workspace section: the same shared workspace page layout, list
+ * toolbar and list template used by work items and projects. It owns only the
+ * document-specific view settings, row slots, context menu and dialogs; page
+ * header geometry and the list/detail page shell come from WorkspaceView and
+ * MatterCentralPage.
  *
- * @module @matter/ui-matter/client/views/DocumentsView
+ * @module @matter/ui-matter/client/views/DocumentsSection
  */
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import type { DocumentDto, LabelDto, MatterIssueSource } from "../contract/index.ts"
+import { Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import type { Translate } from "../locale.ts"
 import { Capsule } from "../components/Capsule.tsx"
 import { useLabelCatalog } from "../components/useLabelCatalog.ts"
@@ -54,15 +55,19 @@ import { ListToolbar } from "./ListToolbar.tsx"
 import { copyText, issueLink } from "./issue-actions.ts"
 import { DocIcon, PlusIcon, RefreshIcon } from "./icons.tsx"
 import css from "./documents.module.css"
+import toolbarCss from "./toolbar.module.css"
+import workspaceCss from "./workspace.module.css"
 
-/** Props of the document list view. */
-export interface DocumentsViewProps {
+/** Props of the documents workspace section. */
+export interface DocumentsSectionProps {
   /** Source exposing listDocuments, create/update/delete and references. */
   readonly source: MatterIssueSource
   /** Dictionary lookup. */
   readonly t: Translate
-  /** Open one document's full-page detail. */
-  readonly onOpenDocument: (document: DocumentDto) => void
+  /** Open one document's full-page detail; omitted keeps the list read-only. */
+  readonly onOpenDocument?: (document: DocumentDto) => void
+  /** Highlight the selected document row while its detail is open. */
+  readonly selectedDocumentId?: string
   /** Bump to re-read the list after an external write. */
   readonly refreshKey?: number
 }
@@ -168,7 +173,7 @@ function trailingOf(
  * @param props - source, dictionary, open callback and refresh key.
  * @returns the document list element.
  */
-export function DocumentsView({ source, t, onOpenDocument, refreshKey = 0 }: DocumentsViewProps): ReactNode {
+export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId, refreshKey = 0 }: DocumentsSectionProps): ReactNode {
   const { labels: customLabels, setLabels } = useLabelCatalog(source)
   const [load, setLoad] = useState<Load>({ status: "loading" })
   const [reload, setReload] = useState(0)
@@ -267,9 +272,10 @@ export function DocumentsView({ source, t, onOpenDocument, refreshKey = 0 }: Doc
                     type="button"
                     className={css.childLink}
                     title={t("docSubdocsOpen", { title: child.title })}
+                    disabled={onOpenDocument === undefined}
                     onClick={(event) => {
                       event.stopPropagation()
-                      onOpenDocument(child)
+                      onOpenDocument?.(child)
                     }}
                   >
                     <DocIcon />
@@ -281,6 +287,7 @@ export function DocumentsView({ source, t, onOpenDocument, refreshKey = 0 }: Doc
         </span>
       ),
       trailing: trailingOf(doc, activeView.properties, customLabels, t),
+      selected: selectedDocumentId === doc.id,
       ...(children.length > 0 ? { hit: "none" as const } : {}),
       rowProps: { "data-doc-row": doc.id },
     }
@@ -312,11 +319,13 @@ export function DocumentsView({ source, t, onOpenDocument, refreshKey = 0 }: Doc
   const menuItems: readonly ContextMenuItem[] = contextMenu === null
     ? []
     : [
-      {
-        id: "open",
-        label: t("docOpen", { title: contextMenu.doc.title }),
-        onSelect: () => { onOpenDocument(contextMenu.doc) },
-      },
+      ...(onOpenDocument === undefined
+        ? []
+        : [{
+          id: "open",
+          label: t("docOpen", { title: contextMenu.doc.title }),
+          onSelect: () => { onOpenDocument(contextMenu.doc) },
+        }]),
       { id: "copy-link", label: t("docCopyLink"), onSelect: () => { void copyText(documentLink(contextMenu.doc.id)) } },
       { id: "copy-id", label: t("detailCopyId"), onSelect: () => { void copyText(contextMenu.doc.id) } },
       { id: "copy-title", label: t("detailCopyTitle"), onSelect: () => { void copyText(contextMenu.doc.title) } },
@@ -383,8 +392,8 @@ export function DocumentsView({ source, t, onOpenDocument, refreshKey = 0 }: Doc
       }}
       count={load.status === "ready" ? visible.length : undefined}
       searchable={totalDocs > 0}
-      searchLabel={t("searchLabel")}
-      searchPlaceholder={t("searchPlaceholder")}
+      searchLabel={t("searchDocsLabel")}
+      searchPlaceholder={t("searchDocsPlaceholder")}
       viewsLabel={t("tab_docs")}
       filter={{
         count: activeView.filter.conditions.length,
@@ -410,10 +419,10 @@ export function DocumentsView({ source, t, onOpenDocument, refreshKey = 0 }: Doc
         ),
       }}
       extraActions={(
-        <span className={css.headActions}>
+        <Tooltip side="bottom" portal label={t("refresh")}>
           <button
             type="button"
-            className={css.textBtn}
+            className={toolbarCss.iconBtn}
             onClick={() => { setNotice(null); setReload((value) => value + 1) }}
             aria-label={t("refresh")}
             title={t("refresh")}
@@ -421,7 +430,7 @@ export function DocumentsView({ source, t, onOpenDocument, refreshKey = 0 }: Doc
           >
             <RefreshIcon />
           </button>
-        </span>
+        </Tooltip>
       )}
       create={canCreate
         ? {
@@ -437,35 +446,37 @@ export function DocumentsView({ source, t, onOpenDocument, refreshKey = 0 }: Doc
   )
 
   return (
-    <div className={css.section} data-matter-section="docs">
-      <div className={css.pane}>
-          {notice === null ? null : <p className={css.notice} role="status">{notice}</p>}
-          <ListTemplate
-            title={t("tab_docs")}
-            count={load.status === "ready" ? visible.length : undefined}
-            toolbar={toolbar}
-            state={listState}
-            loading={<p className={css.notice} role="status">{t("loading")}</p>}
-            empty={emptyNode}
-            error={(
-              <div className={css.emptyBox} role="alert">
-                <span>{t("loadFailed")}：{load.status === "error" ? load.message : ""}</span>
-                <button type="button" className={css.textBtn} onClick={() => { setReload((value) => value + 1) }}>{t("retry")}</button>
-              </div>
-            )}
-            {...(groups === undefined ? {} : { groups })}
-            {...(rows === undefined ? {} : { rows })}
-            density={activeView.compact ? "compact" : "normal"}
-            onRowClick={(key) => {
-              const doc = docRows.find((entry) => entry.id === key)
-              if (doc !== undefined) onOpenDocument(doc)
-            }}
-            onRowContextMenu={(key, point) => {
-              const doc = docRows.find((entry) => entry.id === key)
-              if (doc !== undefined) setContextMenu({ doc, point })
-            }}
-            containerProps={{ "data-matter-list": "documents" }}
-          />
+    <div className={workspaceCss.section} data-matter-section="docs">
+      <div className={workspaceCss.issuesPane}>
+        {notice === null ? null : <p className={css.notice} role="status">{notice}</p>}
+        {toolbar}
+        <ListTemplate
+          state={listState}
+          loading={<p className={css.notice} role="status">{t("loading")}</p>}
+          empty={emptyNode}
+          error={(
+            <div className={css.emptyBox} role="alert">
+              <span>{t("loadFailed")}：{load.status === "error" ? load.message : ""}</span>
+              <button type="button" className={css.textBtn} onClick={() => { setReload((value) => value + 1) }}>{t("retry")}</button>
+            </div>
+          )}
+          {...(groups === undefined ? {} : { groups })}
+          {...(rows === undefined ? {} : { rows })}
+          density={activeView.compact ? "compact" : "normal"}
+          {...(onOpenDocument === undefined
+            ? {}
+            : {
+              onRowClick: (key: string) => {
+                const doc = docRows.find((entry) => entry.id === key)
+                if (doc !== undefined) onOpenDocument(doc)
+              },
+            })}
+          onRowContextMenu={(key, point) => {
+            const doc = docRows.find((entry) => entry.id === key)
+            if (doc !== undefined) setContextMenu({ doc, point })
+          }}
+          containerProps={{ "data-matter-list": "documents" }}
+        />
       </div>
       <ContextMenu
         open={contextMenu !== null}

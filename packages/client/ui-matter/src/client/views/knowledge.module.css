@@ -1,20 +1,15 @@
 /*
- * Projects and documents sections of the Matter workspace: a compact header
- * row with count and actions, a hairline-separated list, and a tree with
- * indentation rails. Geometry and tokens match the work-item list.
+ * Projects workspace row slots and shared state/notice styles. Page header and
+ * list geometry come from WorkspaceView / ListTemplate; document rows use
+ * documents.module.css.
  */
 
-.section { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 16px 16px; }
-.pane { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.toolbar { display: flex; align-items: center; gap: 8px; min-height: 28px; }
-.count { color: var(--dsw-alias-label-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.toolbarSpacer { flex: 1 1 auto; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; padding: 0 10px;
   border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
   color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer;
 }
-.btn:focus-visible, .rowMain:focus-visible, .linkBtn:focus-visible, .iconBtn:focus-visible, .chip:focus-visible, .rail:focus-visible {
+.btn:focus-visible, .chip:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
   outline-offset: -2px;
 }
@@ -22,29 +17,7 @@
   .btn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
-.btnPrimary { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
-.btnPrimary:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.btnDanger { color: var(--dsw-alias-state-error-primary); }
 
-/* Hairline list shared by projects and documents: first line title, second meta. */
-.list { list-style: none; margin: 0 -8px; padding: 0; display: flex; flex-direction: column; }
-.row {
-  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 8px; box-sizing: border-box;
-  border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-primary);
-}
-.row:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.rowMain {
-  display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; padding: 0; border: 0;
-  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--dsw-radius-sm);
-}
-.rowMain:disabled { cursor: default; }
-.rowMain:focus-visible { outline-offset: 2px; }
-.rowMain:disabled:hover { background: transparent; }
-.rowTitle {
-  font-size: 13.5px; line-height: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  display: block;
-}
-.rowMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 16px; }
 .key { font-variant-numeric: tabular-nums; font-family: var(--ds-font-family-code, monospace); font-size: 11px; letter-spacing: .01em; }
 .stateChip {
   display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 6px; box-sizing: border-box; flex: none;
@@ -64,69 +37,13 @@
 .leadName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 96px; }
 .created { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; }
 
-/* Document tree */
-.tree { list-style: none; margin: 0 -8px; padding: 0; display: flex; flex-direction: column; }
-.treeItem { display: flex; flex-direction: column; }
-.treeRow {
-  display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 2px 8px; box-sizing: border-box;
-  border-radius: var(--dsw-radius-sm);
-}
-.treeRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.treeRow[data-selected="true"] { background: var(--dsw-alias-bg-layer-2); }
-.rail {
-  display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex: none; padding: 0;
-  border: 0; border-radius: var(--dsw-radius-xs); background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer;
-}
-@media (hover: hover) {
-  .rail:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-}
-.railSpacer { display: inline-block; width: 22px; flex: none; }
-.treeIcon { color: var(--dsw-alias-label-tertiary); flex: none; }
-.treeIconFolder { color: var(--dsw-alias-label-secondary); }
-.treeLabel {
-  display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; padding: 4px 0; border: 0;
-  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--dsw-radius-xs);
-}
-.treeLabel:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
-.treeTitle { font-size: 13px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.treeTitleFolder { font-weight: 500; }
-.treeMeta { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-tertiary); font-size: 11px; white-space: nowrap; }
-.treeSource {
-  display: inline-flex; align-items: center; height: 17px; padding: 0 5px; box-sizing: border-box;
-  border: .5px solid var(--dsw-alias-border-l2); border-radius: 999px; corner-shape: round; font-size: 10.5px;
-}
-.treeSourceRepo { font-family: var(--ds-font-family-code, monospace); }
-.children { list-style: none; margin: 0; padding: 0 0 0 19px; }
-.treeEmptyChildren { padding: 2px 8px 4px 52px; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; }
-
 .notice {
   display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin: 0 0 2px;
   border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 1.45;
 }
 .noticeError { border-color: transparent; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-state-error-primary); }
-.noticeIcon { flex: none; }
 .grow { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-
-/* Document body panel */
-.viewer {
-  display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 14px;
-  border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-1);
-}
-.viewerHead { display: flex; align-items: flex-start; gap: 8px; }
-.viewerTitles { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
-.viewerTitle { margin: 0; font-size: 15px; font-weight: 500; line-height: 22px; overflow-wrap: anywhere; }
-.viewerMeta { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; overflow-wrap: anywhere; }
-.iconBtn {
-  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; padding: 0;
-  border: 0; border-radius: var(--dsw-radius-xs); background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer;
-}
-@media (hover: hover) {
-  .iconBtn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-}
-.viewerBody { font-size: 13px; line-height: 1.7; min-width: 0; overflow-wrap: anywhere; }
-.referenceArea { margin-top: 24px; padding-top: 16px; border-top: .5px solid var(--dsw-alias-border-l2); }
 
 /* Linked-document roles in the create dialog reuse the same chip language. */
 .chip {
@@ -137,7 +54,4 @@
 
 @media (pointer: coarse) {
   .btn { min-height: 36px; padding: 0 12px; }
-  .rail { width: 32px; height: 32px; }
-  .treeRow { min-height: 40px; }
-  .iconBtn { width: 32px; height: 32px; }
 }

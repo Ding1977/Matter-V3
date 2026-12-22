@@ -38,7 +38,7 @@ PM 域负责项目、工单、双源文档树与交付物链接的业务真相�
 
 `@matter/ui-matter` 是 dsh bundle 客户端插件：`cordis.patch.yml` 经 `dsh.bundle.patch` 插入 `matter-ui-matter`，`dsh.client` 声明入口与注入面，文案走 `matter.panel`。`apply` 注册三个中央面板（`matter-issues` / `matter-projects` / `matter-docs`），各包一层 `ctx.effect`；`MatterCentralPage` 在中央面板内切换列表与整页详情并支持 `?issue=` / `?project=` / `?doc=` 深链；项目详情含概览/工单页签与项目作用域保存视图，详情宽度由显示设置三档选择并持久化 `matter.detail.widthTier`。数据经 `MatterIssueSource`（网关走 Remote，否则样例源）；布局最小验收 390px。
 
-列表几何归 `templates/list-template.tsx`，变体只填 `leading` / `title` / `trailing` / `action`。工单、项目与文档共用 `ListTemplate`、`ListToolbar`、`IssueDetailTemplate`、`DetailDisplayController` 与 `DetailTopBar`；`FilterPanel` 与 `DocumentFilterPanel` 共用参数化 `FilterBuilder`，项目筛选为条件行，显示面板有显示属性开关。项目详情含属性/进度/里程碑/概览/更新/活动（本地化分页）、文档外链与工程证据（缺口/文档角色/PR/会话/todo，缺能力单列未接入，DSH 工作区可跳 workspace-hub）；文档详情经 `document` scope 注册属性/正文/子文档/关联工单/引用/活动块，托管正文块编辑、仓库正文只读；样式为 CSS Module，`tsc -b` 只出 `lib/client/*.js`，bundle 由 `scripts/build-client.mjs` 生成。
+列表几何归 `templates/list-template.tsx`，变体只填 `leading` / `title` / `trailing` / `action` 槽；三域列表经 `WorkspaceView` 共用页头与布局。三域共用 `ListTemplate`、`ListToolbar`、`IssueDetailTemplate`、`DetailDisplayController`、`useDetailWidth` 与 `DetailTopBar`，详情复用 `pageRoot` / `detailPane` / `detailBody` 布局；`FilterPanel` 与 `DocumentFilterPanel` 共用 `FilterBuilder`。项目详情含属性/进度/里程碑/概览/更新/活动（本地化分页）、文档外链与工程证据（缺口/文档角色/PR/会话/todo，缺能力单列未接入，DSH 工作区可跳 workspace-hub）；文档详情经 `document` scope 注册属性/正文/子文档/关联工单/引用/活动块，托管正文块编辑、仓库正文只读；样式为 CSS Module，`tsc -b` 只出 `lib/client/*.js`，bundle 由 `scripts/build-client.mjs` 生成。
 
 ## 已知限制
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createTranslator } from "../src/client/locale.ts"
 import { civilDay } from "../src/client/timeline-model.ts"
 import type { TimelineZoom } from "../src/client/timeline-model.ts"
-import { TimelineView, type TimelineGroup } from "../src/client/views/TimelineView.tsx"
+import { TimelineView, type TimelineGroup, type TimelineReferenceMarker, type TimelineUnscheduledItem } from "../src/client/views/TimelineView.tsx"
 import { installDomShims } from "./dom-env.ts"
 
 const t = createTranslator()
@@ -73,6 +73,8 @@ interface HarnessProps {
   readonly selectedId?: string
   readonly todayDay?: number
   readonly empty?: boolean
+  readonly markers?: readonly TimelineReferenceMarker[]
+  readonly unscheduled?: readonly TimelineUnscheduledItem[]
 }
 
 function Harness(props: HarnessProps): React.ReactNode {
@@ -95,6 +97,8 @@ function Harness(props: HarnessProps): React.ReactNode {
       onOpen={props.onOpen ?? (() => undefined)}
       todayDay={props.todayDay ?? civilDay("2027-01-10")}
       emptyText={props.empty === true ? "没有可画的日期" : undefined}
+      {...(props.markers === undefined ? {} : { markers: props.markers })}
+      {...(props.unscheduled === undefined ? {} : { unscheduled: props.unscheduled })}
     />
   )
 }
@@ -190,6 +194,32 @@ describe("TimelineView", () => {
     expect(container.querySelector('[role="group"][aria-label="时间轴缩放"]')).toBeTruthy()
     expect(container.querySelector("[data-timeline-today]")?.tagName).toBe("BUTTON")
     expect(container.querySelector("[data-timeline-zoom='month']")?.getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("draws milestone reference markers across rows and lists unscheduled items", async () => {
+    const onOpen = vi.fn()
+    const markers: readonly TimelineReferenceMarker[] = [
+      { id: "PM-1", title: "发布", date: "2027-01-15", state: "next" },
+      { id: "PM-2", title: "范围外", date: "2030-01-01", state: "open" },
+    ]
+    const unscheduled: readonly TimelineUnscheduledItem[] = [
+      { id: "u1", title: "无日期工单", label: "PRJ-9", attrs: { "data-project-id": "PRJ-9" } },
+    ]
+    await render({ onOpen, markers, unscheduled })
+    expect(container.querySelectorAll('[data-timeline-reference="PM-1"]')).toHaveLength(3)
+    expect(container.querySelector('[data-timeline-reference="PM-1"]')?.getAttribute("data-marker-state")).toBe("next")
+    expect(container.querySelectorAll('[data-timeline-reference="PM-2"]')).toHaveLength(0)
+    expect(container.querySelector("[data-timeline-unscheduled-section]")?.textContent).toContain("未排期 · 1")
+    const item = container.querySelector<HTMLButtonElement>('[data-timeline-unscheduled="u1"]')
+    expect(item?.tagName).toBe("BUTTON")
+    expect(item?.getAttribute("data-project-id")).toBe("PRJ-9")
+    expect(item?.textContent).toContain("PRJ-9")
+    await click(item)
+    expect(onOpen).toHaveBeenLastCalledWith("u1")
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await render({ markers, showMilestones: false })
+    expect(container.querySelectorAll("[data-timeline-reference]")).toHaveLength(0)
   })
 
   it("shows an empty message and disables the today jump when no entry has a usable date", async () => {

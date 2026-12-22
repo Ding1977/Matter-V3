@@ -136,6 +136,35 @@ describe("view store", () => {
     expect(custom.filter).toEqual({ logic: "or", conditions: [{ field: "status", op: "is", value: "todo" }] })
   })
 
+  it("stores timeline display settings with defaults for old views and resets them", () => {
+    const base = defaultView("全部工单")
+    expect(base.timeline).toEqual({ zoom: "month", showHead: true, showToday: true, showMilestones: true, showUnscheduled: true })
+    const patched = updateActiveView(defaultViewState("全部工单"), view => ({
+      ...view,
+      type: "timeline",
+      timeline: { ...view.timeline, zoom: "quarter", showHead: false, showToday: false },
+    }))
+    expect(isDisplayDefault(patched.views[0]!)).toBe(false)
+    const reset = resetDisplay(patched.views[0]!)
+    expect(reset.timeline).toEqual(base.timeline)
+    expect(reset.type).toBe("list")
+    expect(isDisplayDefault(reset)).toBe(true)
+
+    const created = addView(patched, patched.views[0]!, n => `视图 ${n}`)
+    expect(created.view.timeline).toMatchObject({ zoom: "quarter", showHead: false, showToday: false })
+    const storage = storageOf()
+    saveViewState(created.state, storage)
+    expect(loadViewState(storage, "全部工单").views[1]?.timeline).toEqual(created.view.timeline)
+
+    storage.data.set(VIEW_STORAGE_KEY, JSON.stringify({
+      views: [{ id: "legacy", name: "旧时间轴", type: "timeline", timeline: { zoom: "week", showToday: false } }],
+      activeId: "legacy",
+    }))
+    const legacy = loadViewState(storage, "全部工单").views.find(view => view.id === "legacy")
+    expect(legacy?.type).toBe("timeline")
+    expect(legacy?.timeline).toEqual({ zoom: "month", showHead: true, showToday: false, showMilestones: true, showUnscheduled: true })
+  })
+
   it("falls back to the built-in view for broken storage", () => {
     expect(loadViewState(storageOf({ [VIEW_STORAGE_KEY]: "{not json" }), "全部工单").views).toHaveLength(1)
     expect(loadViewState(storageOf({ [VIEW_STORAGE_KEY]: JSON.stringify({ views: [] }) }), "全部工单").views).toHaveLength(1)

@@ -342,3 +342,60 @@ export function timelineMarker(day: number, scale: TimelineScale): TimelineMarke
   if (day < scale.bounds.startDay || day >= scale.bounds.endDay) return undefined
   return { left: (day - scale.bounds.startDay + 0.5) * scale.dayWidth }
 }
+
+/** Timeline display options persisted inside a saved project or work-item view. */
+export interface TimelineViewSettings {
+  /** Scale density: day, month, quarter, half-year or year. */
+  readonly zoom: TimelineZoom
+  /** Whether the left row-head column is visible. */
+  readonly showHead: boolean
+  /** Whether the today line is drawn. */
+  readonly showToday: boolean
+  /** Whether milestone markers are drawn. */
+  readonly showMilestones: boolean
+  /** Whether undated rows stay visible in the unscheduled drawer. */
+  readonly showUnscheduled: boolean
+}
+
+/** Default timeline settings, applied to views saved before timeline options existed. */
+export const DEFAULT_TIMELINE_VIEW_SETTINGS: TimelineViewSettings = {
+  zoom: DEFAULT_TIMELINE_ZOOM,
+  showHead: true,
+  showToday: true,
+  showMilestones: true,
+  showUnscheduled: true,
+}
+
+/**
+ * Validate a persisted timeline settings block; older or malformed views get
+ * the defaults field by field instead of failing the whole view.
+ * @param raw - stored settings object.
+ * @returns normalized settings.
+ */
+export function parseTimelineViewSettings(raw: unknown): TimelineViewSettings {
+  const record = raw !== null && typeof raw === "object" ? raw as Record<string, unknown> : {}
+  const zoom = typeof record["zoom"] === "string" && (TIMELINE_ZOOMS as readonly string[]).includes(record["zoom"])
+    ? record["zoom"] as TimelineZoom
+    : DEFAULT_TIMELINE_ZOOM
+  return {
+    zoom,
+    showHead: record["showHead"] !== false,
+    showToday: record["showToday"] !== false,
+    showMilestones: record["showMilestones"] !== false,
+    showUnscheduled: record["showUnscheduled"] !== false,
+  }
+}
+
+/**
+ * Whether two timeline settings blocks are equal.
+ * @param left - first settings block.
+ * @param right - second settings block.
+ * @returns true when every display choice matches.
+ */
+export function sameTimelineViewSettings(left: TimelineViewSettings, right: TimelineViewSettings): boolean {
+  return left.zoom === right.zoom
+    && left.showHead === right.showHead
+    && left.showToday === right.showToday
+    && left.showMilestones === right.showMilestones
+    && left.showUnscheduled === right.showUnscheduled
+}

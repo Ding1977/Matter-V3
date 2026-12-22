@@ -11,6 +11,12 @@
 
 import type { ViewType } from "@matter/vocab"
 import { VIEW_TYPES } from "@matter/vocab"
+import {
+  DEFAULT_TIMELINE_VIEW_SETTINGS,
+  parseTimelineViewSettings,
+  sameTimelineViewSettings,
+  type TimelineViewSettings,
+} from "./timeline-model.ts"
 
 /** Field the list/board groups work items by. */
 export type IssueGroupBy = "status" | "priority" | "type" | "none"
@@ -74,6 +80,7 @@ export interface IssueViewConfig {
   readonly compact: boolean
   readonly groupColor: boolean
   readonly showEmptyGroups: boolean
+  readonly timeline: TimelineViewSettings
   readonly properties: DisplayProperties
   readonly filter: IssueFilter
   readonly query: string
@@ -121,6 +128,7 @@ export function defaultView(name: string): IssueViewConfig {
     compact: false,
     groupColor: true,
     showEmptyGroups: false,
+    timeline: DEFAULT_TIMELINE_VIEW_SETTINGS,
     properties: DEFAULT_PROPERTIES,
     filter: EMPTY_FILTER,
     query: "",
@@ -152,6 +160,7 @@ export function resetDisplay(view: IssueViewConfig): IssueViewConfig {
     compact: false,
     groupColor: true,
     showEmptyGroups: false,
+    timeline: DEFAULT_TIMELINE_VIEW_SETTINGS,
     properties: DEFAULT_PROPERTIES,
   }
 }
@@ -179,6 +188,7 @@ export function isDisplayDefault(view: IssueViewConfig): boolean {
     && !view.compact
     && view.groupColor
     && !view.showEmptyGroups
+    && sameTimelineViewSettings(view.timeline, DEFAULT_TIMELINE_VIEW_SETTINGS)
     && view.properties.labels
     && view.properties.due
     && view.properties.type
@@ -311,6 +321,7 @@ export function addView(
     compact: from.compact,
     groupColor: from.groupColor,
     showEmptyGroups: from.showEmptyGroups,
+    timeline: { ...from.timeline },
     properties: { ...from.properties },
     filter: { ...from.filter, conditions: [...from.filter.conditions] },
     query: from.query,
@@ -447,6 +458,7 @@ function normalizeView(raw: unknown): IssueViewConfig | undefined {
     compact: raw.compact === true,
     groupColor: typeof raw.groupColor === "boolean" ? raw.groupColor : base.groupColor,
     showEmptyGroups: raw.showEmptyGroups === true,
+    timeline: parseTimelineViewSettings(raw.timeline),
     properties: {
       labels: rawProperties.labels !== false,
       due: rawProperties.due !== false,

@@ -15,7 +15,13 @@ import {
   type MatterDb,
   type SavedViewRecord,
 } from "@matter/storage"
-import { VIEW_TYPES, isViewType, type ViewType } from "@matter/vocab"
+import {
+  PROJECT_DATE_RESOLUTIONS,
+  VIEW_TYPES,
+  isViewType,
+  type ProjectDateResolution,
+  type ViewType,
+} from "@matter/vocab"
 
 /** Clock override. */
 export type SavedViewClock = () => number
@@ -50,12 +56,27 @@ export interface SavedViewFilter {
   readonly conditions?: readonly SavedViewFilterCondition[]
 }
 
+/** Timeline display choices stored inside a saved view's display block. */
+export interface SavedViewTimelineDisplay {
+  /** Scale density; omitted means the built-in default. */
+  readonly zoom?: ProjectDateResolution
+  /** Whether the left row-head column is visible. */
+  readonly showHead?: boolean
+  /** Whether the today line is drawn. */
+  readonly showToday?: boolean
+  /** Whether milestone markers are drawn. */
+  readonly showMilestones?: boolean
+  /** Whether undated rows are listed under the canvas. */
+  readonly showUnscheduled?: boolean
+}
+
 /** Display flags inside a view config. */
 export interface SavedViewDisplay {
   readonly compact?: boolean
   readonly showEmptyGroups?: boolean
   readonly groupColor?: boolean
   readonly properties?: readonly string[]
+  readonly timeline?: SavedViewTimelineDisplay
 }
 
 /** Version 1 saved-view configuration. */
@@ -422,6 +443,25 @@ function validateDisplay(raw: unknown): void {
   if (display["properties"] !== undefined) {
     if (!Array.isArray(display["properties"]) || display["properties"].some(value => typeof value !== "string")) {
       throw invalid("view config display.properties must be a string array")
+    }
+  }
+  if (display["timeline"] !== undefined) validateTimelineDisplay(display["timeline"])
+}
+
+function validateTimelineDisplay(raw: unknown): void {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw invalid("view config display.timeline must be an object")
+  }
+  const timeline = raw as Record<string, unknown>
+  if (timeline["zoom"] !== undefined) {
+    const zoom = timeline["zoom"]
+    if (typeof zoom !== "string" || !(PROJECT_DATE_RESOLUTIONS as readonly string[]).includes(zoom)) {
+      throw invalid("view config display.timeline.zoom must be day, month, quarter, half_year or year")
+    }
+  }
+  for (const key of ["showHead", "showToday", "showMilestones", "showUnscheduled"] as const) {
+    if (timeline[key] !== undefined && typeof timeline[key] !== "boolean") {
+      throw invalid(`view config display.timeline.${key} must be a boolean`)
     }
   }
 }

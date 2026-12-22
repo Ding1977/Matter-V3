@@ -80,6 +80,32 @@ export interface TimelineGroup {
   readonly entries: readonly TimelineEntry[]
 }
 
+/** One vertical reference marker drawn across every dated row (project milestones). */
+export interface TimelineReferenceMarker {
+  /** Stable marker id. */
+  readonly id: string
+  /** Display title shown in the marker tooltip. */
+  readonly title: string
+  /** Civil date `YYYY-MM-DD`. */
+  readonly date: string
+  /** Derived milestone state (`done` / `overdue` / `next` / `open`). */
+  readonly state?: string
+}
+
+/** One undated entry listed under the canvas. */
+export interface TimelineUnscheduledItem {
+  /** Stable entry id passed to `onOpen`. */
+  readonly id: string
+  /** Visible entry title. */
+  readonly title: string
+  /** Optional trailing key or status label. */
+  readonly label?: string
+  /** Leading icon. */
+  readonly icon?: ReactNode
+  /** Extra DOM attributes, for example a caller's row identifier. */
+  readonly attrs?: Readonly<Record<string, string>>
+}
+
 /** Props for {@link TimelineView}. */
 export interface TimelineViewProps {
   /** Grouped entries; undated entries appear as head-only rows. */
@@ -106,6 +132,10 @@ export interface TimelineViewProps {
   readonly todayDay?: number
   /** Shown in place of the canvas when no entry has a drawable date. */
   readonly emptyText?: string
+  /** Reference markers drawn vertically on every row when `showMilestones` is true. */
+  readonly markers?: readonly TimelineReferenceMarker[]
+  /** Undated entries rendered in the drawer below the canvas. */
+  readonly unscheduled?: readonly TimelineUnscheduledItem[]
 }
 
 function cx(...names: readonly (string | false | undefined)[]): string {
@@ -127,6 +157,7 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
   const {
     groups, t, zoom, onZoomChange, showHead = true, onShowHeadChange,
     showToday = true, showMilestones = true, selectedId, onOpen, todayDay, emptyText,
+    markers, unscheduled,
   } = props
   const scrollRef = useRef<HTMLDivElement>(null)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
@@ -307,6 +338,24 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                               {showToday && todayMarker !== undefined
                                 ? <span className={css.todayLine} style={{ left: todayMarker.left }} data-timeline-today-line="" title={t("timelineToday")} aria-hidden="true" />
                                 : null}
+                              {showMilestones
+                                ? (markers ?? []).map(marker => {
+                                  const markerDay = civilDay(marker.date)
+                                  const geometry = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
+                                  if (geometry === undefined) return null
+                                  return (
+                                    <span
+                                      key={`ref-${marker.id}`}
+                                      className={css.referenceLine}
+                                      data-timeline-reference={marker.id}
+                                      data-marker-state={marker.state ?? ""}
+                                      style={{ left: geometry.left }}
+                                      title={`${marker.title} · ${marker.date}`}
+                                      aria-hidden="true"
+                                    />
+                                  )
+                                })
+                                : null}
                               {bar === undefined
                                 ? null
                                 : (
@@ -356,6 +405,29 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                   </div>
                 )
               })}
+            </div>
+          </div>
+        )}
+      {unscheduled === undefined || unscheduled.length === 0
+        ? null
+        : (
+          <div className={css.unscheduled} data-timeline-unscheduled-section="">
+            <h3 className={css.unscheduledTitle}>{t("projectView_timelineUnscheduled")} · {unscheduled.length}</h3>
+            <div className={css.unscheduledList}>
+              {unscheduled.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={css.unscheduledItem}
+                  {...item.attrs}
+                  data-timeline-unscheduled={item.id}
+                  onClick={() => { onOpen(item.id) }}
+                >
+                  {item.icon === undefined ? null : <span className={css.unscheduledIcon}>{item.icon}</span>}
+                  <span className={css.unscheduledName}>{item.title}</span>
+                  {item.label === undefined ? null : <span className={css.unscheduledKey}>{item.label}</span>}
+                </button>
+              ))}
             </div>
           </div>
         )}

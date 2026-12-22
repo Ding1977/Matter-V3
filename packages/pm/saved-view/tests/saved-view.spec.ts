@@ -49,7 +49,15 @@ describe("saved-view domain", () => {
       .toThrow(/projectId/)
     expect(() => normalizeSavedViewConfig({ type: "list", nested: { projectId: "PRJ-1" } })).toThrow(/projectId/)
     expect(normalizeSavedViewConfig({ type: "timeline" })).toMatchObject({ version: 1, type: "timeline" })
+    expect(normalizeSavedViewConfig({
+      type: "timeline",
+      display: { timeline: { zoom: "quarter", showHead: false, showToday: true, showMilestones: false, showUnscheduled: true } },
+    })).toMatchObject({ type: "timeline", display: { timeline: { zoom: "quarter", showHead: false } } })
     expect(() => normalizeSavedViewConfig({ type: "grid" })).toThrow(/list, board or timeline/)
+    expect(() => normalizeSavedViewConfig({ type: "timeline", display: { timeline: { zoom: "week" } } }))
+      .toThrow(/display\.timeline\.zoom/)
+    expect(() => normalizeSavedViewConfig({ type: "timeline", display: { timeline: { showHead: "no" } } }))
+      .toThrow(/display\.timeline\.showHead/)
   })
 
   it("creates idempotently, lists, updates under rev, soft-deletes and reorders", () => {

@@ -57,6 +57,9 @@ import { copyText, issueLink } from "./issue-actions.ts"
 import { ListToolbar } from "./ListToolbar.tsx"
 import { FilterPanel } from "./FilterPanel.tsx"
 import { DisplayPanel } from "./DisplayPanel.tsx"
+import { TimelineView } from "./TimelineView.tsx"
+import { issueMilestoneMarkers, issueTimelineGroups, issueTimelineUnscheduled } from "./issue-timeline.tsx"
+import { dateRange } from "../timeline-model.ts"
 import { IssueCreateDialog } from "./IssueCreateDialog.tsx"
 import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ProjectsSection } from "./ProjectsSection.tsx"
@@ -454,6 +457,49 @@ function IssuesSection(props: {
             }}
           />
         )
+    }
+  } else if (activeView.type === "timeline") {
+    if (load.status === "loading") {
+      body = <div className={css.stateBox}>{t("loading")}</div>
+    } else if (load.status === "error") {
+      body = <ErrorBox t={t} onRetry={onRetry} message={errorMessage} />
+    } else if (visible.length === 0) {
+      body = <div className={css.stateBox}>{emptyNode}</div>
+    } else {
+      const dated = sorted.filter(issue => dateRange(issue.startDate, issue.dueDate) !== undefined)
+      const undated = sorted.filter(issue => dateRange(issue.startDate, issue.dueDate) === undefined)
+      const timelineGroups = issueTimelineGroups(
+        groupIssuesBy(dated, activeView.groupBy, activeView.showEmptyGroups),
+        key => groupLabel(activeView.groupBy, key, t),
+        activeView.properties,
+        t,
+      )
+      const projectIds = new Set(visible.map(issue => issue.projectId).filter((id): id is string => id !== undefined))
+      const markers = activeView.timeline.showMilestones ? issueMilestoneMarkers(milestones, projectIds) : []
+      body = (
+        <div data-issue-timeline="">
+          <TimelineView
+            groups={timelineGroups}
+            t={t}
+            zoom={activeView.timeline.zoom}
+            onZoomChange={(zoom) => { patch({ timeline: { ...activeView.timeline, zoom } }) }}
+            showHead={activeView.timeline.showHead}
+            onShowHeadChange={(showHead) => { patch({ timeline: { ...activeView.timeline, showHead } }) }}
+            showToday={activeView.timeline.showToday}
+            showMilestones={activeView.timeline.showMilestones}
+            markers={markers}
+            onOpen={(id) => {
+              if (load.status !== "ready") return
+              const issue = load.issues.find(entry => entry.id === id)
+              if (issue !== undefined) onOpenIssue(issue)
+            }}
+            emptyText={t("projectView_timelineEmpty")}
+            {...(activeView.timeline.showUnscheduled && undated.length > 0
+              ? { unscheduled: issueTimelineUnscheduled(undated, t) }
+              : {})}
+          />
+        </div>
+      )
     }
   } else {
     const groups: TemplateGroup[] | undefined = activeView.groupBy === "none"

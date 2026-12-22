@@ -729,23 +729,18 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
             {...(selectedProjectId === undefined ? {} : { selectedId: selectedProjectId })}
             onOpen={openByKey}
             emptyText={t("projectView_timelineEmpty")}
+            {...(view.timeline.showUnscheduled && undated.length > 0
+              ? {
+                unscheduled: undated.map(project => ({
+                  id: project.id,
+                  title: project.title,
+                  label: project.key,
+                  icon: <PriorityIcon priority={project.priority ?? "none"} />,
+                  attrs: { "data-project-id": project.id },
+                })),
+              }
+              : {})}
           />
-          {view.timeline.showUnscheduled && undated.length > 0
-            ? (
-              <>
-                <h3 className={vcss.timelineSection}>{t("projectView_timelineUnscheduled")} · {undated.length}</h3>
-                <div className={vcss.timelineUnscheduled}>
-                  {undated.map(project => (
-                    <button key={project.id} type="button" data-project-id={project.id} onClick={() => { openProject(project) }}>
-                      <PriorityIcon priority={project.priority ?? "none"} />
-                      <span>{project.title}</span>
-                      <span className={css.key}>{project.key}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )
-            : null}
         </div>
       )
     }

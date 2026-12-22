@@ -21,8 +21,10 @@ read surface injects the owning project filter and the view must not bypass it.
 None. Construct calls with a `MatterDb` and `ActorContext`; pass an optional
 `now` clock. `scopeKind` accepts `project` now and reserves `workspace` for a
 later shared-view slice. `config` schema version 1 carries `type`
-(`list | board`), optional `query`, `filter` conditions, `groupBy`, `sort`,
-`sortDir` and `display` flags inside a bounded JSON-safe object.
+(`list | board | timeline`), optional `query`, `filter` conditions, `groupBy`,
+`sort`, `sortDir` and `display` flags (including optional `display.timeline`
+with `zoom`, `showHead`, `showToday`, `showMilestones` and `showUnscheduled`
+for timeline views) inside a bounded JSON-safe object.
 
 ## Model Experience
 

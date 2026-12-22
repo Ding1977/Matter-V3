@@ -21,8 +21,6 @@ import {
   projectGroupNodes,
   projectGroupValue,
   projectProgressPercent,
-  projectTimelineBar,
-  projectTimelineBounds,
   renameProjectView,
   resetProjectDisplay,
   saveProjectViewState,
@@ -210,19 +208,28 @@ describe("project filters, sorting, grouping", () => {
     expect(setDefaultProjectView(state, "missing")).toEqual(state)
   })
 
-  it("computes timeline bounds and proportional bars with undated projects omitted", () => {
-    expect(projectTimelineBounds([ALL[3]!])).toBeUndefined()
-    const bounds = projectTimelineBounds([ALL[0]!, ALL[1]!])
-    expect(new Date(bounds!.minDay * 86_400_000).toISOString().slice(0, 10)).toBe("2026-12-01")
-    expect(new Date(bounds!.maxDay * 86_400_000).toISOString().slice(0, 10)).toBe("2027-02-01")
-    expect(projectTimelineBar(ALL[1]!, bounds!)).toEqual({ left: 0, width: 2 })
-    const middle = projectTimelineBar(ALL[0]!, bounds!)
-    expect(middle?.left).toBeGreaterThan(0)
-    expect((middle?.left ?? 0) + (middle?.width ?? 0)).toBeLessThanOrEqual(100)
-    expect(projectTimelineBar(ALL[3]!, bounds!)).toBeUndefined()
-    const sameDay = projectTimelineBounds([project("PRJ-9", { startDate: "2027-01-01", targetDate: "2027-01-01" })])
-    expect(projectTimelineBar(project("PRJ-9", { startDate: "2027-01-01", targetDate: "2027-01-01" }), sameDay!)).toEqual({ left: 0, width: 100 })
+  it("keeps timeline geometry out of view shaping", () => {
     expect(projectProgressPercent(ALL[0]!.progress)).toBeNull()
     expect(projectProgressPercent({ ...ALL[0]!.progress!, progress: 0.4444 })).toBe(44)
+  })
+
+  it("persists timeline settings with defaults for older saved views", () => {
+    const base = defaultProjectView("全部项目")
+    expect(base.timeline).toEqual({ zoom: "month", showHead: true, showToday: true, showMilestones: true, showUnscheduled: true })
+    const tuned = view({ type: "timeline", timeline: { zoom: "quarter", showHead: false, showToday: false, showMilestones: false, showUnscheduled: true } })
+    expect(isProjectDisplayDefault(tuned)).toBe(false)
+    expect(isProjectDisplayDefault({ ...base, query: "x", filters: filterOf({ field: "lead", op: "is", value: "林" }) })).toBe(true)
+    expect(resetProjectDisplay(tuned).timeline).toEqual(base.timeline)
+    const memory = new Map<string, string>()
+    const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value) } }
+    let state = defaultProjectViewState("全部项目")
+    state = patchProjectView(state, state.activeId, { type: "timeline", timeline: { ...base.timeline, zoom: "year", showHead: false } })
+    saveProjectViewState(storage, state)
+    expect(loadProjectViewState(storage, "全部项目")).toEqual(state)
+    // A view saved before timeline options existed falls back to the defaults.
+    memory.set(PROJECT_VIEW_STORAGE_KEY, JSON.stringify({ views: [{ id: "legacy", name: "旧视图", type: "timeline", groupBy: "status" }], activeId: "legacy" }))
+    const legacy = loadProjectViewState(storage, "全部项目")
+    expect(legacy.views.find(entry => entry.id === "legacy")?.timeline).toEqual(base.timeline)
+    expect(legacy.views.find(entry => entry.id === "legacy")?.type).toBe("timeline")
   })
 })

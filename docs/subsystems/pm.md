@@ -18,7 +18,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 | `CreateIssueInput`、`IssueFieldsPatch`、`ContentChannel` | `@matter/issue` |
 | `ProjectDto`、`ProjectMilestoneDto`、`ProjectUpdateDto`、`ProjectActivityPageDto`、`ProjectExternalLinkDto`、`SavedViewDto`、`IssueDto`、`IssueEditorDto`、`DocumentDto`、`DocumentEditorDto` | 三个控制器包 |
 
-状态、类型、优先级、文档来源、节点种类、可见性、Note 生命周期与 10 种交付物角色来自 `@matter/vocab`。
+状态、类型、优先级、视图形态（`VIEW_TYPES`）、文档来源、节点种类、可见性、Note 生命周期与 10 种交付物角色来自 `@matter/vocab`。
 
 ## 语义
 
@@ -29,7 +29,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 - **关单门禁与幂等**：工单进入 `done` 必须有 `deliverable` 链接或非空「无交付物」理由；创建与块操作按 `requestId` 去重。
 - **读面契约**：列表与详情只回 `md`；块树只在 `getForEditor` 返回序列化文本。
 - **项目**：本体含 summary/icon/color/updateCadence、计划日期、名册与概览文档指针；归档与回收站正交，trash/restore/purge 前拒绝仍有工单或非概览文档的项目；进入 active 且无开始日时同事务补当天 `day` 精度并记 `autoStart`。里程碑派生 `done/overdue/next/open`，进度回算自工单；更新发布冻结快照，差异摘要由相邻存活快照读时派生；`healthStale` 只在配置节奏且已有更新超过周期时为真。项目外链只存 manual link，不授予远端可见性。
-- **视图与筛选**：`saved_view` 只存配置（先支持 project 作用域），读面强制注入 `projectId`，config 禁止携带 `projectId`；视图带 `rev`、幂等创建、软删与排序。`matterIssues.list` 与 MCP 列表按 `projectId`/`milestoneId` 服务端过滤。
+- **视图与筛选**：`saved_view` 只存配置（project 作用域），`SavedViewConfig.type` 取 `VIEW_TYPES`，读面强制注入并禁止携带 `projectId`；视图带 `rev`、幂等、软删与排序。`matterIssues.list` 与 MCP 列表按 `projectId`/`milestoneId` 服务端过滤。
 
 ## 生成的 Cordis API
 
@@ -37,7 +37,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档树与交付
 
 ## 客户端插件
 
-`@matter/ui-matter` 是标准 dsh bundle 客户端插件：`cordis.patch.yml` 经 `dsh.bundle.patch` 插入 `matter-ui-matter`，`dsh.client` 声明入口与注入面，插件页信息来自 `locale/*.json` 与 `icon.svg`。`apply` 注册三个中央面板与匹配的 `sidebar.panellist`，各包 `ctx.effect`。`MatterCentralPage` 共用外壳，工单与项目点击后在主面板内整页详情并可返回（共享 `DetailTopBar`；项目详情一级页签为概览 / 工单，工单页签复用项目作用域保存视图），文档不显示第三栏；列宽由显示设置的窄/标准/宽三档决定，持久化 `matter.detail.widthTier`，不再有手柄。右栏保留 `matter-ui-matter` 页面类型：引导卡片跳到 `matter-issues`，旧右栏标签显示过渡页。文案走 `matter.panel`；数据经 `MatterIssueSource`（网关走 Remote，否则样例源）；布局最小验收 390px。列表几何归 `templates/list-template.tsx`；工单与项目共用 `ListToolbar`/`ListTemplate`/`BoardView`，详情共用 `IssueDetailTemplate`/`DetailDisplayController`。样式是 CSS Module，由 `scripts/build-client-bundle.mjs` 作用域化，产物形状对齐官方客户端包。`tsc -b` 只出声明与 `lib/client/*.js`；浏览器 bundle 由 `node scripts/build-client.mjs` 生成。
+`@matter/ui-matter` 是标准 dsh bundle 客户端插件：`cordis.patch.yml` 经 `dsh.bundle.patch` 插入 `matter-ui-matter`，`dsh.client` 声明入口与注入面，插件页信息来自 `locale/*.json` 与 `icon.svg`。`apply` 注册三个中央面板与匹配的 `sidebar.panellist`，各包 `ctx.effect`。`MatterCentralPage` 共用外壳，工单与项目点击后在主面板内整页详情并可返回（共享 `DetailTopBar`；项目详情一级页签为概览 / 工单，工单页签复用项目作用域保存视图），文档不显示第三栏，默认面板为 `matter-issues`。列宽由显示设置的窄/标准/宽三档决定，持久化 `matter.detail.widthTier`，不再有手柄。右栏保留 `matter-ui-matter`：引导卡片跳到 `matter-issues`，旧标签显示过渡页。文案走 `matter.panel`；数据经 `MatterIssueSource`（网关走 Remote，否则样例源）；布局最小验收 390px。列表几何归 `templates/list-template.tsx`；工单与项目共用 `ListToolbar`/`ListTemplate`/`BoardView`，详情共用 `IssueDetailTemplate`/`DetailDisplayController`。样式是 CSS Module，由 `scripts/build-client-bundle.mjs` 作用域化，产物形状对齐官方客户端包。`tsc -b` 只出声明与 `lib/client/*.js`；浏览器 bundle 由 `node scripts/build-client.mjs` 生成。
 
 ## 已知限制
 

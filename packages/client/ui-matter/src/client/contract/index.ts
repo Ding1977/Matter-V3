@@ -434,8 +434,10 @@ export interface MatterSourceHandle {
   readonly dispose?: () => void
 }
 
+import type { ViewType } from "@matter/vocab"
+
 /** Sections the workspace tab can show; only `issues` has a body yet. */
 export type MatterSection = "projects" | "issues" | "docs" | "deliverables" | "members"
 
 /** How the issues section renders its data. */
-export type IssuesView = "list" | "board"
+export type IssuesView = ViewType

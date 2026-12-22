@@ -3,7 +3,7 @@
 ## Summary
 
 Owns persisted view configurations for Matter's project issue tabs: a view is a
-lens (list or board layout, filters, grouping, sorting and display switches)
+lens (list, board or timeline layout, filters, grouping, sorting and display switches)
 attached to one project scope. It never owns work items or stores query results.
 
 ## Domain Surface

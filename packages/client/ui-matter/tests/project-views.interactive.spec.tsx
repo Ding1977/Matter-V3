@@ -144,13 +144,15 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     expect(dialog()).toBeNull()
     expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
-    const timelineRows = Array.from(container.querySelectorAll("[data-project-timeline] [data-project-id]"))
-    expect(timelineRows.map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
+    const timelineRows = Array.from(container.querySelectorAll("[data-project-timeline] [data-timeline-row]"))
+    expect(timelineRows.map(row => row.getAttribute("data-timeline-row"))).toEqual(["PRJ-1"])
+    expect(container.querySelector('[data-project-timeline] [data-timeline-group="active"]')?.textContent).toContain("进行中")
+    expect(container.querySelector('[data-project-timeline] [data-project-id="PRJ-2"]')).toBeTruthy()
     expect(container.textContent).toContain("未排期")
     expect(container.textContent).toContain("2027-01-15")
 
     // Selecting from board/timeline still opens the same shared full-page project detail.
-    await click(timelineRows.find(row => row.getAttribute("data-project-id") === "PRJ-1"))
+    await click(container.querySelector('[data-project-timeline] [data-timeline-row="PRJ-1"] [data-timeline-head]'))
     await flush()
     expect(container.querySelector('[data-matter-project-detail="PRJ-1"]')).toBeTruthy()
     expect(container.querySelector('[data-matter-detail-view="open"]')).toBeTruthy()
@@ -437,6 +439,70 @@ describe("project workspace views reuse the shared list framework", () => {
     stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as typeof stored
     expect(stored.views?.[0]?.properties?.summary).toBe(true)
     expect(stored.views?.[0]?.properties?.progress).toBe(true)
+  })
+
+  it("persists timeline options, enables grouping and keeps the row-head control in sync", async () => {
+    await render(createSampleIssueSource())
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    expect(dialog()?.querySelector("[data-project-timeline-options]")).toBeTruthy()
+    await chooseMenu(dialog()?.querySelector('button[aria-label="分组"]'), "状态")
+    await chooseMenu(dialog()?.querySelector('button[aria-label="时间轴缩放"]'), "季")
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="显示今日线"]'))
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="显示里程碑"]'))
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="显示未排期"]'))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(dialog()).toBeNull()
+    expect(container.querySelector('[data-timeline-zoom="quarter"]')?.getAttribute("aria-pressed")).toBe("true")
+    expect(container.querySelectorAll("[data-timeline-today-line]")).toHaveLength(0)
+    expect(container.textContent).not.toContain("未排期")
+    expect(container.querySelector('[data-project-timeline] [data-timeline-group="active"]')?.textContent).toContain("进行中")
+
+    await click(container.querySelector("[data-timeline-toggle-head]"))
+    await flush()
+    expect(container.querySelector("[data-timeline-view]")?.getAttribute("data-head-hidden")).toBe("true")
+    expect(container.querySelectorAll("[data-timeline-head]")).toHaveLength(0)
+    const stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as {
+      views?: Array<{ timeline?: Record<string, unknown> }>
+    }
+    expect(stored.views?.[0]?.timeline).toMatchObject({
+      zoom: "quarter", showHead: false, showToday: false, showMilestones: false, showUnscheduled: false,
+    })
+    await click(container.querySelector("[data-timeline-toggle-head]"))
+    await flush()
+    expect(container.querySelectorAll("[data-timeline-head]").length).toBeGreaterThan(0)
+  })
+
+  it("keeps the timeline in the shared loading/empty/error state slots", async () => {
+    const base = createSampleIssueSource()
+    await render({ ...base, listProjects: async () => [] })
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
+    expect(container.querySelector("[data-matter-empty='projects']")).toBeTruthy()
+
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await render({ ...base, listProjects: async () => { throw new Error("网络断开") } })
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(container.querySelector("[data-project-timeline] [role='alert']")?.textContent).toContain("网络断开")
+    expect(buttonWith(t("retry"), container.querySelector("[data-project-timeline]"))).toBeTruthy()
   })
 
   it("sorts descending and toggles compact list density from the shared display popover", async () => {

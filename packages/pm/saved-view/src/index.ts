@@ -15,6 +15,7 @@ import {
   type MatterDb,
   type SavedViewRecord,
 } from "@matter/storage"
+import { VIEW_TYPES, isViewType, type ViewType } from "@matter/vocab"
 
 /** Clock override. */
 export type SavedViewClock = () => number
@@ -31,10 +32,10 @@ export const SAVED_VIEW_SCOPE_KINDS = ["project", "workspace"] as const
 export type SavedViewScopeKind = (typeof SAVED_VIEW_SCOPE_KINDS)[number]
 
 /** Supported view layouts. */
-export const SAVED_VIEW_TYPES = ["list", "board"] as const
+export const SAVED_VIEW_TYPES = VIEW_TYPES
 
 /** One saved-view layout. */
-export type SavedViewType = (typeof SAVED_VIEW_TYPES)[number]
+export type SavedViewType = ViewType
 
 /** One filter condition stored inside a view config. */
 export interface SavedViewFilterCondition {
@@ -123,7 +124,7 @@ export function normalizeSavedViewConfig(raw: unknown): SavedViewConfig {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw invalid("view config must be an object")
   const value = raw as Record<string, unknown>
   const type = value["type"]
-  if (type !== "list" && type !== "board") throw invalid("view config type must be list or board")
+  if (!isViewType(type)) throw invalid("view config type must be list, board or timeline")
   const config: Record<string, unknown> = { ...value, version: 1, type }
   if (value["version"] !== undefined && value["version"] !== 1) throw invalid("view config version must be 1")
   if (value["query"] !== undefined && typeof value["query"] !== "string") throw invalid("view config query must be a string")

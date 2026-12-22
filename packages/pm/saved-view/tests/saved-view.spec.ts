@@ -48,7 +48,8 @@ describe("saved-view domain", () => {
     expect(() => normalizeSavedViewConfig({ type: "board", filter: { conditions: [{ field: "projectId", op: "is", value: "PRJ-1" }] } }))
       .toThrow(/projectId/)
     expect(() => normalizeSavedViewConfig({ type: "list", nested: { projectId: "PRJ-1" } })).toThrow(/projectId/)
-    expect(() => normalizeSavedViewConfig({ type: "timeline" })).toThrow(/list or board/)
+    expect(normalizeSavedViewConfig({ type: "timeline" })).toMatchObject({ version: 1, type: "timeline" })
+    expect(() => normalizeSavedViewConfig({ type: "grid" })).toThrow(/list, board or timeline/)
   })
 
   it("creates idempotently, lists, updates under rev, soft-deletes and reorders", () => {

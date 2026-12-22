@@ -377,7 +377,8 @@ var MatterController = class {
       closeGate: null,
       documents: { status: "idle", items: [] },
       projects: { status: "idle", items: [] },
-      system: { testing: false }
+      system: { testing: false },
+      members: { status: "idle", members: [], invites: [], tokens: [] }
     };
     this.bindEditors();
     this.bindStores();
@@ -597,6 +598,127 @@ var MatterController = class {
   }
   openSettings() {
     this.deps.layout.OpenSettings("matter");
+  }
+  // ---- identity management ----
+  async ensureMembersLoaded() {
+    if (this.state.members.status === "idle") await this.refreshMembers();
+  }
+  async refreshMembersState() {
+    const source = this.deps.source;
+    if (source.membersList === void 0 || source.ownTokensList === void 0) {
+      throw new MatterError("matter/rpc-unavailable", "Identity management is not available in this plugin");
+    }
+    const [members, invites, tokens, me, workspace] = await Promise.all([
+      source.membersList(),
+      source.invitesList === void 0 ? Promise.resolve([]) : source.invitesList(),
+      source.ownTokensList(),
+      source.whoami === void 0 ? Promise.resolve(void 0) : source.whoami().catch(() => void 0),
+      source.workspaceGet === void 0 ? Promise.resolve(void 0) : source.workspaceGet().catch(() => void 0)
+    ]);
+    if (this.disposed) return;
+    this.state.members = {
+      status: "ready",
+      members: [...members],
+      invites: [...invites],
+      tokens: [...tokens],
+      ...me === void 0 ? {} : { me },
+      ...workspace === void 0 ? {} : { workspace }
+    };
+    this.touch();
+  }
+  async refreshMembers() {
+    if (this.state.members.status === "loading") return;
+    this.state.members = { ...this.state.members, status: "loading", failure: void 0 };
+    this.touch();
+    try {
+      await this.refreshMembersState();
+      this.state.connection = null;
+    } catch (error) {
+      if (this.disposed) return;
+      const failure = toFailure(error);
+      this.setConnectionFromError(error);
+      this.state.members = { ...this.state.members, status: "error", failure };
+      this.touch();
+    }
+  }
+  async mutateMembers(action) {
+    try {
+      await action();
+      this.state.members = { ...this.state.members, failure: void 0 };
+      await this.refreshMembersState();
+    } catch (error) {
+      if (this.disposed) return;
+      this.state.members = { ...this.state.members, failure: toFailure(error) };
+      this.touch();
+    }
+  }
+  identityRequestId() {
+    return `oc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+  async updateWorkspace(name, description) {
+    const source = this.deps.source;
+    if (source.workspaceUpdate === void 0) return;
+    await this.mutateMembers(async () => {
+      const updated = await source.workspaceUpdate({ name, description });
+      this.state.members = { ...this.state.members, workspace: updated };
+    });
+  }
+  async changeMemberRole(userId, role) {
+    const source = this.deps.source;
+    if (source.setMemberRole === void 0) return;
+    await this.mutateMembers(async () => {
+      await source.setMemberRole({ userId, role });
+    });
+  }
+  async removeMember(userId) {
+    const source = this.deps.source;
+    if (source.removeMember === void 0) return;
+    await this.mutateMembers(async () => {
+      await source.removeMember(userId);
+    });
+  }
+  async inviteMember(email, role) {
+    const source = this.deps.source;
+    if (source.inviteMember === void 0) return;
+    await this.mutateMembers(async () => {
+      const created = await source.inviteMember({ requestId: this.identityRequestId(), email, role });
+      this.state.membersSecret = { kind: "invite", text: created.token };
+    });
+  }
+  async revokeInvite(inviteId) {
+    const source = this.deps.source;
+    if (source.revokeInvite === void 0) return;
+    await this.mutateMembers(async () => {
+      await source.revokeInvite(inviteId);
+    });
+  }
+  async createOwnToken(name, scopes) {
+    const source = this.deps.source;
+    if (source.createOwnToken === void 0) return;
+    await this.mutateMembers(async () => {
+      const issued = await source.createOwnToken({ requestId: this.identityRequestId(), name, scopes });
+      this.state.membersSecret = { kind: "token", text: issued.token };
+    });
+  }
+  async revokeOwnToken(tokenId) {
+    const source = this.deps.source;
+    if (source.revokeOwnToken === void 0) return;
+    await this.mutateMembers(async () => {
+      await source.revokeOwnToken(tokenId);
+    });
+  }
+  async rotateOwnToken(token) {
+    const source = this.deps.source;
+    if (source.rotateOwnToken === void 0) return;
+    await this.mutateMembers(async () => {
+      const rotated = await source.rotateOwnToken({
+        requestId: this.identityRequestId(),
+        tokenId: token.tokenId,
+        name: `${token.name}-rotated`,
+        scopes: token.scopes
+      });
+      this.state.membersSecret = { kind: "token", text: rotated.token };
+    });
   }
   // ---- issue list and details ----
   setConnectionFromError(error) {
@@ -1472,6 +1594,45 @@ var RpcMatterSource = class {
   }
   async documentsList() {
     return this.call("matterDocuments", "list", {});
+  }
+  async whoami() {
+    return this.call("matterIdentity", "whoami", {});
+  }
+  async workspaceGet() {
+    return this.call("matterIdentity", "getWorkspace", {});
+  }
+  async workspaceUpdate(request) {
+    return this.call("matterIdentity", "updateWorkspace", { request });
+  }
+  async membersList() {
+    return this.call("matterIdentity", "listMembers", {});
+  }
+  async invitesList() {
+    return this.call("matterIdentity", "listInvites", {});
+  }
+  async inviteMember(request) {
+    return this.call("matterIdentity", "inviteMember", { request });
+  }
+  async revokeInvite(inviteId) {
+    return this.call("matterIdentity", "revokeInvite", { inviteId });
+  }
+  async setMemberRole(request) {
+    return this.call("matterIdentity", "setMemberRole", { request });
+  }
+  async removeMember(userId) {
+    return this.call("matterIdentity", "removeMember", { userId });
+  }
+  async ownTokensList() {
+    return this.call("matterIdentity", "listOwnTokens", {});
+  }
+  async createOwnToken(request) {
+    return this.call("matterIdentity", "createOwnToken", { request });
+  }
+  async revokeOwnToken(tokenId) {
+    return this.call("matterIdentity", "revokeOwnToken", { tokenId });
+  }
+  async rotateOwnToken(request) {
+    return this.call("matterIdentity", "rotateOwnToken", { request });
   }
   async eventsPoll(since, limit) {
     const input = { since };
@@ -3479,6 +3640,337 @@ function MatterSettingsView(env, view) {
   });
 }
 
+// gui-src/views/members.ts
+var import_ui8 = __toESM(require("@opencode/ui"), 1);
+var ROLES = ["owner", "admin", "member", "viewer"];
+function nextRole(role) {
+  const index = ROLES.indexOf(role);
+  return ROLES[(index + 1) % ROLES.length] ?? "member";
+}
+async function promptText(env, title, body, initial = "") {
+  const answer = await env.dialog.PromptAsync({ title, body, initial, confirmLabel: tt(env, "common.save"), cancelLabel: tt(env, "common.cancel") });
+  if (answer === null) return null;
+  const trimmed = answer.trim();
+  return trimmed === "" ? null : trimmed;
+}
+function MembersPanelView(env, view) {
+  const controller = env.controller;
+  return view.Memo("matter-members-panel", versionOf(env), () => {
+    const state = controller.state.members;
+    const canManage = state.me?.role === "owner" || state.me?.role === "admin";
+    const selfId = state.me?.userId;
+    const head = import_ui8.default.row({ key: "members-head", w: "full", h: 44, px: 12, gap: 8, align: "center", shrink: false, fill: "bg-base" }, [
+      import_ui8.default.icon("matter-issues", { size: 16, color: "icon-base" }),
+      import_ui8.default.text(tt(env, "members.title"), { size: 13, weight: "medium", lineHeight: 20, color: "text-strong" }),
+      import_ui8.default.text(tt(env, "members.count", { count: state.members.length }), { size: 12, lineHeight: 18, color: "text-weaker", tabular: true }),
+      import_ui8.default.spacer(),
+      ...canManage ? [import_ui8.default.button({
+        key: "members-invite",
+        text: tt(env, "members.invite"),
+        icon: "matter-plus",
+        size: "small",
+        variant: "primary",
+        disabled: state.status === "loading",
+        onPress: () => {
+          void (async () => {
+            const email = await promptText(env, tt(env, "members.inviteTitle"), tt(env, "members.inviteEmail"));
+            if (email === null) return;
+            const role = await promptText(env, tt(env, "members.inviteTitle"), tt(env, "members.inviteRole"), "member");
+            if (role === null) return;
+            await controller.inviteMember(email, role);
+          })();
+        }
+      })] : [],
+      import_ui8.default.iconButton({
+        key: "members-refresh",
+        icon: "matter-refresh",
+        label: tt(env, "common.refresh"),
+        size: "small",
+        variant: "ghost",
+        disabled: state.status === "loading",
+        onPress: () => {
+          void controller.refreshMembers();
+        }
+      })
+    ]);
+    if (state.status === "idle" || state.status === "loading") {
+      return import_ui8.default.col({ key: "matter-members-panel", w: "full", h: "full", fill: "bg-base" }, [
+        head,
+        import_ui8.default.col({ key: "members-loading", w: "full", grow: 1, align: "center", justify: "center", gap: 6 }, [
+          import_ui8.default.icon("matter-issues", { size: 20, color: "icon-weaker" }),
+          import_ui8.default.text(tt(env, "loading.short"), { size: 12, color: "text-weak" })
+        ])
+      ]);
+    }
+    if (state.status === "error") {
+      return import_ui8.default.col({ key: "matter-members-panel", w: "full", h: "full", fill: "bg-base" }, [
+        head,
+        import_ui8.default.col({ key: "members-error", w: "full", grow: 1, align: "center", justify: "center", gap: 8, pad: 24, role: "alert" }, [
+          import_ui8.default.icon("matter-alert", { size: 20, color: "status-danger" }),
+          import_ui8.default.text(tt(env, "members.loadFailed"), { size: 13, weight: "medium", color: "text-base" }),
+          import_ui8.default.text(failureDescription(env, state.failure), { size: 12, color: "text-weak", textAlign: "center", maxW: 360 }),
+          import_ui8.default.button({
+            key: "members-retry",
+            text: tt(env, "common.retry"),
+            size: "small",
+            variant: "outline",
+            onPress: () => {
+              void controller.refreshMembers();
+            }
+          })
+        ])
+      ]);
+    }
+    const rows = [];
+    const workspace = state.workspace;
+    if (workspace !== void 0) {
+      rows.push(import_ui8.default.row({
+        key: "members-org",
+        w: "full",
+        minH: 44,
+        px: 12,
+        py: 6,
+        gap: 8,
+        align: "center",
+        border: "border-weak",
+        borderWidth: 0.5,
+        role: "status"
+      }, [
+        import_ui8.default.col({ key: "org-info", grow: 1, minW: 0, gap: 1 }, [
+          import_ui8.default.text(`${tt(env, "members.orgTitle")} \xB7 ${workspace.slug}`, { size: 11, color: "text-weaker", truncate: true }),
+          import_ui8.default.text(workspace.name, { size: 13, weight: "medium", lineHeight: 18, color: "text-base", truncate: true }),
+          ...workspace.description === void 0 || workspace.description === "" ? [] : [import_ui8.default.text(workspace.description, { size: 11, lineHeight: 16, color: "text-weak", truncate: true })]
+        ]),
+        ...canManage ? [import_ui8.default.button({
+          key: "org-edit",
+          text: tt(env, "members.orgEdit"),
+          size: "small",
+          variant: "outline",
+          onPress: () => {
+            void (async () => {
+              const name = await env.dialog.PromptAsync({
+                title: tt(env, "members.orgTitle"),
+                body: tt(env, "members.orgName"),
+                initial: workspace.name,
+                confirmLabel: tt(env, "common.save"),
+                cancelLabel: tt(env, "common.cancel")
+              });
+              if (name === null || name.trim() === "") return;
+              const description = await env.dialog.PromptAsync({
+                title: tt(env, "members.orgTitle"),
+                body: tt(env, "members.orgDescription"),
+                initial: workspace.description ?? "",
+                confirmLabel: tt(env, "common.save"),
+                cancelLabel: tt(env, "common.cancel")
+              });
+              if (description === null) return;
+              await controller.updateWorkspace(name.trim(), description.trim());
+            })();
+          }
+        })] : []
+      ]));
+    }
+    rows.push(import_ui8.default.text(tt(env, "members.sectionMembers"), { key: "members-section-title", size: 11, weight: "medium", color: "text-weaker" }));
+    if (state.members.length === 0) {
+      rows.push(import_ui8.default.text(tt(env, "members.empty"), { key: "members-empty", size: 12, color: "text-weak", py: 8 }));
+    }
+    for (const member of state.members) {
+      const self = member.userId === selfId;
+      const ownerProtected = member.role === "owner" && state.me?.role !== "owner";
+      const editable = canManage && !self && !ownerProtected;
+      rows.push(import_ui8.default.row({
+        key: `member-${member.userId}`,
+        w: "full",
+        minH: 40,
+        px: 12,
+        py: 4,
+        gap: 8,
+        align: "center",
+        border: "border-weak",
+        borderWidth: 0.5,
+        role: "listitem"
+      }, [
+        import_ui8.default.col({ key: "info", grow: 1, minW: 0, gap: 1 }, [
+          import_ui8.default.text(`${member.name}${member.kind === "agent" ? ` \xB7 ${tt(env, "members.agent")}` : ""}`, {
+            size: 13,
+            weight: "medium",
+            lineHeight: 18,
+            color: "text-base",
+            truncate: true
+          }),
+          import_ui8.default.text(`${member.email} \xB7 ${member.userId}`, { size: 11, lineHeight: 16, color: "text-weak", truncate: true })
+        ]),
+        import_ui8.default.badge({ key: "role", text: tt(env, `members.role.${member.role}`), variant: "neutral" }),
+        ...editable ? [
+          import_ui8.default.button({
+            key: "role-change",
+            text: tt(env, "members.changeRole"),
+            size: "small",
+            variant: "outline",
+            onPress: () => {
+              void controller.changeMemberRole(member.userId, nextRole(member.role));
+            }
+          }),
+          import_ui8.default.iconButton({
+            key: "remove",
+            icon: "matter-delete",
+            label: tt(env, "members.remove"),
+            size: "small",
+            variant: "ghost",
+            onPress: () => {
+              void (async () => {
+                const ok = await env.dialog.ConfirmAsync({
+                  title: tt(env, "members.remove"),
+                  body: tt(env, "members.removeConfirm", { name: member.name }),
+                  confirmLabel: tt(env, "common.delete"),
+                  cancelLabel: tt(env, "common.cancel"),
+                  destructive: true
+                });
+                if (ok) await controller.removeMember(member.userId);
+              })();
+            }
+          })
+        ] : []
+      ]));
+    }
+    if (state.invites.length > 0) {
+      rows.push(import_ui8.default.text(tt(env, "members.sectionInvites"), { key: "invites-title", size: 11, weight: "medium", color: "text-weaker", pt: 8 }));
+      for (const invite of state.invites) {
+        rows.push(import_ui8.default.row({
+          key: `invite-${invite.inviteId}`,
+          w: "full",
+          minH: 32,
+          px: 12,
+          py: 4,
+          gap: 8,
+          align: "center",
+          border: "border-weak",
+          borderWidth: 0.5,
+          role: "listitem"
+        }, [
+          import_ui8.default.text(`${invite.email} \xB7 ${tt(env, `members.role.${invite.role}`)}`, {
+            size: 12,
+            lineHeight: 18,
+            color: "text-base",
+            grow: 1,
+            minW: 0,
+            truncate: true
+          }),
+          import_ui8.default.badge({
+            key: "invite-state",
+            text: tt(env, invite.acceptedAt === void 0 ? "members.pending" : "members.accepted"),
+            variant: invite.acceptedAt === void 0 ? "warning" : "success"
+          }),
+          ...canManage && invite.acceptedAt === void 0 ? [import_ui8.default.iconButton({
+            key: "revoke",
+            icon: "matter-delete",
+            label: tt(env, "members.revokeInvite"),
+            size: "small",
+            variant: "ghost",
+            onPress: () => {
+              void controller.revokeInvite(invite.inviteId);
+            }
+          })] : []
+        ]));
+      }
+    }
+    rows.push(import_ui8.default.row({ key: "tokens-head", w: "full", px: 12, pt: 10, gap: 8, align: "center" }, [
+      import_ui8.default.text(tt(env, "members.sectionTokens"), { size: 11, weight: "medium", color: "text-weaker", grow: 1 }),
+      import_ui8.default.button({
+        key: "token-create",
+        text: tt(env, "members.createToken"),
+        size: "small",
+        variant: "outline",
+        onPress: () => {
+          void (async () => {
+            const name = await promptText(env, tt(env, "members.createToken"), tt(env, "members.tokenName"));
+            if (name === null) return;
+            const scopesText = await promptText(env, tt(env, "members.createToken"), tt(env, "members.tokenScopes"));
+            const scopes = scopesText === null ? [] : scopesText.split(/[,\s]+/).map((part) => part.trim()).filter((part) => part !== "");
+            await controller.createOwnToken(name, scopes);
+          })();
+        }
+      })
+    ]));
+    rows.push(import_ui8.default.text(tt(env, "members.tokenHint"), {
+      key: "token-hint",
+      w: "full",
+      px: 12,
+      py: 2,
+      size: 11,
+      lineHeight: 16,
+      color: "text-weaker",
+      wrap: true
+    }));
+    if (state.tokens.length === 0) {
+      rows.push(import_ui8.default.text(tt(env, "members.noTokens"), { key: "tokens-empty", size: 12, color: "text-weak", px: 12, py: 4 }));
+    }
+    for (const token of state.tokens) {
+      rows.push(import_ui8.default.row({
+        key: `token-${token.tokenId}`,
+        w: "full",
+        minH: 36,
+        px: 12,
+        py: 4,
+        gap: 8,
+        align: "center",
+        border: "border-weak",
+        borderWidth: 0.5,
+        role: "listitem"
+      }, [
+        import_ui8.default.col({ key: "info", grow: 1, minW: 0, gap: 1 }, [
+          import_ui8.default.text(token.name, { size: 12, weight: "medium", lineHeight: 18, color: "text-base", truncate: true }),
+          import_ui8.default.text(token.scopes.length === 0 ? tt(env, "members.fullRole") : token.scopes.join(", "), {
+            size: 11,
+            lineHeight: 16,
+            color: "text-weak",
+            truncate: true
+          })
+        ]),
+        ...token.revokedAt === void 0 ? [
+          import_ui8.default.button({
+            key: "rotate",
+            text: tt(env, "members.rotate"),
+            size: "small",
+            variant: "outline",
+            onPress: () => {
+              void controller.rotateOwnToken(token);
+            }
+          }),
+          import_ui8.default.iconButton({
+            key: "revoke-token",
+            icon: "matter-delete",
+            label: tt(env, "members.revokeToken"),
+            size: "small",
+            variant: "ghost",
+            onPress: () => {
+              void controller.revokeOwnToken(token.tokenId);
+            }
+          })
+        ] : [import_ui8.default.badge({ key: "revoked", text: tt(env, "members.revoked"), variant: "neutral" })]
+      ]));
+    }
+    const secret = controller.state.membersSecret;
+    const banner = secret === void 0 ? null : import_ui8.default.row({ key: "members-secret", w: "full", px: 12, py: 6, gap: 6, align: "center", fill: "status-warning-bg", wrap: true, role: "status" }, [
+      import_ui8.default.text(tt(env, secret.kind === "invite" ? "members.inviteSecret" : "members.tokenSecret"), {
+        size: 11,
+        color: "text-base",
+        shrink: false
+      }),
+      import_ui8.default.text(secret.text, { size: 11, color: "text-base", grow: 1, wrap: true, selectable: true })
+    ]);
+    const failure = state.failure === void 0 ? null : import_ui8.default.row({ key: "members-action-error", w: "full", px: 12, py: 6, gap: 6, align: "center", fill: "status-danger-bg", role: "alert" }, [
+      import_ui8.default.text(failureDescription(env, state.failure), { size: 12, color: "text-base", grow: 1, wrap: true })
+    ]);
+    return import_ui8.default.col({ key: "matter-members-panel", w: "full", h: "full", fill: "bg-base" }, [
+      head,
+      banner,
+      failure,
+      import_ui8.default.col({ key: "members-list", w: "full", grow: 1, gap: 0, scrollY: true }, rows)
+    ]);
+  });
+}
+
 // gui-src/init.ts
 module.exports = import_plugin.default.defineWindow((ctx) => {
   const I18n = ctx.GetService("I18n");
@@ -3577,6 +4069,24 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
       controller.panelVisible = false;
     }
   });
+  ctx.AddPanel({
+    id: "members",
+    title: I18n.T("members.title"),
+    description: I18n.T("members.description"),
+    icon: "matter-issues",
+    order: 31,
+    launcher: true,
+    wide: true,
+    closed: { title: I18n.T("members.title"), icon: "matter-issues" },
+    mobile: { title: I18n.T("members.title"), order: 31, kind: "tab", icon: "matter-issues" },
+    render(view, props) {
+      const extra = `${String(props.width)}:${String(props.active)}:${props.placement}:${String(view.dark)}`;
+      return view.Memo("matter-members-panel-view", versionOf(env, extra), () => MembersPanelView(env, view));
+    },
+    onFocus() {
+      void controller.ensureMembersLoaded();
+    }
+  });
   ctx.AddMenuItem({
     menu: "session.panel",
     id: "open",
@@ -3586,6 +4096,16 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     keybind: "matter.open",
     run(sessionId) {
       Layout.OpenPanel("issues", sessionId === void 0 ? void 0 : { sessionId });
+    }
+  });
+  ctx.AddMenuItem({
+    menu: "session.panel",
+    id: "members",
+    title: I18n.T("members.title"),
+    icon: "matter-issues",
+    order: 31,
+    run(sessionId) {
+      Layout.OpenPanel("members", sessionId === void 0 ? void 0 : { sessionId });
     }
   });
   ctx.AddCommand({

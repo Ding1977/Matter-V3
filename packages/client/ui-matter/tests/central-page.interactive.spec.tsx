@@ -170,10 +170,9 @@ describe("MatterCentralPage", () => {
     expect(container.querySelector('[data-matter-detail="ISS-11"]')).toBeTruthy()
   })
 
-  it("opens a selected project in the detail rail and renders docs without a third column", async () => {
+  it("opens a selected project as a full-page detail without any right rail", async () => {
     await render("projects")
     expect(container.querySelector('[data-matter-page="projects"]')).toBeTruthy()
-    expect(container.querySelector<HTMLElement>("[data-matter-right-rail]")?.hidden).toBe(true)
     const tabs = Array.from(container.querySelectorAll('[role="tab"]'))
     expect(tabs).toHaveLength(1)
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true")
@@ -182,12 +181,17 @@ describe("MatterCentralPage", () => {
 
     await click(buttonWith("Matter 客户端 v2"))
     await flush()
-    expect(container.querySelector<HTMLElement>("[data-matter-right-rail]")?.hidden).toBe(false)
+    expect(container.querySelector('[data-matter-right-rail]')).toBeNull()
+    expect(container.querySelector('[data-matter-detail-view="open"]')).toBeTruthy()
     expect(container.querySelector('[data-matter-project-detail="PRJ-1"]')).toBeTruthy()
-    expect(container.querySelector('[data-matter-project-detail]')?.textContent).toContain("项目概览")
-    await click(buttonWith("收起详情栏"))
+    expect(container.querySelector('[data-matter-project-detail] [data-project-overview-editor]')).toBeTruthy()
+    expect(container.querySelector('[data-matter-project-detail]')?.textContent).toContain("健康度")
+    // The shared top bar returns to the hidden project list.
+    const back = container.querySelector<HTMLButtonElement>('[data-matter-detail-topbar] nav button')
+    await click(back)
     await flush()
-    expect(container.querySelector<HTMLElement>("[data-matter-right-rail]")?.hidden).toBe(true)
+    expect(container.querySelector('[data-matter-project-detail="PRJ-1"]')).toBeNull()
+    expect(container.querySelector('[data-matter-list="projects"]')).toBeTruthy()
 
     await render("docs")
     expect(container.querySelector('[data-matter-page="docs"]')).toBeTruthy()

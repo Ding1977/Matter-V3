@@ -20,6 +20,7 @@ test("server part defines the matter plugin and registers every RPC contract", a
   assert.deepEqual(registered.map(item => item.definition.id).sort(), [
     "matterDocuments",
     "matterEvents",
+    "matterIdentity",
     "matterIssues",
     "matterProjects",
     "matterReferences",
@@ -42,5 +43,5 @@ test("server part defines the matter plugin and registers every RPC contract", a
   assert.equal((status as { ok: boolean }).ok, true)
   assert.equal(typeof cleanup, "function")
   await cleanup?.()
-  assert.equal(disposed.length, 6)
+  assert.equal(disposed.length, 7)
 })

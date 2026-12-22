@@ -12,7 +12,10 @@ import { ISSUE_PRIORITIES, PROJECT_DATE_RESOLUTIONS, PROJECT_STATUSES } from "@m
 import type { MatterIssueSource, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
-import { ChoiceField, DateFieldProps, TagCapsules, TextFieldProps, splitList } from "./IssuePropertiesBlock.tsx"
+import {
+  ChoiceField, DateFieldProps, LabelsField, TagCapsules, TextFieldProps, splitList,
+} from "./IssuePropertiesBlock.tsx"
+import { PersonPicker } from "../components/PersonPicker.tsx"
 import {
   Capsule,
   CapsuleList,
@@ -21,6 +24,7 @@ import {
   type CapsuleTone,
 } from "../components/Capsule.tsx"
 import { useLabelCatalog } from "../components/useLabelCatalog.ts"
+import { projectPlanDateLabel } from "../domain/project-date.ts"
 import { visiblePropertyKeys } from "./layout.ts"
 import { PropertyRowMenu } from "./property-menu.tsx"
 import { useDetailPropertyLayout } from "./property-layout.tsx"
@@ -55,16 +59,6 @@ function projectStatusTone(status: string): CapsuleTone {
   }
 }
 
-/** Capsule tone for derived project health. */
-function healthTone(health: string): CapsuleTone {
-  switch (health) {
-    case "on-track": return "success"
-    case "at-risk": return "warning"
-    case "off-track": return "danger"
-    default: return "neutral"
-  }
-}
-
 /**
  * Render project properties as editable value capsules through the shared
  * detail fields layout.
@@ -72,7 +66,7 @@ function healthTone(health: string): CapsuleTone {
  * @returns property rows.
  */
 export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): ReactNode {
-  useLabelCatalog(props.source)
+  const labelCatalog = useLabelCatalog(props.source)
   const { source, project, t, archived, onProjectChange } = props
   const propertyLayout = useDetailPropertyLayout()
   const updateProject = source.updateProject
@@ -152,13 +146,10 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
   const membersValue = members.length === 0
     ? <Capsule label={t("unassigned")} empty />
     : <CapsuleList>{members.map(member => <PersonCapsule key={member} label={member} />)}</CapsuleList>
-  const dateValue = (value: string | undefined): ReactNode => value === undefined
+  const dateValue = (value: string | undefined, resolution: string | undefined): ReactNode => value === undefined
     ? <Capsule label={t("projectNoDate")} dot={false} empty />
-    : <Capsule label={value} dot={false} />
+    : <Capsule label={projectPlanDateLabel(value, resolution, t("editorLocale"))} dot={false} />
   const resolutionOptions = PROJECT_DATE_RESOLUTIONS.map(value => ({ value, label: t(`projectResolution_${value}`) }))
-  const resolutionValue = (value: string | undefined): ReactNode => (
-    <Capsule label={t(`projectResolution_${value ?? "day"}`)} />
-  )
 
   const fields: TemplateField[] = [
     {
@@ -201,16 +192,32 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       key: "lead", label: t("projectLead"),
       value: canPatch
         ? (
-          <TextFieldProps
-            label={t("projectLead")}
-            trigger={leadValue}
-            initial={project.leadId ?? ""}
-            kind="text"
-            placeholder={t("projectLeadPlaceholder")}
-            t={t}
-            onReload={reload}
-            onSave={saveLead}
-          />
+          source.listMembers !== undefined
+            ? (
+              <PersonPicker
+                source={source}
+                label={t("projectLead")}
+                trigger={leadValue}
+                value={project.leadId === undefined || project.leadId === "" ? [] : [project.leadId]}
+                t={t}
+                onReload={reload}
+                onSave={async (ids) => {
+                  await saveLead(ids[0] ?? "")
+                }}
+              />
+            )
+            : (
+              <TextFieldProps
+                label={t("projectLead")}
+                trigger={leadValue}
+                initial={project.leadId ?? ""}
+                kind="text"
+                placeholder={t("projectLeadPlaceholder")}
+                t={t}
+                onReload={reload}
+                onSave={saveLead}
+              />
+            )
         )
         : leadValue,
     },
@@ -218,15 +225,16 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       key: "labels", label: t("field_labels"),
       value: canPatch
         ? (
-          <TextFieldProps
+          <LabelsField
             label={t("field_labels")}
             trigger={labelsValue}
-            initial={labels.join(", ")}
-            kind="text"
-            placeholder={t("projectLabelsPlaceholder")}
+            current={labels}
+            source={source}
+            customLabels={labelCatalog.labels}
+            onCustomLabelsChange={labelCatalog.setLabels}
             t={t}
             onReload={reload}
-            onSave={(value) => patchProject({ labels: splitList(value) })}
+            onSave={(value) => patchProject({ labels: value })}
           />
         )
         : labelsValue,
@@ -235,16 +243,42 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       key: "members", label: t("projectMembers"),
       value: canEditMembers
         ? (
-          <TextFieldProps
-            label={t("projectMembers")}
-            trigger={membersValue}
-            initial={members.join(", ")}
-            kind="text"
-            placeholder={t("projectMembersPlaceholder")}
-            t={t}
-            onReload={reload}
-            onSave={saveMembers}
-          />
+          source.listMembers !== undefined
+            ? (
+              <PersonPicker
+                source={source}
+                label={t("projectMembers")}
+                trigger={membersValue}
+                value={members}
+                multiple
+                t={t}
+                onReload={reload}
+                onSave={async (ids) => {
+                  if (setProjectMembers === undefined) throw new Error(t("projectNoPort"))
+                  const next = ids.includes(project.leadId ?? "") || project.leadId === undefined || project.leadId === ""
+                    ? ids
+                    : [...ids, project.leadId]
+                  const updated = await setProjectMembers.call(source, {
+                    projectId: project.id,
+                    baseRev: project.rev,
+                    memberIds: next,
+                  })
+                  onProjectChange(updated, true)
+                }}
+              />
+            )
+            : (
+              <TextFieldProps
+                label={t("projectMembers")}
+                trigger={membersValue}
+                initial={members.join(", ")}
+                kind="text"
+                placeholder={t("projectMembersPlaceholder")}
+                t={t}
+                onReload={reload}
+                onSave={saveMembers}
+              />
+            )
         )
         : membersValue,
     },
@@ -254,75 +288,39 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
         ? (
           <DateFieldProps
             label={t("projectStart")}
-            trigger={dateValue(project.startDate)}
+            trigger={dateValue(project.startDate, project.startResolution)}
             value={project.startDate ?? ""}
             t={t}
             onReload={reload}
-            onSave={(value) => patchProject(value === ""
+            onSave={(value, resolution) => patchProject(value === ""
               ? { startDate: null }
-              : { startDate: value, startResolution: project.startResolution ?? "day" })}
+              : { startDate: value, startResolution: resolution ?? project.startResolution ?? "day" })}
+            resolution={project.startResolution}
+            resolutionOptions={resolutionOptions}
+            onResolutionChange={(value) => patchProject({ startResolution: value })}
           />
         )
-        : dateValue(project.startDate),
+        : dateValue(project.startDate, project.startResolution),
     },
-    ...(project.startDate === undefined
-      ? []
-      : [{
-        key: "startResolution", label: t("projectResolution"),
-        value: canPatch
-          ? (
-            <ChoiceField
-              label={t("projectResolution")}
-              trigger={resolutionValue(project.startResolution)}
-              current={project.startResolution ?? "day"}
-              options={resolutionOptions}
-              t={t}
-              onReload={reload}
-              onSave={(value) => patchProject({ startResolution: value })}
-            />
-          )
-          : resolutionValue(project.startResolution),
-      }]),
     {
       key: "target", label: t("projectEnd"),
       value: canPatch
         ? (
           <DateFieldProps
             label={t("projectEnd")}
-            trigger={dateValue(project.targetDate)}
+            trigger={dateValue(project.targetDate, project.targetResolution)}
             value={project.targetDate ?? ""}
             t={t}
             onReload={reload}
-            onSave={(value) => patchProject(value === ""
+            onSave={(value, resolution) => patchProject(value === ""
               ? { targetDate: null }
-              : { targetDate: value, targetResolution: project.targetResolution ?? "day" })}
+              : { targetDate: value, targetResolution: resolution ?? project.targetResolution ?? "day" })}
+            resolution={project.targetResolution}
+            resolutionOptions={resolutionOptions}
+            onResolutionChange={(value) => patchProject({ targetResolution: value })}
           />
         )
-        : dateValue(project.targetDate),
-    },
-    ...(project.targetDate === undefined
-      ? []
-      : [{
-        key: "targetResolution", label: t("projectResolution"),
-        value: canPatch
-          ? (
-            <ChoiceField
-              label={t("projectResolution")}
-              trigger={resolutionValue(project.targetResolution)}
-              current={project.targetResolution ?? "day"}
-              options={resolutionOptions}
-              t={t}
-              onReload={reload}
-              onSave={(value) => patchProject({ targetResolution: value })}
-            />
-          )
-          : resolutionValue(project.targetResolution),
-      }]),
-    {
-      key: "health", label: t("projectHealth"),
-      value: project.health === undefined
-        ? <Capsule label={t("projectView_unreported")} empty dot={false} />
-        : <Capsule label={t(`health_${project.health}`)} tone={healthTone(project.health)} />,
+        : dateValue(project.targetDate, project.targetResolution),
     },
   ]
 
@@ -334,15 +332,8 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
     labels: "multi",
     members: "person",
     start: "date",
-    startResolution: "select",
     target: "date",
-    targetResolution: "select",
-    health: "status",
   }
-  const propertyResolutionOptions: readonly PropertyOption[] = PROJECT_DATE_RESOLUTIONS.map((value) => ({
-    id: value,
-    label: t(`projectResolution_${value}`),
-  }))
   const optionsByKey: Readonly<Record<string, readonly PropertyOption[] | undefined>> = {
     status: PROJECT_STATUSES.map((status) => ({ id: status, label: t(`projectStatus_${status}`) })),
     priority: ISSUE_PRIORITIES.map((priority) => ({
@@ -350,8 +341,6 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       label: t(`priority_${priority}`),
       icon: <PriorityCapsuleIcon priority={priority} />,
     })),
-    startResolution: propertyResolutionOptions,
-    targetResolution: propertyResolutionOptions,
   }
   const infos: readonly PropertyInfo[] = fields.map((field) => {
     const name = typeof field.label === "string" ? field.label : field.key

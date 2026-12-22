@@ -79,7 +79,7 @@ export function ChannelPanel({ src, navigate, t: injectedT }: { readonly src?: s
   const [revision, setRevision] = useState(0)
   const [kind, setKind] = useState<"post" | "request">("post")
   const [body, setBody] = useState("")
-  const [assignee, setAssignee] = useState("USR-2")
+  const [assignee, setAssignee] = useState("")
   const [handoffId, setHandoffId] = useState("")
   const [live, setLive] = useState(false)
   const [approvalBusy, setApprovalBusy] = useState<{ readonly id: string; readonly decision: "approve" | "deny" } | null>(null)
@@ -185,7 +185,15 @@ export function ChannelPanel({ src, navigate, t: injectedT }: { readonly src?: s
   }, [base, auth])
 
   useEffect(() => { if (detail !== null && handoffId === "") setHandoffId(detail.handoffs?.[0]?.id ?? "") }, [detail, handoffId])
+  useEffect(() => {
+    if (detail === null) return
+    const workerIds = workerList.map((worker: any) => String(worker.memberId))
+    if (assignee === "" || !workerIds.includes(assignee)) setAssignee(workerIds[0] ?? "")
+  }, [detail, assignee])
 
+  const workerList: any[] = detail?.workers ?? (detail?.participants ?? [])
+    .filter((participant: any) => participant.role === "worker")
+    .map((participant: any) => ({ memberId: participant.memberId, role: participant.role, registered: false, online: false }))
   const approvals: any[] = detail?.approvals ?? []
   const pendingApproval = approvals.find((approval: any) => approval.status === "pending") as any | undefined
   const pendingApprovalId = pendingApproval?.id as string | undefined
@@ -446,6 +454,7 @@ export function ChannelPanel({ src, navigate, t: injectedT }: { readonly src?: s
         {detail === null ? <p className={css.meta}>{t("选择频道")}</p> : <>
           <h3 className={`${css.sectionTitle} ${css.detailTitle}`}>{detail.channel.id} · {detail.channel.name}</h3>
           <p className={css.meta}>{t("参与者：")}{detail.participants.map((p: any) => `${p.memberId}(${p.role})`).join(", ")}</p>
+          <p className={css.meta} data-channel-workers="true">{t("Worker 状态：")}{workerList.length === 0 ? "无" : workerList.map((worker: any) => `${String(worker.name ?? worker.memberId)}${worker.kind === "agent" ? " · Agent" : ""}（${worker.online ? "在线" : "离线"}${worker.runtime ? ` · ${String(worker.runtime)}` : ""}）`).join(", ")}</p>
           <p className={css.meta}>{t("运行状态：")}{detail.channel.pausedAt ? "已暂停（不接新单，进行中任务可收尾）" : "运行中"}</p>
           <DispatcherHealth health={detail.dispatcherHealth} t={t} />
           <p className={css.meta}>{t("游标：read ")}{String(detail.cursor.lastReadSeq)}{t(" / ack ")}{String(detail.cursor.lastAckedSeq)}</p>
@@ -476,7 +485,10 @@ export function ChannelPanel({ src, navigate, t: injectedT }: { readonly src?: s
           <div className={css.composer}>
             <select aria-label={t("发送类型")} value={kind} onChange={event => setKind(event.target.value === "request" ? "request" : "post")}><option value="post">{t("消息")}</option><option value="request">{t("执行请求")}</option></select>
             <textarea aria-label={t("消息正文")} rows={2} value={body} onChange={event => setBody(event.target.value)} />
-            {kind === "request" && <input aria-label={t("Assignee")} value={assignee} onChange={event => setAssignee(event.target.value)} />}
+            {kind === "request" && <select aria-label={t("Assignee")} data-assignee-select value={assignee} onChange={event => setAssignee(event.target.value)}>
+              <option value="">{t("选择 Worker")}</option>
+              {workerList.map((worker: any) => <option key={String(worker.memberId)} value={String(worker.memberId)}>{String(worker.name ?? worker.memberId)}{worker.kind === "agent" ? " · Agent" : ""} · {worker.online ? "在线" : "离线"}</option>)}
+            </select>}
             <button className={css.primary} type="button" onClick={() => { const requestId = `native-${String(Date.now())}`; const args = kind === "request" ? { requestId, channelId: selected, assigneeId: assignee, bodyMd: body } : { requestId, channelId: selected, bodyMd: body }; void act(kind, args, kind === "request" ? "已发送执行请求" : "已发送").then(() => setBody("")) }}>{t("发送")}</button>
           </div>
           <h3 className={css.sectionTitle}>{t("Handoff 人工控制")}</h3>

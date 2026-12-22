@@ -32,6 +32,8 @@ export interface IssueCreateDialogProps {
   readonly source: MatterIssueSource
   /** Dictionary lookup. */
   readonly t: Translate
+  /** Preselect this project when opening from a project page. */
+  readonly initialProjectId?: string
   /** Close the dialog. */
   readonly onClose: () => void
   /** Called after a successful create; `continueCreating` reflects the footer switch. */
@@ -56,7 +58,7 @@ const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disa
  * @param props - source, dictionary, close and created callbacks.
  * @returns the portal element.
  */
-export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreateDialogProps): ReactNode {
+export function IssueCreateDialog({ source, t, initialProjectId, onClose, onCreated }: IssueCreateDialogProps): ReactNode {
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
   const [issueType, setIssueType] = useState("task")
@@ -66,7 +68,7 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
   const [areaOptions, setAreaOptions] = useState<readonly string[]>([])
   const [labelMenuOpen, setLabelMenuOpen] = useState(false)
   const labelCatalog = useLabelCatalog(source)
-  const [projectId, setProjectId] = useState("")
+  const [projectId, setProjectId] = useState(initialProjectId ?? "")
   const [projects, setProjects] = useState<readonly ProjectDto[]>([])
   const [dueDate, setDueDate] = useState("")
   const [createMore, setCreateMore] = useState(false)
@@ -138,7 +140,7 @@ export function IssueCreateDialog({ source, t, onClose, onCreated }: IssueCreate
     setDescription("")
     setLabels([])
     setAreas([])
-    setProjectId("")
+    setProjectId(initialProjectId ?? "")
     setDueDate("")
     setError(null)
     requestIdRef.current = newRequestId()

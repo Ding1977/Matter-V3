@@ -12,6 +12,7 @@ export {
   TemplateHeader,
   TemplateStateSlot,
   type ListTemplateProps,
+  type TemplateColumn,
   type TemplateGroup,
   type TemplateListState,
   type TemplateRow,

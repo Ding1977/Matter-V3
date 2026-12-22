@@ -8,26 +8,24 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react"
-import {
-  RightRail,
-  RightRailLayout,
-  RightRailToggle,
-  useRightRail,
-  type RightRailLabels,
-  type RightRailTab,
-} from "@matter/ui-right-rail"
+import { Check, Settings } from "lucide-react"
+import { PROJECT_UPDATE_CADENCES } from "@matter/vocab"
 import type { IssueDto, MatterIssueSource, MatterSourceKind, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { IssueDetailView } from "./IssueDetailView.tsx"
 import { IssueDetailTopBar } from "./IssueDetailTopBar.tsx"
+import { ISSUE_FAVORITES_KEY } from "./IssueDetailTopBar.tsx"
+import { DetailTopBar, type DetailTopBarExtraItem } from "./DetailTopBar.tsx"
 import { DeleteIssueDialog } from "./DeleteIssueDialog.tsx"
+import { DeleteProjectDialog } from "./DeleteProjectDialog.tsx"
+import { projectLink, issueLink } from "./issue-actions.ts"
 import { ProjectDetailView } from "./ProjectDetailView.tsx"
 import { WorkspaceView } from "./WorkspaceView.tsx"
 import css from "./central.module.css"
 import workspaceCss from "./workspace.module.css"
 
-/** One of the three central Matter panels. */
-export type MatterDomain = "issues" | "projects" | "docs"
+/** One of the four central Matter panels. */
+export type MatterDomain = "issues" | "projects" | "docs" | "members"
 
 /** Props shared by every central page. */
 export interface MatterCentralPageProps {
@@ -45,6 +43,7 @@ const DOMAIN_CONFIG: Readonly<Record<MatterDomain, { readonly titleKey: string; 
   issues: { titleKey: "tab_issues", introKey: "introIssues" },
   projects: { titleKey: "tab_projects", introKey: "introProjects" },
   docs: { titleKey: "tab_docs", introKey: "introDocs" },
+  members: { titleKey: "tab_members", introKey: "introMembers" },
 }
 
 /**
@@ -92,7 +91,7 @@ export function MatterCentralPage(props: MatterCentralPageProps): ReactNode {
   )
 }
 
-/** Projects page: list in the main column, one project's detail in the optional rail. */
+/** Projects page: list stays mounted while a full-page detail replaces it, mirroring issues. */
 function MatterProjectsPage(props: {
   readonly source: MatterIssueSource
   readonly sourceKind: MatterSourceKind
@@ -100,63 +99,277 @@ function MatterProjectsPage(props: {
   readonly config: { readonly titleKey: string; readonly introKey: string }
 }): ReactNode {
   const { source, sourceKind, t, config } = props
-  const rail = useRightRail({
-    defaultOpen: false,
-    defaultTab: "detail",
-    defaultWidth: 420,
-    minWidth: 340,
-    maxWidth: 560,
-    storageKey: "matter.central.rail.v1",
-  })
   const [selected, setSelected] = useState<ProjectDto | undefined>(undefined)
+  const [selectedIssue, setSelectedIssue] = useState<IssueDto | undefined>(undefined)
   const [refreshKey, setRefreshKey] = useState(0)
-  const labels: RightRailLabels = {
-    expandAria: t("detailRailExpand"),
-    collapseAria: t("detailRailCollapse"),
-    tabsAria: t("detailRailTabs"),
+  const [listRefresh, setListRefresh] = useState(0)
+  const [detailRefresh, setDetailRefresh] = useState(0)
+  const [issueRefresh, setIssueRefresh] = useState(0)
+  const [deleteProject, setDeleteProject] = useState<ProjectDto | null>(null)
+  const [deleteIssue, setDeleteIssue] = useState<IssueDto | null>(null)
+  const [actionNotice, setActionNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    let projectId: string | null = null
+    try {
+      projectId = new URLSearchParams(window.location.search).get("project")
+    } catch {
+      projectId = null
+    }
+    if (projectId === null || projectId === "" || source.listProjects === undefined) return
+    source.listProjects({ includeArchived: true, includeDeleted: true }).then((list) => {
+      if (!alive) return
+      const found = list.find(entry => entry.id === projectId)
+      if (found !== undefined) setSelected(found)
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [source])
+
+  const setProjectParam = (projectId: string | undefined): void => {
+    try {
+      const url = new URL(window.location.href)
+      if (projectId === undefined) url.searchParams.delete("project")
+      else url.searchParams.set("project", projectId)
+      window.history.replaceState(null, "", url.toString())
+    } catch {
+      // URL sync is best-effort; the pane state already changed.
+    }
   }
-  const tabs: readonly RightRailTab[] = selected === undefined
-    ? []
-    : [{
-      id: "detail",
-      title: selected.title.trim() === "" ? selected.key : selected.title,
-      content: (
-        <ProjectDetailView
-          key={selected.id}
-          source={source}
-          t={t}
-          projectId={selected.id}
-          onChanged={(updated) => {
-            setSelected(updated)
-            setRefreshKey(value => value + 1)
-          }}
-        />
-      ),
-    }]
+
   const openProject = (project: ProjectDto): void => {
+    setActionNotice(null)
     setSelected(project)
-    rail.openTab("detail")
+    setSelectedIssue(undefined)
+    setProjectParam(project.id)
   }
+  const backToList = (): void => {
+    setSelected(undefined)
+    setSelectedIssue(undefined)
+    setProjectParam(undefined)
+    setListRefresh(value => value + 1)
+  }
+  const report = (caught: unknown): void => {
+    setActionNotice(caught instanceof Error ? caught.message : String(caught))
+  }
+
+  const runProjectAction = async (id: string): Promise<void> => {
+    if (selected === undefined) return
+    try {
+      if (id === "archive") {
+        if (selected.archivedAt !== undefined || selected.status === "archived") {
+          if (source.unarchiveProject === undefined) throw new Error(t("projectNoPort"))
+          const updated = await source.unarchiveProject({
+            projectId: selected.id,
+            baseRev: selected.rev,
+            ...(selected.status === "archived" ? { status: "planned" } : {}),
+          })
+          setSelected(updated)
+        } else {
+          if (source.archiveProject === undefined) throw new Error(t("projectNoPort"))
+          const updated = await source.archiveProject({ projectId: selected.id, baseRev: selected.rev })
+          setSelected(updated)
+        }
+        setDetailRefresh(value => value + 1)
+        setListRefresh(value => value + 1)
+      } else if (id === "restore") {
+        if (source.restoreProject === undefined) throw new Error(t("projectNoPort"))
+        const updated = await source.restoreProject({ projectId: selected.id, baseRev: selected.rev })
+        setSelected(updated)
+        setDetailRefresh(value => value + 1)
+        setListRefresh(value => value + 1)
+      }
+    } catch (caught: unknown) {
+      report(caught)
+    }
+  }
+
+  const runProjectSettings = async (id: string): Promise<void> => {
+    if (selected === undefined) return
+    const updateProject = source.updateProject
+    if (updateProject === undefined) return
+    const cadence = PROJECT_UPDATE_CADENCES.find(value => `project-settings:cadence:${value}` === id)
+    if (cadence === undefined) return
+    try {
+      setActionNotice(null)
+      const updated = await updateProject.call(source, {
+        projectId: selected.id,
+        baseRev: selected.rev,
+        patch: { updateCadence: cadence },
+      })
+      setSelected(updated)
+      setDetailRefresh(value => value + 1)
+      setListRefresh(value => value + 1)
+    } catch (caught: unknown) {
+      report(caught)
+    }
+  }
+
+  const selectedTitle = selected === undefined ? "" : (selected.title.trim() === "" ? selected.key : selected.title)
+  const selectedArchived = selected !== undefined && (selected.archivedAt !== undefined || selected.status === "archived")
+  const settingsDisabled = selectedArchived || source.updateProject === undefined
+  const extraItems: readonly DetailTopBarExtraItem[] = selected === undefined
+    ? []
+    : [
+      {
+        id: "project-settings",
+        label: t("projectSettings"),
+        icon: <Settings size={14} strokeWidth={1.5} aria-hidden="true" />,
+        separatorBefore: true,
+        disabled: settingsDisabled,
+        submenu: [
+          { type: "label", id: "project-settings-cadence", text: t("projectUpdateCadence") },
+          ...PROJECT_UPDATE_CADENCES.map(cadence => ({
+            id: `project-settings:cadence:${cadence}`,
+            label: t(`projectCadence_${cadence}`),
+            ...((selected.updateCadence ?? "off") === cadence
+              ? { icon: <Check size={14} strokeWidth={1.5} aria-hidden="true" /> }
+              : {}),
+          })),
+        ],
+      },
+      ...(selected.deletedAt !== undefined
+        ? [{ id: "restore", label: t("projectRestore"), separatorBefore: true }]
+        : [
+          { id: "archive", label: selectedArchived ? t("projectUnarchive") : t("projectArchive"), separatorBefore: true },
+          ...(source.trashProject === undefined
+            ? []
+            : [{ id: "trash", label: t("deleteProjectTitle"), danger: true }]),
+        ]),
+    ]
+  const onExtraSelect = (id: string): void => {
+    if (selected === undefined) return
+    if (id === "trash") {
+      setDeleteProject(selected)
+      return
+    }
+    if (id.startsWith("project-settings:")) {
+      void runProjectSettings(id)
+      return
+    }
+    void runProjectAction(id)
+  }
+
   return (
-    <RightRailLayout
-      rail={rail}
-      minMainWidth={390}
-      railElement={<RightRail rail={rail} tabs={tabs} labels={labels} ariaLabel={t("detailRailTabs")} />}
-    >
-      <WorkspaceView
-        source={source}
-        sourceKind={sourceKind}
-        t={t}
-        onOpenIssue={() => undefined}
-        fixedSection="projects"
-        titleKey={config.titleKey}
-        introKey={config.introKey}
-        onOpenProject={openProject}
-        {...(selected === undefined ? {} : { selectedProjectId: selected.id })}
-        projectsRefreshKey={refreshKey}
-        headerActions={selected === undefined ? undefined : <RightRailToggle rail={rail} labels={labels} />}
-      />
-    </RightRailLayout>
+    <div className={workspaceCss.pageRoot} data-matter-page="projects">
+      <div
+        className={selected === undefined ? workspaceCss.pagePane : `${workspaceCss.pagePane} ${workspaceCss.pagePaneHidden}`}
+        data-matter-workspace-pane=""
+      >
+        <WorkspaceView
+          source={source}
+          sourceKind={sourceKind}
+          t={t}
+          onOpenIssue={() => undefined}
+          fixedSection="projects"
+          titleKey={config.titleKey}
+          introKey={config.introKey}
+          onOpenProject={openProject}
+          {...(selected === undefined ? {} : { selectedProjectId: selected.id })}
+          projectsRefreshKey={refreshKey + listRefresh}
+        />
+      </div>
+      {deleteProject === null
+        ? null
+        : (
+          <DeleteProjectDialog
+            project={deleteProject}
+            t={t}
+            onClose={() => { setDeleteProject(null) }}
+            onConfirm={async () => {
+              if (source.trashProject === undefined) return
+              await source.trashProject({ projectId: deleteProject.id, baseRev: deleteProject.rev })
+              setDeleteProject(null)
+              backToList()
+            }}
+          />
+        )}
+      {deleteIssue === null
+        ? null
+        : (
+          <DeleteIssueDialog
+            issue={deleteIssue}
+            t={t}
+            onClose={() => { setDeleteIssue(null) }}
+            onConfirm={async () => {
+              if (source.trashIssue === undefined) return
+              await source.trashIssue(deleteIssue.id)
+              setDeleteIssue(null)
+              setSelectedIssue(undefined)
+              setIssueRefresh(value => value + 1)
+              setDetailRefresh(value => value + 1)
+            }}
+          />
+        )}
+      {selected === undefined
+        ? null
+        : (
+          <div className={workspaceCss.detailPane} data-matter-detail-view="open">
+            {selectedIssue === undefined
+              ? (
+                <>
+                  <DetailTopBar
+                    t={t}
+                    rootLabel={t("tab_projects")}
+                    itemId={selected.id}
+                    title={selected.title}
+                    onBack={backToList}
+                    onRefresh={() => { setDetailRefresh(value => value + 1) }}
+                    linkValue={projectLink(selected.id)}
+                    favoritesKey="matter.ui-matter.favorites.projects.v1"
+                    extraItems={extraItems}
+                    onExtraSelect={onExtraSelect}
+                  />
+                  {actionNotice === null
+                    ? null
+                    : <p className={workspaceCss.stateHint} role="alert" data-project-action-error>{actionNotice}</p>}
+                  <div className={workspaceCss.detailBody}>
+                    <ProjectDetailView
+                      key={selected.id}
+                      source={source}
+                      t={t}
+                      projectId={selected.id}
+                      refreshKey={detailRefresh}
+                      onOpenIssue={(issue) => { setSelectedIssue(issue) }}
+                      onChanged={(updated) => {
+                        setSelected(updated)
+                        setRefreshKey(value => value + 1)
+                      }}
+                    />
+                  </div>
+                </>
+              )
+              : (
+                <>
+                  <DetailTopBar
+                    t={t}
+                    rootLabel={selectedTitle}
+                    itemId={selectedIssue.id}
+                    title={selectedIssue.title}
+                    onBack={() => { setSelectedIssue(undefined) }}
+                    onRefresh={() => { setIssueRefresh(value => value + 1) }}
+                    linkValue={issueLink(selectedIssue.id)}
+                    favoritesKey={ISSUE_FAVORITES_KEY}
+                    deleteLabel={t("contextDeleteIssue")}
+                    {...(source.trashIssue === undefined ? {} : { onDelete: () => { setDeleteIssue(selectedIssue) } })}
+                  />
+                  <div className={workspaceCss.detailBody}>
+                    <IssueDetailView
+                      key={selectedIssue.id}
+                      source={source}
+                      t={t}
+                      issueId={selectedIssue.id}
+                      refreshKey={issueRefresh}
+                      onIssueUpdated={(updated) => {
+                        setSelectedIssue(current => current?.id === updated.id ? { ...current, ...updated } : current)
+                      }}
+                    />
+                  </div>
+                </>
+              )}
+          </div>
+        )}
+    </div>
   )
 }
 

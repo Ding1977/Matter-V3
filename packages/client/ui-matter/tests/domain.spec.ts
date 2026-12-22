@@ -7,6 +7,10 @@ import {
   DETAIL_WIDTH_MAX,
   DETAIL_WIDTH_MIN,
   detailWidthGeometry,
+  detailWidthTierFromPixels,
+  normalizeDetailWidthTier,
+  DETAIL_WIDTH_TIER_PIXELS,
+  DETAIL_WIDTH_TIERS,
   filterIssues,
   groupIssues,
   groupIssuesBy,
@@ -237,5 +241,27 @@ describe("detailWidthGeometry", () => {
   it("collapses the range when the room is narrower than the minimum", () => {
     expect(detailWidthGeometry(280, 960)).toEqual({ min: 280, max: 280, width: 280 })
     expect(detailWidthGeometry(0, 960)).toEqual({ min: 0, max: 0, width: 0 })
+  })
+})
+
+describe("detail width tiers", () => {
+  it("normalizes unknown values to the default tier and keeps known ones", () => {
+    expect(normalizeDetailWidthTier("narrow")).toBe("narrow")
+    expect(normalizeDetailWidthTier("wide")).toBe("wide")
+    expect(normalizeDetailWidthTier("huge")).toBe("wide")
+    expect(normalizeDetailWidthTier(undefined)).toBe("wide")
+  })
+
+  it("maps legacy pixels onto the nearest tier", () => {
+    expect(detailWidthTierFromPixels(400)).toBe("narrow")
+    expect(detailWidthTierFromPixels(700)).toBe("standard")
+    expect(detailWidthTierFromPixels(960)).toBe("wide")
+    expect(detailWidthTierFromPixels(Number.NaN)).toBe("wide")
+  })
+
+  it("defines increasing widths per tier", () => {
+    expect(DETAIL_WIDTH_TIERS).toEqual(["narrow", "standard", "wide"])
+    expect(DETAIL_WIDTH_TIER_PIXELS.narrow).toBeLessThan(DETAIL_WIDTH_TIER_PIXELS.standard)
+    expect(DETAIL_WIDTH_TIER_PIXELS.standard).toBeLessThan(DETAIL_WIDTH_TIER_PIXELS.wide)
   })
 })

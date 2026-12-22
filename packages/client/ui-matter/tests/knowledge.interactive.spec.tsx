@@ -174,7 +174,11 @@ describe("WorkspaceView projects section", () => {
     expect(source.createProject).not.toHaveBeenCalled()
 
     await type(dialog?.querySelector<HTMLInputElement>('input[name="project-key"]'), "RELEASE")
-    await choose(dialog?.querySelector<HTMLSelectElement>('select[name="project-priority"]'), "p1")
+    await click(dialog?.querySelector<HTMLButtonElement>(`button[aria-label="${t("field_priority")}"]`))
+    await flush()
+    const priorityOption = Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+      .find(button => button.textContent?.trim() === t("priority_p1"))
+    await click(priorityOption)
     await click(dialog?.querySelector<HTMLButtonElement>('button[type="submit"]'))
     await flush()
     expect(source.createProject).toHaveBeenCalledWith(expect.objectContaining({
@@ -369,7 +373,7 @@ describe("WorkspaceView documents section", () => {
     await click(tabWith("交付物"))
     expect(container.textContent).toContain("交付物页面将在后续阶段接入")
     await click(tabWith("成员"))
-    expect(container.textContent).toContain("成员页面将在后续阶段接入")
+    expect(container.textContent).toContain("成员管理未连接")
     expect(tabs().length).toBeGreaterThanOrEqual(5)
   })
 })

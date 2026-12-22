@@ -18,18 +18,126 @@ export type ProjectViewType = "list" | "board" | "timeline"
 export type ProjectGroupBy = "status" | "lead" | "priority" | "health" | "label" | "none"
 
 /** Sort key for projects. */
-export type ProjectSort = "manual" | "priority" | "target" | "health" | "updated" | "title"
+export type ProjectSort = "manual" | "priority" | "target" | "health" | "updated" | "created" | "title"
 
 /** Sort direction. */
 export type ProjectSortDirection = "asc" | "desc"
 
-/** Filters applied before sorting and grouping; `all` means no restriction. */
+/** Display field toggled on project list columns, rows and board cards. */
+export type ProjectDisplayProperty =
+  | "milestones"
+  | "summary"
+  | "priority"
+  | "status"
+  | "health"
+  | "lead"
+  | "members"
+  | "start"
+  | "target"
+  | "created"
+  | "progress"
+  | "labels"
+
+/** Visibility switch per project display property. */
+export interface ProjectDisplayProperties {
+  readonly milestones: boolean
+  readonly summary: boolean
+  readonly priority: boolean
+  readonly status: boolean
+  readonly health: boolean
+  readonly lead: boolean
+  readonly members: boolean
+  readonly start: boolean
+  readonly target: boolean
+  readonly created: boolean
+  readonly progress: boolean
+  readonly labels: boolean
+}
+
+/** Display property order in the display popover and list column renderer. */
+export const PROJECT_DISPLAY_PROPERTIES: readonly ProjectDisplayProperty[] = [
+  "milestones",
+  "summary",
+  "priority",
+  "status",
+  "health",
+  "lead",
+  "members",
+  "start",
+  "target",
+  "created",
+  "progress",
+  "labels",
+]
+
+/** Default visibility: every project property is shown. */
+export const DEFAULT_PROJECT_PROPERTIES: ProjectDisplayProperties = {
+  milestones: true,
+  summary: true,
+  priority: true,
+  status: true,
+  health: true,
+  lead: true,
+  members: true,
+  start: true,
+  target: true,
+  created: true,
+  progress: true,
+  labels: true,
+}
+
+/** Filter field tested by one project condition row. */
+export type ProjectFilterField = "status" | "priority" | "health" | "lead" | "label" | "archived"
+
+/** Comparison one project filter condition applies. */
+export type ProjectFilterOp = "is" | "is_not" | "is_empty" | "is_not_empty"
+
+/** One project filter condition row. */
+export interface ProjectFilterCondition {
+  readonly field: ProjectFilterField
+  readonly op: ProjectFilterOp
+  readonly value?: string
+}
+
+/** Filters applied before sorting and grouping: condition rows combined with all/any. */
 export interface ProjectFilters {
-  readonly status: string
-  readonly priority: string
-  readonly lead: string
-  readonly label: string
-  readonly health: string
+  readonly logic: "and" | "or"
+  readonly conditions: readonly ProjectFilterCondition[]
+}
+
+/** Fields offered by the project condition-row filter panel, in display order. */
+export const PROJECT_FILTER_FIELDS: readonly ProjectFilterField[] = ["status", "priority", "health", "lead", "label", "archived"]
+
+/** Select field options resolved by the panel; all fields expose option rows. */
+export function projectFilterFieldKind(_field: ProjectFilterField): "select" {
+  return "select"
+}
+
+/** Operators offered for one project filter field. */
+export function projectFilterOpsFor(field: ProjectFilterField): readonly ProjectFilterOp[] {
+  return field === "archived" ? ["is", "is_not"] : ["is", "is_not", "is_empty", "is_not_empty"]
+}
+
+/** Initial operator for a new project condition row. */
+export function defaultProjectFilterOp(_field: ProjectFilterField): ProjectFilterOp {
+  return "is"
+}
+
+/** Dictionary key for one project filter field. */
+export function projectFilterFieldLabelKey(field: ProjectFilterField): string {
+  switch (field) {
+    case "status": return "field_status"
+    case "priority": return "field_priority"
+    case "health": return "projectHealth"
+    case "lead": return "projectLead"
+    case "label": return "field_labels"
+    case "archived": return "field_archived"
+  }
+}
+
+/** Dictionary key for one project filter operator. */
+export function projectFilterOpLabelKey(op: ProjectFilterOp): string {
+  return `op_${op}`
 }
 
 /** One saved project view configuration. */
@@ -39,11 +147,14 @@ export interface ProjectViewConfig {
   readonly builtin?: boolean
   readonly type: ProjectViewType
   readonly groupBy: ProjectGroupBy
+  readonly subGroupBy: ProjectGroupBy
   readonly sort: ProjectSort
   readonly sortDir: ProjectSortDirection
   readonly showArchived: boolean
+  readonly showDeleted: boolean
   readonly showEmptyGroups: boolean
   readonly compact: boolean
+  readonly properties: ProjectDisplayProperties
   readonly filters: ProjectFilters
   readonly query: string
 }
@@ -52,6 +163,8 @@ export interface ProjectViewConfig {
 export interface ProjectViewState {
   readonly views: readonly ProjectViewConfig[]
   readonly activeId: string
+  /** Personal default view opened on mount. */
+  readonly defaultViewId?: string
 }
 
 /** Versioned localStorage key. */
@@ -60,8 +173,8 @@ export const PROJECT_VIEW_STORAGE_KEY = "matter.projects.views.v1"
 /** Built-in view id. */
 export const PROJECT_VIEW_BUILTIN_ID = "all-projects"
 
-/** Empty filters. */
-export const EMPTY_PROJECT_FILTERS: ProjectFilters = { status: "all", priority: "all", lead: "", label: "", health: "all" }
+/** Empty condition-row filter. */
+export const EMPTY_PROJECT_FILTERS: ProjectFilters = { logic: "and", conditions: [] }
 
 /** Allowed view types. */
 export const PROJECT_VIEW_TYPES: readonly ProjectViewType[] = ["list", "board", "timeline"]
@@ -70,7 +183,7 @@ export const PROJECT_VIEW_TYPES: readonly ProjectViewType[] = ["list", "board", 
 export const PROJECT_GROUP_BYS: readonly ProjectGroupBy[] = ["status", "lead", "priority", "health", "label", "none"]
 
 /** Allowed sort fields. */
-export const PROJECT_SORTS: readonly ProjectSort[] = ["manual", "priority", "target", "health", "updated", "title"]
+export const PROJECT_SORTS: readonly ProjectSort[] = ["manual", "priority", "target", "health", "updated", "created", "title"]
 
 /** Build the built-in default project view. */
 export function defaultProjectView(name: string): ProjectViewConfig {
@@ -80,11 +193,14 @@ export function defaultProjectView(name: string): ProjectViewConfig {
     builtin: true,
     type: "list",
     groupBy: "none",
+    subGroupBy: "none",
     sort: "manual",
     sortDir: "asc",
     showArchived: false,
+    showDeleted: false,
     showEmptyGroups: false,
     compact: false,
+    properties: DEFAULT_PROJECT_PROPERTIES,
     filters: EMPTY_PROJECT_FILTERS,
     query: "",
   }
@@ -114,6 +230,11 @@ export function selectProjectView(state: ProjectViewState, id: string): ProjectV
   return state.views.some(view => view.id === id) ? { ...state, activeId: id } : state
 }
 
+/** Save one view as the personal default opened on the next mount. */
+export function setDefaultProjectView(state: ProjectViewState, id: string): ProjectViewState {
+  return state.views.some(view => view.id === id) ? { ...state, defaultViewId: id } : state
+}
+
 /** Rename a view, rejecting blank names. */
 export function renameProjectView(state: ProjectViewState, id: string, name: string): ProjectViewState {
   const trimmed = name.trim()
@@ -133,8 +254,9 @@ export function duplicateProjectView(state: ProjectViewState, sourceId: string, 
 /** Remove optional builtin marker from a copy. */
 function stripBuiltin(view: ProjectViewConfig): Omit<ProjectViewConfig, "id" | "name"> {
   return {
-    type: view.type, groupBy: view.groupBy, sort: view.sort, sortDir: view.sortDir,
-    showArchived: view.showArchived, showEmptyGroups: view.showEmptyGroups, compact: view.compact,
+    type: view.type, groupBy: view.groupBy, subGroupBy: view.subGroupBy, sort: view.sort, sortDir: view.sortDir,
+    showArchived: view.showArchived, showDeleted: view.showDeleted, showEmptyGroups: view.showEmptyGroups, compact: view.compact,
+    properties: { ...view.properties },
     filters: view.filters, query: view.query,
   }
 }
@@ -145,7 +267,8 @@ export function deleteProjectView(state: ProjectViewState, id: string): ProjectV
   if (target === undefined || target.builtin === true || state.views.length <= 1) return state
   const views = state.views.filter(view => view.id !== id)
   const activeId = state.activeId === id ? (views.find(view => view.builtin === true)?.id ?? views[0]?.id ?? PROJECT_VIEW_BUILTIN_ID) : state.activeId
-  return { views, activeId }
+  const defaultViewId = state.defaultViewId === id ? (views.find(view => view.builtin === true)?.id ?? views[0]?.id) : state.defaultViewId
+  return { views, activeId, ...(defaultViewId === undefined ? {} : { defaultViewId }) }
 }
 
 /** Whether a project counts as archived for view visibility. */
@@ -153,20 +276,42 @@ export function isProjectArchived(project: ProjectDto): boolean {
   return project.archivedAt !== undefined || project.status === "archived"
 }
 
-/** Filter projects by archived visibility, structured filters and text query. */
+/** Evaluate one filter condition against one project. */
+function projectConditionMatches(project: ProjectDto, condition: ProjectFilterCondition): boolean {
+  const expected = condition.value ?? ""
+  if (condition.field === "label") {
+    const labels = project.labels ?? []
+    switch (condition.op) {
+      case "is": return labels.includes(expected)
+      case "is_not": return !labels.includes(expected)
+      case "is_empty": return labels.length === 0
+      case "is_not_empty": return labels.length > 0
+    }
+  }
+  const actual = condition.field === "status" ? project.status
+    : condition.field === "priority" ? (project.priority ?? "none")
+      : condition.field === "health" ? (project.health ?? "unreported")
+        : condition.field === "lead" ? (project.leadId ?? "")
+          : (isProjectArchived(project) ? "archived" : "active")
+  switch (condition.op) {
+    case "is": return actual === expected
+    case "is_not": return actual !== expected
+    case "is_empty": return actual === ""
+    case "is_not_empty": return actual !== ""
+  }
+}
+
+/** Filter projects by deleted visibility, condition rows and text query. */
 export function filterProjects(projects: readonly ProjectDto[], view: ProjectViewConfig): readonly ProjectDto[] {
   const query = view.query.trim().toLowerCase()
+  const conditions = view.filters.conditions
+  const hasArchivedCondition = conditions.some(condition => condition.field === "archived")
   return projects.filter((project) => {
-    if (!view.showArchived && isProjectArchived(project)) return false
-    const filters = view.filters
-    if (filters.status !== "all" && project.status !== filters.status) return false
-    if (filters.priority !== "all" && (project.priority ?? "none") !== filters.priority) return false
-    if (filters.lead.trim() !== "" && !(project.leadId ?? "").toLowerCase().includes(filters.lead.trim().toLowerCase())) return false
-    if (filters.label.trim() !== "" && !(project.labels ?? []).some(label => label.toLowerCase().includes(filters.label.trim().toLowerCase()))) return false
-    if (filters.health !== "all") {
-      if (filters.health === "unreported") {
-        if (project.health !== undefined) return false
-      } else if (project.health !== filters.health) return false
+    if (project.deletedAt !== undefined && !view.showDeleted) return false
+    if (!hasArchivedCondition && !view.showArchived && isProjectArchived(project)) return false
+    if (conditions.length > 0) {
+      const matches = conditions.map(condition => projectConditionMatches(project, condition))
+      if (view.filters.logic === "or" ? !matches.some(Boolean) : !matches.every(Boolean)) return false
     }
     if (query !== "") {
       const haystack = [
@@ -229,6 +374,7 @@ export function sortProjects(projects: readonly ProjectDto[], view: Pick<Project
       }
       case "health": result = healthRank(a.health) - healthRank(b.health); break
       case "updated": result = a.updatedAt - b.updatedAt; break
+      case "created": result = a.createdAt - b.createdAt; break
       case "manual": result = 0; break
     }
     if (result !== 0) return result * direction
@@ -273,6 +419,33 @@ export function projectGroupValue(project: ProjectDto, groupBy: ProjectGroupBy):
 export interface ProjectGroup {
   readonly key: string
   readonly projects: readonly ProjectDto[]
+}
+
+/** One project group with optional second-level subgroups. */
+export interface ProjectGroupNode extends ProjectGroup {
+  readonly subgroups?: readonly ProjectGroup[]
+}
+
+/**
+ * Group shaped projects with an optional second grouping level. When the top
+ * level is ungrouped, the subgroup becomes the visible top-level grouping.
+ * @param projects - already shaped projects.
+ * @param view - grouping fields and empty-group policy.
+ * @returns top-level groups with optional subgroups.
+ */
+export function projectGroupNodes(
+  projects: readonly ProjectDto[],
+  view: Pick<ProjectViewConfig, "groupBy" | "subGroupBy" | "showEmptyGroups">,
+): readonly ProjectGroupNode[] {
+  if (view.groupBy === "none" && view.subGroupBy !== "none") {
+    return groupProjects(projects, { groupBy: view.subGroupBy, showEmptyGroups: view.showEmptyGroups })
+  }
+  const groups = groupProjects(projects, view)
+  if (view.subGroupBy === "none") return groups
+  return groups.map(group => ({
+    ...group,
+    subgroups: groupProjects(group.projects, { groupBy: view.subGroupBy, showEmptyGroups: view.showEmptyGroups }),
+  }))
 }
 
 /** Group already-shaped projects, with known ordering and optional empty groups. */
@@ -352,17 +525,20 @@ export function projectProgressPercent(progress: ProjectProgressDto | undefined)
 export function isProjectDisplayDefault(view: ProjectViewConfig): boolean {
   return view.type === "list"
     && view.groupBy === "none"
+    && view.subGroupBy === "none"
     && view.sort === "manual"
     && view.sortDir === "asc"
     && !view.showArchived
+    && !view.showDeleted
     && !view.showEmptyGroups
     && !view.compact
+    && PROJECT_DISPLAY_PROPERTIES.every(key => view.properties[key])
 }
 
 /** Default sort direction when picking a project sort field. */
 export function defaultProjectSortDir(sort: ProjectSort): ProjectSortDirection {
   // Health rank is worst-first (off-track < at-risk < on-track < unreported), so ascending is risk-first.
-  return sort === "updated" ? "desc" : "asc"
+  return sort === "updated" || sort === "created" ? "desc" : "asc"
 }
 
 /** Next unused default view name, matching the issue toolbar's collision-free numbering. */
@@ -382,11 +558,14 @@ export function resetProjectDisplay(view: ProjectViewConfig): ProjectViewConfig 
     ...view,
     type: "list",
     groupBy: "none",
+    subGroupBy: "none",
     sort: "manual",
     sortDir: "asc",
     showArchived: false,
+    showDeleted: false,
     showEmptyGroups: false,
     compact: false,
+    properties: DEFAULT_PROJECT_PROPERTIES,
   }
 }
 
@@ -408,11 +587,31 @@ export function loadProjectViewState(storage: Pick<Storage, "getItem"> | undefin
       if (view !== undefined && !views.some(existing => existing.id === view.id)) views.push(view)
     }
     if (!views.some(view => view.builtin === true)) views.unshift(defaultProjectView(fallbackName))
-    const activeId = typeof record["activeId"] === "string" && views.some(view => view.id === record["activeId"]) ? record["activeId"] : views[0]!.id
-    return { views, activeId }
+    const storedActive = typeof record["activeId"] === "string" && views.some(view => view.id === record["activeId"]) ? record["activeId"] : undefined
+    const defaultViewId = typeof record["defaultViewId"] === "string" && views.some(view => view.id === record["defaultViewId"])
+      ? record["defaultViewId"]
+      : undefined
+    const activeId = defaultViewId ?? storedActive ?? views[0]!.id
+    return {
+      views,
+      activeId,
+      ...(defaultViewId === undefined ? {} : { defaultViewId }),
+    }
   } catch {
     return fallback
   }
+}
+
+function normalizeProjectCondition(raw: unknown): ProjectFilterCondition | undefined {
+  if (raw === null || typeof raw !== "object") return undefined
+  const record = raw as Record<string, unknown>
+  const field = PROJECT_FILTER_FIELDS.find(entry => entry === record["field"])
+  if (field === undefined) return undefined
+  const ops = projectFilterOpsFor(field)
+  const op = ops.find(entry => entry === record["op"])
+  if (op === undefined) return undefined
+  const value = typeof record["value"] === "string" ? record["value"] : undefined
+  return value === undefined ? { field, op } : { field, op, value }
 }
 
 /** Validate one stored view. */
@@ -421,25 +620,61 @@ function parseView(item: unknown): ProjectViewConfig | undefined {
   const raw = item as Record<string, unknown>
   if (typeof raw["id"] !== "string" || raw["id"] === "" || typeof raw["name"] !== "string" || raw["name"].trim() === "") return undefined
   const filtersRaw = raw["filters"] !== null && typeof raw["filters"] === "object" ? raw["filters"] as Record<string, unknown> : {}
-  const text = (key: string): string => typeof filtersRaw[key] === "string" ? filtersRaw[key] as string : ""
+  let filters: ProjectFilters = EMPTY_PROJECT_FILTERS
+  if (Array.isArray(filtersRaw["conditions"])) {
+    const conditions = filtersRaw["conditions"].flatMap((entry) => {
+      const condition = normalizeProjectCondition(entry)
+      return condition === undefined ? [] : [condition]
+    })
+    filters = { logic: filtersRaw["logic"] === "or" ? "or" : "and", conditions }
+  } else {
+    // Legacy fixed-field filters migrate to equivalent condition rows.
+    const legacy = filtersRaw
+    const conditions: ProjectFilterCondition[] = []
+    const status = typeof legacy["status"] === "string" ? legacy["status"] : ""
+    if (status !== "" && status !== "all") conditions.push({ field: "status", op: "is", value: status })
+    const priority = typeof legacy["priority"] === "string" ? legacy["priority"] : ""
+    if (priority !== "" && priority !== "all") conditions.push({ field: "priority", op: "is", value: priority })
+    const health = typeof legacy["health"] === "string" ? legacy["health"] : ""
+    if (health !== "" && health !== "all") conditions.push({ field: "health", op: "is", value: health })
+    const lead = typeof legacy["lead"] === "string" ? legacy["lead"] : ""
+    if (lead !== "") conditions.push({ field: "lead", op: "is", value: lead })
+    const label = typeof legacy["label"] === "string" ? legacy["label"] : ""
+    if (label !== "") conditions.push({ field: "label", op: "is", value: label })
+    filters = { logic: "and", conditions }
+  }
   return {
     id: raw["id"],
     name: raw["name"],
     ...(raw["builtin"] === true ? { builtin: true } : {}),
     type: PROJECT_VIEW_TYPES.includes(raw["type"] as never) ? raw["type"] as ProjectViewType : "list",
     groupBy: PROJECT_GROUP_BYS.includes(raw["groupBy"] as never) ? raw["groupBy"] as ProjectGroupBy : "none",
+    subGroupBy: PROJECT_GROUP_BYS.includes(raw["subGroupBy"] as never) ? raw["subGroupBy"] as ProjectGroupBy : "none",
     sort: PROJECT_SORTS.includes(raw["sort"] as never) ? raw["sort"] as ProjectSort : "manual",
     sortDir: raw["sortDir"] === "desc" ? "desc" : "asc",
     showArchived: raw["showArchived"] === true,
+    showDeleted: raw["showDeleted"] === true,
     showEmptyGroups: raw["showEmptyGroups"] === true,
     compact: raw["compact"] === true,
-    filters: {
-      status: text("status") || "all",
-      priority: text("priority") || "all",
-      lead: text("lead"),
-      label: text("label"),
-      health: text("health") || "all",
-    },
+    properties: PROJECT_DISPLAY_PROPERTIES.reduce<Record<ProjectDisplayProperty, boolean>>((acc, key) => {
+      const rawProperties = raw["properties"] !== null && typeof raw["properties"] === "object" ? raw["properties"] as Record<string, unknown> : {}
+      acc[key] = rawProperties[key] !== false
+      return acc
+    }, {
+      milestones: true,
+      summary: true,
+      priority: true,
+      status: true,
+      health: true,
+      lead: true,
+      members: true,
+      start: true,
+      target: true,
+      created: true,
+      progress: true,
+      labels: true,
+    }),
+    filters,
     query: typeof raw["query"] === "string" ? raw["query"] : "",
   }
 }

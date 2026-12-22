@@ -31,6 +31,7 @@ import {
   type PropertyDropPosition,
 } from "./layout.ts"
 import { DetailPropertyLayoutProvider } from "./property-layout.tsx"
+import { DetailWidthSetting } from "./DetailWidthSetting.tsx"
 import { Popover } from "../views/Popover.tsx"
 import { ChevronIcon, CloseIcon, PlusIcon, SlidersIcon } from "../views/icons.tsx"
 import css from "./detail-display.module.css"
@@ -43,6 +44,8 @@ export interface DetailDisplayControllerProps {
   readonly t: Translate
   /** Optional namespaced store; issue details keep the default key. */
   readonly storageKey?: string
+  /** Optional leading control replacing the block-view tabs (for example page tabs). */
+  readonly viewBarLeading?: ReactNode
 }
 
 interface ActiveDisplayDrag {
@@ -88,7 +91,7 @@ function renderBlock(
   collapse: { readonly collapsed: boolean; readonly toggle: () => void } | undefined,
   t: Translate,
 ): ReactNode {
-  if (block.id === "body") {
+  if (block.id === "body" || block.headless === true) {
     return (
       <div className={css.block} key={block.id} data-detail-block={block.id} {...(block.attrs ?? {})}>
         <hr className={css.bodyDivider} data-detail-block-divider={block.id} />
@@ -351,7 +354,9 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
   return (
     <div className={css.root} data-detail-view={activeView.id}>
       <div className={css.viewBar}>
-        <div className={css.viewTabs} role="tablist" aria-label={t("detailViewsLabel")}>
+        {props.viewBarLeading !== undefined ? props.viewBarLeading : (
+          <>
+            <div className={css.viewTabs} role="tablist" aria-label={t("detailViewsLabel")}>
           {viewsState.views.map((view) => {
             const selected = view.id === activeView.id
             if (editingId === view.id) {
@@ -424,6 +429,8 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
         >
           <PlusIcon />
         </button>
+          </>
+        )}
         <div className={css.viewRight}>
           <Popover
             open={menuOpen}
@@ -499,6 +506,7 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
                   })}
                 </div>
               </section>
+              <DetailWidthSetting t={t} />
             </div>
           </Popover>
         </div>

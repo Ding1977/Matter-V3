@@ -10,6 +10,7 @@
 import type { ReactNode } from "react"
 import { Button, Input, Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES } from "@matter/vocab"
+import type { ProjectMilestoneDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { priorityLabelKey, statusLabelKey, typeLabelKey } from "../domain/index.ts"
 import {
@@ -37,13 +38,20 @@ export interface FilterPanelProps {
   readonly onChange: (next: IssueFilter) => void
   /** Dictionary lookup. */
   readonly t: Translate
+  /** Project milestones offered by the milestone filter field. */
+  readonly milestones?: readonly ProjectMilestoneDto[]
 }
 
 /** Selectable values for a select-type filter field. */
-function optionsFor(field: FilterField, t: Translate): readonly { readonly value: string; readonly label: string }[] {
+function optionsFor(
+  field: FilterField,
+  t: Translate,
+  milestones: readonly ProjectMilestoneDto[],
+): readonly { readonly value: string; readonly label: string }[] {
   if (field === "status") return ISSUE_STATUSES.map((value) => ({ value, label: t(statusLabelKey(value)) }))
   if (field === "priority") return ISSUE_PRIORITIES.map((value) => ({ value, label: t(priorityLabelKey(value)) }))
   if (field === "type") return ISSUE_TYPES.map((value) => ({ value, label: t(typeLabelKey(value)) }))
+  if (field === "milestone") return milestones.map((entry) => ({ value: entry.id, label: entry.title }))
   return []
 }
 
@@ -57,7 +65,7 @@ function isValueless(op: FilterOp): boolean {
  * @param props - filter value, change callback and dictionary.
  * @returns the panel content.
  */
-export function FilterPanel({ filter, onChange, t }: FilterPanelProps): ReactNode {
+export function FilterPanel({ filter, onChange, t, milestones = [] }: FilterPanelProps): ReactNode {
   const patchCondition = (index: number, patch: Partial<FilterCondition>): void => {
     onChange({
       ...filter,
@@ -95,7 +103,7 @@ export function FilterPanel({ filter, onChange, t }: FilterPanelProps): ReactNod
             <div className={css.conditions}>
               {filter.conditions.map((condition, index) => {
                 const kind = filterFieldKind(condition.field)
-                const options = optionsFor(condition.field, t)
+                const options = optionsFor(condition.field, t, milestones)
                 const valueless = isValueless(condition.op)
                 return (
                   <div className={css.filterRow} key={index}>

@@ -8,7 +8,7 @@
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
 import { DOCUMENT_LINK_ROLES, ISSUE_PROPERTY_TYPES, LABEL_COLORS } from "@matter/vocab"
-import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateLabelRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DeleteLabelRequest, LabelDto, UpdateLabelRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest } from "./contract/index.ts"
+import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateLabelRequest, CreateProjectRequest, DeleteIssuePropertyRequest, DeleteLabelRequest, LabelDto, UpdateLabelRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest, ProjectActivityPageDto, ProjectActivityItemDto, GetProjectActivityRequest, ListSavedViewsRequest, SavedViewDto, CreateSavedViewRequest, UpdateSavedViewRequest, DeleteSavedViewRequest, ReorderSavedViewsRequest, ProjectTrashRequest, AddProjectLinkRequest, ProjectExternalLinkDto } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
@@ -199,6 +199,9 @@ const SAMPLE_PROJECTS: readonly ProjectDto[] = [
     workspaceId: WORKSPACE,
     key: "MATTER",
     title: "Matter 客户端 v2",
+    summary: "打通工单、项目与文档的桌面协作主链路",
+    icon: "🚀",
+    color: "blue",
     status: "active",
     priority: "p1",
     leadId: "我",
@@ -382,7 +385,16 @@ export function createSampleIssueSource(): MatterIssueSource {
   }))
   const details = new Map<string, IssueDetailDto>(issues.map((entry) => [
     entry.id,
-    { issue: entry, assignees: ASSIGNEES[entry.id] ?? [], links: LINKS[entry.id] ?? [] },
+    {
+      issue: entry.id === "ISS-21"
+        ? {
+          ...entry,
+          externalLinks: [{ provider: "github", kind: "pull_request", externalId: "128", url: "https://github.com/matter-project/matter/pull/128" }],
+        }
+        : entry,
+      assignees: ASSIGNEES[entry.id] ?? [],
+      links: LINKS[entry.id] ?? [],
+    },
   ]))
   const blocksById = new Map<string, readonly Block[]>(issues.map((entry) => [
     entry.id,
@@ -390,6 +402,33 @@ export function createSampleIssueSource(): MatterIssueSource {
   ]))
   let activitySeq = 0
   const activities = new Map<string, IssueActivityItemDto[]>()
+  const projectActivities = new Map<string, ProjectActivityItemDto[]>()
+  const recordProjectActivity = (
+    projectId: string,
+    eventType: string,
+    payload?: Readonly<Record<string, unknown>>,
+    at: number = Date.now(),
+    actorId = "owner",
+  ): void => {
+    activitySeq += 1
+    const item: ProjectActivityItemDto = {
+      id: `matter:activity:${String(activitySeq)}`,
+      source: "matter",
+      kind: "event",
+      eventType,
+      seq: activitySeq,
+      actorId,
+      at,
+      ...(payload === undefined ? {} : { payloadJson: JSON.stringify(payload) }),
+    }
+    const list = projectActivities.get(projectId)
+    if (list === undefined) projectActivities.set(projectId, [item])
+    else list.push(item)
+  }
+  const savedViews: SavedViewDto[] = []
+  const projectLinks = new Map<string, ProjectExternalLinkDto[]>()
+  let savedViewSeq = 0
+  let projectLinkSeq = 0
   const recordActivity = (
     issueId: string,
     eventType: string,
@@ -580,7 +619,9 @@ export function createSampleIssueSource(): MatterIssueSource {
     return `ISS-${String(highest + 1)}`
   }
   return {
-    list: () => Promise.resolve(issues),
+    list: (options) => Promise.resolve(issues.filter(issue =>
+      (options?.projectId === undefined || issue.projectId === options.projectId)
+      && (options?.milestoneId === undefined || issue.milestoneId === options.milestoneId))),
     get: (issueId) => {
       const detail = details.get(issueId)
       return detail === undefined
@@ -777,7 +818,8 @@ export function createSampleIssueSource(): MatterIssueSource {
       return Promise.resolve(updated)
     },
     listProjects: (options) => Promise.resolve(projects
-      .filter((entry) => options?.includeArchived === true || (entry.archivedAt === undefined && entry.status !== "archived"))
+      .filter((entry) => (options?.includeDeleted === true || entry.deletedAt === undefined)
+        && (options?.includeArchived === true || (entry.archivedAt === undefined && entry.status !== "archived")))
       .map((entry) => projectView({ ...entry }))),
     createProject: (request: CreateProjectRequest): Promise<ProjectDto> => {
       const title = request.title.trim()
@@ -811,6 +853,10 @@ export function createSampleIssueSource(): MatterIssueSource {
         memberIds: request.members ?? [],
         overviewDocumentId: overviewId,
         progress: progressFor(id),
+        ...(request.summary === undefined ? {} : { summary: request.summary }),
+        ...(request.icon === undefined ? {} : { icon: request.icon }),
+        ...(request.color === undefined ? {} : { color: request.color }),
+        ...(request.updateCadence === undefined ? {} : { updateCadence: request.updateCadence }),
         ...(request.priority === undefined ? {} : { priority: request.priority }),
         ...(request.leadId === undefined ? {} : { leadId: request.leadId }),
         ...(request.dshWorkspaceId === undefined ? {} : { dshWorkspaceId: request.dshWorkspaceId }),
@@ -852,7 +898,14 @@ export function createSampleIssueSource(): MatterIssueSource {
         ...(patch.leadId === undefined ? {} : patch.leadId === null ? { leadId: undefined } : { leadId: patch.leadId }),
         ...(patch.dshWorkspaceId === undefined ? {} : patch.dshWorkspaceId === null ? { dshWorkspaceId: undefined } : { dshWorkspaceId: patch.dshWorkspaceId }),
         ...(patch.labels === undefined ? {} : { labels: [...new Set(patch.labels.map(value => value.trim()).filter(value => value !== ""))] }),
+        ...(patch.summary === undefined ? {} : patch.summary === null ? { summary: undefined } : { summary: patch.summary }),
+        ...(patch.icon === undefined ? {} : patch.icon === null ? { icon: undefined } : { icon: patch.icon }),
+        ...(patch.color === undefined ? {} : patch.color === null ? { color: undefined } : { color: patch.color }),
+        ...(patch.updateCadence === undefined ? {} : patch.updateCadence === null ? { updateCadence: undefined } : { updateCadence: patch.updateCadence }),
         ...(patch.startDate === undefined ? {} : patch.startDate === null ? { startDate: undefined, startResolution: undefined } : { startDate: patch.startDate, startResolution: patch.startResolution ?? "day" }),
+        ...(nextStatus === "active" && current.startDate === undefined && patch.startDate === undefined
+          ? { startDate: now.toString().slice(0, 10), startResolution: "day" }
+          : {}),
         ...(patch.startDate === undefined && patch.startResolution !== undefined ? patch.startResolution === null ? { startResolution: "day" } : { startResolution: patch.startResolution } : {}),
         ...(patch.targetDate === undefined ? {} : patch.targetDate === null ? { targetDate: undefined, targetResolution: undefined } : { targetDate: patch.targetDate, targetResolution: patch.targetResolution ?? "day" }),
         ...(patch.targetDate === undefined && patch.targetResolution !== undefined ? patch.targetResolution === null ? { targetResolution: "day" } : { targetResolution: patch.targetResolution } : {}),
@@ -864,6 +917,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         updatedAt: now,
       }
       projects[index] = updated
+      recordProjectActivity(updated.id, "project/changed", { fields: patch })
       return Promise.resolve(projectView({ ...updated }))
     },
     setProjectMembers: (request): Promise<ProjectDto> => {
@@ -881,6 +935,7 @@ export function createSampleIssueSource(): MatterIssueSource {
         updatedAt: Date.now(),
       }
       projects[index] = updated
+      recordProjectActivity(updated.id, "project/changed", { fields: { members: request.memberIds } })
       return Promise.resolve(projectView({ ...updated }))
     },
     archiveProject: (request: { readonly projectId: string; readonly baseRev: number }): Promise<ProjectDto> => {
@@ -892,7 +947,144 @@ export function createSampleIssueSource(): MatterIssueSource {
       const now = Date.now()
       const updated: ProjectDto = { ...current, archivedAt: now, rev: current.rev + 1, updatedAt: now }
       projects[index] = updated
+      recordProjectActivity(updated.id, "project/archived", { status: updated.status })
       return Promise.resolve(projectView({ ...updated }))
+    },
+    trashProject: (request: ProjectTrashRequest): Promise<ProjectDto> => {
+      const index = projects.findIndex(entry => entry.id === request.projectId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no project ${request.projectId}`))
+      const current = projects[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("project/conflict: stale revision"))
+      if (current.deletedAt !== undefined) return Promise.reject(new Error("sample source: project already trashed"))
+      const now = Date.now()
+      const updated: ProjectDto = { ...current, deletedAt: now, rev: current.rev + 1, updatedAt: now }
+      projects[index] = updated
+      recordProjectActivity(updated.id, "project/trashed", { deletedAt: now })
+      return Promise.resolve(projectView({ ...updated }))
+    },
+    restoreProject: (request: ProjectTrashRequest): Promise<ProjectDto> => {
+      const index = projects.findIndex(entry => entry.id === request.projectId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no project ${request.projectId}`))
+      const current = projects[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("project/conflict: stale revision"))
+      if (current.deletedAt === undefined) return Promise.reject(new Error("sample source: project is not trashed"))
+      const updated: ProjectDto = { ...current, deletedAt: undefined, rev: current.rev + 1, updatedAt: Date.now() }
+      projects[index] = updated
+      recordProjectActivity(updated.id, "project/restored", {})
+      return Promise.resolve(projectView({ ...updated }))
+    },
+    purgeProject: (request: ProjectTrashRequest): Promise<ProjectDto> => {
+      const index = projects.findIndex(entry => entry.id === request.projectId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no project ${request.projectId}`))
+      const current = projects[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("project/conflict: stale revision"))
+      if (current.deletedAt === undefined) return Promise.reject(new Error("sample source: project must be trashed before purge"))
+      if (issues.some(entry => entry.projectId === current.id)) {
+        return Promise.reject(new Error(`project ${current.id} still has work items; move them before purging`))
+      }
+      const liveDocs = documents.filter(entry => entry.projectId === current.id && entry.id !== current.overviewDocumentId)
+      if (liveDocs.length > 0) return Promise.reject(new Error(`project ${current.id} still has documents; move them before purging`))
+      const overviewIndex = documents.findIndex(entry => entry.id === current.overviewDocumentId)
+      if (overviewIndex >= 0) documents.splice(overviewIndex, 1)
+      projects.splice(index, 1)
+      milestoneRecords.splice(0, milestoneRecords.length, ...milestoneRecords.filter(entry => entry.projectId !== current.id))
+      recordProjectActivity(current.id, "project/purged", { title: current.title })
+      return Promise.resolve(projectView({ ...current }))
+    },
+    listProjectActivity: (request: GetProjectActivityRequest): Promise<ProjectActivityPageDto> => {
+      const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
+      const rows = (projectActivities.get(request.projectId) ?? [])
+        .filter(row => request.beforeSeq === undefined || row.seq < request.beforeSeq)
+      const pageRows = rows.slice(Math.max(0, rows.length - limit))
+      const oldest = pageRows[0]
+      return Promise.resolve({
+        items: [...pageRows].reverse(),
+        ...(rows.length > pageRows.length && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
+      })
+    },
+    listProjectLinks: (projectId: string): Promise<readonly ProjectExternalLinkDto[]> => Promise.resolve([...(projectLinks.get(projectId) ?? [])]),
+    addProjectLink: (request: AddProjectLinkRequest): Promise<ProjectExternalLinkDto> => {
+      const url = request.url.trim()
+      if (!/^https?:\/\/[^\s]+$/i.test(url)) return Promise.reject(new Error("sample source: project link URL must be an http(s) URL"))
+      projectLinkSeq += 1
+      const created: ProjectExternalLinkDto = {
+        id: `LNK-${String(projectLinkSeq)}`,
+        provider: "manual",
+        kind: "link",
+        externalId: url,
+        url,
+        ...(request.label === undefined || request.label.trim() === "" ? {} : { label: request.label.trim() }),
+      }
+      projectLinks.set(request.projectId, [...(projectLinks.get(request.projectId) ?? []), created])
+      recordProjectActivity(request.projectId, "project/changed", { fields: { links: { added: url } } })
+      return Promise.resolve(created)
+    },
+    listViews: (request: ListSavedViewsRequest): Promise<readonly SavedViewDto[]> => Promise.resolve(
+      savedViews.filter(entry => entry.scopeKind === request.scopeKind && entry.scopeId === request.scopeId)
+        .slice().sort((a, b) => a.sortKey.localeCompare(b.sortKey) || a.id.localeCompare(b.id)),
+    ),
+    createView: (request: CreateSavedViewRequest): Promise<SavedViewDto> => {
+      if (request.name.trim() === "") return Promise.reject(new Error("sample source: view name is required"))
+      if (savedViews.some(entry => entry.scopeKind === request.scopeKind && entry.scopeId === request.scopeId && entry.name === request.name.trim())) {
+        return Promise.reject(new Error(`sample source: view name ${request.name} is used`))
+      }
+      savedViewSeq += 1
+      const now = Date.now()
+      const tail = savedViews.filter(entry => entry.scopeKind === request.scopeKind && entry.scopeId === request.scopeId).at(-1)
+      const created: SavedViewDto = {
+        id: `SV-${String(savedViewSeq)}`,
+        workspaceId: WORKSPACE,
+        scopeKind: request.scopeKind,
+        scopeId: request.scopeId,
+        name: request.name.trim(),
+        config: request.config,
+        sortKey: request.sortKey === undefined ? String((Number(tail?.sortKey ?? 0) + 1000)).padStart(10, "0") : request.sortKey.padStart(10, "0"),
+        rev: 1,
+        createdBy: "我",
+        createdAt: now,
+        updatedAt: now,
+      }
+      savedViews.push(created)
+      return Promise.resolve({ ...created })
+    },
+    updateView: (request: UpdateSavedViewRequest): Promise<SavedViewDto> => {
+      const index = savedViews.findIndex(entry => entry.id === request.viewId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no view ${request.viewId}`))
+      const current = savedViews[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("view/conflict: stale revision"))
+      const updated: SavedViewDto = {
+        ...current,
+        ...(request.patch.name === undefined ? {} : { name: request.patch.name.trim() }),
+        ...(request.patch.config === undefined ? {} : { config: request.patch.config }),
+        ...(request.patch.sortKey === undefined ? {} : { sortKey: request.patch.sortKey.padStart(10, "0") }),
+        rev: current.rev + 1,
+        updatedAt: Date.now(),
+      }
+      savedViews[index] = updated
+      return Promise.resolve({ ...updated })
+    },
+    deleteView: (request: DeleteSavedViewRequest): Promise<SavedViewDto> => {
+      const index = savedViews.findIndex(entry => entry.id === request.viewId)
+      if (index < 0) return Promise.reject(new Error(`sample source has no view ${request.viewId}`))
+      const current = savedViews[index]!
+      if (current.rev !== request.baseRev) return Promise.reject(new Error("view/conflict: stale revision"))
+      savedViews.splice(index, 1)
+      return Promise.resolve({ ...current, rev: current.rev + 1, updatedAt: Date.now() })
+    },
+    reorderViews: (request: ReorderSavedViewsRequest): Promise<readonly SavedViewDto[]> => {
+      const scope = savedViews.filter(entry => entry.scopeKind === request.scopeKind && entry.scopeId === request.scopeId)
+      if (request.ids.length !== scope.length || request.ids.some(id => !scope.some(entry => entry.id === id))) {
+        return Promise.reject(new Error("sample source: reorder must list every live view once"))
+      }
+      const now = Date.now()
+      const ordered = request.ids.map((id, index) => {
+        const current = scope.find(entry => entry.id === id)!
+        const updated: SavedViewDto = { ...current, sortKey: String((index + 1) * 1000).padStart(10, "0"), rev: current.rev + 1, updatedAt: now }
+        const at = savedViews.findIndex(entry => entry.id === id)
+        if (at >= 0) savedViews[at] = updated
+        return updated
+      })
+      return Promise.resolve(ordered)
     },
     unarchiveProject: (request): Promise<ProjectDto> => {
       const index = projects.findIndex((entry) => entry.id === request.projectId)

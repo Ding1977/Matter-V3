@@ -43,6 +43,8 @@ export interface TemplateRow {
   readonly title: ReactNode
   /** 行尾元信息（标签 / 负责人 / 时间等业务字段）。 */
   readonly trailing?: ReactNode
+  /** 列模式下的单元格内容：key 对应模板的 `columns[].key`。 */
+  readonly cells?: Readonly<Record<string, ReactNode>>
   /** 行尾操作（更多菜单等）。 */
   readonly action?: ReactNode
   /** 行内复选框（多选列表用；不传则不渲染）。 */
@@ -78,6 +80,22 @@ export interface TemplateRow {
   }
 }
 
+/** 模板列（列模式下用于表头与行单元格的对齐）。 */
+export interface TemplateColumn {
+  /** 列身份，对应 `TemplateRow.cells` 的 key。 */
+  readonly key: string
+  /** 表头文字。 */
+  readonly label: ReactNode
+  /** 固定列宽（CSS 长度）；省略时列伸展占满剩余宽度。 */
+  readonly width?: string
+  /** 列内容对齐。 */
+  readonly align?: "start" | "end"
+  /** 附加在表头与行单元格上的类名，用于响应式隐藏等。 */
+  readonly className?: string
+  /** 当前排序列的方向；存在时表头显示箭头。 */
+  readonly sorted?: "asc" | "desc"
+}
+
 /** 模板分组（可折叠；不传分组时渲染扁平列表）。 */
 export interface TemplateGroup {
   /** 分组 key。 */
@@ -94,8 +112,12 @@ export interface TemplateGroup {
   readonly collapsed?: boolean
   /** 组头点击（折叠切换由变体持有状态）。 */
   readonly onToggle?: () => void
-  /** 组内行。 */
+  /** 组头右侧新增动作（真实业务动作；标签用于无障碍与 tooltip）。 */
+  readonly add?: { readonly label: string; readonly onClick: () => void }
+  /** 组内行（与 `children` 二选一）。 */
   readonly rows: readonly TemplateRow[]
+  /** 第二层子分组（与 `rows` 二选一）。 */
+  readonly children?: readonly TemplateGroup[]
   /** 透传给分组容器的 `data-*`。 */
   readonly groupProps?: Readonly<Record<string, string>>
 }
@@ -179,6 +201,10 @@ export interface ListTemplateProps {
   readonly groups?: readonly TemplateGroup[]
   /** 扁平行列表。 */
   readonly rows?: readonly TemplateRow[]
+  /** 列模式：表头与每行单元格按同一列宽对齐。 */
+  readonly columns?: readonly TemplateColumn[]
+  /** 列模式首列（名称列）的表头文字。 */
+  readonly nameLabel?: ReactNode
   /** 取数态：`ready` 渲染行；其余渲染对应节点。 */
   readonly state?: TemplateListState
   /** 加载态节点（业务给骨架，模板给位置）。 */
@@ -199,18 +225,28 @@ export interface ListTemplateProps {
   readonly className?: string
 }
 
+/** 单元格内联几何：固定宽列与伸展列共用表头/行。 */
+function columnStyle(column: TemplateColumn): CSSProperties {
+  const width = column.width
+  return {
+    ...(width === undefined ? { flex: "1 1 0" } : { flex: `0 0 ${width}`, width }),
+    ...(column.align === "end" ? { justifyContent: "flex-end", textAlign: "end" } : {}),
+  }
+}
+
 /**
  * 渲染一行：行容器承载状态与 `data-*`，行内容按命中语义用 button 或 div。
- * @param props - 行规格与交互回调。
+ * @param props - 行规格、列定义与交互回调。
  * @returns 列表行元素。
  */
 function Row(props: {
   readonly row: TemplateRow
   readonly density: "normal" | "compact"
+  readonly columns?: readonly TemplateColumn[]
   readonly onRowClick?: (key: string) => void
   readonly onRowContextMenu?: (key: string, point: { readonly x: number; readonly y: number }) => void
 }): ReactNode {
-  const { row, density, onRowClick, onRowContextMenu } = props
+  const { row, density, columns, onRowClick, onRowContextMenu } = props
   const clickable = onRowClick !== undefined && row.disabled !== true
   const hit = row.hit ?? (clickable ? "button" : "none")
   const rowClass = [css.row, density === "compact" ? css.compact : ""]
@@ -233,7 +269,7 @@ function Row(props: {
       {...(row.rowProps ?? {})}
     >
       <RowCheckbox row={row} />
-      <RowHit hit={hit} clickable={clickable} row={row} content={<RowContent row={row} />} onRowClick={onRowClick} />
+      <RowHit hit={hit} clickable={clickable} row={row} content={<RowContent row={row} columns={columns} />} onRowClick={onRowClick} />
     </li>
   )
 }
@@ -250,8 +286,28 @@ function rowContextHandler(
   }
 }
 
-/** 行内容：前置 / 标题 / 后置 / 操作，未给的槽位不渲染。 */
-function RowContent({ row }: { readonly row: TemplateRow }): ReactNode {
+/** 行内容：前置 / 标题 / 后置 / 操作，未给的槽位不渲染；列模式按列槽位对齐。 */
+function RowContent({ row, columns }: { readonly row: TemplateRow; readonly columns?: readonly TemplateColumn[] }): ReactNode {
+  if (columns !== undefined) {
+    return (
+      <>
+        <span className={css.nameCell}>
+          {row.leading === undefined ? null : <span className={css.leading}>{row.leading}</span>}
+          <span className={css.title}>{row.title}</span>
+        </span>
+        {columns.map((column) => (
+          <span
+            key={column.key}
+            className={[css.cell, column.className ?? ""].filter((part) => part !== "").join(" ")}
+            style={columnStyle(column)}
+            data-column={column.key}
+          >
+            {row.cells?.[column.key] ?? null}
+          </span>
+        ))}
+      </>
+    )
+  }
   return (
     <>
       {row.leading === undefined ? null : <span className={css.leading}>{row.leading}</span>}
@@ -331,48 +387,84 @@ function GroupCaret(): ReactNode {
 }
 
 /**
- * 渲染分组：组头（折叠 + 名 + 条数）+ 组内行。
- * @param props - 分组、密度与行回调。
+ * 渲染分组：组头（折叠 + 名 + 条数 + 可选新增）+ 组内行或子分组。
+ * @param props - 分组、列定义、密度与行回调。
  * @returns 分组元素。
  */
 function Group(props: {
   readonly group: TemplateGroup
   readonly density: "normal" | "compact"
+  readonly columns?: readonly TemplateColumn[]
   readonly onRowClick?: (key: string) => void
   readonly onRowContextMenu?: (key: string, point: { readonly x: number; readonly y: number }) => void
 }): ReactNode {
-  const { group, density, onRowClick, onRowContextMenu } = props
+  const { group, density, columns, onRowClick, onRowContextMenu } = props
+  const hasHeader = group.label !== undefined || group.add !== undefined
   return (
     <div className={css.group} {...(group.groupProps ?? {})}>
-      {group.label === undefined ? null : (
-        <button
-          type="button"
-          className={css.groupHead}
-          data-muted={group.muted === true ? "true" : "false"}
-          aria-expanded={group.collapsed !== true}
-          onClick={group.onToggle}
-        >
-          <GroupCaret />
-          {group.icon === undefined ? null : <span className={css.groupIcon} aria-hidden="true">{group.icon}</span>}
-          <span className={css.groupLabel}>{group.label}</span>
-          {group.count === undefined ? null : <TemplateCount value={group.count} />}
-        </button>
-      )}
-      {group.collapsed === true ? null : group.rows.map((row) => (
-        <Row key={row.key} row={row} density={density} onRowClick={onRowClick} onRowContextMenu={onRowContextMenu} />
-      ))}
+      {hasHeader
+        ? (
+          <div className={css.groupHeadRow}>
+            {group.label === undefined
+              ? <span className={css.groupHeadSpacer} />
+              : (
+                <button
+                  type="button"
+                  className={css.groupHead}
+                  data-muted={group.muted === true ? "true" : "false"}
+                  aria-expanded={group.collapsed !== true}
+                  onClick={group.onToggle}
+                >
+                  <GroupCaret />
+                  {group.icon === undefined ? null : <span className={css.groupIcon} aria-hidden="true">{group.icon}</span>}
+                  <span className={css.groupLabel}>{group.label}</span>
+                  {group.count === undefined ? null : <TemplateCount value={group.count} />}
+                </button>
+              )}
+            {group.add === undefined
+              ? null
+              : (
+                <button
+                  type="button"
+                  className={css.groupAdd}
+                  aria-label={group.add.label}
+                  title={group.add.label}
+                  onClick={group.add.onClick}
+                >
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                    <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                </button>
+              )}
+          </div>
+        )
+        : null}
+      {group.collapsed === true
+        ? null
+        : group.children !== undefined && group.children.length > 0
+          ? (
+            <div className={css.subgroups}>
+              {group.children.map((child) => (
+                <Group key={child.key} group={child} density={density} columns={columns}
+                  onRowClick={onRowClick} onRowContextMenu={onRowContextMenu} />
+              ))}
+            </div>
+          )
+          : group.rows.map((row) => (
+            <Row key={row.key} row={row} density={density} columns={columns} onRowClick={onRowClick} onRowContextMenu={onRowContextMenu} />
+          ))}
     </div>
   )
 }
 
 /**
  * 列表页面模板：业务页只需填标题、工具条和行插槽。
- * @param props - 页面头、工具位、行/分组、三态与交互。
+ * @param props - 页面头、工具位、行/分组、列定义、三态与交互。
  * @returns 列表页面元素。
  */
 export function ListTemplate(props: ListTemplateProps): ReactNode {
   const {
-    title, count, toolbar, select, selectedCountLabel, groups, rows,
+    title, count, toolbar, select, selectedCountLabel, groups, rows, columns, nameLabel,
     state = "ready", loading, empty, error, density = "normal",
     onRowClick, onRowContextMenu, containerProps, className,
   } = props
@@ -400,14 +492,34 @@ export function ListTemplate(props: ListTemplateProps): ReactNode {
             {selectedCountLabel === undefined ? null : <span className={css.selectedCount}>{selectedCountLabel}</span>}
           </div>
         )}
+        {columns === undefined
+          ? null
+          : (
+            <div className={css.columnsHeader} data-ui-template="columns">
+              <span className={`${css.nameCell} ${css.headerNameCell}`}>{nameLabel}</span>
+              {columns.map((column) => (
+                <span
+                  key={column.key}
+                  className={[css.headerCell, column.className ?? ""].filter((part) => part !== "").join(" ")}
+                  style={columnStyle(column)}
+                  data-column={column.key}
+                >
+                  {column.label}
+                  {column.sorted === undefined
+                    ? null
+                    : <span className={css.sortArrow} aria-hidden="true">{column.sorted === "desc" ? "↓" : "↑"}</span>}
+                </span>
+              ))}
+            </div>
+          )}
         <ul className={css.rows}>
           {groups !== undefined && groups.length > 0
             ? groups.map((group) => (
-              <Group key={group.key} group={group} density={density}
+              <Group key={group.key} group={group} density={density} columns={columns}
                 onRowClick={onRowClick} onRowContextMenu={onRowContextMenu} />
             ))
             : (rows ?? []).map((row) => (
-              <Row key={row.key} row={row} density={density}
+              <Row key={row.key} row={row} density={density} columns={columns}
                 onRowClick={onRowClick} onRowContextMenu={onRowContextMenu} />
             ))}
         </ul>

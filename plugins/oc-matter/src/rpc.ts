@@ -118,6 +118,27 @@ export const matterReferences = Rpc.define({
   events: {},
 })
 
+/** Contract for `matterIdentity/*`. */
+export const matterIdentity = Rpc.define({
+  id: "matterIdentity",
+  methods: {
+    whoami: noArgs() as never,
+    getWorkspace: noArgs() as never,
+    updateWorkspace: requestArgs() as never,
+    listMembers: noArgs() as never,
+    inviteMember: requestArgs() as never,
+    listInvites: noArgs() as never,
+    revokeInvite: idArgs("inviteId") as never,
+    setMemberRole: requestArgs() as never,
+    removeMember: idArgs("userId") as never,
+    listOwnTokens: noArgs() as never,
+    createOwnToken: requestArgs() as never,
+    revokeOwnToken: idArgs("tokenId") as never,
+    rotateOwnToken: requestArgs() as never,
+  },
+  events: {},
+})
+
 /** Contract for the server part's event cursor. */
 export const matterEvents = Rpc.define({
   id: "matterEvents",
@@ -143,6 +164,7 @@ export const RPC_DEFINITIONS = {
   matterProjects,
   matterDocuments,
   matterReferences,
+  matterIdentity,
   matterEvents,
   matterSystem,
 } as const

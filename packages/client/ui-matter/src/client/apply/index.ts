@@ -24,6 +24,7 @@
 import { createElement, type ReactNode } from "react"
 import { createTranslator, en, zh, type Translate } from "../locale.ts"
 import { createMatterSource } from "../source.ts"
+import type { MatterIssueSource } from "../contract/index.ts"
 import { matterDetailBlocksService, type MatterDetailBlocksService } from "../detail/registry.ts"
 import {
   createMatterAnnotationSessionBridge,
@@ -36,6 +37,7 @@ import {
   IssuesGlyph,
   MatterGuideCard,
   MatterMovedTab,
+  MembersGlyph,
   ProjectsGlyph,
 } from "../views/CentralChrome.tsx"
 
@@ -56,12 +58,15 @@ export const MATTER_ISSUES_PANEL_ID = "matter-issues"
 export const MATTER_PROJECTS_PANEL_ID = "matter-projects"
 /** Central Docs panel key. */
 export const MATTER_DOCS_PANEL_ID = "matter-docs"
+/** Central Members panel key. */
+export const MATTER_MEMBERS_PANEL_ID = "matter-members"
 
-/** Sidebar order values for the three entries. */
+/** Sidebar order values for the four entries. */
 export const MATTER_PANEL_ORDERS = {
   issues: 15,
   projects: 16,
   docs: 17,
+  members: 18,
 } as const
 
 /** One guide capsule entry published by a tab type. */
@@ -169,10 +174,23 @@ export function apply(ctx: MatterClientContext): void {
     const dispose = handle.dispose
     ctx.effect(() => dispose, "ui-matter: live event feed")
   }
+  const baseSource: MatterIssueSource = {
+    ...handle.source,
+    openWorkspaceHub: (workspaceId?: string) => {
+      try {
+        if (workspaceId !== undefined && workspaceId !== "") {
+          globalThis.localStorage?.setItem("matter.workspaceHub.focusWorkspace", workspaceId)
+        }
+      } catch {
+        // Storage is optional; selecting the hub panel still navigates.
+      }
+      openPanel(ctx, "workspace-hub")
+    },
+  }
   const source = ctx.sidebarRight === undefined
-    ? handle.source
+    ? baseSource
     : {
-      ...handle.source,
+      ...baseSource,
       openSessionResource: (address: string) => {
         // The official right sidebar has no mounted session surface while a
         // central panel is active; do not throw from a central-panel click.
@@ -191,6 +209,7 @@ export function apply(ctx: MatterClientContext): void {
     { domain: "issues", id: MATTER_ISSUES_PANEL_ID, labelKey: "tab_issues", order: MATTER_PANEL_ORDERS.issues, icon: () => createElement(IssuesGlyph) },
     { domain: "projects", id: MATTER_PROJECTS_PANEL_ID, labelKey: "tab_projects", order: MATTER_PANEL_ORDERS.projects, icon: () => createElement(ProjectsGlyph) },
     { domain: "docs", id: MATTER_DOCS_PANEL_ID, labelKey: "tab_docs", order: MATTER_PANEL_ORDERS.docs, icon: () => createElement(DocsGlyph) },
+    { domain: "members", id: MATTER_MEMBERS_PANEL_ID, labelKey: "tab_members", order: MATTER_PANEL_ORDERS.members, icon: () => createElement(MembersGlyph) },
   ]
 
   for (const panel of panels) {

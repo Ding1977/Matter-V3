@@ -68,11 +68,6 @@ function transportOf(
   get?: (name: string) => unknown,
 ): MatterTransport {
   const legacyCall = gateway.call
-  if (typeof legacyCall === "function") {
-    return {
-      call: (method, args) => legacyCall.call(gateway, method, args),
-    }
-  }
   return {
     async call(method, args) {
       const slash = method.indexOf("/")
@@ -81,19 +76,49 @@ function transportOf(
       }
       const namespaceName = method.slice(0, slash)
       const methodName = method.slice(slash + 1)
-      const namespace = get?.(`remote.${namespaceName}`) ?? gateway[namespaceName]
+      let namespace: unknown
+      try {
+        namespace = get?.(`remote.${namespaceName}`) ?? gateway[namespaceName]
+      } catch {
+        namespace = gateway[namespaceName]
+      }
+      const invoke = typeof namespace === "object" && namespace !== null
+        ? (namespace as Record<string, unknown>)[methodName]
+        : undefined
+      if (typeof invoke === "function") {
+        const positional = args === undefined ? [] : Object.values(args)
+        // Mounted namespace methods enforce their declared argument count even when a
+        // parameter accepts undefined, so fill trailing optional parameters explicitly.
+        const declared = parameterCountOf(namespace, methodName)
+        const arity = Math.max(declared, (invoke as (...input: unknown[]) => unknown).length)
+        while (positional.length < arity) positional.push(undefined)
+        const raw = await (invoke as (...input: unknown[]) => Promise<unknown>)(...positional)
+        return unwrapRemoteResult(raw)
+      }
+      if (typeof legacyCall === "function") {
+        return unwrapRemoteResult(await legacyCall.call(gateway, method, args as Record<string, unknown>))
+      }
       if (typeof namespace !== "object" || namespace === null) {
         throw new Error(`${namespaceName} Remote namespace is unavailable`)
       }
-      const invoke = (namespace as Record<string, unknown>)[methodName]
-      if (typeof invoke !== "function") {
-        throw new Error(`${method} Remote method is unavailable`)
-      }
-      const positional = args === undefined ? [] : Object.values(args)
-      const raw = await (invoke as (...input: unknown[]) => Promise<unknown>)(...positional)
-      return unwrapRemoteResult(raw)
+      throw new Error(`${method} Remote method is unavailable`)
     },
   }
+}
+
+/** Declared parameter count of one mounted namespace method, when exposed by the gateway. */
+function parameterCountOf(namespace: unknown, methodName: string): number {
+  const methods = (namespace as { readonly methods?: Map<string, unknown> }).methods
+  if (methods === undefined || typeof methods.get !== "function") return 0
+  const record = methods.get(methodName) as
+    | {
+        readonly direct?: { readonly descriptor?: { readonly parameters?: readonly unknown[] } }
+        readonly scoped?: { readonly descriptor?: { readonly parameters?: readonly unknown[] } }
+      }
+    | undefined
+  const descriptor = record?.direct?.descriptor ?? record?.scoped?.descriptor
+  const parameters = descriptor?.parameters
+  return Array.isArray(parameters) ? parameters.length : 0
 }
 
 /**

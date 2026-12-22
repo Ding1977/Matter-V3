@@ -5,7 +5,7 @@
 
 .panel { display: flex; flex-direction: column; }
 
-.section { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.section { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
 .section + .section, .panelFooter { border-top: 0.5px solid var(--dsw-alias-border-l1); }
 .sectionTitle {
   margin: 0; color: var(--dsw-alias-label-secondary);
@@ -16,7 +16,7 @@
   font-size: var(--dsw-font-markdown-small-font-size); line-height: 1.5;
 }
 
-.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 26px; }
 .rowLabel {
   display: inline-flex; align-items: center; gap: 6px;
   color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-markdown-small-font-size); white-space: nowrap;
@@ -52,13 +52,35 @@
   .viewTypeBtn:hover { color: var(--dsw-alias-label-primary); }
 }
 
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.propChip {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 24px; padding: 0 9px; box-sizing: border-box;
+  border: .5px solid var(--dsw-alias-border-l2); border-radius: 999px; corner-shape: round;
+  background: transparent; color: var(--dsw-alias-label-secondary);
+  font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.propChip[aria-pressed="true"] {
+  background: var(--dsw-alias-bg-layer-3); border-color: transparent;
+  color: var(--dsw-alias-label-primary); font-weight: 500;
+}
+.propChip:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .propChip:hover { border-color: var(--dsw-alias-border-l3); color: var(--dsw-alias-label-primary); }
+  .propChip[aria-pressed="true"]:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
 
 .panelFooter {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 8px 12px;
+  padding: 6px 12px;
 }
 .resetBtn { margin-left: -6px; }
+.defaultBtn { color: var(--dsw-alias-state-business-primary); }
+.defaultBtn:disabled { color: var(--dsw-alias-label-tertiary); opacity: 1; cursor: default; }
 
 /* Filter panel layout */
 .logicRow { display: flex; align-items: center; gap: 8px; }

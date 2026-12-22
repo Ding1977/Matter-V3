@@ -6,6 +6,7 @@ import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import type { MatterIssueSource } from "../src/client/contract/index.ts"
 import { PROJECT_VIEW_STORAGE_KEY } from "../src/client/project-views.ts"
+import { zoomToSlider } from "../src/client/timeline-model.ts"
 import { installDomShims } from "./dom-env.ts"
 import { MatterCentralPage } from "../src/client/views/MatterCentralPage.tsx"
 
@@ -447,9 +448,9 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     await click(panelButton("时间轴"))
     await flush()
-    expect(dialog()?.querySelector("[data-project-timeline-options]")).toBeTruthy()
+    expect(dialog()?.querySelector("[data-timeline-options]")).toBeTruthy()
     await chooseMenu(dialog()?.querySelector('button[aria-label="分组"]'), "状态")
-    await chooseMenu(dialog()?.querySelector('button[aria-label="时间轴缩放"]'), "季")
+    await setValue(dialog()?.querySelector('input[type="range"][aria-label="时间轴缩放"]'), String(zoomToSlider(1.6)))
     await flush()
     await click(dialog()?.querySelector('button[role="switch"][aria-label="显示今日线"]'))
     await flush()
@@ -460,7 +461,7 @@ describe("project workspace views reuse the shared list framework", () => {
     await click(displayButton())
     await flush()
     expect(dialog()).toBeNull()
-    expect(container.querySelector('[data-timeline-zoom="quarter"]')?.getAttribute("aria-pressed")).toBe("true")
+    expect(Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))).toBeCloseTo(1.6, 5)
     expect(container.querySelectorAll("[data-timeline-today-line]")).toHaveLength(0)
     expect(container.textContent).not.toContain("未排期")
     expect(container.querySelector('[data-project-timeline] [data-timeline-group="active"]')?.textContent).toContain("进行中")
@@ -473,8 +474,9 @@ describe("project workspace views reuse the shared list framework", () => {
       views?: Array<{ timeline?: Record<string, unknown> }>
     }
     expect(stored.views?.[0]?.timeline).toMatchObject({
-      zoom: "quarter", showHead: false, showToday: false, showMilestones: false, showUnscheduled: false,
+      showHead: false, showToday: false, showMilestones: false, showUnscheduled: false,
     })
+    expect(Number(stored.views?.[0]?.timeline?.zoom)).toBeCloseTo(1.6, 5)
     await click(container.querySelector("[data-timeline-toggle-head]"))
     await flush()
     expect(container.querySelectorAll("[data-timeline-head]").length).toBeGreaterThan(0)

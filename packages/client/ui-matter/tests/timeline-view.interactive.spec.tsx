@@ -32,6 +32,16 @@ async function click(element: Element | null | undefined): Promise<void> {
   })
 }
 
+async function setRange(input: HTMLInputElement | null | undefined, value: string): Promise<void> {
+  expect(input).toBeTruthy()
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
+  await act(async () => {
+    setter?.call(input, value)
+    input?.dispatchEvent(new Event("input", { bubbles: true }))
+    input?.dispatchEvent(new Event("change", { bubbles: true }))
+  })
+}
+
 function groups(): readonly TimelineGroup[] {
   return [
     {
@@ -78,7 +88,7 @@ interface HarnessProps {
 }
 
 function Harness(props: HarnessProps): React.ReactNode {
-  const [zoom, setZoom] = useState<TimelineZoom>(props.initialZoom ?? "month")
+  const [zoom, setZoom] = useState<TimelineZoom>(props.initialZoom ?? 5)
   const [showHead, setShowHead] = useState(true)
   const list = props.empty === true
     ? [{ id: "none", title: "", entries: [{ id: "u1", title: "未排期" }] }]
@@ -135,17 +145,23 @@ describe("TimelineView", () => {
     expect(container.querySelector("[data-timeline-row='e1'] [data-timeline-head]")?.textContent).toContain("有风险")
   })
 
-  it("switches zoom levels, collapses groups and opens rows from the head or bar", async () => {
+  it("zooms continuously, collapses groups and opens rows from the head or bar", async () => {
     const onOpen = vi.fn()
     await render({ onOpen })
-    const zoomButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("[data-timeline-zoom]"))
-    expect(zoomButtons.map(button => button.getAttribute("data-timeline-zoom")))
-      .toEqual(["day", "month", "quarter", "half_year", "year"])
-    expect(container.querySelector('[data-timeline-zoom="month"]')?.getAttribute("aria-pressed")).toBe("true")
+    const width = () => Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))
+    expect(width()).toBe(5)
+    const slider = container.querySelector<HTMLInputElement>('input[type="range"][aria-label="时间轴缩放"]')
+    expect(slider).toBeTruthy()
+    expect(container.querySelector("[data-timeline-zoom-in]")?.tagName).toBe("BUTTON")
+    expect(container.querySelector("[data-timeline-zoom-out]")?.tagName).toBe("BUTTON")
 
-    await click(container.querySelector('[data-timeline-zoom="day"]'))
-    expect(container.querySelector('[data-timeline-zoom="day"]')?.getAttribute("aria-pressed")).toBe("true")
-    expect(container.querySelector('[data-timeline-zoom="month"]')?.getAttribute("aria-pressed")).toBe("false")
+    await click(container.querySelector("[data-timeline-zoom-in]"))
+    expect(width()).toBeCloseTo(6.25, 6)
+    expect(Number(slider?.value)).toBeCloseTo(Math.log2(6.25), 5)
+    await click(container.querySelector("[data-timeline-zoom-out]"))
+    expect(width()).toBeCloseTo(5, 6)
+    await setRange(slider, String(Math.log2(20)))
+    expect(width()).toBeCloseTo(20, 6)
 
     const toggle = container.querySelector('[data-timeline-group-toggle="doing"]')
     expect(toggle?.getAttribute("aria-expanded")).toBe("true")
@@ -159,6 +175,17 @@ describe("TimelineView", () => {
     expect(onOpen).toHaveBeenLastCalledWith("e1")
     await click(container.querySelector('[data-timeline-bar="e1"]'))
     expect(onOpen).toHaveBeenLastCalledWith("e1")
+  })
+
+  it("fits the dated range to the visible width without a preset", async () => {
+    await render()
+    const scroll = container.querySelector<HTMLElement>("[data-timeline-scroll]")
+    expect(scroll).toBeTruthy()
+    Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 800 })
+    await click(container.querySelector("[data-timeline-fit-width]"))
+    const width = Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))
+    // Jan 5 – Feb 1 spans 28 days; 800px viewport minus the 190px list leaves 570px usable.
+    expect(width).toBeCloseTo(570 / 28, 4)
   })
 
   it("hides and restores the row-head column while keeping the canvas", async () => {
@@ -193,7 +220,8 @@ describe("TimelineView", () => {
     expect(bar?.getAttribute("aria-label")).toBe("官网改版 · PRJ-1 · 进行中")
     expect(container.querySelector('[role="group"][aria-label="时间轴缩放"]')).toBeTruthy()
     expect(container.querySelector("[data-timeline-today]")?.tagName).toBe("BUTTON")
-    expect(container.querySelector("[data-timeline-zoom='month']")?.getAttribute("aria-pressed")).toBe("true")
+    expect(container.querySelector('input[type="range"][aria-label="时间轴缩放"]')).toBeTruthy()
+    expect(container.querySelector("[data-timeline-fit-width]")?.tagName).toBe("BUTTON")
   })
 
   it("draws milestone reference markers across rows and lists unscheduled items", async () => {
@@ -209,12 +237,21 @@ describe("TimelineView", () => {
     expect(container.querySelectorAll('[data-timeline-reference="PM-1"]')).toHaveLength(3)
     expect(container.querySelector('[data-timeline-reference="PM-1"]')?.getAttribute("data-marker-state")).toBe("next")
     expect(container.querySelectorAll('[data-timeline-reference="PM-2"]')).toHaveLength(0)
-    expect(container.querySelector("[data-timeline-unscheduled-section]")?.textContent).toContain("未排期 · 1")
+    const section = container.querySelector("[data-timeline-unscheduled-section]")
+    expect(section?.textContent).toContain("未排期 · 1")
     const item = container.querySelector<HTMLButtonElement>('[data-timeline-unscheduled="u1"]')
     expect(item?.tagName).toBe("BUTTON")
     expect(item?.getAttribute("data-project-id")).toBe("PRJ-9")
     expect(item?.textContent).toContain("PRJ-9")
-    await click(item)
+    const toggle = container.querySelector<HTMLButtonElement>("[data-timeline-toggle-unscheduled]")
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true")
+    await click(toggle)
+    expect(section?.getAttribute("data-collapsed")).toBe("true")
+    expect(container.querySelector('[data-timeline-unscheduled="u1"]')).toBeNull()
+    expect(section?.querySelector("[data-timeline-unscheduled-count]")?.textContent).toBe("1")
+    await click(toggle)
+    expect(container.querySelector('[data-timeline-unscheduled="u1"]')).toBeTruthy()
+    await click(container.querySelector('[data-timeline-unscheduled="u1"]'))
     expect(onOpen).toHaveBeenLastCalledWith("u1")
     act(() => { root.unmount() })
     root = createRoot(container)
@@ -227,6 +264,6 @@ describe("TimelineView", () => {
     expect(container.querySelector("[data-timeline-empty]")?.textContent).toBe("没有可画的日期")
     expect(container.querySelector("[data-timeline-scroll]")).toBeNull()
     expect(container.querySelector("[data-timeline-today]")?.hasAttribute("disabled")).toBe(true)
-    expect(Array.from(container.querySelectorAll("[data-timeline-zoom]")).length).toBe(5)
+    expect(container.querySelector('input[type="range"][aria-label="时间轴缩放"]')).toBeTruthy()
   })
 })

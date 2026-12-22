@@ -1,6 +1,6 @@
 {
   "plugin.title": "Matter v3",
-  "command.open": "Open Matter v3",
+  "command.open": "Matter v3",
   "command.description": "Start DSH Web if needed, capture its login token and open Matter v3 in the built-in browser",
   "command.group": "Matter v3",
   "error.browserUnavailable": "The built-in browser is not available in this build",

@@ -1,6 +1,6 @@
 {
   "plugin.title": "Matter v3",
-  "command.open": "打开 Matter v3",
+  "command.open": "Matter v3",
   "command.description": "按需启动 DSH Web，自动获取登录令牌并在内置浏览器打开 Matter v3",
   "command.group": "Matter v3",
   "error.browserUnavailable": "当前构建没有可用的内置浏览器",

@@ -14,7 +14,7 @@ Matter 的 dsh 标准客户端 bundle 插件：在中央面板提供工单、项
       name: "@matter/ui-matter"
 ```
 
-`apply` 注册三个 `main` keyed slot（`matter-issues`、`matter-projects`、`matter-docs`）与三条匹配的 `sidebar.panellist` 入口，各自包一层 `ctx.effect`；`MatterCentralPage` 共用中央面板外壳，工单、项目与文档列表点击后在中央面板内跳转整页详情并可返回（项目详情一级页签为概览/工单；共享 `DetailTopBar`），文档不显示第三栏。右侧栏保留 `matter-ui-matter` 页面类型与引导页 `Matter` 启动卡片，卡片点击调用 `layout.selectPanel("matter-issues")`；已保存的旧右栏标签显示轻量过渡页。文案走 `matter.panel` 字典。
+`apply` 注册三个 `main` keyed slot（`matter-issues`、`matter-projects`、`matter-docs`）与三条匹配的 `sidebar.panellist` 入口，各自包一层 `ctx.effect`；无活动面板时默认调用 `layout.selectPanel("matter-issues")` 进入工单页；`MatterCentralPage` 共用中央面板外壳，工单、项目与文档列表点击后在中央面板内跳转整页详情并可返回（项目详情一级页签为概览/工单；共享 `DetailTopBar`），文档不显示第三栏。右侧栏保留 `matter-ui-matter` 页面类型与引导页 `Matter` 启动卡片，卡片点击调用 `layout.selectPanel("matter-issues")`；已保存的旧右栏标签显示轻量过渡页。文案走 `matter.panel` 字典。
 
 ```ts
 import { apply, inject, ListTemplate, DetailTemplate } from "@matter/ui-matter/client"

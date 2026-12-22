@@ -31,6 +31,7 @@ import {
 } from "../project-views.ts"
 import { ArrowDownIcon, ArrowUpIcon, BoardIcon, CloseIcon, ListIcon, PlusIcon, TimelineIcon, TrashIcon } from "./icons.tsx"
 import { SelectMenu } from "../components/SelectMenu.tsx"
+import { TIMELINE_ZOOMS, type TimelineZoom } from "../timeline-model.ts"
 import css from "./panels.module.css"
 
 /** Props of the project condition-row filter popover. */
@@ -253,7 +254,6 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
             options={PROJECT_GROUP_BYS.map((group) => ({ value: group, label: groupOptionLabel(group, t) }))}
             onChange={(value) => { onPatch({ groupBy: value as ProjectViewConfig["groupBy"] }) }}
             className={css.rowSelect}
-            disabled={view.type === "timeline"}
           />
         </div>
         <div className={css.row}>
@@ -294,14 +294,47 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
           <span className={css.rowLabel}>{t("projectView_showDeleted")}</span>
           <Switch checked={view.showDeleted} label={t("projectView_showDeleted")} onChange={(next) => { onPatch({ showDeleted: next }) }} />
         </div>
-        {view.type === "timeline"
-          ? null
-          : (
+      </div>
+      {view.type === "timeline"
+        ? (
+          <div className={css.section} data-project-timeline-options>
+            <span className={css.sectionTitle}>{t("timelineOptions")}</span>
             <div className={css.row}>
-              <span className={css.rowLabel}>{t("displayShowEmptyGroups")}</span>
-              <Switch checked={view.showEmptyGroups} label={t("displayShowEmptyGroups")} onChange={(next) => { onPatch({ showEmptyGroups: next }) }} />
+              <span className={css.rowLabel}>{t("timelineZoom")}</span>
+              <SelectMenu
+                label={t("timelineZoom")}
+                name="project-view-timeline-zoom"
+                value={view.timeline.zoom}
+                options={TIMELINE_ZOOMS.map(zoom => ({ value: zoom, label: t(`timelineZoom_${zoom}`) }))}
+                onChange={(value) => { onPatch({ timeline: { ...view.timeline, zoom: value as TimelineZoom } }) }}
+                className={css.rowSelect}
+              />
             </div>
-          )}
+            <div className={css.row}>
+              <span className={css.rowLabel}>{t("timelineOptionHead")}</span>
+              <Switch checked={view.timeline.showHead} label={t("timelineOptionHead")} onChange={(next) => { onPatch({ timeline: { ...view.timeline, showHead: next } }) }} />
+            </div>
+            <div className={css.row}>
+              <span className={css.rowLabel}>{t("timelineOptionToday")}</span>
+              <Switch checked={view.timeline.showToday} label={t("timelineOptionToday")} onChange={(next) => { onPatch({ timeline: { ...view.timeline, showToday: next } }) }} />
+            </div>
+            <div className={css.row}>
+              <span className={css.rowLabel}>{t("timelineOptionMilestones")}</span>
+              <Switch checked={view.timeline.showMilestones} label={t("timelineOptionMilestones")} onChange={(next) => { onPatch({ timeline: { ...view.timeline, showMilestones: next } }) }} />
+            </div>
+            <div className={css.row}>
+              <span className={css.rowLabel}>{t("timelineOptionUnscheduled")}</span>
+              <Switch checked={view.timeline.showUnscheduled} label={t("timelineOptionUnscheduled")} onChange={(next) => { onPatch({ timeline: { ...view.timeline, showUnscheduled: next } }) }} />
+            </div>
+          </div>
+        )
+        : null}
+      <div className={css.section}>
+        <span className={css.sectionTitle}>{t("projectView_listOptions")}</span>
+        <div className={css.row}>
+          <span className={css.rowLabel}>{t("displayShowEmptyGroups")}</span>
+          <Switch checked={view.showEmptyGroups} label={t("displayShowEmptyGroups")} onChange={(next) => { onPatch({ showEmptyGroups: next }) }} />
+        </div>
         {view.type === "list"
           ? (
             <div className={css.row}>

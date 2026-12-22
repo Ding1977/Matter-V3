@@ -12,38 +12,7 @@
 .meter { display: block; width: 100%; height: 4px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
 .meterFill { height: 100%; border-radius: inherit; background: var(--dsw-alias-state-business-primary); }
 
-/* Timeline: a project-specific visualization inside the shared workspace pane. */
-.timeline { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px var(--page-inset) 8px; }
-.timelineAxis {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 2px 4px 6px; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; font-variant-numeric: tabular-nums;
-}
-.timelineRow {
-  display: grid; grid-template-columns: minmax(120px, 190px) minmax(0, 1fr); align-items: center; gap: 10px;
-  min-height: 40px; padding: 4px 6px; box-sizing: border-box; border: 0; border-radius: var(--dsw-radius-sm);
-  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
-}
-.timelineRow[data-selected="true"] { background: var(--dsw-alias-bg-layer-2); }
-.timelineRow:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: -1px;
-}
-.timelineName { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.timelineTitle { font-size: 12.5px; line-height: 18px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.timelineKey { color: var(--dsw-alias-label-tertiary); font-size: 11px; }
-.timelineTrack { position: relative; height: 24px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-1); overflow: hidden; }
-.timelineBar {
-  position: absolute; top: 4px; height: 16px; border-radius: 6px; box-sizing: border-box;
-  background: var(--dsw-alias-bg-layer-2); border: .5px solid var(--dsw-alias-border-l2); overflow: hidden;
-}
-.timelineBar[data-status="active"] { background: var(--dsw-alias-state-business-primary); border-color: transparent; }
-.timelineBar[data-status="completed"] { background: var(--dsw-alias-state-success-primary); border-color: transparent; }
-.timelineBar[data-status="paused"] { background: var(--dsw-alias-state-warn-primary); border-color: transparent; }
-.timelineBarText {
-  display: block; padding: 0 3px; color: var(--dsw-alias-label-primary-foreground);
-  font-size: 10px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.timelineBar[data-status="planned"] .timelineBarText,
-.timelineBar[data-status="canceled"] .timelineBarText { color: var(--dsw-alias-label-secondary); }
+/* Timeline shell styles live in timeline-view.module.css; the unscheduled drawer stays here. */
 .timelineSection { margin: 10px 0 2px; padding: 0 6px; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; font-weight: 500; }
 .timelineUnscheduled { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 4px 6px; }
 .timelineUnscheduled button {
@@ -55,13 +24,10 @@
   outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: -1px;
 }
 @media (hover: hover) {
-  .timelineRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
   .timelineUnscheduled button:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
-@media (max-width: 720px) { .timelineRow { grid-template-columns: minmax(96px, 140px) minmax(0, 1fr); } }
-@media (max-width: 480px) { .timelineRow { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 @media (pointer: coarse) {
-  .timelineRow, .timelineUnscheduled button { min-height: 44px; }
+  .timelineUnscheduled button { min-height: 44px; }
 }
 
 .projectIssueTabs { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -118,4 +84,12 @@
 }
 @media (pointer: coarse) {
   .emptyPrimary, .emptySecondary { height: 38px; font-size: 16px; }
+}
+
+.rowBadge {
+  display: inline-flex; align-items: center; flex: none;
+  height: 18px; padding: 0 5px; box-sizing: border-box;
+  border-radius: 999px; corner-shape: round;
+  background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);
+  font-size: 10.5px; line-height: 18px; font-weight: 400; white-space: nowrap;
 }

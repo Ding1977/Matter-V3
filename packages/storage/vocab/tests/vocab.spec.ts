@@ -17,6 +17,7 @@ import {
   PROJECT_STATUSES,
   REFERENCE_STATES,
   REPO_DOCUMENT_LIFECYCLES,
+  VIEW_TYPES,
   VOCABULARIES,
   AUTHORIZATION_ACTIONS,
   CHANNEL_PARTICIPANT_ROLES,
@@ -72,6 +73,7 @@ describe("@matter/vocab", () => {
     expect([...PROJECT_STATUSES]).toEqual(["planned", "active", "paused", "completed", "canceled"])
     expect([...PROJECT_DATE_RESOLUTIONS]).toEqual(["year", "half_year", "quarter", "month", "day"])
     expect([...PROJECT_HEALTHS]).toEqual(["on-track", "at-risk", "off-track"])
+    expect([...VIEW_TYPES]).toEqual(["list", "board", "timeline"])
   })
 
   it("includes channel actions and token capability scopes", () => {

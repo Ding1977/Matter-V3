@@ -1,7 +1,7 @@
 /**
  * Saved issue-list views and their persisted settings.
  *
- * One view bundles the display shape (list/board), grouping, sorting, completed
+ * One view bundles the display shape (list/board/timeline), grouping, sorting, completed
  * policy, list options, visible properties, filter conditions and search text.
  * The built-in "all" view is always present; user views are stored in
  * localStorage under a versioned key and re-validated on load.
@@ -9,7 +9,8 @@
  * @module @matter/ui-matter/client/views
  */
 
-import type { IssuesView } from "./contract/index.ts"
+import type { ViewType } from "@matter/vocab"
+import { VIEW_TYPES } from "@matter/vocab"
 
 /** Field the list/board groups work items by. */
 export type IssueGroupBy = "status" | "priority" | "type" | "none"
@@ -65,7 +66,7 @@ export interface IssueViewConfig {
   readonly name: string
   /** The system "all" view; it cannot be deleted. */
   readonly builtin?: boolean
-  readonly type: IssuesView
+  readonly type: ViewType
   readonly groupBy: IssueGroupBy
   readonly sort: IssueSort
   readonly sortDir: SortDirection
@@ -411,7 +412,6 @@ const GROUP_BYS: readonly IssueGroupBy[] = ["status", "priority", "type", "none"
 const DIRECTIONS: readonly SortDirection[] = ["asc", "desc"]
 const COMPLETED: readonly CompletedPolicy[] = ["all", "hide", "only"]
 const LOGICS: readonly FilterLogic[] = ["and", "or"]
-const VIEW_TYPES: readonly IssuesView[] = ["list", "board"]
 const OPS: readonly FilterOp[] = ["is", "is_not", "is_empty", "is_not_empty", "contains", "eq", "neq"]
 
 /** Normalize one persisted condition; unknown shapes are dropped. */

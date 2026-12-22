@@ -91,6 +91,21 @@ export const PROJECT_UPDATE_CADENCES = ["off", "weekly", "biweekly", "monthly"] 
 /** One project update cadence. */
 export type ProjectUpdateCadence = (typeof PROJECT_UPDATE_CADENCES)[number]
 
+/** View layouts shared by project views, work-item views and saved views. */
+export const VIEW_TYPES = ["list", "board", "timeline"] as const
+
+/** One view layout. */
+export type ViewType = (typeof VIEW_TYPES)[number]
+
+/**
+ * Whether a value is a known view layout.
+ * @param value - candidate layout string.
+ * @returns whether it belongs to the view-type vocabulary.
+ */
+export function isViewType(value: unknown): value is ViewType {
+  return typeof value === "string" && (VIEW_TYPES as readonly string[]).includes(value)
+}
+
 /**
  * Where a document's正文 truth lives. `matter` keeps the block tree as truth;
  * `repo` treats the Markdown file in Git as truth and stores no blocks.
@@ -298,6 +313,7 @@ export const VOCABULARIES = {
   PROJECT_DATE_RESOLUTIONS,
   PROJECT_HEALTHS,
   PROJECT_UPDATE_CADENCES,
+  VIEW_TYPES,
   DOCUMENT_SOURCES,
   DOCUMENT_NODE_KINDS,
   DOCUMENT_VISIBILITIES,

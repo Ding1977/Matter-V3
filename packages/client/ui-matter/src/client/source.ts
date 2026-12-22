@@ -15,11 +15,34 @@ import ISSUE_REMOTE from "@matter/issue-controller/remote"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import DOCUMENT_REMOTE from "@matter/document-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
+import IDENTITY_REMOTE from "@matter/identity-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
+import type {
+  AgentChannelOptionDto,
+  AgentRegistrationCodeDto,
+  CreateAgentRegistrationCodeRequest,
+  CreateOwnTokenRequest,
+  InviteCreatedDto,
+  InviteDto,
+  InviteMemberRequest,
+  IssuedTokenDto,
+  MemberChannelDto,
+  MemberDto,
+  PersonalTokenDto,
+  RegisterAgentRequest,
+  RegisteredAgentDto,
+  RotatedTokenDto,
+  RotateOwnTokenRequest,
+  SetMemberRoleRequest,
+  UpdateWorkspaceRequest,
+  WhoAmIDto,
+  WorkspaceDto,
+} from "@matter/identity-controller/types"
 import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import type {
   CreateIssuePropertyRequest,
   CreateIssueRequest,
+  IssueSessionLinkDto,
   CreateLabelRequest,
   DeleteIssuePropertyRequest,
   DeleteLabelRequest,
@@ -85,7 +108,9 @@ import type {
 import { createMatterClient } from "@matter/client-data/cache"
 import type { MatterEntityKind, MatterEvent } from "@matter/client-data/cache"
 import type { DocumentReferencesDto, IssueReferencesDto } from "@matter/references-controller/types"
-import type { MatterIssueChange, MatterIssueSource, MatterSourceHandle } from "./contract/index.ts"
+import type { MatterIssueChange, MatterIssueSource, MatterSourceHandle,
+  SessionLinkDto,
+} from "./contract/index.ts"
 import { createSampleIssueSource } from "./sample.ts"
 
 /** Minimal `matterData` service shape published by `@matter/client-data/client`. */
@@ -128,6 +153,7 @@ export interface MatterIssuesNamespace {
   createLabel?(request: CreateLabelRequest): Promise<RemoteResult<LabelDto>>
   updateLabel?(request: UpdateLabelRequest): Promise<RemoteResult<LabelDto>>
   deleteLabel?(request: DeleteLabelRequest): Promise<RemoteResult<LabelDto>>
+  getSessions?(issueId: string): Promise<RemoteResult<readonly IssueSessionLinkDto[]>>
 }
 
 /** The generated `matterProjects` namespace surface this client reads. */
@@ -183,6 +209,27 @@ export interface MatterReferencesNamespace {
   issueReferences(issueId: string): Promise<RemoteResult<IssueReferencesDto>>
 }
 
+/** The generated `matterIdentity` namespace surface this client reads. */
+export interface MatterIdentityNamespace {
+  whoami(): Promise<RemoteResult<WhoAmIDto>>
+  registerAgent(request: RegisterAgentRequest): Promise<RemoteResult<RegisteredAgentDto>>
+  createAgentRegistrationCode(request: CreateAgentRegistrationCodeRequest): Promise<RemoteResult<AgentRegistrationCodeDto>>
+  listAgentChannels(): Promise<RemoteResult<readonly AgentChannelOptionDto[]>>
+  listMemberChannels(): Promise<RemoteResult<readonly MemberChannelDto[]>>
+  getWorkspace(): Promise<RemoteResult<WorkspaceDto>>
+  updateWorkspace(request: UpdateWorkspaceRequest): Promise<RemoteResult<WorkspaceDto>>
+  listMembers(): Promise<RemoteResult<readonly MemberDto[]>>
+  inviteMember(request: InviteMemberRequest): Promise<RemoteResult<InviteCreatedDto>>
+  listInvites(): Promise<RemoteResult<readonly InviteDto[]>>
+  revokeInvite(inviteId: string): Promise<RemoteResult<boolean>>
+  setMemberRole(request: SetMemberRoleRequest): Promise<RemoteResult<MemberDto>>
+  removeMember(userId: string): Promise<RemoteResult<boolean>>
+  listOwnTokens(): Promise<RemoteResult<readonly PersonalTokenDto[]>>
+  createOwnToken(request: CreateOwnTokenRequest): Promise<RemoteResult<IssuedTokenDto>>
+  revokeOwnToken(tokenId: string): Promise<RemoteResult<boolean>>
+  rotateOwnToken(request: RotateOwnTokenRequest): Promise<RemoteResult<RotatedTokenDto>>
+}
+
 /** Generated `matterEvents` namespace surface used by the live invalidation feed. */
 export interface MatterEventsNamespace {
   follow(request: FollowRequest, signal?: AbortSignal): AsyncIterable<EventFrameDto>
@@ -235,6 +282,20 @@ function unwrapVoid(result: RemoteResult<void>): void {
   if (result.ok !== true) throw asError(result.error, "matter: remote call failed")
 }
 
+/** Convert wire session links from workers into the UI session projection. */
+function toSessionLinks(rows: readonly IssueSessionLinkDto[]): readonly SessionLinkDto[] {
+  return rows.map((row, index) => ({
+    sessionId: row.sessionId,
+    role: index === 0 ? "primary" : "participant",
+    title: `${row.provider} · ${row.workerId}`,
+    provider: row.provider,
+    workerId: row.workerId,
+    handoffId: row.handoffId,
+    issueId: row.issueId,
+    createdAt: row.createdAt,
+  }))
+}
+
 /** Build the page port over the cached `@matter/client-data` service. */
 export function createClientDataSource(client: MatterDataClient): MatterIssueSource {
   function read<T>(method: string, args?: Readonly<Record<string, unknown>>): Promise<T> {
@@ -249,6 +310,7 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
       : read<readonly IssueDto[]>("matterIssues/list", { options }),
     get: issueId => read<IssueDetailDto>("matterIssues/get", { issueId }),
     getIssueActivity: request => read<IssueActivityPageDto>("matterIssues/getActivity", { request }),
+    getIssueSessions: issueId => read<readonly IssueSessionLinkDto[]>("matterIssues/getSessions", { issueId }).then(toSessionLinks),
     create: request => write<IssueDto>("matterIssues/create", { request }),
     getForEditor: issueId => read<IssueEditorDto>("matterIssues/getForEditor", { issueId }),
     updateContent: request => write<IssueDto>("matterIssues/updateContent", { request }),
@@ -270,8 +332,10 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     listProjects: options => read<readonly ProjectDto[]>("matterProjects/list", { options: options ?? {} }),
     createProject: request => write<ProjectDto>("matterProjects/create", { request }),
     updateProject: request => write<ProjectDto>("matterProjects/update", { request }),
+    setProjectMembers: request => write<ProjectDto>("matterProjects/setMembers", { request }),
     openWorkspaceHub: () => undefined,
     archiveProject: request => write<ProjectDto>("matterProjects/archive", { request }),
+    unarchiveProject: request => write<ProjectDto>("matterProjects/unarchive", { request }),
     trashProject: request => write<ProjectDto>("matterProjects/trash", { request }),
     restoreProject: request => write<ProjectDto>("matterProjects/restore", { request }),
     purgeProject: request => write<ProjectDto>("matterProjects/purge", { request }),
@@ -283,6 +347,18 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     updateView: request => write<SavedViewDto>("matterProjects/updateView", { request }),
     deleteView: request => write<SavedViewDto>("matterProjects/deleteView", { request }),
     reorderViews: request => write<readonly SavedViewDto[]>("matterProjects/reorderViews", { request }),
+    listMilestones: projectId => read<readonly ProjectMilestoneDto[]>("matterProjects/listMilestones", { projectId }),
+    getMilestoneForEditor: milestoneId => read<ProjectMilestoneEditorDto>("matterProjects/getMilestoneForEditor", { milestoneId }),
+    createMilestone: request => write<ProjectMilestoneDto>("matterProjects/createMilestone", { request }),
+    updateMilestone: request => write<ProjectMilestoneDto>("matterProjects/updateMilestone", { request }),
+    updateMilestoneContent: request => write<ProjectMilestoneDto>("matterProjects/updateMilestoneContent", { request }),
+    deleteMilestone: request => write<ProjectMilestoneDto>("matterProjects/deleteMilestone", { request }),
+    reorderMilestones: request => write<readonly ProjectMilestoneDto[]>("matterProjects/reorderMilestones", { request }),
+    listUpdates: projectId => read<readonly ProjectUpdateDto[]>("matterProjects/listUpdates", { projectId }),
+    getUpdateForEditor: updateId => read<ProjectUpdateEditorDto>("matterProjects/getUpdateForEditor", { updateId }),
+    createUpdate: request => write<ProjectUpdateDto>("matterProjects/createUpdate", { request }),
+    updateUpdate: request => write<ProjectUpdateDto>("matterProjects/updateUpdate", { request }),
+    deleteUpdate: request => write<ProjectUpdateDto>("matterProjects/deleteUpdate", { request }),
     listDocuments: () => read<readonly DocumentDto[]>("matterDocuments/list"),
     documentTree: () => read<readonly DocumentTreeNodeDto[]>("matterDocuments/tree"),
     getDocument: documentId => read<DocumentDto>("matterDocuments/get", { documentId }),
@@ -295,6 +371,23 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     listDocumentLinks: documentId => read<readonly DocumentLinkSummaryDto[]>("matterDocuments/listLinks", { documentId }),
     getDocumentReferences: documentId => read<DocumentReferencesDto>("matterReferences/documentReferences", { documentId }),
     getIssueReferences: issueId => read<IssueReferencesDto>("matterReferences/issueReferences", { issueId }),
+    whoami: () => read<WhoAmIDto>("matterIdentity/whoami"),
+    registerAgent: request => write<RegisteredAgentDto>("matterIdentity/registerAgent", { request }),
+    createAgentRegistrationCode: request => write<AgentRegistrationCodeDto>("matterIdentity/createAgentRegistrationCode", { request }),
+    listAgentChannels: () => read<readonly AgentChannelOptionDto[]>("matterIdentity/listAgentChannels"),
+    listMemberChannels: () => read<readonly MemberChannelDto[]>("matterIdentity/listMemberChannels"),
+    getWorkspace: () => read<WorkspaceDto>("matterIdentity/getWorkspace"),
+    updateWorkspace: request => write<WorkspaceDto>("matterIdentity/updateWorkspace", { request }),
+    listMembers: () => read<readonly MemberDto[]>("matterIdentity/listMembers"),
+    inviteMember: request => write<InviteCreatedDto>("matterIdentity/inviteMember", { request }),
+    listInvites: () => read<readonly InviteDto[]>("matterIdentity/listInvites"),
+    revokeInvite: inviteId => write<boolean>("matterIdentity/revokeInvite", { inviteId }),
+    setMemberRole: request => write<MemberDto>("matterIdentity/setMemberRole", { request }),
+    removeMember: userId => write<boolean>("matterIdentity/removeMember", { userId }),
+    listOwnTokens: () => read<readonly PersonalTokenDto[]>("matterIdentity/listOwnTokens"),
+    createOwnToken: request => write<IssuedTokenDto>("matterIdentity/createOwnToken", { request }),
+    revokeOwnToken: tokenId => write<boolean>("matterIdentity/revokeOwnToken", { tokenId }),
+    rotateOwnToken: request => write<RotatedTokenDto>("matterIdentity/rotateOwnToken", { request }),
   }
 }
 
@@ -346,6 +439,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const projectsMounted = mount(PROJECT_REMOTE)
   const documentsMounted = mount(DOCUMENT_REMOTE)
   const referencesMounted = mount(REFERENCES_REMOTE)
+  const identityMounted = mount(IDENTITY_REMOTE)
   const realtimeMounted = mount(REALTIME_REMOTE)
 
   function namespace<T>(name: string): T {
@@ -369,6 +463,10 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     await referencesMounted
     return namespace<MatterReferencesNamespace>("remote.matterReferences")
   }
+  const identity = async (): Promise<MatterIdentityNamespace> => {
+    await identityMounted
+    return namespace<MatterIdentityNamespace>("remote.matterIdentity")
+  }
 
   const rawSource: MatterIssueSource = {
     async list(options) {
@@ -379,6 +477,11 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async getIssueActivity(request) {
       return unwrap(await (await issues()).getActivity(request))
+    },
+    async getIssueSessions(issueId) {
+      const ns = await issues()
+      if (ns.getSessions === undefined) throw new Error("matterIssues.getSessions Remote method is unavailable")
+      return toSessionLinks(unwrap(await ns.getSessions(issueId)))
     },
     async create(request) {
       return unwrap(await (await issues()).create(request))
@@ -637,6 +740,57 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async getIssueReferences(issueId) {
       return unwrap(await (await references()).issueReferences(issueId))
     },
+    async whoami() {
+      return unwrap(await (await identity()).whoami())
+    },
+    async registerAgent(request) {
+      return unwrap(await (await identity()).registerAgent(request))
+    },
+    async createAgentRegistrationCode(request) {
+      return unwrap(await (await identity()).createAgentRegistrationCode(request))
+    },
+    async listAgentChannels() {
+      return unwrap(await (await identity()).listAgentChannels())
+    },
+    async listMemberChannels() {
+      return unwrap(await (await identity()).listMemberChannels())
+    },
+    async getWorkspace() {
+      return unwrap(await (await identity()).getWorkspace())
+    },
+    async updateWorkspace(request) {
+      return unwrap(await (await identity()).updateWorkspace(request))
+    },
+    async listMembers() {
+      return unwrap(await (await identity()).listMembers())
+    },
+    async inviteMember(request) {
+      return unwrap(await (await identity()).inviteMember(request))
+    },
+    async listInvites() {
+      return unwrap(await (await identity()).listInvites())
+    },
+    async revokeInvite(inviteId) {
+      return unwrap(await (await identity()).revokeInvite(inviteId))
+    },
+    async setMemberRole(request) {
+      return unwrap(await (await identity()).setMemberRole(request))
+    },
+    async removeMember(userId) {
+      return unwrap(await (await identity()).removeMember(userId))
+    },
+    async listOwnTokens() {
+      return unwrap(await (await identity()).listOwnTokens())
+    },
+    async createOwnToken(request) {
+      return unwrap(await (await identity()).createOwnToken(request))
+    },
+    async revokeOwnToken(tokenId) {
+      return unwrap(await (await identity()).revokeOwnToken(tokenId))
+    },
+    async rotateOwnToken(request) {
+      return unwrap(await (await identity()).rotateOwnToken(request))
+    },
   }
 
   // The page port is backed by the shared @matter/client-data cache. The
@@ -649,6 +803,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIssues/list": return rawSource.list(args?.["options"] as IssueListFilters | undefined)
         case "matterIssues/get": return rawSource.get(String(args?.["issueId"]))
         case "matterIssues/getActivity": return rawSource.getIssueActivity!(request as GetIssueActivityRequest)
+        case "matterIssues/getSessions": return rawSource.getIssueSessions!(String(args?.["issueId"]))
         case "matterIssues/create": return rawSource.create(request as CreateIssueRequest)
         case "matterIssues/getForEditor": return rawSource.getForEditor!(String(args?.["issueId"]))
         case "matterIssues/updateContent": return rawSource.updateContent!(request as UpdateIssueContentRequest)
@@ -694,6 +849,23 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterDocuments/listLinks": return rawSource.listDocumentLinks!(String(args?.["documentId"]))
         case "matterReferences/documentReferences": return rawSource.getDocumentReferences!(String(args?.["documentId"]))
         case "matterReferences/issueReferences": return rawSource.getIssueReferences!(String(args?.["issueId"]))
+        case "matterIdentity/whoami": return rawSource.whoami!()
+        case "matterIdentity/registerAgent": return rawSource.registerAgent!(request as RegisterAgentRequest)
+        case "matterIdentity/createAgentRegistrationCode": return rawSource.createAgentRegistrationCode!(request as CreateAgentRegistrationCodeRequest)
+        case "matterIdentity/listAgentChannels": return rawSource.listAgentChannels!()
+        case "matterIdentity/listMemberChannels": return rawSource.listMemberChannels!()
+        case "matterIdentity/getWorkspace": return rawSource.getWorkspace!()
+        case "matterIdentity/updateWorkspace": return rawSource.updateWorkspace!(request as UpdateWorkspaceRequest)
+        case "matterIdentity/listMembers": return rawSource.listMembers!()
+        case "matterIdentity/inviteMember": return rawSource.inviteMember!(request as InviteMemberRequest)
+        case "matterIdentity/listInvites": return rawSource.listInvites!()
+        case "matterIdentity/revokeInvite": return rawSource.revokeInvite!(String(args?.["inviteId"]))
+        case "matterIdentity/setMemberRole": return rawSource.setMemberRole!(request as SetMemberRoleRequest)
+        case "matterIdentity/removeMember": return rawSource.removeMember!(String(args?.["userId"]))
+        case "matterIdentity/listOwnTokens": return rawSource.listOwnTokens!()
+        case "matterIdentity/createOwnToken": return rawSource.createOwnToken!(request as CreateOwnTokenRequest)
+        case "matterIdentity/revokeOwnToken": return rawSource.revokeOwnToken!(String(args?.["tokenId"]))
+        case "matterIdentity/rotateOwnToken": return rawSource.rotateOwnToken!(request as RotateOwnTokenRequest)
         default: throw new Error(`matter client transport: unknown method ${method}`)
       }
     },
@@ -715,6 +887,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       case "matterProjects": return projectsMounted
       case "matterDocuments": return documentsMounted
       case "matterReferences": return referencesMounted
+      case "matterIdentity": return identityMounted
       default: return Promise.resolve()
     }
   }
@@ -756,6 +929,11 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       const page = await baseSource.getIssueActivity!(request)
       depend("matterIssues/getActivity", { request }, `issue:${request.issueId}`)
       return page
+    },
+    async getIssueSessions(issueId) {
+      const links = await baseSource.getIssueSessions!(issueId)
+      depend("matterIssues/getSessions", { issueId }, `issue:${issueId}`)
+      return links
     },
     async getForEditor(issueId) {
       return readIssue("matterIssues/getForEditor", { issueId }, () => baseSource.getForEditor!(issueId))

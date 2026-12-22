@@ -9,7 +9,7 @@
  * @module @matter/oc-matter/gui-src/controller
  */
 
-import { asMatterError, errorCodeOf, errorMessageOf, isConfigurationError, isConnectionError, isConflictError } from "./errors"
+import { MatterError, asMatterError, errorCodeOf, errorMessageOf, isConfigurationError, isConnectionError, isConflictError } from "./errors"
 import {
   activeViewOf,
   addCopiedView,
@@ -32,11 +32,17 @@ import type {
   CreateIssueRequest,
   DocumentDto,
   EventFrameDto,
+  InviteCreatedDto,
+  InviteDto,
   IssueDetailDto,
   IssueDto,
   IssueFieldsPatch,
   IssueLinkDto,
   IssueReferencesDto,
+  MemberDto,
+  PersonalTokenDto,
+  WhoAmIDto,
+  WorkspaceDto,
   ProjectDto,
   SystemStatusDto,
   SystemTestDto,
@@ -245,6 +251,23 @@ export interface SystemState {
   testResult?: { readonly ok: true; readonly value: SystemTestDto } | { readonly ok: false; readonly failure: FailureInfo }
 }
 
+/** Identity management state: members, pending invites and personal tokens. */
+export interface MembersState {
+  status: "idle" | "loading" | "ready" | "error"
+  members: readonly MemberDto[]
+  invites: readonly InviteDto[]
+  tokens: readonly PersonalTokenDto[]
+  me?: WhoAmIDto
+  workspace?: WorkspaceDto
+  failure?: FailureInfo
+}
+
+/** One-time secret shown after creating an invitation or token. */
+export interface MembersSecret {
+  readonly kind: "invite" | "token"
+  readonly text: string
+}
+
 /** Complete panel state read by views. */
 export interface MatterUiState {
   views: ViewsStoreState
@@ -266,6 +289,8 @@ export interface MatterUiState {
   documents: DocumentsState
   projects: ProjectsState
   system: SystemState
+  members: MembersState
+  membersSecret?: MembersSecret
 }
 
 /** Map a failure code to the locale key describing it. */
@@ -354,6 +379,7 @@ export class MatterController {
       documents: { status: "idle", items: [] },
       projects: { status: "idle", items: [] },
       system: { testing: false },
+      members: { status: "idle", members: [], invites: [], tokens: [] },
     }
     this.bindEditors()
     this.bindStores()
@@ -604,6 +630,130 @@ export class MatterController {
 
   openSettings(): void {
     this.deps.layout.OpenSettings("matter")
+  }
+
+  // ---- identity management ----
+
+  async ensureMembersLoaded(): Promise<void> {
+    if (this.state.members.status === "idle") await this.refreshMembers()
+  }
+
+  private async refreshMembersState(): Promise<void> {
+    const source = this.deps.source
+    if (source.membersList === undefined || source.ownTokensList === undefined) {
+      throw new MatterError("matter/rpc-unavailable", "Identity management is not available in this plugin")
+    }
+    const [members, invites, tokens, me, workspace] = await Promise.all([
+      source.membersList(),
+      source.invitesList === undefined ? Promise.resolve([] as readonly InviteDto[]) : source.invitesList(),
+      source.ownTokensList(),
+      source.whoami === undefined ? Promise.resolve(undefined) : source.whoami().catch(() => undefined),
+      source.workspaceGet === undefined ? Promise.resolve(undefined) : source.workspaceGet().catch(() => undefined),
+    ])
+    if (this.disposed) return
+    this.state.members = {
+      status: "ready",
+      members: [...members],
+      invites: [...invites],
+      tokens: [...tokens],
+      ...(me === undefined ? {} : { me }),
+      ...(workspace === undefined ? {} : { workspace }),
+    }
+    this.touch()
+  }
+
+  async refreshMembers(): Promise<void> {
+    if (this.state.members.status === "loading") return
+    this.state.members = { ...this.state.members, status: "loading", failure: undefined }
+    this.touch()
+    try {
+      await this.refreshMembersState()
+      this.state.connection = null
+    } catch (error) {
+      if (this.disposed) return
+      const failure = toFailure(error)
+      this.setConnectionFromError(error)
+      this.state.members = { ...this.state.members, status: "error", failure }
+      this.touch()
+    }
+  }
+
+  private async mutateMembers(action: () => Promise<void>): Promise<void> {
+    try {
+      await action()
+      this.state.members = { ...this.state.members, failure: undefined }
+      await this.refreshMembersState()
+    } catch (error) {
+      if (this.disposed) return
+      this.state.members = { ...this.state.members, failure: toFailure(error) }
+      this.touch()
+    }
+  }
+
+  private identityRequestId(): string {
+    return `oc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  }
+
+  async updateWorkspace(name: string, description: string): Promise<void> {
+    const source = this.deps.source
+    if (source.workspaceUpdate === undefined) return
+    await this.mutateMembers(async () => {
+      const updated = await source.workspaceUpdate!({ name, description })
+      this.state.members = { ...this.state.members, workspace: updated }
+    })
+  }
+
+  async changeMemberRole(userId: string, role: string): Promise<void> {
+    const source = this.deps.source
+    if (source.setMemberRole === undefined) return
+    await this.mutateMembers(async () => { await source.setMemberRole!({ userId, role }) })
+  }
+
+  async removeMember(userId: string): Promise<void> {
+    const source = this.deps.source
+    if (source.removeMember === undefined) return
+    await this.mutateMembers(async () => { await source.removeMember!(userId) })
+  }
+
+  async inviteMember(email: string, role: string): Promise<void> {
+    const source = this.deps.source
+    if (source.inviteMember === undefined) return
+    await this.mutateMembers(async () => {
+      const created: InviteCreatedDto = await source.inviteMember!({ requestId: this.identityRequestId(), email, role })
+      this.state.membersSecret = { kind: "invite", text: created.token }
+    })
+  }
+
+  async revokeInvite(inviteId: string): Promise<void> {
+    const source = this.deps.source
+    if (source.revokeInvite === undefined) return
+    await this.mutateMembers(async () => { await source.revokeInvite!(inviteId) })
+  }
+
+  async createOwnToken(name: string, scopes: readonly string[]): Promise<void> {
+    const source = this.deps.source
+    if (source.createOwnToken === undefined) return
+    await this.mutateMembers(async () => {
+      const issued = await source.createOwnToken!({ requestId: this.identityRequestId(), name, scopes })
+      this.state.membersSecret = { kind: "token", text: issued.token }
+    })
+  }
+
+  async revokeOwnToken(tokenId: string): Promise<void> {
+    const source = this.deps.source
+    if (source.revokeOwnToken === undefined) return
+    await this.mutateMembers(async () => { await source.revokeOwnToken!(tokenId) })
+  }
+
+  async rotateOwnToken(token: PersonalTokenDto): Promise<void> {
+    const source = this.deps.source
+    if (source.rotateOwnToken === undefined) return
+    await this.mutateMembers(async () => {
+      const rotated = await source.rotateOwnToken!({
+        requestId: this.identityRequestId(), tokenId: token.tokenId, name: `${token.name}-rotated`, scopes: token.scopes,
+      })
+      this.state.membersSecret = { kind: "token", text: rotated.token }
+    })
   }
 
   // ---- issue list and details ----

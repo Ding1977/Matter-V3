@@ -16,6 +16,7 @@ import { PanelView } from "./views/panel"
 import { CreateIssueDialog, LinkDocumentDialog, CloseGateDialog } from "./views/dialogs"
 import { DisplayPopover, FilterPopover } from "./views/popovers"
 import { MatterSettingsView } from "./views/settings"
+import { MembersPanelView } from "./views/members"
 import { versionOf, type ViewEnv } from "./views/common"
 
 // The bundled plugin keeps the CommonJS export shape built-in GUI plugins use:
@@ -128,6 +129,25 @@ module.exports = plugin.defineWindow((ctx) => {
     },
   })
 
+  ctx.AddPanel({
+    id: "members",
+    title: I18n.T("members.title"),
+    description: I18n.T("members.description"),
+    icon: "matter-issues",
+    order: 31,
+    launcher: true,
+    wide: true,
+    closed: { title: I18n.T("members.title"), icon: "matter-issues" },
+    mobile: { title: I18n.T("members.title"), order: 31, kind: "tab", icon: "matter-issues" },
+    render(view, props) {
+      const extra = `${String(props.width)}:${String(props.active)}:${props.placement}:${String(view.dark)}`
+      return view.Memo("matter-members-panel-view", versionOf(env, extra), () => MembersPanelView(env, view))
+    },
+    onFocus() {
+      void controller.ensureMembersLoaded()
+    },
+  })
+
   ctx.AddMenuItem({
     menu: "session.panel",
     id: "open",
@@ -137,6 +157,17 @@ module.exports = plugin.defineWindow((ctx) => {
     keybind: "matter.open",
     run(sessionId) {
       Layout.OpenPanel("issues", sessionId === undefined ? undefined : { sessionId })
+    },
+  })
+
+  ctx.AddMenuItem({
+    menu: "session.panel",
+    id: "members",
+    title: I18n.T("members.title"),
+    icon: "matter-issues",
+    order: 31,
+    run(sessionId) {
+      Layout.OpenPanel("members", sessionId === undefined ? undefined : { sessionId })
     },
   })
 

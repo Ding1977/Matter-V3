@@ -37,6 +37,7 @@ import {
   IssuesGlyph,
   MatterGuideCard,
   MatterMovedTab,
+  MembersGlyph,
   ProjectsGlyph,
 } from "../views/CentralChrome.tsx"
 
@@ -57,12 +58,15 @@ export const MATTER_ISSUES_PANEL_ID = "matter-issues"
 export const MATTER_PROJECTS_PANEL_ID = "matter-projects"
 /** Central Docs panel key. */
 export const MATTER_DOCS_PANEL_ID = "matter-docs"
+/** Central Members panel key. */
+export const MATTER_MEMBERS_PANEL_ID = "matter-members"
 
-/** Sidebar order values for the three entries. */
+/** Sidebar order values for the four entries. */
 export const MATTER_PANEL_ORDERS = {
   issues: 15,
   projects: 16,
   docs: 17,
+  members: 18,
 } as const
 
 /** One guide capsule entry published by a tab type. */
@@ -205,6 +209,7 @@ export function apply(ctx: MatterClientContext): void {
     { domain: "issues", id: MATTER_ISSUES_PANEL_ID, labelKey: "tab_issues", order: MATTER_PANEL_ORDERS.issues, icon: () => createElement(IssuesGlyph) },
     { domain: "projects", id: MATTER_PROJECTS_PANEL_ID, labelKey: "tab_projects", order: MATTER_PANEL_ORDERS.projects, icon: () => createElement(ProjectsGlyph) },
     { domain: "docs", id: MATTER_DOCS_PANEL_ID, labelKey: "tab_docs", order: MATTER_PANEL_ORDERS.docs, icon: () => createElement(DocsGlyph) },
+    { domain: "members", id: MATTER_MEMBERS_PANEL_ID, labelKey: "tab_members", order: MATTER_PANEL_ORDERS.members, icon: () => createElement(MembersGlyph) },
   ]
 
   for (const panel of panels) {

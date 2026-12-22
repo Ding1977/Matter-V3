@@ -71,6 +71,8 @@ describe("activity event descriptors and extension registry", () => {
       "document/changed", "document/content", "document/created", "document/deleted", "document/moved", "document/rebuilt",
       "issue/assigned", "issue/changed", "issue/content", "issue/created", "issue/external-conflict",
       "issue/restored", "issue/status", "issue/trashed", "link/created", "link/removed",
+      "project/archived", "project/changed", "project/created", "project/purged",
+      "project/restored", "project/trashed", "project/unarchived",
     ])
     const status = describeActivityEvent(item(1, "issue/status", { fields: { status: { from: "todo", to: "in_progress" } } }), t)
     expect(status).toMatchObject({ summary: t("activityChangedStatus"), iconKey: "status", tone: "business" })
@@ -82,6 +84,25 @@ describe("activity event descriptors and extension registry", () => {
     const unknown = describeActivityEvent(item(4, "issue/future-event", { secret: "never displayed" }), t)
     expect(unknown).toEqual({ summary: t("activityUnknown"), iconKey: "generic", tone: "neutral" })
     expect(JSON.stringify(unknown)).not.toContain("future-event")
+  })
+
+  it("describes project activity events with localized field changes", () => {
+    const created = describeActivityEvent(item(1, "project/created", { title: "交付项目", key: "PRJ-9" }), t)
+    expect(created).toMatchObject({ summary: t("projectActivityEvent_project_created"), iconKey: "created", tone: "neutral" })
+    expect(created.changes?.[0]).toMatchObject({ label: t("field_title"), to: "交付项目" })
+    const changed = describeActivityEvent(item(2, "project/changed", {
+      fields: {
+        status: { from: "planned", to: "active" },
+        members: { from: ["U1"], to: ["U1", "U2"] },
+        priority: { from: "none", to: "p1" },
+      },
+    }), t)
+    expect(changed).toMatchObject({ summary: t("projectActivityEvent_project_changed"), iconKey: "pencil", tone: "neutral" })
+    expect(changed.changes?.[0]).toMatchObject({ label: t("field_status"), from: t("projectStatus_planned"), to: t("projectStatus_active") })
+    expect(changed.changes?.[1]).toMatchObject({ label: t("projectMembers"), from: "U1", to: "U1, U2" })
+    expect(changed.changes?.[2]).toMatchObject({ label: t("field_priority"), from: t("priority_none"), to: t("priority_p1") })
+    expect(describeActivityEvent(item(3, "project/trashed"), t)).toMatchObject({ summary: t("projectActivityEvent_project_trashed"), tone: "muted" })
+    expect(describeActivityEvent(item(4, "project/unarchived"), t)).toMatchObject({ summary: t("projectActivityEvent_project_unarchived"), tone: "success" })
   })
 
   it("keeps malformed and non-object payloads harmless and resolves actor labels without guessing names", () => {
@@ -187,6 +208,39 @@ describe("IssueActivityBlock", () => {
       { issueId: "ISS-18", limit: 8, beforeSeq: 5 },
     ])
     expect(container.textContent).not.toContain(t("activityShowEarlier"))
+  })
+
+  it("renders project activity through the same block and refreshes on project events", async () => {
+    const sample = createSampleIssueSource()
+    let listener: ((change: { kind: string; id: string }) => void) | undefined
+    let calls = 0
+    const source: MatterIssueSource = {
+      ...sample,
+      listProjectActivity: () => {
+        calls += 1
+        return Promise.resolve({
+          items: calls === 1
+            ? [item(1, "project/created", { title: "交付项目", key: "PRJ-9" })]
+            : [item(2, "project/changed", { fields: { status: { from: "planned", to: "active" } } }, { at: Date.UTC(2026, 11, 19, 9) }), item(1, "project/created", { title: "交付项目", key: "PRJ-9" })],
+        })
+      },
+      subscribeChanges: (next) => {
+        listener = next
+        return () => { listener = undefined }
+      },
+    }
+    await act(async () => { root.render(<IssueActivityBlock source={source} projectId="PRJ-9" t={t} />) })
+    await flush()
+    expect(container.querySelector('[data-activity-scope="project"]')).toBeTruthy()
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(1)
+    expect(container.querySelector("[data-activity-event]")?.getAttribute("data-activity-event")).toBe("project/created")
+    expect(container.textContent).toContain(t("projectActivityEvent_project_created"))
+    await act(async () => { listener?.({ kind: "project", id: "PRJ-9" }) })
+    await flush()
+    expect(calls).toBe(2)
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(2)
+    expect(container.textContent).toContain(t("projectActivityEvent_project_changed"))
+    expect(container.textContent).toContain(t("projectStatus_active"))
   })
 
   it("shows honest unavailable, empty, error and unsupported-kind states", async () => {

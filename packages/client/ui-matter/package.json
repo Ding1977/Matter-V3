@@ -80,6 +80,7 @@
     "@matter/realtime-controller": "workspace:*",
     "@matter/references-controller": "workspace:*",
     "@matter/vocab": "workspace:*",
-    "lucide-react": "^1.94.0"
+    "lucide-react": "^1.94.0",
+    "@matter/identity-controller": "workspace:*"
   }
 }

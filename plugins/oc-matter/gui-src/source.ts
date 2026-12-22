@@ -12,7 +12,14 @@ import type {
   CreateIssueRequest,
   DocumentDto,
   EventPollResult,
+  InviteCreatedDto,
+  InviteDto,
   IssueDetailDto,
+  IssuedTokenDto,
+  MemberDto,
+  PersonalTokenDto,
+  RotatedTokenDto,
+  WhoAmIDto,
   IssueDto,
   IssueEditorDto,
   IssueFieldsPatch,
@@ -25,6 +32,8 @@ import type {
   SystemTestDto,
   UpdateIssueContentRequest,
   UpdateIssueRequest,
+  UpdateWorkspaceRequest,
+  WorkspaceDto,
 } from "./types"
 
 /** Minimal shape of the host `Server` service used by the plugin. */
@@ -53,6 +62,19 @@ export interface MatterSource {
   issueReferences(issueId: string): Promise<IssueReferencesDto>
   projectsList(options?: { readonly includeArchived?: boolean }): Promise<readonly ProjectDto[]>
   documentsList(): Promise<readonly DocumentDto[]>
+  whoami?(): Promise<WhoAmIDto>
+  workspaceGet?(): Promise<WorkspaceDto>
+  workspaceUpdate?(request: UpdateWorkspaceRequest): Promise<WorkspaceDto>
+  membersList?(): Promise<readonly MemberDto[]>
+  invitesList?(): Promise<readonly InviteDto[]>
+  inviteMember?(request: { readonly requestId: string; readonly email: string; readonly role: string }): Promise<InviteCreatedDto>
+  revokeInvite?(inviteId: string): Promise<boolean>
+  setMemberRole?(request: { readonly userId: string; readonly role: string }): Promise<MemberDto>
+  removeMember?(userId: string): Promise<boolean>
+  ownTokensList?(): Promise<readonly PersonalTokenDto[]>
+  createOwnToken?(request: { readonly requestId: string; readonly name: string; readonly scopes: readonly string[] }): Promise<IssuedTokenDto>
+  revokeOwnToken?(tokenId: string): Promise<boolean>
+  rotateOwnToken?(request: { readonly requestId: string; readonly tokenId: string; readonly name: string; readonly scopes: readonly string[] }): Promise<RotatedTokenDto>
   eventsPoll(since: number, limit?: number): Promise<EventPollResult>
   systemStatus(): Promise<SystemStatusDto>
   systemTest(): Promise<SystemTestDto>
@@ -187,6 +209,58 @@ export class RpcMatterSource implements MatterSource {
 
   async documentsList(): Promise<readonly DocumentDto[]> {
     return this.call("matterDocuments", "list", {})
+  }
+
+  async whoami(): Promise<WhoAmIDto> {
+    return this.call("matterIdentity", "whoami", {})
+  }
+
+  async workspaceGet(): Promise<WorkspaceDto> {
+    return this.call("matterIdentity", "getWorkspace", {})
+  }
+
+  async workspaceUpdate(request: UpdateWorkspaceRequest): Promise<WorkspaceDto> {
+    return this.call("matterIdentity", "updateWorkspace", { request })
+  }
+
+  async membersList(): Promise<readonly MemberDto[]> {
+    return this.call("matterIdentity", "listMembers", {})
+  }
+
+  async invitesList(): Promise<readonly InviteDto[]> {
+    return this.call("matterIdentity", "listInvites", {})
+  }
+
+  async inviteMember(request: { readonly requestId: string; readonly email: string; readonly role: string }): Promise<InviteCreatedDto> {
+    return this.call("matterIdentity", "inviteMember", { request })
+  }
+
+  async revokeInvite(inviteId: string): Promise<boolean> {
+    return this.call("matterIdentity", "revokeInvite", { inviteId })
+  }
+
+  async setMemberRole(request: { readonly userId: string; readonly role: string }): Promise<MemberDto> {
+    return this.call("matterIdentity", "setMemberRole", { request })
+  }
+
+  async removeMember(userId: string): Promise<boolean> {
+    return this.call("matterIdentity", "removeMember", { userId })
+  }
+
+  async ownTokensList(): Promise<readonly PersonalTokenDto[]> {
+    return this.call("matterIdentity", "listOwnTokens", {})
+  }
+
+  async createOwnToken(request: { readonly requestId: string; readonly name: string; readonly scopes: readonly string[] }): Promise<IssuedTokenDto> {
+    return this.call("matterIdentity", "createOwnToken", { request })
+  }
+
+  async revokeOwnToken(tokenId: string): Promise<boolean> {
+    return this.call("matterIdentity", "revokeOwnToken", { tokenId })
+  }
+
+  async rotateOwnToken(request: { readonly requestId: string; readonly tokenId: string; readonly name: string; readonly scopes: readonly string[] }): Promise<RotatedTokenDto> {
+    return this.call("matterIdentity", "rotateOwnToken", { request })
   }
 
   async eventsPoll(since: number, limit?: number): Promise<EventPollResult> {

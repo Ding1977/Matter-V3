@@ -44,11 +44,15 @@
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
 }
+.titleGroup { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.titleRow[data-meta-below="true"] { align-items: flex-start; }
+.titleRow[data-meta-below="true"] .title { flex: 0 0 auto; }
 .meta {
   color: var(--dsw-alias-label-tertiary);
   font-size: var(--dsh-content-font-size-secondary);
   white-space: nowrap;
 }
+.metaBelow { display: block; min-width: 0; white-space: normal; line-height: 20px; }
 .actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; }
 
 /* 字段区：标签列定宽 + 值列自适应；行高固定，值缺失也占位。 */

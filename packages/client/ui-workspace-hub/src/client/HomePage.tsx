@@ -1402,11 +1402,7 @@ export function HomePage(props: HomePageProps) {
     readonly activity: readonly ArchiveActivityView[]
   } | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
-  const [selectedScope, setSelectedScope] = useState<string>("all")
-  useEffect(() => {
-    const focused = readFocusWorkspace()
-    if (focused !== "all") setSelectedScope(focused)
-  }, [])
+  const [selectedScope, setSelectedScope] = useState<string>(() => readFocusWorkspace())
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [searchOpen, setSearchOpen] = useState(false)

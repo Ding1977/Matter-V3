@@ -452,7 +452,7 @@ test("bundled GUI plugin keeps the static-open state and error UI reachable with
     GetService: (name: string) => services[name],
     Disposing: signal<unknown>(),
     FocusChanged: signal<unknown>(),
-    AddPanel: (spec: AnyRecord) => { registered.panel = spec; return { Withdraw: () => undefined } },
+    AddPanel: (spec: AnyRecord) => { if (spec.id === "issues") registered.panel = spec; return { Withdraw: () => undefined } },
     AddMenuItem: () => ({ Withdraw: () => undefined }),
     AddCommand: () => ({ Withdraw: () => undefined }),
     AddDialog: () => ({ Withdraw: () => undefined }),

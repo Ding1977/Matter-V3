@@ -98,6 +98,21 @@ export function ProjectsGlyph({ size = 18 }: GlyphProps): ReactNode {
 }
 
 /**
+ * Members sidebar glyph.
+ * @param props - optional pixel size.
+ * @returns the glyph.
+ */
+export function MembersGlyph({ size = 18 }: GlyphProps): ReactNode {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" aria-hidden="true" focusable="false">
+      <circle cx="7" cy="6.4" r="2.4" stroke="currentColor" strokeWidth="1.35" />
+      <path d="M2.8 14.2c.4-2.1 2-3.4 4.2-3.4s3.8 1.3 4.2 3.4" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+      <path d="M12.2 5.2a2.1 2.1 0 0 1 0 4.1M13 10.8c1.4.4 2.4 1.5 2.7 3.1" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/**
  * Documents sidebar glyph.
  * @param props - optional pixel size.
  * @returns the glyph.

@@ -58,6 +58,8 @@ export interface IssueDetailTemplateProps {
   readonly leading?: ReactNode
   /** 标题后的元信息（编号、时间等）。 */
   readonly meta?: ReactNode
+  /** Put metadata on a second line under the title instead of beside it. */
+  readonly metaBelowTitle?: boolean
   /** 页头右侧操作区。 */
   readonly actions?: ReactNode
   /** 字段行（键值对）。 */
@@ -91,17 +93,30 @@ function DetailHeader(props: {
   readonly title?: ReactNode
   readonly leading?: ReactNode
   readonly meta?: ReactNode
+  readonly metaBelowTitle?: boolean
   readonly actions?: ReactNode
 }): ReactNode {
-  const { title, leading, meta, actions } = props
+  const { title, leading, meta, metaBelowTitle, actions } = props
   if (title === undefined && leading === undefined && actions === undefined) return null
   return (
     <header className={css.header} data-ui-template="header">
-      <div className={css.titleRow}>
-        {leading === undefined ? null : <span className={css.leading}>{leading}</span>}
-        {title === undefined ? null : <h1 className={css.title}>{title}</h1>}
-        {meta === undefined ? null : <span className={css.meta}>{meta}</span>}
-      </div>
+      {metaBelowTitle === true
+        ? (
+          <div className={css.titleRow} data-meta-below="true">
+            {leading === undefined ? null : <span className={css.leading}>{leading}</span>}
+            <div className={css.titleGroup}>
+              {title === undefined ? null : <h1 className={css.title}>{title}</h1>}
+              {meta === undefined ? null : <span className={`${css.meta} ${css.metaBelow}`}>{meta}</span>}
+            </div>
+          </div>
+        )
+        : (
+          <div className={css.titleRow}>
+            {leading === undefined ? null : <span className={css.leading}>{leading}</span>}
+            {title === undefined ? null : <h1 className={css.title}>{title}</h1>}
+            {meta === undefined ? null : <span className={css.meta}>{meta}</span>}
+          </div>
+        )}
       {actions === undefined ? null : <div className={css.actions}>{actions}</div>}
     </header>
   )
@@ -163,7 +178,7 @@ function DetailAside(props: { readonly sections?: readonly TemplateSection[] }):
  */
 export function IssueDetailTemplate(props: IssueDetailTemplateProps): ReactNode {
   const {
-    title, leading, meta, actions, fields, body, aside,
+    title, leading, meta, metaBelowTitle, actions, fields, body, aside,
     state = "ready", loading, empty, error, containerProps, className, style,
   } = props
   const rootClass = [css.root, className ?? ""].filter((part) => part !== "").join(" ")
@@ -172,7 +187,7 @@ export function IssueDetailTemplate(props: IssueDetailTemplateProps): ReactNode 
     const node = state === "loading" ? loading : state === "error" ? error : empty
     return (
       <section className={rootClass} data-ui-template="detail" data-state={state} {...(containerProps ?? {})}>
-        <DetailHeader title={title} leading={leading} meta={meta} actions={actions} />
+        <DetailHeader title={title} leading={leading} meta={meta} metaBelowTitle={metaBelowTitle} actions={actions} />
         <div className={css.state} data-ui-template="state">{node}</div>
       </section>
     )
@@ -183,7 +198,7 @@ export function IssueDetailTemplate(props: IssueDetailTemplateProps): ReactNode 
 
   return (
     <section className={rootClass} data-ui-template="detail" data-state="ready" style={style} {...(containerProps ?? {})}>
-      <DetailHeader title={title} leading={leading} meta={meta} actions={actions} />
+      <DetailHeader title={title} leading={leading} meta={meta} metaBelowTitle={metaBelowTitle} actions={actions} />
       <DetailFields fields={fields} />
       <div className={layoutClass}>
         <div className={css.main} data-ui-template="body">{body}</div>

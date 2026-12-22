@@ -124,6 +124,62 @@ function statusDescription(
   }
 }
 
+const PROJECT_FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
+  title: "field_title",
+  key: "projectKey",
+  status: "field_status",
+  priority: "field_priority",
+  leadId: "projectLead",
+  members: "projectMembers",
+  labels: "field_labels",
+  summary: "projectSummary",
+  icon: "projectIcon",
+  color: "projectColor",
+  updateCadence: "projectUpdateCadence",
+  startDate: "projectStart",
+  startResolution: "projectResolution",
+  targetDate: "projectEnd",
+  targetResolution: "projectResolution",
+  dshWorkspaceId: "projectWorkspace",
+  teamId: "activityFieldTeam",
+}
+
+function projectFieldLabel(field: string, t: Translate): string {
+  const key = PROJECT_FIELD_LABEL_KEYS[field]
+  return key === undefined ? field : t(key)
+}
+
+function projectFieldValue(field: string, value: unknown, t: Translate): string {
+  if (value === undefined || value === null || value === "") return t("noValue")
+  if (Array.isArray(value)) return value.length === 0 ? t("noValue") : value.map(item => String(item)).join(", ")
+  if (field === "status" && typeof value === "string") return t(`projectStatus_${value}`)
+  if (field === "priority" && typeof value === "string") return t(priorityLabelKey(value))
+  if (field === "updateCadence" && typeof value === "string") return t(`projectCadence_${value}`)
+  if ((field === "startResolution" || field === "targetResolution") && typeof value === "string") return t(`projectResolution_${value}`)
+  return String(value)
+}
+
+function projectChangesOf(payload: ActivityPayload, t: Translate): readonly ActivityChangeView[] {
+  const fields = recordOf(payload["fields"])
+  const changes: ActivityChangeView[] = []
+  for (const field of Object.keys(fields)) {
+    const entry = fields[field]
+    const pair = entry !== null && typeof entry === "object" && !Array.isArray(entry)
+      && ("from" in entry || "to" in entry)
+      ? entry as ActivityPayload
+      : undefined
+    const from = pair?.from
+    const to = pair === undefined ? entry : pair.to
+    changes.push({
+      label: projectFieldLabel(field, t),
+      ...(from === undefined ? {} : { from: projectFieldValue(field, from, t) }),
+      to: projectFieldValue(field, to, t),
+      kind: "plain",
+    })
+  }
+  return changes
+}
+
 /** Single source of event → localized prose / icon / tone for current local events. */
 export const ACTIVITY_EVENT_DESCRIPTORS: Readonly<Record<string, ActivityEventDescriptor>> = {
   "document/created": { describe: (_payload, t) => ({ summary: t("activityDocumentCreated"), iconKey: "created", tone: "neutral" }) },
@@ -226,6 +282,38 @@ export const ACTIVITY_EVENT_DESCRIPTORS: Readonly<Record<string, ActivityEventDe
   "issue/external-conflict": {
     describe: (_payload, t) => ({ summary: t("activityExternalConflict"), iconKey: "conflict", tone: "warning" }),
   },
+  "project/created": {
+    describe: (payload, t) => {
+      const title = stringOf(payload["title"])
+      const key = stringOf(payload["key"])
+      return {
+        summary: t("projectActivityEvent_project_created"),
+        iconKey: "created",
+        tone: "neutral",
+        ...(title === undefined
+          ? {}
+          : { changes: [{ label: t("field_title"), to: title, kind: "plain" as const }] }),
+        ...(key === undefined ? {} : { detail: key }),
+      }
+    },
+  },
+  "project/changed": {
+    describe: (payload, t) => {
+      const changes = projectChangesOf(payload, t)
+      return {
+        summary: t("projectActivityEvent_project_changed"),
+        iconKey: "pencil",
+        tone: "neutral",
+        ...(changes.length === 0 ? {} : { changes: changes.slice(0, 4) }),
+        ...(payload["autoStart"] === true ? { detail: t("projectAutoStart") } : {}),
+      }
+    },
+  },
+  "project/archived": { describe: (_payload, t) => ({ summary: t("projectActivityEvent_project_archived"), iconKey: "pencil", tone: "warning" }) },
+  "project/unarchived": { describe: (_payload, t) => ({ summary: t("projectActivityEvent_project_unarchived"), iconKey: "restore", tone: "success" }) },
+  "project/trashed": { describe: (_payload, t) => ({ summary: t("projectActivityEvent_project_trashed"), iconKey: "trash", tone: "muted" }) },
+  "project/restored": { describe: (_payload, t) => ({ summary: t("projectActivityEvent_project_restored"), iconKey: "restore", tone: "success" }) },
+  "project/purged": { describe: (_payload, t) => ({ summary: t("projectActivityEvent_project_purged"), iconKey: "trash", tone: "danger" }) },
 }
 
 /** Describe one normalized event item, including a localized fallback for unknown event types. */

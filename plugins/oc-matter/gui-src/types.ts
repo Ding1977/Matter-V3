@@ -8,6 +8,78 @@
  * @module @matter/oc-matter/gui-src/types
  */
 
+/** One workspace (organization) profile as the desktop plugin receives it. */
+export interface WorkspaceDto {
+  readonly workspaceId: string
+  readonly name: string
+  readonly slug: string
+  readonly description?: string
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+/** Update one workspace (organization) display name and/or description. */
+export interface UpdateWorkspaceRequest {
+  readonly name?: string
+  readonly description?: string
+}
+
+/** One workspace member as the desktop plugin receives it. */
+export interface MemberDto {
+  readonly workspaceId: string
+  readonly userId: string
+  readonly email: string
+  readonly name: string
+  readonly role: string
+  readonly kind: string
+  readonly status: string
+}
+
+/** Current caller identity and non-empty narrowing scopes. */
+export interface WhoAmIDto extends MemberDto {
+  readonly scopes?: readonly string[]
+}
+
+/** One invitation row without its token hash. */
+export interface InviteDto {
+  readonly inviteId: string
+  readonly workspaceId: string
+  readonly email: string
+  readonly role: string
+  readonly expiresAt: number
+  readonly acceptedAt?: number
+  readonly createdBy: string
+  readonly createdAt: number
+}
+
+/** Result of creating one invitation. */
+export interface InviteCreatedDto extends InviteDto {
+  readonly token: string
+}
+
+/** One personal token without its secret. */
+export interface PersonalTokenDto {
+  readonly tokenId: string
+  readonly userId: string
+  readonly name: string
+  readonly scopes: readonly string[]
+  readonly expiresAt?: number
+  readonly revokedAt?: number
+  readonly createdAt: number
+}
+
+/** Result of issuing one personal token. */
+export interface IssuedTokenDto {
+  readonly tokenId: string
+  readonly token: string
+  readonly expiresAt?: number
+}
+
+/** Result of rotating one personal token. */
+export interface RotatedTokenDto extends IssuedTokenDto {
+  readonly previousTokenId: string
+}
+
 /** One external system link as the client receives it. */
 export interface IssueExternalLinkDto {
   readonly provider: string

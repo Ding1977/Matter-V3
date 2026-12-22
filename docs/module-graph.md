@@ -104,6 +104,7 @@ graph LR
   _matter_document_controller --> _matter_storage
   _matter_document_controller --> _matter_vocab
   _matter_document_controller --> _matter_matter_http_client
+  _matter_document_controller --> _matter_team
   _matter_identity_controller --> _matter_agent_channel
   _matter_identity_controller --> _matter_authorize
   _matter_identity_controller --> _matter_identity
@@ -115,6 +116,8 @@ graph LR
   _matter_issue_controller --> _matter_issue
   _matter_issue_controller --> _matter_storage
   _matter_issue_controller --> _matter_matter_http_client
+  _matter_issue_controller --> _matter_team
+  _matter_issue_controller --> _matter_vocab
   _matter_llm_accounting_controller --> _matter_llm_pricing
   _matter_llm_accounting_controller --> _matter_llm_catalog
   _matter_llm_accounting_controller --> _matter_llm_accounting
@@ -146,6 +149,8 @@ graph LR
   _matter_project_controller --> _matter_saved_view
   _matter_project_controller --> _matter_storage
   _matter_project_controller --> _matter_matter_http_client
+  _matter_project_controller --> _matter_team
+  _matter_project_controller --> _matter_vocab
   _matter_realtime_controller --> _matter_authorize
   _matter_realtime_controller --> _matter_events
   _matter_realtime_controller --> _matter_identity
@@ -159,6 +164,7 @@ graph LR
   _matter_references_controller --> _matter_storage
   _matter_references_controller --> _matter_vocab
   _matter_references_controller --> _matter_matter_http_client
+  _matter_references_controller --> _matter_team
   _matter_team_controller --> _matter_authorize
   _matter_team_controller --> _matter_identity
   _matter_team_controller --> _matter_matter_http_client
@@ -176,6 +182,7 @@ graph LR
   _matter_ui_matter --> _matter_realtime_controller
   _matter_ui_matter --> _matter_references_controller
   _matter_ui_matter --> _matter_vocab
+  _matter_ui_matter --> _matter_identity_controller
   _matter_ui_workspace_hub --> _matter_ui_right_rail
   _matter_auth_host --> _matter_authorize
   _matter_auth_host --> _matter_identity
@@ -197,6 +204,7 @@ graph LR
   _matter_document --> _matter_references
   _matter_document --> _matter_storage
   _matter_document --> _matter_vocab
+  _matter_document --> _matter_team
   _matter_references --> _matter_blocks
   _matter_references --> _matter_storage
   _matter_repo_docs --> _matter_document
@@ -221,10 +229,12 @@ graph LR
   _matter_issue --> _matter_references
   _matter_issue --> _matter_storage
   _matter_issue --> _matter_vocab
+  _matter_issue --> _matter_team
   _matter_project --> _matter_blocks
   _matter_project --> _matter_document
   _matter_project --> _matter_storage
   _matter_project --> _matter_vocab
+  _matter_project --> _matter_team
   _matter_saved_view --> _matter_storage
   _matter_storage_sqlite --> _matter_storage
 ```

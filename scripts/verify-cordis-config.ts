@@ -25,9 +25,9 @@ export function pluginNames(packages: Pick<PackageInfo, 'manifest'>[]): Set<stri
     if (typeof manifest.exports !== 'object' || manifest.exports === null || Array.isArray(manifest.exports)) continue
     for (const [key, value] of Object.entries(manifest.exports)) {
       if (!key.startsWith('./') || key.includes('*')) continue
-      const target = typeof value === 'string'
-        ? value
-        : value !== null && typeof value === 'object' ? (value as { default?: unknown }).default : undefined
+      let target: unknown
+      if (typeof value === 'string') target = value
+      else if (value !== null && typeof value === 'object') target = (value as { default?: unknown }).default
       if (typeof target === 'string' && /\.(?:m?js|cjs)$/u.test(target)) names.add(`${manifest.name}/${key.slice(2)}`)
     }
   }

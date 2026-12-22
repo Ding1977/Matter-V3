@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DocumentDto, MatterIssueSource } from "../src/client/contract/index.ts"
 import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
-import { DocumentsView } from "../src/client/views/DocumentsView.tsx"
+import { DocumentsSection } from "../src/client/views/DocumentsSection.tsx"
 import { DocumentDetailView } from "../src/client/views/DocumentDetailView.tsx"
 import { installDomShims } from "./dom-env.ts"
 
@@ -68,12 +68,12 @@ const DOCS: readonly DocumentDto[] = [
   doc({ id: "DOC-3", title: "子文档", parentId: "DOC-1", path: "/DOC-1/DOC-3" }),
 ]
 
-describe("DocumentsView", () => {
+describe("DocumentsSection", () => {
   it("renders only the default all view, shows system and user tags, and opens rows", async () => {
     const onOpenDocument = vi.fn()
     const source: MatterIssueSource = { ...createSampleIssueSource(), listDocuments: () => Promise.resolve(DOCS) }
     await act(async () => {
-      root.render(<DocumentsView source={source} t={t} onOpenDocument={onOpenDocument} />)
+      root.render(<DocumentsSection source={source} t={t} onOpenDocument={onOpenDocument} />)
     })
     await flush()
 
@@ -98,7 +98,7 @@ describe("DocumentsView", () => {
     const onOpenDocument = vi.fn()
     const source: MatterIssueSource = { ...createSampleIssueSource(), listDocuments: () => Promise.resolve(DOCS) }
     await act(async () => {
-      root.render(<DocumentsView source={source} t={t} onOpenDocument={onOpenDocument} />)
+      root.render(<DocumentsSection source={source} t={t} onOpenDocument={onOpenDocument} />)
     })
     await flush()
     expect(container.querySelector("[data-doc-children]")).toBeNull()
@@ -136,7 +136,7 @@ describe("DocumentsView", () => {
       updateDocument,
     }
     await act(async () => {
-      root.render(<DocumentsView source={source} t={t} onOpenDocument={() => undefined} />)
+      root.render(<DocumentsSection source={source} t={t} onOpenDocument={() => undefined} />)
     })
     await flush()
     const row = container.querySelector<HTMLElement>('[data-doc-row="DOC-1"]')
@@ -171,7 +171,7 @@ describe("DocumentsView", () => {
     }))
     const source: MatterIssueSource = { ...createSampleIssueSource(), listDocuments: () => Promise.resolve(DOCS) }
     await act(async () => {
-      root.render(<DocumentsView source={source} t={t} onOpenDocument={() => undefined} />)
+      root.render(<DocumentsSection source={source} t={t} onOpenDocument={() => undefined} />)
     })
     await flush()
     const tabs = Array.from(container.querySelectorAll('[role="tab"]'))

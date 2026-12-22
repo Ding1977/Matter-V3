@@ -195,7 +195,7 @@ describe("WorkspaceView", () => {
 
     await click(tabWith("文档"))
     await flush()
-    expect(container.textContent).toContain("产品设计")
+    expect(container.textContent).toContain("Matter 右栏交互规格")
     expect(container.textContent).not.toContain("Matter 客户端 v2")
 
     await click(tabWith("成员"))

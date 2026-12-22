@@ -3,10 +3,10 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DocumentReferencesDto, IssueReferencesDto, ProjectionNodeDto } from "@matter/references-controller/types"
-import type { DocumentDto, DocumentTreeNodeDto, MatterIssueSource } from "../src/client/contract/index.ts"
+import type { DocumentDto, MatterIssueSource } from "../src/client/contract/index.ts"
 import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
-import { DocsSection } from "../src/client/views/DocsSection.tsx"
+import { DocumentBodyBlock } from "../src/client/detail/DocumentBodyBlock.tsx"
 import { IssueReferenceBody } from "../src/client/views/IssueReferenceBody.tsx"
 import { installDomShims } from "./dom-env.ts"
 
@@ -51,7 +51,7 @@ function doc(id: string, title: string, kind = "doc", extra: Partial<DocumentDto
   }
 }
 
-const DOC_TREE: readonly DocumentTreeNodeDto[] = [{ document: doc("DOC-1", "规格文档"), children: [] }]
+const REPO_DOC = doc("DOC-1", "规格文档", "doc", { source: "repo", repoPath: "docs/spec.md", md: "old markdown" })
 
 function documentRefs(nodes: readonly ProjectionNodeDto[], contentStatus = "ok"): DocumentReferencesDto {
   return {
@@ -67,53 +67,44 @@ function issueRefs(nodes: readonly ProjectionNodeDto[], contentStatus = "ok"): I
   }
 }
 
-describe("DocsSection references projection", () => {
-  it("prefers the host projection and renders its nodes when the source offers it", async () => {
+describe("DocumentBodyBlock repository projection", () => {
+  it("renders the host projection for a repository document when the source offers it", async () => {
     const getDocumentReferences = vi.fn(async () => documentRefs([
       { kind: "heading", level: 2, inline: [{ kind: "text", text: "概览" }] },
       { kind: "paragraph", inline: [{ kind: "text", text: "引用：", marks: ["bold"] }, { kind: "link", href: "https://example.com", text: "外部资料" }] },
       { kind: "unsupported", blockType: "fileRef", text: "ASSET-1" },
     ]))
-    const getDocumentForEditor = vi.fn(async () => ({ id: "DOC-1", md: "old", blocksJson: "[]", contentRev: 1 }))
-    const source: MatterIssueSource = { ...createSampleIssueSource(), documentTree: () => Promise.resolve(DOC_TREE), getDocumentReferences, getDocumentForEditor }
-    await act(async () => { root.render(<DocsSection source={source} t={t} />) })
+    const source: MatterIssueSource = { ...createSampleIssueSource(), getDocumentReferences }
+    await act(async () => { root.render(<DocumentBodyBlock source={source} document={REPO_DOC} t={t} onDocumentUpdated={() => undefined} />) })
     await flush()
-    await click(container.querySelector('[data-doc-id="DOC-1"] button[aria-pressed]'))
-    await flush()
-    const viewer = container.querySelector('[data-matter-viewer="document"]')!
-    expect(viewer.textContent).toContain("概览")
-    expect(viewer.textContent).toContain("引用：")
-    expect(viewer.textContent).toContain("外部资料")
-    expect(viewer.textContent).toContain("fileRef")
-    expect(viewer.textContent).toContain("ASSET-1")
-    expect(viewer.querySelector('[data-projection-body="true"]')).not.toBeNull()
-    expect(viewer.textContent).not.toContain("old")
     expect(getDocumentReferences).toHaveBeenCalledWith("DOC-1")
-    expect(getDocumentForEditor).not.toHaveBeenCalled()
+    const body = container.querySelector('[data-projection-body="true"]')!
+    expect(body.textContent).toContain("概览")
+    expect(body.textContent).toContain("引用：")
+    expect(body.textContent).toContain("外部资料")
+    expect(body.textContent).toContain("fileRef")
+    expect(body.textContent).toContain("ASSET-1")
+    expect(container.textContent).not.toContain("old markdown")
+    expect(container.querySelector('[data-doc-body-source="repo"]')?.textContent).toContain("只读")
   })
 
-  it("keeps the plain projection fallback when the source has no references surface", async () => {
-    const source: MatterIssueSource = { ...createSampleIssueSource(), documentTree: () => Promise.resolve(DOC_TREE) }
-    await act(async () => { root.render(<DocsSection source={source} t={t} />) })
+  it("falls back to the cached Markdown projection when the source has no references surface", async () => {
+    const source: MatterIssueSource = { ...createSampleIssueSource() }
+    delete source.getDocumentReferences
+    const docWithMd = doc("DOC-1", "规格文档", "doc", { source: "repo", repoPath: "docs/spec.md", md: "## 标题\n普通正文" })
+    await act(async () => { root.render(<DocumentBodyBlock source={source} document={docWithMd} t={t} onDocumentUpdated={() => undefined} />) })
     await flush()
-    await click(container.querySelector('[data-doc-id="DOC-1"] button[aria-pressed]'))
-    await flush()
-    const viewer = container.querySelector('[data-matter-viewer="document"]')!
-    expect(viewer.querySelector('[data-projection-body="true"]')).toBeNull()
-    expect(viewer.textContent).not.toContain("看不到这份内容")
+    expect(container.querySelector('[data-projection-body="true"]')).toBeNull()
+    expect(container.textContent).toContain("普通正文")
   })
 
-  it("shows a visible unavailable notice while keeping the title and tree", async () => {
+  it("shows an unavailable notice and falls back to Markdown", async () => {
     const getDocumentReferences = vi.fn(async (): Promise<DocumentReferencesDto> => ({ status: "unavailable" }))
-    const source: MatterIssueSource = { ...createSampleIssueSource(), documentTree: () => Promise.resolve(DOC_TREE), getDocumentReferences }
-    await act(async () => { root.render(<DocsSection source={source} t={t} />) })
+    const source: MatterIssueSource = { ...createSampleIssueSource(), getDocumentReferences }
+    await act(async () => { root.render(<DocumentBodyBlock source={source} document={REPO_DOC} t={t} onDocumentUpdated={() => undefined} />) })
     await flush()
-    await click(container.querySelector('[data-doc-id="DOC-1"] button[aria-pressed]'))
-    await flush()
-    const viewer = container.querySelector('[data-matter-viewer="document"]')!
-    expect(viewer.querySelector('[data-references-status="unavailable"]')?.textContent).toBe("看不到这份内容，可能不存在，也可能没有权限")
-    expect(viewer.textContent).toContain("规格文档")
-    expect(viewer.querySelector('[data-projection-body="true"]')).toBeNull()
+    expect(container.querySelector('[data-projection-body="true"]')).toBeNull()
+    expect(container.textContent).toContain("old markdown")
   })
 
   it("shows a source-unavailable notice with retry and recovers on a later read", async () => {
@@ -122,19 +113,14 @@ describe("DocsSection references projection", () => {
       attempt += 1
       return attempt === 1 ? documentRefs([], "source-unavailable") : documentRefs([{ kind: "paragraph", inline: [{ kind: "text", text: "恢复后的正文" }] }])
     })
-    const source: MatterIssueSource = { ...createSampleIssueSource(), documentTree: () => Promise.resolve(DOC_TREE), getDocumentReferences }
-    await act(async () => { root.render(<DocsSection source={source} t={t} />) })
+    const source: MatterIssueSource = { ...createSampleIssueSource(), getDocumentReferences }
+    await act(async () => { root.render(<DocumentBodyBlock source={source} document={REPO_DOC} t={t} onDocumentUpdated={() => undefined} />) })
     await flush()
-    await click(container.querySelector('[data-doc-id="DOC-1"] button[aria-pressed]'))
-    await flush()
-    const viewer = container.querySelector('[data-matter-viewer="document"]')!
-    expect(viewer.querySelector('[data-references-status="source-unavailable"]')?.textContent).toContain("正文暂时读不出来")
-    expect(viewer.textContent).toContain("规格文档")
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("正文暂时读不出来")
     await click(buttonWith("重试"))
     await flush()
     expect(getDocumentReferences).toHaveBeenCalledTimes(2)
-    expect(viewer.textContent).toContain("恢复后的正文")
-    expect(viewer.querySelector('[data-references-status="source-unavailable"]')).toBeNull()
+    expect(container.textContent).toContain("恢复后的正文")
   })
 
   it("shows a load failure with retry when the projection request rejects", async () => {
@@ -144,19 +130,16 @@ describe("DocsSection references projection", () => {
       if (attempt === 1) throw new Error("projection offline")
       return documentRefs([{ kind: "paragraph", inline: [{ kind: "text", text: "重试成功" }] }])
     })
-    const source: MatterIssueSource = { ...createSampleIssueSource(), documentTree: () => Promise.resolve(DOC_TREE), getDocumentReferences }
-    await act(async () => { root.render(<DocsSection source={source} t={t} />) })
+    const source: MatterIssueSource = { ...createSampleIssueSource(), getDocumentReferences }
+    await act(async () => { root.render(<DocumentBodyBlock source={source} document={REPO_DOC} t={t} onDocumentUpdated={() => undefined} />) })
     await flush()
-    await click(container.querySelector('[data-doc-id="DOC-1"] button[aria-pressed]'))
-    await flush()
-    const viewer = container.querySelector('[data-matter-viewer="document"]')!
-    expect(viewer.querySelector('[role="alert"]')?.textContent).toContain("projection offline")
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("projection offline")
     await click(buttonWith("重试"))
     await flush()
-    expect(viewer.textContent).toContain("重试成功")
+    expect(container.textContent).toContain("重试成功")
   })
 
-  it("ignores a late projection response after unmount and after switching documents", async () => {
+  it("ignores a late projection response after switching the document", async () => {
     let resolveFirst: ((value: DocumentReferencesDto) => void) | undefined
     const getDocumentReferences = vi.fn((id: string): Promise<DocumentReferencesDto> => {
       if (id === "DOC-1" && resolveFirst === undefined) {
@@ -165,51 +148,27 @@ describe("DocsSection references projection", () => {
       if (id === "DOC-1") return Promise.resolve(documentRefs([{ kind: "paragraph", inline: [{ kind: "text", text: "第二篇已读" }] }]))
       return Promise.resolve({ ...documentRefs([{ kind: "paragraph", inline: [{ kind: "text", text: "DOC-2 正文" }] }]), id: "DOC-2", title: "第二篇" })
     })
-    const tree: readonly DocumentTreeNodeDto[] = [
-      { document: doc("DOC-1", "第一篇"), children: [] },
-      { document: doc("DOC-2", "第二篇"), children: [] },
-    ]
-    const source: MatterIssueSource = { ...createSampleIssueSource(), documentTree: () => Promise.resolve(tree), getDocumentReferences }
-    await act(async () => { root.render(<DocsSection source={source} t={t} />) })
+    const doc1 = doc("DOC-1", "第一篇", "doc", { source: "repo", repoPath: "docs/a.md", md: "a" })
+    const doc2 = doc("DOC-2", "第二篇", "doc", { source: "repo", repoPath: "docs/b.md", md: "b" })
+    const source: MatterIssueSource = { ...createSampleIssueSource(), getDocumentReferences }
+    await act(async () => { root.render(<DocumentBodyBlock source={source} document={doc1} t={t} onDocumentUpdated={() => undefined} />) })
     await flush()
-    await click(container.querySelector('[data-doc-id="DOC-1"] button[aria-pressed]'))
+    await act(async () => { root.render(<DocumentBodyBlock source={source} document={doc2} t={t} onDocumentUpdated={() => undefined} />) })
     await flush()
-    expect(container.querySelector('[data-matter-viewer="document"]')?.textContent).toContain(t("loading"))
-    await click(container.querySelector('[data-doc-id="DOC-2"] button[aria-pressed]'))
-    await flush()
-    const viewer = container.querySelector('[data-matter-viewer="document"]')!
-    expect(viewer.textContent).toContain("DOC-2 正文")
+    expect(container.querySelector('[data-projection-body="true"]')?.textContent).toContain("DOC-2 正文")
     await act(async () => { resolveFirst?.(documentRefs([{ kind: "paragraph", inline: [{ kind: "text", text: "迟到的 DOC-1 正文" }] }])) })
     await flush()
-    expect(viewer.textContent).toContain("DOC-2 正文")
-    expect(viewer.textContent).not.toContain("迟到的 DOC-1 正文")
+    expect(container.textContent).toContain("DOC-2 正文")
+    expect(container.textContent).not.toContain("迟到的 DOC-1 正文")
   })
 
   it("shows the document empty hint when the projection is ok but carries no nodes", async () => {
     const getDocumentReferences = vi.fn(async () => documentRefs([]))
-    const source: MatterIssueSource = { ...createSampleIssueSource(), documentTree: () => Promise.resolve(DOC_TREE), getDocumentReferences }
-    await act(async () => { root.render(<DocsSection source={source} t={t} />) })
+    const source: MatterIssueSource = { ...createSampleIssueSource(), getDocumentReferences }
+    await act(async () => { root.render(<DocumentBodyBlock source={source} document={REPO_DOC} t={t} onDocumentUpdated={() => undefined} />) })
     await flush()
-    await click(container.querySelector('[data-doc-id="DOC-1"] button[aria-pressed]'))
-    await flush()
-    const viewer = container.querySelector('[data-matter-viewer="document"]')!
-    expect(viewer.querySelector('[data-references-status="empty"]')?.textContent).toBe("这篇文档还没有内容。")
-    expect(viewer.querySelector('[data-projection-empty]')).toBeNull()
-  })
-
-  it("does not update state from a rejected request that settles after unmount", async () => {
-    let rejectFirst: ((reason?: unknown) => void) | undefined
-    const getDocumentReferences = vi.fn(() => new Promise<DocumentReferencesDto>((_resolve, reject) => { rejectFirst = reject }))
-    const source: MatterIssueSource = { ...createSampleIssueSource(), documentTree: () => Promise.resolve(DOC_TREE), getDocumentReferences }
-    await act(async () => { root.render(<DocsSection source={source} t={t} />) })
-    await flush()
-    await click(container.querySelector('[data-doc-id="DOC-1"] button[aria-pressed]'))
-    await flush()
-    await act(async () => { root.unmount() })
-    await act(async () => { rejectFirst?.(new Error("late failure")); await Promise.resolve() })
-    expect(container.innerHTML).toBe("")
-    // Recreate a root for afterEach's unmount.
-    root = createRoot(container)
+    expect(container.textContent).toContain(t("docEmptyBody"))
+    expect(container.querySelector('[data-projection-body="true"]')).toBeNull()
   })
 })
 

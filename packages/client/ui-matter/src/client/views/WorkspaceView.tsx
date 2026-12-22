@@ -16,6 +16,7 @@ import { Capsule, PersonAvatar, PriorityCapsuleIcon } from "../components/Capsul
 import { useLabelCatalog } from "../components/useLabelCatalog.ts"
 import { catalogLabelHex } from "../label-catalog.ts"
 import type {
+  DocumentDto,
   IssueDto,
   MatterIssueSource,
   ProjectDto,
@@ -60,7 +61,7 @@ import { DisplayPanel } from "./DisplayPanel.tsx"
 import { IssueCreateDialog } from "./IssueCreateDialog.tsx"
 import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ProjectsSection } from "./ProjectsSection.tsx"
-import { DocsSection } from "./DocsSection.tsx"
+import { DocumentsSection } from "./DocumentsSection.tsx"
 import { EmptySectionIcon, PriorityIcon, StatusIcon } from "./icons.tsx"
 import css from "./workspace.module.css"
 
@@ -101,6 +102,12 @@ export interface WorkspaceViewProps {
   readonly headerActions?: ReactNode
   /** Open one project from the projects list into the detail rail. */
   readonly onOpenProject?: (project: ProjectDto) => void
+  /** Open one document from the documents list into the full-page detail. */
+  readonly onOpenDocument?: (document: DocumentDto) => void
+  /** Selected document id highlighted in the documents list. */
+  readonly selectedDocumentId?: string
+  /** Bump to refresh the documents list after a detail write. */
+  readonly documentsRefreshKey?: number
   /** Selected project id highlighted in the projects list. */
   readonly selectedProjectId?: string
   /** Bump to refresh the project list after a detail write. */
@@ -543,7 +550,8 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   useLabelCatalog(props.source)
   const {
     source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions,
-    onOpenProject, selectedProjectId, projectsRefreshKey, includeArchivedProjects, refreshKey,
+    onOpenProject, onOpenDocument, selectedProjectId, selectedDocumentId, projectsRefreshKey,
+    documentsRefreshKey, includeArchivedProjects, refreshKey,
   } = props
   const [sectionState, setSection] = useState<MatterSection>(fixedSection ?? "issues")
   const [viewState, setViewState] = useState<IssueViewState>(() => loadViewState(undefined, t("defaultViewName")))
@@ -671,7 +679,15 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               />
             )
             : section === "docs"
-              ? <DocsSection source={source} t={t} />
+              ? (
+                <DocumentsSection
+                  source={source}
+                  t={t}
+                  {...(onOpenDocument === undefined ? {} : { onOpenDocument })}
+                  {...(selectedDocumentId === undefined ? {} : { selectedDocumentId })}
+                  {...(documentsRefreshKey === undefined ? {} : { refreshKey: documentsRefreshKey })}
+                />
+              )
               : <EmptySection section={section} t={t} />}
       </div>
       <ContextMenu

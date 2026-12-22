@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { openMatterDb, MATTER_SCHEMA_VERSION } from "@matter/storage-sqlite"
 import type { MatterDb } from "@matter/storage"
-import { ChannelError, createAgentChannelService, type AgentChannelService, type ChannelMember } from "../src/index.ts"
+import { CHANNEL_WORKER_ONLINE_TTL_MS, ChannelError, createAgentChannelService, type AgentChannelService, type ChannelMember } from "../src/index.ts"
 import { decide } from "@matter/authorize"
 import type { AuthorizationAction } from "@matter/vocab"
 
@@ -41,7 +41,7 @@ function setup() {
 describe("Agent Channel messages", () => {
   it("creates participant-scoped channels and rejects unauthorized callers", () => {
     const { db, channel } = setup()
-    expect(MATTER_SCHEMA_VERSION).toBe(26)
+    expect(MATTER_SCHEMA_VERSION).toBe(30)
     expect(channel.listChannels(ALICE).map(c => c.id)).toEqual(["CHN-1"])
     expect(channel.listChannels(BOB).map(c => c.id)).toEqual(["CHN-1"])
     expect(channel.listChannels({ memberId: "USR-X", role: "member" })).toEqual([])
@@ -55,6 +55,40 @@ describe("Agent Channel messages", () => {
     ])
     const tables = db.read(tx => tx.agentChannels.get("CHN-1"))
     expect(tables?.createdBy).toBe("USR-A")
+  })
+
+  it("registers workers, refreshes presence heartbeats and expires offline after the TTL", () => {
+    const env = host()
+    env.db.transaction((tx) => {
+      for (const [id, email, name, role, kind] of [
+        ["USR-A", "alice@example.com", "Alice", "member", "human"],
+        ["USR-B", "bob@example.com", "Bob", "member", "agent"],
+        ["USR-E", "eve@example.com", "Eve", "viewer", "human"],
+      ] as const) {
+        tx.users.insert({ id, email, name, status: "active", kind, createdAt: 1 })
+        tx.workspaces.upsertMember({ workspaceId: "WS-1", userId: id, role, at: 1 })
+      }
+    })
+    const channel = env.channel.createChannel(ALICE, { requestId: "workers-ch", name: "workers" })
+    env.channel.addParticipant(ALICE, channel.id, BOB.memberId, "worker")
+    const registered = env.channel.registerWorker(BOB, { runtime: "codex", workerId: "worker-bob" })
+    expect(registered).toMatchObject({ workspaceId: "WS-1", memberId: "USR-B", workerId: "worker-bob", runtime: "codex", lastHeartbeatAt: 1_000, registeredAt: 1_000 })
+    expect(env.channel.listWorkers(ALICE, channel.id)).toEqual([{
+      memberId: "USR-B", name: "Bob", kind: "agent", workerId: "worker-bob", runtime: "codex",
+      registered: true, online: true, lastHeartbeatAt: 1_000,
+    }])
+    env.advance(CHANNEL_WORKER_ONLINE_TTL_MS + 1)
+    expect(env.channel.listWorkers(ALICE, channel.id)[0]).toMatchObject({ registered: true, online: false })
+    const heartbeated = env.channel.heartbeatWorker(BOB)
+    expect(heartbeated.lastHeartbeatAt).toBe(1_000 + CHANNEL_WORKER_ONLINE_TTL_MS + 1)
+    expect(heartbeated.registeredAt).toBe(1_000)
+    expect(env.channel.listWorkers(ALICE, channel.id)[0]).toMatchObject({ online: true })
+    expectCode(() => env.channel.registerWorker({ memberId: "USR-X", role: "member" }, { runtime: "x" }), "channel/forbidden")
+    expectCode(() => env.channel.heartbeatWorker(EVE), "channel/not-found")
+    expectCode(() => env.channel.registerWorker(BOB, { runtime: " " }), "channel/invalid-request")
+    expectCode(() => env.channel.registerWorker(BOB, { workerId: " ".repeat(3) }), "channel/invalid-request")
+    expectCode(() => env.channel.listWorkers(EVE, channel.id), "channel/forbidden")
+    env.db.close()
   })
 
   it("orders durable messages per channel, is idempotent, keeps bodies out of outbox, and tracks cursors", () => {

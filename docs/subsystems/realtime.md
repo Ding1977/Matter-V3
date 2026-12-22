@@ -10,10 +10,10 @@
 
 `@matter/realtime-controller` 把事件流暴露成三条通道，共用 `RealtimeService.follow` 的同一个游标循环（「读 outbox → 产出 → 睡 → 再读」，没有订阅表，断开即停止轮询）：
 
-- Remote stream：`matterEvents/follow(request: { since }, signal): AsyncIterable<EventFrameDto>`；每次事件判定都重读 `ctx.invocation` 的 principal，撤权在下一条事件生效。
+- Remote stream：`matterEvents/follow(request: { since }, signal): AsyncIterable<EventFrameDto>`；每次事件判定都重读 `ctx.invocation` 的 principal（角色与 token scopes），撤权、改角色或 scope 收窄在下一条事件生效。本地宿主通过 `@matter/realtime-controller/visibility` 的 `eventVisible` 叠加团队与私有文档过滤；远程模式由独立服务 SSE 过滤。
 - `@matter/ui-matter` 的 remote source 挂载 `matterEvents/follow`，把帧交给缓存 `dispatch`；断线后从缓存 cursor 重连，`reset` 时 `dispatchReset`，卸载时 abort signal。
-- SSE：`GET /api/v1/events?since=N`（`SSE_PATH`），`text/event-stream`，每帧 `id: <seq>` / `event: <type>` / `data: <EventFrameDto JSON>`。`sse.ts` 导出 `createSseHandler` / `registerSseRoute` / `sseFrame`；鉴权接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie（`@matter/auth-host` 写入的那一个），未认证 401 且不回 `reset`；每条事件前重新解析角色，撤权后不再投递。`host.ts` 在 `webServer` 存在时以 `auth: "anonymous"` 注册该 exact 路由，无 webserver 时只发布 Remote stream。独立数据服务复用同一 `createSseHandler`；DSH 远程模式下 `host.ts` 用 `createRemoteSseProxy` 原样转发调用方 Authorization/Cookie，`matterEvents/follow` 由 `RealtimeRemoteBackend` 读取上游 SSE 帧。
-- MCP：`@matter/mcp` 的 `matter_watch` 工具（`poll`）按 `since` 拉取 `{ events, next, reset }` 批次。
+- SSE：`GET /api/v1/events?since=N`（`SSE_PATH`），`text/event-stream`，每帧 `id: <seq>` / `event: <type>` / `data: <EventFrameDto JSON>`。`sse.ts` 导出 `createSseHandler` / `registerSseRoute` / `sseFrame`；鉴权接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie（`@matter/auth-host` 写入的那一个），未认证 401 且不回 `reset`，已认证但角色或 token scopes 不允许 `resource.view` 返回 403 `forbidden`；每条事件前重新解析角色与 scope，撤权后不再投递，并按团队与私有文档授权过滤（`eventVisible`，撤销授权后下一条事件即不可见）。`host.ts` 在 `webServer` 存在时以 `auth: "anonymous"` 注册该 exact 路由，无 webserver 时只发布 Remote stream。独立数据服务复用同一 `createSseHandler`；DSH 远程模式下 `host.ts` 用 `createRemoteSseProxy` 原样转发调用方 Authorization/Cookie，`matterEvents/follow` 由 `RealtimeRemoteBackend` 读取上游 SSE 帧。
+- MCP：`@matter/mcp` 的 `matter_watch` 工具（`poll`）按 `since` 拉取 `{ events, next, reset }` 批次，并使用与 SSE / Remote 相同的团队与私有文档可见性过滤。
 
 SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` / `rev?` / `actorId?` / `at` / `fieldsJson?` / `ids?` / `invalidate?`，reset 帧是 `seq: 0`、`type: "reset"`、`reset: true`。
 
@@ -53,7 +53,7 @@ SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` /
 
 ## 已知限制
 
-- 过滤谓词由调用方提供：`@matter/events` 不读 principal，也不认识角色；把 `decide` 接进 `poll` 的组装归传输层（P5c）。
+- 过滤谓词由调用方提供：`@matter/events` 不读 principal，也不认识角色；传输层共用 `@matter/authorize` 的判定与 `@matter/team` / `hasResourceGrant` 的可见性谓词。
 - 为什么不用 `remoteAccess.allows()`：它判定的是「当前 endpoint action 在该资源上是否允许」，Matter 的策略只给 `global` 一条 binding，于是 `allows({kind:"global"})` 对四个角色恒真、`allows({kind:"issue", id})` 恒假。它是开关而不是过滤器。
 - 传输层是轮询式的（默认 500ms，SSE 每 15s 一条 `: ping` 心跳），没有服务端推送 hub。
 - SSE 只读；没有 SSE 客户端断线重连封装。

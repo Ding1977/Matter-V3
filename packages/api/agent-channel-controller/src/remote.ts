@@ -111,6 +111,7 @@ export class AgentChannelRemoteService extends TypertRemoteService {
         webhooks: this.service.listWebhooks(actor, channelId),
         webhookDeliveries: this.service.listWebhookDeliveries(actor, channelId),
         webhookAlerts: this.service.listWebhookAlerts(actor, channelId),
+        workers: this.service.listWorkers(actor, channelId),
         ...(dispatcherHealth === undefined ? {} : { dispatcherHealth }),
       }
     })

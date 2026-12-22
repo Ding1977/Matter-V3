@@ -22,7 +22,7 @@ for await (const frame of remote.follow({ since: 42 }, signal)) {
 
 `RealtimeRemoteService.follow` 用 `@Remote({ mode: "stream" })` 暴露，并在**每次**事件判定时重新读 `ctx.invocation` 的 principal——撤权或改角色在下一条事件生效，不必等客户端重连。`fields` 以 JSON 文本（`fieldsJson`）过线，因为 Typert 描述符拒绝 `unknown`。
 
-`sse.ts` 的 `createSseHandler` / `registerSseRoute` 提供 `GET /api/v1/events?since=N`：接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie，未认证 401；每条事件前重读角色并 `decide({ role, action: "resource.view" })`。每帧 `id: <seq>` / `event: <type>` / `data: <frame JSON>`，每 15s 一条 `: ping` 注释；连接关闭即 abort 轮询。`host.ts` 在有 `webServer` 时用 `auth: "anonymous"` 注册该 exact 路由。
+`sse.ts` 的 `createSseHandler` / `registerSseRoute` 提供 `GET /api/v1/events?since=N`：接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie，未认证 401；已认证但角色或 token scopes 不允许 `resource.view` 返回 403 `forbidden`；每条事件前重读角色与 scope 并 `decideRequest({ role, scopes, action: "resource.view" })`。每帧 `id: <seq>` / `event: <type>` / `data: <frame JSON>`，每 15s 一条 `: ping` 注释；连接关闭即 abort 轮询。`host.ts` 在有 `webServer` 时用 `auth: "anonymous"` 注册该 exact 路由。
 
 ## Remote backend
 

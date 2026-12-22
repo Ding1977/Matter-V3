@@ -261,14 +261,18 @@ export class AcpRuntimeCore implements ChannelWorkerRuntime {
         throw this.profile.rejectedPromptError(rejectedPermission, usage())
       }
       const result = assistant.trim()
-      if (result === "") throw new WorkerTaskError(`${this.profile.codeName}_EMPTY_RESULT`, `${this.profile.codeName} finished without a committed assistant message`, false, usage())
+      const provider = this.profile.codeName.toLowerCase()
+      if (result === "") throw new WorkerTaskError(`${this.profile.codeName}_EMPTY_RESULT`, `${this.profile.codeName} finished without a committed assistant message`, false, usage(), sessionId, provider)
       const reported = usage()
-      return { output: result, ...(reported === undefined ? {} : { usage: reported }) }
+      return { output: result, ...(reported === undefined ? {} : { usage: reported }), sessionId, provider }
     } catch (error: unknown) {
-      if (error instanceof WorkerTaskError) throw error
-      if (task.signal.aborted) throw new WorkerTaskError("ABORTED", `${this.profile.codeName} task cancelled`, false, usage())
+      if (error instanceof WorkerTaskError) {
+        if (sessionId !== undefined && error.sessionId === undefined) { error.sessionId = sessionId; error.provider = this.profile.codeName.toLowerCase() }
+        throw error
+      }
+      if (task.signal.aborted) throw new WorkerTaskError("ABORTED", `${this.profile.codeName} task cancelled`, false, usage(), sessionId, this.profile.codeName.toLowerCase())
       const suffix = stderr.trim() === "" ? "" : `; stderr: ${stderr.trim().slice(-500)}`
-      throw new WorkerTaskError(`${this.profile.errorPrefix}_FAILED`, `${error instanceof Error ? error.message : String(error)}${suffix}`, false, usage())
+      throw new WorkerTaskError(`${this.profile.errorPrefix}_FAILED`, `${error instanceof Error ? error.message : String(error)}${suffix}`, false, usage(), sessionId, this.profile.codeName.toLowerCase())
     } finally {
       stopRuntime()
       task.signal.removeEventListener("abort", cancel)

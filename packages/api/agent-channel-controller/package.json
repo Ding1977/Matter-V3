@@ -25,6 +25,10 @@
     "./remote": {
       "types": "./lib/typert.remote-client.d.ts",
       "default": "./lib/typert.remote-client.js"
+    },
+    "./service": {
+      "types": "./src/service.ts",
+      "default": "./src/service.ts"
     }
   },
   "scripts": {
@@ -35,8 +39,10 @@
   },
   "dependencies": {
     "@matter/agent-channel": "workspace:*",
+    "@matter/authorize": "workspace:*",
     "@matter/identity": "workspace:*",
     "@matter/storage": "workspace:*",
+    "@matter/vocab": "workspace:*",
     "zod": "4.6.6"
   },
   "peerDependencies": {

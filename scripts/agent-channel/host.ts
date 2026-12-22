@@ -35,7 +35,7 @@ if (fresh) {
   const ownerPat = identity.createPersonalToken({ requestId: "prod-owner-pat", userId: "USR-1", name: "owner-host", scopes: ["channel.read", "channel.post", "channel.manage"] })
   const ocPat = identity.createPersonalToken({ requestId: "prod-oc-pat", userId: oc.userId, name: "oc-air-worker-host", scopes: ["channel.work"] })
   const dshPat = identity.createPersonalToken({ requestId: "prod-dsh-pat", userId: dsh.userId, name: "dsh-mini-worker-host", scopes: ["channel.work"] })
-  const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
+  const channels = createAgentChannelService(db, { workspaceId: "WS-1", validateMembers: true })
   const owner = { memberId: "USR-1", role: "owner" as const }
   const ch = channels.createChannel(owner, { requestId: "prod-channel", name: "Air ↔ Mini Production" })
   channels.addParticipant(owner, ch.id, oc.userId, "worker"); channels.addParticipant(owner, ch.id, dsh.userId, "worker")
@@ -99,7 +99,7 @@ const buildOidcConfig = (): OidcConfig | undefined => {
 const oidcConfig = buildOidcConfig()
 const server = createMatterHttpsServer({ db, workspaceId: "WS-1", key, cert, ...(allowedOrigins === undefined || allowedOrigins.length === 0 ? {} : { allowedOrigins }), ...(oidcConfig === undefined ? {} : { oidc: oidcConfig }) })
 const maintenance = new AbortController()
-const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
+const channels = createAgentChannelService(db, { workspaceId: "WS-1", validateMembers: true })
 const schedulerRun = createChannelScheduler({ client: channels, intervalMs: 1000, onError: error => console.error("maintenance error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)
 const webhookRun = createChannelWebhookDispatcher(db, { intervalMs: 1000, maxAttempts: 5, retryBaseMs: 30_000, retryMaxMs: 3_600_000, timeoutMs: 10_000, onError: error => console.error("webhook dispatcher error", error instanceof Error ? error.message : String(error)) }).run(maintenance.signal)
 const bind = process.env["MATTER_HOST_BIND"] ?? "0.0.0.0"

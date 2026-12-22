@@ -28,7 +28,11 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 /** One maintenance loop; correctness remains in the transactional domain methods. */
 export class ChannelScheduler {
-  constructor(private readonly options: ChannelSchedulerOptions) {}
+  private readonly options: ChannelSchedulerOptions
+
+  constructor(options: ChannelSchedulerOptions) {
+    this.options = options
+  }
 
   /** Recover expired leases, then make any due retry_wait handoffs claimable. */
   async tick(time?: number): Promise<{ readonly recovered: readonly ChannelHandoffRecord[]; readonly released: readonly ChannelHandoffRecord[] }> {

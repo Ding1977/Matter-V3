@@ -45,7 +45,7 @@ it("runs one handoff as a dedicated ACP session, answers permissions once and re
     handoff: {}, requestMessage: { bodyMd: "run dsh" }, leaseVersion: 1,
     signal: new AbortController().signal, heartbeat: () => { throw new Error("unused") },
   } as never)
-  expect(result).toEqual({ output: "hello world allow-once", usage: { tokenUnits: 10, toolCalls: 1, source: "dsh-acp:usage_update.used.max+unique.tool_call" } })
+  expect(result).toEqual({ output: "hello world allow-once", sessionId: "session-test", provider: "dsh", usage: { tokenUnits: 10, toolCalls: 1, source: "dsh-acp:usage_update.used.max+unique.tool_call" } })
 })
 
 it("rejects escalation by default and reports ACP failures as non-retryable worker errors", async () => {
@@ -55,7 +55,7 @@ it("rejects escalation by default and reports ACP failures as non-retryable work
     handoff: {}, requestMessage: { bodyMd: "run dsh" }, leaseVersion: 1,
     signal: new AbortController().signal, heartbeat: () => { throw new Error("unused") },
   } as never)
-  expect(result).toEqual({ output: "hello world reject-once", usage: { tokenUnits: 10, toolCalls: 1, source: "dsh-acp:usage_update.used.max+unique.tool_call" } })
+  expect(result).toEqual({ output: "hello world reject-once", sessionId: "session-test", provider: "dsh", usage: { tokenUnits: 10, toolCalls: 1, source: "dsh-acp:usage_update.used.max+unique.tool_call" } })
   const bad = new DshAcpRuntime({ command: "/does/not/exist", cwd, timeoutMs: 1_000 })
   await expect(bad.execute({
     handoff: {}, requestMessage: { bodyMd: "x" }, leaseVersion: 1,

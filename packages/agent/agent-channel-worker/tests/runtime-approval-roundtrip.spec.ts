@@ -93,7 +93,7 @@ async function harness(prefix: string, mode = "wait", kind: "dsh" | "opencode" =
   chmodSync(command, 0o755)
   const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
   const identity = createIdentityService(db)
-  identity.createOwner({ requestId: "owner", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W", password: "secret" })
+  identity.createOwner({ requestId: "owner", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W", password: "secret-pass-123" })
   const ownerPat = identity.createPersonalToken({ requestId: "owner-pat", userId: "USR-1", name: "owner-client", scopes: ["channel.read", "channel.post", "channel.manage"] }).token
   const agent = identity.addMember({ requestId: "agent", workspaceId: "WS-1", email: "agent@example.com", name: "Agent", role: "member", kind: "agent" })
   const workerPat = identity.createPersonalToken({ requestId: "agent-pat", userId: agent.userId, name: "worker-host", scopes: ["channel.work"] }).token

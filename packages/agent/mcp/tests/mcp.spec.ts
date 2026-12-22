@@ -12,7 +12,15 @@ const dirs: string[] = []
 
 interface Host {
   readonly db: MatterDb
-  readonly tokens: { readonly owner: string; readonly viewer: string; readonly worker: string; readonly readOnly: string; readonly ownerTokenId: string }
+  readonly tokens: {
+    readonly owner: string
+    readonly viewer: string
+    readonly worker: string
+    readonly readOnly: string
+    readonly scopedRead: string
+    readonly scopedWrite: string
+    readonly ownerTokenId: string
+  }
   readonly call: (request: JsonRpcRequest) => JsonRpcResponse
   readonly setToken: (token: string | undefined) => void
   readonly revoke: (tokenId: string) => void
@@ -30,7 +38,7 @@ function createHost(): Host {
   const identity = createIdentityService(db, { now: () => clock })
   identity.createOwner({
     requestId: "setup", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W",
-    password: "s3cret",
+    password: "s3cret-pass",
   })
   const owner = identity.createPersonalToken({ requestId: "p1", userId: "USR-1", name: "owner", scopes: [] })
   const viewer = identity.addMember({
@@ -48,6 +56,12 @@ function createHost(): Host {
   const readOnlyToken = identity.createPersonalToken({
     requestId: "p4", userId: worker.userId, name: "readonly", scopes: ["channel.read"],
   })
+  const scopedRead = identity.createPersonalToken({
+    requestId: "p5", userId: "USR-1", name: "read-only", scopes: ["resource.view"],
+  })
+  const scopedWrite = identity.createPersonalToken({
+    requestId: "p6", userId: "USR-1", name: "write-only", scopes: ["issue.write"],
+  })
 
   let current: string | undefined = owner.token
   const handler = createMcpHandler({
@@ -58,7 +72,10 @@ function createHost(): Host {
   })
   return {
     db,
-    tokens: { owner: owner.token, viewer: viewerToken.token, worker: workerToken.token, readOnly: readOnlyToken.token, ownerTokenId: owner.tokenId },
+    tokens: {
+      owner: owner.token, viewer: viewerToken.token, worker: workerToken.token, readOnly: readOnlyToken.token,
+      scopedRead: scopedRead.token, scopedWrite: scopedWrite.token, ownerTokenId: owner.tokenId,
+    },
     call: (request) => handler(request),
     setToken: (token) => { current = token },
     revoke: (tokenId) => {
@@ -160,6 +177,29 @@ describe("mcp authorization", () => {
     expect(callTool(host, "matter_issue", { action: "list" }).error).toBeUndefined()
     host.revoke(host.tokens.ownerTokenId)
     expect(callTool(host, "matter_issue", { action: "list" }).error?.message).toMatch(/unauthorized/)
+    host.db.close()
+  })
+
+  it("narrows tool calls and resource reads by token scope", () => {
+    const host = createHost()
+    host.setToken(host.tokens.scopedRead)
+    expect(payloadOf(callTool(host, "matter_issue", { action: "list" })).isError).toBe(false)
+    const denied = payloadOf(callTool(host, "matter_issue", {
+      action: "create", requestId: "s1", title: "Scoped no", issueType: "task",
+    }))
+    expect(denied.isError).toBe(true)
+    expect(denied.text).toMatch(/token scope does not grant issue.write/)
+
+    host.setToken(host.tokens.scopedWrite)
+    const read = payloadOf(callTool(host, "matter_issue", { action: "list" }))
+    expect(read.isError).toBe(true)
+    expect(read.text).toMatch(/token scope does not grant resource.view/)
+    const resourceRead = host.call({
+      jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "matter://issue/ISS-1" },
+    })
+    const resourcePayload = resourceRead.result as { isError?: boolean; content?: { text?: string }[] }
+    expect(resourcePayload.isError).toBe(true)
+    expect(resourcePayload.content?.[0]?.text).toMatch(/token scope does not grant resource.view/)
     host.db.close()
   })
 

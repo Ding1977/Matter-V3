@@ -26,6 +26,17 @@ function mounted(config: { readonly ownerMemberId?: string } = {}): { readonly c
   dirs.push(dir)
   const ctx = new Context()
   const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
+  db.transaction((tx) => {
+    for (const [id, email, name, role] of [
+      ["USR-1", "owner@example.com", "Owner", "owner"],
+      ["USR-2", "worker@example.com", "Worker", "member"],
+      ["USR-V", "viewer@example.com", "Viewer", "viewer"],
+      ["LOCAL-OWNER", "local@example.com", "Local", "owner"],
+    ] as const) {
+      tx.users.insert({ id, email, name, status: "active", kind: "human", createdAt: 1 })
+      tx.workspaces.upsertMember({ workspaceId: "WS-1", userId: id, role, at: 1 })
+    }
+  })
   ctx.provide("matterDb", db)
   apply(ctx, { workspaceId: "WS-1", ...config })
   return { ctx, db }

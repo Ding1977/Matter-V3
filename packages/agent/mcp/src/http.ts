@@ -13,8 +13,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { createServer as createHttpsServer } from "node:https"
 import { createAgentChannelService, ChannelError, type ChannelMember } from "@matter/agent-channel"
-import { OidcClient, createAuthRoutes, cookieOf, CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, type OidcConfig } from "@matter/auth-host"
+import { OidcClient, createAuthRoutes, cookieOf, CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, type OidcConfig } from "@matter/auth-host/routes"
 import { createIdentityService } from "@matter/identity"
+import { redeemAgentRegistrationCode } from "@matter/identity-controller/service"
+import type { RedeemAgentRegistrationRequest } from "@matter/identity-controller/types"
+import { identityFailureOf } from "@matter/identity-controller/errors"
 import type { MatterDb } from "@matter/storage"
 import { CHANNEL_PANEL_HTML } from "./channel-panel.ts"
 import { createMcpHandler, type JsonRpcRequest } from "./index.ts"
@@ -91,6 +94,14 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
   const identity = createIdentityService(options.db, options.now === undefined ? {} : { now: options.now })
   const max = options.maxBodyBytes ?? MAX
   const oidc = options.oidc === undefined ? undefined : new OidcClient(options.oidc, options.now === undefined ? {} : { now: options.now })
+  const authRoutesBySecure = new Map<boolean, ReturnType<typeof createAuthRoutes>>()
+  const authRoutesFor = (secureCookie: boolean) => {
+    const cached = authRoutesBySecure.get(secureCookie)
+    if (cached !== undefined) return cached
+    const created = createAuthRoutes({ db: options.db, identity, workspaceId: options.workspaceId, secureCookie, ...(options.now === undefined ? {} : { now: options.now }), ...(oidc === undefined ? {} : { oidc }) })
+    authRoutesBySecure.set(secureCookie, created)
+    return created
+  }
 
   return async (req, res) => {
     try {
@@ -114,8 +125,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         return
       }
       const secureCookie = Boolean((req.socket as { readonly encrypted?: boolean }).encrypted)
-      const authRoutes = createAuthRoutes({ db: options.db, identity, workspaceId: options.workspaceId, secureCookie, ...(options.now === undefined ? {} : { now: options.now }), ...(oidc === undefined ? {} : { oidc }) })
-      const authRoute = authRoutes.find(route => route.method === req.method && route.path === url.pathname)
+      const authRoute = authRoutesFor(secureCookie).find(route => route.method === req.method && route.path === url.pathname)
       if (authRoute !== undefined) { await authRoute.handler(req, res); return }
       if (req.method === "GET" && url.pathname === "/channels") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" })
@@ -123,9 +133,33 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         return
       }
       const isPost = req.method === "POST" && (url.pathname === "/mcp" || url.pathname === "/api/v1/agent-worker")
+      const isRegister = req.method === "POST" && url.pathname === "/api/v1/agent-register"
       const isReadModel = req.method === "GET" && (url.pathname === "/api/v1/agent-channels" || url.pathname.startsWith("/api/v1/agent-channels/"))
-      if (!isPost && !isReadModel) {
-        send(res, 404, { ok: false, error: { code: "HTTP_NOT_FOUND", message: "POST /mcp, POST /api/v1/agent-worker or GET /api/v1/agent-channels..." } })
+      if (!isPost && !isReadModel && !isRegister) {
+        send(res, 404, { ok: false, error: { code: "HTTP_NOT_FOUND", message: "POST /mcp, POST /api/v1/agent-worker, POST /api/v1/agent-register or GET /api/v1/agent-channels..." } })
+        return
+      }
+      if (isRegister) {
+        const raw = await readJson(req, max)
+        if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+          send(res, 400, { ok: false, error: { code: "http/invalid-request", message: "registration body must be one JSON object" } })
+          return
+        }
+        try {
+          const result = redeemAgentRegistrationCode(
+            options.db,
+            { workspaceId: options.workspaceId, ...(options.now === undefined ? {} : { now: options.now }) },
+            raw as unknown as RedeemAgentRegistrationRequest,
+          )
+          send(res, 201, { ok: true, result })
+        } catch (error: unknown) {
+          const mapped = identityFailureOf(error)
+          if (mapped === undefined) throw error
+          const status = mapped.code === "identity/forbidden" ? 403
+            : mapped.code === "identity/not-found" ? 404
+              : mapped.code === "identity/conflict" ? 409 : 400
+          send(res, status, { ok: false, error: { code: mapped.code, message: mapped.message } })
+        }
         return
       }
       const token = bearer(req)
@@ -150,7 +184,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         }
       }
       const member: ChannelMember = { memberId: userId, role: principal.role }
-      const channels = createAgentChannelService(options.db, {
+      const channels = createAgentChannelService(options.db, { validateMembers: true,
         workspaceId: options.workspaceId,
         ...(options.now === undefined ? {} : { now: options.now }),
       })
@@ -217,6 +251,7 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
               channel: detail.channel, participants: detail.participants,
               handoffs: channels.listHandoffs(member, channelId), usage: channels.listUsage(member, channelId), cursor: channels.getCursor(member, channelId),
               webhooks: channels.listWebhooks(member, channelId), webhookDeliveries: channels.listWebhookDeliveries(member, channelId), webhookAlerts: channels.listWebhookAlerts(member, channelId), approvals: channels.listApprovals(member, channelId),
+              workers: channels.listWorkers(member, channelId),
               ...(dispatcherHealth === undefined ? {} : { dispatcherHealth }),
             },
           })
@@ -274,6 +309,14 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
       const operation = text("operation")
       let result: unknown
       switch (operation) {
+        case "registerWorker": result = channels.registerWorker(member, {
+          ...(typeof args["workerId"] === "string" ? { workerId: args["workerId"] } : {}),
+          ...(typeof args["runtime"] === "string" ? { runtime: args["runtime"] } : {}),
+        }); break
+        case "heartbeatWorker": result = channels.heartbeatWorker(member, {
+          ...(typeof args["workerId"] === "string" ? { workerId: args["workerId"] } : {}),
+          ...(typeof args["runtime"] === "string" ? { runtime: args["runtime"] } : {}),
+        }); break
         case "inbox": result = channels.inbox(member); break
         case "readMessages": {
           const channelId = text("channelId")
@@ -288,6 +331,9 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
         case "complete": result = channels.complete(member, {
           requestId: text("requestId"), handoffId: text("handoffId"), leaseVersion: number("leaseVersion"), bodyMd: text("bodyMd"),
           ...(args["usage"] === undefined ? {} : { usage: args["usage"] as never }),
+          ...(typeof args["sessionId"] === "string" ? { sessionId: args["sessionId"] } : {}),
+          ...(typeof args["provider"] === "string" ? { provider: args["provider"] } : {}),
+          ...(typeof args["workerId"] === "string" ? { workerId: args["workerId"] } : {}),
         }); break
         case "fail": {
           if (typeof args["retryable"] !== "boolean") throw Object.assign(new Error("worker RPC needs boolean retryable"), { status: 400, code: "WORKER_BAD_REQUEST" })
@@ -296,6 +342,9 @@ export function createMatterHttpHandler(options: MatterHttpOptions): HttpHandler
             errorCode: text("errorCode"), errorMessage: typeof args["errorMessage"] === "string" ? args["errorMessage"] : undefined,
             retryable: args["retryable"],
             ...(args["usage"] === undefined ? {} : { usage: args["usage"] as never }),
+            ...(typeof args["sessionId"] === "string" ? { sessionId: args["sessionId"] } : {}),
+            ...(typeof args["provider"] === "string" ? { provider: args["provider"] } : {}),
+            ...(typeof args["workerId"] === "string" ? { workerId: args["workerId"] } : {}),
           } as never)
           break
         }

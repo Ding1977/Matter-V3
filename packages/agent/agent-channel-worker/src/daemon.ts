@@ -190,6 +190,7 @@ export function createDaemonWorker(config: WorkerDaemonConfig, env: NodeJS.Proce
   }
   const options: WorkerOptions = {
     member: config.member, client, runtime,
+    runtimeName: config.runtime.kind,
     ...(config.workerId === undefined ? {} : { workerId: config.workerId }),
     heartbeatMs: config.heartbeatMs ?? 60_000,
     pollMs: config.pollMs ?? 500,

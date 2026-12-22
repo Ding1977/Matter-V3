@@ -2,7 +2,7 @@
 
 ## Summary
 
-Agent Channel 运行时无关 Worker：认证后轮询 inbox、接单租约/心跳/回写结果，经受限 RPC 上报显式 usage；未知异常不自动重试。
+Agent Channel 运行时无关 Worker：认证后维护在线 presence、轮询 inbox、接单租约/心跳/回写结果，经受限 RPC 上报显式 usage 与运行时会话标识；未知异常不自动重试。
 
 ## Use this package
 
@@ -14,7 +14,7 @@ const stop = new AbortController()
 await worker.run(stop.signal)
 ```
 
-`client` 只需具有 Agent Channel 服务的 `inbox / accept / heartbeat / complete / fail / readMessages`；本机可直接传领域服务，远程 Worker 传 `createRemoteWorkerClient({ baseUrl, token })`。远程客户端对每个请求调用 `POST /api/v1/agent-worker` 并带独立 `channel.work` PAT，不打开数据库。
+`client` 只需具有 Agent Channel 服务的 `registerWorker / heartbeatWorker / inbox / accept / heartbeat / complete / fail / readMessages`；本机可直接传领域服务，远程 Worker 传 `createRemoteWorkerClient({ baseUrl, token })`。远程客户端对每个请求调用 `POST /api/v1/agent-worker` 并带独立 `channel.work` PAT，不打开数据库。`run(signal)` 启动时 `registerWorker` 并在运行期间按 `presenceMs`（默认 20s）调用 `heartbeatWorker` 上报在线；complete/fail 携带运行时返回的 `sessionId` / `provider` 与 `workerId`，由服务端按 Handoff 的 `linkedIssueId` 写 `session_link`。`redeemWorkerRegistration({ baseUrl, code, name, ... })` 调用匿名 `POST /api/v1/agent-register` 一次性兑换成员与 PAT。
 
 ## Understand the implementation
 

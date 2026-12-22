@@ -21,6 +21,7 @@ import type {
   ChannelParticipantRecord,
   ChannelParticipantRole,
   ChannelUsageRecord,
+  ChannelWorkerRecord,
   ChannelWebhookAlertKind,
   ChannelWebhookAlertRecord,
   ChannelWebhookDeliveryRecord,
@@ -77,6 +78,21 @@ export class ChannelError extends Error {
 export interface ChannelMember {
   readonly memberId: string
   readonly role: MemberRole
+}
+
+/** Presence window for an Agent Channel worker heartbeat. */
+export const CHANNEL_WORKER_ONLINE_TTL_MS = 60_000
+
+/** One channel worker participant with its latest presence heartbeat. */
+export interface ChannelWorkerView {
+  readonly memberId: string
+  readonly name?: string
+  readonly kind?: string
+  readonly workerId?: string
+  readonly runtime?: string
+  readonly registered: boolean
+  readonly online: boolean
+  readonly lastHeartbeatAt?: number
 }
 
 /** One named sliding-window quota; every configured rule is enforced independently. */
@@ -559,6 +575,12 @@ function eventSummary(handoff: ChannelHandoffRecord, extra: Record<string, unkno
 export interface AgentChannelOptions {
   readonly now?: () => number
   readonly workspaceId?: string
+  /**
+   * When true, `addParticipant` verifies that the target is an active member of
+   * the workspace. Transport and controller layers enable this; pure domain
+   * callers can keep string-only ids for isolated tests.
+   */
+  readonly validateMembers?: boolean
 }
 
 export interface CreateChannelInput {
@@ -594,6 +616,12 @@ export interface CompleteHandoffInput extends HandoffActionInput {
   readonly leaseVersion: number
   readonly bodyMd: string
   readonly usage?: ChannelUsageInput
+  /** Actual runtime session id reported by the Worker; linked to handoff.linkedIssueId when present. */
+  readonly sessionId?: string
+  /** Runtime provider family (for example dsh or opencode). */
+  readonly provider?: string
+  /** Worker identity that executed the session; defaults to the caller member. */
+  readonly workerId?: string
 }
 
 export interface FailHandoffInput extends HandoffActionInput {
@@ -602,6 +630,10 @@ export interface FailHandoffInput extends HandoffActionInput {
   readonly errorMessage?: string
   readonly retryable: boolean
   readonly usage?: ChannelUsageInput
+  /** Actual runtime session id reported by the Worker when execution failed after opening a session. */
+  readonly sessionId?: string
+  readonly provider?: string
+  readonly workerId?: string
 }
 
 export interface CancelHandoffInput extends HandoffActionInput {
@@ -795,6 +827,12 @@ export interface AgentChannelService {
   listApprovals(actor: ChannelMember, channelId: string, options?: { readonly limit?: number }): readonly RuntimeApprovalView[]
   /** Owner decides a live pending allow-once/deny; repeated same decision is idempotent only while still valid. */
   decideApproval(actor: ChannelMember, channelId: string, approvalId: string, decision: RuntimeApprovalDecision): RuntimeApprovalView
+  /** Worker register/refresh its identity on the channel worker plane. */
+  registerWorker(actor: ChannelMember, input?: { readonly workerId?: string; readonly runtime?: string }): ChannelWorkerRecord
+  /** Refresh one registered worker's presence heartbeat. */
+  heartbeatWorker(actor: ChannelMember, input?: { readonly workerId?: string; readonly runtime?: string }): ChannelWorkerRecord
+  /** List channel worker participants with live online/offline presence (offline after the TTL). */
+  listWorkers(actor: ChannelMember, channelId: string): readonly ChannelWorkerView[]
   inbox(actor: ChannelMember): readonly ChannelHandoffRecord[]
   accept(actor: ChannelMember, input: HandoffActionInput): ChannelHandoffRecord
   heartbeat(actor: ChannelMember, handoffId: string, leaseVersion: number): ChannelHandoffRecord
@@ -819,6 +857,21 @@ function permissionLabel(value: string | undefined, name: string, max: number): 
   if (typeof value !== "string") throw new ChannelError("channel/invalid-request", `${name} must be a string`)
   const normalized = value.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max)
   return normalized === "" ? undefined : normalized
+}
+
+function reportedSession(input: {
+  readonly sessionId?: string
+  readonly provider?: string
+  readonly workerId?: string
+}, actorId: string): { readonly sessionId: string; readonly provider: string; readonly workerId: string } | undefined {
+  if (input.sessionId === undefined) return undefined
+  const sessionId = input.sessionId.trim()
+  if (sessionId === "" || sessionId.length > 256) throw new ChannelError("channel/invalid-request", "sessionId must be 1..256 characters")
+  const provider = (input.provider ?? "unknown").trim()
+  if (provider === "" || provider.length > 64) throw new ChannelError("channel/invalid-request", "provider must be 1..64 characters")
+  const workerId = (input.workerId ?? actorId).trim()
+  if (workerId === "" || workerId.length > 128) throw new ChannelError("channel/invalid-request", "workerId must be 1..128 characters")
+  return { sessionId, provider, workerId }
 }
 
 /**
@@ -991,6 +1044,13 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
       return db.transaction((tx) => {
         requireAction(actor, "channel.manage")
         const channel = requireWritable(tx, channelId, workspaceId)
+        if (options.validateMembers === true) {
+          const membership = tx.workspaces.getMember(workspaceId, memberId)
+          const account = tx.users.get(memberId)
+          if (membership === undefined || account === undefined || account.status !== "active") {
+            throw new ChannelError("channel/not-found", `member ${memberId} is not an active workspace member`)
+          }
+        }
         channelOwner(tx, channelId, channel.workspaceId, actor.memberId)
         const existing = tx.channelParticipants.get(channelId, memberId)
         if (existing !== undefined) {
@@ -1446,6 +1506,82 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
       })
     },
 
+    registerWorker(actor, input = {}) {
+      return db.transaction((tx) => {
+        const membership = tx.workspaces.getMember(workspaceId, actor.memberId)
+        const account = tx.users.get(actor.memberId)
+        if (membership === undefined || account === undefined || account.status !== "active") {
+          throw new ChannelError("channel/forbidden", `worker ${actor.memberId} is not an active workspace member`)
+        }
+        const workerIdRaw = input.workerId === undefined ? actor.memberId : input.workerId.trim()
+        if (workerIdRaw === "" || workerIdRaw.length > 128) throw new ChannelError("channel/invalid-request", "workerId must be 1..128 characters")
+        const runtime = (input.runtime === undefined ? "worker" : input.runtime).trim()
+        if (runtime === "" || runtime.length > 64) throw new ChannelError("channel/invalid-request", "runtime must be 1..64 characters")
+        const at = now()
+        const existing = tx.channelWorkers.get(workspaceId, actor.memberId)
+        const record: ChannelWorkerRecord = {
+          workspaceId,
+          memberId: actor.memberId,
+          workerId: workerIdRaw,
+          runtime,
+          lastHeartbeatAt: at,
+          registeredAt: existing?.registeredAt ?? at,
+          updatedAt: at,
+        }
+        tx.channelWorkers.upsert(record)
+        return record
+      })
+    },
+
+    heartbeatWorker(actor, input = {}) {
+      return db.transaction((tx) => {
+        const membership = tx.workspaces.getMember(workspaceId, actor.memberId)
+        const account = tx.users.get(actor.memberId)
+        if (membership === undefined || account === undefined || account.status !== "active") {
+          throw new ChannelError("channel/forbidden", `worker ${actor.memberId} is not an active workspace member`)
+        }
+        const existing = tx.channelWorkers.get(workspaceId, actor.memberId)
+        if (existing === undefined) throw new ChannelError("channel/not-found", `worker ${actor.memberId} is not registered`)
+        const workerIdRaw = input.workerId === undefined ? existing.workerId : input.workerId.trim()
+        if (workerIdRaw === "" || workerIdRaw.length > 128) throw new ChannelError("channel/invalid-request", "workerId must be 1..128 characters")
+        const runtime = (input.runtime === undefined ? existing.runtime : input.runtime).trim()
+        if (runtime === "" || runtime.length > 64) throw new ChannelError("channel/invalid-request", "runtime must be 1..64 characters")
+        const at = now()
+        const record: ChannelWorkerRecord = {
+          ...existing,
+          workerId: workerIdRaw,
+          runtime,
+          lastHeartbeatAt: at,
+          updatedAt: at,
+        }
+        tx.channelWorkers.upsert(record)
+        return record
+      })
+    },
+
+    listWorkers(actor, channelId) {
+      requireAction(actor, "channel.read")
+      return db.read((tx) => {
+        const channel = requireChannel(tx, channelId, workspaceId)
+        if (channel === undefined) throw new ChannelError("channel/not-found", `no channel ${channelId}`)
+        participant(tx, channelId, actor.memberId)
+        const at = now()
+        return tx.channelParticipants.list(channelId)
+          .filter(entry => entry.role === "worker")
+          .map((entry) => {
+            const account = tx.users.get(entry.memberId)
+            const worker = tx.channelWorkers.get(workspaceId, entry.memberId)
+            return {
+              memberId: entry.memberId,
+              ...(account === undefined ? {} : { name: account.name, kind: account.kind }),
+              ...(worker === undefined ? {} : { workerId: worker.workerId, runtime: worker.runtime, lastHeartbeatAt: worker.lastHeartbeatAt }),
+              registered: worker !== undefined,
+              online: worker !== undefined && at - worker.lastHeartbeatAt <= CHANNEL_WORKER_ONLINE_TTL_MS,
+            }
+          })
+      })
+    },
+
     requestPermission(actor, input) {
       const clientRequestId = requireRequestId(input.requestId)
       if (clientRequestId.length > 300) throw new ChannelError("channel/invalid-request", "permission requestId must be at most 300 characters")
@@ -1633,6 +1769,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
     complete(actor, input) {
       const requestId = requireRequestId(input.requestId)
       const body = requireBody(input.bodyMd, "bodyMd")
+      const session = reportedSession(input, actor.memberId)
       return db.transaction((tx) => {
         requireAction(actor, "channel.post")
         const handoff = tx.channelHandoffs.get(input.handoffId)
@@ -1661,6 +1798,12 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
           terminalAt: at,
         }
         tx.channelHandoffs.replace(updated)
+        if (session !== undefined && updated.linkedIssueId !== undefined) {
+          tx.sessionLinks.insert({
+            workspaceId, issueId: updated.linkedIssueId, sessionId: session.sessionId,
+            provider: session.provider, workerId: session.workerId, handoffId: updated.id, createdAt: at,
+          })
+        }
         const result = { handoff: updated, message }
         tx.idempotency.put(scope, requestId, JSON.stringify(result), at)
         emit(tx, "handoff/completed", "handoff", updated.id, actor.memberId, at, eventSummary(updated, { resultMessageId: message.id }))
@@ -1671,6 +1814,7 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
     fail(actor, input) {
       const requestId = requireRequestId(input.requestId)
       const errorCode = requireBody(input.errorCode, "errorCode").trim()
+      const session = reportedSession(input, actor.memberId)
       return db.transaction((tx) => {
         requireAction(actor, "channel.post")
         const handoff = tx.channelHandoffs.get(input.handoffId)
@@ -1699,6 +1843,12 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
           terminalAt: retry ? undefined : at,
         }
         tx.channelHandoffs.replace(updated)
+        if (session !== undefined && updated.linkedIssueId !== undefined) {
+          tx.sessionLinks.insert({
+            workspaceId, issueId: updated.linkedIssueId, sessionId: session.sessionId,
+            provider: session.provider, workerId: session.workerId, handoffId: updated.id, createdAt: at,
+          })
+        }
         tx.idempotency.put(scope, requestId, JSON.stringify(updated), at)
         const eventType = retry ? "handoff/retry-scheduled" : updated.status === "dead" ? "handoff/dead" : "handoff/failed"
         emit(tx, eventType, "handoff", updated.id, actor.memberId, at, eventSummary(updated, { errorCode }))

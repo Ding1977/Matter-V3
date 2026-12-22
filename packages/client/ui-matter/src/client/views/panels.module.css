@@ -82,6 +82,18 @@
 .defaultBtn { color: var(--dsw-alias-state-business-primary); }
 .defaultBtn:disabled { color: var(--dsw-alias-label-tertiary); opacity: 1; cursor: default; }
 
+/* Timeline zoom slider inside the display panels */
+.zoomControl { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; justify-content: flex-end; }
+.zoomStep {
+  flex: none; width: 22px; height: 22px; padding: 0; border: .5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary); font: inherit; line-height: 1; cursor: pointer;
+}
+.zoomStep:focus-visible, .zoomRange:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: 1px;
+}
+.zoomRange { width: 120px; min-width: 0; accent-color: var(--dsw-alias-state-business-primary); cursor: pointer; }
+
 /* Filter panel layout */
 .logicRow { display: flex; align-items: center; gap: 8px; }
 .logicLabel { color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-markdown-small-font-size); white-space: nowrap; }

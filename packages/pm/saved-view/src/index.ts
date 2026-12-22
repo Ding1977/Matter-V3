@@ -16,10 +16,8 @@ import {
   type SavedViewRecord,
 } from "@matter/storage"
 import {
-  PROJECT_DATE_RESOLUTIONS,
   VIEW_TYPES,
   isViewType,
-  type ProjectDateResolution,
   type ViewType,
 } from "@matter/vocab"
 
@@ -58,8 +56,8 @@ export interface SavedViewFilter {
 
 /** Timeline display choices stored inside a saved view's display block. */
 export interface SavedViewTimelineDisplay {
-  /** Scale density; omitted means the built-in default. */
-  readonly zoom?: ProjectDateResolution
+  /** Continuous zoom in CSS pixels per civil day; omitted means the built-in default. */
+  readonly zoom?: number
   /** Whether the left row-head column is visible. */
   readonly showHead?: boolean
   /** Whether the today line is drawn. */
@@ -457,8 +455,8 @@ function validateTimelineDisplay(raw: unknown): void {
   const timeline = raw as Record<string, unknown>
   if (timeline["zoom"] !== undefined) {
     const zoom = timeline["zoom"]
-    if (typeof zoom !== "string" || !(PROJECT_DATE_RESOLUTIONS as readonly string[]).includes(zoom)) {
-      throw invalid("view config display.timeline.zoom must be day, month, quarter, half_year or year")
+    if (typeof zoom !== "number" || !Number.isFinite(zoom) || zoom <= 0 || zoom > 100) {
+      throw invalid("view config display.timeline.zoom must be a positive pixels-per-day number")
     }
   }
   for (const key of ["showHead", "showToday", "showMilestones", "showUnscheduled"] as const) {

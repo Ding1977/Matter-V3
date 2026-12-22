@@ -51,10 +51,12 @@ describe("saved-view domain", () => {
     expect(normalizeSavedViewConfig({ type: "timeline" })).toMatchObject({ version: 1, type: "timeline" })
     expect(normalizeSavedViewConfig({
       type: "timeline",
-      display: { timeline: { zoom: "quarter", showHead: false, showToday: true, showMilestones: false, showUnscheduled: true } },
-    })).toMatchObject({ type: "timeline", display: { timeline: { zoom: "quarter", showHead: false } } })
+      display: { timeline: { zoom: 6, showHead: false, showToday: true, showMilestones: false, showUnscheduled: true } },
+    })).toMatchObject({ type: "timeline", display: { timeline: { zoom: 6, showHead: false } } })
     expect(() => normalizeSavedViewConfig({ type: "grid" })).toThrow(/list, board or timeline/)
     expect(() => normalizeSavedViewConfig({ type: "timeline", display: { timeline: { zoom: "week" } } }))
+      .toThrow(/display\.timeline\.zoom/)
+    expect(() => normalizeSavedViewConfig({ type: "timeline", display: { timeline: { zoom: -1 } } }))
       .toThrow(/display\.timeline\.zoom/)
     expect(() => normalizeSavedViewConfig({ type: "timeline", display: { timeline: { showHead: "no" } } }))
       .toThrow(/display\.timeline\.showHead/)

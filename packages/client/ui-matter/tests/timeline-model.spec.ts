@@ -1,14 +1,22 @@
 import { describe, expect, it } from "vitest"
 import {
-  TIMELINE_ZOOMS,
+  DEFAULT_TIMELINE_ZOOM,
+  MIN_CANVAS_WIDTH,
   buildTimelineScale,
   civilDay,
+  clampTimelineZoom,
   dateRange,
+  fitTimelineZoom,
   isoDay,
+  parseTimelineViewSettings,
+  sliderToZoom,
+  stepTimelineZoom,
   timelineBar,
   timelineBounds,
   timelineMarker,
+  timelineTickUnits,
   todayCivilDay,
+  zoomToSlider,
 } from "../src/client/timeline-model.ts"
 
 const day = (value: string): number => {
@@ -50,36 +58,73 @@ describe("timeline calendar helpers", () => {
   })
 })
 
-describe("timeline bounds and scale", () => {
-  it("orders the zoom choices from finest to coarsest", () => {
-    expect([...TIMELINE_ZOOMS]).toEqual(["day", "month", "quarter", "half_year", "year"])
+describe("continuous timeline zoom", () => {
+  it("clamps zoom, steps in/out, and round-trips the logarithmic slider", () => {
+    expect(clampTimelineZoom(Number.NaN)).toBe(DEFAULT_TIMELINE_ZOOM)
+    expect(clampTimelineZoom(0.01)).toBe(0.5)
+    expect(clampTimelineZoom(999)).toBe(24)
+    expect(stepTimelineZoom(5, 1)).toBeCloseTo(6.25, 6)
+    expect(stepTimelineZoom(5, -1)).toBeCloseTo(4, 6)
+    for (const zoom of [0.5, 1.6, 5, 12, 24]) {
+      expect(sliderToZoom(zoomToSlider(zoom))).toBeCloseTo(zoom, 6)
+    }
   })
 
-  it("computes padded bounds across dated ranges and enforces a minimum span per zoom", () => {
-    expect(timelineBounds([undefined], "month")).toBeUndefined()
-    const single = timelineBounds([dateRange("2027-01-15", "2027-01-15")], "day")
+  it("maps legacy preset names to pixels-per-day and parses continuous settings", () => {
+    expect(parseTimelineViewSettings({ zoom: "quarter" }).zoom).toBeCloseTo(1.6, 6)
+    expect(parseTimelineViewSettings({ zoom: "day" }).zoom).toBe(22)
+    expect(parseTimelineViewSettings({ zoom: "bogus" }).zoom).toBe(DEFAULT_TIMELINE_ZOOM)
+    expect(parseTimelineViewSettings({ zoom: 7.5, showHead: false })).toEqual({
+      zoom: 7.5, showHead: false, showToday: true, showMilestones: true, showUnscheduled: true,
+    })
+    expect(parseTimelineViewSettings(undefined)).toEqual({
+      zoom: DEFAULT_TIMELINE_ZOOM, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true,
+    })
+  })
+
+  it("picks tick units from rendered density without fixed presets", () => {
+    expect(timelineTickUnits(22)).toEqual({ minor: "day", major: "week" })
+    expect(timelineTickUnits(12)).toEqual({ minor: "week", major: "month" })
+    expect(timelineTickUnits(5)).toEqual({ minor: "week", major: "month" })
+    expect(timelineTickUnits(1.6)).toEqual({ minor: "month", major: "quarter" })
+    expect(timelineTickUnits(0.9)).toEqual({ minor: "quarter", major: "half_year" })
+    expect(timelineTickUnits(0.5)).toEqual({ minor: "quarter", major: "half_year" })
+  })
+
+  it("fits a dated range into an available canvas width", () => {
+    expect(fitTimelineZoom([undefined], 800)).toBeUndefined()
+    expect(fitTimelineZoom([dateRange("2027-01-01", "2027-04-10")], 800)).toBeCloseTo(760 / 100, 6)
+    expect(fitTimelineZoom([dateRange("2027-01-01", "2027-01-01")], 8000)).toBe(24)
+  })
+})
+
+describe("timeline bounds and scale", () => {
+  it("computes padding from zoom and enforces a minimum canvas width", () => {
+    expect(timelineBounds([undefined], 5)).toBeUndefined()
+    const single = timelineBounds([dateRange("2027-01-15", "2027-01-15")], 22)
     expect(single).toBeDefined()
-    expect(single!.endDay - single!.startDay).toBe(14)
+    expect((single!.endDay - single!.startDay) * 22).toBeGreaterThanOrEqual(MIN_CANVAS_WIDTH)
     expect(single!.startDay).toBeLessThan(day("2027-01-15"))
     expect(single!.endDay).toBeGreaterThan(day("2027-01-15") + 1)
 
     const spread = timelineBounds(
       [dateRange("2026-12-01", "2027-02-01"), dateRange("2026-12-20", "2027-01-10")],
-      "month",
+      5,
     )
     expect(spread).toBeDefined()
     expect(spread!.startDay).toBeLessThan(day("2026-12-01"))
     expect(spread!.endDay).toBeGreaterThan(day("2027-02-01") + 1)
-    expect(spread!.endDay - spread!.startDay).toBe(90)
+    expect((spread!.endDay - spread!.startDay) * 5).toBeGreaterThanOrEqual(MIN_CANVAS_WIDTH)
   })
 
   it("builds labeled major and minor ticks whose widths fill the canvas", () => {
     const start = day("2026-12-01")
     const end = day("2027-02-01")
-    const scale = buildTimelineScale({ startDay: start, endDay: end }, "month", "zh")
-    expect(scale.zoom).toBe("month")
+    const scale = buildTimelineScale({ startDay: start, endDay: end }, 5, "zh")
     expect(scale.dayWidth).toBe(5)
     expect(scale.width).toBe((end - start) * 5)
+    expect(scale.minorUnit).toBe("week")
+    expect(scale.majorUnit).toBe("month")
     expect(scale.major.map(tick => tick.label)).toEqual(["2026年12月", "2027年1月"])
     expect(scale.major.map(tick => tick.width)).toEqual([31 * 5, 31 * 5])
     expect(scale.major[0]?.left).toBe(0)
@@ -90,33 +135,32 @@ describe("timeline bounds and scale", () => {
     expect(totalMinorWidth).toBeCloseTo(scale.width, 6)
   })
 
-  it("uses the right tick units and labels for every zoom", () => {
+  it("labels each adaptive tick band at high, medium and low density", () => {
     const bounds = { startDay: day("2026-01-01"), endDay: day("2028-01-01") }
-    const dayScale = buildTimelineScale(bounds, "day", "zh")
-    expect(dayScale.major[0]?.label).toBe("2026年1月")
-    expect(dayScale.minor[0]?.label).toBe("1")
-    expect(dayScale.minor[1]?.label).toBe("2")
+    const dense = buildTimelineScale(bounds, 22, "zh")
+    expect(dense.majorUnit).toBe("week")
+    expect(dense.minorUnit).toBe("day")
+    expect(dense.minor[0]?.label).toBe("1")
+    expect(dense.minor[1]?.label).toBe("2")
 
-    const quarterScale = buildTimelineScale(bounds, "quarter", "zh")
-    expect(quarterScale.major[0]?.label).toBe("Q1")
+    const monthScale = buildTimelineScale(bounds, 5, "zh")
+    expect(monthScale.major[0]?.label).toBe("2026年1月")
+    expect(monthScale.minorUnit).toBe("week")
+
+    const quarterScale = buildTimelineScale(bounds, 1.6, "zh")
+    expect(quarterScale.major[0]?.label).toBe("2026年Q1")
     expect(quarterScale.minor[0]?.label).toBe("1月")
 
-    const halfYearScale = buildTimelineScale(bounds, "half_year", "zh")
-    expect(halfYearScale.major[0]?.label).toBe("上半年")
-    expect(halfYearScale.minor[0]?.label).toBe("Q1")
-
-    const yearScale = buildTimelineScale(bounds, "year", "en")
-    expect(yearScale.major.map(tick => tick.label)).toEqual(["2026", "2027"])
-    expect(yearScale.minor[0]?.label).toBe("Q1")
-
-    const zhYear = buildTimelineScale(bounds, "year", "zh")
-    expect(zhYear.major[0]?.label).toBe("2026年")
+    const sparse = buildTimelineScale(bounds, 0.5, "zh")
+    expect(sparse.major[0]?.label).toBe("2026年上半年")
+    expect(sparse.minor[0]?.label).toBe("Q1")
+    expect(sparse.major[0]?.width).toBeGreaterThan(0)
   })
 })
 
 describe("timeline geometry", () => {
   const bounds = { startDay: day("2027-01-01"), endDay: day("2027-01-11") }
-  const scale = buildTimelineScale(bounds, "day", "zh")
+  const scale = buildTimelineScale(bounds, 22, "zh")
 
   it("places bars by civil day span and keeps narrow bars inside the canvas", () => {
     expect(timelineBar({ startDay: day("2027-01-01"), endDay: day("2027-01-02") }, scale)).toEqual({ left: 0, width: 44 })

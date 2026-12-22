@@ -8,6 +8,7 @@ import type { IssueDto, MatterIssueSource } from "../src/client/contract/index.t
 import { ProjectIssueTabs, savedConfigOf, viewOfSaved } from "../src/client/views/ProjectIssueTabs.tsx"
 import { WorkspaceView } from "../src/client/views/WorkspaceView.tsx"
 import { defaultView, VIEW_STORAGE_KEY, type IssueViewConfig } from "../src/client/views.ts"
+import { zoomToSlider } from "../src/client/timeline-model.ts"
 import { installDomShims } from "./dom-env.ts"
 
 const t = createTranslator()
@@ -39,6 +40,17 @@ async function click(element: Element | null | undefined): Promise<void> {
   expect(element).toBeTruthy()
   await act(async () => {
     element?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  })
+}
+
+async function setValue(element: Element | null | undefined, value: string): Promise<void> {
+  expect(element).toBeTruthy()
+  if (!(element instanceof HTMLInputElement)) return
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
+  await act(async () => {
+    setter?.call(element, value)
+    element.dispatchEvent(new Event("input", { bubbles: true }))
+    element.dispatchEvent(new Event("change", { bubbles: true }))
   })
 }
 
@@ -91,9 +103,10 @@ describe("work-item timeline and display settings", () => {
     await flush()
     await click(panelButton("时间轴"))
     await flush()
-    expect(panel()?.querySelector("[data-issue-timeline-options]")).toBeTruthy()
+    expect(panel()?.querySelector("[data-timeline-options]")).toBeTruthy()
     await chooseMenu(panel()?.querySelector('button[aria-label="分组"]'), "状态")
-    await chooseMenu(panel()?.querySelector('button[aria-label="时间轴缩放"]'), "季")
+    await setValue(panel()?.querySelector('input[type="range"][aria-label="时间轴缩放"]'), String(zoomToSlider(1.6)))
+    await flush()
     await click(panel()?.querySelector('button[role="switch"][aria-label="显示今日线"]'))
     await flush()
     await click(panel()?.querySelector('button[role="switch"][aria-label="显示未排期"]'))
@@ -103,7 +116,7 @@ describe("work-item timeline and display settings", () => {
     expect(panel()).toBeNull()
 
     expect(container.querySelector("[data-issue-timeline]")).toBeTruthy()
-    expect(container.querySelector('[data-timeline-zoom="quarter"]')?.getAttribute("aria-pressed")).toBe("true")
+    expect(Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))).toBeCloseTo(1.6, 5)
     expect(Array.from(container.querySelectorAll("[data-timeline-row]")).map(row => row.getAttribute("data-timeline-row")))
       .toEqual(["ISS-22", "ISS-21", "ISS-18"])
     expect(container.querySelector('[data-timeline-bar="ISS-21"]')?.getAttribute("data-tone")).toBe("active")
@@ -118,8 +131,9 @@ describe("work-item timeline and display settings", () => {
     expect(stored.views?.[0]).toMatchObject({
       type: "timeline",
       groupBy: "status",
-      timeline: { zoom: "quarter", showToday: false, showUnscheduled: false },
+      timeline: { showToday: false, showUnscheduled: false },
     })
+    expect(Number(stored.views?.[0]?.timeline?.zoom)).toBeCloseTo(1.6, 5)
 
     await click(container.querySelector('[data-timeline-row="ISS-21"] [data-timeline-head]'))
     await flush()
@@ -152,13 +166,14 @@ describe("work-item timeline and display settings", () => {
     await flush()
     await click(panelButton("时间轴"))
     await flush()
-    expect(panel()?.querySelector("[data-issue-timeline-options]")).toBeTruthy()
-    await chooseMenu(panel()?.querySelector('button[aria-label="时间轴缩放"]'), "季")
+    expect(panel()?.querySelector("[data-timeline-options]")).toBeTruthy()
+    await setValue(panel()?.querySelector('input[type="range"][aria-label="时间轴缩放"]'), String(zoomToSlider(1.6)))
+    await flush()
     await click(displayButton())
     await flush()
 
     expect(container.querySelector("[data-project-issues-timeline]")).toBeTruthy()
-    expect(container.querySelector('[data-timeline-zoom="quarter"]')?.getAttribute("aria-pressed")).toBe("true")
+    expect(Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))).toBeCloseTo(1.6, 5)
     expect(Array.from(container.querySelectorAll("[data-timeline-row]")).map(row => row.getAttribute("data-timeline-row")))
       .toContain("ISS-21")
     expect(container.querySelector('[data-timeline-bar="ISS-21"]')).toBeTruthy()
@@ -184,12 +199,12 @@ describe("work-item timeline and display settings", () => {
       name: "时间轴视图",
       type: "timeline",
       groupBy: "status",
-      timeline: { zoom: "quarter", showHead: false, showToday: true, showMilestones: false, showUnscheduled: false },
+      timeline: { zoom: 8, showHead: false, showToday: true, showMilestones: false, showUnscheduled: false },
     }
     const config = savedConfigOf(view)
     expect(config).toMatchObject({
       type: "timeline",
-      display: { timeline: { zoom: "quarter", showHead: false, showToday: true, showMilestones: false, showUnscheduled: false } },
+      display: { timeline: { zoom: 8, showHead: false, showToday: true, showMilestones: false, showUnscheduled: false } },
     })
     const saved = {
       id: "SV-1",
@@ -210,9 +225,9 @@ describe("work-item timeline and display settings", () => {
       name: "时间轴视图",
       type: "timeline",
       groupBy: "status",
-      timeline: { zoom: "quarter", showHead: false, showToday: true, showMilestones: false, showUnscheduled: false },
+      timeline: { zoom: 8, showHead: false, showToday: true, showMilestones: false, showUnscheduled: false },
     })
     const legacy = viewOfSaved({ ...saved, config: { version: 1, type: "timeline" } }, t)
-    expect(legacy.timeline).toEqual({ zoom: "month", showHead: true, showToday: true, showMilestones: true, showUnscheduled: true })
+    expect(legacy.timeline).toEqual({ zoom: 5, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true })
   })
 })

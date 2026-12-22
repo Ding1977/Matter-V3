@@ -1,27 +1,40 @@
 /**
  * Generic timeline / progress view shell: a sticky row-head column beside a
- * horizontally scrollable pixel canvas. It owns only drawing and local UI
- * choices (zoom buttons, group collapse, today jump); the caller supplies
- * entries/groups and persists zoom/head visibility in its saved view.
+ * horizontally scrollable pixel canvas, with an optional collapsible
+ * unscheduled rail on the right. It owns drawing and local UI choices (zoom
+ * anchor, group collapse, today jump); callers supply entries/groups and
+ * persist zoom/display flags in their saved view.
  *
- * Geometry comes from `timeline-model.ts`; this component never parses dates or
- * computes bar positions itself.
+ * Geometry comes from `timeline-model.ts`; zoom is continuous pixels-per-day
+ * (slider, step buttons, wheel/pinch) and never a fixed preset, so ticks adapt
+ * from rendered density and the visible day under the viewport/pointer stays
+ * anchored while zooming.
  *
  * @module @matter/ui-matter/client/views/TimelineView
  */
 
-import { useRef, useState, type ReactNode } from "react"
+import {
+  useEffect, useLayoutEffect, useRef, useState, type ReactNode,
+} from "react"
 import type { Translate } from "../locale.ts"
 import {
-  TIMELINE_ZOOMS,
+  TIMELINE_ZOOM_MAX,
+  TIMELINE_ZOOM_MIN,
+  TIMELINE_ZOOM_SLIDER_STEP,
   buildTimelineScale,
+  clampTimelineZoom,
   civilDay,
   dateRange,
+  fitTimelineZoom,
   isoDay,
+  sliderToZoom,
+  stepTimelineZoom,
   timelineBar,
   timelineBounds,
   timelineMarker,
   todayCivilDay,
+  zoomToSlider,
+  type TimelineScale,
   type TimelineZoom,
 } from "../timeline-model.ts"
 import css from "./timeline-view.module.css"
@@ -92,7 +105,7 @@ export interface TimelineReferenceMarker {
   readonly state?: string
 }
 
-/** One undated entry listed under the canvas. */
+/** One undated entry listed in the right unscheduled rail. */
 export interface TimelineUnscheduledItem {
   /** Stable entry id passed to `onOpen`. */
   readonly id: string
@@ -112,9 +125,9 @@ export interface TimelineViewProps {
   readonly groups: readonly TimelineGroup[]
   /** Dictionary lookup. */
   readonly t: Translate
-  /** Active zoom level. */
+  /** Active continuous zoom in pixels per civil day. */
   readonly zoom: TimelineZoom
-  /** Called when a zoom button is chosen. */
+  /** Called when the zoom slider, step buttons or wheel zoom changes. */
   readonly onZoomChange: (zoom: TimelineZoom) => void
   /** Whether the left row-head column is visible. Defaults to true. */
   readonly showHead?: boolean
@@ -134,7 +147,7 @@ export interface TimelineViewProps {
   readonly emptyText?: string
   /** Reference markers drawn vertically on every row when `showMilestones` is true. */
   readonly markers?: readonly TimelineReferenceMarker[]
-  /** Undated entries rendered in the drawer below the canvas. */
+  /** Undated entries rendered in the collapsible right rail. */
   readonly unscheduled?: readonly TimelineUnscheduledItem[]
 }
 
@@ -147,9 +160,15 @@ function progressPercent(progress: number | null | undefined): number | null {
   return Math.round(Math.max(0, Math.min(1, progress)) * 100)
 }
 
+interface ZoomAnchor {
+  readonly day: number
+  readonly viewportX: number
+}
+
 /**
- * Render grouped timeline entries with zoom controls, sticky row heads, bars,
- * milestone markers and an optional today line.
+ * Render grouped timeline entries with continuous zoom controls, sticky row
+ * heads, bars, milestone markers, an optional today line and a collapsible
+ * unscheduled rail.
  * @param props - groups, zoom state, display flags and open callback.
  * @returns the timeline shell element.
  */
@@ -160,12 +179,23 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
     markers, unscheduled,
   } = props
   const scrollRef = useRef<HTMLDivElement>(null)
+  const headRef = useRef<HTMLDivElement>(null)
+  const prevScaleRef = useRef<TimelineScale | undefined>(undefined)
+  const scaleRef = useRef<TimelineScale | undefined>(undefined)
+  const pointerAnchorRef = useRef<ZoomAnchor | null>(null)
+  const showHeadRef = useRef(showHead)
+  showHeadRef.current = showHead
+  const zoomChangeRef = useRef(onZoomChange)
+  zoomChangeRef.current = onZoomChange
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
+  const [unscheduledCollapsed, setUnscheduledCollapsed] = useState(false)
   const today = todayDay ?? todayCivilDay()
   const tickLocale = t("editorLocale") === "en" ? "en" : "zh"
   const entries = groups.flatMap(group => group.entries)
-  const bounds = timelineBounds(entries.map(entry => dateRange(entry.startDate, entry.endDate)), zoom)
+  const ranges = entries.map(entry => dateRange(entry.startDate, entry.endDate))
+  const bounds = timelineBounds(ranges, zoom)
   const scale = bounds === undefined ? undefined : buildTimelineScale(bounds, zoom, tickLocale)
+  scaleRef.current = scale
   const todayMarker = scale === undefined ? undefined : timelineMarker(today, scale)
   const toggleGroup = (id: string): void => {
     setCollapsed((current) => {
@@ -175,262 +205,383 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
       return next
     })
   }
+  const headWidthOf = (): number => {
+    if (!showHeadRef.current) return 0
+    const rect = headRef.current?.getBoundingClientRect()
+    return rect === undefined || rect.width === 0 ? 190 : rect.width
+  }
+  const fitToWidth = (): void => {
+    if (scale === undefined) return
+    const element = scrollRef.current
+    const viewportWidth = element?.clientWidth ?? 0
+    const available = Math.max(80, viewportWidth - headWidthOf())
+    const target = fitTimelineZoom(ranges, available)
+    if (target === undefined) return
+    const next = clampTimelineZoom(target)
+    if (next !== scale.zoom) onZoomChange(next)
+  }
   const jumpToToday = (): void => {
     const element = scrollRef.current
     if (element === null || scale === undefined || todayMarker === undefined) return
     if (typeof element.scrollTo !== "function") return
-    element.scrollTo({ left: Math.max(0, todayMarker.left - element.clientWidth / 2), behavior: "smooth" })
+    const headWidth = headWidthOf()
+    element.scrollTo({ left: Math.max(0, headWidth + todayMarker.left - (element.clientWidth + headWidth) / 2), behavior: "smooth" })
   }
   const rangeLabel = scale === undefined
     ? undefined
     : `${isoDay(scale.bounds.startDay)} – ${isoDay(scale.bounds.endDay - 1)}`
 
+  useEffect(() => {
+    const element = scrollRef.current
+    if (element === null || scale === undefined) return
+    const handleWheel = (event: WheelEvent): void => {
+      if (!event.ctrlKey && !event.metaKey) return
+      const current = scaleRef.current
+      if (current === undefined) return
+      event.preventDefault()
+      const rect = element.getBoundingClientRect()
+      const pointerX = event.clientX - rect.left
+      const headWidth = showHeadRef.current ? (headRef.current?.getBoundingClientRect().width ?? 0) : 0
+      const day = current.bounds.startDay + (element.scrollLeft + pointerX - headWidth) / current.dayWidth
+      pointerAnchorRef.current = { day, viewportX: pointerX }
+      const next = clampTimelineZoom(current.zoom * Math.exp(-event.deltaY * 0.0025))
+      if (next !== current.zoom) zoomChangeRef.current(next)
+    }
+    element.addEventListener("wheel", handleWheel, { passive: false })
+    return () => { element.removeEventListener("wheel", handleWheel) }
+  }, [scale === undefined])
+
+  useLayoutEffect(() => {
+    const element = scrollRef.current
+    if (element === null || scale === undefined) {
+      prevScaleRef.current = scale
+      return
+    }
+    const previous = prevScaleRef.current
+    prevScaleRef.current = scale
+    if (previous === undefined || previous.zoom === scale.zoom) return
+    const viewportWidth = element.clientWidth
+    if (viewportWidth <= 0) return
+    const headWidth = headWidthOf()
+    const pointer = pointerAnchorRef.current
+    pointerAnchorRef.current = null
+    if (pointer !== null) {
+      const offset = (pointer.day - scale.bounds.startDay) * scale.dayWidth
+      element.scrollLeft = Math.max(0, headWidth + offset - pointer.viewportX)
+      return
+    }
+    const visibleCenter = (viewportWidth - headWidth) / 2
+    const previousOffset = element.scrollLeft + visibleCenter
+    const anchorDay = previous.bounds.startDay + previousOffset / previous.dayWidth
+    const nextOffset = (anchorDay - scale.bounds.startDay) * scale.dayWidth
+    element.scrollLeft = Math.max(0, nextOffset - visibleCenter)
+  }, [scale, showHead])
+
   return (
-    <div className={css.root} data-timeline-view="" data-head-hidden={showHead ? undefined : "true"}>
-      <div className={css.toolbar}>
-        {rangeLabel === undefined
-          ? <span className={css.range} />
-          : <span className={css.range} data-timeline-range="">{rangeLabel}</span>}
-        <div className={css.controls}>
-          {onShowHeadChange === undefined
-            ? null
-            : (
+    <div
+      className={css.root}
+      data-timeline-view=""
+      data-head-hidden={showHead ? undefined : "true"}
+      {...(scale === undefined ? {} : { "data-timeline-day-width": String(scale.dayWidth) })}
+    >
+      <div className={css.workspace}>
+        <div className={css.main}>
+          <div className={css.toolbar}>
+            {rangeLabel === undefined
+              ? <span className={css.range} />
+              : <span className={css.range} data-timeline-range="">{rangeLabel}</span>}
+            <div className={css.controls}>
+              {onShowHeadChange === undefined
+                ? null
+                : (
+                  <button
+                    type="button"
+                    className={css.controlBtn}
+                    aria-pressed={!showHead}
+                    data-timeline-toggle-head=""
+                    onClick={() => { onShowHeadChange(!showHead) }}
+                  >
+                    {t(showHead ? "timelineHideList" : "timelineShowList")}
+                  </button>
+                )}
+              <div className={css.zoomGroup} role="group" aria-label={t("timelineZoom")}>
+                <button
+                  type="button"
+                  className={css.zoomBtn}
+                  aria-label={t("timelineZoomOut")}
+                  data-timeline-zoom-out=""
+                  disabled={zoom <= TIMELINE_ZOOM_MIN}
+                  onClick={() => { onZoomChange(stepTimelineZoom(zoom, -1)) }}
+                >
+                  −
+                </button>
+                <input
+                  type="range"
+                  className={css.zoomRange}
+                  aria-label={t("timelineZoom")}
+                  data-timeline-zoom-slider=""
+                  min={zoomToSlider(TIMELINE_ZOOM_MIN)}
+                  max={zoomToSlider(TIMELINE_ZOOM_MAX)}
+                  step={TIMELINE_ZOOM_SLIDER_STEP}
+                  value={zoomToSlider(zoom)}
+                  onChange={(event) => { onZoomChange(sliderToZoom(Number(event.target.value))) }}
+                />
+                <button
+                  type="button"
+                  className={css.zoomBtn}
+                  aria-label={t("timelineZoomIn")}
+                  data-timeline-zoom-in=""
+                  disabled={zoom >= TIMELINE_ZOOM_MAX}
+                  onClick={() => { onZoomChange(stepTimelineZoom(zoom, 1)) }}
+                >
+                  +
+                </button>
+              </div>
               <button
                 type="button"
                 className={css.controlBtn}
-                aria-pressed={!showHead}
-                data-timeline-toggle-head=""
-                onClick={() => { onShowHeadChange(!showHead) }}
+                data-timeline-fit-width=""
+                disabled={scale === undefined}
+                onClick={fitToWidth}
               >
-                {t(showHead ? "timelineHideList" : "timelineShowList")}
+                {t("timelineFitWidth")}
               </button>
-            )}
-          <div className={css.zoomGroup} role="group" aria-label={t("timelineZoom")}>
-            {TIMELINE_ZOOMS.map(level => (
               <button
-                key={level}
                 type="button"
-                className={css.zoomBtn}
-                aria-pressed={zoom === level}
-                data-timeline-zoom={level}
-                onClick={() => { onZoomChange(level) }}
+                className={css.controlBtn}
+                data-timeline-today=""
+                disabled={scale === undefined || todayMarker === undefined}
+                onClick={jumpToToday}
               >
-                {t(`timelineZoom_${level}`)}
+                {t("timelineToday")}
               </button>
-            ))}
+            </div>
           </div>
-          <button
-            type="button"
-            className={css.controlBtn}
-            data-timeline-today=""
-            disabled={scale === undefined || todayMarker === undefined}
-            onClick={jumpToToday}
-          >
-            {t("timelineToday")}
-          </button>
-        </div>
-      </div>
-      {scale === undefined
-        ? <p className={css.empty} data-timeline-empty="">{emptyText ?? t("projectView_timelineEmpty")}</p>
-        : (
-          <div className={css.scroll} ref={scrollRef} data-timeline-scroll="">
-            <div className={css.inner}>
-              <div className={css.scaleRow} data-timeline-scale-row="">
-                {showHead
-                  ? <div className={cx(css.headCell, css.sticky, css.scaleHead)} data-timeline-head="" />
-                  : null}
-                <div className={css.scale} style={{ width: scale.width }} data-timeline-scale="">
-                  <div className={css.scaleBand} data-band="major">
-                    {scale.major.map(tick => (
-                      <span key={`m-${String(tick.startDay)}`} className={css.majorTick} style={{ left: tick.left, width: tick.width }}>
-                        {tick.label}
-                      </span>
-                    ))}
-                  </div>
-                  <div className={css.scaleBand} data-band="minor">
-                    {scale.minor.map(tick => (
-                      <span key={`n-${String(tick.startDay)}`} className={css.minorTick} style={{ left: tick.left, width: tick.width }}>
-                        {tick.label}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              {groups.map(group => {
-                const open = !collapsed.has(group.id)
-                return (
-                  <div key={group.id} data-timeline-group={group.id}>
-                    {group.title === "" ? null : (
-                      <div className={css.groupRow}>
-                        {showHead
-                          ? (
-                            <button
-                              type="button"
-                              className={cx(css.headCell, css.sticky, css.groupHead)}
-                              aria-expanded={open}
-                              data-timeline-head=""
-                              data-timeline-group-toggle={group.id}
-                              onClick={() => { toggleGroup(group.id) }}
-                            >
-                              <span className={css.groupCaret} data-expanded={open ? "true" : "false"} aria-hidden="true">{open ? "▾" : "▸"}</span>
-                              <span className={css.groupTitle}>{group.title}</span>
-                              {group.count === undefined ? null : <span className={css.groupCount}>{group.count}</span>}
-                            </button>
-                          )
-                          : (
-                            <button
-                              type="button"
-                              className={css.groupFull}
-                              aria-expanded={open}
-                              data-timeline-group-toggle={group.id}
-                              onClick={() => { toggleGroup(group.id) }}
-                            >
-                              <span className={css.groupCaret} data-expanded={open ? "true" : "false"} aria-hidden="true">{open ? "▾" : "▸"}</span>
-                              <span className={css.groupTitle}>{group.title}</span>
-                              {group.count === undefined ? null : <span className={css.groupCount}>{group.count}</span>}
-                            </button>
-                          )}
-                        {showHead ? <div className={css.groupTrack} style={{ width: scale.width }} /> : null}
+          {scale === undefined
+            ? <p className={css.empty} data-timeline-empty="">{emptyText ?? t("projectView_timelineEmpty")}</p>
+            : (
+              <div className={css.scroll} ref={scrollRef} data-timeline-scroll="">
+                <div className={css.inner}>
+                  <div className={css.scaleRow} data-timeline-scale-row="">
+                    {showHead
+                      ? <div ref={headRef} className={cx(css.headCell, css.sticky, css.scaleHead)} data-timeline-head="" />
+                      : null}
+                    <div className={css.scale} style={{ width: scale.width }} data-timeline-scale="">
+                      <div className={css.scaleBand} data-band="major">
+                        {scale.major.map(tick => (
+                          <span key={`m-${String(tick.startDay)}`} className={css.majorTick} style={{ left: tick.left, width: tick.width }}>
+                            {tick.label}
+                          </span>
+                        ))}
                       </div>
-                    )}
-                    {open
-                      ? group.entries.map((entry) => {
-                        const range = dateRange(entry.startDate, entry.endDate)
-                        const bar = range === undefined || scale === undefined ? undefined : timelineBar(range, scale)
-                        const selected = selectedId === undefined ? entry.selected === true : selectedId === entry.id
-                        const percent = progressPercent(entry.progress)
-                        const listLabel = entry.subtitle === undefined ? entry.title : `${entry.title} · ${entry.subtitle}`
-                        return (
-                          <div
-                            key={entry.id}
-                            className={css.row}
-                            data-timeline-row={entry.id}
-                            data-selected={selected ? "true" : undefined}
-                          >
+                      <div className={css.scaleBand} data-band="minor">
+                        {scale.minor.map(tick => (
+                          <span key={`n-${String(tick.startDay)}`} className={css.minorTick} style={{ left: tick.left, width: tick.width }}>
+                            {tick.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  {groups.map(group => {
+                    const open = !collapsed.has(group.id)
+                    return (
+                      <div key={group.id} data-timeline-group={group.id}>
+                        {group.title === "" ? null : (
+                          <div className={css.groupRow}>
                             {showHead
                               ? (
                                 <button
                                   type="button"
-                                  className={cx(css.headCell, css.sticky, css.rowHead)}
+                                  className={cx(css.headCell, css.sticky, css.groupHead)}
+                                  aria-expanded={open}
                                   data-timeline-head=""
-                                  onClick={() => { onOpen(entry.id) }}
-                                  title={listLabel}
+                                  data-timeline-group-toggle={group.id}
+                                  onClick={() => { toggleGroup(group.id) }}
                                 >
-                                  {entry.icon === undefined ? null : <span className={css.entryIcon}>{entry.icon}</span>}
-                                  <span className={css.entryText}>
-                                    <span className={css.entryTitle}>{entry.title}</span>
-                                    {(entry.subtitle === undefined && entry.badges === undefined)
-                                      ? null
-                                      : (
-                                        <span className={css.entryMeta}>
-                                          {entry.subtitle === undefined ? null : <span className={css.entrySubtitle}>{entry.subtitle}</span>}
-                                          {entry.badges === undefined ? null : <span className={css.entryBadges}>{entry.badges}</span>}
-                                        </span>
-                                      )}
-                                  </span>
+                                  <span className={css.groupCaret} data-expanded={open ? "true" : "false"} aria-hidden="true">{open ? "▾" : "▸"}</span>
+                                  <span className={css.groupTitle}>{group.title}</span>
+                                  {group.count === undefined ? null : <span className={css.groupCount}>{group.count}</span>}
                                 </button>
                               )
-                              : null}
-                            <div className={css.track} style={{ width: scale.width }} data-timeline-track={entry.id}>
-                              {scale.major.map(tick => tick.left === 0
-                                ? null
-                                : <span key={`g-${String(tick.startDay)}`} className={css.gridLine} style={{ left: tick.left }} aria-hidden="true" />)}
-                              {showToday && todayMarker !== undefined
-                                ? <span className={css.todayLine} style={{ left: todayMarker.left }} data-timeline-today-line="" title={t("timelineToday")} aria-hidden="true" />
-                                : null}
-                              {showMilestones
-                                ? (markers ?? []).map(marker => {
-                                  const markerDay = civilDay(marker.date)
-                                  const geometry = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
-                                  if (geometry === undefined) return null
-                                  return (
-                                    <span
-                                      key={`ref-${marker.id}`}
-                                      className={css.referenceLine}
-                                      data-timeline-reference={marker.id}
-                                      data-marker-state={marker.state ?? ""}
-                                      style={{ left: geometry.left }}
-                                      title={`${marker.title} · ${marker.date}`}
-                                      aria-hidden="true"
-                                    />
-                                  )
-                                })
-                                : null}
-                              {bar === undefined
-                                ? null
-                                : (
-                                  <button
-                                    type="button"
-                                    className={css.bar}
-                                    data-timeline-bar={entry.id}
-                                    data-tone={entry.tone ?? "planned"}
-                                    style={{ left: bar.left, width: bar.width }}
-                                    onClick={() => { onOpen(entry.id) }}
-                                    aria-label={listLabel}
-                                    title={entry.barTitle ?? entry.barLabel}
-                                  >
-                                    {percent === null
-                                      ? null
-                                      : <span className={css.barProgress} style={{ width: `${String(percent)}%` }} aria-hidden="true" />}
-                                    {entry.barLabel === undefined || entry.barLabel === ""
-                                      ? null
-                                      : <span className={css.barLabel}>{entry.barLabel}</span>}
-                                  </button>
-                                )}
-                              {showMilestones
-                                ? (entry.milestones ?? []).map(milestone => {
-                                  const markerDay = civilDay(milestone.date)
-                                  const marker = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
-                                  if (marker === undefined) return null
-                                  const label = `${milestone.title} · ${milestone.date}`
-                                  return (
-                                    <span
-                                      key={milestone.id}
-                                      className={css.milestoneDiamond}
-                                      data-timeline-milestone={milestone.id}
-                                      data-milestone-state={milestone.state ?? ""}
-                                      style={{ left: marker.left }}
-                                      title={label}
-                                      role="img"
-                                      aria-label={label}
-                                    />
-                                  )
-                                })
-                                : null}
-                            </div>
+                              : (
+                                <button
+                                  type="button"
+                                  className={css.groupFull}
+                                  aria-expanded={open}
+                                  data-timeline-group-toggle={group.id}
+                                  onClick={() => { toggleGroup(group.id) }}
+                                >
+                                  <span className={css.groupCaret} data-expanded={open ? "true" : "false"} aria-hidden="true">{open ? "▾" : "▸"}</span>
+                                  <span className={css.groupTitle}>{group.title}</span>
+                                  {group.count === undefined ? null : <span className={css.groupCount}>{group.count}</span>}
+                                </button>
+                              )}
+                            {showHead ? <div className={css.groupTrack} style={{ width: scale.width }} /> : null}
                           </div>
-                        )
-                      })
-                      : null}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
-      {unscheduled === undefined || unscheduled.length === 0
-        ? null
-        : (
-          <div className={css.unscheduled} data-timeline-unscheduled-section="">
-            <h3 className={css.unscheduledTitle}>{t("projectView_timelineUnscheduled")} · {unscheduled.length}</h3>
-            <div className={css.unscheduledList}>
-              {unscheduled.map(item => (
+                        )}
+                        {open
+                          ? group.entries.map((entry) => {
+                            const range = dateRange(entry.startDate, entry.endDate)
+                            const bar = range === undefined || scale === undefined ? undefined : timelineBar(range, scale)
+                            const selected = selectedId === undefined ? entry.selected === true : selectedId === entry.id
+                            const percent = progressPercent(entry.progress)
+                            const listLabel = entry.subtitle === undefined ? entry.title : `${entry.title} · ${entry.subtitle}`
+                            return (
+                              <div
+                                key={entry.id}
+                                className={css.row}
+                                data-timeline-row={entry.id}
+                                data-selected={selected ? "true" : undefined}
+                              >
+                                {showHead
+                                  ? (
+                                    <button
+                                      type="button"
+                                      className={cx(css.headCell, css.sticky, css.rowHead)}
+                                      data-timeline-head=""
+                                      onClick={() => { onOpen(entry.id) }}
+                                      title={listLabel}
+                                    >
+                                      {entry.icon === undefined ? null : <span className={css.entryIcon}>{entry.icon}</span>}
+                                      <span className={css.entryText}>
+                                        <span className={css.entryTitle}>{entry.title}</span>
+                                        {(entry.subtitle === undefined && entry.badges === undefined)
+                                          ? null
+                                          : (
+                                            <span className={css.entryMeta}>
+                                              {entry.subtitle === undefined ? null : <span className={css.entrySubtitle}>{entry.subtitle}</span>}
+                                              {entry.badges === undefined ? null : <span className={css.entryBadges}>{entry.badges}</span>}
+                                            </span>
+                                          )}
+                                      </span>
+                                    </button>
+                                  )
+                                  : null}
+                                <div className={css.track} style={{ width: scale.width }} data-timeline-track={entry.id}>
+                                  {scale.major.map(tick => tick.left === 0
+                                    ? null
+                                    : <span key={`g-${String(tick.startDay)}`} className={css.gridLine} style={{ left: tick.left }} aria-hidden="true" />)}
+                                  {showToday && todayMarker !== undefined
+                                    ? <span className={css.todayLine} style={{ left: todayMarker.left }} data-timeline-today-line="" title={t("timelineToday")} aria-hidden="true" />
+                                    : null}
+                                  {showMilestones
+                                    ? (markers ?? []).map(marker => {
+                                      const markerDay = civilDay(marker.date)
+                                      const geometry = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
+                                      if (geometry === undefined) return null
+                                      return (
+                                        <span
+                                          key={`ref-${marker.id}`}
+                                          className={css.referenceLine}
+                                          data-timeline-reference={marker.id}
+                                          data-marker-state={marker.state ?? ""}
+                                          style={{ left: geometry.left }}
+                                          title={`${marker.title} · ${marker.date}`}
+                                          aria-hidden="true"
+                                        />
+                                      )
+                                    })
+                                    : null}
+                                  {bar === undefined
+                                    ? null
+                                    : (
+                                      <button
+                                        type="button"
+                                        className={css.bar}
+                                        data-timeline-bar={entry.id}
+                                        data-tone={entry.tone ?? "planned"}
+                                        style={{ left: bar.left, width: bar.width }}
+                                        onClick={() => { onOpen(entry.id) }}
+                                        aria-label={listLabel}
+                                        title={entry.barTitle ?? entry.barLabel}
+                                      >
+                                        {percent === null
+                                          ? null
+                                          : <span className={css.barProgress} style={{ width: `${String(percent)}%` }} aria-hidden="true" />}
+                                        {entry.barLabel === undefined || entry.barLabel === ""
+                                          ? null
+                                          : <span className={css.barLabel}>{entry.barLabel}</span>}
+                                      </button>
+                                    )}
+                                  {showMilestones
+                                    ? (entry.milestones ?? []).map(milestone => {
+                                      const markerDay = civilDay(milestone.date)
+                                      const marker = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
+                                      if (marker === undefined) return null
+                                      const label = `${milestone.title} · ${milestone.date}`
+                                      return (
+                                        <span
+                                          key={milestone.id}
+                                          className={css.milestoneDiamond}
+                                          data-timeline-milestone={milestone.id}
+                                          data-milestone-state={milestone.state ?? ""}
+                                          style={{ left: marker.left }}
+                                          title={label}
+                                          role="img"
+                                          aria-label={label}
+                                        />
+                                      )
+                                    })
+                                    : null}
+                                </div>
+                              </div>
+                            )
+                          })
+                          : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+        </div>
+        {unscheduled === undefined || unscheduled.length === 0
+          ? null
+          : (
+            <aside
+              className={css.unscheduledRail}
+              data-timeline-unscheduled-section=""
+              data-collapsed={unscheduledCollapsed ? "true" : undefined}
+            >
+              <div className={css.unscheduledHeader}>
+                {unscheduledCollapsed
+                  ? <span className={css.unscheduledCount} data-timeline-unscheduled-count="">{unscheduled.length}</span>
+                  : <h3 className={css.unscheduledTitle}>{t("projectView_timelineUnscheduled")} · {unscheduled.length}</h3>}
                 <button
-                  key={item.id}
                   type="button"
-                  className={css.unscheduledItem}
-                  {...item.attrs}
-                  data-timeline-unscheduled={item.id}
-                  onClick={() => { onOpen(item.id) }}
+                  className={css.unscheduledToggle}
+                  aria-expanded={!unscheduledCollapsed}
+                  aria-label={unscheduledCollapsed ? t("timelineExpand") : t("timelineCollapse")}
+                  data-timeline-toggle-unscheduled=""
+                  onClick={() => { setUnscheduledCollapsed(value => !value) }}
                 >
-                  {item.icon === undefined ? null : <span className={css.unscheduledIcon}>{item.icon}</span>}
-                  <span className={css.unscheduledName}>{item.title}</span>
-                  {item.label === undefined ? null : <span className={css.unscheduledKey}>{item.label}</span>}
+                  <span aria-hidden="true">{unscheduledCollapsed ? "‹" : "›"}</span>
                 </button>
-              ))}
-            </div>
-          </div>
-        )}
+              </div>
+              {unscheduledCollapsed
+                ? null
+                : (
+                  <div className={css.unscheduledList}>
+                    {unscheduled.map(item => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={css.unscheduledItem}
+                        {...item.attrs}
+                        data-timeline-unscheduled={item.id}
+                        onClick={() => { onOpen(item.id) }}
+                      >
+                        {item.icon === undefined ? null : <span className={css.unscheduledIcon}>{item.icon}</span>}
+                        <span className={css.unscheduledName}>{item.title}</span>
+                        {item.label === undefined ? null : <span className={css.unscheduledKey}>{item.label}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+            </aside>
+          )}
+      </div>
     </div>
   )
 }

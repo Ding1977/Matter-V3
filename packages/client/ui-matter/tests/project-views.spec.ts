@@ -195,21 +195,21 @@ describe("project filters, sorting, grouping", () => {
 
   it("persists timeline settings with defaults for older saved views", () => {
     const base = defaultProjectView("全部项目")
-    expect(base.timeline).toEqual({ zoom: "month", showHead: true, showToday: true, showMilestones: true, showUnscheduled: true })
-    const tuned = view({ type: "timeline", timeline: { zoom: "quarter", showHead: false, showToday: false, showMilestones: false, showUnscheduled: true } })
+    expect(base.timeline).toEqual({ zoom: 5, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true })
+    const tuned = view({ type: "timeline", timeline: { zoom: 1.6, showHead: false, showToday: false, showMilestones: false, showUnscheduled: true } })
     expect(isProjectDisplayDefault(tuned)).toBe(false)
     expect(isProjectDisplayDefault({ ...base, query: "x", filters: filterOf({ field: "lead", op: "is", value: "林" }) })).toBe(true)
     expect(resetProjectDisplay(tuned).timeline).toEqual(base.timeline)
     const memory = new Map<string, string>()
     const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value) } }
     let state = defaultProjectViewState("全部项目")
-    state = patchProjectView(state, state.activeId, { type: "timeline", timeline: { ...base.timeline, zoom: "year", showHead: false } })
+    state = patchProjectView(state, state.activeId, { type: "timeline", timeline: { ...base.timeline, zoom: 0.5, showHead: false } })
     saveProjectViewState(storage, state)
     expect(loadProjectViewState(storage, "全部项目")).toEqual(state)
-    // A view saved before timeline options existed falls back to the defaults.
-    memory.set(PROJECT_VIEW_STORAGE_KEY, JSON.stringify({ views: [{ id: "legacy", name: "旧视图", type: "timeline", groupBy: "status" }], activeId: "legacy" }))
+    // A view saved before timeline options existed falls back to the defaults; legacy preset names map to pixels per day.
+    memory.set(PROJECT_VIEW_STORAGE_KEY, JSON.stringify({ views: [{ id: "legacy", name: "旧视图", type: "timeline", groupBy: "status", timeline: { zoom: "year" } }], activeId: "legacy" }))
     const legacy = loadProjectViewState(storage, "全部项目")
-    expect(legacy.views.find(entry => entry.id === "legacy")?.timeline).toEqual(base.timeline)
+    expect(legacy.views.find(entry => entry.id === "legacy")?.timeline).toEqual({ ...base.timeline, zoom: 0.5 })
     expect(legacy.views.find(entry => entry.id === "legacy")?.type).toBe("timeline")
   })
 })

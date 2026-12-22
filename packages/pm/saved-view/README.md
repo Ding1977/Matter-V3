@@ -23,8 +23,9 @@ None. Construct calls with a `MatterDb` and `ActorContext`; pass an optional
 later shared-view slice. `config` schema version 1 carries `type`
 (`list | board | timeline`), optional `query`, `filter` conditions, `groupBy`,
 `sort`, `sortDir` and `display` flags (including optional `display.timeline`
-with `zoom`, `showHead`, `showToday`, `showMilestones` and `showUnscheduled`
-for timeline views) inside a bounded JSON-safe object.
+with continuous `zoom` in pixels per day plus `showHead`, `showToday`,
+`showMilestones` and `showUnscheduled` for timeline views) inside a bounded
+JSON-safe object.
 
 ## Model Experience
 

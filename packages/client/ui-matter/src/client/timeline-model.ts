@@ -1,52 +1,48 @@
 /**
  * Pure scheduling model for the timeline / progress view.
  *
- * Turns civil dates plus milestones into a pixel canvas: padded bounds for a
- * chosen zoom, major/minor tick bands, bar rectangles, day-centered markers and
- * the today line. Nothing here touches React, the DOM or saved-view state, so
- * every view that draws a timeline shares one geometry truth and the date math
- * is unit-testable with fixed civil dates.
+ * Turns civil dates plus milestones into a pixel canvas: padded bounds, a
+ * continuously zoomable day-width scale, density-driven tick bands, bar
+ * rectangles, day-centered markers and the today line. Nothing here touches
+ * React, the DOM or saved-view state, so every timeline surface shares one
+ * geometry truth and the date math is unit-testable with fixed civil dates.
  *
  * Bounds and tick ranges are half-open (`startDay` inclusive, `endDay`
  * exclusive); a bar range covers whole inclusive civil days. Day numbers count
  * UTC midnights so formatting never shifts with the local timezone.
  *
+ * Zoom is a continuous number of CSS pixels per civil day (clamped), not a set
+ * of fixed presets: tick units are picked from the rendered density so zooming
+ * changes smoothly without hard-coded levels.
+ *
  * @module @matter/ui-matter/client/timeline-model
  */
 
-import { PROJECT_DATE_RESOLUTIONS, type ProjectDateResolution } from "@matter/vocab"
+/** Continuous zoom factor: CSS pixels per civil day. */
+export type TimelineZoom = number
 
-/** Zoom level; reuses the shared project plan-date granularity vocabulary. */
-export type TimelineZoom = ProjectDateResolution
+/** Smallest allowed zoom in pixels per day. */
+export const TIMELINE_ZOOM_MIN = 0.5
 
-/** Zoom choices in display order, finest to coarsest. */
-export const TIMELINE_ZOOMS: readonly TimelineZoom[] = [...PROJECT_DATE_RESOLUTIONS].reverse()
+/** Largest allowed zoom in pixels per day. */
+export const TIMELINE_ZOOM_MAX = 24
 
-/** Initial zoom when a view has no stored preference. */
-export const DEFAULT_TIMELINE_ZOOM: TimelineZoom = "month"
+/** Default zoom in pixels per day (about a month per 150px). */
+export const DEFAULT_TIMELINE_ZOOM = 5
+
+/** Multiplier for zoom in/out step buttons. */
+export const TIMELINE_ZOOM_STEP = 1.25
+
+/** Slider step in log2 zoom units. */
+export const TIMELINE_ZOOM_SLIDER_STEP = 0.05
+
+/** Minimum canvas width used when expanding bounds around a short range. */
+export const MIN_CANVAS_WIDTH = 480
 
 const MS_PER_DAY = 86_400_000
 
-/** Whole days of empty space kept before and after the dated range per zoom. */
-const ZOOM_PADDING_DAYS: Readonly<Record<TimelineZoom, number>> = {
-  day: 2,
-  month: 3,
-  quarter: 7,
-  half_year: 14,
-  year: 30,
-}
-
-/** Minimum visible span so a short project still has room for ticks. */
-const MIN_SPAN_DAYS: Readonly<Record<TimelineZoom, number>> = {
-  day: 14,
-  month: 90,
-  quarter: 300,
-  half_year: 600,
-  year: 1200,
-}
-
-/** Pixel width of one civil day at each zoom level. */
-const ZOOM_DAY_WIDTH: Readonly<Record<TimelineZoom, number>> = {
+/** Legacy preset names kept readable when loading old saved views. */
+const LEGACY_ZOOM_PX: Readonly<Record<string, number>> = {
   day: 22,
   month: 5,
   quarter: 1.6,
@@ -54,21 +50,50 @@ const ZOOM_DAY_WIDTH: Readonly<Record<TimelineZoom, number>> = {
   year: 0.5,
 }
 
-/** Tick unit used for each header band. */
-type TickUnit = "day" | "week" | "month" | "quarter" | "half_year" | "year"
-
-const ZOOM_TICK_UNITS: Readonly<Record<TimelineZoom, { readonly minor: TickUnit; readonly major: TickUnit }>> = {
-  day: { minor: "day", major: "month" },
-  month: { minor: "week", major: "month" },
-  quarter: { minor: "month", major: "quarter" },
-  half_year: { minor: "quarter", major: "half_year" },
-  year: { minor: "quarter", major: "year" },
+/**
+ * Clamp a zoom value into the supported pixels-per-day range; invalid values
+ * fall back to the default.
+ * @param value - candidate zoom.
+ * @returns finite zoom within bounds.
+ */
+export function clampTimelineZoom(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_TIMELINE_ZOOM
+  return Math.min(TIMELINE_ZOOM_MAX, Math.max(TIMELINE_ZOOM_MIN, value))
 }
 
-const EN_MONTHS: readonly string[] = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-]
+/**
+ * Step a zoom value by one in/out multiplier, clamped.
+ * @param zoom - current zoom.
+ * @param direction - +1 to zoom in, -1 to zoom out.
+ * @returns the next clamped zoom.
+ */
+export function stepTimelineZoom(zoom: number, direction: 1 | -1): number {
+  return clampTimelineZoom(clampTimelineZoom(zoom) * (direction > 0 ? TIMELINE_ZOOM_STEP : 1 / TIMELINE_ZOOM_STEP))
+}
+
+/**
+ * Convert zoom to a logarithmic slider position in log2 pixels-per-day.
+ * @param zoom - pixels per day.
+ * @returns slider value.
+ */
+export function zoomToSlider(zoom: number): number {
+  return Math.log2(clampTimelineZoom(zoom))
+}
+
+/**
+ * Convert a logarithmic slider position back into a clamped zoom.
+ * @param value - slider value in log2 space.
+ * @returns clamped pixels per day.
+ */
+export function sliderToZoom(value: number): number {
+  return clampTimelineZoom(2 ** value)
+}
+
+/** Inclusive civil-day range drawn on the canvas. */
+export interface TimelineRange {
+  readonly startDay: number
+  readonly endDay: number
+}
 
 /**
  * Parse a civil `YYYY-MM-DD` date as a UTC day number; impossible dates and
@@ -112,12 +137,6 @@ export function todayCivilDay(now: Date = new Date()): number {
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / MS_PER_DAY
 }
 
-/** Inclusive civil-day range drawn on the canvas. */
-export interface TimelineRange {
-  readonly startDay: number
-  readonly endDay: number
-}
-
 /**
  * Build an inclusive range from an optional start/end pair. A single date
  * becomes a same-day range; reversed pairs are ordered; invalid dates yield
@@ -144,15 +163,18 @@ export interface TimelineBounds {
 }
 
 /**
- * Compute padded canvas bounds around dated ranges, enforcing a minimum span
- * for the active zoom.
+ * Compute padded canvas bounds around dated ranges. Padding scales with the
+ * zoom so the edge margin stays near 20px; a minimum canvas width keeps very
+ * short ranges readable and fills the visible pane.
  * @param ranges - dated ranges; undated entries are ignored.
- * @param zoom - active zoom level.
+ * @param zoom - pixels per day.
+ * @param minWidth - minimum canvas width in pixels.
  * @returns half-open bounds, or undefined when no range is dated.
  */
 export function timelineBounds(
   ranges: readonly (TimelineRange | undefined)[],
-  zoom: TimelineZoom,
+  zoom: number,
+  minWidth = MIN_CANVAS_WIDTH,
 ): TimelineBounds | undefined {
   let first: number | undefined
   let last: number | undefined
@@ -162,16 +184,40 @@ export function timelineBounds(
     last = last === undefined ? range.endDay : Math.max(last, range.endDay)
   }
   if (first === undefined || last === undefined) return undefined
-  const pad = ZOOM_PADDING_DAYS[zoom]
+  const dayWidth = clampTimelineZoom(zoom)
+  const pad = Math.max(2, Math.round(20 / dayWidth))
   let start = first - pad
   let end = last + 1 + pad
-  const minSpan = MIN_SPAN_DAYS[zoom]
+  const minSpan = Math.ceil(minWidth / dayWidth)
   if (end - start < minSpan) {
     const extra = minSpan - (end - start)
     start -= Math.floor(extra / 2)
     end = start + minSpan
   }
   return { startDay: start, endDay: end }
+}
+
+/**
+ * Compute the zoom that fits the dated range into an available canvas width.
+ * @param ranges - dated ranges; undated entries are ignored.
+ * @param availableWidth - visible canvas width in pixels.
+ * @returns clamped zoom, or undefined when no range is dated.
+ */
+export function fitTimelineZoom(
+  ranges: readonly (TimelineRange | undefined)[],
+  availableWidth: number,
+): number | undefined {
+  let first: number | undefined
+  let last: number | undefined
+  for (const range of ranges) {
+    if (range === undefined) continue
+    first = first === undefined ? range.startDay : Math.min(first, range.startDay)
+    last = last === undefined ? range.endDay : Math.max(last, range.endDay)
+  }
+  if (first === undefined || last === undefined) return undefined
+  const spanDays = Math.max(1, last - first + 1)
+  const usable = Math.max(80, availableWidth - 40)
+  return clampTimelineZoom(usable / spanDays)
 }
 
 /** One labeled header segment with pixel placement. */
@@ -183,15 +229,64 @@ export interface TimelineTick {
   readonly label: string
 }
 
+/** Calendar unit used by one tick band. */
+export type TimelineTickUnit = "day" | "week" | "month" | "quarter" | "half_year" | "year"
+
 /** Pixel geometry of the timeline canvas at one zoom and bounds. */
 export interface TimelineScale {
   readonly zoom: TimelineZoom
   readonly bounds: TimelineBounds
   readonly dayWidth: number
   readonly width: number
+  readonly majorUnit: TimelineTickUnit
+  readonly minorUnit: TimelineTickUnit
   readonly major: readonly TimelineTick[]
   readonly minor: readonly TimelineTick[]
 }
+
+const UNIT_ORDER: readonly TimelineTickUnit[] = ["day", "week", "month", "quarter", "half_year", "year"]
+
+const UNIT_APPROX_DAYS: Readonly<Record<TimelineTickUnit, number>> = {
+  day: 1,
+  week: 7,
+  month: 30.4375,
+  quarter: 91.3125,
+  half_year: 182.625,
+  year: 365.25,
+}
+
+/** Smallest readable width before a tick unit becomes too crowded. */
+const UNIT_MIN_LABEL_PX: Readonly<Record<TimelineTickUnit, number>> = {
+  day: 18,
+  week: 32,
+  month: 36,
+  quarter: 28,
+  half_year: 42,
+  year: 32,
+}
+
+/** Smallest comfortable width for the coarser (major) tick band. */
+const MIN_MAJOR_PX = 90
+
+/**
+ * Choose major/minor tick units for a rendered day width; denser zooms pick
+ * finer units automatically.
+ * @param dayWidth - pixels per civil day.
+ * @returns unit pair for the two header bands.
+ */
+export function timelineTickUnits(dayWidth: number): { readonly minor: TimelineTickUnit; readonly major: TimelineTickUnit } {
+  const width = clampTimelineZoom(dayWidth)
+  const minor = UNIT_ORDER.find(unit => UNIT_APPROX_DAYS[unit] * width >= UNIT_MIN_LABEL_PX[unit]) ?? "year"
+  const minorIndex = UNIT_ORDER.indexOf(minor)
+  const coarser = UNIT_ORDER.slice(minorIndex + 1)
+  const major = coarser.find(unit => UNIT_APPROX_DAYS[unit] * width >= MIN_MAJOR_PX) ?? coarser[0] ?? minor
+  return { minor, major }
+}
+
+const EN_MONTHS: readonly string[] = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+]
 
 function partsOf(day: number): { readonly year: number; readonly month: number; readonly day: number } {
   const date = new Date(day * MS_PER_DAY)
@@ -202,7 +297,7 @@ function dayFromParts(year: number, month: number, day: number): number {
   return Date.UTC(year, month - 1, day) / MS_PER_DAY
 }
 
-function unitStart(day: number, unit: TickUnit): number {
+function unitStart(day: number, unit: TimelineTickUnit): number {
   const parts = partsOf(day)
   switch (unit) {
     case "day": return day
@@ -217,7 +312,7 @@ function unitStart(day: number, unit: TickUnit): number {
   }
 }
 
-function nextUnitStart(start: number, unit: TickUnit): number {
+function nextUnitStart(start: number, unit: TimelineTickUnit): number {
   const parts = partsOf(start)
   switch (unit) {
     case "day": return start + 1
@@ -231,7 +326,7 @@ function nextUnitStart(start: number, unit: TickUnit): number {
   }
 }
 
-function tickLabel(unit: TickUnit, anchorDay: number, locale: "zh" | "en", withYear: boolean): string {
+function tickLabel(unit: TimelineTickUnit, anchorDay: number, locale: "zh" | "en", withYear: boolean): string {
   const parts = partsOf(anchorDay)
   switch (unit) {
     case "day": return String(parts.day)
@@ -241,22 +336,33 @@ function tickLabel(unit: TickUnit, anchorDay: number, locale: "zh" | "en", withY
       return withYear
         ? `${EN_MONTHS[parts.month - 1] ?? String(parts.month)} ${String(parts.year)}`
         : EN_MONTHS[parts.month - 1] ?? String(parts.month)
-    case "quarter": return `Q${String(Math.floor((parts.month - 1) / 3) + 1)}`
-    case "half_year": return locale === "zh" ? (parts.month <= 6 ? "上半年" : "下半年") : (parts.month <= 6 ? "H1" : "H2")
+    case "quarter": {
+      const quarter = Math.floor((parts.month - 1) / 3) + 1
+      if (!withYear) return `Q${String(quarter)}`
+      return locale === "zh" ? `${String(parts.year)}年Q${String(quarter)}` : `Q${String(quarter)} ${String(parts.year)}`
+    }
+    case "half_year": {
+      const half = parts.month <= 6 ? 1 : 2
+      if (locale === "zh") {
+        return withYear
+          ? `${String(parts.year)}年${half === 1 ? "上半年" : "下半年"}`
+          : half === 1 ? "上半年" : "下半年"
+      }
+      return withYear ? `H${String(half)} ${String(parts.year)}` : `H${String(half)}`
+    }
     case "year": return locale === "zh" ? `${String(parts.year)}年` : String(parts.year)
   }
 }
 
 function ticksIn(
   bounds: TimelineBounds,
-  unit: TickUnit,
+  unit: TimelineTickUnit,
   dayWidth: number,
   locale: "zh" | "en",
   withYear: boolean,
 ): TimelineTick[] {
   const ticks: TimelineTick[] = []
-  const anchorStart = unitStart(bounds.startDay, unit)
-  let anchor = anchorStart
+  let anchor = unitStart(bounds.startDay, unit)
   while (anchor < bounds.endDay) {
     const next = nextUnitStart(anchor, unit)
     const startDay = Math.max(anchor, bounds.startDay)
@@ -271,31 +377,34 @@ function ticksIn(
       })
     }
     anchor = next
-    if (ticks.length > 5_000) break
+    if (ticks.length > 12_000) break
   }
   return ticks
 }
 
 /**
- * Build the full pixel scale (ticks and canvas width) for one zoom and bounds.
+ * Build the full pixel scale (ticks and canvas width) for one continuous zoom
+ * and bounds.
  * @param bounds - half-open canvas bounds.
- * @param zoom - active zoom level.
+ * @param zoom - pixels per civil day.
  * @param locale - label language, `"zh"` or `"en"`.
- * @returns scale with major/minor tick bands.
+ * @returns scale with density-selected major/minor tick bands.
  */
 export function buildTimelineScale(
   bounds: TimelineBounds,
-  zoom: TimelineZoom,
+  zoom: number,
   locale: "zh" | "en" = "zh",
 ): TimelineScale {
-  const dayWidth = ZOOM_DAY_WIDTH[zoom]
+  const dayWidth = clampTimelineZoom(zoom)
   const width = (bounds.endDay - bounds.startDay) * dayWidth
-  const units = ZOOM_TICK_UNITS[zoom]
+  const units = timelineTickUnits(dayWidth)
   return {
-    zoom,
+    zoom: dayWidth,
     bounds,
     dayWidth,
     width,
+    majorUnit: units.major,
+    minorUnit: units.minor,
     major: ticksIn(bounds, units.major, dayWidth, locale, true),
     minor: ticksIn(bounds, units.minor, dayWidth, locale, false),
   }
@@ -345,7 +454,7 @@ export function timelineMarker(day: number, scale: TimelineScale): TimelineMarke
 
 /** Timeline display options persisted inside a saved project or work-item view. */
 export interface TimelineViewSettings {
-  /** Scale density: day, month, quarter, half-year or year. */
+  /** Continuous zoom in pixels per civil day. */
   readonly zoom: TimelineZoom
   /** Whether the left row-head column is visible. */
   readonly showHead: boolean
@@ -353,7 +462,7 @@ export interface TimelineViewSettings {
   readonly showToday: boolean
   /** Whether milestone markers are drawn. */
   readonly showMilestones: boolean
-  /** Whether undated rows stay visible in the unscheduled drawer. */
+  /** Whether undated rows stay visible in the unscheduled rail. */
   readonly showUnscheduled: boolean
 }
 
@@ -367,16 +476,17 @@ export const DEFAULT_TIMELINE_VIEW_SETTINGS: TimelineViewSettings = {
 }
 
 /**
- * Validate a persisted timeline settings block; older or malformed views get
- * the defaults field by field instead of failing the whole view.
+ * Validate a persisted timeline settings block; older preset names map to
+ * their nearest pixels-per-day value and malformed fields fall back to defaults.
  * @param raw - stored settings object.
  * @returns normalized settings.
  */
 export function parseTimelineViewSettings(raw: unknown): TimelineViewSettings {
   const record = raw !== null && typeof raw === "object" ? raw as Record<string, unknown> : {}
-  const zoom = typeof record["zoom"] === "string" && (TIMELINE_ZOOMS as readonly string[]).includes(record["zoom"])
-    ? record["zoom"] as TimelineZoom
-    : DEFAULT_TIMELINE_ZOOM
+  const rawZoom = record["zoom"]
+  let zoom = DEFAULT_TIMELINE_ZOOM
+  if (typeof rawZoom === "number" && Number.isFinite(rawZoom)) zoom = clampTimelineZoom(rawZoom)
+  else if (typeof rawZoom === "string" && LEGACY_ZOOM_PX[rawZoom] !== undefined) zoom = LEGACY_ZOOM_PX[rawZoom]!
   return {
     zoom,
     showHead: record["showHead"] !== false,

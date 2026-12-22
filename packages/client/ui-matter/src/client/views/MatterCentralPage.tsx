@@ -15,7 +15,6 @@ import { DocumentDetailView } from "./DocumentDetailView.tsx"
 import { DocumentDetailTopBar } from "./DocumentDetailTopBar.tsx"
 import { DocumentDeleteDialog } from "./DocumentDeleteDialog.tsx"
 import { DocumentCreateDialog } from "./DocumentCreateDialog.tsx"
-import { DocumentsView } from "./DocumentsView.tsx"
 import { IssueDetailTopBar } from "./IssueDetailTopBar.tsx"
 import { DetailTopBar } from "./DetailTopBar.tsx"
 import { DeleteIssueDialog } from "./DeleteIssueDialog.tsx"
@@ -69,24 +68,7 @@ export function MatterCentralPage(props: MatterCentralPageProps): ReactNode {
     return (
       <div className={css.centralRoot} data-matter-page="docs">
         <div className={css.centralPane}>
-          <MatterDocsPage source={source} t={t} config={config} />
-        </div>
-      </div>
-    )
-  }
-  if (domain !== "issues") {
-    return (
-      <div className={css.centralRoot} data-matter-page={domain}>
-        <div className={css.centralPane}>
-          <WorkspaceView
-            source={source}
-            sourceKind={sourceKind}
-            t={t}
-            onOpenIssue={() => undefined}
-            fixedSection={domain}
-            titleKey={config.titleKey}
-            introKey={config.introKey}
-          />
+          <MatterDocsPage source={source} sourceKind={sourceKind} t={t} config={config} />
         </div>
       </div>
     )
@@ -446,10 +428,11 @@ function MatterIssuesPage(props: {
 /** Documents page: the document list stays mounted while a full-page detail replaces it. */
 function MatterDocsPage(props: {
   readonly source: MatterIssueSource
+  readonly sourceKind: MatterSourceKind
   readonly t: Translate
   readonly config: { readonly titleKey: string; readonly introKey: string }
 }): ReactNode {
-  const { source, t } = props
+  const { source, sourceKind, t, config } = props
   const [selected, setSelected] = useState<DocumentDto | undefined>(undefined)
   const [detailRefresh, setDetailRefresh] = useState(0)
   const [listRefresh, setListRefresh] = useState(0)
@@ -508,11 +491,17 @@ function MatterDocsPage(props: {
         className={selected === undefined ? workspaceCss.pagePane : `${workspaceCss.pagePane} ${workspaceCss.pagePaneHidden}`}
         data-matter-workspace-pane=""
       >
-        <DocumentsView
+        <WorkspaceView
           source={source}
+          sourceKind={sourceKind}
           t={t}
+          onOpenIssue={() => undefined}
+          fixedSection="docs"
+          titleKey={config.titleKey}
+          introKey={config.introKey}
           onOpenDocument={openDocument}
-          refreshKey={listRefresh}
+          {...(selected === undefined ? {} : { selectedDocumentId: selected.id })}
+          documentsRefreshKey={listRefresh}
         />
       </div>
       {selected === undefined

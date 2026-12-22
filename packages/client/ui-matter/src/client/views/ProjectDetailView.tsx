@@ -20,6 +20,7 @@ import { ProjectIconPicker, ProjectSummaryInline } from "../detail/ProjectIdenti
 import { ProjectOverviewEditor } from "../detail/ProjectOverviewEditor.tsx"
 import { PROJECT_DETAIL_VIEWS_STORAGE_KEY } from "../detail/layout.ts"
 import { ProjectPropertiesBlock } from "../detail/ProjectPropertiesBlock.tsx"
+import { isEditableHostBlocks } from "../editor/host-bridge.ts"
 import { BlockBodyEditor } from "../editor/BlockBodyEditor.tsx"
 import { IssueDetailTemplate } from "../templates/index.ts"
 import { ProjectIssueTabs } from "./ProjectIssueTabs.tsx"
@@ -745,6 +746,9 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
                   />
                 </div>
               )}
+            {milestoneForm.loadingEditor === true || isEditableHostBlocks(milestoneForm.blocks)
+              ? null
+              : <p className={css.muted} role="status" data-milestone-unsupported>{t("editorUnsupportedBlocks")}</p>}
           </label>
           <div className={css.actions}>
             <button type="button" className={css.btn} disabled={busy !== undefined} onClick={() => { setMilestoneForm(undefined) }}>{t("milestoneCancel")}</button>
@@ -894,6 +898,9 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
                   />
                 </div>
               )}
+            {updateForm.loadingEditor === true || isEditableHostBlocks(updateForm.blocks)
+              ? null
+              : <p className={css.muted} role="status" data-update-unsupported>{t("editorUnsupportedBlocks")}</p>}
           </label>
           <div className={css.actions}>
             <button type="button" className={css.btn} disabled={busy !== undefined} onClick={() => { setUpdateForm(undefined) }}>{t("milestoneCancel")}</button>

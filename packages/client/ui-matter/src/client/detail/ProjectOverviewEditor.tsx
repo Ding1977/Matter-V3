@@ -11,6 +11,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { Block } from "@matter/blocks"
 import type { MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
+import { isEditableHostBlocks } from "../editor/host-bridge.ts"
+import { ReadonlyHostBlocks } from "../editor/ReadonlyHostBlocks.tsx"
 import { BlockBodyEditor } from "../editor/BlockBodyEditor.tsx"
 import css from "./project-overview.module.css"
 
@@ -33,7 +35,7 @@ type LoadState =
   | { readonly status: "none" }
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly message: string }
-  | { readonly status: "ready"; readonly contentRev: number; readonly blocks: readonly Block[] }
+  | { readonly status: "ready"; readonly contentRev: number; readonly blocks: readonly Block[]; readonly editable: boolean }
 
 /** Autosave lifecycle shown as a quiet status line. */
 type SaveState = "idle" | "saving" | "saved" | "error"
@@ -105,7 +107,7 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
       const blocks = parseBlocks(editor.blocksJson)
       state.blocks = blocks
       state.contentRev = editor.contentRev
-      setLoad({ status: "ready", contentRev: editor.contentRev, blocks })
+      setLoad({ status: "ready", contentRev: editor.contentRev, blocks, editable: isEditableHostBlocks(blocks) })
     }).catch((caught: unknown) => {
       if (alive) setLoad({ status: "error", message: messageOf(caught) })
     })
@@ -194,6 +196,14 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
         <button type="button" className={css.textBtn} onClick={() => { setReloadKey(value => value + 1) }}>
           {t("retry")}
         </button>
+      </div>
+    )
+  }
+  if (!load.editable) {
+    return (
+      <div className={css.root} data-project-overview-editor="" data-overview-readonly="true">
+        <ReadonlyHostBlocks blocks={load.blocks} ariaLabel={t("projectOverview")} />
+        <p className={css.unsupportedNotice} role="status">{t("editorUnsupportedBlocks")}</p>
       </div>
     )
   }

@@ -8,6 +8,7 @@
  */
 
 export { BlockBodyEditor, type BlockBodyEditorProps } from "./BlockBodyEditor.tsx"
+export { ReadonlyHostBlocks, type ReadonlyHostBlocksProps } from "./ReadonlyHostBlocks.tsx"
 export {
   getAnnotationSessionBridge,
   setAnnotationSessionBridge,

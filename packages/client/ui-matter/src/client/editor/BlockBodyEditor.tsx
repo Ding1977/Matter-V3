@@ -6,8 +6,9 @@
  * `@matter/ui-matter/editor` 子路径直接复用（Matter 详情页与独立插件共用同一套
  * 编辑器内核、块映射与主题桥接）。
  *
- * 调用方负责把不可编辑块（表格、callout 等）挡在外面；可用
- * {@link isEditableHostBlocks} 判断。组件本身只接受可编辑子集。
+ * BlockNote 只拥有可编辑正文子集（段落、标题、列表、待办、引用、分割线、代码、图片）。调用方可用
+ * {@link isEditableHostBlocks} 判断；组件入口也会自行判断，遇到表格、callout 等不可编辑块时降级为
+ * {@link ReadonlyHostBlocks} 只读呈现，不抛错也不覆盖原文。
  *
  * @module @matter/ui-matter/client/editor/BlockBodyEditor
  */
@@ -23,6 +24,7 @@ import { MatterSlashMenuController } from "./slash-menu.tsx"
 import { bootBodyEditor, readBodyEditor } from "./editor.ts"
 import { installEditorStyles } from "./editor-styles.ts"
 import { hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost } from "./host-bridge.ts"
+import { ReadonlyHostBlocks } from "./ReadonlyHostBlocks.tsx"
 import { useDocumentTheme } from "./document-theme.ts"
 import { zh } from "./zh-locale.ts"
 import { en as enDictionary } from "./en-locale.ts"
@@ -162,11 +164,26 @@ function toBnBlocks(blocks: readonly Block[]): BnPartialBlock[] {
 }
 
 /**
- * Render a controlled Matter prose block editor.
+ * Render a controlled Matter prose block editor, or its read-only fallback when
+ * the host blocks leave the editable prose subset.
  * @param props - host blocks, change callback, locale and optional shell attributes.
- * @returns the editor shell element.
+ * @returns the editor shell element or the read-only block group.
  */
 export function BlockBodyEditor(props: BlockBodyEditorProps): ReactNode {
+  if (!isEditableHostBlocks(props.blocks)) {
+    return (
+      <ReadonlyHostBlocks
+        blocks={props.blocks}
+        {...(props.ariaLabel === undefined ? {} : { ariaLabel: props.ariaLabel })}
+        {...(props.className === undefined ? {} : { className: props.className })}
+      />
+    )
+  }
+  return <EditableBlockBodyEditor {...props} />
+}
+
+/** Controlled prose editor; callers only reach this for editable host blocks. */
+function EditableBlockBodyEditor(props: BlockBodyEditorProps): ReactNode {
   const {
     blocks,
     onChange,

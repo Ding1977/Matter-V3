@@ -225,6 +225,8 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       issueService.getForEditor(callerOf(ctx), args.issueId)),
     endpoint("matterIssues", "getActivity", requestArgs(getIssueActivitySchema), (ctx, args) =>
       issueService.getActivity(callerOf(ctx), args.request)),
+    endpoint("matterIssues", "getSessions", issueIdArgs, (ctx, args) =>
+      issueService.getSessions(callerOf(ctx), args.issueId)),
     endpoint("matterIssues", "create", requestArgs(createIssueSchema), (ctx, args) =>
       issueService.create(callerOf(ctx), args.request)),
     endpoint("matterIssues", "update", requestArgs(updateIssueSchema), (ctx, args) =>

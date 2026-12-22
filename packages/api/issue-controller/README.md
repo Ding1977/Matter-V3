@@ -2,7 +2,7 @@
 
 ## Summary
 
-`IssueService` exposes list / get / getActivity / getForEditor / create / update / updateContent / setAssignees / setStatus / linkDocument / unlinkDocument / trash / restore / listProperties / createProperty / updateProperty / deleteProperty; `IssueRemoteService` binds them to `matterIssues`. Failures map to `issue/conflict`, `issue/not-found`, `issue/deliverable-required`. `getActivity` reads existing `activity` rows newest first with `beforeSeq` pagination; no new table. Reads carry Markdown only; the block tree crosses on `getForEditor`. Custom-property definitions and values cross through `IssuePropertyDto` and `IssueDto.customFields` / update patches.
+`IssueService` exposes list / get / getActivity / getSessions / getForEditor / create / update / updateContent / setAssignees / setStatus / linkDocument / unlinkDocument / trash / restore / listProperties / createProperty / updateProperty / deleteProperty; `IssueRemoteService` binds them to `matterIssues`. `getSessions(issueId)` returns worker-reported `session_link` rows (`IssueSessionLinkDto`: sessionId/provider/workerId/handoffId/createdAt) for detail display and requires `resource.view`. Failures map to `issue/conflict`, `issue/not-found`, `issue/deliverable-required`. `getActivity` reads existing `activity` rows newest first with `beforeSeq` pagination; no new table. Reads carry Markdown only; the block tree crosses on `getForEditor`. Custom-property definitions and values cross through `IssuePropertyDto` and `IssueDto.customFields` / update patches.
 
 ## Configuration
 
@@ -28,6 +28,6 @@ None. It emits no request content and does not affect message ordering or cache 
 
 ## Known Limitations and Deferred Work
 
-- Authorization is not enforced here: the caller resolver always answers the deployment owner until the identity stage lands.
+- Authorization is enforced by the caller resolver / endpoint policy (`resource.view` for reads, issue write actions for mutations); the standalone server resolves the caller from the PAT or session principal.
 - Reads are unbatched; list pages and filters arrive with the client data layer.
 - Wire shapes omit extension fields (`props`); callers that need them read through the domain.

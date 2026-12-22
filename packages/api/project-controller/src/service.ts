@@ -52,6 +52,7 @@ import {
   updateSavedView,
 } from "@matter/saved-view"
 import type { AsyncBackend } from "@matter/matter-http-client"
+import { teamScopeVisible } from "@matter/team"
 import {
   StorageError,
   type ActorContext,
@@ -61,6 +62,7 @@ import {
   type ProjectUpdateRecord,
   type SavedViewRecord,
 } from "@matter/storage"
+import type { MemberRole } from "@matter/vocab"
 import {
   toProjectActivityDto,
   toProjectDto,
@@ -102,6 +104,8 @@ import {
 export interface ProjectCaller {
   /** Actor context; never taken from client input. */
   readonly actor: ActorContext
+  /** Workspace role, for team visibility scope; absent falls back by actor kind. */
+  readonly role?: MemberRole
 }
 
 /** Project orchestration over one database handle. */
@@ -118,6 +122,21 @@ export class ProjectService {
     private readonly now?: () => number,
   ) {}
 
+  private teamVisible(caller: ProjectCaller, record: ProjectRecord): boolean {
+    if (record.teamId === undefined) return true
+    const role = caller.role ?? (caller.actor.kind === "owner" ? "owner" : "member")
+    return teamScopeVisible(this.db, {
+      workspaceId: record.workspaceId,
+      userId: caller.actor.actorId,
+      role,
+    }, record.teamId)
+  }
+
+  private visibleProject(caller: ProjectCaller, record: ProjectRecord): ProjectRecord {
+    if (!this.teamVisible(caller, record)) throw new StorageError("storage/not-found", `no project ${record.id}`)
+    return record
+  }
+
   /**
    * List the caller's workspace projects.
    * @param caller - acting principal.
@@ -125,7 +144,9 @@ export class ProjectService {
    * @returns projects in creation order with roster and derived progress.
    */
   list(caller: ProjectCaller, options: { readonly includeArchived?: boolean; readonly includeDeleted?: boolean } = {}): readonly ProjectDto[] {
-    return listProjects(this.db, caller.actor.workspaceId, options).map(record => this.dto(caller, record))
+    return listProjects(this.db, caller.actor.workspaceId, options)
+      .filter(record => this.teamVisible(caller, record))
+      .map(record => this.dto(caller, record))
   }
 
   /**
@@ -135,7 +156,7 @@ export class ProjectService {
    * @returns the project.
    */
   get(caller: ProjectCaller, projectId: string): ProjectDto {
-    return this.dto(caller, getProject(this.db, caller.actor.workspaceId, projectId))
+    return this.dto(caller, this.visibleProject(caller, getProject(this.db, caller.actor.workspaceId, projectId)))
   }
 
   /**
@@ -152,6 +173,7 @@ export class ProjectService {
       ...(input.status === undefined ? {} : { status: input.status as never }),
       ...(input.priority === undefined ? {} : { priority: input.priority as never }),
       ...(input.leadId === undefined ? {} : { leadId: input.leadId }),
+      ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
       ...(input.dshWorkspaceId === undefined ? {} : { dshWorkspaceId: input.dshWorkspaceId }),
       ...(input.labels === undefined ? {} : { labels: input.labels }),
       ...(input.startDate === undefined ? {} : { startDate: input.startDate }),
@@ -182,6 +204,7 @@ export class ProjectService {
         ...(input.patch.status === undefined ? {} : { status: input.patch.status as never }),
         ...(input.patch.priority === undefined ? {} : { priority: input.patch.priority as never }),
         ...(input.patch.leadId === undefined ? {} : { leadId: input.patch.leadId }),
+        ...(input.patch.teamId === undefined ? {} : { teamId: input.patch.teamId }),
         ...(input.patch.dshWorkspaceId === undefined ? {} : { dshWorkspaceId: input.patch.dshWorkspaceId }),
         ...(input.patch.labels === undefined ? {} : { labels: input.patch.labels }),
         ...(input.patch.summary === undefined ? {} : { summary: input.patch.summary }),
@@ -264,7 +287,7 @@ export class ProjectService {
    * @returns the purged project as it stood before removal.
    */
   purge(caller: ProjectCaller, input: ProjectTrashRequest): ProjectDto {
-    getProject(this.db, caller.actor.workspaceId, input.projectId)
+    this.visibleProject(caller, getProject(this.db, caller.actor.workspaceId, input.projectId))
     const record = purgeProject(this.db, caller.actor, input, this.options())
     return toProjectDto(record, { memberIds: [], progress: getProjectProgress(this.db, caller.actor.workspaceId, record.id) })
   }
@@ -276,7 +299,7 @@ export class ProjectService {
    * @returns newest-first activity page plus the next older cursor.
    */
   listActivity(caller: ProjectCaller, request: GetProjectActivityRequest): ProjectActivityPageDto {
-    getProject(this.db, caller.actor.workspaceId, request.projectId)
+    this.visibleProject(caller, getProject(this.db, caller.actor.workspaceId, request.projectId))
     const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
     const rows = this.db.read((tx) => {
       const projectRows = tx.activity.list("project", request.projectId, 1000)
@@ -305,7 +328,7 @@ export class ProjectService {
    * @returns resource links.
    */
   listLinks(caller: ProjectCaller, projectId: string): readonly ProjectExternalLinkDto[] {
-    getProject(this.db, caller.actor.workspaceId, projectId)
+    this.visibleProject(caller, getProject(this.db, caller.actor.workspaceId, projectId))
     return this.db.read(tx => tx.externalLinks.listForEntity(caller.actor.workspaceId, "project", projectId)).map(link => ({
       id: link.id,
       provider: link.provider,
@@ -326,7 +349,7 @@ export class ProjectService {
    * @returns the created link.
    */
   addLink(caller: ProjectCaller, request: AddProjectLinkRequest): ProjectExternalLinkDto {
-    const project = getProject(this.db, caller.actor.workspaceId, request.projectId)
+    const project = this.visibleProject(caller, getProject(this.db, caller.actor.workspaceId, request.projectId))
     if (project.deletedAt !== undefined) {
       throw new StorageError("storage/invalid-request", `project ${project.id} is trashed; links are read-only`, {
         cause: { reason: "project/trashed", projectId: project.id },
@@ -466,7 +489,7 @@ export class ProjectService {
    * @returns milestones with derived progress and state.
    */
   listMilestones(caller: ProjectCaller, projectId: string): readonly ProjectMilestoneDto[] {
-    getProject(this.db, caller.actor.workspaceId, projectId)
+    this.visibleProject(caller, getProject(this.db, caller.actor.workspaceId, projectId))
     return this.milestoneDtos(listProjectMilestones(this.db, caller.actor.workspaceId, projectId))
   }
 
@@ -705,7 +728,7 @@ export class ProjectService {
   private assertScopeVisible(caller: ProjectCaller, scopeKind: string, scopeId: string): void {
     if (scopeKind === "workspace") throw new StorageError("storage/invalid-request", "workspace-scoped saved views are not enabled yet")
     if (scopeKind !== "project") throw new StorageError("storage/invalid-request", `unknown saved-view scope ${scopeKind}`)
-    getProject(this.db, caller.actor.workspaceId, scopeId)
+    this.visibleProject(caller, getProject(this.db, caller.actor.workspaceId, scopeId))
   }
 
   /**

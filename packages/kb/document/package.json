@@ -19,7 +19,8 @@
     "@matter/blocks": "workspace:*",
     "@matter/references": "workspace:*",
     "@matter/storage": "workspace:*",
-    "@matter/vocab": "workspace:*"
+    "@matter/vocab": "workspace:*",
+    "@matter/team": "workspace:*"
   },
   "engines": {
     "node": ">=24"

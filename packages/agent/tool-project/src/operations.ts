@@ -22,6 +22,7 @@ export interface ProjectOperationContext {
   readonly db: MatterDb
   readonly workspaceId: string
   readonly actor: ActorContext
+  readonly canView?: (project: { readonly teamId?: string }) => boolean
   readonly now?: () => number
 }
 
@@ -77,19 +78,22 @@ export function runProjectAction(context: ProjectOperationContext, action: strin
   const { db, workspaceId, actor } = context
   const now = (context.now ?? Date.now)()
   const options = { now: () => now }
+  const visible = (record: { readonly teamId?: string }): boolean => context.canView === undefined || context.canView(record)
 
   switch (action as ProjectToolAction) {
     case "list":
       return listProjects(db, workspaceId, { includeArchived: false })
-        .filter(record => record.deletedAt === undefined)
+        .filter(record => record.deletedAt === undefined && visible(record))
         .map(record => projectModel(db, workspaceId, record, now))
     case "get": {
       const record = getProject(db, workspaceId, text(args, "projectId"))
+      if (!visible(record)) throw new Error("project not found")
       return projectModel(db, workspaceId, record, now)
     }
     case "draftUpdate": {
       const projectId = text(args, "projectId")
       const record = getProject(db, workspaceId, projectId)
+      if (!visible(record)) throw new Error("project not found")
       const progress = getProjectProgress(db, workspaceId, projectId)
       const today = new Date(now).toISOString().slice(0, 10)
       const milestones = listProjectMilestones(db, workspaceId, projectId)

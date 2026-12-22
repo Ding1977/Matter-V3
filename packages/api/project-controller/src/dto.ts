@@ -102,6 +102,8 @@ export interface ProjectDto {
   readonly priority?: string
   /** Lead member id, when assigned. */
   readonly leadId?: string
+  /** Team the project belongs to, when any. */
+  readonly teamId?: string
   /** Linked DSH workspace, when any. */
   readonly dshWorkspaceId?: string
   /** Flat labels; older peers omit it and clients treat absence as empty. */
@@ -176,6 +178,7 @@ export function toProjectDto(
     updatedAt: record.updatedAt,
     ...(record.priority === undefined ? {} : { priority: record.priority }),
     ...(record.leadId === undefined ? {} : { leadId: record.leadId }),
+    ...(record.teamId === undefined ? {} : { teamId: record.teamId }),
     ...(record.dshWorkspaceId === undefined ? {} : { dshWorkspaceId: record.dshWorkspaceId }),
     ...(record.startDate === undefined ? {} : { startDate: record.startDate }),
     ...(record.startResolution === undefined ? {} : { startResolution: record.startResolution }),
@@ -259,6 +262,8 @@ export interface CreateProjectRequest {
   readonly priority?: string
   /** Lead member id. */
   readonly leadId?: string
+  /** Team attribution, when any. */
+  readonly teamId?: string
   /** Linked DSH workspace. */
   readonly dshWorkspaceId?: string
   /** Flat labels. */
@@ -299,6 +304,8 @@ export interface UpdateProjectRequest {
     readonly priority?: string | null
     /** New lead. */
     readonly leadId?: string | null
+    /** New team attribution; `null` clears it. */
+    readonly teamId?: string | null
     /** New linked DSH workspace. */
     readonly dshWorkspaceId?: string | null
     /** Replacement labels. */

@@ -215,6 +215,7 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
   const [viewState, setViewState] = useState<IssueViewState>(() => ({ views: [builtinView(t)], activeId: BUILTIN_ID }))
   const [milestones, setMilestones] = useState<readonly ProjectMilestoneDto[]>([])
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
@@ -308,6 +309,30 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
       const active = changed.views.find(view => view.id === changed.activeId)
       if (active !== undefined) schedulePersist(active)
       return changed
+    })
+  }
+
+  const rescheduleIssue = (issue: IssueDto, next: { readonly startDate: string; readonly endDate: string }): void => {
+    const updateIssue = source.updateIssue
+    if (updateIssue === undefined) return
+    setRescheduleError(null)
+    const optimistic: IssueDto = { ...issue, startDate: next.startDate, dueDate: next.endDate }
+    setLoad(current => current.status === "ready"
+      ? { status: "ready", issues: current.issues.map(entry => entry.id === issue.id ? optimistic : entry) }
+      : current)
+    void updateIssue.call(source, {
+      issueId: issue.id,
+      baseRev: issue.rev,
+      patch: { startDate: next.startDate, dueDate: next.endDate },
+    }).then((updated) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", issues: current.issues.map(entry => entry.id === updated.id ? updated : entry) }
+        : current)
+    }).catch((caught: unknown) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", issues: current.issues.map(entry => entry.id === issue.id ? issue : entry) }
+        : current)
+      setRescheduleError(caught instanceof Error ? caught.message : String(caught))
     })
   }
 
@@ -538,11 +563,13 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
   } else if (activeView.type === "timeline") {
     const dated = sorted.filter(issue => dateRange(issue.startDate, issue.dueDate) !== undefined)
     const undated = sorted.filter(issue => dateRange(issue.startDate, issue.dueDate) === undefined)
+    const canReschedule = !archived && source.updateIssue !== undefined
     const timelineGroups = issueTimelineGroups(
       groupIssuesBy(dated, activeView.groupBy, activeView.showEmptyGroups),
       key => groupLabel(activeView.groupBy, key, t),
       activeView.properties,
       t,
+      canReschedule ? { reschedulable: issue => issue.deletedAt === undefined } : undefined,
     )
     const markers = activeView.timeline.showMilestones ? issueMilestoneMarkers(milestones) : []
     body = (
@@ -562,6 +589,14 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
             if (issue !== undefined) onOpenIssue?.(issue)
           }}
           emptyText={t("projectView_timelineEmpty")}
+          {...(canReschedule
+            ? {
+              onReschedule: (id, next) => {
+                const issue = issues.find(entry => entry.id === id)
+                if (issue !== undefined) rescheduleIssue(issue, next)
+              },
+            }
+            : {})}
           {...(activeView.timeline.showUnscheduled && undated.length > 0
             ? { unscheduled: issueTimelineUnscheduled(undated, t) }
             : {})}
@@ -600,6 +635,9 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
       {saveError === null
         ? null
         : <p className={workspaceCss.stateHint} role="alert">{t("projectIssueViewSaveFailed")}: {saveError}</p>}
+      {rescheduleError === null
+        ? null
+        : <p className={workspaceCss.stateHint} role="alert" data-project-issue-reschedule-error="">{rescheduleError}</p>}
       {body}
       {createOpen
         ? (

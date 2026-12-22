@@ -32,6 +32,15 @@ async function click(element: Element | null | undefined): Promise<void> {
   })
 }
 
+async function drag(element: Element | null | undefined, dx: number): Promise<void> {
+  expect(element).toBeTruthy()
+  await act(async () => {
+    element?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 100 }))
+    window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 100 + dx }))
+    window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 100 + dx }))
+  })
+}
+
 async function setRange(input: HTMLInputElement | null | undefined, value: string): Promise<void> {
   expect(input).toBeTruthy()
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
@@ -85,6 +94,9 @@ interface HarnessProps {
   readonly empty?: boolean
   readonly markers?: readonly TimelineReferenceMarker[]
   readonly unscheduled?: readonly TimelineUnscheduledItem[]
+  readonly groupsOverride?: readonly TimelineGroup[]
+  readonly onReschedule?: (id: string, next: { readonly startDate: string; readonly endDate: string }) => void
+  readonly onMilestoneReschedule?: (milestoneId: string, date: string) => void
 }
 
 function Harness(props: HarnessProps): React.ReactNode {
@@ -92,7 +104,7 @@ function Harness(props: HarnessProps): React.ReactNode {
   const [showHead, setShowHead] = useState(true)
   const list = props.empty === true
     ? [{ id: "none", title: "", entries: [{ id: "u1", title: "未排期" }] }]
-    : groups()
+    : (props.groupsOverride ?? groups())
   return (
     <TimelineView
       groups={list}
@@ -109,6 +121,8 @@ function Harness(props: HarnessProps): React.ReactNode {
       emptyText={props.empty === true ? "没有可画的日期" : undefined}
       {...(props.markers === undefined ? {} : { markers: props.markers })}
       {...(props.unscheduled === undefined ? {} : { unscheduled: props.unscheduled })}
+      {...(props.onReschedule === undefined ? {} : { onReschedule: props.onReschedule })}
+      {...(props.onMilestoneReschedule === undefined ? {} : { onMilestoneReschedule: props.onMilestoneReschedule })}
     />
   )
 }
@@ -143,6 +157,74 @@ describe("TimelineView", () => {
     expect(container.querySelectorAll("[data-timeline-today-line]").length).toBe(3)
     expect(container.querySelector("[data-timeline-row='e1'] [data-timeline-head]")?.textContent).toContain("官网改版")
     expect(container.querySelector("[data-timeline-row='e1'] [data-timeline-head]")?.textContent).toContain("有风险")
+  })
+
+  it("indents and collapses nested child entries", async () => {
+    const nested: readonly TimelineGroup[] = [{
+      id: "g",
+      title: "",
+      entries: [
+        {
+          id: "parent",
+          title: "父工单",
+          startDate: "2027-01-05",
+          endDate: "2027-01-20",
+          children: [
+            {
+              id: "child",
+              title: "子工单",
+              startDate: "2027-01-08",
+              endDate: "2027-01-12",
+              children: [{ id: "grand", title: "孙工单", startDate: "2027-01-09", endDate: "2027-01-10" }],
+            },
+          ],
+        },
+        { id: "other", title: "独立工单", startDate: "2027-01-11", endDate: "2027-01-12" },
+      ],
+    }]
+    await render({ groupsOverride: nested })
+    const rowIds = () => Array.from(container.querySelectorAll("[data-timeline-row]")).map(row => row.getAttribute("data-timeline-row"))
+    expect(rowIds()).toEqual(["parent", "child", "grand", "other"])
+    expect(container.querySelector('[data-timeline-bar="child"]')).toBeTruthy()
+    const toggle = container.querySelector<HTMLButtonElement>('[data-timeline-entry-toggle="parent"]')
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true")
+    await click(toggle)
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false")
+    expect(rowIds()).toEqual(["parent", "other"])
+    expect(container.querySelector('[data-timeline-bar="child"]')).toBeNull()
+    await click(toggle)
+    expect(rowIds()).toEqual(["parent", "child", "grand", "other"])
+    const childRow = container.querySelector('[data-timeline-row="child"]')
+    expect((childRow?.firstElementChild as HTMLElement | null)?.style.paddingLeft).toBe("24px")
+  })
+
+  it("drags bars, resizes edges and drags milestone markers with day snapping", async () => {
+    const onReschedule = vi.fn()
+    const onMilestoneReschedule = vi.fn()
+    await render({ onReschedule, onMilestoneReschedule })
+    // Default zoom is 5px/day with a 2-day snap step; +20px moves by 4 days.
+    const bar = container.querySelector('[data-timeline-bar="e1"]')
+    expect(bar?.getAttribute("data-draggable")).toBe("true")
+    await drag(bar, 20)
+    expect(onReschedule).toHaveBeenLastCalledWith("e1", { startDate: "2027-01-09", endDate: "2027-01-24" })
+
+    await drag(container.querySelector('[data-timeline-bar="e1"] [data-resize-edge="start"]'), 10)
+    expect(onReschedule).toHaveBeenLastCalledWith("e1", { startDate: "2027-01-07", endDate: "2027-01-20" })
+    await drag(container.querySelector('[data-timeline-bar="e1"] [data-resize-edge="end"]'), -10)
+    expect(onReschedule).toHaveBeenLastCalledWith("e1", { startDate: "2027-01-05", endDate: "2027-01-18" })
+
+    const milestone = container.querySelector('[data-timeline-milestone="M1"]')
+    expect(milestone?.getAttribute("data-draggable")).toBe("true")
+    await drag(milestone, 10)
+    expect(onMilestoneReschedule).toHaveBeenLastCalledWith("M1", "2027-01-17")
+  })
+
+  it("keeps bars read-only without a reschedule callback", async () => {
+    await render()
+    const bar = container.querySelector('[data-timeline-bar="e1"]')
+    expect(bar?.getAttribute("data-draggable")).toBeNull()
+    expect(bar?.querySelector("[data-resize-edge]")).toBeNull()
+    expect(container.querySelector('[data-timeline-milestone="M1"]')?.getAttribute("data-draggable")).toBeNull()
   })
 
   it("zooms continuously, collapses groups and opens rows from the head or bar", async () => {

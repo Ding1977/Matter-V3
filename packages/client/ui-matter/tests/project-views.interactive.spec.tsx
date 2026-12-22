@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import type { MatterIssueSource } from "../src/client/contract/index.ts"
@@ -31,6 +31,15 @@ afterEach(() => {
 async function flush(): Promise<void> {
   await act(async () => {
     for (let index = 0; index < 8; index += 1) await Promise.resolve()
+  })
+}
+
+async function drag(element: Element | null | undefined, dx: number): Promise<void> {
+  expect(element).toBeTruthy()
+  await act(async () => {
+    element?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 100 }))
+    window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 100 + dx }))
+    window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 100 + dx }))
   })
 }
 
@@ -440,6 +449,62 @@ describe("project workspace views reuse the shared list framework", () => {
     stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as typeof stored
     expect(stored.views?.[0]?.properties?.summary).toBe(true)
     expect(stored.views?.[0]?.properties?.progress).toBe(true)
+  })
+
+  it("drags a project bar and milestone to reschedule, with rollback on conflict", async () => {
+    const base = createSampleIssueSource()
+    const updateProject = vi.fn(async (request: Parameters<NonNullable<MatterIssueSource["updateProject"]>>[0]) => {
+      if (base.updateProject === undefined) throw new Error("missing project write port")
+      return base.updateProject(request)
+    })
+    const updateMilestone = vi.fn(async (request: Parameters<NonNullable<MatterIssueSource["updateMilestone"]>>[0]) => {
+      if (base.updateMilestone === undefined) throw new Error("missing milestone write port")
+      return base.updateMilestone(request)
+    })
+    await render({ ...base, updateProject, updateMilestone })
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    // PRJ-1 runs 2026-12-01 → 2027-01-15; at 5px/day with 2-day snap, +20px is +4 days.
+    await drag(container.querySelector('[data-project-timeline] [data-timeline-bar="PRJ-1"]'), 20)
+    await flush()
+    expect(updateProject).toHaveBeenCalledTimes(1)
+    expect(updateProject.mock.calls[0]?.[0]).toMatchObject({
+      projectId: "PRJ-1",
+      baseRev: 1,
+      patch: { startDate: "2026-12-05", targetDate: "2027-01-19" },
+    })
+    expect(container.querySelector("[data-project-timeline]")?.textContent).toContain("2027-01-19")
+
+    await drag(container.querySelector('[data-project-timeline] [data-timeline-milestone="MIL-1"]'), 20)
+    await flush()
+    expect(updateMilestone).toHaveBeenCalledTimes(1)
+    expect(updateMilestone.mock.calls[0]?.[0]).toMatchObject({
+      milestoneId: "MIL-1",
+      patch: { targetDate: "2027-01-19" },
+    })
+    expect(container.querySelector('[data-timeline-milestone="MIL-1"]')?.getAttribute("aria-label")).toContain("2027-01-19")
+
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    const fresh = createSampleIssueSource()
+    const conflict = vi.fn(async () => { throw new Error("project/conflict: stale revision") })
+    await render({ ...fresh, updateProject: conflict })
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    await drag(container.querySelector('[data-project-timeline] [data-timeline-bar="PRJ-1"]'), 20)
+    await flush()
+    expect(container.textContent).toContain("stale revision")
+    const timelineText = container.querySelector("[data-project-timeline]")?.textContent ?? ""
+    expect(timelineText).toContain("2027-01-15")
+    expect(timelineText).not.toContain("2027-01-19")
   })
 
   it("persists timeline options, enables grouping and keeps the row-head control in sync", async () => {

@@ -378,6 +378,81 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
     const project = shaped.find(entry => entry.id === key)
     if (project !== undefined) openProject(project)
   }
+  const rescheduleProject = (project: ProjectDto, next: { readonly startDate: string; readonly endDate: string }): void => {
+    const updateProject = source.updateProject
+    if (updateProject === undefined) return
+    setNotice(null)
+    const optimistic: ProjectDto = {
+      ...project,
+      startDate: next.startDate,
+      startResolution: "day",
+      targetDate: next.endDate,
+      targetResolution: "day",
+    }
+    setLoad(current => current.status === "ready"
+      ? { status: "ready", projects: current.projects.map(entry => entry.id === project.id ? optimistic : entry) }
+      : current)
+    void updateProject.call(source, {
+      projectId: project.id,
+      baseRev: project.rev,
+      patch: {
+        startDate: next.startDate,
+        startResolution: "day",
+        targetDate: next.endDate,
+        targetResolution: "day",
+      },
+    }).then((updated) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", projects: current.projects.map(entry => entry.id === updated.id ? updated : entry) }
+        : current)
+    }).catch((caught: unknown) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", projects: current.projects.map(entry => entry.id === project.id ? project : entry) }
+        : current)
+      setNotice(caught instanceof Error ? caught.message : String(caught))
+    })
+  }
+  const rescheduleMilestone = (milestoneId: string, date: string): void => {
+    const updateMilestone = source.updateMilestone
+    if (updateMilestone === undefined) return
+    let projectId: string | undefined
+    let previous: ProjectMilestoneDto | undefined
+    for (const [id, list] of milestonesByProject) {
+      const found = list.find(entry => entry.id === milestoneId)
+      if (found !== undefined) {
+        projectId = id
+        previous = found
+        break
+      }
+    }
+    if (projectId === undefined || previous === undefined || previous.targetDate === date) return
+    setNotice(null)
+    const before = milestonesByProject.get(projectId) ?? []
+    const optimistic = before.map(entry => entry.id === milestoneId ? { ...entry, targetDate: date } : entry)
+    setMilestonesByProject(current => {
+      const next = new Map(current)
+      next.set(projectId, optimistic)
+      return next
+    })
+    void updateMilestone.call(source, {
+      milestoneId,
+      baseRev: previous.rev,
+      patch: { targetDate: date },
+    }).then((updated) => {
+      setMilestonesByProject(current => {
+        const next = new Map(current)
+        next.set(projectId, (current.get(projectId) ?? []).map(entry => entry.id === updated.id ? updated : entry))
+        return next
+      })
+    }).catch((caught: unknown) => {
+      setMilestonesByProject(current => {
+        const next = new Map(current)
+        next.set(projectId, before)
+        return next
+      })
+      setNotice(caught instanceof Error ? caught.message : String(caught))
+    })
+  }
 
   const timelineEntryOf = (project: ProjectDto): TimelineEntry => {
     const archived = isProjectArchived(project)
@@ -428,7 +503,13 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
       ? (milestonesByProject.get(project.id) ?? []).flatMap((milestone): readonly TimelineMilestoneMarker[] => (
         milestone.targetDate === undefined || civilDay(milestone.targetDate) === undefined
           ? []
-          : [{ id: milestone.id, title: milestone.title, date: milestone.targetDate, state: milestone.state }]
+          : [{
+            id: milestone.id,
+            title: milestone.title,
+            date: milestone.targetDate,
+            state: milestone.state,
+            reschedulable: !archived && source.updateMilestone !== undefined,
+          }]
       ))
       : []
     return {
@@ -452,6 +533,7 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
       ...(barLabel === undefined ? {} : { barLabel }),
       ...(barTitle === "" ? {} : { barTitle }),
       ...(milestones.length === 0 ? {} : { milestones }),
+      reschedulable: !archived && source.updateProject !== undefined,
     }
   }
 
@@ -729,6 +811,15 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
             {...(selectedProjectId === undefined ? {} : { selectedId: selectedProjectId })}
             onOpen={openByKey}
             emptyText={t("projectView_timelineEmpty")}
+            {...(source.updateProject === undefined
+              ? {}
+              : {
+                onReschedule: (id, next) => {
+                  const project = shaped.find(entry => entry.id === id)
+                  if (project !== undefined) rescheduleProject(project, next)
+                },
+              })}
+            {...(source.updateMilestone === undefined ? {} : { onMilestoneReschedule: rescheduleMilestone })}
             {...(view.timeline.showUnscheduled && undated.length > 0
               ? {
                 unscheduled: undated.map(project => ({

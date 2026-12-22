@@ -67,6 +67,15 @@ function displayButton(): HTMLButtonElement | undefined {
   return container.querySelector<HTMLButtonElement>('button[aria-label="显示"]') ?? undefined
 }
 
+async function drag(element: Element | null | undefined, dx: number): Promise<void> {
+  expect(element).toBeTruthy()
+  await act(async () => {
+    element?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 100 }))
+    window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 100 + dx }))
+    window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 100 + dx }))
+  })
+}
+
 async function chooseMenu(trigger: Element | null | undefined, option: string): Promise<void> {
   expect(trigger).toBeTruthy()
   await click(trigger)
@@ -190,6 +199,131 @@ describe("work-item timeline and display settings", () => {
     await flush()
     expect(onOpenIssue).toHaveBeenCalled()
     expect(onOpenIssue.mock.calls[0]?.[0]?.id).toBe("ISS-22")
+  })
+
+  it("nests child work items and collapses them under their parent", async () => {
+    const source = await datedSource()
+    const raw = await source.list()
+    const issues = raw.map(issue => {
+      if (issue.id === "ISS-22") return { ...issue, status: "in_progress", parentId: "ISS-21" }
+      return issue
+    })
+    const nested: MatterIssueSource = { ...source, list: async () => issues }
+    await act(async () => {
+      root.render(<WorkspaceView source={nested} sourceKind="remote" t={t} onOpenIssue={() => undefined} />)
+    })
+    await flush()
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    const rowIds = () => Array.from(container.querySelectorAll("[data-timeline-row]")).map(row => row.getAttribute("data-timeline-row"))
+    expect(rowIds()).toContain("ISS-21")
+    expect(rowIds().indexOf("ISS-22")).toBe(rowIds().indexOf("ISS-21") + 1)
+    const toggle = container.querySelector<HTMLButtonElement>('[data-timeline-entry-toggle="ISS-21"]')
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true")
+    await click(toggle)
+    expect(rowIds()).not.toContain("ISS-22")
+    await click(toggle)
+    expect(rowIds()).toContain("ISS-22")
+  })
+
+  it("drags an issue bar to reschedule and rolls back on a revision conflict", async () => {
+    const source = await datedSource()
+    const raw = await source.list()
+    const updateIssue = vi.fn(async (request: {
+      readonly issueId: string
+      readonly patch: { readonly startDate?: string | null; readonly dueDate?: string | null }
+    }) => {
+      const current = raw.find(issue => issue.id === request.issueId)
+      if (current === undefined) throw new Error("missing issue")
+      return {
+        ...current,
+        startDate: request.patch.startDate === null ? undefined : request.patch.startDate ?? current.startDate,
+        dueDate: request.patch.dueDate === null ? undefined : request.patch.dueDate ?? current.dueDate,
+        rev: current.rev + 1,
+      }
+    })
+    const okSource = { ...source, updateIssue } as MatterIssueSource
+    await act(async () => {
+      root.render(<WorkspaceView source={okSource} sourceKind="remote" t={t} onOpenIssue={() => undefined} />)
+    })
+    await flush()
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    // Default zoom is 5px/day with a 2-day snap; +20px moves 4 days.
+    await drag(container.querySelector('[data-timeline-bar="ISS-21"]'), 20)
+    await flush()
+    expect(updateIssue).toHaveBeenCalledTimes(1)
+    expect(updateIssue.mock.calls[0]?.[0]).toMatchObject({
+      issueId: "ISS-21",
+      baseRev: 1,
+      patch: { startDate: "2027-01-09", dueDate: "2027-01-24" },
+    })
+    expect(container.querySelector('[data-timeline-row="ISS-21"]')?.textContent).toContain("2027-01-24")
+
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    const reject = vi.fn(async () => { throw new Error("issue/conflict: stale revision") })
+    await act(async () => {
+      root.render(<WorkspaceView source={{ ...source, updateIssue: reject } as MatterIssueSource} sourceKind="remote" t={t} onOpenIssue={() => undefined} />)
+    })
+    await flush()
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    await drag(container.querySelector('[data-timeline-bar="ISS-21"]'), 20)
+    await flush()
+    expect(container.querySelector("[data-issue-reschedule-error]")?.textContent).toContain("stale revision")
+    const rowText = container.querySelector('[data-timeline-row="ISS-21"]')?.textContent ?? ""
+    expect(rowText).toContain("2027-01-20")
+    expect(rowText).not.toContain("2027-01-24")
+  })
+
+  it("drags a project work-item bar and writes back through the project prefixed source", async () => {
+    const source = await datedSource()
+    const raw = await source.list()
+    const updateIssue = vi.fn(async (request: {
+      readonly issueId: string
+      readonly patch: { readonly startDate?: string | null; readonly dueDate?: string | null }
+    }) => {
+      const current = raw.find(issue => issue.id === request.issueId)
+      if (current === undefined) throw new Error("missing issue")
+      return {
+        ...current,
+        startDate: request.patch.startDate === null ? undefined : request.patch.startDate ?? current.startDate,
+        dueDate: request.patch.dueDate === null ? undefined : request.patch.dueDate ?? current.dueDate,
+        rev: current.rev + 1,
+      }
+    })
+    await act(async () => {
+      root.render(<ProjectIssueTabs source={{ ...source, updateIssue } as MatterIssueSource} t={t} projectId="PRJ-1" archived={false} onOpenIssue={vi.fn()} />)
+    })
+    await flush()
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    await drag(container.querySelector('[data-timeline-bar="ISS-22"]'), 20)
+    await flush()
+    expect(updateIssue).toHaveBeenCalledTimes(1)
+    expect(updateIssue.mock.calls[0]?.[0]).toMatchObject({
+      issueId: "ISS-22",
+      baseRev: 1,
+      patch: { startDate: "2027-01-14", dueDate: "2027-01-19" },
+    })
+    expect(container.querySelector('[data-timeline-row="ISS-22"]')?.textContent).toContain("2027-01-19")
   })
 
   it("round-trips timeline settings through the project saved-view config", () => {

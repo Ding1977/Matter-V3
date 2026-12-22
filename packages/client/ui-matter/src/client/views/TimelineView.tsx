@@ -14,7 +14,9 @@
  */
 
 import {
-  useEffect, useLayoutEffect, useRef, useState, type ReactNode,
+  Fragment, useEffect, useLayoutEffect, useRef, useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react"
 import type { Translate } from "../locale.ts"
 import {
@@ -34,6 +36,7 @@ import {
   timelineMarker,
   todayCivilDay,
   zoomToSlider,
+  type TimelineRange,
   type TimelineScale,
   type TimelineZoom,
 } from "../timeline-model.ts"
@@ -49,6 +52,8 @@ export interface TimelineMilestoneMarker {
   readonly date: string
   /** Derived milestone state (`done` / `overdue` / `next` / `open`). */
   readonly state?: string
+  /** Drag-to-reschedule disabled when false; defaults to enabled when the callback exists. */
+  readonly reschedulable?: boolean
 }
 
 /** One dated row in the timeline. */
@@ -79,6 +84,10 @@ export interface TimelineEntry {
   readonly milestones?: readonly TimelineMilestoneMarker[]
   /** Pre-selected state when `selectedId` is not supplied by the caller. */
   readonly selected?: boolean
+  /** Interactive drag-to-reschedule disabled when false; defaults to enabled when `onReschedule` exists. */
+  readonly reschedulable?: boolean
+  /** Nested child rows rendered under this row with indentation and a collapse control. */
+  readonly children?: readonly TimelineEntry[]
 }
 
 /** One collapsible group of timeline entries. An empty title renders no group row. */
@@ -149,6 +158,14 @@ export interface TimelineViewProps {
   readonly markers?: readonly TimelineReferenceMarker[]
   /** Undated entries rendered in the collapsible right rail. */
   readonly unscheduled?: readonly TimelineUnscheduledItem[]
+  /**
+   * Called when a bar is dragged or resized to a new inclusive date range.
+   * The caller persists the change (optimistically updating entries, reverting
+   * and reporting on rejection); omit to keep task bars read-only.
+   */
+  readonly onReschedule?: (id: string, next: { readonly startDate: string; readonly endDate: string }) => void
+  /** Called when a milestone marker is dragged to a new civil date; omit to keep markers read-only. */
+  readonly onMilestoneReschedule?: (milestoneId: string, date: string) => void
 }
 
 function cx(...names: readonly (string | false | undefined)[]): string {
@@ -165,6 +182,14 @@ interface ZoomAnchor {
   readonly viewportX: number
 }
 
+type DragPreview =
+  | { readonly kind: "bar"; readonly id: string; readonly startDay: number; readonly endDay: number }
+  | { readonly kind: "milestone"; readonly id: string; readonly day: number }
+
+function snapDaysFor(dayWidth: number): number {
+  return Math.max(1, Math.round(8 / dayWidth))
+}
+
 /**
  * Render grouped timeline entries with continuous zoom controls, sticky row
  * heads, bars, milestone markers, an optional today line and a collapsible
@@ -176,7 +201,7 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
   const {
     groups, t, zoom, onZoomChange, showHead = true, onShowHeadChange,
     showToday = true, showMilestones = true, selectedId, onOpen, todayDay, emptyText,
-    markers, unscheduled,
+    markers, unscheduled, onReschedule, onMilestoneReschedule,
   } = props
   const scrollRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
@@ -188,7 +213,10 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
   const zoomChangeRef = useRef(onZoomChange)
   zoomChangeRef.current = onZoomChange
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
+  const [collapsedEntries, setCollapsedEntries] = useState<ReadonlySet<string>>(() => new Set())
   const [unscheduledCollapsed, setUnscheduledCollapsed] = useState(false)
+  const [dragPreview, setDragPreview] = useState<DragPreview | null>(null)
+  const dragMovedRef = useRef(false)
   const today = todayDay ?? todayCivilDay()
   const tickLocale = t("editorLocale") === "en" ? "en" : "zh"
   const entries = groups.flatMap(group => group.entries)
@@ -276,6 +304,302 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
     const nextOffset = (anchorDay - scale.bounds.startDay) * scale.dayWidth
     element.scrollLeft = Math.max(0, nextOffset - visibleCenter)
   }, [scale, showHead])
+
+  const toggleEntry = (id: string): void => {
+    setCollapsedEntries((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const beginBarDrag = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    entry: TimelineEntry,
+    range: TimelineRange,
+    currentScale: TimelineScale,
+  ): void => {
+    if (event.button !== 0 || onReschedule === undefined || entry.reschedulable === false) return
+    const edge = (event.target as HTMLElement).dataset.resizeEdge
+    const mode: "move" | "start" | "end" = edge === "start" || edge === "end" ? edge : "move"
+    const startX = event.clientX
+    const pointerId = event.pointerId
+    const snap = snapDaysFor(currentScale.dayWidth)
+    const boundMin = currentScale.bounds.startDay
+    const boundMax = currentScale.bounds.endDay - 1
+    let moved = false
+    let latest: { readonly startDay: number; readonly endDay: number } | null = null
+    const onMove = (moveEvent: PointerEvent): void => {
+      if (moveEvent.pointerId !== pointerId) return
+      const dx = moveEvent.clientX - startX
+      if (!moved && Math.abs(dx) < 4) return
+      moved = true
+      moveEvent.preventDefault()
+      const steps = Math.round((dx / currentScale.dayWidth) / snap)
+      const delta = steps * snap
+      let nextStart = range.startDay
+      let nextEnd = range.endDay
+      if (mode === "move") {
+        nextStart += delta
+        nextEnd += delta
+        const span = nextEnd - nextStart
+        if (nextStart < boundMin) {
+          nextStart = boundMin
+          nextEnd = boundMin + span
+        }
+        if (nextEnd > boundMax) {
+          nextEnd = boundMax
+          nextStart = boundMax - span
+        }
+      } else if (mode === "start") {
+        nextStart = Math.min(range.endDay, Math.max(boundMin, range.startDay + delta))
+        nextEnd = Math.min(range.endDay, boundMax)
+      } else {
+        nextEnd = Math.max(range.startDay, Math.min(boundMax, range.endDay + delta))
+        nextStart = Math.max(range.startDay, boundMin)
+      }
+      latest = { startDay: nextStart, endDay: nextEnd }
+      setDragPreview({ kind: "bar", id: entry.id, startDay: nextStart, endDay: nextEnd })
+    }
+    const cleanup = (): void => {
+      window.removeEventListener("pointermove", onMove, true)
+      window.removeEventListener("pointerup", onUp, true)
+      window.removeEventListener("pointercancel", onCancel, true)
+    }
+    const onUp = (upEvent: PointerEvent): void => {
+      if (upEvent.pointerId !== pointerId) return
+      cleanup()
+      setDragPreview(null)
+      if (latest === null || (latest.startDay === range.startDay && latest.endDay === range.endDay)) return
+      dragMovedRef.current = true
+      window.setTimeout(() => { dragMovedRef.current = false }, 0)
+      onReschedule(entry.id, { startDate: isoDay(latest.startDay), endDate: isoDay(latest.endDay) })
+    }
+    const onCancel = (cancelEvent: PointerEvent): void => {
+      if (cancelEvent.pointerId !== pointerId) return
+      cleanup()
+      setDragPreview(null)
+    }
+    window.addEventListener("pointermove", onMove, true)
+    window.addEventListener("pointerup", onUp, true)
+    window.addEventListener("pointercancel", onCancel, true)
+  }
+
+  const beginMilestoneDrag = (
+    event: ReactPointerEvent<HTMLSpanElement>,
+    milestone: TimelineMilestoneMarker,
+    markerDay: number,
+    currentScale: TimelineScale,
+  ): void => {
+    if (event.button !== 0 || onMilestoneReschedule === undefined || milestone.reschedulable === false) return
+    const startX = event.clientX
+    const pointerId = event.pointerId
+    const snap = snapDaysFor(currentScale.dayWidth)
+    const boundMin = currentScale.bounds.startDay
+    const boundMax = currentScale.bounds.endDay - 1
+    let moved = false
+    let latest = markerDay
+    const onMove = (moveEvent: PointerEvent): void => {
+      if (moveEvent.pointerId !== pointerId) return
+      const dx = moveEvent.clientX - startX
+      if (!moved && Math.abs(dx) < 4) return
+      moved = true
+      moveEvent.preventDefault()
+      const steps = Math.round((dx / currentScale.dayWidth) / snap)
+      latest = Math.max(boundMin, Math.min(boundMax, markerDay + steps * snap))
+      setDragPreview({ kind: "milestone", id: milestone.id, day: latest })
+    }
+    const cleanup = (): void => {
+      window.removeEventListener("pointermove", onMove, true)
+      window.removeEventListener("pointerup", onUp, true)
+      window.removeEventListener("pointercancel", onCancel, true)
+    }
+    const onUp = (upEvent: PointerEvent): void => {
+      if (upEvent.pointerId !== pointerId) return
+      cleanup()
+      setDragPreview(null)
+      if (moved && latest !== markerDay) onMilestoneReschedule(milestone.id, isoDay(latest))
+    }
+    const onCancel = (cancelEvent: PointerEvent): void => {
+      if (cancelEvent.pointerId !== pointerId) return
+      cleanup()
+      setDragPreview(null)
+    }
+    window.addEventListener("pointermove", onMove, true)
+    window.addEventListener("pointerup", onUp, true)
+    window.addEventListener("pointercancel", onCancel, true)
+  }
+
+  const renderEntry = (entry: TimelineEntry, depth: number): ReactNode => {
+    if (scale === undefined) return null
+    const children = entry.children ?? []
+    const rowCollapsed = collapsedEntries.has(entry.id)
+    const range = dateRange(entry.startDate, entry.endDate)
+    const preview = dragPreview !== null && dragPreview.kind === "bar" && dragPreview.id === entry.id
+      ? { startDay: dragPreview.startDay, endDay: dragPreview.endDay }
+      : undefined
+    const effectiveRange = preview ?? range
+    const bar = effectiveRange === undefined ? undefined : timelineBar(effectiveRange, scale)
+    const selected = selectedId === undefined ? entry.selected === true : selectedId === entry.id
+    const percent = progressPercent(entry.progress)
+    const listLabel = entry.subtitle === undefined ? entry.title : `${entry.title} · ${entry.subtitle}`
+    const draggable = onReschedule !== undefined && entry.reschedulable !== false && range !== undefined
+    const indentStyle = depth > 0 ? { paddingLeft: `${String(10 + depth * 14)}px` } : undefined
+    const headContent = (
+      <>
+        {entry.icon === undefined ? null : <span className={css.entryIcon}>{entry.icon}</span>}
+        <span className={css.entryText}>
+          <span className={css.entryTitle}>{entry.title}</span>
+          {(entry.subtitle === undefined && entry.badges === undefined)
+            ? null
+            : (
+              <span className={css.entryMeta}>
+                {entry.subtitle === undefined ? null : <span className={css.entrySubtitle}>{entry.subtitle}</span>}
+                {entry.badges === undefined ? null : <span className={css.entryBadges}>{entry.badges}</span>}
+              </span>
+            )}
+        </span>
+      </>
+    )
+    return (
+      <Fragment key={entry.id}>
+        <div
+          className={css.row}
+          data-timeline-row={entry.id}
+          data-selected={selected ? "true" : undefined}
+        >
+          {showHead
+            ? children.length > 0
+              ? (
+                <div className={cx(css.headCell, css.sticky, css.rowHead)} style={indentStyle}>
+                  <button
+                    type="button"
+                    className={css.disclosure}
+                    data-timeline-entry-toggle={entry.id}
+                    aria-expanded={!rowCollapsed}
+                    aria-label={entry.title}
+                    onClick={() => { toggleEntry(entry.id) }}
+                  >
+                    <span aria-hidden="true">{rowCollapsed ? "▸" : "▾"}</span>
+                  </button>
+                  <button type="button" className={css.entryOpen} data-timeline-head="" onClick={() => { onOpen(entry.id) }} title={listLabel}>
+                    {headContent}
+                  </button>
+                </div>
+              )
+              : (
+                <button
+                  type="button"
+                  className={cx(css.headCell, css.sticky, css.rowHead)}
+                  style={indentStyle}
+                  data-timeline-head=""
+                  onClick={() => { onOpen(entry.id) }}
+                  title={listLabel}
+                >
+                  {headContent}
+                </button>
+              )
+            : null}
+          <div className={css.track} style={{ width: scale.width }} data-timeline-track={entry.id}>
+            {scale.major.map(tick => tick.left === 0
+              ? null
+              : <span key={`g-${String(tick.startDay)}`} className={css.gridLine} style={{ left: tick.left }} aria-hidden="true" />)}
+            {showToday && todayMarker !== undefined
+              ? <span className={css.todayLine} style={{ left: todayMarker.left }} data-timeline-today-line="" title={t("timelineToday")} aria-hidden="true" />
+              : null}
+            {showMilestones
+              ? (markers ?? []).map(marker => {
+                const markerDay = civilDay(marker.date)
+                const geometry = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
+                if (geometry === undefined) return null
+                return (
+                  <span
+                    key={`ref-${marker.id}`}
+                    className={css.referenceLine}
+                    data-timeline-reference={marker.id}
+                    data-marker-state={marker.state ?? ""}
+                    style={{ left: geometry.left }}
+                    title={`${marker.title} · ${marker.date}`}
+                    aria-hidden="true"
+                  />
+                )
+              })
+              : null}
+            {bar === undefined
+              ? null
+              : (
+                <button
+                  type="button"
+                  className={css.bar}
+                  data-timeline-bar={entry.id}
+                  data-tone={entry.tone ?? "planned"}
+                  data-draggable={draggable ? "true" : undefined}
+                  style={{ left: bar.left, width: bar.width }}
+                  onPointerDown={draggable
+                    ? (pointerEvent) => { beginBarDrag(pointerEvent, entry, range!, scale) }
+                    : undefined}
+                  onClick={(clickEvent) => {
+                    if (dragMovedRef.current || (clickEvent.target as HTMLElement).dataset.resizeEdge !== undefined) {
+                      dragMovedRef.current = false
+                      return
+                    }
+                    onOpen(entry.id)
+                  }}
+                  aria-label={listLabel}
+                  title={entry.barTitle ?? entry.barLabel}
+                >
+                  {percent === null
+                    ? null
+                    : <span className={css.barProgress} style={{ width: `${String(percent)}%` }} aria-hidden="true" />}
+                  {entry.barLabel === undefined || entry.barLabel === ""
+                    ? null
+                    : <span className={css.barLabel}>{entry.barLabel}</span>}
+                  {draggable
+                    ? (
+                      <>
+                        <span className={css.resizeHandle} data-resize-edge="start" aria-hidden="true" />
+                        <span className={css.resizeHandle} data-resize-edge="end" aria-hidden="true" />
+                      </>
+                    )
+                    : null}
+                </button>
+              )}
+            {showMilestones
+              ? (entry.milestones ?? []).map(milestone => {
+                const originalDay = civilDay(milestone.date)
+                const previewDay = dragPreview !== null && dragPreview.kind === "milestone" && dragPreview.id === milestone.id
+                  ? dragPreview.day
+                  : undefined
+                const markerDay = previewDay ?? originalDay
+                const marker = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
+                if (marker === undefined || originalDay === undefined) return null
+                const label = `${milestone.title} · ${milestone.date}`
+                const milestoneDraggable = onMilestoneReschedule !== undefined && milestone.reschedulable !== false
+                return (
+                  <span
+                    key={milestone.id}
+                    className={css.milestoneDiamond}
+                    data-timeline-milestone={milestone.id}
+                    data-milestone-state={milestone.state ?? ""}
+                    data-draggable={milestoneDraggable ? "true" : undefined}
+                    style={{ left: marker.left }}
+                    onPointerDown={milestoneDraggable
+                      ? (pointerEvent) => { beginMilestoneDrag(pointerEvent, milestone, originalDay, scale) }
+                      : undefined}
+                    title={label}
+                    role="img"
+                    aria-label={label}
+                  />
+                )
+              })
+              : null}
+          </div>
+        </div>
+        {children.length > 0 && !rowCollapsed ? children.map(child => renderEntry(child, depth + 1)) : null}
+      </Fragment>
+    )
+  }
 
   return (
     <div
@@ -421,113 +745,7 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                           </div>
                         )}
                         {open
-                          ? group.entries.map((entry) => {
-                            const range = dateRange(entry.startDate, entry.endDate)
-                            const bar = range === undefined || scale === undefined ? undefined : timelineBar(range, scale)
-                            const selected = selectedId === undefined ? entry.selected === true : selectedId === entry.id
-                            const percent = progressPercent(entry.progress)
-                            const listLabel = entry.subtitle === undefined ? entry.title : `${entry.title} · ${entry.subtitle}`
-                            return (
-                              <div
-                                key={entry.id}
-                                className={css.row}
-                                data-timeline-row={entry.id}
-                                data-selected={selected ? "true" : undefined}
-                              >
-                                {showHead
-                                  ? (
-                                    <button
-                                      type="button"
-                                      className={cx(css.headCell, css.sticky, css.rowHead)}
-                                      data-timeline-head=""
-                                      onClick={() => { onOpen(entry.id) }}
-                                      title={listLabel}
-                                    >
-                                      {entry.icon === undefined ? null : <span className={css.entryIcon}>{entry.icon}</span>}
-                                      <span className={css.entryText}>
-                                        <span className={css.entryTitle}>{entry.title}</span>
-                                        {(entry.subtitle === undefined && entry.badges === undefined)
-                                          ? null
-                                          : (
-                                            <span className={css.entryMeta}>
-                                              {entry.subtitle === undefined ? null : <span className={css.entrySubtitle}>{entry.subtitle}</span>}
-                                              {entry.badges === undefined ? null : <span className={css.entryBadges}>{entry.badges}</span>}
-                                            </span>
-                                          )}
-                                      </span>
-                                    </button>
-                                  )
-                                  : null}
-                                <div className={css.track} style={{ width: scale.width }} data-timeline-track={entry.id}>
-                                  {scale.major.map(tick => tick.left === 0
-                                    ? null
-                                    : <span key={`g-${String(tick.startDay)}`} className={css.gridLine} style={{ left: tick.left }} aria-hidden="true" />)}
-                                  {showToday && todayMarker !== undefined
-                                    ? <span className={css.todayLine} style={{ left: todayMarker.left }} data-timeline-today-line="" title={t("timelineToday")} aria-hidden="true" />
-                                    : null}
-                                  {showMilestones
-                                    ? (markers ?? []).map(marker => {
-                                      const markerDay = civilDay(marker.date)
-                                      const geometry = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
-                                      if (geometry === undefined) return null
-                                      return (
-                                        <span
-                                          key={`ref-${marker.id}`}
-                                          className={css.referenceLine}
-                                          data-timeline-reference={marker.id}
-                                          data-marker-state={marker.state ?? ""}
-                                          style={{ left: geometry.left }}
-                                          title={`${marker.title} · ${marker.date}`}
-                                          aria-hidden="true"
-                                        />
-                                      )
-                                    })
-                                    : null}
-                                  {bar === undefined
-                                    ? null
-                                    : (
-                                      <button
-                                        type="button"
-                                        className={css.bar}
-                                        data-timeline-bar={entry.id}
-                                        data-tone={entry.tone ?? "planned"}
-                                        style={{ left: bar.left, width: bar.width }}
-                                        onClick={() => { onOpen(entry.id) }}
-                                        aria-label={listLabel}
-                                        title={entry.barTitle ?? entry.barLabel}
-                                      >
-                                        {percent === null
-                                          ? null
-                                          : <span className={css.barProgress} style={{ width: `${String(percent)}%` }} aria-hidden="true" />}
-                                        {entry.barLabel === undefined || entry.barLabel === ""
-                                          ? null
-                                          : <span className={css.barLabel}>{entry.barLabel}</span>}
-                                      </button>
-                                    )}
-                                  {showMilestones
-                                    ? (entry.milestones ?? []).map(milestone => {
-                                      const markerDay = civilDay(milestone.date)
-                                      const marker = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
-                                      if (marker === undefined) return null
-                                      const label = `${milestone.title} · ${milestone.date}`
-                                      return (
-                                        <span
-                                          key={milestone.id}
-                                          className={css.milestoneDiamond}
-                                          data-timeline-milestone={milestone.id}
-                                          data-milestone-state={milestone.state ?? ""}
-                                          style={{ left: marker.left }}
-                                          title={label}
-                                          role="img"
-                                          aria-label={label}
-                                        />
-                                      )
-                                    })
-                                    : null}
-                                </div>
-                              </div>
-                            )
-                          })
+                          ? group.entries.map(entry => renderEntry(entry, 0))
                           : null}
                       </div>
                     )

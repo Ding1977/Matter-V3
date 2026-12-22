@@ -54,7 +54,12 @@ export function issueDisplayTitle(issue: IssueDto, t: Translate): string {
  * @param t - dictionary lookup.
  * @returns timeline entry with optional dates.
  */
-export function issueTimelineEntry(issue: IssueDto, properties: DisplayProperties, t: Translate): TimelineEntry {
+export function issueTimelineEntry(
+  issue: IssueDto,
+  properties: DisplayProperties,
+  t: Translate,
+  options?: { readonly reschedulable?: boolean },
+): TimelineEntry {
   const title = issueDisplayTitle(issue, t)
   const subtitleParts = [issue.id, t(statusLabelKey(issue.status))]
   if (issue.priority !== undefined && issue.priority !== "none") subtitleParts.push(t(priorityLabelKey(issue.priority)))
@@ -104,6 +109,7 @@ export function issueTimelineEntry(issue: IssueDto, properties: DisplayPropertie
     tone: issueStatusTone(issue.status),
     ...(barLabel === undefined ? {} : { barLabel }),
     barTitle: rangeLabel === "" ? title : `${issue.id} · ${rangeLabel}`,
+    ...(options?.reschedulable === undefined ? {} : { reschedulable: options.reschedulable }),
   }
 }
 
@@ -120,12 +126,46 @@ export function issueTimelineGroups(
   labelOf: (key: string) => string,
   properties: DisplayProperties,
   t: Translate,
+  options?: { readonly reschedulable?: (issue: IssueDto) => boolean },
 ): readonly TimelineGroup[] {
+  const entriesOf = (issues: readonly IssueDto[]): readonly TimelineEntry[] => {
+    const ids = new Set(issues.map(issue => issue.id))
+    const childrenByParent = new Map<string, IssueDto[]>()
+    const roots: IssueDto[] = []
+    for (const issue of issues) {
+      if (issue.parentId !== undefined && issue.parentId !== issue.id && ids.has(issue.parentId)) {
+        const siblings = childrenByParent.get(issue.parentId)
+        if (siblings === undefined) childrenByParent.set(issue.parentId, [issue])
+        else siblings.push(issue)
+      } else {
+        roots.push(issue)
+      }
+    }
+    const visited = new Set<string>()
+    const build = (issue: IssueDto): TimelineEntry => {
+      visited.add(issue.id)
+      const entry = issueTimelineEntry(issue, properties, t, {
+        ...(options?.reschedulable === undefined ? {} : { reschedulable: options.reschedulable(issue) }),
+      })
+      const children = (childrenByParent.get(issue.id) ?? []).filter(child => !visited.has(child.id))
+      if (children.length === 0) return entry
+      return { ...entry, children: children.map(child => build(child)) }
+    }
+    const entries: TimelineEntry[] = []
+    for (const root of roots) {
+      if (!visited.has(root.id)) entries.push(build(root))
+    }
+    // Cycles without a root still render once instead of disappearing.
+    for (const issue of issues) {
+      if (!visited.has(issue.id)) entries.push(build(issue))
+    }
+    return entries
+  }
   return groups.map(group => ({
     id: group.key === "" ? "all" : group.key,
     title: group.key === "" ? "" : labelOf(group.key),
     count: group.issues.length,
-    entries: group.issues.map(issue => issueTimelineEntry(issue, properties, t)),
+    entries: entriesOf(group.issues),
   }))
 }
 

@@ -76,6 +76,37 @@ afterEach(() => {
 })
 
 describe("BlockBodyEditor", () => {
+  it("renders non-editable host blocks read-only instead of throwing", async () => {
+    const onChange = vi.fn()
+    const blocks = hostBlocks([
+      { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={onChange} ariaLabel="正文" />)
+    })
+    const fallback = container.querySelector('[data-matter-readonly-blocks=""]')
+    expect(fallback).toBeTruthy()
+    expect(fallback?.getAttribute("aria-label")).toBe("正文")
+    expect(container.querySelector(".bn-editor")).toBeNull()
+    expect(container.querySelector("table")).toBeTruthy()
+    expect(container.textContent).toContain("列一")
+    expect(container.textContent).toContain("说明")
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("keeps unknown block types visible with their literal text", async () => {
+    const blocks = hostBlocks([
+      { id: "c1", rev: 1, type: "callout", inline: [{ type: "text", text: "提示内容" }], tone: "info" },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={() => undefined} />)
+    })
+    const note = container.querySelector('[data-readonly-unsupported="callout"]')
+    expect(note).toBeTruthy()
+    expect(note?.textContent).toContain("提示内容")
+  })
+
   it("mounts the BlockNote editor inside a generic shell", async () => {
     const onChange = vi.fn()
     await act(async () => {

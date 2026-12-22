@@ -1,6 +1,6 @@
 /**
- * Display settings panel: view shape (list/board), grouping, sorting,
- * completed policy, list options, visible properties and display reset.
+ * Display settings panel: view shape (list/board/timeline), grouping, sorting,
+ * completed policy, list and timeline options, visible properties and display reset.
  * Dropdowns, switches, pills and buttons use the official DSH primitives.
  *
  * @module @matter/ui-matter/client/views/DisplayPanel
@@ -17,8 +17,9 @@ import {
   type IssueSort,
   type IssueViewConfig,
 } from "../views.ts"
-import { ArrowDownIcon, ArrowUpIcon, BoardIcon, ListIcon } from "./icons.tsx"
+import { ArrowDownIcon, ArrowUpIcon, BoardIcon, ListIcon, TimelineIcon } from "./icons.tsx"
 import { SelectMenu } from "../components/SelectMenu.tsx"
+import { TIMELINE_ZOOMS, type TimelineZoom } from "../timeline-model.ts"
 import css from "./panels.module.css"
 
 /** Props the display panel receives. */
@@ -52,7 +53,7 @@ export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): 
   return (
     <div className={css.panel}>
       <div className={css.section}>
-        <div className={css.viewTypeGrid} role="group" aria-label={t("displayViewType")}>
+        <div className={`${css.viewTypeGrid} ${css.viewTypeGridThree}`} role="group" aria-label={t("displayViewType")}>
           <button
             type="button"
             className={css.viewTypeBtn}
@@ -70,6 +71,15 @@ export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): 
           >
             <BoardIcon />
             {t("viewBoard")}
+          </button>
+          <button
+            type="button"
+            className={css.viewTypeBtn}
+            aria-pressed={view.type === "timeline"}
+            onClick={() => { onPatch({ type: "timeline" }) }}
+          >
+            <TimelineIcon />
+            {t("viewTimeline")}
           </button>
         </div>
       </div>
@@ -152,6 +162,40 @@ export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): 
             <div className={css.row}>
               <span className={css.rowLabel}>{t("displayGroupColor")}</span>
               <Switch checked={view.groupColor} label={t("displayGroupColor")} onChange={(next) => { onPatch({ groupColor: next }) }} />
+            </div>
+          </div>
+        )
+        : null}
+      {view.type === "timeline"
+        ? (
+          <div className={css.section} data-issue-timeline-options="">
+            <h3 className={css.sectionTitle}>{t("timelineOptions")}</h3>
+            <div className={css.row}>
+              <span className={css.rowLabel}>{t("timelineZoom")}</span>
+              <SelectMenu
+                label={t("timelineZoom")}
+                name="display-timeline-zoom"
+                value={view.timeline.zoom}
+                options={TIMELINE_ZOOMS.map(zoom => ({ value: zoom, label: t(`timelineZoom_${zoom}`) }))}
+                onChange={(value) => { onPatch({ timeline: { ...view.timeline, zoom: value as TimelineZoom } }) }}
+                className={css.rowSelect}
+              />
+            </div>
+            <div className={css.row}>
+              <span className={css.rowLabel}>{t("timelineOptionHead")}</span>
+              <Switch checked={view.timeline.showHead} label={t("timelineOptionHead")} onChange={(next) => { onPatch({ timeline: { ...view.timeline, showHead: next } }) }} />
+            </div>
+            <div className={css.row}>
+              <span className={css.rowLabel}>{t("timelineOptionToday")}</span>
+              <Switch checked={view.timeline.showToday} label={t("timelineOptionToday")} onChange={(next) => { onPatch({ timeline: { ...view.timeline, showToday: next } }) }} />
+            </div>
+            <div className={css.row}>
+              <span className={css.rowLabel}>{t("timelineOptionMilestones")}</span>
+              <Switch checked={view.timeline.showMilestones} label={t("timelineOptionMilestones")} onChange={(next) => { onPatch({ timeline: { ...view.timeline, showMilestones: next } }) }} />
+            </div>
+            <div className={css.row}>
+              <span className={css.rowLabel}>{t("timelineOptionUnscheduled")}</span>
+              <Switch checked={view.timeline.showUnscheduled} label={t("timelineOptionUnscheduled")} onChange={(next) => { onPatch({ timeline: { ...view.timeline, showUnscheduled: next } }) }} />
             </div>
           </div>
         )

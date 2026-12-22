@@ -12,45 +12,21 @@
 import type { ProjectDto, ProjectProgressDto } from "./contract/index.ts"
 import { VIEW_TYPES, type ViewType } from "@matter/vocab"
 import {
-  DEFAULT_TIMELINE_ZOOM,
-  TIMELINE_ZOOMS,
+  DEFAULT_TIMELINE_VIEW_SETTINGS,
   civilDay,
-  type TimelineZoom,
+  parseTimelineViewSettings,
+  sameTimelineViewSettings,
+  type TimelineViewSettings,
 } from "./timeline-model.ts"
 
 /** Shape a project view renders as. */
 export type ProjectViewType = ViewType
 
 /** Timeline-specific display choices persisted inside a saved project view. */
-export interface ProjectTimelineSettings {
-  /** Scale density: day, month, quarter, half-year or year. */
-  readonly zoom: TimelineZoom
-  /** Whether the left row-head column is visible. */
-  readonly showHead: boolean
-  /** Whether the today line is drawn. */
-  readonly showToday: boolean
-  /** Whether project milestone diamonds are drawn. */
-  readonly showMilestones: boolean
-  /** Whether undated projects stay visible in the unscheduled drawer. */
-  readonly showUnscheduled: boolean
-}
+export type ProjectTimelineSettings = TimelineViewSettings
 
 /** Default timeline settings, applied to views saved before timeline options existed. */
-export const DEFAULT_PROJECT_TIMELINE_SETTINGS: ProjectTimelineSettings = {
-  zoom: DEFAULT_TIMELINE_ZOOM,
-  showHead: true,
-  showToday: true,
-  showMilestones: true,
-  showUnscheduled: true,
-}
-
-function sameTimelineSettings(left: ProjectTimelineSettings, right: ProjectTimelineSettings): boolean {
-  return left.zoom === right.zoom
-    && left.showHead === right.showHead
-    && left.showToday === right.showToday
-    && left.showMilestones === right.showMilestones
-    && left.showUnscheduled === right.showUnscheduled
-}
+export const DEFAULT_PROJECT_TIMELINE_SETTINGS: ProjectTimelineSettings = DEFAULT_TIMELINE_VIEW_SETTINGS
 
 /** Field projects group by in list/board. */
 export type ProjectGroupBy = "status" | "lead" | "priority" | "health" | "label" | "none"
@@ -458,7 +434,7 @@ export function isProjectDisplayDefault(view: ProjectViewConfig): boolean {
     && !view.showDeleted
     && !view.showEmptyGroups
     && !view.compact
-    && sameTimelineSettings(view.timeline, DEFAULT_PROJECT_TIMELINE_SETTINGS)
+    && sameTimelineViewSettings(view.timeline, DEFAULT_TIMELINE_VIEW_SETTINGS)
     && PROJECT_DISPLAY_PROPERTIES.every(key => view.properties[key])
 }
 
@@ -533,21 +509,6 @@ function normalizeProjectCondition(raw: unknown): ProjectFilterCondition | undef
   return value === undefined ? { field, op } : { field, op, value }
 }
 
-/** Validate the timeline options block; older views without it get defaults. */
-function parseTimelineSettings(raw: unknown): ProjectTimelineSettings {
-  const record = raw !== null && typeof raw === "object" ? raw as Record<string, unknown> : {}
-  const zoom = typeof record["zoom"] === "string" && (TIMELINE_ZOOMS as readonly string[]).includes(record["zoom"])
-    ? record["zoom"] as TimelineZoom
-    : DEFAULT_TIMELINE_ZOOM
-  return {
-    zoom,
-    showHead: record["showHead"] !== false,
-    showToday: record["showToday"] !== false,
-    showMilestones: record["showMilestones"] !== false,
-    showUnscheduled: record["showUnscheduled"] !== false,
-  }
-}
-
 /** Validate one stored view. */
 function parseView(item: unknown): ProjectViewConfig | undefined {
   if (item === null || typeof item !== "object") return undefined
@@ -589,7 +550,7 @@ function parseView(item: unknown): ProjectViewConfig | undefined {
     showDeleted: raw["showDeleted"] === true,
     showEmptyGroups: raw["showEmptyGroups"] === true,
     compact: raw["compact"] === true,
-    timeline: parseTimelineSettings(raw["timeline"]),
+    timeline: parseTimelineViewSettings(raw["timeline"]),
     properties: PROJECT_DISPLAY_PROPERTIES.reduce<Record<ProjectDisplayProperty, boolean>>((acc, key) => {
       const rawProperties = raw["properties"] !== null && typeof raw["properties"] === "object" ? raw["properties"] as Record<string, unknown> : {}
       acc[key] = rawProperties[key] !== false

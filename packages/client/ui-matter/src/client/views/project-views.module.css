@@ -12,23 +12,7 @@
 .meter { display: block; width: 100%; height: 4px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
 .meterFill { height: 100%; border-radius: inherit; background: var(--dsw-alias-state-business-primary); }
 
-/* Timeline shell styles live in timeline-view.module.css; the unscheduled drawer stays here. */
-.timelineSection { margin: 10px 0 2px; padding: 0 6px; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; font-weight: 500; }
-.timelineUnscheduled { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 4px 6px; }
-.timelineUnscheduled button {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px;
-  border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; cursor: pointer;
-}
-.timelineUnscheduled button:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: -1px;
-}
-@media (hover: hover) {
-  .timelineUnscheduled button:hover { background: var(--dsw-alias-interactive-bg-hover); }
-}
-@media (pointer: coarse) {
-  .timelineUnscheduled button { min-height: 44px; }
-}
+/* Timeline shell styles (including the unscheduled drawer) live in timeline-view.module.css. */
 
 .projectIssueTabs { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 

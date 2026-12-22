@@ -24,9 +24,13 @@
     "@matter/llm-pricing": "internal",
     "@matter/llm-serving": "internal",
     "@matter/project": "internal",
+    "@matter/saved-view": "internal",
     "@matter/document": "internal",
     "@matter/issue": "internal",
     "@matter/project-controller": "internal",
+    "@matter/identity-controller": "internal",
+    "@matter/team": "internal",
+    "@matter/team-controller": "internal",
     "@matter/issue-controller": "internal",
     "@matter/document-controller": "internal",
     "@matter/client-data": "internal",
@@ -51,6 +55,7 @@
     "@matter/agent-channel-worker": "internal",
     "@matter/ui-agent-channel": "internal",
     "@matter/matter-http-client": "internal",
-    "@matter/matter-server": "internal"
+    "@matter/matter-server": "internal",
+    "@matter/tool-project": "internal"
   }
 }

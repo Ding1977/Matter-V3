@@ -17,10 +17,14 @@ import type { ActorContext } from "@matter/storage"
 export interface AuthenticatedCaller {
   /** Account id from the verified token. */
   readonly userId: string
+  /** Personal token id, for audit and revocation diagnostics. */
+  readonly tokenId: string
   /** Workspace the role was resolved in. */
   readonly workspaceId: string
   /** Workspace role driving policy. */
   readonly role: MemberRole
+  /** Token scopes; empty means the token carries the full role. */
+  readonly scopes: readonly string[]
   /** Domain actor built from the caller, never from request fields. */
   readonly actor: ActorContext
 }
@@ -54,8 +58,10 @@ export function authenticate(identity: IdentityService, workspaceId: string, req
   if (principal === undefined) return undefined
   return {
     userId: verified.userId,
+    tokenId: verified.tokenId,
     workspaceId,
     role: principal.role,
+    scopes: verified.scopes,
     actor: { kind: "member", actorId: verified.userId, workspaceId },
   }
 }

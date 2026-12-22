@@ -15,6 +15,7 @@ import type {
   DeleteLabelRequest,
   GetIssueActivityRequest,
   IssueCustomValue,
+  IssueListFilters,
   LinkDocumentRequest,
   SetAssigneesRequest,
   SetStatusRequest,
@@ -25,19 +26,27 @@ import type {
 } from "@matter/issue-controller/types"
 import type { CreateIssueRequest } from "@matter/issue-controller/types"
 import type {
+  AddProjectLinkRequest,
   ArchiveProjectRequest,
   CreateMilestoneRequest,
   CreateProjectRequest,
   CreateProjectUpdateRequest,
+  CreateSavedViewRequest,
   DeleteMilestoneRequest,
   DeleteProjectUpdateRequest,
+  DeleteSavedViewRequest,
+  GetProjectActivityRequest,
+  ListSavedViewsRequest,
+  ProjectTrashRequest,
   ReorderMilestonesRequest,
+  ReorderSavedViewsRequest,
   SetProjectMembersRequest,
   UnarchiveProjectRequest,
   UpdateMilestoneContentRequest,
   UpdateMilestoneRequest,
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
+  UpdateSavedViewRequest,
 } from "@matter/project-controller/types"
 import type {
   CreateDocumentRequest,
@@ -46,17 +55,64 @@ import type {
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
+import type {
+  ChangeOwnPasswordRequest,
+  CreateAgentRegistrationCodeRequest,
+  CreateOwnTokenRequest,
+  CreateUserTokenRequest,
+  GrantResourceRequest,
+  InviteMemberRequest,
+  LinkOwnExternalIdentityRequest,
+  ListResourceGrantsRequest,
+  RegisterAgentRequest,
+  ResetUserPasswordRequest,
+  RevokeResourceRequest,
+  RevokeUserSessionRequest,
+  RevokeUserTokenRequest,
+  RotateOwnTokenRequest,
+  RotateUserTokenRequest,
+  SetAccountStatusRequest,
+  SetMemberRoleRequest,
+  UnlinkOwnExternalIdentityRequest,
+  UnlinkUserExternalIdentityRequest,
+  UpdateWorkspaceRequest,
+} from "@matter/identity-controller/types"
+import type {
+  CreateTeamRequest,
+  SetTeamMembersRequest,
+  TeamListOptions,
+  TeamMemberInputDto,
+  UpdateTeamRequest,
+} from "@matter/team-controller/types"
 import type { Schema } from "./validate.ts"
 import { boolean, isRecord, literal, nullable, number, object, optional, string, stringList, ValidationError } from "./validate.ts"
 
 /** Optional project-list filter. */
 export interface ProjectListOptions {
   readonly includeArchived?: boolean
+  readonly includeDeleted?: boolean
 }
 
 /** `matterProjects/list` arguments. */
 export const projectListOptions: Schema<ProjectListOptions> = object<ProjectListOptions>({
   includeArchived: optional(boolean()),
+  includeDeleted: optional(boolean()),
+})
+
+/** Raw saved-view config: domain validation owns the versioned shape. */
+function savedViewConfigSchema(): Schema<never> {
+  return {
+    parse(value, path) {
+      if (!isRecord(value)) throw new ValidationError(path, "expected saved-view config object")
+      return value as never
+    },
+  }
+}
+
+/** `matterIssues/list` arguments. */
+export const issueListOptions: Schema<IssueListFilters> = object<IssueListFilters>({
+  projectId: optional(string()),
+  milestoneId: optional(string()),
 })
 
 /** `matterIssues/getActivity` arguments. */
@@ -72,6 +128,7 @@ export const createIssueSchema = object<CreateIssueRequest>({
   title: string(),
   issueType: string(),
   projectId: optional(string()),
+  teamId: optional(string()),
   kind: optional(string()),
   priority: optional(string()),
   areas: optional(stringList()),
@@ -123,6 +180,7 @@ export const updateIssueSchema = object<UpdateIssueRequest>({
     milestoneId: optional(nullable(string())),
     dueDate: optional(nullable(string())),
     projectId: optional(nullable(string())),
+    teamId: optional(nullable(string())),
     parentId: optional(nullable(string())),
     customFields: optional(customFieldsSchema()),
   }),
@@ -202,12 +260,17 @@ export const createProjectSchema = object<CreateProjectRequest>({
   priority: optional(string()),
   leadId: optional(string()),
   dshWorkspaceId: optional(string()),
+  teamId: optional(string()),
   labels: optional(stringList()),
   startDate: optional(string()),
   startResolution: optional(string()),
   targetDate: optional(string()),
   targetResolution: optional(string()),
   members: optional(stringList()),
+  summary: optional(string()),
+  icon: optional(string()),
+  color: optional(string()),
+  updateCadence: optional(string()),
 })
 
 /** `matterProjects/update` arguments. */
@@ -220,7 +283,12 @@ export const updateProjectSchema = object<UpdateProjectRequest>({
     priority: optional(nullable(string())),
     leadId: optional(nullable(string())),
     dshWorkspaceId: optional(nullable(string())),
+    teamId: optional(nullable(string())),
     labels: optional(stringList()),
+    summary: optional(nullable(string())),
+    icon: optional(nullable(string())),
+    color: optional(nullable(string())),
+    updateCadence: optional(nullable(string())),
     startDate: optional(nullable(string())),
     startResolution: optional(nullable(string())),
     targetDate: optional(nullable(string())),
@@ -246,6 +314,67 @@ export const setProjectMembersSchema = object<SetProjectMembersRequest>({
   projectId: string(),
   baseRev: number(),
   memberIds: stringList(),
+})
+
+/** `matterProjects/trash`, `restore` and `purge` arguments. */
+export const projectTrashSchema = object<ProjectTrashRequest>({
+  projectId: string(),
+  baseRev: number(),
+})
+
+/** `matterProjects/addLink` arguments. */
+export const addProjectLinkSchema = object<AddProjectLinkRequest>({
+  projectId: string(),
+  url: string(),
+  label: optional(string()),
+  requestId: optional(string()),
+})
+
+/** `matterProjects/listActivity` arguments. */
+export const listProjectActivitySchema = object<GetProjectActivityRequest>({
+  projectId: string(),
+  limit: optional(number()),
+  beforeSeq: optional(number()),
+})
+
+/** `matterProjects/listViews` arguments. */
+export const listSavedViewsSchema = object<ListSavedViewsRequest>({
+  scopeKind: string(),
+  scopeId: string(),
+})
+
+/** `matterProjects/createView` arguments. */
+export const createSavedViewSchema = object<CreateSavedViewRequest>({
+  requestId: string(),
+  scopeKind: string(),
+  scopeId: string(),
+  name: string(),
+  config: savedViewConfigSchema(),
+  sortKey: optional(string()),
+})
+
+/** `matterProjects/updateView` arguments. */
+export const updateSavedViewSchema = object<UpdateSavedViewRequest>({
+  viewId: string(),
+  baseRev: number(),
+  patch: object<NonNullable<UpdateSavedViewRequest["patch"]>>({
+    name: optional(string()),
+    config: optional(savedViewConfigSchema()),
+    sortKey: optional(string()),
+  }),
+})
+
+/** `matterProjects/deleteView` arguments. */
+export const deleteSavedViewSchema = object<DeleteSavedViewRequest>({
+  viewId: string(),
+  baseRev: number(),
+})
+
+/** `matterProjects/reorderViews` arguments. */
+export const reorderSavedViewsSchema = object<ReorderSavedViewsRequest>({
+  scopeKind: string(),
+  scopeId: string(),
+  ids: stringList(),
 })
 
 /** `matterProjects/createMilestone` arguments. */
@@ -322,6 +451,7 @@ export const createDocumentSchema = object<CreateDocumentRequest>({
   title: string(),
   parentId: optional(string()),
   projectId: optional(string()),
+  teamId: optional(string()),
   md: optional(string()),
   blocksJson: optional(string()),
   repoId: optional(string()),
@@ -339,6 +469,7 @@ export const updateDocumentSchema = object<UpdateDocumentRequest>({
     title: optional(string()),
     status: optional(nullable(string())),
     visibility: optional(string()),
+    teamId: optional(nullable(string())),
   }),
 })
 
@@ -362,4 +493,207 @@ export const moveDocumentSchema = object<MoveDocumentRequest>({
 export const deleteDocumentSchema = object<DeleteDocumentRequest>({
   documentId: string(),
   mode: literal(["cascade", "reparent"]),
+})
+
+/** `matterIdentity/updateWorkspace` arguments. */
+export const updateWorkspaceSchema = object<UpdateWorkspaceRequest>({
+  name: optional(string()),
+  description: optional(string()),
+})
+
+/** `matterIdentity/changeOwnPassword` arguments. */
+export const changeOwnPasswordSchema = object<ChangeOwnPasswordRequest>({
+  currentPassword: string(),
+  password: string(),
+})
+
+/** `matterIdentity/resetUserPassword` arguments. */
+export const resetUserPasswordSchema = object<ResetUserPasswordRequest>({
+  userId: string(),
+  password: string(),
+})
+
+/** `matterIdentity/createAgentRegistrationCode` arguments. */
+export const createAgentRegistrationCodeSchema = object<CreateAgentRegistrationCodeRequest>({
+  requestId: string(),
+  channelId: string(),
+  role: optional(string()),
+  channelRole: optional(literal(["worker", "observer"])),
+  scopes: optional(stringList()),
+  tokenName: optional(string()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/registerAgent` arguments. */
+export const registerAgentSchema = object<RegisterAgentRequest>({
+  requestId: string(),
+  name: string(),
+  email: optional(string()),
+  role: optional(string()),
+  channelId: string(),
+  channelRole: optional(literal(["worker", "observer"])),
+  scopes: optional(stringList()),
+  tokenName: optional(string()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/listResourceGrants` arguments. */
+export const listResourceGrantsSchema = object<ListResourceGrantsRequest>({
+  resourceKind: string(),
+  resourceId: string(),
+})
+
+/** `matterIdentity/grantResource` arguments. */
+export const grantResourceSchema = object<GrantResourceRequest>({
+  resourceKind: string(),
+  resourceId: string(),
+  userId: string(),
+  action: optional(string()),
+})
+
+/** `matterIdentity/revokeResource` arguments. */
+export const revokeResourceSchema = object<RevokeResourceRequest>({
+  resourceKind: string(),
+  resourceId: string(),
+  userId: string(),
+  action: optional(string()),
+})
+
+/** `matterIdentity/inviteMember` arguments. */
+export const inviteMemberSchema = object<InviteMemberRequest>({
+  requestId: string(),
+  email: string(),
+  role: string(),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/setMemberRole` arguments. */
+export const setMemberRoleSchema = object<SetMemberRoleRequest>({
+  userId: string(),
+  role: string(),
+})
+
+/** `matterIdentity/setAccountStatus` arguments. */
+export const setAccountStatusSchema = object<SetAccountStatusRequest>({
+  userId: string(),
+  status: literal(["active", "disabled"]),
+})
+
+/** `matterIdentity/createOwnToken` arguments. */
+export const createOwnTokenSchema = object<CreateOwnTokenRequest>({
+  requestId: string(),
+  name: string(),
+  scopes: optional(stringList()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/createUserToken` arguments. */
+export const createUserTokenSchema = object<CreateUserTokenRequest>({
+  userId: string(),
+  requestId: string(),
+  name: string(),
+  scopes: optional(stringList()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/rotateOwnToken` arguments. */
+export const rotateOwnTokenSchema = object<RotateOwnTokenRequest>({
+  requestId: string(),
+  tokenId: string(),
+  name: string(),
+  scopes: optional(stringList()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/rotateUserToken` arguments. */
+export const rotateUserTokenSchema = object<RotateUserTokenRequest>({
+  userId: string(),
+  requestId: string(),
+  tokenId: string(),
+  name: string(),
+  scopes: optional(stringList()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/revokeUserToken` arguments. */
+export const revokeUserTokenSchema = object<RevokeUserTokenRequest>({
+  userId: string(),
+  tokenId: string(),
+})
+
+/** `matterIdentity/revokeUserSession` arguments. */
+export const revokeUserSessionSchema = object<RevokeUserSessionRequest>({
+  userId: string(),
+  sessionId: string(),
+})
+
+/** `matterIdentity/linkOwnExternalIdentity` arguments. */
+export const linkOwnExternalIdentitySchema = object<LinkOwnExternalIdentityRequest>({
+  provider: string(),
+  externalId: string(),
+  login: optional(string()),
+})
+
+/** `matterIdentity/unlinkOwnExternalIdentity` arguments. */
+export const unlinkOwnExternalIdentitySchema = object<UnlinkOwnExternalIdentityRequest>({
+  provider: string(),
+  externalId: string(),
+})
+
+/** `matterIdentity/unlinkUserExternalIdentity` arguments. */
+export const unlinkUserExternalIdentitySchema = object<UnlinkUserExternalIdentityRequest>({
+  userId: string(),
+  provider: string(),
+  externalId: string(),
+})
+
+/** Team member list schema; each entry carries only memberId and role. */
+function teamMemberListSchema(): Schema<readonly TeamMemberInputDto[]> {
+  return {
+    parse(value, path) {
+      if (!Array.isArray(value)) throw new ValidationError(path, "expected array of team members")
+      return value.map((entry, index) => {
+        const entryPath = `${path}[${String(index)}]`
+        if (!isRecord(entry)) throw new ValidationError(entryPath, "expected object")
+        for (const key of Object.keys(entry)) {
+          if (key !== "memberId" && key !== "role") throw new ValidationError(`${entryPath}.${key}`, "unexpected field")
+        }
+        const memberId = entry["memberId"]
+        const role = entry["role"]
+        if (typeof memberId !== "string") throw new ValidationError(`${entryPath}.memberId`, "expected string")
+        if (typeof role !== "string") throw new ValidationError(`${entryPath}.role`, "expected string")
+        return { memberId, role }
+      })
+    },
+  }
+}
+
+/** `matterTeams/list` options. */
+export const teamListOptionsSchema = object<TeamListOptions>({
+  includeArchived: optional(boolean()),
+})
+
+/** `matterTeams/create` arguments. */
+export const createTeamSchema = object<CreateTeamRequest>({
+  requestId: string(),
+  name: string(),
+  slug: optional(string()),
+  visibility: optional(string()),
+  members: optional(teamMemberListSchema()),
+})
+
+/** `matterTeams/update` arguments. */
+export const updateTeamSchema = object<UpdateTeamRequest>({
+  teamId: string(),
+  patch: object<NonNullable<UpdateTeamRequest["patch"]>>({
+    name: optional(string()),
+    slug: optional(string()),
+    visibility: optional(string()),
+  }),
+})
+
+/** `matterTeams/setMembers` arguments. */
+export const setTeamMembersSchema = object<SetTeamMembersRequest>({
+  teamId: string(),
+  members: teamMemberListSchema(),
 })

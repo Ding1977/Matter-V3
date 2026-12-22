@@ -13,6 +13,15 @@
       "@matter/project-controller": [
         "./packages/api/project-controller/src/index.ts"
       ],
+      "@matter/identity-controller": [
+        "./packages/api/identity-controller/src/index.ts"
+      ],
+      "@matter/team": [
+        "./packages/identity/team/src/index.ts"
+      ],
+      "@matter/team-controller": [
+        "./packages/api/team-controller/src/index.ts"
+      ],
       "@matter/issue": [
         "./packages/pm/issue/src/index.ts"
       ],
@@ -24,6 +33,9 @@
       ],
       "@matter/project": [
         "./packages/pm/project/src/index.ts"
+      ],
+      "@matter/saved-view": [
+        "./packages/pm/saved-view/src/index.ts"
       ],
       "@matter/blocks": [
         "./packages/storage/blocks/src/index.ts"
@@ -78,6 +90,12 @@
       ],
       "@matter/agent-channel": [
         "./packages/agent/agent-channel/src/index.ts"
+      ],
+      "@matter/agent-channel-worker": [
+        "./packages/agent/agent-channel-worker/src/index.ts"
+      ],
+      "@matter/tool-project": [
+        "./packages/agent/tool-project/src/index.ts"
       ]
     }
   },
@@ -93,6 +111,15 @@
       "path": "./packages/api/project-controller"
     },
     {
+      "path": "./packages/api/identity-controller"
+    },
+    {
+      "path": "./packages/identity/team"
+    },
+    {
+      "path": "./packages/api/team-controller"
+    },
+    {
       "path": "./packages/pm/issue"
     },
     {
@@ -103,6 +130,9 @@
     },
     {
       "path": "./packages/pm/project"
+    },
+    {
+      "path": "./packages/pm/saved-view"
     },
     {
       "path": "./packages/storage/blocks"
@@ -151,6 +181,9 @@
     },
     {
       "path": "./packages/api/references-controller"
+    },
+    {
+      "path": "./packages/agent/tool-project"
     }
   ]
 }

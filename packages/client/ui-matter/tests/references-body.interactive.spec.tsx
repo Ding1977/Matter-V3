@@ -98,13 +98,14 @@ describe("DocumentBodyBlock repository projection", () => {
     expect(container.textContent).toContain("普通正文")
   })
 
-  it("shows an unavailable notice and falls back to Markdown", async () => {
+  it("shows an unavailable notice without leaking cached Markdown", async () => {
     const getDocumentReferences = vi.fn(async (): Promise<DocumentReferencesDto> => ({ status: "unavailable" }))
     const source: MatterIssueSource = { ...createSampleIssueSource(), getDocumentReferences }
     await act(async () => { root.render(<DocumentBodyBlock source={source} document={REPO_DOC} t={t} onDocumentUpdated={() => undefined} />) })
     await flush()
     expect(container.querySelector('[data-projection-body="true"]')).toBeNull()
-    expect(container.textContent).toContain("old markdown")
+    expect(container.querySelector("[data-doc-body-unavailable]")?.textContent).toBe(t("projectionUnavailable"))
+    expect(container.textContent).not.toContain("old markdown")
   })
 
   it("shows a source-unavailable notice with retry and recovers on a later read", async () => {

@@ -272,6 +272,7 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
                     type="button"
                     className={css.childLink}
                     title={t("docSubdocsOpen", { title: child.title })}
+                    disabled={onOpenDocument === undefined}
                     onClick={(event) => {
                       event.stopPropagation()
                       onOpenDocument?.(child)
@@ -318,11 +319,13 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
   const menuItems: readonly ContextMenuItem[] = contextMenu === null
     ? []
     : [
-      {
-        id: "open",
-        label: t("docOpen", { title: contextMenu.doc.title }),
-        onSelect: () => { onOpenDocument?.(contextMenu.doc) },
-      },
+      ...(onOpenDocument === undefined
+        ? []
+        : [{
+          id: "open",
+          label: t("docOpen", { title: contextMenu.doc.title }),
+          onSelect: () => { onOpenDocument(contextMenu.doc) },
+        }]),
       { id: "copy-link", label: t("docCopyLink"), onSelect: () => { void copyText(documentLink(contextMenu.doc.id)) } },
       { id: "copy-id", label: t("detailCopyId"), onSelect: () => { void copyText(contextMenu.doc.id) } },
       { id: "copy-title", label: t("detailCopyTitle"), onSelect: () => { void copyText(contextMenu.doc.title) } },
@@ -460,10 +463,14 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
           {...(groups === undefined ? {} : { groups })}
           {...(rows === undefined ? {} : { rows })}
           density={activeView.compact ? "compact" : "normal"}
-          onRowClick={(key) => {
-            const doc = docRows.find((entry) => entry.id === key)
-            if (doc !== undefined) onOpenDocument?.(doc)
-          }}
+          {...(onOpenDocument === undefined
+            ? {}
+            : {
+              onRowClick: (key: string) => {
+                const doc = docRows.find((entry) => entry.id === key)
+                if (doc !== undefined) onOpenDocument(doc)
+              },
+            })}
           onRowContextMenu={(key, point) => {
             const doc = docRows.find((entry) => entry.id === key)
             if (doc !== undefined) setContextMenu({ doc, point })

@@ -84,14 +84,7 @@ function RepositoryBody({ source, document: doc, t }: {
   }
   const { dto } = state
   if (dto.status === "unavailable") {
-    return (
-      <>
-        {badge}
-        {doc.md === undefined || doc.md.trim() === ""
-          ? <p className={css.linkStatus}>{t("docEmptyBody")}</p>
-          : <IssueBodyProjection md={doc.md} t={t} />}
-      </>
-    )
+    return <p className={css.linkStatus} role="status" data-doc-body-unavailable="">{t("projectionUnavailable")}</p>
   }
   if (dto.contentStatus === "source-unavailable") {
     return (

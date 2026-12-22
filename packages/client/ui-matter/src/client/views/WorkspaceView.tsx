@@ -547,7 +547,6 @@ function EmptySection({ section, t }: { readonly section: MatterSection; readonl
  * @returns the workspace element.
  */
 export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
-  useLabelCatalog(props.source)
   const {
     source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions,
     onOpenProject, onOpenDocument, selectedProjectId, selectedDocumentId, projectsRefreshKey,
@@ -567,20 +566,24 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   }, [fixedSection])
 
   const section = fixedSection ?? sectionState
+  const showsIssues = section === "issues"
+  useLabelCatalog(showsIssues ? props.source : undefined)
 
   useEffect(() => {
     saveViewState(viewState)
   }, [viewState])
 
   useEffect(() => {
+    if (!showsIssues) return
     const subscribe = source.subscribeChanges
     if (subscribe === undefined) return
     return subscribe((change) => {
       if (change.kind === "issue" || change.kind === "reset") setReload((value) => value + 1)
     })
-  }, [source])
+  }, [source, showsIssues])
 
   useEffect(() => {
+    if (!showsIssues) return
     let alive = true
     setLoad({ status: "loading" })
     source.list().then((issues) => {
@@ -589,10 +592,10 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
     })
     return () => { alive = false }
-  }, [source, reload, refreshKey])
+  }, [source, reload, refreshKey, showsIssues])
 
   useEffect(() => {
-    if (load.status !== "ready" || props.source.listMilestones === undefined) {
+    if (!showsIssues || load.status !== "ready" || props.source.listMilestones === undefined) {
       setMilestones([])
       return
     }
@@ -611,7 +614,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
         if (alive) setMilestones([])
       })
     return () => { alive = false }
-  }, [load, props.source])
+  }, [load, props.source, showsIssues])
 
   const retry = (): void => { setReload((value) => value + 1) }
 

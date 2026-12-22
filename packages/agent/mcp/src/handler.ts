@@ -17,12 +17,13 @@
  * @module @matter/mcp/handler
  */
 
-import { decide } from "@matter/authorize"
+import { decideRequest, type Decision } from "@matter/authorize"
 import { createAgentChannelService } from "@matter/agent-channel"
 import { createInteractionService } from "@matter/comment"
 import { createDocument, getDocument, listDocuments, updateDocumentContent } from "@matter/document"
-import { createEventStream, listTimeline } from "@matter/events"
-import { createIdentityService } from "@matter/identity"
+import { createEventStream, listTimeline, type MatterEvent } from "@matter/events"
+import { createIdentityService, hasResourceGrant } from "@matter/identity"
+import { entityTeamVisible, teamScopeVisible } from "@matter/team"
 import { getIssue } from "@matter/issue"
 import {
   archiveProject,
@@ -61,7 +62,7 @@ import {
   reorderSavedViews,
   updateSavedView,
 } from "@matter/saved-view"
-import type { ActorContext, MatterDb } from "@matter/storage"
+import type { ActorContext, DocumentRecord, IssueRecord, MatterDb } from "@matter/storage"
 import type { AuthorizationAction, MemberRole } from "@matter/vocab"
 import { permissionOf, toolOf, tools } from "./tools.ts"
 import { runIssueAction } from "@matter/tool-issue"
@@ -116,7 +117,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
   const identity = createIdentityService(db, { now })
   const interaction = createInteractionService(db, { now })
   const channels = createAgentChannelService(db, {
-    now, workspaceId,
+    now, workspaceId, validateMembers: true,
     ...(options.webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts: options.webhookAllowedHosts }),
   })
 
@@ -136,7 +137,10 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
     }
   }
 
-  const allowed = (role: MemberRole, action: AuthorizationAction): boolean => decide({ role, action }).allowed
+  const decideFor = (
+    caller: { readonly role: MemberRole; readonly scopes: readonly string[] },
+    action: AuthorizationAction,
+  ): Decision => decideRequest({ role: caller.role, scopes: caller.scopes, action })
 
   const ok = (id: JsonRpcResponse["id"], result: unknown): JsonRpcResponse => ({ jsonrpc: "2.0", id, result })
   const fail = (id: JsonRpcResponse["id"], code: number, message: string): JsonRpcResponse =>
@@ -159,8 +163,11 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
     const action = typeof args["action"] === "string" ? args["action"] : ""
     if (!tool.actions.includes(action)) throw new Error(`unknown action for ${name}: ${action === "" ? "(missing)" : action}`)
     const permission = permissionOf(tool, action)
-    if (!allowed(caller.role, permission)) {
-      throw new Error(`forbidden: role ${caller.role} may not call ${name}/${action} (${permission})`)
+    const decision = decideFor(caller, permission)
+    if (!decision.allowed) {
+      throw new Error(decision.reason === "scope"
+        ? `forbidden: token scope does not grant ${permission} for ${name}/${action}`
+        : `forbidden: role ${caller.role} may not call ${name}/${action} (${permission})`)
     }
     // PAT scopes are additive restrictions for channel tools. Empty scopes keep
     // the existing owner/member deployment convention for older tools.
@@ -181,6 +188,52 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
       const value = args[key]
       return typeof value === "string" ? value : undefined
     }
+    const teamVisible = (teamId: string | undefined): boolean => teamScopeVisible(db, {
+      workspaceId,
+      userId: caller.actor.actorId,
+      role: caller.role,
+    }, teamId)
+    const documentVisible = (record: DocumentRecord): boolean => {
+      const required = record.visibility === "private" ? "document.viewPrivate" : "resource.view"
+      const granted = record.visibility === "private" && caller.actor.kind === "member"
+        && hasResourceGrant(db, {
+          workspaceId,
+          resourceKind: "document",
+          resourceId: record.id,
+          memberId: caller.actor.actorId,
+          action: "document.viewPrivate",
+        })
+      return decideRequest({
+        role: caller.role,
+        scopes: caller.scopes,
+        action: required,
+        ...(granted ? { granted: true } : {}),
+      }).allowed && teamVisible(record.teamId)
+    }
+    const eventVisible = (event: MatterEvent): boolean => {
+      if (!entityTeamVisible(db, { workspaceId, userId: caller.actor.actorId, role: caller.role }, event.entity.kind, event.entity.id)) {
+        return false
+      }
+      const memberId = caller.actor.actorId
+      if (event.entity.kind === "channel") {
+        return db.read(tx => tx.channelParticipants.get(event.entity.id, memberId) !== undefined)
+      }
+      if (event.entity.kind === "message") {
+        return db.read((tx) => {
+          const message = tx.channelMessages.get(event.entity.id)
+          return message !== undefined && tx.channelParticipants.get(message.channelId, memberId) !== undefined
+        })
+      }
+      if (event.entity.kind === "handoff") {
+        return db.read((tx) => {
+          const handoff = tx.channelHandoffs.get(event.entity.id)
+          return handoff !== undefined && tx.channelParticipants.get(handoff.channelId, memberId) !== undefined
+        })
+      }
+      if (event.entity.kind !== "document") return true
+      const record = db.read(tx => tx.documents.get(event.entity.id))
+      return record !== undefined && record.workspaceId === workspaceId && record.deletedAt === undefined && documentVisible(record)
+    }
 
     switch (name) {
       case "matter_issue": {
@@ -188,6 +241,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           db,
           workspaceId,
           actor: caller.actor,
+          canView: (issue: IssueRecord) => teamVisible(issue.teamId),
           ...(options.now === undefined ? {} : { now: options.now }),
         }, action, args)
       }
@@ -204,8 +258,16 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
             ...(healthStale(latest?.createdAt, record.updateCadence, now()) ? { healthStale: true } : {}),
           }
         }
-        if (action === "list") return listProjects(db, workspaceId, { includeArchived: false }).map(model)
-        if (action === "get") return model(getProject(db, workspaceId, text("projectId")))
+        if (action === "list") {
+          return listProjects(db, workspaceId, { includeArchived: false })
+            .filter(record => teamVisible(record.teamId))
+            .map(model)
+        }
+        if (action === "get") {
+          const record = getProject(db, workspaceId, text("projectId"))
+          if (!teamVisible(record.teamId)) throw new Error("project not found")
+          return model(record)
+        }
         if (action === "create") {
           const labels = Array.isArray(args["labels"]) ? args["labels"].map(String) : undefined
           return model(createProject(db, caller.actor, {
@@ -284,6 +346,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         if (action === "listActivity") {
           const projectId = text("projectId")
           const record = getProject(db, workspaceId, projectId)
+          if (!teamVisible(record.teamId)) throw new Error("project not found")
           const limit = typeof args["limit"] === "number" ? Math.min(100, Math.max(1, Math.floor(args["limit"]))) : 20
           const beforeSeq = typeof args["beforeSeq"] === "number" ? args["beforeSeq"] : undefined
           const rows = db.read((tx) => {
@@ -316,6 +379,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         if (action === "listLinks") {
           const projectId = text("projectId")
           const record = getProject(db, workspaceId, projectId)
+          if (!teamVisible(record.teamId)) throw new Error("project not found")
           return db.read(tx => tx.externalLinks.listForEntity(workspaceId, "project", projectId)).map(link => ({
             id: link.id,
             provider: link.provider,
@@ -330,6 +394,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         if (action === "addLink") {
           const projectId = text("projectId")
           const record = getProject(db, workspaceId, projectId)
+          if (!teamVisible(record.teamId)) throw new Error("project not found")
           const url = text("url").trim()
           if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new Error("project link URL must be an http(s) URL")
           const label = optionalText("label")?.trim()
@@ -367,6 +432,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         if (action === "draftUpdate") {
           const projectId = text("projectId")
           const record = getProject(db, workspaceId, projectId)
+          if (!teamVisible(record.teamId)) throw new Error("project not found")
           const progress = getProjectProgress(db, workspaceId, projectId)
           const today = new Date(now()).toISOString().slice(0, 10)
           const milestones = listProjectMilestones(db, workspaceId, projectId)
@@ -388,6 +454,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           return {
             projectId,
             draft: true,
+            health: "on-track",
             md: lines.join("\n"),
             citations: [
               { kind: "project", id: projectId },
@@ -400,6 +467,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           const scopeId = text("scopeId")
           if (scopeKind !== "workspace") {
             const record = getProject(db, workspaceId, scopeId)
+            if (!teamVisible(record.teamId)) throw new Error("project not found")
           }
           return listSavedViews(db, workspaceId, scopeKind, scopeId)
         }
@@ -408,6 +476,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           const scopeId = text("scopeId")
           if (scopeKind !== "workspace") {
             const record = getProject(db, workspaceId, scopeId)
+            if (!teamVisible(record.teamId)) throw new Error("project not found")
           }
           const config = args["config"]
           if (config === null || typeof config !== "object" || Array.isArray(config)) {
@@ -428,6 +497,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           if (current === undefined || current.workspaceId !== workspaceId) throw new Error("saved view not found")
           if (current.scopeKind !== "workspace") {
             const record = getProject(db, workspaceId, current.scopeId)
+            if (!teamVisible(record.teamId)) throw new Error("saved view not found")
           }
           const patch: Record<string, unknown> = {}
           if (typeof args["name"] === "string") patch["name"] = args["name"]
@@ -450,6 +520,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           if (current === undefined || current.workspaceId !== workspaceId) throw new Error("saved view not found")
           if (current.scopeKind !== "workspace") {
             const record = getProject(db, workspaceId, current.scopeId)
+            if (!teamVisible(record.teamId)) throw new Error("saved view not found")
           }
           return deleteSavedView(db, caller.actor, { viewId, baseRev: number("baseRev") }, { now })
         }
@@ -458,6 +529,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           const scopeId = text("scopeId")
           if (scopeKind !== "workspace") {
             const record = getProject(db, workspaceId, scopeId)
+            if (!teamVisible(record.teamId)) throw new Error("project not found")
           }
           if (!Array.isArray(args["ids"])) throw new Error("matter_project/reorderViews needs an array ids")
           return reorderSavedViews(db, caller.actor, {
@@ -557,9 +629,13 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         return deleteProjectUpdate(db, caller.actor, { updateId: text("updateId"), baseRev: number("baseRev") }, { now })
       }
       case "matter_doc": {
-        if (action === "tree") return listDocuments(db, workspaceId)
-        if (action === "list") return listDocuments(db, workspaceId)
-        if (action === "read") return getDocument(db, workspaceId, text("documentId"))
+        if (action === "tree") return listDocuments(db, workspaceId, { canView: documentVisible })
+        if (action === "list") return listDocuments(db, workspaceId, { canView: documentVisible })
+        if (action === "read") {
+          const record = getDocument(db, workspaceId, text("documentId"))
+          if (!documentVisible(record)) throw new Error("document not found")
+          return record
+        }
         if (action === "create") {
           return createDocument(db, caller.actor, {
             requestId: text("requestId"),
@@ -603,7 +679,10 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
       case "matter_channel": {
         const who = { memberId: caller.actor.actorId, role: caller.role }
         if (action === "list") return channels.listChannels(who)
-        if (action === "get") return channels.getChannel(who, text("channelId"))
+        if (action === "get") {
+          const channelId = text("channelId")
+          return { ...channels.getChannel(who, channelId), workers: channels.listWorkers(who, channelId) }
+        }
         if (action === "create") {
           const policy = typeof args["policy"] === "object" && args["policy"] !== null ? args["policy"] as never : undefined
           return channels.createChannel(who, {
@@ -684,26 +763,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         const limit = typeof args["limit"] === "number" && Number.isFinite(args["limit"]) && args["limit"] > 0
           ? Math.floor(args["limit"])
           : 50
-        const memberId = caller.actor.actorId
-        const visible = (event: { readonly type: string; readonly entity: { readonly kind: string; readonly id: string } }): boolean => {
-          // Channel/Handoff events are visible only to current channel participants.
-          // Non-channel events retain the legacy resource.view behavior.
-          if (event.entity.kind === "channel") return db.read(tx => tx.channelParticipants.get(event.entity.id, memberId) !== undefined)
-          if (event.entity.kind === "message") {
-            return db.read((tx) => {
-              const message = tx.channelMessages.get(event.entity.id)
-              return message !== undefined && tx.channelParticipants.get(message.channelId, memberId) !== undefined
-            })
-          }
-          if (event.entity.kind === "handoff") {
-            return db.read((tx) => {
-              const handoff = tx.channelHandoffs.get(event.entity.id)
-              return handoff !== undefined && tx.channelParticipants.get(handoff.channelId, memberId) !== undefined
-            })
-          }
-          return true
-        }
-        return createEventStream(db).poll({ since, limit, visible })
+        return createEventStream(db).poll({ since, limit, visible: eventVisible })
       }
       default:
         throw new Error(`unknown tool: ${name}`)
@@ -747,6 +807,12 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
       if (caller === undefined) return fail(id, -32001, "unauthorized: a valid personal access token is required")
       try {
         if (request.method === "resources/read") {
+          const readDecision = decideFor(caller, "resource.view")
+          if (!readDecision.allowed) {
+            throw new Error(readDecision.reason === "scope"
+              ? "forbidden: token scope does not grant resource.view"
+              : `forbidden: role ${caller.role} may not read resources`)
+          }
           const uri = typeof params["uri"] === "string" ? params["uri"] : ""
           const { kind, id: targetId } = parseUri(uri)
           if (kind === "issue") {

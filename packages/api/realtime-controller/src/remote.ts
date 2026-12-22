@@ -12,7 +12,7 @@
 import type { Context } from "@deepseek-ai/cordis"
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
 import { MatterRemoteError } from "@matter/matter-http-client"
-import { decide } from "@matter/authorize"
+import { decideRequest } from "@matter/authorize"
 import type { MatterEvent } from "@matter/events"
 import { identityOf, type CallerIdentity } from "./caller.ts"
 import type { EventFrameDto, FollowRequest } from "./dto.ts"
@@ -20,6 +20,13 @@ import type { RealtimeBackend } from "./service.ts"
 
 /** Resolves who is calling, per invocation. */
 export type RealtimeCallerResolver = (invocation: Context["invocation"]) => CallerIdentity
+
+/**
+ * Extra row-level visibility check applied after the role gate. Local hosts pass
+ * team visibility and private-document grants; the remote backend delegates
+ * filtering to the standalone service's SSE stream.
+ */
+export type RealtimeEventFilter = (caller: CallerIdentity, event: MatterEvent) => boolean
 
 /** Remote namespace for the event stream. */
 export class RealtimeRemoteService extends TypertRemoteService {
@@ -32,6 +39,7 @@ export class RealtimeRemoteService extends TypertRemoteService {
     ctx: Context,
     private readonly service: RealtimeBackend,
     private readonly resolveCaller: RealtimeCallerResolver,
+    private readonly filter?: RealtimeEventFilter,
   ) {
     super(ctx, "matterEvents")
   }
@@ -61,10 +69,16 @@ export class RealtimeRemoteService extends TypertRemoteService {
       // without waiting for the client to reconnect.
       const caller = resolve()
       if (caller === undefined) return false
-      if (!decide({ role: caller.role, action: "resource.view" }).allowed) return false
-      if (!isChannelFrame({ type: event.type, entityKind: event.entity.kind, entityId: event.entity.id })) return true
-      if (canSeeChannelEvent === undefined || !isChannelEntityKind(event.entity.kind)) return false
-      return canSeeChannelEvent(event, caller.actor.actorId)
+      if (!decideRequest({
+        role: caller.role,
+        action: "resource.view",
+        ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
+      }).allowed) return false
+      if (isChannelFrame({ type: event.type, entityKind: event.entity.kind, entityId: event.entity.id })) {
+        if (canSeeChannelEvent === undefined || !isChannelEntityKind(event.entity.kind)) return false
+        if (!canSeeChannelEvent(event, caller.actor.actorId)) return false
+      }
+      return this.filter === undefined ? true : this.filter(caller, event)
     }
     // The output is the authority: a backend may drop `visible` (the remote SSE
     // adapter does), so every frame is checked again here. A backend without
@@ -72,9 +86,11 @@ export class RealtimeRemoteService extends TypertRemoteService {
     const frameVisible = (frame: EventFrameDto): boolean => {
       const caller = resolve()
       if (caller === undefined) return false
-      if (!decide({ role: caller.role, action: "resource.view" }).allowed) return false
-      if (!isChannelFrame(frame)) return true
-      if (canSeeChannelEvent === undefined || !isChannelEntityKind(frame.entityKind)) return false
+      if (!decideRequest({
+        role: caller.role,
+        action: "resource.view",
+        ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
+      }).allowed) return false
       const event: MatterEvent = {
         seq: frame.seq,
         type: frame.type,
@@ -84,11 +100,22 @@ export class RealtimeRemoteService extends TypertRemoteService {
         at: frame.at,
         patch: undefined,
       }
-      try {
-        return canSeeChannelEvent(event, caller.actor.actorId)
-      } catch {
-        return false
+      if (isChannelFrame(frame)) {
+        if (canSeeChannelEvent === undefined || !isChannelEntityKind(frame.entityKind)) return false
+        try {
+          if (!canSeeChannelEvent(event, caller.actor.actorId)) return false
+        } catch {
+          return false
+        }
       }
+      if (this.filter !== undefined) {
+        try {
+          if (!this.filter(caller, event)) return false
+        } catch {
+          return false
+        }
+      }
+      return true
     }
     return wrapStream(this.service.follow({ since, signal, visible }), frameVisible)
   }

@@ -32,19 +32,21 @@
   },
   "dependencies": {
     "@matter/agent-channel": "workspace:*",
+    "@matter/auth-host": "workspace:*",
     "@matter/authorize": "workspace:*",
     "@matter/blocks": "workspace:*",
     "@matter/comment": "workspace:*",
     "@matter/document": "workspace:*",
     "@matter/events": "workspace:*",
-    "@matter/auth-host": "workspace:*",
     "@matter/identity": "workspace:*",
+    "@matter/identity-controller": "workspace:*",
     "@matter/issue": "workspace:*",
     "@matter/project": "workspace:*",
     "@matter/saved-view": "workspace:*",
     "@matter/storage": "workspace:*",
-    "@matter/tool-issue": "workspace:*",
     "@matter/storage-sqlite": "workspace:*",
+    "@matter/team": "workspace:*",
+    "@matter/tool-issue": "workspace:*",
     "@matter/vocab": "workspace:*"
   },
   "engines": {

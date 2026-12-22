@@ -21,12 +21,23 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { decide } from "@matter/authorize"
+import { decideRequest } from "@matter/authorize"
+import type { MatterEvent } from "@matter/events"
 import type { IdentityService } from "@matter/identity"
 import type { MatterDb } from "@matter/storage"
 import type { MemberRole } from "@matter/vocab"
+import { eventVisible } from "./visibility.ts"
 import type { EventFrameDto } from "./dto.ts"
 import { RealtimeService, frameOf } from "./service.ts"
+
+/** Caller facts resolved from one request. */
+interface SseCaller {
+  /** Account id for team-scope predicates. */
+  readonly userId: string
+  readonly role: MemberRole
+  /** Token scopes; undefined for a browser session or a full-role PAT. */
+  readonly scopes?: readonly string[]
+}
 
 /** Path the SSE route is registered under. */
 export const SSE_PATH = "/api/v1/events"
@@ -94,24 +105,39 @@ function cookieOf(req: IncomingMessage, name: string): string | undefined {
 }
 
 /**
- * Resolve the caller's workspace role from a PAT or the session cookie.
+ * Resolve the caller's workspace role and token scopes from a PAT or the
+ * session cookie.
  * @param req - incoming request.
  * @param deps - identity service and workspace.
- * @returns the role, or `undefined` when unauthenticated or not a member.
+ * @returns the role and optional scopes, or `undefined` when unauthenticated or not a member.
  */
-function roleOf(req: IncomingMessage, deps: SseHandlerDeps): { readonly role: MemberRole; readonly userId: string } | undefined {
+function callerOf(req: IncomingMessage, deps: SseHandlerDeps): SseCaller | undefined {
   const authorization = headerOf(req, "authorization")
   const bearer = authorization === undefined ? undefined : /^Bearer\s+(.+)$/i.exec(authorization.trim())?.[1]?.trim()
   let userId: string | undefined
+  let scopes: readonly string[] | undefined
   if (bearer !== undefined && bearer !== "") {
-    userId = deps.identity.verifyPersonalToken({ token: bearer })?.userId
+    const verified = deps.identity.verifyPersonalToken({ token: bearer })
+    if (verified === undefined) return undefined
+    userId = verified.userId
+    if (verified.scopes.length > 0) scopes = verified.scopes
   } else {
     const cookie = cookieOf(req, MATTER_SESSION_COOKIE)
     if (cookie !== undefined && cookie !== "") userId = deps.identity.verifySession({ token: cookie })?.userId
   }
   if (userId === undefined) return undefined
   const role = deps.identity.resolvePrincipal({ workspaceId: deps.workspaceId, userId })?.role
-  return role === undefined ? undefined : { role, userId }
+  if (role === undefined) return undefined
+  return scopes === undefined ? { userId, role } : { userId, role, scopes }
+}
+
+/** Whether one resolved caller may view resources at all. */
+function canView(caller: SseCaller): boolean {
+  return decideRequest({
+    role: caller.role,
+    action: "resource.view",
+    ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
+  }).allowed
 }
 
 /**
@@ -152,9 +178,13 @@ export function createSseHandler(deps: SseHandlerDeps): SseHandler {
       sendError(res, 405, "method-not-allowed")
       return
     }
-    const initial = roleOf(req, deps)
+    const initial = callerOf(req, deps)
     if (initial === undefined) {
       sendError(res, 401, "unauthorized")
+      return
+    }
+    if (!canView(initial)) {
+      sendError(res, 403, "forbidden")
       return
     }
     if (req.method === "HEAD") {
@@ -181,10 +211,16 @@ export function createSseHandler(deps: SseHandlerDeps): SseHandler {
     }, 15_000)
     if (typeof heartbeat.unref === "function") heartbeat.unref()
 
-    // Re-read the role on every event so revocation lands without reconnecting.
-    const visible = (event: import("@matter/events").MatterEvent): boolean => {
-      const caller = roleOf(req, deps)
-      return caller !== undefined && decide({ role: caller.role, action: "resource.view" }).allowed
+    // Re-read the caller on every event so revocation, role, scope and team
+    // changes land without reconnecting; channel events also require participation.
+    const visible = (event: MatterEvent): boolean => {
+      const caller = callerOf(req, deps)
+      return caller !== undefined && canView(caller)
+        && eventVisible(deps.db, deps.workspaceId, {
+          userId: caller.userId,
+          role: caller.role,
+          ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
+        }, event)
         && service.canSeeChannelEvent(event, caller.userId)
     }
 

@@ -21,7 +21,7 @@ async function host(options: { readonly allowedOrigins?: readonly string[] } = {
   dirs.push(dir)
   const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
   const identity = createIdentityService(db)
-  identity.createOwner({ requestId: "owner", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W", password: "secret" })
+  identity.createOwner({ requestId: "owner", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W", password: "secret-pass-123" })
   const owner = identity.createPersonalToken({ requestId: "ot", userId: "USR-1", name: "owner-model", scopes: ["channel.read", "channel.post", "channel.manage"] })
   const ownerReadOnly = identity.createPersonalToken({ requestId: "ort", userId: "USR-1", name: "owner-observe", scopes: ["channel.read"] })
   const worker = identity.addMember({ requestId: "wm", workspaceId: "WS-1", email: "agent@example.com", name: "Agent", role: "member", kind: "agent" })
@@ -105,6 +105,13 @@ describe("Matter authenticated HTTP surfaces", () => {
     expect((await h.post("/api/v1/agent-worker", h.readOnly, { operation: "inbox" })).status).toBe(403)
     expect((await h.post("/api/v1/agent-worker", h.owner, { operation: "inbox" })).status).toBe(403)
 
+    const registered = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "registerWorker", runtime: "http-test" })
+    expect(registered.status).toBe(200)
+    expect(registered.body.result).toMatchObject({ memberId: h.workerId, runtime: "http-test" })
+    const workerBeat = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "heartbeatWorker" })
+    expect(workerBeat.status).toBe(200)
+    const detailWithWorkers = await fetch(`${h.base}/api/v1/agent-channels/CHN-1`, { headers: { authorization: `Bearer ${h.owner}` } })
+    expect(await detailWithWorkers.json()).toMatchObject({ ok: true, result: { workers: [expect.objectContaining({ memberId: h.workerId, name: "Agent", kind: "agent", runtime: "http-test", online: true })] } })
     const inbox = await h.post("/api/v1/agent-worker", h.workerPat, { operation: "inbox" })
     expect(inbox.status).toBe(200)
     expect((inbox.body.result as { id: string }[]).map(x => x.id)).toEqual(["DSP-1"])
@@ -311,7 +318,7 @@ describe("Matter authenticated HTTP surfaces", () => {
 
   it("authenticates browser Matter login sessions with HttpOnly cookies, requires CSRF for session mutations, and denies Worker RPC to cookie sessions", async () => {
     const h = await host({ allowedOrigins: ["dsh-app://app"] })
-    const login = await fetch(h.base + "/matter/auth/login", { method: "POST", headers: { "content-type": "application/json", origin: "dsh-app://app" }, body: JSON.stringify({ email: "owner@example.com", password: "secret" }) })
+    const login = await fetch(h.base + "/matter/auth/login", { method: "POST", headers: { "content-type": "application/json", origin: "dsh-app://app" }, body: JSON.stringify({ email: "owner@example.com", password: "secret-pass-123" }) })
     expect(login.status).toBe(200)
     expect(login.headers.get("access-control-allow-origin")).toBe("dsh-app://app")
     expect(login.headers.get("access-control-allow-credentials")).toBe("true")

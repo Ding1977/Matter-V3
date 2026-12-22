@@ -63,7 +63,7 @@ async function start(): Promise<Host> {
   const identity = createIdentityService(db, { now: () => 1_000 })
   identity.createOwner({
     requestId: "setup", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W",
-    password: "s3cret",
+    password: "s3cret-pass",
   })
   const token = identity.createPersonalToken({ requestId: "p1", userId: "USR-1", name: "owner", scopes: [] })
   const handlers = new Map<string, (req: IncomingMessage, res: ServerResponse) => void | Promise<void>>()
@@ -192,12 +192,26 @@ describe("SSE event route", () => {
   it("accepts the browser session cookie", async () => {
     const host = await start()
     host.emit(1)
-    const session = host.identity.login({ email: "owner@example.com", password: "s3cret" })
+    const session = host.identity.login({ email: "owner@example.com", password: "s3cret-pass" })
     expect(session).toBeDefined()
     const result = await host.fetchStream("", { cookie: `matter_session=${session?.token ?? ""}` }, (text) => parseEvents(text).length >= 1)
     expect(result.response.status).toBe(200)
     expect(parseEvents(result.text)[0]?.id).toBe("1")
     await result.cancel()
+    await host.close()
+  })
+
+  it("rejects a token whose scope does not include resource.view", async () => {
+    const host = await start()
+    host.emit(1)
+    const token = host.identity.createPersonalToken({
+      requestId: "scoped-write", userId: "USR-1", name: "write-only", scopes: ["issue.write"],
+    })
+    const response = await fetch(`${host.base}${SSE_PATH}`, {
+      headers: { authorization: `Bearer ${token.token}` },
+    })
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: "forbidden" })
     await host.close()
   })
 

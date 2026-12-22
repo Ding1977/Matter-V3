@@ -7,7 +7,7 @@ import { createAgentChannelService } from "@matter/agent-channel"
 import { createIdentityService } from "@matter/identity"
 import { createMatterHttpServer } from "@matter/mcp"
 import { openMatterDb } from "@matter/storage-sqlite"
-import { ChannelWorker, RemoteWorkerChannelClient, RemoteWorkerRpcError, type ChannelWorkerRuntime } from "../src/index.ts"
+import { ChannelWorker, RemoteWorkerChannelClient, RemoteWorkerRpcError, redeemWorkerRegistration, type ChannelWorkerRuntime } from "../src/index.ts"
 
 const dirs: string[] = []
 const servers: ReturnType<typeof createMatterHttpServer>[] = []
@@ -21,7 +21,7 @@ it("runs a ChannelWorker over the real authenticated HTTP worker RPC round trip"
   dirs.push(dir)
   const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
   const identity = createIdentityService(db)
-  identity.createOwner({ requestId: "owner", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W", password: "secret" })
+  identity.createOwner({ requestId: "owner", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W", password: "secret-pass-123" })
   const agent = identity.addMember({ requestId: "agent", workspaceId: "WS-1", email: "agent@example.com", name: "Agent", role: "member", kind: "agent" })
   const pat = identity.createPersonalToken({ requestId: "agent-pat", userId: agent.userId, name: "worker-host", scopes: ["channel.work"] })
   const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
@@ -36,6 +36,11 @@ it("runs a ChannelWorker over the real authenticated HTTP worker RPC round trip"
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve))
   const baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`
   const client = new RemoteWorkerChannelClient({ baseUrl, token: pat.token })
+  await client.registerWorker(workerMember, { runtime: "remote-test" })
+  await client.heartbeatWorker(workerMember)
+  expect(channels.listWorkers(owner, channel.id)).toEqual([expect.objectContaining({
+    memberId: workerMember.memberId, name: "Agent", kind: "agent", runtime: "remote-test", registered: true, online: true,
+  })])
   const runtime: ChannelWorkerRuntime = {
     async execute(task) {
       expect(task.requestMessage.bodyMd).toBe("execute through remote worker RPC")
@@ -61,7 +66,7 @@ it("round-trips runtime permission request/poll RPCs and only denies after the h
   dirs.push(dir)
   const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
   const identity = createIdentityService(db)
-  identity.createOwner({ requestId: "owner", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W", password: "secret" })
+  identity.createOwner({ requestId: "owner", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W", password: "secret-pass-123" })
   const agent = identity.addMember({ requestId: "agent", workspaceId: "WS-1", email: "agent@example.com", name: "Agent", role: "member", kind: "agent" })
   const pat = identity.createPersonalToken({ requestId: "agent-pat", userId: agent.userId, name: "worker-host", scopes: ["channel.work"] })
   const channels = createAgentChannelService(db, { workspaceId: "WS-1" })
@@ -154,4 +159,32 @@ it("releases an accepted but unexecuted lease through the remote RPC client", as
   const reaccepted = await client.accept(workerMember, { requestId: "remote-accept-2", handoffId: accepted.id })
   expect(reaccepted).toMatchObject({ status: "leased", attemptCount: 1, leaseVersion: 2 })
   db.close()
+})
+
+it("redeems a one-time registration code into a member token over the registration endpoint", async () => {
+  const calls: { readonly url: string; readonly body: unknown }[] = []
+  const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), body: JSON.parse(String(init?.body ?? "{}")) as unknown })
+    return new Response(JSON.stringify({
+      ok: true,
+      result: {
+        member: { workspaceId: "WS-1", userId: "USR-9", email: "bot@example.com", name: "Bot", role: "member", kind: "agent", status: "active" },
+        token: { tokenId: "PAT-9", token: "registration-token" },
+        channelId: "CHN-1", channelRole: "worker",
+      },
+    }), { status: 201, headers: { "content-type": "application/json" } })
+  }) as typeof globalThis.fetch
+  const redeemed = await redeemWorkerRegistration({
+    baseUrl: "http://mini.local:3211/", code: "once-code", name: "Bot", email: "bot@example.com", workerId: "worker-bot", runtime: "codex", fetch: fakeFetch,
+  })
+  expect(redeemed).toMatchObject({ member: { userId: "USR-9", kind: "agent" }, token: { token: "registration-token" }, channelId: "CHN-1", channelRole: "worker" })
+  expect(calls).toEqual([{
+    url: "http://mini.local:3211/api/v1/agent-register",
+    body: { code: "once-code", name: "Bot", email: "bot@example.com", workerId: "worker-bot", runtime: "codex" },
+  }])
+  const rejectedFetch = (async () => new Response(JSON.stringify({ ok: false, error: { code: "identity/conflict", message: "registration code was already used" } }), {
+    status: 409, headers: { "content-type": "application/json" },
+  })) as typeof globalThis.fetch
+  await expect(redeemWorkerRegistration({ baseUrl: "http://mini.local:3211", code: "used", name: "Bot", fetch: rejectedFetch }))
+    .rejects.toMatchObject({ code: "identity/conflict", status: 409 })
 })

@@ -92,6 +92,8 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 
 /** At-least-once dispatcher: signing secrets stay server-side; payloads contain only outbox summaries. */
 export class ChannelWebhookDispatcher {
+  private readonly db: MatterDb
+  private readonly options: ChannelWebhookDispatcherOptions
   private readonly now: () => number
   private readonly fetchImpl: typeof globalThis.fetch
   private readonly intervalMs: number
@@ -107,7 +109,9 @@ export class ChannelWebhookDispatcher {
   private readonly webhookAllowedHosts: ReadonlySet<string>
   private readonly resolveHost: WebhookHostResolver
 
-  constructor(private readonly db: MatterDb, private readonly options: ChannelWebhookDispatcherOptions = {}) {
+  constructor(db: MatterDb, options: ChannelWebhookDispatcherOptions = {}) {
+    this.db = db
+    this.options = options
     this.now = options.now ?? Date.now
     this.fetchImpl = options.fetch ?? globalThis.fetch
     this.intervalMs = options.intervalMs ?? 1_000

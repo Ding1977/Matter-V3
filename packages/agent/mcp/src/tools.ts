@@ -75,7 +75,7 @@ export function tools(): readonly ToolDefinition[] {
           icon: { type: ["string", "null"] },
           color: { type: ["string", "null"] },
           updateCadence: { type: ["string", "null"], enum: ["off", "weekly", "biweekly", "monthly", null] },
-          scopeKind: { type: "string", enum: ["project"] },
+          scopeKind: { type: "string", enum: ["project", "workspace"] },
           scopeId: { type: "string" },
           viewId: { type: "string" },
           name: { type: "string" },

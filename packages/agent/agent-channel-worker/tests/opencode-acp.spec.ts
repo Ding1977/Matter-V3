@@ -58,6 +58,8 @@ it("delegates an OpenCode permission prompt with its tool label and selects only
   })
   expect(await runtime.execute(task())).toEqual({
     output: "opencode allow-once once",
+    sessionId: "oc-session",
+    provider: "opencode",
     usage: { tokenUnits: 17, toolCalls: 1, source: "opencode-acp:usage_update.used.max+unique.tool_call" },
   })
   expect(prompts).toEqual([{

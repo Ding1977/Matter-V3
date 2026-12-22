@@ -15,11 +15,12 @@ import { createIdentityService } from "@matter/identity"
 import { createMatterHttpClient } from "@matter/matter-http-client"
 import type { ActorContext, MatterDb } from "@matter/storage"
 import { identityOf } from "./caller.ts"
-import { RealtimeRemoteService } from "./remote.ts"
+import { RealtimeRemoteService, type RealtimeEventFilter } from "./remote.ts"
 import { RealtimeRemoteBackend } from "./remote-backend.ts"
 import { createRemoteSseProxy } from "./remote-sse-proxy.ts"
 import { RealtimeService, type RealtimeBackend } from "./service.ts"
 import { registerSseRoute, SSE_PATH, type SseWebServer } from "./sse.ts"
+import { eventVisible } from "./visibility.ts"
 
 /** Loader label. */
 export const name = "matter-realtime-controller"
@@ -68,11 +69,12 @@ export function apply(ctx: Context, config: Config = {}): void {
   const workspaceId = config.workspaceId ?? "default"
   const now = config.now ?? Date.now
   const owner: ActorContext = { kind: "owner", actorId: "owner", workspaceId }
-  const mount = (backend: RealtimeBackend): void => {
+  const mount = (backend: RealtimeBackend, filter?: RealtimeEventFilter): void => {
     void new RealtimeRemoteService(
       ctx,
       backend,
       (invocation) => identityOf(invocation, owner) ?? { actor: owner, role: "viewer" },
+      filter,
     )
   }
 
@@ -93,7 +95,11 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   const mountLocal = (db: MatterDb): void => {
     const service = new RealtimeService(db)
-    mount(service)
+    mount(service, (caller, event) => eventVisible(db, workspaceId, {
+      userId: caller.actor.actorId,
+      role: caller.role,
+      ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
+    }, event))
     withWebServer(ctx, (webServer) => {
       const identity = createIdentityService(db, { now })
       ctx.effect(

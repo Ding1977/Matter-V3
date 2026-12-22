@@ -28,12 +28,76 @@
       "versions": [
         {
           "version": "0.0.0",
-          "publishTimestamp": 1797896174,
+          "publishTimestamp": 1797897145,
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "f11cb75fdd9b4c29950c659b68672d10864c2ea9",
+            "commit": "44e84dc15faa58a8edd17d499dc488278e39fa09",
             "path": "packages/client/ui-agent-channel"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.3 <0.4.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@matter/ui-appearance",
+      "title": {
+        "en": "Theme",
+        "zh": "主题"
+      },
+      "description": {
+        "en": "Adds a Theme row to Settings → General with the DSH default palette and the OpenCode color families. Light, dark, and system modes stay unchanged.",
+        "zh": "在“设置 → 通用”中新增“主题”行，可选 DSH 默认配色与 OpenCode 配色系列；浅色、深色和跟随系统保持不变。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDM2IDM2IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlRoZW1lIj4KICA8cGF0aCBkPSJNMTggNC44Yy03LjIgMC0xMyA1LjgtMTMgMTNzNS44IDEzIDEzIDEzYzEuOSAwIDMuNC0xLjQgMy40LTMuMiAwLS44LS4zLTEuNS0uOC0yLjEtLjQtLjUtLjYtMS4xLS42LTEuNyAwLTEuNCAxLjEtMi42IDIuNi0yLjZoMmMzLjQgMCA2LjItMi44IDYuMi02LjIgMC02LjItNS42LTEwLjItMTIuOC0xMC4yWiIgZmlsbD0iI0YzRUNGRiIgc3Ryb2tlPSIjN0MzQUVEIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICA8Y2lyY2xlIGN4PSIxMS4yIiBjeT0iMTYuOCIgcj0iMi4xIiBmaWxsPSIjRjU5RTBCIi8+CiAgPGNpcmNsZSBjeD0iMTUuNSIgY3k9IjExIiByPSIyLjEiIGZpbGw9IiNFQzQ4OTkiLz4KICA8Y2lyY2xlIGN4PSIyMS4yIiBjeT0iMTMuNSIgcj0iMi4xIiBmaWxsPSIjM0I4MkY2Ii8+CiAgPGNpcmNsZSBjeD0iMjUiIGN5PSIxOS4xIiByPSIyLjEiIGZpbGw9IiMxMEI5ODEiLz4KPC9zdmc+Cg==",
+      "homepage": "https://github.com/Ding1977/Matter-V3/tree/main/packages/client/ui-appearance",
+      "repository": {
+        "url": "https://github.com/Ding1977/Matter-V3",
+        "directory": "packages/client/ui-appearance"
+      },
+      "versions": [
+        {
+          "version": "0.0.0",
+          "publishTimestamp": 1797926962,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Ding1977/Matter-V3",
+            "commit": "44e84dc15faa58a8edd17d499dc488278e39fa09",
+            "path": "packages/client/ui-appearance"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.3 <0.4.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@matter/ui-llm",
+      "title": {
+        "en": "Models",
+        "zh": "模型"
+      },
+      "description": {
+        "en": "Adds a Models section to Settings where you can review providers, sync catalogs, prices, and balances, toggle models, and follow usage.",
+        "zh": "在“设置 → 模型”中查看供应商，同步目录、价格与余额，启用或隐藏模型，并查看用量。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDM2IDM2IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9Ik1vZGVscyI+CiAgPHBhdGggZD0iTTE4IDUgMjkgMTEuMyAxOCAxNy42IDcgMTEuMyAxOCA1WiIgZmlsbD0iI0JGREJGRSIvPgogIDxwYXRoIGQ9Im03IDExLjMgMTEgNi4zdjEzLjRMNyAyNC43VjExLjNaIiBmaWxsPSIjRThGMkZGIi8+CiAgPHBhdGggZD0ibTI5IDExLjMtMTEgNi4zdjEzLjRsMTEtNi4zVjExLjNaIiBmaWxsPSIjRkZGRkZGIi8+CiAgPHBhdGggZD0iTTE4IDUgMjkgMTEuM3YxMy40TDE4IDMxIDcgMjQuN1YxMS4zTDE4IDVaIiBmaWxsPSJub25lIiBzdHJva2U9IiMyNTYzRUIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogIDxwYXRoIGQ9Ik03IDExLjMgMTggMTcuNmwxMS02LjNNMTggMTcuNlYzMSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjU2M0VCIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KPC9zdmc+Cg==",
+      "homepage": "https://github.com/Ding1977/Matter-V3/tree/main/packages/client/ui-llm",
+      "repository": {
+        "url": "https://github.com/Ding1977/Matter-V3",
+        "directory": "packages/client/ui-llm"
+      },
+      "versions": [
+        {
+          "version": "0.0.0",
+          "publishTimestamp": 1797926962,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Ding1977/Matter-V3",
+            "commit": "44e84dc15faa58a8edd17d499dc488278e39fa09",
+            "path": "packages/client/ui-llm"
           },
           "engines": {
             "dsh": ">=0.3.0-rc.3 <0.4.0"
@@ -60,11 +124,11 @@
       "versions": [
         {
           "version": "0.0.0",
-          "publishTimestamp": 1797896174,
+          "publishTimestamp": 1797897145,
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "f11cb75fdd9b4c29950c659b68672d10864c2ea9",
+            "commit": "44e84dc15faa58a8edd17d499dc488278e39fa09",
             "path": "packages/client/ui-matter"
           },
           "engines": {
@@ -92,11 +156,11 @@
       "versions": [
         {
           "version": "0.0.0",
-          "publishTimestamp": 1797896174,
+          "publishTimestamp": 1797897145,
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "f11cb75fdd9b4c29950c659b68672d10864c2ea9",
+            "commit": "44e84dc15faa58a8edd17d499dc488278e39fa09",
             "path": "packages/client/ui-workspace-hub"
           },
           "engines": {
@@ -128,7 +192,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "f11cb75fdd9b4c29950c659b68672d10864c2ea9",
+            "commit": "44e84dc15faa58a8edd17d499dc488278e39fa09",
             "path": "plugins/dsh-calendar"
           },
           "engines": {
@@ -160,7 +224,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Ding1977/Matter-V3",
-            "commit": "f11cb75fdd9b4c29950c659b68672d10864c2ea9",
+            "commit": "44e84dc15faa58a8edd17d499dc488278e39fa09",
             "path": "plugins/dsh-mail"
           },
           "engines": {

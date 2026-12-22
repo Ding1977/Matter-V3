@@ -1,0 +1,76 @@
+{
+  "name": "@matter/team-controller",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Remote contract and orchestration for workspace teams: list, read, create, update, roster and archive.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./host": {
+      "types": "./lib/host.d.ts",
+      "default": "./lib/host.js"
+    },
+    "./types": {
+      "types": "./src/dto.ts",
+      "default": "./src/dto.ts"
+    },
+    "./typert": {
+      "types": "./lib/typert.host.d.ts",
+      "default": "./lib/typert.host.js"
+    },
+    "./remote": {
+      "types": "./lib/typert.remote-client.d.ts",
+      "default": "./lib/typert.remote-client.js"
+    },
+    "./service": {
+      "types": "./src/service.ts",
+      "default": "./src/service.ts"
+    },
+    "./errors": {
+      "types": "./src/errors.ts",
+      "default": "./src/errors.ts"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/generate-typert.mjs && tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "generate:typert": "node scripts/generate-typert.mjs"
+  },
+  "dependencies": {
+    "@matter/authorize": "workspace:*",
+    "@matter/identity": "workspace:*",
+    "@matter/matter-http-client": "workspace:*",
+    "@matter/storage": "workspace:*",
+    "@matter/team": "workspace:*",
+    "@matter/vocab": "workspace:*",
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.2 <0.4.0"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
+    "@matter/storage-sqlite": "workspace:*"
+  },
+  "files": [
+    "lib/typert.host.js",
+    "lib/typert.host.d.ts",
+    "lib/typert.remote-client.js",
+    "lib/typert.remote-client.d.ts",
+    "lib/typert.remote-client.d.ts.map",
+    "lib/**/*.js",
+    "lib/**/*.d.ts",
+    "lib/**/*.d.ts.map",
+    "src"
+  ]
+}

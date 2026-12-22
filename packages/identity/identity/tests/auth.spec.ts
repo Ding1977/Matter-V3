@@ -39,7 +39,7 @@ function seed(identity: IdentityService): string {
     name: "Owner",
     workspaceSlug: "w",
     workspaceName: "W",
-    password: "s3cret",
+    password: "s3cret-pass",
   })
   return "WS-1"
 }
@@ -57,12 +57,12 @@ describe("invitations", () => {
     })
     expect(invite.token).toMatch(/^[0-9a-f]{64}$/)
 
-    const accepted = identity.acceptInvite({ token: invite.token, name: "Dev", password: "pw" })
+    const accepted = identity.acceptInvite({ token: invite.token, name: "Dev", password: "pw-123456" })
     expect(accepted.role).toBe("member")
     expect(accepted.workspaceId).toBe(workspaceId)
     expect(identity.listMembers(workspaceId).map((row) => row.email).sort())
       .toEqual(["dev@example.com", "owner@example.com"])
-    expect(identity.authenticate({ email: "dev@example.com", password: "pw" })?.id).toBe(accepted.userId)
+    expect(identity.authenticate({ email: "dev@example.com", password: "pw-123456" })?.id).toBe(accepted.userId)
     db.close()
   })
 
@@ -113,7 +113,7 @@ describe("sessions", () => {
   it("opens a session and verifies it", () => {
     const { db, identity } = host()
     seed(identity)
-    const session = identity.login({ email: "owner@example.com", password: "s3cret" })
+    const session = identity.login({ email: "owner@example.com", password: "s3cret-pass" })
     expect(session?.token).toMatch(/^[0-9a-f]{64}$/)
     expect(identity.verifySession({ token: session?.token ?? "" })).toEqual({
       userId: "USR-1",
@@ -126,14 +126,14 @@ describe("sessions", () => {
     const { db, identity } = host()
     seed(identity)
     expect(identity.login({ email: "owner@example.com", password: "wrong" })).toBeUndefined()
-    expect(identity.login({ email: "nobody@example.com", password: "s3cret" })).toBeUndefined()
+    expect(identity.login({ email: "nobody@example.com", password: "s3cret-pass" })).toBeUndefined()
     db.close()
   })
 
   it("stops verifying after logout", () => {
     const { db, identity } = host()
     seed(identity)
-    const session = identity.login({ email: "owner@example.com", password: "s3cret" })
+    const session = identity.login({ email: "owner@example.com", password: "s3cret-pass" })
     identity.logout({ sessionId: session?.sessionId ?? "" })
     expect(identity.verifySession({ token: session?.token ?? "" })).toBeUndefined()
     db.close()
@@ -142,7 +142,7 @@ describe("sessions", () => {
   it("stops verifying after expiry", () => {
     const { db, identity, advance } = host()
     seed(identity)
-    const session = identity.login({ email: "owner@example.com", password: "s3cret", ttlMs: 1000 })
+    const session = identity.login({ email: "owner@example.com", password: "s3cret-pass", ttlMs: 1000 })
     expect(identity.verifySession({ token: session?.token ?? "" })).toBeDefined()
     advance(2000)
     expect(identity.verifySession({ token: session?.token ?? "" })).toBeUndefined()
@@ -152,8 +152,8 @@ describe("sessions", () => {
   it("revokes every session of an account at once", () => {
     const { db, identity } = host()
     seed(identity)
-    const first = identity.login({ email: "owner@example.com", password: "s3cret" })
-    const second = identity.login({ email: "owner@example.com", password: "s3cret" })
+    const first = identity.login({ email: "owner@example.com", password: "s3cret-pass" })
+    const second = identity.login({ email: "owner@example.com", password: "s3cret-pass" })
     expect(identity.logoutAll({ userId: "USR-1" })).toBe(2)
     expect(identity.verifySession({ token: first?.token ?? "" })).toBeUndefined()
     expect(identity.verifySession({ token: second?.token ?? "" })).toBeUndefined()
@@ -163,7 +163,7 @@ describe("sessions", () => {
   it("refuses a session belonging to a disabled account", () => {
     const { db, identity } = host()
     seed(identity)
-    const session = identity.login({ email: "owner@example.com", password: "s3cret" })
+    const session = identity.login({ email: "owner@example.com", password: "s3cret-pass" })
     db.transaction((tx) => { tx.users.setStatus("USR-1", "disabled", START) })
     expect(identity.verifySession({ token: session?.token ?? "" })).toBeUndefined()
     db.close()
@@ -184,6 +184,16 @@ describe("personal access tokens", () => {
       tokenId: token.tokenId,
       scopes: ["issue.write"],
     })
+    db.close()
+  })
+
+  it("rejects an unknown token scope", () => {
+    const { db, identity } = host()
+    seed(identity)
+    expect(() => identity.createPersonalToken({
+      requestId: "pat-1", userId: "USR-1", name: "CI", scopes: ["issue.archiveAll"],
+    })).toThrow(/unknown token scope/)
+    expect(db.read((tx) => tx.sessions.listTokens("USR-1"))).toEqual([])
     db.close()
   })
 

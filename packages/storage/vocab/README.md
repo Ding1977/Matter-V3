@@ -2,7 +2,7 @@
 
 ## Summary
 
-Holds the state vocabularies Matter's host domains and browser client must agree on: work-item status, type, and priority; project status and health; document source, node kind, visibility, and repository Note lifecycle; the document link roles; and the maximum document depth. The module has no imports, so a client bundle can read these values without pulling a domain package and its `node:sqlite` dependency into the browser.
+Holds the state vocabularies Matter's host domains and browser client must agree on: work-item status, type, and priority; project status and health; document source, node kind, visibility, and repository Note lifecycle; the document link roles; member roles and kinds; resource kinds; channel participant roles; authorization actions; token scopes; and the maximum document depth. The module has no imports, so a client bundle can read these values without pulling a domain package and its `node:sqlite` dependency into the browser.
 
 ## Configuration
 

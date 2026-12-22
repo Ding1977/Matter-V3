@@ -13,6 +13,8 @@ const NOTE_MATRIX: Readonly<Record<AuthorizationAction, Readonly<Record<MemberRo
   "workspace.settings": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
   "member.invite": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
   "member.remove": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
+  "member.setRole": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
+  "member.setStatus": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
   "project.create": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
   "project.write": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
   "project.archive": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
@@ -26,8 +28,14 @@ const NOTE_MATRIX: Readonly<Record<AuthorizationAction, Readonly<Record<MemberRo
   "channel.read": { owner: "allow", admin: "allow", member: "allow", viewer: "allow" },
   "channel.post": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
   "channel.manage": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
+  "team.create": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
+  "team.manageOwn": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
+  "team.manageAny": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
+  "team.archive": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
   "token.manageOwn": { owner: "allow", admin: "allow", member: "allow", viewer: "allow" },
   "token.manageAny": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
+  "identity.manageOwn": { owner: "allow", admin: "allow", member: "allow", viewer: "allow" },
+  "identity.manageAny": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
 }
 
 const ROLES: readonly MemberRole[] = ["owner", "admin", "member", "viewer"]

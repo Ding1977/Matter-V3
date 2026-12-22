@@ -1,5 +1,6 @@
 /**
- * The permission matrix, transcribed cell by cell from the identity note (D4).
+ * The permission matrix, transcribed cell by cell from the identity note (D4)
+ * and the Agent Channel decision.
  *
  * Two things this file refuses to do:
  *
@@ -14,6 +15,7 @@
  */
 
 import type { AuthorizationAction, MemberRole } from "@matter/vocab"
+import { scopeAllows } from "./scope.ts"
 
 /**
  * One matrix cell.
@@ -27,11 +29,14 @@ export type Cell = "allow" | "deny" | "own" | "granted"
 /** Ownership of the resource being touched, as resolved by the caller. */
 export type Ownership = "own" | "other" | "unknown"
 
+/** Which cell or narrowing layer produced the answer. */
+export type DecisionReason = Cell | "unknown-action" | "scope" | "resource-role"
+
 /** A decision plus the reason it was reached. */
 export interface Decision {
   readonly allowed: boolean
-  /** Which cell produced the answer; `undefined` when the action is unknown. */
-  readonly reason: Cell | "unknown-action" | undefined
+  /** Which cell or narrowing rule produced the answer; `undefined` for an unknown action. */
+  readonly reason: DecisionReason | undefined
 }
 
 /**
@@ -44,6 +49,8 @@ const MATRIX: Readonly<Record<AuthorizationAction, Readonly<Record<MemberRole, C
   "workspace.settings": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
   "member.invite": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
   "member.remove": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
+  "member.setRole": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
+  "member.setStatus": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
   "project.create": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
   "project.write": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
   "project.archive": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
@@ -59,8 +66,14 @@ const MATRIX: Readonly<Record<AuthorizationAction, Readonly<Record<MemberRole, C
   "channel.read": { owner: "allow", admin: "allow", member: "allow", viewer: "allow" },
   "channel.post": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
   "channel.manage": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
+  "team.create": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
+  "team.manageOwn": { owner: "allow", admin: "allow", member: "allow", viewer: "deny" },
+  "team.manageAny": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
+  "team.archive": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
   "token.manageOwn": { owner: "allow", admin: "allow", member: "allow", viewer: "allow" },
   "token.manageAny": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
+  "identity.manageOwn": { owner: "allow", admin: "allow", member: "allow", viewer: "allow" },
+  "identity.manageAny": { owner: "allow", admin: "allow", member: "deny", viewer: "deny" },
 }
 
 /**
@@ -115,6 +128,7 @@ export function decide(input: {
  */
 export function filterVisible<T>(input: {
   readonly role: MemberRole
+  readonly scopes?: readonly string[]
   readonly items: readonly T[]
   readonly factsOf: (item: T) => { readonly privateDocument?: boolean; readonly granted?: boolean }
 }): readonly T[] {
@@ -122,5 +136,6 @@ export function filterVisible<T>(input: {
     const facts = input.factsOf(item)
     if (facts.privateDocument !== true) return true
     return decide({ role: input.role, action: "document.viewPrivate", granted: facts.granted }).allowed
+      && scopeAllows(input.scopes, "document.viewPrivate")
   })
 }

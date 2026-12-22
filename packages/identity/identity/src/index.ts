@@ -25,8 +25,8 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
 import type { MembershipCache } from "@matter/authorize"
 import type { Principal as DshPrincipal } from "@deepseek-ai/dsh-typert-protocol"
-import { StorageError, type ActorContext, type MatterDb, type UserRecord } from "@matter/storage"
-import type { MemberKind, MemberRole } from "@matter/vocab"
+import { StorageError, type ActorContext, type MatterDb, type UserRecord, type WorkspaceRecord } from "@matter/storage"
+import { isTokenScope, MEMBER_ROLES, type MemberKind, type MemberRole } from "@matter/vocab"
 
 /** Clock override, mainly for tests. */
 export type Clock = () => number
@@ -46,12 +46,9 @@ export interface MatterMemberPrincipal {
   readonly workspaceId: string
   /** Workspace role; the authorization input. */
   readonly role: MemberRole
-  /**
-   * Scopes of the PAT that authenticated this invocation. Absent for browser
-   * sessions and for token kinds without scopes. A non-empty list restricts
-   * channel Remote actions to the matching `channel.*` scope; other endpoints
-   * keep their workspace-role policy.
-   */
+  /** Personal token id when the Peer authenticated with a PAT rather than a session. */
+  readonly tokenId?: string
+  /** Token scopes when the PAT carries a non-empty narrowing list; absent means full role. */
   readonly scopes?: readonly string[]
 }
 
@@ -106,6 +103,17 @@ export function actorOfInvocation(
     return { kind: "member", actorId: member.memberId, workspaceId: member.workspaceId }
   }
   throw new PrincipalError("identity/unknown-principal", `principal kind "${String((principal as { kind?: unknown }).kind)}" is not supported by Matter`)
+}
+
+function workspaceDetails(workspace: WorkspaceRecord): WorkspaceDetails {
+  return {
+    workspaceId: workspace.id,
+    name: workspace.name,
+    slug: workspace.slug,
+    ...(workspace.settings === undefined ? {} : { settings: workspace.settings }),
+    createdAt: workspace.createdAt,
+    updatedAt: workspace.updatedAt,
+  }
 }
 
 /** Options shared by every identity operation. */
@@ -210,6 +218,55 @@ function parseHash(stored: string): PasswordHash | undefined {
   }
 }
 
+/** Minimum password length enforced by every password-setting path (8 characters). */
+export const PASSWORD_MIN_LENGTH = 8
+
+/**
+ * Enforce the password policy on a new plaintext password.
+ *
+ * Existing passwords hashed before the policy still verify at login; only
+ * creating an owner, setting a password, resetting or accepting an invite with
+ * a new password pass through this check.
+ * @param password - candidate plaintext.
+ */
+export function assertPasswordPolicy(password: string): void {
+  if (typeof password !== "string" || password.length < PASSWORD_MIN_LENGTH) {
+    throw new StorageError("storage/invalid-request", `password must be at least ${String(PASSWORD_MIN_LENGTH)} characters`)
+  }
+  if (password.length > 256) {
+    throw new StorageError("storage/invalid-request", "password must be at most 256 characters")
+  }
+}
+
+/**
+ * Whether one member holds an explicit per-resource grant.
+ *
+ * Grants open `granted` cells (`document.viewPrivate` and later channel/team
+ * resources) within the caller's workspace role and token scope; revoking a row
+ * takes effect on the next read.
+ * @param db - database handle.
+ * @param input - workspace, resource, member and action.
+ * @returns whether the grant row exists.
+ */
+export function hasResourceGrant(
+  db: MatterDb,
+  input: {
+    readonly workspaceId: string
+    readonly resourceKind: string
+    readonly resourceId: string
+    readonly memberId: string
+    readonly action: string
+  },
+): boolean {
+  return db.read(tx => tx.resourceGrants.has(
+    input.workspaceId,
+    input.resourceKind,
+    input.resourceId,
+    input.memberId,
+    input.action,
+  ))
+}
+
 /**
  * Hash an opaque token for storage.
  * @param secret - plaintext token.
@@ -282,8 +339,87 @@ export interface Principal {
   readonly role: MemberRole
 }
 
+/** One pending or accepted invitation without its token hash. */
+export interface InviteView {
+  readonly inviteId: string
+  readonly workspaceId: string
+  readonly email: string
+  readonly role: MemberRole
+  readonly expiresAt: number
+  readonly acceptedAt: number | undefined
+  readonly createdBy: string
+  readonly createdAt: number
+}
+
+/** One personal token without its hash; never carries the plaintext secret. */
+export interface PersonalTokenView {
+  readonly tokenId: string
+  readonly userId: string
+  readonly name: string
+  readonly scopes: readonly string[]
+  readonly expiresAt: number | undefined
+  readonly revokedAt: number | undefined
+  readonly createdAt: number
+}
+
+/** One login session without its token hash. */
+export interface SessionView {
+  readonly sessionId: string
+  readonly userId: string
+  readonly expiresAt: number
+  readonly revokedAt: number | undefined
+  readonly createdAt: number
+}
+
+/** One external account binding view. */
+export interface ExternalIdentityView {
+  readonly memberId: string
+  readonly provider: string
+  readonly externalId: string
+  readonly login: string | undefined
+  readonly verifiedAt: number | undefined
+}
+
+/** Fields accepted when linking an external identity. */
+export interface LinkExternalIdentityInput {
+  readonly memberId: string
+  readonly provider: string
+  readonly externalId: string
+  readonly login?: string
+  readonly verifiedAt?: number
+}
+
+/** One workspace (organization) without membership data. */
+export interface WorkspaceDetails {
+  readonly workspaceId: string
+  readonly name: string
+  readonly slug: string
+  readonly settings?: Readonly<Record<string, unknown>>
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+/** Fields accepted when updating workspace (organization) settings. */
+export interface UpdateWorkspaceInput {
+  readonly workspaceId: string
+  readonly name?: string
+  readonly settings?: Readonly<Record<string, unknown>>
+}
+
 /** Identity operations bound to one database. */
 export interface IdentityService {
+  /**
+   * Read one workspace's organization profile.
+   * @param workspaceId - workspace id.
+   * @returns the profile, or `undefined`.
+   */
+  getWorkspace(workspaceId: string): WorkspaceDetails | undefined
+  /**
+   * Update one workspace's display name and/or settings. The slug is immutable.
+   * @param input - workspace and patch fields.
+   * @returns the updated profile.
+   */
+  updateWorkspace(input: UpdateWorkspaceInput): WorkspaceDetails
   /**
    * Create the deployment owner: account, workspace and owner membership.
    * @param input - emails, names, slug and optional password.
@@ -308,7 +444,7 @@ export interface IdentityService {
    */
   setRole(input: { readonly workspaceId: string; readonly userId: string; readonly role: MemberRole }): void
   /**
-   * Remove one member from a workspace.
+   * Remove one member from a workspace, revoking their sessions and tokens.
    * @param input - workspace and account.
    * @returns whether a row was removed.
    */
@@ -319,6 +455,50 @@ export interface IdentityService {
    * @returns members.
    */
   listMembers(workspaceId: string): readonly MemberView[]
+  /**
+   * Set a new password for one account, enforcing the password policy, and
+   * revoke every session and personal token in the same transaction.
+   * @param input - account id and new plaintext password.
+   * @returns how many sessions and tokens were revoked.
+   */
+  setPassword(input: {
+    readonly userId: string
+    readonly password: string
+  }): { readonly userId: string; readonly revokedSessions: number; readonly revokedTokens: number }
+  /**
+   * Enable or disable one account; disabling revokes all sessions and tokens.
+   * @param input - workspace, account and target status.
+   * @returns the updated member view.
+   */
+  setAccountStatus(input: {
+    readonly workspaceId: string
+    readonly userId: string
+    readonly status: "active" | "disabled"
+  }): MemberView
+  /**
+   * List a workspace's invitations without token hashes.
+   * @param workspaceId - workspace id.
+   * @returns invite views.
+   */
+  listInvites(workspaceId: string): readonly InviteView[]
+  /**
+   * Delete one pending invitation in a workspace.
+   * @param input - workspace and invite id.
+   * @returns whether a pending row was removed.
+   */
+  revokeInvite(input: { readonly workspaceId: string; readonly inviteId: string }): boolean
+  /**
+   * List one account's login sessions without token hashes.
+   * @param userId - account id.
+   * @returns session views.
+   */
+  listSessions(userId: string): readonly SessionView[]
+  /**
+   * Revoke one session that belongs to the given account.
+   * @param input - account and session id.
+   * @returns whether the session exists for that account.
+   */
+  revokeSession(input: { readonly userId: string; readonly sessionId: string }): boolean
   /**
    * Resolve a principal: the role a user holds in one workspace.
    * @param input - workspace and account.
@@ -448,11 +628,37 @@ export interface IdentityService {
     readonly token: string
   }): { readonly userId: string; readonly tokenId: string; readonly scopes: readonly string[] } | undefined
   /**
+   * List one account's personal tokens without hashes or secrets.
+   * @param userId - account id.
+   * @returns token views.
+   */
+  listPersonalTokens(userId: string): readonly PersonalTokenView[]
+  /**
    * Revoke one personal token owned by the caller.
    * @param input - owner account and token id.
    * @returns whether the token was revoked.
    */
   revokePersonalToken(input: { readonly userId: string; readonly tokenId: string }): boolean
+  /**
+   * Replace one live personal token with a fresh one, revoking the old token in
+   * the same transaction.
+   * @param input - owner account, old token id, label, scopes and optional lifetime.
+   * @returns the new token id, plaintext secret (once), expiry and revoked token id.
+   */
+  rotatePersonalToken(input: {
+    readonly requestId: string
+    readonly userId: string
+    readonly tokenId: string
+    readonly name: string
+    readonly scopes: readonly string[]
+    readonly ttlMs?: number
+  }): {
+    readonly tokenId: string
+    readonly token: string
+    readonly expiresAt: number | undefined
+    readonly previousTokenId: string
+  }
+
 }
 
 /**
@@ -477,6 +683,7 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
           return existing
         }
         const at = now()
+        if (input.password !== undefined) assertPasswordPolicy(input.password)
         const user: UserRecord = {
           id: `USR-${String(tx.sequences.next("user"))}`,
           email: input.email,
@@ -558,8 +765,18 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
 
     setRole(input) {
       db.transaction((tx) => {
-        if (tx.workspaces.getMember(input.workspaceId, input.userId) === undefined) {
+        if (!(MEMBER_ROLES as readonly string[]).includes(input.role)) {
+          throw new StorageError("storage/invalid-request", `unknown member role: ${String(input.role)}`)
+        }
+        const current = tx.workspaces.getMember(input.workspaceId, input.userId)
+        if (current === undefined) {
           throw new StorageError("storage/not-found", `no member ${input.userId} in ${input.workspaceId}`)
+        }
+        if (current.role === "owner" && input.role !== "owner") {
+          const owners = tx.workspaces.listMembers(input.workspaceId).filter(member => member.role === "owner")
+          if (owners.length <= 1) {
+            throw new StorageError("storage/conflict", `cannot demote the last owner of ${input.workspaceId}`)
+          }
         }
         tx.workspaces.upsertMember({
           workspaceId: input.workspaceId,
@@ -573,7 +790,23 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
 
     removeMember(input) {
       return db.transaction((tx) => {
+        const current = tx.workspaces.getMember(input.workspaceId, input.userId)
+        if (current === undefined) {
+          memberships?.invalidate(input.userId)
+          return false
+        }
+        if (current.role === "owner") {
+          const owners = tx.workspaces.listMembers(input.workspaceId).filter(member => member.role === "owner")
+          if (owners.length <= 1) {
+            throw new StorageError("storage/conflict", `cannot remove the last owner of ${input.workspaceId}`)
+          }
+        }
         const removed = tx.workspaces.deleteMember(input.workspaceId, input.userId)
+        if (removed) {
+          const at = now()
+          tx.sessions.revokeSessionsForUser(input.userId, at)
+          tx.sessions.revokeTokensForUser(input.userId, at)
+        }
         // Revoke even when no row was removed: the caller may hold a snapshot.
         memberships?.invalidate(input.userId)
         return removed
@@ -594,6 +827,126 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
           status: user.status,
         }]
       }))
+    },
+
+    setPassword(input) {
+      assertPasswordPolicy(input.password)
+      return db.transaction((tx) => {
+        const user = tx.users.get(input.userId)
+        if (user === undefined) throw new StorageError("storage/not-found", `no user ${input.userId}`)
+        const at = now()
+        tx.users.setPasswordHash(input.userId, passwords.hash(input.password), at)
+        const revokedSessions = tx.sessions.revokeSessionsForUser(input.userId, at)
+        const revokedTokens = tx.sessions.revokeTokensForUser(input.userId, at)
+        memberships?.invalidate(input.userId)
+        return { userId: input.userId, revokedSessions, revokedTokens }
+      })
+    },
+
+    setAccountStatus(input) {
+      if (input.status !== "active" && input.status !== "disabled") {
+        throw new StorageError("storage/invalid-request", `unknown account status: ${String(input.status)}`)
+      }
+      return db.transaction((tx) => {
+        const member = tx.workspaces.getMember(input.workspaceId, input.userId)
+        if (member === undefined) throw new StorageError("storage/not-found", `no member ${input.userId} in ${input.workspaceId}`)
+        const user = tx.users.get(input.userId)
+        if (user === undefined) throw new StorageError("storage/not-found", `no user ${input.userId}`)
+        if (input.status === "disabled" && member.role === "owner") {
+          const activeOwners = tx.workspaces.listMembers(input.workspaceId).filter((candidate) => {
+            if (candidate.role !== "owner" || candidate.userId === input.userId) return false
+            return tx.users.get(candidate.userId)?.status === "active"
+          })
+          if (activeOwners.length === 0) {
+            throw new StorageError("storage/conflict", `cannot disable the last active owner of ${input.workspaceId}`)
+          }
+        }
+        const at = now()
+        tx.users.setStatus(input.userId, input.status, at)
+        if (input.status === "disabled") {
+          tx.sessions.revokeSessionsForUser(input.userId, at)
+          tx.sessions.revokeTokensForUser(input.userId, at)
+        }
+        memberships?.invalidate(input.userId)
+        return {
+          workspaceId: member.workspaceId,
+          userId: input.userId,
+          email: user.email,
+          name: user.name,
+          role: member.role as MemberRole,
+          kind: user.kind as MemberKind,
+          status: input.status,
+        }
+      })
+    },
+
+    getWorkspace(workspaceId) {
+      return db.read((tx) => {
+        const workspace = tx.workspaces.getWorkspace(workspaceId)
+        return workspace === undefined ? undefined : workspaceDetails(workspace)
+      })
+    },
+
+    updateWorkspace(input) {
+      const name = input.name === undefined ? undefined : input.name.trim()
+      if (name !== undefined && (name === "" || name.length > 120)) {
+        throw new StorageError("storage/invalid-request", "workspace name must be 1..120 characters")
+      }
+      if (input.settings !== undefined && (typeof input.settings !== "object" || Array.isArray(input.settings))) {
+        throw new StorageError("storage/invalid-request", "workspace settings must be a JSON object")
+      }
+      const patch: { readonly name?: string; readonly settings?: Readonly<Record<string, unknown>> } = {
+        ...(name === undefined ? {} : { name }),
+        ...(input.settings === undefined ? {} : { settings: input.settings }),
+      }
+      return db.transaction((tx) => {
+        const updated = tx.workspaces.updateWorkspace(input.workspaceId, patch, now())
+        if (updated === undefined) throw new StorageError("storage/not-found", `no workspace ${input.workspaceId}`)
+        return workspaceDetails(updated)
+      })
+    },
+
+    listInvites(workspaceId) {
+      return db.read((tx) => tx.workspaces.listInvites(workspaceId).map(invite => ({
+        inviteId: invite.id,
+        workspaceId: invite.workspaceId,
+        email: invite.email,
+        role: invite.role as MemberRole,
+        expiresAt: invite.expiresAt,
+        acceptedAt: invite.acceptedAt,
+        createdBy: invite.createdBy,
+        createdAt: invite.createdAt,
+      })))
+    },
+
+    revokeInvite(input) {
+      return db.transaction((tx) => {
+        const invite = tx.workspaces.listInvites(input.workspaceId).find(row => row.id === input.inviteId)
+        if (invite === undefined) return false
+        if (invite.acceptedAt !== undefined) {
+          throw new StorageError("storage/conflict", `invite ${input.inviteId} was already accepted`)
+        }
+        return tx.workspaces.deleteInvite(input.workspaceId, input.inviteId)
+      })
+    },
+
+    listSessions(userId) {
+      return db.read((tx) => tx.sessions.listSessions(userId).map(session => ({
+        sessionId: session.id,
+        userId: session.userId,
+        expiresAt: session.expiresAt,
+        revokedAt: session.revokedAt,
+        createdAt: session.createdAt,
+      })))
+    },
+
+    revokeSession(input) {
+      return db.transaction((tx) => {
+        const owned = tx.sessions.listSessions(input.userId).some(session => session.id === input.sessionId)
+        if (!owned) return false
+        tx.sessions.revokeSession(input.sessionId, now())
+        return true
+      })
     },
 
     resolvePrincipal(input) {
@@ -659,6 +1012,7 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
     },
 
     acceptInvite(input) {
+      if (input.password !== undefined) assertPasswordPolicy(input.password)
       return db.transaction((tx) => {
         const at = now()
         const invite = tx.workspaces.findInvite(hashToken(input.token))
@@ -729,6 +1083,10 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
     },
 
     createPersonalToken(input) {
+      const unknown = input.scopes.find((scope) => !isTokenScope(scope))
+      if (unknown !== undefined) {
+        throw new StorageError("storage/invalid-request", `unknown token scope ${unknown}; use a value from @matter/vocab TOKEN_SCOPES`)
+      }
       return db.transaction((tx) => {
         const at = now()
         const cached = tx.idempotency.get("token", input.requestId)
@@ -832,6 +1190,18 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
       })
     },
 
+    listPersonalTokens(userId) {
+      return db.read((tx) => tx.sessions.listTokens(userId).map(token => ({
+        tokenId: token.id,
+        userId: token.userId,
+        name: token.name,
+        scopes: token.scopes,
+        expiresAt: token.expiresAt,
+        revokedAt: token.revokedAt,
+        createdAt: token.createdAt,
+      })))
+    },
+
     revokePersonalToken(input) {
       return db.transaction((tx) => {
         const owned = tx.sessions.listTokens(input.userId).some((token) => token.id === input.tokenId)
@@ -840,5 +1210,43 @@ export function createIdentityService(db: MatterDb, options: IdentityOptions = {
         return true
       })
     },
+
+    rotatePersonalToken(input) {
+      const unknown = input.scopes.find((scope) => !isTokenScope(scope))
+      if (unknown !== undefined) {
+        throw new StorageError("storage/invalid-request", `unknown token scope ${unknown}; use a value from @matter/vocab TOKEN_SCOPES`)
+      }
+      return db.transaction((tx) => {
+        const at = now()
+        const cached = tx.idempotency.get("token", input.requestId)
+        if (cached !== undefined) {
+          throw new StorageError("storage/conflict", `token ${input.requestId} was already issued`)
+        }
+        const previous = tx.sessions.listTokens(input.userId).find(token => token.id === input.tokenId)
+        if (previous === undefined) {
+          throw new StorageError("storage/not-found", `no token ${input.tokenId} for ${input.userId}`)
+        }
+        if (previous.revokedAt !== undefined) {
+          throw new StorageError("storage/conflict", `token ${input.tokenId} is already revoked`)
+        }
+        const secret = createToken()
+        const tokenId = `PAT-${String(tx.sequences.next("personal_token"))}`
+        const expiresAt = input.ttlMs === undefined ? undefined : at + input.ttlMs
+        tx.sessions.revokeToken(input.tokenId, at)
+        tx.sessions.insertToken({
+          id: tokenId,
+          userId: input.userId,
+          name: input.name,
+          scopes: input.scopes,
+          tokenHash: hashToken(secret),
+          ...(expiresAt === undefined ? {} : { expiresAt }),
+          createdAt: at,
+        })
+        tx.idempotency.put("token", input.requestId, JSON.stringify(tokenId), at)
+        return { tokenId, token: secret, expiresAt, previousTokenId: input.tokenId }
+      })
+    },
+
+
   }
 }

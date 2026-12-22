@@ -258,6 +258,10 @@ export interface MatterTransaction {
   readonly projectUpdates: ProjectUpdateStore
   /** Saved project and workspace view configurations (lenses, not records). */
   readonly savedViews: SavedViewStore
+  /** Teams owned by the workspace. */
+  readonly teams: TeamStore
+  /** Team member rosters and roles. */
+  readonly teamMembers: TeamMemberStore
   /** Documents. */
   readonly documents: DocumentStore
   /** Work items. */
@@ -278,6 +282,14 @@ export interface MatterTransaction {
   readonly sessions: SessionStore
   /** External account bindings. */
   readonly externalIdentities: ExternalIdentityStore
+  /** Per-resource explicit grants (private documents and later teams/channels). */
+  readonly resourceGrants: ResourceGrantStore
+  /** Agent Channel worker presence registrations and heartbeats. */
+  readonly channelWorkers: ChannelWorkerStore
+  /** One-time Agent registration codes. */
+  readonly agentRegistrationCodes: AgentRegistrationCodeStore
+  /** Worker-reported runtime session links to work items. */
+  readonly sessionLinks: SessionLinkStore
   /** Projected activity timeline. */
   readonly timeline: TimelineStore
   /** Comments and one-level replies. */
@@ -312,6 +324,8 @@ export interface ProjectRecord {
   readonly id: string
   /** Owning workspace. */
   readonly workspaceId: string
+  /** Team the project belongs to, when any. */
+  readonly teamId?: string
   /** Short human key, unique per workspace among live projects. */
   readonly key: string
   /** Display title. */
@@ -370,6 +384,8 @@ export interface ProjectInsert {
   readonly id: string
   /** Owning workspace. */
   readonly workspaceId: string
+  /** Team the project belongs to, when any. */
+  readonly teamId?: string
   /** Short human key. */
   readonly key: string
   /** Display title. */
@@ -420,6 +436,8 @@ export interface ProjectInsert {
 export interface ProjectPatch {
   /** New title. */
   readonly title?: string
+  /** New team; `null` clears it. */
+  readonly teamId?: string | null
   /** New workflow status. */
   readonly status?: string
   /** New priority; `null` clears it. */
@@ -460,6 +478,77 @@ export interface ProjectPatch {
   readonly deletedAt?: number | null
   /** Replacement extension fields. */
   readonly props?: unknown
+}
+
+/** One team; visibility narrows a team-private resource set to its members. */
+export interface TeamRecord {
+  /** Team id, `TEAM-<n>`. */
+  readonly id: string
+  /** Owning workspace (organization). */
+  readonly workspaceId: string
+  /** Display name. */
+  readonly name: string
+  /** Slug unique among live teams in the workspace. */
+  readonly slug: string
+  /** `workspace` or `private`. */
+  readonly visibility: string
+  /** Creator member id. */
+  readonly createdBy: string
+  /** Creation instant, epoch ms. */
+  readonly createdAt: number
+  /** Last write instant, epoch ms. */
+  readonly updatedAt: number
+  /** Archive instant, when archived. */
+  readonly archivedAt?: number
+}
+
+/** Fields accepted when inserting a team. */
+export interface TeamInsert {
+  readonly id: string
+  readonly workspaceId: string
+  readonly name: string
+  readonly slug: string
+  readonly visibility: string
+  readonly createdBy: string
+  readonly createdAt: number
+}
+
+/** Mutable fields on a team; `null` clears archivedAt. */
+export interface TeamPatch {
+  readonly name?: string
+  readonly slug?: string
+  readonly visibility?: string
+  readonly archivedAt?: number | null
+}
+
+/** Team persistence. */
+export interface TeamStore {
+  insert(record: TeamInsert): void
+  get(id: string): TeamRecord | undefined
+  list(workspaceId: string, options?: { readonly includeArchived?: boolean }): readonly TeamRecord[]
+  findBySlug(workspaceId: string, slug: string): TeamRecord | undefined
+  update(id: string, patch: TeamPatch, updatedAt: number): TeamRecord
+}
+
+/** One team member row with its resource-level role. */
+export interface TeamMemberRecord {
+  readonly teamId: string
+  readonly memberId: string
+  readonly role: string
+  readonly addedBy: string
+  readonly addedAt: number
+}
+
+/** Fields accepted when replacing one team's roster. */
+export interface TeamMemberInsert {
+  readonly memberId: string
+  readonly role: string
+}
+
+/** Team roster persistence. */
+export interface TeamMemberStore {
+  list(teamId: string): readonly TeamMemberRecord[]
+  replace(teamId: string, members: readonly TeamMemberInsert[], addedBy: string, at: number): void
 }
 
 /** Project persistence. */
@@ -728,6 +817,8 @@ export interface DocumentRecord {
   readonly workspaceId: string
   /** Project the document belongs to, when scoped to one. */
   readonly projectId?: string
+  /** Team the document belongs to, when any. */
+  readonly teamId?: string
   /** Parent node id; absent for a root node. */
   readonly parentId?: string
   /** `folder` groups children; `doc` carries content. */
@@ -804,6 +895,8 @@ export interface DocumentInsert {
   readonly createdAt: number
   /** Project scope, when any. */
   readonly projectId?: string
+  /** Team scope, when any. */
+  readonly teamId?: string
   /** Document status. */
   readonly status?: string
   /** Workspace user labels. */
@@ -846,6 +939,8 @@ export interface DocumentMetaPatch {
   readonly sortKey?: string
   /** New project scope; `null` clears it. */
   readonly projectId?: string | null
+  /** New team scope; `null` clears it. */
+  readonly teamId?: string | null
   /** Replacement extension fields. */
   readonly props?: unknown
   /** New Markdown fingerprint. */
@@ -940,6 +1035,8 @@ export interface IssueRecord {
   readonly workspaceId: string
   /** Project scope, when any. */
   readonly projectId?: string
+  /** Team scope, when any. */
+  readonly teamId?: string
   /** Parent work item, when nested. */
   readonly parentId?: string
   /** Display title. */
@@ -1008,6 +1105,8 @@ export interface IssueInsert {
   readonly createdAt: number
   /** Project scope. */
   readonly projectId?: string
+  /** Team scope. */
+  readonly teamId?: string
   /** Parent work item. */
   readonly parentId?: string
   /** `kind/*` value. */
@@ -1060,6 +1159,8 @@ export interface IssuePatch {
   readonly dueDate?: string | null
   /** New project scope; `null` clears it. */
   readonly projectId?: string | null
+  /** New team scope; `null` clears it. */
+  readonly teamId?: string | null
   /** New parent; `null` clears it. */
   readonly parentId?: string | null
   /** New sibling order. */
@@ -1591,6 +1692,164 @@ export interface InviteInsert {
   readonly createdAt: number
 }
 
+/** One explicit grant of one authorization action on one resource to one member. */
+export interface ResourceGrantRecord {
+  readonly workspaceId: string
+  /** Resource family, for example `document`, `team` or `channel`. */
+  readonly resourceKind: string
+  readonly resourceId: string
+  readonly memberId: string
+  /** Authorization action the grant opens, for example `document.viewPrivate`. */
+  readonly action: string
+  readonly grantedBy: string
+  readonly createdAt: number
+}
+
+/** Per-resource explicit grants. */
+export interface ResourceGrantStore {
+  /**
+   * Insert or refresh one grant.
+   * @param record - grant row.
+   */
+  grant(record: ResourceGrantRecord): void
+  /**
+   * Remove one grant.
+   * @param workspaceId - owning workspace.
+   * @param resourceKind - resource family.
+   * @param resourceId - resource id.
+   * @param memberId - member account id.
+   * @param action - authorization action.
+   * @returns whether a row was removed.
+   */
+  revoke(workspaceId: string, resourceKind: string, resourceId: string, memberId: string, action: string): boolean
+  /**
+   * Whether one member holds one grant on one resource.
+   * @param workspaceId - owning workspace.
+   * @param resourceKind - resource family.
+   * @param resourceId - resource id.
+   * @param memberId - member account id.
+   * @param action - authorization action.
+   * @returns whether the grant exists.
+   */
+  has(workspaceId: string, resourceKind: string, resourceId: string, memberId: string, action: string): boolean
+  /**
+   * List grants on one resource.
+   * @param workspaceId - owning workspace.
+   * @param resourceKind - resource family.
+   * @param resourceId - resource id.
+   * @returns grants in creation order.
+   */
+  listForResource(workspaceId: string, resourceKind: string, resourceId: string): readonly ResourceGrantRecord[]
+}
+
+/** One registered Agent Channel worker and its latest presence heartbeat. */
+export interface ChannelWorkerRecord {
+  readonly workspaceId: string
+  readonly memberId: string
+  readonly workerId: string
+  readonly runtime: string
+  readonly lastHeartbeatAt: number
+  readonly registeredAt: number
+  readonly updatedAt: number
+}
+
+/** Agent Channel worker presence store. */
+export interface ChannelWorkerStore {
+  /**
+   * Insert or refresh one worker registration. `registeredAt` is preserved on update.
+   * @param record - worker row.
+   */
+  upsert(record: ChannelWorkerRecord): void
+  /**
+   * Read one worker by workspace and member id.
+   * @param workspaceId - owning workspace.
+   * @param memberId - worker member account id.
+   * @returns the worker row, or `undefined`.
+   */
+  get(workspaceId: string, memberId: string): ChannelWorkerRecord | undefined
+  /**
+   * List workers in one workspace.
+   * @param workspaceId - owning workspace.
+   * @returns rows in registration order.
+   */
+  list(workspaceId: string): readonly ChannelWorkerRecord[]
+}
+
+/** One one-time Agent onboarding code; only its hash is stored. */
+export interface AgentRegistrationCodeRecord {
+  readonly id: string
+  readonly workspaceId: string
+  readonly channelId: string
+  readonly channelRole: string
+  readonly role: string
+  readonly scopes: readonly string[]
+  readonly tokenName: string
+  readonly tokenHash: string
+  readonly createdBy: string
+  readonly expiresAt: number
+  readonly usedAt?: number
+  readonly usedBy?: string
+  readonly createdAt: number
+}
+
+/** One-time Agent registration code storage. */
+export interface AgentRegistrationCodeStore {
+  /**
+   * Insert one registration code row.
+   * @param record - code fields.
+   */
+  insert(record: AgentRegistrationCodeRecord): void
+  /**
+   * Find one registration code by token hash.
+   * @param tokenHash - sha256 hex digest.
+   * @returns the row, or `undefined`.
+   */
+  findByHash(tokenHash: string): AgentRegistrationCodeRecord | undefined
+  /**
+   * Mark one code used; returns false when already used or missing.
+   * @param id - code id.
+   * @param usedAt - consumption instant.
+   * @param usedBy - consuming account id.
+   * @returns whether a pending row was marked.
+   */
+  markUsed(id: string, usedAt: number, usedBy: string): boolean
+}
+
+/** One runtime session linked to a work item through an Agent Channel handoff. */
+export interface SessionLinkRecord {
+  readonly workspaceId: string
+  readonly issueId: string
+  readonly sessionId: string
+  readonly provider: string
+  readonly workerId: string
+  readonly handoffId: string
+  readonly createdAt: number
+}
+
+/** Worker-session link storage. */
+export interface SessionLinkStore {
+  /**
+   * Insert one link; duplicate `(handoffId, sessionId)` is ignored.
+   * @param record - link row.
+   * @returns whether a new row was inserted.
+   */
+  insert(record: SessionLinkRecord): boolean
+  /**
+   * List links for one work item.
+   * @param workspaceId - owning workspace.
+   * @param issueId - work-item id.
+   * @returns links in creation order.
+   */
+  listByIssue(workspaceId: string, issueId: string): readonly SessionLinkRecord[]
+  /**
+   * List links reported by one handoff.
+   * @param workspaceId - owning workspace.
+   * @param handoffId - channel handoff id.
+   * @returns links in creation order.
+   */
+  listByHandoff(workspaceId: string, handoffId: string): readonly SessionLinkRecord[]
+}
+
 /** Workspace and membership persistence. */
 export interface WorkspaceStore {
   /**
@@ -1611,6 +1870,18 @@ export interface WorkspaceStore {
    * @returns the row, or `undefined`.
    */
   findWorkspaceBySlug(slug: string): WorkspaceRecord | undefined
+  /**
+   * Update one workspace's editable fields. The slug is immutable.
+   * @param id - workspace id.
+   * @param patch - name and/or settings to replace; omitted fields stay.
+   * @param updatedAt - write instant.
+   * @returns the updated row, or `undefined` when missing.
+   */
+  updateWorkspace(
+    id: string,
+    patch: { readonly name?: string; readonly settings?: Readonly<Record<string, unknown>> },
+    updatedAt: number,
+  ): WorkspaceRecord | undefined
   /**
    * Insert or replace a membership.
    * @param record - workspace, account, role and instant.
@@ -1659,6 +1930,13 @@ export interface WorkspaceStore {
    * @returns rows in creation order.
    */
   listInvites(workspaceId: string): readonly InviteRecord[]
+  /**
+   * Delete one pending invitation.
+   * @param workspaceId - owning workspace.
+   * @param inviteId - invite id.
+   * @returns whether a row was removed.
+   */
+  deleteInvite(workspaceId: string, inviteId: string): boolean
 }
 
 /** One login session. */
@@ -1766,6 +2044,19 @@ export interface SessionStore {
    * @returns rows in creation order.
    */
   listTokens(userId: string): readonly PersonalTokenRecord[]
+  /**
+   * List one account's sessions, revoked included.
+   * @param userId - account id.
+   * @returns rows in creation order.
+   */
+  listSessions(userId: string): readonly SessionRecord[]
+  /**
+   * Revoke every live personal token of one account.
+   * @param userId - account id.
+   * @param at - revocation instant.
+   * @returns how many rows were revoked.
+   */
+  revokeTokensForUser(userId: string, at: number): number
 }
 
 /** One external account binding. */

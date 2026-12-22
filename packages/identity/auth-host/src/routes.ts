@@ -23,11 +23,13 @@
 
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { decide } from "@matter/authorize"
+import { decideRequest } from "@matter/authorize"
 import type { IdentityService } from "@matter/identity"
 import { StorageError, type MatterDb } from "@matter/storage"
 import { MEMBER_ROLES, type MemberRole } from "@matter/vocab"
-import { OIDC_TRANSACTION_COOKIE, OIDC_TRANSACTION_TTL_SECONDS, OidcError, type OidcClient } from "./oidc.ts"
+import { OIDC_TRANSACTION_COOKIE, OIDC_TRANSACTION_TTL_SECONDS, OidcClient, OidcError, type OidcConfig } from "./oidc.ts"
+export { OidcClient, type OidcConfig }
+import { AttemptLimiter, DEFAULT_INVITE_LIMIT, DEFAULT_LOGIN_LIMIT, type AttemptLimit } from "./rate-limit.ts"
 
 /** Cookie carrying the session token. */
 export const SESSION_COOKIE = "matter_session"
@@ -62,6 +64,10 @@ export interface AuthRouteDeps {
   readonly workspaceId: string
   /** Whether cookies get the `Secure` attribute; pass the webserver's protocol. */
   readonly secureCookie?: boolean
+  /** Failed login budget per client address; defaults to {@link DEFAULT_LOGIN_LIMIT}. */
+  readonly loginRateLimit?: AttemptLimit
+  /** Failed invitation-accept budget per client address; defaults to {@link DEFAULT_INVITE_LIMIT}. */
+  readonly inviteRateLimit?: AttemptLimit
   /** Clock override. */
   readonly now?: () => number
   /** Configured OIDC relying party; when absent no SSO routes are registered. */
@@ -232,6 +238,18 @@ function oidcTransactionCookie(value: string, secure: boolean, maxAgeSeconds: nu
 export function createAuthRoutes(deps: AuthRouteDeps): readonly AuthRoute[] {
   const { db, identity, workspaceId } = deps
   const secure = deps.secureCookie === true
+  const now = deps.now ?? Date.now
+  const loginLimiter = new AttemptLimiter(deps.loginRateLimit ?? DEFAULT_LOGIN_LIMIT, now)
+  const inviteLimiter = new AttemptLimiter(deps.inviteRateLimit ?? DEFAULT_INVITE_LIMIT, now)
+
+  /** Bucket key for one request's client address. */
+  const clientKey = (req: IncomingMessage): string => req.socket.remoteAddress ?? "unknown"
+
+  /** Refuse with a retry hint when a limiter bucket is exhausted. */
+  const tooMany = (res: ServerResponse, waitMs: number): void => {
+    res.setHeader("retry-after", String(Math.max(1, Math.ceil(waitMs / 1000))))
+    sendJson(res, 429, { error: "too-many-attempts" })
+  }
 
   /** Resolve the caller from the session cookie, if any. */
   const sessionOf = (req: IncomingMessage): { readonly userId: string; readonly sessionId: string; readonly role: MemberRole } | undefined => {
@@ -457,6 +475,7 @@ export function createAuthRoutes(deps: AuthRouteDeps): readonly AuthRoute[] {
           sendJson(res, 201, { userId: owner.id, workspaceId }, sessionCookies(session.token, csrf, secure))
         } catch (error) {
           if (error instanceof StorageError && error.code === "storage/conflict") return refuse(res, 409, "already-exists")
+          if (error instanceof StorageError && error.code === "storage/invalid-request") return refuse(res, 400, "invalid-password")
           throw error
         }
       },
@@ -466,15 +485,62 @@ export function createAuthRoutes(deps: AuthRouteDeps): readonly AuthRoute[] {
       path: "/matter/auth/login",
       async handler(req, res) {
         if (!requirePost(req, res)) return
+        const key = clientKey(req)
+        const wait = loginLimiter.blocked(key)
+        if (wait > 0) return tooMany(res, wait)
         const body = await readJson(req)
         if (body === undefined) return refuse(res, 400, "invalid-json")
         const email = typeof body["email"] === "string" ? body["email"].trim() : ""
         const password = typeof body["password"] === "string" ? body["password"] : ""
         if (email === "" || password === "") return refuse(res, 400, "missing-fields")
         const session = identity.login({ email, password })
-        if (session === undefined) return refuse(res, 401, "invalid-credentials")
+        if (session === undefined) {
+          loginLimiter.fail(key)
+          return refuse(res, 401, "invalid-credentials")
+        }
+        loginLimiter.clear(key)
         const csrf = randomBytes(24).toString("hex")
         sendJson(res, 200, { ok: true }, sessionCookies(session.token, csrf, secure))
+      },
+    },
+    {
+      method: "POST",
+      path: "/matter/auth/password",
+      async handler(req, res) {
+        if (!requirePost(req, res)) return
+        const session = requireSession(req, res)
+        if (session === undefined) return
+        if (!csrfOk(req)) return refuse(res, 403, "csrf")
+        const body = await readJson(req)
+        if (body === undefined) return refuse(res, 400, "invalid-json")
+        const currentPassword = typeof body["currentPassword"] === "string" ? body["currentPassword"] : ""
+        const password = typeof body["password"] === "string" ? body["password"] : ""
+        if (currentPassword === "" || password === "") return refuse(res, 400, "missing-fields")
+        const email = db.read((tx) => tx.users.get(session.userId)?.email)
+        if (email === undefined) return refuse(res, 401, "unauthorized")
+        const verified = identity.authenticate({ email, password: currentPassword })
+        if (verified === undefined || verified.id !== session.userId) return refuse(res, 403, "invalid-credentials")
+        try {
+          const result = identity.setPassword({ userId: session.userId, password })
+          const at = now()
+          db.transaction((tx) => {
+            tx.activity.append({
+              entityKind: "member",
+              entityId: session.userId,
+              event: "password/changed",
+              actorId: session.userId,
+              at,
+              payload: { via: "browser" },
+              uid: `password/changed:${session.userId}:${String(at)}:${randomUUID()}`,
+            })
+          })
+          sendJson(res, 200, result, clearedCookies(secure))
+        } catch (error) {
+          if (error instanceof StorageError && error.code === "storage/invalid-request") {
+            return refuse(res, 400, "invalid-password")
+          }
+          throw error
+        }
       },
     },
     {
@@ -506,7 +572,7 @@ export function createAuthRoutes(deps: AuthRouteDeps): readonly AuthRoute[] {
         const session = requireSession(req, res)
         if (session === undefined) return
         if (!csrfOk(req)) return refuse(res, 403, "csrf")
-        if (!decide({ role: session.role, action: "member.invite" }).allowed) return refuse(res, 403, "forbidden")
+        if (!decideRequest({ role: session.role, action: "member.invite" }).allowed) return refuse(res, 403, "forbidden")
         const body = await readJson(req)
         if (body === undefined) return refuse(res, 400, "invalid-json")
         const email = typeof body["email"] === "string" ? body["email"].trim() : ""
@@ -530,6 +596,9 @@ export function createAuthRoutes(deps: AuthRouteDeps): readonly AuthRoute[] {
       path: "/matter/auth/invites/accept",
       async handler(req, res) {
         if (!requirePost(req, res)) return
+        const key = clientKey(req)
+        const wait = inviteLimiter.blocked(key)
+        if (wait > 0) return tooMany(res, wait)
         const body = await readJson(req)
         if (body === undefined) return refuse(res, 400, "invalid-json")
         const token = typeof body["token"] === "string" ? body["token"] : ""
@@ -542,6 +611,7 @@ export function createAuthRoutes(deps: AuthRouteDeps): readonly AuthRoute[] {
             name,
             ...(password === undefined || password === "" ? {} : { password }),
           })
+          inviteLimiter.clear(key)
           let cookies: readonly string[] = []
           if (password !== undefined && password !== "") {
             const email = db.read((tx) => tx.users.get(accepted.userId)?.email)
@@ -555,8 +625,15 @@ export function createAuthRoutes(deps: AuthRouteDeps): readonly AuthRoute[] {
           sendJson(res, 200, { ...accepted, session: cookies.length > 0 }, cookies)
         } catch (error) {
           if (error instanceof StorageError) {
-            if (error.code === "storage/not-found") return refuse(res, 404, "invite-not-found")
-            if (error.code === "storage/conflict") return refuse(res, 409, "invite-not-usable")
+            if (error.code === "storage/not-found") {
+              inviteLimiter.fail(key)
+              return refuse(res, 404, "invite-not-found")
+            }
+            if (error.code === "storage/conflict") {
+              inviteLimiter.fail(key)
+              return refuse(res, 409, "invite-not-usable")
+            }
+            if (error.code === "storage/invalid-request") return refuse(res, 400, "invalid-password")
           }
           throw error
         }

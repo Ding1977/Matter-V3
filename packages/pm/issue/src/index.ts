@@ -13,6 +13,7 @@
 import { exportMarkdown, type Block } from "@matter/blocks"
 import { parseMarkdown } from "@matter/blocks/parse-md"
 import { clearIssueEdges, refreshIssueEdges } from "@matter/references"
+import { assertTeamAssignable } from "@matter/team"
 import {
   StorageError,
   type ActorContext,
@@ -61,6 +62,8 @@ export interface CreateIssueInput {
   readonly issueType: IssueType
   /** Project scope, when any. */
   readonly projectId?: string
+  /** Team scope, when any. */
+  readonly teamId?: string
   /** Parent work item, when nested. */
   readonly parentId?: string
   /** Initial status; defaults to `todo`. */
@@ -118,6 +121,8 @@ export interface IssueFieldsPatch {
   readonly dueDate?: string | null
   /** Project scope; `null` clears it. */
   readonly projectId?: string | null
+  /** Team scope; `null` clears it. */
+  readonly teamId?: string | null
   /** Parent; `null` clears it. */
   readonly parentId?: string | null
   /** Custom property values by property id; `null` clears one value. */
@@ -183,6 +188,7 @@ export function createIssue(
       if (input.projectId === undefined) throw invalid("issue needs a project before it can join a project milestone")
       assertMilestoneJoinable(tx, actor.workspaceId, input.projectId, input.milestoneId)
     }
+    assertTeamAssignable(tx, actor.workspaceId, input.teamId)
 
     const sequence = tx.sequences.next("issue")
     const id = `ISS-${String(sequence)}`
@@ -196,6 +202,7 @@ export function createIssue(
       createdBy: actor.actorId,
       createdAt: now,
       ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+      ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
       ...(input.parentId === undefined ? {} : { parentId: input.parentId }),
       ...(input.kind === undefined ? {} : { kind: input.kind }),
       ...(priority === undefined ? {} : { priority }),
@@ -251,6 +258,7 @@ export function updateIssue(
     if (input.patch.customFields !== undefined) {
       applyCustomFieldPatch(tx, actor.workspaceId, input.issueId, input.patch.customFields, now)
     }
+    if (patch.teamId !== undefined && patch.teamId !== null) assertTeamAssignable(tx, actor.workspaceId, patch.teamId)
     const updated = tx.issues.update(input.issueId, input.baseRev, patch, now)
     record(tx, actor, updated, now, "issue/changed", `${updated.id}:changed:${String(updated.rev)}`, {
       fields: patch,
@@ -504,8 +512,12 @@ export function getIssue(
  * @param workspaceId - owning workspace.
  * @returns items.
  */
-export function listIssues(db: MatterDb, workspaceId: string): readonly IssueRecord[] {
-  return db.read(tx => tx.issues.list(workspaceId))
+export function listIssues(
+  db: MatterDb,
+  workspaceId: string,
+  options: { readonly projectId?: string; readonly milestoneId?: string } = {},
+): readonly IssueRecord[] {
+  return db.read(tx => tx.issues.list(workspaceId, options))
 }
 
 /**
@@ -902,6 +914,7 @@ function normalizePatch(patch: IssueFieldsPatch): MutableIssuePatch {
     ...(patch.milestoneId === undefined ? {} : { milestoneId: patch.milestoneId }),
     ...(patch.dueDate === undefined ? {} : { dueDate: patch.dueDate }),
     ...(patch.projectId === undefined ? {} : { projectId: patch.projectId }),
+    ...(patch.teamId === undefined ? {} : { teamId: patch.teamId }),
     ...(patch.parentId === undefined ? {} : { parentId: patch.parentId }),
   }
   if (Object.keys(normalized).length === 0 && patch.customFields === undefined) throw invalid("issue update carries no fields")

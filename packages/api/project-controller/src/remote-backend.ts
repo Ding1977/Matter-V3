@@ -10,23 +10,34 @@
 
 import type { MatterHttpClient } from "@matter/matter-http-client"
 import type {
+  AddProjectLinkRequest,
   CreateMilestoneRequest,
   CreateProjectRequest,
   CreateProjectUpdateRequest,
+  CreateSavedViewRequest,
   DeleteMilestoneRequest,
   DeleteProjectUpdateRequest,
+  DeleteSavedViewRequest,
+  GetProjectActivityRequest,
+  ListSavedViewsRequest,
+  ProjectActivityPageDto,
   ProjectDto,
+  ProjectExternalLinkDto,
   ProjectMilestoneDto,
   ProjectMilestoneEditorDto,
+  ProjectTrashRequest,
   ProjectUpdateDto,
   ProjectUpdateEditorDto,
   ReorderMilestonesRequest,
+  ReorderSavedViewsRequest,
+  SavedViewDto,
   SetProjectMembersRequest,
   UnarchiveProjectRequest,
   UpdateMilestoneContentRequest,
   UpdateMilestoneRequest,
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
+  UpdateSavedViewRequest,
   ArchiveProjectRequest,
 } from "./dto.ts"
 import type { ProjectBackend, ProjectCaller } from "./service.ts"
@@ -42,7 +53,7 @@ export class ProjectRemoteBackend implements ProjectBackend {
     return this.client.call<T>(`matterProjects/${method}`, args)
   }
 
-  list(_caller: ProjectCaller, options: { readonly includeArchived?: boolean } = {}): Promise<readonly ProjectDto[]> {
+  list(_caller: ProjectCaller, options: { readonly includeArchived?: boolean; readonly includeDeleted?: boolean } = {}): Promise<readonly ProjectDto[]> {
     return this.call("list", { options })
   }
 
@@ -68,6 +79,50 @@ export class ProjectRemoteBackend implements ProjectBackend {
 
   unarchive(_caller: ProjectCaller, input: UnarchiveProjectRequest): Promise<ProjectDto> {
     return this.call("unarchive", { request: input })
+  }
+
+  trash(_caller: ProjectCaller, input: ProjectTrashRequest): Promise<ProjectDto> {
+    return this.call("trash", { request: input })
+  }
+
+  restore(_caller: ProjectCaller, input: ProjectTrashRequest): Promise<ProjectDto> {
+    return this.call("restore", { request: input })
+  }
+
+  purge(_caller: ProjectCaller, input: ProjectTrashRequest): Promise<ProjectDto> {
+    return this.call("purge", { request: input })
+  }
+
+  listActivity(_caller: ProjectCaller, request: GetProjectActivityRequest): Promise<ProjectActivityPageDto> {
+    return this.call("listActivity", { request })
+  }
+
+  listLinks(_caller: ProjectCaller, projectId: string): Promise<readonly ProjectExternalLinkDto[]> {
+    return this.call("listLinks", { projectId })
+  }
+
+  addLink(_caller: ProjectCaller, request: AddProjectLinkRequest): Promise<ProjectExternalLinkDto> {
+    return this.call("addLink", { request })
+  }
+
+  listViews(_caller: ProjectCaller, request: ListSavedViewsRequest): Promise<readonly SavedViewDto[]> {
+    return this.call("listViews", { request })
+  }
+
+  createView(_caller: ProjectCaller, request: CreateSavedViewRequest): Promise<SavedViewDto> {
+    return this.call("createView", { request })
+  }
+
+  updateView(_caller: ProjectCaller, request: UpdateSavedViewRequest): Promise<SavedViewDto> {
+    return this.call("updateView", { request })
+  }
+
+  deleteView(_caller: ProjectCaller, request: DeleteSavedViewRequest): Promise<SavedViewDto> {
+    return this.call("deleteView", { request })
+  }
+
+  reorderViews(_caller: ProjectCaller, request: ReorderSavedViewsRequest): Promise<readonly SavedViewDto[]> {
+    return this.call("reorderViews", { request })
   }
 
   listMilestones(_caller: ProjectCaller, projectId: string): Promise<readonly ProjectMilestoneDto[]> {

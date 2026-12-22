@@ -19,6 +19,8 @@ import type {
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
+  IssueListFilters,
+  IssueSessionLinkDto,
   IssuePropertyDto,
   LabelDto,
   LinkDocumentRequest,
@@ -62,10 +64,15 @@ export class IssueRemoteService extends TypertRemoteService {
     super(ctx, "matterIssues")
   }
 
-  /** List work items in the caller's workspace. */
+  /**
+   * List work items in the caller's workspace, optionally filtered by project
+   * and/or milestone.
+   * @param options - optional project/milestone filter.
+   * @returns work items in creation order.
+   */
   @Remote("list")
-  async list(): Promise<readonly IssueDto[]> {
-    return translate(() => this.service.list({ actor: this.resolveCaller(this.ctx.invocation) }))
+  async list(options?: IssueListFilters): Promise<readonly IssueDto[]> {
+    return translate(() => this.service.list({ actor: this.resolveCaller(this.ctx.invocation) }, options ?? {}))
   }
 
   /**
@@ -83,6 +90,16 @@ export class IssueRemoteService extends TypertRemoteService {
    * @param issueId - work-item id.
    * @returns Markdown, serialized blocks, and the content revision.
    */
+  /**
+   * List runtime sessions reported by Agent Channel workers for this item.
+   * @param issueId - work-item id.
+   * @returns session links in creation order.
+   */
+  @Remote("getSessions")
+  async getSessions(issueId: string): Promise<readonly IssueSessionLinkDto[]> {
+    return translate(() => this.service.getSessions({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))
+  }
+
   /**
    * Read one issue's normalized activity page, newest first.
    * @param request - issue, page size and exclusive sequence cursor.

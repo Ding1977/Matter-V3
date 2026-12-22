@@ -2,6 +2,8 @@
 
 Status: proposed
 
+> 本笔记保留 Project v2 的边界、JP1–JP6 记录与当时理由；后续补齐、对齐、视图深化与界面基准见 [Project v3 开发计划](2026-12-21-matter-project-v3-delivery-plan.md)。
+
 ## Problem
 
 Matter 的 P3 把 Project 作为三大业务域之一落地，但当前只有身份、生命周期占位、优先级、lead id、DSH 工作区指针与最小列表/新建：`project` 表没有日期、标签、成员、概览、里程碑、进展更新或归档时间；`PROJECT_HEALTHS` 已进词表却没有任何读写；`issue.milestone` 是自由文本，既不属于项目也没有日期、完成度与归属校验；项目页只展示标题、key、状态、优先级与 lead 原始 id；MCP 的 `matter_project` 只有 list/get/create。

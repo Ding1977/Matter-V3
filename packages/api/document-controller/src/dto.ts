@@ -18,6 +18,8 @@ export interface DocumentDto {
   readonly workspaceId: string
   /** Project scope, when any. */
   readonly projectId?: string
+  /** Team scope, when any. */
+  readonly teamId?: string
   /** Parent node, when nested. */
   readonly parentId?: string
   /** `folder` or `doc`. */
@@ -84,6 +86,8 @@ export interface CreateDocumentRequest {
   readonly parentId?: string
   /** Project scope. */
   readonly projectId?: string
+  /** Team scope. */
+  readonly teamId?: string
   /** Initial Markdown. */
   readonly md?: string
   /** Initial body as serialized blocks. */
@@ -114,6 +118,8 @@ export interface UpdateDocumentRequest {
     readonly status?: string | null
     /** New visibility. */
     readonly visibility?: string
+    /** New team scope; `null` clears it. */
+    readonly teamId?: string | null
   }
 }
 
@@ -168,6 +174,7 @@ export function toDocumentDto(record: DocumentRecord): DocumentDto {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     ...(record.projectId === undefined ? {} : { projectId: record.projectId }),
+    ...(record.teamId === undefined ? {} : { teamId: record.teamId }),
     ...(record.parentId === undefined ? {} : { parentId: record.parentId }),
     ...(record.status === undefined ? {} : { status: record.status }),
     ...(record.repoId === undefined ? {} : { repoId: record.repoId }),

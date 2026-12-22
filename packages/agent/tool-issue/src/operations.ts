@@ -29,6 +29,11 @@ export interface IssueOperationContext {
   readonly workspaceId: string
   /** Authenticated caller; never taken from tool arguments. */
   readonly actor: ActorContext
+  /**
+   * Read-side row predicate, when the surface narrows results by team scope or
+   * the private-document grant table. Omitted means no extra narrowing.
+   */
+  readonly canView?: (issue: IssueRecord) => boolean
   /** Optional clock override. */
   readonly now?: () => number
 }
@@ -53,6 +58,7 @@ export interface IssueToolSummary {
   readonly projectId?: string
   readonly parentId?: string
   readonly milestone?: string
+  readonly milestoneId?: string
   readonly startDate?: string
   readonly dueDate?: string
   readonly noDeliverableReason?: string
@@ -141,6 +147,7 @@ export function summaryOf(issue: IssueRecord): IssueToolSummary {
     ...(issue.areas.length === 0 ? {} : { areas: [...issue.areas] }),
     ...(issue.labels.length === 0 ? {} : { labels: [...issue.labels] }),
     ...(issue.projectId === undefined ? {} : { projectId: issue.projectId }),
+    ...(issue.milestoneId === undefined ? {} : { milestoneId: issue.milestoneId }),
     ...(issue.parentId === undefined ? {} : { parentId: issue.parentId }),
     ...(issue.milestone === undefined ? {} : { milestone: issue.milestone }),
     ...(issue.startDate === undefined ? {} : { startDate: issue.startDate }),
@@ -164,7 +171,15 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
       const query = optionalText(args, "query")?.trim().toLowerCase()
       const status = optionalText(args, "status")
       const limit = optionalNumber(args, "limit")
-      const issues = listIssues(db, workspaceId)
+      const rawProject = args["projectId"]
+      const rawMilestone = args["milestoneId"]
+      const projectId = typeof rawProject === "string" && rawProject !== "" ? rawProject : undefined
+      const milestoneId = typeof rawMilestone === "string" && rawMilestone !== "" ? rawMilestone : undefined
+      const issues = listIssues(db, workspaceId, {
+        ...(projectId === undefined ? {} : { projectId }),
+        ...(milestoneId === undefined ? {} : { milestoneId }),
+      })
+        .filter((issue) => context.canView === undefined || context.canView(issue))
         .filter((issue) => status === undefined || issue.status === status)
         .filter((issue) => query === undefined || query === ""
           || issue.id.toLowerCase().includes(query)
@@ -174,6 +189,9 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
     }
     case "get": {
       const view = getIssue(db, workspaceId, text(args, "issueId"))
+      if (context.canView !== undefined && !context.canView(view.issue)) {
+        throw new Error("issue not found")
+      }
       return {
         issue: { ...summaryOf(view.issue), md: view.issue.md ?? "" },
         assignees: [...view.assignees],

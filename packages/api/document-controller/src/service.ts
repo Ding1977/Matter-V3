@@ -18,6 +18,7 @@ import {
   type CreateDocumentInput,
 } from "@matter/document"
 import type { AsyncBackend } from "@matter/matter-http-client"
+import { teamScopeVisible } from "@matter/team"
 import { StorageError, type ActorContext, type DocumentRecord, type MatterDb } from "@matter/storage"
 import {
   toDocumentDto,
@@ -101,7 +102,9 @@ export class DocumentService {
    * @returns the node.
    */
   get(caller: DocumentCaller, documentId: string): DocumentDto {
-    return toDocumentDto(getDocument(this.db, caller.actor.workspaceId, documentId))
+    const record = getDocument(this.db, caller.actor.workspaceId, documentId)
+    this.assertVisible(caller, record)
+    return toDocumentDto(record)
   }
 
   /**
@@ -111,7 +114,16 @@ export class DocumentService {
    * @returns Markdown, serialized blocks, and the content revision.
    */
   getForEditor(caller: DocumentCaller, documentId: string): DocumentEditorDto {
-    return editorOf(getDocument(this.db, caller.actor.workspaceId, documentId))
+    const record = getDocument(this.db, caller.actor.workspaceId, documentId)
+    this.assertVisible(caller, record)
+    return editorOf(record)
+  }
+
+  private assertVisible(caller: DocumentCaller, record: DocumentRecord): void {
+    const canView = this.viewOf(caller)
+    if (canView !== undefined && !canView(record)) {
+      throw new StorageError("storage/not-found", `no document ${record.id}`)
+    }
   }
 
   /**
@@ -128,6 +140,7 @@ export class DocumentService {
       title: request.title,
       ...(request.parentId === undefined ? {} : { parentId: request.parentId }),
       ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
+      ...(request.teamId === undefined ? {} : { teamId: request.teamId }),
       ...(request.md === undefined ? {} : { md: request.md }),
       ...(request.blocksJson === undefined ? {} : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }),
       ...(request.repoId === undefined ? {} : { repoId: request.repoId }),
@@ -153,6 +166,7 @@ export class DocumentService {
         ...(request.patch.title === undefined ? {} : { title: request.patch.title }),
         ...(request.patch.status === undefined ? {} : { status: request.patch.status }),
         ...(request.patch.visibility === undefined ? {} : { visibility: request.patch.visibility }),
+        ...(request.patch.teamId === undefined ? {} : { teamId: request.patch.teamId }),
       },
     }, this.options()))
   }

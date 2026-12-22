@@ -13,6 +13,7 @@
 import { exportMarkdown, type Block } from "@matter/blocks"
 import { parseMarkdown } from "@matter/blocks/parse-md"
 import { clearDocumentEdges, refreshDocumentEdges } from "@matter/references"
+import { assertTeamAssignable } from "@matter/team"
 import {
   StorageError,
   type ActorContext,
@@ -52,6 +53,8 @@ export interface CreateDocumentInput {
   readonly parentId?: string
   /** Project scope. */
   readonly projectId?: string
+  /** Team scope. */
+  readonly teamId?: string
   /** Initial Markdown for a `matter` or `repo` document. */
   readonly md?: string
   /** Initial block tree for a `matter` document. */
@@ -156,6 +159,7 @@ export function createDocument(
     if (cached !== undefined) return JSON.parse(cached) as DocumentRecord
 
     const siblings = liveDocuments(tx, actor.workspaceId)
+    assertTeamAssignable(tx, actor.workspaceId, input.teamId)
     const parent = input.parentId === undefined ? undefined : requireParent(siblings, input.parentId)
     const sequence = tx.sequences.next("document")
     const id = `DOC-${String(sequence)}`
@@ -176,6 +180,7 @@ export function createDocument(
       visibility: input.visibility === undefined ? "inherit" : requireVisibility(input.visibility),
       createdAt: now,
       ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+      ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
       ...(input.repoId === undefined ? {} : { repoId: input.repoId }),
       ...(input.repoPath === undefined ? {} : { repoPath: input.repoPath }),
       ...(input.repoRef === undefined ? {} : { repoRef: input.repoRef }),
@@ -229,6 +234,7 @@ export function updateDocumentMeta(
       readonly title?: string
       readonly status?: string | null
       readonly visibility?: string
+      readonly teamId?: string | null
       readonly props?: unknown
       /** New repository path; moving a repository document keeps its id. */
       readonly repoPath?: string
@@ -245,10 +251,14 @@ export function updateDocumentMeta(
   const now = (options.now ?? Date.now)()
   return db.transaction(tx => {
     requireOwned(tx, actor.workspaceId, input.documentId)
+    if (input.patch.teamId !== undefined && input.patch.teamId !== null) {
+      assertTeamAssignable(tx, actor.workspaceId, input.patch.teamId)
+    }
     const patch = {
       ...(input.patch.title === undefined ? {} : { title: requireTitle(input.patch.title) }),
       ...(input.patch.status === undefined ? {} : { status: input.patch.status }),
       ...(input.patch.visibility === undefined ? {} : { visibility: requireVisibility(input.patch.visibility) }),
+      ...(input.patch.teamId === undefined ? {} : { teamId: input.patch.teamId }),
       ...(input.patch.props === undefined ? {} : { props: input.patch.props }),
       ...(input.patch.repoPath === undefined ? {} : { repoPath: requireNonEmpty(input.patch.repoPath, "repoPath") }),
       ...(input.patch.docTier === undefined ? {} : { docTier: requireNonEmpty(input.patch.docTier, "docTier") }),

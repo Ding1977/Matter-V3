@@ -1,0 +1,27 @@
+{
+  "name": "@matter/saved-view",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Saved view configurations: project-scoped lenses over work items, with validation, revisions, ordering and soft delete.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "@matter/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@matter/storage-sqlite": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

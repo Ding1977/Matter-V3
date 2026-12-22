@@ -11,8 +11,10 @@
  */
 
 import type { AsyncBackend } from "@matter/matter-http-client"
-import { decide } from "@matter/authorize"
+import { decideRequest } from "@matter/authorize"
 import { findBlock, parseBlockArray, readMarkdown, type Block } from "@matter/blocks"
+import { hasResourceGrant } from "@matter/identity"
+import { teamScopeVisible } from "@matter/team"
 import type {
   DocumentRecord,
   EntityEdgeRecord,
@@ -145,12 +147,37 @@ export class ReferencesService {
   private documentVisible(caller: CallerIdentity, record: DocumentRecord): boolean {
     if (record.workspaceId !== caller.actor.workspaceId) return false
     const action = record.visibility === "private" ? "document.viewPrivate" : "resource.view"
-    return decide({ role: caller.role, action }).allowed
+    const granted = record.visibility === "private" && caller.actor.kind === "member"
+      && hasResourceGrant(this.db, {
+        workspaceId: record.workspaceId,
+        resourceKind: "document",
+        resourceId: record.id,
+        memberId: caller.actor.actorId,
+        action: "document.viewPrivate",
+      })
+    return decideRequest({
+      role: caller.role,
+      action,
+      ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
+      ...(granted ? { granted: true } : {}),
+    }).allowed && teamScopeVisible(this.db, {
+      workspaceId: record.workspaceId,
+      userId: caller.actor.actorId,
+      role: caller.role,
+    }, record.teamId)
   }
 
   private issueVisible(caller: CallerIdentity, record: IssueRecord): boolean {
     if (record.workspaceId !== caller.actor.workspaceId) return false
-    return decide({ role: caller.role, action: "resource.view" }).allowed
+    return decideRequest({
+      role: caller.role,
+      action: "resource.view",
+      ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
+    }).allowed && teamScopeVisible(this.db, {
+      workspaceId: record.workspaceId,
+      userId: caller.actor.actorId,
+      role: caller.role,
+    }, record.teamId)
   }
 
   private canSeeLiveDocument(caller: CallerIdentity, record: DocumentRecord | undefined): record is DocumentRecord {

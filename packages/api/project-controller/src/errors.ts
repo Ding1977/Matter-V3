@@ -34,6 +34,7 @@ export function projectFailureOf(error: unknown): ProjectFailure | undefined {
     const rev = Number(Reflect.get(detail, "rev") ?? Reflect.get(detail, "contentRev") ?? 0)
     if (id.startsWith("MIL-")) return { code: "project-milestone/conflict", message: error.message, details: { milestoneId: id, rev } }
     if (id.startsWith("PUP-")) return { code: "project-update/conflict", message: error.message, details: { updateId: id, rev } }
+    if (id.startsWith("SV-")) return { code: "view/conflict", message: error.message, details: { viewId: id, rev } }
     return { code: "project/conflict", message: error.message, details: { projectId: id, rev } }
   }
   if (error.code === "storage/not-found") {
@@ -43,6 +44,8 @@ export function projectFailureOf(error: unknown): ProjectFailure | undefined {
     if (typeof milestoneId === "string") return { code: "project-milestone/not-found", message: error.message, details: { milestoneId } }
     const updateId = Reflect.get(detail, "updateId")
     if (typeof updateId === "string") return { code: "project-update/not-found", message: error.message, details: { updateId } }
+    const viewId = Reflect.get(detail, "viewId")
+    if (typeof viewId === "string") return { code: "view/not-found", message: error.message, details: { viewId } }
     return { code: "project/not-found", message: error.message, details: { projectId: "" } }
   }
   return { code: "gateway/bad-request", message: error.message, details: {} }

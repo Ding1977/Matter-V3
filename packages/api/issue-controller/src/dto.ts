@@ -18,6 +18,8 @@ export interface IssueDto {
   readonly workspaceId: string
   /** Project scope, when any. */
   readonly projectId?: string
+  /** Team scope, when any. */
+  readonly teamId?: string
   /** Parent work item, when nested. */
   readonly parentId?: string
   /** Display title. */
@@ -62,6 +64,14 @@ export interface IssueDto {
   readonly externalLinks?: readonly IssueExternalLinkDto[]
   /** Values of workspace custom properties, keyed by property id. */
   readonly customFields?: Readonly<Record<string, IssueCustomValue>>
+}
+
+/** Optional list filters on the issue read surface. */
+export interface IssueListFilters {
+  /** Only items belonging to this project. */
+  readonly projectId?: string
+  /** Only items linked to this project-owned milestone. */
+  readonly milestoneId?: string
 }
 
 /** One stored custom property value; type depends on the property definition. */
@@ -221,6 +231,16 @@ export function toIssueActivityDto(row: ActivityRow): IssueActivityItemDto {
 }
 
 /** Detail read: the item plus its relations. */
+/** One runtime session linked to this work item through an Agent Channel handoff. */
+export interface IssueSessionLinkDto {
+  readonly issueId: string
+  readonly sessionId: string
+  readonly provider: string
+  readonly workerId: string
+  readonly handoffId: string
+  readonly createdAt: number
+}
+
 export interface IssueDetailDto {
   /** The item. */
   readonly issue: IssueDto
@@ -252,6 +272,8 @@ export interface CreateIssueRequest {
   readonly issueType: string
   /** Project scope. */
   readonly projectId?: string
+  /** Team scope. */
+  readonly teamId?: string
   /** `kind/*` value. */
   readonly kind?: string
   /** Priority value. */
@@ -306,6 +328,8 @@ export interface UpdateIssueRequest {
     readonly dueDate?: string | null
     /** New project scope. */
     readonly projectId?: string | null
+    /** New team scope; `null` clears it. */
+    readonly teamId?: string | null
     /** New parent. */
     readonly parentId?: string | null
     /** Custom property values keyed by property id; `null` clears one value. */
@@ -374,6 +398,7 @@ export function toIssueDto(record: IssueRecord): IssueDto {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     ...(record.projectId === undefined ? {} : { projectId: record.projectId }),
+    ...(record.teamId === undefined ? {} : { teamId: record.teamId }),
     ...(record.parentId === undefined ? {} : { parentId: record.parentId }),
     ...(record.kind === undefined ? {} : { kind: record.kind }),
     ...(record.priority === undefined ? {} : { priority: record.priority }),

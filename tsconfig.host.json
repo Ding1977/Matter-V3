@@ -70,6 +70,9 @@
       "@matter/llm-accounting": [
         "./packages/llm/llm-accounting/src/index.ts"
       ],
+      "@matter/llm-gateway": [
+        "./packages/llm/llm-gateway/src/index.ts"
+      ],
       "@matter/llm-controller": [
         "./packages/api/llm-controller/src/index.ts"
       ],
@@ -184,6 +187,9 @@
     },
     {
       "path": "./packages/agent/tool-project"
+    },
+    {
+      "path": "./packages/llm/llm-gateway"
     }
   ]
 }

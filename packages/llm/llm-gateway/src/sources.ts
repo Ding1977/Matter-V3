@@ -1,0 +1,426 @@
+/**
+ * Catalog sources: live standard listings (OpenCode Go, Command Code), manual
+ * static facts (Z.ai, MiniMax, DeepSeek, Volcengine), and private agent
+ * upstreams (Qoder, Trae, WorkBuddy) via `AgentUpstream.listModels` backed by
+ * `AgentCatalogCache`.
+ *
+ * @module @matter/llm-gateway/sources
+ */
+
+import { createHash } from "node:crypto"
+import type { AgentCatalogCache, AgentModel, AgentUpstream } from "@matter/llm-agent"
+import { AgentCatalogCache as AgentCatalogCacheClass } from "@matter/llm-agent"
+import {
+  withFactsHash,
+  type CatalogCost,
+  type CatalogModel,
+  type CatalogProviderFacts,
+  type CatalogReasoning,
+  type CatalogSource,
+  type CatalogSourceResult,
+  type ModelModality,
+} from "@matter/llm-catalog-kit"
+import { staticModelsFor } from "./models.ts"
+import type { GatewayConfig, GatewayProviderId, PrivateProviderId, ProviderConfig } from "./config.ts"
+import { PROVIDER_LABELS, PRIVATE_PROVIDER_IDS, isGatewayProviderId } from "./config.ts"
+import type { CredentialResolver } from "./credentials.ts"
+import { safeMessage, type Logger } from "./logs.ts"
+
+/** Options for building gateway catalog sources. */
+export interface CatalogSourceOptions {
+  readonly config: GatewayConfig
+  readonly credentials: CredentialResolver
+  readonly fetchImpl: typeof fetch
+  readonly timeoutMs: number
+  readonly upstreams: ReadonlyMap<PrivateProviderId, AgentUpstream>
+  readonly now: () => Date
+  readonly logger?: Logger
+}
+
+/** Built sources plus cache invalidation. */
+export interface GatewayCatalogSources {
+  readonly sources: readonly CatalogSource[]
+  invalidateAgent(provider?: PrivateProviderId): void
+}
+
+function signalFor(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs)
+  if (signal === undefined) return timeout
+  return typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : timeout
+}
+
+function facts(provider: GatewayProviderId, config: ProviderConfig): CatalogProviderFacts {
+  return {
+    provider,
+    displayName: PROVIDER_LABELS[provider],
+    ...(config.baseURL === undefined ? {} : { baseUrl: config.baseURL }),
+    ...(config.apiKeyEnv === undefined ? {} : { authEnv: config.apiKeyEnv }),
+  }
+}
+
+function hashModels(models: readonly CatalogModel[]): string {
+  return createHash("sha256").update(models.map((model) => model.factsHash).sort().join(":")).digest("hex")
+}
+
+function stringOf(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined
+}
+
+function numberOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined
+}
+
+function decimalOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+function modalitiesOf(value: unknown): readonly ModelModality[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const known = value.filter((item): item is ModelModality => (
+    typeof item === "string" && ["text", "image", "audio", "video", "file"].includes(item)
+  ))
+  return known.length === 0 ? undefined : known
+}
+
+const THINKING_LEVELS = ["off", "low", "medium", "high", "xhigh", "max"] as const
+const THINKING_LABELS: Readonly<Record<string, string>> = {
+  off: "Off",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max",
+}
+
+function reasoningFromLevels(value: unknown): CatalogReasoning | undefined {
+  if (!Array.isArray(value)) return undefined
+  const efforts = value.flatMap((item) => {
+    if (typeof item !== "string" || !(THINKING_LEVELS as readonly string[]).includes(item)) return []
+    return [{ id: item, name: THINKING_LABELS[item] ?? item, wire: item === "off" ? null : item }]
+  })
+  return efforts.length === 0 ? undefined : { supported: efforts.some((effort) => effort.wire !== null), efforts }
+}
+
+function opencodeCostOf(value: unknown): CatalogCost | undefined {
+  if (value === null || typeof value !== "object") return undefined
+  const text = (value as { text?: unknown }).text
+  if (text === null || typeof text !== "object") return undefined
+  const input = (text as { input?: unknown }).input
+  const output = (text as { output?: unknown }).output
+  const inputPrice = input !== null && typeof input === "object" ? decimalOf((input as { price?: unknown }).price) : undefined
+  const outputPrice = output !== null && typeof output === "object" ? decimalOf((output as { price?: unknown }).price) : undefined
+  if (inputPrice === undefined || outputPrice === undefined) return undefined
+  const cache = input !== null && typeof input === "object" ? (input as { cache?: unknown }).cache : undefined
+  const cacheRead = cache !== null && typeof cache === "object" ? decimalOf((cache as { read?: unknown }).read) : undefined
+  return {
+    input: inputPrice,
+    output: outputPrice,
+    ...(cacheRead === undefined ? {} : { cacheRead }),
+    currency: "USD",
+  }
+}
+
+function parseOpenCodeModels(body: unknown): CatalogModel[] {
+  const data = (body as { data?: unknown } | null)?.data
+  if (!Array.isArray(data)) throw new Error("OpenCode Go model listing has no data array")
+  const models: CatalogModel[] = []
+  for (const raw of data) {
+    if (raw === null || typeof raw !== "object") continue
+    const entry = raw as Record<string, unknown>
+    if (entry.type !== "chat") continue
+    const id = stringOf(entry.id)
+    if (id === undefined) continue
+    const name = stringOf(entry.name) ?? stringOf(entry.display_name) ?? id
+    const limit = entry.limit !== null && typeof entry.limit === "object" ? entry.limit as Record<string, unknown> : {}
+    const contextWindow = numberOf(limit.context) ?? numberOf(entry.context_window)
+    const maxTokens = numberOf(limit.output) ?? numberOf(entry.max_output_tokens)
+    const input = modalitiesOf(entry.input)
+    const cost = opencodeCostOf(entry.cost)
+    const description = stringOf(entry.description)
+    models.push(withFactsHash({
+      provider: "opencode-go",
+      id,
+      name,
+      displayName: name,
+      type: "chat",
+      api: "openai-completions",
+      baseUrl: "https://opencode.ai/inference/go/openai/v1",
+      source: "live",
+      ...(description === undefined ? {} : { description }),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
+      ...(maxTokens === undefined ? {} : { maxTokens }),
+      ...(input === undefined ? {} : { inputModalities: input }),
+      ...(cost === undefined ? {} : { cost }),
+    }))
+  }
+  if (models.length === 0) throw new Error("OpenCode Go model listing has no chat models")
+  return models.sort((left, right) => left.id.localeCompare(right.id))
+}
+
+interface CommandCodeClientEntry {
+  readonly context_length?: unknown
+  readonly inputModalities?: unknown
+  readonly maxOutputTokens?: unknown
+  readonly reasoningEfforts?: unknown
+  readonly pricing?: { readonly inputCost?: unknown; readonly outputCost?: unknown; readonly cacheReadCost?: unknown }
+  readonly display?: { readonly description?: unknown }
+}
+
+function commandCodeClientIndex(body: unknown): Map<string, CommandCodeClientEntry> {
+  const index = new Map<string, CommandCodeClientEntry>()
+  const data = (body as { data?: unknown } | null)?.data
+  if (!Array.isArray(data)) return index
+  for (const raw of data) {
+    if (raw === null || typeof raw !== "object") continue
+    const entry = raw as Record<string, unknown>
+    const id = stringOf(entry.id)
+    if (id === undefined) continue
+    index.set(id, entry as CommandCodeClientEntry)
+    if (Array.isArray(entry.aliases)) {
+      for (const alias of entry.aliases) {
+        const name = stringOf(alias)
+        if (name !== undefined) index.set(name, entry as CommandCodeClientEntry)
+      }
+    }
+  }
+  return index
+}
+
+function parseCommandCodeModels(body: unknown, client?: unknown): CatalogModel[] {
+  const data = (body as { data?: unknown } | null)?.data
+  if (!Array.isArray(data)) throw new Error("Command Code model listing has no data array")
+  const index = commandCodeClientIndex(client)
+  const models: CatalogModel[] = []
+  for (const raw of data) {
+    if (raw === null || typeof raw !== "object") continue
+    const entry = raw as Record<string, unknown>
+    const id = stringOf(entry.id)
+    const endpoints = Array.isArray(entry.supported_endpoints) ? entry.supported_endpoints : []
+    if (id === undefined || !endpoints.includes("/chat/completions")) continue
+    const rich = index.get(id)
+    const name = stringOf(entry.name) ?? id
+    const contextWindow = numberOf(entry.context_length) ?? numberOf(rich?.context_length)
+    const maxTokens = numberOf(rich?.maxOutputTokens)
+    const input = modalitiesOf(rich?.inputModalities)
+    const reasoning = reasoningFromLevels(rich?.reasoningEfforts)
+    const pricing = rich?.pricing
+    const inputPrice = pricing === undefined ? undefined : decimalOf(pricing.inputCost)
+    const outputPrice = pricing === undefined ? undefined : decimalOf(pricing.outputCost)
+    const cacheRead = pricing === undefined ? undefined : decimalOf(pricing.cacheReadCost)
+    const cost: CatalogCost | undefined = inputPrice !== undefined && outputPrice !== undefined
+      ? { input: inputPrice, output: outputPrice, ...(cacheRead === undefined ? {} : { cacheRead }), currency: "USD" }
+      : undefined
+    const description = stringOf(rich?.display?.description)
+    models.push(withFactsHash({
+      provider: "commandcode",
+      id,
+      name,
+      displayName: name,
+      type: "chat",
+      api: "openai-completions",
+      baseUrl: "https://api.commandcode.ai/provider/v1",
+      source: "live",
+      ...(description === undefined ? {} : { description }),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
+      ...(maxTokens === undefined ? {} : { maxTokens }),
+      ...(input === undefined ? {} : { inputModalities: input }),
+      ...(reasoning === undefined ? {} : { reasoning }),
+      ...(cost === undefined ? {} : { cost }),
+    }))
+  }
+  if (models.length === 0) throw new Error("Command Code model listing has no chat-completions models")
+  return models.sort((left, right) => left.id.localeCompare(right.id))
+}
+
+function agentModelToCatalog(provider: PrivateProviderId, model: AgentModel, upstream: AgentUpstream): CatalogModel {
+  const effortMapping = model.reasoning ?? upstream.efforts
+  const efforts = effortMapping.efforts.map((effort) => ({ id: effort.id, name: effort.name, wire: effort.wire }))
+  const reasoning: CatalogReasoning | undefined = efforts.length === 0
+    ? undefined
+    : {
+        supported: efforts.some((effort) => effort.wire !== null),
+        efforts,
+        ...(effortMapping.defaultEffort === undefined ? {} : { defaultEffort: effortMapping.defaultEffort }),
+      }
+  const input = model.inputModalities ?? (model.images === true ? (["text", "image"] as const) : undefined)
+  return withFactsHash({
+    provider,
+    id: model.id,
+    name: model.name,
+    displayName: model.name,
+    type: "chat",
+    source: "registry",
+    ...(model.description === undefined ? {} : { description: model.description }),
+    ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
+    ...(model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens }),
+    ...(input === undefined ? {} : { inputModalities: input }),
+    ...(model.toolCall === undefined ? {} : { toolCall: model.toolCall }),
+    ...(reasoning === undefined ? {} : { reasoning }),
+    ...(model.cost === undefined
+      ? {}
+      : {
+          cost: {
+            input: model.cost.input,
+            output: model.cost.output,
+            ...(model.cost.cacheRead === undefined ? {} : { cacheRead: model.cost.cacheRead }),
+            currency: model.cost.currency,
+          },
+        }),
+  })
+}
+
+/**
+ * Build all gateway catalog sources.
+ * @param options - config, credentials, fetch, and injected upstreams.
+ */
+export function createGatewayCatalogSources(options: CatalogSourceOptions): GatewayCatalogSources {
+  const { config, credentials, fetchImpl, timeoutMs, upstreams, now } = options
+  const liveProviders = ["opencode-go", "commandcode"] as const
+  const staticProviders = ["zai", "minimax", "deepseek", "volcengine"] as const
+  const caches = new Map<PrivateProviderId, AgentCatalogCache>()
+
+  const liveSource: CatalogSource = {
+    id: "live",
+    supports: (provider) => (liveProviders as readonly string[]).includes(provider),
+    listProviders: () => liveProviders.map((provider) => facts(provider, config.providers[provider])),
+    async snapshot(provider: string, snapshotOptions?: { readonly signal?: AbortSignal }): Promise<CatalogSourceResult> {
+      if (provider !== "opencode-go" && provider !== "commandcode") {
+        return { ok: false, applicable: false, error: `live source does not own ${provider}` }
+      }
+      const providerConfig = config.providers[provider]
+      const apiKey = await credentials.resolveStandardKey(provider, providerConfig)
+      if (apiKey === undefined) {
+        return { ok: false, applicable: true, error: `${PROVIDER_LABELS[provider]} credential is missing` }
+      }
+      const baseURL = (providerConfig.baseURL ?? "").replace(/\/+$/, "")
+      if (baseURL === "") return { ok: false, applicable: true, error: `${provider} baseURL is not configured` }
+      const signal = signalFor(snapshotOptions?.signal, timeoutMs)
+      try {
+        let models: CatalogModel[]
+        if (provider === "opencode-go") {
+          const response = await fetchImpl(`${baseURL}/models`, {
+            headers: { authorization: `Bearer ${apiKey}` },
+            signal,
+          })
+          if (!response.ok) throw new Error(`OpenCode Go model listing answered ${String(response.status)}`)
+          models = parseOpenCodeModels(await response.json())
+        } else {
+          const [listing, client] = await Promise.all([
+            fetchImpl(`${baseURL}/models`, { headers: { authorization: `Bearer ${apiKey}` }, signal }),
+            fetchImpl(`${baseURL}/models?view=client`, { headers: { authorization: `Bearer ${apiKey}` }, signal }).catch(() => undefined),
+          ])
+          if (!listing.ok) throw new Error(`Command Code model listing answered ${String(listing.status)}`)
+          const listingBody = await listing.json()
+          let clientBody: unknown
+          if (client !== undefined && client.ok) {
+            clientBody = await client.json().catch(() => undefined)
+          }
+          models = parseCommandCodeModels(listingBody, clientBody)
+        }
+        return {
+          ok: true,
+          applicable: true,
+          snapshot: {
+            provider,
+            source: "live",
+            version: hashModels(models),
+            observedAt: now().toISOString(),
+            providerFacts: facts(provider, providerConfig),
+            models,
+          },
+        }
+      } catch (error) {
+        return { ok: false, applicable: true, error: safeMessage(error, 200, [apiKey]) }
+      }
+    },
+  }
+
+  const staticSource: CatalogSource = {
+    id: "manual",
+    supports: (provider) => (staticProviders as readonly string[]).includes(provider),
+    listProviders: () => staticProviders.map((provider) => facts(provider, config.providers[provider])),
+    async snapshot(provider: string): Promise<CatalogSourceResult> {
+      if (!(staticProviders as readonly string[]).includes(provider)) {
+        return { ok: false, applicable: false, error: `static source does not own ${provider}` }
+      }
+      const id = provider as (typeof staticProviders)[number]
+      const providerConfig = config.providers[id]
+      const models = staticModelsFor(id, providerConfig)
+      return {
+        ok: true,
+        applicable: true,
+        snapshot: {
+          provider: id,
+          source: "manual",
+          version: hashModels(models),
+          observedAt: now().toISOString(),
+          providerFacts: facts(id, providerConfig),
+          models,
+        },
+      }
+    },
+  }
+
+  const agentSource: CatalogSource = {
+    id: "registry",
+    supports: (provider) => (PRIVATE_PROVIDER_IDS as readonly string[]).includes(provider),
+    listProviders: () => PRIVATE_PROVIDER_IDS.map((provider) => ({
+      provider,
+      displayName: PROVIDER_LABELS[provider],
+      runtimePackage: "@matter/llm-agent",
+    })),
+    async snapshot(provider: string, snapshotOptions?: { readonly signal?: AbortSignal }): Promise<CatalogSourceResult> {
+      if (!(PRIVATE_PROVIDER_IDS as readonly string[]).includes(provider)) {
+        return { ok: false, applicable: false, error: `agent source does not own ${provider}` }
+      }
+      const id = provider as PrivateProviderId
+      const upstream = upstreams.get(id)
+      if (upstream === undefined) return { ok: false, applicable: true, error: `${id} upstream is not available` }
+      const account = upstream.pool.accounts()[0]
+      if (account === undefined) return { ok: false, applicable: true, error: `${id} has no account configured` }
+      let cache = caches.get(id)
+      if (cache === undefined) {
+        cache = new AgentCatalogCacheClass(upstream, { ttlMs: 5 * 60_000, now: () => now().getTime() })
+        caches.set(id, cache)
+      }
+      try {
+        const signal = signalFor(snapshotOptions?.signal, timeoutMs)
+        const models = await cache.models(account, signal)
+        const catalogModels = models
+          .map((model) => agentModelToCatalog(id, model, upstream))
+          .sort((left, right) => left.id.localeCompare(right.id))
+        if (catalogModels.length === 0) throw new Error(`${id} returned no models`)
+        return {
+          ok: true,
+          applicable: true,
+          snapshot: {
+            provider: id,
+            source: "registry",
+            version: hashModels(catalogModels),
+            observedAt: now().toISOString(),
+            providerFacts: { provider: id, displayName: PROVIDER_LABELS[id], runtimePackage: "@matter/llm-agent" },
+            models: catalogModels,
+          },
+        }
+      } catch (error) {
+        return { ok: false, applicable: true, error: safeMessage(error, 200) }
+      }
+    },
+  }
+
+  return {
+    sources: [liveSource, staticSource, agentSource],
+    invalidateAgent(provider?: PrivateProviderId) {
+      if (provider === undefined) {
+        for (const cache of caches.values()) cache.invalidate()
+      } else {
+        caches.get(provider)?.invalidate()
+      }
+    },
+  }
+}
+
+/** Type guard used by tests and config helpers. */
+export function isKnownProvider(value: string): value is GatewayProviderId {
+  return isGatewayProviderId(value)
+}

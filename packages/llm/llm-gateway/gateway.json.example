@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "host": "127.0.0.1",
+  "port": 4320,
+  "auth": "required",
+  "adminKeyEnv": "MATTER_GATEWAY_ADMIN_KEY",
+  "catalogRefreshIntervalMs": 900000,
+  "upstreamTimeoutMs": 15000,
+  "providers": {
+    "opencode-go": {
+      "enabled": true,
+      "baseURL": "https://opencode.ai/inference/go/openai/v1",
+      "apiKeyEnv": [
+        "OPENCODE_GO_API_KEY"
+      ]
+    },
+    "commandcode": {
+      "enabled": true,
+      "baseURL": "https://api.commandcode.ai/provider/v1",
+      "apiKeyEnv": [
+        "COMMAND_CODE_API_KEY",
+        "COMMANDCODE_API_KEY"
+      ]
+    },
+    "zai": {
+      "enabled": true,
+      "baseURL": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "apiKeyEnv": [
+        "ZAI_CODING_CN_API_KEY",
+        "ZAI_API_KEY"
+      ]
+    },
+    "deepseek": {
+      "enabled": true,
+      "baseURL": "https://api.deepseek.com/v1",
+      "apiKeyEnv": [
+        "DEEPSEEK_API_KEY"
+      ]
+    },
+    "volcengine": {
+      "enabled": true,
+      "baseURL": "https://ark.cn-beijing.volces.com/api/plan/v3",
+      "apiKeyEnv": [
+        "ARK_API_KEY",
+        "VOLCENGINE_API_KEY"
+      ]
+    },
+    "minimax": {
+      "enabled": true,
+      "baseURL": "https://api.minimaxi.com/anthropic",
+      "apiKeyEnv": [
+        "MINIMAX_TOKEN_PLAN_CN_API_KEY",
+        "MINIMAX_CN_API_KEY",
+        "MINIMAX_API_KEY"
+      ]
+    },
+    "qoder-agent": {
+      "enabled": true
+    },
+    "trae-agent": {
+      "enabled": true
+    },
+    "workbuddy-agent": {
+      "enabled": true,
+      "apiKeyEnv": [
+        "CODEBUDDY_API_KEY",
+        "WORKBUDDY_API_KEY"
+      ]
+    }
+  }
+}

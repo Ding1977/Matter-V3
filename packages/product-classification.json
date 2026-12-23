@@ -17,6 +17,7 @@
     "@matter/llm-catalog": "internal",
     "@matter/llm-catalog-kit": "internal",
     "@matter/llm-controller": "internal",
+    "@matter/llm-gateway": "internal",
     "@matter/llm-e2e": "internal",
     "@matter/llm-ledger": "internal",
     "@matter/llm-price-modelsdev": "internal",

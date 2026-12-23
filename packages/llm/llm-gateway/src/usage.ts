@@ -1,0 +1,375 @@
+/**
+ * Per-day JSONL usage log and read-time aggregation.
+ *
+ * Rows carry metadata, token counts, latency, and a fixed failure code. They
+ * never carry the virtual key, Authorization, prompt, or response content.
+ * Writes are best-effort and never throw into the request path.
+ *
+ * @module @matter/llm-gateway/usage
+ */
+
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { join } from "node:path"
+
+/** Fixed usage failure codes. */
+export const USAGE_CODES = [
+  "ok",
+  "invalid_key",
+  "model_not_allowed",
+  "model_not_routed",
+  "ambiguous_model",
+  "not_configured",
+  "upstream_unreachable",
+  "upstream_auth_failed",
+  "rate_limited",
+  "upstream_error",
+  "client_aborted",
+  "other",
+] as const
+
+/** One fixed usage failure code. */
+export type UsageCode = (typeof USAGE_CODES)[number]
+
+/** Usage log retention in days. */
+export const USAGE_RETENTION_DAYS = 30
+
+/** One recorded call row. */
+export interface UsageRow {
+  readonly t: number
+  readonly kid: string | null
+  readonly agent: string | null
+  readonly provider: string | null
+  readonly model: string | null
+  readonly stream: boolean
+  readonly status: number
+  readonly code: UsageCode
+  readonly detail?: string
+  readonly ms: number
+  readonly firstByteMs: number | null
+  readonly inTok: number | null
+  readonly outTok: number | null
+}
+
+/** Input for recording one call. */
+export interface UsageRecordInput {
+  readonly kid?: string | null
+  readonly agent?: string | null
+  readonly provider?: string | null
+  readonly model?: string | null
+  readonly stream?: boolean
+  readonly status?: number
+  readonly upstreamStatus?: number | null
+  /** Explicit failure code chosen by the gateway branch. */
+  readonly code?: UsageCode
+  readonly detail?: string | null
+  readonly errorText?: string | null
+  readonly ms?: number
+  readonly firstByteMs?: number | null
+  readonly inTok?: number | null
+  readonly outTok?: number | null
+}
+
+/** Local-timezone `YYYY-MM-DD` day key. */
+export function dayKey(ts: number = Date.now()): string {
+  const date = new Date(ts)
+  const pad = (value: number): string => String(value).padStart(2, "0")
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/** Usage file path for one day. */
+export function usagePathForDay(dir: string, day: string): string {
+  return join(dir, `gateway-usage-${day}.jsonl`)
+}
+
+/**
+ * Classify a status/upstream status when the branch did not set an explicit code.
+ * @param status - HTTP status written to the client.
+ * @param upstreamStatus - upstream HTTP status when one was observed.
+ */
+export function classifyStatus(status: number, upstreamStatus?: number | null): UsageCode {
+  if (upstreamStatus !== undefined && upstreamStatus !== null && upstreamStatus !== 0) {
+    if (upstreamStatus === 401 || upstreamStatus === 403) return "upstream_auth_failed"
+    if (upstreamStatus === 429) return "rate_limited"
+    if (upstreamStatus >= 500) return "upstream_error"
+    if (upstreamStatus >= 400) return "upstream_error"
+  }
+  if (status === 401) return "invalid_key"
+  if (status === 403) return "model_not_allowed"
+  if (status === 404) return "model_not_routed"
+  if (status === 409) return "ambiguous_model"
+  if (status === 429) return "rate_limited"
+  if (status === 502 || status === 504) return "upstream_unreachable"
+  if (status === 503) return "not_configured"
+  if (status >= 400) return "other"
+  return "ok"
+}
+
+function truncateDetail(text: string | null | undefined): string | undefined {
+  if (typeof text !== "string") return undefined
+  const clean = text.replace(/\s+/g, " ").trim()
+  return clean === "" ? undefined : clean.slice(0, 120)
+}
+
+/** Delete usage files older than the retention window. Best effort. */
+export function pruneOldUsage(dir: string, now: number = Date.now()): void {
+  try {
+    const cutoff = dayKey(now - USAGE_RETENTION_DAYS * 86_400_000)
+    for (const name of readdirSync(dir)) {
+      const match = /^gateway-usage-(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(name)
+      if (match !== null && match[1] !== undefined && match[1] < cutoff) rmSync(join(dir, name), { force: true })
+    }
+  } catch {
+    // Pruning is best effort.
+  }
+}
+
+/**
+ * Append one call row. Never throws: logging failures must not change a response.
+ * @param dir - gateway data directory.
+ * @param input - call facts.
+ * @param options - clock and sampling override for tests.
+ */
+export function recordGatewayCall(
+  dir: string,
+  input: UsageRecordInput,
+  options: { readonly now?: () => number; readonly pruneSample?: number } = {},
+): void {
+  try {
+    const ts = (options.now ?? Date.now)()
+    const status = Number(input.status ?? 0)
+    const code = input.code ?? classifyStatus(status, input.upstreamStatus)
+    const detail = truncateDetail(input.detail ?? input.errorText)
+    const row: UsageRow = {
+      t: ts,
+      kid: input.kid ?? null,
+      agent: input.agent ?? null,
+      provider: input.provider ?? null,
+      model: input.model ?? null,
+      stream: input.stream === true,
+      status,
+      code,
+      ...(detail === undefined || code === "ok" ? {} : { detail }),
+      ms: Math.max(0, Math.round(Number(input.ms ?? 0))),
+      firstByteMs: typeof input.firstByteMs === "number" ? Math.max(0, Math.round(input.firstByteMs)) : null,
+      inTok: typeof input.inTok === "number" ? input.inTok : null,
+      outTok: typeof input.outTok === "number" ? input.outTok : null,
+    }
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
+    appendFileSync(usagePathForDay(dir, dayKey(ts)), `${JSON.stringify(row)}\n`, { mode: 0o600 })
+    const sample = options.pruneSample ?? 0.02
+    if (Math.random() < sample) pruneOldUsage(dir, ts)
+  } catch {
+    // Usage logging is best effort.
+  }
+}
+
+/** One day's raw rows; malformed lines are skipped. */
+export function readUsageDay(dir: string, day: string): UsageRow[] {
+  const path = usagePathForDay(dir, day)
+  if (!existsSync(path)) return []
+  const rows: UsageRow[] = []
+  let text: string
+  try {
+    text = readFileSync(path, "utf8")
+  } catch {
+    return []
+  }
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue
+    try {
+      const parsed = JSON.parse(line) as Partial<UsageRow>
+      if (parsed !== null && typeof parsed === "object") rows.push(parsed as UsageRow)
+    } catch {
+      // A torn tail line is skipped.
+    }
+  }
+  return rows
+}
+
+function percentile(sorted: readonly number[], p: number): number | null {
+  if (sorted.length === 0) return null
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))
+  return sorted[index] ?? null
+}
+
+/** Aggregated usage result returned by `/admin/usage`. */
+export interface GatewayUsageSummary {
+  readonly fromDay: string
+  readonly toDay: string
+  readonly days: number
+  readonly totals: {
+    readonly calls: number
+    readonly ok: number
+    readonly failed: number
+    readonly stream: number
+    readonly inputTokens: number
+    readonly outputTokens: number
+    readonly msSum: number
+    readonly avgMs: number | null
+    readonly p95Ms: number | null
+  }
+  readonly firstByte: { readonly avgMs: number | null; readonly p95Ms: number | null }
+  readonly byCode: Readonly<Record<string, number>>
+  readonly byProvider: readonly UsageBucket[]
+  readonly byModel: readonly UsageBucket[]
+  readonly byAgent: readonly UsageBucket[]
+  readonly byDay: readonly { readonly day: string; readonly calls: number; readonly ok: number; readonly failed: number }[]
+}
+
+/** One grouped usage bucket. */
+export interface UsageBucket {
+  readonly key: string
+  readonly calls: number
+  readonly ok: number
+  readonly failed: number
+  readonly inputTokens: number
+  readonly outputTokens: number
+  readonly avgMs: number | null
+}
+
+function clampDays(raw: unknown, fallback = 7): number {
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback
+  return Math.max(1, Math.min(90, Math.trunc(parsed)))
+}
+
+/**
+ * Aggregate recent usage from the daily JSONL files.
+ * @param dir - gateway data directory.
+ * @param options - day window and clock.
+ */
+export function readGatewayUsage(
+  dir: string,
+  options: { readonly days?: number; readonly now?: number } = {},
+): GatewayUsageSummary {
+  const days = clampDays(options.days ?? 7)
+  const now = options.now ?? Date.now()
+  const perDay: { day: string; calls: number; ok: number; failed: number }[] = []
+  const rows: UsageRow[] = []
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const day = dayKey(now - offset * 86_400_000)
+    const dayRows = readUsageDay(dir, day)
+    perDay.push({
+      day,
+      calls: dayRows.length,
+      ok: dayRows.filter((row) => row.code === "ok").length,
+      failed: dayRows.filter((row) => row.code !== "ok").length,
+    })
+    rows.push(...dayRows)
+  }
+  let ok = 0
+  let failed = 0
+  let stream = 0
+  let inputTokens = 0
+  let outputTokens = 0
+  let msSum = 0
+  const byCode: Record<string, number> = {}
+  const maps: Record<"provider" | "model" | "agent", Map<string, { calls: number; ok: number; failed: number; inputTokens: number; outputTokens: number; msSum: number }>> = {
+    provider: new Map(),
+    model: new Map(),
+    agent: new Map(),
+  }
+  const bump = (map: Map<string, { calls: number; ok: number; failed: number; inputTokens: number; outputTokens: number; msSum: number }>, key: string | null, row: UsageRow): void => {
+    const name = key ?? "(unknown)"
+    const entry = map.get(name) ?? { calls: 0, ok: 0, failed: 0, inputTokens: 0, outputTokens: 0, msSum: 0 }
+    entry.calls += 1
+    if (row.code === "ok") entry.ok += 1
+    else entry.failed += 1
+    entry.inputTokens += typeof row.inTok === "number" ? row.inTok : 0
+    entry.outputTokens += typeof row.outTok === "number" ? row.outTok : 0
+    entry.msSum += typeof row.ms === "number" ? row.ms : 0
+    map.set(name, entry)
+  }
+  const latencies: number[] = []
+  const firstBytes: number[] = []
+  for (const row of rows) {
+    const rawCode: unknown = (row as { readonly code?: unknown }).code
+    const code = typeof rawCode === "string" && rawCode !== "" ? rawCode : "ok"
+    if (row.stream === true) stream += 1
+    inputTokens += typeof row.inTok === "number" ? row.inTok : 0
+    outputTokens += typeof row.outTok === "number" ? row.outTok : 0
+    msSum += typeof row.ms === "number" ? row.ms : 0
+    if (code === "ok") ok += 1
+    else failed += 1
+    byCode[code] = (byCode[code] ?? 0) + 1
+    bump(maps.provider, row.provider ?? null, row)
+    bump(maps.model, row.model ?? null, row)
+    bump(maps.agent, row.agent ?? null, row)
+    if (typeof row.ms === "number") latencies.push(row.ms)
+    if (typeof row.firstByteMs === "number") firstBytes.push(row.firstByteMs)
+  }
+  const sortedMs = [...latencies].sort((a, b) => a - b)
+  const sortedFirst = [...firstBytes].sort((a, b) => a - b)
+  const buckets = (map: Map<string, { calls: number; ok: number; failed: number; inputTokens: number; outputTokens: number; msSum: number }>): UsageBucket[] =>
+    [...map.entries()]
+      .map(([key, value]) => ({
+        key,
+        calls: value.calls,
+        ok: value.ok,
+        failed: value.failed,
+        inputTokens: value.inputTokens,
+        outputTokens: value.outputTokens,
+        avgMs: value.calls > 0 ? Math.round(value.msSum / value.calls) : null,
+      }))
+      .sort((left, right) => right.calls - left.calls)
+  return {
+    fromDay: perDay[0]?.day ?? dayKey(now),
+    toDay: perDay.at(-1)?.day ?? dayKey(now),
+    days,
+    totals: {
+      calls: rows.length,
+      ok,
+      failed,
+      stream,
+      inputTokens,
+      outputTokens,
+      msSum,
+      avgMs: rows.length > 0 ? Math.round(msSum / rows.length) : null,
+      p95Ms: percentile(sortedMs, 95),
+    },
+    firstByte: {
+      avgMs: sortedFirst.length > 0 ? Math.round(sortedFirst.reduce((sum, value) => sum + value, 0) / sortedFirst.length) : null,
+      p95Ms: percentile(sortedFirst, 95),
+    },
+    byCode,
+    byProvider: buckets(maps.provider),
+    byModel: buckets(maps.model).slice(0, 50),
+    byAgent: buckets(maps.agent),
+    byDay: perDay,
+  }
+}
+
+/** Read-only SSE usage tap. Never mutates output and never throws. */
+export interface UsageTap {
+  push(chunkText: string): void
+  result(): { readonly inputTokens: number | null; readonly outputTokens: number | null }
+}
+
+/** Create a usage tap for an OpenAI-compatible SSE byte stream. */
+export function createUsageTap(): UsageTap {
+  let buffer = ""
+  const out: { inputTokens: number | null; outputTokens: number | null } = { inputTokens: null, outputTokens: null }
+  return {
+    push(chunkText: string): void {
+      try {
+        buffer += chunkText
+        const lines = buffer.split("\n")
+        buffer = lines.pop() ?? ""
+        if (buffer.length > 1_000_000) buffer = ""
+        for (const line of lines) {
+          if (!line.startsWith("data:") || !line.includes('"usage"')) continue
+          const payload = line.slice(5).trim()
+          if (payload === "" || payload === "[DONE]") continue
+          const parsed = JSON.parse(payload) as { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown }; choices?: { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } }[] }
+          const usage = parsed.usage ?? parsed.choices?.[0]?.usage
+          if (usage === undefined || usage === null) continue
+          if (typeof usage.prompt_tokens === "number") out.inputTokens = usage.prompt_tokens
+          if (typeof usage.completion_tokens === "number") out.outputTokens = usage.completion_tokens
+        }
+      } catch {
+        // Usage extraction never affects forwarding.
+      }
+    },
+    result: () => out,
+  }
+}

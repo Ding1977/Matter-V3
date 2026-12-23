@@ -1,0 +1,68 @@
+# @matter/llm-gateway
+
+## Summary
+
+Standalone loopback model gateway: aggregates standard and private agent catalogs, serves `/v1/models` and OpenAI-compatible chat completions (standard byte passthrough, MiniMax Anthropic conversion, private agent adapters), enforces virtual keys with model allowlists, exposes admin endpoints, and appends per-day usage JSONL. It runs in its own Node process with a private data directory and never writes DSH state.
+
+## Running
+
+`node packages/llm/llm-gateway/src/cli.ts [--port 4320] [--host 127.0.0.1] [--config <gateway.json>] [--data-dir <dir>]` starts the gateway; `--help` and `--version` are also supported. Library callers use `createGateway(options)` and receive `listen()`, `close()`, `address()`, `refreshCatalog()`, `preflight()`, `catalog`, `keys`, and `credentials`. The bind host is restricted to `127.0.0.1`, `::1`, or `localhost`; wildcard and non-loopback hosts fail validation. A missing default config is created at 0600; an explicit missing or invalid config fails fast.
+
+## Data directory and configuration
+
+`gateway.json` (`version: 1`) accepts `host`, `port`, `auth` (`required` only), `adminKeyEnv` (default `MATTER_GATEWAY_ADMIN_KEY`), optional `adminKey`, `catalogRefreshIntervalMs` (default 900000; `0` disables the timer), `upstreamTimeoutMs`, and `providers.<id>` with `enabled`, `baseURL`, `apiKeyEnv` (string or array), optional `keychain: {service?, account?}`, `headers`, manual `models`, `authFile`, `configDir`, `home`, `stateDbPath`, `cacheDir`, `region`, `rewriteProductName`, and `timeoutMs`. Unknown fields, unknown providers, and a plaintext `apiKey` field are rejected. `gateway.json.example` contains the default configuration with references only.
+
+Data lives in `$MATTER_GATEWAY_HOME` or `~/.matter-llm-gateway/` (directory 0700): `gateway.json`, `gateway-keys.json`, `gateway-catalog.json` (written atomically, mode 0600), and `gateway-usage-YYYY-MM-DD.jsonl` (30-day retention). Provider enabled gates and model overlays persist in `gateway-catalog.json`; `gateway.json`'s `enabled` is the first-start default.
+
+## Catalog
+
+Nine providers are known: `opencode-go` and `commandcode` read live `/models` listings; `zai`, `minimax`, `deepseek`, and `volcengine` use built-in static entries overridable through `providers.<id>.models`; `qoder-agent`, `trae-agent`, and `workbuddy-agent` read `AgentUpstream.listModels` through `AgentCatalogCache` (5-minute TTL). Catalog state is stored through `LlmCatalogBus` in `gateway-catalog.json`; a failed refresh keeps the previous snapshot and records `lastError` (shown as `stale` in `/healthz` and `/admin/providers`) until the next successful sync.
+
+`/v1/models` returns `<provider>/<model>` ids with `name`/`display_name`, dual snake/camel fields (`context_window`/`contextWindow`, `max_tokens`/`maxTokens`, `reasoning_efforts`/`reasoningEfforts`), optional `input`, and currency-labeled reference `cost`. Resolution prefers a namespaced id when its provider is enabled; otherwise the whole string is matched as a bare model id (unique hit resolves, multiple hits return 409 `ambiguous_model`, no hit returns 404 `unknown_model`). Disabled providers count as unknown. `hidden` removes a model from lists while keeping it routable; `blocked` rejects execution with 403 `model_not_allowed`.
+
+## Data plane
+
+- `GET /v1/models` and `POST /v1/chat/completions` always require `Authorization: Bearer vk-…`; the store enforces authentication even before the first key exists.
+- Standard OpenAI-compatible providers receive the bare model and whitelisted options at `<baseURL>/chat/completions`. SSE bytes pass through unchanged while a read-only usage tap extracts token counts; non-stream JSON passes through; upstream 4xx/5xx status and JSON body are preserved; a client disconnect aborts the upstream request through `res.on("close")` and is logged as `client_aborted`. `opencode-go` sends `x-opencode-session` (client header first, then a generated UUID).
+- MiniMax converts OpenAI Chat Completions ↔ Anthropic Messages (system/messages/tools/tool_choice/stop/images, non-stream response, and SSE events). `reasoning_effort` is not mapped to Anthropic thinking budgets in phase 1; upstream 401/403 map to 502 `upstream_auth_failed`.
+- Private agent routes call `AgentUpstream.stream()` and translate `AgentDelta` into OpenAI SSE or `chat.completion` (text, `thinking`→`reasoning_content`, tool calls, usage, finish reason, `[DONE]`). Requests support tools, effort, and data-URL images; remote image URLs become placeholder text. Missing credentials return 503 `not_configured`; failures map to HTTP status plus a fixed usage code.
+
+## Keys, admin API, and usage
+
+`gateway-keys.json` stores `{id, key, agent, label, createdAt, allow, revokedAt?}`. Issuance requires an explicit `allow` array (`*`, `provider/*`, exact ids, or `[]` to deny all); the plaintext appears only in the POST response. Revocation is a soft delete and rejects immediately.
+
+Admin endpoints are loopback-only, reject foreign `Origin` headers, and require `Authorization: Bearer <adminKey>` or `x-admin-key` when an admin key is configured: `/admin/keys` (GET/POST/DELETE), `/admin/providers` (GET/POST/PATCH), `/admin/models` (GET/POST/PATCH `hidden`/`blocked`/`alias`/`pinned`/`note`), `/admin/catalog/refresh` (POST), `/admin/overview` (GET), `/admin/usage?days=N` (GET). `/healthz` is unauthenticated and returns `{ok, name, version, providers, keys}` without secrets.
+
+Fixed usage codes: `ok`, `invalid_key`, `model_not_allowed`, `model_not_routed`, `ambiguous_model`, `not_configured`, `upstream_unreachable`, `upstream_auth_failed`, `rate_limited`, `upstream_error`, `client_aborted`, `other`. Each chat call (including auth failures) appends one JSONL row with `t/kid/agent/provider/model/stream/status/code/detail?/ms/firstByteMs/inTok/outTok`; rows never include the virtual key, Authorization, or message content, and write failures never affect responses.
+
+## Credentials
+
+Standard and WorkBuddy credential order: `apiKeyEnv` environment variables → `$dataDir/credentials.json` (0600, `{version:1, keys:{NAME:value}}`) → configured Keychain reference (`security find-generic-password`) → local CLI login state (`opencode-go` OpenCode DB, `commandcode` `~/.commandcode/auth.json` or `authFile`). Qoder and Trae read local login state through their configured paths. Startup preflight never crashes; missing or invalid credentials only mark the provider, and calls return 503 `not_configured`.
+
+## Deployment and verification
+
+See [`docs/cookbook/deploy-llm-gateway.md`](../../../docs/cookbook/deploy-llm-gateway.md), `scripts/llm-gateway.sh`, and `scripts/launchd/com.matter.llm-gateway.plist`. The OpenCode plugin is [`plugins/oc-model-gateway`](../../../plugins/oc-model-gateway/README.md).
+
+`pnpm exec vitest run packages/llm/llm-gateway/tests` covers config, keys, usage, catalog, standard passthrough, private routes, MiniMax conversion, admin governance, and CLI (64 tests). `pnpm run smoke:llm-gateway` runs the offline smoke; `pnpm run smoke:llm-gateway -- --live` adds one small real request per provider whose credential is ready.
+
+## Model Experience
+
+#### What the model sees
+
+Nothing directly. The gateway forwards or translates requests built by clients; it does not inject instructions or alter message content except converting remote image URLs to placeholders on private routes.
+
+#### Token effect
+
+None by itself. Token accounting only records upstream-reported usage from responses and SSE events.
+
+#### KV Cache effect
+
+None. The gateway does not add, remove, or reorder cache markers; standard providers receive the client request unchanged apart from the bare model id and stream flag, and protocol conversion reorders content into its target wire shape.
+
+## Known Limitations and Deferred Work
+
+- Phase 1 does not integrate `llm-ledger`, `llm-accounting`, `llm-balance`, or the `ui-llm` cost views; usage is JSONL plus `/admin/usage` aggregation only.
+- MiniMax conversion does not map `reasoning_effort` to Anthropic thinking budgets.
+- Private routes support data-URL images only; remote image URLs are placeholders and are not downloaded.
+- `zai`, `minimax`, `deepseek`, and `volcengine` use static catalogs or configured manual overrides, not live listing sync.
+- The gateway listens on loopback only, has no multi-tenant authorization, and does not defend against a local process that can read the 0600 data directory.

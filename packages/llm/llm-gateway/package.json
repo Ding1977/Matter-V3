@@ -1,0 +1,36 @@
+{
+  "name": "@matter/llm-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Unified local model gateway: catalog aggregation, OpenAI-compatible data plane, virtual keys, usage logs, and admin API.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "files": [
+    "src",
+    "gateway.json.example",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "start": "node --import tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@matter/llm-accounting": "workspace:*",
+    "@matter/llm-agent": "workspace:*",
+    "@matter/llm-agent-qoder": "workspace:*",
+    "@matter/llm-agent-trae": "workspace:*",
+    "@matter/llm-agent-workbuddy": "workspace:*",
+    "@matter/llm-catalog": "workspace:*",
+    "@matter/llm-catalog-kit": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

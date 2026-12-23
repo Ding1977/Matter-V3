@@ -1,0 +1,233 @@
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, expect, it } from "vitest"
+import { createGateway } from "../src/server.ts"
+import { silentLogger } from "../src/logs.ts"
+import { fakeAgent, issueKey, jsonResponse, startGateway, testConfig } from "./helpers.ts"
+
+const OC_BASE = "https://fake.opencode/v1"
+const CC_BASE = "https://fake.commandcode/provider/v1"
+
+function liveFetch(state: { failCommandCode?: boolean; calls: { url: string; headers: Record<string, string> }[] }): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    const headers = Object.fromEntries(new Headers(init?.headers).entries())
+    state.calls.push({ url, headers })
+    if (url === `${OC_BASE}/models`) {
+      return jsonResponse(200, {
+        data: [
+          { id: "deepseek-v4.1-flash", type: "chat", name: "DeepSeek V4.1 Flash", description: "flash", limit: { context: 1_000_000, output: 384_000 }, input: ["text", "image"], cost: { text: { input: { price: 0.5, cache: { read: 0.1 } }, output: { price: 1.5 } } } },
+          { id: "hidden-embedding", type: "embedding", name: "Skip me" },
+        ],
+      })
+    }
+    if (url === `${CC_BASE}/models`) {
+      if (state.failCommandCode === true) return jsonResponse(503, { error: "down" })
+      return jsonResponse(200, {
+        data: [
+          { id: "deepseek/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", context_length: 1_000_000, supported_endpoints: ["/chat/completions"] },
+          { id: "messages-only", name: "Messages Only", supported_endpoints: ["/messages"] },
+        ],
+      })
+    }
+    if (url === `${CC_BASE}/models?view=client`) {
+      return jsonResponse(200, {
+        catalogVersion: "cat-1",
+        data: [{
+          id: "deepseek/deepseek-v4.1-flash",
+          aliases: ["flash-alias"],
+          inputModalities: ["text", "image"],
+          maxOutputTokens: 250_000,
+          reasoningEfforts: ["low", "high"],
+          pricing: { inputCost: 0.1, outputCost: 0.2, cacheReadCost: 0.01 },
+          display: { description: "client view" },
+        }],
+      })
+    }
+    throw new Error(`unexpected fetch ${url}`)
+  }) as typeof fetch
+}
+
+describe("gateway catalog", () => {
+  it("aggregates live standard, manual static, and private agent models into namespaced entries", async () => {
+    const state: { calls: { url: string; headers: Record<string, string> }[] } = { calls: [] }
+    const qoder = fakeAgent()
+    const trae = fakeAgent({ models: undefined, accountId: "trae-account" })
+    const workbuddy = fakeAgent({ accountId: "wb-account" })
+    const gateway = await startGateway({
+      config: testConfig({
+        enabled: ["opencode-go", "commandcode", "zai", "minimax", "deepseek", "volcengine", "qoder-agent", "trae-agent", "workbuddy-agent"],
+        providers: {
+          "opencode-go": { baseURL: OC_BASE, apiKeyEnv: ["TEST_OPENCODE_KEY"] },
+          commandcode: { baseURL: CC_BASE, apiKeyEnv: ["TEST_COMMANDCODE_KEY"] },
+        },
+      }),
+      env: { TEST_OPENCODE_KEY: "sk-opencode-secret", TEST_COMMANDCODE_KEY: "sk-commandcode-secret" },
+      fetchImpl: liveFetch(state),
+      upstreams: { "qoder-agent": qoder, "trae-agent": trae, "workbuddy-agent": workbuddy },
+    })
+    try {
+      const results = await gateway.gateway.refreshCatalog({ force: true })
+      expect(results.every((result) => result.ok)).toBe(true)
+      expect(state.calls.find((call) => call.url === `${OC_BASE}/models`)?.headers.authorization).toBe("Bearer sk-opencode-secret")
+      const entries = gateway.gateway.catalog.modelEntries()
+      const ids = entries.map((entry) => entry.id)
+      expect(ids).toContain("opencode-go/deepseek-v4.1-flash")
+      expect(ids).toContain("commandcode/deepseek/deepseek-v4.1-flash")
+      expect(ids).toContain("zai/glm-5.4")
+      expect(ids).toContain("minimax/MiniMax-M4")
+      expect(ids).toContain("deepseek/deepseek-chat")
+      expect(ids).toContain("volcengine/kimi-k3")
+      expect(ids).toContain("qoder-agent/fake-large")
+      expect(ids).toContain("trae-agent/fake-large")
+      expect(ids).toContain("workbuddy-agent/fake-large")
+      expect(ids).not.toContain("opencode-go/hidden-embedding")
+      expect(ids).not.toContain("commandcode/messages-only")
+      expect(new Set(ids).size).toBe(ids.length)
+
+      const oc = entries.find((entry) => entry.id === "opencode-go/deepseek-v4.1-flash")!
+      expect(oc.context_window).toBe(1_000_000)
+      expect(oc.contextWindow).toBe(1_000_000)
+      expect(oc.max_tokens).toBe(384_000)
+      expect(oc.maxTokens).toBe(384_000)
+      expect(oc.input).toEqual(["text", "image"])
+      expect(oc.cost).toMatchObject({ input: 0.5, output: 1.5, cacheRead: 0.1, currency: "USD" })
+      expect(oc.name).toBe("OpenCode Go/DeepSeek V4.1 Flash")
+
+      const cc = entries.find((entry) => entry.id === "commandcode/deepseek/deepseek-v4.1-flash")!
+      expect(cc.reasoning_efforts).toEqual({ low: "low", high: "high" })
+      expect(cc.reasoningEfforts).toEqual({ low: "low", high: "high" })
+      expect(cc.cost).toMatchObject({ input: 0.1, output: 0.2, cacheRead: 0.01, currency: "USD" })
+
+      const qoderEntry = entries.find((entry) => entry.id === "qoder-agent/fake-large")!
+      expect(qoderEntry.reasoning_efforts).toEqual({ low: "low", high: "high" })
+      expect(qoderEntry.context_window).toBe(200_000)
+
+      const snapshotPath = join(gateway.dir, "gateway-catalog.json")
+      expect(statSync(snapshotPath).mode & 0o777).toBe(0o600)
+      expect(JSON.parse(readFileSync(snapshotPath, "utf8"))).toMatchObject({ version: 1 })
+    } finally {
+      await gateway.close()
+    }
+  })
+
+  it("keeps the previous snapshot on refresh failure, marks stale, and recovers on success", async () => {
+    const state: { failCommandCode?: boolean; calls: { url: string; headers: Record<string, string> }[] } = { calls: [] }
+    const gateway = await startGateway({
+      config: testConfig({
+        enabled: ["commandcode", "deepseek"],
+        providers: { commandcode: { baseURL: CC_BASE, apiKeyEnv: ["TEST_COMMANDCODE_KEY"] } },
+      }),
+      env: { TEST_COMMANDCODE_KEY: "sk-commandcode-secret" },
+      fetchImpl: liveFetch(state),
+    })
+    try {
+      await gateway.gateway.refreshCatalog({ force: true })
+      expect(gateway.gateway.catalog.modelEntries().map((entry) => entry.id)).toContain("commandcode/deepseek/deepseek-v4.1-flash")
+      state.failCommandCode = true
+      const failed = await gateway.gateway.refreshCatalog({ provider: "commandcode", force: true })
+      expect(failed[0]?.ok).toBe(false)
+      expect(gateway.gateway.catalog.modelEntries().map((entry) => entry.id)).toContain("commandcode/deepseek/deepseek-v4.1-flash")
+      expect(gateway.gateway.catalog.providerState("commandcode")?.lastError).toContain("503")
+      const health = await (await fetch(`${gateway.address.url}/healthz`)).json() as { providers: { provider: string; stale: boolean; models: number }[] }
+      expect(health.providers.find((provider) => provider.provider === "commandcode")?.stale).toBe(true)
+      state.failCommandCode = false
+      const recovered = await gateway.gateway.refreshCatalog({ provider: "commandcode", force: true })
+      expect(recovered[0]?.ok).toBe(true)
+      expect(gateway.gateway.catalog.providerState("commandcode")?.lastError).toBeUndefined()
+    } finally {
+      await gateway.close()
+    }
+  })
+
+  it("resolves namespaced and bare ids, reports ambiguity, and hides disabled or blocked models", async () => {
+    const gateway = await startGateway({
+      config: testConfig({
+        enabled: ["deepseek", "zai", "qoder-agent"],
+        providers: {
+          deepseek: { models: [{ id: "shared-model", name: "Shared DeepSeek" }, { id: "glm-5.4", name: "Dup GLM" }] },
+        },
+      }),
+      env: { TEST_DEEPSEEK_KEY: "sk-deepseek-secret" },
+      fetchImpl: async () => jsonResponse(200, { id: "x", object: "chat.completion", created: 1, model: "shared-model", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }] }),
+      upstreams: { "qoder-agent": fakeAgent(), "trae-agent": fakeAgent(), "workbuddy-agent": fakeAgent() },
+    })
+    try {
+      await gateway.gateway.refreshCatalog({ force: true })
+      const catalog = gateway.gateway.catalog
+      expect(catalog.resolveModel("deepseek/shared-model")).toMatchObject({ found: true, provider: "deepseek", model: "shared-model", blocked: false })
+      expect(catalog.resolveModel("deepseek/glm-5.4")).toMatchObject({ found: true, provider: "deepseek" })
+      expect(catalog.resolveModel("zai/glm-5.4")).toMatchObject({ found: true, provider: "zai", model: "glm-5.4" })
+      const ambiguous = catalog.resolveModel("glm-5.4")
+      expect(ambiguous).toMatchObject({ found: false, error: "ambiguous_model" })
+      if (!ambiguous.found) expect(ambiguous.candidates).toEqual(["deepseek/glm-5.4", "zai/glm-5.4"])
+      expect(catalog.resolveModel("shared-model")).toMatchObject({ found: true, provider: "deepseek", model: "shared-model" })
+      expect(catalog.resolveModel("no-such-model")).toEqual({ found: false, error: "unknown_model" })
+
+      catalog.patchOverlay("deepseek", "shared-model", { hidden: true, alias: "Hidden Alias" })
+      expect(catalog.modelEntries().map((entry) => entry.id)).not.toContain("deepseek/shared-model")
+      expect(catalog.resolveModel("deepseek/shared-model")).toMatchObject({ found: true, blocked: false })
+      expect(catalog.modelEntries({ includeHidden: true }).find((entry) => entry.id === "deepseek/shared-model")?.name).toBe("DeepSeek/Hidden Alias")
+
+      catalog.patchOverlay("deepseek", "shared-model", { hidden: false, blocked: true })
+      expect(catalog.modelEntries().map((entry) => entry.id)).not.toContain("deepseek/shared-model")
+      expect(catalog.resolveModel("deepseek/shared-model")).toMatchObject({ found: true, blocked: true })
+
+      catalog.setProviderEnabled("zai", false)
+      expect(catalog.modelEntries().map((entry) => entry.id)).toEqual(expect.not.arrayContaining([expect.stringMatching(/^zai\//)]))
+      expect(catalog.resolveModel("zai/glm-5.3")).toEqual({ found: false, error: "unknown_model" })
+      expect(catalog.resolveModel("glm-5.3")).toEqual({ found: false, error: "unknown_model" })
+      // Namespaced id of the disabled provider is unknown even when another provider has the same bare id.
+      expect(catalog.resolveModel("zai/glm-5.4")).toEqual({ found: false, error: "unknown_model" })
+      expect(catalog.resolveModel("glm-5.4")).toMatchObject({ found: true, provider: "deepseek" })
+      catalog.setProviderEnabled("zai", true)
+      expect(catalog.resolveModel("zai/glm-5.3")).toMatchObject({ found: true, provider: "zai" })
+    } finally {
+      await gateway.close()
+    }
+  })
+
+  it("filters /v1/models by key allowlist and persists overlays across restart", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "llm-gateway-catalog-persist-"))
+    const config = testConfig({ enabled: ["deepseek", "zai"] })
+    const first = createGateway({ config, dataDir: dir, port: 0, host: "127.0.0.1", env: {}, useLocalCliCredentials: false, logger: silentLogger })
+    try {
+      const address = await first.listen()
+      await first.refreshCatalog({ force: true })
+      const issued = await issueKey(address, { agent: "narrow", allow: ["deepseek/*"] })
+      const key = issued.body.key as string
+      const models = await (await fetch(`${address.url}/v1/models`, { headers: { authorization: `Bearer ${key}` } })).json() as { data: { id: string }[] }
+      expect(models.data.length).toBeGreaterThan(0)
+      expect(models.data.every((entry) => entry.id.startsWith("deepseek/"))).toBe(true)
+      const wide = await issueKey(address, { agent: "wide", allow: ["*"] })
+      const all = await (await fetch(`${address.url}/v1/models`, { headers: { authorization: `Bearer ${wide.body.key as string}` } })).json() as { data: { id: string }[] }
+      expect(all.data.some((entry) => entry.id.startsWith("zai/"))).toBe(true)
+      const denied = await fetch(`${address.url}/v1/models`)
+      expect(denied.status).toBe(401)
+
+      first.catalog.patchOverlay("zai", "glm-5.4", { alias: "GLM Alias", hidden: false })
+      first.catalog.setProviderEnabled("zai", false)
+      first.catalog.setProviderEnabled("zai", true)
+      await first.close()
+      expect(statSync(join(dir, "gateway-keys.json")).mode & 0o777).toBe(0o600)
+
+      const second = createGateway({ config, dataDir: dir, port: 0, host: "127.0.0.1", env: {}, useLocalCliCredentials: false, logger: silentLogger })
+      try {
+        const entries = second.catalog.modelEntries()
+        expect(entries.find((entry) => entry.id === "zai/glm-5.4")?.name).toBe("智谱 GLM/GLM Alias")
+        // Issued keys survive a restart.
+        expect(second.keys.verify({ authorization: `Bearer ${key}` }).ok).toBe(true)
+      } finally {
+        await second.close()
+      }
+    } finally {
+      try {
+        await first.close()
+      } catch {
+        // already closed
+      }
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

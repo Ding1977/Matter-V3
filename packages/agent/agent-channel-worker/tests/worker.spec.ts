@@ -413,6 +413,24 @@ describe("ChannelWorker", () => {
     expect(channel.readMessages(OWNER, "CHN-1").messages.map(message => message.kind)).toEqual(["request"])
   })
 
+  it("exits run immediately without presence or polling when the signal is already aborted", async () => {
+    const { channel } = setup()
+    let registerCalls = 0
+    let heartbeatPresenceCalls = 0
+    let inboxCalls = 0
+    const client = wrapClient(channel, {
+      registerWorker: (member, input) => { registerCalls += 1; return channel.registerWorker(member, input) },
+      heartbeatWorker: (member, input) => { heartbeatPresenceCalls += 1; return channel.heartbeatWorker(member, input) },
+      inbox: (member) => { inboxCalls += 1; return channel.inbox(member) },
+    })
+    const runtime: ChannelWorkerRuntime = { async execute() { throw new Error("must not run") } }
+    const worker = new ChannelWorker({ member: WORKER, client, runtime, runtimeName: "codex", presenceMs: 5, heartbeatMs: 1_000, pollMs: 5, onError: silent.warn })
+    await worker.run(AbortSignal.abort())
+    expect(registerCalls).toBe(0)
+    expect(heartbeatPresenceCalls).toBe(0)
+    expect(inboxCalls).toBe(0)
+  })
+
   it("stops before accept when the signal aborts while receiving the inbox snapshot", async () => {
     const { channel } = setup()
     const controller = new AbortController()

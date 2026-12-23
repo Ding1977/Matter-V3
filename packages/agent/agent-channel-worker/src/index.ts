@@ -432,11 +432,13 @@ export class ChannelWorker {
   }
 
   async run(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return
     try {
       await this.announcePresence()
     } catch (error: unknown) {
       this.options.onError?.(error)
     }
+    if (signal.aborted) return
     const presenceTimer = this.options.client.heartbeatWorker === undefined
       ? undefined
       : setInterval(() => {

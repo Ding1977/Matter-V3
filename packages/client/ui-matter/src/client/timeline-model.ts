@@ -1,19 +1,23 @@
 /**
  * Pure scheduling model for the timeline / progress view.
  *
- * Turns civil dates plus milestones into a pixel canvas: padded bounds, a
- * continuously zoomable day-width scale, density-driven tick bands, bar
- * rectangles, day-centered markers and the today line. Nothing here touches
- * React, the DOM or saved-view state, so every timeline surface shares one
- * geometry truth and the date math is unit-testable with fixed civil dates.
+ * Turns civil dates into an unbounded pixel canvas: a continuously zoomable
+ * day-width scale, a pannable view-start day, density-driven tick bands
+ * generated only for the visible window, bar rectangles, day-centered markers
+ * and the today marker. Nothing here touches React, the DOM or saved-view
+ * state, so every timeline surface shares one geometry truth and the date math
+ * is unit-testable with fixed civil dates.
  *
- * Bounds and tick ranges are half-open (`startDay` inclusive, `endDay`
- * exclusive); a bar range covers whole inclusive civil days. Day numbers count
- * UTC midnights so formatting never shifts with the local timezone.
+ * Ranges are half-open (`startDay` inclusive, `endDay` exclusive); a bar range
+ * covers whole inclusive civil days. Day numbers count UTC midnights so
+ * formatting never shifts with the local timezone. The canvas has no fixed
+ * start or end: `startDay` can be any past or future day and ticks are
+ * generated on demand for the viewport plus buffer.
  *
  * Zoom is a continuous number of CSS pixels per civil day (clamped), not a set
  * of fixed presets: tick units are picked from the rendered density so zooming
- * changes smoothly without hard-coded levels.
+ * changes smoothly without hard-coded levels. The six named levels only drive
+ * the zoom control presets and the displayed density label.
  *
  * @module @matter/ui-matter/client/timeline-model
  */
@@ -22,7 +26,7 @@
 export type TimelineZoom = number
 
 /** Smallest allowed zoom in pixels per day. */
-export const TIMELINE_ZOOM_MIN = 0.5
+export const TIMELINE_ZOOM_MIN = 0.1
 
 /** Largest allowed zoom in pixels per day. */
 export const TIMELINE_ZOOM_MAX = 24
@@ -33,13 +37,34 @@ export const DEFAULT_TIMELINE_ZOOM = 5
 /** Multiplier for zoom in/out step buttons. */
 export const TIMELINE_ZOOM_STEP = 1.25
 
-/** Slider step in log2 zoom units. */
+/** Slider step in log2 zoom units kept for legacy callers. */
 export const TIMELINE_ZOOM_SLIDER_STEP = 0.05
 
-/** Minimum canvas width used when expanding bounds around a short range. */
-export const MIN_CANVAS_WIDTH = 480
+/** Horizontal buffer rendered around the viewport so panning stays seamless. */
+export const TIMELINE_VIEW_BUFFER_PX = 160
+
+/** Smallest readable bar width in pixels, also used for same-day pills. */
+export const TIMELINE_BAR_MIN_WIDTH = 16
 
 const MS_PER_DAY = 86_400_000
+
+/** Named density levels shown in the zoom control. */
+export type TimelineLevel = "day" | "week" | "month" | "quarter" | "half_year" | "year"
+
+/** Named density levels in fine-to-coarse display order. */
+export const TIMELINE_ZOOM_LEVELS: readonly TimelineLevel[] = [
+  "day", "week", "month", "quarter", "half_year", "year",
+]
+
+/** Pixels-per-day value selected by each density level preset. */
+export const TIMELINE_ZOOM_PRESETS: Readonly<Record<TimelineLevel, number>> = {
+  day: 22,
+  week: 8,
+  month: 2.5,
+  quarter: 0.9,
+  half_year: 0.25,
+  year: 0.12,
+}
 
 /** Legacy preset names kept readable when loading old saved views. */
 const LEGACY_ZOOM_PX: Readonly<Record<string, number>> = {
@@ -89,7 +114,7 @@ export function sliderToZoom(value: number): number {
   return clampTimelineZoom(2 ** value)
 }
 
-/** Inclusive civil-day range drawn on the canvas. */
+/** Inclusive civil-day range used by entries and date helpers. */
 export interface TimelineRange {
   readonly startDay: number
   readonly endDay: number
@@ -156,26 +181,18 @@ export function dateRange(startDate: string | undefined, endDate: string | undef
   return { startDay: Math.min(start, end), endDay: Math.max(start, end) }
 }
 
-/** Half-open canvas bounds in UTC day numbers. */
+/** Half-open day interval (`startDay` inclusive, `endDay` exclusive). */
 export interface TimelineBounds {
   readonly startDay: number
   readonly endDay: number
 }
 
 /**
- * Compute padded canvas bounds around dated ranges. Padding scales with the
- * zoom so the edge margin stays near 20px; a minimum canvas width keeps very
- * short ranges readable and fills the visible pane.
+ * Compute the enclosing half-open bounds of dated ranges.
  * @param ranges - dated ranges; undated entries are ignored.
- * @param zoom - pixels per day.
- * @param minWidth - minimum canvas width in pixels.
- * @returns half-open bounds, or undefined when no range is dated.
+ * @returns bounds, or undefined when no range is dated.
  */
-export function timelineBounds(
-  ranges: readonly (TimelineRange | undefined)[],
-  zoom: number,
-  minWidth = MIN_CANVAS_WIDTH,
-): TimelineBounds | undefined {
+export function timelineDatedBounds(ranges: readonly (TimelineRange | undefined)[]): TimelineBounds | undefined {
   let first: number | undefined
   let last: number | undefined
   for (const range of ranges) {
@@ -184,17 +201,84 @@ export function timelineBounds(
     last = last === undefined ? range.endDay : Math.max(last, range.endDay)
   }
   if (first === undefined || last === undefined) return undefined
-  const dayWidth = clampTimelineZoom(zoom)
-  const pad = Math.max(2, Math.round(20 / dayWidth))
-  let start = first - pad
-  let end = last + 1 + pad
-  const minSpan = Math.ceil(minWidth / dayWidth)
-  if (end - start < minSpan) {
-    const extra = minSpan - (end - start)
-    start -= Math.floor(extra / 2)
-    end = start + minSpan
+  return { startDay: first, endDay: last + 1 }
+}
+
+/**
+ * Pixel canvas projection: which civil day sits at the left edge, how many
+ * pixels one civil day occupies and how wide the visible time pane is.
+ */
+export interface TimelineCanvas {
+  /** Continuous day at the left edge of the time pane; may be fractional. */
+  readonly startDay: number
+  /** Pixels per civil day. */
+  readonly dayWidth: number
+  /** Visible time-pane width in CSS pixels, excluding the row-head column. */
+  readonly width: number
+}
+
+/**
+ * Build the half-open day interval covering the viewport plus a pixel buffer.
+ * @param canvas - active canvas projection.
+ * @param bufferPx - pixels rendered beyond each viewport edge.
+ * @returns window bounds in continuous day numbers.
+ */
+export function timelineWindowBounds(canvas: TimelineCanvas, bufferPx = TIMELINE_VIEW_BUFFER_PX): TimelineBounds {
+  const dayWidth = clampTimelineZoom(canvas.dayWidth)
+  const width = Math.max(0, canvas.width)
+  return {
+    startDay: canvas.startDay - bufferPx / dayWidth,
+    endDay: canvas.startDay + (width + bufferPx) / dayWidth,
   }
-  return { startDay: start, endDay: end }
+}
+
+/**
+ * Compute a view start that puts one civil day's cell center at the viewport
+ * center.
+ * @param day - UTC day number whose cell should appear centered.
+ * @param canvasWidth - visible time-pane width in pixels.
+ * @param dayWidth - pixels per civil day.
+ * @returns continuous day at the left edge.
+ */
+export function timelineViewStartForDayCenter(day: number, canvasWidth: number, dayWidth: number): number {
+  return day + 0.5 - Math.max(0, canvasWidth) / (2 * clampTimelineZoom(dayWidth))
+}
+
+/**
+ * Center a dated range inside the viewport at the current zoom.
+ * @param ranges - dated ranges; undated entries are ignored.
+ * @param canvasWidth - visible time-pane width in pixels.
+ * @param dayWidth - pixels per civil day.
+ * @returns continuous day at the left edge, or undefined without dated ranges.
+ */
+export function timelineViewStartForRangeCenter(
+  ranges: readonly (TimelineRange | undefined)[],
+  canvasWidth: number,
+  dayWidth: number,
+): number | undefined {
+  const bounds = timelineDatedBounds(ranges)
+  if (bounds === undefined) return undefined
+  const center = (bounds.startDay + bounds.endDay) / 2
+  return center - Math.max(0, canvasWidth) / (2 * clampTimelineZoom(dayWidth))
+}
+
+/**
+ * Compute a view start for first paint: center data when present, otherwise
+ * center today so the initial screen never opens on an arbitrary blank block.
+ * @param ranges - dated ranges; undated entries are ignored.
+ * @param today - today's UTC day number.
+ * @param canvasWidth - visible time-pane width in pixels.
+ * @param dayWidth - pixels per civil day.
+ * @returns continuous day at the left edge.
+ */
+export function initialTimelineViewStart(
+  ranges: readonly (TimelineRange | undefined)[],
+  today: number,
+  canvasWidth: number,
+  dayWidth: number,
+): number {
+  return timelineViewStartForRangeCenter(ranges, canvasWidth, dayWidth)
+    ?? timelineViewStartForDayCenter(today, canvasWidth, dayWidth)
 }
 
 /**
@@ -207,20 +291,90 @@ export function fitTimelineZoom(
   ranges: readonly (TimelineRange | undefined)[],
   availableWidth: number,
 ): number | undefined {
-  let first: number | undefined
-  let last: number | undefined
-  for (const range of ranges) {
-    if (range === undefined) continue
-    first = first === undefined ? range.startDay : Math.min(first, range.startDay)
-    last = last === undefined ? range.endDay : Math.max(last, range.endDay)
-  }
-  if (first === undefined || last === undefined) return undefined
-  const spanDays = Math.max(1, last - first + 1)
+  const bounds = timelineDatedBounds(ranges)
+  if (bounds === undefined) return undefined
+  const spanDays = Math.max(1, bounds.endDay - bounds.startDay)
   const usable = Math.max(80, availableWidth - 40)
   return clampTimelineZoom(usable / spanDays)
 }
 
-/** One labeled header segment with pixel placement. */
+/** Fitted zoom plus view start that centers the dated range with 20px margins. */
+export interface TimelineFitView {
+  readonly zoom: TimelineZoom
+  readonly startDay: number
+}
+
+/**
+ * Fit and center the dated range inside the available time-pane width.
+ * @param ranges - dated ranges; undated entries are ignored.
+ * @param availableWidth - visible canvas width in pixels.
+ * @returns fitted zoom and view start, or undefined when no range is dated.
+ */
+export function fitTimelineView(
+  ranges: readonly (TimelineRange | undefined)[],
+  availableWidth: number,
+): TimelineFitView | undefined {
+  const bounds = timelineDatedBounds(ranges)
+  const zoom = fitTimelineZoom(ranges, availableWidth)
+  if (bounds === undefined || zoom === undefined) return undefined
+  const spanDays = Math.max(1, bounds.endDay - bounds.startDay)
+  const width = Math.max(80, availableWidth)
+  return {
+    zoom,
+    startDay: bounds.startDay - (width / zoom - spanDays) / 2,
+  }
+}
+
+/**
+ * Pan the view start by a pixel delta; positive deltas reveal later dates.
+ * @param startDay - current continuous left-edge day.
+ * @param deltaPx - horizontal content delta in pixels.
+ * @param dayWidth - pixels per civil day.
+ * @returns next continuous left-edge day.
+ */
+export function panTimelineViewStart(startDay: number, deltaPx: number, dayWidth: number): number {
+  return startDay + deltaPx / clampTimelineZoom(dayWidth)
+}
+
+/**
+ * Compute the next view start that keeps the anchor day under the same pixel
+ * while zoom changes. Omitting `anchorX` anchors the viewport center.
+ * @param startDay - current continuous left-edge day.
+ * @param currentDayWidth - current pixels per civil day.
+ * @param nextDayWidth - target pixels per civil day.
+ * @param canvasWidth - visible time-pane width in pixels.
+ * @param anchorX - optional anchor pixel measured from the pane's left edge.
+ * @returns next continuous left-edge day.
+ */
+export function anchorTimelineZoom(
+  startDay: number,
+  currentDayWidth: number,
+  nextDayWidth: number,
+  canvasWidth: number,
+  anchorX?: number,
+): number {
+  const current = clampTimelineZoom(currentDayWidth)
+  const next = clampTimelineZoom(nextDayWidth)
+  const x = anchorX ?? Math.max(0, canvasWidth) / 2
+  const anchorDay = startDay + x / current
+  return anchorDay - x / next
+}
+
+/**
+ * Format the visible civil-day span as an ISO range label.
+ * @param startDay - continuous left-edge day.
+ * @param canvasWidth - visible time-pane width in pixels.
+ * @param dayWidth - pixels per civil day.
+ * @returns `YYYY-MM-DD – YYYY-MM-DD` spanning the visible days.
+ */
+export function timelineRangeLabel(startDay: number, canvasWidth: number, dayWidth: number): string {
+  const visibleDays = Math.max(1, canvasWidth) / clampTimelineZoom(dayWidth)
+  const first = Math.floor(startDay)
+  const last = Math.max(first, Math.ceil(startDay + visibleDays - 1e-9) - 1)
+  return `${isoDay(first)} – ${isoDay(last)}`
+}
+
+/** One labeled header segment with pixel placement relative to the canvas. */
 export interface TimelineTick {
   readonly startDay: number
   readonly endDay: number
@@ -230,14 +384,13 @@ export interface TimelineTick {
 }
 
 /** Calendar unit used by one tick band. */
-export type TimelineTickUnit = "day" | "week" | "month" | "quarter" | "half_year" | "year"
+export type TimelineTickUnit = TimelineLevel
 
-/** Pixel geometry of the timeline canvas at one zoom and bounds. */
-export interface TimelineScale {
-  readonly zoom: TimelineZoom
-  readonly bounds: TimelineBounds
+/** Pixel geometry of the timeline header ticks for one canvas window. */
+export interface TimelineWindowScale {
   readonly dayWidth: number
   readonly width: number
+  readonly window: TimelineBounds
   readonly majorUnit: TimelineTickUnit
   readonly minorUnit: TimelineTickUnit
   readonly major: readonly TimelineTick[]
@@ -255,18 +408,59 @@ const UNIT_APPROX_DAYS: Readonly<Record<TimelineTickUnit, number>> = {
   year: 365.25,
 }
 
-/** Smallest readable width before a tick unit becomes too crowded. */
+/** Smallest tick-cell width that keeps a full label readable without overlap. */
 const UNIT_MIN_LABEL_PX: Readonly<Record<TimelineTickUnit, number>> = {
   day: 18,
   week: 32,
   month: 36,
   quarter: 28,
   half_year: 42,
-  year: 32,
+  year: 36,
 }
 
 /** Smallest comfortable width for the coarser (major) tick band. */
 const MIN_MAJOR_PX = 90
+
+/** Horizontal padding inside a tick cell before its label text. */
+export const TIMELINE_TICK_LABEL_PADDING = 4
+
+/**
+ * Estimate the rendered width of a tick label conservatively (CJK glyphs are
+ * wider than digits, slash and spaces).
+ * @param label - tick label text.
+ * @returns estimated width in CSS pixels at the 10.5px header font.
+ */
+export function estimateTimelineLabelWidth(label: string): number {
+  let width = 0
+  for (const char of label) {
+    const code = char.codePointAt(0) ?? 0
+    width += code > 127 ? 10 : 6
+  }
+  return width
+}
+
+/**
+ * Whether a tick label fits fully inside the visible canvas without clipping
+ * or overlapping the next tick cell.
+ * @param tick - tick placement.
+ * @param unit - tick band unit.
+ * @param withYear - whether the tick includes a year prefix.
+ * @param locale - label language.
+ * @param canvasWidth - visible time-pane width in pixels.
+ * @returns true when the renderer should show the label.
+ */
+export function timelineTickLabelFits(
+  tick: TimelineTick,
+  unit: TimelineTickUnit,
+  withYear: boolean,
+  locale: "zh" | "en",
+  canvasWidth: number,
+): boolean {
+  const width = estimateTimelineLabelWidth(tickLabel(unit, tick.startDay, locale, withYear)) + TIMELINE_TICK_LABEL_PADDING
+  if (width > tick.width + 0.5) return false
+  if (tick.left < 0) return false
+  return tick.left + width <= canvasWidth + 0.5
+}
 
 /**
  * Choose major/minor tick units for a rendered day width; denser zooms pick
@@ -281,6 +475,15 @@ export function timelineTickUnits(dayWidth: number): { readonly minor: TimelineT
   const coarser = UNIT_ORDER.slice(minorIndex + 1)
   const major = coarser.find(unit => UNIT_APPROX_DAYS[unit] * width >= MIN_MAJOR_PX) ?? coarser[0] ?? minor
   return { minor, major }
+}
+
+/**
+ * Resolve the density level label for a continuous zoom.
+ * @param zoom - pixels per civil day.
+ * @returns level matching the minor tick unit.
+ */
+export function timelineZoomLevel(zoom: number): TimelineLevel {
+  return timelineTickUnits(zoom).minor
 }
 
 const EN_MONTHS: readonly string[] = [
@@ -354,85 +557,92 @@ function tickLabel(unit: TimelineTickUnit, anchorDay: number, locale: "zh" | "en
   }
 }
 
-function ticksIn(
-  bounds: TimelineBounds,
+function ticksBetween(
+  window: TimelineBounds,
   unit: TimelineTickUnit,
+  originDay: number,
   dayWidth: number,
   locale: "zh" | "en",
   withYear: boolean,
 ): TimelineTick[] {
   const ticks: TimelineTick[] = []
-  let anchor = unitStart(bounds.startDay, unit)
-  while (anchor < bounds.endDay) {
+  let anchor = unitStart(Math.floor(window.startDay), unit)
+  while (anchor < window.endDay) {
     const next = nextUnitStart(anchor, unit)
-    const startDay = Math.max(anchor, bounds.startDay)
-    const endDay = Math.min(next, bounds.endDay)
-    if (endDay > startDay) {
+    if (next > window.startDay) {
       ticks.push({
-        startDay,
-        endDay,
-        left: (startDay - bounds.startDay) * dayWidth,
-        width: (endDay - startDay) * dayWidth,
+        startDay: anchor,
+        endDay: next,
+        left: (anchor - originDay) * dayWidth,
+        width: (next - anchor) * dayWidth,
         label: tickLabel(unit, anchor, locale, withYear),
       })
     }
     anchor = next
-    if (ticks.length > 12_000) break
+    if (ticks.length > 2000) break
   }
   return ticks
 }
 
 /**
- * Build the full pixel scale (ticks and canvas width) for one continuous zoom
- * and bounds.
- * @param bounds - half-open canvas bounds.
- * @param zoom - pixels per civil day.
+ * Build only the tick bands intersecting the visible viewport plus buffer; no
+ * ticks are generated for dates outside the window.
+ * @param canvas - active canvas projection.
  * @param locale - label language, `"zh"` or `"en"`.
- * @returns scale with density-selected major/minor tick bands.
+ * @param bufferPx - pixels rendered beyond each viewport edge.
+ * @returns density-selected major/minor ticks relative to the canvas origin.
  */
-export function buildTimelineScale(
-  bounds: TimelineBounds,
-  zoom: number,
+export function buildTimelineWindowScale(
+  canvas: TimelineCanvas,
   locale: "zh" | "en" = "zh",
-): TimelineScale {
-  const dayWidth = clampTimelineZoom(zoom)
-  const width = (bounds.endDay - bounds.startDay) * dayWidth
+  bufferPx = TIMELINE_VIEW_BUFFER_PX,
+): TimelineWindowScale {
+  const dayWidth = clampTimelineZoom(canvas.dayWidth)
+  const width = Math.max(0, canvas.width)
+  const window = timelineWindowBounds({ ...canvas, dayWidth, width }, bufferPx)
   const units = timelineTickUnits(dayWidth)
   return {
-    zoom: dayWidth,
-    bounds,
     dayWidth,
     width,
+    window,
     majorUnit: units.major,
     minorUnit: units.minor,
-    major: ticksIn(bounds, units.major, dayWidth, locale, true),
-    minor: ticksIn(bounds, units.minor, dayWidth, locale, false),
+    major: ticksBetween(window, units.major, canvas.startDay, dayWidth, locale, true),
+    minor: ticksBetween(window, units.minor, canvas.startDay, dayWidth, locale, false),
   }
 }
 
-/** Pixel rectangle of one bar inside the canvas. */
+/** Pixel rectangle of one bar inside the unbounded canvas. */
 export interface TimelineBarGeometry {
   readonly left: number
   readonly width: number
+  /** True when the entry starts and ends on the same civil day. */
+  readonly singleDay: boolean
 }
 
 /**
- * Position an inclusive range as a pixel bar; slivers keep `minWidth` and stay
- * inside the right canvas edge.
+ * Position an inclusive range as a pixel bar relative to the canvas start.
+ * Narrow bars widen to `minWidth` around their center so same-day entries read
+ * as a dot/pill instead of a 6px sliver; coordinates are not clamped to the
+ * viewport because the canvas pans infinitely.
  * @param range - inclusive day range.
- * @param scale - active canvas scale.
- * @param minWidth - smallest visible bar width in pixels.
- * @returns bar geometry.
+ * @param canvas - active canvas projection.
+ * @param minWidth - smallest readable bar width in pixels.
+ * @returns bar geometry relative to the canvas left edge.
  */
-export function timelineBar(range: TimelineRange, scale: TimelineScale, minWidth = 6): TimelineBarGeometry {
-  const start = Math.max(range.startDay, scale.bounds.startDay)
-  const boundedEnd = Math.max(range.endDay, start)
-  const end = Math.min(boundedEnd, scale.bounds.endDay - 1)
-  const rawLeft = (start - scale.bounds.startDay) * scale.dayWidth
-  const rawWidth = (Math.max(start, end) - start + 1) * scale.dayWidth
-  const width = Math.max(minWidth, Math.min(scale.width, rawWidth))
-  const left = Math.max(0, Math.min(rawLeft, scale.width - width))
-  return { left, width }
+export function timelineBar(
+  range: TimelineRange,
+  canvas: TimelineCanvas,
+  minWidth = TIMELINE_BAR_MIN_WIDTH,
+): TimelineBarGeometry {
+  const dayWidth = clampTimelineZoom(canvas.dayWidth)
+  const rawLeft = (range.startDay - canvas.startDay) * dayWidth
+  const rawWidth = (range.endDay - range.startDay + 1) * dayWidth
+  const singleDay = range.startDay === range.endDay
+  const floor = Math.max(1, minWidth)
+  if (rawWidth >= floor) return { left: rawLeft, width: rawWidth, singleDay }
+  const center = rawLeft + rawWidth / 2
+  return { left: center - floor / 2, width: floor, singleDay }
 }
 
 /** Pixel placement of one day-centered marker. */
@@ -441,15 +651,15 @@ export interface TimelineMarkerGeometry {
 }
 
 /**
- * Center a milestone or today marker in its civil day cell; markers outside the
- * bounds return undefined.
+ * Center a milestone or today marker in its civil day cell. The canvas is
+ * unbounded, so coordinates may fall outside the viewport.
  * @param day - UTC day number.
- * @param scale - active canvas scale.
- * @returns marker geometry, or undefined outside bounds.
+ * @param canvas - active canvas projection.
+ * @returns marker geometry relative to the canvas left edge.
  */
-export function timelineMarker(day: number, scale: TimelineScale): TimelineMarkerGeometry | undefined {
-  if (day < scale.bounds.startDay || day >= scale.bounds.endDay) return undefined
-  return { left: (day - scale.bounds.startDay + 0.5) * scale.dayWidth }
+export function timelineMarker(day: number, canvas: TimelineCanvas): TimelineMarkerGeometry {
+  const dayWidth = clampTimelineZoom(canvas.dayWidth)
+  return { left: (day - canvas.startDay + 0.5) * dayWidth }
 }
 
 /** Timeline display options persisted inside a saved project or work-item view. */

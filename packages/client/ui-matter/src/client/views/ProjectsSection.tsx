@@ -705,6 +705,7 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
       content = (
         <div data-project-timeline="">
           <TimelineView
+            key={view.id}
             groups={timelineGroups}
             t={t}
             zoom={view.timeline.zoom}

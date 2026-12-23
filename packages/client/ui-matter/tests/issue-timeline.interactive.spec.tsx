@@ -8,7 +8,6 @@ import type { IssueDto, MatterIssueSource } from "../src/client/contract/index.t
 import { ProjectIssueTabs, savedConfigOf, viewOfSaved } from "../src/client/views/ProjectIssueTabs.tsx"
 import { WorkspaceView } from "../src/client/views/WorkspaceView.tsx"
 import { defaultView, VIEW_STORAGE_KEY, type IssueViewConfig } from "../src/client/views.ts"
-import { zoomToSlider } from "../src/client/timeline-model.ts"
 import { installDomShims } from "./dom-env.ts"
 
 const t = createTranslator()
@@ -114,7 +113,7 @@ describe("work-item timeline and display settings", () => {
     await flush()
     expect(panel()?.querySelector("[data-timeline-options]")).toBeTruthy()
     await chooseMenu(panel()?.querySelector('button[aria-label="分组"]'), "状态")
-    await setValue(panel()?.querySelector('input[type="range"][aria-label="时间轴缩放"]'), String(zoomToSlider(1.6)))
+    await chooseMenu(panel()?.querySelector('button[aria-label="时间轴缩放"]'), "季")
     await flush()
     await click(panel()?.querySelector('button[role="switch"][aria-label="显示今日线"]'))
     await flush()
@@ -125,7 +124,7 @@ describe("work-item timeline and display settings", () => {
     expect(panel()).toBeNull()
 
     expect(container.querySelector("[data-issue-timeline]")).toBeTruthy()
-    expect(Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))).toBeCloseTo(1.6, 5)
+    expect(Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))).toBeCloseTo(0.9, 5)
     expect(Array.from(container.querySelectorAll("[data-timeline-row]")).map(row => row.getAttribute("data-timeline-row")))
       .toEqual(["ISS-22", "ISS-21", "ISS-18"])
     expect(container.querySelector('[data-timeline-bar="ISS-21"]')?.getAttribute("data-tone")).toBe("active")
@@ -142,7 +141,7 @@ describe("work-item timeline and display settings", () => {
       groupBy: "status",
       timeline: { showToday: false, showUnscheduled: false },
     })
-    expect(Number(stored.views?.[0]?.timeline?.zoom)).toBeCloseTo(1.6, 5)
+    expect(Number(stored.views?.[0]?.timeline?.zoom)).toBeCloseTo(0.9, 5)
 
     await click(container.querySelector('[data-timeline-row="ISS-21"] [data-timeline-head]'))
     await flush()
@@ -176,13 +175,13 @@ describe("work-item timeline and display settings", () => {
     await click(panelButton("时间轴"))
     await flush()
     expect(panel()?.querySelector("[data-timeline-options]")).toBeTruthy()
-    await setValue(panel()?.querySelector('input[type="range"][aria-label="时间轴缩放"]'), String(zoomToSlider(1.6)))
+    await chooseMenu(panel()?.querySelector('button[aria-label="时间轴缩放"]'), "季")
     await flush()
     await click(displayButton())
     await flush()
 
     expect(container.querySelector("[data-project-issues-timeline]")).toBeTruthy()
-    expect(Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))).toBeCloseTo(1.6, 5)
+    expect(Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))).toBeCloseTo(0.9, 5)
     expect(Array.from(container.querySelectorAll("[data-timeline-row]")).map(row => row.getAttribute("data-timeline-row")))
       .toContain("ISS-21")
     expect(container.querySelector('[data-timeline-bar="ISS-21"]')).toBeTruthy()
@@ -257,16 +256,16 @@ describe("work-item timeline and display settings", () => {
     await flush()
     await click(displayButton())
     await flush()
-    // Default zoom is 5px/day with a 2-day snap; +20px moves 4 days.
+    // The first open auto-fits the 16-day range to 24px/day (clamped); +20px snaps one day.
     await drag(container.querySelector('[data-timeline-bar="ISS-21"]'), 20)
     await flush()
     expect(updateIssue).toHaveBeenCalledTimes(1)
     expect(updateIssue.mock.calls[0]?.[0]).toMatchObject({
       issueId: "ISS-21",
       baseRev: 1,
-      patch: { startDate: "2027-01-09", dueDate: "2027-01-24" },
+      patch: { startDate: "2027-01-06", dueDate: "2027-01-21" },
     })
-    expect(container.querySelector('[data-timeline-row="ISS-21"]')?.textContent).toContain("2027-01-24")
+    expect(container.querySelector('[data-timeline-row="ISS-21"]')?.textContent).toContain("2027-01-21")
 
     act(() => { root.unmount() })
     root = createRoot(container)
@@ -286,7 +285,7 @@ describe("work-item timeline and display settings", () => {
     expect(container.querySelector("[data-issue-reschedule-error]")?.textContent).toContain("stale revision")
     const rowText = container.querySelector('[data-timeline-row="ISS-21"]')?.textContent ?? ""
     expect(rowText).toContain("2027-01-20")
-    expect(rowText).not.toContain("2027-01-24")
+    expect(rowText).not.toContain("2027-01-21")
   })
 
   it("drags a project work-item bar and writes back through the project prefixed source", async () => {
@@ -321,9 +320,9 @@ describe("work-item timeline and display settings", () => {
     expect(updateIssue.mock.calls[0]?.[0]).toMatchObject({
       issueId: "ISS-22",
       baseRev: 1,
-      patch: { startDate: "2027-01-14", dueDate: "2027-01-19" },
+      patch: { startDate: "2027-01-11", dueDate: "2027-01-16" },
     })
-    expect(container.querySelector('[data-timeline-row="ISS-22"]')?.textContent).toContain("2027-01-19")
+    expect(container.querySelector('[data-timeline-row="ISS-22"]')?.textContent).toContain("2027-01-16")
   })
 
   it("round-trips timeline settings through the project saved-view config", () => {

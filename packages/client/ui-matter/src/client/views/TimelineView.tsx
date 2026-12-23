@@ -1,45 +1,52 @@
 /**
- * Generic timeline / progress view shell: a sticky row-head column beside a
- * horizontally scrollable pixel canvas, with an optional collapsible
- * unscheduled rail on the right. It owns drawing and local UI choices (zoom
- * anchor, group collapse, today jump); callers supply entries/groups and
- * persist zoom/display flags in their saved view.
+ * Generic timeline / progress view shell: a fixed row-head column beside an
+ * infinitely pannable, viewport-virtualized time canvas, with an optional
+ * collapsible unscheduled rail on the right. It owns drawing and local UI
+ * choices (pan position, zoom anchor, group collapse, today jump); callers
+ * supply entries/groups and persist zoom/display flags in their saved view.
  *
- * Geometry comes from `timeline-model.ts`; zoom is continuous pixels-per-day
- * (slider, step buttons, wheel/pinch) and never a fixed preset, so ticks adapt
- * from rendered density and the visible day under the viewport/pointer stays
- * anchored while zooming.
+ * Geometry comes from `timeline-model.ts`; the canvas has no fixed start or
+ * end. Mouse drag, horizontal wheel / Shift+wheel and arrow keys pan the view
+ * start, while drag handles on bars and milestones still reschedule them.
+ * Zoom is continuous pixels-per-day (density control, step buttons, wheel or
+ * pinch) and keeps the viewport center or pointer day anchored.
  *
  * @module @matter/ui-matter/client/views/TimelineView
  */
 
 import {
   Fragment, useEffect, useLayoutEffect, useRef, useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react"
 import type { Translate } from "../locale.ts"
 import {
-  TIMELINE_ZOOM_MAX,
-  TIMELINE_ZOOM_MIN,
-  TIMELINE_ZOOM_SLIDER_STEP,
-  buildTimelineScale,
-  clampTimelineZoom,
+  DEFAULT_TIMELINE_ZOOM,
+  TIMELINE_BAR_MIN_WIDTH,
+  TIMELINE_VIEW_BUFFER_PX,
+  anchorTimelineZoom,
+  estimateTimelineLabelWidth,
+  buildTimelineWindowScale,
   civilDay,
+  clampTimelineZoom,
   dateRange,
-  fitTimelineZoom,
+  fitTimelineView,
+  initialTimelineViewStart,
   isoDay,
-  sliderToZoom,
-  stepTimelineZoom,
+  panTimelineViewStart,
   timelineBar,
-  timelineBounds,
   timelineMarker,
+  timelineRangeLabel,
+  timelineTickLabelFits,
+  timelineViewStartForDayCenter,
   todayCivilDay,
-  zoomToSlider,
+  type TimelineCanvas,
   type TimelineRange,
-  type TimelineScale,
+  type TimelineTick,
   type TimelineZoom,
 } from "../timeline-model.ts"
+import { TimelineZoomControl } from "./TimelineZoomControl.tsx"
 import css from "./timeline-view.module.css"
 
 /** One milestone marker drawn on an entry's row. */
@@ -136,7 +143,7 @@ export interface TimelineViewProps {
   readonly t: Translate
   /** Active continuous zoom in pixels per civil day. */
   readonly zoom: TimelineZoom
-  /** Called when the zoom slider, step buttons or wheel zoom changes. */
+  /** Called when the zoom control, step buttons or wheel zoom changes. */
   readonly onZoomChange: (zoom: TimelineZoom) => void
   /** Whether the left row-head column is visible. Defaults to true. */
   readonly showHead?: boolean
@@ -168,6 +175,18 @@ export interface TimelineViewProps {
   readonly onMilestoneReschedule?: (milestoneId: string, date: string) => void
 }
 
+const FALLBACK_HEAD_WIDTH = 190
+const FALLBACK_VIEWPORT_WIDTH = 800
+const MIN_CANVAS_WIDTH = 120
+const PAN_THRESHOLD_PX = 3
+const MAX_REFERENCE_TAG_LANES = 2
+const REFERENCE_BAND_TOP = 44
+const REFERENCE_TAG_LANE_HEIGHT = 14
+const EN_MONTHS: readonly string[] = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+]
+
 function cx(...names: readonly (string | false | undefined)[]): string {
   return names.filter((name): name is string => typeof name === "string" && name !== "").join(" ")
 }
@@ -177,23 +196,61 @@ function progressPercent(progress: number | null | undefined): number | null {
   return Math.round(Math.max(0, Math.min(1, progress)) * 100)
 }
 
-interface ZoomAnchor {
-  readonly day: number
-  readonly viewportX: number
+function snapDaysFor(dayWidth: number): number {
+  return Math.max(1, Math.round(8 / dayWidth))
 }
+
+function collectEntries(groups: readonly TimelineGroup[]): TimelineEntry[] {
+  const entries: TimelineEntry[] = []
+  const visit = (entry: TimelineEntry): void => {
+    entries.push(entry)
+    for (const child of entry.children ?? []) visit(child)
+  }
+  for (const group of groups) {
+    for (const entry of group.entries) visit(entry)
+  }
+  return entries
+}
+
+function todayPillLabel(day: number, locale: "zh" | "en"): string {
+  const parts = isoDay(day).split("-")
+  const month = Number(parts[1])
+  const date = Number(parts[2])
+  if (locale === "zh") return `${String(month)}月${String(date)}日`
+  return `${EN_MONTHS[month - 1] ?? String(month)} ${String(date)}`
+}
+
+function referenceTagWidth(title: string): number {
+  let width = 18
+  for (const char of title) {
+    const code = char.codePointAt(0) ?? 0
+    width += code > 127 ? 9.5 : 5.8
+  }
+  return Math.min(96, Math.max(28, width))
+}
+
+type ZoomAnchor =
+  | { readonly kind: "center" }
+  | { readonly kind: "pointer"; readonly day: number; readonly x: number }
+  | { readonly kind: "exact"; readonly zoom: number; readonly startDay: number }
 
 type DragPreview =
   | { readonly kind: "bar"; readonly id: string; readonly startDay: number; readonly endDay: number }
   | { readonly kind: "milestone"; readonly id: string; readonly day: number }
 
-function snapDaysFor(dayWidth: number): number {
-  return Math.max(1, Math.round(8 / dayWidth))
+interface ReferenceTagPlacement {
+  readonly id: string
+  readonly title: string
+  readonly state?: string
+  readonly date: string
+  readonly left: number
+  readonly lane: number
 }
 
 /**
- * Render grouped timeline entries with continuous zoom controls, sticky row
- * heads, bars, milestone markers, an optional today line and a collapsible
- * unscheduled rail.
+ * Render grouped timeline entries with infinite pan, continuous zoom controls,
+ * row heads, bars, milestone markers, a single today line with a date pill and
+ * a collapsible unscheduled rail.
  * @param props - groups, zoom state, display flags and open callback.
  * @returns the timeline shell element.
  */
@@ -205,26 +262,345 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
   } = props
   const scrollRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
-  const prevScaleRef = useRef<TimelineScale | undefined>(undefined)
-  const scaleRef = useRef<TimelineScale | undefined>(undefined)
-  const pointerAnchorRef = useRef<ZoomAnchor | null>(null)
   const showHeadRef = useRef(showHead)
   showHeadRef.current = showHead
-  const zoomChangeRef = useRef(onZoomChange)
-  zoomChangeRef.current = onZoomChange
+  const zoomValue = clampTimelineZoom(zoom)
+  const zoomRef = useRef(zoomValue)
+  zoomRef.current = zoomValue
+  const onZoomChangeRef = useRef(onZoomChange)
+  onZoomChangeRef.current = onZoomChange
+  const [canvasWidth, setCanvasWidth] = useState(FALLBACK_VIEWPORT_WIDTH - FALLBACK_HEAD_WIDTH)
+  const canvasWidthRef = useRef(canvasWidth)
+  canvasWidthRef.current = canvasWidth
+  const [headWidth, setHeadWidth] = useState(FALLBACK_HEAD_WIDTH)
+  const headWidthRef = useRef(headWidth)
+  headWidthRef.current = headWidth
+  const [viewStartDay, setViewStartDay] = useState<number | null>(null)
+  const [panning, setPanning] = useState(false)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const [collapsedEntries, setCollapsedEntries] = useState<ReadonlySet<string>>(() => new Set())
   const [unscheduledCollapsed, setUnscheduledCollapsed] = useState(false)
   const [dragPreview, setDragPreview] = useState<DragPreview | null>(null)
   const dragMovedRef = useRef(false)
+  const initializedRef = useRef(false)
+  const zoomAnchorRef = useRef<ZoomAnchor | null>(null)
+  const prevZoomRef = useRef(zoomValue)
+
   const today = todayDay ?? todayCivilDay()
   const tickLocale = t("editorLocale") === "en" ? "en" : "zh"
-  const entries = groups.flatMap(group => group.entries)
-  const ranges = entries.map(entry => dateRange(entry.startDate, entry.endDate))
-  const bounds = timelineBounds(ranges, zoom)
-  const scale = bounds === undefined ? undefined : buildTimelineScale(bounds, zoom, tickLocale)
-  scaleRef.current = scale
-  const todayMarker = scale === undefined ? undefined : timelineMarker(today, scale)
+  const allEntries = collectEntries(groups)
+  const entryRanges = allEntries.map(entry => dateRange(entry.startDate, entry.endDate))
+  const datedRanges = entryRanges.filter((range): range is TimelineRange => range !== undefined)
+  const resolvedStartDay = viewStartDay
+    ?? initialTimelineViewStart(entryRanges, today, canvasWidth, zoomValue)
+  const viewStartRef = useRef(resolvedStartDay)
+  viewStartRef.current = resolvedStartDay
+
+  const projection: TimelineCanvas = {
+    startDay: resolvedStartDay,
+    dayWidth: zoomValue,
+    width: canvasWidth,
+  }
+  const windowScale = buildTimelineWindowScale(projection, tickLocale, TIMELINE_VIEW_BUFFER_PX)
+  const majorTicks = windowScale.major
+  const minorTicks = windowScale.minor
+  const visibleMajorTicks = majorTicks.filter(tick => tick.left > 0.5 && tick.left < canvasWidth - 0.5)
+
+  const todayLeft = timelineMarker(today, projection).left
+  const todayVisible = todayLeft >= -0.5 && todayLeft <= canvasWidth + 0.5
+  const todayOffLeft = todayLeft < -0.5
+  const todayOffRight = todayLeft > canvasWidth + 0.5
+  const todayPillLeft = Math.max(
+    Math.min(38, canvasWidth / 2),
+    Math.min(canvasWidth - Math.min(38, canvasWidth / 2), todayLeft),
+  )
+
+  const hasReferenceMarkers = showMilestones && (markers?.length ?? 0) > 0
+  const visibleReferenceMarkers = showMilestones
+    ? (markers ?? []).flatMap((marker) => {
+      const day = civilDay(marker.date)
+      if (day === undefined) return []
+      const left = timelineMarker(day, projection).left
+      return left < -0.5 || left > canvasWidth + 0.5 ? [] : [{ marker, left }]
+    })
+    : []
+
+  const referenceTags: ReferenceTagPlacement[] = []
+  if (visibleReferenceMarkers.length > 0) {
+    const laneEnds: number[] = []
+    const ordered = [...visibleReferenceMarkers].sort((left, right) => left.left - right.left)
+    for (const { marker, left: lineLeft } of ordered) {
+      const tagWidth = referenceTagWidth(marker.title)
+      const half = tagWidth / 2
+      const left = Math.max(half + 2, Math.min(canvasWidth - half - 2, lineLeft))
+      const tagStart = left - half
+      let lane = -1
+      for (let index = 0; index < laneEnds.length; index += 1) {
+        if ((laneEnds[index] ?? Number.NEGATIVE_INFINITY) + 4 <= tagStart) {
+          lane = index
+          break
+        }
+      }
+      if (lane === -1) {
+        if (laneEnds.length >= MAX_REFERENCE_TAG_LANES) continue
+        lane = laneEnds.length
+        laneEnds.push(Number.NEGATIVE_INFINITY)
+      }
+      laneEnds[lane] = tagStart + tagWidth
+      referenceTags.push({
+        id: marker.id,
+        title: marker.title,
+        ...(marker.state === undefined ? {} : { state: marker.state }),
+        date: marker.date,
+        left,
+        lane,
+      })
+    }
+  }
+
+  const measureLive = (): { readonly canvasWidth: number; readonly headWidth: number } => {
+    const element = scrollRef.current
+    const headElement = headRef.current
+    const measuredViewport = element?.clientWidth ?? 0
+    const viewportWidth = measuredViewport > 0 ? measuredViewport : FALLBACK_VIEWPORT_WIDTH
+    const measuredHead = showHeadRef.current && headElement !== null
+      ? headElement.getBoundingClientRect().width
+      : 0
+    const head = showHeadRef.current ? (measuredHead > 0 ? measuredHead : FALLBACK_HEAD_WIDTH) : 0
+    return {
+      canvasWidth: Math.max(MIN_CANVAS_WIDTH, viewportWidth - head),
+      headWidth: head,
+    }
+  }
+
+  useLayoutEffect(() => {
+    const measured = measureLive()
+    canvasWidthRef.current = measured.canvasWidth
+    headWidthRef.current = measured.headWidth
+    setCanvasWidth(measured.canvasWidth)
+    setHeadWidth(measured.headWidth)
+    if (initializedRef.current) return
+    initializedRef.current = true
+    const startZoom = clampTimelineZoom(zoomRef.current)
+    if (datedRanges.length === 0) {
+      const start = timelineViewStartForDayCenter(today, measured.canvasWidth, startZoom)
+      viewStartRef.current = start
+      setViewStartDay(start)
+      return
+    }
+    if (Math.abs(startZoom - DEFAULT_TIMELINE_ZOOM) < 1e-9) {
+      const fit = fitTimelineView(entryRanges, measured.canvasWidth)
+      if (fit !== undefined) {
+        viewStartRef.current = fit.startDay
+        setViewStartDay(fit.startDay)
+        if (Math.abs(fit.zoom - startZoom) > 1e-6) {
+          zoomAnchorRef.current = { kind: "exact", zoom: fit.zoom, startDay: fit.startDay }
+          onZoomChangeRef.current(fit.zoom)
+        }
+        return
+      }
+    }
+    const start = initialTimelineViewStart(entryRanges, today, measured.canvasWidth, startZoom)
+    viewStartRef.current = start
+    setViewStartDay(start)
+    // Initial view runs once per mount; later data or layout updates keep the user's pan position.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const element = scrollRef.current
+    if (element === null) return
+    const update = (): void => {
+      const measured = measureLive()
+      if (measured.canvasWidth !== canvasWidthRef.current) {
+        canvasWidthRef.current = measured.canvasWidth
+        setCanvasWidth(measured.canvasWidth)
+      }
+      if (measured.headWidth !== headWidthRef.current) {
+        headWidthRef.current = measured.headWidth
+        setHeadWidth(measured.headWidth)
+      }
+    }
+    update()
+    let observer: ResizeObserver | undefined
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(update)
+      observer.observe(element)
+      if (headRef.current !== null) observer.observe(headRef.current)
+    }
+    window.addEventListener("resize", update)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener("resize", update)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showHead])
+
+  useLayoutEffect(() => {
+    const previous = prevZoomRef.current
+    prevZoomRef.current = zoomValue
+    if (previous === zoomValue) return
+    const anchor = zoomAnchorRef.current
+    zoomAnchorRef.current = null
+    const currentStart = viewStartRef.current
+    const width = canvasWidthRef.current
+    let next: number
+    if (anchor?.kind === "exact" && Math.abs(anchor.zoom - zoomValue) < 1e-6) {
+      next = anchor.startDay
+    } else if (anchor?.kind === "pointer") {
+      next = anchor.day - anchor.x / zoomValue
+    } else {
+      next = anchorTimelineZoom(currentStart, previous, zoomValue, width)
+    }
+    viewStartRef.current = next
+    setViewStartDay(next)
+  }, [zoomValue])
+
+  const wheelHandlerRef = useRef<(event: WheelEvent) => void>(() => undefined)
+  wheelHandlerRef.current = (event: WheelEvent): void => {
+    const element = scrollRef.current
+    if (element === null) return
+    const currentZoom = clampTimelineZoom(zoomRef.current)
+    const currentStart = viewStartRef.current
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault()
+      const rect = element.getBoundingClientRect()
+      const head = showHeadRef.current && headRef.current !== null
+        ? (headRef.current.getBoundingClientRect().width || FALLBACK_HEAD_WIDTH)
+        : 0
+      const rawX = event.clientX - rect.left - head
+      const x = Math.max(0, Math.min(canvasWidthRef.current, rawX))
+      const pointerDay = currentStart + x / currentZoom
+      const nextZoom = clampTimelineZoom(currentZoom * Math.exp(-event.deltaY * 0.0025))
+      if (Math.abs(nextZoom - currentZoom) < 1e-9) return
+      zoomAnchorRef.current = { kind: "pointer", day: pointerDay, x }
+      onZoomChangeRef.current(nextZoom)
+      return
+    }
+    const shiftHorizontal = event.shiftKey
+    if (!shiftHorizontal && Math.abs(event.deltaX) < Math.abs(event.deltaY)) return
+    const rawDelta = shiftHorizontal
+      ? (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY)
+      : event.deltaX
+    if (Math.abs(rawDelta) < 0.01) return
+    event.preventDefault()
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvasWidthRef.current : 1
+    const nextStart = panTimelineViewStart(currentStart, rawDelta * unit, currentZoom)
+    viewStartRef.current = nextStart
+    setViewStartDay(nextStart)
+  }
+
+  useEffect(() => {
+    const element = scrollRef.current
+    if (element === null) return
+    const handleWheel = (event: WheelEvent): void => { wheelHandlerRef.current(event) }
+    element.addEventListener("wheel", handleWheel, { passive: false })
+    return () => { element.removeEventListener("wheel", handleWheel) }
+  }, [])
+
+  const changeZoomAtCenter = (nextZoom: TimelineZoom): void => {
+    const clamped = clampTimelineZoom(nextZoom)
+    if (Math.abs(clamped - zoomValue) < 1e-9) return
+    zoomAnchorRef.current = { kind: "center" }
+    onZoomChange(clamped)
+  }
+
+  const fitToWidth = (): void => {
+    const measured = measureLive()
+    canvasWidthRef.current = measured.canvasWidth
+    headWidthRef.current = measured.headWidth
+    if (measured.canvasWidth !== canvasWidth) setCanvasWidth(measured.canvasWidth)
+    if (measured.headWidth !== headWidth) setHeadWidth(measured.headWidth)
+    if (datedRanges.length === 0) {
+      const nextZoom = DEFAULT_TIMELINE_ZOOM
+      const start = timelineViewStartForDayCenter(today, measured.canvasWidth, nextZoom)
+      viewStartRef.current = start
+      setViewStartDay(start)
+      if (Math.abs(nextZoom - zoomValue) > 1e-9) {
+        zoomAnchorRef.current = { kind: "exact", zoom: nextZoom, startDay: start }
+        onZoomChange(nextZoom)
+      }
+      return
+    }
+    const fit = fitTimelineView(entryRanges, measured.canvasWidth)
+    if (fit === undefined) return
+    viewStartRef.current = fit.startDay
+    setViewStartDay(fit.startDay)
+    if (Math.abs(fit.zoom - zoomValue) > 1e-9) {
+      zoomAnchorRef.current = { kind: "exact", zoom: fit.zoom, startDay: fit.startDay }
+      onZoomChange(fit.zoom)
+    }
+  }
+
+  const jumpToToday = (): void => {
+    const measured = measureLive()
+    const start = timelineViewStartForDayCenter(today, measured.canvasWidth, zoomValue)
+    viewStartRef.current = start
+    setViewStartDay(start)
+  }
+
+  const centerRange = (range: TimelineRange): void => {
+    const center = (range.startDay + range.endDay + 1) / 2
+    const start = center - canvasWidth / (2 * zoomValue)
+    viewStartRef.current = start
+    setViewStartDay(start)
+  }
+
+  const beginPan = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    const target = event.target as Element | null
+    if (target?.closest("button, a, input, select, textarea, [data-timeline-bar], [data-timeline-milestone]") !== null) return
+    event.preventDefault()
+    const startX = event.clientX
+    const startView = viewStartRef.current
+    const dayWidthNow = clampTimelineZoom(zoomRef.current)
+    const pointerId = event.pointerId
+    scrollRef.current?.focus({ preventScroll: true })
+    setPanning(true)
+    let moved = false
+    const onMove = (moveEvent: PointerEvent): void => {
+      if (moveEvent.pointerId !== pointerId) return
+      const dx = moveEvent.clientX - startX
+      if (!moved) {
+        if (Math.abs(dx) < PAN_THRESHOLD_PX) return
+        moved = true
+      }
+      const next = startView - dx / dayWidthNow
+      viewStartRef.current = next
+      setViewStartDay(next)
+    }
+    const cleanup = (): void => {
+      window.removeEventListener("pointermove", onMove, true)
+      window.removeEventListener("pointerup", onUp, true)
+      window.removeEventListener("pointercancel", onCancel, true)
+      setPanning(false)
+    }
+    const onUp = (upEvent: PointerEvent): void => {
+      if (upEvent.pointerId !== pointerId) return
+      cleanup()
+    }
+    const onCancel = (cancelEvent: PointerEvent): void => {
+      if (cancelEvent.pointerId !== pointerId) return
+      cleanup()
+    }
+    window.addEventListener("pointermove", onMove, true)
+    window.addEventListener("pointerup", onUp, true)
+    window.addEventListener("pointercancel", onCancel, true)
+  }
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+    const target = event.target as HTMLElement | null
+    if (target?.closest("button, input, select, textarea") !== null) return
+    const stepPx = Math.max(24, canvasWidth / (event.shiftKey ? 2 : 8))
+    const delta = event.key === "ArrowRight" ? stepPx : -stepPx
+    const next = panTimelineViewStart(viewStartRef.current, delta, zoomRef.current)
+    event.preventDefault()
+    viewStartRef.current = next
+    setViewStartDay(next)
+  }
+
   const toggleGroup = (id: string): void => {
     setCollapsed((current) => {
       const next = new Set(current)
@@ -233,77 +609,6 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
       return next
     })
   }
-  const headWidthOf = (): number => {
-    if (!showHeadRef.current) return 0
-    const rect = headRef.current?.getBoundingClientRect()
-    return rect === undefined || rect.width === 0 ? 190 : rect.width
-  }
-  const fitToWidth = (): void => {
-    if (scale === undefined) return
-    const element = scrollRef.current
-    const viewportWidth = element?.clientWidth ?? 0
-    const available = Math.max(80, viewportWidth - headWidthOf())
-    const target = fitTimelineZoom(ranges, available)
-    if (target === undefined) return
-    const next = clampTimelineZoom(target)
-    if (next !== scale.zoom) onZoomChange(next)
-  }
-  const jumpToToday = (): void => {
-    const element = scrollRef.current
-    if (element === null || scale === undefined || todayMarker === undefined) return
-    if (typeof element.scrollTo !== "function") return
-    const headWidth = headWidthOf()
-    element.scrollTo({ left: Math.max(0, headWidth + todayMarker.left - (element.clientWidth + headWidth) / 2), behavior: "smooth" })
-  }
-  const rangeLabel = scale === undefined
-    ? undefined
-    : `${isoDay(scale.bounds.startDay)} – ${isoDay(scale.bounds.endDay - 1)}`
-
-  useEffect(() => {
-    const element = scrollRef.current
-    if (element === null || scale === undefined) return
-    const handleWheel = (event: WheelEvent): void => {
-      if (!event.ctrlKey && !event.metaKey) return
-      const current = scaleRef.current
-      if (current === undefined) return
-      event.preventDefault()
-      const rect = element.getBoundingClientRect()
-      const pointerX = event.clientX - rect.left
-      const headWidth = showHeadRef.current ? (headRef.current?.getBoundingClientRect().width ?? 0) : 0
-      const day = current.bounds.startDay + (element.scrollLeft + pointerX - headWidth) / current.dayWidth
-      pointerAnchorRef.current = { day, viewportX: pointerX }
-      const next = clampTimelineZoom(current.zoom * Math.exp(-event.deltaY * 0.0025))
-      if (next !== current.zoom) zoomChangeRef.current(next)
-    }
-    element.addEventListener("wheel", handleWheel, { passive: false })
-    return () => { element.removeEventListener("wheel", handleWheel) }
-  }, [scale === undefined])
-
-  useLayoutEffect(() => {
-    const element = scrollRef.current
-    if (element === null || scale === undefined) {
-      prevScaleRef.current = scale
-      return
-    }
-    const previous = prevScaleRef.current
-    prevScaleRef.current = scale
-    if (previous === undefined || previous.zoom === scale.zoom) return
-    const viewportWidth = element.clientWidth
-    if (viewportWidth <= 0) return
-    const headWidth = headWidthOf()
-    const pointer = pointerAnchorRef.current
-    pointerAnchorRef.current = null
-    if (pointer !== null) {
-      const offset = (pointer.day - scale.bounds.startDay) * scale.dayWidth
-      element.scrollLeft = Math.max(0, headWidth + offset - pointer.viewportX)
-      return
-    }
-    const visibleCenter = (viewportWidth - headWidth) / 2
-    const previousOffset = element.scrollLeft + visibleCenter
-    const anchorDay = previous.bounds.startDay + previousOffset / previous.dayWidth
-    const nextOffset = (anchorDay - scale.bounds.startDay) * scale.dayWidth
-    element.scrollLeft = Math.max(0, nextOffset - visibleCenter)
-  }, [scale, showHead])
 
   const toggleEntry = (id: string): void => {
     setCollapsedEntries((current) => {
@@ -318,16 +623,14 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
     event: ReactPointerEvent<HTMLButtonElement>,
     entry: TimelineEntry,
     range: TimelineRange,
-    currentScale: TimelineScale,
   ): void => {
     if (event.button !== 0 || onReschedule === undefined || entry.reschedulable === false) return
+    event.stopPropagation()
     const edge = (event.target as HTMLElement).dataset.resizeEdge
     const mode: "move" | "start" | "end" = edge === "start" || edge === "end" ? edge : "move"
     const startX = event.clientX
     const pointerId = event.pointerId
-    const snap = snapDaysFor(currentScale.dayWidth)
-    const boundMin = currentScale.bounds.startDay
-    const boundMax = currentScale.bounds.endDay - 1
+    const snap = snapDaysFor(zoomValue)
     let moved = false
     let latest: { readonly startDay: number; readonly endDay: number } | null = null
     const onMove = (moveEvent: PointerEvent): void => {
@@ -336,28 +639,17 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
       if (!moved && Math.abs(dx) < 4) return
       moved = true
       moveEvent.preventDefault()
-      const steps = Math.round((dx / currentScale.dayWidth) / snap)
+      const steps = Math.round((dx / zoomValue) / snap)
       const delta = steps * snap
       let nextStart = range.startDay
       let nextEnd = range.endDay
       if (mode === "move") {
         nextStart += delta
         nextEnd += delta
-        const span = nextEnd - nextStart
-        if (nextStart < boundMin) {
-          nextStart = boundMin
-          nextEnd = boundMin + span
-        }
-        if (nextEnd > boundMax) {
-          nextEnd = boundMax
-          nextStart = boundMax - span
-        }
       } else if (mode === "start") {
-        nextStart = Math.min(range.endDay, Math.max(boundMin, range.startDay + delta))
-        nextEnd = Math.min(range.endDay, boundMax)
+        nextStart = Math.min(range.endDay, range.startDay + delta)
       } else {
-        nextEnd = Math.max(range.startDay, Math.min(boundMax, range.endDay + delta))
-        nextStart = Math.max(range.startDay, boundMin)
+        nextEnd = Math.max(range.startDay, range.endDay + delta)
       }
       latest = { startDay: nextStart, endDay: nextEnd }
       setDragPreview({ kind: "bar", id: entry.id, startDay: nextStart, endDay: nextEnd })
@@ -390,14 +682,12 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
     event: ReactPointerEvent<HTMLSpanElement>,
     milestone: TimelineMilestoneMarker,
     markerDay: number,
-    currentScale: TimelineScale,
   ): void => {
     if (event.button !== 0 || onMilestoneReschedule === undefined || milestone.reschedulable === false) return
+    event.stopPropagation()
     const startX = event.clientX
     const pointerId = event.pointerId
-    const snap = snapDaysFor(currentScale.dayWidth)
-    const boundMin = currentScale.bounds.startDay
-    const boundMax = currentScale.bounds.endDay - 1
+    const snap = snapDaysFor(zoomValue)
     let moved = false
     let latest = markerDay
     const onMove = (moveEvent: PointerEvent): void => {
@@ -406,8 +696,8 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
       if (!moved && Math.abs(dx) < 4) return
       moved = true
       moveEvent.preventDefault()
-      const steps = Math.round((dx / currentScale.dayWidth) / snap)
-      latest = Math.max(boundMin, Math.min(boundMax, markerDay + steps * snap))
+      const steps = Math.round((dx / zoomValue) / snap)
+      latest = markerDay + steps * snap
       setDragPreview({ kind: "milestone", id: milestone.id, day: latest })
     }
     const cleanup = (): void => {
@@ -431,8 +721,34 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
     window.addEventListener("pointercancel", onCancel, true)
   }
 
+  const renderTickBand = (
+    ticks: readonly TimelineTick[],
+    band: "major" | "minor",
+  ): ReactNode => ticks.map((tick) => {
+    if (tick.left > canvasWidth + TIMELINE_VIEW_BUFFER_PX || tick.left + tick.width < -TIMELINE_VIEW_BUFFER_PX) return null
+    const withYear = band === "major"
+    const showLabel = timelineTickLabelFits(
+      tick,
+      withYear ? windowScale.majorUnit : windowScale.minorUnit,
+      withYear,
+      tickLocale,
+      canvasWidth,
+    )
+    return (
+      <span
+        key={`${band}-${String(tick.startDay)}`}
+        className={band === "major" ? css.majorTick : css.minorTick}
+        style={{ left: tick.left, width: Math.max(0, tick.width) }}
+        data-timeline-tick={band}
+        aria-hidden="true"
+        title={tick.label}
+      >
+        {showLabel ? tick.label : null}
+      </span>
+    )
+  })
+
   const renderEntry = (entry: TimelineEntry, depth: number): ReactNode => {
-    if (scale === undefined) return null
     const children = entry.children ?? []
     const rowCollapsed = collapsedEntries.has(entry.id)
     const range = dateRange(entry.startDate, entry.endDate)
@@ -440,12 +756,21 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
       ? { startDay: dragPreview.startDay, endDay: dragPreview.endDay }
       : undefined
     const effectiveRange = preview ?? range
-    const bar = effectiveRange === undefined ? undefined : timelineBar(effectiveRange, scale)
+    const bar = effectiveRange === undefined
+      ? undefined
+      : timelineBar(effectiveRange, projection, TIMELINE_BAR_MIN_WIDTH)
+    const barInView = bar !== undefined && bar.left <= canvasWidth && bar.left + bar.width >= 0
+    const showOffscreenLeft = bar !== undefined && !barInView && bar.left + bar.width < 0
+    const showOffscreenRight = bar !== undefined && !barInView && bar.left > canvasWidth
     const selected = selectedId === undefined ? entry.selected === true : selectedId === entry.id
     const percent = progressPercent(entry.progress)
     const listLabel = entry.subtitle === undefined ? entry.title : `${entry.title} · ${entry.subtitle}`
     const draggable = onReschedule !== undefined && entry.reschedulable !== false && range !== undefined
     const indentStyle = depth > 0 ? { paddingLeft: `${String(10 + depth * 14)}px` } : undefined
+    const showBarLabel = entry.barLabel !== undefined
+      && entry.barLabel !== ""
+      && bar !== undefined
+      && bar.width >= estimateTimelineLabelWidth(entry.barLabel) + 14
     const headContent = (
       <>
         {entry.icon === undefined ? null : <span className={css.entryIcon}>{entry.icon}</span>}
@@ -501,43 +826,38 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                 </button>
               )
             : null}
-          <div className={css.track} style={{ width: scale.width }} data-timeline-track={entry.id}>
-            {scale.major.map(tick => tick.left === 0
-              ? null
-              : <span key={`g-${String(tick.startDay)}`} className={css.gridLine} style={{ left: tick.left }} aria-hidden="true" />)}
-            {showToday && todayMarker !== undefined
-              ? <span className={css.todayLine} style={{ left: todayMarker.left }} data-timeline-today-line="" title={t("timelineToday")} aria-hidden="true" />
+          <div className={css.track} data-timeline-track={entry.id}>
+            {visibleMajorTicks.map(tick => (
+              <span key={`g-${String(tick.startDay)}`} className={css.gridLine} data-timeline-grid="" style={{ left: tick.left }} aria-hidden="true" />
+            ))}
+            {showToday && todayVisible
+              ? <span className={css.todayLine} style={{ left: todayLeft }} data-timeline-today-line="" title={t("timelineToday")} aria-hidden="true" />
               : null}
             {showMilestones
-              ? (markers ?? []).map(marker => {
-                const markerDay = civilDay(marker.date)
-                const geometry = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
-                if (geometry === undefined) return null
-                return (
-                  <span
-                    key={`ref-${marker.id}`}
-                    className={css.referenceLine}
-                    data-timeline-reference={marker.id}
-                    data-marker-state={marker.state ?? ""}
-                    style={{ left: geometry.left }}
-                    title={`${marker.title} · ${marker.date}`}
-                    aria-hidden="true"
-                  />
-                )
-              })
+              ? visibleReferenceMarkers.map(({ marker, left: lineLeft }) => (
+                <span
+                  key={`ref-${marker.id}`}
+                  className={css.referenceLine}
+                  data-timeline-reference={marker.id}
+                  data-marker-state={marker.state ?? ""}
+                  style={{ left: lineLeft }}
+                  title={`${marker.title} · ${marker.date}`}
+                  aria-hidden="true"
+                />
+              ))
               : null}
-            {bar === undefined
-              ? null
-              : (
+            {barInView && bar !== undefined
+              ? (
                 <button
                   type="button"
                   className={css.bar}
                   data-timeline-bar={entry.id}
                   data-tone={entry.tone ?? "planned"}
+                  data-same-day={bar.singleDay ? "true" : undefined}
                   data-draggable={draggable ? "true" : undefined}
                   style={{ left: bar.left, width: bar.width }}
                   onPointerDown={draggable
-                    ? (pointerEvent) => { beginBarDrag(pointerEvent, entry, range!, scale) }
+                    ? (pointerEvent) => { beginBarDrag(pointerEvent, entry, range!) }
                     : undefined}
                   onClick={(clickEvent) => {
                     if (dragMovedRef.current || (clickEvent.target as HTMLElement).dataset.resizeEdge !== undefined) {
@@ -552,9 +872,9 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                   {percent === null
                     ? null
                     : <span className={css.barProgress} style={{ width: `${String(percent)}%` }} aria-hidden="true" />}
-                  {entry.barLabel === undefined || entry.barLabel === ""
-                    ? null
-                    : <span className={css.barLabel}>{entry.barLabel}</span>}
+                  {showBarLabel
+                    ? <span className={css.barLabel}>{entry.barLabel}</span>
+                    : null}
                   {draggable
                     ? (
                       <>
@@ -564,16 +884,34 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                     )
                     : null}
                 </button>
-              )}
+              )
+              : null}
+            {showOffscreenLeft || showOffscreenRight
+              ? (
+                <button
+                  type="button"
+                  className={css.offscreenArrow}
+                  data-timeline-offscreen={showOffscreenLeft ? "left" : "right"}
+                  aria-label={`${listLabel} · ${showOffscreenLeft ? "←" : "→"}`}
+                  title={listLabel}
+                  onClick={() => {
+                    if (effectiveRange !== undefined) centerRange(effectiveRange)
+                  }}
+                >
+                  {showOffscreenLeft ? "‹" : "›"}
+                </button>
+              )
+              : null}
             {showMilestones
-              ? (entry.milestones ?? []).map(milestone => {
+              ? (entry.milestones ?? []).map((milestone) => {
                 const originalDay = civilDay(milestone.date)
                 const previewDay = dragPreview !== null && dragPreview.kind === "milestone" && dragPreview.id === milestone.id
                   ? dragPreview.day
                   : undefined
                 const markerDay = previewDay ?? originalDay
-                const marker = markerDay === undefined ? undefined : timelineMarker(markerDay, scale)
-                if (marker === undefined || originalDay === undefined) return null
+                if (markerDay === undefined) return null
+                const marker = timelineMarker(markerDay, projection)
+                if (marker.left < -TIMELINE_VIEW_BUFFER_PX || marker.left > canvasWidth + TIMELINE_VIEW_BUFFER_PX) return null
                 const label = `${milestone.title} · ${milestone.date}`
                 const milestoneDraggable = onMilestoneReschedule !== undefined && milestone.reschedulable !== false
                 return (
@@ -585,7 +923,7 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                     data-draggable={milestoneDraggable ? "true" : undefined}
                     style={{ left: marker.left }}
                     onPointerDown={milestoneDraggable
-                      ? (pointerEvent) => { beginMilestoneDrag(pointerEvent, milestone, originalDay, scale) }
+                      ? (pointerEvent) => { beginMilestoneDrag(pointerEvent, milestone, originalDay!) }
                       : undefined}
                     title={label}
                     role="img"
@@ -601,19 +939,22 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
     )
   }
 
+  const rangeLabel = timelineRangeLabel(resolvedStartDay, canvasWidth, zoomValue)
+
   return (
     <div
       className={css.root}
       data-timeline-view=""
       data-head-hidden={showHead ? undefined : "true"}
-      {...(scale === undefined ? {} : { "data-timeline-day-width": String(scale.dayWidth) })}
+      data-panning={panning ? "true" : undefined}
+      data-timeline-day-width={String(zoomValue)}
+      data-timeline-view-start={String(resolvedStartDay)}
+      data-timeline-canvas-width={String(canvasWidth)}
     >
       <div className={css.workspace}>
         <div className={css.main}>
           <div className={css.toolbar}>
-            {rangeLabel === undefined
-              ? <span className={css.range} />
-              : <span className={css.range} data-timeline-range="">{rangeLabel}</span>}
+            <span className={css.range} data-timeline-range="">{rangeLabel}</span>
             <div className={css.controls}>
               {onShowHeadChange === undefined
                 ? null
@@ -628,44 +969,16 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                     {t(showHead ? "timelineHideList" : "timelineShowList")}
                   </button>
                 )}
-              <div className={css.zoomGroup} role="group" aria-label={t("timelineZoom")}>
-                <button
-                  type="button"
-                  className={css.zoomBtn}
-                  aria-label={t("timelineZoomOut")}
-                  data-timeline-zoom-out=""
-                  disabled={zoom <= TIMELINE_ZOOM_MIN}
-                  onClick={() => { onZoomChange(stepTimelineZoom(zoom, -1)) }}
-                >
-                  −
-                </button>
-                <input
-                  type="range"
-                  className={css.zoomRange}
-                  aria-label={t("timelineZoom")}
-                  data-timeline-zoom-slider=""
-                  min={zoomToSlider(TIMELINE_ZOOM_MIN)}
-                  max={zoomToSlider(TIMELINE_ZOOM_MAX)}
-                  step={TIMELINE_ZOOM_SLIDER_STEP}
-                  value={zoomToSlider(zoom)}
-                  onChange={(event) => { onZoomChange(sliderToZoom(Number(event.target.value))) }}
-                />
-                <button
-                  type="button"
-                  className={css.zoomBtn}
-                  aria-label={t("timelineZoomIn")}
-                  data-timeline-zoom-in=""
-                  disabled={zoom >= TIMELINE_ZOOM_MAX}
-                  onClick={() => { onZoomChange(stepTimelineZoom(zoom, 1)) }}
-                >
-                  +
-                </button>
-              </div>
+              <TimelineZoomControl
+                zoom={zoomValue}
+                onZoomChange={changeZoomAtCenter}
+                t={t}
+                prefix="timeline"
+              />
               <button
                 type="button"
                 className={css.controlBtn}
                 data-timeline-fit-width=""
-                disabled={scale === undefined}
                 onClick={fitToWidth}
               >
                 {t("timelineFitWidth")}
@@ -674,85 +987,150 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                 type="button"
                 className={css.controlBtn}
                 data-timeline-today=""
-                disabled={scale === undefined || todayMarker === undefined}
                 onClick={jumpToToday}
               >
                 {t("timelineToday")}
               </button>
             </div>
           </div>
-          {scale === undefined
-            ? <p className={css.empty} data-timeline-empty="">{emptyText ?? t("projectView_timelineEmpty")}</p>
-            : (
-              <div className={css.scroll} ref={scrollRef} data-timeline-scroll="">
-                <div className={css.inner}>
-                  <div className={css.scaleRow} data-timeline-scale-row="">
-                    {showHead
-                      ? <div ref={headRef} className={cx(css.headCell, css.sticky, css.scaleHead)} data-timeline-head="" />
-                      : null}
-                    <div className={css.scale} style={{ width: scale.width }} data-timeline-scale="">
-                      <div className={css.scaleBand} data-band="major">
-                        {scale.major.map(tick => (
-                          <span key={`m-${String(tick.startDay)}`} className={css.majorTick} style={{ left: tick.left, width: tick.width }}>
-                            {tick.label}
-                          </span>
-                        ))}
-                      </div>
-                      <div className={css.scaleBand} data-band="minor">
-                        {scale.minor.map(tick => (
-                          <span key={`n-${String(tick.startDay)}`} className={css.minorTick} style={{ left: tick.left, width: tick.width }}>
-                            {tick.label}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
+          <div
+            className={css.scroll}
+            ref={scrollRef}
+            data-timeline-scroll=""
+            tabIndex={0}
+            role="region"
+            aria-label={t("timelinePanHint")}
+            onPointerDown={beginPan}
+            onKeyDown={handleKeyDown}
+          >
+            <div className={css.inner}>
+              <div
+                className={css.scaleRow}
+                data-timeline-scale-row=""
+                data-reference-band={hasReferenceMarkers ? "true" : undefined}
+              >
+                {showHead
+                  ? (
+                    <div
+                      ref={headRef}
+                      className={cx(css.headCell, css.sticky, css.scaleHead)}
+                      data-timeline-head=""
+                      style={{ width: headWidth }}
+                    />
+                  )
+                  : null}
+                <div
+                  className={css.scale}
+                  data-timeline-scale=""
+                  data-reference-band={hasReferenceMarkers ? "true" : undefined}
+                >
+                  <div className={css.scaleBand} data-band="major">
+                    {renderTickBand(majorTicks, "major")}
                   </div>
-                  {groups.map(group => {
-                    const open = !collapsed.has(group.id)
-                    return (
-                      <div key={group.id} data-timeline-group={group.id}>
-                        {group.title === "" ? null : (
-                          <div className={css.groupRow}>
-                            {showHead
-                              ? (
-                                <button
-                                  type="button"
-                                  className={cx(css.headCell, css.sticky, css.groupHead)}
-                                  aria-expanded={open}
-                                  data-timeline-head=""
-                                  data-timeline-group-toggle={group.id}
-                                  onClick={() => { toggleGroup(group.id) }}
-                                >
-                                  <span className={css.groupCaret} data-expanded={open ? "true" : "false"} aria-hidden="true">{open ? "▾" : "▸"}</span>
-                                  <span className={css.groupTitle}>{group.title}</span>
-                                  {group.count === undefined ? null : <span className={css.groupCount}>{group.count}</span>}
-                                </button>
-                              )
-                              : (
-                                <button
-                                  type="button"
-                                  className={css.groupFull}
-                                  aria-expanded={open}
-                                  data-timeline-group-toggle={group.id}
-                                  onClick={() => { toggleGroup(group.id) }}
-                                >
-                                  <span className={css.groupCaret} data-expanded={open ? "true" : "false"} aria-hidden="true">{open ? "▾" : "▸"}</span>
-                                  <span className={css.groupTitle}>{group.title}</span>
-                                  {group.count === undefined ? null : <span className={css.groupCount}>{group.count}</span>}
-                                </button>
-                              )}
-                            {showHead ? <div className={css.groupTrack} style={{ width: scale.width }} /> : null}
-                          </div>
-                        )}
-                        {open
-                          ? group.entries.map(entry => renderEntry(entry, 0))
-                          : null}
-                      </div>
+                  <div className={css.scaleBand} data-band="minor">
+                    {renderTickBand(minorTicks, "minor")}
+                  </div>
+                  {referenceTags.map(tag => (
+                    <span
+                      key={`tag-${tag.id}`}
+                      className={css.referenceTag}
+                      data-timeline-reference-tag={tag.id}
+                      data-marker-state={tag.state ?? ""}
+                      style={{ left: tag.left, top: REFERENCE_BAND_TOP + tag.lane * REFERENCE_TAG_LANE_HEIGHT }}
+                      title={`${tag.title} · ${tag.date}`}
+                    >
+                      <span className={css.referenceTagDot} aria-hidden="true" />
+                      {tag.title}
+                    </span>
+                  ))}
+                  {showToday && todayVisible
+                    ? (
+                      <span
+                        className={css.todayPill}
+                        data-timeline-today-pill=""
+                        style={{ left: todayPillLeft }}
+                        title={`${t("timelineToday")} · ${isoDay(today)}`}
+                      >
+                        {todayPillLabel(today, tickLocale)}
+                      </span>
                     )
-                  })}
+                    : null}
+                  {showToday && (todayOffLeft || todayOffRight)
+                    ? (
+                      <button
+                        type="button"
+                        className={css.todayEdge}
+                        data-timeline-today-edge={todayOffLeft ? "left" : "right"}
+                        aria-label={t("timelineToday")}
+                        title={`${t("timelineToday")} · ${isoDay(today)}`}
+                        onClick={jumpToToday}
+                      >
+                        {todayOffLeft ? "‹" : null}
+                        <span>{t("timelineToday")}</span>
+                        {todayOffRight ? "›" : null}
+                      </button>
+                    )
+                    : null}
                 </div>
               </div>
-            )}
+              <div data-timeline-body="">
+                {groups.map(group => {
+                  const open = !collapsed.has(group.id)
+                  return (
+                    <div key={group.id} data-timeline-group={group.id}>
+                      {group.title === "" ? null : (
+                        <div className={css.groupRow}>
+                          {showHead
+                            ? (
+                              <button
+                                type="button"
+                                className={cx(css.headCell, css.sticky, css.groupHead)}
+                                aria-expanded={open}
+                                data-timeline-head=""
+                                data-timeline-group-toggle={group.id}
+                                onClick={() => { toggleGroup(group.id) }}
+                              >
+                                <span className={css.groupCaret} data-expanded={open ? "true" : "false"} aria-hidden="true">{open ? "▾" : "▸"}</span>
+                                <span className={css.groupTitle}>{group.title}</span>
+                                {group.count === undefined ? null : <span className={css.groupCount}>{group.count}</span>}
+                              </button>
+                            )
+                            : (
+                              <button
+                                type="button"
+                                className={css.groupFull}
+                                aria-expanded={open}
+                                data-timeline-group-toggle={group.id}
+                                onClick={() => { toggleGroup(group.id) }}
+                              >
+                                <span className={css.groupCaret} data-expanded={open ? "true" : "false"} aria-hidden="true">{open ? "▾" : "▸"}</span>
+                                <span className={css.groupTitle}>{group.title}</span>
+                                {group.count === undefined ? null : <span className={css.groupCount}>{group.count}</span>}
+                              </button>
+                            )}
+                          {showHead ? <div className={css.groupTrack} /> : null}
+                        </div>
+                      )}
+                      {open
+                        ? group.entries.map(entry => renderEntry(entry, 0))
+                        : null}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+            {datedRanges.length === 0
+              ? (
+                <p
+                  className={css.empty}
+                  data-timeline-empty=""
+                  style={{ top: hasReferenceMarkers ? 82 : 54 }}
+                >
+                  {emptyText ?? t("projectView_timelineEmpty")}
+                </p>
+              )
+              : null}
+          </div>
         </div>
         {unscheduled === undefined || unscheduled.length === 0
           ? null

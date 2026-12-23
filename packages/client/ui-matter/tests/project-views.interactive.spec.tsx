@@ -6,7 +6,6 @@ import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import type { MatterIssueSource } from "../src/client/contract/index.ts"
 import { PROJECT_VIEW_STORAGE_KEY } from "../src/client/project-views.ts"
-import { zoomToSlider } from "../src/client/timeline-model.ts"
 import { installDomShims } from "./dom-env.ts"
 import { MatterCentralPage } from "../src/client/views/MatterCentralPage.tsx"
 
@@ -465,25 +464,25 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     await click(displayButton())
     await flush()
-    // PRJ-1 runs 2026-12-01 → 2027-01-15; at 5px/day with 2-day snap, +20px is +4 days.
+    // PRJ-1 runs 2026-12-01 → 2027-01-15; the first open fits 46 days to ~12.39px/day with a 1-day snap, so +20px is +2 days.
     await drag(container.querySelector('[data-project-timeline] [data-timeline-bar="PRJ-1"]'), 20)
     await flush()
     expect(updateProject).toHaveBeenCalledTimes(1)
     expect(updateProject.mock.calls[0]?.[0]).toMatchObject({
       projectId: "PRJ-1",
       baseRev: 1,
-      patch: { startDate: "2026-12-05", targetDate: "2027-01-19" },
+      patch: { startDate: "2026-12-03", targetDate: "2027-01-17" },
     })
-    expect(container.querySelector("[data-project-timeline]")?.textContent).toContain("2027-01-19")
+    expect(container.querySelector("[data-project-timeline]")?.textContent).toContain("2027-01-17")
 
     await drag(container.querySelector('[data-project-timeline] [data-timeline-milestone="MIL-1"]'), 20)
     await flush()
     expect(updateMilestone).toHaveBeenCalledTimes(1)
     expect(updateMilestone.mock.calls[0]?.[0]).toMatchObject({
       milestoneId: "MIL-1",
-      patch: { targetDate: "2027-01-19" },
+      patch: { targetDate: "2027-01-17" },
     })
-    expect(container.querySelector('[data-timeline-milestone="MIL-1"]')?.getAttribute("aria-label")).toContain("2027-01-19")
+    expect(container.querySelector('[data-timeline-milestone="MIL-1"]')?.getAttribute("aria-label")).toContain("2027-01-17")
 
     act(() => { root.unmount() })
     root = createRoot(container)
@@ -499,9 +498,11 @@ describe("project workspace views reuse the shared list framework", () => {
     await drag(container.querySelector('[data-project-timeline] [data-timeline-bar="PRJ-1"]'), 20)
     await flush()
     expect(container.textContent).toContain("stale revision")
-    const timelineText = container.querySelector("[data-project-timeline]")?.textContent ?? ""
-    expect(timelineText).toContain("2027-01-15")
-    expect(timelineText).not.toContain("2027-01-19")
+    const rowText = container.querySelector('[data-timeline-row="PRJ-1"]')?.textContent ?? ""
+    expect(rowText).toContain("12月1日")
+    expect(rowText).toContain("2027年1月15日")
+    expect(rowText).not.toContain("12月3日")
+    expect(rowText).not.toContain("2027年1月17日")
   })
 
   it("persists timeline options, enables grouping and keeps the row-head control in sync", async () => {
@@ -512,7 +513,7 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     expect(dialog()?.querySelector("[data-timeline-options]")).toBeTruthy()
     await chooseMenu(dialog()?.querySelector('button[aria-label="分组"]'), "状态")
-    await setValue(dialog()?.querySelector('input[type="range"][aria-label="时间轴缩放"]'), String(zoomToSlider(1.6)))
+    await chooseMenu(dialog()?.querySelector('button[aria-label="时间轴缩放"]'), "季")
     await flush()
     await click(dialog()?.querySelector('button[role="switch"][aria-label="显示今日线"]'))
     await flush()
@@ -523,7 +524,7 @@ describe("project workspace views reuse the shared list framework", () => {
     await click(displayButton())
     await flush()
     expect(dialog()).toBeNull()
-    expect(Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))).toBeCloseTo(1.6, 5)
+    expect(Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))).toBeCloseTo(0.9, 5)
     expect(container.querySelectorAll("[data-timeline-today-line]")).toHaveLength(0)
     expect(container.textContent).not.toContain("未排期")
     expect(container.querySelector('[data-project-timeline] [data-timeline-group="active"]')?.textContent).toContain("进行中")
@@ -538,7 +539,7 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(stored.views?.[0]?.timeline).toMatchObject({
       showHead: false, showToday: false, showMilestones: false, showUnscheduled: false,
     })
-    expect(Number(stored.views?.[0]?.timeline?.zoom)).toBeCloseTo(1.6, 5)
+    expect(Number(stored.views?.[0]?.timeline?.zoom)).toBeCloseTo(0.9, 5)
     await click(container.querySelector("[data-timeline-toggle-head]"))
     await flush()
     expect(container.querySelectorAll("[data-timeline-head]").length).toBeGreaterThan(0)

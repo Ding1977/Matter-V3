@@ -1,7 +1,7 @@
 /**
  * Shared timeline display settings block for project and work-item display
- * panels: a continuous zoom slider with step buttons plus the visibility
- * switches for the row list, today line, milestones and unscheduled rail.
+ * panels: the density zoom control plus the visibility switches for the row
+ * list, today line, milestones and unscheduled rail.
  *
  * @module @matter/ui-matter/client/views/TimelineOptionsSection
  */
@@ -9,16 +9,8 @@
 import type { ReactNode } from "react"
 import { Switch } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import type { Translate } from "../locale.ts"
-import {
-  TIMELINE_ZOOM_MAX,
-  TIMELINE_ZOOM_MIN,
-  TIMELINE_ZOOM_SLIDER_STEP,
-  sliderToZoom,
-  stepTimelineZoom,
-  timelineTickUnits,
-  zoomToSlider,
-  type TimelineViewSettings,
-} from "../timeline-model.ts"
+import type { TimelineViewSettings } from "../timeline-model.ts"
+import { TimelineZoomControl } from "./TimelineZoomControl.tsx"
 import css from "./panels.module.css"
 
 /** Props of the shared timeline options block. */
@@ -32,49 +24,24 @@ export interface TimelineOptionsSectionProps {
 }
 
 /**
- * Render the timeline zoom slider and visibility switches.
+ * Render the timeline zoom control and visibility switches.
  * @param props - settings, change callback and dictionary.
  * @returns the panel section element.
  */
 export function TimelineOptionsSection(props: TimelineOptionsSectionProps): ReactNode {
   const { settings, onChange, t } = props
-  const densityLabel = t(`timelineZoom_${timelineTickUnits(settings.zoom).minor}`)
   return (
     <div className={css.section} data-timeline-options="">
       <span className={css.sectionTitle}>{t("timelineOptions")}</span>
       <div className={css.row}>
         <span className={css.rowLabel}>{t("timelineZoom")}</span>
         <div className={css.zoomControl}>
-          <button
-            type="button"
-            className={css.zoomStep}
-            data-timeline-options-zoom-out=""
-            aria-label={t("timelineZoomOut")}
-            onClick={() => { onChange({ ...settings, zoom: stepTimelineZoom(settings.zoom, -1) }) }}
-          >
-            −
-          </button>
-          <input
-            type="range"
-            className={css.zoomRange}
-            aria-label={t("timelineZoom")}
-            aria-valuetext={densityLabel}
-            data-timeline-options-zoom=""
-            min={zoomToSlider(TIMELINE_ZOOM_MIN)}
-            max={zoomToSlider(TIMELINE_ZOOM_MAX)}
-            step={TIMELINE_ZOOM_SLIDER_STEP}
-            value={zoomToSlider(settings.zoom)}
-            onChange={(event) => { onChange({ ...settings, zoom: sliderToZoom(Number(event.target.value)) }) }}
+          <TimelineZoomControl
+            zoom={settings.zoom}
+            onZoomChange={(zoom) => { onChange({ ...settings, zoom }) }}
+            t={t}
+            prefix="timeline-options"
           />
-          <button
-            type="button"
-            className={css.zoomStep}
-            data-timeline-options-zoom-in=""
-            aria-label={t("timelineZoomIn")}
-            onClick={() => { onChange({ ...settings, zoom: stepTimelineZoom(settings.zoom, 1) }) }}
-          >
-            +
-          </button>
         </div>
       </div>
       <div className={css.row}>

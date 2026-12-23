@@ -480,7 +480,7 @@ test('a leftover state file from a hard worker restart is cleaned up only when i
     { mode: 0o600 }
   )
   h.alive.add(4242)
-  h.commands.set(4242, '/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness /x/dsh/lib/bin.js web --no-open --port 0')
+  h.commands.set(4242, '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness /x/dsh/lib/bin.js web --no-open --port 0')
   const service = createMatterV3Service(h.deps)
   try {
     const pending = service.open()

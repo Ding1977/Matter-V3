@@ -11,7 +11,7 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
 import {
@@ -244,7 +244,7 @@ test('Orca CLI resolution prefers the environment and falls back to known app pa
     assert.equal(resolveOrcaCli(env), fakeCli)
     assert.equal(
       resolveOrcaCliCandidates({ PATH: '/tmp/no-such-path', ORCA_CLI_COMMAND: '/tmp/nope' }).includes(
-        '/Users/dylan/AItools/apps/Orca.app/Contents/Resources/bin/orca'
+        join(homedir(), 'AItools', 'apps', 'Orca.app', 'Contents', 'Resources', 'bin', 'orca')
       ),
       true
     )

@@ -9,6 +9,7 @@
   "scripts": {
     "postinstall": "node scripts/install-git-hooks.mjs",
     "check:docs": "tsx scripts/run-gates.ts doc-quick",
+    "check:orca-plugin": "node scripts/check-orca-plugin.mjs",
     "doc-sync": "tsx scripts/run-gates.ts doc-sync",
     "hygiene": "tsx scripts/run-gates.ts hygiene",
     "packages": "tsx scripts/run-gates.ts packages",

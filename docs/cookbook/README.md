@@ -12,6 +12,7 @@
 | [在本机验证 Agent Channel 真实 Worker 往返](agent-channel-live-smoke.md) | 真实 Matter HTTP Host + 独立 Worker PAT驱动 DSH ACP / OpenCode CLI 完成一条 Handoff；含远程注入失败重试 |
 | [暂存部署 Air↔mini 的 Agent Channel Host 与 Worker](agent-channel-staged-deployment.md) | 双机 LaunchAgent、Keychain/过渡凭据、TLS、真实工具与重启恢复取证 |
 | [部署 Matter 独立数据服务](deploy-matter-server.md) | mini 上一个独占 SQLite 的 HTTP/SSE/MCP 服务，Air 的 DSH 与 OC 读同一份数据 |
+| [在 Orca 中接入 Matter v3 并验证安全闭环](orca-matter-v3.md) | Orca 启动器打开完整 DSH Web + Matter 应用；临时 loopback 服务验证 viewer 只读、撤权即时、scope 收窄与 CORS |
 
 ## 模板
 

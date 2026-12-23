@@ -54,6 +54,10 @@ Cookie 与 CSRF：`matter_session` 是 `HttpOnly; SameSite=Lax; Path=/`（webser
 
 **令牌 scope 只收窄、不放大。** 非空 `scopes` 白名单把令牌限制为角色本来就允许的动作子集；`channel.work` 只作 worker 控制面能力 scope，不能代替 `channel.read` 等业务动作。`createPersonalToken` 拒绝不在 `TOKEN_SCOPES` 中的 scope 值。独立数据服务、MCP、SSE 与 DSH Remote 策略都调用同一判定。
 
+**最小权限 PAT 分面：业务 PAT 与 `channel.work` PAT。** 业务 PAT 的 `scopes` 从 `AUTHORIZATION_ACTIONS` 取子集（或空 scopes 继承角色全权），由 `decideRequest({ role, scopes, action })` 在角色矩阵之后收窄，覆盖 `/api/*` 业务端点、MCP 工具与资源、SSE 与 DSH Remote；拒绝保留 `details.reason: "scope"`（MCP 为工具错误）。`channel.work` 属于 `TOKEN_CAPABILITY_SCOPES`，只授权 Worker 控制面 `/api/v1/agent-worker`，不进入业务动作矩阵，持有 `channel.work` 的令牌调用业务端点、MCP 工具或业务读面时被 scope 拒绝；两种令牌的签发与默认值见 Agent 入职段。Orca 启动器插件不持有业务 PAT，只把 `MATTER_TOKEN` 注入 DSH Web 子进程（插件边界见 [Orca 客户端接入 Agent Note](../../.agents/notes/implemented/architecture/2026-12-23-orca-client-integration.md)）。
+
+**浏览器来源由显式 CORS 白名单约束，不是授权来源。** `allowedOrigins`（部署环境 `MATTER_ALLOWED_ORIGINS`，精确来源列表或显式 `*`）只由 MCP HTTP 组合对 `/mcp`、`/channels`、`/matter/auth/*`、Agent 读模型/事件流与 `OPTIONS` 放行；未列入来源的预检返回 403 `cors/forbidden`，`/api/*` 不发送 CORS 头。每个请求仍按 Bearer PAT 或同源 Cookie 做认证与授权，CORS 不替代 `decideRequest`；细节见 [MCP 工具面](mcp.md) 与 [独立数据服务](standalone-server.md)。
+
 **资源成员角色在工作区角色之后收窄。** 现有实例上的 `channel.read` / `channel.post` / `channel.manage` 先过工作区矩阵与 scope，再按 `agent_channel_participant.role` 判定；不在通道中的调用者拒绝。团队 `team.manageOwn` 传入 `{ kind: "team", role: "lead" | "member" | null }`：lead 允许，owner/admin 绕过，其余拒绝；团队读面按 `teamVisible` 与 `teamScopeVisible` 过滤（owner/admin 全见，workspace 可见团队对全员可见，private 团队仅名册成员）。集合列表不传资源实例，由列表按同一资源角色规则过滤。团队及其他资源类型沿用这一形状，各自拥有独立角色词表。团队域、存储与 `matterTeams` 端点见[团队](teams.md)。
 
 **`own` 格的默认值是拒绝。** `entity.deleteOwn` 只有 `ownership === "own"` 才放行；传 `"unknown"` 与不传等价，都按「别人的资源」处理——调用方说不清归属时没有删除权。
@@ -78,3 +82,5 @@ Cookie 与 CSRF：`matter_session` 是 `HttpOnly; SameSite=Lax; Path=/`（webser
 - 逐资源授权首期只用于文档私有可见性；通道参与者与通道资源的读路径由频道参与关系和 `@matter/authorize` 判定；后续可将 `resource_grant` 扩展到团队/通道资源。
 - 注册码自注册帮助文档与 CLI 凭据落盘流程仍需部署方配置；匿名兑换只返回一次令牌，重试需重新签发注册码。
 - 外部身份只提供管理员/自助绑定与解绑；OIDC 登录协议与回调由 `@matter/auth-host` + `@matter/mcp/http` 提供（未配置 issuer 时关闭）。
+- CORS 没有通配默认：未配置 `MATTER_ALLOWED_ORIGINS` 时浏览器跨源预检全部拒绝；原生客户端与 Orca 启动器插件不依赖浏览器跨域访问。
+- Orca 启动器插件不是 Identity 或数据 API 的调用方：它只启动 DSH Web 并把 `MATTER_TOKEN` 注入其子进程，不持有或签发业务 PAT；令牌仍由身份域签发、按哈希存储并在撤销后下一次请求失效。

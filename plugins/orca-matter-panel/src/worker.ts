@@ -24,12 +24,27 @@ import { dirname, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { DshState, MatterLauncherStatus, MatterOpenResult, TabState } from './protocol'
 
-export const DEFAULT_DSH_APP = '/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness'
-export const DEFAULT_DSH_BIN =
-  '/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js'
+// Defaults derive from the current user's home directory; deployments override them with the
+// environment variables documented in README.md. No user-specific absolute path is committed.
+export const DEFAULT_DSH_APP = join(homedir(), 'AItools', 'apps', 'DeepSeek Harness.app', 'Contents', 'MacOS', 'DeepSeek Harness')
+export const DEFAULT_DSH_BIN = join(
+  homedir(),
+  'AItools',
+  'apps',
+  'DeepSeek Harness.app',
+  'Contents',
+  'Resources',
+  'app.asar',
+  'dsh',
+  'node_modules',
+  '@deepseek-ai',
+  'dsh',
+  'lib',
+  'bin.js'
+)
 const DEFAULT_ORCA_CLI_PATHS = [
   '/Applications/Orca.app/Contents/Resources/bin/orca',
-  '/Users/dylan/AItools/apps/Orca.app/Contents/Resources/bin/orca'
+  join(homedir(), 'AItools', 'apps', 'Orca.app', 'Contents', 'Resources', 'bin', 'orca')
 ]
 const STATUS_BAR_ID = 'matter-v3'
 const START_TIMEOUT_MS = 60_000

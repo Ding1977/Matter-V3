@@ -2,7 +2,7 @@
 
 ## 职责
 
-给 DSH、OpenCode 等外部 Agent runtime 提供 Matter 原生的持久消息与可选可靠任务交接：服务端拥有频道、参与者、消息内容、读取/确认游标以及执行委托的租约、尝试、重试与死信。它不拥有项目工单、交付物、完整会话 transcript，也不把消息正文写入 outbox。
+给 DSH、OpenCode 等外部 Agent runtime 提供 Matter 原生的持久消息与可选可靠任务交接：服务端拥有频道、参与者、消息内容、读取/确认游标以及执行委托的租约、尝试、重试与死信。它不拥有项目工单、交付物、完整会话 transcript，也不把消息正文写入 outbox。Matter↔Orca 的关联键、字段归属、状态映射、幂等与审批分工见 [Orca 互通](orca-interop.md)。
 
 ## 类型定义
 

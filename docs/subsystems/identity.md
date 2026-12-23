@@ -83,4 +83,4 @@ Cookie 与 CSRF：`matter_session` 是 `HttpOnly; SameSite=Lax; Path=/`（webser
 - 注册码自注册帮助文档与 CLI 凭据落盘流程仍需部署方配置；匿名兑换只返回一次令牌，重试需重新签发注册码。
 - 外部身份只提供管理员/自助绑定与解绑；OIDC 登录协议与回调由 `@matter/auth-host` + `@matter/mcp/http` 提供（未配置 issuer 时关闭）。
 - CORS 没有通配默认：未配置 `MATTER_ALLOWED_ORIGINS` 时浏览器跨源预检全部拒绝；原生客户端与 Orca 启动器插件不依赖浏览器跨域访问。
-- Orca 启动器插件不是 Identity 或数据 API 的调用方：它只启动 DSH Web 并把 `MATTER_TOKEN` 注入其子进程，不持有或签发业务 PAT；令牌仍由身份域签发、按哈希存储并在撤销后下一次请求失效。
+- Orca 启动器插件不是 Identity 或数据 API 的调用方：它只启动 DSH Web 并把 `MATTER_TOKEN` 注入其子进程，不持有或签发业务 PAT；令牌仍由身份域签发、按哈希存储并在撤销后下一次请求失效。Matter 运行时审批权与 Orca Item 主人回答权的分工见 [Orca 互通](orca-interop.md)。

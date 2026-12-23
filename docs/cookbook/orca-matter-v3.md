@@ -215,6 +215,7 @@ cat "$state"
 ## 延伸
 
 - 集成边界、L2 不做项与 linmo 桥接 Bot 职责：[Orca 客户端接入 Agent Note](../../.agents/notes/implemented/architecture/2026-12-23-orca-client-integration.md)
+- 关联键、字段归属、状态映射、幂等与审批分工：[Orca 互通](../subsystems/orca-interop.md) 与 [Orca 与 Matter 关联与回写契约](../../.agents/notes/implemented/architecture/2026-12-23-orca-matter-linkback-contract.md)
 - 插件配置、权限、令牌来源与不共进程限制：[plugins/orca-matter-panel/README.md](../../plugins/orca-matter-panel/README.md)
 - 独立服务契约：[独立数据服务](../subsystems/standalone-server.md)；身份与最小权限 PAT 分面：[身份与权限](../subsystems/identity.md)；MCP 与 CORS 细节：[MCP 工具面](../subsystems/mcp.md)
 - 远程部署与 DSH 远程模式：[部署 Matter 独立数据服务](deploy-matter-server.md)

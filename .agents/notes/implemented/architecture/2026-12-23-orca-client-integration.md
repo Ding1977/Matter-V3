@@ -48,4 +48,4 @@ Matter ↔ Orca 的耦合收敛在 L2：Orca 是外壳与启动器，通过内�
 - 插件与 OpenCode 的 `oc-dsh-web` 各自管理一份 DSH Web，端口与登录令牌互不复用；外部 63564 实例不受影响。
 - 业务 PAT 分面与 `allowedOrigins` 同时服务 DSH 远程模式、OpenCode MCP、Agent Channel 与 Orca 场景；凭证只存哈希，撤销立即生效。
 - 本机门禁 `pnpm run check:orca-plugin` 依赖 Orca Desktop/CLI，GitHub CI 不运行；真实加载、截图与界面验收仍需主人批准。
-- 反向创建继续走桥接 Bot 的 MCP 工具（linmo 正式职责），状态巡检保持人工。
+- 反向创建继续走桥接 Bot 的 MCP 工具（linmo 正式职责），状态巡检保持人工；关联键、字段归属、状态映射、幂等与审批分工见 [Orca 与 Matter 关联与回写契约](2026-12-23-orca-matter-linkback-contract.md)。

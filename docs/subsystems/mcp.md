@@ -4,7 +4,7 @@
 
 给外部 Agent runtime 一个调用 Matter 的协议入口：MCP server 的 JSON-RPC 层。传输提供 stdio（`serveStdio`）与 Streamable HTTP 的 JSON 响应路径（`createMcpHttpHandler`，`POST /mcp`，由 `@matter/matter-server` 挂载）；ACP 适配在后续切片。
 
-Orca 不是本协议面的直连客户端：其 Matter v3 启动器插件只启动本机 DSH Web 并用内置浏览器打开 Matter 面板，插件不持有业务 PAT、不调用 `/mcp`；Orca→Matter 的反向创建入口由桥接 Bot 的 MCP 工具承担（一句话建工单 / 发频道 request），不做独立命令或技能，状态巡检保持人工。边界见 [Orca 客户端接入 Agent Note](../../.agents/notes/implemented/architecture/2026-12-23-orca-client-integration.md)。
+Orca 不是本协议面的直连客户端：其 Matter v3 启动器插件只启动本机 DSH Web 并用内置浏览器打开 Matter 面板，插件不持有业务 PAT、不调用 `/mcp`；Orca→Matter 的反向创建入口由桥接 Bot 的 MCP 工具承担（一句话建工单 / 发频道 request），不做独立命令或技能，状态巡检保持人工。边界见 [Orca 客户端接入 Agent Note](../../.agents/notes/implemented/architecture/2026-12-23-orca-client-integration.md)；关联键、字段归属、状态映射、幂等与审批分工见 [Orca 互通](orca-interop.md)。
 
 ## 类型定义
 

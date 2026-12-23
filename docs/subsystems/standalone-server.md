@@ -4,7 +4,7 @@
 
 `@matter/matter-server` 把 Matter 的业务数据与读写接口从 DSH 宿主中独立出来：一个 Node 进程独占一个 SQLite 文件，对外提供 HTTP JSON API、SSE 事件流和 MCP 入口，鉴权只依赖 Matter 个人访问令牌（PAT）。服务端不加载 DSH、不加载任何 LLM 包，也没有模型路由或会话存储。
 
-DSH 桌面 App、OpenCode 与 Orca 都是客户端：DSH 的会话、模型与配置仍在本机，控制器 `/host` 在 `remote: { url, tokenEnv }` 配置下不开本地数据库，只保留同名 Remote 命名空间并转发到本服务；OC 通过 `/mcp` 读取同一份数据。Orca 经[启动器插件](../../plugins/orca-matter-panel/README.md)启动本机 DSH Web 并在内置浏览器打开 Matter 面板，插件不直连本服务、不持有业务 PAT，边界见 [Orca 客户端接入 Agent Note](../../.agents/notes/implemented/architecture/2026-12-23-orca-client-integration.md)。`@matter/ui-matter` 浏览器代码不变，仍经本机 DSH Remote 调命名空间。
+DSH 桌面 App、OpenCode 与 Orca 都是客户端：DSH 的会话、模型与配置仍在本机，控制器 `/host` 在 `remote: { url, tokenEnv }` 配置下不开本地数据库，只保留同名 Remote 命名空间并转发到本服务；OC 通过 `/mcp` 读取同一份数据。Orca 经[启动器插件](../../plugins/orca-matter-panel/README.md)启动本机 DSH Web 并在内置浏览器打开 Matter 面板，插件不直连本服务、不持有业务 PAT，边界见 [Orca 客户端接入 Agent Note](../../.agents/notes/implemented/architecture/2026-12-23-orca-client-integration.md)；跨系统关联与回写契约见 [Orca 互通](orca-interop.md)。`@matter/ui-matter` 浏览器代码不变，仍经本机 DSH Remote 调命名空间。
 
 ## 类型定义
 

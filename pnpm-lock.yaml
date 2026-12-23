@@ -1207,6 +1207,9 @@ importers:
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
     devDependencies:
       '@matter/storage-sqlite':
         specifier: workspace:*

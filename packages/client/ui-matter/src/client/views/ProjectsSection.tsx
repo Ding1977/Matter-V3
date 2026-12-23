@@ -25,8 +25,6 @@ import {
   nextProjectViewName,
   patchProjectView,
   projectProgressPercent,
-  projectTimelineBar,
-  projectTimelineBounds,
   renameProjectView,
   resetProjectDisplay,
   saveProjectViewState,
@@ -37,6 +35,8 @@ import {
   type ProjectViewConfig,
   type ProjectViewState,
 } from "../project-views.ts"
+import { civilDay, dateRange } from "../timeline-model.ts"
+import { projectPlanDateLabel } from "../domain/project-date.ts"
 import {
   ListTemplate,
   TemplateStateSlot,
@@ -51,6 +51,7 @@ import { ContextMenu } from "./ContextMenu.tsx"
 import { DeleteProjectDialog } from "./DeleteProjectDialog.tsx"
 import { copyText, projectLink } from "./issue-actions.ts"
 import { LABEL_COLOR_HEX } from "../domain/labels.ts"
+import { TimelineView, type TimelineEntry, type TimelineGroup, type TimelineMilestoneMarker } from "./TimelineView.tsx"
 import { PlusIcon, PriorityIcon, RefreshIcon } from "./icons.tsx"
 import { Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { ProjectCreateDialog } from "./ProjectCreateDialog.tsx"
@@ -104,6 +105,18 @@ function groupLabel(groupBy: ProjectGroupBy, key: string, t: Translate): string 
     case "lead": return key === "__none" ? t("projectView_groupNone_lead") : key
     case "label": return key === "__none" ? t("projectView_groupNone_label") : key
     case "none": return t("projectView_default")
+  }
+}
+
+/** Bar tone for a project workflow status. */
+function projectTone(status: string): string {
+  switch (status) {
+    case "active": return "active"
+    case "completed": return "completed"
+    case "paused": return "paused"
+    case "canceled": return "canceled"
+    case "archived": return "off"
+    default: return "planned"
   }
 }
 
@@ -303,6 +316,151 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
   const openByKey = (key: string): void => {
     const project = shaped.find(entry => entry.id === key)
     if (project !== undefined) openProject(project)
+  }
+  const rescheduleProject = (project: ProjectDto, next: { readonly startDate: string; readonly endDate: string }): void => {
+    const updateProject = source.updateProject
+    if (updateProject === undefined) return
+    setNotice(null)
+    const optimistic: ProjectDto = {
+      ...project,
+      startDate: next.startDate,
+      startResolution: "day",
+      targetDate: next.endDate,
+      targetResolution: "day",
+    }
+    setLoad(current => current.status === "ready"
+      ? { status: "ready", projects: current.projects.map(entry => entry.id === project.id ? optimistic : entry) }
+      : current)
+    void updateProject.call(source, {
+      projectId: project.id,
+      baseRev: project.rev,
+      patch: {
+        startDate: next.startDate,
+        startResolution: "day",
+        targetDate: next.endDate,
+        targetResolution: "day",
+      },
+    }).then((updated) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", projects: current.projects.map(entry => entry.id === updated.id ? updated : entry) }
+        : current)
+    }).catch((caught: unknown) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", projects: current.projects.map(entry => entry.id === project.id ? project : entry) }
+        : current)
+      setNotice(caught instanceof Error ? caught.message : String(caught))
+    })
+  }
+  const rescheduleMilestone = (milestoneId: string, date: string): void => {
+    const updateMilestone = source.updateMilestone
+    if (updateMilestone === undefined) return
+    let projectId: string | undefined
+    let previous: ProjectMilestoneDto | undefined
+    for (const [id, list] of milestonesByProject) {
+      const found = list.find(entry => entry.id === milestoneId)
+      if (found !== undefined) {
+        projectId = id
+        previous = found
+        break
+      }
+    }
+    if (projectId === undefined || previous === undefined || previous.targetDate === date) return
+    setNotice(null)
+    const before = milestonesByProject.get(projectId) ?? []
+    const optimistic = before.map(entry => entry.id === milestoneId ? { ...entry, targetDate: date } : entry)
+    setMilestonesByProject(current => {
+      const next = new Map(current)
+      next.set(projectId, optimistic)
+      return next
+    })
+    void updateMilestone.call(source, {
+      milestoneId,
+      baseRev: previous.rev,
+      patch: { targetDate: date },
+    }).then((updated) => {
+      setMilestonesByProject(current => {
+        const next = new Map(current)
+        next.set(projectId, (current.get(projectId) ?? []).map(entry => entry.id === updated.id ? updated : entry))
+        return next
+      })
+    }).catch((caught: unknown) => {
+      setMilestonesByProject(current => {
+        const next = new Map(current)
+        next.set(projectId, before)
+        return next
+      })
+      setNotice(caught instanceof Error ? caught.message : String(caught))
+    })
+  }
+
+  const timelineEntryOf = (project: ProjectDto): TimelineEntry => {
+    const properties = view.properties
+    const archived = isProjectArchived(project)
+    const colorHex = project.color === undefined ? undefined : (LABEL_COLOR_HEX as Readonly<Record<string, string>>)[project.color]
+    const hasIcon = project.icon !== undefined && project.icon !== ""
+    const percent = projectProgressPercent(project.progress)
+    const startLabel = project.startDate === undefined || project.startDate === "" ? undefined : project.startDate
+    const targetLabel = project.targetDate === undefined || project.targetDate === "" ? undefined : project.targetDate
+    const statusLabel = t(statusKey(project.status))
+    const priorityLabel = project.priority === undefined ? undefined : t(`priority_${project.priority}`)
+    const healthLabel = project.health === undefined ? undefined : t(`health_${project.health}`)
+    const projectMilestones = milestonesByProject.get(project.id) ?? []
+    const focus = projectMilestones.find(entry => entry.state === "next") ?? projectMilestones[0]
+    const lead = project.leadId === undefined ? undefined : members.find(member => member.userId === project.leadId)
+    const leadNames = project.leadId === undefined || project.leadId === "" ? [] : [lead?.name || lead?.email || project.leadId]
+    const barLabel = properties.target && targetLabel !== undefined
+      ? targetLabel
+      : startLabel !== undefined && startLabel !== ""
+        ? startLabel
+        : undefined
+    const barTitle = [startLabel, targetLabel].filter((value): value is string => value !== undefined && value !== "").join(" → ")
+    const milestones: readonly TimelineMilestoneMarker[] = view.timeline.showMilestones && !archived && project.deletedAt === undefined
+      ? projectMilestones.flatMap((milestone): readonly TimelineMilestoneMarker[] => (
+        milestone.targetDate === undefined || civilDay(milestone.targetDate) === undefined
+          ? []
+          : [{
+            id: milestone.id,
+            title: milestone.title,
+            date: milestone.targetDate,
+            state: milestone.state,
+            reschedulable: !archived && source.updateMilestone !== undefined,
+          }]
+      ))
+      : []
+    const createdLabel = new Date(project.createdAt).toISOString().slice(0, 10)
+    const updatedLabel = new Date(project.updatedAt).toISOString().slice(0, 10)
+    return {
+      id: project.id,
+      title: project.title,
+      subtitle: [project.key, statusLabel].join(" · "),
+      icon: (
+        <>
+          {colorHex === undefined
+            ? null
+            : <span className={vcss.projectColorDot} data-project-color={project.color} style={{ background: colorHex }} aria-hidden="true" />}
+          {hasIcon ? <span className={vcss.projectIcon} data-project-icon={project.icon} aria-hidden="true">{project.icon}</span> : null}
+        </>
+      ),
+      code: project.key,
+      statusValue: project.status,
+      statusLabel,
+      ...(project.priority === undefined ? {} : { priorityValue: project.priority, priorityLabel }),
+      assignees: leadNames,
+      ...(project.startDate === undefined ? {} : { startDate: project.startDate, startLabel: startLabel ?? project.startDate }),
+      ...(project.targetDate === undefined ? {} : { endDate: project.targetDate, endLabel: targetLabel ?? project.targetDate }),
+      ...(percent === null ? { progress: null } : { progress: percent / 100, progressLabel: `${String(percent)}%` }),
+      healthValue: project.health,
+      ...(healthLabel === undefined ? {} : { healthLabel }),
+      labels: project.labels ?? [],
+      ...(focus === undefined ? {} : { milestoneLabel: focus.title }),
+      createdLabel,
+      updatedLabel,
+      tone: projectTone(project.status),
+      ...(barLabel === undefined ? {} : { barLabel }),
+      ...(barTitle === "" ? {} : { barTitle }),
+      ...(milestones.length === 0 ? {} : { milestones }),
+      reschedulable: !archived && source.updateProject !== undefined,
+    }
   }
 
   const toolbar = (
@@ -513,95 +671,61 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
     }
   } else {
     if (listState !== "ready") {
-      content = <TemplateStateSlot state={listState} loading={loadingNode} empty={emptyNode} error={errorNode} />
-    } else {
-      const bounds = projectTimelineBounds(shaped)
-      const dated = bounds === undefined ? [] : shaped.filter(project => projectTimelineBar(project, bounds) !== undefined)
-      const undated = shaped.filter(project => bounds === undefined || projectTimelineBar(project, bounds) === undefined)
       content = (
-        <div className={vcss.timeline} data-project-timeline>
-          {bounds === undefined
-            ? null
-            : (
-              <>
-                <div className={vcss.timelineAxis}>
-                  <span>{new Date(bounds.minDay * 86_400_000).toISOString().slice(0, 10)}</span>
-                  <span>{t("projectView_timelineUnscheduled")}: {undated.length}</span>
-                  <span>{new Date(bounds.maxDay * 86_400_000).toISOString().slice(0, 10)}</span>
-                </div>
-                {dated.map((project) => {
-                  const bar = projectTimelineBar(project, bounds)!
-                  const label = project.targetDate ?? project.startDate ?? ""
-                  return (
-                    <button
-                      key={project.id}
-                      type="button"
-                      className={vcss.timelineRow}
-                      data-project-id={project.id}
-                      data-selected={selectedProjectId === project.id ? "true" : "false"}
-                      onClick={() => { openProject(project) }}
-                    >
-                      <span className={vcss.timelineName}>
-                        <span className={vcss.timelineTitle}>
-                          {project.color !== undefined
-                            ? <span className={vcss.projectColorDot} data-project-color={project.color} style={{ background: (LABEL_COLOR_HEX as Readonly<Record<string, string>>)[project.color] }} aria-hidden="true" />
-                            : null}
-                          {project.icon !== undefined && project.icon !== "" ? <span className={vcss.projectIcon} aria-hidden="true">{project.icon}</span> : null}
-                          {project.title}
-                        </span>
-                        <span className={vcss.timelineKey}>{project.key} · {t(statusKey(project.status))}</span>
-                      </span>
-                      <span className={vcss.timelineTrack}>
-                        <span className={vcss.timelineBar} data-status={project.status} style={{ left: `${String(bar.left)}%`, width: `${String(bar.width)}%` }}>
-                          <span className={vcss.timelineBarText}>{label}</span>
-                        </span>
-                        {(project.deletedAt !== undefined || isProjectArchived(project)
-                          ? []
-                          : milestonesByProject.get(project.id) ?? [])
-                          .filter(milestone => milestone.targetDate !== undefined)
-                          .map(milestone => {
-                            const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(milestone.targetDate ?? "")
-                            if (match === null) return null
-                            const day = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 86_400_000
-                            const span = Math.max(1, bounds.maxDay - bounds.minDay + 1)
-                            const left = Math.max(0, Math.min(100, ((day - bounds.minDay) / span) * 100))
-                            return (
-                              <span
-                                key={milestone.id}
-                                className={vcss.milestoneDiamond}
-                                data-milestone-id={milestone.id}
-                                data-milestone-state={milestone.state}
-                                style={{ left: `${String(left)}%` }}
-                                title={`${milestone.title} · ${milestone.targetDate ?? ""}`}
-                                aria-hidden="true"
-                              />
-                            )
-                          })}
-                      </span>
-                    </button>
-                  )
-                })}
-              </>
-            )}
-          {bounds === undefined && undated.length > 0
-            ? <p className={vcss.timelineSection}>{t("projectView_timelineEmpty")}</p>
-            : null}
-          {undated.length > 0
-            ? (
-              <>
-                <h3 className={vcss.timelineSection}>{t("projectView_timelineUnscheduled")} · {undated.length}</h3>
-                <div className={vcss.timelineUnscheduled}>
-                  {undated.map(project => (
-                    <button key={project.id} type="button" data-project-id={project.id} onClick={() => { openProject(project) }}>
-                      <PriorityIcon priority={project.priority ?? "none"} />
-                      <span>{project.title}</span>
-                      <span className={css.key}>{project.key}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )
-            : null}
+        <div data-project-timeline="">
+          <TemplateStateSlot state={listState} loading={loadingNode} empty={emptyNode} error={errorNode} />
+        </div>
+      )
+    } else {
+      const dated = shaped.filter(project => dateRange(project.startDate, project.targetDate) !== undefined)
+      const undated = shaped.filter(project => dateRange(project.startDate, project.targetDate) === undefined)
+      const timelineGroups: readonly TimelineGroup[] = groupProjects(dated, {
+        groupBy: view.groupBy,
+        showEmptyGroups: view.showEmptyGroups,
+      }).map(group => ({
+        id: group.key === "" ? "all" : group.key,
+        title: group.key === "" ? "" : groupLabel(view.groupBy, group.key, t),
+        count: group.projects.length,
+        defaultCollapsed: group.key === "completed" || group.key === "canceled",
+        entries: group.projects.map(timelineEntryOf),
+      }))
+      content = (
+        <div data-project-timeline="">
+          <TimelineView
+            key={view.id}
+            groups={timelineGroups}
+            t={t}
+            zoom={view.timeline.zoom}
+            onZoomChange={(zoom) => { patchActive({ timeline: { ...view.timeline, zoom } }) }}
+            showHead={view.timeline.showHead}
+            onShowHeadChange={(showHead) => { patchActive({ timeline: { ...view.timeline, showHead } }) }}
+            showToday={view.timeline.showToday}
+            showMilestones={view.timeline.showMilestones}
+            columns={view.timeline.columns}
+            {...(selectedProjectId === undefined ? {} : { selectedId: selectedProjectId })}
+            onOpen={openByKey}
+            emptyText={t("projectView_timelineEmpty")}
+            {...(source.updateProject === undefined
+              ? {}
+              : {
+                onReschedule: (id, next) => {
+                  const project = shaped.find(entry => entry.id === id)
+                  if (project !== undefined) rescheduleProject(project, next)
+                },
+              })}
+            {...(source.updateMilestone === undefined ? {} : { onMilestoneReschedule: rescheduleMilestone })}
+            {...(view.timeline.showUnscheduled && undated.length > 0
+              ? {
+                unscheduled: undated.map(project => ({
+                  id: project.id,
+                  title: project.title,
+                  label: project.key,
+                  icon: <PriorityIcon priority={project.priority ?? "none"} />,
+                  attrs: { "data-project-id": project.id },
+                })),
+              }
+              : {})}
+          />
         </div>
       )
     }

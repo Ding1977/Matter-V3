@@ -45,6 +45,7 @@ import {
   resetDisplay,
   saveViewState,
   selectView,
+  setDefaultIssueView,
   updateActiveView,
   type DisplayProperties,
   type IssueGroupBy,
@@ -58,6 +59,9 @@ import { copyText, issueLink } from "./issue-actions.ts"
 import { ListToolbar } from "./ListToolbar.tsx"
 import { FilterPanel } from "./FilterPanel.tsx"
 import { DisplayPanel } from "./DisplayPanel.tsx"
+import { TimelineView } from "./TimelineView.tsx"
+import { issueMilestoneMarkers, issueTimelineGroups, issueTimelineUnscheduled } from "./issue-timeline.tsx"
+import { dateRange } from "../timeline-model.ts"
 import { IssueCreateDialog } from "./IssueCreateDialog.tsx"
 import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ProjectsSection } from "./ProjectsSection.tsx"
@@ -344,10 +348,16 @@ function IssuesSection(props: {
   readonly onCreate: () => void
   readonly onRowContextMenu?: (issue: IssueDto, point: { readonly x: number; readonly y: number }) => void
   readonly milestones?: readonly import("../contract/index.ts").ProjectMilestoneDto[]
+  readonly issueNotice?: string | null
+  readonly onRescheduleIssue?: (issue: IssueDto, next: { readonly startDate: string; readonly endDate: string }) => void
 }): ReactNode {
-  const { load, viewState, onViewStateChange, t, onOpenIssue, onRetry, onCreate, onRowContextMenu, milestones = [] } = props
+  const {
+    load, viewState, onViewStateChange, t, onOpenIssue, onRetry, onCreate, onRowContextMenu,
+    milestones = [], issueNotice = null, onRescheduleIssue,
+  } = props
   const activeView: IssueViewConfig = viewState.views.find((view) => view.id === viewState.activeId)
     ?? viewState.views[0]!
+  const timelineContext = activeView.type === "timeline"
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const toggleGroup = (key: string): void => {
     setCollapsed((current) => {
@@ -390,6 +400,10 @@ function IssuesSection(props: {
       }}
       count={count}
       searchable={total !== undefined && total > 0}
+      searchLabel={timelineContext ? t("timelineSearchLabel") : t("searchLabel")}
+      searchPlaceholder={timelineContext ? t("timelineSearchPlaceholder") : t("searchPlaceholder")}
+      viewsLabel={timelineContext ? t("timelineViewsLabel") : t("viewsLabel")}
+      viewNameOverride={timelineContext ? (view) => view.builtin === true ? t("timelineViewName") : view.name : undefined}
       filter={{
         count: activeView.filter.conditions.length,
         panel: (
@@ -408,11 +422,13 @@ function IssuesSection(props: {
             view={activeView}
             onPatch={patch}
             onReset={() => { onViewStateChange((current) => updateActiveView(current, resetDisplay)) }}
+            defaultViewId={viewState.defaultViewId}
+            onSetDefault={() => { onViewStateChange((current) => setDefaultIssueView(current, current.activeId)) }}
             t={t}
           />
         ),
       }}
-      create={{ label: t("createIssue"), onClick: onCreate }}
+      create={{ label: t(timelineContext ? "timelineCreateIssue" : "createIssue"), onClick: onCreate }}
       t={t}
     />
   )
@@ -461,6 +477,61 @@ function IssuesSection(props: {
             }}
           />
         )
+    }
+  } else if (activeView.type === "timeline") {
+    if (load.status === "loading") {
+      body = <div className={css.stateBox}>{t("loading")}</div>
+    } else if (load.status === "error") {
+      body = <ErrorBox t={t} onRetry={onRetry} message={errorMessage} />
+    } else if (visible.length === 0) {
+      body = <div className={css.stateBox}>{emptyNode}</div>
+    } else {
+      const dated = sorted.filter(issue => dateRange(issue.startDate, issue.dueDate) !== undefined)
+      const undated = sorted.filter(issue => dateRange(issue.startDate, issue.dueDate) === undefined)
+      const timelineGroups = issueTimelineGroups(
+        groupIssuesBy(dated, activeView.groupBy, activeView.showEmptyGroups),
+        key => groupLabel(activeView.groupBy, key, t),
+        activeView.properties,
+        t,
+        onRescheduleIssue === undefined ? undefined : { reschedulable: issue => issue.deletedAt === undefined },
+      )
+      const projectIds = new Set(visible.map(issue => issue.projectId).filter((id): id is string => id !== undefined))
+      const markers = activeView.timeline.showMilestones ? issueMilestoneMarkers(milestones, projectIds) : []
+      body = (
+        <div data-issue-timeline="">
+          <TimelineView
+            key={activeView.id}
+            groups={timelineGroups}
+            t={t}
+            zoom={activeView.timeline.zoom}
+            onZoomChange={(zoom) => { patch({ timeline: { ...activeView.timeline, zoom } }) }}
+            showHead={activeView.timeline.showHead}
+            onShowHeadChange={(showHead) => { patch({ timeline: { ...activeView.timeline, showHead } }) }}
+            showToday={activeView.timeline.showToday}
+            showMilestones={activeView.timeline.showMilestones}
+            columns={activeView.timeline.columns}
+            markers={markers}
+            onOpen={(id) => {
+              if (load.status !== "ready") return
+              const issue = load.issues.find(entry => entry.id === id)
+              if (issue !== undefined) onOpenIssue(issue)
+            }}
+            emptyText={t("projectView_timelineEmpty")}
+            {...(onRescheduleIssue === undefined
+              ? {}
+              : {
+                onReschedule: (id, next) => {
+                  if (load.status !== "ready") return
+                  const issue = load.issues.find(entry => entry.id === id)
+                  if (issue !== undefined) onRescheduleIssue(issue, next)
+                },
+              })}
+            {...(activeView.timeline.showUnscheduled && undated.length > 0
+              ? { unscheduled: issueTimelineUnscheduled(undated, t) }
+              : {})}
+          />
+        </div>
+      )
     }
   } else {
     const groups: TemplateGroup[] | undefined = activeView.groupBy === "none"
@@ -522,6 +593,9 @@ function IssuesSection(props: {
     <div className={css.section}>
       <div className={css.issuesPane}>
         {toolbar}
+        {issueNotice === null
+          ? null
+          : <p className={css.stateHint} role="alert" data-issue-reschedule-error="">{issueNotice}</p>}
         {body}
       </div>
     </div>
@@ -555,12 +629,14 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   } = props
   const [sectionState, setSection] = useState<MatterSection>(fixedSection ?? "issues")
   const [viewState, setViewState] = useState<IssueViewState>(() => loadViewState(undefined, t("defaultViewName")))
+  const workspaceView = viewState.views.find((view) => view.id === viewState.activeId) ?? viewState.views[0]
   const [load, setLoad] = useState<Load>({ status: "loading" })
   const [milestones, setMilestones] = useState<readonly import("../contract/index.ts").ProjectMilestoneDto[]>([])
   const [reload, setReload] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [contextMenu, setContextMenu] = useState<{ readonly issue: IssueDto; readonly x: number; readonly y: number } | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<IssueDto | null>(null)
+  const [issueNotice, setIssueNotice] = useState<string | null>(null)
 
   useEffect(() => {
     if (fixedSection !== undefined) setSection(fixedSection)
@@ -569,6 +645,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   const section = fixedSection ?? sectionState
   const showsIssues = section === "issues"
   useLabelCatalog(showsIssues ? props.source : undefined)
+  const timelineContext = section === "issues" && workspaceView?.type === "timeline"
 
   useEffect(() => {
     saveViewState(viewState)
@@ -640,15 +717,38 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   }, [load, props.source])
 
   const retry = (): void => { setReload((value) => value + 1) }
+  const rescheduleIssue = (issue: IssueDto, next: { readonly startDate: string; readonly endDate: string }): void => {
+    const updateIssue = source.updateIssue
+    if (updateIssue === undefined) return
+    setIssueNotice(null)
+    const optimistic: IssueDto = { ...issue, startDate: next.startDate, dueDate: next.endDate }
+    setLoad(current => current.status === "ready"
+      ? { status: "ready", issues: current.issues.map(entry => entry.id === issue.id ? optimistic : entry) }
+      : current)
+    void updateIssue.call(source, {
+      issueId: issue.id,
+      baseRev: issue.rev,
+      patch: { startDate: next.startDate, dueDate: next.endDate },
+    }).then((updated) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", issues: current.issues.map(entry => entry.id === updated.id ? updated : entry) }
+        : current)
+    }).catch((caught: unknown) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", issues: current.issues.map(entry => entry.id === issue.id ? issue : entry) }
+        : current)
+      setIssueNotice(caught instanceof Error ? caught.message : String(caught))
+    })
+  }
 
   return (
     <div className={css.root} data-matter-view="workspace">
       <header className={css.header}>
         <div className={css.headerBar} data-window-drag="true">
           <div className={css.heading}>
-            <h1 className={css.title}>{t(titleKey ?? "panel")}</h1>
+            <h1 className={css.title}>{t(timelineContext ? "timelinePageTitle" : titleKey ?? "panel")}</h1>
             <div className={css.introRow}>
-              <p className={css.intro}>{t(introKey ?? "intro")}</p>
+              <p className={css.intro}>{t(timelineContext ? "timelinePageIntro" : introKey ?? "intro")}</p>
               {sourceKind === "sample" ? <span className={css.sampleHint}>{t("sampleHint")}</span> : null}
             </div>
           </div>
@@ -691,6 +791,8 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               onCreate={() => { setCreateOpen(true) }}
               onRowContextMenu={(issue, point) => { setContextMenu({ issue, x: point.x, y: point.y }) }}
               milestones={milestones}
+              issueNotice={issueNotice}
+              {...(source.updateIssue === undefined ? {} : { onRescheduleIssue: rescheduleIssue })}
             />
           )
           : section === "projects"

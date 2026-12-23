@@ -1,6 +1,6 @@
 /**
- * Display settings panel: view shape (list/board), grouping, sorting,
- * completed policy, list options, visible properties and display reset.
+ * Display settings panel: view shape (list/board/timeline), grouping, sorting,
+ * completed policy, list and timeline options, visible properties and display reset.
  * Dropdowns, switches, pills and buttons use the official DSH primitives.
  *
  * @module @matter/ui-matter/client/views/DisplayPanel
@@ -17,8 +17,9 @@ import {
   type IssueSort,
   type IssueViewConfig,
 } from "../views.ts"
-import { ArrowDownIcon, ArrowUpIcon, BoardIcon, ListIcon } from "./icons.tsx"
+import { ArrowDownIcon, ArrowUpIcon, BoardIcon, ListIcon, TimelineIcon } from "./icons.tsx"
 import { SelectMenu } from "../components/SelectMenu.tsx"
+import { TimelineOptionsSection } from "./TimelineOptionsSection.tsx"
 import css from "./panels.module.css"
 
 /** Props the display panel receives. */
@@ -29,6 +30,10 @@ export interface DisplayPanelProps {
   readonly onPatch: (patch: Partial<Omit<IssueViewConfig, "id" | "name" | "builtin">>) => void
   /** Reset display settings to defaults. */
   readonly onReset: () => void
+  /** Personal default view id, when one was saved. */
+  readonly defaultViewId?: string
+  /** Save the active view as the personal default. */
+  readonly onSetDefault?: () => void
   /** Dictionary lookup. */
   readonly t: Translate
 }
@@ -47,12 +52,13 @@ const PROPERTIES: readonly { readonly id: DisplayProperty; readonly labelKey: st
  * @param props - active view, patch/reset callbacks and dictionary.
  * @returns the panel content.
  */
-export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): ReactNode {
+export function DisplayPanel({ view, onPatch, onReset, defaultViewId, onSetDefault, t }: DisplayPanelProps): ReactNode {
   const sortDirLabel = view.sortDir === "desc" ? t("sortDescending") : t("sortAscending")
+  const isDefault = defaultViewId === undefined ? view.builtin === true : defaultViewId === view.id
   return (
     <div className={css.panel}>
       <div className={css.section}>
-        <div className={css.viewTypeGrid} role="group" aria-label={t("displayViewType")}>
+        <div className={`${css.viewTypeGrid} ${css.viewTypeGridThree}`} role="group" aria-label={t("displayViewType")}>
           <button
             type="button"
             className={css.viewTypeBtn}
@@ -70,6 +76,15 @@ export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): 
           >
             <BoardIcon />
             {t("viewBoard")}
+          </button>
+          <button
+            type="button"
+            className={css.viewTypeBtn}
+            aria-pressed={view.type === "timeline"}
+            onClick={() => { onPatch({ type: "timeline" }) }}
+          >
+            <TimelineIcon />
+            {t("viewTimeline")}
           </button>
         </div>
       </div>
@@ -126,19 +141,29 @@ export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): 
           </div>
         </div>
         <div className={css.row}>
-          <span className={css.rowLabel}>{t("displayCompleted")}</span>
-          <SelectMenu
-            label={t("displayCompleted")}
-            name="display-completed"
-            value={view.completed}
-            options={[
-              { value: "all", label: t("completedAll") },
-              { value: "hide", label: t("completedHide") },
-              { value: "only", label: t("completedOnly") },
-            ]}
-            onChange={(value) => { onPatch({ completed: value as CompletedPolicy }) }}
-            className={css.rowSelect}
-          />
+          <span className={css.rowLabel}>{t(view.type === "timeline" ? "displayShowCompleted" : "displayCompleted")}</span>
+          {view.type === "timeline"
+            ? (
+              <Switch
+                checked={view.completed !== "hide"}
+                label={t("displayShowCompleted")}
+                onChange={(next) => { onPatch({ completed: next ? "all" : "hide" }) }}
+              />
+            )
+            : (
+              <SelectMenu
+                label={t("displayCompleted")}
+                name="display-completed"
+                value={view.completed}
+                options={[
+                  { value: "all", label: t("completedAll") },
+                  { value: "hide", label: t("completedHide") },
+                  { value: "only", label: t("completedOnly") },
+                ]}
+                onChange={(value) => { onPatch({ completed: value as CompletedPolicy }) }}
+                className={css.rowSelect}
+              />
+            )}
         </div>
       </div>
       {view.type === "list"
@@ -156,6 +181,17 @@ export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): 
           </div>
         )
         : null}
+      {view.type === "timeline"
+        ? (
+          <TimelineOptionsSection
+            settings={view.timeline}
+            onChange={(timeline) => { onPatch({ timeline }) }}
+            columns={view.timeline.columns}
+            onColumnsChange={(columns) => { onPatch({ timeline: { ...view.timeline, columns } }) }}
+            t={t}
+          />
+        )
+        : null}
       <div className={css.section}>
         <div className={css.row}>
           <span className={css.rowLabel}>{t("displayShowEmptyGroups")}</span>
@@ -166,27 +202,45 @@ export function DisplayPanel({ view, onPatch, onReset, t }: DisplayPanelProps): 
           />
         </div>
       </div>
-      <div className={css.section}>
-        <h3 className={css.sectionTitle}>{t("displayProperties")}</h3>
-        <div className={css.chips}>
-          {PROPERTIES.map((property) => (
-            <Pill
-              key={property.id}
-              active={view.properties[property.id]}
-              aria-pressed={view.properties[property.id]}
-              onClick={() => {
-                onPatch({ properties: { ...view.properties, [property.id]: !view.properties[property.id] } })
-              }}
-            >
-              {t(property.labelKey)}
-            </Pill>
-          ))}
-        </div>
-      </div>
+      {view.type === "timeline"
+        ? null
+        : (
+          <div className={css.section}>
+            <h3 className={css.sectionTitle}>{t("displayProperties")}</h3>
+            <div className={css.chips}>
+              {PROPERTIES.map((property) => (
+                <Pill
+                  key={property.id}
+                  active={view.properties[property.id]}
+                  aria-pressed={view.properties[property.id]}
+                  onClick={() => {
+                    onPatch({ properties: { ...view.properties, [property.id]: !view.properties[property.id] } })
+                  }}
+                >
+                  {t(property.labelKey)}
+                </Pill>
+              ))}
+            </div>
+          </div>
+        )}
       <div className={css.panelFooter}>
         <Button type="button" variant="ghost" size="sm" className={css.resetBtn} onClick={onReset}>
           {t("displayReset")}
         </Button>
+        {onSetDefault === undefined
+          ? null
+          : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={css.defaultBtn}
+              disabled={isDefault}
+              onClick={onSetDefault}
+            >
+              {isDefault ? t("displayIsDefault") : t("displaySetDefault")}
+            </Button>
+          )}
       </div>
     </div>
   )

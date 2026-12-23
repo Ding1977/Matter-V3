@@ -18,6 +18,7 @@ import { ProjectIconPicker, ProjectSummaryInline } from "../detail/ProjectIdenti
 import { LABEL_COLOR_HEX } from "../domain/labels.ts"
 import { PROJECT_DETAIL_VIEWS_STORAGE_KEY } from "../detail/layout.ts"
 import { ProjectPropertiesBlock } from "../detail/ProjectPropertiesBlock.tsx"
+import { isEditableHostBlocks } from "../editor/host-bridge.ts"
 import { BlockBodyEditor } from "../editor/BlockBodyEditor.tsx"
 import { IssueDetailTemplate } from "../templates/index.ts"
 import { ProjectIssueTabs } from "./ProjectIssueTabs.tsx"
@@ -1071,6 +1072,9 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
                   />
                 </div>
               )}
+            {milestoneForm.loadingEditor === true || isEditableHostBlocks(milestoneForm.blocks)
+              ? null
+              : <p className={css.muted} role="status" data-milestone-unsupported>{t("editorUnsupportedBlocks")}</p>}
           </label>
           <div className={css.actions}>
             <button type="button" className={css.btn} disabled={busy !== undefined} onClick={() => { setMilestoneForm(undefined) }}>{t("milestoneCancel")}</button>
@@ -1171,7 +1175,11 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
         )
         : (
           <>
-            <div className={css.blockEditorWrap} data-project-overview-editor="">
+            <div
+              className={css.blockEditorWrap}
+              data-project-overview-editor=""
+              {...(isEditableHostBlocks(overview.blocks) ? {} : { "data-overview-readonly": "true" })}
+            >
               <BlockBodyEditor
                 blocks={overview.blocks}
                 onChange={(next) => {
@@ -1182,6 +1190,9 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
                 ariaLabel={t("projectOverview")}
               />
             </div>
+            {isEditableHostBlocks(overview.blocks)
+              ? null
+              : <p className={css.muted} role="status" data-overview-unsupported>{t("editorUnsupportedBlocks")}</p>}
             <span className={css.overviewStatus}>
               {t("projectOverviewRevHint").replace("{rev}", String(overview.contentRev))}
             </span>
@@ -1245,6 +1256,9 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
                   />
                 </div>
               )}
+            {updateForm.loadingEditor === true || isEditableHostBlocks(updateForm.blocks)
+              ? null
+              : <p className={css.muted} role="status" data-update-unsupported>{t("editorUnsupportedBlocks")}</p>}
           </label>
           <div className={css.actions}>
             <button type="button" className={css.btn} disabled={busy !== undefined} onClick={() => { setUpdateForm(undefined) }}>{t("milestoneCancel")}</button>

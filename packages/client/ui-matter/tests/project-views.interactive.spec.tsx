@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import type { MatterIssueSource } from "../src/client/contract/index.ts"
@@ -30,6 +30,15 @@ afterEach(() => {
 async function flush(): Promise<void> {
   await act(async () => {
     for (let index = 0; index < 8; index += 1) await Promise.resolve()
+  })
+}
+
+async function drag(element: Element | null | undefined, dx: number): Promise<void> {
+  expect(element).toBeTruthy()
+  await act(async () => {
+    element?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 100 }))
+    window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 100 + dx }))
+    window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 100 + dx }))
   })
 }
 
@@ -144,14 +153,19 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     expect(dialog()).toBeNull()
     expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
-    const timelineRows = Array.from(container.querySelectorAll("[data-project-timeline] [data-project-id]"))
-    expect(timelineRows.map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
-    expect(container.querySelectorAll('[data-project-timeline] [data-project-id="PRJ-1"] [data-milestone-id]')).toHaveLength(2)
-    expect(container.textContent).toContain("未排期")
+    const timelineRows = Array.from(container.querySelectorAll("[data-project-timeline] [data-timeline-row]"))
+    expect(timelineRows.map(row => row.getAttribute("data-timeline-row"))).toEqual(["PRJ-1"])
+    expect(container.querySelector('[data-project-timeline] [data-timeline-group="active"]')?.textContent).toContain("进行中")
+    expect(container.querySelector('[data-timeline-toggle-unscheduled]')?.textContent).toContain("未排期")
+    expect(container.querySelector('[data-timeline-unscheduled-section]')).toBeNull()
+    await click(container.querySelector('[data-project-timeline] [data-timeline-toggle-unscheduled]'))
+    expect(container.querySelector("[data-timeline-unscheduled-section]")?.textContent).toContain("未排期")
+    expect(container.querySelector('[data-project-timeline] [data-project-id="PRJ-2"]')).toBeTruthy()
     expect(container.textContent).toContain("2027-01-15")
+    await click(container.querySelector('[data-project-timeline] [data-timeline-unscheduled-close]'))
 
     // Selecting from board/timeline still opens the same shared full-page project detail.
-    await click(timelineRows.find(row => row.getAttribute("data-project-id") === "PRJ-1"))
+    await click(container.querySelector('[data-project-timeline] [data-timeline-row="PRJ-1"] [data-timeline-head]'))
     await flush()
     expect(container.querySelector('[data-matter-project-detail="PRJ-1"]')).toBeTruthy()
     expect(container.querySelector('[data-matter-detail-view="open"]')).toBeTruthy()
@@ -437,7 +451,138 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(stored.views?.[0]?.properties?.progress).toBe(true)
   })
 
-  it("keeps milestone diamonds off archived and trashed projects in the timeline", async () => {
+  it("drags a project bar and milestone to reschedule, with rollback on conflict", async () => {
+    const base = createSampleIssueSource()
+    const updateProject = vi.fn(async (request: Parameters<NonNullable<MatterIssueSource["updateProject"]>>[0]) => {
+      if (base.updateProject === undefined) throw new Error("missing project write port")
+      return base.updateProject(request)
+    })
+    const updateMilestone = vi.fn(async (request: Parameters<NonNullable<MatterIssueSource["updateMilestone"]>>[0]) => {
+      if (base.updateMilestone === undefined) throw new Error("missing milestone write port")
+      return base.updateMilestone(request)
+    })
+    await render({ ...base, updateProject, updateMilestone })
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    // PRJ-1 runs 2026-12-01 → 2027-01-15; the first open fits 46 days to ~12.39px/day with a 1-day snap, so +20px is +2 days.
+    await drag(container.querySelector('[data-project-timeline] [data-timeline-bar="PRJ-1"]'), 20)
+    await flush()
+    expect(updateProject).toHaveBeenCalledTimes(1)
+    expect(updateProject.mock.calls[0]?.[0]).toMatchObject({
+      projectId: "PRJ-1",
+      baseRev: 1,
+      patch: { startDate: "2026-12-04", targetDate: "2027-01-18" },
+    })
+    expect(container.querySelector("[data-project-timeline]")?.textContent).toContain("2027-01-18")
+
+    await drag(container.querySelector('[data-project-timeline] [data-timeline-milestone="MIL-1"]'), 20)
+    await flush()
+    expect(updateMilestone).toHaveBeenCalledTimes(1)
+    expect(updateMilestone.mock.calls[0]?.[0]).toMatchObject({
+      milestoneId: "MIL-1",
+      patch: { targetDate: "2027-01-18" },
+    })
+    expect(container.querySelector('[data-timeline-milestone="MIL-1"]')?.getAttribute("aria-label")).toContain("2027-01-18")
+
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    const fresh = createSampleIssueSource()
+    const conflict = vi.fn(async () => { throw new Error("project/conflict: stale revision") })
+    await render({ ...fresh, updateProject: conflict })
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    await drag(container.querySelector('[data-project-timeline] [data-timeline-bar="PRJ-1"]'), 20)
+    await flush()
+    expect(container.textContent).toContain("stale revision")
+    const rowText = container.querySelector('[data-timeline-row="PRJ-1"]')?.textContent ?? ""
+    expect(rowText).toContain("2026-12-01")
+    expect(rowText).toContain("2027-01-15")
+    expect(rowText).not.toContain("2026-12-04")
+    expect(rowText).not.toContain("2027-01-18")
+  })
+
+  it("persists timeline options, enables grouping and keeps the row-head control in sync", async () => {
+    await render(createSampleIssueSource())
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    expect(dialog()?.querySelector("[data-timeline-options]")).toBeTruthy()
+    await chooseMenu(dialog()?.querySelector('button[aria-label="分组"]'), "状态")
+    await chooseMenu(dialog()?.querySelector('button[aria-label="时间轴缩放"]'), "季")
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="显示今日线"]'))
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="显示里程碑"]'))
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="显示未排期"]'))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(dialog()).toBeNull()
+    expect(Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))).toBeCloseTo(0.9, 5)
+    expect(container.querySelectorAll("[data-timeline-today-line]")).toHaveLength(0)
+    expect(container.textContent).not.toContain("未排期")
+    expect(container.querySelector('[data-project-timeline] [data-timeline-group="active"]')?.textContent).toContain("进行中")
+
+    await click(displayButton())
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="显示左侧列表"]'))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(container.querySelector("[data-timeline-view]")?.getAttribute("data-head-hidden")).toBe("true")
+    expect(container.querySelectorAll("[data-timeline-head]")).toHaveLength(0)
+    const stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as {
+      views?: Array<{ timeline?: Record<string, unknown> }>
+    }
+    expect(stored.views?.[0]?.timeline).toMatchObject({
+      showHead: false, showToday: false, showMilestones: false, showUnscheduled: false,
+    })
+    expect(Number(stored.views?.[0]?.timeline?.zoom)).toBeCloseTo(0.9, 5)
+    await click(displayButton())
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="显示左侧列表"]'))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(container.querySelectorAll("[data-timeline-head]").length).toBeGreaterThan(0)
+  })
+
+  it("keeps the timeline in the shared loading/empty/error state slots", async () => {
+    const base = createSampleIssueSource()
+    await render({ ...base, listProjects: async () => [] })
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
+    expect(container.querySelector("[data-matter-empty='projects']")).toBeTruthy()
+
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await render({ ...base, listProjects: async () => { throw new Error("网络断开") } })
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(container.querySelector("[data-project-timeline] [role='alert']")?.textContent).toContain("网络断开")
+    expect(buttonWith(t("retry"), container.querySelector("[data-project-timeline]"))).toBeTruthy()
+  })
+
+  it("keeps milestone markers off archived and trashed projects in the timeline", async () => {
     const base = createSampleIssueSource()
     const source: MatterIssueSource = {
       ...base,
@@ -470,9 +615,15 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     expect(dialog()).toBeNull()
     expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
-    const rows = Array.from(container.querySelectorAll("[data-project-timeline] [data-project-id]"))
-    expect(rows.map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
-    expect(container.querySelectorAll("[data-project-timeline] [data-milestone-id]")).toHaveLength(0)
+    const rows = Array.from(container.querySelectorAll("[data-project-timeline] [data-timeline-row]"))
+    expect(rows.map(row => row.getAttribute("data-timeline-row"))).toEqual(["PRJ-1"])
+    expect(container.querySelectorAll("[data-project-timeline] [data-timeline-milestone]")).toHaveLength(0)
+    const unscheduledToggle = container.querySelector("[data-project-timeline] [data-timeline-toggle-unscheduled]")
+    expect(unscheduledToggle).toBeTruthy()
+    await click(unscheduledToggle)
+    await flush()
+    expect(container.querySelector('[data-project-timeline] [data-project-id="PRJ-2"]')).toBeTruthy()
+    await click(container.querySelector("[data-timeline-unscheduled-close]"))
   })
 
   it("sorts descending and toggles compact list density from the shared display popover", async () => {

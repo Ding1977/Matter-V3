@@ -15,6 +15,11 @@ import {
   type MatterDb,
   type SavedViewRecord,
 } from "@matter/storage"
+import {
+  VIEW_TYPES,
+  isViewType,
+  type ViewType,
+} from "@matter/vocab"
 
 /** Clock override. */
 export type SavedViewClock = () => number
@@ -31,10 +36,10 @@ export const SAVED_VIEW_SCOPE_KINDS = ["project", "workspace"] as const
 export type SavedViewScopeKind = (typeof SAVED_VIEW_SCOPE_KINDS)[number]
 
 /** Supported view layouts. */
-export const SAVED_VIEW_TYPES = ["list", "board"] as const
+export const SAVED_VIEW_TYPES = VIEW_TYPES
 
 /** One saved-view layout. */
-export type SavedViewType = (typeof SAVED_VIEW_TYPES)[number]
+export type SavedViewType = ViewType
 
 /** One filter condition stored inside a view config. */
 export interface SavedViewFilterCondition {
@@ -49,12 +54,27 @@ export interface SavedViewFilter {
   readonly conditions?: readonly SavedViewFilterCondition[]
 }
 
+/** Timeline display choices stored inside a saved view's display block. */
+export interface SavedViewTimelineDisplay {
+  /** Continuous zoom in CSS pixels per civil day; omitted means the built-in default. */
+  readonly zoom?: number
+  /** Whether the left row-head column is visible. */
+  readonly showHead?: boolean
+  /** Whether the today line is drawn. */
+  readonly showToday?: boolean
+  /** Whether milestone markers are drawn. */
+  readonly showMilestones?: boolean
+  /** Whether undated rows are listed under the canvas. */
+  readonly showUnscheduled?: boolean
+}
+
 /** Display flags inside a view config. */
 export interface SavedViewDisplay {
   readonly compact?: boolean
   readonly showEmptyGroups?: boolean
   readonly groupColor?: boolean
   readonly properties?: readonly string[]
+  readonly timeline?: SavedViewTimelineDisplay
 }
 
 /** Version 1 saved-view configuration. */
@@ -123,7 +143,7 @@ export function normalizeSavedViewConfig(raw: unknown): SavedViewConfig {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw invalid("view config must be an object")
   const value = raw as Record<string, unknown>
   const type = value["type"]
-  if (type !== "list" && type !== "board") throw invalid("view config type must be list or board")
+  if (!isViewType(type)) throw invalid("view config type must be list, board or timeline")
   const config: Record<string, unknown> = { ...value, version: 1, type }
   if (value["version"] !== undefined && value["version"] !== 1) throw invalid("view config version must be 1")
   if (value["query"] !== undefined && typeof value["query"] !== "string") throw invalid("view config query must be a string")
@@ -423,6 +443,25 @@ function validateDisplay(raw: unknown): void {
   if (display["properties"] !== undefined) {
     if (!Array.isArray(display["properties"]) || display["properties"].some(value => typeof value !== "string")) {
       throw invalid("view config display.properties must be a string array")
+    }
+  }
+  if (display["timeline"] !== undefined) validateTimelineDisplay(display["timeline"])
+}
+
+function validateTimelineDisplay(raw: unknown): void {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw invalid("view config display.timeline must be an object")
+  }
+  const timeline = raw as Record<string, unknown>
+  if (timeline["zoom"] !== undefined) {
+    const zoom = timeline["zoom"]
+    if (typeof zoom !== "number" || !Number.isFinite(zoom) || zoom <= 0 || zoom > 100) {
+      throw invalid("view config display.timeline.zoom must be a positive pixels-per-day number")
+    }
+  }
+  for (const key of ["showHead", "showToday", "showMilestones", "showUnscheduled"] as const) {
+    if (timeline[key] !== undefined && typeof timeline[key] !== "boolean") {
+      throw invalid(`view config display.timeline.${key} must be a boolean`)
     }
   }
 }

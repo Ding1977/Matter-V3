@@ -10,9 +10,44 @@
  */
 
 import type { ProjectDto, ProjectProgressDto } from "./contract/index.ts"
+import { VIEW_TYPES, type ViewType } from "@matter/vocab"
+import {
+  DEFAULT_TIMELINE_VIEW_SETTINGS,
+  civilDay,
+  parseTimelineViewSettings,
+  sameTimelineViewSettings,
+  type TimelineColumnSettings,
+  type TimelineViewSettings,
+} from "./timeline-model.ts"
 
 /** Shape a project view renders as. */
-export type ProjectViewType = "list" | "board" | "timeline"
+export type ProjectViewType = ViewType
+
+/** Timeline-specific display choices persisted inside a saved project view. */
+export type ProjectTimelineSettings = TimelineViewSettings
+
+/** Default project timeline row-head columns. */
+export const DEFAULT_PROJECT_TIMELINE_COLUMNS: TimelineColumnSettings = {
+  id: true,
+  type: false,
+  status: true,
+  priority: true,
+  assignee: false,
+  start: true,
+  due: true,
+  progress: true,
+  health: true,
+  labels: false,
+  milestone: false,
+  created: false,
+  updated: false,
+}
+
+/** Default timeline settings, applied to views saved before timeline options existed. */
+export const DEFAULT_PROJECT_TIMELINE_SETTINGS: ProjectTimelineSettings = {
+  ...DEFAULT_TIMELINE_VIEW_SETTINGS,
+  columns: DEFAULT_PROJECT_TIMELINE_COLUMNS,
+}
 
 /** Field projects group by in list/board. */
 export type ProjectGroupBy = "status" | "lead" | "priority" | "health" | "label" | "none"
@@ -116,6 +151,7 @@ export interface ProjectViewConfig {
   readonly showDeleted: boolean
   readonly showEmptyGroups: boolean
   readonly compact: boolean
+  readonly timeline: ProjectTimelineSettings
   readonly properties: ProjectDisplayProperties
   readonly filters: ProjectFilters
   readonly query: string
@@ -137,7 +173,7 @@ export const PROJECT_VIEW_BUILTIN_ID = "all-projects"
 export const EMPTY_PROJECT_FILTERS: ProjectFilters = { logic: "and", conditions: [] }
 
 /** Allowed view types. */
-export const PROJECT_VIEW_TYPES: readonly ProjectViewType[] = ["list", "board", "timeline"]
+export const PROJECT_VIEW_TYPES: readonly ProjectViewType[] = VIEW_TYPES
 
 /** Allowed grouping fields. */
 export const PROJECT_GROUP_BYS: readonly ProjectGroupBy[] = ["status", "lead", "priority", "health", "label", "none"]
@@ -159,6 +195,7 @@ export function defaultProjectView(name: string): ProjectViewConfig {
     showDeleted: false,
     showEmptyGroups: false,
     compact: false,
+    timeline: DEFAULT_PROJECT_TIMELINE_SETTINGS,
     properties: DEFAULT_PROJECT_PROPERTIES,
     filters: EMPTY_PROJECT_FILTERS,
     query: "",
@@ -210,6 +247,7 @@ function stripBuiltin(view: ProjectViewConfig): Omit<ProjectViewConfig, "id" | "
   return {
     type: view.type, groupBy: view.groupBy, sort: view.sort, sortDir: view.sortDir,
     showArchived: view.showArchived, showDeleted: view.showDeleted, showEmptyGroups: view.showEmptyGroups, compact: view.compact,
+    timeline: { ...view.timeline, columns: { ...view.timeline.columns } },
     properties: { ...view.properties },
     filters: view.filters, query: view.query,
   }
@@ -301,10 +339,7 @@ function healthRank(health: string | undefined): number {
 
 /** Civil date as UTC day number for ordering. */
 function dayOf(date: string | undefined): number | undefined {
-  if (date === undefined) return undefined
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
-  if (match === null) return undefined
-  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 86_400_000
+  return civilDay(date)
 }
 
 /** Sort projects by the view's key and direction; ties keep stable id order. */
@@ -404,43 +439,6 @@ function bucketVisible(showEmpty: boolean, buckets: Map<string, ProjectDto[]>, k
   return showEmpty || (buckets.get(key)?.length ?? 0) > 0
 }
 
-/** Timeline bounds in whole UTC days. */
-export interface ProjectTimelineBounds {
-  readonly minDay: number
-  readonly maxDay: number
-}
-
-/** Earliest plan start and latest plan target across dated projects. */
-export function projectTimelineBounds(projects: readonly ProjectDto[]): ProjectTimelineBounds | undefined {
-  let minDay: number | undefined
-  let maxDay: number | undefined
-  for (const project of projects) {
-    const start = dayOf(project.startDate) ?? dayOf(project.targetDate)
-    const target = dayOf(project.targetDate) ?? dayOf(project.startDate)
-    if (start === undefined || target === undefined) continue
-    minDay = minDay === undefined ? Math.min(start, target) : Math.min(minDay, start, target)
-    maxDay = maxDay === undefined ? Math.max(start, target) : Math.max(maxDay, start, target)
-  }
-  if (minDay === undefined || maxDay === undefined) return undefined
-  return { minDay, maxDay }
-}
-
-/** Position of one project bar in percent of the timeline range; undefined when undated. */
-export function projectTimelineBar(project: ProjectDto, bounds: ProjectTimelineBounds): { readonly left: number; readonly width: number } | undefined {
-  const start = dayOf(project.startDate) ?? dayOf(project.targetDate)
-  const target = dayOf(project.targetDate) ?? dayOf(project.startDate)
-  if (start === undefined || target === undefined) return undefined
-  const span = Math.max(1, bounds.maxDay - bounds.minDay + 1)
-  const from = Math.min(start, target)
-  const to = Math.max(start, target)
-  const rawLeft = Math.max(0, Math.min(100, ((from - bounds.minDay) / span) * 100))
-  const rawWidth = ((to - from + 1) / span) * 100
-  const width = Math.max(2, Math.min(100, rawWidth))
-  // Keep the minimum-width sliver inside the right edge by shifting it left.
-  const left = Math.max(0, Math.min(rawLeft, 100 - width))
-  return { left, width }
-}
-
 /** Progress percent rounded, or null when scope is zero. */
 export function projectProgressPercent(progress: ProjectProgressDto | undefined): number | null {
   if (progress === undefined || progress.progress === null) return null
@@ -457,6 +455,7 @@ export function isProjectDisplayDefault(view: ProjectViewConfig): boolean {
     && !view.showDeleted
     && !view.showEmptyGroups
     && !view.compact
+    && sameTimelineViewSettings(view.timeline, DEFAULT_PROJECT_TIMELINE_SETTINGS)
     && PROJECT_DISPLAY_PROPERTIES.every(key => view.properties[key])
 }
 
@@ -489,6 +488,7 @@ export function resetProjectDisplay(view: ProjectViewConfig): ProjectViewConfig 
     showDeleted: false,
     showEmptyGroups: false,
     compact: false,
+    timeline: DEFAULT_PROJECT_TIMELINE_SETTINGS,
     properties: DEFAULT_PROJECT_PROPERTIES,
   }
 }
@@ -571,6 +571,7 @@ function parseView(item: unknown): ProjectViewConfig | undefined {
     showDeleted: raw["showDeleted"] === true,
     showEmptyGroups: raw["showEmptyGroups"] === true,
     compact: raw["compact"] === true,
+    timeline: parseTimelineViewSettings(raw["timeline"], DEFAULT_PROJECT_TIMELINE_COLUMNS),
     properties: PROJECT_DISPLAY_PROPERTIES.reduce<Record<ProjectDisplayProperty, boolean>>((acc, key) => {
       const rawProperties = raw["properties"] !== null && typeof raw["properties"] === "object" ? raw["properties"] as Record<string, unknown> : {}
       acc[key] = rawProperties[key] !== false

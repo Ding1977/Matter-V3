@@ -18,7 +18,7 @@ PM 域负责项目、工单、双源文档树与交付物链接的业务真相�
 | `CreateIssueInput`、`IssueFieldsPatch`、`ContentChannel` | `@matter/issue` |
 | `ProjectDto`、`ProjectMilestoneDto`、`ProjectUpdateDto`、`ProjectActivityPageDto`、`ProjectExternalLinkDto`、`SavedViewDto`、`IssueDto`、`IssueEditorDto`、`DocumentDto`、`DocumentEditorDto` | 三个控制器包 |
 
-状态、类型、优先级、文档来源、节点种类、可见性、Note 生命周期与 10 种交付物角色来自 `@matter/vocab`。
+状态、类型、优先级、视图形态（`VIEW_TYPES`）、文档来源、节点种类、可见性、Note 生命周期与 10 种交付物角色来自 `@matter/vocab`。
 
 ## 语义
 
@@ -45,4 +45,4 @@ PM 域负责项目、工单、双源文档树与交付物链接的业务真相�
 - 文档按 `private`、`resource_grant` 与角色判定（host 组装谓词）；项目、工单与文档的可选 `teamId` 读面按团队可见性过滤；`visibility` 仅文档有。
 - 列表未分页；更新提醒/通知、项目级 ACL 与跨设备共享视图待补；项目列表视图存本机，项目内工单视图仅 project 作用域，workspace 视图后置。
 - `comment` 与仓库文档索引只在 schema 预留；项目资料含文档清单与 manual 外链，工程证据桥依赖真实 session/forge；仓库文档扫描与在线建议后置。
-- 看板与里程碑不支持拖拽改期，里程碑升格、项目依赖与速度预测不做；有网关走 Remote，否则样例源。
+- 看板不支持拖拽改期，里程碑升格、项目依赖与速度预测不做；有网关走 Remote，否则样例源。

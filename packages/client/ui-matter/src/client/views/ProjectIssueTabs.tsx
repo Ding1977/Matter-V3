@@ -17,6 +17,10 @@ import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ListToolbar } from "./ListToolbar.tsx"
 import { FilterPanel } from "./FilterPanel.tsx"
 import { DisplayPanel } from "./DisplayPanel.tsx"
+import { TimelineView } from "./TimelineView.tsx"
+import { issueMilestoneMarkers, issueTimelineGroups, issueTimelineUnscheduled } from "./issue-timeline.tsx"
+import { parseTimelineViewSettings } from "../timeline-model.ts"
+import { dateRange } from "../timeline-model.ts"
 import { IssueCreateDialog } from "./IssueCreateDialog.tsx"
 import { ProjectLinkIssuesDialog } from "./ProjectLinkIssuesDialog.tsx"
 import { ComposeIcon, PriorityIcon, StatusIcon } from "./icons.tsx"
@@ -84,7 +88,7 @@ function builtinView(t: Translate): IssueViewConfig {
 }
 
 /** Convert a stored saved-view DTO into the local view shape. */
-function viewOfSaved(saved: SavedViewDto, t: Translate): IssueViewConfig {
+export function viewOfSaved(saved: SavedViewDto, t: Translate): IssueViewConfig {
   const config = saved.config
   if (config === null || typeof config !== "object") {
     return { ...defaultView(saved.name), id: saved.id }
@@ -116,13 +120,14 @@ function viewOfSaved(saved: SavedViewDto, t: Translate): IssueViewConfig {
     ...base,
     id: saved.id,
     name: saved.name,
-    type: config.type === "board" ? "board" : "list",
+    type: config.type === "board" ? "board" : config.type === "timeline" ? "timeline" : "list",
     groupBy,
     sort,
     sortDir,
     compact: config.display?.compact === true,
     groupColor: config.display?.groupColor !== false,
     showEmptyGroups: config.display?.showEmptyGroups === true,
+    timeline: parseTimelineViewSettings(config.display?.timeline),
     properties,
     filter: { logic, conditions: filter },
     query: typeof config.query === "string" ? config.query : "",
@@ -130,9 +135,8 @@ function viewOfSaved(saved: SavedViewDto, t: Translate): IssueViewConfig {
 }
 
 /** Convert one local view into a persisted saved-view config. */
-function savedConfigOf(view: IssueViewConfig): SavedViewConfig {
-  // DisplayPanel narrows temporarily at type level; keep the exact shape.
-  const type: SavedViewConfig["type"] = view.type === "board" ? "board" : "list"
+export function savedConfigOf(view: IssueViewConfig): SavedViewConfig {
+  const type: SavedViewConfig["type"] = view.type
   const enabled = PROPERTY_IDS.filter(id => view.properties[id])
   return {
     version: 1,
@@ -154,6 +158,7 @@ function savedConfigOf(view: IssueViewConfig): SavedViewConfig {
       showEmptyGroups: view.showEmptyGroups,
       groupColor: view.groupColor,
       properties: enabled,
+      timeline: { ...view.timeline },
     },
   }
 }
@@ -209,6 +214,7 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
   const [milestones, setMilestones] = useState<readonly ProjectMilestoneDto[]>([])
   const [saveError, setSaveError] = useState<string | null>(null)
   const [reorderBusy, setReorderBusy] = useState(false)
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
@@ -293,6 +299,41 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
     }, 400)
     timersRef.current.set(view.id, timer)
   }, [archived, source])
+
+  const patchTimeline = (update: Partial<IssueViewConfig["timeline"]>): void => {
+    setViewState(current => {
+      const currentView = current.views.find(view => view.id === current.activeId)
+      if (currentView === undefined) return current
+      const changed = patchView(current, current.activeId, { timeline: { ...currentView.timeline, ...update } })
+      const active = changed.views.find(view => view.id === changed.activeId)
+      if (active !== undefined) schedulePersist(active)
+      return changed
+    })
+  }
+
+  const rescheduleIssue = (issue: IssueDto, next: { readonly startDate: string; readonly endDate: string }): void => {
+    const updateIssue = source.updateIssue
+    if (updateIssue === undefined) return
+    setRescheduleError(null)
+    const optimistic: IssueDto = { ...issue, startDate: next.startDate, dueDate: next.endDate }
+    setLoad(current => current.status === "ready"
+      ? { status: "ready", issues: current.issues.map(entry => entry.id === issue.id ? optimistic : entry) }
+      : current)
+    void updateIssue.call(source, {
+      issueId: issue.id,
+      baseRev: issue.rev,
+      patch: { startDate: next.startDate, dueDate: next.endDate },
+    }).then((updated) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", issues: current.issues.map(entry => entry.id === updated.id ? updated : entry) }
+        : current)
+    }).catch((caught: unknown) => {
+      setLoad(current => current.status === "ready"
+        ? { status: "ready", issues: current.issues.map(entry => entry.id === issue.id ? issue : entry) }
+        : current)
+      setRescheduleError(caught instanceof Error ? caught.message : String(caught))
+    })
+  }
 
   const actions = {
     update: (state: IssueViewState, viewId: string, update: (view: IssueViewConfig) => IssueViewConfig): IssueViewState => {
@@ -592,6 +633,51 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
       const issue = issues.find(entry => entry.id === key)
       if (issue !== undefined) onOpenIssue?.(issue)
     }} containerProps={{ "data-project-issues-board": "" }} />
+  } else if (activeView.type === "timeline") {
+    const dated = sorted.filter(issue => dateRange(issue.startDate, issue.dueDate) !== undefined)
+    const undated = sorted.filter(issue => dateRange(issue.startDate, issue.dueDate) === undefined)
+    const canReschedule = !archived && source.updateIssue !== undefined
+    const timelineGroups = issueTimelineGroups(
+      groupIssuesBy(dated, activeView.groupBy, activeView.showEmptyGroups),
+      key => groupLabel(activeView.groupBy, key, t),
+      activeView.properties,
+      t,
+      canReschedule ? { reschedulable: issue => issue.deletedAt === undefined } : undefined,
+    )
+    const markers = activeView.timeline.showMilestones ? issueMilestoneMarkers(milestones) : []
+    body = (
+      <div data-project-issues-timeline="">
+        <TimelineView
+          key={activeView.id}
+          groups={timelineGroups}
+          t={t}
+          zoom={activeView.timeline.zoom}
+          onZoomChange={(zoom) => { patchTimeline({ zoom }) }}
+          showHead={activeView.timeline.showHead}
+          onShowHeadChange={(showHead) => { patchTimeline({ showHead }) }}
+          showToday={activeView.timeline.showToday}
+          showMilestones={activeView.timeline.showMilestones}
+          columns={activeView.timeline.columns}
+          markers={markers}
+          onOpen={(id) => {
+            const issue = issues.find(entry => entry.id === id)
+            if (issue !== undefined) onOpenIssue?.(issue)
+          }}
+          emptyText={t("projectView_timelineEmpty")}
+          {...(canReschedule
+            ? {
+              onReschedule: (id, next) => {
+                const issue = issues.find(entry => entry.id === id)
+                if (issue !== undefined) rescheduleIssue(issue, next)
+              },
+            }
+            : {})}
+          {...(activeView.timeline.showUnscheduled && undated.length > 0
+            ? { unscheduled: issueTimelineUnscheduled(undated, t) }
+            : {})}
+        />
+      </div>
+    )
   } else {
     const templateGroups: TemplateGroup[] | undefined = activeView.groupBy === "none"
       ? undefined
@@ -624,6 +710,9 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
       {saveError === null
         ? null
         : <p className={workspaceCss.stateHint} role="alert">{t("projectIssueViewSaveFailed")}: {saveError}</p>}
+      {rescheduleError === null
+        ? null
+        : <p className={workspaceCss.stateHint} role="alert" data-project-issue-reschedule-error="">{rescheduleError}</p>}
       {body}
       {createOpen
         ? (

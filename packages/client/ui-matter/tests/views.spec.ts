@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
+import { DEFAULT_TIMELINE_COLUMNS } from "../src/client/timeline-model.ts"
 import {
   addView,
+  setDefaultIssueView,
   BUILTIN_VIEW_ID,
   defaultView,
   defaultViewState,
@@ -134,6 +136,49 @@ describe("view store", () => {
     expect(custom.compact).toBe(true)
     expect(custom.properties).toEqual({ labels: true, due: false, type: true, created: true, updated: true })
     expect(custom.filter).toEqual({ logic: "or", conditions: [{ field: "status", op: "is", value: "todo" }] })
+  })
+
+  it("stores timeline display settings with defaults for old views and resets them", () => {
+    const base = defaultView("全部工单")
+    expect(base.timeline).toEqual({ zoom: 5, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true, columns: DEFAULT_TIMELINE_COLUMNS })
+    const patched = updateActiveView(defaultViewState("全部工单"), view => ({
+      ...view,
+      type: "timeline",
+      timeline: { ...view.timeline, zoom: 8, showHead: false, showToday: false },
+    }))
+    expect(isDisplayDefault(patched.views[0]!)).toBe(false)
+    const reset = resetDisplay(patched.views[0]!)
+    expect(reset.timeline).toEqual(base.timeline)
+    expect(reset.type).toBe("list")
+    expect(isDisplayDefault(reset)).toBe(true)
+
+    const created = addView(patched, patched.views[0]!, n => `视图 ${n}`)
+    expect(created.view.timeline).toMatchObject({ zoom: 8, showHead: false, showToday: false })
+    const storage = storageOf()
+    saveViewState(created.state, storage)
+    expect(loadViewState(storage, "全部工单").views[1]?.timeline).toEqual(created.view.timeline)
+
+    storage.data.set(VIEW_STORAGE_KEY, JSON.stringify({
+      views: [{ id: "legacy", name: "旧时间轴", type: "timeline", timeline: { zoom: "quarter", showToday: false } }],
+      activeId: "legacy",
+    }))
+    const legacy = loadViewState(storage, "全部工单").views.find(view => view.id === "legacy")
+    expect(legacy?.type).toBe("timeline")
+    expect(legacy?.timeline).toEqual({ zoom: 1.6, showHead: true, showToday: false, showMilestones: true, showUnscheduled: true, columns: DEFAULT_TIMELINE_COLUMNS })
+  })
+
+  it("remembers a personal default view and opens it on load", () => {
+    const created = addView(defaultViewState("全部工单"), defaultView("全部工单"), n => `视图 ${n}`)
+    const marked = setDefaultIssueView(created.state, created.view.id)
+    expect(marked.defaultViewId).toBe(created.view.id)
+    expect(setDefaultIssueView(marked, "missing")).toBe(marked)
+    const storage = storageOf()
+    saveViewState(marked, storage)
+    const loaded = loadViewState(storage, "全部工单")
+    expect(loaded.defaultViewId).toBe(created.view.id)
+    expect(loaded.activeId).toBe(created.view.id)
+    const afterDelete = deleteView(marked, created.view.id)
+    expect(afterDelete.defaultViewId).toBe(BUILTIN_VIEW_ID)
   })
 
   it("falls back to the built-in view for broken storage", () => {

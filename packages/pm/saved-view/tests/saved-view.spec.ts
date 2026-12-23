@@ -48,7 +48,18 @@ describe("saved-view domain", () => {
     expect(() => normalizeSavedViewConfig({ type: "board", filter: { conditions: [{ field: "projectId", op: "is", value: "PRJ-1" }] } }))
       .toThrow(/projectId/)
     expect(() => normalizeSavedViewConfig({ type: "list", nested: { projectId: "PRJ-1" } })).toThrow(/projectId/)
-    expect(() => normalizeSavedViewConfig({ type: "timeline" })).toThrow(/list or board/)
+    expect(normalizeSavedViewConfig({ type: "timeline" })).toMatchObject({ version: 1, type: "timeline" })
+    expect(normalizeSavedViewConfig({
+      type: "timeline",
+      display: { timeline: { zoom: 6, showHead: false, showToday: true, showMilestones: false, showUnscheduled: true } },
+    })).toMatchObject({ type: "timeline", display: { timeline: { zoom: 6, showHead: false } } })
+    expect(() => normalizeSavedViewConfig({ type: "grid" })).toThrow(/list, board or timeline/)
+    expect(() => normalizeSavedViewConfig({ type: "timeline", display: { timeline: { zoom: "week" } } }))
+      .toThrow(/display\.timeline\.zoom/)
+    expect(() => normalizeSavedViewConfig({ type: "timeline", display: { timeline: { zoom: -1 } } }))
+      .toThrow(/display\.timeline\.zoom/)
+    expect(() => normalizeSavedViewConfig({ type: "timeline", display: { timeline: { showHead: "no" } } }))
+      .toThrow(/display\.timeline\.showHead/)
   })
 
   it("creates idempotently, lists, updates under rev, soft-deletes and reorders", () => {

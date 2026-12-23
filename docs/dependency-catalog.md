@@ -46,7 +46,7 @@
 | `@matter/references` | `@matter/blocks` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
 | `@matter/references-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/authorize` (`workspace:*`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/matter-http-client` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/team` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`zod` (`4.6.6`) |
 | `@matter/repo-docs` | `@matter/document` (`workspace:*`)<br>`@matter/references` (`workspace:*`)<br>`@matter/storage` (`workspace:*`) |
-| `@matter/saved-view` | `@matter/storage` (`workspace:*`) |
+| `@matter/saved-view` | `@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |
 | `@matter/storage` | - |
 | `@matter/storage-sqlite` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@matter/storage` (`workspace:*`) |
 | `@matter/sync-github` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`) |

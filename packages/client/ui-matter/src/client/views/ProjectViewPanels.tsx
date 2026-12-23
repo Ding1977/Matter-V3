@@ -31,6 +31,7 @@ import {
 } from "../project-views.ts"
 import { ArrowDownIcon, ArrowUpIcon, BoardIcon, CloseIcon, ListIcon, PlusIcon, TimelineIcon, TrashIcon } from "./icons.tsx"
 import { SelectMenu } from "../components/SelectMenu.tsx"
+import { TimelineOptionsSection } from "./TimelineOptionsSection.tsx"
 import css from "./panels.module.css"
 
 /** Props of the project condition-row filter popover. */
@@ -253,7 +254,6 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
             options={PROJECT_GROUP_BYS.map((group) => ({ value: group, label: groupOptionLabel(group, t) }))}
             onChange={(value) => { onPatch({ groupBy: value as ProjectViewConfig["groupBy"] }) }}
             className={css.rowSelect}
-            disabled={view.type === "timeline"}
           />
         </div>
         <div className={css.row}>
@@ -294,14 +294,24 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
           <span className={css.rowLabel}>{t("projectView_showDeleted")}</span>
           <Switch checked={view.showDeleted} label={t("projectView_showDeleted")} onChange={(next) => { onPatch({ showDeleted: next }) }} />
         </div>
-        {view.type === "timeline"
-          ? null
-          : (
-            <div className={css.row}>
-              <span className={css.rowLabel}>{t("displayShowEmptyGroups")}</span>
-              <Switch checked={view.showEmptyGroups} label={t("displayShowEmptyGroups")} onChange={(next) => { onPatch({ showEmptyGroups: next }) }} />
-            </div>
-          )}
+      </div>
+      {view.type === "timeline"
+        ? (
+          <TimelineOptionsSection
+            settings={view.timeline}
+            onChange={(timeline) => { onPatch({ timeline }) }}
+            columns={view.timeline.columns}
+            onColumnsChange={(columns) => { onPatch({ timeline: { ...view.timeline, columns } }) }}
+            t={t}
+          />
+        )
+        : null}
+      <div className={css.section}>
+        <span className={css.sectionTitle}>{t("projectView_listOptions")}</span>
+        <div className={css.row}>
+          <span className={css.rowLabel}>{t("displayShowEmptyGroups")}</span>
+          <Switch checked={view.showEmptyGroups} label={t("displayShowEmptyGroups")} onChange={(next) => { onPatch({ showEmptyGroups: next }) }} />
+        </div>
         {view.type === "list"
           ? (
             <div className={css.row}>
@@ -311,19 +321,23 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
           )
           : null}
       </div>
-      <div className={css.section}>
-        <span className={css.rowLabel}>{t("projectDisplayProperties")}</span>
-        {PROJECT_DISPLAY_PROPERTIES.map(property => (
-          <div className={css.row} key={property}>
-            <span className={css.rowLabel}>{t(`projectProp_${property}`)}</span>
-            <Switch
-              checked={view.properties[property]}
-              label={t(`projectProp_${property}`)}
-              onChange={(next) => { onPatch({ properties: { ...view.properties, [property]: next } }) }}
-            />
+      {view.type === "timeline"
+        ? null
+        : (
+          <div className={css.section}>
+            <span className={css.sectionTitle}>{t("projectDisplayProperties")}</span>
+            {PROJECT_DISPLAY_PROPERTIES.map(property => (
+              <div className={css.row} key={property}>
+                <span className={css.rowLabel}>{t(`projectProp_${property}`)}</span>
+                <Switch
+                  checked={view.properties[property]}
+                  label={t(`projectProp_${property}`)}
+                  onChange={(next) => { onPatch({ properties: { ...view.properties, [property]: next } }) }}
+                />
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        )}
       <div className={css.panelFooter}>
         <Button type="button" variant="ghost" size="sm" className={css.resetBtn} onClick={onReset}>
           {t("displayReset")}

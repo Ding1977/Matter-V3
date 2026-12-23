@@ -1,7 +1,7 @@
 /**
  * Saved issue-list views and their persisted settings.
  *
- * One view bundles the display shape (list/board), grouping, sorting, completed
+ * One view bundles the display shape (list/board/timeline), grouping, sorting, completed
  * policy, list options, visible properties, filter conditions and search text.
  * The built-in "all" view is always present; user views are stored in
  * localStorage under a versioned key and re-validated on load.
@@ -9,7 +9,15 @@
  * @module @matter/ui-matter/client/views
  */
 
-import type { IssuesView } from "./contract/index.ts"
+import type { ViewType } from "@matter/vocab"
+import { VIEW_TYPES } from "@matter/vocab"
+import {
+  DEFAULT_TIMELINE_COLUMNS,
+  DEFAULT_TIMELINE_VIEW_SETTINGS,
+  parseTimelineViewSettings,
+  sameTimelineViewSettings,
+  type TimelineViewSettings,
+} from "./timeline-model.ts"
 
 /** Field the list/board groups work items by. */
 export type IssueGroupBy = "status" | "priority" | "type" | "none"
@@ -65,7 +73,7 @@ export interface IssueViewConfig {
   readonly name: string
   /** The system "all" view; it cannot be deleted. */
   readonly builtin?: boolean
-  readonly type: IssuesView
+  readonly type: ViewType
   readonly groupBy: IssueGroupBy
   readonly sort: IssueSort
   readonly sortDir: SortDirection
@@ -73,6 +81,7 @@ export interface IssueViewConfig {
   readonly compact: boolean
   readonly groupColor: boolean
   readonly showEmptyGroups: boolean
+  readonly timeline: TimelineViewSettings
   readonly properties: DisplayProperties
   readonly filter: IssueFilter
   readonly query: string
@@ -82,6 +91,8 @@ export interface IssueViewConfig {
 export interface IssueViewState {
   readonly views: readonly IssueViewConfig[]
   readonly activeId: string
+  /** Personal default view opened on mount. */
+  readonly defaultViewId?: string
 }
 
 /** Versioned localStorage key for the view store. */
@@ -120,6 +131,7 @@ export function defaultView(name: string): IssueViewConfig {
     compact: false,
     groupColor: true,
     showEmptyGroups: false,
+    timeline: { ...DEFAULT_TIMELINE_VIEW_SETTINGS, columns: { ...DEFAULT_TIMELINE_COLUMNS } },
     properties: DEFAULT_PROPERTIES,
     filter: EMPTY_FILTER,
     query: "",
@@ -151,6 +163,7 @@ export function resetDisplay(view: IssueViewConfig): IssueViewConfig {
     compact: false,
     groupColor: true,
     showEmptyGroups: false,
+    timeline: { ...DEFAULT_TIMELINE_VIEW_SETTINGS, columns: { ...DEFAULT_TIMELINE_COLUMNS } },
     properties: DEFAULT_PROPERTIES,
   }
 }
@@ -178,6 +191,7 @@ export function isDisplayDefault(view: IssueViewConfig): boolean {
     && !view.compact
     && view.groupColor
     && !view.showEmptyGroups
+    && sameTimelineViewSettings(view.timeline, DEFAULT_TIMELINE_VIEW_SETTINGS)
     && view.properties.labels
     && view.properties.due
     && view.properties.type
@@ -230,6 +244,16 @@ export function selectView(state: IssueViewState, id: string): IssueViewState {
 }
 
 /**
+ * Mark one existing view as the personal default opened on mount.
+ * @param state - current view store.
+ * @param id - view to mark as default.
+ * @returns updated store unchanged when the id is unknown.
+ */
+export function setDefaultIssueView(state: IssueViewState, id: string): IssueViewState {
+  return state.views.some((view) => view.id === id) ? { ...state, defaultViewId: id } : state
+}
+
+/**
  * Rename a view; blank names are rejected.
  * @param state - current view store.
  * @param id - view to rename.
@@ -260,7 +284,8 @@ export function deleteView(state: IssueViewState, id: string): IssueViewState {
   const activeId = state.activeId === id
     ? (views.find((view) => view.builtin === true)?.id ?? views[0]!.id)
     : state.activeId
-  return { views, activeId }
+  const defaultViewId = state.defaultViewId === id ? (views.find((view) => view.builtin === true)?.id ?? views[0]!.id) : state.defaultViewId
+  return { views, activeId, ...(defaultViewId === undefined ? {} : { defaultViewId }) }
 }
 
 /**
@@ -310,6 +335,7 @@ export function addView(
     compact: from.compact,
     groupColor: from.groupColor,
     showEmptyGroups: from.showEmptyGroups,
+    timeline: { ...from.timeline, columns: { ...from.timeline.columns } },
     properties: { ...from.properties },
     filter: { ...from.filter, conditions: [...from.filter.conditions] },
     query: from.query,
@@ -411,7 +437,6 @@ const GROUP_BYS: readonly IssueGroupBy[] = ["status", "priority", "type", "none"
 const DIRECTIONS: readonly SortDirection[] = ["asc", "desc"]
 const COMPLETED: readonly CompletedPolicy[] = ["all", "hide", "only"]
 const LOGICS: readonly FilterLogic[] = ["and", "or"]
-const VIEW_TYPES: readonly IssuesView[] = ["list", "board"]
 const OPS: readonly FilterOp[] = ["is", "is_not", "is_empty", "is_not_empty", "contains", "eq", "neq"]
 
 /** Normalize one persisted condition; unknown shapes are dropped. */
@@ -447,6 +472,7 @@ function normalizeView(raw: unknown): IssueViewConfig | undefined {
     compact: raw.compact === true,
     groupColor: typeof raw.groupColor === "boolean" ? raw.groupColor : base.groupColor,
     showEmptyGroups: raw.showEmptyGroups === true,
+    timeline: parseTimelineViewSettings(raw.timeline),
     properties: {
       labels: rawProperties.labels !== false,
       due: rawProperties.due !== false,
@@ -488,10 +514,14 @@ export function loadViewState(storage: ViewStorage = pickStorage(), fallbackName
     if (views.length === 0) return fallback
     if (!views.some((view) => view.builtin === true)) views.unshift(defaultView(fallbackName))
     const requestedActive = typeof parsed.activeId === "string" ? parsed.activeId : ""
-    const activeId = views.some((view) => view.id === requestedActive)
+    const storedActive = views.some((view) => view.id === requestedActive)
       ? requestedActive
-      : (views.find((view) => view.builtin === true)?.id ?? views[0]!.id)
-    return { views, activeId }
+      : undefined
+    const defaultViewId = typeof parsed.defaultViewId === "string" && views.some((view) => view.id === parsed.defaultViewId)
+      ? parsed.defaultViewId
+      : undefined
+    const activeId = defaultViewId ?? storedActive ?? (views.find((view) => view.builtin === true)?.id ?? views[0]!.id)
+    return { views, activeId, ...(defaultViewId === undefined ? {} : { defaultViewId }) }
   } catch {
     return fallback
   }

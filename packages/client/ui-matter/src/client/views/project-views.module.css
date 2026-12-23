@@ -65,7 +65,7 @@
 .projectRowTitle { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .projectColorDot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .projectIcon { flex: none; line-height: 1; font-size: 14px; }
-.projectRowName { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.projectRowName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .projectKey {
   flex: none; color: var(--dsw-alias-label-tertiary); font-weight: 400;
   font-family: var(--ds-font-family-code, monospace); font-size: 10.5px; letter-spacing: .01em;
@@ -73,8 +73,9 @@
 .projectSummary { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); font-size: 12px; max-width: 260px; }
 
 /* Column list: project name cell, cell glyphs, avatars and responsive columns. */
-.projectLeading { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-.projectDefaultGlyph { color: var(--dsw-alias-label-tertiary); flex: none; }
+/* Fixed leading slot keeps every project title on the same vertical axis. */
+.projectLeading { display: inline-flex; align-items: center; gap: 4px; flex: none; width: 28px; box-sizing: border-box; }
+.projectDefaultGlyph { color: var(--dsw-alias-label-tertiary); flex: none; display: block; }
 .projectNameCell { display: flex; flex-direction: column; gap: 2px; min-width: 0; width: 100%; }
 .projectNameLine {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
@@ -113,19 +114,23 @@
 
 .avatar {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; flex: none;
+  width: 20px; height: 20px; flex: none;
   border-radius: 50%; corner-shape: round;
-  color: #fff; font-size: 9.5px; line-height: 1; font-weight: 500; letter-spacing: 0;
+  color: #fff; font-size: 9px; line-height: 1; font-weight: 500; letter-spacing: 0;
 }
-.leadCell, .membersCell { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+.leadCell, .membersCell { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .membersCell .avatar + .avatar { margin-left: -5px; box-shadow: 0 0 0 1.5px var(--dsw-alias-bg-layer-2); }
 .memberOverflow { color: var(--dsw-alias-label-tertiary); font-size: 11px; margin-left: 2px; }
 
-.healthCell { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
-.healthIcon { display: inline-flex; align-items: center; flex: none; }
-.healthCell[data-health-tone="on-track"] .healthIcon { color: var(--dsw-alias-state-success-primary); }
-.healthCell[data-health-tone="at-risk"] .healthIcon { color: var(--dsw-alias-state-warn-primary); }
-.healthCell[data-health-tone="off-track"] .healthIcon { color: var(--dsw-alias-state-error-primary); }
+.healthCell { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+.healthIcon { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; }
+.healthIcon svg { display: block; }
+.healthCell[data-health-tone="on-track"] .healthIcon,
+.healthIcon[data-health="on-track"] { color: var(--dsw-alias-state-success-primary); }
+.healthCell[data-health-tone="at-risk"] .healthIcon,
+.healthIcon[data-health="at-risk"] { color: var(--dsw-alias-state-warn-primary); }
+.healthCell[data-health-tone="off-track"] .healthIcon,
+.healthIcon[data-health="off-track"] { color: var(--dsw-alias-state-error-primary); }
 .healthLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .staleBadge {
   flex: none; height: 16px; padding: 0 4px; border-radius: 4px;
@@ -133,21 +138,24 @@
   font-size: 10px; line-height: 16px;
 }
 .priorityCell { display: inline-flex; align-items: center; color: var(--dsw-alias-label-secondary); }
+.priorityCell svg { display: block; }
 .statusCell { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-.statusDot { width: 8px; height: 8px; flex: none; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-label-tertiary); }
-.statusDot[data-status="active"] { background: var(--dsw-alias-state-business-primary); }
-.statusDot[data-status="completed"] { background: var(--dsw-alias-state-success-primary); }
-.statusDot[data-status="paused"] { background: var(--dsw-alias-state-warn-primary); }
-.statusDot[data-status="planned"] { background: var(--dsw-alias-label-secondary); }
+.statusIcon { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; color: var(--dsw-alias-label-secondary); }
+.statusIcon svg { display: block; }
+.statusIcon[data-status="planned"], .statusIcon[data-status="archived"] { color: var(--dsw-alias-label-secondary); }
+.statusIcon[data-status="active"] { color: var(--dsw-alias-state-business-primary); }
+.statusIcon[data-status="paused"] { color: var(--dsw-alias-state-warn-primary); }
+.statusIcon[data-status="completed"] { color: var(--dsw-alias-state-success-primary); }
+.statusIcon[data-status="canceled"] { color: var(--dsw-alias-state-error-primary); }
 .statusLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .progressCell { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
-.progressRing { flex: none; }
+.progressRing { flex: none; display: block; }
 .progressTrack { stroke: var(--dsw-alias-border-l3); }
 .progressFill { stroke: var(--dsw-alias-state-business-primary); }
 .progressCell[data-status="completed"] .progressFill { stroke: var(--dsw-alias-state-success-primary); }
 .progressValue { color: var(--dsw-alias-label-secondary); font-size: 11.5px; }
-.dateCell { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: 11.5px; }
-.dateIcon { flex: none; color: var(--dsw-alias-label-tertiary); }
+.dateCell { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 11.5px; line-height: 18px; }
+.dateIcon { flex: none; display: inline-flex; align-items: center; color: var(--dsw-alias-label-tertiary); }
 .dateCell[data-overdue="true"] .dateIcon, .dateCell[data-overdue="true"] .dateText { color: var(--dsw-alias-state-error-primary); }
 .dateText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .labelsCell { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }

@@ -71,7 +71,7 @@ import {
 } from "./project-list-cells.tsx"
 import { TimelineView, type TimelineEntry, type TimelineGroup, type TimelineMilestoneMarker } from "./TimelineView.tsx"
 import { ProjectIconGlyph } from "../components/ProjectIcon.tsx"
-import { PlusIcon, PriorityIcon, RefreshIcon } from "./icons.tsx"
+import { HealthIcon, PlusIcon, PriorityIcon, RefreshIcon, StatusIcon } from "./icons.tsx"
 import { Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client"
 import { ProjectCreateDialog } from "./ProjectCreateDialog.tsx"
 import css from "./knowledge.module.css"
@@ -141,10 +141,20 @@ function projectTone(status: string): string {
 
 /** Group icon for status/health groups. */
 function GroupMark({ groupBy, value }: { readonly groupBy: ProjectGroupBy; readonly value: string }): ReactNode {
-  if (groupBy === "status") return <span className={css.stateDot} data-status={value} aria-hidden="true" />
+  if (groupBy === "status") {
+    return (
+      <span className={vcss.statusIcon} data-status={value} aria-hidden="true">
+        <StatusIcon status={value} />
+      </span>
+    )
+  }
   if (groupBy === "health") {
-    const status = value === "on-track" ? "completed" : value === "at-risk" ? "paused" : value === "off-track" ? "canceled" : ""
-    return <span className={css.stateDot} data-status={status} data-health={value} aria-hidden="true" />
+    if (value === "__none") return <span className={css.stateDot} aria-hidden="true" />
+    return (
+      <span className={vcss.healthIcon} data-health={value} aria-hidden="true">
+        <HealthIcon health={value} />
+      </span>
+    )
   }
   return <span className={css.stateDot} aria-hidden="true" />
 }
@@ -160,12 +170,12 @@ interface ProjectTableColumnSpec {
 
 /** Column order, widths and responsive classes (hidden classes come from project-views CSS). */
 const PROJECT_TABLE_COLUMNS: readonly ProjectTableColumnSpec[] = [
-  { key: "health", width: "104px", className: vcss.colHealth, labelKey: "projectProp_health", sort: "health" },
+  { key: "health", width: "116px", className: vcss.colHealth, labelKey: "projectProp_health", sort: "health" },
   { key: "priority", width: "48px", className: vcss.colPriority, labelKey: "projectProp_priority", sort: "priority" },
   { key: "lead", width: "54px", className: vcss.colLead, labelKey: "projectProp_lead" },
   { key: "members", width: "70px", className: vcss.colMembers, labelKey: "projectProp_members" },
   { key: "start", width: "92px", className: vcss.colStart, labelKey: "projectProp_start" },
-  { key: "target", width: "100px", className: vcss.colTarget, labelKey: "projectProp_target", sort: "target" },
+  { key: "target", width: "116px", className: vcss.colTarget, labelKey: "projectProp_target", sort: "target" },
   { key: "created", width: "88px", className: vcss.colCreated, labelKey: "projectProp_created", sort: "created" },
   { key: "status", width: "92px", className: vcss.colStatus, labelKey: "projectProp_status" },
   { key: "progress", width: "68px", className: vcss.colProgress, labelKey: "projectProp_progress" },

@@ -7,20 +7,14 @@
  */
 
 import type { ReactNode } from "react"
-import {
-  Box,
-  CalendarDays,
-  CircleAlert,
-  CircleCheck,
-  CircleX,
-} from "lucide-react"
+import { Box, CalendarDays } from "lucide-react"
 import type { LabelColor } from "@matter/vocab"
 import type { MemberDto, ProjectDto, ProjectProgressDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { labelColorFor, LABEL_COLOR_HEX } from "../domain/labels.ts"
 import { projectProgressPercent } from "../project-views.ts"
 import { projectPlanDateLabel } from "../domain/project-date.ts"
-import { PriorityIcon } from "./icons.tsx"
+import { HealthIcon, PriorityIcon, StatusIcon } from "./icons.tsx"
 import vcss from "./project-views.module.css"
 
 /** Avatar palette rotated by member id hash. */
@@ -118,7 +112,7 @@ export function MemberAvatar(props: { readonly id: string; readonly name: string
   )
 }
 
-/** Health cell: icon + localized label, with stale progress badge. */
+/** Health cell: Linear-style trend icon + localized label, with stale progress badge. */
 export function ProjectHealthCell(props: { readonly project: ProjectDto; readonly t: Translate }): ReactNode {
   const { project, t } = props
   const health = project.health
@@ -129,14 +123,11 @@ export function ProjectHealthCell(props: { readonly project: ProjectDto; readonl
     if (stale === null) return <span className={vcss.cellMuted} data-project-health="unreported">—</span>
     return <span className={vcss.healthCell}>{stale}</span>
   }
-  const glyph = health === "on-track"
-    ? <CircleCheck size={14} strokeWidth={1.6} aria-hidden="true" />
-    : health === "at-risk"
-      ? <CircleAlert size={14} strokeWidth={1.6} aria-hidden="true" />
-      : <CircleX size={14} strokeWidth={1.6} aria-hidden="true" />
   return (
-    <span className={vcss.healthCell} data-project-health={health} data-health-tone={health}>
-      <span className={vcss.healthIcon} aria-hidden="true">{glyph}</span>
+    <span className={vcss.healthCell} data-project-health={health} data-health-tone={health} title={t(`health_${health}`)}>
+      <span className={vcss.healthIcon} aria-hidden="true">
+        <HealthIcon health={health} />
+      </span>
       <span className={vcss.healthLabel}>{t(`health_${health}`)}</span>
       {stale}
     </span>
@@ -156,18 +147,21 @@ export function ProjectPriorityCell(props: { readonly project: ProjectDto; reado
   )
 }
 
-/** Status cell: status dot + localized workflow status. */
+/** Status cell: Linear-style status icon + localized workflow status. */
 export function ProjectStatusCell(props: { readonly project: ProjectDto; readonly t: Translate }): ReactNode {
   const { project, t } = props
+  const label = t(`projectStatus_${project.status}`)
   return (
-    <span className={vcss.statusCell} data-project-status={project.status}>
-      <span className={vcss.statusDot} data-status={project.status} aria-hidden="true" />
-      <span className={vcss.statusLabel}>{t(`projectStatus_${project.status}`)}</span>
+    <span className={vcss.statusCell} data-project-status={project.status} title={label}>
+      <span className={vcss.statusIcon} data-status={project.status} aria-hidden="true">
+        <StatusIcon status={project.status} />
+      </span>
+      <span className={vcss.statusLabel}>{label}</span>
     </span>
   )
 }
 
-/** Progress cell: mini ring + rounded percentage, or a muted dash when unmeasurable. */
+/** Progress cell: Linear-style ring + rounded percentage, or a muted dash when unmeasurable. */
 export function ProjectProgressCell(props: {
   readonly progress: ProjectProgressDto | undefined
   readonly status: string
@@ -178,19 +172,19 @@ export function ProjectProgressCell(props: {
   if (percent === null) {
     return <span className={vcss.cellMuted} data-project-progress title={t("projectProgressEmpty")}>—</span>
   }
-  const radius = 5
+  const radius = 6
   const circumference = 2 * Math.PI * radius
   const dash = (percent / 100) * circumference
   return (
-    <span className={vcss.progressCell} data-project-progress data-status={status}>
+    <span className={vcss.progressCell} data-project-progress data-status={status} title={`${t("timelineCol_progress")}: ${String(percent)}%`}>
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className={vcss.progressRing}>
-        <circle cx="7" cy="7" r={radius} fill="none" strokeWidth="1.6" className={vcss.progressTrack} />
+        <circle cx="7" cy="7" r={radius} fill="none" strokeWidth="1.5" className={vcss.progressTrack} />
         <circle
           cx="7"
           cy="7"
           r={radius}
           fill="none"
-          strokeWidth="1.6"
+          strokeWidth="1.5"
           strokeLinecap="round"
           className={vcss.progressFill}
           strokeDasharray={`${dash} ${circumference - dash}`}
@@ -282,7 +276,7 @@ export function ProjectDateCell(props: {
       data-overdue={overdue ? "true" : undefined}
       title={kind === "start" ? t("projectStart") : t("projectEnd")}
     >
-      <CalendarDays size={13} strokeWidth={1.5} aria-hidden="true" className={vcss.dateIcon} />
+      <CalendarDays size={14} strokeWidth={1.5} aria-hidden="true" className={vcss.dateIcon} />
       <span className={vcss.dateText}>{formatted}</span>
     </span>
   )

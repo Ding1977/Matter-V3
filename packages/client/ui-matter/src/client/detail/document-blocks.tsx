@@ -22,7 +22,7 @@ export const documentDetailBuiltinBlocks: readonly DocumentDetailBlockContributi
     order: 10,
     title: (t) => t("detailTabProperties"),
     group: (t) => t("detailGroupOverview"),
-    render: ({ detail, source, t, onDocumentUpdated, onOpenDocument }) => (
+    render: ({ detail, source, t, onDocumentUpdated, onOpenDocument, onOpenProject }) => (
       <DocumentPropertiesBlock
         source={source}
         document={detail.document}
@@ -30,6 +30,7 @@ export const documentDetailBuiltinBlocks: readonly DocumentDetailBlockContributi
         t={t}
         onDocumentUpdated={onDocumentUpdated}
         {...(onOpenDocument === undefined ? {} : { onOpenDocument })}
+        {...(onOpenProject === undefined ? {} : { onOpenProject })}
       />
     ),
   },

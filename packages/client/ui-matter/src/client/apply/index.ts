@@ -204,6 +204,18 @@ export function apply(ctx: MatterClientContext): void {
       },
     }
 
+  const openProjectPanel = (projectId: string): void => {
+    try {
+      const url = new URL(window.location.href)
+      url.searchParams.delete("doc")
+      url.searchParams.set("project", projectId)
+      window.history.replaceState(null, "", url.toString())
+    } catch {
+      // URL sync is best-effort; switching panels still opens the project.
+    }
+    openPanel(ctx, MATTER_PROJECTS_PANEL_ID)
+  }
+
   const panels: readonly {
     readonly domain: MatterDomain
     readonly id: string
@@ -225,6 +237,7 @@ export function apply(ctx: MatterClientContext): void {
         source,
         sourceKind: handle.kind,
         t,
+        ...(panel.domain === "docs" ? { onOpenProject: openProjectPanel } : {}),
       })
     }
     ctx.effect(() => ctx.slots.inject("main", () => ctx.slots.register({

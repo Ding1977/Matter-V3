@@ -43,6 +43,64 @@ export function Capsule(props: {
 }
 
 /**
+ * Interactive capsule rendered as an internal button or an anchor. Shares the
+ * capsule geometry with read-only property values so links stay in the same
+ * visual system.
+ * @param props - label, link target/click handler, disabled state and capsule display options.
+ * @returns capsule link element.
+ */
+export function CapsuleLink(props: {
+  readonly label: string
+  readonly onClick?: () => void
+  readonly href?: string
+  readonly external?: boolean
+  readonly disabled?: boolean
+  readonly title?: string
+  readonly dot?: boolean
+  readonly empty?: boolean
+  readonly dotColor?: string
+  readonly ariaLabel?: string
+}): ReactNode {
+  const { label, onClick, href, external = false, disabled = false, title, dot, empty, dotColor, ariaLabel } = props
+  const content = (
+    <Capsule
+      label={label}
+      {...(dot === undefined ? {} : { dot })}
+      {...(empty === undefined ? {} : { empty })}
+      {...(dotColor === undefined ? {} : { dotColor })}
+      {...(title === undefined ? {} : { title })}
+    />
+  )
+  const labelProps = {
+    ...(ariaLabel === undefined ? {} : { "aria-label": ariaLabel }),
+    ...(title === undefined ? {} : { title }),
+  }
+  if (href !== undefined) {
+    return (
+      <a
+        className={css.capsuleLink}
+        href={href}
+        {...labelProps}
+        {...(external ? { target: "_blank", rel: "noreferrer noopener" } : {})}
+      >
+        {content}
+      </a>
+    )
+  }
+  return (
+    <button
+      type="button"
+      className={css.capsuleLink}
+      disabled={disabled || onClick === undefined}
+      {...labelProps}
+      onClick={() => { onClick?.() }}
+    >
+      {content}
+    </button>
+  )
+}
+
+/**
  * Status icon wrapper colored by the canonical status.
  * @param props - status value.
  * @returns icon element.

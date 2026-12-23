@@ -28,6 +28,8 @@ export interface DocumentDetailBlockContext {
   readonly onDocumentsUpdated: (documents: readonly DocumentDto[]) => void
   /** Open another document (parent or subdocument). */
   readonly onOpenDocument?: (document: DocumentDto) => void
+  /** Open the owning project when the host exposes project navigation. */
+  readonly onOpenProject?: (projectId: string) => void
   /** Start creating a direct subdocument under this document. */
   readonly onAddSubdocument?: (document: DocumentDto) => void
 }

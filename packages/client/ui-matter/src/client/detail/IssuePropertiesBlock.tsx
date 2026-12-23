@@ -464,9 +464,26 @@ export function LabelsField(props: {
 }
 
 /** One tag/list capsule row trigger. */
-export function TagCapsules(props: { readonly tags: readonly string[]; readonly t: Translate; readonly kind?: "label" | "area" }): ReactNode {
-  const { tags, t, kind = "label" } = props
-  if (tags.length === 0) return <Capsule label={t("noValue")} empty dot={false} />
+export function TagCapsules(props: {
+  readonly tags: readonly string[]
+  readonly t: Translate
+  readonly kind?: "label" | "area"
+  /** Empty-value label; defaults to the shared no-value text. */
+  readonly emptyLabel?: string
+  /** Optional trailing capsule shown when the row can be edited. */
+  readonly addLabel?: string
+}): ReactNode {
+  const { tags, t, kind = "label", emptyLabel, addLabel } = props
+  if (tags.length === 0) {
+    const empty = <Capsule label={emptyLabel ?? t("noValue")} empty dot={false} />
+    if (addLabel === undefined) return empty
+    return (
+      <CapsuleList>
+        {empty}
+        <Capsule label={addLabel} dot={false} />
+      </CapsuleList>
+    )
+  }
   return (
     <CapsuleList>
       {tags.map((tag) => (
@@ -476,6 +493,7 @@ export function TagCapsules(props: { readonly tags: readonly string[]; readonly 
           dotColor={kind === "area" ? catalogAreaHex(tag) : catalogLabelHex(tag)}
         />
       ))}
+      {addLabel === undefined ? null : <Capsule label={addLabel} dot={false} />}
     </CapsuleList>
   )
 }

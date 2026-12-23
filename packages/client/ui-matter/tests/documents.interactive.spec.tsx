@@ -230,8 +230,13 @@ describe("DocumentDetailView", () => {
     await flush()
 
     expect(container.querySelector('[data-matter-detail="document"]')).toBeTruthy()
+    const fields = container.querySelector('[data-ui-template="fields"]')
+    expect(fields?.querySelectorAll('[data-prop][data-property-row="true"]')).toHaveLength(9)
+    expect(container.querySelector('[data-property-row-label="labels"]')).toBeTruthy()
+    expect(container.querySelector('[data-prop="labels"] button[aria-label="编辑标签"]')).toBeTruthy()
     const props = container.querySelector('[data-prop="labels"]')?.textContent ?? ""
     expect(props).toContain("未打标签")
+    expect(props).toContain("添加标签…")
     const sourceRow = container.querySelector('[data-prop="source"]')?.textContent ?? ""
     expect(sourceRow).toContain("仓库")
     expect(sourceRow).toContain("docs/plan.md")
@@ -239,8 +244,109 @@ describe("DocumentDetailView", () => {
     expect(tierRow).toContain("架构地图")
     const lifecycleRow = container.querySelector('[data-prop="lifecycle"]')?.textContent ?? ""
     expect(lifecycleRow).toContain("提案中")
+    expect(container.querySelector('[data-prop="parent"]')?.textContent).toContain("顶层文档")
     expect(container.querySelector("[data-doc-subdocs-block]")?.textContent ?? "").toContain("还没有子文档")
     expect(container.querySelector('[data-doc-body-source="repo"]')?.textContent).toContain("只读")
+  })
+
+  it("edits labels inline through the shared labels field", async () => {
+    const matterDoc = doc({ id: "DOC-1", title: "规范评审稿", labels: ["评审"] })
+    const updateDocument = vi.fn((request: { documentId: string; baseRev: number; patch: { labels?: readonly string[] } }) =>
+      Promise.resolve({ ...matterDoc, labels: request.patch.labels ?? [], rev: matterDoc.rev + 1 }))
+    const source: MatterIssueSource = {
+      ...createSampleIssueSource(),
+      listDocuments: () => Promise.resolve([matterDoc]),
+      getDocument: () => Promise.resolve(matterDoc),
+      updateDocument,
+    }
+    await act(async () => {
+      root.render(<DocumentDetailView source={source} t={t} documentId="DOC-1" />)
+    })
+    await flush()
+    const trigger = container.querySelector<HTMLButtonElement>('[data-prop="labels"] button[aria-label="编辑标签"]')
+    expect(trigger).toBeTruthy()
+    await click(trigger)
+    await flush()
+    const option = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+      .find((button) => button.textContent?.trim() === "阻塞")
+    expect(option).toBeTruthy()
+    await click(option)
+    await flush()
+    await flush()
+    expect(updateDocument).toHaveBeenCalledWith({
+      documentId: "DOC-1",
+      baseRev: 1,
+      patch: { labels: ["评审", "阻塞"] },
+    })
+    expect(container.querySelector('[data-prop="labels"]')?.textContent).toContain("阻塞")
+  })
+
+  it("links project and parent rows and uses the shared per-view property menu", async () => {
+    const rootDoc = doc({ id: "DOC-0", title: "产品设计" })
+    const targetDoc = doc({
+      id: "DOC-1",
+      title: "规范评审稿",
+      labels: ["评审"],
+      projectId: "PRJ-5",
+      parentId: "DOC-0",
+      createdBy: "USR-1",
+    })
+    const onOpenDocument = vi.fn()
+    const onOpenProject = vi.fn()
+    const source: MatterIssueSource = {
+      ...createSampleIssueSource(),
+      listDocuments: () => Promise.resolve([rootDoc, targetDoc]),
+      getDocument: () => Promise.resolve(targetDoc),
+    }
+    await act(async () => {
+      root.render(
+        <DocumentDetailView
+          source={source}
+          t={t}
+          documentId="DOC-1"
+          onOpenDocument={onOpenDocument}
+          onOpenProject={onOpenProject}
+        />,
+      )
+    })
+    await flush()
+
+    const rowKeys = Array.from(container.querySelectorAll('[data-ui-template="fields"] [data-prop]'))
+      .map((row) => row.getAttribute("data-prop"))
+    expect(rowKeys).toEqual([
+      "labels", "source", "project", "visibility", "parent", "createdBy", "createdAt", "updatedAt",
+    ])
+    expect(container.querySelector('[data-prop="createdBy"]')?.textContent).toContain("USR-1")
+
+    const projectButton = container.querySelector<HTMLButtonElement>('[data-prop="project"] dd button')
+    expect(projectButton?.textContent).toContain("PRJ-5")
+    await click(projectButton)
+    expect(onOpenProject).toHaveBeenCalledWith("PRJ-5")
+
+    const parentButton = container.querySelector<HTMLButtonElement>('[data-prop="parent"] dd button')
+    expect(parentButton?.textContent).toContain("产品设计")
+    await click(parentButton)
+    expect(onOpenDocument).toHaveBeenCalledWith(expect.objectContaining({ id: "DOC-0" }))
+
+    const menuTrigger = container.querySelector<HTMLButtonElement>('[data-property-menu-trigger="source"]')
+    expect(menuTrigger).toBeTruthy()
+    await click(menuTrigger)
+    await flush()
+    const visibilityItem = document.body.querySelector<HTMLButtonElement>('[data-property-item="visibility"]')
+    await click(visibilityItem)
+    await flush()
+    const switchLabel = t("propertyVisibilitySwitch", { field: t("docSourceLabel") })
+    const sourceSwitch = document.body.querySelector<HTMLButtonElement>(
+      `[data-property-cascade="visibility"] button[role="switch"][aria-label="${switchLabel}"]`,
+    )
+    expect(sourceSwitch).toBeTruthy()
+    await click(sourceSwitch)
+    await flush()
+    expect(container.querySelector('[data-prop="source"]')).toBeNull()
+    const stored = JSON.parse(window.localStorage.getItem("matter.ui-matter.doc-detail-views.v1") ?? "{}") as {
+      readonly views?: readonly { readonly properties?: { readonly hidden?: readonly string[] } }[]
+    }
+    expect(stored.views?.[0]?.properties?.hidden).toEqual(["source"])
   })
 
   it("lists direct child documents and opens them", async () => {

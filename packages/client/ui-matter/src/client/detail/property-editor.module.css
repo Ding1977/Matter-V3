@@ -3,6 +3,8 @@
    the local Popover portal with native controls from this package. */
 
 .optionDot { width: 8px; height: 8px; flex: none; border-radius: 50%; corner-shape: round; }
+/* Inline secondary text beside a property capsule, such as a repository path. */
+.propertyNote { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; overflow-wrap: anywhere; }
 .choiceMenu .error { margin: 4px 0 0; }
 .choiceMenu .multiActions { padding: 6px 8px 4px; }
 

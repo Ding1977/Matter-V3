@@ -37,6 +37,8 @@ export interface DocumentDetailViewProps {
   readonly onDocumentUpdated?: (document: DocumentDto) => void
   /** Open another document from a parent/subdocument link. */
   readonly onOpenDocument?: (document: DocumentDto) => void
+  /** Open the owning project when the host exposes project navigation. */
+  readonly onOpenProject?: (projectId: string) => void
   /** Start creating a direct subdocument. */
   readonly onAddSubdocument?: (document: DocumentDto) => void
 }
@@ -59,7 +61,7 @@ function messageOf(error: unknown): string {
 export function DocumentDetailView(props: DocumentDetailViewProps): ReactNode {
   const {
     source, t, documentId, embedded = false, refreshKey = 0,
-    onDocumentUpdated: externalDocumentUpdated, onOpenDocument, onAddSubdocument,
+    onDocumentUpdated: externalDocumentUpdated, onOpenDocument, onOpenProject, onAddSubdocument,
   } = props
   const [load, setLoad] = useState<DetailLoad>({ status: "loading" })
   const [reload, setReload] = useState(0)
@@ -142,6 +144,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): ReactNode {
     onDocumentUpdated,
     onDocumentsUpdated,
     ...(onOpenDocument === undefined ? {} : { onOpenDocument }),
+    ...(onOpenProject === undefined ? {} : { onOpenProject }),
     ...(onAddSubdocument === undefined ? {} : { onAddSubdocument }),
   }
   const blocks = resolveDocumentDetailBlocks(contributions, context)

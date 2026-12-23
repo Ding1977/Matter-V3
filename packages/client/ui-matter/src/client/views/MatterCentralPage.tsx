@@ -42,6 +42,8 @@ export interface MatterCentralPageProps {
   readonly sourceKind: MatterSourceKind
   /** Dictionary lookup. */
   readonly t: Translate
+  /** Open a project from a document property link when the host can switch panels. */
+  readonly onOpenProject?: (projectId: string) => void
 }
 
 const DOMAIN_CONFIG: Readonly<Record<MatterDomain, { readonly titleKey: string; readonly introKey: string }>> = {
@@ -60,7 +62,7 @@ const DOMAIN_CONFIG: Readonly<Record<MatterDomain, { readonly titleKey: string; 
  * @returns the page element.
  */
 export function MatterCentralPage(props: MatterCentralPageProps): ReactNode {
-  const { domain, source, sourceKind, t } = props
+  const { domain, source, sourceKind, t, onOpenProject } = props
   const config = DOMAIN_CONFIG[domain]
   if (domain === "projects") {
     return (
@@ -84,7 +86,13 @@ export function MatterCentralPage(props: MatterCentralPageProps): ReactNode {
     return (
       <div className={css.centralRoot} data-matter-page="docs">
         <div className={css.centralPane}>
-          <MatterDocsPage source={source} sourceKind={sourceKind} t={t} config={config} />
+          <MatterDocsPage
+            source={source}
+            sourceKind={sourceKind}
+            t={t}
+            config={config}
+            {...(onOpenProject === undefined ? {} : { onOpenProject })}
+          />
         </div>
       </div>
     )
@@ -613,8 +621,9 @@ function MatterDocsPage(props: {
   readonly sourceKind: MatterSourceKind
   readonly t: Translate
   readonly config: { readonly titleKey: string; readonly introKey: string }
+  readonly onOpenProject?: (projectId: string) => void
 }): ReactNode {
-  const { source, sourceKind, t, config } = props
+  const { source, sourceKind, t, config, onOpenProject } = props
   const [selected, setSelected] = useState<DocumentDto | undefined>(undefined)
   const [detailRefresh, setDetailRefresh] = useState(0)
   const [listRefresh, setListRefresh] = useState(0)
@@ -707,6 +716,7 @@ function MatterDocsPage(props: {
                 documentId={selected.id}
                 refreshKey={detailRefresh}
                 onOpenDocument={openDocument}
+                {...(onOpenProject === undefined ? {} : { onOpenProject })}
                 onAddSubdocument={(doc) => { setSubdocParent(doc) }}
                 onDocumentUpdated={(updated) => {
                   setSelected((current) => current?.id === updated.id ? { ...current, ...updated } : current)

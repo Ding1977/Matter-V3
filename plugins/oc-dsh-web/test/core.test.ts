@@ -16,7 +16,7 @@ test("options normalize defaults, derived bin path, port range and env", () => {
   assert.equal(defaults.dshBin, "/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js")
   assert.equal(defaults.port, 0)
   assert.equal(defaults.autoStart, true)
-  assert.equal(defaults.autoOpen, true)
+  assert.equal(defaults.autoOpen, false)
   assert.equal(defaults.syncProfile, true)
 
   const custom = normalizeOptions({

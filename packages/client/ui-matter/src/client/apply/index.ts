@@ -232,6 +232,11 @@ export function apply(ctx: MatterClientContext): void {
     }, Icon)), `ui-matter: ${panel.domain} sidebar entry`)
   }
 
+  // Opening Matter lands on the Issues panel unless a panel is already active.
+  if (ctx.layout?.panelInfo?.getSnapshot().activePanelId === null) {
+    openPanel(ctx, MATTER_ISSUES_PANEL_ID)
+  }
+
   ctx.effect(() => ctx.sidebarRightTabs.register({
     id: MATTER_TAB_ID,
     kind: MATTER_KIND,

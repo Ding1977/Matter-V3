@@ -330,6 +330,29 @@ test(
 )
 
 test(
+  "manual open starts DSH Web on demand and opens once its token arrives",
+  withTask(async () => {
+    const compiled = loadBundle({ defineWindow: (setup: (ctx: AnyRecord) => void) => ({ setup }) })
+    const h = harness({ autoStart: false, autoOpen: false, port: 0 })
+    compiled.setup(h.ctx)
+    await flush()
+    assert.equal(h.spawned.length, 0)
+    assert.equal(h.browserCalls.length, 0)
+
+    h.setRouted({ id: "session-4" })
+    h.menuItems[0]?.run?.("session-4")
+    await flush()
+    assert.equal(h.spawned.length, 1)
+    assert.equal(h.runCalls.length, 1)
+    h.output.emit("stdout", "dsh web: http://127.0.0.1:6400/?token=tok-6\n")
+    await flush()
+    assert.equal(h.browserCalls.length, 1)
+    assert.equal(h.browserCalls[0]?.url, "http://127.0.0.1:6400/?token=tok-6")
+    assert.equal(h.browserCalls[0]?.sessionId, "session-4")
+  }),
+)
+
+test(
   "auto-open waits for a session route and retries a null open result",
   withTask(async () => {
     const compiled = loadBundle({ defineWindow: (setup: (ctx: AnyRecord) => void) => ({ setup }) })

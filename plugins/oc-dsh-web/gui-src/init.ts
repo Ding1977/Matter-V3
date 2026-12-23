@@ -1,11 +1,11 @@
 /**
  * Window-half entry for Matter v3 (DSH Web launcher).
  *
- * On window load it runs the profile sync script, starts the bundled DSH Web
- * process via the host process service, watches stdout for the tokenized entry
- * URL and opens that URL once in the session's built-in browser tab. The token
- * stays in memory only. The session's side-panel menu and the `/matter-v3`
- * command open or reuse the running server manually.
+ * On window load it runs the profile sync script and starts the bundled DSH Web
+ * process via the host process service. The tokenized entry URL stays in memory
+ * and is opened in the session's built-in browser only when the user invokes
+ * the session's side-panel menu or the `/matter-v3` command. When an optional
+ * `autoOpen` is enabled, the URL also opens automatically for routed sessions.
  *
  * @module @matter/oc-dsh-web/init
  */
@@ -17,7 +17,7 @@ declare const module: { exports: unknown }
 
 const OUTPUT_BUFFER_LIMIT = 8192
 const SYNC_SCRIPT_FILE = "sync-web-profile.mjs"
-const AUTO_OPEN_WAIT_ATTEMPTS = 240
+const OPEN_WAIT_ATTEMPTS = 240
 
 module.exports = plugin.defineWindow((ctx) => {
   const I18n = ctx.GetService("I18n")
@@ -40,6 +40,9 @@ module.exports = plugin.defineWindow((ctx) => {
   let outputBuffer = ""
   let autoOpening = false
   let autoOpenGeneration = 0
+  let manualOpenRequested = false
+  let manualOpenSessionId: string | null = null
+  let manualOpenGeneration = 0
 
   function showError(message: string): void {
     Toast.Error(I18n.T("plugin.title"), message)
@@ -92,7 +95,7 @@ module.exports = plugin.defineWindow((ctx) => {
     autoOpening = true
     task.spawn(async () => {
       try {
-        for (let attempt = 0; attempt < AUTO_OPEN_WAIT_ATTEMPTS; attempt++) {
+        for (let attempt = 0; attempt < OPEN_WAIT_ATTEMPTS; attempt++) {
           if (disposed || generation !== autoOpenGeneration || tokenUrl === null || !options.autoOpen) break
           const sessionId = activeRouteSessionId()
           if (sessionId !== null && !openedSessions.has(sessionId)) {
@@ -115,10 +118,45 @@ module.exports = plugin.defineWindow((ctx) => {
     autoOpening = false
   }
 
+  function stopManualWait(): void {
+    manualOpenGeneration++
+  }
+
+  function clearManualRequest(): void {
+    manualOpenRequested = false
+    manualOpenSessionId = null
+    stopManualWait()
+  }
+
+  function scheduleManualOpen(): void {
+    if (disposed || !manualOpenRequested || tokenUrl === null) return
+    const generation = ++manualOpenGeneration
+    task.spawn(async () => {
+      try {
+        for (let attempt = 0; attempt < OPEN_WAIT_ATTEMPTS; attempt++) {
+          if (disposed || generation !== manualOpenGeneration || tokenUrl === null) return
+          const sessionId = manualOpenSessionId ?? activeRouteSessionId()
+          if (sessionId !== null && tryOpen(openedOnce, false, sessionId)) {
+            clearManualRequest()
+            return
+          }
+          await task.wait(0.5)
+        }
+        if (!disposed && generation === manualOpenGeneration) {
+          clearManualRequest()
+          showError(I18n.T("error.openFailed"))
+        }
+      } catch {
+        // task.wait rejects when disposal cancels the wait.
+      }
+    })
+  }
+
   function startWeb(): void {
     if (disposed) return
     if (proc !== null && proc.Running()) return
     cancelAutoOpen()
+    stopManualWait()
     tokenUrl = null
     baseUrl = null
     openedOnce = false
@@ -142,11 +180,13 @@ module.exports = plugin.defineWindow((ctx) => {
       tokenUrl = found
       baseUrl = baseUrlOf(found)
       scheduleAutoOpen()
+      scheduleManualOpen()
     })
     handle.Exited.Connect(exit => {
       if (handle !== proc) return
       proc = null
       cancelAutoOpen()
+      clearManualRequest()
       const hadToken = tokenUrl !== null
       tokenUrl = null
       baseUrl = null
@@ -194,21 +234,31 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function openManually(sessionId?: string): void {
-    if (disposed || preparing) return
-    if (tokenUrl === null) {
-      if (proc === null || !proc.Running()) {
-        task.spawn(async () => {
-          await prepareAndStart()
-        })
+    if (disposed) return
+    const targetSessionId = sessionId ?? activeRouteSessionId()
+    if (tokenUrl !== null) {
+      if (targetSessionId !== null && tryOpen(openedOnce, false, targetSessionId)) {
+        clearManualRequest()
+        return
       }
+      manualOpenRequested = true
+      manualOpenSessionId = targetSessionId
+      scheduleManualOpen()
       return
     }
-    if (!tryOpen(openedOnce, true, sessionId)) showError(I18n.T("error.openFailed"))
+    manualOpenRequested = true
+    manualOpenSessionId = targetSessionId
+    if (proc === null || !proc.Running()) {
+      task.spawn(async () => {
+        await prepareAndStart()
+      })
+    }
   }
 
   ctx.Disposing.Connect(() => {
     disposed = true
     cancelAutoOpen()
+    clearManualRequest()
     const handle = proc
     proc = null
     if (handle !== null && handle.Running()) handle.Kill()

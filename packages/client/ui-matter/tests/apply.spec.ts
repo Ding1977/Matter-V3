@@ -123,14 +123,28 @@ describe("ui-matter client apply", () => {
     const guideInject = guideEntry?.inject?.() as { onOpen?: () => void; translate?: (key: string) => string } | undefined
     expect(guideInject?.translate?.("panel")).toBe("panel")
     guideInject?.onOpen?.()
-    expect(client.selected).toEqual([MATTER_ISSUES_PANEL_ID])
+    expect(client.selected).toEqual([MATTER_ISSUES_PANEL_ID, MATTER_ISSUES_PANEL_ID])
 
     const legacy = client.slots.find((slot) => slot.name === "sidebar.right.pane.tab")
     expect(legacy?.key).toBe(MATTER_TAB_ID)
     const legacyInject = legacy?.inject?.() as { onOpen?: () => void } | undefined
     legacyInject?.onOpen?.()
-    expect(client.selected).toEqual([MATTER_ISSUES_PANEL_ID, MATTER_ISSUES_PANEL_ID])
+    expect(client.selected).toEqual([MATTER_ISSUES_PANEL_ID, MATTER_ISSUES_PANEL_ID, MATTER_ISSUES_PANEL_ID])
     expect(client.slots.map((slot) => slot.name)).not.toContain("sidebar.right.pane.tab.title")
+  })
+
+  it("selects the issues panel by default on boot and keeps an already active panel", () => {
+    const fresh = createClient()
+    apply(fresh.ctx)
+    expect(fresh.selected).toEqual([MATTER_ISSUES_PANEL_ID])
+
+    const existing = createClient({
+      layout: {
+        panelInfo: { getSnapshot: () => ({ activePanelId: MATTER_DOCS_PANEL_ID }) },
+        selectPanel: () => { throw new Error("must not override an active panel") },
+      },
+    })
+    apply(existing.ctx)
   })
 
   it("wraps every registration in its own named effect", () => {

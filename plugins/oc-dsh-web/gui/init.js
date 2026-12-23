@@ -65,7 +65,7 @@ function normalizeOptions(raw) {
     ...dshHome === void 0 ? {} : { dshHome },
     port,
     autoStart: record["autoStart"] !== false,
-    autoOpen: record["autoOpen"] !== false,
+    autoOpen: record["autoOpen"] === true,
     syncProfile: record["syncProfile"] !== false,
     ...syncScript === void 0 ? {} : { syncScript },
     extraArgs,
@@ -118,7 +118,7 @@ function baseUrlOf(tokenUrl) {
 // gui-src/init.ts
 var OUTPUT_BUFFER_LIMIT = 8192;
 var SYNC_SCRIPT_FILE = "sync-web-profile.mjs";
-var AUTO_OPEN_WAIT_ATTEMPTS = 240;
+var OPEN_WAIT_ATTEMPTS = 240;
 module.exports = import_plugin.default.defineWindow((ctx) => {
   const I18n = ctx.GetService("I18n");
   const App = ctx.GetService("App");
@@ -139,6 +139,9 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
   let outputBuffer = "";
   let autoOpening = false;
   let autoOpenGeneration = 0;
+  let manualOpenRequested = false;
+  let manualOpenSessionId = null;
+  let manualOpenGeneration = 0;
   function showError(message) {
     Toast.Error(I18n.T("plugin.title"), message);
   }
@@ -186,7 +189,7 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     autoOpening = true;
     task.spawn(async () => {
       try {
-        for (let attempt = 0; attempt < AUTO_OPEN_WAIT_ATTEMPTS; attempt++) {
+        for (let attempt = 0; attempt < OPEN_WAIT_ATTEMPTS; attempt++) {
           if (disposed || generation !== autoOpenGeneration || tokenUrl === null || !options.autoOpen) break;
           const sessionId = activeRouteSessionId();
           if (sessionId !== null && !openedSessions.has(sessionId)) {
@@ -206,10 +209,41 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     autoOpenGeneration++;
     autoOpening = false;
   }
+  function stopManualWait() {
+    manualOpenGeneration++;
+  }
+  function clearManualRequest() {
+    manualOpenRequested = false;
+    manualOpenSessionId = null;
+    stopManualWait();
+  }
+  function scheduleManualOpen() {
+    if (disposed || !manualOpenRequested || tokenUrl === null) return;
+    const generation = ++manualOpenGeneration;
+    task.spawn(async () => {
+      try {
+        for (let attempt = 0; attempt < OPEN_WAIT_ATTEMPTS; attempt++) {
+          if (disposed || generation !== manualOpenGeneration || tokenUrl === null) return;
+          const sessionId = manualOpenSessionId ?? activeRouteSessionId();
+          if (sessionId !== null && tryOpen(openedOnce, false, sessionId)) {
+            clearManualRequest();
+            return;
+          }
+          await task.wait(0.5);
+        }
+        if (!disposed && generation === manualOpenGeneration) {
+          clearManualRequest();
+          showError(I18n.T("error.openFailed"));
+        }
+      } catch {
+      }
+    });
+  }
   function startWeb() {
     if (disposed) return;
     if (proc !== null && proc.Running()) return;
     cancelAutoOpen();
+    stopManualWait();
     tokenUrl = null;
     baseUrl = null;
     openedOnce = false;
@@ -233,11 +267,13 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
       tokenUrl = found;
       baseUrl = baseUrlOf(found);
       scheduleAutoOpen();
+      scheduleManualOpen();
     });
     handle.Exited.Connect((exit) => {
       if (handle !== proc) return;
       proc = null;
       cancelAutoOpen();
+      clearManualRequest();
       const hadToken = tokenUrl !== null;
       tokenUrl = null;
       baseUrl = null;
@@ -283,20 +319,30 @@ module.exports = import_plugin.default.defineWindow((ctx) => {
     }
   }
   function openManually(sessionId) {
-    if (disposed || preparing) return;
-    if (tokenUrl === null) {
-      if (proc === null || !proc.Running()) {
-        task.spawn(async () => {
-          await prepareAndStart();
-        });
+    if (disposed) return;
+    const targetSessionId = sessionId ?? activeRouteSessionId();
+    if (tokenUrl !== null) {
+      if (targetSessionId !== null && tryOpen(openedOnce, false, targetSessionId)) {
+        clearManualRequest();
+        return;
       }
+      manualOpenRequested = true;
+      manualOpenSessionId = targetSessionId;
+      scheduleManualOpen();
       return;
     }
-    if (!tryOpen(openedOnce, true, sessionId)) showError(I18n.T("error.openFailed"));
+    manualOpenRequested = true;
+    manualOpenSessionId = targetSessionId;
+    if (proc === null || !proc.Running()) {
+      task.spawn(async () => {
+        await prepareAndStart();
+      });
+    }
   }
   ctx.Disposing.Connect(() => {
     disposed = true;
     cancelAutoOpen();
+    clearManualRequest();
     const handle = proc;
     proc = null;
     if (handle !== null && handle.Running()) handle.Kill();

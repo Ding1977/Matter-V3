@@ -93,7 +93,7 @@ export function normalizeOptions(raw: unknown): ResolvedDshWebOptions {
     ...(dshHome === undefined ? {} : { dshHome }),
     port,
     autoStart: record["autoStart"] !== false,
-    autoOpen: record["autoOpen"] !== false,
+    autoOpen: record["autoOpen"] === true,
     syncProfile: record["syncProfile"] !== false,
     ...(syncScript === undefined ? {} : { syncScript }),
     extraArgs,

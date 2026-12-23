@@ -98,7 +98,7 @@
 - `scripts/llm-gateway.sh health` 返回 `"ok":true`，`keys.active` 随签发/吊销变化；`/healthz` 不含任何密钥。
 - `kill -9` 网关进程后 launchd 自动拉起；`scripts/llm-gateway.sh stop` 后进程退出且端口释放；重新 `start` 后已签发 key、overlay（hidden/blocked/alias）与供应商开关保持不变。
 - 真实只读冒烟（凭据就绪才跑，未就绪自动跳过）：`pnpm run smoke:llm-gateway -- --live`。
-- 回滚：`scripts/llm-gateway.sh uninstall` 移除 LaunchAgent 并停止进程（不删 `~/.matter-llm-gateway/`）；从 OpenCode `plugins` 删掉 `oc-model-gateway` 项并重启即恢复原状。移除网关不改变 DSH 的 `llm-pi-ai`/`llm-agent-host` 配置，DSH 直连不受影响。
+- 回滚：`scripts/llm-gateway.sh uninstall` 移除 LaunchAgent 并停止进程（不删 `~/.matter-llm-gateway/`）；从 OpenCode `plugins` 删掉 `oc-model-gateway` 项并重启即恢复原状。移除网关不改变 DSH 的 `llm-pi-ai`/`llm-agent-host` 配置；`desktop`/`web` 已切到网关，停掉网关后需按「二期」回滚恢复直连，`staging`/`acp` 的直连不受影响。
 
 ## 失败与恢复
 
@@ -110,127 +110,65 @@
 - 404 `unknown_model` / 409 `ambiguous_model` → 用 `<provider>/<model>` 命名空间形式；provider 被停用时同样按未知模型处理。
 - `opencode models` 无 `matter-gateway/*` 而插件已加载 → `opencode debug config` 查看 Console 集成文档的 `provider.use` 策略；需把 `matter-gateway` 加入 Console 工作区 Providers 允许列表（或按插件 README 的 B/C 方式）后重启，补 provider 壳或用户级 `policies` allow 不能覆盖 Console 策略。
 - 端口占用 → `lsof -nP -iTCP:4320 -sTCP:LISTEN` 找到占用进程，或改 `gateway.json` 的 `port` 与脚本的 `MATTER_GATEWAY_PORT`。
-- 回滚 → `scripts/llm-gateway.sh uninstall`，并从 OpenCode `plugins` 移除 `oc-model-gateway` 后重启 OpenCode；网关数据目录可保留或手工删除，DSH 直连配置不受影响。
+- 回滚 → `scripts/llm-gateway.sh uninstall`，并从 OpenCode `plugins` 移除 `oc-model-gateway` 后重启 OpenCode；网关数据目录可保留或手工删除。DSH 的 `desktop`/`web` 的 `llm-pi-ai` 仍指向网关，需按「二期」回滚恢复直连；`staging`/`acp` 不受影响。
 
-## 二期：让 DSH 走网关（影子阶段）
+## 二期：DSH 走网关（desktop + web）
 
-本阶段只做只读影子对比与切换方案，不改 `~/.dsh/profiles/*/cordis.patch.yml`、`~/.dsh/llm-*.json`、DSH 进程或任何 DSH 设置；真正切换要老板明确点头后由后续任务执行，下文标「切换任务」的步骤在本阶段未执行、未验证。
+`desktop` 与 `web` 两个 profile 的 `llm-pi-ai` 已切到网关；`staging` 与 `acp` 保持直连。
 
-### 影子对比（只读）
+### 当前配置形态
 
-`scripts/llm-gateway-dsh-shadow.ts`（`pnpm run shadow:llm-gateway-dsh`）读取网关 `GET /v1/models` 与 DSH profile 的 `llm-pi-ai.providers.<provider>.models`，只读 YAML，不解析整个 Cordis 语义。虚拟 key 来自 `MATTER_GATEWAY_KEY` 或 `--key-from <文件>`（纯文本，或 `gateway-keys.json` 自动取第一条未吊销 key），只放进 `Authorization` 头，不打印、不写文件；默认 dry-run 只打印摘要，摘要不含任何 key/secret，`--json` 输出完整报告。
+- `desktop` 与 `web` 的 `cordis.patch.yml` 当前内容相同（`oc-dsh-web` 的桌面→Web 同步会把桌面配置写入 Web）；`llm-pi-ai.providers` 只保留两个路由：
+  - `matter-gateway`：`displayName: Matter Gateway`、`api: openai-completions`、`baseURL: http://127.0.0.1:4320/v1`、`apiKeyEnv: MATTER_GATEWAY_KEY`；`models` 为投影器从网关 `/v1/models` 写入的 258 个模型（id 为网关命名空间 id，如 `trae-agent/deepseek-v4.1-flash-1214`、`commandcode/deepseek/deepseek-v4.1-flash`、`zai/glm-5.3`；`name` 取网关 `name`/`display_name`，`contextWindow`/`maxTokens`/`input`/`reasoningEfforts` 取网关值）；`defaultContextWindow: 1000000`、`defaultMaxTokens: 128000`、`defaultInput: [text]`。
+  - `trae-agent`：最小 provider，只含 1 个模型 `deepseek-v4.1-flash-1214`（裸 id，`name` 取网关 `trae-agent/deepseek-v4.1-flash-1214` 的名称），`baseURL` 同样指向 `http://127.0.0.1:4320/v1`、`apiKeyEnv: MATTER_GATEWAY_KEY`。原因是 `agent-default-model` 保持 `provider: trae-agent, model: deepseek-v4.1-flash-1214` 未改；网关接受这个裸 id 并唯一路由到 `trae-agent`。
+- `llm-agent-host` 与 `llm-controller-host` 均以 `- id: ...` + `disabled: true` 停用；前者避免 `qoder-agent`/`trae-agent`/`workbuddy-agent` 双路径，后者不再调用 `writeOfficialModels` 覆盖 `llm-pi-ai.providers`。`ui-settings-models` 仍停用，`ui-settings-models-dsh`（`@matter/ui-llm`）保留。
+- `agent-default-model` 与 `subagent-model-selection-settings` 未改；`subagent-model-selection-settings` 仍指向 `deepseek-account / deepseek-flash`，`deepseek-account` 保持直连、不进入 `llm-pi-ai.providers`。
+- 停用 `llm-controller-host` 的代价：DSH 设置页的「账户与用量」不再有数据（`llm-catalog.json`/`llm-provider-profile.json` 不再由它写入）；用量与余额改用网关 `/admin/usage`、`/admin/overview`、`/admin/balance`。后续若恢复页面，需要把 `llm-controller` 的写入路径改成只读，而不是重新启用 `writeOfficialModels`。
+- `MATTER_GATEWAY_KEY` 使用单独签发的 `agent: "dsh"` 虚拟 key（`label: dsh-gateway`，`allow: ["*"]`），只写进 `~/.dsh/.credentials.yaml` 的 `refs.MATTER_GATEWAY_KEY`（0600，DSH credentials 服务解析并监听）并执行 `launchctl setenv MATTER_GATEWAY_KEY <key>`（desktop 与 web 进程继承）；`cordis.patch.yml` 只写 `apiKeyEnv: MATTER_GATEWAY_KEY`，不写 key。旧四家的 `apiKeyEnv` 与 `.credentials.yaml` 原值保留，不写进 `cordis.patch.yml`。
 
-1. 确认网关健康（期望 `"ok":true`）：`scripts/llm-gateway.sh health`。
-2. 对 profile 运行影子对比（已实测）：
+### 目录投影器
 
-   ```sh
-   pnpm run shadow:llm-gateway-dsh -- --profile desktop --key-from "$HOME/.matter-llm-gateway/gateway-keys.json"
-   pnpm run shadow:llm-gateway-dsh -- --profile web --key-from "$HOME/.matter-llm-gateway/gateway-keys.json"
-   pnpm run shadow:llm-gateway-dsh -- --profile staging --key-from "$HOME/.matter-llm-gateway/gateway-keys.json"
-   ```
+`scripts/llm-gateway-dsh-project.ts`（`pnpm run project:llm-gateway-dsh`）从网关 `GET /v1/models` 读取当前可见模型（用 key 的 `allow` 白名单；排除停用、隐藏、阻断模型），只改写 `llm-pi-ai.providers` 中两处标记块：
 
-   也可用 `MATTER_GATEWAY_KEY=... pnpm run shadow:llm-gateway-dsh -- --profile desktop` 或 `--patch <cordis.patch.yml>`。需要机器可读完整列表时用 `pnpm exec tsx scripts/llm-gateway-dsh-shadow.ts --profile desktop --key-from "$HOME/.matter-llm-gateway/gateway-keys.json" --json`；直接重定向 `pnpm run` 的 stdout 会混入 pnpm 脚本横幅，不是纯 JSON。
+- `# >>> matter-gateway models (generated) >>>` … `# <<< matter-gateway models (generated) <<<`：`matter-gateway.models` 完整列表。
+- `# >>> matter-gateway trae-agent default model (generated) >>>` … `# <<< matter-gateway trae-agent default model (generated) <<<`：`trae-agent` 的唯一默认模型（`id` 为裸 `deepseek-v4.1-flash-1214`）。
 
-3. 核对摘要：映射表（DSH `llm-pi-ai.providers` → 网关同名 provider）、每家 `网关有/DSH 无`（切换后可新增）、`DSH 有/网关无`（切换后会丢）、同名 `contextWindow`/`maxTokens`/`input`/`reasoningEfforts` 差异与总计。报告只反映所用虚拟 key 的 `allow` 白名单内且 `/v1/models` 可见的模型（已排除 provider 停用、`hidden`、`blocked`、`gone`）；换 key 或网关目录刷新后数字会变化，切换前要重新跑。
+标记块外的字节不变；字段映射：`id` 原样（`trae-agent` 用裸 id）、`name` 取 `name ?? display_name ?? id`、`contextWindow`/`maxTokens`/`input`/`reasoningEfforts` 取网关值；`input` 只保留 DSH 0.4 支持的 `text`/`image`（网关的 `file` 被过滤），模型按 id 排序。`--check` 只读，不一致退出 1，错误退出 2；写模式先在同目录生成 `cordis.patch.yml.bak-gateway-<YYYYMMDD-HHMMSS>`（保持 0600），内容相同时不写也不备份；key 来自 `MATTER_GATEWAY_KEY` 或 `--key-from`（纯文本、`gateway-keys.json` 优先 `agent: "dsh"` 的未吊销 key，或 `.credentials.yaml` 的 `refs.MATTER_GATEWAY_KEY`），不打印。
 
-本机实测快照（2026-12-24，网关 258 模型 / 9 家；经未吊销的 `allow: ["*"]` key 读取）：
+```sh
+pnpm run project:llm-gateway-dsh -- --profile desktop --key-from "$HOME/.dsh/.credentials.yaml"
+pnpm run project:llm-gateway-dsh -- --profile web --key-from "$HOME/.dsh/.credentials.yaml"
+pnpm run project:llm-gateway-dsh -- --profile desktop --key-from "$HOME/.dsh/.credentials.yaml" --check
+pnpm run project:llm-gateway-dsh -- --profile web --key-from "$HOME/.dsh/.credentials.yaml" --check
+```
 
-| profile | DSH llm-pi-ai 模型 | 共有 | 网关有/DSH 无（可新增） | DSH 有/网关无（会丢） | 同名不同 limit/能力 |
-|---|---:|---:|---:|---:|---:|
-| desktop | 30（4 家） | 29 | 229 | 1 | 16 |
-| web | 32（4 家） | 31 | 227 | 1 | 18 |
-| staging | 29（4 家） | 28 | 230 | 1 | 15 |
-| acp | 28（4 家） | 27 | 231 | 1 | 15 |
+投影器是外部脚本，不写 DSH 插件；composition patch 不热读，改完 `cordis.patch.yml` 要重启对应 DSH profile。`--dump-config` 只输出配置、不校验；变更后应实际启动 `dsh --profile web --no-open --port 0`（或 `dsh web`），确认没有 `llm-pi-ai` 的 `ValidationError`。挂 launchd/定时任务时，写模式应在停止 DSH 或确认无 `settings` 写入冲突时执行；`--check` 可直接用于巡检与告警（退出码 1 表示已过期）。
 
-desktop 分 provider：commandcode DSH 10 / 网关 104 / 共有 10 / 网关有DSH无 94 / DSH有网关无 0 / 同名差异 0；minimax 3 / 4 / 3 / 1 / 0 / 0；opencode-go 15 / 34 / 14 / 20 / 1 / 14；zai 2 / 3 / 2 / 1 / 0 / 2。网关独有 provider（DSH `llm-pi-ai` 无，切换后可新增）：deepseek（4）、qoder-agent（16）、trae-agent（25）、volcengine（20）、workbuddy-agent（48）；DSH 独有 provider：无。新增示例：`opencode-go/beam-contributor`、`commandcode/amazon/ergo-1.0`、`minimax/MiniMax-M3`、`zai/glm-5.3`、`deepseek/deepseek-chat`、`qoder-agent/dfmodel`、`trae-agent/deepseek-v4.1-flash-1214`、`volcengine/ark-code-latest`、`workbuddy-agent/balanced-model`；会丢示例：`opencode-go/subq-savant-1.4-free`（三个 profile 均只有这 1 个）。同名差异主要是 `opencode-go` 模型在 DSH 里未显式声明 `contextWindow`/`maxTokens`（走 route 默认 `defaultContextWindow: 1000000`、`defaultMaxTokens: 128000`），网关给出逐模型值（如 `opencode-go/deepseek-v4.1-flash` `contextWindow=1000000`、`maxTokens=384000`）；以及 `zai/glm-5.3-flash`、`zai/glm-5.4` 的 `reasoningEfforts` 网关多 `medium: medium`。web 的 opencode-go 为 17 模型（比 desktop 多 2、比 staging 多 3），逐项以实时报告为准。
+### 复核与验证
 
-### 模型 id 兼容性（只读源码结论）
+```sh
+MATTER_GATEWAY_KEY="$(launchctl getenv MATTER_GATEWAY_KEY)" \
+  pnpm run shadow:llm-gateway-dsh -- --profile desktop --json
+MATTER_GATEWAY_KEY="$(launchctl getenv MATTER_GATEWAY_KEY)" \
+  pnpm run shadow:llm-gateway-dsh -- --profile web --json
+```
 
-结论：`matter-gateway` 路由下直接使用网关 `/v1/models` 的 `<provider>/<model>` 作为 DSH `llm-pi-ai.providers.matter-gateway.models[].id` 合法，包括模型本身带 `/` 的两段形式（如 `commandcode/deepseek/deepseek-v4.1-flash`；DSH 配置里 `provider` 是 `matter-gateway`、`model` 是 `commandcode/deepseek/deepseek-v4.1-flash`，显示层组合为 `matter-gateway/commandcode/deepseek/deepseek-v4.1-flash`）。
-
-- DSH 0.4.0-alpha.1 `@deepseek-ai/dsh-llm-pi-ai` 的 `src/config.ts` 模型 schema 为 `id: z.string().required()`，无正则或斜杠限制；`src/catalog.ts` 只拒绝空 id 与重复 id，模型 id 原样写入 `Model.id` 并交给 pi-ai 请求体（`PiAiModelProfile.id` 的契约即 "Model id sent to the provider and accepted by GenerateOptions.model"）。
-- DSH 的 `agent-default-model` 与 `subagent-model-selection-settings` 以 `{provider, model}` 两个字段存取，内部路由键用 `provider\0model`，不把 `model` 按 `/` 拆分；现有 profile 的 `commandcode` 已有 `deepseek/deepseek-v4.1-flash` 在跑。
-- 网关 `resolveModel()` 按第一个 `/` 切出 provider，其余整串作为上游 model（`commandcode` + `deepseek/deepseek-v4.1-flash`），与上述两段 slash 兼容。
-- 因此不需要改成 `gw-<provider>-<model>`；若后续 UI/会话存储真的对多段 slash 出问题，再在网关侧加 alias/overlay 或只改展示名，不能只改 DSH 侧 id（会让网关 404）。本结论基于只读源码，切换任务仍要用一次真实请求验收。
-
-### 目标形态（切换任务执行，本阶段未改）
-
-- `llm-pi-ai.providers` 只保留 1 个 `matter-gateway` provider，模型列表由投影器从网关 `/v1/models` 生成（示例中只列代表性条目）：
-
-  ```yaml
-  - id: llm-pi-ai
-    name: "@deepseek-ai/dsh-llm-pi-ai"
-    config:
-      providers:
-        matter-gateway:
-          displayName: Matter Gateway
-          api: openai-completions
-          baseURL: http://127.0.0.1:4320/v1
-          apiKeyEnv: MATTER_GATEWAY_KEY
-          defaultContextWindow: 1000000
-          defaultMaxTokens: 128000
-          defaultInput: [text]
-          models:
-            - id: qoder-agent/dfmodel
-              name: Qoder/dfmodel
-              contextWindow: 1000000
-              input: [text, image]
-            - id: opencode-go/deepseek-v4.1-flash
-              name: OpenCode Go/DeepSeek V4.1 Flash
-              contextWindow: 1000000
-              maxTokens: 384000
-              input: [text]
-            - id: commandcode/deepseek/deepseek-v4.1-flash
-              name: Command Code/DeepSeek V4.1 Flash
-              contextWindow: 1000000
-              input: [text, image]
-  ```
-
-- `llm-agent-host`：改 `mode: shadow`（观察但不注册私有适配器，`qoder-agent`/`trae-agent`/`workbuddy-agent` 不再直连）或整行 `disabled: true`；推荐先 `mode: shadow`，但无论哪种，`AgentCatalogSource` 都不再收录私有路由，目录改由网关提供。
-- `llm-controller-host`：停用或改造，必须使其不再调用 `writeOfficialModels` 写 `llm-pi-ai.providers`；否则启动、刷新目录和设置变更都会把网关 provider 覆盖回 4 家真实上游并可能用 `llm-provider-profile.json` 恢复旧 profile。接受停用后设置页「账户与用量」暂时不可用，后续由投影器/网关 `/admin/overview`、`/admin/usage` 补。
-- `agent-default-model`：以切换时 profile 当前值为准（2026-12-24 实测 desktop/web 为 `provider: trae-agent, model: deepseek-v4.1-flash-1214`，staging 为 `provider: commandcode, model: deepseek/deepseek-v4.1-flash, reasoningEffort: high`；早期审计里的 `qoder-agent/dfmodel` 已不是当前值），改为 `provider: matter-gateway` + 对应网关 id（如 `trae-agent/deepseek-v4.1-flash-1214`、`commandcode/deepseek/deepseek-v4.1-flash` 或 `qoder-agent/dfmodel`），保留原 `reasoningEffort`。
-- `subagent-model-selection-settings`：当前 `allowedModels: [{provider: deepseek-account, model: deepseek-flash}]`；若改网关则换成 `provider: matter-gateway` + 网关 id（当前网关 DeepSeek 为 `deepseek/deepseek-chat`、`deepseek/deepseek-reasoner`、`deepseek/deepseek-v4-flash`、`deepseek/deepseek-v4-pro`，没有 `deepseek-flash`，需先拍板对应哪一个）；若老板决定 `deepseek-account` 保留直连，则这条是明确保留的例外，必须记录，不能静默遗留。
-- `deepseek-account` 官方路由：不在 `llm-pi-ai.providers`，凭据是 `.credentials.yaml` 的 `deepseek-account-platform/*`；单独决策：保留直连（DSH 仍可直连官方 DeepSeek，验收时算显式例外，网关不含该账号凭据）或迁移网关（停用官方路由，改走网关 `deepseek/*`，需确认模型映射）。本阶段只列决策，不实施。
-- 凭据：`cordis.patch.yml` 只出现 `apiKeyEnv: MATTER_GATEWAY_KEY`，虚拟 key 通过 DSH credentials 的 `refs.MATTER_GATEWAY_KEY`（`~/.dsh/.credentials.yaml`，0600）或启动环境/`~/.dsh/.env` 提供，不写配置明文；旧四家的 `apiKeyEnv`（`OPENCODE_GO_API_KEY`、`COMMAND_CODE_API_KEY`、`ZAI_CODING_CN_API_KEY`、`MINIMAX_TOKEN_PLAN_CN_API_KEY`）从 `llm-pi-ai` 移除，`.credentials.yaml` 原值可留到验收后再清理。切换用单独签发 `agent: "dsh"` 的虚拟 key，这样网关 JSONL 能按 agent 识别 DSH。
-
-### 模型目录投影器最小设计（只设计，不实现）
-
-- 权威源：网关 `GET /v1/models`（用 `agent: "dsh"` 的专用虚拟 key 读取，反映该 key 白名单与可见性：排除停用 provider、`hidden`、`blocked`、`gone`）。
-- 生成者：优先做成 DSH 内插件或改造 `llm-controller-host` 为唯一投影写者，通过 DSH `settings` 服务写 `llm-pi-ai.providers.matter-gateway.models` 并 `emit("llm/adapters-updated")` 触发选择器/适配器重载；外部脚本只在 DSH profile 进程停止时改 `cordis.patch.yml`（先备份，改完重启 DSH），避免与运行中的 DSH/settings 抢写。
-- 字段映射：`id = gateway.id`；`name = name ?? display_name ?? id`；`contextWindow = contextWindow ?? context_window`；`maxTokens = maxTokens ?? max_tokens`；`input = input`；`reasoningEfforts = reasoningEfforts ?? reasoning_efforts`（`off: null` 保留）。省略空值，按 id 稳定排序，写前与当前 `models` 做 hash/深比较，无变化不写也不触发 reload。注意 DSH 模型级 `maxTokens` 同时会成为该模型的请求默认输出上限（`dsh-llm-pi-ai` 契约）；若不想改变现有请求行为，可只由 route 的 `defaultMaxTokens`/`defaultContextWindow` 兜底，是否投影逐模型 `maxTokens` 需拍板。
-- 刷新频率：网关目录默认 15 分钟刷新；投影器默认 5 分钟轮询，加 hash 变化才写。首次切换与模型增删后手动触发一次确认。失败时保留上一次成功清单并告警，不写空列表。
-- `hidden`/`blocked`：以 `/v1/models` 为唯一可见口径，两者都不进 DSH `models`（选择器不可见）；`hidden` 在网关仍可按裸 id 路由但不被投影；`blocked` 在网关返回 403 `model_not_allowed`，手工写进 DSH 也会被拒。
-- 重载：宿主内写 settings 后 `emit("llm/adapters-updated")`；若外部改 `cordis.patch.yml`，composition patch 不热读，必须重启对应 DSH profile 进程。投影器是 `matter-gateway.models` 唯一写者，`writeOfficialModels` 必须已停用/改造。
+`shadow` 会把 `matter-gateway` 的模型 id 按首个 `/` 拆回网关 provider 并合并 `trae-agent` 的裸模型，切换后 desktop/web 的 `totals` 是 `dshModels: 258`、`gatewayModels: 258`、`commonModels: 258`、`dshOnlyModels: 0`、`gatewayOnlyModels: 0`、`modelsWithDifferences: 0`。真实请求验证用最小 Web 会话（`dsh web` 的 `POST /api/session/create` + `POST /api/session/prompt`，不向已有会话发消息）完成后，`gateway-usage-YYYY-MM-DD.jsonl` 新增 `agent: "dsh"`、`provider: "trae-agent"`、`model: "deepseek-v4.1-flash-1214"`、`stream: true`、`status: 200`、`code: "ok"` 的行；本机桌面 app 重启后仍是运行中的进程，`matter.sqlite` 只由 matter-server 打开，`~/.dsh/llm-provider-profile.json` 与 `llm-catalog.json` 未被回写。
 
 ### 回滚
 
-- 切换前备份（切换任务执行，当前未执行）：每个要切的 profile 复制 `cordis.patch.yml` 到同目录 `cordis.patch.yml.bak-gateway-<YYYYMMDD-HHMMSS>`（保留 0600/原权限），复制 `~/.dsh/llm-provider-profile.json` 到 `llm-provider-profile.json.bak-gateway-<YYYYMMDD-HHMMSS>`（不存在则记录；可选同时快照 `llm-catalog.json`/`llm-accounting.json`/`llm-ledger.json` 供取证）。不备份 `.credentials.yaml`，不把任何 key 复制进仓库。
-- 回滚步骤：先停止该 profile 的 DSH 进程/桌面 App（避免运行中的 settings 再写），用备份覆盖 `cordis.patch.yml` 与 `llm-provider-profile.json`，重启 DSH，确认模型选择器恢复原 4 家与私有 agent 路由，并跑一次直连对话；网关可继续给 OpenCode 使用。若切换后 DSH 通过 settings 服务又写过配置，恢复前必须确保进程已停，恢复后检查文件没有再次被镜像回写。
-- 网关停掉时 DSH 会怎样：DSH 的 `models` 是 `cordis.patch.yml` 静态配置，选择器仍会列出 `matter-gateway` 模型，但每次对话都连不到 `127.0.0.1:4320`（连接拒绝/超时，DSH 报请求失败），不会自动回退直连旧上游；网关 JSONL 不会产生记录。恢复网关用 `scripts/llm-gateway.sh start`；若网关长时间不可用，按上面回滚步骤恢复直连。若 `deepseek-account` 决定保留直连，它在网关停掉时仍可用，属于已知例外。
+切换前的备份在 `~/.dsh/profiles/{desktop,web}/cordis.patch.yml.bak-gateway-20261224-072248` 与 `~/.dsh/llm-provider-profile.json.bak-gateway-20261224-072248`；之后投影器写入前的 `*.bak-gateway-<ts>` 是中间态，不要用来回滚。先停止桌面 app 与 `dsh web` 进程，然后：
 
-### 风险
+```sh
+cp -p ~/.dsh/profiles/desktop/cordis.patch.yml.bak-gateway-20261224-072248 ~/.dsh/profiles/desktop/cordis.patch.yml
+cp -p ~/.dsh/profiles/web/cordis.patch.yml.bak-gateway-20261224-072248 ~/.dsh/profiles/web/cordis.patch.yml
+cp -p ~/.dsh/llm-provider-profile.json.bak-gateway-20261224-072248 ~/.dsh/llm-provider-profile.json
+open -a "DeepSeek Harness"
+```
 
-- **双路径/双写**：`llm-agent-host` 仍 live 或旧 4 家仍留在 `llm-pi-ai.providers` 时，同一模型可直连也可走网关，用量重复或漏记；切换必须同时停用旧 4 家 + 私有直连。`deepseek-account` 官方路由是第二个口子，必须明确保留或迁移。
-- **镜像回写覆盖**：`llm-controller/host.ts` 在启动、手动刷新、设置变更时写 `llm-pi-ai.providers`；不先停用/改造就会把 `matter-gateway` 改回真实上游，或全关时从 `llm-provider-profile.json` 恢复旧 profile。
-- **私有路由协议能力**：Qoder/Trae/WorkBuddy 经网关 `openai-completions` 后，思考档位、工具调用、图片、usage 字段都要经网关转换；Trae 的 SOLO task 渲染、WorkBuddy 产品名改写（避免 11128）必须在网关侧保留；MiniMax 一期转换尚未把 `reasoning_effort` 映射到 Anthropic thinking 预算；`zai` 网关比 DSH 多 `medium` 档，投影后选择器会多出档位，需实测上游是否接受。
-- **目录分叉**：没有投影器时 DSH 静态 `models` 与网关 `/v1/models` 会漂移（看不见却能调、看得见却 403/404）；投影需处理 key 白名单、隐藏/阻断、模型增删与写冲突。
-- **密钥暴露**：虚拟 key 只在 DSH credentials/env 里，不能写进 `cordis.patch.yml`/文档/日志；网关日志只记 `kid`/`agent`，错误信息不得回显 key；影子脚本只从 env/`--key-from` 读入 `Authorization` 头。旧厂商真钥集中在网关侧，DSH 侧不再配置。
-- **回滚/可用性**：网关是本地单进程，挂掉即 DSH 模型请求全部失败（无自动回退）；备份必须覆盖 `cordis.patch.yml` 与 `llm-provider-profile.json`，切换前做一次恢复演练。
-
-### 验收标准（切换任务）
-
-1. DSH 模型选择器出现 `Matter Gateway`（`matter-gateway`）分组与按投影器生成的网关模型（如 `opencode-go/deepseek-v4.1-flash`、`commandcode/deepseek/deepseek-v4.1-flash`、`qoder-agent/dfmodel`），旧 4 家直连与私有直连分组消失（保留 `deepseek-account` 时按拍板记录例外）。
-2. 通过 DSH 发一次真实对话（建议选一个标准供应商模型，再用一个私有路由模型覆盖工具/思考/图片中的至少一项）成功返回；流式正常。
-3. 网关当日 `gateway-usage-YYYY-MM-DD.jsonl` 出现对应记录：`agent: "dsh"`（来自专用 key）、`provider`/`model` 正确、`code: "ok"`、`status: 200`、token 数非零；`/admin/usage?days=1` 的 `byAgent` 有 `dsh`。
-4. DSH 不再直连上游：`cordis.patch.yml` 的 `llm-pi-ai.providers` 只有 `matter-gateway`，`llm-agent-host` 为 shadow/disabled，`writeOfficialModels` 不会运行；发请求期间只有到 `127.0.0.1:4320` 的出站流量，旧厂商直连无新用量。
-5. 回滚演练：用切换前备份恢复并重启后，原 4 家/私有路由重新出现且直连对话成功。
-
-### 切换任务要做的事与待拍板
-
-- 待办：① 签发/选定 `agent: "dsh"` 的虚拟 key（`allow` 明确范围），把 `MATTER_GATEWAY_KEY` 放进 DSH credentials/env；② 停止目标 profile 进程，备份 `cordis.patch.yml` 与 `llm-provider-profile.json`；③ 把 `llm-pi-ai.providers` 改为仅 `matter-gateway` 并用投影器生成初始 models；④ `llm-agent-host` 改 `mode: shadow` 或 `disabled: true`；⑤ `llm-controller-host` 停用/改造，去掉 `writeOfficialModels`；⑥ 改 `agent-default-model` 与 `subagent-model-selection-settings`；⑦ 实现并接入目录投影器（重载、hidden/blocked、失败保留旧清单）；⑧ 回归标准与私有路由的思考/工具/图片/usage 能力；⑨ 先 staging 或 web 试点，再按老板窗口切 desktop；⑩ 验收与回滚演练、更新文档/Agent Note。
-- 待拍板：① `deepseek-account` 官方路由保留直连还是迁移网关；若改 `subagent-model-selection-settings`，`deepseek-flash` 对应网关哪个 DeepSeek 模型；② 各 profile 的 `agent-default-model` 选哪个网关模型（当前 desktop/web 与 staging 默认不同，见上）；③ 是否允许投影器写模型级 `maxTokens`（会改变 DSH 请求默认输出上限）还是只设 route 默认值；④ 投影器做成 DSH 插件还是外部脚本（后者需停 DSH 写 patch 并重启）、刷新周期多长；⑤ 停用 `llm-controller-host` 后「账户与用量」暂时不可用是否接受，还是同任务改造为读网关 `/admin/overview`/`/admin/usage`；⑥ 切换顺序与重启 DSH 的窗口（本任务按要求未重启任何 DSH 进程）；⑦ 私有路由哪些协议能力必须验收通过，以及是否保留旧 `.credentials.yaml` 厂商凭据直到回滚窗口结束。
+恢复后重新打开 `dsh web`（`oc-dsh-web` 会同步 desktop 的旧配置到 web），确认旧四家与 `llm-agent-host` 路由重新出现在模型选择器中，并跑一次直连对话。`MATTER_GATEWAY_KEY` 与 `refs.MATTER_GATEWAY_KEY` 可以保留（不影响旧直连）；`deepseek-account` 的直连记录未动。网关停掉时 DSH 仍会显示 `matter-gateway` 模型但请求会失败，不会自动回退直连；恢复网关用 `scripts/llm-gateway.sh start`，或按上面回滚。
 
 ## 延伸
 
-- 设计决策与拍板：[统一模型网关一期 Agent Note](../../.agents/notes/implemented/feature/2026-12-24-unified-model-gateway-phase1.md)。
+- 设计决策与拍板：[统一模型网关一期 Agent Note](../../.agents/notes/implemented/feature/2026-12-24-unified-model-gateway-phase1.md)、[DSH 走网关（二期）Agent Note](../../.agents/notes/implemented/feature/2026-12-24-dsh-on-gateway.md)。
 - 包契约：[`@matter/llm-gateway`](../../packages/llm/llm-gateway/README.md)；OpenCode 插件：[`@matter/oc-model-gateway`](../../plugins/oc-model-gateway/README.md)。

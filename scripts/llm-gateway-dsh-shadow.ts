@@ -127,6 +127,51 @@ export const DEFAULT_DSH_PROVIDER_MAP: Readonly<Record<string, string>> = Object
   minimax: "minimax",
 })
 
+/** DSH provider whose model ids are already gateway-namespaced (`<provider>/<model>`). */
+export const AGGREGATE_GATEWAY_PROVIDER = "matter-gateway"
+
+/**
+ * Expand a DSH `matter-gateway` provider into the gateway providers its model
+ * ids name, so post-cutover comparisons land on the same provider groups as
+ * the gateway's `/v1/models`. Non-aggregate profiles pass through unchanged.
+ *
+ * @param dsh - DSH provider/model sets extracted from a profile patch.
+ * @returns provider sets with aggregate model ids split at the first `/`.
+ */
+export function normalizeAggregateProviders(dsh: DshModelSet): DshModelSet {
+  const aggregate = dsh.providers[AGGREGATE_GATEWAY_PROVIDER]
+  if (aggregate === undefined) return dsh
+  const providers: Record<string, DshModelFacts[]> = {}
+  for (const [provider, models] of Object.entries(dsh.providers)) {
+    if (provider === AGGREGATE_GATEWAY_PROVIDER) continue
+    providers[provider] = [...models]
+  }
+  for (const model of aggregate) {
+    const slash = model.id.indexOf("/")
+    if (slash <= 0) {
+      const fallback = providers[AGGREGATE_GATEWAY_PROVIDER] ?? []
+      if (!fallback.some((entry) => entry.id === model.id)) fallback.push(model)
+      providers[AGGREGATE_GATEWAY_PROVIDER] = fallback
+      continue
+    }
+    const provider = model.id.slice(0, slash)
+    const modelId = model.id.slice(slash + 1)
+    const projected = providers[provider] ?? []
+    if (!projected.some((entry) => entry.id === modelId)) {
+      projected.push({
+        id: modelId,
+        ...(model.name === undefined ? {} : { name: model.name }),
+        ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
+        ...(model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens }),
+        ...(model.input === undefined ? {} : { input: model.input }),
+        ...(model.reasoningEfforts === undefined ? {} : { reasoningEfforts: model.reasoningEfforts }),
+      })
+    }
+    providers[provider] = projected
+  }
+  return { providers }
+}
+
 /** Options for formatting the human-readable dry-run summary. */
 export interface SummaryOptions {
   readonly profile: string
@@ -428,7 +473,8 @@ export function computeShadowReport(
   gateway: GatewayModelSet,
   providerMap: Readonly<Record<string, string>> = DEFAULT_DSH_PROVIDER_MAP,
 ): ShadowReport {
-  const dshProviders = Object.keys(dsh.providers).sort()
+  const projected = normalizeAggregateProviders(dsh)
+  const dshProviders = Object.keys(projected.providers).sort()
   const gatewayProviders = Object.keys(gateway.providers).sort()
   const gatewayProviderSet = new Set(gatewayProviders)
   const mappings: ProviderMapping[] = []
@@ -439,7 +485,7 @@ export function computeShadowReport(
     const mapping = resolveMapping(dshProvider, gatewayProviderSet, providerMap)
     mappings.push(mapping)
     if (mapping.gatewayProvider !== null) mappedGatewayProviders.add(mapping.gatewayProvider)
-    const dshModels = dsh.providers[dshProvider] ?? []
+    const dshModels = projected.providers[dshProvider] ?? []
     const gatewayModels = mapping.gatewayProvider === null
       ? []
       : gateway.providers[mapping.gatewayProvider] ?? []

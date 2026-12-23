@@ -9,7 +9,7 @@ Status: implemented
 ## Decision
 
 - **独立进程与包位置。** 新增 `packages/llm/llm-gateway`（`@matter/llm-gateway`），默认绑定 `127.0.0.1:4320`，只允许回环地址（拒绝通配与非回环）；入口为 `src/cli.ts` 与 `createGateway(options)`。它不进入 `matter-server`，不修改 `matter-server` 及隔离门禁。
-- **老板拍板 ①–④一期边界。** DSH 一期不改走网关（保持 `llm-pi-ai` + `llm-agent-host` + `llm-controller` 直连）；网关是网关侧唯一权威源，数据只写 `~/.matter-llm-gateway/`（`gateway.json`、`gateway-keys.json`、`gateway-catalog.json` 0600 原子写，目录 0700；按天 `gateway-usage-YYYY-MM-DD.jsonl`），不写 `~/.dsh`；一期不带账本/费用面板，只保留 JSONL 基础用量日志与 `/admin/usage` 聚合，不接 `llm-ledger`/`llm-accounting`/`llm-balance`/`ui-llm`；MiniMax 一期做协议转换。
+- **老板拍板 ①–④一期边界。** DSH 一期不改走网关（保持 `llm-pi-ai` + `llm-agent-host` + `llm-controller` 直连）；`desktop`/`web` 的二期切换见 [DSH 走网关](2026-12-24-dsh-on-gateway.md)，`staging`/`acp` 保持直连；网关是网关侧唯一权威源，数据只写 `~/.matter-llm-gateway/`（`gateway.json`、`gateway-keys.json`、`gateway-catalog.json` 0600 原子写，目录 0700；按天 `gateway-usage-YYYY-MM-DD.jsonl`），不写 `~/.dsh`；一期不带账本/费用面板，只保留 JSONL 基础用量日志与 `/admin/usage` 聚合，不接 `llm-ledger`/`llm-accounting`/`llm-balance`/`ui-llm`；MiniMax 一期做协议转换。
 - **目录聚合。** 复用 `LlmCatalogBus` 与独立 0600 JSON store，接入 9 家 provider：opencode-go、commandcode 实时列表；zai、minimax、deepseek、volcengine 用内置静态条目并可由 `gateway.json` 的 `models` 覆盖；qoder-agent、trae-agent、workbuddy-agent 经 `AgentUpstream.listModels` 与 `AgentCatalogCache`（5 分钟 TTL）。启动、定时（默认 15 分钟，可设为 0 关闭）、手动 `/admin/catalog/refresh` 刷新；失败保留上次快照并在 provider 上标 `lastError`/`stale`。`/v1/models` 输出 `<provider>/<model>` 命名空间 id、snake/camel 双写字段与可选 `input`/`cost`。
 - **路由与治理同口径。** 路由解析先匹配启用的 `<provider>/<model>`，再按整串裸 id 唯一命中；多家命中 409 `ambiguous_model`，未知 404 `unknown_model`，停用 provider 视同未知。`hidden` 只从 `/v1/models` 隐藏（仍可调用），`blocked` 拒绝调用（403 `model_not_allowed`）；overlay 持久化在 `gateway-catalog.json`。`/admin/providers`、`/admin/models`、`/admin/keys`、`/admin/catalog/refresh`、`/admin/overview`、`/admin/usage` 管理接口仅回环、校验同源 Origin，配置 admin key 时要求 Bearer 或 `x-admin-key`。
 - **虚拟 key 安全缺省。** `gateway-keys.json` 0600 原子写；`auth: "required"` 始终强制，从未签发 key 时也不引导放行；`allow` 必须在签发时显式给出（`*`、`provider/*`、精确 id、`[]` 全禁）；明文只在签发响应出现一次，列表只回 `keyHint`；吊销软删并立即 401。
@@ -32,7 +32,7 @@ Status: implemented
 
 ## Consequences
 
-- 一期存在 DSH 直连与网关并行的过渡态：两边各自维护目录/用量，不共享文件、不双写；二期再停用直连并统一到网关。
+- 一期存在 DSH 直连与网关并行的过渡态：两边各自维护目录/用量，不共享文件、不双写；二期 `desktop`/`web` 已切到网关并停用直连（见 [DSH 走网关](2026-12-24-dsh-on-gateway.md)），`staging`/`acp` 仍保持直连。
 - 网关依赖 `@matter/llm-agent` 及其 `@deepseek-ai/dsh-llm`/`dsh-attachment` 运行时作为普通库依赖（不启动 Cordis 宿主）；若 DSH 0.4 升级影响私有适配器，需要同步其版本。
 - MiniMax 思考档位未映射；私有路由图片仅支持 data URL；zai/minimax/deepseek/volcengine 目录为静态清单，上游变化需改代码或配置覆盖。
 - 网关只绑回环、无多租户授权，也不防本机恶意进程读取 0600 数据目录；管理员接口另设 adminKey/Origin 校验作为纵深防护。

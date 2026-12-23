@@ -7,6 +7,7 @@ import {
   extractGatewayKey,
   fetchGatewayModels,
   formatSummary,
+  normalizeAggregateProviders,
   parseGatewayModelsPayload,
   redactSecrets,
   resolveGatewayKey,
@@ -278,6 +279,58 @@ describe("llm-gateway-dsh-shadow: fact comparison and diff report", () => {
     )
     expect(report.mappings).toEqual([{ dshProvider: "custom-gw", gatewayProvider: "custom-gw", via: "same-name" }])
     expect(report.totals.commonModels).toBe(1)
+  })
+
+  it("normalizes matter-gateway aggregate ids into gateway providers", () => {
+    expect(normalizeAggregateProviders({
+      providers: {
+        "matter-gateway": [{ id: "trae-agent/deepseek-v4.1-flash-1214", name: "Trae" }],
+      },
+    })).toEqual({
+      providers: {
+        "trae-agent": [{ id: "deepseek-v4.1-flash-1214", name: "Trae" }],
+      },
+    })
+    const report = computeShadowReport(
+      {
+        providers: {
+          "matter-gateway": [
+            { id: "zai/glm-5.3", name: "Zai/GLM 5.3", contextWindow: 1000 },
+            { id: "commandcode/deepseek/deepseek-v4.1-flash", name: "Command Code/DeepSeek", contextWindow: 1000 },
+          ],
+          "trae-agent": [{ id: "deepseek-v4.1-flash-1214", name: "Trae" }],
+        },
+      },
+      parseGatewayModelsPayload({
+        data: [
+          { id: "zai/glm-5.3", provider: "zai", model: "glm-5.3", name: "Zai/GLM 5.3", contextWindow: 1000 },
+          {
+            id: "commandcode/deepseek/deepseek-v4.1-flash",
+            provider: "commandcode",
+            model: "deepseek/deepseek-v4.1-flash",
+            name: "Command Code/DeepSeek",
+            contextWindow: 1000,
+          },
+          {
+            id: "trae-agent/deepseek-v4.1-flash-1214",
+            provider: "trae-agent",
+            model: "deepseek-v4.1-flash-1214",
+            name: "Trae",
+          },
+        ],
+      }),
+    )
+    expect(report.mappings.map((mapping) => mapping.dshProvider)).toEqual(["commandcode", "trae-agent", "zai"])
+    expect(report.totals).toMatchObject({
+      dshProviders: 3,
+      gatewayProviders: 3,
+      dshModels: 3,
+      gatewayModels: 3,
+      commonModels: 3,
+      gatewayOnlyModels: 0,
+      dshOnlyModels: 0,
+      modelsWithDifferences: 0,
+    })
   })
 
   it("formats a concise summary with examples and truncation", () => {

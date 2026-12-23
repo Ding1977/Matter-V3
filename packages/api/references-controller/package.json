@@ -30,6 +30,10 @@
       "types": "./src/service.ts",
       "default": "./src/service.ts"
     },
+    "./reader": {
+      "types": "./src/reader.ts",
+      "default": "./src/reader.ts"
+    },
     "./caller": {
       "types": "./src/caller.ts",
       "default": "./src/caller.ts"

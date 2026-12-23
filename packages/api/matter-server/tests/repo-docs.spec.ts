@@ -128,6 +128,23 @@ describe("matter-server repository docs loop", () => {
     expect(logs).toContain("repo-docs: matter-v3 4 candidates created=4 updated=0 moved=0 removed=0 unchanged=0")
 
     const a = rows.find(row => row.repoPath === "docs/a.md")!
+    // Remote reference reads resolve the repo body through the configured checkout reader.
+    const refsResponse = await fetch(`${server.url}/api/matterReferences/documentReferences`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${seeded.viewerToken}` },
+      body: JSON.stringify({ args: { documentId: a.id } }),
+    })
+    expect(refsResponse.status).toBe(200)
+    const refs = await refsResponse.json() as any
+    expect(refs).toMatchObject({
+      ok: true,
+      value: { status: "ok", source: "repo", contentStatus: "ok" },
+    })
+    expect(refs.value.nodes.map((node: { kind: string }) => node.kind)).toEqual(["heading", "paragraph", "paragraph"])
+    expect(refs.value.nodes[1].inline).toEqual([{ kind: "text", text: "正文独有标记 token-xyz。" }])
+    expect(refs.value.outgoing).toEqual([expect.objectContaining({
+      targetKind: "url", targetId: "https://example.com/a", status: "ok",
+    })])
     // Candidate Markdown seeds the derived edge even though the row stores no body.
     const edges = server.db.read(tx => tx.edges.listBySource("WS-1", "document", a.id))
     expect(edges).toEqual([expect.objectContaining({

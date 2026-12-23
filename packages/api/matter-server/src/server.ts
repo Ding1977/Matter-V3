@@ -119,6 +119,8 @@ export function createRequestHandler(deps: {
   readonly oidc?: OidcConfig
   /** Loop behind `POST /api/v1/repo-docs/sync`; absent answers 404. */
   readonly repoDocsLoop?: RepoDocsLoop
+  /** Repository checkouts by `repoId` for reading `source = repo` document bodies. */
+  readonly repoRoots?: Readonly<Record<string, string>>
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const endpoints: ReadonlyMap<string, EndpointDefinition> = new Map(
     createEndpoints(deps).map(definition => [definition.endpoint, definition]),
@@ -299,6 +301,9 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
   try {
     db = openMatterDb({ file: options.dbFile, workspaceId, ...(options.now === undefined ? {} : { now: options.now }) })
     const identity = createIdentityService(db, { now })
+    const repoRoots = options.repos === undefined || options.repos.length === 0
+      ? undefined
+      : Object.fromEntries(options.repos.map(repo => [repo.repoId, repo.root]))
     if (options.repos !== undefined && options.repos.length > 0) {
       const dbHandle = db
       repoDocsLoop = createRepoDocsLoop({
@@ -317,6 +322,7 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
       ...(options.allowedOrigins === undefined ? {} : { allowedOrigins: options.allowedOrigins }),
       ...(options.oidc === undefined ? {} : { oidc: options.oidc }),
       ...(repoDocsLoop === undefined ? {} : { repoDocsLoop }),
+      ...(repoRoots === undefined ? {} : { repoRoots }),
     })
     const httpServer = createServer((req, res) => { void handler(req, res) })
     server = httpServer

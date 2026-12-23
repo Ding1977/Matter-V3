@@ -23,7 +23,7 @@ OpenCode 插件：启动时用虚拟 key 拉取本机统一模型网关（`@matt
 
 启动 OpenCode 前把签发的虚拟 key 放进 `apiKeyEnv` 指向的环境变量（例如 `launchctl setenv MATTER_GATEWAY_KEY 'vk-…'` 后重启 OpenCode）。不要把 key 写进 `opencode.json`、插件 Store 或日志；也不需要在配置里预先声明 `providers.matter-gateway`，插件会动态注册；若已存在同名 provider 壳，插件改为更新它。
 
-OpenCode 的 `provider.use` 策略仍会过滤 provider（例如 OpenCode Console 集成下发的策略）；命中 deny 时插件照常加载并拉取目录，但终态策略转换会移除 `matter-gateway`，模型列表不会出现它。排障与解锁方式见下方「排障：provider 未出现在模型列表」。
+使用 OpenCode Console 时，工作区 Providers 策略的 `provider.use` 允许列表必须包含 `matter-gateway`（只加这一条，不要改成 allow-all）；否则插件照常加载并拉取目录，但终态策略转换会移除 provider，模型列表不会出现它。回滚时把 `matter-gateway` 从该允许列表删掉并重启 OpenCode 即可。排障见下方「排障：provider 未出现在模型列表」。
 
 ## 选项
 
@@ -51,7 +51,7 @@ OpenCode 的 `provider.use` 策略仍会过滤 provider（例如 OpenCode Consol
 
 可用解锁方式：
 
-- **A（推荐）** 在 OpenCode Console 工作区把 `matter-gateway` 加入 Providers 策略允许列表（或允许全部 provider）后重启 OpenCode。需要 Console 工作区管理权限，保留 Console 托管 provider 与策略。
+- **A（推荐，使用 Console 时必需）** 在 OpenCode Console 工作区把 `matter-gateway` 加入 Providers 策略允许列表后重启 OpenCode。需要 Console 工作区管理权限，保留 Console 托管 provider 与策略；回滚时从允许列表移除 `matter-gateway` 并重启。
 - **B** 注销 `opencode` Console 账号集成（`opencode auth logout opencode`）。Console 文档及其策略消失，但会失去 Console 托管 provider 与 websearch；重新登录会恢复策略。
 - **C** 管理员写入系统级 managed policy（macOS 为 `/Library/Application Support/opencode/opencode.json`，内容 `{"policies":[{"action":"provider.use","resource":"matter-gateway","effect":"allow"}]}`）。managed policy 优先级高于 Console，但需要管理员权限且影响整台机器。
 

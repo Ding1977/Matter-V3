@@ -77,7 +77,7 @@
    }
    ```
 
-   启动 OpenCode 前导出 `MATTER_GATEWAY_KEY`（例如 `launchctl setenv MATTER_GATEWAY_KEY 'vk-…'` 后重启 OpenCode）。不需要预先声明 `providers.matter-gateway` 壳，插件会动态注册；生效后模型选择器出现 `matter-gateway` 分组，`opencode models | grep -c '^matter-gateway/'` 应返回 200+。若没有出现，检查 OpenCode Console 下发的 `provider.use` 策略是否拒绝 `matter-gateway`（Console 策略优先于用户配置），按插件 README 的「排障：provider 未出现在模型列表」用 A/B/C 方式解锁后再重启。
+   启动 OpenCode 前导出 `MATTER_GATEWAY_KEY`（例如 `launchctl setenv MATTER_GATEWAY_KEY 'vk-…'` 后重启 OpenCode）。不需要预先声明 `providers.matter-gateway` 壳，插件会动态注册。使用 OpenCode Console 时，还需把 `matter-gateway` 加入工作区 Providers 策略的 `provider.use` 允许列表（只加这一条；Console 策略优先于用户配置），然后重启 OpenCode。生效后模型选择器出现 `matter-gateway` 分组，`opencode models | grep -c '^matter-gateway/'` 应返回 200+；若没有出现，按插件 README 的「排障：provider 未出现在模型列表」处理。回滚时把 `matter-gateway` 从该允许列表删掉并重启 OpenCode。
 
 6. 检查用量日志与管理接口：
 
@@ -109,7 +109,7 @@
 - 401 `invalid_key` → 检查环境变量中的 `vk-` key 是否已吊销或拼错；所有权不在时用 `/admin/keys` 重新签发。
 - 403 `model_not_allowed` → 检查 key 的 `allow` 白名单或模型是否被 `/admin/models` 标为 `blocked`。
 - 404 `unknown_model` / 409 `ambiguous_model` → 用 `<provider>/<model>` 命名空间形式；provider 被停用时同样按未知模型处理。
-- `opencode models` 无 `matter-gateway/*` 而插件已加载 → `opencode debug config` 查看 Console 集成文档的 `provider.use` 策略；把 `matter-gateway` 加入 Console 工作区允许列表（或按插件 README 的 B/C 方式）后重启，补 provider 壳或用户级 `policies` allow 不能覆盖 Console 策略。
+- `opencode models` 无 `matter-gateway/*` 而插件已加载 → `opencode debug config` 查看 Console 集成文档的 `provider.use` 策略；需把 `matter-gateway` 加入 Console 工作区 Providers 允许列表（或按插件 README 的 B/C 方式）后重启，补 provider 壳或用户级 `policies` allow 不能覆盖 Console 策略。
 - 端口占用 → `lsof -nP -iTCP:4320 -sTCP:LISTEN` 找到占用进程，或改 `gateway.json` 的 `port` 与脚本的 `MATTER_GATEWAY_PORT`。
 - 回滚 → `scripts/llm-gateway.sh uninstall`，并从 OpenCode `plugins` 移除 `oc-model-gateway` 后重启 OpenCode；网关数据目录可保留或手工删除，DSH 直连配置不受影响。
 

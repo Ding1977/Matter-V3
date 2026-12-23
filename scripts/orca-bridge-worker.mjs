@@ -11,6 +11,8 @@
 //   MATTER_BUSINESS_TOKEN_FILE         default /Users/dylan/.orca/bots/linmo/.secrets/matter-bridge.token
 //   MATTER_BRIDGE_REPO                 default matter-v3
 //   MATTER_BRIDGE_AGENT                default opencode
+//   MATTER_BRIDGE_MODEL                optional Orca model id (opencode agent only; needs an existing worktree)
+//   MATTER_BRIDGE_EFFORT               optional effort for MATTER_BRIDGE_MODEL
 //   MATTER_BRIDGE_POLL_MS              default 3000 (inbox poll while daemon)
 //   MATTER_BRIDGE_WORKER_ID            default orca-bridge-worker
 //   MATTER_BRIDGE_STATE_FILE           default /Users/dylan/.orca/bots/linmo/state/bridge-worker.json
@@ -52,6 +54,8 @@ const runtime = 'orca';
 const ORCA = envText('ORCA_CLI_COMMAND', 'orca');
 const REPO = envText('MATTER_BRIDGE_REPO', 'matter-v3');
 const AGENT = envText('MATTER_BRIDGE_AGENT', 'opencode');
+const MODEL = envText('MATTER_BRIDGE_MODEL');
+const EFFORT = envText('MATTER_BRIDGE_EFFORT');
 const POLL_MS = envInt('MATTER_BRIDGE_POLL_MS', 3000, 1);
 const PROGRESS_POLL_MS = envInt('MATTER_BRIDGE_PROGRESS_POLL_MS', 5000, 1);
 const HTTP_TIMEOUT_MS = envInt('MATTER_BRIDGE_HTTP_TIMEOUT_MS', 15000, 1);
@@ -90,6 +94,14 @@ if (token === '') {
   log('bridge worker stopped: missing channel.work token');
   process.exit(1);
 }
+if (EFFORT !== '' && MODEL === '') {
+  log('bridge worker stopped: MATTER_BRIDGE_EFFORT requires MATTER_BRIDGE_MODEL');
+  process.exit(1);
+}
+if (MODEL !== '' && AGENT !== 'opencode') {
+  log(`bridge worker stopped: MATTER_BRIDGE_MODEL requires MATTER_BRIDGE_AGENT=opencode (got ${AGENT}); opencode2 takes its own configured model`);
+  process.exit(1);
+}
 // Business token for MCP-side sync (issue comments / status) and SSE wake-up.
 // Optional: without it handoff processing still works and sync steps are skipped.
 const businessToken = readToken('MATTER_BUSINESS_TOKEN', 'MATTER_BUSINESS_TOKEN_FILE', '/Users/dylan/.orca/bots/linmo/.secrets/matter-bridge.token');
@@ -116,7 +128,7 @@ function loadState() {
 
 function saveState() {
   try {
-    fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+    fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true, mode: 0o700 });
     const temporary = `${STATE_FILE}.${process.pid}.tmp`;
     fs.writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 });
     fs.renameSync(temporary, STATE_FILE);
@@ -161,7 +173,7 @@ function processAlive(pid) {
 }
 
 function acquireLock() {
-  fs.mkdirSync(path.dirname(LOCK_FILE), { recursive: true });
+  fs.mkdirSync(path.dirname(LOCK_FILE), { recursive: true, mode: 0o700 });
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const fd = fs.openSync(LOCK_FILE, 'wx', 0o600);
@@ -470,19 +482,49 @@ async function runOrcaTask(taskBody, handoff, lease) {
     fs.writeFileSync(specPath, spec, { mode: 0o600 });
     recordAttempt(handoff.id, { leaseVersion: handoff.leaseVersion, status: 'starting', workName });
     let started;
+    let worktreePath = record?.worktreePath;
     try {
-      started = await orcaJson([
-        'orchestration', 'worker-start',
-        '--environment', 'local',
-        '--worktree', 'new-child',
-        '--repo', REPO,
-        '--agent', AGENT,
-        '--name', workName,
-        '--task-title', `Matter 频道请求 ${handoff.id}`,
-        '--setup', 'skip',
-        '--spec-file', specPath,
-        '--json',
-      ]);
+      if (MODEL !== '') {
+        // OpenCode model selection requires an existing worktree: create the
+        // child worktree first, then start the worker on that selector.
+        if (!worktreePath) {
+          let created;
+          try {
+            created = await orcaJson(['worktree', 'create', '--name', workName, '--repo', REPO, '--json']);
+          } catch (error) {
+            error.retryable = true;
+            error.code = error.code === 'ORCA_CLI_TIMEOUT' ? 'ORCA_WORKTREE_TIMEOUT' : 'ORCA_WORKTREE_FAILED';
+            throw error;
+          }
+          const worktree = created?.result?.worktree ?? created?.result;
+          worktreePath = worktree?.path;
+          if (!worktreePath) throw new BridgeError('ORCA_WORKTREE_NO_PATH', 'orca worktree create returned no path', false);
+          recordAttempt(handoff.id, { leaseVersion: handoff.leaseVersion, status: 'starting', workName, worktreePath });
+        }
+        const args = [
+          'orchestration', 'worker-start',
+          '--environment', 'local',
+          '--worktree', `path:${worktreePath}`,
+          '--agent', AGENT,
+          '--model', MODEL,
+        ];
+        if (EFFORT !== '') args.push('--effort', EFFORT);
+        args.push('--task-title', `Matter 频道请求 ${handoff.id}`, '--spec-file', specPath, '--json');
+        started = await orcaJson(args);
+      } else {
+        started = await orcaJson([
+          'orchestration', 'worker-start',
+          '--environment', 'local',
+          '--worktree', 'new-child',
+          '--repo', REPO,
+          '--agent', AGENT,
+          '--name', workName,
+          '--task-title', `Matter 频道请求 ${handoff.id}`,
+          '--setup', 'skip',
+          '--spec-file', specPath,
+          '--json',
+        ]);
+      }
     } catch (error) {
       // Non-zero CLI failure can be a transient Orca-host problem; retry through
       // the handoff retry budget. State has no dispatchId yet, so a retry starts
@@ -496,8 +538,15 @@ async function runOrcaTask(taskBody, handoff, lease) {
     fs.rmSync(tmpDir, { recursive: true, force: true });
     dispatchId = started?.result?.dispatchId || started?.dispatchId;
     if (!dispatchId) throw new BridgeError('ORCA_START_NO_DISPATCH', 'orca worker-start returned no dispatchId', false);
-    recordAttempt(handoff.id, { leaseVersion: handoff.leaseVersion, dispatchId, status: 'running', workName });
-    log(`started Orca worker ${dispatchId} for ${handoff.id} in ${started?.result?.workspace || '?'}`);
+    recordAttempt(handoff.id, {
+      leaseVersion: handoff.leaseVersion,
+      dispatchId,
+      status: 'running',
+      workName,
+      ...(worktreePath ? { worktreePath } : {}),
+    });
+    const launchDetail = MODEL === '' ? '' : ` (agent=${AGENT} model=${MODEL}${EFFORT === '' ? '' : ` effort=${EFFORT}`})`;
+    log(`started Orca worker ${dispatchId} for ${handoff.id} in ${started?.result?.workspace || worktreePath || '?'}${launchDetail}`);
   }
 
   const terminal = new Set(['succeeded', 'failed', 'canceled', 'cancelled', 'stopped', 'lost']);

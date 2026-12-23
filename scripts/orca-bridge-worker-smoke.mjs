@@ -148,6 +148,8 @@ function bridgeEnv() {
     MATTER_BUSINESS_TOKEN_FILE: businessTokenFile,
     MATTER_BRIDGE_REPO: 'matter-v3',
     MATTER_BRIDGE_AGENT: 'opencode',
+    MATTER_BRIDGE_MODEL: 'minimax-cn-coding-plan/DeepSeek-Flash',
+    MATTER_BRIDGE_EFFORT: 'high',
     MATTER_BRIDGE_POLL_MS: '200',
     MATTER_BRIDGE_WORKER_ID: 'orca-bridge-smoke',
     MATTER_BRIDGE_STATE_FILE: stateFile,
@@ -198,9 +200,19 @@ const readControl = () => { try { return JSON.parse(fs.readFileSync(controlFile,
 const writeControl = (control) => fs.writeFileSync(controlFile, JSON.stringify(control));
 const valueOf = (flag) => { const index = args.indexOf(flag); return index >= 0 ? args[index + 1] : undefined; };
 const logCall = (entry) => fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify({ ...entry, at: Date.now() }) + '\\n');
-const command = args[0] === 'orchestration' ? args[1] : undefined;
-if (command === 'worker-start') {
+const command = args[0] === 'orchestration' || args[0] === 'worktree' ? args[1] : undefined;
+if (command === 'create') {
   const name = valueOf('--name') ?? 'unnamed';
+  const worktreePath = '/tmp/fake-worktrees/' + name;
+  logCall({ cmd: 'worktree-create', name, ok: true, path: worktreePath });
+  process.stdout.write(JSON.stringify({ ok: true, result: { worktreeId: 'id:' + name, worktree: { id: 'id:' + name, path: worktreePath } } }));
+  process.exit(0);
+}
+if (command === 'worker-start') {
+  const worktree = valueOf('--worktree');
+  const name = valueOf('--name') ?? path.basename(worktree ?? 'unnamed').replace(/^path:/, '');
+  const model = valueOf('--model') ?? null;
+  const effort = valueOf('--effort') ?? null;
   const specFile = valueOf('--spec-file');
   let spec = '';
   try { spec = specFile ? fs.readFileSync(specFile, 'utf8') : ''; } catch {}
@@ -208,7 +220,7 @@ if (command === 'worker-start') {
   if (control.failStartRemaining > 0) {
     control.failStartRemaining -= 1;
     writeControl(control);
-    logCall({ cmd: 'worker-start', name, ok: false });
+    logCall({ cmd: 'worker-start', name, ok: false, worktree, model, effort });
     process.stderr.write('simulated worker-start failure: orca host temporarily unavailable\\n');
     process.exit(1);
   }
@@ -221,7 +233,7 @@ if (command === 'worker-start') {
     finalState: control.finalState ?? 'succeeded',
     resultText: control.resultText || ('模拟结果 ' + dispatchId), spec,
   }));
-  logCall({ cmd: 'worker-start', name, ok: true, dispatchId });
+  logCall({ cmd: 'worker-start', name, ok: true, dispatchId, worktree, model, effort });
   process.stdout.write(JSON.stringify({ ok: true, result: { dispatchId, workspace: '/tmp/fake-orca/' + name } }));
   process.exit(0);
 }
@@ -307,7 +319,15 @@ try {
   const comments1 = await tool(ownerToken, 'matter_comment', { action: 'list', entityKind: 'issue', entityId: 'ISS-1' });
   const resultComment = comments1.find((comment) => String(comment.md ?? comment.text ?? '').includes('Orca Worker 已完成 Agent Channel 请求 DSP-1'));
   check('结果评论回写工单并带 Orca worker 链接', resultComment !== undefined && String(resultComment.md ?? resultComment.text ?? '').includes('ctx_fake_001'), `comments=${comments1.length}`);
-  check('首条任务只启动 1 次 Orca worker', successfulStarts().length === 1 && successfulStarts()[0].name === 'matter-dsp-1-v1', JSON.stringify(successfulStarts().map((entry) => entry.name)));
+  const firstStart = successfulStarts()[0];
+  check(
+    '首条任务只启动 1 次 Orca worker 且带显式模型',
+    successfulStarts().length === 1
+      && firstStart.worktree === 'path:/tmp/fake-worktrees/matter-dsp-1-v1'
+      && firstStart.model === 'minimax-cn-coding-plan/DeepSeek-Flash'
+      && firstStart.effort === 'high',
+    JSON.stringify({ worktree: firstStart?.worktree, model: firstStart?.model, effort: firstStart?.effort }),
+  );
   const state1 = await waitFor(() => {
     if (!existsSync(stateFile)) return null;
     try { const parsed = JSON.parse(readFileSync(stateFile, 'utf8')); return parsed.attempts?.['DSP-1']?.status === 'completed' ? parsed : null; } catch { return null; }

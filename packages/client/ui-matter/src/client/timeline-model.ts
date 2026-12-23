@@ -44,7 +44,7 @@ export const TIMELINE_ZOOM_SLIDER_STEP = 0.05
 export const TIMELINE_VIEW_BUFFER_PX = 160
 
 /** Smallest readable bar width in pixels, also used for same-day pills. */
-export const TIMELINE_BAR_MIN_WIDTH = 16
+export const TIMELINE_BAR_MIN_WIDTH = 20
 
 const MS_PER_DAY = 86_400_000
 
@@ -662,6 +662,68 @@ export function timelineMarker(day: number, canvas: TimelineCanvas): TimelineMar
   return { left: (day - canvas.startDay + 0.5) * dayWidth }
 }
 
+/** Optional property column rendered in the fixed timeline row-head list. */
+export type TimelineColumnKey =
+  | "id" | "type" | "status" | "priority" | "assignee"
+  | "start" | "due" | "progress" | "health" | "labels" | "milestone"
+  | "created" | "updated"
+
+/** Column keys in display order. */
+export const TIMELINE_COLUMN_KEYS: readonly TimelineColumnKey[] = [
+  "id", "type", "status", "priority", "assignee",
+  "start", "due", "progress", "health", "labels", "milestone",
+  "created", "updated",
+]
+
+/** Left-column visibility settings for one timeline view. */
+export type TimelineColumnSettings = Readonly<Record<TimelineColumnKey, boolean>>
+
+/** Default work-item row-head columns: compact identifiers, type/priority and both dates. */
+export const DEFAULT_TIMELINE_COLUMNS: TimelineColumnSettings = {
+  id: true,
+  type: true,
+  status: false,
+  priority: true,
+  assignee: false,
+  start: true,
+  due: true,
+  progress: false,
+  health: false,
+  labels: false,
+  milestone: false,
+  created: false,
+  updated: false,
+}
+
+/**
+ * Validate a persisted column-settings block, falling back per key.
+ * @param raw - stored columns object.
+ * @param fallback - defaults used for missing or malformed keys.
+ * @returns normalized column settings.
+ */
+export function parseTimelineColumnSettings(
+  raw: unknown,
+  fallback: TimelineColumnSettings = DEFAULT_TIMELINE_COLUMNS,
+): TimelineColumnSettings {
+  const record = raw !== null && typeof raw === "object" ? raw as Record<string, unknown> : {}
+  const columns = {} as Record<TimelineColumnKey, boolean>
+  for (const key of TIMELINE_COLUMN_KEYS) {
+    const value = record[key]
+    columns[key] = typeof value === "boolean" ? value : fallback[key]
+  }
+  return columns
+}
+
+/**
+ * Whether two column-settings blocks agree on every key.
+ * @param left - first block.
+ * @param right - second block.
+ * @returns true when every column flag matches.
+ */
+export function sameTimelineColumnSettings(left: TimelineColumnSettings, right: TimelineColumnSettings): boolean {
+  return TIMELINE_COLUMN_KEYS.every(key => left[key] === right[key])
+}
+
 /** Timeline display options persisted inside a saved project or work-item view. */
 export interface TimelineViewSettings {
   /** Continuous zoom in pixels per civil day. */
@@ -674,6 +736,8 @@ export interface TimelineViewSettings {
   readonly showMilestones: boolean
   /** Whether undated rows stay visible in the unscheduled rail. */
   readonly showUnscheduled: boolean
+  /** Visible property columns in the fixed row-head list. */
+  readonly columns: TimelineColumnSettings
 }
 
 /** Default timeline settings, applied to views saved before timeline options existed. */
@@ -683,15 +747,20 @@ export const DEFAULT_TIMELINE_VIEW_SETTINGS: TimelineViewSettings = {
   showToday: true,
   showMilestones: true,
   showUnscheduled: true,
+  columns: DEFAULT_TIMELINE_COLUMNS,
 }
 
 /**
  * Validate a persisted timeline settings block; older preset names map to
  * their nearest pixels-per-day value and malformed fields fall back to defaults.
  * @param raw - stored settings object.
+ * @param fallbackColumns - column defaults for the owning view kind.
  * @returns normalized settings.
  */
-export function parseTimelineViewSettings(raw: unknown): TimelineViewSettings {
+export function parseTimelineViewSettings(
+  raw: unknown,
+  fallbackColumns: TimelineColumnSettings = DEFAULT_TIMELINE_COLUMNS,
+): TimelineViewSettings {
   const record = raw !== null && typeof raw === "object" ? raw as Record<string, unknown> : {}
   const rawZoom = record["zoom"]
   let zoom = DEFAULT_TIMELINE_ZOOM
@@ -703,6 +772,7 @@ export function parseTimelineViewSettings(raw: unknown): TimelineViewSettings {
     showToday: record["showToday"] !== false,
     showMilestones: record["showMilestones"] !== false,
     showUnscheduled: record["showUnscheduled"] !== false,
+    columns: parseTimelineColumnSettings(record["columns"], fallbackColumns),
   }
 }
 
@@ -718,4 +788,5 @@ export function sameTimelineViewSettings(left: TimelineViewSettings, right: Time
     && left.showToday === right.showToday
     && left.showMilestones === right.showMilestones
     && left.showUnscheduled === right.showUnscheduled
+    && sameTimelineColumnSettings(left.columns, right.columns)
 }

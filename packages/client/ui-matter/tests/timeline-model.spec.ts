@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  DEFAULT_TIMELINE_COLUMNS,
   DEFAULT_TIMELINE_ZOOM,
   TIMELINE_BAR_MIN_WIDTH,
   TIMELINE_VIEW_BUFFER_PX,
@@ -19,6 +20,7 @@ import {
   initialTimelineViewStart,
   isoDay,
   panTimelineViewStart,
+  parseTimelineColumnSettings,
   parseTimelineViewSettings,
   sliderToZoom,
   stepTimelineZoom,
@@ -103,10 +105,26 @@ describe("continuous timeline zoom", () => {
     expect(parseTimelineViewSettings({ zoom: "bogus" }).zoom).toBe(DEFAULT_TIMELINE_ZOOM)
     expect(parseTimelineViewSettings({ zoom: 7.5, showHead: false })).toEqual({
       zoom: 7.5, showHead: false, showToday: true, showMilestones: true, showUnscheduled: true,
+      columns: DEFAULT_TIMELINE_COLUMNS,
     })
     expect(parseTimelineViewSettings(undefined)).toEqual({
       zoom: DEFAULT_TIMELINE_ZOOM, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true,
+      columns: DEFAULT_TIMELINE_COLUMNS,
     })
+    expect(DEFAULT_TIMELINE_COLUMNS).toMatchObject({
+      id: true, type: true, priority: true, start: true, due: true, status: false,
+    })
+  })
+
+  it("parses row-head column settings per key and falls back to the supplied defaults", () => {
+    const parsed = parseTimelineColumnSettings({ id: false, labels: true, health: "bogus" })
+    expect(parsed.id).toBe(false)
+    expect(parsed.labels).toBe(true)
+    expect(parsed.health).toBe(false)
+    expect(parsed.due).toBe(true)
+    const projectDefaults = { ...DEFAULT_TIMELINE_COLUMNS, type: false, status: true, progress: true }
+    expect(parseTimelineViewSettings({ zoom: 5 }, projectDefaults).columns).toEqual(projectDefaults)
+    expect(parseTimelineViewSettings({ zoom: 5, columns: { status: true, type: false } }, projectDefaults).columns).toMatchObject({ status: true, type: false, progress: true })
   })
 
   it("picks tick units from rendered density without fixed presets", () => {

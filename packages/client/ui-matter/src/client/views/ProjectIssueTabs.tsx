@@ -584,6 +584,7 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
           onShowHeadChange={(showHead) => { patchTimeline({ showHead }) }}
           showToday={activeView.timeline.showToday}
           showMilestones={activeView.timeline.showMilestones}
+          columns={activeView.timeline.columns}
           markers={markers}
           onOpen={(id) => {
             const issue = issues.find(entry => entry.id === id)

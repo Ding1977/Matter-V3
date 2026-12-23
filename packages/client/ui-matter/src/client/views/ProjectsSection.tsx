@@ -459,40 +459,13 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
     const colorHex = project.color === undefined ? undefined : (LABEL_COLOR_HEX as Readonly<Record<string, string>>)[project.color]
     const hasIcon = project.icon !== undefined && project.icon !== ""
     const percent = projectProgressPercent(project.progress)
-    const subtitleParts = [project.key]
-    if (properties.status) subtitleParts.push(t(statusKey(project.status)))
-    if (properties.priority && project.priority !== undefined && project.priority !== "none") {
-      subtitleParts.push(t(`priority_${project.priority}`))
-    }
-    const badges: ReactNode[] = []
-    if (archived) badges.push(<span key="archived" className={vcss.rowBadge}>{t("projectStatus_archived")}</span>)
-    if (project.deletedAt !== undefined) badges.push(<span key="deleted" className={vcss.rowBadge}>{t("projectDeleted")}</span>)
-    if (properties.summary && project.summary !== undefined && project.summary !== "") {
-      badges.push(<span key="summary" className={vcss.projectSummary} data-project-summary>{project.summary}</span>)
-    }
-    if (properties.health && project.health !== undefined) {
-      badges.push(<span key="health" className={css.chip} data-project-health={project.health}>{t(`health_${project.health}`)}</span>)
-    }
-    if (properties.health && project.healthStale === true) {
-      badges.push(<span key="stale" className={css.chip} data-project-health-stale>{t("projectHealthStale")}</span>)
-    }
-    if (properties.lead && project.leadId !== undefined) {
-      badges.push(<span key="lead" className={css.chip}>{memberDisplayName(members, project.leadId)}</span>)
-    }
-    if (properties.start && project.startDate !== undefined) {
-      badges.push(<span key="start" className={css.chip}>{formatCivilDate(project.startDate, locale)}</span>)
-    }
-    if (properties.target && project.targetDate !== undefined) {
-      badges.push(<span key="target" className={css.chip}>{formatCivilDate(project.targetDate, locale)}</span>)
-    }
-    if (properties.progress && percent !== null) {
-      badges.push(<span key="progress" className={css.chip}>{String(percent)}%</span>)
-    }
-    if (properties.labels) {
-      for (const label of (project.labels ?? []).slice(0, 2)) badges.push(<span key={`label:${label}`} className={css.chip}>{label}</span>)
-    }
     const startLabel = project.startDate === undefined ? undefined : projectPlanDateLabel(project.startDate, project.startResolution, locale)
     const targetLabel = project.targetDate === undefined ? undefined : projectPlanDateLabel(project.targetDate, project.targetResolution, locale)
+    const statusLabel = t(statusKey(project.status))
+    const priorityLabel = project.priority === undefined ? undefined : t(`priority_${project.priority}`)
+    const healthLabel = project.health === undefined ? undefined : t(`health_${project.health}`)
+    const focus = focusMilestone(milestonesByProject.get(project.id) ?? [])
+    const leadNames = project.leadId === undefined ? [] : [memberDisplayName(members, project.leadId)]
     const barLabel = properties.target && targetLabel !== undefined
       ? targetLabel
       : properties.start && startLabel !== undefined
@@ -515,7 +488,7 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
     return {
       id: project.id,
       title: project.title,
-      subtitle: subtitleParts.join(" · "),
+      subtitle: [project.key, statusLabel].join(" · "),
       icon: (
         <>
           {colorHex === undefined
@@ -525,10 +498,20 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
           {colorHex === undefined && !hasIcon ? <ProjectDefaultGlyph /> : null}
         </>
       ),
-      ...(badges.length === 0 ? {} : { badges: <>{badges}</> }),
-      ...(project.startDate === undefined ? {} : { startDate: project.startDate }),
-      ...(project.targetDate === undefined ? {} : { endDate: project.targetDate }),
-      ...(percent === null ? { progress: null } : { progress: percent / 100 }),
+      code: project.key,
+      statusValue: project.status,
+      statusLabel,
+      ...(project.priority === undefined ? {} : { priorityValue: project.priority, priorityLabel }),
+      assignees: leadNames,
+      ...(project.startDate === undefined ? {} : { startDate: project.startDate, startLabel: startLabel ?? project.startDate }),
+      ...(project.targetDate === undefined ? {} : { endDate: project.targetDate, endLabel: targetLabel ?? project.targetDate }),
+      ...(percent === null ? { progress: null } : { progress: percent / 100, progressLabel: `${String(percent)}%` }),
+      healthValue: project.health,
+      ...(healthLabel === undefined ? {} : { healthLabel }),
+      labels: project.labels ?? [],
+      ...(focus === undefined ? {} : { milestoneLabel: focus.title }),
+      createdLabel: formatCivilDate(new Date(project.createdAt).toISOString().slice(0, 10), locale),
+      updatedLabel: formatCivilDate(new Date(project.updatedAt).toISOString().slice(0, 10), locale),
       tone: projectTone(project.status),
       ...(barLabel === undefined ? {} : { barLabel }),
       ...(barTitle === "" ? {} : { barTitle }),
@@ -795,6 +778,7 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
         id: group.key === "" ? "all" : group.key,
         title: group.key === "" ? "" : groupLabel(view.groupBy, group.key, t),
         count: group.projects.length,
+        defaultCollapsed: group.key === "completed" || group.key === "canceled",
         entries: group.projects.map(timelineEntryOf),
       }))
       content = (
@@ -809,6 +793,7 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
             onShowHeadChange={(showHead) => { patchActive({ timeline: { ...view.timeline, showHead } }) }}
             showToday={view.timeline.showToday}
             showMilestones={view.timeline.showMilestones}
+            columns={view.timeline.columns}
             {...(selectedProjectId === undefined ? {} : { selectedId: selectedProjectId })}
             onOpen={openByKey}
             emptyText={t("projectView_timelineEmpty")}

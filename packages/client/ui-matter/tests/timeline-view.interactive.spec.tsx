@@ -3,7 +3,7 @@ import { act, useState, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createTranslator } from "../src/client/locale.ts"
-import { civilDay, estimateTimelineLabelWidth, isoDay, timelineTickUnits, TIMELINE_TICK_LABEL_PADDING } from "../src/client/timeline-model.ts"
+import { civilDay, DEFAULT_TIMELINE_COLUMNS, estimateTimelineLabelWidth, isoDay, timelineTickUnits, TIMELINE_BAR_MIN_WIDTH, TIMELINE_TICK_LABEL_PADDING } from "../src/client/timeline-model.ts"
 import type { TimelineZoom } from "../src/client/timeline-model.ts"
 import { TimelineView, type TimelineGroup, type TimelineReferenceMarker, type TimelineUnscheduledItem } from "../src/client/views/TimelineView.tsx"
 import { installDomShims } from "./dom-env.ts"
@@ -126,6 +126,7 @@ interface HarnessProps {
   readonly markers?: readonly TimelineReferenceMarker[]
   readonly unscheduled?: readonly TimelineUnscheduledItem[]
   readonly groupsOverride?: readonly TimelineGroup[]
+  readonly columns?: import("../src/client/timeline-model.ts").TimelineColumnSettings
   readonly onReschedule?: (id: string, next: { readonly startDate: string; readonly endDate: string }) => void
   readonly onMilestoneReschedule?: (milestoneId: string, date: string) => void
 }
@@ -137,8 +138,10 @@ function Harness(props: HarnessProps): ReactNode {
     ? [{ id: "none", title: "", entries: [{ id: "u1", title: "未排期" }] }]
     : (props.groupsOverride ?? groups())
   return (
-    <TimelineView
-      groups={list}
+    <>
+      <button type="button" data-test-toggle-head="" onClick={() => { setShowHead(value => !value) }}>toggle head</button>
+      <TimelineView
+        groups={list}
       t={t}
       zoom={zoom}
       onZoomChange={setZoom}
@@ -152,9 +155,11 @@ function Harness(props: HarnessProps): ReactNode {
       emptyText={props.empty === true ? "没有可画的日期" : undefined}
       {...(props.markers === undefined ? {} : { markers: props.markers })}
       {...(props.unscheduled === undefined ? {} : { unscheduled: props.unscheduled })}
+        {...(props.columns === undefined ? {} : { columns: props.columns })}
       {...(props.onReschedule === undefined ? {} : { onReschedule: props.onReschedule })}
-      {...(props.onMilestoneReschedule === undefined ? {} : { onMilestoneReschedule: props.onMilestoneReschedule })}
-    />
+        {...(props.onMilestoneReschedule === undefined ? {} : { onMilestoneReschedule: props.onMilestoneReschedule })}
+      />
+    </>
   )
 }
 
@@ -473,14 +478,12 @@ describe("TimelineView", () => {
   it("hides and restores the row-head column while keeping the canvas", async () => {
     await render()
     expect(container.querySelectorAll("[data-timeline-head]").length).toBeGreaterThan(0)
-    const toggle = container.querySelector<HTMLButtonElement>("[data-timeline-toggle-head]")
-    expect(toggle?.getAttribute("aria-pressed")).toBe("false")
+    const toggle = container.querySelector<HTMLButtonElement>("[data-test-toggle-head]")
     await click(toggle)
     expect(container.querySelector("[data-timeline-view]")?.getAttribute("data-head-hidden")).toBe("true")
     expect(container.querySelectorAll("[data-timeline-head]")).toHaveLength(0)
     expect(container.querySelector('[data-timeline-bar="e1"]')).toBeTruthy()
     expect(container.querySelector('[data-timeline-group-toggle="doing"]')).toBeTruthy()
-    expect(toggle?.getAttribute("aria-pressed")).toBe("true")
     await click(toggle)
     expect(container.querySelectorAll("[data-timeline-head]").length).toBeGreaterThan(0)
   })
@@ -525,22 +528,24 @@ describe("TimelineView", () => {
     expect(container.querySelectorAll('[data-timeline-reference="PM-2"]')).toHaveLength(0)
     expect(container.querySelector('[data-timeline-reference-tag="PM-1"]')?.textContent).toContain("发布")
     expect(container.querySelector('[data-timeline-reference-tag="PM-2"]')).toBeNull()
+    const toggle = container.querySelector<HTMLButtonElement>("[data-timeline-toggle-unscheduled]")
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false")
+    expect(container.querySelector("[data-timeline-unscheduled-section]")).toBeNull()
+    expect(container.querySelector("[data-timeline-unscheduled-count]")?.textContent).toBe("1")
+    expect(container.querySelector('[data-timeline-unscheduled="u1"]')).toBeNull()
+    await click(toggle)
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true")
     const section = container.querySelector("[data-timeline-unscheduled-section]")
     expect(section?.textContent).toContain("未排期 · 1")
     const item = container.querySelector<HTMLButtonElement>('[data-timeline-unscheduled="u1"]')
     expect(item?.tagName).toBe("BUTTON")
     expect(item?.getAttribute("data-project-id")).toBe("PRJ-9")
     expect(item?.textContent).toContain("PRJ-9")
-    const toggle = container.querySelector<HTMLButtonElement>("[data-timeline-toggle-unscheduled]")
-    expect(toggle?.getAttribute("aria-expanded")).toBe("true")
-    await click(toggle)
-    expect(section?.getAttribute("data-collapsed")).toBe("true")
-    expect(container.querySelector('[data-timeline-unscheduled="u1"]')).toBeNull()
-    expect(section?.querySelector("[data-timeline-unscheduled-count]")?.textContent).toBe("1")
-    await click(toggle)
-    expect(container.querySelector('[data-timeline-unscheduled="u1"]')).toBeTruthy()
-    await click(container.querySelector('[data-timeline-unscheduled="u1"]'))
+    await click(item)
+    expect(item?.getAttribute("data-active")).toBe("true")
     expect(onOpen).toHaveBeenLastCalledWith("u1")
+    await click(container.querySelector("[data-timeline-unscheduled-close]"))
+    expect(container.querySelector("[data-timeline-unscheduled-section]")).toBeNull()
     act(() => { root.unmount() })
     root = createRoot(container)
     await render({ markers, showMilestones: false })
@@ -557,7 +562,7 @@ describe("TimelineView", () => {
     await render({ groupsOverride: singleDay, initialZoom: 4 })
     const pill = container.querySelector<HTMLElement>('[data-timeline-bar="one"]')
     expect(pill?.getAttribute("data-same-day")).toBe("true")
-    expect(Number.parseFloat(pill?.style.width ?? "")).toBe(16)
+    expect(Number.parseFloat(pill?.style.width ?? "")).toBe(TIMELINE_BAR_MIN_WIDTH)
     expect(Number.parseFloat(pill?.style.left ?? "") + Number.parseFloat(pill?.style.width ?? "") / 2)
       .toBeCloseTo(canvasWidth() / 2, 0)
     expect(pill?.textContent).toBe("")
@@ -580,6 +585,127 @@ describe("TimelineView", () => {
     await click(container.querySelector("[data-timeline-offscreen]"))
     const arrowAfter = container.querySelectorAll("[data-timeline-offscreen]")
     expect(arrowAfter.length).toBeLessThan(arrows.length)
+  })
+
+  it("collapses default-collapsed groups and expands or collapses all groups from the toolbar", async () => {
+    const collapsedGroups: readonly TimelineGroup[] = [
+      { id: "doing", title: "进行中", count: 1, entries: [{ id: "a", title: "进行中任务", startDate: "2027-01-05", endDate: "2027-01-06" }] },
+      {
+        id: "done", title: "已完成", count: 2, defaultCollapsed: true, entries: [
+          { id: "d1", title: "已完成一", startDate: "2027-01-05", endDate: "2027-01-06" },
+          { id: "d2", title: "已完成二", startDate: "2027-01-07", endDate: "2027-01-08" },
+        ],
+      },
+    ]
+    await render({ groupsOverride: collapsedGroups, initialZoom: 4 })
+    const rowIds = () => Array.from(container.querySelectorAll("[data-timeline-row]")).map(row => row.getAttribute("data-timeline-row"))
+    const doneToggle = container.querySelector<HTMLButtonElement>('[data-timeline-group-toggle="done"]')
+    expect(doneToggle?.getAttribute("aria-expanded")).toBe("false")
+    expect(doneToggle?.textContent).toContain("已完成")
+    expect(doneToggle?.textContent).toContain("2")
+    expect(rowIds()).toEqual(["a"])
+    const allToggle = container.querySelector<HTMLButtonElement>("[data-timeline-toggle-all-groups]")
+    expect(allToggle?.textContent).toBe("展开全部分组")
+    await click(allToggle)
+    expect(rowIds()).toEqual(["a", "d1", "d2"])
+    expect(allToggle?.textContent).toBe("折叠全部分组")
+    await click(allToggle)
+    expect(rowIds()).toEqual([])
+    expect(allToggle?.textContent).toBe("展开全部分组")
+    await click(allToggle)
+    expect(rowIds()).toEqual(["a", "d1", "d2"])
+    await click(doneToggle)
+    expect(rowIds()).toEqual(["a"])
+  })
+
+  it("renders configurable structured columns and complete bar and title tooltips", async () => {
+    const structured: readonly TimelineGroup[] = [{
+      id: "doing",
+      title: "进行中",
+      entries: [{
+        id: "ISS-42",
+        title: "很长的标题用于验证单行省略与完整 tooltip",
+        code: "ISS-42",
+        typeLabel: "任务",
+        statusValue: "in_progress",
+        statusLabel: "进行中",
+        priorityValue: "p1",
+        priorityLabel: "高",
+        assignees: ["丁绍鹏"],
+        startDate: "2027-01-05",
+        endDate: "2027-01-20",
+        startLabel: "2027-01-05",
+        endLabel: "2027-01-20",
+        progress: 0.44,
+        progressLabel: "44%",
+        healthValue: "at-risk",
+        healthLabel: "有风险",
+        labels: ["前端", "甘特"],
+        milestoneLabel: "第一期",
+        createdLabel: "12/1",
+        updatedLabel: "12/2",
+        tone: "active",
+      }],
+    }]
+    const columns = { ...DEFAULT_TIMELINE_COLUMNS, status: true, assignee: true, progress: true, health: true, labels: true, milestone: true }
+    await render({ groupsOverride: structured, columns, initialZoom: 4 })
+    const header = container.querySelector("[data-timeline-head]")
+    for (const label of ["名称", "编号", "类型", "状态", "优先级", "负责人", "开始", "截止", "进度", "健康", "标签", "里程碑"]) {
+      expect(header?.textContent).toContain(label)
+    }
+    const head = container.querySelector<HTMLButtonElement>('[data-timeline-row="ISS-42"] [data-timeline-head]')
+    expect(head?.tagName).toBe("BUTTON")
+    expect(head?.textContent).toContain("ISS-42")
+    expect(head?.textContent).toContain("任务")
+    expect(head?.textContent).toContain("进行中")
+    expect(head?.textContent).toContain("高")
+    expect(head?.querySelector('[class*="colAssignee"]')?.getAttribute("title")).toContain("丁绍鹏")
+    expect(head?.textContent).toContain("2027-01-05")
+    expect(head?.textContent).toContain("2027-01-20")
+    expect(head?.textContent).toContain("44%")
+    expect(head?.textContent).toContain("有风险")
+    expect(head?.textContent).toContain("前端")
+    expect(head?.textContent).toContain("第一期")
+    const title = head?.querySelector("[class*='entryTitle']")
+    expect(title?.getAttribute("title")).toBe("很长的标题用于验证单行省略与完整 tooltip")
+    for (const part of ["很长的标题", "状态: 进行中", "负责人: 丁绍鹏", "开始: 2027-01-05", "截止: 2027-01-20", "进度: 44%"]) {
+      expect(head?.getAttribute("title")).toContain(part)
+    }
+    const bar = container.querySelector<HTMLButtonElement>('[data-timeline-bar="ISS-42"]')
+    for (const part of ["很长的标题", "状态: 进行中", "负责人: 丁绍鹏", "开始: 2027-01-05", "截止: 2027-01-20", "进度: 44%"]) {
+      expect(bar?.getAttribute("title")).toContain(part)
+    }
+    // Re-render with a narrower column set: hidden columns disappear from head and rows.
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await render({ groupsOverride: structured, columns: { ...columns, id: false, type: false, status: false, priority: false, assignee: false, progress: false, health: false, labels: false, milestone: false }, initialZoom: 4 })
+    expect(container.querySelector("[data-timeline-head]")?.textContent).toContain("开始")
+    expect(container.querySelector("[data-timeline-head]")?.textContent).not.toContain("编号")
+    expect(container.querySelector('[data-timeline-row="ISS-42"] [data-timeline-head]')?.textContent).not.toContain("ISS-42")
+    expect(container.querySelector('[data-timeline-row="ISS-42"] [data-timeline-head]')?.textContent).toContain("2027-01-05")
+  })
+
+  it("keeps duplicate unscheduled names readable with distinct keys in the drawer", async () => {
+    const onOpen = vi.fn()
+    const duplicates: readonly TimelineUnscheduledItem[] = [
+      { id: "u1", title: "从会话提炼客户需求并沉淀到项目文档", label: "ISS-54" },
+      { id: "u2", title: "从会话提炼客户需求并沉淀到项目文档", label: "ISS-55" },
+    ]
+    await render({ onOpen, unscheduled: duplicates, initialZoom: 4 })
+    const trigger = container.querySelector<HTMLButtonElement>("[data-timeline-toggle-unscheduled]")
+    expect(trigger?.getAttribute("aria-expanded")).toBe("false")
+    expect(trigger?.textContent).toContain("未排期")
+    expect(trigger?.textContent).toContain("2")
+    await click(trigger)
+    const items = Array.from(container.querySelectorAll<HTMLButtonElement>("[data-timeline-unscheduled]"))
+    expect(items).toHaveLength(2)
+    expect(items[0]?.textContent).toContain("从会话提炼客户需求并沉淀到项目文档")
+    expect(items[0]?.textContent).toContain("ISS-54")
+    expect(items[1]?.textContent).toContain("ISS-55")
+    expect(items[0]?.getAttribute("title")).toBe("从会话提炼客户需求并沉淀到项目文档")
+    await click(items[0])
+    expect(onOpen).toHaveBeenLastCalledWith("u1")
+    expect(items[0]?.getAttribute("data-active")).toBe("true")
   })
 
   it("does not truncate or overlap rendered tick labels", async () => {

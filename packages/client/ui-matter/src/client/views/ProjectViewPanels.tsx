@@ -306,27 +306,45 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
       <div className={css.section}>
         <div className={css.row}>
           <span className={css.rowLabel}>{t("projectView_showClosed")}</span>
-          <SelectMenu
-            label={t("projectView_showClosed")}
-            name="project-view-closed"
-            value={closedValue}
-            options={[
-              { value: "hide", label: t("projectView_closed_hide") },
-              { value: "archived", label: t("projectView_closed_archived") },
-              { value: "all", label: t("projectView_closed_all") },
-            ]}
-            onChange={(value) => {
-              onPatch({
-                showArchived: value === "archived" || value === "all",
-                showDeleted: value === "all",
-              })
-            }}
-            className={css.rowSelect}
-          />
+          {view.type === "timeline"
+            ? (
+              <Switch
+                checked={view.showArchived || view.showDeleted}
+                label={t("projectView_showClosed")}
+                onChange={(next) => { onPatch({ showArchived: next, showDeleted: false }) }}
+              />
+            )
+            : (
+              <SelectMenu
+                label={t("projectView_showClosed")}
+                name="project-view-closed"
+                value={closedValue}
+                options={[
+                  { value: "hide", label: t("projectView_closed_hide") },
+                  { value: "archived", label: t("projectView_closed_archived") },
+                  { value: "all", label: t("projectView_closed_all") },
+                ]}
+                onChange={(value) => {
+                  onPatch({
+                    showArchived: value === "archived" || value === "all",
+                    showDeleted: value === "all",
+                  })
+                }}
+                className={css.rowSelect}
+              />
+            )}
         </div>
       </div>
       {view.type === "timeline"
-        ? <TimelineOptionsSection settings={view.timeline} onChange={(timeline) => { onPatch({ timeline }) }} t={t} />
+        ? (
+          <TimelineOptionsSection
+            settings={view.timeline}
+            onChange={(timeline) => { onPatch({ timeline }) }}
+            columns={view.timeline.columns}
+            onColumnsChange={(columns) => { onPatch({ timeline: { ...view.timeline, columns } }) }}
+            t={t}
+          />
+        )
         : null}
       <div className={css.section}>
         <span className={css.sectionTitle}>{t("projectView_listOptions")}</span>
@@ -343,27 +361,31 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
           )
           : null}
       </div>
-      <div className={css.section}>
-        <span className={css.sectionTitle}>{t("projectDisplayProperties")}</span>
-        <div className={css.chips} role="group" aria-label={t("projectDisplayProperties")}>
-          {PROJECT_DISPLAY_PROPERTIES.map(property => {
-            const label = t(`projectProp_${property}`)
-            const shown = view.properties[property]
-            return (
-              <button
-                key={property}
-                type="button"
-                className={css.propChip}
-                aria-pressed={shown}
-                aria-label={label}
-                onClick={() => { onPatch({ properties: { ...view.properties, [property]: !shown } }) }}
-              >
-                {label}
-              </button>
-            )
-          })}
-        </div>
-      </div>
+      {view.type === "timeline"
+        ? null
+        : (
+          <div className={css.section}>
+            <span className={css.sectionTitle}>{t("projectDisplayProperties")}</span>
+            <div className={css.chips} role="group" aria-label={t("projectDisplayProperties")}>
+              {PROJECT_DISPLAY_PROPERTIES.map(property => {
+                const label = t(`projectProp_${property}`)
+                const shown = view.properties[property]
+                return (
+                  <button
+                    key={property}
+                    type="button"
+                    className={css.propChip}
+                    aria-pressed={shown}
+                    aria-label={label}
+                    onClick={() => { onPatch({ properties: { ...view.properties, [property]: !shown } }) }}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
       <div className={css.panelFooter}>
         <Button type="button" variant="ghost" size="sm" className={css.resetBtn} onClick={onReset}>
           {t("displayReset")}

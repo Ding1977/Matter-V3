@@ -122,6 +122,8 @@ export interface ListToolbarProps<
   readonly searchInputName?: string
   /** Accessible name of the view tab list. */
   readonly viewsLabel?: string
+  /** Optional display-name override for one saved view, such as a timeline-context built-in label. */
+  readonly viewNameOverride?: (view: TView) => string
   /** Render the saved-view tab strip; false keeps only the action group. */
   readonly showViews?: boolean
   /** Leading content shown on the same row when saved-view tabs are hidden. */
@@ -156,7 +158,7 @@ export function ListToolbar<
 >(props: ListToolbarProps<TView, TState>): ReactNode {
   const {
     viewState, activeView, onChangeViewState, actions, count, searchable, t, filter, display,
-    extraActions, secondaryActions, create, showViews = true, leading,
+    extraActions, secondaryActions, create, showViews = true, leading, viewNameOverride,
   } = props
   const searchLabel = props.searchLabel ?? t("searchLabel")
   const searchPlaceholder = props.searchPlaceholder ?? t("searchPlaceholder")
@@ -273,7 +275,7 @@ export function ListToolbar<
                   onClick={() => { chooseView(view.id) }}
                   onDoubleClick={() => { startRename(view) }}
                 >
-                  <span>{view.name}</span>
+                  <span>{viewNameOverride === undefined ? view.name : viewNameOverride(view)}</span>
                   {active && count !== undefined
                     ? (
                       <>

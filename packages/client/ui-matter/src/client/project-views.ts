@@ -16,6 +16,7 @@ import {
   civilDay,
   parseTimelineViewSettings,
   sameTimelineViewSettings,
+  type TimelineColumnSettings,
   type TimelineViewSettings,
 } from "./timeline-model.ts"
 
@@ -25,8 +26,28 @@ export type ProjectViewType = ViewType
 /** Timeline-specific display choices persisted inside a saved project view. */
 export type ProjectTimelineSettings = TimelineViewSettings
 
+/** Default project timeline row-head columns. */
+export const DEFAULT_PROJECT_TIMELINE_COLUMNS: TimelineColumnSettings = {
+  id: true,
+  type: false,
+  status: true,
+  priority: true,
+  assignee: false,
+  start: true,
+  due: true,
+  progress: true,
+  health: true,
+  labels: false,
+  milestone: false,
+  created: false,
+  updated: false,
+}
+
 /** Default timeline settings, applied to views saved before timeline options existed. */
-export const DEFAULT_PROJECT_TIMELINE_SETTINGS: ProjectTimelineSettings = DEFAULT_TIMELINE_VIEW_SETTINGS
+export const DEFAULT_PROJECT_TIMELINE_SETTINGS: ProjectTimelineSettings = {
+  ...DEFAULT_TIMELINE_VIEW_SETTINGS,
+  columns: DEFAULT_PROJECT_TIMELINE_COLUMNS,
+}
 
 /** Field projects group by in list/board. */
 export type ProjectGroupBy = "status" | "lead" | "priority" | "health" | "label" | "none"
@@ -272,7 +293,7 @@ function stripBuiltin(view: ProjectViewConfig): Omit<ProjectViewConfig, "id" | "
   return {
     type: view.type, groupBy: view.groupBy, subGroupBy: view.subGroupBy, sort: view.sort, sortDir: view.sortDir,
     showArchived: view.showArchived, showDeleted: view.showDeleted, showEmptyGroups: view.showEmptyGroups, compact: view.compact,
-    timeline: { ...view.timeline },
+    timeline: { ...view.timeline, columns: { ...view.timeline.columns } },
     properties: { ...view.properties },
     filters: view.filters, query: view.query,
   }
@@ -509,7 +530,7 @@ export function isProjectDisplayDefault(view: ProjectViewConfig): boolean {
     && !view.showDeleted
     && !view.showEmptyGroups
     && !view.compact
-    && sameTimelineViewSettings(view.timeline, DEFAULT_TIMELINE_VIEW_SETTINGS)
+    && sameTimelineViewSettings(view.timeline, DEFAULT_PROJECT_TIMELINE_SETTINGS)
     && PROJECT_DISPLAY_PROPERTIES.every(key => view.properties[key])
 }
 
@@ -635,7 +656,7 @@ function parseView(item: unknown): ProjectViewConfig | undefined {
     showDeleted: raw["showDeleted"] === true,
     showEmptyGroups: raw["showEmptyGroups"] === true,
     compact: raw["compact"] === true,
-    timeline: parseTimelineViewSettings(raw["timeline"]),
+    timeline: parseTimelineViewSettings(raw["timeline"], DEFAULT_PROJECT_TIMELINE_COLUMNS),
     properties: PROJECT_DISPLAY_PROPERTIES.reduce<Record<ProjectDisplayProperty, boolean>>((acc, key) => {
       const rawProperties = raw["properties"] !== null && typeof raw["properties"] === "object" ? raw["properties"] as Record<string, unknown> : {}
       acc[key] = rawProperties[key] !== false

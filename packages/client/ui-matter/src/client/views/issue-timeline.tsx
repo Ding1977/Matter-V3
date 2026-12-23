@@ -7,7 +7,6 @@
  * @module @matter/ui-matter/client/views/issue-timeline
  */
 
-import type { ReactNode } from "react"
 import type { IssueDto, ProjectMilestoneDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import type { DisplayProperties } from "../views.ts"
@@ -47,52 +46,30 @@ export function issueDisplayTitle(issue: IssueDto, t: Translate): string {
 }
 
 /**
- * Convert one work item into a timeline entry. Status drives the bar tone and
- * left icon; display property switches govern labels, type, due date and stamps.
+ * Convert one work item into a timeline entry. Structured fields feed the
+ * configurable row-head columns while the left icon and bar tone keep the
+ * status visible; start/end civil dates drive bar geometry and tooltips.
  * @param issue - work item to draw.
- * @param properties - trailing-property visibility for the active view.
+ * @param _properties - legacy list-row visibility (timeline columns now own row-head visibility).
  * @param t - dictionary lookup.
- * @returns timeline entry with optional dates.
+ * @param options - reschedule capability.
+ * @returns timeline entry with optional dates and column values.
  */
 export function issueTimelineEntry(
   issue: IssueDto,
-  properties: DisplayProperties,
+  _properties: DisplayProperties,
   t: Translate,
   options?: { readonly reschedulable?: boolean },
 ): TimelineEntry {
   const title = issueDisplayTitle(issue, t)
   const subtitleParts = [issue.id, t(statusLabelKey(issue.status))]
   if (issue.priority !== undefined && issue.priority !== "none") subtitleParts.push(t(priorityLabelKey(issue.priority)))
-  const badges: ReactNode[] = []
-  if (properties.labels) {
-    for (const label of (issue.labels ?? []).slice(0, 2)) {
-      badges.push(
-        <span key={`label:${label}`} className={workspaceCss.labelChip} title={label}>
-          <span className={workspaceCss.labelText}>{label}</span>
-        </span>,
-      )
-    }
-  }
-  if (properties.type) {
-    badges.push(<span key="type" className={workspaceCss.labelChip}>{t(typeLabelKey(issue.issueType))}</span>)
-  }
-  if (properties.due && issue.dueDate !== undefined) {
-    badges.push(
-      <span key="due" className={workspaceCss.dueDate} title={`${t("field_due")}: ${issue.dueDate}`}>
-        {issue.dueDate}
-      </span>,
-    )
-  }
-  if (properties.created) {
-    badges.push(<span key="created" className={workspaceCss.timestamp}>{shortStamp(issue.createdAt)}</span>)
-  }
-  if (properties.updated) {
-    badges.push(<span key="updated" className={workspaceCss.timestamp}>{shortStamp(issue.updatedAt)}</span>)
-  }
-  const barLabel = properties.due && issue.dueDate !== undefined ? issue.dueDate : undefined
   const rangeLabel = [issue.startDate, issue.dueDate]
     .filter((value): value is string => value !== undefined && value !== "")
     .join(" → ")
+  const milestoneLabel = issue.milestone !== undefined && issue.milestone !== ""
+    ? issue.milestone
+    : issue.milestoneId
   return {
     id: issue.id,
     title,
@@ -102,12 +79,22 @@ export function issueTimelineEntry(
         <StatusIcon status={issue.status} />
       </span>
     ),
-    ...(badges.length === 0 ? {} : { badges: <>{badges}</> }),
-    ...(issue.startDate === undefined ? {} : { startDate: issue.startDate }),
-    ...(issue.dueDate === undefined ? {} : { endDate: issue.dueDate }),
+    code: issue.id,
+    typeLabel: t(typeLabelKey(issue.issueType)),
+    statusValue: issue.status,
+    statusLabel: t(statusLabelKey(issue.status)),
+    priorityValue: issue.priority ?? "none",
+    priorityLabel: t(priorityLabelKey(issue.priority)),
+    assignees: issue.assignees ?? [],
+    ...(issue.startDate === undefined ? {} : { startDate: issue.startDate, startLabel: issue.startDate }),
+    ...(issue.dueDate === undefined ? {} : { endDate: issue.dueDate, endLabel: issue.dueDate }),
     progress: null,
     tone: issueStatusTone(issue.status),
-    ...(barLabel === undefined ? {} : { barLabel }),
+    labels: issue.labels ?? [],
+    ...(milestoneLabel === undefined ? {} : { milestoneLabel }),
+    createdLabel: shortStamp(issue.createdAt),
+    updatedLabel: shortStamp(issue.updatedAt),
+    ...(issue.dueDate === undefined ? {} : { barLabel: issue.dueDate }),
     barTitle: rangeLabel === "" ? title : `${issue.id} · ${rangeLabel}`,
     ...(options?.reschedulable === undefined ? {} : { reschedulable: options.reschedulable }),
   }
@@ -117,14 +104,14 @@ export function issueTimelineEntry(
  * Convert grouped work-item groups into timeline groups.
  * @param groups - grouped visible items in display order.
  * @param labelOf - group key to localized heading.
- * @param properties - trailing-property visibility.
+ * @param _properties - legacy list-row visibility kept for caller compatibility.
  * @param t - dictionary lookup.
  * @returns timeline groups with unlabeled single group mapped to a synthetic id.
  */
 export function issueTimelineGroups(
   groups: readonly IssueGroup[],
   labelOf: (key: string) => string,
-  properties: DisplayProperties,
+  _properties: DisplayProperties,
   t: Translate,
   options?: { readonly reschedulable?: (issue: IssueDto) => boolean },
 ): readonly TimelineGroup[] {
@@ -144,7 +131,7 @@ export function issueTimelineGroups(
     const visited = new Set<string>()
     const build = (issue: IssueDto): TimelineEntry => {
       visited.add(issue.id)
-      const entry = issueTimelineEntry(issue, properties, t, {
+      const entry = issueTimelineEntry(issue, _properties, t, {
         ...(options?.reschedulable === undefined ? {} : { reschedulable: options.reschedulable(issue) }),
       })
       const children = (childrenByParent.get(issue.id) ?? []).filter(child => !visited.has(child.id))
@@ -165,6 +152,7 @@ export function issueTimelineGroups(
     id: group.key === "" ? "all" : group.key,
     title: group.key === "" ? "" : labelOf(group.key),
     count: group.issues.length,
+    defaultCollapsed: group.key === "done",
     entries: entriesOf(group.issues),
   }))
 }

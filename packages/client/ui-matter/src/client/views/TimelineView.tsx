@@ -16,14 +16,17 @@
 
 import {
   Fragment, useEffect, useLayoutEffect, useRef, useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react"
 import type { Translate } from "../locale.ts"
 import {
+  DEFAULT_TIMELINE_COLUMNS,
   DEFAULT_TIMELINE_ZOOM,
   TIMELINE_BAR_MIN_WIDTH,
+  TIMELINE_COLUMN_KEYS,
   TIMELINE_VIEW_BUFFER_PX,
   anchorTimelineZoom,
   estimateTimelineLabelWidth,
@@ -42,10 +45,14 @@ import {
   timelineViewStartForDayCenter,
   todayCivilDay,
   type TimelineCanvas,
+  type TimelineColumnKey,
+  type TimelineColumnSettings,
   type TimelineRange,
   type TimelineTick,
   type TimelineZoom,
 } from "../timeline-model.ts"
+import { PersonAvatar } from "../components/Capsule.tsx"
+import { PriorityIcon, StatusIcon } from "./icons.tsx"
 import { TimelineZoomControl } from "./TimelineZoomControl.tsx"
 import css from "./timeline-view.module.css"
 
@@ -95,6 +102,40 @@ export interface TimelineEntry {
   readonly reschedulable?: boolean
   /** Nested child rows rendered under this row with indentation and a collapse control. */
   readonly children?: readonly TimelineEntry[]
+  /** Full identifier shown in the fixed row-head identifier column. */
+  readonly code?: string
+  /** Type label shown when the type column is enabled. */
+  readonly typeLabel?: string
+  /** Raw status value used for the status icon and tone. */
+  readonly statusValue?: string
+  /** Localized status label shown in the status column and tooltips. */
+  readonly statusLabel?: string
+  /** Raw priority value used for the priority glyph. */
+  readonly priorityValue?: string
+  /** Localized priority label shown in the priority column and tooltips. */
+  readonly priorityLabel?: string
+  /** Assignee display names shown in the assignee column and tooltips. */
+  readonly assignees?: readonly string[]
+  /** Formatted start label; falls back to the civil start date. */
+  readonly startLabel?: string
+  /** Formatted due/target label; falls back to the civil end date. */
+  readonly endLabel?: string
+  /** Formatted progress label such as `44%`. */
+  readonly progressLabel?: string
+  /** Raw health value (`on-track` / `at-risk` / `off-track`). */
+  readonly healthValue?: string
+  /** Localized health label. */
+  readonly healthLabel?: string
+  /** Labels shown when the labels column is enabled. */
+  readonly labels?: readonly string[]
+  /** Milestone label shown when the milestone column is enabled. */
+  readonly milestoneLabel?: string
+  /** Short created date label. */
+  readonly createdLabel?: string
+  /** Short updated date label. */
+  readonly updatedLabel?: string
+  /** Complete multi-line tooltip for the task bar. */
+  readonly barTooltip?: string
 }
 
 /** One collapsible group of timeline entries. An empty title renders no group row. */
@@ -107,6 +148,8 @@ export interface TimelineGroup {
   readonly count?: number
   /** Grouped rows. */
   readonly entries: readonly TimelineEntry[]
+  /** Start collapsed (closed/completed groups) while still showing the count. */
+  readonly defaultCollapsed?: boolean
 }
 
 /** One vertical reference marker drawn across every dated row (project milestones). */
@@ -163,8 +206,10 @@ export interface TimelineViewProps {
   readonly emptyText?: string
   /** Reference markers drawn vertically on every row when `showMilestones` is true. */
   readonly markers?: readonly TimelineReferenceMarker[]
-  /** Undated entries rendered in the collapsible right rail. */
+  /** Undated entries rendered in the collapsible right drawer. */
   readonly unscheduled?: readonly TimelineUnscheduledItem[]
+  /** Visible row-head columns; omitted falls back to the default work-item columns. */
+  readonly columns?: TimelineColumnSettings
   /**
    * Called when a bar is dragged or resized to a new inclusive date range.
    * The caller persists the change (optimistically updating entries, reverting
@@ -182,6 +227,39 @@ const PAN_THRESHOLD_PX = 3
 const MAX_REFERENCE_TAG_LANES = 2
 const REFERENCE_BAND_TOP = 44
 const REFERENCE_TAG_LANE_HEIGHT = 14
+const TITLE_MIN_WIDTH = 180
+const HEAD_PADDING = 12
+const COLUMN_GAP = 6
+const COLUMN_WIDTHS: Readonly<Record<TimelineColumnKey, number>> = {
+  id: 62, type: 36, status: 54, priority: 46, assignee: 44,
+  start: 68, due: 68, progress: 42, health: 50, labels: 64, milestone: 64,
+  created: 46, updated: 46,
+}
+
+function hasStructuredFields(entry: TimelineEntry): boolean {
+  return entry.code !== undefined || entry.typeLabel !== undefined || entry.statusValue !== undefined
+    || entry.statusLabel !== undefined || entry.priorityValue !== undefined || entry.priorityLabel !== undefined
+    || entry.assignees !== undefined || entry.startLabel !== undefined || entry.endLabel !== undefined
+    || entry.progressLabel !== undefined || entry.healthValue !== undefined || entry.healthLabel !== undefined
+    || entry.labels !== undefined || entry.milestoneLabel !== undefined || entry.createdLabel !== undefined
+    || entry.updatedLabel !== undefined
+}
+
+function entryTooltip(entry: TimelineEntry, t: Translate): string {
+  const lines = [entry.title]
+  if (entry.statusLabel !== undefined) lines.push(`${t("field_status")}: ${entry.statusLabel}`)
+  if (entry.assignees !== undefined && entry.assignees.length > 0) {
+    lines.push(`${t("field_assignees")}: ${entry.assignees.join(", ")}`)
+  }
+  const start = entry.startLabel ?? entry.startDate
+  if (start !== undefined && start !== "") lines.push(`${t("field_start")}: ${start}`)
+  const end = entry.endLabel ?? entry.endDate
+  if (end !== undefined && end !== "") lines.push(`${t("field_due")}: ${end}`)
+  const percent = progressPercent(entry.progress)
+  const progress = entry.progressLabel ?? (percent === null ? undefined : `${String(percent)}%`)
+  if (progress !== undefined) lines.push(`${t("timelineCol_progress")}: ${progress}`)
+  return lines.join("\n")
+}
 const EN_MONTHS: readonly string[] = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -256,39 +334,60 @@ interface ReferenceTagPlacement {
  */
 export function TimelineView(props: TimelineViewProps): ReactNode {
   const {
-    groups, t, zoom, onZoomChange, showHead = true, onShowHeadChange,
+    groups, t, zoom, onZoomChange, showHead = true,
     showToday = true, showMilestones = true, selectedId, onOpen, todayDay, emptyText,
-    markers, unscheduled, onReschedule, onMilestoneReschedule,
+    markers, unscheduled, columns, onReschedule, onMilestoneReschedule,
   } = props
+  const today = todayDay ?? todayCivilDay()
+  const tickLocale = t("editorLocale") === "en" ? "en" : "zh"
+  const allEntries = collectEntries(groups)
+  const columnSettings = columns ?? DEFAULT_TIMELINE_COLUMNS
+  const usesColumnLayout = columns !== undefined || allEntries.some(hasStructuredFields)
+  const enabledColumns = usesColumnLayout ? TIMELINE_COLUMN_KEYS.filter(key => columnSettings[key] === true) : []
+  const columnsWidth = enabledColumns.reduce((sum, key) => sum + COLUMN_WIDTHS[key], 0)
+  const columnGaps = enabledColumns.length * COLUMN_GAP
+  const computedHeadWidth = usesColumnLayout
+    ? HEAD_PADDING + TITLE_MIN_WIDTH + columnsWidth + columnGaps
+    : FALLBACK_HEAD_WIDTH
+  const gridTemplateColumns = enabledColumns.length === 0
+    ? "minmax(0, 1fr)"
+    : `minmax(56px, 1fr) ${enabledColumns.map(key => `${String(COLUMN_WIDTHS[key])}px`).join(" ")}`
+  const initialHeadWidth = usesColumnLayout
+    ? Math.min(computedHeadWidth, Math.round(FALLBACK_VIEWPORT_WIDTH * 0.62))
+    : FALLBACK_HEAD_WIDTH
   const scrollRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
   const showHeadRef = useRef(showHead)
   showHeadRef.current = showHead
+  const usesColumnLayoutRef = useRef(usesColumnLayout)
+  usesColumnLayoutRef.current = usesColumnLayout
+  const computedHeadWidthRef = useRef(computedHeadWidth)
+  computedHeadWidthRef.current = computedHeadWidth
   const zoomValue = clampTimelineZoom(zoom)
   const zoomRef = useRef(zoomValue)
   zoomRef.current = zoomValue
   const onZoomChangeRef = useRef(onZoomChange)
   onZoomChangeRef.current = onZoomChange
-  const [canvasWidth, setCanvasWidth] = useState(FALLBACK_VIEWPORT_WIDTH - FALLBACK_HEAD_WIDTH)
+  const [canvasWidth, setCanvasWidth] = useState(FALLBACK_VIEWPORT_WIDTH - initialHeadWidth)
   const canvasWidthRef = useRef(canvasWidth)
   canvasWidthRef.current = canvasWidth
-  const [headWidth, setHeadWidth] = useState(FALLBACK_HEAD_WIDTH)
+  const [headWidth, setHeadWidth] = useState(initialHeadWidth)
   const headWidthRef = useRef(headWidth)
   headWidthRef.current = headWidth
   const [viewStartDay, setViewStartDay] = useState<number | null>(null)
   const [panning, setPanning] = useState(false)
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set(
+    groups.filter(group => group.title !== "" && group.defaultCollapsed === true).map(group => group.id),
+  ))
   const [collapsedEntries, setCollapsedEntries] = useState<ReadonlySet<string>>(() => new Set())
-  const [unscheduledCollapsed, setUnscheduledCollapsed] = useState(false)
+  const [unscheduledOpen, setUnscheduledOpen] = useState(false)
+  const [activeUnscheduledId, setActiveUnscheduledId] = useState<string | null>(null)
   const [dragPreview, setDragPreview] = useState<DragPreview | null>(null)
   const dragMovedRef = useRef(false)
   const initializedRef = useRef(false)
   const zoomAnchorRef = useRef<ZoomAnchor | null>(null)
   const prevZoomRef = useRef(zoomValue)
 
-  const today = todayDay ?? todayCivilDay()
-  const tickLocale = t("editorLocale") === "en" ? "en" : "zh"
-  const allEntries = collectEntries(groups)
   const entryRanges = allEntries.map(entry => dateRange(entry.startDate, entry.endDate))
   const datedRanges = entryRanges.filter((range): range is TimelineRange => range !== undefined)
   const resolvedStartDay = viewStartDay
@@ -366,7 +465,10 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
     const measuredHead = showHeadRef.current && headElement !== null
       ? headElement.getBoundingClientRect().width
       : 0
-    const head = showHeadRef.current ? (measuredHead > 0 ? measuredHead : FALLBACK_HEAD_WIDTH) : 0
+    const fallbackHead = usesColumnLayoutRef.current
+      ? Math.min(computedHeadWidthRef.current, Math.round(viewportWidth * 0.62))
+      : FALLBACK_HEAD_WIDTH
+    const head = showHeadRef.current ? (measuredHead > 0 ? measuredHead : fallbackHead) : 0
     return {
       canvasWidth: Math.max(MIN_CANVAS_WIDTH, viewportWidth - head),
       headWidth: head,
@@ -434,7 +536,7 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
       window.removeEventListener("resize", update)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showHead])
+  }, [showHead, computedHeadWidth, usesColumnLayout])
 
   useLayoutEffect(() => {
     const previous = prevZoomRef.current
@@ -748,6 +850,77 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
     )
   })
 
+  const renderColumnCell = (entry: TimelineEntry, key: TimelineColumnKey): ReactNode => {
+    switch (key) {
+      case "id":
+        return <span key={key} className={cx(css.colCell, css.colId)} title={entry.code}>{entry.code ?? ""}</span>
+      case "type":
+        return <span key={key} className={cx(css.colCell, css.colType)} title={entry.typeLabel}>{entry.typeLabel ?? ""}</span>
+      case "status":
+        return (
+          <span key={key} className={cx(css.colCell, css.colStatus)} data-status={entry.statusValue} title={entry.statusLabel}>
+            {entry.statusValue === undefined ? null : <StatusIcon status={entry.statusValue} />}
+            <span className={css.colText}>{entry.statusLabel ?? ""}</span>
+          </span>
+        )
+      case "priority":
+        return (
+          <span key={key} className={cx(css.colCell, css.colPriority)} data-priority={entry.priorityValue} title={entry.priorityLabel}>
+            <PriorityIcon priority={entry.priorityValue} />
+            <span className={css.colText}>{entry.priorityLabel ?? ""}</span>
+          </span>
+        )
+      case "assignee": {
+        const names = entry.assignees ?? []
+        return (
+          <span key={key} className={cx(css.colCell, css.colAssignee)} title={names.join(", ")}>
+            {names.slice(0, 2).map(name => <PersonAvatar key={name} name={name} decorative />)}
+            {names.length > 2 ? <span className={css.colText}>{`+${String(names.length - 2)}`}</span> : null}
+          </span>
+        )
+      }
+      case "start": {
+        const label = entry.startLabel ?? entry.startDate ?? ""
+        return <span key={key} className={cx(css.colCell, css.colDate)} title={`${t("field_start")}: ${label}`}>{label}</span>
+      }
+      case "due": {
+        const label = entry.endLabel ?? entry.endDate ?? ""
+        return <span key={key} className={cx(css.colCell, css.colDate)} title={`${t("field_due")}: ${label}`}>{label}</span>
+      }
+      case "progress": {
+        const percent = progressPercent(entry.progress)
+        const label = entry.progressLabel ?? (percent === null ? "" : `${String(percent)}%`)
+        return <span key={key} className={cx(css.colCell, css.colProgress)} title={`${t("timelineCol_progress")}: ${label}`}>{label}</span>
+      }
+      case "health":
+        return (
+          <span key={key} className={cx(css.colCell, css.colHealth)} data-health={entry.healthValue} title={entry.healthLabel}>
+            {entry.healthValue === undefined ? null : <span className={css.healthDot} aria-hidden="true" />}
+            <span className={css.colText}>{entry.healthLabel ?? ""}</span>
+          </span>
+        )
+      case "labels": {
+        const labels = entry.labels ?? []
+        if (labels.length === 0) return <span key={key} className={cx(css.colCell, css.colLabels)} />
+        return (
+          <span key={key} className={cx(css.colCell, css.colLabels)} title={labels.join(", ")}>
+            {labels[0]}{labels.length > 1 ? ` +${String(labels.length - 1)}` : ""}
+          </span>
+        )
+      }
+      case "milestone":
+        return (
+          <span key={key} className={cx(css.colCell, css.colMilestone)} title={entry.milestoneLabel}>
+            {entry.milestoneLabel ?? ""}
+          </span>
+        )
+      case "created":
+        return <span key={key} className={cx(css.colCell, css.colDate)} title={entry.createdLabel}>{entry.createdLabel ?? ""}</span>
+      case "updated":
+        return <span key={key} className={cx(css.colCell, css.colDate)} title={entry.updatedLabel}>{entry.updatedLabel ?? ""}</span>
+    }
+  }
+
   const renderEntry = (entry: TimelineEntry, depth: number): ReactNode => {
     const children = entry.children ?? []
     const rowCollapsed = collapsedEntries.has(entry.id)
@@ -767,10 +940,18 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
     const listLabel = entry.subtitle === undefined ? entry.title : `${entry.title} · ${entry.subtitle}`
     const draggable = onReschedule !== undefined && entry.reschedulable !== false && range !== undefined
     const indentStyle = depth > 0 ? { paddingLeft: `${String(10 + depth * 14)}px` } : undefined
+    const structuredIndentStyle = depth > 0 ? { paddingLeft: `${String(6 + depth * 14)}px` } : undefined
+    const tooltip = entry.barTooltip ?? entryTooltip(entry, t)
     const showBarLabel = entry.barLabel !== undefined
       && entry.barLabel !== ""
       && bar !== undefined
       && bar.width >= estimateTimelineLabelWidth(entry.barLabel) + 14
+    const structuredTitle = (
+      <>
+        {entry.icon === undefined ? null : <span className={css.entryIcon}>{entry.icon}</span>}
+        <span className={css.entryTitle} title={entry.title}>{entry.title}</span>
+      </>
+    )
     const headContent = (
       <>
         {entry.icon === undefined ? null : <span className={css.entryIcon}>{entry.icon}</span>}
@@ -795,36 +976,76 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
           data-selected={selected ? "true" : undefined}
         >
           {showHead
-            ? children.length > 0
-              ? (
-                <div className={cx(css.headCell, css.sticky, css.rowHead)} style={indentStyle}>
+            ? usesColumnLayout
+              ? children.length > 0
+                ? (
+                  <div className={cx(css.headCell, css.sticky, css.rowHead, css.rowHeadGroup)}>
+                    <div className={css.headGrid} style={{ gridTemplateColumns }}>
+                      <div className={css.titleCell} style={structuredIndentStyle}>
+                        <button
+                          type="button"
+                          className={css.disclosure}
+                          data-timeline-entry-toggle={entry.id}
+                          aria-expanded={!rowCollapsed}
+                          aria-label={entry.title}
+                          onClick={() => { toggleEntry(entry.id) }}
+                        >
+                          <span aria-hidden="true">{rowCollapsed ? "▸" : "▾"}</span>
+                        </button>
+                        <button type="button" className={cx(css.entryOpen, css.entryOpenStructured)} data-timeline-head="" onClick={() => { onOpen(entry.id) }} title={tooltip}>
+                          {structuredTitle}
+                        </button>
+                      </div>
+                      {enabledColumns.map(key => <Fragment key={key}>{renderColumnCell(entry, key)}</Fragment>)}
+                    </div>
+                  </div>
+                )
+                : (
                   <button
                     type="button"
-                    className={css.disclosure}
-                    data-timeline-entry-toggle={entry.id}
-                    aria-expanded={!rowCollapsed}
-                    aria-label={entry.title}
-                    onClick={() => { toggleEntry(entry.id) }}
+                    className={cx(css.headCell, css.sticky, css.rowHead, css.rowHeadButton)}
+                    data-timeline-head=""
+                    onClick={() => { onOpen(entry.id) }}
+                    title={tooltip}
                   >
-                    <span aria-hidden="true">{rowCollapsed ? "▸" : "▾"}</span>
+                    <span className={css.headGrid} style={{ gridTemplateColumns }}>
+                      <span className={cx(css.titleCell, css.titleCellButton)} style={structuredIndentStyle}>
+                        {structuredTitle}
+                      </span>
+                      {enabledColumns.map(key => <Fragment key={key}>{renderColumnCell(entry, key)}</Fragment>)}
+                    </span>
                   </button>
-                  <button type="button" className={css.entryOpen} data-timeline-head="" onClick={() => { onOpen(entry.id) }} title={listLabel}>
+                )
+              : children.length > 0
+                ? (
+                  <div className={cx(css.headCell, css.sticky, css.rowHead)} style={indentStyle}>
+                    <button
+                      type="button"
+                      className={css.disclosure}
+                      data-timeline-entry-toggle={entry.id}
+                      aria-expanded={!rowCollapsed}
+                      aria-label={entry.title}
+                      onClick={() => { toggleEntry(entry.id) }}
+                    >
+                      <span aria-hidden="true">{rowCollapsed ? "▸" : "▾"}</span>
+                    </button>
+                    <button type="button" className={css.entryOpen} data-timeline-head="" onClick={() => { onOpen(entry.id) }} title={listLabel}>
+                      {headContent}
+                    </button>
+                  </div>
+                )
+                : (
+                  <button
+                    type="button"
+                    className={cx(css.headCell, css.sticky, css.rowHead)}
+                    style={indentStyle}
+                    data-timeline-head=""
+                    onClick={() => { onOpen(entry.id) }}
+                    title={listLabel}
+                  >
                     {headContent}
                   </button>
-                </div>
-              )
-              : (
-                <button
-                  type="button"
-                  className={cx(css.headCell, css.sticky, css.rowHead)}
-                  style={indentStyle}
-                  data-timeline-head=""
-                  onClick={() => { onOpen(entry.id) }}
-                  title={listLabel}
-                >
-                  {headContent}
-                </button>
-              )
+                )
             : null}
           <div className={css.track} data-timeline-track={entry.id}>
             {visibleMajorTicks.map(tick => (
@@ -867,7 +1088,7 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                     onOpen(entry.id)
                   }}
                   aria-label={listLabel}
-                  title={entry.barTitle ?? entry.barLabel}
+                  title={tooltip}
                 >
                   {percent === null
                     ? null
@@ -940,10 +1161,24 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
   }
 
   const rangeLabel = timelineRangeLabel(resolvedStartDay, canvasWidth, zoomValue)
+  const titledGroups = groups.filter(group => group.title !== "")
+  const anyCollapsedGroup = titledGroups.some(group => collapsed.has(group.id))
+  const toggleAllGroups = (): void => {
+    setCollapsed(anyCollapsedGroup ? new Set() : new Set(titledGroups.map(group => group.id)))
+  }
+  const hasUnscheduled = unscheduled !== undefined && unscheduled.length > 0
+  const columnStyle = usesColumnLayout
+    ? ({
+      "--timeline-cols-width": `${String(columnsWidth)}px`,
+      "--timeline-col-gaps": `${String(columnGaps)}px`,
+    } as CSSProperties)
+    : undefined
 
   return (
     <div
       className={css.root}
+      style={columnStyle}
+      data-column-layout={usesColumnLayout ? "true" : undefined}
       data-timeline-view=""
       data-head-hidden={showHead ? undefined : "true"}
       data-panning={panning ? "true" : undefined}
@@ -954,21 +1189,37 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
       <div className={css.workspace}>
         <div className={css.main}>
           <div className={css.toolbar}>
-            <span className={css.range} data-timeline-range="">{rangeLabel}</span>
-            <div className={css.controls}>
-              {onShowHeadChange === undefined
+            <div className={css.toolbarLeft}>
+              <span className={css.range} data-timeline-range="">{rangeLabel}</span>
+              {titledGroups.length === 0
                 ? null
                 : (
                   <button
                     type="button"
-                    className={css.controlBtn}
-                    aria-pressed={!showHead}
-                    data-timeline-toggle-head=""
-                    onClick={() => { onShowHeadChange(!showHead) }}
+                    className={cx(css.controlBtn, css.toolbarLinkBtn)}
+                    data-timeline-toggle-all-groups=""
+                    onClick={toggleAllGroups}
                   >
-                    {t(showHead ? "timelineHideList" : "timelineShowList")}
+                    {t(anyCollapsedGroup ? "timelineExpandAll" : "timelineCollapseAll")}
                   </button>
                 )}
+            </div>
+            <div className={css.controls}>
+              {hasUnscheduled
+                ? (
+                  <button
+                    type="button"
+                    className={cx(css.controlBtn, css.unscheduledTrigger)}
+                    data-timeline-toggle-unscheduled=""
+                    aria-expanded={unscheduledOpen}
+                    aria-label={`${t("projectView_timelineUnscheduled")} · ${String(unscheduled.length)}`}
+                    onClick={() => { setUnscheduledOpen(value => !value) }}
+                  >
+                    <span>{t("projectView_timelineUnscheduled")}</span>
+                    <span className={css.unscheduledBadge} data-timeline-unscheduled-count="">{unscheduled.length}</span>
+                  </button>
+                )
+                : null}
               <TimelineZoomControl
                 zoom={zoomValue}
                 onZoomChange={changeZoomAtCenter}
@@ -1015,8 +1266,20 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
                       ref={headRef}
                       className={cx(css.headCell, css.sticky, css.scaleHead)}
                       data-timeline-head=""
-                      style={{ width: headWidth }}
-                    />
+                    >
+                      {usesColumnLayout
+                        ? (
+                          <span className={css.headColumns} style={{ gridTemplateColumns }}>
+                            <span className={cx(css.headCol, css.headColTitle)}>{t("timelineCol_title")}</span>
+                            {enabledColumns.map(key => (
+                              <span key={key} className={css.headCol} title={t(`timelineCol_${key}`)}>
+                                {t(`timelineCol_${key}`)}
+                              </span>
+                            ))}
+                          </span>
+                        )
+                        : null}
+                    </div>
                   )
                   : null}
                 <div
@@ -1132,52 +1395,52 @@ export function TimelineView(props: TimelineViewProps): ReactNode {
               : null}
           </div>
         </div>
-        {unscheduled === undefined || unscheduled.length === 0
-          ? null
-          : (
-            <aside
-              className={css.unscheduledRail}
-              data-timeline-unscheduled-section=""
-              data-collapsed={unscheduledCollapsed ? "true" : undefined}
-            >
-              <div className={css.unscheduledHeader}>
-                {unscheduledCollapsed
-                  ? <span className={css.unscheduledCount} data-timeline-unscheduled-count="">{unscheduled.length}</span>
-                  : <h3 className={css.unscheduledTitle}>{t("projectView_timelineUnscheduled")} · {unscheduled.length}</h3>}
-                <button
-                  type="button"
-                  className={css.unscheduledToggle}
-                  aria-expanded={!unscheduledCollapsed}
-                  aria-label={unscheduledCollapsed ? t("timelineExpand") : t("timelineCollapse")}
-                  data-timeline-toggle-unscheduled=""
-                  onClick={() => { setUnscheduledCollapsed(value => !value) }}
-                >
-                  <span aria-hidden="true">{unscheduledCollapsed ? "‹" : "›"}</span>
-                </button>
-              </div>
-              {unscheduledCollapsed
-                ? null
-                : (
-                  <div className={css.unscheduledList}>
-                    {unscheduled.map(item => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={css.unscheduledItem}
-                        {...item.attrs}
-                        data-timeline-unscheduled={item.id}
-                        onClick={() => { onOpen(item.id) }}
-                      >
-                        {item.icon === undefined ? null : <span className={css.unscheduledIcon}>{item.icon}</span>}
-                        <span className={css.unscheduledName}>{item.title}</span>
-                        {item.label === undefined ? null : <span className={css.unscheduledKey}>{item.label}</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-            </aside>
-          )}
       </div>
+      {hasUnscheduled && unscheduledOpen
+        ? (
+          <aside
+            className={css.unscheduledDrawer}
+            data-timeline-unscheduled-section=""
+            aria-label={t("projectView_timelineUnscheduled")}
+          >
+            <div className={css.unscheduledHeader}>
+              <h3 className={css.unscheduledTitle}>{t("projectView_timelineUnscheduled")} · {unscheduled.length}</h3>
+              <button
+                type="button"
+                className={css.unscheduledToggle}
+                aria-expanded="true"
+                aria-label={t("timelineCollapse")}
+                data-timeline-unscheduled-close=""
+                onClick={() => { setUnscheduledOpen(false) }}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+            <div className={css.unscheduledList}>
+              {unscheduled.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={css.unscheduledItem}
+                  data-active={activeUnscheduledId === item.id ? "true" : undefined}
+                  aria-current={activeUnscheduledId === item.id ? "true" : undefined}
+                  {...item.attrs}
+                  data-timeline-unscheduled={item.id}
+                  title={item.title}
+                  onClick={() => {
+                    setActiveUnscheduledId(item.id)
+                    onOpen(item.id)
+                  }}
+                >
+                  {item.icon === undefined ? null : <span className={css.unscheduledIcon}>{item.icon}</span>}
+                  <span className={css.unscheduledName}>{item.title}</span>
+                  {item.label === undefined ? null : <span className={css.unscheduledKey}>{item.label}</span>}
+                </button>
+              ))}
+            </div>
+          </aside>
+        )
+        : null}
     </div>
   )
 }

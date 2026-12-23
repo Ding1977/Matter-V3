@@ -390,7 +390,7 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
   })
 
-  it("renders project icon, color and summary in list rows and board cards, shows stale updates, and honors display property switches", async () => {
+  it("renders project icon, color, independent milestone and summary columns, shows stale updates, and honors display property switches", async () => {
     const base = createSampleIssueSource()
     const source: MatterIssueSource = {
       ...base,
@@ -399,23 +399,44 @@ describe("project workspace views reuse the shared list framework", () => {
     }
     await render(source)
     const row = () => container.querySelector('[data-matter-list="projects"] [data-project-id="PRJ-1"]')
+    const columns = () => container.querySelector('[data-ui-template="columns"]')
     expect(row()?.querySelector('[data-project-color="blue"]')).toBeTruthy()
     expect(row()?.querySelector('[data-project-icon="🚀"]')?.textContent).toBe("🚀")
-    expect(row()?.querySelector('[data-project-summary]')?.textContent).toContain("打通工单、项目与文档的桌面协作主链路")
+    expect(row()?.querySelector('[data-project-key]')?.textContent).toBe("MATTER")
+    expect(row()?.querySelector('[data-project-summary]')).toBeNull()
+    expect(columns()?.querySelector('[data-column="milestones"]')?.textContent).toContain("里程碑")
+    expect(columns()?.querySelector('[data-column="summary"]')).toBeNull()
+    const milestone = row()?.querySelector('[data-column="milestones"] [data-project-milestone="MIL-1"]')
+    expect(milestone?.textContent).toContain("Beta 发布")
+    expect(milestone?.getAttribute("title")).toContain("Beta 发布")
+    expect(milestone?.querySelector('[data-milestone-state]')).toBeTruthy()
     expect(row()?.querySelector('[data-project-health-stale]')?.textContent).toContain(t("projectHealthStale"))
 
     await click(displayButton())
     await flush()
     const summaryChip = dialog()?.querySelector<HTMLButtonElement>('button[aria-label="摘要"]')
-    expect(summaryChip?.getAttribute("aria-pressed")).toBe("true")
+    expect(summaryChip?.getAttribute("aria-pressed")).toBe("false")
     await click(summaryChip)
     await flush()
-    expect(summaryChip?.getAttribute("aria-pressed")).toBe("false")
-    expect(row()?.querySelector('[data-project-summary]')).toBeNull()
+    expect(summaryChip?.getAttribute("aria-pressed")).toBe("true")
+    expect(row()?.querySelector('[data-column="summary"] [data-project-summary]')?.textContent).toContain("打通工单、项目与文档的桌面协作主链路")
+    expect(row()?.querySelector('[data-project-summary]')?.getAttribute("title")).toContain("打通工单、项目与文档的桌面协作主链路")
     let stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as {
       views?: Array<{ properties?: Record<string, boolean> }>
     }
-    expect(stored.views?.[0]?.properties?.summary).toBe(false)
+    expect(stored.views?.[0]?.properties?.summary).toBe(true)
+
+    const milestoneChip = dialog()?.querySelector<HTMLButtonElement>('button[aria-label="里程碑"]')
+    expect(milestoneChip?.getAttribute("aria-pressed")).toBe("true")
+    await click(milestoneChip)
+    await flush()
+    expect(milestoneChip?.getAttribute("aria-pressed")).toBe("false")
+    expect(columns()?.querySelector('[data-column="milestones"]')).toBeNull()
+    expect(row()?.querySelector('[data-project-milestone]')).toBeNull()
+    await click(milestoneChip)
+    await flush()
+    expect(columns()?.querySelector('[data-column="milestones"]')).toBeTruthy()
+
     if (dialog() === null) {
       await click(displayButton())
       await flush()
@@ -427,7 +448,7 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(progressChip?.getAttribute("aria-pressed")).toBe("false")
     expect(row()?.querySelector('[data-project-progress]')).toBeNull()
 
-    // Board cards reuse the same property switches: summary stays hidden while stale health remains visible.
+    // Board cards reuse the same property switches: summary stays visible while progress is hidden and stale health remains visible.
     if (dialog() === null) {
       await click(displayButton())
       await flush()
@@ -436,11 +457,11 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     const card = () => container.querySelector('[data-project-board] [data-project-id="PRJ-1"]')
     expect(card()).toBeTruthy()
-    expect(card()?.querySelector('[data-project-summary]')).toBeNull()
+    expect(card()?.querySelector('[data-project-summary]')?.textContent).toContain("打通工单、项目与文档的桌面协作主链路")
     expect(card()?.querySelector('[data-project-progress]')).toBeNull()
     expect(card()?.querySelector('[data-project-health-stale]')?.textContent).toContain(t("projectHealthStale"))
 
-    // Reset restores all displayed properties and stores the default flags again.
+    // Reset restores the default display: summary returns to its opt-in column and metrics return to their defaults.
     if (dialog() === null) {
       await click(displayButton())
       await flush()
@@ -448,9 +469,11 @@ describe("project workspace views reuse the shared list framework", () => {
     await click(panelButton(t("displayReset")))
     await flush()
     expect(container.querySelector("[data-project-board]")).toBeNull()
-    expect(row()?.querySelector('[data-project-summary]')?.textContent).toContain("打通工单、项目与文档的桌面协作主链路")
+    expect(row()?.querySelector('[data-project-summary]')).toBeNull()
+    expect(row()?.querySelector('[data-project-milestone="MIL-1"]')).toBeTruthy()
     stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as typeof stored
-    expect(stored.views?.[0]?.properties?.summary).toBe(true)
+    expect(stored.views?.[0]?.properties?.summary).toBe(false)
+    expect(stored.views?.[0]?.properties?.milestones).toBe(true)
     expect(stored.views?.[0]?.properties?.progress).toBe(true)
   })
 

@@ -32,6 +32,7 @@ import {
   selectProjectView,
   setDefaultProjectView,
   shapeProjects,
+  type ProjectDisplayProperty,
   type ProjectFilters,
   type ProjectGroupBy,
   type ProjectGroupNode,
@@ -63,9 +64,11 @@ import {
   ProjectLabelsCell,
   ProjectLeadCell,
   ProjectMembersCell,
+  ProjectMilestoneCell,
   ProjectPriorityCell,
   ProjectProgressCell,
   ProjectStatusCell,
+  ProjectSummaryCell,
   formatCivilDate,
   memberDisplayName,
 } from "./project-list-cells.tsx"
@@ -161,7 +164,7 @@ function GroupMark({ groupBy, value }: { readonly groupBy: ProjectGroupBy; reado
 
 /** One column of the project list table. */
 interface ProjectTableColumnSpec {
-  readonly key: "health" | "priority" | "lead" | "members" | "start" | "target" | "created" | "status" | "progress" | "labels"
+  readonly key: ProjectDisplayProperty
   readonly width: string
   readonly className: string
   readonly labelKey: string
@@ -170,6 +173,8 @@ interface ProjectTableColumnSpec {
 
 /** Column order, widths and responsive classes (hidden classes come from project-views CSS). */
 const PROJECT_TABLE_COLUMNS: readonly ProjectTableColumnSpec[] = [
+  { key: "milestones", width: "152px", className: vcss.colMilestones, labelKey: "projectProp_milestones" },
+  { key: "summary", width: "110px", className: vcss.colSummary, labelKey: "projectProp_summary" },
   { key: "health", width: "116px", className: vcss.colHealth, labelKey: "projectProp_health", sort: "health" },
   { key: "priority", width: "48px", className: vcss.colPriority, labelKey: "projectProp_priority", sort: "priority" },
   { key: "lead", width: "54px", className: vcss.colLead, labelKey: "projectProp_lead" },
@@ -182,7 +187,7 @@ const PROJECT_TABLE_COLUMNS: readonly ProjectTableColumnSpec[] = [
   { key: "labels", width: "112px", className: vcss.colLabels, labelKey: "projectProp_labels" },
 ]
 
-/** Milestone shown inline in the project name cell: current focus first. */
+/** Focus milestone for the milestone column: current focus first. */
 function focusMilestone(milestones: readonly ProjectMilestoneDto[]): ProjectMilestoneDto | undefined {
   return milestones.find(milestone => milestone.state === "next")
     ?? milestones.find(milestone => milestone.state !== "done")
@@ -329,8 +334,9 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
     const milestone = properties.milestones
       ? focusMilestone(milestonesByProject.get(project.id) ?? [])
       : undefined
-    const milestoneDate = milestone?.targetDate === undefined ? "" : formatCivilDate(milestone.targetDate, locale)
     const cells: Record<string, ReactNode> = {
+      milestones: <ProjectMilestoneCell milestone={milestone} locale={locale} />,
+      summary: <ProjectSummaryCell project={project} />,
       health: <ProjectHealthCell project={project} t={t} />,
       priority: <ProjectPriorityCell project={project} t={t} />,
       lead: <ProjectLeadCell project={project} members={members} t={t} />,
@@ -359,32 +365,10 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
         <span className={vcss.projectNameCell}>
           <span className={vcss.projectNameLine}>
             <span className={vcss.projectRowName} title={project.title}>{project.title}</span>
-            <span className={vcss.projectKey} data-project-key>{project.key}</span>
+            <span className={vcss.projectKey} data-project-key title={project.key}>{project.key}</span>
             {archived ? <span className={vcss.rowBadge}>{t("projectStatus_archived")}</span> : null}
             {project.deletedAt !== undefined ? <span className={vcss.rowBadge}>{t("projectDeleted")}</span> : null}
           </span>
-          {milestone === undefined
-            ? null
-            : (
-              <span className={vcss.projectMetaLine}>
-                <span
-                  className={vcss.milestoneInline}
-                  data-project-milestone={milestone.id}
-                  title={milestoneDate === "" ? milestone.title : `${milestone.title} · ${milestoneDate}`}
-                >
-                  <span className={vcss.milestoneInlineDiamond} data-milestone-state={milestone.state} aria-hidden="true" />
-                  <span className={vcss.milestoneInlineTitle}>{milestone.title}</span>
-                  {milestoneDate === "" ? null : <span className={vcss.milestoneInlineDate}>{milestoneDate}</span>}
-                </span>
-              </span>
-            )}
-          {properties.summary && project.summary !== undefined && project.summary !== ""
-            ? (
-              <span className={vcss.projectNameSummary} data-project-summary title={project.summary}>
-                {project.summary}
-              </span>
-            )
-            : null}
         </span>
       ),
       cells,

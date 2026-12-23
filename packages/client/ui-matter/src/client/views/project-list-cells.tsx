@@ -9,7 +9,7 @@
 import type { ReactNode } from "react"
 import { Box, CalendarDays } from "lucide-react"
 import type { LabelColor } from "@matter/vocab"
-import type { MemberDto, ProjectDto, ProjectProgressDto } from "../contract/index.ts"
+import type { MemberDto, ProjectDto, ProjectMilestoneDto, ProjectProgressDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { labelColorFor, LABEL_COLOR_HEX } from "../domain/labels.ts"
 import { projectProgressPercent } from "../project-views.ts"
@@ -278,6 +278,37 @@ export function ProjectDateCell(props: {
     >
       <CalendarDays size={14} strokeWidth={1.5} aria-hidden="true" className={vcss.dateIcon} />
       <span className={vcss.dateText}>{formatted}</span>
+    </span>
+  )
+}
+
+/** Milestone cell: focus milestone diamond, title and target date on one line. */
+export function ProjectMilestoneCell(props: {
+  readonly milestone: ProjectMilestoneDto | undefined
+  readonly locale: string
+}): ReactNode {
+  const { milestone, locale } = props
+  if (milestone === undefined) return <span className={vcss.cellMuted} data-project-milestone-empty>—</span>
+  const date = formatCivilDate(milestone.targetDate, locale)
+  const label = date === "" ? milestone.title : `${milestone.title} · ${date}`
+  return (
+    <span className={vcss.milestoneCell} data-project-milestone={milestone.id} title={label}>
+      <span className={vcss.milestoneDiamond} data-milestone-state={milestone.state} aria-hidden="true" />
+      <span className={vcss.milestoneTitle}>{milestone.title}</span>
+      {date === "" ? null : <span className={vcss.milestoneDate}>{date}</span>}
+    </span>
+  )
+}
+
+/** Summary cell: single-line truncated description with full tooltip text. */
+export function ProjectSummaryCell(props: { readonly project: ProjectDto }): ReactNode {
+  const { project } = props
+  if (project.summary === undefined || project.summary === "") {
+    return <span className={vcss.cellMuted} data-project-summary-empty>—</span>
+  }
+  return (
+    <span className={vcss.summaryCell} data-project-summary title={project.summary}>
+      {project.summary}
     </span>
   )
 }

@@ -105,10 +105,10 @@ export const PROJECT_DISPLAY_PROPERTIES: readonly ProjectDisplayProperty[] = [
   "labels",
 ]
 
-/** Default visibility: every project property is shown. */
+/** Default visibility: every property is shown except the optional summary column. */
 export const DEFAULT_PROJECT_PROPERTIES: ProjectDisplayProperties = {
   milestones: true,
-  summary: true,
+  summary: false,
   priority: true,
   status: true,
   health: true,
@@ -190,6 +190,8 @@ export interface ProjectViewConfig {
   readonly showEmptyGroups: boolean
   readonly compact: boolean
   readonly timeline: ProjectTimelineSettings
+  /** Property-default semantics version; absent on views saved before the summary column became opt-in. */
+  readonly propertiesVersion?: 2
   readonly properties: ProjectDisplayProperties
   readonly filters: ProjectFilters
   readonly query: string
@@ -237,6 +239,7 @@ export function defaultProjectView(name: string): ProjectViewConfig {
     showEmptyGroups: false,
     compact: false,
     timeline: DEFAULT_PROJECT_TIMELINE_SETTINGS,
+    propertiesVersion: 2,
     properties: DEFAULT_PROJECT_PROPERTIES,
     filters: EMPTY_PROJECT_FILTERS,
     query: "",
@@ -294,6 +297,7 @@ function stripBuiltin(view: ProjectViewConfig): Omit<ProjectViewConfig, "id" | "
     type: view.type, groupBy: view.groupBy, subGroupBy: view.subGroupBy, sort: view.sort, sortDir: view.sortDir,
     showArchived: view.showArchived, showDeleted: view.showDeleted, showEmptyGroups: view.showEmptyGroups, compact: view.compact,
     timeline: { ...view.timeline, columns: { ...view.timeline.columns } },
+    ...(view.propertiesVersion === undefined ? {} : { propertiesVersion: view.propertiesVersion }),
     properties: { ...view.properties },
     filters: view.filters, query: view.query,
   }
@@ -531,7 +535,7 @@ export function isProjectDisplayDefault(view: ProjectViewConfig): boolean {
     && !view.showEmptyGroups
     && !view.compact
     && sameTimelineViewSettings(view.timeline, DEFAULT_PROJECT_TIMELINE_SETTINGS)
-    && PROJECT_DISPLAY_PROPERTIES.every(key => view.properties[key])
+    && PROJECT_DISPLAY_PROPERTIES.every(key => view.properties[key] === DEFAULT_PROJECT_PROPERTIES[key])
 }
 
 /** Default sort direction when picking a project sort field. */
@@ -657,24 +661,15 @@ function parseView(item: unknown): ProjectViewConfig | undefined {
     showEmptyGroups: raw["showEmptyGroups"] === true,
     compact: raw["compact"] === true,
     timeline: parseTimelineViewSettings(raw["timeline"], DEFAULT_PROJECT_TIMELINE_COLUMNS),
+    propertiesVersion: 2,
     properties: PROJECT_DISPLAY_PROPERTIES.reduce<Record<ProjectDisplayProperty, boolean>>((acc, key) => {
       const rawProperties = raw["properties"] !== null && typeof raw["properties"] === "object" ? raw["properties"] as Record<string, unknown> : {}
-      acc[key] = rawProperties[key] !== false
+      const legacySummary = key === "summary" && raw["propertiesVersion"] !== 2
+      acc[key] = legacySummary
+        ? false
+        : typeof rawProperties[key] === "boolean" ? rawProperties[key] : DEFAULT_PROJECT_PROPERTIES[key]
       return acc
-    }, {
-      milestones: true,
-      summary: true,
-      priority: true,
-      status: true,
-      health: true,
-      lead: true,
-      members: true,
-      start: true,
-      target: true,
-      created: true,
-      progress: true,
-      labels: true,
-    }),
+    }, { ...DEFAULT_PROJECT_PROPERTIES }),
     filters,
     query: typeof raw["query"] === "string" ? raw["query"] : "",
   }

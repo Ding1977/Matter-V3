@@ -11,7 +11,7 @@
 | [在真实 profile 上验证权限矩阵](matter-permission-check.md) | 三个非 owner 成员的 PAT 走 `/api`，越权被拒、撤权生效 |
 | [在本机验证 Agent Channel 真实 Worker 往返](agent-channel-live-smoke.md) | 真实 Matter HTTP Host + 独立 Worker PAT驱动 DSH ACP / OpenCode CLI 完成一条 Handoff；含远程注入失败重试 |
 | [暂存部署 Air↔mini 的 Agent Channel Host 与 Worker](agent-channel-staged-deployment.md) | 双机 LaunchAgent、Keychain/过渡凭据、TLS、真实工具与重启恢复取证 |
-| [部署统一模型网关](deploy-llm-gateway.md) | 本机 `127.0.0.1:4320` 常驻模型网关：虚拟 key/白名单、目录聚合、用量 JSONL，OpenCode 插件接入 |
+| [部署统一模型网关](deploy-llm-gateway.md) | 本机 `127.0.0.1:4320` 常驻模型网关：虚拟 key/白名单、目录聚合、用量 JSONL，OpenCode 插件接入；含二期 DSH 只读影子对比与切换/回滚方案 |
 | [部署 Matter 独立数据服务](deploy-matter-server.md) | mini 上一个独占 SQLite 的 HTTP/SSE/MCP 服务，Air 的 DSH 与 OC 读同一份数据 |
 | [在 Orca 中接入 Matter v3 并验证安全闭环](orca-matter-v3.md) | Orca 启动器打开完整 DSH Web + Matter 应用；临时 loopback 服务验证 viewer 只读、撤权即时、scope 收窄与 CORS |
 | [从 Orca 反向创建 Matter 工单并双向追踪](orca-matter-reverse-sync.md) | 真实 bridge MCP 在临时 loopback 服务建单/发 request/双向留链，幂等重试并回拉状态与失败事件 |

@@ -36,6 +36,7 @@
     "smoke:live-opencode": "tsx scripts/live-opencode-smoke.ts",
     "smoke:llm-gateway": "tsx scripts/llm-gateway-smoke.ts",
     "smoke:matter-host": "tsx packages/api/issue-controller/scripts/host-smoke.ts",
+    "shadow:llm-gateway-dsh": "tsx scripts/llm-gateway-dsh-shadow.ts",
     "check-all": "tsx scripts/run-gates.ts check-all",
     "build:web": "vite build --config apps/web/vite.config.ts",
     "desktop:live": "tsx scripts/llm-admin-server.ts"

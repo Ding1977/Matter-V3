@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { ActorContext, EntityEdgeRecord, MatterDb } from "@matter/storage"
+import { refreshDocumentMarkdownEdges } from "@matter/references"
 import {
   createDocument,
   deleteDocument,
@@ -139,23 +140,26 @@ describe("document content writes refresh derived edges", () => {
     handle.close()
   })
 
-  it("derives edges from a repository document's Markdown and refreshes them in place", () => {
+  it("creates no edges for a repository document from Markdown and keeps sync-written edges across metadata updates", () => {
     const handle = db()
     const doc = createDocument(handle, actor, {
       requestId: request(), kind: "doc", source: "repo", title: "仓库文档", repoId: "r", repoPath: "docs/a.md",
       md: "# 标题\n\n[甲](matter://doc/DOC-2#b-2)\n[外](https://x.test/a/)\n",
     })
+    expect(doc.md).toBeUndefined()
+    expect(edgesOf(handle, "document", doc.id)).toEqual([])
+    expect(() => updateDocumentContent(handle, actor, {
+      documentId: doc.id, baseContentRev: doc.contentRev, channel: { md: "[乙](matter://issue/ISS-1)\n" },
+    })).toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+
+    handle.transaction(tx => refreshDocumentMarkdownEdges(tx, actor.workspaceId, doc.id, "[甲](matter://doc/DOC-2#b-2)\n[外](https://x.test/a/)\n"))
     const first = edgesOf(handle, "document", doc.id)
     expect(first.map(edge => [edge.line, edge.locator, edge.targetKind, edge.targetId])).toEqual([
-      [3, "3", "document", "DOC-2"],
-      [4, "4", "url", "https://x.test/a"],
+      [1, "1", "document", "DOC-2"],
+      [2, "2", "url", "https://x.test/a"],
     ])
-    updateDocumentContent(handle, actor, {
-      documentId: doc.id, baseContentRev: doc.contentRev, channel: { md: "[乙](matter://issue/ISS-1)\n" },
-    })
-    const second = edgesOf(handle, "document", doc.id)
-    expect(second).toHaveLength(1)
-    expect(second[0]).toMatchObject({ targetKind: "issue", targetId: "ISS-1", line: 1, locator: "1" })
+    updateDocumentMeta(handle, actor, { documentId: doc.id, baseRev: doc.rev, patch: { title: "仓库文档改名" } })
+    expect(edgesOf(handle, "document", doc.id)).toEqual(first)
     handle.close()
   })
 })
@@ -198,8 +202,8 @@ describe("deletion and replay", () => {
     const child = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "子", parentId: folder.id, md: "先看 [目标](matter://doc/DOC-9) 。\n" })
     const repodoc = createDocument(handle, actor, {
       requestId: request(), kind: "doc", source: "repo", title: "仓库子文档", parentId: folder.id, repoId: "r", repoPath: "docs/g.md",
-      md: "[外](https://x.test/g)\n",
     })
+    handle.transaction(tx => refreshDocumentMarkdownEdges(tx, actor.workspaceId, repodoc.id, "[外](https://x.test/g)\n"))
     const unrelated = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "无关", md: "先看 [目标](matter://doc/DOC-8) 。\n" })
     expect(edgesOf(handle, "document", child.id)).toHaveLength(1)
     expect(edgesOf(handle, "document", repodoc.id)).toHaveLength(1)
@@ -241,20 +245,22 @@ describe("deletion and replay", () => {
 })
 
 describe("failure keeps the old truth", () => {
-  it("rolls back content and edges together when a repository document carries a malformed escape", () => {
+  it("rejects repository content writes without touching existing edges or the content revision", () => {
     const handle = db()
     const doc = createDocument(handle, actor, {
       requestId: request(), kind: "doc", source: "repo", title: "仓库文档", repoId: "r", repoPath: "docs/a.md",
-      md: "[好的](https://x.test/good)\n",
+      contentHash: "sha256-good",
     })
+    handle.transaction(tx => refreshDocumentMarkdownEdges(tx, actor.workspaceId, doc.id, "[好的](https://x.test/good)\n"))
     const before = edgesOf(handle, "document", doc.id)
     expect(before).toHaveLength(1)
     expect(() => updateDocumentContent(handle, actor, {
       documentId: doc.id, baseContentRev: doc.contentRev, channel: { md: "[非法](matter://doc/%ZZ)\n" },
-    })).toThrow(URIError)
+    })).toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     expect(edgesOf(handle, "document", doc.id)).toEqual(before)
     const after = handle.read(tx => tx.documents.get(doc.id))
-    expect(after?.md).toBe("[好的](https://x.test/good)\n")
+    expect(after?.md).toBeUndefined()
+    expect(after?.contentHash).toBe("sha256-good")
     expect(after?.contentRev).toBe(doc.contentRev)
     handle.close()
   })

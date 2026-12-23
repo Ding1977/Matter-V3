@@ -3,9 +3,9 @@
  *
  * A document node is either a folder or a document. Documents carry two content
  * truths: `matter` keeps the block tree and derives Markdown from it, while
- * `repo` keeps the Git file as truth and stores no blocks. Paths are built from
- * stable ids, so renaming or moving never rewrites an id and never depends on a
- * title.
+ * `repo` keeps the Git file as the only truth and stores neither Markdown nor
+ * blocks. Paths are built from stable ids, so renaming or moving never rewrites
+ * an id and never depends on a title.
  *
  * @module @matter/document
  */
@@ -59,7 +59,7 @@ export interface CreateDocumentInput {
   readonly projectId?: string
   /** Team scope. */
   readonly teamId?: string
-  /** Initial Markdown for a `matter` or `repo` document. */
+  /** Initial Markdown for a `matter` document; ignored for a `repo` document. */
   readonly md?: string
   /** Initial block tree for a `matter` document. */
   readonly blocks?: readonly Block[]
@@ -214,6 +214,7 @@ export function createDocument(
       at: now,
       payload: { title, kind, source, path, createdBy: actor.actorId, status, visibility: stored.visibility },
     })
+    // Repository rows carry no Markdown, so only their title enters the index.
     tx.search.upsert({ entityKind: "document", entityId: id, title, body: stored.md ?? "" })
     tx.idempotency.put(CREATE_SCOPE, input.requestId, JSON.stringify(stored), now)
     refreshDocumentEdges(tx, stored)
@@ -336,6 +337,9 @@ export function updateDocumentContent(
   return db.transaction(tx => {
     const current = requireOwned(tx, actor.workspaceId, input.documentId)
     if (current.kind !== "doc") throw invalid(`document ${current.id} is a folder and carries no content`)
+    if (current.source === "repo") {
+      throw invalid(`document ${current.id} is repository-owned; its content changes with the repository`)
+    }
     const content = channelContent(current, input.channel)
     const updated = tx.documents.updateContent(current.id, input.baseContentRev, content, now)
     tx.activity.append({
@@ -727,7 +731,6 @@ function channelContent(current: DocumentRecord, channel: ContentChannel): { md:
     return { md: exportMarkdown(channel.blocks), blocks: channel.blocks }
   }
   if (channel.md === undefined) throw invalid("content write is empty")
-  if (current.source === "repo") return { md: channel.md }
   const blocks = parseMarkdown(channel.md)
   return { md: exportMarkdown(blocks), blocks }
 }
@@ -749,8 +752,9 @@ function initialContent(source: DocumentSource, input: CreateDocumentInput): { m
       throw invalid("a repository document needs repoId and repoPath")
     }
     if (input.blocks !== undefined) throw invalid("a repository document carries no blocks")
-    if (input.md === undefined) throw invalid("a repository document needs its Markdown")
-    return { md: input.md }
+    // A repository row is a pointer: the checkout holds the only content copy, so
+    // an `md` supplied here is ignored and never stored.
+    return {}
   }
   if (input.repoId !== undefined || input.repoPath !== undefined) {
     throw invalid("only a repository document carries repoId and repoPath")

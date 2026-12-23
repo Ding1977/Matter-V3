@@ -60,7 +60,7 @@ describe("createDocument", () => {
     handle.close()
   })
 
-  it("stores repository documents without blocks", () => {
+  it("stores repository documents as pointer rows without blocks or Markdown", () => {
     const handle = db()
     const doc = createDocument(handle, actor, {
       requestId: request(),
@@ -69,12 +69,35 @@ describe("createDocument", () => {
       title: "决策笔记",
       repoId: "matter-v3",
       repoPath: ".agents/notes/proposed/architecture/x.md",
+      contentHash: "sha256-abc",
+    })
+
+    expect(doc.source).toBe("repo")
+    expect(doc.blocks).toBeUndefined()
+    expect(doc.md).toBeUndefined()
+    expect(doc.contentHash).toBe("sha256-abc")
+    handle.close()
+  })
+
+  it("ignores Markdown supplied for a repository document and indexes only its title", () => {
+    const handle = db()
+    const doc = createDocument(handle, actor, {
+      requestId: request(),
+      kind: "doc",
+      source: "repo",
+      title: "仓库规范",
+      repoId: "matter-v3",
+      repoPath: "docs/architecture.md",
+      contentHash: "sha256-abc",
       md: "# 笔记\n\n<details>保留</details>",
     })
 
     expect(doc.source).toBe("repo")
     expect(doc.blocks).toBeUndefined()
-    expect(doc.md).toContain("<details>")
+    expect(doc.md).toBeUndefined()
+    expect(handle.read(tx => tx.documents.get(doc.id))?.md).toBeUndefined()
+    expect(handle.read(tx => tx.search.search("仓库规")).map(hit => hit.entityId)).toEqual([doc.id])
+    expect(handle.read(tx => tx.search.search("保留"))).toEqual([])
     handle.close()
   })
 
@@ -140,16 +163,21 @@ describe("content", () => {
     handle.close()
   })
 
-  it("refuses blocks on a repository document and a stale content revision", () => {
+  it("refuses content writes on a repository document and a stale content revision", () => {
     const handle = db()
     const repo = createDocument(handle, actor, {
-      requestId: request(), kind: "doc", source: "repo", title: "r", repoId: "repo", repoPath: "a.md", md: "# a",
+      requestId: request(), kind: "doc", source: "repo", title: "r", repoId: "repo", repoPath: "a.md",
     })
     expect(() => updateDocumentContent(handle, actor, {
       documentId: repo.id,
       baseContentRev: repo.contentRev,
       channel: { blocks: [] },
     })).toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => updateDocumentContent(handle, actor, {
+      documentId: repo.id,
+      baseContentRev: repo.contentRev,
+      channel: { md: "# 新正文" },
+    })).toThrowError(expect.objectContaining({ code: "storage/invalid-request", message: expect.stringContaining("repository-owned") }))
 
     const doc = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "d" })
     updateDocumentContent(handle, actor, { documentId: doc.id, baseContentRev: 1, channel: { md: "a" } })
@@ -293,7 +321,7 @@ describe("document relations, status and metadata diffs", () => {
   it("validates status, records real field diffs, and clears docTier/lifecycle with null", () => {
     const handle = db()
     const doc = createDocument(handle, actor, {
-      requestId: request(), kind: "doc", source: "repo", title: "笔记", repoId: "r", repoPath: "docs/x.md", md: "# x",
+      requestId: request(), kind: "doc", source: "repo", title: "笔记", repoId: "r", repoPath: "docs/x.md",
       docTier: "subsystems", lifecycle: "proposed", status: "proposed",
     })
     expect(() => updateDocumentMeta(handle, actor, { documentId: doc.id, baseRev: doc.rev, patch: { status: "nope" } }))

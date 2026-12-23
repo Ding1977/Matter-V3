@@ -2,20 +2,23 @@
  * Derived citation edges.
  *
  * An edge records that a source entity — a managed document's block tree, a
- * managed document's cached repository Markdown, or a work item's block tree —
+ * repository document's checkout Markdown, or a work item's block tree —
  * points at a document, a work item or an external URL. Edges are never truth:
- * every one of them can be recomputed from the stored source, and this package
- * is the only writer.
+ * managed sources can be recomputed from the stored blocks, while repository
+ * rows store no Markdown and are refreshed by the sync that read the checkout.
+ * This package is the only writer.
  *
  * ## Where edges are written
  *
  * The rebuilder takes a {@link MatterTransaction}, never a database handle, so it
  * runs inside the caller's own transaction and commits or rolls back with the
  * content that produced it. `@matter/document` and `@matter/issue` refresh the
- * edges of the source they just wrote; `@matter/repo-docs` rebuilds the whole
- * workspace once a sync settles. {@link rebuildWorkspaceEdges} computes every
- * edge first and only then clears and reinserts, so a source that fails to parse
- * throws before any row is touched and the surrounding transaction rolls back.
+ * edges of the source they just wrote; `@matter/repo-docs` refreshes each
+ * repository document from its candidate Markdown through
+ * {@link refreshDocumentMarkdownEdges} and then rebuilds the managed sources of
+ * the workspace once a sync settles. {@link rebuildWorkspaceEdges} skips
+ * repository rows and preserves their existing edges, because those rows carry
+ * no Markdown to recompute them from.
  *
  * ## What becomes an edge
  *
@@ -253,7 +256,9 @@ function anchorOf(href: string): string {
  */
 export function documentEdges(record: DocumentRecord): readonly EntityEdgeRecord[] {
   if (record.deletedAt !== undefined) return []
-  if (record.source === "repo") return edgesFromMarkdown(record.workspaceId, record.id, record.md ?? "")
+  // Repository rows store no Markdown: their edges are written during sync from
+  // the candidate Markdown, never derived from a stored copy.
+  if (record.source === "repo") return []
   const blocks = record.blocks === undefined ? [] : record.blocks as readonly Block[]
   return edgesFromBlocks(record.workspaceId, SOURCE_DOCUMENT, record.id, blocks, record.id)
 }
@@ -279,7 +284,32 @@ export function issueEdges(record: IssueRecord): readonly EntityEdgeRecord[] {
  * @returns how many edges were removed before the new ones were written.
  */
 export function refreshDocumentEdges(tx: MatterTransaction, record: DocumentRecord): number {
+  // A repository row has no stored Markdown; skipping keeps the edges that the
+  // sync wrote from the checkout instead of wiping them with an empty set.
+  if (record.source === "repo") return 0
   return replaceEdges(tx, record.workspaceId, SOURCE_DOCUMENT, record.id, documentEdges(record))
+}
+
+/**
+ * Replace one repository document's edges with what candidate Markdown declares.
+ *
+ * Called by `@matter/repo-docs` during a sync while the checkout content is in
+ * hand, because the stored row carries no Markdown. The edges are derived before
+ * the old rows are cleared, and the write is idempotent.
+ * @param tx - open transaction.
+ * @param workspaceId - owning workspace.
+ * @param documentId - repository document id.
+ * @param md - candidate Markdown read from the checkout.
+ * @returns how many edges were removed before the new ones were written.
+ */
+export function refreshDocumentMarkdownEdges(
+  tx: MatterTransaction,
+  workspaceId: string,
+  documentId: string,
+  md: string,
+): number {
+  const edges = edgesFromMarkdown(workspaceId, documentId, md)
+  return replaceEdges(tx, workspaceId, SOURCE_DOCUMENT, documentId, edges)
 }
 
 /**
@@ -342,13 +372,25 @@ function replaceEdges(
  */
 export function rebuildWorkspaceEdges(tx: MatterTransaction, workspaceId: string): number {
   const edges: EntityEdgeRecord[] = []
+  const repoDocumentIds = new Set<string>()
   for (const document of tx.documents.list(workspaceId)) {
     if (document.workspaceId !== workspaceId) continue
+    if (document.source === "repo") {
+      // Repository rows carry no Markdown, so their edges can only come from the
+      // checkout content the sync read; keep them instead of recomputing empty.
+      repoDocumentIds.add(document.id)
+      continue
+    }
     edges.push(...documentEdges(document))
   }
   for (const issue of tx.issues.list(workspaceId)) {
     if (issue.workspaceId !== workspaceId) continue
     edges.push(...issueEdges(issue))
+  }
+  if (repoDocumentIds.size > 0) {
+    for (const edge of tx.edges.list(workspaceId)) {
+      if (edge.sourceKind === SOURCE_DOCUMENT && repoDocumentIds.has(edge.sourceId)) edges.push(edge)
+    }
   }
   tx.edges.clearAll(workspaceId)
   for (const edge of edges) tx.edges.insert(edge)

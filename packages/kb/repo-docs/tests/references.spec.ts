@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -75,6 +76,7 @@ describe("repository documents and derived edges", () => {
     expect(id).toBeDefined()
     const row = db.read(tx => tx.documents.get(id))
     expect(row?.source).toBe("repo")
+    expect(row?.md).toBeUndefined()
     expect(row?.blocks).toBeUndefined()
 
     const found = edges(db)
@@ -90,13 +92,19 @@ describe("repository documents and derived edges", () => {
     db.close()
   })
 
-  it("keeps md byte-identical to the source file", () => {
+  it("stores only the content hash and derives edges from the candidate Markdown", () => {
     const { root, db, sync } = host()
     const body = "# 指南\r\n\r\n<details><summary>[细节](matter://issue/ISS-8)</summary></details>\r\n\r\n末尾没有换行"
     put(root, "docs/guide.md", body)
     const report = sync()
     const id = report.ids["docs/guide.md"] as string
-    expect(db.read(tx => tx.documents.get(id))?.md).toBe(body)
+    const row = db.read(tx => tx.documents.get(id))
+    expect(row?.md).toBeUndefined()
+    expect(row?.blocks).toBeUndefined()
+    expect(row?.contentHash).toBe(createHash("sha256").update(body).digest("hex"))
+    expect(edges(db).map(edge => [edge.sourceId, edge.targetKind, edge.targetId, edge.line])).toEqual([
+      [id, "issue", "ISS-8", 3],
+    ])
     db.close()
   })
 
@@ -253,7 +261,7 @@ describe("repository documents and derived edges", () => {
     db.close()
   })
 
-  it("rolls back a sync's whole edge rebuild when any synced Markdown has a malformed escape", () => {
+  it("fails the sync on a malformed candidate escape and leaves existing edges intact", () => {
     const { root, db, sync } = host()
     put(root, "docs/a.md", "见 [目标](https://x.test/a) 。\n")
     sync()
@@ -261,7 +269,7 @@ describe("repository documents and derived edges", () => {
     expect(before).toHaveLength(1)
     put(root, "docs/bad.md", "见 [非法](matter://doc/%ZZ) 。\n")
     expect(() => sync()).toThrow(URIError)
-    // The file row may have been committed by its own transaction, but the full rebuild failed and rolled back.
+    // The healthy file's edges stay as they were; the failed refresh rolled back.
     expect(edges(db)).toEqual(before)
     db.close()
   })

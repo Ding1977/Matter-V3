@@ -14,7 +14,10 @@
  * 3. **Content fingerprint** — a path that disappeared and a path that appeared
  *    with the same `content_hash` in the same scan are the same document.
  *
- * Content is stored verbatim. A `repo` document never goes through
+ * A `repo` document is a pointer row: the checkout is the only content truth, so
+ * the row stores metadata (`title`, `content_hash`, `doc_tier`, `lifecycle`) and
+ * no Markdown. The candidate Markdown read during a scan is used transiently for
+ * hashing and derived edges. A `repo` document never goes through
  * `@matter/blocks`' parser: DSH's own docs use `<details>`, HTML anchors and
  * comments that the parser is right to reject for authored content.
  *
@@ -27,10 +30,9 @@ import { join, relative } from "node:path"
 import {
   createDocument,
   deleteDocument,
-  updateDocumentContent,
   updateDocumentMeta,
 } from "@matter/document"
-import { rebuildWorkspaceEdges } from "@matter/references"
+import { edgesFromMarkdown, rebuildWorkspaceEdges, refreshDocumentMarkdownEdges } from "@matter/references"
 import type { ActorContext, DocumentRecord, MatterDb } from "@matter/storage"
 
 /** One Markdown file found in the repository. */
@@ -39,7 +41,7 @@ export interface RepoDocCandidate {
   readonly repoPath: string
   /** Title from the first heading, or the file name. */
   readonly title: string
-  /** Raw Markdown, stored verbatim. */
+  /** Raw Markdown read from the checkout; used for hashing and edges, never stored. */
   readonly md: string
   /** SHA-256 of `md`. */
   readonly contentHash: string
@@ -83,6 +85,30 @@ export interface RepoSyncReport {
 /** Lifecycle folder names under `.agents/notes/`. */
 const LIFECYCLES: ReadonlySet<string> = new Set(["proposed", "implemented", "rejected", "archived"])
 
+/** Frozen first-phase exclusions: generated files, retired research and bilingual pairs. */
+const EXCLUDED_PATHS: ReadonlySet<string> = new Set([
+  "docs/dependency-catalog.md",
+  "docs/module-graph.md",
+  "docs/dsh-14-tier-doc-architecture.md",
+  "docs/dsh-gate-parity.md",
+  "docs/dsh-gates-adoption-plan.md",
+  "docs/i18n/pair-example.md",
+  "docs/i18n/pair-example.zh.md",
+  "docs/AGENTS.md",
+])
+
+/**
+ * Frozen first-phase scope: only `docs/` and `.agents/notes/`, minus explicit
+ * exclusions and any `AGENTS.md`.
+ * @param repoPath - repository-relative path.
+ * @returns whether the path may become a candidate.
+ */
+function isIndexable(repoPath: string): boolean {
+  if (repoPath === "AGENTS.md" || repoPath.endsWith("/AGENTS.md")) return false
+  if (EXCLUDED_PATHS.has(repoPath)) return false
+  return repoPath.startsWith("docs/") || repoPath.startsWith(".agents/notes/")
+}
+
 /**
  * Recursively list Markdown files under one directory.
  * @param dir - absolute directory.
@@ -123,24 +149,28 @@ function titleOf(md: string, repoPath: string): string {
  * @param repoPath - repository-relative path.
  * @returns classification.
  */
-function classify(repoPath: string): { readonly docTier: string; readonly lifecycle?: string; readonly noteKey?: string } {
+function classify(repoPath: string): { readonly docTier: string; readonly lifecycle?: string; readonly noteKey?: string } | undefined {
   const segments = repoPath.split("/")
-  if (segments[0] === ".agents" && segments[1] === "notes" && segments[2] !== undefined && LIFECYCLES.has(segments[2])) {
+  if (segments[0] === ".agents" && segments[1] === "notes") {
     const lifecycle = segments[2]
-    const rest = segments.slice(3)
-    const className = rest.length >= 2 ? rest[0] ?? "misc" : "misc"
-    const file = rest.at(-1) ?? repoPath
-    return {
-      docTier: `notes/${className}`,
-      lifecycle,
-      noteKey: `${className}/${file}`,
+    if (lifecycle !== undefined && LIFECYCLES.has(lifecycle)) {
+      const rest = segments.slice(3)
+      const className = rest.length >= 2 ? rest[0] ?? "misc" : "misc"
+      const file = rest.at(-1) ?? repoPath
+      return {
+        docTier: `notes/${className}`,
+        lifecycle,
+        noteKey: `${className}/${file}`,
+      }
     }
+    // `.agents/notes/README.md` and other root notes are unclassified notes.
+    return { docTier: "notes" }
   }
   if (segments[0] === "docs") {
     if (segments.length >= 3) return { docTier: segments[1] ?? "docs" }
     return { docTier: (segments[1] ?? "docs").replace(/\.md$/, "") }
   }
-  return { docTier: segments[0] ?? "root" }
+  return undefined
 }
 
 /**
@@ -164,19 +194,21 @@ export function discoverRepoDocs(root: string): readonly RepoDocCandidate[] {
     ...markdownFiles(join(root, ".agents", "notes")),
   ]
   return files
-    .map((full) => {
+    .flatMap((full) => {
       const repoPath = relative(root, full).split("\\").join("/")
+      if (!isIndexable(repoPath)) return []
+      const classification = classify(repoPath)
+      if (classification === undefined) return []
       const md = readFileSync(full, "utf8")
-      const { docTier, lifecycle, noteKey } = classify(repoPath)
-      return {
+      return [{
         repoPath,
         title: titleOf(md, repoPath),
         md,
         contentHash: createHash("sha256").update(md).digest("hex"),
-        docTier,
-        ...(lifecycle === undefined ? {} : { lifecycle }),
-        ...(noteKey === undefined ? {} : { noteKey }),
-      }
+        docTier: classification.docTier,
+        ...(classification.lifecycle === undefined ? {} : { lifecycle: classification.lifecycle }),
+        ...(classification.noteKey === undefined ? {} : { noteKey: classification.noteKey }),
+      }]
     })
     .sort((left, right) => left.repoPath.localeCompare(right.repoPath))
 }
@@ -216,14 +248,29 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
   let moved = 0
   let unchanged = 0
 
+  const validateEdges = (md: string): void => {
+    // Parse before mutating the row so a malformed escape cannot leave a row
+    // whose content hash a later unchanged sync would skip.
+    edgesFromMarkdown(workspaceId, "pending", md)
+  }
+  const refreshEdges = (documentId: string, md: string): void => {
+    db.transaction((tx) => {
+      refreshDocumentMarkdownEdges(tx, workspaceId, documentId, md)
+    })
+  }
+
   // Level 1: renames supplied by git.
+  const movedPaths = new Set<string>()
   for (const rename of input.renames ?? []) {
     const row = rowsByPath.get(rename.from)
-    if (row === undefined || byPath.get(rename.to) === undefined) continue
+    const target = byPath.get(rename.to)
+    if (row === undefined || target === undefined) continue
+    validateEdges(target.md)
     const next = moveRow(db, actor, row, rename.to)
     rowsByPath.delete(rename.from)
     rowsByPath.set(rename.to, next)
     claimed.add(next.id)
+    movedPaths.add(rename.to)
     moved += 1
   }
 
@@ -233,8 +280,7 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
     for (const [path, row] of rowsByPath) {
       if (claimed.has(row.id)) continue
       if (byPath.has(path)) continue
-      const classification = classify(path)
-      if (classification.noteKey !== candidate.noteKey) continue
+      if (classify(path)?.noteKey !== candidate.noteKey) continue
       return row
     }
     return undefined
@@ -261,19 +307,15 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
       ids[candidate.repoPath] = existingRow.id
       let current = existingRow
       let changed = false
-      if (current.contentHash !== candidate.contentHash || current.md !== candidate.md) {
-        current = updateDocumentContent(db, actor, {
-          documentId: current.id,
-          baseContentRev: current.contentRev,
-          channel: { md: candidate.md },
-        })
-        changed = true
-      }
       const candidateStatus = statusFor(candidate.lifecycle)
-      if (current.title !== candidate.title
+      const movedHere = movedPaths.has(candidate.repoPath)
+      const needsMeta = current.contentHash !== candidate.contentHash
+        || current.title !== candidate.title
         || current.docTier !== candidate.docTier
         || current.lifecycle !== candidate.lifecycle
-        || current.status !== candidateStatus) {
+        || current.status !== candidateStatus
+      if (needsMeta || movedHere) validateEdges(candidate.md)
+      if (needsMeta) {
         current = updateDocumentMeta(db, actor, {
           documentId: current.id,
           baseRev: current.rev,
@@ -285,30 +327,27 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
             contentHash: candidate.contentHash,
           },
         })
+        rowsByPath.set(candidate.repoPath, current)
         changed = true
       }
       if (changed) updated += 1
-      else unchanged += 1
+      else if (!movedHere) unchanged += 1
+      if (changed || movedHere) refreshEdges(current.id, candidate.md)
       continue
     }
 
     const source = movedSemantic(candidate) ?? movedByContent(candidate)
     if (source !== undefined) {
+      validateEdges(candidate.md)
       claimed.add(source.id)
       let current = moveRow(db, actor, source, candidate.repoPath)
       rowsByPath.delete(source.repoPath ?? "")
       rowsByPath.set(candidate.repoPath, current)
       ids[candidate.repoPath] = current.id
-      // A move may also change the content, title or tier.
-      if (current.contentHash !== candidate.contentHash || current.md !== candidate.md) {
-        current = updateDocumentContent(db, actor, {
-          documentId: current.id,
-          baseContentRev: current.contentRev,
-          channel: { md: candidate.md },
-        })
-      }
+      // A move may also change the content hash, title, tier, lifecycle or status.
       const candidateStatus = statusFor(candidate.lifecycle)
-      if (current.title !== candidate.title
+      if (current.contentHash !== candidate.contentHash
+        || current.title !== candidate.title
         || current.docTier !== candidate.docTier
         || current.lifecycle !== candidate.lifecycle
         || current.status !== candidateStatus) {
@@ -323,17 +362,19 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
             contentHash: candidate.contentHash,
           },
         })
+        rowsByPath.set(candidate.repoPath, current)
       }
+      refreshEdges(current.id, candidate.md)
       moved += 1
       continue
     }
 
+    validateEdges(candidate.md)
     const row = createDocument(db, actor, {
       requestId: `repo:${repoId}:${candidate.repoPath}`,
       kind: "doc",
       source: "repo",
       title: candidate.title,
-      md: candidate.md,
       repoId,
       repoPath: candidate.repoPath,
       docTier: candidate.docTier,
@@ -344,6 +385,7 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
     claimed.add(row.id)
     rowsByPath.set(candidate.repoPath, row)
     ids[candidate.repoPath] = row.id
+    refreshEdges(row.id, candidate.md)
     created += 1
   }
 
@@ -355,8 +397,9 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
     removed += 1
   }
 
-  // The sync is not one transaction across files; once it settles, the derived
-  // edges of the whole workspace are rebuilt from what is now stored.
+  // The sync is not one transaction across files; once it settles, rebuild the
+  // workspace's managed edges. Repository rows keep the edges just written from
+  // candidate Markdown because their stored rows carry no Markdown to derive from.
   db.transaction(tx => {
     rebuildWorkspaceEdges(tx, workspaceId)
   })

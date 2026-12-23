@@ -14,6 +14,7 @@ import {
   issueEdges,
   rebuildWorkspaceEdges,
   refreshDocumentEdges,
+  refreshDocumentMarkdownEdges,
   refreshIssueEdges,
 } from "../src/index.ts"
 
@@ -94,6 +95,7 @@ function seedWorkspace(tx: MatterTransaction, workspaceId = "WS-1", suffix = "")
   const { docBlocks, issueBlocks } = seedSourceBlocks(suffix)
   insertDoc(tx, `DOC-1${suffix}`, { workspaceId, blocks: docBlocks })
   insertDoc(tx, `DOC-2${suffix}`, { workspaceId, source: "repo", md: `[甲](matter://doc/DOC-1${suffix}#h)\n[外](https://x.test/c/)\n` })
+  refreshDocumentMarkdownEdges(tx, workspaceId, `DOC-2${suffix}`, `[甲](matter://doc/DOC-1${suffix}#h)\n[外](https://x.test/c/)\n`)
   insertDoc(tx, `DOC-3${suffix}`, { workspaceId, kind: "folder" })
   insertDoc(tx, `DOC-4${suffix}`, { workspaceId, blocks: docBlocks, deletedAt: 500 })
   insertIssue(tx, `ISS-1${suffix}`, { workspaceId, blocks: issueBlocks })
@@ -101,9 +103,10 @@ function seedWorkspace(tx: MatterTransaction, workspaceId = "WS-1", suffix = "")
 }
 
 describe("rebuildWorkspaceEdges", () => {
-  it("writes exactly the edges derived from live sources and returns how many", () => {
+  it("writes the edges derived from live managed sources and preserves repository edges", () => {
     const db = open()
     db.transaction(tx => seedWorkspace(tx))
+    const repoBefore = db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-2"))
     const count = db.transaction(tx => rebuildWorkspaceEdges(tx, "WS-1"))
     const edges = db.read(tx => tx.edges.list("WS-1"))
     expect(count).toBe(edges.length)
@@ -111,9 +114,10 @@ describe("rebuildWorkspaceEdges", () => {
     const doc1 = db.read(tx => tx.documents.get("DOC-1")) as DocumentRecord
     const doc2 = db.read(tx => tx.documents.get("DOC-2")) as DocumentRecord
     const iss1 = db.read(tx => tx.issues.get("ISS-1")) as IssueRecord
+    expect(documentEdges(doc2)).toEqual([])
     expect(edges).toEqual([
       ...documentEdges(doc1),
-      ...documentEdges(doc2),
+      ...repoBefore,
       ...issueEdges(iss1),
     ] as EntityEdgeRecord[])
     db.close()
@@ -237,7 +241,7 @@ describe("rebuildWorkspaceEdges", () => {
     db.close()
   })
 
-  it("rolls back the whole transaction when a source fails to parse, leaving previous edges intact", () => {
+  it("ignores stored repository Markdown, including malformed text, during a rebuild", () => {
     const db = open()
     db.transaction(tx => {
       insertDoc(tx, "DOC-1", { blocks: seedSourceBlocks().docBlocks })
@@ -245,11 +249,13 @@ describe("rebuildWorkspaceEdges", () => {
     })
     db.transaction(tx => rebuildWorkspaceEdges(tx, "WS-1"))
     const before = db.read(tx => tx.edges.list("WS-1"))
-    expect(before).toHaveLength(4)
+    expect(before).toHaveLength(3)
+    expect(before.some(edge => edge.sourceId === "DOC-2")).toBe(false)
 
-    // A later broken source must not wipe the edges of the healthy ones.
+    // Stored Markdown on a repository row is never parsed by the rebuild, so a
+    // malformed escape there cannot break or wipe the managed edges.
     db.transaction(tx => insertDoc(tx, "DOC-3", { source: "repo", md: "[非法](matter://doc/%ZZ)\n" }))
-    expect(() => db.transaction(tx => rebuildWorkspaceEdges(tx, "WS-1"))).toThrow(URIError)
+    expect(() => db.transaction(tx => rebuildWorkspaceEdges(tx, "WS-1"))).not.toThrow()
     expect(db.read(tx => tx.edges.list("WS-1"))).toEqual(before)
     db.close()
   })
@@ -271,6 +277,50 @@ describe("rebuildWorkspaceEdges", () => {
   })
 })
 
+describe("refreshDocumentMarkdownEdges", () => {
+  it("writes edges from candidate Markdown and is idempotent", () => {
+    const db = open()
+    db.transaction(tx => insertDoc(tx, "DOC-2", { source: "repo" }))
+    const md = "[甲](matter://doc/DOC-1#h)\n[外](https://x.test/c/)\n"
+    const first = db.transaction(tx => refreshDocumentMarkdownEdges(tx, "WS-1", "DOC-2", md))
+    expect(first).toBe(0)
+    const afterFirst = db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-2"))
+    expect(afterFirst).toEqual(edgesFromMarkdown("WS-1", "DOC-2", md))
+    const second = db.transaction(tx => refreshDocumentMarkdownEdges(tx, "WS-1", "DOC-2", md))
+    expect(second).toBe(2)
+    expect(db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-2"))).toEqual(afterFirst)
+    db.close()
+  })
+
+  it("rolls back when candidate Markdown fails to parse, leaving previous edges intact", () => {
+    const db = open()
+    db.transaction(tx => {
+      insertDoc(tx, "DOC-2", { source: "repo" })
+      refreshDocumentMarkdownEdges(tx, "WS-1", "DOC-2", "[好的](https://x.test/ok)\n")
+    })
+    const before = db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-2"))
+    expect(() => db.transaction(tx => refreshDocumentMarkdownEdges(tx, "WS-1", "DOC-2", "[非法](matter://doc/%ZZ)\n"))).toThrow(URIError)
+    expect(db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-2"))).toEqual(before)
+    db.close()
+  })
+
+  it("keeps existing repository edges across rebuildWorkspaceEdges, including re-run stability", () => {
+    const db = open()
+    db.transaction(tx => {
+      insertDoc(tx, "DOC-1", { blocks: seedSourceBlocks().docBlocks })
+      insertDoc(tx, "DOC-2", { source: "repo", md: "[假](https://x.test/stale)\n" })
+      refreshDocumentMarkdownEdges(tx, "WS-1", "DOC-2", "[真](https://x.test/real)\n")
+    })
+    const repoBefore = db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-2"))
+    expect(repoBefore.map(edge => edge.targetId)).toEqual(["https://x.test/real"])
+    db.transaction(tx => rebuildWorkspaceEdges(tx, "WS-1"))
+    expect(db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-2"))).toEqual(repoBefore)
+    db.transaction(tx => rebuildWorkspaceEdges(tx, "WS-1"))
+    expect(db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-2"))).toEqual(repoBefore)
+    db.close()
+  })
+})
+
 describe("refreshDocumentEdges and clearDocumentEdges", () => {
   it("replaces one source's edges, reports how many were removed, and leaves other sources alone", () => {
     const db = open()
@@ -288,6 +338,18 @@ describe("refreshDocumentEdges and clearDocumentEdges", () => {
     expect(db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-1"))).toEqual(edgesFromBlocks("WS-1", "document", "DOC-1", next.blocks as readonly Block[], "DOC-1"))
     expect(db.read(tx => tx.edges.listBySource("WS-1", "issue", "ISS-1"))).toEqual(issueBefore)
     expect(db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-2"))).toEqual(doc2Before)
+    db.close()
+  })
+
+  it("skips a repository record in refreshDocumentEdges without clearing its existing edges", () => {
+    const db = open()
+    db.transaction(tx => {
+      insertDoc(tx, "DOC-2", { source: "repo" })
+      refreshDocumentMarkdownEdges(tx, "WS-1", "DOC-2", "[甲](https://x.test/keep)\n")
+    })
+    const repo = db.read(tx => tx.documents.get("DOC-2")) as DocumentRecord
+    expect(db.transaction(tx => refreshDocumentEdges(tx, repo))).toBe(0)
+    expect(db.read(tx => tx.edges.listBySource("WS-1", "document", "DOC-2"))).toHaveLength(1)
     db.close()
   })
 
@@ -417,15 +479,15 @@ describe("entity_edge store and document_link coexistence", () => {
 })
 
 describe("derivation on stored rows", () => {
-  it("reads a repository row's edges from its Markdown and a managed row's from its blocks", () => {
+  it("gives a repository row no edges even with stale Markdown and derives a managed row's from its blocks", () => {
     const db = open()
     db.transaction(tx => {
       insertDoc(tx, "DOC-1", { blocks: seedSourceBlocks().docBlocks })
-      insertDoc(tx, "DOC-2", { source: "repo", md: "[甲](matter://doc/DOC-1#h)\n[外](https://x.test/c/)\n" })
+      insertDoc(tx, "DOC-3", { source: "repo", md: "[甲](matter://doc/DOC-1#h)\n[外](https://x.test/c/)\n" })
     })
     const managed = db.read(tx => tx.documents.get("DOC-1")) as DocumentRecord
-    const repo = db.read(tx => tx.documents.get("DOC-2")) as DocumentRecord
-    expect(documentEdges(repo)).toEqual(edgesFromMarkdown("WS-1", "DOC-2", repo.md ?? ""))
+    const repo = db.read(tx => tx.documents.get("DOC-3")) as DocumentRecord
+    expect(documentEdges(repo)).toEqual([])
     expect(documentEdges(managed)).toEqual(edgesFromBlocks("WS-1", "document", "DOC-1", seedSourceBlocks().docBlocks, "DOC-1"))
     db.close()
   })

@@ -243,9 +243,9 @@ describe("documentEdges and issueEdges", () => {
     expect(documentEdges(record)).toEqual(edgesFromBlocks("WS-1", "document", "DOC-1", tree(), "DOC-1"))
   })
 
-  it("derives a repository document's edges from its verbatim Markdown only", () => {
+  it("gives a repository document no edges even when a stale Markdown value is present", () => {
     const record = documentRow({ source: "repo", repoId: "r", repoPath: "docs/a.md", md: "[甲](matter://doc/DOC-2#h)\n" })
-    expect(documentEdges(record)).toEqual(edgesFromMarkdown("WS-1", "DOC-1", "[甲](matter://doc/DOC-2#h)\n"))
+    expect(documentEdges(record)).toEqual([])
   })
 
   it("gives folders, soft-deleted rows and rows without content no edges", () => {

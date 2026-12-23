@@ -264,7 +264,7 @@ describe("Matter authenticated HTTP surfaces", () => {
   it("closes an SSE stream authenticated by a browser session after logout", async () => {
     const h = await host()
     await h.rpc(h.owner, { action: "create", requestId: "sse-logout-ch", name: "logout-stream" })
-    const session = h.identity.login({ email: "owner@example.com", password: "secret" })
+    const session = h.identity.login({ email: "owner@example.com", password: "secret-pass-123" })
     expect(session).toBeDefined()
     const startSeq = h.db.read(tx => tx.outbox.head())
     const stream = openSse(h.base, { cookie: `matter_session=${session?.token ?? ""}` }, startSeq)

@@ -62,7 +62,7 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 - HTTP `/mcp` 是 Streamable HTTP 的 JSON 响应模式（单 POST 单 JSON-RPC），尚无 SSE 推送/GET 流/会话恢复；`createMatterHttpServer` 为明文未绑定 server，`createMatterHttpsServer({key,cert})` 可由部署方传入 PEM 直接终止 TLS，证书签发/轮换/保密和绑定由部署层负责。
 - `matter_channel` 只含模型安全动作；`/api/v1/agent-worker` 是独立 `channel.work` scope 的受限租约与 presence RPC（含 `release`、`registerWorker` / `heartbeatWorker` 及 complete/fail 的 `sessionId/provider/workerId` 转发），只接受 Bearer PAT，拒绝浏览器 cookie 会话；匿名 `POST /api/v1/agent-register` 只做一次性注册码兑换。`GET /channels` 仍是自包含参考面板；当前 DSH 原生 React/SSE 面板由 `@matter/ui-agent-channel` 提供，支持同主机 auth-host 账号 cookie 会话（写操作要 CSRF）、配置 OIDC 后的同主机 SSO 导航按钮及手工内存 PAT 回退；`matterChannels` Remote gateway controller 同时挂在同一 `matter-server` 的 `/api/matterChannels/*`（原生面板尚不消费）；生产外部 IdP 凭据与两机验收仍需部署方配置。
 - CLI 令牌来自环境变量 `MATTER_TOKEN`；HTTP 入口从每次请求的 Bearer 头读取并现验。
-- `matter_session` / `matter_todo` 等资源未实现；`session_link` 仅由 Agent Channel Worker 在 complete/fail 上报 `sessionId` 时写入，经 `matterIssues/getSessions` 供工单详情读取。
+- `matter_session` / `matter_todo` 等资源未实现；`session_link` 仅由 Agent Channel Worker 在 complete/fail 上报 `sessionId` 时写入，供工单详情后续切片读取。
 - `@matter/mcp` 只负责 MCP 传输/handler/stdio CLI；原生工具注册在 `@matter/tool-issue/host`。
 - 没有 MCP prompts / sampling。
 - 读面按团队与私有文档授权过滤（`matter_doc` / `matter_project` / `matter_issue` / `matter_watch`）；搜索与跨实体列出暂无独立工具。

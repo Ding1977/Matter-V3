@@ -16,6 +16,7 @@ graph LR
   _matter_document_controller["@matter/document-controller"]
   _matter_events["@matter/events"]
   _matter_identity["@matter/identity"]
+  _matter_identity_controller["@matter/identity-controller"]
   _matter_issue["@matter/issue"]
   _matter_issue_controller["@matter/issue-controller"]
   _matter_llm_accounting["@matter/llm-accounting"]
@@ -49,6 +50,8 @@ graph LR
   _matter_storage["@matter/storage"]
   _matter_storage_sqlite["@matter/storage-sqlite"]
   _matter_sync_github["@matter/sync-github"]
+  _matter_team["@matter/team"]
+  _matter_team_controller["@matter/team-controller"]
   _matter_tool_issue["@matter/tool-issue"]
   _matter_tool_project["@matter/tool-project"]
   _matter_ui_agent_channel["@matter/ui-agent-channel"]
@@ -65,19 +68,21 @@ graph LR
   _matter_agent_channel_worker --> _matter_agent_channel
   _matter_agent_channel_worker --> _matter_storage
   _matter_mcp --> _matter_agent_channel
+  _matter_mcp --> _matter_auth_host
   _matter_mcp --> _matter_authorize
   _matter_mcp --> _matter_blocks
   _matter_mcp --> _matter_comment
   _matter_mcp --> _matter_document
   _matter_mcp --> _matter_events
-  _matter_mcp --> _matter_auth_host
   _matter_mcp --> _matter_identity
+  _matter_mcp --> _matter_identity_controller
   _matter_mcp --> _matter_issue
   _matter_mcp --> _matter_project
   _matter_mcp --> _matter_saved_view
   _matter_mcp --> _matter_storage
-  _matter_mcp --> _matter_tool_issue
   _matter_mcp --> _matter_storage_sqlite
+  _matter_mcp --> _matter_team
+  _matter_mcp --> _matter_tool_issue
   _matter_mcp --> _matter_vocab
   _matter_tool_issue --> _matter_authorize
   _matter_tool_issue --> _matter_issue
@@ -88,8 +93,10 @@ graph LR
   _matter_tool_project --> _matter_storage
   _matter_tool_project --> _matter_vocab
   _matter_agent_channel_controller --> _matter_agent_channel
+  _matter_agent_channel_controller --> _matter_authorize
   _matter_agent_channel_controller --> _matter_identity
   _matter_agent_channel_controller --> _matter_storage
+  _matter_agent_channel_controller --> _matter_vocab
   _matter_document_controller --> _matter_authorize
   _matter_document_controller --> _matter_blocks
   _matter_document_controller --> _matter_document
@@ -97,6 +104,12 @@ graph LR
   _matter_document_controller --> _matter_storage
   _matter_document_controller --> _matter_vocab
   _matter_document_controller --> _matter_matter_http_client
+  _matter_identity_controller --> _matter_agent_channel
+  _matter_identity_controller --> _matter_authorize
+  _matter_identity_controller --> _matter_identity
+  _matter_identity_controller --> _matter_matter_http_client
+  _matter_identity_controller --> _matter_storage
+  _matter_identity_controller --> _matter_vocab
   _matter_issue_controller --> _matter_blocks
   _matter_issue_controller --> _matter_identity
   _matter_issue_controller --> _matter_issue
@@ -139,12 +152,19 @@ graph LR
   _matter_realtime_controller --> _matter_storage
   _matter_realtime_controller --> _matter_vocab
   _matter_realtime_controller --> _matter_matter_http_client
+  _matter_realtime_controller --> _matter_team
   _matter_references_controller --> _matter_authorize
   _matter_references_controller --> _matter_blocks
   _matter_references_controller --> _matter_identity
   _matter_references_controller --> _matter_storage
   _matter_references_controller --> _matter_vocab
   _matter_references_controller --> _matter_matter_http_client
+  _matter_team_controller --> _matter_authorize
+  _matter_team_controller --> _matter_identity
+  _matter_team_controller --> _matter_matter_http_client
+  _matter_team_controller --> _matter_storage
+  _matter_team_controller --> _matter_team
+  _matter_team_controller --> _matter_vocab
   _matter_ui_llm --> _matter_llm_controller
   _matter_ui_llm --> _matter_llm_ledger
   _matter_ui_matter --> _matter_blocks
@@ -165,6 +185,8 @@ graph LR
   _matter_identity --> _matter_authorize
   _matter_identity --> _matter_storage
   _matter_identity --> _matter_vocab
+  _matter_team --> _matter_storage
+  _matter_team --> _matter_vocab
   _matter_sync_github --> _matter_issue
   _matter_sync_github --> _matter_storage
   _matter_sync_github --> _matter_vocab

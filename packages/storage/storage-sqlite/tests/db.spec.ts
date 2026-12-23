@@ -547,7 +547,7 @@ describe("layout version 11 legacy milestone migration", () => {
     upgraded.close()
   })
 
-  it("migrates a fixed v27 database to v28 preserving projects and adding saved_view plus project fields", () => {
+  it("migrates a fixed v27 database to the latest layout preserving projects and adding saved_view plus project fields", () => {
     const dir = tempDir()
     const file = join(dir, "matter.sqlite")
     const raw = new DatabaseSync(file)
@@ -562,7 +562,7 @@ describe("layout version 11 legacy milestone migration", () => {
     open(file).close()
     expect(readdirSync(dir).filter(name => name.startsWith("matter-pre-migration-v27-"))).toHaveLength(1)
     const upgraded = new DatabaseSync(file, { readOnly: true })
-    expect(Number(upgraded.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(28)
+    expect(Number(upgraded.prepare("SELECT version FROM matter_meta WHERE singleton = 1").get()?.version)).toBe(30)
     const columns = upgraded.prepare("SELECT name FROM pragma_table_info('project') ORDER BY cid").all().map(row => String((row as { name: string }).name))
     expect(columns).toEqual(expect.arrayContaining(["summary", "icon", "color", "update_cadence"]))
     expect({ ...upgraded.prepare("SELECT id, title FROM project WHERE id = ?").get("PRJ-OLD") }).toEqual({ id: "PRJ-OLD", title: "Old project" })

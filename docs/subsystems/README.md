@@ -15,6 +15,7 @@
 | MCP 工具面 | [`mcp.md`](mcp.md) | `packages/agent` |
 | Agent Channel | [`agent-channel.md`](agent-channel.md) | `packages/agent`、`packages/storage` |
 | 独立数据服务 | [`standalone-server.md`](standalone-server.md) | `packages/api/matter-server`、`packages/api/matter-http-client` |
+| 团队 | [`teams.md`](teams.md) | `packages/identity/team`、`packages/api/team-controller` |
 | GitHub 同步 | [`github-sync.md`](github-sync.md) | `packages/integration` |
 
 ## 页面模板

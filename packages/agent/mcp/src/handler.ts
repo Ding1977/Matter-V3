@@ -454,7 +454,6 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           return {
             projectId,
             draft: true,
-            health: "on-track",
             md: lines.join("\n"),
             citations: [
               { kind: "project", id: projectId },

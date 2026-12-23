@@ -31,7 +31,7 @@
 
 **坏行不死连接。** 解析失败回 `-32700` 并继续读后续行——客户端会连续发多条请求。
 
-**`matter_channel` 调用 `@matter/agent-channel` 的同步事务服务：消息先落库再写摘要 outbox，Handoff 的租约/重试/结果引用与正文分离；越权、旧 leaseVersion 与过期租约以工具错误返回。Worker 在 complete/fail 携带 `sessionId` / `provider` / `workerId` 时，若 Handoff 已 `linkIssue`，领域在同一事务写 `session_link`，工单详情经 `matterIssues/getSessions` 读取。
+**`matter_channel` 调用 `@matter/agent-channel` 的同步事务服务：消息先落库再写摘要 outbox，Handoff 的租约/重试/结果引用与正文分离；越权、旧 leaseVersion 与过期租约以工具错误返回。Worker 在 complete/fail 携带 `sessionId` / `provider` / `workerId` 时，若 Handoff 已 `linkIssue`，领域在同一事务写 `session_link`，供工单详情后续切片读取。
 
 **`matter_watch` 复用事件流游标。** `action: "poll"` 调 `createEventStream(db).poll({ since, limit, visible })` 返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50；权限是 `resource.view`，viewer 可拉取。`visible` 与 SSE / DSH Remote 流一致：按频道参与关系、团队作用域与私有文档授权 / 角色判定过滤事件。游标过期按 `reset: true` 返回，调用方全量刷新。
 

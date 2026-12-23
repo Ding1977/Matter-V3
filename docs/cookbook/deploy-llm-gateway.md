@@ -103,10 +103,9 @@
 ## 失败与恢复
 
 - `/healthz` 正常但某个 provider `credential: "missing"` → 按第 2 步用 `apiKeyEnv`/Keychain/`credentials.json` 提供凭据并重启服务；未配置的 provider 调用返回 503 `not_configured`。
-- `/healthz` 显示 `stale: true` 或 `lastError` → 查看 `matter-llm-gateway.error.log`；刷新失败保留上次目录快照，修复上游或凭据后调用 `POST /admin/catalog/refresh` 或重启。
+- `/healthz` 显示 `stale: true` 或 `lastError` → 查看 `matter-llm-gateway.error.log`；刷新失败保留上次目录快照（`zai`/`minimax`/`deepseek` 的 live 列表失败时回退内置静态目录并标 `stale`），修复上游或凭据后调用 `POST /admin/catalog/refresh` 或重启。
 - `/admin/balance` 某家 `available:false` 且 `reason` 为 `auth`/`network`/`timeout`/`upstream-changed` → 按 `error` 与 `matter-llm-gateway.error.log` 检查该家凭据或上游可达性；`no_adapter` 表示该 provider 暂无余额适配器（如 `volcengine` 与三家私有路由）。结果会缓存 60 秒，修复后等待缓存过期再查。
-- `/admin/usage` 的 `unpriced` 偏高 → 检查 `gateway.json` 的 `pricing.books` 是否覆盖对应 `provider`/`model`、调用是否上报了 token、`fx` 是否过期或缺失；这是缺价提示，不是错误。
-- 401 `invalid_key` → 检查环境变量中的 `vk-` key 是否已吊销或拼错；所有权不在时用 `/admin/keys` 重新签发。
+- `/admin/usage` 的 `unpriced` 偏高 → 检查 `gateway.json` 的 `pricing.books` 是否覆盖对应 `provider`/`model`、调用是否上报了 token、`fx` 是否过期或缺失；这是缺价提示，不是错误。- 401 `invalid_key` → 检查环境变量中的 `vk-` key 是否已吊销或拼错；所有权不在时用 `/admin/keys` 重新签发。
 - 403 `model_not_allowed` → 检查 key 的 `allow` 白名单或模型是否被 `/admin/models` 标为 `blocked`。
 - 404 `unknown_model` / 409 `ambiguous_model` → 用 `<provider>/<model>` 命名空间形式；provider 被停用时同样按未知模型处理。
 - `opencode models` 无 `matter-gateway/*` 而插件已加载 → `opencode debug config` 查看 Console 集成文档的 `provider.use` 策略；需把 `matter-gateway` 加入 Console 工作区 Providers 允许列表（或按插件 README 的 B/C 方式）后重启，补 provider 壳或用户级 `policies` allow 不能覆盖 Console 策略。

@@ -19,6 +19,14 @@ async function setup(handler: (url: URL, init: RequestInit | undefined) => Respo
     env,
     fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
+      if (url.pathname.endsWith("/v1/models")) {
+        return jsonResponse(200, {
+          data: [
+            { id: "MiniMax-M3", type: "model", display_name: "MiniMax-M3" },
+            { id: "MiniMax-M4", type: "model", display_name: "MiniMax-M4" },
+          ],
+        })
+      }
       calls.push({
         url: url.href,
         headers: Object.fromEntries(new Headers(init?.headers).entries()),
@@ -156,6 +164,78 @@ describe("MiniMax Anthropic conversion over HTTP", () => {
       expect(calls[0]?.body.model).toBe("MiniMax-M4")
       await waitFor(() => usageRows(gateway.dir).length === 1)
       expect(usageRows(gateway.dir)[0]).toMatchObject({ provider: "minimax", model: "MiniMax-M4", stream: true, status: 200, code: "ok", inTok: 6, outTok: 4 })
+    } finally {
+      await gateway.close()
+    }
+  })
+
+  it("maps reasoning_effort to a thinking budget and returns reasoning_content", async () => {
+    const { gateway, calls, key } = await setup(() => jsonResponse(200, {
+      id: "msg_think",
+      type: "message",
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "deliberate" },
+        { type: "text", text: "done" },
+      ],
+      stop_reason: "end_turn",
+      usage: { input_tokens: 5, output_tokens: 6 },
+    }))
+    try {
+      const response = await chat(gateway.address, key, {
+        model: "minimax/MiniMax-M3",
+        messages: [{ role: "user", content: "hi" }],
+        reasoning_effort: "high",
+        max_tokens: 256,
+        temperature: 0.2,
+        top_p: 0.9,
+      })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({
+        choices: [{ message: { role: "assistant", content: "done", reasoning_content: "deliberate" }, finish_reason: "stop" }],
+      })
+      const sent = calls[0]!.body
+      expect(sent.model).toBe("MiniMax-M3")
+      expect(sent.thinking).toEqual({ type: "enabled", budget_tokens: 8_192 })
+      expect(sent.max_tokens).toBe(9_216)
+      expect(sent).not.toHaveProperty("temperature")
+      expect(sent).not.toHaveProperty("top_p")
+    } finally {
+      await gateway.close()
+    }
+  })
+
+  it("produces reasoning_content from Anthropic thinking_delta SSE events", async () => {
+    const sse = [
+      event("message_start", { type: "message_start", message: { id: "msg_reason", usage: { input_tokens: 3 } } }),
+      event("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } }),
+      event("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "plan " } }),
+      event("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "more" } }),
+      event("content_block_stop", { type: "content_block_stop", index: 0 }),
+      event("content_block_start", { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } }),
+      event("content_block_delta", { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "ok" } }),
+      event("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 5 } }),
+      event("message_stop", { type: "message_stop" }),
+    ].join("")
+    const { gateway, calls, key } = await setup(() => sseResponse([sse]))
+    try {
+      const response = await chat(gateway.address, key, {
+        model: "minimax/MiniMax-M3",
+        stream: true,
+        reasoning_effort: "medium",
+        messages: [{ role: "user", content: "hi" }],
+      })
+      expect(response.status).toBe(200)
+      const frames = parseSse(await response.text())
+      expect(frames.at(-1)).toBe("[DONE]")
+      const chunks = frames.filter((frame): frame is Record<string, unknown> => frame !== "[DONE]")
+      const deltas = chunks.map((chunk) => (chunk.choices as { delta?: Record<string, unknown> }[] | undefined)?.[0]?.delta ?? {})
+      expect(deltas.map((delta) => delta.reasoning_content ?? "").join("")).toBe("plan more")
+      expect(deltas.map((delta) => delta.content ?? "").join("")).toBe("ok")
+      expect(calls[0]?.body.thinking).toEqual({ type: "enabled", budget_tokens: 4_096 })
+      expect(calls[0]?.body.max_tokens).toBe(8_192)
+      await waitFor(() => usageRows(gateway.dir).length === 1)
+      expect(usageRows(gateway.dir)[0]).toMatchObject({ provider: "minimax", model: "MiniMax-M3", stream: true, status: 200, code: "ok", inTok: 3, outTok: 5 })
     } finally {
       await gateway.close()
     }

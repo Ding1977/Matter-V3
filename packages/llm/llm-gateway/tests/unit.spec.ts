@@ -16,8 +16,10 @@ import {
   sseFrame,
 } from "../src/openai.ts"
 import {
+  ANTHROPIC_THINKING_BUDGETS,
   AnthropicStreamTranslator,
   anthropicMessagesUrl,
+  anthropicModelsUrl,
   fromAnthropicResponse,
   toAnthropicRequest,
 } from "../src/anthropic.ts"
@@ -481,7 +483,6 @@ describe("MiniMax Anthropic conversion", () => {
       temperature: 0.4,
       top_p: 0.8,
       stop: ["STOP"],
-      reasoning_effort: "high",
       stream: true,
     }), "MiniMax-M4")
     expect(request.model).toBe("MiniMax-M4")
@@ -507,6 +508,93 @@ describe("MiniMax Anthropic conversion", () => {
     expect(toAnthropicRequest(parseChatRequest({ model: "m", messages: [{ role: "user", content: "x" }] }), "m").max_tokens).toBe(8_192)
     expect(anthropicMessagesUrl("https://api.minimaxi.com/anthropic")).toBe("https://api.minimaxi.com/anthropic/v1/messages")
     expect(anthropicMessagesUrl("https://x.test/v1/")).toBe("https://x.test/v1/messages")
+    expect(anthropicModelsUrl("https://api.minimaxi.com/anthropic")).toBe("https://api.minimaxi.com/anthropic/v1/models")
+    expect(anthropicModelsUrl("https://x.test/v1/")).toBe("https://x.test/v1/models")
+  })
+
+  it("maps each reasoning_effort level to its Anthropic thinking budget", () => {
+    const expected: Record<string, number> = {
+      minimal: 1_024,
+      low: 2_048,
+      medium: 4_096,
+      high: 8_192,
+      xhigh: 16_384,
+      max: 32_000,
+    }
+    expect(ANTHROPIC_THINKING_BUDGETS).toEqual(expected)
+    for (const [effort, budget] of Object.entries(expected)) {
+      const request = toAnthropicRequest(parseChatRequest({
+        model: "minimax/MiniMax-M4",
+        messages: [{ role: "user", content: "x" }],
+        reasoning_effort: effort,
+        max_tokens: 100_000,
+      }), "MiniMax-M4")
+      expect(request.thinking).toEqual({ type: "enabled", budget_tokens: budget })
+      expect(request.max_tokens).toBe(100_000)
+    }
+  })
+
+  it("raises max_tokens above the budget and drops conflicting params while thinking", () => {
+    const request = toAnthropicRequest(parseChatRequest({
+      model: "minimax/MiniMax-M3",
+      messages: [{ role: "user", content: "x" }],
+      reasoning_effort: "high",
+      max_tokens: 500,
+      temperature: 0.3,
+      top_p: 0.8,
+      tools: [{ type: "function", function: { name: "lookup", parameters: { type: "object", properties: {} } } }],
+      tool_choice: "required",
+    }), "MiniMax-M3")
+    expect(request.thinking).toEqual({ type: "enabled", budget_tokens: 8_192 })
+    expect(request.max_tokens).toBe(9_216)
+    expect(request).not.toHaveProperty("temperature")
+    expect(request).not.toHaveProperty("top_p")
+    // Anthropic thinking only accepts tool_choice auto/none; forced choices are dropped.
+    expect(request).not.toHaveProperty("tool_choice")
+    expect(request.tools).toHaveLength(1)
+    expect(request.stream).toBeUndefined()
+    const explicit = toAnthropicRequest(parseChatRequest({
+      model: "m",
+      messages: [{ role: "user", content: "x" }],
+      reasoning_effort: "high",
+      max_tokens: 20_000,
+      top_p: 0.9,
+    }), "m")
+    expect(explicit.max_tokens).toBe(20_000)
+    expect(explicit).not.toHaveProperty("top_p")
+    const defaultCap = toAnthropicRequest(parseChatRequest({
+      model: "m",
+      messages: [{ role: "user", content: "x" }],
+      reasoning_effort: "high",
+    }), "m")
+    expect(defaultCap.max_tokens).toBe(9_216)
+    const completionCap = toAnthropicRequest(parseChatRequest({
+      model: "m",
+      messages: [{ role: "user", content: "x" }],
+      reasoning_effort: "max",
+      max_completion_tokens: 100,
+      tools: [{ type: "function", function: { name: "lookup", parameters: { type: "object", properties: {} } } }],
+      tool_choice: "auto",
+    }), "m")
+    expect(completionCap.max_tokens).toBe(33_024)
+    expect(completionCap.tool_choice).toEqual({ type: "auto" })
+  })
+
+  it("ignores unknown or non-string reasoning_effort values", () => {
+    for (const effort of ["extreme", "", "constructor", 42, null, undefined]) {
+      const request = toAnthropicRequest(parseChatRequest({
+        model: "m",
+        messages: [{ role: "user", content: "x" }],
+        reasoning_effort: effort,
+        max_tokens: 256,
+        temperature: 0.5,
+        top_p: 0.9,
+      }), "m")
+      expect(request).not.toHaveProperty("thinking")
+      expect(request.max_tokens).toBe(256)
+      expect(request.temperature).toBe(0.5)
+      expect(request.top_p).toBe(0.9)
+    }
   })
 
   it("maps non-stream Anthropic responses to OpenAI completions", () => {
@@ -592,6 +680,30 @@ describe("MiniMax Anthropic conversion", () => {
       total_tokens: 10,
       prompt_tokens_details: { cached_tokens: 1 },
     })
+    expect(data.at(-1)).toBe("[DONE]")
+  })
+
+  it("maps Anthropic thinking_delta SSE events to reasoning_content", () => {
+    const translator = new AnthropicStreamTranslator({ model: "minimax/MiniMax-M3", id: "msg_think", created: 7 })
+    const event = (type: string, data: unknown): string => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`
+    const events = [
+      event("message_start", { type: "message_start", message: { id: "msg_think", usage: { input_tokens: 4 } } }),
+      event("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } }),
+      event("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "step 1; " } }),
+      event("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "step 2" } }),
+      event("content_block_stop", { type: "content_block_stop", index: 0 }),
+      event("content_block_start", { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } }),
+      event("content_block_delta", { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "answer" } }),
+      event("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 9 } }),
+      event("message_stop", { type: "message_stop" }),
+    ].join("")
+    const frames = [...translator.push(events), ...translator.end()]
+    expect(translator.finished).toBe(true)
+    const data = parseSseFrames(frames.join("")).map((line) => line === "data: [DONE]" ? "[DONE]" : JSON.parse(line.slice(5).trim()) as Record<string, unknown>)
+    const chunks = data.filter((entry): entry is Record<string, unknown> => entry !== "[DONE]")
+    const deltas = chunks.flatMap((chunk) => (chunk.choices as { delta?: Record<string, unknown> }[] | undefined)?.map((choice) => choice.delta ?? {}) ?? [])
+    expect(deltas.map((delta) => delta.reasoning_content ?? "").join("")).toBe("step 1; step 2")
+    expect(deltas.map((delta) => delta.content ?? "").join("")).toBe("answer")
     expect(data.at(-1)).toBe("[DONE]")
   })
 

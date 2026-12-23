@@ -1,6 +1,6 @@
 /**
- * Manual static model facts for providers that do not expose a reliable model
- * listing in phase 1: Z.ai, MiniMax, DeepSeek, and Volcano Ark.
+ * Manual static model facts: built-in seeds used as live-catalog fallback for
+ * Z.ai, MiniMax, and DeepSeek, and the static catalog for Volcano Ark.
  *
  * @module @matter/llm-gateway/models
  */
@@ -84,6 +84,11 @@ const DEFAULT_API: Partial<Record<GatewayProviderId, string>> = {
 /** Whether a provider has built-in static model seeds. */
 export function hasStaticSeeds(provider: GatewayProviderId): boolean {
   return SEEDS[provider] !== undefined
+}
+
+/** Default wire protocol for one provider. */
+export function defaultApiFor(provider: GatewayProviderId): string | undefined {
+  return DEFAULT_API[provider]
 }
 
 function reasoningOf(input: NonNullable<ManualModelConfig["reasoningEfforts"]> | readonly string[]): CatalogReasoning {

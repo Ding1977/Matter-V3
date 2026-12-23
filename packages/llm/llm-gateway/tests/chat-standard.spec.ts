@@ -38,7 +38,7 @@ describe("standard OpenAI passthrough", () => {
     const gateway = await startGateway({
       config: testConfig({
         enabled: ["deepseek"],
-        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"] } },
+        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"], models: [{ id: "deepseek-chat", name: "DeepSeek Chat" }] } },
       }),
       env: { TEST_DEEPSEEK_KEY: DEEPSEEK_KEY },
       fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
@@ -108,7 +108,7 @@ describe("standard OpenAI passthrough", () => {
     const gateway = await startGateway({
       config: testConfig({
         enabled: ["deepseek"],
-        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"] } },
+        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"], models: [{ id: "deepseek-chat", name: "DeepSeek Chat" }] } },
       }),
       env: { TEST_DEEPSEEK_KEY: DEEPSEEK_KEY },
       fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
@@ -143,7 +143,7 @@ describe("standard OpenAI passthrough", () => {
     const gateway = await startGateway({
       config: testConfig({
         enabled: ["deepseek"],
-        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"] } },
+        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"], models: [{ id: "deepseek-chat", name: "DeepSeek Chat" }] } },
       }),
       env: { TEST_DEEPSEEK_KEY: DEEPSEEK_KEY },
       fetchImpl: (async () => {
@@ -178,7 +178,7 @@ describe("standard OpenAI passthrough", () => {
     const gateway = await startGateway({
       config: testConfig({
         enabled: ["deepseek"],
-        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"] } },
+        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"], models: [{ id: "deepseek-chat", name: "DeepSeek Chat" }] } },
       }),
       env: { TEST_DEEPSEEK_KEY: DEEPSEEK_KEY },
       fetchImpl: (async () => {
@@ -200,7 +200,7 @@ describe("standard OpenAI passthrough", () => {
     const noKey = await startGateway({
       config: testConfig({
         enabled: ["deepseek"],
-        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"] } },
+        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"], models: [{ id: "deepseek-chat", name: "DeepSeek Chat" }] } },
       }),
       env: {},
     })
@@ -297,7 +297,7 @@ describe("standard OpenAI passthrough", () => {
     const gateway = await startGateway({
       config: testConfig({
         enabled: ["deepseek"],
-        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"] } },
+        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"], models: [{ id: "deepseek-chat", name: "DeepSeek Chat" }] } },
       }),
       env: { TEST_DEEPSEEK_KEY: DEEPSEEK_KEY },
       fetchImpl: (async () => {
@@ -378,7 +378,7 @@ describe("standard OpenAI passthrough", () => {
     const gateway = await startGateway({
       config: testConfig({
         enabled: ["deepseek"],
-        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"] } },
+        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"], models: [{ id: "deepseek-chat", name: "DeepSeek Chat" }] } },
       }),
       env: { TEST_DEEPSEEK_KEY: DEEPSEEK_KEY },
       fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
@@ -434,7 +434,7 @@ describe("standard OpenAI passthrough", () => {
     const gateway = await startGateway({
       config: testConfig({
         enabled: ["deepseek"],
-        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"] } },
+        providers: { deepseek: { baseURL: DEEPSEEK_BASE, apiKeyEnv: ["TEST_DEEPSEEK_KEY"], models: [{ id: "deepseek-chat", name: "DeepSeek Chat" }] } },
       }),
       env: { TEST_DEEPSEEK_KEY: DEEPSEEK_KEY },
       fetchImpl: (async () => jsonResponse(200, { id: "x", object: "chat.completion", created: 1, model: "deepseek-chat", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 2, completion_tokens: 3 } })) as typeof fetch,

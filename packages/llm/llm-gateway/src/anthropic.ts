@@ -5,8 +5,9 @@
  * alternating `messages` content blocks (text, base64 images, tool_use,
  * tool_result), function tools → `input_schema`, OpenAI stop → `stop_sequences`.
  * Responses: both non-stream JSON and SSE events translate back to OpenAI
- * chunks/completions. Phase 1 does not map `reasoning_effort` to Anthropic
- * thinking budgets.
+ * chunks/completions. `reasoning_effort` (OpenAI dialect) maps to Anthropic
+ * extended thinking through a fixed budget ladder; thinking blocks and deltas
+ * surface as `reasoning_content`.
  *
  * @module @matter/llm-gateway/anthropic
  */
@@ -116,6 +117,32 @@ function toolChoiceFor(value: unknown): { readonly choice?: Record<string, unkno
 }
 
 /**
+ * OpenAI-dialect `reasoning_effort` → Anthropic extended-thinking budget.
+ * The ladder follows the gateway's fixed effort tiers (`minimal` is Anthropic's
+ * 1024-token minimum; each higher tier doubles up to `max` = 32000) because
+ * MiniMax exposes no per-model thinking-budget metadata; unknown values are
+ * ignored for backward compatibility. Anthropic requires
+ * `budget_tokens < max_tokens`.
+ */
+export const ANTHROPIC_THINKING_BUDGETS: Readonly<Record<string, number>> = {
+  minimal: 1_024,
+  low: 2_048,
+  medium: 4_096,
+  high: 8_192,
+  xhigh: 16_384,
+  max: 32_000,
+}
+
+/** Visible-answer tokens reserved when reasoning raises `max_tokens`. */
+const THINKING_ANSWER_RESERVE_TOKENS = 1_024
+
+function thinkingBudgetFor(value: unknown): number | undefined {
+  if (typeof value !== "string") return undefined
+  const level = value.trim().toLowerCase()
+  return Object.hasOwn(ANTHROPIC_THINKING_BUDGETS, level) ? ANTHROPIC_THINKING_BUDGETS[level] : undefined
+}
+
+/**
  * Translate one OpenAI chat request into an Anthropic Messages body.
  * @param input - parsed OpenAI request.
  * @param upstreamModel - bare MiniMax model id.
@@ -164,19 +191,35 @@ export function toAnthropicRequest(input: OpenAiChatRequest, upstreamModel: stri
   }
   const choice = toolChoiceFor(input.tool_choice)
   const tools = choice.disableTools === true ? undefined : toolsFor(input.tools)
-  const maxTokens = positiveInt(input.max_completion_tokens) ?? positiveInt(input.max_tokens) ?? 8_192
+  const thinkingBudget = thinkingBudgetFor(input.reasoning_effort)
+  let maxTokens = positiveInt(input.max_completion_tokens) ?? positiveInt(input.max_tokens) ?? 8_192
+  if (thinkingBudget !== undefined && maxTokens <= thinkingBudget) {
+    // Anthropic requires budget_tokens < max_tokens; keep a small reserve for text.
+    maxTokens = thinkingBudget + THINKING_ANSWER_RESERVE_TOKENS
+  }
   const body: Record<string, unknown> = {
     model: upstreamModel,
     max_tokens: maxTokens,
     messages,
   }
   if (systemParts.length > 0) body.system = systemParts.join("\n\n")
-  if (typeof input.temperature === "number") body.temperature = input.temperature
-  if (typeof input.top_p === "number") body.top_p = input.top_p
+  if (thinkingBudget !== undefined) {
+    // Anthropic extended thinking rejects temperature and top_p (temperature
+    // must be 1, top_p > 0.95 or unset); drop them while thinking is enabled.
+    body.thinking = { type: "enabled", budget_tokens: thinkingBudget }
+  } else {
+    if (typeof input.temperature === "number") body.temperature = input.temperature
+    if (typeof input.top_p === "number") body.top_p = input.top_p
+  }
   const stop = typeof input.stop === "string" ? [input.stop] : Array.isArray(input.stop) ? input.stop.filter((item): item is string => typeof item === "string") : undefined
   if (stop !== undefined && stop.length > 0) body.stop_sequences = stop
   if (tools !== undefined) body.tools = tools
-  if (tools !== undefined && choice.choice !== undefined) body.tool_choice = choice.choice
+  if (tools !== undefined && choice.choice !== undefined) {
+    // Extended thinking only accepts tool_choice auto/none; drop a forced choice
+    // so the upstream falls back to automatic tool selection.
+    const forced = choice.choice.type === "any" || choice.choice.type === "tool"
+    if (thinkingBudget === undefined || !forced) body.tool_choice = choice.choice
+  }
   if (input.stream === true) body.stream = true
   return body
 }
@@ -185,6 +228,12 @@ export function toAnthropicRequest(input: OpenAiChatRequest, upstreamModel: stri
 export function anthropicMessagesUrl(baseURL: string): string {
   const base = baseURL.replace(/\/+$/, "")
   return base.endsWith("/v1") ? `${base}/messages` : `${base}/v1/messages`
+}
+
+/** MiniMax Anthropic-compatible model listing endpoint for one base URL. */
+export function anthropicModelsUrl(baseURL: string): string {
+  const base = baseURL.replace(/\/+$/, "")
+  return base.endsWith("/v1") ? `${base}/models` : `${base}/v1/models`
 }
 
 function usageParts(raw: unknown): { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number } {

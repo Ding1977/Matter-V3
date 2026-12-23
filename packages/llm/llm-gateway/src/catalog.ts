@@ -189,7 +189,18 @@ export class GatewayCatalog {
         } satisfies CatalogSyncResult
       }
       try {
-        return await this.bus.sync(provider, options.signal === undefined ? {} : { signal: options.signal })
+        const result = await this.bus.sync(provider, options.signal === undefined ? {} : { signal: options.signal })
+        const fallbackError = this.sources.fallbackErrorOf(provider)
+        if (fallbackError === undefined) return result
+        const state = this.store.getProvider(provider)
+        if (state !== undefined && state.lastError !== fallbackError) {
+          this.store.putProvider({ ...state, lastError: fallbackError })
+        }
+        const warning = `live listing failed; using static fallback: ${fallbackError}`
+        return {
+          ...result,
+          warning: result.warning === undefined ? warning : `${result.warning}; ${warning}`,
+        } satisfies CatalogSyncResult
       } catch (error) {
         return {
           ok: false,

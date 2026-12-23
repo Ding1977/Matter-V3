@@ -194,6 +194,7 @@ export class DocumentService {
       title: request.title,
       ...(request.parentId === undefined ? {} : { parentId: request.parentId }),
       ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
+      ...(request.teamId === undefined ? {} : { teamId: request.teamId }),
       ...(request.md === undefined ? {} : { md: request.md }),
       ...(request.blocksJson === undefined ? {} : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }),
       ...(request.repoId === undefined ? {} : { repoId: request.repoId }),
@@ -223,6 +224,7 @@ export class DocumentService {
         ...(request.patch.status === undefined ? {} : { status: request.patch.status }),
         ...(request.patch.visibility === undefined ? {} : { visibility: request.patch.visibility }),
         ...(request.patch.labels === undefined ? {} : { labels: request.patch.labels }),
+        ...(request.patch.teamId === undefined ? {} : { teamId: request.patch.teamId }),
       },
     }, this.options()))
   }

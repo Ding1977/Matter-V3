@@ -7,7 +7,12 @@ import type {
   CreateIssueRequest,
   DocumentDto,
   EventPollResult,
+  InviteDto,
   IssueDetailDto,
+  InviteCreatedDto,
+  MemberDto,
+  PersonalTokenDto,
+  WhoAmIDto,
   IssueDto,
   IssueEditorDto,
   IssueLinkDto,
@@ -111,6 +116,20 @@ class FakeSource implements MatterSource {
     linkedDocuments: [],
   }
   failures: Record<string, unknown> = {}
+  identityMembers: MemberDto[] = [
+    { workspaceId: "w", userId: "USR-1", email: "owner@example.com", name: "Owner", role: "owner", kind: "human", status: "active" },
+    { workspaceId: "w", userId: "USR-2", email: "agent@example.com", name: "Agent", role: "member", kind: "agent", status: "active" },
+  ]
+  identityInvites: InviteDto[] = []
+  identityTokens: PersonalTokenDto[] = [
+    { tokenId: "PAT-1", userId: "USR-1", name: "cli", scopes: ["resource.view"], createdAt: 1 },
+  ]
+  identityMe: WhoAmIDto = {
+    workspaceId: "w", userId: "USR-1", email: "owner@example.com", name: "Owner", role: "owner", kind: "human", status: "active",
+  }
+  identityWorkspace = {
+    workspaceId: "w", name: "Acme", slug: "acme", description: "Delivery", createdAt: 1, updatedAt: 1,
+  }
   pollResults: EventPollResult[] = []
   systemStatusValue: SystemStatusDto = {
     configured: true,
@@ -278,6 +297,77 @@ class FakeSource implements MatterSource {
   async documentsList(): Promise<readonly DocumentDto[]> {
     this.record("documentsList", undefined)
     return this.documents
+  }
+  async whoami(): Promise<WhoAmIDto> {
+    this.record("whoami", undefined)
+    return this.identityMe
+  }
+  async workspaceGet(): Promise<typeof this.identityWorkspace> {
+    this.record("workspaceGet", undefined)
+    return this.identityWorkspace
+  }
+  async workspaceUpdate(request: { readonly name?: string; readonly description?: string }): Promise<typeof this.identityWorkspace> {
+    this.record("workspaceUpdate", request)
+    this.identityWorkspace = { ...this.identityWorkspace, ...request, updatedAt: 2 }
+    return this.identityWorkspace
+  }
+  async membersList(): Promise<readonly MemberDto[]> {
+    this.record("membersList", undefined)
+    return this.identityMembers
+  }
+  async invitesList(): Promise<readonly InviteDto[]> {
+    this.record("invitesList", undefined)
+    return this.identityInvites
+  }
+  async inviteMember(request: { readonly requestId: string; readonly email: string; readonly role: string }): Promise<InviteCreatedDto> {
+    this.record("inviteMember", request)
+    const created: InviteCreatedDto = {
+      inviteId: `INV-${String(this.identityInvites.length + 1)}`,
+      workspaceId: "w", email: request.email, role: request.role, expiresAt: 100,
+      createdBy: "USR-1", createdAt: 1, token: `invite-${request.email}`,
+    }
+    this.identityInvites = [...this.identityInvites, created]
+    return created
+  }
+  async revokeInvite(inviteId: string): Promise<boolean> {
+    this.record("revokeInvite", inviteId)
+    this.identityInvites = this.identityInvites.filter(invite => invite.inviteId !== inviteId)
+    return true
+  }
+  async setMemberRole(request: { readonly userId: string; readonly role: string }): Promise<MemberDto> {
+    this.record("setMemberRole", request)
+    const current = this.identityMembers.find(member => member.userId === request.userId)
+    if (current === undefined) throw new MatterError("identity/not-found", "missing member")
+    const updated = { ...current, role: request.role }
+    this.identityMembers = this.identityMembers.map(member => (member.userId === updated.userId ? updated : member))
+    return updated
+  }
+  async removeMember(userId: string): Promise<boolean> {
+    this.record("removeMember", userId)
+    this.identityMembers = this.identityMembers.filter(member => member.userId !== userId)
+    return true
+  }
+  async ownTokensList(): Promise<readonly PersonalTokenDto[]> {
+    this.record("ownTokensList", undefined)
+    return this.identityTokens
+  }
+  async createOwnToken(request: { readonly requestId: string; readonly name: string; readonly scopes: readonly string[] }): Promise<{ readonly tokenId: string; readonly token: string }> {
+    this.record("createOwnToken", request)
+    const created: PersonalTokenDto = {
+      tokenId: `PAT-${String(this.identityTokens.length + 1)}`, userId: "USR-1",
+      name: request.name, scopes: request.scopes, createdAt: 2,
+    }
+    this.identityTokens = [...this.identityTokens, created]
+    return { tokenId: created.tokenId, token: `token-${request.name}` }
+  }
+  async revokeOwnToken(tokenId: string): Promise<boolean> {
+    this.record("revokeOwnToken", tokenId)
+    this.identityTokens = this.identityTokens.map(token => token.tokenId === tokenId ? { ...token, revokedAt: 9 } : token)
+    return true
+  }
+  async rotateOwnToken(request: { readonly requestId: string; readonly tokenId: string; readonly name: string; readonly scopes: readonly string[] }): Promise<{ readonly tokenId: string; readonly token: string; readonly previousTokenId: string }> {
+    this.record("rotateOwnToken", request)
+    return { tokenId: "PAT-9", token: "rotated-token", previousTokenId: request.tokenId }
   }
   async eventsPoll(since: number, limit?: number): Promise<EventPollResult> {
     this.record("eventsPoll", { since, limit })
@@ -721,6 +811,49 @@ test("projects and documents load lazily and event polling invalidates caches an
   delete source.failures["eventsPoll"]
   await controller.retryConnection()
   assert.equal(controller.state.connection, null)
+})
+
+test("members and tokens load and mutate through identity methods", async () => {
+  const { controller, source } = harness()
+  await controller.ensureMembersLoaded()
+  assert.equal(controller.state.members.status, "ready")
+  assert.equal(controller.state.members.members.length, 2)
+  assert.equal(controller.state.members.me?.userId, "USR-1")
+  assert.equal(controller.state.members.tokens[0]?.name, "cli")
+  assert.equal(controller.state.members.workspace?.name, "Acme")
+  await controller.updateWorkspace("Acme Delivery", "One instance, one organization")
+  assert.deepEqual(source.last("workspaceUpdate"), { name: "Acme Delivery", description: "One instance, one organization" })
+  assert.equal(controller.state.members.workspace?.name, "Acme Delivery")
+
+  await controller.changeMemberRole("USR-2", "admin")
+  assert.equal(source.identityMembers.find(member => member.userId === "USR-2")?.role, "admin")
+  assert.deepEqual(source.last("setMemberRole"), { userId: "USR-2", role: "admin" })
+
+  await controller.inviteMember("new@example.com", "member")
+  assert.equal(controller.state.membersSecret?.kind, "invite")
+  assert.equal(controller.state.membersSecret?.text, "invite-new@example.com")
+  assert.equal(controller.state.members.invites[0]?.email, "new@example.com")
+
+  const inviteId = controller.state.members.invites[0]?.inviteId ?? ""
+  await controller.revokeInvite(inviteId)
+  assert.equal(controller.state.members.invites.length, 0)
+
+  await controller.createOwnToken("ci", ["resource.view", "issue.write"])
+  assert.equal(controller.state.membersSecret?.kind, "token")
+  assert.equal(controller.state.membersSecret?.text, "token-ci")
+  assert.equal(controller.state.members.tokens.length, 2)
+
+  await controller.rotateOwnToken(controller.state.members.tokens[0]!)
+  assert.equal(controller.state.membersSecret?.text, "rotated-token")
+  await controller.revokeOwnToken("PAT-1")
+  assert.equal(controller.state.members.tokens.find(token => token.tokenId === "PAT-1")?.revokedAt, 9)
+
+  await controller.removeMember("USR-2")
+  assert.equal(controller.state.members.members.length, 1)
+
+  source.failures["setMemberRole"] = new MatterError("identity/forbidden", "not allowed")
+  await controller.changeMemberRole("USR-1", "viewer")
+  assert.equal(controller.state.members.failure?.code, "identity/forbidden")
 })
 
 test("reference retry and dismiss helpers update state cleanly", async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
+import IDENTITY_REMOTE from "@matter/identity-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import {
@@ -657,8 +658,9 @@ describe("createMatterSource", () => {
               : undefined,
     })
     expect(handle.kind).toBe("remote")
-    expect(mounted).toHaveLength(5)
+    expect(mounted).toHaveLength(6)
     expect(mounted).toContain(REALTIME_REMOTE)
+    expect(mounted).toContain(IDENTITY_REMOTE)
     const list = await handle.source.list()
     expect(list).toHaveLength(1)
     const got = await handle.source.get("ISS-18")

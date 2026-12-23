@@ -10,8 +10,9 @@
 
 import type { Context } from "@deepseek-ai/cordis"
 import { decide } from "@matter/authorize"
-import { actorOfInvocation } from "@matter/identity"
+import { actorOfInvocation, hasResourceGrant } from "@matter/identity"
 import { createMatterHttpClient } from "@matter/matter-http-client"
+import { teamScopeVisible } from "@matter/team"
 import type { ActorContext, DocumentRecord, MatterDb } from "@matter/storage"
 import type { MemberRole } from "@matter/vocab"
 import { DocumentRemoteService } from "./remote.ts"
@@ -74,7 +75,16 @@ export function apply(ctx: Context, config: Config = {}): void {
       const role = roleOf(actor)
       if (role === undefined) return false
       const action = document.visibility === "private" ? "document.viewPrivate" : "resource.view"
-      return decide({ role, action }).allowed
+      const granted = document.visibility === "private" && actor.kind === "member"
+        && hasResourceGrant(db, {
+          workspaceId: document.workspaceId,
+          resourceKind: "document",
+          resourceId: document.id,
+          memberId: actor.actorId,
+          action: "document.viewPrivate",
+        })
+      return decide({ role, action, ...(granted ? { granted: true } : {}) }).allowed
+        && teamScopeVisible(db, { workspaceId: actor.workspaceId, userId: actor.actorId, role }, document.teamId)
     }
     mount(new DocumentService(db, undefined, visibility))
   }

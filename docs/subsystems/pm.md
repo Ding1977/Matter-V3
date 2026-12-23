@@ -36,13 +36,13 @@ PM 域负责项目、工单、双源文档树与交付物链接的业务真相�
 
 ## 客户端插件
 
-`@matter/ui-matter` 是 dsh bundle 客户端插件：`cordis.patch.yml` 经 `dsh.bundle.patch` 插入 `matter-ui-matter`，`dsh.client` 声明入口与注入面，文案走 `matter.panel`。`apply` 注册三个中央面板（`matter-issues` / `matter-projects` / `matter-docs`），各包一层 `ctx.effect`；`MatterCentralPage` 在中央面板内切换列表与整页详情并支持 `?issue=` / `?project=` / `?doc=` 深链；项目详情含概览/工单页签与项目作用域保存视图，详情宽度由显示设置三档选择并持久化 `matter.detail.widthTier`。数据经 `MatterIssueSource`（网关走 Remote，否则样例源）；布局最小验收 390px。
+`@matter/ui-matter` 是 dsh bundle 客户端插件：`cordis.patch.yml` 经 `dsh.bundle.patch` 插入 `matter-ui-matter`，`dsh.client` 声明入口与注入面，文案走 `matter.panel`。`apply` 注册四个中央面板（`matter-issues` / `matter-projects` / `matter-docs` / `matter-members`），各包一层 `ctx.effect`；`MatterCentralPage` 在中央面板内切换列表与整页详情并支持 `?issue=` / `?project=` / `?doc=` 深链；项目详情含概览/工单页签与项目作用域保存视图，详情宽度由显示设置三档选择并持久化 `matter.detail.widthTier`。数据经 `MatterIssueSource`（网关走 Remote，否则样例源）；布局最小验收 390px。
 
 列表几何归 `templates/list-template.tsx`，变体只填 `leading` / `title` / `trailing` / `action` 槽；三域列表经 `WorkspaceView` 共用页头与布局。三域共用 `ListTemplate`、`ListToolbar`、`IssueDetailTemplate`、`DetailDisplayController`、`useDetailWidth` 与 `DetailTopBar`，详情复用 `pageRoot` / `detailPane` / `detailBody` 布局；`FilterPanel` 与 `DocumentFilterPanel` 共用 `FilterBuilder`。项目详情含属性/进度/里程碑/概览/更新/活动（本地化分页）、文档外链与工程证据（缺口/文档角色/PR/会话/todo，缺能力单列未接入，DSH 工作区可跳 workspace-hub）；文档详情经 `document` scope 注册属性/正文/子文档/关联工单/引用/活动块，托管正文块编辑、仓库正文只读；样式为 CSS Module，`tsc -b` 只出 `lib/client/*.js`，bundle 由 `scripts/build-client.mjs` 生成。
 
 ## 已知限制
 
-- 文档列表、详情与写方法按 `private` 与角色判定（host 组装谓词），资源级授权与 `teamId` 过滤未接入；工单与项目无 `visibility` 字段。
+- 文档按 `private`、`resource_grant` 与角色判定（host 组装谓词）；项目、工单与文档的可选 `teamId` 读面按团队可见性过滤；`visibility` 仅文档有。
 - 列表未分页；更新提醒/通知、项目级 ACL 与跨设备共享视图待补；项目列表视图存本机，项目内工单视图仅 project 作用域，workspace 视图后置。
 - `comment` 与仓库文档索引只在 schema 预留；项目资料含文档清单与 manual 外链，工程证据桥依赖真实 session/forge；仓库文档扫描与在线建议后置。
 - 看板与里程碑不支持拖拽改期，里程碑升格、项目依赖与速度预测不做；有网关走 Remote，否则样例源。

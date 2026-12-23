@@ -29,7 +29,7 @@ export interface MatterGatewayOptions {
 }
 
 /** Namespaces backed by Matter service endpoints. */
-const BACKEND_NAMESPACES = new Set(["matterIssues", "matterProjects", "matterDocuments", "matterReferences"])
+const BACKEND_NAMESPACES = new Set(["matterIssues", "matterProjects", "matterDocuments", "matterReferences", "matterIdentity"])
 
 /** Translate any thrown value to a plugin failure envelope. */
 function failureOf(error: unknown): MatterResult<never> {

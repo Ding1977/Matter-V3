@@ -16,8 +16,10 @@ import type { MemberRole } from "@matter/vocab"
 export interface CallerIdentity {
   /** Domain actor. */
   readonly actor: ActorContext
-  /** Workspace role, the only authorization input. */
+  /** Workspace role, the upper bound authorization input. */
   readonly role: MemberRole
+  /** Token scopes; undefined means the full role (session or full-role PAT). */
+  readonly scopes?: readonly string[]
 }
 
 /**
@@ -44,6 +46,7 @@ export function identityOf(
     return {
       actor: { kind: "member", actorId: member.memberId, workspaceId: member.workspaceId },
       role: member.role,
+      ...(member.scopes === undefined ? {} : { scopes: member.scopes }),
     }
   }
   return undefined

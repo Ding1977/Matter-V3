@@ -14,6 +14,7 @@
  */
 
 import { createDocument } from "@matter/document"
+import { assertTeamAssignable } from "@matter/team"
 import {
   StorageError,
   type ActorContext,
@@ -56,6 +57,8 @@ export interface CreateProjectInput {
   readonly priority?: IssuePriority
   /** Lead member id, when assigned. */
   readonly leadId?: string
+  /** Team the project belongs to, when any. */
+  readonly teamId?: string
   /** Linked DSH workspace directory, when any. */
   readonly dshWorkspaceId?: string
   /** Flat project labels. */
@@ -102,6 +105,7 @@ export interface UpdateProjectInput {
     readonly status?: ProjectStatus
     readonly priority?: IssuePriority | null
     readonly leadId?: string | null
+    readonly teamId?: string | null
     readonly dshWorkspaceId?: string | null
     readonly labels?: readonly string[]
     readonly summary?: string | null
@@ -202,6 +206,7 @@ export function createProject(
   const now = (options.now ?? Date.now)()
   requireRequestId(input.requestId)
   if (input.leadId !== undefined) requireNonBlank(input.leadId, "leadId")
+  if (input.teamId !== undefined) requireNonBlank(input.teamId, "teamId")
   if (input.dshWorkspaceId !== undefined) requireNonBlank(input.dshWorkspaceId, "dshWorkspaceId")
 
   return db.transaction(tx => {
@@ -209,6 +214,7 @@ export function createProject(
     if (cached !== undefined) return { project: parseProject(cached), replayed: true }
 
     assertLeadKnown(tx, actor, input.leadId)
+    assertTeamAssignable(tx, actor.workspaceId, input.teamId)
     const requestedMembers = input.members === undefined ? [] : uniqueIds(input.members)
     for (const memberId of requestedMembers) assertMemberKnown(tx, actor, memberId)
 
@@ -241,6 +247,7 @@ export function createProject(
       ...lifecycle,
       ...(priority === undefined ? {} : { priority }),
       ...(input.leadId === undefined ? {} : { leadId: input.leadId }),
+      ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
       ...(input.dshWorkspaceId === undefined ? {} : { dshWorkspaceId: input.dshWorkspaceId }),
       ...(summary === undefined ? {} : { summary }),
       ...(icon === undefined ? {} : { icon }),
@@ -328,6 +335,14 @@ export function updateProject(
       else {
         requireNonBlank(input.patch.dshWorkspaceId, "dshWorkspaceId")
         patch.dshWorkspaceId = input.patch.dshWorkspaceId
+      }
+    }
+    if (input.patch.teamId !== undefined) {
+      if (input.patch.teamId === null) patch.teamId = null
+      else {
+        requireNonBlank(input.patch.teamId, "teamId")
+        assertTeamAssignable(tx, actor.workspaceId, input.patch.teamId)
+        patch.teamId = input.patch.teamId
       }
     }
     if (input.patch.labels !== undefined) patch.labels = normalizeLabels(input.patch.labels)

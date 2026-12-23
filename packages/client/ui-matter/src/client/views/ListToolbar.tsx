@@ -80,6 +80,21 @@ export interface ListToolbarCreate {
   readonly onClick: () => void
 }
 
+/** One icon-only toolbar action rendered before the create button. */
+export interface ListToolbarIconAction {
+  /** Stable action id. */
+  readonly id: string
+  /** Accessible name and tooltip label. */
+  readonly label: string
+  /** Optional icon; defaults to no glyph. */
+  readonly icon?: ReactNode
+  /** Extra DOM anchors for the button. */
+  readonly attrs?: Readonly<Record<string, string>>
+  /** Disable the button while keeping its tooltip. */
+  readonly disabled?: boolean
+  readonly onClick: () => void
+}
+
 /** Props of the shared list toolbar. */
 export interface ListToolbarProps<
   TView extends ToolbarView = ToolbarView,
@@ -109,12 +124,20 @@ export interface ListToolbarProps<
   readonly viewsLabel?: string
   /** Hide view creation, renaming and deletion (for archived records). */
   readonly viewsReadOnly?: boolean
+  /** Render the saved-view tab strip; false keeps only the action group. */
+  readonly showViews?: boolean
+  /** Leading content shown on the same row when saved-view tabs are hidden. */
+  readonly leading?: ReactNode
+  /** Extra class on the toolbar row. */
+  readonly className?: string
   /** Optional filter configuration; omitted hides the filter button. */
   readonly filter?: ListToolbarFilter
   /** Optional display configuration; omitted hides the display button. */
   readonly display?: ListToolbarDisplay
   /** Optional record-specific actions placed before the create button. */
   readonly extraActions?: ReactNode
+  /** Extra icon-only actions placed before the create button. */
+  readonly secondaryActions?: readonly ListToolbarIconAction[]
   /** Primary create action; omitted hides the create button. */
   readonly create?: ListToolbarCreate
   /** Dictionary lookup. */
@@ -134,7 +157,8 @@ export function ListToolbar<
   TState extends ToolbarViewState<TView> = ToolbarViewState<TView>,
 >(props: ListToolbarProps<TView, TState>): ReactNode {
   const {
-    viewState, activeView, onChangeViewState, actions, count, searchable, t, filter, display, extraActions, create,
+    viewState, activeView, onChangeViewState, actions, count, searchable, t, filter, display,
+    extraActions, secondaryActions, create, showViews = true, leading,
     viewsReadOnly = false,
   } = props
   const searchLabel = props.searchLabel ?? t("searchLabel")
@@ -210,11 +234,15 @@ export function ListToolbar<
   const filterLabel = filter?.label ?? (filterCount > 0 ? t("filterActive", { count: filterCount }) : t("filterLabel"))
   const displayChanged = display?.changed === true
   const displayLabel = display?.label ?? t("displayLabel")
-  const className = searchOpen ? `${css.toolbar} ${css.toolbarSearching}` : css.toolbar
+  const className = [searchOpen ? `${css.toolbar} ${css.toolbarSearching}` : css.toolbar, props.className ?? ""]
+    .filter((part) => part !== "")
+    .join(" ")
 
   return (
     <div className={className}>
-      <div className={css.viewBar}>
+      {showViews
+        ? (
+          <div className={css.viewBar}>
         <div className={css.viewTabs} role="tablist" aria-label={viewsLabel}>
           {viewState.views.map((view) => {
             const active = view.id === viewState.activeId
@@ -295,7 +323,11 @@ export function ListToolbar<
               </button>
             </Tooltip>
           )}
-      </div>
+          </div>
+        )
+        : leading === undefined
+          ? null
+          : <div className={css.viewBar}>{leading}</div>}
       <div className={css.actions}>
         {showSearch
           ? searchOpen
@@ -398,6 +430,26 @@ export function ListToolbar<
             </Popover>
           )}
         {extraActions}
+        {secondaryActions?.map((action) => {
+          const button = (
+            <button
+              key={action.id}
+              type="button"
+              className={css.iconBtn}
+              aria-label={action.label}
+              disabled={action.disabled === true}
+              onClick={action.onClick}
+              {...(action.attrs ?? {})}
+            >
+              {action.icon}
+            </button>
+          )
+          return (
+            <Tooltip key={action.id} side="bottom" portal label={action.label}>
+              {button}
+            </Tooltip>
+          )
+        })}
         {create === undefined
           ? null
           : (() => {

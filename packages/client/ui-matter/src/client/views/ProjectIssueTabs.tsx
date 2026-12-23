@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { ChevronLeft, ChevronRight, Link2 } from "lucide-react"
 import type {
   IssueDto, ListSavedViewsRequest, MatterIssueSource, ProjectMilestoneDto, SavedViewConfig, SavedViewDto,
 } from "../contract/index.ts"
@@ -17,7 +17,9 @@ import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ListToolbar } from "./ListToolbar.tsx"
 import { FilterPanel } from "./FilterPanel.tsx"
 import { DisplayPanel } from "./DisplayPanel.tsx"
-import { PriorityIcon, StatusIcon } from "./icons.tsx"
+import { IssueCreateDialog } from "./IssueCreateDialog.tsx"
+import { ProjectLinkIssuesDialog } from "./ProjectLinkIssuesDialog.tsx"
+import { ComposeIcon, PriorityIcon, StatusIcon } from "./icons.tsx"
 import { ListTemplate, type TemplateGroup, type TemplateListState, type TemplateRow } from "../templates/index.ts"
 import {
   applyIssueView,
@@ -208,6 +210,8 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [reorderBusy, setReorderBusy] = useState(false)
   const [reload, setReload] = useState(0)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [linkOpen, setLinkOpen] = useState(false)
   const serverViewsRef = useRef<Map<string, SavedViewDto>>(new Map())
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
   const stateRef = useRef(viewState)
@@ -410,6 +414,40 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
   }
 
   const issues = load.status === "ready" ? load.issues : []
+  const canCreate = !archived
+  const canLink = !archived && source.updateIssue !== undefined
+  const emptyActions = canCreate || canLink
+    ? (
+      <div className={vcss.emptyActions} data-project-issues-empty-actions="">
+        {canCreate
+          ? (
+            <button
+              type="button"
+              className={vcss.emptyPrimary}
+              data-project-issue-create=""
+              onClick={() => { setCreateOpen(true) }}
+            >
+              <ComposeIcon />
+              <span>{t("createIssue")}</span>
+            </button>
+          )
+          : null}
+        {canLink
+          ? (
+            <button
+              type="button"
+              className={vcss.emptySecondary}
+              data-project-issue-link=""
+              onClick={() => { setLinkOpen(true) }}
+            >
+              <Link2 size={16} strokeWidth={1.5} aria-hidden="true" />
+              <span>{t("linkIssueAdd")}</span>
+            </button>
+          )
+          : null}
+      </div>
+    )
+    : undefined
   const shaped = applyIssueView(issues, activeView)
   const sorted = sortIssues(shaped, activeView.sort, activeView.sortDir)
   const groups = groupIssuesBy(sorted, activeView.groupBy, activeView.showEmptyGroups)
@@ -465,6 +503,24 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
           />
         ),
       }}
+      secondaryActions={canLink
+        ? [{
+          id: "link-issues",
+          label: t("linkIssueAdd"),
+          icon: <Link2 size={16} strokeWidth={1.5} aria-hidden="true" />,
+          attrs: { "data-project-issue-link": "" },
+          onClick: () => { setLinkOpen(true) },
+        }]
+        : undefined}
+      {...(canCreate
+        ? {
+          create: {
+            label: t("createIssue"),
+            attrs: { "data-project-issue-create": "" },
+            onClick: () => { setCreateOpen(true) },
+          },
+        }
+        : {})}
       viewsReadOnly={archived}
       extraActions={archived || userViews.length === 0
         ? undefined
@@ -509,7 +565,12 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
       </div>
     )
   } else if (sorted.length === 0) {
-    body = <div className={workspaceCss.stateBox} data-project-issues-empty>{t("projectIssuesEmpty")}</div>
+    body = (
+      <div className={workspaceCss.stateBox} data-project-issues-empty>
+        <span>{t("projectIssuesEmpty")}</span>
+        {issues.length === 0 ? emptyActions : null}
+      </div>
+    )
   } else if (activeView.type === "board") {
     const columns: BoardColumnModel[] = groups.map(group => ({
       key: group.key,
@@ -564,6 +625,31 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
         ? null
         : <p className={workspaceCss.stateHint} role="alert">{t("projectIssueViewSaveFailed")}: {saveError}</p>}
       {body}
+      {createOpen
+        ? (
+          <IssueCreateDialog
+            source={source}
+            t={t}
+            initialProjectId={projectId}
+            onClose={() => { setCreateOpen(false) }}
+            onCreated={(_created, continueCreating) => {
+              setReload(value => value + 1)
+              if (!continueCreating) setCreateOpen(false)
+            }}
+          />
+        )
+        : null}
+      {linkOpen
+        ? (
+          <ProjectLinkIssuesDialog
+            source={source}
+            t={t}
+            projectId={projectId}
+            onClose={() => { setLinkOpen(false) }}
+            onLinked={() => { setReload(value => value + 1) }}
+          />
+        )
+        : null}
     </div>
   )
 }

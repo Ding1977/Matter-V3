@@ -25,8 +25,8 @@ import { WorkspaceView } from "./WorkspaceView.tsx"
 import css from "./central.module.css"
 import workspaceCss from "./workspace.module.css"
 
-/** One of the three central Matter panels. */
-export type MatterDomain = "issues" | "projects" | "docs"
+/** One of the four central Matter panels. */
+export type MatterDomain = "issues" | "projects" | "docs" | "members"
 
 /** Props shared by every central page. */
 export interface MatterCentralPageProps {
@@ -44,6 +44,7 @@ const DOMAIN_CONFIG: Readonly<Record<MatterDomain, { readonly titleKey: string; 
   issues: { titleKey: "tab_issues", introKey: "introIssues" },
   projects: { titleKey: "tab_projects", introKey: "introProjects" },
   docs: { titleKey: "tab_docs", introKey: "introDocs" },
+  members: { titleKey: "tab_members", introKey: "introMembers" },
 }
 
 /**
@@ -69,6 +70,23 @@ export function MatterCentralPage(props: MatterCentralPageProps): ReactNode {
       <div className={css.centralRoot} data-matter-page="docs">
         <div className={css.centralPane}>
           <MatterDocsPage source={source} sourceKind={sourceKind} t={t} config={config} />
+        </div>
+      </div>
+    )
+  }
+  if (domain === "members") {
+    return (
+      <div className={css.centralRoot} data-matter-page="members">
+        <div className={css.centralPane}>
+          <WorkspaceView
+            source={source}
+            sourceKind={sourceKind}
+            t={t}
+            onOpenIssue={() => undefined}
+            fixedSection="members"
+            titleKey={config.titleKey}
+            introKey={config.introKey}
+          />
         </div>
       </div>
     )

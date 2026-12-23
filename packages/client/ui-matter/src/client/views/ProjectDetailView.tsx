@@ -14,6 +14,7 @@ import type { Translate } from "../locale.ts"
 import { DetailDisplayController } from "../detail/DetailDisplayController.tsx"
 import type { ResolvedDetailBlock } from "../detail/contract.ts"
 import { IssueTitle } from "../detail/IssueTitle.tsx"
+import { ProjectIconPicker, ProjectSummaryInline } from "../detail/ProjectIdentity.tsx"
 import { LABEL_COLOR_HEX } from "../domain/labels.ts"
 import { PROJECT_DETAIL_VIEWS_STORAGE_KEY } from "../detail/layout.ts"
 import { ProjectPropertiesBlock } from "../detail/ProjectPropertiesBlock.tsx"
@@ -1562,25 +1563,17 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
       <div className={detailCss.scroll} ref={width.scrollRef}>
         <div className={detailCss.column} style={props.embedded === true ? undefined : width.columnStyle} data-matter-detail-column="">
           <IssueDetailTemplate
-            leading={project.icon === undefined && project.color === undefined
-              ? undefined
-              : (
-                <>
-                  {project.color === undefined
-                    ? null
-                    : (
-                      <span
-                        className={css.headerColorDot}
-                        data-project-header-color={project.color}
-                        style={{ background: (LABEL_COLOR_HEX as Readonly<Record<string, string>>)[project.color] }}
-                        aria-hidden="true"
-                      />
-                    )}
-                  {project.icon === undefined || project.icon === ""
-                    ? null
-                    : <span className={css.headerIcon} data-project-header-icon={project.icon} aria-hidden="true">{project.icon}</span>}
-                </>
-              )}
+            leading={(
+              <span className={css.headerLeading}>
+                <ProjectIconPicker
+                  source={source}
+                  project={project}
+                  t={t}
+                  archived={archived}
+                  onProjectChange={handleProjectChange}
+                />
+              </span>
+            )}
             title={archived || source.updateProject === undefined
               ? project.title
               : (
@@ -1599,9 +1592,13 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
             meta={(
               <>
                 {project.key} · {t(`projectStatus_${project.status}`)}
-                {project.summary === undefined || project.summary === ""
-                  ? null
-                  : <span className={css.headerSummary} data-project-header-summary>{project.summary}</span>}
+                <ProjectSummaryInline
+                  source={source}
+                  project={project}
+                  t={t}
+                  archived={archived}
+                  onProjectChange={handleProjectChange}
+                />
                 {project.healthStale === true
                   ? <span className={css.headerStale} data-project-header-health-stale>{t("projectHealthStale")}</span>
                   : null}

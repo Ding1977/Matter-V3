@@ -31,7 +31,7 @@
 
 **坏行不死连接。** 解析失败回 `-32700` 并继续读后续行——客户端会连续发多条请求。
 
-**`matter_channel` 调用 `@matter/agent-channel` 的同步事务服务：消息先落库再写摘要 outbox，Handoff 的租约/重试/结果引用与正文分离；越权、旧 leaseVersion 与过期租约以工具错误返回。Worker 在 complete/fail 携带 `sessionId` / `provider` / `workerId` 时，若 Handoff 已 `linkIssue`，领域在同一事务写 `session_link`，供工单详情后续切片读取。
+**`matter_channel` 调用 `@matter/agent-channel` 的同步事务服务：消息先落库再写摘要 outbox，Handoff 的租约/重试/结果引用与正文分离；越权、旧 leaseVersion 与过期租约以工具错误返回。Worker 在 complete/fail 携带 `sessionId` / `provider` / `workerId` 时，若 Handoff 已 `linkIssue`，领域在同一事务写 `session_link`，工单详情经 `matterIssues/getSessions` 读取。
 
 **`matter_watch` 复用事件流游标。** `action: "poll"` 调 `createEventStream(db).poll({ since, limit, visible })` 返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50；权限是 `resource.view`，viewer 可拉取。`visible` 与 SSE / DSH Remote 流一致：按频道参与关系、团队作用域与私有文档授权 / 角色判定过滤事件。游标过期按 `reset: true` 返回，调用方全量刷新。
 
@@ -43,7 +43,7 @@
 
 - MCP HTTP 只实现单条 JSON-RPC 请求的 JSON 响应路径：不支持批量请求、服务端推送与 session 恢复；`GET /mcp` 返回 405。
 - stdio 入口的令牌仍由调用方传入的 `resolveToken()` 每次调用读取；HTTP 入口从每次请求的 Bearer 头读取并现验；CLI 令牌只在进程启动时从 `MATTER_TOKEN` 读取。
-- 工具面覆盖 6 个资源的 18 个动作；`matter_session` 与 `matter_todo` 等 P6 后续资源未实现；`session_link` 仅由 Agent Channel Worker 上报写入，尚无独立会话资源工具。
+- 工具面覆盖 6 个资源的 18 个动作；`matter_session` 与 `matter_todo` 等 P6 后续资源未实现；`session_link` 仅由 Agent Channel Worker 上报写入，经 `matterIssues/getSessions` 读取；尚无独立会话资源工具。
 - 原生 DSH 工具暂以 `service / dsh:<sessionId>` 写入配置 workspace，尚未映射到 Matter member；动作已按共享权限表经 `decide` 鉴权，role 来自插件配置（默认 owner）。
 - `matter_watch` 只有同步 `poll`，没有流式 `follow`。
 - 没有 MCP 的 prompts 与 sampling 能力。

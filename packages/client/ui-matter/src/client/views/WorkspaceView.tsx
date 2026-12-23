@@ -63,6 +63,7 @@ import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ProjectsSection } from "./ProjectsSection.tsx"
 import { DocumentsSection } from "./DocumentsSection.tsx"
 import { EmptySectionIcon, PriorityIcon, StatusIcon } from "./icons.tsx"
+import { MembersSection } from "./MembersSection.tsx"
 import css from "./workspace.module.css"
 
 /** Sections in display order. */
@@ -616,6 +617,28 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
     return () => { alive = false }
   }, [load, props.source, showsIssues])
 
+  useEffect(() => {
+    if (load.status !== "ready" || props.source.listMilestones === undefined) {
+      setMilestones([])
+      return
+    }
+    const listMilestones = props.source.listMilestones
+    const projectIds = [...new Set(load.issues.map(issue => issue.projectId).filter((id): id is string => id !== undefined))]
+    if (projectIds.length === 0) {
+      setMilestones([])
+      return
+    }
+    let alive = true
+    Promise.all(projectIds.map(projectId => listMilestones.call(props.source, projectId).catch(() => [])))
+      .then((groups) => {
+        if (alive) setMilestones(groups.flat())
+      })
+      .catch(() => {
+        if (alive) setMilestones([])
+      })
+    return () => { alive = false }
+  }, [load, props.source])
+
   const retry = (): void => { setReload((value) => value + 1) }
 
   return (
@@ -691,7 +714,9 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
                   {...(documentsRefreshKey === undefined ? {} : { refreshKey: documentsRefreshKey })}
                 />
               )
-              : <EmptySection section={section} t={t} />}
+              : section === "members"
+                ? <MembersSection source={source} t={t} />
+                : <EmptySection section={section} t={t} />}
       </div>
       <ContextMenu
         open={contextMenu !== null}

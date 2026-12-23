@@ -92,3 +92,30 @@
 .projectIcon { flex: none; line-height: 1; font-size: 14px; }
 .projectRowName { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .projectSummary { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); font-size: 12px; max-width: 260px; }
+
+.emptyActions { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.emptyPrimary, .emptySecondary {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+  border: 0; border-radius: var(--dsw-radius-md);
+  font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer;
+}
+.emptyPrimary {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-weight: 500;
+}
+.emptySecondary {
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3);
+}
+.emptyPrimary:focus-visible, .emptySecondary:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .emptySecondary:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+@media (pointer: coarse) {
+  .emptyPrimary, .emptySecondary { height: 38px; font-size: 16px; }
+}

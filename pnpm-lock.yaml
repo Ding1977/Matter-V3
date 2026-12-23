@@ -289,6 +289,9 @@ importers:
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
+      '@matter/team':
+        specifier: workspace:*
+        version: link:../../identity/team
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab
@@ -363,6 +366,12 @@ importers:
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
+      '@matter/team':
+        specifier: workspace:*
+        version: link:../../identity/team
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -515,6 +524,12 @@ importers:
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
+      '@matter/team':
+        specifier: workspace:*
+        version: link:../../identity/team
+      '@matter/vocab':
+        specifier: workspace:*
+        version: link:../../storage/vocab
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -589,6 +604,9 @@ importers:
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
+      '@matter/team':
+        specifier: workspace:*
+        version: link:../../identity/team
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab
@@ -783,6 +801,9 @@ importers:
       '@matter/document-controller':
         specifier: workspace:*
         version: link:../../api/document-controller
+      '@matter/identity-controller':
+        specifier: workspace:*
+        version: link:../../api/identity-controller
       '@matter/issue-controller':
         specifier: workspace:*
         version: link:../../api/issue-controller
@@ -991,6 +1012,9 @@ importers:
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
+      '@matter/team':
+        specifier: workspace:*
+        version: link:../../identity/team
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab
@@ -1139,6 +1163,9 @@ importers:
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
+      '@matter/team':
+        specifier: workspace:*
+        version: link:../../identity/team
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab
@@ -1164,6 +1191,9 @@ importers:
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
+      '@matter/team':
+        specifier: workspace:*
+        version: link:../../identity/team
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab

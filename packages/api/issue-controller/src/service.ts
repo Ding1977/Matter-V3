@@ -32,7 +32,9 @@ import {
   type CreateIssueInput,
 } from "@matter/issue"
 import type { AsyncBackend } from "@matter/matter-http-client"
+import { teamScopeVisible } from "@matter/team"
 import { StorageError, type ActorContext, type IssueRecord, type MatterDb } from "@matter/storage"
+import type { MemberRole } from "@matter/vocab"
 import {
   toIssueActivityDto,
   toIssueDto,
@@ -45,6 +47,7 @@ import {
   type CreateIssueRequest,
   type DeleteIssuePropertyRequest,
   type IssueDetailDto,
+  type IssueSessionLinkDto,
   type IssueDto,
   type GetIssueActivityRequest,
   type IssueActivityPageDto,
@@ -66,6 +69,8 @@ import {
 export interface IssueCaller {
   /** Actor context; never taken from client input. */
   readonly actor: ActorContext
+  /** Workspace role, for team visibility scope; absent falls back by actor kind. */
+  readonly role?: MemberRole
 }
 
 /** Work-item orchestration over one database handle. */
@@ -82,6 +87,21 @@ export class IssueService {
     private readonly now?: () => number,
   ) {}
 
+  private teamVisible(caller: IssueCaller, record: IssueRecord): boolean {
+    if (record.teamId === undefined) return true
+    const role = caller.role ?? (caller.actor.kind === "owner" ? "owner" : "member")
+    return teamScopeVisible(this.db, {
+      workspaceId: record.workspaceId,
+      userId: caller.actor.actorId,
+      role,
+    }, record.teamId)
+  }
+
+  private visibleIssue(caller: IssueCaller, record: IssueRecord): IssueRecord {
+    if (!this.teamVisible(caller, record)) throw new StorageError("storage/not-found", `no issue ${record.id}`)
+    return record
+  }
+
   /**
    * List the caller's workspace work items, optionally narrowed to a project
    * and/or milestone by the read surface.
@@ -91,7 +111,7 @@ export class IssueService {
    */
   list(caller: IssueCaller, options: IssueListFilters = {}): readonly IssueDto[] {
     const workspaceId = caller.actor.workspaceId
-    return listIssues(this.db, workspaceId, options).map(record => {
+    return listIssues(this.db, workspaceId, options).filter(record => this.teamVisible(caller, record)).map(record => {
       const externalLinks = this.externalLinksOf(workspaceId, record.id)
       return {
         ...this.dto(record),
@@ -109,6 +129,7 @@ export class IssueService {
    */
   get(caller: IssueCaller, issueId: string): IssueDetailDto {
     const view = getIssue(this.db, caller.actor.workspaceId, issueId)
+    this.visibleIssue(caller, view.issue)
     const externalLinks = this.externalLinksOf(caller.actor.workspaceId, view.issue.id)
     return {
       issue: {
@@ -118,6 +139,25 @@ export class IssueService {
       assignees: view.assignees,
       links: view.links.map(link => toIssueLinkDto(link)),
     }
+  }
+
+  /**
+   * List worker-reported runtime sessions linked to one item.
+   * @param caller - acting principal.
+   * @param issueId - work-item id.
+   * @returns live session links in creation order; unavailable items look missing.
+   */
+  getSessions(caller: IssueCaller, issueId: string): readonly IssueSessionLinkDto[] {
+    const view = getIssue(this.db, caller.actor.workspaceId, issueId)
+    this.visibleIssue(caller, view.issue)
+    return this.db.read(tx => tx.sessionLinks.listByIssue(caller.actor.workspaceId, issueId)).map(record => ({
+      issueId: record.issueId,
+      sessionId: record.sessionId,
+      provider: record.provider,
+      workerId: record.workerId,
+      handoffId: record.handoffId,
+      createdAt: record.createdAt,
+    }))
   }
 
   /**
@@ -170,6 +210,7 @@ export class IssueService {
    */
   getForEditor(caller: IssueCaller, issueId: string): IssueEditorDto {
     const view = getIssue(this.db, caller.actor.workspaceId, issueId)
+    this.visibleIssue(caller, view.issue)
     return editorOf(view.issue)
   }
 
@@ -185,6 +226,7 @@ export class IssueService {
       title: request.title,
       issueType: request.issueType as CreateIssueInput["issueType"],
       ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
+      ...(request.teamId === undefined ? {} : { teamId: request.teamId }),
       ...(request.kind === undefined ? {} : { kind: request.kind }),
       ...(request.priority === undefined ? {} : { priority: request.priority as never }),
       ...(request.areas === undefined ? {} : { areas: request.areas }),
@@ -222,6 +264,7 @@ export class IssueService {
         ...(request.patch.milestoneId === undefined ? {} : { milestoneId: request.patch.milestoneId }),
         ...(request.patch.dueDate === undefined ? {} : { dueDate: request.patch.dueDate }),
         ...(request.patch.projectId === undefined ? {} : { projectId: request.patch.projectId }),
+        ...(request.patch.teamId === undefined ? {} : { teamId: request.patch.teamId }),
         ...(request.patch.parentId === undefined ? {} : { parentId: request.patch.parentId }),
         ...(request.patch.customFields === undefined ? {} : { customFields: request.patch.customFields }),
       },

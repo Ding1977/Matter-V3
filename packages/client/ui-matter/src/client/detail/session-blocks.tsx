@@ -238,8 +238,66 @@ function IssueTimelineBlock(props: { readonly source: MatterIssueSource; readonl
   )
 }
 
+/** Worker-reported runtime sessions linked to this work item. */
+function IssueSessionsBlock(props: { readonly source: MatterIssueSource; readonly issueId: string; readonly t: Translate }): ReactNode {
+  const { source, issueId, t } = props
+  const [epoch, setEpoch] = useState(0)
+  const [state, setState] = useState<LoadState<readonly SessionLinkDto[]>>({ status: "loading" })
+  useEffect(() => {
+    let alive = true
+    const read = source.getIssueSessions
+    if (read === undefined) {
+      setState({ status: "ready", value: [] })
+      return
+    }
+    setState({ status: "loading" })
+    read.call(source, issueId).then((sessions) => {
+      if (alive) setState({ status: "ready", value: sessions })
+    }).catch((error: unknown) => {
+      if (alive) setState({ status: "error", message: messageOf(error) })
+    })
+    return () => { alive = false }
+  }, [source, issueId, epoch])
+  if (state.status === "loading") return <p className={css.message}>{t("loading")}</p>
+  if (state.status === "error") {
+    return (
+      <div className={css.errorBox} role="alert">
+        <span>{t("editorLoadFailed")}: {state.message}</span>
+        <button type="button" className={css.textBtn} onClick={() => { setEpoch((value) => value + 1) }}>{t("retry")}</button>
+      </div>
+    )
+  }
+  if (state.value.length === 0) return <p className={css.empty} data-issue-sessions-empty="true">{t("issueSessionsEmpty")}</p>
+  return (
+    <div className={css.stack} data-issue-sessions="">
+      {state.value.map((session, index) => (
+        <section className={css.session} key={`${session.sessionId}:${session.handoffId ?? String(index)}`} data-issue-session={session.sessionId}>
+          <div className={css.sessionHead}>
+            <span className={css.sessionTitle}>{session.sessionId}</span>
+            <span className={css.roleChip}>{session.provider ?? session.role}</span>
+          </div>
+          <p className={css.message}>
+            {session.workerId === undefined ? null : `${t("issueSessionWorker")} ${session.workerId}`}
+            {session.handoffId === undefined ? null : ` · ${t("issueSessionHandoff")} ${session.handoffId}`}
+            {session.createdAt === undefined ? null : ` · ${new Date(session.createdAt).toISOString()}`}
+          </p>
+        </section>
+      ))}
+    </div>
+  )
+}
+
 /** Session-linked detail block contributions. */
 export const issueDetailSessionBlocks: readonly IssueDetailBlockContribution[] = [
+  {
+    id: "sessions",
+    scope: "issue",
+    order: 35,
+    title: (t) => t("detailTabSessions"),
+    group: (t) => t("detailGroupCollaboration"),
+    available: ({ source }) => source.getIssueSessions !== undefined,
+    render: ({ detail: { issue }, source, t }) => <IssueSessionsBlock source={source} issueId={issue.id} t={t} />,
+  },
   {
     id: "review",
     scope: "issue",

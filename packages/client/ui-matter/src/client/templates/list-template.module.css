@@ -108,6 +108,50 @@
   border-radius: var(--dsw-radius-sm);
 }
 
+/* 列模式：表头与行共用 flex 骨架和同一列宽；列宽由内联样式给出，业务可用
+   类名按容器宽度隐藏次要列（表头与行同步隐藏，列位不漂移）。 */
+.columnsHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px var(--page-inset) 6px;
+  box-sizing: border-box;
+  min-height: 26px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+.nameCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 0;
+  min-width: 140px;
+  overflow: hidden;
+}
+.headerNameCell { flex: 1 1 0; min-width: 140px; white-space: nowrap; }
+.headerCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.sortArrow { color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  line-height: 18px;
+}
+.nameCell .title { flex: 1 1 auto; min-width: 0; }
+
 /* 行前导槽间距 8px：优先级图标 ↔ 编号 ↔ 状态图标。 */
 .leading { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .title {
@@ -148,24 +192,22 @@
 .selectLabel input { accent-color: var(--dsw-alias-state-business-primary); }
 .selectedCount { color: var(--dsw-alias-label-secondary); font-size: var(--dsh-content-font-size-secondary); }
 
-/* 分组头：折叠箭头 + 组名 + 条数。与行共用 8px 圆角 hover 底座与 16px 文字轴。 */
+/* 分组头：折叠箭头 + 组名 + 条数 + 可选新增；浅色底条与行共用 8px 圆角。 */
 .group { display: flex; flex-direction: column; }
-.group + .group {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-}
+.group + .group { margin-top: 6px; }
+.groupHeadRow { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .groupHead {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
-  min-height: 32px;
-  padding: 4px 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 10px;
   box-sizing: border-box;
   border: 0;
   border-radius: var(--dsw-radius-sm);
-  background: transparent;
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: var(--dsh-content-font-size-secondary);
@@ -178,6 +220,28 @@
   outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
   outline-offset: -2px;
 }
+.groupHeadSpacer { flex: 1 1 auto; }
+.groupAdd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.groupAdd:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+.subgroups { display: flex; flex-direction: column; gap: 4px; padding-left: 12px; }
+.subgroups .groupHead { min-height: 28px; background: transparent; }
+.subgroups .group + .group { margin-top: 2px; }
 .groupCaret {
   display: inline-flex;
   align-items: center;
@@ -216,6 +280,8 @@
     background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
+  .groupAdd:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+  .subgroups .groupHead:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 
 /* 窄容器行骨架（440px 档：右栏 380px 与移动端都落在这里）：
@@ -243,9 +309,16 @@
   .title { flex: 1 1 0; }
   .trailing { flex: 1 0 100%; }
 }
+@container matter-list (max-width: 560px) {
+  .columnsHeader { display: none; }
+  .cell { flex: 0 1 auto !important; width: auto !important; }
+  .nameCell { flex: 1 1 auto; min-width: 96px; }
+  .hit { flex-wrap: wrap; row-gap: 2px; }
+}
 
 @media (pointer: coarse) {
   .groupHead { min-height: 36px; }
+  .groupAdd { width: 32px; height: 32px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .row, .groupHead, .groupCaret svg, .checkbox { transition: none; }

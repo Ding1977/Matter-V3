@@ -89,13 +89,13 @@ function EditorError(props: {
 function usePropertyEditor(onReload: () => Promise<void>, onDone: () => void) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const run = (action: () => Promise<void>): void => {
+  const run = (action: () => Promise<void>, options?: { readonly keepOpen?: boolean }): void => {
     if (busy) return
     setBusy(true)
     setError(null)
     action().then(() => {
       setBusy(false)
-      onDone()
+      if (options?.keepOpen !== true) onDone()
     }).catch((caught: unknown) => {
       setBusy(false)
       setError(messageOf(caught))
@@ -166,11 +166,30 @@ export function DateFieldProps(props: {
   readonly value: string
   readonly t: Translate
   readonly onReload: () => Promise<void>
-  readonly onSave: (value: string) => Promise<void>
+  readonly onSave: (value: string, resolution?: string) => Promise<void>
+  /** Current plan-date granularity, when the field supports granularity. */
+  readonly resolution?: string
+  /** Granularity choices shown inside the calendar panel. */
+  readonly resolutionOptions?: readonly { readonly value: string; readonly label: string }[]
+  /** Save a granularity change while the calendar stays open. */
+  readonly onResolutionChange?: (value: string) => Promise<void>
 }): ReactNode {
-  const { label, trigger, value, t, onReload, onSave } = props
+  const {
+    label, trigger, value, t, onReload, onSave,
+    resolution, resolutionOptions, onResolutionChange,
+  } = props
   const [open, setOpen] = useState(false)
+  const [draftResolution, setDraftResolution] = useState(resolution ?? "day")
+  useEffect(() => {
+    if (open) setDraftResolution(resolution ?? "day")
+  }, [open, resolution])
   const editor = usePropertyEditor(onReload, () => { setOpen(false) })
+  const chooseResolution = (next: string): void => {
+    if (editor.busy) return
+    setDraftResolution(next)
+    if (value === "" || onResolutionChange === undefined) return
+    editor.run(() => onResolutionChange(next), { keepOpen: true })
+  }
   return (
     <DatePicker
       label={label}
@@ -190,8 +209,30 @@ export function DateFieldProps(props: {
         setOpen(next)
         if (!next) editor.clearError()
       }}
-      onChange={(next) => { editor.run(() => onSave(next)) }}
+      onChange={(next) => { editor.run(() => onSave(next, draftResolution)) }}
     >
+      {resolutionOptions !== undefined && onResolutionChange !== undefined
+        ? (
+          <div className={css.resolutionBar} data-date-resolution={draftResolution}>
+            <span className={css.resolutionLabel}>{t("projectResolution")}</span>
+            <div className={css.resolutionOptions} role="group" aria-label={t("projectResolution")}>
+              {resolutionOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={css.resolutionOption}
+                  data-resolution-option={option.value}
+                  aria-pressed={draftResolution === option.value}
+                  disabled={editor.busy}
+                  onClick={() => { chooseResolution(option.value) }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+        : null}
       {editor.error === null
         ? null
         : <EditorError message={editor.error} t={t} busy={editor.busy} onReload={editor.reload} />}

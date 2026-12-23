@@ -85,6 +85,27 @@ import type {
   IssueReferencesAvailableDto,
 } from "@matter/references-controller/types"
 import type { SavedViewConfig } from "@matter/saved-view"
+import type {
+  AgentChannelOptionDto,
+  AgentRegistrationCodeDto,
+  CreateAgentRegistrationCodeRequest,
+  CreateOwnTokenRequest,
+  InviteCreatedDto,
+  InviteDto,
+  InviteMemberRequest,
+  IssuedTokenDto,
+  MemberChannelDto,
+  MemberDto,
+  PersonalTokenDto,
+  RegisterAgentRequest,
+  RegisteredAgentDto,
+  RotatedTokenDto,
+  RotateOwnTokenRequest,
+  SetMemberRoleRequest,
+  UpdateWorkspaceRequest,
+  WhoAmIDto,
+  WorkspaceDto,
+} from "@matter/identity-controller/types"
 
 export type {
   SavedViewConfig,
@@ -93,6 +114,10 @@ export type {
   IssueReferencesAvailableDto,
   IssueReferencesDto,
 
+  AgentChannelOptionDto,
+  AgentRegistrationCodeDto,
+  CreateAgentRegistrationCodeRequest,
+  CreateOwnTokenRequest,
   AddProjectLinkRequest,
   CreateDocumentRequest,
   DeleteDocumentRequest,
@@ -117,6 +142,21 @@ export type {
   GetIssueActivityRequest,
   IssueActivityItemDto,
   IssueActivityPageDto,
+  InviteCreatedDto,
+  InviteDto,
+  InviteMemberRequest,
+  IssuedTokenDto,
+  MemberChannelDto,
+  MemberDto,
+  PersonalTokenDto,
+  RegisterAgentRequest,
+  RegisteredAgentDto,
+  RotatedTokenDto,
+  RotateOwnTokenRequest,
+  SetMemberRoleRequest,
+  UpdateWorkspaceRequest,
+  WhoAmIDto,
+  WorkspaceDto,
   IssueCustomValue,
   IssueDetailDto,
   IssueDto,
@@ -170,6 +210,16 @@ export interface SessionLinkDto {
   readonly role: SessionLinkRole
   /** Display title, when the session projection provides one. */
   readonly title?: string
+  /** Runtime provider family reported by the worker (dsh, opencode, ...). */
+  readonly provider?: string
+  /** Worker identity that executed the session. */
+  readonly workerId?: string
+  /** Agent Channel handoff that reported this session link. */
+  readonly handoffId?: string
+  /** Work item id linked to this session. */
+  readonly issueId?: string
+  /** Link creation instant. */
+  readonly createdAt?: number
 }
 
 /** One session-scoped review entry; address points at the official DSH review tab. */
@@ -206,17 +256,6 @@ export interface SessionTimelineDto {
   readonly tasks: readonly SessionTimelineTaskDto[]
   /** Last update instant. */
   readonly updatedAt?: number
-}
-
-/** One workspace member option exposed by the optional member directory. */
-export interface MemberDto {
-  readonly workspaceId: string
-  readonly userId: string
-  readonly email: string
-  readonly name: string
-  readonly role: string
-  readonly kind: string
-  readonly status: string
 }
 
 /** Reads the work-item screens consume. */
@@ -355,8 +394,39 @@ export interface MatterIssueSource {
   getDocumentReferences?(documentId: string): Promise<DocumentReferencesDto>
   /** Read-only projected body and citations of one work item as the current reader. */
   getIssueReferences?(issueId: string): Promise<IssueReferencesDto>
-  /** Workspace member directory when the source exposes it. */
+  /** Current caller identity and token scopes. */
+  whoami?(): Promise<WhoAmIDto>
+  /** Register one Agent member with minimal token and channel participation. */
+  registerAgent?(request: RegisterAgentRequest): Promise<RegisteredAgentDto>
+  /** Channels visible to the caller for onboarding Agents. */
+  createAgentRegistrationCode?(request: CreateAgentRegistrationCodeRequest): Promise<AgentRegistrationCodeDto>
+  listAgentChannels?(): Promise<readonly AgentChannelOptionDto[]>
+  /** Member-to-channel participation rows for member badges. */
+  listMemberChannels?(): Promise<readonly MemberChannelDto[]>
+  /** Workspace (organization) profile readable by every member. */
+  getWorkspace?(): Promise<WorkspaceDto>
+  /** Update the workspace (organization) name and/or description. */
+  updateWorkspace?(request: UpdateWorkspaceRequest): Promise<WorkspaceDto>
+  /** Workspace members with account fields joined. */
   listMembers?(): Promise<readonly MemberDto[]>
+  /** Create one workspace invitation; the plaintext token is shown once. */
+  inviteMember?(request: InviteMemberRequest): Promise<InviteCreatedDto>
+  /** List workspace invitations. */
+  listInvites?(): Promise<readonly InviteDto[]>
+  /** Revoke one pending invitation. */
+  revokeInvite?(inviteId: string): Promise<boolean>
+  /** Change one member's workspace role. */
+  setMemberRole?(request: SetMemberRoleRequest): Promise<MemberDto>
+  /** Remove one member; sessions and tokens are revoked server-side. */
+  removeMember?(userId: string): Promise<boolean>
+  /** List the caller's personal tokens without secrets. */
+  listOwnTokens?(): Promise<readonly PersonalTokenDto[]>
+  /** Issue one personal token for the caller. */
+  createOwnToken?(request: CreateOwnTokenRequest): Promise<IssuedTokenDto>
+  /** Revoke one personal token owned by the caller. */
+  revokeOwnToken?(tokenId: string): Promise<boolean>
+  /** Rotate one personal token owned by the caller. */
+  rotateOwnToken?(request: RotateOwnTokenRequest): Promise<RotatedTokenDto>
   /** Subscribe to live entity invalidations from the remote event feed. */
   subscribeChanges?(listener: (change: MatterIssueChange) => void): () => void
 }

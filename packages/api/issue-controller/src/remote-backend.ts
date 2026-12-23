@@ -17,6 +17,7 @@ import type {
   IssueDto,
   IssueEditorDto,
   IssueListFilters,
+  IssueSessionLinkDto,
   IssuePropertyDto,
   LabelDto,
   LinkDocumentRequest,
@@ -46,6 +47,10 @@ export class IssueRemoteBackend implements IssueBackend {
 
   get(_caller: IssueCaller, issueId: string): Promise<IssueDetailDto> {
     return this.call("get", { issueId })
+  }
+
+  getSessions(_caller: IssueCaller, issueId: string): Promise<readonly IssueSessionLinkDto[]> {
+    return this.call("getSessions", { issueId })
   }
 
   getActivity(_caller: IssueCaller, request: GetIssueActivityRequest): Promise<IssueActivityPageDto> {

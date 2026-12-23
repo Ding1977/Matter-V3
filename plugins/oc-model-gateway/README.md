@@ -23,6 +23,8 @@ OpenCode 插件：启动时用虚拟 key 拉取本机统一模型网关（`@matt
 
 启动 OpenCode 前把签发的虚拟 key 放进 `apiKeyEnv` 指向的环境变量（例如 `launchctl setenv MATTER_GATEWAY_KEY 'vk-…'` 后重启 OpenCode）。不要把 key 写进 `opencode.json`、插件 Store 或日志；也不需要在配置里预先声明 `providers.matter-gateway`，插件会动态注册；若已存在同名 provider 壳，插件改为更新它。
 
+OpenCode 的 `provider.use` 策略仍会过滤 provider（例如 OpenCode Console 集成下发的策略）；命中 deny 时插件照常加载并拉取目录，但终态策略转换会移除 `matter-gateway`，模型列表不会出现它。排障与解锁方式见下方「排障：provider 未出现在模型列表」。
+
 ## 选项
 
 | 选项 | 缺省 | 说明 |
@@ -41,6 +43,20 @@ OpenCode 插件：启动时用虚拟 key 拉取本机统一模型网关（`@matt
 - 刷新失败保留上次成功清单，告警只包含脱敏后的失败原因（不回显 key）；未配置 key 时告警一次并保持空清单；`baseUrl` 非法时告警并禁用插件。
 - 清理时清除定时器并释放 provider transform。
 
+## 排障：provider 未出现在模型列表
+
+插件加载成功（日志有 `loading plugin`、`/api/plugin` 显示 `model-gateway` 状态 `active`，且 `model.updated` 事件出现）但 `opencode models` 没有 `matter-gateway/*` 时，先确认是否被 OpenCode 的 `provider.use` 策略拦截。常见来源是 OpenCode Console 集成下发的配置文档：`opencode debug config` 第一条 document（无 `path`）带有 `policies`，例如 `deny provider.use *` 加一组 `allow provider.use <id>`；若 `matter-gateway` 不在允许列表，它会在 provider transform 链末尾被 `opencode.config.policy` 删除。开启 DEBUG 日志可见 `providers denied by policy` 且 `providers` 数组包含 `matter-gateway`。
+
+策略优先级：系统级 managed policy 最高，其后是 Console 集成文档，最后是用户与项目 `opencode.json` / `OPENCODE_CONFIG_CONTENT`。用户配置里的 `policies` allow 不能覆盖 Console 文档的 deny；补 `providers.matter-gateway` 壳也不能绕过策略。
+
+可用解锁方式：
+
+- **A（推荐）** 在 OpenCode Console 工作区把 `matter-gateway` 加入 Providers 策略允许列表（或允许全部 provider）后重启 OpenCode。需要 Console 工作区管理权限，保留 Console 托管 provider 与策略。
+- **B** 注销 `opencode` Console 账号集成（`opencode auth logout opencode`）。Console 文档及其策略消失，但会失去 Console 托管 provider 与 websearch；重新登录会恢复策略。
+- **C** 管理员写入系统级 managed policy（macOS 为 `/Library/Application Support/opencode/opencode.json`，内容 `{"policies":[{"action":"provider.use","resource":"matter-gateway","effect":"allow"}]}`）。managed policy 优先级高于 Console，但需要管理员权限且影响整台机器。
+
+插件本身是否正常可在隔离 XDG 目录（不加载 Console 凭据）下验证：用同一份 `plugins` 配置设置 `XDG_CONFIG_HOME` / `XDG_DATA_HOME` / `XDG_CACHE_HOME` / `XDG_STATE_HOME`，带 `MATTER_GATEWAY_KEY` 运行 `opencode models --standalone`，应出现 200+ 条 `matter-gateway/*`（本机网关 9 家目录实测 258 条）。解锁后重启 OpenCode，用 `opencode models | grep -c '^matter-gateway/'` 确认，并用 `opencode debug config` 确认策略已允许。
+
 ## 开发与验证
 
 ```sh
@@ -55,4 +71,5 @@ npm run typecheck   # tsc --noEmit
 - 一期只注册模型清单与基础能力，不把 `reasoning_efforts` 映射为 OpenCode 的 `capabilities.reasoning` 或 variants；`cost` 保持空数组，避免把 CNY/credit 误当 USD。
 - OpenCode 进程环境缺少虚拟 key 时不注入 provider；已运行进程需更新环境并重启。
 - 网关不可用时保留上次清单，但实际对话请求会失败。
+- OpenCode 的 `provider.use` 策略拒绝 `providerId` 时（如 Console 工作区白名单未含 `matter-gateway`），provider 会被终态策略转换移除；需按排障小节解锁，插件侧无法也不应绕过策略。
 - 依赖 `@opencode/plugin` 2.6.4 的 `ctx.provider.transform` / `ctx.provider.reload`；本机 OpenCode v2.6.7 验证。

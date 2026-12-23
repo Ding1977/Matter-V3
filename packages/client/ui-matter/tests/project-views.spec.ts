@@ -7,6 +7,7 @@ import {
   PROJECT_VIEW_STORAGE_KEY,
   activeProjectView,
   defaultProjectView,
+  DEFAULT_PROJECT_TIMELINE_COLUMNS,
   defaultProjectSortDir,
   defaultProjectViewState,
   deleteProjectView,
@@ -195,8 +196,8 @@ describe("project filters, sorting, grouping", () => {
 
   it("persists timeline settings with defaults for older saved views", () => {
     const base = defaultProjectView("全部项目")
-    expect(base.timeline).toEqual({ zoom: 5, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true })
-    const tuned = view({ type: "timeline", timeline: { zoom: 1.6, showHead: false, showToday: false, showMilestones: false, showUnscheduled: true } })
+    expect(base.timeline).toEqual({ zoom: 5, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true, columns: DEFAULT_PROJECT_TIMELINE_COLUMNS })
+    const tuned = view({ type: "timeline", timeline: { ...base.timeline, zoom: 1.6, showHead: false, showToday: false, showMilestones: false, showUnscheduled: true } })
     expect(isProjectDisplayDefault(tuned)).toBe(false)
     expect(isProjectDisplayDefault({ ...base, query: "x", filters: filterOf({ field: "lead", op: "is", value: "林" }) })).toBe(true)
     expect(resetProjectDisplay(tuned).timeline).toEqual(base.timeline)

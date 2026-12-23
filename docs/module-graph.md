@@ -236,5 +236,6 @@ graph LR
   _matter_project --> _matter_vocab
   _matter_project --> _matter_team
   _matter_saved_view --> _matter_storage
+  _matter_saved_view --> _matter_vocab
   _matter_storage_sqlite --> _matter_storage
 ```

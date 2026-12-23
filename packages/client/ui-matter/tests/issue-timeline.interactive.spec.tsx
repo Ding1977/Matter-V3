@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import type { IssueDto, MatterIssueSource } from "../src/client/contract/index.ts"
+import { DEFAULT_TIMELINE_COLUMNS } from "../src/client/timeline-model.ts"
 import { ProjectIssueTabs, savedConfigOf, viewOfSaved } from "../src/client/views/ProjectIssueTabs.tsx"
 import { WorkspaceView } from "../src/client/views/WorkspaceView.tsx"
 import { defaultView, VIEW_STORAGE_KEY, type IssueViewConfig } from "../src/client/views.ts"
@@ -98,12 +99,27 @@ async function datedSource(): Promise<MatterIssueSource> {
   return { ...base, list: async () => issues }
 }
 
+/** Dated sample source with a collapsed-ready done item and assignees. */
+async function statusDatedSource(): Promise<MatterIssueSource> {
+  const base = await createSampleIssueSource()
+  const raw = await base.list()
+  const issues: IssueDto[] = raw.map(issue => {
+    if (issue.id === "ISS-21") {
+      return { ...issue, status: "in_progress", issueType: "feature", startDate: "2027-01-05", dueDate: "2027-01-20", assignees: ["林敏"] }
+    }
+    if (issue.id === "ISS-22") return { ...issue, status: "done", startDate: "2027-01-10", dueDate: "2027-01-15" }
+    if (issue.id === "ISS-18") return { ...issue, status: "in_progress", startDate: "2026-12-18", dueDate: "2026-12-20" }
+    return issue
+  })
+  return { ...base, list: async () => issues }
+}
+
 describe("work-item timeline and display settings", () => {
   it("mounts the timeline shape in the issue workspace and persists its display options", async () => {
     const source = await datedSource()
     const onOpenIssue = vi.fn()
     await act(async () => {
-      root.render(<WorkspaceView source={source} sourceKind="remote" t={t} onOpenIssue={onOpenIssue} />)
+      root.render(<WorkspaceView source={source} sourceKind="remote" t={t} onOpenIssue={onOpenIssue} titleKey="tab_issues" introKey="introIssues" />)
     })
     await flush()
 
@@ -156,6 +172,10 @@ describe("work-item timeline and display settings", () => {
     await flush()
     await click(displayButton())
     await flush()
+    const unscheduledToggle = container.querySelector<HTMLButtonElement>("[data-timeline-toggle-unscheduled]")
+    expect(unscheduledToggle?.getAttribute("aria-expanded")).toBe("false")
+    expect(container.querySelector("[data-timeline-unscheduled-section]")).toBeNull()
+    await click(unscheduledToggle)
     expect(container.querySelector("[data-timeline-unscheduled-section]")?.textContent).toContain("未排期")
     expect(container.querySelector('[data-timeline-unscheduled="ISS-23"]')).toBeTruthy()
     expect(container.querySelectorAll("[data-timeline-reference]")).toHaveLength(0)
@@ -187,7 +207,11 @@ describe("work-item timeline and display settings", () => {
     expect(container.querySelector('[data-timeline-bar="ISS-21"]')).toBeTruthy()
     expect(container.querySelectorAll("[data-timeline-reference]").length).toBeGreaterThan(0)
 
-    await click(container.querySelector("[data-timeline-toggle-head]"))
+    await click(displayButton())
+    await flush()
+    await click(panel()?.querySelector('button[role="switch"][aria-label="显示左侧列表"]'))
+    await flush()
+    await click(displayButton())
     await flush()
     expect(container.querySelector("[data-timeline-view]")?.getAttribute("data-head-hidden")).toBe("true")
     expect(container.querySelectorAll("[data-timeline-head]")).toHaveLength(0)
@@ -263,9 +287,9 @@ describe("work-item timeline and display settings", () => {
     expect(updateIssue.mock.calls[0]?.[0]).toMatchObject({
       issueId: "ISS-21",
       baseRev: 1,
-      patch: { startDate: "2027-01-06", dueDate: "2027-01-21" },
+      patch: { startDate: "2027-01-08", dueDate: "2027-01-23" },
     })
-    expect(container.querySelector('[data-timeline-row="ISS-21"]')?.textContent).toContain("2027-01-21")
+    expect(container.querySelector('[data-timeline-row="ISS-21"]')?.textContent).toContain("2027-01-23")
 
     act(() => { root.unmount() })
     root = createRoot(container)
@@ -285,7 +309,7 @@ describe("work-item timeline and display settings", () => {
     expect(container.querySelector("[data-issue-reschedule-error]")?.textContent).toContain("stale revision")
     const rowText = container.querySelector('[data-timeline-row="ISS-21"]')?.textContent ?? ""
     expect(rowText).toContain("2027-01-20")
-    expect(rowText).not.toContain("2027-01-21")
+    expect(rowText).not.toContain("2027-01-23")
   })
 
   it("drags a project work-item bar and writes back through the project prefixed source", async () => {
@@ -320,9 +344,78 @@ describe("work-item timeline and display settings", () => {
     expect(updateIssue.mock.calls[0]?.[0]).toMatchObject({
       issueId: "ISS-22",
       baseRev: 1,
-      patch: { startDate: "2027-01-11", dueDate: "2027-01-16" },
+      patch: { startDate: "2027-01-13", dueDate: "2027-01-18" },
     })
-    expect(container.querySelector('[data-timeline-row="ISS-22"]')?.textContent).toContain("2027-01-16")
+    expect(container.querySelector('[data-timeline-row="ISS-22"]')?.textContent).toContain("2027-01-18")
+  })
+
+  it("collapses done groups, switches completed visibility and row columns, and switches to timeline copy", async () => {
+    const source = await statusDatedSource()
+    const onOpenIssue = vi.fn()
+    await act(async () => {
+      root.render(<WorkspaceView source={source} sourceKind="remote" t={t} onOpenIssue={onOpenIssue} titleKey="tab_issues" introKey="introIssues" />)
+    })
+    await flush()
+    expect(container.querySelector("h1")?.textContent).toBe("工单")
+
+    await click(displayButton())
+    await flush()
+    await click(panelButton("时间轴"))
+    await flush()
+    expect(container.querySelector("h1")?.textContent).toBe("进度图")
+    expect(container.querySelector("h1")?.parentElement?.parentElement?.textContent).toContain("按时间轴查看和调整工单排期")
+    expect(container.querySelector('[role="tablist"][aria-label="进度图视图"] [role="tab"]')?.textContent).toContain("进度图")
+    expect(container.querySelector('button[aria-label="搜索进度图"]')).toBeTruthy()
+    expect(panel()?.querySelector("[data-timeline-columns]")).toBeTruthy()
+    const completedSwitch = panel()?.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="显示已完成"]')
+    expect(completedSwitch).toBeTruthy()
+    await click(panel()?.querySelector('[data-timeline-columns] button[aria-label="状态"]'))
+    await flush()
+    const storedOn = JSON.parse(window.localStorage.getItem(VIEW_STORAGE_KEY) ?? "{}") as {
+      views?: Array<{ timeline?: { columns?: Record<string, boolean> } }>
+    }
+    expect(storedOn.views?.[0]?.timeline?.columns?.status).toBe(true)
+    await click(displayButton())
+    await flush()
+
+    const rowIds = () => Array.from(container.querySelectorAll("[data-timeline-row]")).map(row => row.getAttribute("data-timeline-row"))
+    const doneToggle = container.querySelector<HTMLButtonElement>('[data-timeline-group-toggle="done"]')
+    expect(doneToggle?.getAttribute("aria-expanded")).toBe("false")
+    expect(doneToggle?.textContent).toContain("已完成")
+    expect(rowIds()).not.toContain("ISS-22")
+    expect(rowIds()).toContain("ISS-21")
+
+    const header = container.querySelector("[data-timeline-head]")
+    for (const label of ["名称", "编号", "状态", "开始", "截止"]) expect(header?.textContent).toContain(label)
+    const rowHead = container.querySelector<HTMLButtonElement>('[data-timeline-row="ISS-21"] [data-timeline-head]')
+    expect(rowHead?.textContent).toContain("ISS-21")
+    expect(rowHead?.textContent).toContain("进行中")
+    expect(rowHead?.textContent).toContain("2027-01-05")
+    expect(rowHead?.textContent).toContain("2027-01-20")
+    for (const part of ["状态: 进行中", "负责人: 林敏", "开始: 2027-01-05", "截止: 2027-01-20"]) {
+      expect(rowHead?.getAttribute("title")).toContain(part)
+      expect(container.querySelector<HTMLButtonElement>('[data-timeline-bar="ISS-21"]')?.getAttribute("title")).toContain(part)
+    }
+
+    // Hide completed in Display: the done group disappears; enabling it restores the collapsed group.
+    await click(displayButton())
+    await flush()
+    await click(panel()?.querySelector('button[role="switch"][aria-label="显示已完成"]'))
+    await flush()
+    await click(displayButton())
+    await flush()
+    expect(container.querySelector('[data-timeline-group="done"]')).toBeNull()
+    expect(rowIds()).not.toContain("ISS-22")
+    await click(displayButton())
+    await flush()
+    await click(panel()?.querySelector('button[role="switch"][aria-label="显示已完成"]'))
+    await flush()
+    await click(displayButton())
+    await flush()
+    const restored = container.querySelector<HTMLButtonElement>('[data-timeline-group-toggle="done"]')
+    expect(restored?.getAttribute("aria-expanded")).toBe("false")
+    await click(restored)
+    expect(rowIds()).toContain("ISS-22")
   })
 
   it("round-trips timeline settings through the project saved-view config", () => {
@@ -332,7 +425,7 @@ describe("work-item timeline and display settings", () => {
       name: "时间轴视图",
       type: "timeline",
       groupBy: "status",
-      timeline: { zoom: 8, showHead: false, showToday: true, showMilestones: false, showUnscheduled: false },
+      timeline: { ...defaultView("时间轴视图").timeline, zoom: 8, showHead: false, showToday: true, showMilestones: false, showUnscheduled: false },
     }
     const config = savedConfigOf(view)
     expect(config).toMatchObject({
@@ -352,7 +445,9 @@ describe("work-item timeline and display settings", () => {
       createdAt: 1,
       updatedAt: 1,
     }
+    expect((config.display?.timeline as unknown as { readonly columns?: unknown }).columns).toEqual(view.timeline.columns)
     const back = viewOfSaved(saved, t)
+    expect(back.timeline.columns).toEqual(view.timeline.columns)
     expect(back).toMatchObject({
       id: "SV-1",
       name: "时间轴视图",
@@ -361,6 +456,6 @@ describe("work-item timeline and display settings", () => {
       timeline: { zoom: 8, showHead: false, showToday: true, showMilestones: false, showUnscheduled: false },
     })
     const legacy = viewOfSaved({ ...saved, config: { version: 1, type: "timeline" } }, t)
-    expect(legacy.timeline).toEqual({ zoom: 5, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true })
+    expect(legacy.timeline).toEqual({ zoom: 5, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true, columns: DEFAULT_TIMELINE_COLUMNS })
   })
 })

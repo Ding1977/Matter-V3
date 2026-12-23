@@ -156,9 +156,13 @@ describe("project workspace views reuse the shared list framework", () => {
     const timelineRows = Array.from(container.querySelectorAll("[data-project-timeline] [data-timeline-row]"))
     expect(timelineRows.map(row => row.getAttribute("data-timeline-row"))).toEqual(["PRJ-1"])
     expect(container.querySelector('[data-project-timeline] [data-timeline-group="active"]')?.textContent).toContain("进行中")
+    expect(container.querySelector('[data-timeline-toggle-unscheduled]')?.textContent).toContain("未排期")
+    expect(container.querySelector('[data-timeline-unscheduled-section]')).toBeNull()
+    await click(container.querySelector('[data-project-timeline] [data-timeline-toggle-unscheduled]'))
+    expect(container.querySelector("[data-timeline-unscheduled-section]")?.textContent).toContain("未排期")
     expect(container.querySelector('[data-project-timeline] [data-project-id="PRJ-2"]')).toBeTruthy()
-    expect(container.textContent).toContain("未排期")
     expect(container.textContent).toContain("2027-01-15")
+    await click(container.querySelector('[data-project-timeline] [data-timeline-unscheduled-close]'))
 
     // Selecting from board/timeline still opens the same shared full-page project detail.
     await click(container.querySelector('[data-project-timeline] [data-timeline-row="PRJ-1"] [data-timeline-head]'))
@@ -471,18 +475,18 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(updateProject.mock.calls[0]?.[0]).toMatchObject({
       projectId: "PRJ-1",
       baseRev: 1,
-      patch: { startDate: "2026-12-03", targetDate: "2027-01-17" },
+      patch: { startDate: "2026-12-04", targetDate: "2027-01-18" },
     })
-    expect(container.querySelector("[data-project-timeline]")?.textContent).toContain("2027-01-17")
+    expect(container.querySelector("[data-project-timeline]")?.textContent).toContain("2027-01-18")
 
     await drag(container.querySelector('[data-project-timeline] [data-timeline-milestone="MIL-1"]'), 20)
     await flush()
     expect(updateMilestone).toHaveBeenCalledTimes(1)
     expect(updateMilestone.mock.calls[0]?.[0]).toMatchObject({
       milestoneId: "MIL-1",
-      patch: { targetDate: "2027-01-17" },
+      patch: { targetDate: "2027-01-18" },
     })
-    expect(container.querySelector('[data-timeline-milestone="MIL-1"]')?.getAttribute("aria-label")).toContain("2027-01-17")
+    expect(container.querySelector('[data-timeline-milestone="MIL-1"]')?.getAttribute("aria-label")).toContain("2027-01-18")
 
     act(() => { root.unmount() })
     root = createRoot(container)
@@ -499,10 +503,10 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     expect(container.textContent).toContain("stale revision")
     const rowText = container.querySelector('[data-timeline-row="PRJ-1"]')?.textContent ?? ""
-    expect(rowText).toContain("12月1日")
-    expect(rowText).toContain("2027年1月15日")
-    expect(rowText).not.toContain("12月3日")
-    expect(rowText).not.toContain("2027年1月17日")
+    expect(rowText).toContain("2026-12-01")
+    expect(rowText).toContain("2027-01-15")
+    expect(rowText).not.toContain("2026-12-04")
+    expect(rowText).not.toContain("2027-01-18")
   })
 
   it("persists timeline options, enables grouping and keeps the row-head control in sync", async () => {
@@ -529,7 +533,11 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(container.textContent).not.toContain("未排期")
     expect(container.querySelector('[data-project-timeline] [data-timeline-group="active"]')?.textContent).toContain("进行中")
 
-    await click(container.querySelector("[data-timeline-toggle-head]"))
+    await click(displayButton())
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="显示左侧列表"]'))
+    await flush()
+    await click(displayButton())
     await flush()
     expect(container.querySelector("[data-timeline-view]")?.getAttribute("data-head-hidden")).toBe("true")
     expect(container.querySelectorAll("[data-timeline-head]")).toHaveLength(0)
@@ -540,7 +548,11 @@ describe("project workspace views reuse the shared list framework", () => {
       showHead: false, showToday: false, showMilestones: false, showUnscheduled: false,
     })
     expect(Number(stored.views?.[0]?.timeline?.zoom)).toBeCloseTo(0.9, 5)
-    await click(container.querySelector("[data-timeline-toggle-head]"))
+    await click(displayButton())
+    await flush()
+    await click(dialog()?.querySelector('button[role="switch"][aria-label="显示左侧列表"]'))
+    await flush()
+    await click(displayButton())
     await flush()
     expect(container.querySelectorAll("[data-timeline-head]").length).toBeGreaterThan(0)
   })
@@ -604,8 +616,14 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(dialog()).toBeNull()
     expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
     const rows = Array.from(container.querySelectorAll("[data-project-timeline] [data-timeline-row]"))
-    expect(rows.map(row => row.getAttribute("data-timeline-row"))).toEqual(["PRJ-1", "PRJ-2"])
+    expect(rows.map(row => row.getAttribute("data-timeline-row"))).toEqual(["PRJ-1"])
     expect(container.querySelectorAll("[data-project-timeline] [data-timeline-milestone]")).toHaveLength(0)
+    const unscheduledToggle = container.querySelector("[data-project-timeline] [data-timeline-toggle-unscheduled]")
+    expect(unscheduledToggle).toBeTruthy()
+    await click(unscheduledToggle)
+    await flush()
+    expect(container.querySelector('[data-project-timeline] [data-project-id="PRJ-2"]')).toBeTruthy()
+    await click(container.querySelector("[data-timeline-unscheduled-close]"))
   })
 
   it("sorts descending and toggles compact list density from the shared display popover", async () => {

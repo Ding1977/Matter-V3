@@ -45,6 +45,7 @@ import {
   resetDisplay,
   saveViewState,
   selectView,
+  setDefaultIssueView,
   updateActiveView,
   type DisplayProperties,
   type IssueGroupBy,
@@ -356,6 +357,7 @@ function IssuesSection(props: {
   } = props
   const activeView: IssueViewConfig = viewState.views.find((view) => view.id === viewState.activeId)
     ?? viewState.views[0]!
+  const timelineContext = activeView.type === "timeline"
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const toggleGroup = (key: string): void => {
     setCollapsed((current) => {
@@ -398,6 +400,10 @@ function IssuesSection(props: {
       }}
       count={count}
       searchable={total !== undefined && total > 0}
+      searchLabel={timelineContext ? t("timelineSearchLabel") : t("searchLabel")}
+      searchPlaceholder={timelineContext ? t("timelineSearchPlaceholder") : t("searchPlaceholder")}
+      viewsLabel={timelineContext ? t("timelineViewsLabel") : t("viewsLabel")}
+      viewNameOverride={timelineContext ? (view) => view.builtin === true ? t("timelineViewName") : view.name : undefined}
       filter={{
         count: activeView.filter.conditions.length,
         panel: (
@@ -416,11 +422,13 @@ function IssuesSection(props: {
             view={activeView}
             onPatch={patch}
             onReset={() => { onViewStateChange((current) => updateActiveView(current, resetDisplay)) }}
+            defaultViewId={viewState.defaultViewId}
+            onSetDefault={() => { onViewStateChange((current) => setDefaultIssueView(current, current.activeId)) }}
             t={t}
           />
         ),
       }}
-      create={{ label: t("createIssue"), onClick: onCreate }}
+      create={{ label: t(timelineContext ? "timelineCreateIssue" : "createIssue"), onClick: onCreate }}
       t={t}
     />
   )
@@ -501,6 +509,7 @@ function IssuesSection(props: {
             onShowHeadChange={(showHead) => { patch({ timeline: { ...activeView.timeline, showHead } }) }}
             showToday={activeView.timeline.showToday}
             showMilestones={activeView.timeline.showMilestones}
+            columns={activeView.timeline.columns}
             markers={markers}
             onOpen={(id) => {
               if (load.status !== "ready") return
@@ -620,6 +629,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   } = props
   const [sectionState, setSection] = useState<MatterSection>(fixedSection ?? "issues")
   const [viewState, setViewState] = useState<IssueViewState>(() => loadViewState(undefined, t("defaultViewName")))
+  const workspaceView = viewState.views.find((view) => view.id === viewState.activeId) ?? viewState.views[0]
   const [load, setLoad] = useState<Load>({ status: "loading" })
   const [milestones, setMilestones] = useState<readonly import("../contract/index.ts").ProjectMilestoneDto[]>([])
   const [reload, setReload] = useState(0)
@@ -635,6 +645,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   const section = fixedSection ?? sectionState
   const showsIssues = section === "issues"
   useLabelCatalog(showsIssues ? props.source : undefined)
+  const timelineContext = section === "issues" && workspaceView?.type === "timeline"
 
   useEffect(() => {
     saveViewState(viewState)
@@ -735,9 +746,9 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
       <header className={css.header}>
         <div className={css.headerBar} data-window-drag="true">
           <div className={css.heading}>
-            <h1 className={css.title}>{t(titleKey ?? "panel")}</h1>
+            <h1 className={css.title}>{t(timelineContext ? "timelinePageTitle" : titleKey ?? "panel")}</h1>
             <div className={css.introRow}>
-              <p className={css.intro}>{t(introKey ?? "intro")}</p>
+              <p className={css.intro}>{t(timelineContext ? "timelinePageIntro" : introKey ?? "intro")}</p>
               {sourceKind === "sample" ? <span className={css.sampleHint}>{t("sampleHint")}</span> : null}
             </div>
           </div>

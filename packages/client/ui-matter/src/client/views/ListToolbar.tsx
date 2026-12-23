@@ -124,6 +124,8 @@ export interface ListToolbarProps<
   readonly viewsLabel?: string
   /** Hide view creation, renaming and deletion (for archived records). */
   readonly viewsReadOnly?: boolean
+  /** Optional display-name override for one saved view, such as a timeline-context built-in label. */
+  readonly viewNameOverride?: (view: TView) => string
   /** Render the saved-view tab strip; false keeps only the action group. */
   readonly showViews?: boolean
   /** Leading content shown on the same row when saved-view tabs are hidden. */
@@ -159,7 +161,7 @@ export function ListToolbar<
   const {
     viewState, activeView, onChangeViewState, actions, count, searchable, t, filter, display,
     extraActions, secondaryActions, create, showViews = true, leading,
-    viewsReadOnly = false,
+    viewsReadOnly = false, viewNameOverride,
   } = props
   const searchLabel = props.searchLabel ?? t("searchLabel")
   const searchPlaceholder = props.searchPlaceholder ?? t("searchPlaceholder")
@@ -279,7 +281,7 @@ export function ListToolbar<
                   onClick={() => { chooseView(view.id) }}
                   onDoubleClick={() => { startRename(view) }}
                 >
-                  <span>{view.name}</span>
+                  <span>{viewNameOverride === undefined ? view.name : viewNameOverride(view)}</span>
                   {active && count !== undefined
                     ? (
                       <>

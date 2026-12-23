@@ -296,7 +296,15 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
         </div>
       </div>
       {view.type === "timeline"
-        ? <TimelineOptionsSection settings={view.timeline} onChange={(timeline) => { onPatch({ timeline }) }} t={t} />
+        ? (
+          <TimelineOptionsSection
+            settings={view.timeline}
+            onChange={(timeline) => { onPatch({ timeline }) }}
+            columns={view.timeline.columns}
+            onColumnsChange={(columns) => { onPatch({ timeline: { ...view.timeline, columns } }) }}
+            t={t}
+          />
+        )
         : null}
       <div className={css.section}>
         <span className={css.sectionTitle}>{t("projectView_listOptions")}</span>
@@ -313,19 +321,23 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
           )
           : null}
       </div>
-      <div className={css.section}>
-        <span className={css.rowLabel}>{t("projectDisplayProperties")}</span>
-        {PROJECT_DISPLAY_PROPERTIES.map(property => (
-          <div className={css.row} key={property}>
-            <span className={css.rowLabel}>{t(`projectProp_${property}`)}</span>
-            <Switch
-              checked={view.properties[property]}
-              label={t(`projectProp_${property}`)}
-              onChange={(next) => { onPatch({ properties: { ...view.properties, [property]: next } }) }}
-            />
+      {view.type === "timeline"
+        ? null
+        : (
+          <div className={css.section}>
+            <span className={css.sectionTitle}>{t("projectDisplayProperties")}</span>
+            {PROJECT_DISPLAY_PROPERTIES.map(property => (
+              <div className={css.row} key={property}>
+                <span className={css.rowLabel}>{t(`projectProp_${property}`)}</span>
+                <Switch
+                  checked={view.properties[property]}
+                  label={t(`projectProp_${property}`)}
+                  onChange={(next) => { onPatch({ properties: { ...view.properties, [property]: next } }) }}
+                />
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        )}
       <div className={css.panelFooter}>
         <Button type="button" variant="ghost" size="sm" className={css.resetBtn} onClick={onReset}>
           {t("displayReset")}

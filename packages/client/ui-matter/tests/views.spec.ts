@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
+import { DEFAULT_TIMELINE_COLUMNS } from "../src/client/timeline-model.ts"
 import {
   addView,
+  setDefaultIssueView,
   BUILTIN_VIEW_ID,
   defaultView,
   defaultViewState,
@@ -138,7 +140,7 @@ describe("view store", () => {
 
   it("stores timeline display settings with defaults for old views and resets them", () => {
     const base = defaultView("全部工单")
-    expect(base.timeline).toEqual({ zoom: 5, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true })
+    expect(base.timeline).toEqual({ zoom: 5, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true, columns: DEFAULT_TIMELINE_COLUMNS })
     const patched = updateActiveView(defaultViewState("全部工单"), view => ({
       ...view,
       type: "timeline",
@@ -162,7 +164,21 @@ describe("view store", () => {
     }))
     const legacy = loadViewState(storage, "全部工单").views.find(view => view.id === "legacy")
     expect(legacy?.type).toBe("timeline")
-    expect(legacy?.timeline).toEqual({ zoom: 1.6, showHead: true, showToday: false, showMilestones: true, showUnscheduled: true })
+    expect(legacy?.timeline).toEqual({ zoom: 1.6, showHead: true, showToday: false, showMilestones: true, showUnscheduled: true, columns: DEFAULT_TIMELINE_COLUMNS })
+  })
+
+  it("remembers a personal default view and opens it on load", () => {
+    const created = addView(defaultViewState("全部工单"), defaultView("全部工单"), n => `视图 ${n}`)
+    const marked = setDefaultIssueView(created.state, created.view.id)
+    expect(marked.defaultViewId).toBe(created.view.id)
+    expect(setDefaultIssueView(marked, "missing")).toBe(marked)
+    const storage = storageOf()
+    saveViewState(marked, storage)
+    const loaded = loadViewState(storage, "全部工单")
+    expect(loaded.defaultViewId).toBe(created.view.id)
+    expect(loaded.activeId).toBe(created.view.id)
+    const afterDelete = deleteView(marked, created.view.id)
+    expect(afterDelete.defaultViewId).toBe(BUILTIN_VIEW_ID)
   })
 
   it("falls back to the built-in view for broken storage", () => {

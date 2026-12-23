@@ -575,6 +575,7 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
     body = (
       <div data-project-issues-timeline="">
         <TimelineView
+          key={activeView.id}
           groups={timelineGroups}
           t={t}
           zoom={activeView.timeline.zoom}

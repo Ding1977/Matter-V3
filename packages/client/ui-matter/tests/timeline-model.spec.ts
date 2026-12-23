@@ -1,20 +1,37 @@
 import { describe, expect, it } from "vitest"
 import {
   DEFAULT_TIMELINE_ZOOM,
-  MIN_CANVAS_WIDTH,
-  buildTimelineScale,
+  TIMELINE_BAR_MIN_WIDTH,
+  TIMELINE_VIEW_BUFFER_PX,
+  TIMELINE_ZOOM_LEVELS,
+  TIMELINE_ZOOM_MAX,
+  TIMELINE_ZOOM_MIN,
+  TIMELINE_ZOOM_PRESETS,
+  TIMELINE_TICK_LABEL_PADDING,
+  anchorTimelineZoom,
+  buildTimelineWindowScale,
   civilDay,
   clampTimelineZoom,
   dateRange,
+  estimateTimelineLabelWidth,
+  fitTimelineView,
   fitTimelineZoom,
+  initialTimelineViewStart,
   isoDay,
+  panTimelineViewStart,
   parseTimelineViewSettings,
   sliderToZoom,
   stepTimelineZoom,
   timelineBar,
-  timelineBounds,
+  timelineDatedBounds,
   timelineMarker,
+  timelineRangeLabel,
+  timelineTickLabelFits,
   timelineTickUnits,
+  timelineViewStartForDayCenter,
+  timelineViewStartForRangeCenter,
+  timelineWindowBounds,
+  timelineZoomLevel,
   todayCivilDay,
   zoomToSlider,
 } from "../src/client/timeline-model.ts"
@@ -61,13 +78,23 @@ describe("timeline calendar helpers", () => {
 describe("continuous timeline zoom", () => {
   it("clamps zoom, steps in/out, and round-trips the logarithmic slider", () => {
     expect(clampTimelineZoom(Number.NaN)).toBe(DEFAULT_TIMELINE_ZOOM)
-    expect(clampTimelineZoom(0.01)).toBe(0.5)
-    expect(clampTimelineZoom(999)).toBe(24)
+    expect(clampTimelineZoom(0.001)).toBe(TIMELINE_ZOOM_MIN)
+    expect(clampTimelineZoom(999)).toBe(TIMELINE_ZOOM_MAX)
+    expect(TIMELINE_ZOOM_MIN).toBeLessThanOrEqual(0.12)
+    expect(TIMELINE_ZOOM_MAX).toBe(24)
     expect(stepTimelineZoom(5, 1)).toBeCloseTo(6.25, 6)
     expect(stepTimelineZoom(5, -1)).toBeCloseTo(4, 6)
-    for (const zoom of [0.5, 1.6, 5, 12, 24]) {
+    for (const zoom of [0.12, 1.6, 5, 12, 24]) {
       expect(sliderToZoom(zoomToSlider(zoom))).toBeCloseTo(zoom, 6)
     }
+  })
+
+  it("maps each density level preset to its tick unit", () => {
+    expect(TIMELINE_ZOOM_LEVELS).toEqual(["day", "week", "month", "quarter", "half_year", "year"])
+    for (const level of TIMELINE_ZOOM_LEVELS) {
+      expect(timelineZoomLevel(TIMELINE_ZOOM_PRESETS[level])).toBe(level)
+    }
+    expect(timelineZoomLevel(5)).toBe("week")
   })
 
   it("maps legacy preset names to pixels-per-day and parses continuous settings", () => {
@@ -86,98 +113,154 @@ describe("continuous timeline zoom", () => {
     expect(timelineTickUnits(22)).toEqual({ minor: "day", major: "week" })
     expect(timelineTickUnits(12)).toEqual({ minor: "week", major: "month" })
     expect(timelineTickUnits(5)).toEqual({ minor: "week", major: "month" })
+    expect(timelineTickUnits(2.5)).toEqual({ minor: "month", major: "quarter" })
     expect(timelineTickUnits(1.6)).toEqual({ minor: "month", major: "quarter" })
     expect(timelineTickUnits(0.9)).toEqual({ minor: "quarter", major: "half_year" })
     expect(timelineTickUnits(0.5)).toEqual({ minor: "quarter", major: "half_year" })
-  })
-
-  it("fits a dated range into an available canvas width", () => {
-    expect(fitTimelineZoom([undefined], 800)).toBeUndefined()
-    expect(fitTimelineZoom([dateRange("2027-01-01", "2027-04-10")], 800)).toBeCloseTo(760 / 100, 6)
-    expect(fitTimelineZoom([dateRange("2027-01-01", "2027-01-01")], 8000)).toBe(24)
+    expect(timelineTickUnits(0.25)).toEqual({ minor: "half_year", major: "year" })
+    expect(timelineTickUnits(0.12)).toEqual({ minor: "year", major: "year" })
   })
 })
 
-describe("timeline bounds and scale", () => {
-  it("computes padding from zoom and enforces a minimum canvas width", () => {
-    expect(timelineBounds([undefined], 5)).toBeUndefined()
-    const single = timelineBounds([dateRange("2027-01-15", "2027-01-15")], 22)
-    expect(single).toBeDefined()
-    expect((single!.endDay - single!.startDay) * 22).toBeGreaterThanOrEqual(MIN_CANVAS_WIDTH)
-    expect(single!.startDay).toBeLessThan(day("2027-01-15"))
-    expect(single!.endDay).toBeGreaterThan(day("2027-01-15") + 1)
-
-    const spread = timelineBounds(
-      [dateRange("2026-12-01", "2027-02-01"), dateRange("2026-12-20", "2027-01-10")],
-      5,
-    )
-    expect(spread).toBeDefined()
-    expect(spread!.startDay).toBeLessThan(day("2026-12-01"))
-    expect(spread!.endDay).toBeGreaterThan(day("2027-02-01") + 1)
-    expect((spread!.endDay - spread!.startDay) * 5).toBeGreaterThanOrEqual(MIN_CANVAS_WIDTH)
+describe("timeline view placement and zoom anchors", () => {
+  it("computes enclosing bounds, viewport buffers and centered starts", () => {
+    expect(timelineDatedBounds([undefined])).toBeUndefined()
+    expect(timelineDatedBounds([dateRange("2027-01-05", "2027-01-20"), dateRange("2027-02-10", "2027-02-10")]))
+      .toEqual({ startDay: day("2027-01-05"), endDay: day("2027-02-10") + 1 })
+    const window = timelineWindowBounds({ startDay: 100, dayWidth: 5, width: 500 }, 100)
+    expect(window.startDay).toBe(80)
+    expect(window.endDay).toBe(220)
+    expect(timelineWindowBounds({ startDay: 100, dayWidth: 5, width: 500 })).toEqual({
+      startDay: 100 - TIMELINE_VIEW_BUFFER_PX / 5,
+      endDay: 100 + (500 + TIMELINE_VIEW_BUFFER_PX) / 5,
+    })
+    expect(timelineViewStartForDayCenter(1000, 600, 5)).toBe(1000 + 0.5 - 60)
+    expect(timelineViewStartForRangeCenter([], 600, 5)).toBeUndefined()
+    const centered = timelineViewStartForRangeCenter([dateRange("2027-01-01", "2027-01-11")], 600, 5)
+    expect(centered).toBeCloseTo((day("2027-01-01") + day("2027-01-11") + 1) / 2 - 60, 6)
   })
 
-  it("builds labeled major and minor ticks whose widths fill the canvas", () => {
-    const start = day("2026-12-01")
-    const end = day("2027-02-01")
-    const scale = buildTimelineScale({ startDay: start, endDay: end }, 5, "zh")
+  it("centers data first and falls back to today when nothing is dated", () => {
+    const ranges = [dateRange("2027-01-05", "2027-01-20")]
+    const start = initialTimelineViewStart(ranges, day("2026-12-23"), 600, 5)
+    expect(start).toBe(timelineViewStartForRangeCenter(ranges, 600, 5))
+    expect(initialTimelineViewStart([], day("2026-12-23"), 600, 5)).toBe(day("2026-12-23") + 0.5 - 60)
+  })
+
+  it("fits and centers a dated range into an available time-pane width", () => {
+    expect(fitTimelineZoom([undefined], 800)).toBeUndefined()
+    expect(fitTimelineZoom([dateRange("2027-01-01", "2027-04-10")], 800)).toBeCloseTo(760 / 100, 6)
+    expect(fitTimelineZoom([dateRange("2027-01-01", "2027-01-01")], 8000)).toBe(24)
+    const fitted = fitTimelineView([dateRange("2027-01-01", "2027-02-10")], 600)
+    expect(fitted?.zoom).toBeCloseTo(560 / 41, 6)
+    expect(fitted?.startDay).toBeLessThan(day("2027-01-01"))
+    const midpoint = (day("2027-01-01") + day("2027-02-10") + 1) / 2
+    expect(fitted!.startDay).toBeCloseTo(midpoint - 600 / (2 * fitted!.zoom), 6)
+    expect(fitTimelineView([], 600)).toBeUndefined()
+  })
+
+  it("pans without boundaries and keeps anchor days fixed while zooming", () => {
+    expect(panTimelineViewStart(100, 50, 5)).toBeCloseTo(110, 6)
+    const start = day("2027-01-10")
+    const zoomedCenter = anchorTimelineZoom(start, 5, 10, 600)
+    const beforeCenter = start + 300 / 5
+    expect(zoomedCenter + 300 / 10).toBeCloseTo(beforeCenter, 6)
+    const pointerStart = day("2027-01-10")
+    const pointerX = 120
+    const pointerDay = pointerStart + pointerX / 5
+    const zoomedPointer = anchorTimelineZoom(pointerStart, 5, 12, 600, pointerX)
+    expect(zoomedPointer + pointerX / 12).toBeCloseTo(pointerDay, 6)
+    expect(timelineRangeLabel(day("2027-01-01"), 600, 5)).toBe("2027-01-01 – 2027-04-30")
+    expect(timelineRangeLabel(day("2040-06-15"), 600, 5)).toBe(`2040-06-15 – ${isoDay(day("2040-06-15") + 119)}`)
+    expect(timelineRangeLabel(day("1995-03-02"), 600, 5)).toBe(`1995-03-02 – ${isoDay(day("1995-03-02") + 119)}`)
+  })
+})
+
+describe("timeline window scale", () => {
+  it("generates tick bands only for the viewport and buffer", () => {
+    const canvas = { startDay: day("2026-12-01"), dayWidth: 5, width: 600 }
+    const scale = buildTimelineWindowScale(canvas, "zh", 0)
     expect(scale.dayWidth).toBe(5)
-    expect(scale.width).toBe((end - start) * 5)
-    expect(scale.minorUnit).toBe("week")
+    expect(scale.window).toEqual({ startDay: day("2026-12-01"), endDay: day("2026-12-01") + 120 })
     expect(scale.majorUnit).toBe("month")
-    expect(scale.major.map(tick => tick.label)).toEqual(["2026年12月", "2027年1月"])
-    expect(scale.major.map(tick => tick.width)).toEqual([31 * 5, 31 * 5])
+    expect(scale.minorUnit).toBe("week")
+    expect(scale.major.map(tick => tick.label)).toEqual(["2026年12月", "2027年1月", "2027年2月", "2027年3月"])
     expect(scale.major[0]?.left).toBe(0)
-    expect(scale.minor.every(tick => tick.left >= 0 && tick.left + tick.width <= scale.width + 1e-6)).toBe(true)
-    expect(scale.minor.length).toBeGreaterThan(0)
-    expect(scale.minor[0]?.label).toMatch(/^\d+\/\d+$/)
-    const totalMinorWidth = scale.minor.reduce((sum, tick) => sum + tick.width, 0)
-    expect(totalMinorWidth).toBeCloseTo(scale.width, 6)
+    expect(scale.major[1]?.left).toBe(31 * 5)
+    expect(scale.minor.length).toBeLessThan(20)
+    expect(scale.minor.every(tick => tick.endDay > scale.window.startDay && tick.startDay < scale.window.endDay)).toBe(true)
   })
 
-  it("labels each adaptive tick band at high, medium and low density", () => {
-    const bounds = { startDay: day("2026-01-01"), endDay: day("2028-01-01") }
-    const dense = buildTimelineScale(bounds, 22, "zh")
-    expect(dense.majorUnit).toBe("week")
+  it("keeps the tick DOM bounded at every decade and zoom", () => {
+    const dense = buildTimelineWindowScale({ startDay: day("2040-01-01"), dayWidth: 24, width: 600 }, "en")
     expect(dense.minorUnit).toBe("day")
-    expect(dense.minor[0]?.label).toBe("1")
-    expect(dense.minor[1]?.label).toBe("2")
+    expect(dense.minor.length).toBeLessThan(80)
+    expect(dense.major.length).toBeLessThan(20)
+    const sparse = buildTimelineWindowScale({ startDay: day("1990-01-01"), dayWidth: 0.12, width: 600 }, "en")
+    expect(sparse.minorUnit).toBe("year")
+    expect(sparse.minor.length).toBeLessThan(40)
+    expect(sparse.major.length).toBeLessThan(40)
+    expect(sparse.major[0]?.startDay).toBeLessThan(day("1990-01-01"))
+  })
 
-    const monthScale = buildTimelineScale(bounds, 5, "zh")
-    expect(monthScale.major[0]?.label).toBe("2026年1月")
-    expect(monthScale.minorUnit).toBe("week")
+  it("produces full labels that fit their tick cells across levels and locales", () => {
+    for (const level of TIMELINE_ZOOM_LEVELS) {
+      const zoom = TIMELINE_ZOOM_PRESETS[level]
+      for (const locale of ["zh", "en"] as const) {
+        const scale = buildTimelineWindowScale(
+          { startDay: day("2026-12-01"), dayWidth: zoom, width: 900 },
+          locale,
+          0,
+        )
+        const ticks = [...scale.major, ...scale.minor]
+        expect(ticks.length).toBeGreaterThan(0)
+        for (const tick of ticks) {
+          expect(tick.label).not.toBe("")
+          expect(estimateTimelineLabelWidth(tick.label) + TIMELINE_TICK_LABEL_PADDING).toBeLessThanOrEqual(tick.width + 0.5)
+        }
+      }
+    }
+  })
 
-    const quarterScale = buildTimelineScale(bounds, 1.6, "zh")
-    expect(quarterScale.major[0]?.label).toBe("2026年Q1")
-    expect(quarterScale.minor[0]?.label).toBe("1月")
-
-    const sparse = buildTimelineScale(bounds, 0.5, "zh")
-    expect(sparse.major[0]?.label).toBe("2026年上半年")
-    expect(sparse.minor[0]?.label).toBe("Q1")
-    expect(sparse.major[0]?.width).toBeGreaterThan(0)
+  it("hides labels clipped by the canvas edges instead of truncating them", () => {
+    const tick = { startDay: 0, endDay: 31, left: 100, width: 155, label: "2026年12月" }
+    expect(timelineTickLabelFits(tick, "month", true, "zh", 500)).toBe(true)
+    expect(timelineTickLabelFits({ ...tick, left: -20 }, "month", true, "zh", 500)).toBe(false)
+    expect(timelineTickLabelFits({ ...tick, left: 470 }, "month", true, "zh", 500)).toBe(false)
+    expect(timelineTickLabelFits({ ...tick, width: 30 }, "month", true, "zh", 500)).toBe(false)
   })
 })
 
 describe("timeline geometry", () => {
-  const bounds = { startDay: day("2027-01-01"), endDay: day("2027-01-11") }
-  const scale = buildTimelineScale(bounds, 22, "zh")
+  const canvas = { startDay: day("2027-01-01"), dayWidth: 22, width: 220 }
 
-  it("places bars by civil day span and keeps narrow bars inside the canvas", () => {
-    expect(timelineBar({ startDay: day("2027-01-01"), endDay: day("2027-01-02") }, scale)).toEqual({ left: 0, width: 44 })
-    const middle = timelineBar({ startDay: day("2027-01-05"), endDay: day("2027-01-06") }, scale)
-    expect(middle).toEqual({ left: 4 * 22, width: 44 })
-    const sliver = timelineBar({ startDay: day("2027-01-09"), endDay: day("2027-01-09") }, scale, 30)
-    expect(sliver.width).toBe(30)
-    expect(sliver.left).toBeGreaterThanOrEqual(0)
-    expect(sliver.left + sliver.width).toBeLessThanOrEqual(scale.width + 1e-6)
-    const lastDay = timelineBar({ startDay: day("2027-01-10"), endDay: day("2027-01-10") }, scale)
-    expect(lastDay.left + lastDay.width).toBeCloseTo(scale.width, 6)
+  it("places bars by civil day span without clamping them to the viewport", () => {
+    expect(timelineBar({ startDay: day("2027-01-01"), endDay: day("2027-01-02") }, canvas))
+      .toEqual({ left: 0, width: 44, singleDay: false })
+    const middle = timelineBar({ startDay: day("2027-01-05"), endDay: day("2027-01-06") }, canvas)
+    expect(middle.left).toBeCloseTo(4 * 22, 6)
+    expect(middle.width).toBe(44)
+    const far = timelineBar({ startDay: day("2035-01-01"), endDay: day("2035-01-02") }, canvas)
+    expect(far.left).toBeGreaterThan(canvas.width * 100)
+    const past = timelineBar({ startDay: day("2010-01-01"), endDay: day("2010-01-02") }, canvas)
+    expect(past.left + past.width).toBeLessThan(0)
   })
 
-  it("places day-centered markers and drops markers outside the bounds", () => {
-    expect(timelineMarker(day("2027-01-01"), scale)).toEqual({ left: 11 })
-    expect(timelineMarker(day("2027-01-03"), scale)).toEqual({ left: 2 * 22 + 11 })
-    expect(timelineMarker(day("2026-12-31"), scale)).toBeUndefined()
-    expect(timelineMarker(day("2027-01-11"), scale)).toBeUndefined()
+  it("turns a same-day entry into a readable centered pill instead of a sliver", () => {
+    const single = { startDay: day("2027-01-05"), endDay: day("2027-01-05") }
+    const pill = timelineBar(single, { startDay: day("2027-01-01"), dayWidth: 5, width: 600 })
+    expect(pill.singleDay).toBe(true)
+    expect(pill.width).toBe(TIMELINE_BAR_MIN_WIDTH)
+    expect(pill.left + pill.width / 2).toBeCloseTo((4 + 0.5) * 5, 6)
+    const roomy = timelineBar(single, canvas)
+    expect(roomy.width).toBe(22)
+    expect(roomy.left).toBeCloseTo(4 * 22, 6)
+  })
+
+  it("places day-centered markers even far outside the viewport", () => {
+    expect(timelineMarker(day("2027-01-01"), canvas)).toEqual({ left: 11 })
+    expect(timelineMarker(day("2027-01-03"), canvas)).toEqual({ left: 2 * 22 + 11 })
+    expect(timelineMarker(day("2026-12-31"), canvas).left).toBeLessThan(0)
+    expect(timelineMarker(day("2027-01-11"), canvas).left).toBeGreaterThan(canvas.width)
   })
 })

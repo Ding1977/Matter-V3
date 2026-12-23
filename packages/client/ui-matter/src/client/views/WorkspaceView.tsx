@@ -485,6 +485,7 @@ function IssuesSection(props: {
       body = (
         <div data-issue-timeline="">
           <TimelineView
+            key={activeView.id}
             groups={timelineGroups}
             t={t}
             zoom={activeView.timeline.zoom}

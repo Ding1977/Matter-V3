@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, useState } from "react"
+import { act, useState, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createTranslator } from "../src/client/locale.ts"
-import { civilDay } from "../src/client/timeline-model.ts"
+import { civilDay, estimateTimelineLabelWidth, isoDay, timelineTickUnits, TIMELINE_TICK_LABEL_PADDING } from "../src/client/timeline-model.ts"
 import type { TimelineZoom } from "../src/client/timeline-model.ts"
 import { TimelineView, type TimelineGroup, type TimelineReferenceMarker, type TimelineUnscheduledItem } from "../src/client/views/TimelineView.tsx"
 import { installDomShims } from "./dom-env.ts"
@@ -23,12 +23,53 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  document.body.querySelectorAll('[role="menu"]').forEach(node => { node.remove() })
 })
+
+async function flush(): Promise<void> {
+  await act(async () => {
+    for (let index = 0; index < 6; index += 1) await Promise.resolve()
+  })
+}
 
 async function click(element: Element | null | undefined): Promise<void> {
   expect(element).toBeTruthy()
   await act(async () => {
     element?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  })
+}
+
+async function chooseZoomLevel(label: string): Promise<void> {
+  const trigger = container.querySelector<HTMLButtonElement>('[data-timeline-view] button[aria-label="时间轴缩放"]')
+  await click(trigger)
+  await flush()
+  const item = Array.from(document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+    .find(button => button.textContent?.trim() === label)
+  expect(item, `zoom option ${label}`).toBeTruthy()
+  await click(item)
+  await flush()
+}
+
+async function panWithPointer(target: Element | null | undefined, dx: number): Promise<void> {
+  expect(target).toBeTruthy()
+  await act(async () => {
+    target?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 300 }))
+    window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 300 + dx }))
+    window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 300 + dx }))
+  })
+}
+
+async function wheel(target: Element | null | undefined, init: WheelEventInit): Promise<void> {
+  expect(target).toBeTruthy()
+  await act(async () => {
+    target?.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init }))
+  })
+}
+
+async function key(target: Element | null | undefined, keyName: string): Promise<void> {
+  expect(target).toBeTruthy()
+  await act(async () => {
+    target?.dispatchEvent(new KeyboardEvent("keydown", { key: keyName, bubbles: true, cancelable: true }))
   })
 }
 
@@ -38,16 +79,6 @@ async function drag(element: Element | null | undefined, dx: number): Promise<vo
     element?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 100 }))
     window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 100 + dx }))
     window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 100 + dx }))
-  })
-}
-
-async function setRange(input: HTMLInputElement | null | undefined, value: string): Promise<void> {
-  expect(input).toBeTruthy()
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
-  await act(async () => {
-    setter?.call(input, value)
-    input?.dispatchEvent(new Event("input", { bubbles: true }))
-    input?.dispatchEvent(new Event("change", { bubbles: true }))
   })
 }
 
@@ -99,7 +130,7 @@ interface HarnessProps {
   readonly onMilestoneReschedule?: (milestoneId: string, date: string) => void
 }
 
-function Harness(props: HarnessProps): React.ReactNode {
+function Harness(props: HarnessProps): ReactNode {
   const [zoom, setZoom] = useState<TimelineZoom>(props.initialZoom ?? 5)
   const [showHead, setShowHead] = useState(true)
   const list = props.empty === true
@@ -131,10 +162,27 @@ async function render(props: HarnessProps = {}): Promise<void> {
   await act(async () => {
     root.render(<Harness {...props} />)
   })
+  await flush()
+}
+
+function attr(name: string): string | null {
+  return container.querySelector("[data-timeline-view]")?.getAttribute(name) ?? null
+}
+
+function dayWidth(): number {
+  return Number(attr("data-timeline-day-width"))
+}
+
+function viewStart(): number {
+  return Number(attr("data-timeline-view-start"))
+}
+
+function canvasWidth(): number {
+  return Number(attr("data-timeline-canvas-width"))
 }
 
 describe("TimelineView", () => {
-  it("draws groups, rows, bars, progress, milestones and the today line", async () => {
+  it("draws groups, rows, bars, progress, milestones and one today guide with a header pill", async () => {
     await render()
     expect(container.querySelector("[data-timeline-view]")).toBeTruthy()
     expect(container.querySelector("[data-timeline-range]")?.textContent).toContain("2027-")
@@ -154,9 +202,54 @@ describe("TimelineView", () => {
     const milestone = container.querySelector('[data-timeline-milestone="M1"]')
     expect(milestone).toBeTruthy()
     expect(milestone?.getAttribute("data-milestone-state")).toBe("next")
-    expect(container.querySelectorAll("[data-timeline-today-line]").length).toBe(3)
+    expect(container.querySelectorAll("[data-timeline-today-line]")).toHaveLength(3)
+    expect(container.querySelector("[data-timeline-today-pill]")?.textContent).toMatch(/1月10日|Jan 10/)
     expect(container.querySelector("[data-timeline-row='e1'] [data-timeline-head]")?.textContent).toContain("官网改版")
     expect(container.querySelector("[data-timeline-row='e1'] [data-timeline-head]")?.textContent).toContain("有风险")
+  })
+
+  it("auto-fits dated entries on first open so data does not start in a blank block", async () => {
+    await render()
+    // Jan 5 – Feb 1 spans 28 days; the default 800px viewport minus the 190px list leaves 610px,
+    // and fit keeps 20px margins on each side (570px usable).
+    expect(dayWidth()).toBeCloseTo(570 / 28, 5)
+    const bar = container.querySelector<HTMLElement>('[data-timeline-bar="e1"]')
+    expect(Number.parseFloat(bar?.style.left ?? "")).toBeGreaterThanOrEqual(0)
+    expect(Number.parseFloat(bar?.style.left ?? "") + Number.parseFloat(bar?.style.width ?? "")).toBeLessThanOrEqual(canvasWidth() + 2)
+    expect(container.querySelector("[data-timeline-range]")?.textContent).toContain("2027-01")
+  })
+
+  it("aligns header ticks, grid lines, today guides and bars from one projection", async () => {
+    await render({ initialZoom: 4 })
+    const start = viewStart()
+    const zoom = dayWidth()
+    const width = canvasWidth()
+    const headerLefts = Array.from(container.querySelectorAll<HTMLElement>('[data-band="major"] [data-timeline-tick]'))
+      .map(tick => Number.parseFloat(tick.style.left))
+      .filter(left => left > 0.5 && left < width - 0.5)
+      .sort((left, right) => left - right)
+    expect(headerLefts.length).toBeGreaterThan(0)
+    for (const row of Array.from(container.querySelectorAll("[data-timeline-row]"))) {
+      const track = row.querySelector("[data-timeline-track]")
+      const gridLefts = Array.from(track?.querySelectorAll<HTMLElement>("[data-timeline-grid]") ?? [])
+        .map(line => Number.parseFloat(line.style.left))
+        .filter(left => left > 0.5 && left < width - 0.5)
+        .sort((left, right) => left - right)
+      expect(gridLefts).toHaveLength(headerLefts.length)
+      for (let index = 0; index < headerLefts.length; index += 1) {
+        expect(gridLefts[index]).toBeCloseTo(headerLefts[index] ?? 0, 4)
+      }
+    }
+    const bar = container.querySelector<HTMLElement>('[data-timeline-bar="e1"]')
+    const expectedLeft = (civilDay("2027-01-05")! - start) * zoom
+    const expectedWidth = 16 * zoom
+    expect(Number.parseFloat(bar?.style.left ?? "")).toBeCloseTo(expectedLeft, 3)
+    expect(Number.parseFloat(bar?.style.width ?? "")).toBeCloseTo(expectedWidth, 3)
+    const todayLeft = (civilDay("2027-01-10")! - start + 0.5) * zoom
+    const todayLine = container.querySelector<HTMLElement>("[data-timeline-today-line]")
+    const todayPill = container.querySelector<HTMLElement>("[data-timeline-today-pill]")
+    expect(Number.parseFloat(todayLine?.style.left ?? "")).toBeCloseTo(todayLeft, 3)
+    expect(Number.parseFloat(todayPill?.style.left ?? "")).toBeCloseTo(todayLeft, 3)
   })
 
   it("indents and collapses nested child entries", async () => {
@@ -198,15 +291,15 @@ describe("TimelineView", () => {
     expect((childRow?.firstElementChild as HTMLElement | null)?.style.paddingLeft).toBe("24px")
   })
 
-  it("drags bars, resizes edges and drags milestone markers with day snapping", async () => {
+  it("drags bars, resizes edges and drags milestone markers with day snapping and no fixed-range bounds", async () => {
     const onReschedule = vi.fn()
     const onMilestoneReschedule = vi.fn()
-    await render({ onReschedule, onMilestoneReschedule })
-    // Default zoom is 5px/day with a 2-day snap step; +20px moves by 4 days.
+    await render({ onReschedule, onMilestoneReschedule, initialZoom: 4 })
+    // Explicit 4px/day zoom with a 2-day snap: +20px moves 3 snap steps = 6 days.
     const bar = container.querySelector('[data-timeline-bar="e1"]')
     expect(bar?.getAttribute("data-draggable")).toBe("true")
     await drag(bar, 20)
-    expect(onReschedule).toHaveBeenLastCalledWith("e1", { startDate: "2027-01-09", endDate: "2027-01-24" })
+    expect(onReschedule).toHaveBeenLastCalledWith("e1", { startDate: "2027-01-11", endDate: "2027-01-26" })
 
     await drag(container.querySelector('[data-timeline-bar="e1"] [data-resize-edge="start"]'), 10)
     expect(onReschedule).toHaveBeenLastCalledWith("e1", { startDate: "2027-01-07", endDate: "2027-01-20" })
@@ -227,23 +320,23 @@ describe("TimelineView", () => {
     expect(container.querySelector('[data-timeline-milestone="M1"]')?.getAttribute("data-draggable")).toBeNull()
   })
 
-  it("zooms continuously, collapses groups and opens rows from the head or bar", async () => {
+  it("zooms continuously from a density control, collapses groups and opens rows from the head or bar", async () => {
     const onOpen = vi.fn()
-    await render({ onOpen })
-    const width = () => Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))
-    expect(width()).toBe(5)
-    const slider = container.querySelector<HTMLInputElement>('input[type="range"][aria-label="时间轴缩放"]')
-    expect(slider).toBeTruthy()
+    await render({ onOpen, initialZoom: 4 })
+    expect(dayWidth()).toBe(4)
     expect(container.querySelector("[data-timeline-zoom-in]")?.tagName).toBe("BUTTON")
     expect(container.querySelector("[data-timeline-zoom-out]")?.tagName).toBe("BUTTON")
+    expect(container.querySelector("[data-timeline-zoom-slider]")).toBeNull()
+    expect(container.querySelector("[data-timeline-zoom-level]")?.textContent).toBe("月")
 
     await click(container.querySelector("[data-timeline-zoom-in]"))
-    expect(width()).toBeCloseTo(6.25, 6)
-    expect(Number(slider?.value)).toBeCloseTo(Math.log2(6.25), 5)
+    expect(dayWidth()).toBeCloseTo(5, 6)
+    expect(container.querySelector("[data-timeline-zoom-level]")?.textContent).toBe("周")
     await click(container.querySelector("[data-timeline-zoom-out]"))
-    expect(width()).toBeCloseTo(5, 6)
-    await setRange(slider, String(Math.log2(20)))
-    expect(width()).toBeCloseTo(20, 6)
+    expect(dayWidth()).toBeCloseTo(4, 6)
+    await chooseZoomLevel("季")
+    expect(dayWidth()).toBeCloseTo(0.9, 5)
+    expect(container.querySelector("[data-timeline-zoom-level]")?.textContent).toBe("季")
 
     const toggle = container.querySelector('[data-timeline-group-toggle="doing"]')
     expect(toggle?.getAttribute("aria-expanded")).toBe("true")
@@ -259,15 +352,122 @@ describe("TimelineView", () => {
     expect(onOpen).toHaveBeenLastCalledWith("e1")
   })
 
-  it("fits the dated range to the visible width without a preset", async () => {
-    await render()
+  it("anchors zoom at the viewport center and at the mouse pointer without jumping", async () => {
+    await render({ initialZoom: 4 })
+    const width = canvasWidth()
+    const start = viewStart()
+    const centerDayBefore = start + width / (2 * 4)
+    await click(container.querySelector("[data-timeline-zoom-in]"))
+    expect(dayWidth()).toBeCloseTo(5, 6)
+    expect(viewStart() + width / (2 * 5)).toBeCloseTo(centerDayBefore, 5)
+
+    const scrolledStart = viewStart()
+    const scrolledZoom = dayWidth()
+    // Pointer at clientX 300: 0 rect.left, 190px head column fallback → 110px into the pane.
+    const pointerX = 300 - 190
+    const pointerDay = scrolledStart + pointerX / scrolledZoom
+    await wheel(container.querySelector("[data-timeline-scroll]"), { ctrlKey: true, deltaY: -100, clientX: 300 })
+    const zoomed = dayWidth()
+    expect(zoomed).toBeGreaterThan(scrolledZoom)
+    expect(viewStart() + pointerX / zoomed).toBeCloseTo(pointerDay, 4)
+  })
+
+  it("pans infinitely by pointer drag, horizontal wheel, Shift+wheel and arrow keys", async () => {
+    await render({ initialZoom: 4 })
+    const initial = viewStart()
+    const zoom = dayWidth()
+    const track = container.querySelector('[data-timeline-track="e1"]')
+    await panWithPointer(track, -100)
+    const afterDrag = viewStart()
+    expect(afterDrag).toBeCloseTo(initial + 100 / zoom, 5)
+    expect(container.querySelector("[data-timeline-view]")?.getAttribute("data-panning")).toBeNull()
+
+    const scroll = container.querySelector("[data-timeline-scroll]")
+    await wheel(scroll, { deltaX: 40 })
+    expect(viewStart()).toBeCloseTo(afterDrag + 40 / zoom, 5)
+    const afterWheel = viewStart()
+    await wheel(scroll, { deltaY: 30, shiftKey: true })
+    expect(viewStart()).toBeCloseTo(afterWheel + 30 / zoom, 5)
+    const afterShift = viewStart()
+    await key(scroll, "ArrowRight")
+    expect(viewStart()).toBeCloseTo(afterShift + canvasWidth() / 8 / zoom, 5)
+    await key(scroll, "ArrowLeft")
+    expect(viewStart()).toBeCloseTo(afterShift, 4)
+
+    // Drag on a bar/head must not pan the canvas.
+    const headOnlyStart = viewStart()
+    await panWithPointer(container.querySelector('[data-timeline-bar="e1"]'), -120)
+    expect(viewStart()).toBeCloseTo(headOnlyStart, 6)
+    await panWithPointer(container.querySelector('[data-timeline-row="e1"] [data-timeline-head]'), -120)
+    expect(viewStart()).toBeCloseTo(headOnlyStart, 6)
+  })
+
+  it("pans decades away without fixed edges or an unbounded tick DOM", async () => {
+    await render({ initialZoom: 4 })
+    const scroll = container.querySelector("[data-timeline-scroll]")
+    const zoom = dayWidth()
+    // Move the view start roughly 12 years into the future.
+    await wheel(scroll, { deltaX: 365.25 * 12 * zoom })
+    const farStart = viewStart()
+    expect(farStart).toBeGreaterThan(civilDay("2038-01-01")!)
+    expect(container.querySelector("[data-timeline-range]")?.textContent).toContain("203")
+    expect(container.querySelectorAll("[data-timeline-tick]").length).toBeLessThan(120)
+    expect(container.querySelectorAll('[data-band="major"] span').length).toBeLessThan(80)
+    expect(container.querySelector('[data-timeline-today-edge="left"]')).toBeTruthy()
+    expect(container.querySelectorAll("[data-timeline-today-line]")).toHaveLength(0)
+
+    // Move far into the past as well; ticks and grid continue, bars report off-screen arrows.
+    await wheel(scroll, { deltaX: -365.25 * 50 * zoom })
+    expect(viewStart()).toBeLessThan(civilDay("1995-01-01")!)
+    expect(container.querySelectorAll("[data-timeline-tick]").length).toBeLessThan(120)
+    expect(container.querySelector('[data-timeline-today-edge="right"]')).toBeTruthy()
+    expect(container.querySelector('[data-timeline-offscreen="right"]')).toBeTruthy()
+    expect(container.querySelector('[data-timeline-bar="e1"]')).toBeNull()
+  })
+
+  it("centers today on the Today button, shows a date pill and edge shortcuts when today leaves the view", async () => {
+    await render({ initialZoom: 4 })
+    await wheel(container.querySelector("[data-timeline-scroll]"), { deltaX: 4200 })
+    expect(container.querySelector('[data-timeline-today-edge="left"]')).toBeTruthy()
+    expect(container.querySelectorAll("[data-timeline-today-line]")).toHaveLength(0)
+
+    await click(container.querySelector("[data-timeline-today]"))
+    const width = canvasWidth()
+    expect(container.querySelector("[data-timeline-today-edge]")).toBeNull()
+    expect(viewStart()).toBeCloseTo(civilDay("2027-01-10")! + 0.5 - width / (2 * 4), 5)
+    const todayLine = container.querySelector<HTMLElement>("[data-timeline-today-line]")
+    expect(Number.parseFloat(todayLine?.style.left ?? "")).toBeCloseTo(width / 2, 0)
+    const pill = container.querySelector<HTMLElement>("[data-timeline-today-pill]")
+    expect(pill).toBeTruthy()
+    expect(Number.parseFloat(pill?.style.left ?? "")).toBeCloseTo(width / 2, 0)
+
+    await wheel(container.querySelector("[data-timeline-scroll]"), { deltaX: 4200 })
+    const edge = container.querySelector<HTMLButtonElement>('[data-timeline-today-edge="left"]')
+    expect(edge).toBeTruthy()
+    await click(edge)
+    expect(container.querySelector("[data-timeline-today-edge]")).toBeNull()
+    expect(viewStart()).toBeCloseTo(civilDay("2027-01-10")! + 0.5 - width / (2 * 4), 5)
+  })
+
+  it("fits the dated range to the visible width and still pans afterwards", async () => {
+    await render({ initialZoom: 30 })
+    expect(dayWidth()).toBe(24)
     const scroll = container.querySelector<HTMLElement>("[data-timeline-scroll]")
     expect(scroll).toBeTruthy()
     Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 800 })
+    await wheel(scroll, { deltaX: 800 })
     await click(container.querySelector("[data-timeline-fit-width]"))
-    const width = Number(container.querySelector("[data-timeline-view]")?.getAttribute("data-timeline-day-width"))
-    // Jan 5 – Feb 1 spans 28 days; 800px viewport minus the 190px list leaves 570px usable.
-    expect(width).toBeCloseTo(570 / 28, 4)
+    // Jan 5 – Feb 1 spans 28 days; 800px viewport minus the 190px list leaves 610px,
+    // fit subtracts 40px of horizontal margin → 570px usable.
+    expect(dayWidth()).toBeCloseTo(570 / 28, 4)
+    expect(container.querySelector("[data-timeline-range]")?.textContent).toContain("2027-01")
+    const e1 = container.querySelector<HTMLElement>('[data-timeline-bar="e1"]')
+    expect(Number.parseFloat(e1?.style.left ?? "")).toBeGreaterThanOrEqual(0)
+    expect(container.querySelector('[data-timeline-bar="e3"]')).toBeTruthy()
+    const fittedStart = viewStart()
+    await wheel(scroll, { deltaX: 40 })
+    expect(viewStart()).toBeGreaterThan(fittedStart)
+    expect(container.querySelector("[data-timeline-bar]")).toBeTruthy()
   })
 
   it("hides and restores the row-head column while keeping the canvas", async () => {
@@ -288,6 +488,7 @@ describe("TimelineView", () => {
   it("honors today, milestone and selection flags", async () => {
     await render({ showToday: false, showMilestones: false, selectedId: "e1" })
     expect(container.querySelectorAll("[data-timeline-today-line]")).toHaveLength(0)
+    expect(container.querySelector("[data-timeline-today-pill]")).toBeNull()
     expect(container.querySelector('[data-timeline-milestone="M1"]')).toBeNull()
     expect(container.querySelector('[data-timeline-row="e1"]')?.getAttribute("data-selected")).toBe("true")
     expect(container.querySelector("[data-timeline-today]")?.hasAttribute("disabled")).toBe(false)
@@ -302,11 +503,14 @@ describe("TimelineView", () => {
     expect(bar?.getAttribute("aria-label")).toBe("官网改版 · PRJ-1 · 进行中")
     expect(container.querySelector('[role="group"][aria-label="时间轴缩放"]')).toBeTruthy()
     expect(container.querySelector("[data-timeline-today]")?.tagName).toBe("BUTTON")
-    expect(container.querySelector('input[type="range"][aria-label="时间轴缩放"]')).toBeTruthy()
+    expect(container.querySelector('[data-timeline-view] button[aria-label="时间轴缩放"]')).toBeTruthy()
     expect(container.querySelector("[data-timeline-fit-width]")?.tagName).toBe("BUTTON")
+    const scroll = container.querySelector("[data-timeline-scroll]")
+    expect(scroll?.getAttribute("tabindex")).toBe("0")
+    expect(scroll?.getAttribute("aria-label")).toContain("拖动")
   })
 
-  it("draws milestone reference markers across rows and lists unscheduled items", async () => {
+  it("draws clearly labeled milestone reference markers and lists unscheduled items", async () => {
     const onOpen = vi.fn()
     const markers: readonly TimelineReferenceMarker[] = [
       { id: "PM-1", title: "发布", date: "2027-01-15", state: "next" },
@@ -319,6 +523,8 @@ describe("TimelineView", () => {
     expect(container.querySelectorAll('[data-timeline-reference="PM-1"]')).toHaveLength(3)
     expect(container.querySelector('[data-timeline-reference="PM-1"]')?.getAttribute("data-marker-state")).toBe("next")
     expect(container.querySelectorAll('[data-timeline-reference="PM-2"]')).toHaveLength(0)
+    expect(container.querySelector('[data-timeline-reference-tag="PM-1"]')?.textContent).toContain("发布")
+    expect(container.querySelector('[data-timeline-reference-tag="PM-2"]')).toBeNull()
     const section = container.querySelector("[data-timeline-unscheduled-section]")
     expect(section?.textContent).toContain("未排期 · 1")
     const item = container.querySelector<HTMLButtonElement>('[data-timeline-unscheduled="u1"]')
@@ -339,13 +545,75 @@ describe("TimelineView", () => {
     root = createRoot(container)
     await render({ markers, showMilestones: false })
     expect(container.querySelectorAll("[data-timeline-reference]")).toHaveLength(0)
+    expect(container.querySelectorAll("[data-timeline-reference-tag]")).toHaveLength(0)
   })
 
-  it("shows an empty message and disables the today jump when no entry has a usable date", async () => {
+  it("renders same-day entries as readable centered pills and off-screen entries as edge arrows", async () => {
+    const singleDay: readonly TimelineGroup[] = [{
+      id: "g",
+      title: "",
+      entries: [{ id: "one", title: "当日里程碑", startDate: "2027-01-10", endDate: "2027-01-10", tone: "active" }],
+    }]
+    await render({ groupsOverride: singleDay, initialZoom: 4 })
+    const pill = container.querySelector<HTMLElement>('[data-timeline-bar="one"]')
+    expect(pill?.getAttribute("data-same-day")).toBe("true")
+    expect(Number.parseFloat(pill?.style.width ?? "")).toBe(16)
+    expect(Number.parseFloat(pill?.style.left ?? "") + Number.parseFloat(pill?.style.width ?? "") / 2)
+      .toBeCloseTo(canvasWidth() / 2, 0)
+    expect(pill?.textContent).toBe("")
+
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    const far = civilDay("2027-01-10")! + 500
+    const spread: readonly TimelineGroup[] = [{
+      id: "g",
+      title: "",
+      entries: [
+        { id: "near", title: "近处", startDate: "2027-01-10", endDate: "2027-01-12" },
+        { id: "far", title: "远处", startDate: isoDay(far), endDate: isoDay(far + 2) },
+      ],
+    }]
+    await render({ groupsOverride: spread, initialZoom: 4 })
+    const arrows = container.querySelectorAll("[data-timeline-offscreen]")
+    expect(arrows.length).toBeGreaterThan(0)
+    expect(container.querySelector('[data-timeline-offscreen="right"]')).toBeTruthy()
+    await click(container.querySelector("[data-timeline-offscreen]"))
+    const arrowAfter = container.querySelectorAll("[data-timeline-offscreen]")
+    expect(arrowAfter.length).toBeLessThan(arrows.length)
+  })
+
+  it("does not truncate or overlap rendered tick labels", async () => {
+    await render({ initialZoom: 4 })
+    const ticks = Array.from(container.querySelectorAll<HTMLElement>("[data-timeline-tick]"))
+    expect(ticks.length).toBeGreaterThan(0)
+    const width = canvasWidth()
+    const unit = timelineTickUnits(4)
+    for (const tick of ticks) {
+      const label = tick.textContent ?? ""
+      if (label === "") continue
+      expect(tick.title).toBe(label)
+      const left = Number.parseFloat(tick.style.left)
+      const expectedUnit = tick.getAttribute("data-timeline-tick") === "major" ? unit.major : unit.minor
+      expect(estimateTimelineLabelWidth(label) + TIMELINE_TICK_LABEL_PADDING)
+        .toBeLessThanOrEqual(Number.parseFloat(tick.style.width) + 0.5)
+      expect(left).toBeGreaterThanOrEqual(0)
+      expect(left + estimateTimelineLabelWidth(label) + TIMELINE_TICK_LABEL_PADDING).toBeLessThanOrEqual(width + 0.5)
+      expect(["day", "week", "month", "quarter", "half_year", "year"]).toContain(expectedUnit)
+    }
+  })
+
+  it("shows an empty message on a today-centered canvas when no entry has a usable date", async () => {
     await render({ empty: true })
     expect(container.querySelector("[data-timeline-empty]")?.textContent).toBe("没有可画的日期")
-    expect(container.querySelector("[data-timeline-scroll]")).toBeNull()
-    expect(container.querySelector("[data-timeline-today]")?.hasAttribute("disabled")).toBe(true)
-    expect(container.querySelector('input[type="range"][aria-label="时间轴缩放"]')).toBeTruthy()
+    expect(container.querySelector("[data-timeline-scroll]")).toBeTruthy()
+    expect(container.querySelectorAll("[data-timeline-today-line]").length).toBeGreaterThan(0)
+    expect(Number.parseFloat(container.querySelector<HTMLElement>("[data-timeline-today-line]")?.style.left ?? ""))
+      .toBeCloseTo(canvasWidth() / 2, 0)
+    expect(container.querySelector("[data-timeline-today]")?.hasAttribute("disabled")).toBe(false)
+    expect(container.querySelector('[data-timeline-view] button[aria-label="时间轴缩放"]')).toBeTruthy()
+    expect(container.querySelector("[data-timeline-bar]")).toBeNull()
+    await click(container.querySelector("[data-timeline-fit-width]"))
+    expect(Number.parseFloat(container.querySelector<HTMLElement>("[data-timeline-today-line]")?.style.left ?? ""))
+      .toBeCloseTo(canvasWidth() / 2, 0)
   })
 })

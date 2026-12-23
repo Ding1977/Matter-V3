@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 31
+export const MATTER_SCHEMA_VERSION = 32
 
 /** One ordered layout change. */
 export interface Migration {
@@ -904,6 +904,65 @@ const V31 = `
 ALTER TABLE document ADD COLUMN labels_json TEXT;
 `
 
+/**
+ * Layout version 32: explicit entity relations, document status lifecycle,
+ * visibility cleanup and legacy parent migration.
+ */
+const V32 = `
+CREATE TABLE IF NOT EXISTS entity_relation (
+  id             TEXT PRIMARY KEY,
+  workspace_id   TEXT NOT NULL,
+  source_kind    TEXT NOT NULL,
+  source_id      TEXT NOT NULL,
+  target_kind    TEXT NOT NULL,
+  target_id      TEXT NOT NULL,
+  relation_type  TEXT NOT NULL DEFAULT 'related',
+  role           TEXT,
+  description    TEXT,
+  origin         TEXT NOT NULL DEFAULT 'manual',
+  created_by     TEXT NOT NULL,
+  created_at     INTEGER NOT NULL,
+  deleted_at     INTEGER
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS entity_relation_live_uniq
+  ON entity_relation (workspace_id, source_kind, source_id, target_kind, target_id, relation_type, origin)
+  WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS entity_relation_source_idx
+  ON entity_relation (workspace_id, source_kind, source_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS entity_relation_target_idx
+  ON entity_relation (workspace_id, target_kind, target_id) WHERE deleted_at IS NULL;
+
+UPDATE document SET visibility = 'workspace' WHERE visibility = 'inherit' OR visibility IS NULL OR visibility = '';
+
+UPDATE document SET status = CASE
+  WHEN status IS NULL OR status = '' OR status = 'draft' OR status = 'proposed' THEN 'proposed'
+  WHEN status = 'in_progress' OR status = 'implemented' OR status = 'active' THEN 'implemented'
+  WHEN status = 'rejected' THEN 'rejected'
+  WHEN status = 'done' OR status = 'archived' OR status = 'revising' THEN 'archived'
+  ELSE 'proposed'
+END;
+
+UPDATE document SET path = '/' || id;
+
+INSERT INTO entity_relation (
+  id, workspace_id, source_kind, source_id, target_kind, target_id,
+  relation_type, role, description, origin, created_by, created_at, deleted_at
+)
+SELECT
+  'REL-legacy-' || d.id, d.workspace_id, 'document', d.parent_id, 'document', d.id,
+  'related', NULL, NULL, 'legacy_parent', d.created_by, d.created_at, NULL
+FROM document d
+JOIN document p
+  ON p.id = d.parent_id
+ AND p.workspace_id = d.workspace_id
+ AND p.kind = 'doc'
+ AND p.deleted_at IS NULL
+WHERE d.parent_id IS NOT NULL
+  AND d.kind = 'doc'
+  AND d.deleted_at IS NULL
+  AND d.parent_id <> d.id;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -937,4 +996,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 29, sql: V29 },
   { version: 30, sql: V30 },
   { version: 31, sql: V31 },
+  { version: 32, sql: V32 },
 ]

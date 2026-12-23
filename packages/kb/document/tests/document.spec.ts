@@ -5,12 +5,15 @@ import { afterEach, describe, expect, it } from "vitest"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { ActorContext, MatterDb } from "@matter/storage"
 import {
+  addDocumentRelation,
   createDocument,
   deleteDocument,
   documentTree,
   getDocument,
+  listDocumentRelations,
   listDocuments,
   moveDocument,
+  removeDocumentRelation,
   rebuildDocumentMd,
   updateDocumentContent,
   updateDocumentMeta,
@@ -32,7 +35,7 @@ afterEach(() => {
 })
 
 describe("createDocument", () => {
-  it("builds stable-id paths and stores parsed blocks for a matter document", () => {
+  it("builds flat stable-id paths, defaults status/visibility, and stores parsed blocks", () => {
     const handle = db()
     const folder = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "规范" })
     const doc = createDocument(handle, actor, {
@@ -45,7 +48,10 @@ describe("createDocument", () => {
     })
 
     expect(folder.path).toBe(`/${folder.id}`)
-    expect(doc.path).toBe(`/${folder.id}/${doc.id}`)
+    expect(doc.path).toBe(`/${doc.id}`)
+    expect(doc.status).toBe("proposed")
+    expect(doc.visibility).toBe("workspace")
+    expect(doc.parentId).toBeUndefined()
     expect(doc.blocks).toEqual([
       { id: expect.any(String), rev: 1, type: "heading", level: 2, inline: [{ type: "text", text: "标题" }] },
       { id: expect.any(String), rev: 1, type: "paragraph", inline: [{ type: "text", text: "正文" }] },
@@ -94,22 +100,22 @@ describe("createDocument", () => {
     handle.close()
   })
 
-  it("nests documents under another document and refuses to exceed the depth limit", () => {
+  it("ignores legacy parent hints and creates a flat document with explicit status/visibility", () => {
     const handle = db()
     const doc = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "d" })
-    const child = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "子文档", parentId: doc.id })
-    expect(child.parentId).toBe(doc.id)
-    expect(child.path).toBe(`/${doc.id}/${child.id}`)
-
-    let parentId: string | undefined
-    for (let depth = 0; depth < 8; depth += 1) {
-      const folder = createDocument(handle, actor, {
-        requestId: request(), kind: "folder", source: "matter", title: `f${String(depth)}`, parentId,
-      })
-      parentId = folder.id
-    }
-    expect(() => createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "deep", parentId }))
-      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    const child = createDocument(handle, actor, {
+      requestId: request(), kind: "doc", source: "matter", title: "子文档", parentId: doc.id, status: "implemented", visibility: "private",
+    })
+    expect(child.parentId).toBeUndefined()
+    expect(child.path).toBe(`/${child.id}`)
+    expect(child.status).toBe("implemented")
+    expect(child.visibility).toBe("private")
+    expect(() => createDocument(handle, actor, {
+      requestId: request(), kind: "doc", source: "matter", title: "bad", status: "unknown",
+    })).toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => createDocument(handle, actor, {
+      requestId: request(), kind: "doc", source: "matter", title: "bad", visibility: "inherit",
+    })).toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     handle.close()
   })
 })
@@ -167,71 +173,45 @@ describe("content", () => {
 })
 
 describe("move", () => {
-  it("rewrites the whole subtree path", () => {
+  it("rejects a non-null parent and updates only sortKey for a root move", () => {
     const handle = db()
-    const a = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "a" })
-    const b = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "b" })
-    const doc = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "d", parentId: a.id })
-
-    const moved = moveDocument(handle, actor, { documentId: a.id, baseRev: a.rev, parentId: b.id })
-    const nested = getDocument(handle, "ws-1", doc.id)
-    expect(moved.path).toBe(`/${b.id}/${a.id}`)
-    expect(nested.path).toBe(`/${b.id}/${a.id}/${doc.id}`)
-    handle.close()
-  })
-
-  it("refuses a cycle and a move past the depth limit", () => {
-    const handle = db()
-    const outer = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "o" })
-    const inner = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "i", parentId: outer.id })
-
-    expect(() => moveDocument(handle, actor, { documentId: outer.id, baseRev: outer.rev, parentId: inner.id }))
-      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
-    expect(() => moveDocument(handle, actor, { documentId: outer.id, baseRev: outer.rev, parentId: outer.id }))
-      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
-    handle.close()
-  })
-
-  it("moves a root node back to the root", () => {
-    const handle = db()
-    const a = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "a" })
-    const child = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "c", parentId: a.id })
-    const moved = moveDocument(handle, actor, { documentId: child.id, baseRev: child.rev, parentId: null })
-    expect(moved.path).toBe(`/${child.id}`)
-    expect(moved.parentId).toBeUndefined()
+    const a = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "a" })
+    const b = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "b" })
+    expect(() => moveDocument(handle, actor, { documentId: a.id, baseRev: a.rev, parentId: b.id }))
+      .toThrowError(expect.objectContaining({ code: "document/tree-removed" }))
+    const sorted = moveDocument(handle, actor, { documentId: a.id, baseRev: a.rev, parentId: null, sortKey: "00009999" })
+    expect(sorted.sortKey).toBe("00009999")
+    expect(sorted.path).toBe(`/${a.id}`)
+    const unchanged = moveDocument(handle, actor, { documentId: a.id, baseRev: sorted.rev, parentId: null })
+    expect(unchanged.rev).toBe(sorted.rev)
     handle.close()
   })
 })
 
 describe("delete", () => {
-  it("cascades a subtree and reparents children when asked", () => {
+  it("deletes only the current document and ignores legacy cascade/reparent modes", () => {
     const handle = db()
-    const parent = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "p" })
-    const child = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "c", parentId: parent.id })
-    const grandchild = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "g", parentId: child.id })
+    const parent = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "p" })
+    const child = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "c", parentId: parent.id })
+    const other = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "o", parentId: parent.id })
 
-    expect(deleteDocument(handle, actor, { documentId: child.id, mode: "cascade" })).toBe(2)
-    expect(listDocuments(handle, "ws-1").map(node => node.id)).toEqual([parent.id])
-
-    const other = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "o", parentId: parent.id })
-    createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "d", parentId: other.id })
-    deleteDocument(handle, actor, { documentId: other.id, mode: "reparent" })
-    const remaining = listDocuments(handle, "ws-1").filter(node => node.kind === "doc")
-    expect(remaining[0]?.parentId).toBe(parent.id)
-    expect(grandchild.id).not.toBe(remaining[0]?.id)
+    expect(deleteDocument(handle, actor, { documentId: parent.id, mode: "cascade" })).toBe(1)
+    expect(listDocuments(handle, "ws-1").map(node => node.id)).toEqual([child.id, other.id])
+    expect(deleteDocument(handle, actor, { documentId: child.id, mode: "reparent" })).toBe(1)
+    expect(listDocuments(handle, "ws-1").map(node => node.id)).toEqual([other.id])
     handle.close()
   })
 })
 
 describe("reads", () => {
-  it("renders a tree and scopes reads to the workspace", () => {
+  it("renders a flat compatibility tree and scopes reads to the workspace", () => {
     const handle = db()
     const folder = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "f" })
     createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "d", parentId: folder.id })
 
     const tree = documentTree(handle, "ws-1")
-    expect(tree).toHaveLength(1)
-    expect(tree[0]?.children).toHaveLength(1)
+    expect(tree).toHaveLength(2)
+    expect(tree.every(node => node.children.length === 0)).toBe(true)
     expect(documentTree(handle, "ws-2")).toEqual([])
     expect(() => getDocument(handle, "ws-2", folder.id)).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
     handle.close()
@@ -290,18 +270,54 @@ describe("document labels", () => {
   })
 })
 
-describe("document reparent delete", () => {
-  it("rewrites full descendant paths when reparenting a nested subtree", () => {
+describe("document relations, status and metadata diffs", () => {
+  it("adds undirected relations, rejects self-links, and records linked/unlinked activity", () => {
     const handle = db()
-    const root = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "根" })
-    const middle = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "中间", parentId: root.id })
-    const leaf = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "叶", parentId: middle.id })
-    const deep = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "深", parentId: leaf.id })
+    const a = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "A" })
+    const b = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "B" })
+    expect(() => addDocumentRelation(handle, actor, { documentId: a.id, targetDocumentId: a.id }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    const relation = addDocumentRelation(handle, actor, {
+      documentId: a.id, targetDocumentId: b.id, relationType: "references", description: " 参见 ",
+    })
+    expect(relation).toMatchObject({ sourceId: a.id, targetId: b.id, relationType: "references", description: "参见", origin: "manual" })
+    expect(addDocumentRelation(handle, actor, { documentId: b.id, targetDocumentId: a.id, relationType: "references" }).id).toBe(relation.id)
+    expect(listDocumentRelations(handle, "ws-1", b.id).map(view => view.other.id)).toEqual([a.id])
+    expect(handle.read(tx => tx.activity.listNewest("document", b.id, { limit: 10 })).map(row => row.event)).toContain("document/linked")
+    expect(removeDocumentRelation(handle, actor, { relationId: relation.id, documentId: b.id })).toBe(true)
+    expect(listDocumentRelations(handle, "ws-1", a.id)).toEqual([])
+    expect(removeDocumentRelation(handle, actor, { relationId: relation.id })).toBe(false)
+    handle.close()
+  })
 
-    deleteDocument(handle, actor, { documentId: middle.id, mode: "reparent" })
+  it("validates status, records real field diffs, and clears docTier/lifecycle with null", () => {
+    const handle = db()
+    const doc = createDocument(handle, actor, {
+      requestId: request(), kind: "doc", source: "repo", title: "笔记", repoId: "r", repoPath: "docs/x.md", md: "# x",
+      docTier: "subsystems", lifecycle: "proposed", status: "proposed",
+    })
+    expect(() => updateDocumentMeta(handle, actor, { documentId: doc.id, baseRev: doc.rev, patch: { status: "nope" } }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => updateDocumentMeta(handle, actor, { documentId: doc.id, baseRev: doc.rev, patch: { status: null as never } }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
 
-    expect(getDocument(handle, actor.workspaceId, leaf.id)).toMatchObject({ parentId: root.id, path: `/${root.id}/${leaf.id}` })
-    expect(getDocument(handle, actor.workspaceId, deep.id)).toMatchObject({ parentId: leaf.id, path: `/${root.id}/${leaf.id}/${deep.id}` })
+    const updated = updateDocumentMeta(handle, actor, {
+      documentId: doc.id,
+      baseRev: doc.rev,
+      patch: { status: "implemented", lifecycle: null, docTier: null, labels: ["评审"] },
+    })
+    expect(updated.status).toBe("implemented")
+    expect(updated.lifecycle).toBeUndefined()
+    expect(updated.docTier).toBeUndefined()
+    const changed = handle.read(tx => tx.activity.listNewest("document", doc.id, { limit: 5 }))[0]
+    const payload = changed?.payload as { fields?: Record<string, { from: unknown; to: unknown }> }
+    expect(payload.fields).toMatchObject({
+      status: { from: "proposed", to: "implemented" },
+      lifecycle: { from: "proposed", to: null },
+      docTier: { from: "subsystems", to: null },
+      labels: { from: [], to: ["评审"] },
+    })
+    expect(payload.fields).not.toHaveProperty("title")
     handle.close()
   })
 })

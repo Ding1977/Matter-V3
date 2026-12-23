@@ -20,7 +20,16 @@
 import { decideRequest, type Decision } from "@matter/authorize"
 import { createAgentChannelService } from "@matter/agent-channel"
 import { createInteractionService } from "@matter/comment"
-import { createDocument, getDocument, listDocuments, updateDocumentContent } from "@matter/document"
+import {
+  addDocumentRelation,
+  createDocument,
+  getDocument,
+  listDocumentRelations,
+  listDocuments,
+  removeDocumentRelation,
+  updateDocumentContent,
+  updateDocumentMeta,
+} from "@matter/document"
 import { createEventStream, listTimeline, type MatterEvent } from "@matter/events"
 import { createIdentityService, hasResourceGrant } from "@matter/identity"
 import { entityTeamVisible, teamScopeVisible } from "@matter/team"
@@ -632,9 +641,51 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
             source: text("source") as "matter" | "repo",
             title: text("title"),
             ...(optionalText("md") === undefined ? {} : { md: text("md") }),
-            ...(optionalText("parentId") === undefined ? {} : { parentId: text("parentId") }),
+            ...(optionalText("status") === undefined ? {} : { status: text("status") }),
+            ...(optionalText("visibility") === undefined ? {} : { visibility: text("visibility") }),
+            ...(Array.isArray(args["labels"]) ? { labels: args["labels"].map(String) } : {}),
           }, { now })
         }
+        if (action === "setMeta") {
+          const documentId = text("documentId")
+          const record = getDocument(db, workspaceId, documentId)
+          if (!documentVisible(record)) throw new Error("document not found")
+          return updateDocumentMeta(db, caller.actor, {
+            documentId,
+            baseRev: number("baseRev"),
+            patch: {
+              ...(optionalText("title") === undefined ? {} : { title: text("title") }),
+              ...(optionalText("status") === undefined ? {} : { status: text("status") }),
+              ...(optionalText("visibility") === undefined ? {} : { visibility: text("visibility") }),
+              ...(Array.isArray(args["labels"]) ? { labels: args["labels"].map(String) } : {}),
+            },
+          }, { now })
+        }
+        if (action === "listRelations") {
+          const record = getDocument(db, workspaceId, text("documentId"))
+          if (!documentVisible(record)) throw new Error("document not found")
+          return listDocumentRelations(db, workspaceId, record.id, { canView: documentVisible })
+        }
+        if (action === "addRelation") {
+          const record = getDocument(db, workspaceId, text("documentId"))
+          if (!documentVisible(record)) throw new Error("document not found")
+          const target = getDocument(db, workspaceId, text("targetDocumentId"))
+          if (!documentVisible(target)) throw new Error("document not found")
+          return addDocumentRelation(db, caller.actor, {
+            documentId: record.id,
+            targetDocumentId: target.id,
+            ...(optionalText("relationType") === undefined ? {} : { relationType: text("relationType") }),
+            ...(optionalText("description") === undefined ? {} : { description: text("description") }),
+          }, { now, canViewTarget: documentVisible })
+        }
+        if (action === "removeRelation") {
+          return removeDocumentRelation(db, caller.actor, {
+            relationId: text("relationId"),
+            ...(optionalText("documentId") === undefined ? {} : { documentId: text("documentId") }),
+          }, { now })
+        }
+        const doc = getDocument(db, workspaceId, text("documentId"))
+        if (!documentVisible(doc)) throw new Error("document not found")
         return updateDocumentContent(db, caller.actor, {
           documentId: text("documentId"),
           baseContentRev: number("baseContentRev"),

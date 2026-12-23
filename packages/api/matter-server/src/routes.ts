@@ -24,6 +24,7 @@ import { TeamControllerService } from "@matter/team-controller/service"
 import type { ActorContext, DocumentRecord, MatterDb } from "@matter/storage"
 import type { MemberRole } from "@matter/vocab"
 import {
+  addDocumentRelationSchema,
   archiveProjectSchema,
   createDocumentSchema,
   createIssuePropertySchema,
@@ -65,6 +66,7 @@ import {
   linkOwnExternalIdentitySchema,
   moveDocumentSchema,
   projectListOptions,
+  removeDocumentRelationSchema,
   reorderMilestonesSchema,
   setAssigneesSchema,
   setProjectMembersSchema,
@@ -374,6 +376,12 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       documentServiceFor(ctx.caller.role, ctx.caller.scopes).getActivity(callerOf(ctx), args.request)),
     endpoint("matterDocuments", "listLinks", documentIdArgs, (ctx, args) =>
       documentServiceFor(ctx.caller.role, ctx.caller.scopes).listLinks(callerOf(ctx), args.documentId)),
+    endpoint("matterDocuments", "listRelations", documentIdArgs, (ctx, args) =>
+      documentServiceFor(ctx.caller.role, ctx.caller.scopes).listRelations(callerOf(ctx), args.documentId)),
+    endpoint("matterDocuments", "addRelation", requestArgs(addDocumentRelationSchema), (ctx, args) =>
+      documentServiceFor(ctx.caller.role, ctx.caller.scopes).addRelation(callerOf(ctx), args.request)),
+    endpoint("matterDocuments", "removeRelation", requestArgs(removeDocumentRelationSchema), (ctx, args) =>
+      documentServiceFor(ctx.caller.role, ctx.caller.scopes).removeRelation(callerOf(ctx), args.request)),
     endpoint("matterDocuments", "create", requestArgs(createDocumentSchema), (ctx, args) =>
       documentServiceFor(ctx.caller.role, ctx.caller.scopes).create(callerOf(ctx), args.request)),
     endpoint("matterDocuments", "update", requestArgs(updateDocumentSchema), (ctx, args) =>

@@ -37,6 +37,7 @@ import {
   type SequenceStore,
 } from "@matter/storage"
 import { createDocumentStore } from "./documents.ts"
+import { createEntityRelationStore } from "./relations.ts"
 import { createEntityEdgeStore } from "./edges.ts"
 import {
   createExternalIdentityStore,
@@ -401,6 +402,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const teams = createTeamStore(prepare)
   const teamMembers = createTeamMemberStore(prepare)
   const documents = createDocumentStore(prepare)
+  const entityRelations = createEntityRelationStore(prepare)
   const issues = createIssueStore(prepare)
   const issueProperties = createIssuePropertyStore(prepare)
   const labels = createLabelStore(prepare)
@@ -431,7 +433,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
     sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates,
     savedViews,
     teams, teamMembers,
-    documents, issues, issueProperties, labels, links, edges,
+    documents, entityRelations, issues, issueProperties, labels, links, edges,
     users, workspaces, sessions, externalIdentities, resourceGrants, timeline, comments, watches, notifications, externalLinks,
     agentChannels, channelParticipants, channelMessages, channelHandoffs, channelUsage, channelWebhooks, channelApprovals, channelCursors, channelWorkers,
     agentRegistrationCodes, sessionLinks,

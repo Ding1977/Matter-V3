@@ -512,6 +512,7 @@ export class IdentityControllerService {
     const action = request.action ?? "document.viewPrivate"
     assertGrantTarget(caller, request.resourceKind, request.resourceId, action)
     const target = this.memberOf(caller, request.userId)
+    const at = this.clock()
     const record = {
       workspaceId: caller.actor.workspaceId,
       resourceKind: request.resourceKind,
@@ -519,9 +520,32 @@ export class IdentityControllerService {
       memberId: target.userId,
       action,
       grantedBy: this.selfId(caller),
-      createdAt: this.clock(),
+      createdAt: at,
     }
-    this.db.transaction((tx) => { tx.resourceGrants.grant(record) })
+    this.db.transaction((tx) => {
+      tx.resourceGrants.grant(record)
+      if (request.resourceKind === "document") {
+        const payload = { memberId: target.userId, action }
+        tx.activity.append({
+          entityKind: "document",
+          entityId: request.resourceId,
+          event: "document/permission-granted",
+          actorId: caller.actor.actorId,
+          at,
+          uid: `${request.resourceId}:permission-granted:${target.userId}:${action}:${String(at)}`,
+          payload,
+        })
+        tx.outbox.append({
+          type: "document/permission-granted",
+          entityKind: "document",
+          entityId: request.resourceId,
+          rev: 0,
+          actorId: caller.actor.actorId,
+          at,
+          payload,
+        })
+      }
+    })
     this.record(caller, request.resourceId, "resource/granted", {
       resourceKind: request.resourceKind, userId: target.userId, action,
     }, request.resourceKind)
@@ -534,9 +558,34 @@ export class IdentityControllerService {
     const action = request.action ?? "document.viewPrivate"
     assertGrantTarget(caller, request.resourceKind, request.resourceId, action)
     const target = this.memberOf(caller, request.userId)
-    const removed = this.db.transaction(tx => tx.resourceGrants.revoke(
-      caller.actor.workspaceId, request.resourceKind, request.resourceId, target.userId, action,
-    ))
+    const at = this.clock()
+    const removed = this.db.transaction((tx) => {
+      const done = tx.resourceGrants.revoke(
+        caller.actor.workspaceId, request.resourceKind, request.resourceId, target.userId, action,
+      )
+      if (done && request.resourceKind === "document") {
+        const payload = { memberId: target.userId, action }
+        tx.activity.append({
+          entityKind: "document",
+          entityId: request.resourceId,
+          event: "document/permission-revoked",
+          actorId: caller.actor.actorId,
+          at,
+          uid: `${request.resourceId}:permission-revoked:${target.userId}:${action}:${String(at)}`,
+          payload,
+        })
+        tx.outbox.append({
+          type: "document/permission-revoked",
+          entityKind: "document",
+          entityId: request.resourceId,
+          rev: 0,
+          actorId: caller.actor.actorId,
+          at,
+          payload,
+        })
+      }
+      return done
+    })
     if (!removed) throw new IdentityError("identity/not-found", "grant not found")
     this.record(caller, request.resourceId, "resource/revoked", {
       resourceKind: request.resourceKind, userId: target.userId, action,

@@ -49,13 +49,16 @@ import type {
   UpdateSavedViewRequest,
 } from "@matter/project-controller/types"
 import type {
+  AddDocumentRelationRequest,
   CreateDocumentRequest,
   DeleteDocumentRequest,
   GetDocumentActivityRequest,
   MoveDocumentRequest,
+  RemoveDocumentRelationRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
+import { DOCUMENT_STATUSES, DOCUMENT_VISIBILITIES } from "@matter/vocab"
 import type {
   ChangeOwnPasswordRequest,
   CreateAgentRegistrationCodeRequest,
@@ -461,6 +464,8 @@ export const createDocumentSchema = object<CreateDocumentRequest>({
   docTier: optional(string()),
   labels: optional(stringList()),
   lifecycle: optional(string()),
+  status: optional(literal(DOCUMENT_STATUSES)),
+  visibility: optional(literal(DOCUMENT_VISIBILITIES)),
   contentHash: optional(string()),
 })
 
@@ -470,11 +475,30 @@ export const updateDocumentSchema = object<UpdateDocumentRequest>({
   baseRev: number(),
   patch: object<NonNullable<UpdateDocumentRequest["patch"]>>({
     title: optional(string()),
-    status: optional(nullable(string())),
-    visibility: optional(string()),
+    status: optional(literal(DOCUMENT_STATUSES)),
+    visibility: optional(literal(DOCUMENT_VISIBILITIES)),
     labels: optional(stringList()),
     teamId: optional(nullable(string())),
   }),
+})
+
+/** `matterDocuments/listRelations` arguments. */
+export const listDocumentRelationsSchema = object<{ documentId: string }>({
+  documentId: string(),
+})
+
+/** `matterDocuments/addRelation` arguments. */
+export const addDocumentRelationSchema = object<AddDocumentRelationRequest>({
+  documentId: string(),
+  targetDocumentId: string(),
+  relationType: optional(string()),
+  description: optional(string()),
+})
+
+/** `matterDocuments/removeRelation` arguments. */
+export const removeDocumentRelationSchema = object<RemoveDocumentRelationRequest>({
+  relationId: string(),
+  documentId: optional(string()),
 })
 
 /** `matterDocuments/getActivity` arguments. */

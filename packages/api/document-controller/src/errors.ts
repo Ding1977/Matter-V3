@@ -36,5 +36,6 @@ export function documentFailureOf(error: unknown): DocumentFailure | undefined {
     }
   }
   if (error.code === "storage/not-found") return { code: "document/not-found", message: error.message, details: { documentId: "" } }
+  if (error.code === "document/tree-removed") return { code: "document/tree-removed", message: error.message, details: {} }
   return { code: "gateway/bad-request", message: error.message, details: {} }
 }

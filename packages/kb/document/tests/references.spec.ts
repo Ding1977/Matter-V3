@@ -163,12 +163,11 @@ describe("document content writes refresh derived edges", () => {
 describe("writes that do not change content leave edges alone", () => {
   it("moveDocument keeps every edge of the moved document", () => {
     const handle = db()
-    const folder = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "夹子" })
     const doc = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "源", md: "先看 [目标](matter://doc/DOC-9) 。\n" })
     const before = edgesOf(handle, "document", doc.id)
     expect(before).toHaveLength(1)
-    const moved = moveDocument(handle, actor, { documentId: doc.id, baseRev: doc.rev, parentId: folder.id })
-    expect(moved.path).not.toBe(doc.path)
+    const moved = moveDocument(handle, actor, { documentId: doc.id, baseRev: doc.rev, parentId: null, sortKey: "00009999" })
+    expect(moved.sortKey).toBe("00009999")
     expect(edgesOf(handle, "document", doc.id)).toEqual(before)
     handle.close()
   })
@@ -193,7 +192,7 @@ describe("deletion and replay", () => {
     handle.close()
   })
 
-  it("cascade delete also clears the edges of every descendant, including repository documents", () => {
+  it("delete only removes the current document's edges and leaves legacy children untouched", () => {
     const handle = db()
     const folder = createDocument(handle, actor, { requestId: request(), kind: "folder", source: "matter", title: "夹子" })
     const child = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "子", parentId: folder.id, md: "先看 [目标](matter://doc/DOC-9) 。\n" })
@@ -204,10 +203,10 @@ describe("deletion and replay", () => {
     const unrelated = createDocument(handle, actor, { requestId: request(), kind: "doc", source: "matter", title: "无关", md: "先看 [目标](matter://doc/DOC-8) 。\n" })
     expect(edgesOf(handle, "document", child.id)).toHaveLength(1)
     expect(edgesOf(handle, "document", repodoc.id)).toHaveLength(1)
-    expect(deleteDocument(handle, actor, { documentId: folder.id, mode: "cascade" })).toBe(3)
+    expect(deleteDocument(handle, actor, { documentId: folder.id, mode: "cascade" })).toBe(1)
     expect(edgesOf(handle, "document", folder.id)).toEqual([])
-    expect(edgesOf(handle, "document", child.id)).toEqual([])
-    expect(edgesOf(handle, "document", repodoc.id)).toEqual([])
+    expect(edgesOf(handle, "document", child.id)).toHaveLength(1)
+    expect(edgesOf(handle, "document", repodoc.id)).toHaveLength(1)
     expect(edgesOf(handle, "document", unrelated.id)).toHaveLength(1)
     handle.close()
   })

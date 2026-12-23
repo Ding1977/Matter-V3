@@ -11,27 +11,35 @@ import {
   documentTree,
   getDocument,
   listDocuments,
+  addDocumentRelation,
+  listDocumentRelations,
   moveDocument,
   rebuildDocumentMd,
+  removeDocumentRelation,
   updateDocumentContent,
   updateDocumentMeta,
   type CreateDocumentInput,
 } from "@matter/document"
+import type { EntityRelationRecord } from "@matter/storage"
 import type { ActivityRow } from "@matter/storage"
 import type { AsyncBackend } from "@matter/matter-http-client"
 import { StorageError, type ActorContext, type DocumentRecord, type MatterDb } from "@matter/storage"
 import {
   toDocumentActivityDto,
   toDocumentDto,
+  type AddDocumentRelationRequest,
   type CreateDocumentRequest,
   type DocumentActivityPageDto,
   type DocumentLinkSummaryDto,
+  type DocumentRelationDto,
+  type DocumentRelationsDto,
   type GetDocumentActivityRequest,
   type DeleteDocumentRequest,
   type DocumentDto,
   type DocumentEditorDto,
   type DocumentTreeNodeDto,
   type MoveDocumentRequest,
+  type RemoveDocumentRelationRequest,
   type UpdateDocumentContentRequest,
   type UpdateDocumentRequest,
 } from "./dto.ts"
@@ -84,8 +92,9 @@ export class DocumentService {
    */
   tree(caller: DocumentCaller): readonly DocumentTreeNodeDto[] {
     const canView = this.viewOf(caller)
-    return documentTree(this.db, caller.actor.workspaceId, canView === undefined ? {} : { canView })
-      .map(node => toTreeNode(node))
+    const nodes = documentTree(this.db, caller.actor.workspaceId, canView === undefined ? {} : { canView })
+    const names = this.resolveNames(caller.actor.workspaceId, nodes.map(node => node.document.createdBy))
+    return nodes.map(node => toTreeNode(node, names))
   }
 
   /**
@@ -95,8 +104,9 @@ export class DocumentService {
    */
   list(caller: DocumentCaller): readonly DocumentDto[] {
     const canView = this.viewOf(caller)
-    return listDocuments(this.db, caller.actor.workspaceId, canView === undefined ? {} : { canView })
-      .map(record => toDocumentDto(record))
+    const records = listDocuments(this.db, caller.actor.workspaceId, canView === undefined ? {} : { canView })
+    const names = this.resolveNames(caller.actor.workspaceId, records.map(record => record.createdBy))
+    return records.map(record => toDocumentDto(record, names.get(record.createdBy)))
   }
 
   /**
@@ -108,7 +118,7 @@ export class DocumentService {
   get(caller: DocumentCaller, documentId: string): DocumentDto {
     const record = getDocument(this.db, caller.actor.workspaceId, documentId)
     this.assertVisible(caller, record)
-    return toDocumentDto(record)
+    return toDocumentDto(record, this.resolveName(caller.actor.workspaceId, record.createdBy))
   }
 
   /**
@@ -128,8 +138,9 @@ export class DocumentService {
     const hasOlder = rows.length > limit
     const pageRows = rows.slice(0, limit)
     const oldest = pageRows[pageRows.length - 1]
+    const names = this.resolveNames(caller.actor.workspaceId, pageRows.map((row: ActivityRow) => row.actorId))
     return {
-      items: pageRows.map((row: ActivityRow) => toDocumentActivityDto(row)),
+      items: pageRows.map((row: ActivityRow) => toDocumentActivityDto(row, names.get(row.actorId))),
       ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
     }
   }
@@ -158,10 +169,72 @@ export class DocumentService {
     }))
   }
 
-  private assertVisible(caller: DocumentCaller, record: DocumentRecord): void {
+  private canView(caller: DocumentCaller, record: DocumentRecord): boolean {
     const canView = this.viewOf(caller)
-    if (canView !== undefined && !canView(record)) {
+    return canView === undefined || canView(record)
+  }
+
+  private assertVisible(caller: DocumentCaller, record: DocumentRecord): void {
+    if (!this.canView(caller, record)) {
       throw new StorageError("storage/not-found", `no document ${record.id}`)
+    }
+  }
+
+  /**
+   * Resolve one actor id to a display name.
+   * @param workspaceId - owning workspace.
+   * @param actorId - principal id.
+   * @returns display name when the account exists.
+   */
+  private resolveName(workspaceId: string, actorId: string): string | undefined {
+    if (actorId === "owner" || actorId === "sync" || actorId === "system" || actorId.startsWith("dsh:")) return undefined
+    return this.resolveNames(workspaceId, [actorId]).get(actorId)
+  }
+
+  /**
+   * Resolve actor ids to account display names in one read transaction.
+   * @param workspaceId - owning workspace.
+   * @param actorIds - principal ids.
+   * @returns id to name map for known accounts.
+   */
+  private resolveNames(workspaceId: string, actorIds: readonly string[]): Map<string, string> {
+    const out = new Map<string, string>()
+    const unique = [...new Set(actorIds)].filter(id => id !== "" && id !== "owner" && id !== "sync" && id !== "system" && !id.startsWith("dsh:"))
+    if (unique.length === 0) return out
+    this.db.read((tx) => {
+      for (const id of unique) {
+        const user = tx.users.get(id)
+        if (user !== undefined && user.name.trim() !== "") out.set(id, user.name)
+      }
+      void workspaceId
+    })
+    return out
+  }
+
+  /**
+   * Project one relation row onto the wire DTO.
+   * @param caller - acting principal.
+   * @param documentId - current document id.
+   * @param relation - stored relation.
+   * @returns wire relation.
+   */
+  private relationDto(caller: DocumentCaller, documentId: string, relation: EntityRelationRecord): DocumentRelationDto {
+    const otherId = relation.sourceId === documentId ? relation.targetId : relation.sourceId
+    const other = this.db.read(tx => tx.documents.get(otherId))
+    return {
+      id: relation.id,
+      documentId,
+      targetDocumentId: otherId,
+      ...(other === undefined || other.deletedAt !== undefined ? {} : { targetTitle: other.title }),
+      ...(other === undefined || other.status === undefined ? {} : { targetStatus: other.status }),
+      relationType: relation.relationType,
+      ...(relation.description === undefined ? {} : { description: relation.description }),
+      origin: relation.origin,
+      createdBy: relation.createdBy,
+      ...(this.resolveName(caller.actor.workspaceId, relation.createdBy) === undefined
+        ? {}
+        : { createdByName: this.resolveName(caller.actor.workspaceId, relation.createdBy) }),
+      createdAt: relation.createdAt,
     }
   }
 
@@ -203,9 +276,12 @@ export class DocumentService {
       ...(request.docTier === undefined ? {} : { docTier: request.docTier }),
       ...(request.labels === undefined ? {} : { labels: request.labels }),
       ...(request.lifecycle === undefined ? {} : { lifecycle: request.lifecycle }),
+      ...(request.status === undefined ? {} : { status: request.status }),
+      ...(request.visibility === undefined ? {} : { visibility: request.visibility }),
       ...(request.contentHash === undefined ? {} : { contentHash: request.contentHash }),
     }
-    return toDocumentDto(createDocument(this.db, caller.actor, input, this.options()))
+    const created = createDocument(this.db, caller.actor, input, this.options())
+    return toDocumentDto(created, this.resolveName(caller.actor.workspaceId, created.createdBy))
   }
 
   /**
@@ -216,7 +292,7 @@ export class DocumentService {
    */
   update(caller: DocumentCaller, request: UpdateDocumentRequest): DocumentDto {
     this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
-    return toDocumentDto(updateDocumentMeta(this.db, caller.actor, {
+    const updated = updateDocumentMeta(this.db, caller.actor, {
       documentId: request.documentId,
       baseRev: request.baseRev,
       patch: {
@@ -226,7 +302,8 @@ export class DocumentService {
         ...(request.patch.labels === undefined ? {} : { labels: request.patch.labels }),
         ...(request.patch.teamId === undefined ? {} : { teamId: request.patch.teamId }),
       },
-    }, this.options()))
+    }, this.options())
+    return toDocumentDto(updated, this.resolveName(caller.actor.workspaceId, updated.createdBy))
   }
 
   /**
@@ -241,11 +318,12 @@ export class DocumentService {
     const channel = request.blocksJson === undefined
       ? { md: requireMd(request.md) }
       : { blocks: parseBlockArray(JSON.parse(request.blocksJson)) }
-    return toDocumentDto(updateDocumentContent(this.db, caller.actor, {
+    const updated = updateDocumentContent(this.db, caller.actor, {
       documentId: request.documentId,
       baseContentRev: request.baseContentRev,
       channel,
-    }, this.options()))
+    }, this.options())
+    return toDocumentDto(updated, this.resolveName(caller.actor.workspaceId, updated.createdBy))
   }
 
   /**
@@ -256,15 +334,115 @@ export class DocumentService {
    */
   move(caller: DocumentCaller, request: MoveDocumentRequest): DocumentDto {
     this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
-    if (request.parentId !== null) {
-      this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.parentId))
-    }
-    return toDocumentDto(moveDocument(this.db, caller.actor, {
+    const moved = moveDocument(this.db, caller.actor, {
       documentId: request.documentId,
       baseRev: request.baseRev,
       parentId: request.parentId,
       ...(request.sortKey === undefined ? {} : { sortKey: request.sortKey }),
-    }, this.options()))
+    }, this.options())
+    return toDocumentDto(moved, this.resolveName(caller.actor.workspaceId, moved.createdBy))
+  }
+
+  /**
+   * Read the unified relation view of one document.
+   * @param caller - acting principal.
+   * @param documentId - document id.
+   * @returns document relations, work-item links, project and source summaries.
+   */
+  listRelations(caller: DocumentCaller, documentId: string): DocumentRelationsDto {
+    const record = getDocument(this.db, caller.actor.workspaceId, documentId)
+    this.assertVisible(caller, record)
+    const canView = this.viewOf(caller)
+    const views = listDocumentRelations(
+      this.db,
+      caller.actor.workspaceId,
+      documentId,
+      canView === undefined ? {} : { canView },
+    )
+    const names = this.resolveNames(caller.actor.workspaceId, views.map(view => view.relation.createdBy))
+    const documents = views.map(view => ({
+      id: view.relation.id,
+      documentId,
+      targetDocumentId: view.other.id,
+      targetTitle: view.other.title,
+      ...(view.other.status === undefined ? {} : { targetStatus: view.other.status }),
+      relationType: view.relation.relationType,
+      ...(view.relation.description === undefined ? {} : { description: view.relation.description }),
+      origin: view.relation.origin,
+      createdBy: view.relation.createdBy,
+      ...(names.get(view.relation.createdBy) === undefined ? {} : { createdByName: names.get(view.relation.createdBy) }),
+      createdAt: view.relation.createdAt,
+    }))
+    const workItems = this.listLinks(caller, documentId)
+    const project = record.projectId === undefined
+      ? undefined
+      : this.db.read((tx) => {
+        const row = tx.projects.get(record.projectId as string)
+        return row === undefined || row.deletedAt !== undefined
+          ? undefined
+          : { id: row.id, ...(row.title === undefined ? {} : { title: row.title }) }
+      })
+    const source = record.source === "repo" && record.repoId !== undefined && record.repoPath !== undefined
+      ? { repoId: record.repoId, repoPath: record.repoPath }
+      : undefined
+    return {
+      documentId,
+      documents,
+      workItems,
+      ...(project === undefined ? {} : { project }),
+      ...(source === undefined ? {} : { source }),
+    }
+  }
+
+  /**
+   * Add an explicit document-to-document relation.
+   * @param caller - acting principal.
+   * @param request - source, target, relation type and description.
+   * @returns the created relation.
+   */
+  addRelation(caller: DocumentCaller, request: AddDocumentRelationRequest): DocumentRelationDto {
+    const source = getDocument(this.db, caller.actor.workspaceId, request.documentId)
+    this.assertVisible(caller, source)
+    const target = getDocument(this.db, caller.actor.workspaceId, request.targetDocumentId)
+    this.assertVisible(caller, target)
+    const relation = addDocumentRelation(this.db, caller.actor, {
+      documentId: request.documentId,
+      targetDocumentId: request.targetDocumentId,
+      ...(request.relationType === undefined ? {} : { relationType: request.relationType }),
+      ...(request.description === undefined ? {} : { description: request.description }),
+    }, {
+      ...this.options(),
+      canViewTarget: (doc) => this.canView(caller, doc),
+    })
+    return this.relationDto(caller, request.documentId, relation)
+  }
+
+  /**
+   * Remove one explicit relation.
+   * @param caller - acting principal.
+   * @param request - relation id and optional document context.
+   * @returns whether a live relation was removed.
+   */
+  removeRelation(caller: DocumentCaller, request: RemoveDocumentRelationRequest): boolean {
+    if (request.documentId !== undefined) {
+      this.assertVisible(caller, getDocument(this.db, caller.actor.workspaceId, request.documentId))
+    } else {
+      const relation = this.db.read(tx => tx.entityRelations.get(request.relationId))
+      if (relation === undefined || relation.workspaceId !== caller.actor.workspaceId || relation.deletedAt !== undefined) return false
+      const documentIds = [
+        relation.sourceKind === "document" ? relation.sourceId : undefined,
+        relation.targetKind === "document" ? relation.targetId : undefined,
+      ].filter((id): id is string => id !== undefined)
+      const anyVisible = documentIds.some((id) => {
+        const doc = this.db.read(tx => tx.documents.get(id))
+        return doc !== undefined && doc.workspaceId === caller.actor.workspaceId && doc.deletedAt === undefined && this.canView(caller, doc)
+      })
+      if (!anyVisible) throw new StorageError("storage/not-found", `no relation ${request.relationId}`)
+    }
+    return removeDocumentRelation(this.db, caller.actor, {
+      relationId: request.relationId,
+      ...(request.documentId === undefined ? {} : { documentId: request.documentId }),
+    }, this.options())
   }
 
   /**
@@ -306,9 +484,15 @@ export class DocumentService {
  * @param node - domain tree node.
  * @returns the wire node.
  */
-function toTreeNode(node: { readonly document: DocumentRecord; readonly children: readonly unknown[] }): DocumentTreeNodeDto {
+function toTreeNode(
+  node: { readonly document: DocumentRecord; readonly children: readonly unknown[] },
+  names: ReadonlyMap<string, string>,
+): DocumentTreeNodeDto {
   const children = node.children as readonly { readonly document: DocumentRecord; readonly children: readonly unknown[] }[]
-  return { document: toDocumentDto(node.document), children: children.map(child => toTreeNode(child)) }
+  return {
+    document: toDocumentDto(node.document, names.get(node.document.createdBy)),
+    children: children.map(child => toTreeNode(child, names)),
+  }
 }
 
 /**

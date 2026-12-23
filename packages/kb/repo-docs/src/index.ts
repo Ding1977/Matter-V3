@@ -144,6 +144,16 @@ function classify(repoPath: string): { readonly docTier: string; readonly lifecy
 }
 
 /**
+ * Derive the document status from a repository path. Agent Notes map directly
+ * to their lifecycle folder; other repository docs are current (`implemented`).
+ * @param lifecycle - lifecycle folder when the path is an Agent Note.
+ * @returns the derived status.
+ */
+function statusFor(lifecycle: string | undefined): string {
+  return lifecycle ?? "implemented"
+}
+
+/**
  * Discover every indexable Markdown file in a checkout.
  * @param root - absolute path of the repository.
  * @returns candidates ordered by path.
@@ -259,17 +269,20 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
         })
         changed = true
       }
+      const candidateStatus = statusFor(candidate.lifecycle)
       if (current.title !== candidate.title
         || current.docTier !== candidate.docTier
-        || current.lifecycle !== candidate.lifecycle) {
+        || current.lifecycle !== candidate.lifecycle
+        || current.status !== candidateStatus) {
         current = updateDocumentMeta(db, actor, {
           documentId: current.id,
           baseRev: current.rev,
           patch: {
             title: candidate.title,
             docTier: candidate.docTier,
+            lifecycle: candidate.lifecycle ?? null,
+            status: candidateStatus,
             contentHash: candidate.contentHash,
-            ...(candidate.lifecycle === undefined ? {} : { lifecycle: candidate.lifecycle }),
           },
         })
         changed = true
@@ -294,17 +307,20 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
           channel: { md: candidate.md },
         })
       }
+      const candidateStatus = statusFor(candidate.lifecycle)
       if (current.title !== candidate.title
         || current.docTier !== candidate.docTier
-        || current.lifecycle !== candidate.lifecycle) {
+        || current.lifecycle !== candidate.lifecycle
+        || current.status !== candidateStatus) {
         current = updateDocumentMeta(db, actor, {
           documentId: current.id,
           baseRev: current.rev,
           patch: {
             title: candidate.title,
             docTier: candidate.docTier,
+            lifecycle: candidate.lifecycle ?? null,
+            status: candidateStatus,
             contentHash: candidate.contentHash,
-            ...(candidate.lifecycle === undefined ? {} : { lifecycle: candidate.lifecycle }),
           },
         })
       }
@@ -321,6 +337,7 @@ export function syncRepoDocs(input: RepoSyncInput): RepoSyncReport {
       repoId,
       repoPath: candidate.repoPath,
       docTier: candidate.docTier,
+      status: statusFor(candidate.lifecycle),
       ...(candidate.lifecycle === undefined ? {} : { lifecycle: candidate.lifecycle }),
       contentHash: candidate.contentHash,
     }, { now })

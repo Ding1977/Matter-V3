@@ -28,6 +28,8 @@ export type StorageErrorCode =
   | "storage/backup-failed"
   /** A stored row did not match its declared column types. */
   | "storage/corrupt"
+  /** The document hierarchy was removed; non-null parent moves are rejected. */
+  | "document/tree-removed"
 
 /** Storage failure carrying one code from {@link StorageErrorCode}. */
 export class StorageError extends Error {

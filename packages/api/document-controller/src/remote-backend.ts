@@ -6,15 +6,19 @@
 
 import type { MatterHttpClient } from "@matter/matter-http-client"
 import type {
+  AddDocumentRelationRequest,
   CreateDocumentRequest,
   DeleteDocumentRequest,
   DocumentActivityPageDto,
   DocumentDto,
   DocumentEditorDto,
   DocumentLinkSummaryDto,
+  DocumentRelationDto,
+  DocumentRelationsDto,
   DocumentTreeNodeDto,
   GetDocumentActivityRequest,
   MoveDocumentRequest,
+  RemoveDocumentRelationRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "./dto.ts"
@@ -53,6 +57,18 @@ export class DocumentRemoteBackend implements DocumentBackend {
 
   listLinks(_caller: DocumentCaller, documentId: string): Promise<readonly DocumentLinkSummaryDto[]> {
     return this.call("listLinks", { documentId })
+  }
+
+  listRelations(_caller: DocumentCaller, documentId: string): Promise<DocumentRelationsDto> {
+    return this.call("listRelations", { documentId })
+  }
+
+  addRelation(_caller: DocumentCaller, request: AddDocumentRelationRequest): Promise<DocumentRelationDto> {
+    return this.call("addRelation", { request })
+  }
+
+  removeRelation(_caller: DocumentCaller, request: RemoveDocumentRelationRequest): Promise<boolean> {
+    return this.call("removeRelation", { request })
   }
 
   create(_caller: DocumentCaller, request: CreateDocumentRequest): Promise<DocumentDto> {

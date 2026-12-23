@@ -46,7 +46,7 @@ ORDER BY path ASC, sort_key ASC
 
 const WRITE_META = `
 UPDATE document
-SET title = ?, status = ?, labels_json = ?, visibility = ?, parent_id = ?, path = ?, sort_key = ?, project_id = ?, team_id = ?,
+SET title = ?, status = ?, labels_json = ?, visibility = ?, path = ?, sort_key = ?, project_id = ?, team_id = ?,
     props_json = ?, content_hash = ?, repo_ref = ?, repo_path = ?, doc_tier = ?, lifecycle = ?,
     rev = rev + 1, updated_at = ?
 WHERE id = ? AND rev = ?
@@ -85,7 +85,7 @@ export function createDocumentStore(prepare: Prepare): DocumentStore {
         record.workspaceId,
         record.projectId ?? null,
         record.teamId ?? null,
-        record.parentId ?? null,
+        null,
         record.kind,
         record.source,
         record.repoId ?? null,
@@ -134,7 +134,6 @@ export function createDocumentStore(prepare: Prepare): DocumentStore {
         next.status ?? null,
         JSON.stringify(next.labels),
         next.visibility,
-        next.parentId ?? null,
         next.path,
         next.sortKey,
         next.projectId ?? null,
@@ -209,7 +208,6 @@ function mergeMeta(current: DocumentRecord, patch: DocumentMetaPatch): DocumentR
     ...(patch.status === undefined ? {} : patch.status === null ? { status: undefined } : { status: patch.status }),
     ...(patch.labels === undefined ? {} : { labels: patch.labels }),
     ...(patch.visibility === undefined ? {} : { visibility: patch.visibility }),
-    ...(patch.parentId === undefined ? {} : patch.parentId === null ? { parentId: undefined } : { parentId: patch.parentId }),
     ...(patch.path === undefined ? {} : { path: patch.path }),
     ...(patch.sortKey === undefined ? {} : { sortKey: patch.sortKey }),
     ...(patch.projectId === undefined ? {} : patch.projectId === null ? { projectId: undefined } : { projectId: patch.projectId }),
@@ -218,8 +216,8 @@ function mergeMeta(current: DocumentRecord, patch: DocumentMetaPatch): DocumentR
     ...(patch.contentHash === undefined ? {} : { contentHash: patch.contentHash }),
     ...(patch.repoRef === undefined ? {} : { repoRef: patch.repoRef }),
     ...(patch.repoPath === undefined ? {} : { repoPath: patch.repoPath }),
-    ...(patch.docTier === undefined ? {} : { docTier: patch.docTier }),
-    ...(patch.lifecycle === undefined ? {} : { lifecycle: patch.lifecycle }),
+    ...(patch.docTier === undefined ? {} : patch.docTier === null ? { docTier: undefined } : { docTier: patch.docTier }),
+    ...(patch.lifecycle === undefined ? {} : patch.lifecycle === null ? { lifecycle: undefined } : { lifecycle: patch.lifecycle }),
   }
 }
 
@@ -245,7 +243,6 @@ function conflict(current: DocumentRecord, baseRev: number): StorageError {
 function documentRow(row: Record<string, unknown>): DocumentRecord {
   const projectId = optionalStr(row, "project_id")
   const teamId = optionalStr(row, "team_id")
-  const parentId = optionalStr(row, "parent_id")
   const repoId = optionalStr(row, "repo_id")
   const repoPath = optionalStr(row, "repo_path")
   const repoRef = optionalStr(row, "repo_ref")
@@ -274,7 +271,7 @@ function documentRow(row: Record<string, unknown>): DocumentRecord {
     updatedAt: num(row, "updated_at"),
     ...(projectId === undefined ? {} : { projectId }),
     ...(teamId === undefined ? {} : { teamId }),
-    ...(parentId === undefined ? {} : { parentId }),
+
     ...(repoId === undefined ? {} : { repoId }),
     ...(repoPath === undefined ? {} : { repoPath }),
     ...(repoRef === undefined ? {} : { repoRef }),

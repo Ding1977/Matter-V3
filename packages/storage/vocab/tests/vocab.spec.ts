@@ -6,6 +6,9 @@ import {
   DOCUMENT_NODE_KINDS,
   DOCUMENT_SOURCES,
   DOCUMENT_VISIBILITIES,
+  DOCUMENT_STATUSES,
+  ENTITY_RELATION_ORIGINS,
+  DEFAULT_ENTITY_RELATION_TYPE,
   ISSUE_PRIORITIES,
   ISSUE_PROPERTY_KEYS,
   ISSUE_GITHUB_FIELD_ALIGNMENT,
@@ -119,7 +122,10 @@ describe("@matter/vocab", () => {
   it("pins the document vocabularies including all ten link roles", () => {
     expect([...DOCUMENT_SOURCES]).toEqual(["matter", "repo"])
     expect([...DOCUMENT_NODE_KINDS]).toEqual(["folder", "doc"])
-    expect([...DOCUMENT_VISIBILITIES]).toEqual(["inherit", "workspace", "private"])
+    expect([...DOCUMENT_VISIBILITIES]).toEqual(["workspace", "private"])
+    expect([...DOCUMENT_STATUSES]).toEqual(["proposed", "implemented", "rejected", "archived"])
+    expect([...ENTITY_RELATION_ORIGINS]).toEqual(["manual", "legacy_parent", "sync"])
+    expect(DEFAULT_ENTITY_RELATION_TYPE).toBe("related")
     expect([...REPO_DOCUMENT_LIFECYCLES]).toEqual(["proposed", "implemented", "rejected", "archived"])
     expect([...DOCUMENT_LINK_ROLES]).toEqual([
       "proposal",

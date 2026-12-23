@@ -153,4 +153,30 @@ describe("syncRepoDocs", () => {
     expect(live.map((row) => row.repoPath)).toEqual(["docs/architecture.md"])
     db.close()
   })
+
+  it("derives status and lifecycle from the repository path, clears lifecycle on move, and only logs real changes", () => {
+    const { root, db, sync } = host()
+    put(root, "docs/architecture.md", "# 架构\n")
+    put(root, ".agents/notes/proposed/architecture/2026-12-14-x.md", "# 方案 X\n")
+    sync()
+    const doc = db.read(tx => tx.documents.list("WS-1").find(row => row.repoPath === "docs/architecture.md"))
+    const note = db.read(tx => tx.documents.list("WS-1").find(row => row.repoPath?.includes(".agents/notes")))
+    expect(doc?.status).toBe("implemented")
+    expect(note?.status).toBe("proposed")
+    expect(note?.lifecycle).toBe("proposed")
+
+    renameSync(
+      join(root, ".agents/notes/proposed/architecture/2026-12-14-x.md"),
+      (mkdirSync(join(root, "docs"), { recursive: true }), join(root, "docs/guide.md")),
+    )
+    const moved = sync()
+    expect(moved.moved).toBe(1)
+    const updated = db.read(tx => tx.documents.get(note?.id ?? ""))
+    expect(updated?.status).toBe("implemented")
+    expect(updated?.lifecycle).toBeUndefined()
+    expect(updated?.docTier).toBe("guide")
+    const unchanged = sync()
+    expect(unchanged.unchanged).toBe(2)
+    db.close()
+  })
 })

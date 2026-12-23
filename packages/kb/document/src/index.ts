@@ -22,13 +22,15 @@ import {
   type MatterTransaction,
 } from "@matter/storage"
 import {
+  DEFAULT_ENTITY_RELATION_TYPE,
   DOCUMENT_NODE_KINDS,
   DOCUMENT_SOURCES,
+  DOCUMENT_STATUSES,
   DOCUMENT_VISIBILITIES,
-  MAX_DOCUMENT_DEPTH,
   type DocumentNodeKind,
   type DocumentSource,
 } from "@matter/vocab"
+import type { EntityRelationRecord } from "@matter/storage"
 
 /** Clock override. */
 export type Clock = () => number
@@ -51,7 +53,7 @@ export interface CreateDocumentInput {
   readonly title: string
   /** Workspace user labels; system tags are derived, never stored. */
   readonly labels?: readonly string[]
-  /** Parent node; omitted for a root node. */
+  /** Legacy parent hint; ignored because document hierarchy has been removed. */
   readonly parentId?: string
   /** Project scope. */
   readonly projectId?: string
@@ -73,8 +75,10 @@ export interface CreateDocumentInput {
   readonly lifecycle?: string
   /** Markdown fingerprint for a repository-mapped document. */
   readonly contentHash?: string
+  /** Status for a new document; defaults to `proposed`. */
+  readonly status?: string
   /**
-   * Visibility of the node; defaults to `inherit`.
+   * Visibility of the node; defaults to `workspace`.
    *
    * A private node is hidden from members without an explicit grant, so it has to
    * be settable at creation — otherwise the only way to make one private is a
@@ -160,27 +164,25 @@ export function createDocument(
     const cached = tx.idempotency.get(CREATE_SCOPE, input.requestId)
     if (cached !== undefined) return JSON.parse(cached) as DocumentRecord
 
-    const siblings = liveDocuments(tx, actor.workspaceId)
     assertTeamAssignable(tx, actor.workspaceId, input.teamId)
-    const parent = input.parentId === undefined ? undefined : requireParent(siblings, input.parentId)
     const sequence = tx.sequences.next("document")
     const id = `DOC-${String(sequence)}`
-    const path = parent === undefined ? `/${id}` : `${parent.path}/${id}`
-    assertDepth(path)
+    const path = `/${id}`
+    const status = input.status === undefined ? "proposed" : requireStatus(input.status)
 
     tx.watches.add({ workspaceId: actor.workspaceId, entityKind: "document", entityId: id, memberId: actor.actorId, createdAt: now })
     tx.documents.insert({
       id,
       workspaceId: actor.workspaceId,
-      parentId: parent?.id,
       kind,
       source,
       path,
       sortKey: sortKeyOf(sequence),
       title,
+      status,
       labels: normalizeLabels(input.labels),
       createdBy: actor.actorId,
-      visibility: input.visibility === undefined ? "inherit" : requireVisibility(input.visibility),
+      visibility: input.visibility === undefined ? "workspace" : requireVisibility(input.visibility),
       createdAt: now,
       ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
       ...(input.teamId === undefined ? {} : { teamId: input.teamId }),
@@ -201,7 +203,7 @@ export function createDocument(
       actorId: actor.actorId,
       at: now,
       uid: input.requestId,
-      payload: { title, kind, source, path },
+      payload: { title, kind, source, path, createdBy: actor.actorId, status, visibility: stored.visibility },
     })
     tx.outbox.append({
       type: "document/created",
@@ -210,7 +212,7 @@ export function createDocument(
       rev: stored.rev,
       actorId: actor.actorId,
       at: now,
-      payload: { title, kind, source, path },
+      payload: { title, kind, source, path, createdBy: actor.actorId, status, visibility: stored.visibility },
     })
     tx.search.upsert({ entityKind: "document", entityId: id, title, body: stored.md ?? "" })
     tx.idempotency.put(CREATE_SCOPE, input.requestId, JSON.stringify(stored), now)
@@ -235,7 +237,7 @@ export function updateDocumentMeta(
     readonly baseRev: number
     readonly patch: {
       readonly title?: string
-      readonly status?: string | null
+      readonly status?: string
       readonly visibility?: string
       /** Replacement user labels; an empty array clears. */
       readonly labels?: readonly string[]
@@ -243,10 +245,10 @@ export function updateDocumentMeta(
       readonly props?: unknown
       /** New repository path; moving a repository document keeps its id. */
       readonly repoPath?: string
-      /** New document tier. */
-      readonly docTier?: string
-      /** New note lifecycle. */
-      readonly lifecycle?: string
+      /** New document tier; `null` clears it. */
+      readonly docTier?: string | null
+      /** New note lifecycle; `null` clears it. */
+      readonly lifecycle?: string | null
       /** New Markdown fingerprint. */
       readonly contentHash?: string
     }
@@ -255,24 +257,41 @@ export function updateDocumentMeta(
 ): DocumentRecord {
   const now = (options.now ?? Date.now)()
   return db.transaction(tx => {
-    requireOwned(tx, actor.workspaceId, input.documentId)
+    const previous = requireOwned(tx, actor.workspaceId, input.documentId)
     if (input.patch.teamId !== undefined && input.patch.teamId !== null) {
       assertTeamAssignable(tx, actor.workspaceId, input.patch.teamId)
     }
+    if (input.patch.status === null) throw invalid("document status cannot be cleared")
     const patch = {
       ...(input.patch.title === undefined ? {} : { title: requireTitle(input.patch.title) }),
-      ...(input.patch.status === undefined ? {} : { status: input.patch.status }),
+      ...(input.patch.status === undefined ? {} : { status: requireStatus(input.patch.status) }),
       ...(input.patch.visibility === undefined ? {} : { visibility: requireVisibility(input.patch.visibility) }),
       ...(input.patch.labels === undefined ? {} : { labels: normalizeLabels(input.patch.labels) }),
       ...(input.patch.teamId === undefined ? {} : { teamId: input.patch.teamId }),
       ...(input.patch.props === undefined ? {} : { props: input.patch.props }),
       ...(input.patch.repoPath === undefined ? {} : { repoPath: requireNonEmpty(input.patch.repoPath, "repoPath") }),
-      ...(input.patch.docTier === undefined ? {} : { docTier: requireNonEmpty(input.patch.docTier, "docTier") }),
-      ...(input.patch.lifecycle === undefined ? {} : { lifecycle: requireNonEmpty(input.patch.lifecycle, "lifecycle") }),
+      ...(input.patch.docTier === undefined
+        ? {}
+        : { docTier: input.patch.docTier === null ? null : requireNonEmpty(input.patch.docTier, "docTier") }),
+      ...(input.patch.lifecycle === undefined
+        ? {}
+        : { lifecycle: input.patch.lifecycle === null ? null : requireNonEmpty(input.patch.lifecycle, "lifecycle") }),
       ...(input.patch.contentHash === undefined ? {} : { contentHash: requireNonEmpty(input.patch.contentHash, "contentHash") }),
     }
     if (Object.keys(patch).length === 0) throw invalid("document update carries no fields")
     const updated = tx.documents.updateMeta(input.documentId, input.baseRev, patch, now)
+    const fields: Record<string, { readonly from: unknown; readonly to: unknown }> = {}
+    const diff = (key: string, from: unknown, to: unknown): void => {
+      if (JSON.stringify(from) !== JSON.stringify(to)) fields[key] = { from: from ?? null, to: to ?? null }
+    }
+    diff("title", previous.title, updated.title)
+    diff("status", previous.status, updated.status)
+    diff("visibility", previous.visibility, updated.visibility)
+    diff("labels", previous.labels, updated.labels)
+    diff("teamId", previous.teamId, updated.teamId)
+    diff("docTier", previous.docTier, updated.docTier)
+    diff("lifecycle", previous.lifecycle, updated.lifecycle)
+    diff("repoPath", previous.repoPath, updated.repoPath)
     tx.activity.append({
       entityKind: "document",
       entityId: updated.id,
@@ -281,8 +300,8 @@ export function updateDocumentMeta(
       at: now,
       uid: `${updated.id}:changed:${String(updated.rev)}`,
       payload: {
-        fields: { title: { from: input.patch.title === undefined ? updated.title : input.patch.title, to: updated.title } },
-        ...(input.patch.labels === undefined ? {} : { labels: updated.labels }),
+        fields,
+        ...(fields["labels"] === undefined ? {} : { labels: updated.labels }),
       },
     })
     tx.outbox.append({
@@ -292,7 +311,7 @@ export function updateDocumentMeta(
       rev: updated.rev,
       actorId: actor.actorId,
       at: now,
-      payload: { title: updated.title },
+      payload: { title: updated.title, fields },
     })
     tx.search.upsert({ entityKind: "document", entityId: updated.id, title: updated.title, body: updated.md ?? "" })
     return updated
@@ -344,12 +363,13 @@ export function updateDocumentContent(
 }
 
 /**
- * Move a node, rejecting cycles and depth overflow and rewriting subtree paths.
+ * Re-order a node. Document hierarchy has been removed, so a non-null
+ * destination parent is rejected with `document/tree-removed`.
  * @param db - database handle.
  * @param actor - who is writing.
- * @param input - node id, revision, and destination.
+ * @param input - node id, revision, and legacy destination.
  * @param options - clock override.
- * @returns the moved node.
+ * @returns the updated node.
  */
 export function moveDocument(
   db: MatterDb,
@@ -360,86 +380,35 @@ export function moveDocument(
   const now = (options.now ?? Date.now)()
   return db.transaction(tx => {
     const current = requireOwned(tx, actor.workspaceId, input.documentId)
-    const all = liveDocuments(tx, actor.workspaceId)
-    const parent = input.parentId === null ? undefined : requireParent(all, input.parentId)
-    assertNotSelfOrDescendant(all, current.id, parent?.id)
-    const nextPath = parent === undefined ? `/${current.id}` : `${parent.path}/${current.id}`
-    assertSubtreeDepth(all, current, nextPath)
-
-    const moved = tx.documents.updateMeta(current.id, input.baseRev, {
-      parentId: parent?.id ?? null,
-      path: nextPath,
-      ...(input.sortKey === undefined ? {} : { sortKey: input.sortKey }),
-    }, now)
-
-    const rewrites = subtreePathRewrites(all, current.id, nextPath, moved.parentId, moved.sortKey)
-    tx.documents.writePaths(rewrites.filter(entry => entry.id !== moved.id))
-    tx.activity.append({
-      entityKind: "document",
-      entityId: moved.id,
-      event: "document/moved",
-      actorId: actor.actorId,
-      at: now,
-      uid: `${moved.id}:moved:${String(moved.rev)}`,
-      payload: { from: current.path, to: moved.path },
-    })
-    tx.outbox.append({
-      type: "document/moved",
-      entityKind: "document",
-      entityId: moved.id,
-      rev: moved.rev,
-      actorId: actor.actorId,
-      at: now,
-      payload: { from: current.path, to: moved.path },
-    })
-    return moved
+    if (input.parentId !== null) {
+      throw new StorageError("document/tree-removed", "document hierarchy has been removed")
+    }
+    if (input.sortKey === undefined) return current
+    return tx.documents.updateMeta(current.id, input.baseRev, { sortKey: input.sortKey }, now)
   })
 }
 
 /**
- * Delete a node.
+ * Soft-delete one document. Old delete modes are accepted for transport
+ * compatibility but ignored: deleting a parent never touches other documents.
  * @param db - database handle.
  * @param actor - who is writing.
- * @param input - node id and delete mode.
+ * @param input - node id and legacy delete mode.
  * @param options - clock override.
- * @returns how many nodes were soft-deleted.
+ * @returns how many nodes were soft-deleted (always 1).
  */
 export function deleteDocument(
   db: MatterDb,
   actor: ActorContext,
-  input: { readonly documentId: string; readonly mode: DeleteMode },
+  input: { readonly documentId: string; readonly mode?: DeleteMode },
   options: DocumentOptions = {},
 ): number {
   const now = (options.now ?? Date.now)()
   return db.transaction(tx => {
     const current = requireOwned(tx, actor.workspaceId, input.documentId)
-    const all = liveDocuments(tx, actor.workspaceId)
-    const descendants = descendantIds(all, current.id)
-    if (descendants.length > 0 && input.mode !== "cascade" && input.mode !== "reparent") {
-      throw invalid(`delete mode ${String(input.mode)} is not supported`)
-    }
-    const affected = input.mode === "cascade" ? [current.id, ...descendants] : [current.id]
-    if (input.mode === "reparent") {
-      const parent = current.parentId === undefined ? undefined : requireParent(all, current.parentId)
-      for (const childId of directChildren(all, current.id)) {
-        const child = all.find(node => node.id === childId)
-        if (child === undefined) continue
-        const nextPath = parent === undefined ? `/${child.id}` : `${parent.path}/${child.id}`
-        tx.documents.updateMeta(child.id, child.rev, { parentId: current.parentId ?? null, path: nextPath }, now)
-        const rewrites = subtreePathRewrites(all, child.id, nextPath, current.parentId, undefined)
-        for (const rewrite of rewrites) {
-          if (rewrite.id === child.id) continue
-          const node = all.find(entry => entry.id === rewrite.id)
-          if (node === undefined) continue
-          tx.documents.updateMeta(node.id, node.rev, { path: rewrite.path }, now)
-        }
-      }
-    }
-    for (const id of affected) {
-      tx.documents.softDelete(id, now)
-      tx.search.remove("document", id)
-      clearDocumentEdges(tx, actor.workspaceId, id)
-    }
+    tx.documents.softDelete(current.id, now)
+    tx.search.remove("document", current.id)
+    clearDocumentEdges(tx, actor.workspaceId, current.id)
     tx.activity.append({
       entityKind: "document",
       entityId: current.id,
@@ -447,7 +416,7 @@ export function deleteDocument(
       actorId: actor.actorId,
       at: now,
       uid: `${current.id}:deleted:${String(now)}`,
-      payload: { mode: input.mode, count: affected.length },
+      payload: { count: 1 },
     })
     tx.outbox.append({
       type: "document/deleted",
@@ -456,9 +425,9 @@ export function deleteDocument(
       rev: current.rev,
       actorId: actor.actorId,
       at: now,
-      payload: { mode: input.mode, ids: affected },
+      payload: { ids: [current.id] },
     })
-    return affected.length
+    return 1
   })
 }
 
@@ -498,6 +467,207 @@ export function rebuildDocumentMd(
   })
 }
 
+/** One document relation enriched with the other endpoint's row. */
+export interface DocumentRelationView {
+  /** Stored relation edge. */
+  readonly relation: EntityRelationRecord
+  /** Document on the other side of the edge. */
+  readonly other: DocumentRecord
+}
+
+/**
+ * List document-to-document relations touching one document, both directions.
+ * @param db - database handle.
+ * @param workspaceId - owning workspace.
+ * @param documentId - document id.
+ * @param options - visibility filter applied to the other endpoint.
+ * @returns relations in creation order.
+ */
+export function listDocumentRelations(
+  db: MatterDb,
+  workspaceId: string,
+  documentId: string,
+  options: { readonly canView?: (document: DocumentRecord) => boolean } = {},
+): readonly DocumentRelationView[] {
+  const rows = db.read(tx => tx.entityRelations.listForEntity(workspaceId, "document", documentId))
+  const out: DocumentRelationView[] = []
+  const seen = new Set<string>()
+  for (const relation of rows) {
+    if (seen.has(relation.id)) continue
+    const otherId = relation.sourceKind === "document" && relation.sourceId === documentId
+      ? (relation.targetKind === "document" ? relation.targetId : undefined)
+      : (relation.targetKind === "document" && relation.targetId === documentId ? relation.sourceId : undefined)
+    if (otherId === undefined || otherId === documentId) continue
+    const other = db.read(tx => tx.documents.get(otherId))
+    if (other === undefined || other.workspaceId !== workspaceId || other.deletedAt !== undefined) continue
+    if (options.canView !== undefined && !options.canView(other)) continue
+    seen.add(relation.id)
+    out.push({ relation, other })
+  }
+  return out
+}
+
+/**
+ * Add an explicit document-to-document relation. Adding an already present
+ * undirected pair is idempotent and returns the existing relation.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - document, target document, relation type and optional description.
+ * @param options - clock override and target visibility.
+ * @returns the relation.
+ */
+export function addDocumentRelation(
+  db: MatterDb,
+  actor: ActorContext,
+  input: {
+    readonly documentId: string
+    readonly targetDocumentId: string
+    readonly relationType?: string
+    readonly description?: string
+  },
+  options: DocumentOptions & { readonly canViewTarget?: (document: DocumentRecord) => boolean } = {},
+): EntityRelationRecord {
+  const now = (options.now ?? Date.now)()
+  const relationType = normalizeRelationType(input.relationType)
+  const description = normalizeDescription(input.description)
+  if (input.documentId === input.targetDocumentId) throw invalid("a document cannot relate to itself")
+  return db.transaction(tx => {
+    const source = requireOwned(tx, actor.workspaceId, input.documentId)
+    const target = requireOwned(tx, actor.workspaceId, input.targetDocumentId)
+    if (options.canViewTarget !== undefined && !options.canViewTarget(target)) {
+      throw new StorageError("storage/not-found", `no document ${target.id}`)
+    }
+    for (const relation of tx.entityRelations.listForEntity(actor.workspaceId, "document", source.id)) {
+      const otherId = relation.sourceId === source.id ? relation.targetId : relation.sourceId
+      if (otherId === target.id && relation.relationType === relationType && relation.origin === "manual") {
+        return relation
+      }
+    }
+    const sequence = tx.sequences.next("entity_relation")
+    const relation: EntityRelationRecord = {
+      id: `REL-${String(sequence)}`,
+      workspaceId: actor.workspaceId,
+      sourceKind: "document",
+      sourceId: source.id,
+      targetKind: "document",
+      targetId: target.id,
+      relationType,
+      origin: "manual",
+      createdBy: actor.actorId,
+      createdAt: now,
+      ...(description === undefined ? {} : { description }),
+    }
+    tx.entityRelations.insert(relation)
+    appendRelationActivity(tx, actor, now, "document/linked", relation, source.id, target.id)
+    return relation
+  })
+}
+
+/**
+ * Remove one explicit relation. The edge is removed for both sides.
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - relation id and optional document context.
+ * @param options - clock override.
+ * @returns whether a live relation was removed.
+ */
+export function removeDocumentRelation(
+  db: MatterDb,
+  actor: ActorContext,
+  input: { readonly relationId: string; readonly documentId?: string },
+  options: DocumentOptions = {},
+): boolean {
+  const now = (options.now ?? Date.now)()
+  return db.transaction(tx => {
+    const relation = tx.entityRelations.get(input.relationId)
+    if (relation === undefined || relation.workspaceId !== actor.workspaceId || relation.deletedAt !== undefined) return false
+    if (input.documentId !== undefined) {
+      const touches = (relation.sourceKind === "document" && relation.sourceId === input.documentId)
+        || (relation.targetKind === "document" && relation.targetId === input.documentId)
+      if (!touches) return false
+    }
+    if (!tx.entityRelations.softDelete(relation.id, now)) return false
+    const sourceId = relation.sourceKind === "document" ? relation.sourceId : undefined
+    const targetId = relation.targetKind === "document" ? relation.targetId : undefined
+    if (sourceId !== undefined && targetId !== undefined) {
+      appendRelationActivity(tx, actor, now, "document/unlinked", relation, sourceId, targetId)
+    }
+    return true
+  })
+}
+
+/**
+ * Append one relation event to both endpoint documents' activity streams.
+ * @param tx - active transaction.
+ * @param actor - who is writing.
+ * @param now - write instant.
+ * @param event - event name.
+ * @param relation - relation edge.
+ * @param sourceId - source document id.
+ * @param targetId - target document id.
+ */
+function appendRelationActivity(
+  tx: MatterTransaction,
+  actor: ActorContext,
+  now: number,
+  event: "document/linked" | "document/unlinked",
+  relation: EntityRelationRecord,
+  sourceId: string,
+  targetId: string,
+): void {
+  const payload = {
+    relationId: relation.id,
+    relationType: relation.relationType,
+    ...(relation.description === undefined ? {} : { description: relation.description }),
+  }
+  for (const [documentId, otherDocumentId] of [[sourceId, targetId], [targetId, sourceId]] as const) {
+    tx.activity.append({
+      entityKind: "document",
+      entityId: documentId,
+      event,
+      actorId: actor.actorId,
+      at: now,
+      uid: `${relation.id}:${event}:${documentId}:${String(now)}`,
+      payload: { ...payload, targetDocumentId: otherDocumentId },
+    })
+    tx.outbox.append({
+      type: event,
+      entityKind: "document",
+      entityId: documentId,
+      rev: 0,
+      actorId: actor.actorId,
+      at: now,
+      payload: { ...payload, targetDocumentId: otherDocumentId },
+    })
+  }
+}
+
+/**
+ * Normalize a relation type: trim, reject blank and overlong values. Relation
+ * types are data-driven, so any non-empty token is accepted.
+ * @param raw - caller relation type, or undefined for the default.
+ * @returns the relation type.
+ */
+function normalizeRelationType(raw: string | undefined): string {
+  const value = (raw ?? DEFAULT_ENTITY_RELATION_TYPE).trim()
+  if (value === "") throw invalid("relation type must not be blank")
+  if (value.length > 40) throw invalid("relation type exceeds 40 characters")
+  return value
+}
+
+/**
+ * Normalize an optional relation description.
+ * @param raw - caller description.
+ * @returns trimmed description or undefined when empty.
+ */
+function normalizeDescription(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined
+  const value = raw.trim()
+  if (value === "") return undefined
+  if (value.length > 120) throw invalid("relation description exceeds 120 characters")
+  return value
+}
+
 /**
  * Read one document.
  * @param db - database handle.
@@ -525,10 +695,12 @@ export function listDocuments(
 }
 
 /**
- * Render the tree for one workspace.
+ * Render the flat compatibility list for one workspace. Every node has no
+ * children because the document tree was removed.
  * @param db - database handle.
  * @param workspaceId - owning workspace.
- * @returns root nodes with children.
+ * @param options - visibility filter.
+ * @returns flat nodes.
  */
 export function documentTree(
   db: MatterDb,
@@ -537,14 +709,7 @@ export function documentTree(
 ): readonly DocumentTreeNode[] {
   const rows = db.read(tx => tx.documents.list(workspaceId))
   const visible = options.canView === undefined ? rows : rows.filter(options.canView)
-  // Filtering before the tree is built keeps a hidden parent from dragging its
-  // children into view; a child whose parent is hidden becomes a root instead of
-  // disappearing, because the child itself may be visible.
-  const visibleIds = new Set(visible.map(row => row.id))
-  const rooted = visible.map(row => row.parentId !== undefined && !visibleIds.has(row.parentId)
-    ? { ...row, parentId: undefined }
-    : row)
-  return buildTree(rooted, undefined)
+  return visible.map(document => ({ document, children: [] }))
 }
 
 /**
@@ -607,16 +772,6 @@ function blocksOf(record: DocumentRecord): readonly Block[] {
 }
 
 /**
- * Read live documents in a transaction.
- * @param tx - transaction handle.
- * @param workspaceId - owning workspace.
- * @returns live nodes.
- */
-function liveDocuments(tx: MatterTransaction, workspaceId: string): readonly DocumentRecord[] {
-  return tx.documents.list(workspaceId)
-}
-
-/**
  * Read a node and check workspace ownership.
  * @param tx - transaction handle.
  * @param workspaceId - expected workspace.
@@ -641,131 +796,6 @@ function requireDocument(tx: MatterTransaction, id: string): DocumentRecord {
   const record = tx.documents.get(id)
   if (record === undefined) throw new StorageError("storage/not-found", `no document ${id}`)
   return record
-}
-
-/**
- * Resolve a destination parent.
- * @param all - live nodes.
- * @param id - parent id.
- * @returns the parent node.
- */
-function requireParent(all: readonly DocumentRecord[], id: string): DocumentRecord {
-  const parent = all.find(node => node.id === id)
-  if (parent === undefined) throw new StorageError("storage/not-found", `no document ${id}`)
-  return parent
-}
-
-/**
- * Refuse a path deeper than the configured maximum.
- * @param path - candidate path.
- */
-function assertDepth(path: string): void {
-  const depth = path.split("/").filter(segment => segment !== "").length
-  if (depth > MAX_DOCUMENT_DEPTH) {
-    throw invalid(`document depth ${String(depth)} exceeds ${String(MAX_DOCUMENT_DEPTH)}`)
-  }
-}
-
-/**
- * Refuse a move into the node itself or one of its descendants.
- * @param all - live nodes.
- * @param id - node being moved.
- * @param parentId - destination parent, when any.
- */
-function assertNotSelfOrDescendant(all: readonly DocumentRecord[], id: string, parentId: string | undefined): void {
-  if (parentId === undefined) return
-  if (parentId === id || descendantIds(all, id).includes(parentId)) {
-    throw invalid(`document ${id} cannot move into itself or its own descendant`)
-  }
-}
-
-/**
- * Refuse a move that would push any descendant past the depth limit.
- * @param all - live nodes.
- * @param node - node being moved.
- * @param nextPath - destination path for that node.
- */
-function assertSubtreeDepth(all: readonly DocumentRecord[], node: DocumentRecord, nextPath: string): void {
-  const baseDepth = nextPath.split("/").filter(segment => segment !== "").length
-  const currentDepth = node.path.split("/").filter(segment => segment !== "").length
-  let deepest = 0
-  for (const id of descendantIds(all, node.id)) {
-    const child = all.find(candidate => candidate.id === id)
-    if (child === undefined) continue
-    const relative = child.path.split("/").filter(segment => segment !== "").length - currentDepth
-    deepest = Math.max(deepest, relative)
-  }
-  if (baseDepth + deepest > MAX_DOCUMENT_DEPTH) {
-    throw invalid(`moving ${node.id} would exceed ${String(MAX_DOCUMENT_DEPTH)} levels`)
-  }
-}
-
-/**
- * Rewrite descendant paths after a move.
- * @param all - live nodes.
- * @param id - moved node.
- * @param nextPath - new path of the moved node.
- * @param _parentId - unused destination parent.
- * @param _sortKey - unused destination order.
- * @returns id to path pairs for the whole subtree.
- */
-function subtreePathRewrites(
-  all: readonly DocumentRecord[],
-  id: string,
-  nextPath: string,
-  _parentId: string | undefined,
-  _sortKey: string | undefined,
-): readonly { readonly id: string; readonly path: string }[] {
-  const rewrites: { id: string; path: string }[] = [{ id, path: nextPath }]
-  const walk = (parentId: string, parentPath: string): void => {
-    for (const childId of directChildren(all, parentId)) {
-      const path = `${parentPath}/${childId}`
-      rewrites.push({ id: childId, path })
-      walk(childId, path)
-    }
-  }
-  walk(id, nextPath)
-  return rewrites
-}
-
-/**
- * Direct children of a node.
- * @param all - live nodes.
- * @param id - parent id.
- * @returns child ids.
- */
-function directChildren(all: readonly DocumentRecord[], id: string): string[] {
-  return all.filter(node => node.parentId === id).map(node => node.id)
-}
-
-/**
- * All descendants of a node.
- * @param all - live nodes.
- * @param id - parent id.
- * @returns descendant ids.
- */
-function descendantIds(all: readonly DocumentRecord[], id: string): string[] {
-  const out: string[] = []
-  const walk = (parentId: string): void => {
-    for (const childId of directChildren(all, parentId)) {
-      out.push(childId)
-      walk(childId)
-    }
-  }
-  walk(id)
-  return out
-}
-
-/**
- * Build a rendered tree.
- * @param all - live nodes.
- * @param parentId - parent to expand, `undefined` for roots.
- * @returns nodes with children.
- */
-function buildTree(all: readonly DocumentRecord[], parentId: string | undefined): readonly DocumentTreeNode[] {
-  return all
-    .filter(node => node.parentId === parentId)
-    .map(node => ({ document: node, children: buildTree(all, node.id) }))
 }
 
 /**
@@ -814,6 +844,17 @@ function normalizeLabels(raw: readonly string[] | undefined): readonly string[] 
     if (!out.includes(value)) out.push(value)
   }
   return out
+}
+
+/**
+ * Validate a document status value.
+ * @param status - candidate status.
+ * @returns the status.
+ */
+function requireStatus(status: string): string {
+  const match = DOCUMENT_STATUSES.find(candidate => candidate === status)
+  if (match === undefined) throw invalid(`unknown document status ${JSON.stringify(status)}`)
+  return match
 }
 
 /**

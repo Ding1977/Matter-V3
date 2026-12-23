@@ -325,6 +325,8 @@ describe("IdentityControllerService", () => {
       .toThrow(/grant not found/)
     expect(db.read(tx => tx.activity.listWorkspace(WS)).map(row => row.event))
       .toEqual(expect.arrayContaining(["resource/granted", "resource/revoked"]))
+    const docEvents = db.read(tx => tx.activity.listNewest("document", "DOC-1", { limit: 10 })).map(row => row.event)
+    expect(docEvents).toEqual(expect.arrayContaining(["document/permission-granted", "document/permission-revoked"]))
     db.close()
   })
 

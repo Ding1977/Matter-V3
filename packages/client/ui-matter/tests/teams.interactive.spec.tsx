@@ -396,7 +396,7 @@ describe("TeamDetailView", () => {
     await click(container.querySelector("[data-team-add-member]"))
     await flush()
     expect(container.querySelector('[data-team-roster-row="USR-6"]')).toBeTruthy()
-    await type(container.querySelector('[data-team-roster-row="USR-6"] select'), "lead")
+    await type(container.querySelector<HTMLSelectElement>('[data-team-roster-row="USR-6"] select'), "lead")
     await click(container.querySelector("[data-team-save-roster]"))
     await flush()
     expect(fixture.calls.setTeamMembers).toEqual([

@@ -134,6 +134,14 @@ ORDER BY seq ASC
 LIMIT ?
 `
 
+const ACTIVITY_LIST_NEWEST = `
+SELECT seq, entity_kind, entity_id, event, actor_id, at, payload_json, uid
+FROM activity
+WHERE entity_kind = ? AND entity_id = ? AND seq < ?
+ORDER BY seq DESC
+LIMIT ?
+`
+
 const OUTBOX_APPEND = `
 INSERT INTO outbox (workspace_id, type, entity_kind, entity_id, rev, actor_id, at, payload_json, ids_json)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -310,6 +318,12 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
       ensureOpen()
       return prepare(ACTIVITY_LIST)
         .all(entityKind, entityId, limit)
+        .map(row => activityRow(row))
+    },
+    listNewest: (entityKind, entityId, options) => {
+      ensureOpen()
+      return prepare(ACTIVITY_LIST_NEWEST)
+        .all(entityKind, entityId, options?.beforeSeq ?? Number.MAX_SAFE_INTEGER, options?.limit ?? 100)
         .map(row => activityRow(row))
     },
     listWorkspace: (workspace, options) => {
@@ -575,7 +589,8 @@ function reconcileSchema(db: DatabaseSync): void {
   } else {
     addColumn("agent_channel_usage", "cost_micros", "INTEGER")
   }
-  // Mainline team attribution and project v3 fields.
+  // Mainline document labels, team attribution and project v3 fields.
+  addColumn("document", "labels_json", "TEXT")
   addColumn("project", "team_id", "TEXT")
   addColumn("issue", "team_id", "TEXT")
   addColumn("document", "team_id", "TEXT")

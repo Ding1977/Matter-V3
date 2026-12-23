@@ -8,7 +8,7 @@
  * @module @matter/document-controller/dto
  */
 
-import type { DocumentRecord } from "@matter/storage"
+import type { ActivityRow, DocumentRecord } from "@matter/storage"
 
 /** One document node as the client receives it. */
 export interface DocumentDto {
@@ -28,10 +28,18 @@ export interface DocumentDto {
   readonly source: string
   /** Materialized stable-id path. */
   readonly path: string
+  /** Sibling ordering key. */
+  readonly sortKey?: string
   /** Display title. */
   readonly title: string
   /** Status, when set. */
   readonly status?: string
+  /** Workspace user labels. */
+  readonly labels?: readonly string[]
+  /** Document tier for repository-mapped documents. */
+  readonly docTier?: string
+  /** Repository revision the cached Markdown was read at. */
+  readonly repoRef?: string
   /** Visibility. */
   readonly visibility: string
   /** Repository identity, for `repo` documents. */
@@ -42,6 +50,8 @@ export interface DocumentDto {
   readonly lifecycle?: string
   /** Markdown projection or cached repository text. */
   readonly md?: string
+  /** Author member id. */
+  readonly createdBy?: string
   /** Metadata revision. */
   readonly rev: number
   /** Content revision. */
@@ -58,6 +68,74 @@ export interface DocumentTreeNodeDto {
   readonly document: DocumentDto
   /** Child nodes. */
   readonly children: readonly DocumentTreeNodeDto[]
+}
+
+/** Normalized activity item, same shape as the work-item activity items. */
+export interface DocumentActivityItemDto {
+  /** Stable per-source item id. */
+  readonly id: string
+  /** Owning source. */
+  readonly source: string
+  /** Normalized item kind. */
+  readonly kind: string
+  /** Source event name. */
+  readonly eventType: string
+  /** Source-local sequence. */
+  readonly seq: number
+  /** Acting principal id. */
+  readonly actorId: string
+  /** Activity instant in epoch milliseconds. */
+  readonly at: number
+  /** Serialized detail payload. */
+  readonly payloadJson?: string
+}
+
+/** `matterDocuments/getActivity` request. */
+export interface GetDocumentActivityRequest {
+  /** Document id. */
+  readonly documentId: string
+  /** Page size; defaults to 20. */
+  readonly limit?: number
+  /** Exclusive sequence cursor for older rows. */
+  readonly beforeSeq?: number
+}
+
+/** One page of document activity, newest first. */
+export interface DocumentActivityPageDto {
+  /** Newest-first items. */
+  readonly items: readonly DocumentActivityItemDto[]
+  /** Cursor for the next older page. */
+  readonly nextBeforeSeq?: number
+}
+
+/** One work-item link on a document, enriched with the work item summary. */
+export interface DocumentLinkSummaryDto {
+  /** Document id. */
+  readonly documentId: string
+  /** Linked work-item id. */
+  readonly issueId: string
+  /** Link role from the shared vocabulary. */
+  readonly role: string
+  /** Work-item title when the work item is readable. */
+  readonly title?: string
+  /** Work-item status when the work item is readable. */
+  readonly status?: string
+  /** Link creation instant. */
+  readonly createdAt: number
+}
+
+/** Project one local activity row onto the normalized wire item. */
+export function toDocumentActivityDto(row: ActivityRow): DocumentActivityItemDto {
+  return {
+    id: `matter:activity:${String(row.seq)}`,
+    source: "matter",
+    kind: "event",
+    eventType: row.event,
+    seq: row.seq,
+    actorId: row.actorId,
+    at: row.at,
+    ...(row.payload === undefined ? {} : { payloadJson: JSON.stringify(row.payload) }),
+  }
 }
 
 /** Editor-only read: Markdown, serialized blocks, and the content revision. */
@@ -82,10 +160,14 @@ export interface CreateDocumentRequest {
   readonly source: string
   /** Display title. */
   readonly title: string
+  /** Workspace user labels. */
+  readonly labels?: readonly string[]
   /** Parent node. */
   readonly parentId?: string
   /** Project scope. */
   readonly projectId?: string
+  /** Document tier for repository-mapped documents. */
+  readonly docTier?: string
   /** Team scope. */
   readonly teamId?: string
   /** Initial Markdown. */
@@ -118,6 +200,8 @@ export interface UpdateDocumentRequest {
     readonly status?: string | null
     /** New visibility. */
     readonly visibility?: string
+    /** Replacement user labels; an empty array clears. */
+    readonly labels?: readonly string[]
     /** New team scope; `null` clears it. */
     readonly teamId?: string | null
   }
@@ -167,7 +251,10 @@ export function toDocumentDto(record: DocumentRecord): DocumentDto {
     kind: record.kind,
     source: record.source,
     path: record.path,
+    sortKey: record.sortKey,
+    createdBy: record.createdBy,
     title: record.title,
+    labels: record.labels ?? [],
     visibility: record.visibility,
     rev: record.rev,
     contentRev: record.contentRev,
@@ -179,6 +266,8 @@ export function toDocumentDto(record: DocumentRecord): DocumentDto {
     ...(record.status === undefined ? {} : { status: record.status }),
     ...(record.repoId === undefined ? {} : { repoId: record.repoId }),
     ...(record.repoPath === undefined ? {} : { repoPath: record.repoPath }),
+    ...(record.docTier === undefined ? {} : { docTier: record.docTier }),
+    ...(record.repoRef === undefined ? {} : { repoRef: record.repoRef }),
     ...(record.lifecycle === undefined ? {} : { lifecycle: record.lifecycle }),
     ...(record.md === undefined ? {} : { md: record.md }),
   }

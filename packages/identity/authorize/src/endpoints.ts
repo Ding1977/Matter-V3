@@ -78,6 +78,8 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterDocuments/list": "resource.view",
   "matterDocuments/get": "resource.view",
   "matterDocuments/getForEditor": "resource.view",
+  "matterDocuments/getActivity": "resource.view",
+  "matterDocuments/listLinks": "resource.view",
   "matterDocuments/create": "document.write",
   "matterDocuments/update": "document.write",
   "matterDocuments/updateContent": "document.write",

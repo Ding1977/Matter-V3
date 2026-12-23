@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 30
+export const MATTER_SCHEMA_VERSION = 31
 
 /** One ordered layout change. */
 export interface Migration {
@@ -899,6 +899,11 @@ CREATE TABLE IF NOT EXISTS agent_channel_worker (
 CREATE INDEX IF NOT EXISTS channel_worker_heartbeat_idx ON agent_channel_worker (workspace_id, last_heartbeat_at);
 `
 
+/** Layout version 31: workspace user labels on document rows. */
+const V31 = `
+ALTER TABLE document ADD COLUMN labels_json TEXT;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -931,4 +936,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 28, sql: V28 },
   { version: 29, sql: V29 },
   { version: 30, sql: V30 },
+  { version: 31, sql: V31 },
 ]

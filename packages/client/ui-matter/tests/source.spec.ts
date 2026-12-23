@@ -569,8 +569,27 @@ describe("sample source", () => {
     expect(repo).toMatchObject({ source: "repo", repoId: "matter", repoPath: "notes/a.md" })
     await expect(source.createDocument?.({ requestId: "req-d4", kind: "folder", source: "matter", title: "带正文文件夹", md: "x" })).rejects.toThrow(/folder/)
     await expect(source.createDocument?.({ requestId: "req-d5", kind: "doc", source: "repo", title: "缺字段", md: "x" })).rejects.toThrow(/repoId/)
-    await expect(source.createDocument?.({ requestId: "req-d6", kind: "doc", source: "matter", title: "父不是文件夹", parentId: "DOC-3" })).rejects.toThrow(/not a folder/)
+    const nested = await source.createDocument?.({ requestId: "req-d6", kind: "doc", source: "matter", title: "嵌套子文档", parentId: "DOC-3" })
+    expect(nested?.parentId).toBe("DOC-3")
+    expect(nested?.path).toBe(`/DOC-1/DOC-2/DOC-3/${nested?.id}`)
+    const nestedLegacy = await source.createDocument?.({ requestId: "req-d8", kind: "doc", source: "repo", title: "带层级", repoId: "matter", repoPath: "docs/a.md", docTier: "architecture", md: "# A" })
+    expect(nestedLegacy?.docTier).toBe("architecture")
     await expect(source.createDocument?.({ requestId: "req-d7", kind: "doc", source: "matter", title: "双通道", md: "x", blocksJson: "[]" })).rejects.toThrow(/either Markdown or blocks/)
+  })
+
+  it("cascades deletes through nested sample documents and reparents subtree paths", async () => {
+    const source = createSampleIssueSource()
+    const root = await source.createDocument?.({ requestId: "r-root", kind: "doc", source: "matter", title: "根" })
+    const child = await source.createDocument?.({ requestId: "r-child", kind: "doc", source: "matter", title: "子", parentId: root!.id })
+    const grandchild = await source.createDocument?.({ requestId: "r-grand", kind: "doc", source: "matter", title: "孙", parentId: child!.id })
+    expect(await source.deleteDocument?.({ documentId: child!.id, mode: "reparent" })).toBe(1)
+    const moved = await source.getDocument?.(grandchild!.id)
+    expect(moved?.parentId).toBe(root!.id)
+    expect(moved?.path).toBe(`/${root!.id}/${grandchild!.id}`)
+    const sub = await source.createDocument?.({ requestId: "r-sub", kind: "doc", source: "matter", title: "再挂", parentId: moved!.id })
+    expect(sub?.path).toBe(`/${root!.id}/${grandchild!.id}/${sub?.id}`)
+    expect(await source.deleteDocument?.({ documentId: root!.id, mode: "cascade" })).toBe(3)
+    await expect(source.getDocument?.(sub!.id)).rejects.toThrow(/no document/)
   })
 
   it("links and unlinks sample documents with role validation", async () => {

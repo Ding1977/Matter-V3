@@ -1,8 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { parseGatewayConfig } from "../src/config.ts"
 import { KeyStore, bearerOf, isModelAllowed, validateAllow } from "../src/keys.ts"
+import { PriceCatalog, parsePricingConfig } from "../src/pricing.ts"
 import {
   USAGE_CODES,
   classifyStatus,
@@ -169,6 +171,33 @@ describe("usage logs", () => {
     }
   })
 
+  it("writes and aggregates cost micros while keeping unpriced rows separate", () => {
+    const dir = tempDir()
+    try {
+      const day = Date.UTC(2026, 11, 24, 12)
+      const at = (): number => day
+      recordGatewayCall(dir, { provider: "deepseek", model: "deepseek-chat", status: 200, ms: 10, inTok: 1000, outTok: 500, cost: { currency: "CNY", amountMicros: 6000 } }, { now: at, pruneSample: 0 })
+      recordGatewayCall(dir, { provider: "deepseek", model: "deepseek-chat", status: 200, ms: 10, inTok: 10, outTok: 5, cost: { currency: "USD", amountMicros: 25 } }, { now: at, pruneSample: 0 })
+      recordGatewayCall(dir, { provider: "zai", model: "glm-5.4", status: 200, ms: 10, inTok: 1, outTok: 1 }, { now: at, pruneSample: 0 })
+      recordGatewayCall(dir, { provider: "deepseek", model: "deepseek-reasoner", status: 502, ms: 5 }, { now: at, pruneSample: 0 })
+      // A legacy row written before cost fields existed must read as unpriced.
+      appendFileSync(usagePathForDay(dir, dayKey(day)), `${JSON.stringify({ t: day, kid: null, agent: null, provider: "deepseek", model: "deepseek-chat", stream: false, status: 200, code: "ok", ms: 1, firstByteMs: null, inTok: 10, outTok: 2 })}\n`)
+      const lines = readFileSync(usagePathForDay(dir, dayKey(day)), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>)
+      expect(lines[0]?.cost).toEqual({ currency: "CNY", amountMicros: 6000 })
+      expect(lines[2]).not.toHaveProperty("cost")
+      expect(lines[4]).not.toHaveProperty("cost")
+
+      const summary = readGatewayUsage(dir, { days: 1, now: day })
+      expect(summary.totals).toMatchObject({ calls: 5, costCny: 6000, costUsd: 25, unpriced: 3 })
+      expect(summary.byProvider.find((bucket) => bucket.key === "deepseek")).toMatchObject({ calls: 4, costCny: 6000, costUsd: 25, unpriced: 2 })
+      expect(summary.byProvider.find((bucket) => bucket.key === "zai")).toMatchObject({ calls: 1, costCny: 0, costUsd: 0, unpriced: 1 })
+      expect(summary.byModel.find((bucket) => bucket.key === "deepseek-chat")).toMatchObject({ calls: 3, costCny: 6000, costUsd: 25, unpriced: 1 })
+      expect(summary.byModel.find((bucket) => bucket.key === "deepseek-reasoner")).toMatchObject({ calls: 1, unpriced: 1 })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it("taps usage from SSE streams across chunk boundaries without throwing", () => {
     const tap = createUsageTap()
     expect(() => tap.push("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")).not.toThrow()
@@ -178,5 +207,99 @@ describe("usage logs", () => {
     expect(tap.result()).toEqual({ inputTokens: 11, outputTokens: 7 })
     tap.push("data: {broken\n")
     expect(tap.result()).toEqual({ inputTokens: 11, outputTokens: 7 })
+  })
+})
+
+describe("pricing", () => {
+  const FX = { from: "USD", to: "CNY", rate: 7, asOf: "2026-12-20T00:00:00.000Z", source: "manual" }
+  const baseBook = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    currency: "CNY",
+    unit: "per_million_tokens",
+    base: { input: 2, output: 8 },
+    windows: [],
+    promotions: [],
+    source: "manual",
+    verifiedAt: "2026-12-24T00:00:00.000Z",
+    version: "v1",
+    ...overrides,
+  })
+
+  it("prices CNY books with peak/off-peak windows, promotions, and USD FX via @matter/llm-pricing", () => {
+    const catalog = new PriceCatalog(parsePricingConfig({
+      version: 1,
+      fx: FX,
+      books: [
+        baseBook({
+          windows: [{ id: "off-peak", label: "低谷", timezone: "Asia/Shanghai", startMinute: 0, endMinute: 480, multiplier: 0.5 }],
+        }),
+        baseBook({ provider: "zai", model: "glm-5.4", currency: "USD", base: { input: 1, output: 3 } }),
+        baseBook({
+          provider: "commandcode",
+          model: "promo-model",
+          promotions: [{
+            id: "promo",
+            label: "限时半价",
+            startsAt: "2026-12-01T00:00:00.000Z",
+            endsAt: "2027-01-01T00:00:00.000Z",
+            effect: { kind: "multiplier", value: 0.5 },
+            priority: 1,
+            source: "manual",
+            verifiedAt: "2026-12-01T00:00:00.000Z",
+          }],
+        }),
+      ],
+    }))
+    expect(catalog.size).toBe(3)
+    // 12:00 Asia/Shanghai = 04:00 UTC: outside the 00:00–08:00 off-peak window.
+    expect(catalog.costOf("deepseek", "deepseek-chat", 1000, 500, new Date("2026-12-24T04:00:00.000Z")))
+      .toEqual({ currency: "CNY", amountMicros: 1000 * 2 + 500 * 8 })
+    // 03:00 Asia/Shanghai = 19:00 UTC the previous day: half rates.
+    expect(catalog.costOf("deepseek", "deepseek-chat", 1000, 500, new Date("2026-12-23T19:00:00.000Z")))
+      .toEqual({ currency: "CNY", amountMicros: 1000 * 1 + 500 * 4 })
+    // USD base (1/3) converts to CNY rates (7/21) through the configured FX rate.
+    expect(catalog.costOf("zai", "glm-5.4", 1000, 500, new Date("2026-12-24T04:00:00.000Z")))
+      .toEqual({ currency: "CNY", amountMicros: 1000 * 7 + 500 * 21 })
+    // Active promotion halves base (2/8 → 1/4).
+    expect(catalog.costOf("commandcode", "promo-model", 1000, 1000, new Date("2026-12-24T04:00:00.000Z")))
+      .toEqual({ currency: "CNY", amountMicros: 1000 * 1 + 1000 * 4 })
+  })
+
+  it("leaves cost empty on missing price, tokens, unit, or unsupported currency", () => {
+    const catalog = new PriceCatalog(parsePricingConfig({
+      version: 1,
+      books: [
+        baseBook(),
+        baseBook({ provider: "minimax", model: "MiniMax-M4", currency: "USD", base: { input: 1, output: 2 } }),
+        baseBook({ provider: "opencode-go", model: "per-credit", unit: "per_credit", base: { input: 1, output: 1 } }),
+        baseBook({ provider: "other", model: "eur-model", currency: "EUR", base: { input: 1, output: 1 } }),
+      ],
+    }))
+    const at = new Date("2026-12-24T04:00:00.000Z")
+    expect(catalog.costOf("deepseek", "not-priced", 10, 10, at)).toBeUndefined()
+    expect(catalog.costOf("deepseek", "deepseek-chat", null, 10, at)).toBeUndefined()
+    expect(catalog.costOf("deepseek", "deepseek-chat", 10, undefined, at)).toBeUndefined()
+    expect(catalog.costOf("minimax", "MiniMax-M4", 10, 5, at)).toEqual({ currency: "USD", amountMicros: 10 * 1 + 5 * 2 })
+    expect(catalog.costOf("opencode-go", "per-credit", 10, 5, at)).toBeUndefined()
+    expect(catalog.costOf("other", "eur-model", 10, 5, at)).toBeUndefined()
+    expect(new PriceCatalog().size).toBe(0)
+  })
+
+  it("rejects malformed pricing sections and books", () => {
+    expect(() => parsePricingConfig({ version: 2, books: [] })).toThrow(/version must be 1/)
+    expect(() => parsePricingConfig({ version: 1, books: [], extra: true })).toThrow(/unknown field/)
+    expect(() => parsePricingConfig({ version: 1, fx: { ...FX, to: "EUR" }, books: [] })).toThrow(/must be "CNY"/)
+    expect(() => parsePricingConfig({ version: 1, books: [baseBook(), baseBook()] })).toThrow(/duplicates/)
+    expect(() => parsePricingConfig({
+      version: 1,
+      books: [baseBook({ windows: [
+        { id: "a", label: "A", timezone: "Asia/Shanghai", startMinute: 0, endMinute: 600, multiplier: 0.5 },
+        { id: "b", label: "B", timezone: "Asia/Shanghai", startMinute: 300, endMinute: 900, multiplier: 0.5 },
+      ] })],
+    })).toThrow(/is invalid/)
+    expect(() => parseGatewayConfig({ version: 1, pricing: { version: 1, books: [{ provider: "x" }] } })).toThrow(/pricing\.books\[0\]/)
+    const config = parseGatewayConfig({ version: 1, pricing: { version: 1, books: [baseBook()] } })
+    expect(new PriceCatalog(config.pricing).size).toBe(1)
   })
 })

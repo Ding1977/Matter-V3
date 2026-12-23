@@ -1168,12 +1168,18 @@ importers:
       '@matter/llm-agent-workbuddy':
         specifier: workspace:*
         version: link:../llm-agent-workbuddy
+      '@matter/llm-balance':
+        specifier: workspace:*
+        version: link:../llm-balance
       '@matter/llm-catalog':
         specifier: workspace:*
         version: link:../llm-catalog
       '@matter/llm-catalog-kit':
         specifier: workspace:*
         version: link:../llm-catalog-kit
+      '@matter/llm-pricing':
+        specifier: workspace:*
+        version: link:../llm-pricing
 
   packages/llm/llm-ledger:
     dependencies:

@@ -27,8 +27,10 @@
     "@matter/llm-agent-qoder": "workspace:*",
     "@matter/llm-agent-trae": "workspace:*",
     "@matter/llm-agent-workbuddy": "workspace:*",
+    "@matter/llm-balance": "workspace:*",
     "@matter/llm-catalog": "workspace:*",
-    "@matter/llm-catalog-kit": "workspace:*"
+    "@matter/llm-catalog-kit": "workspace:*",
+    "@matter/llm-pricing": "workspace:*"
   },
   "engines": {
     "node": ">=24"

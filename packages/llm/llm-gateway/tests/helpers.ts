@@ -23,6 +23,8 @@ export interface TestConfigOptions {
   readonly providers?: Partial<Record<GatewayProviderId, Partial<ProviderConfig> & { readonly enabled?: boolean }>> | Record<string, Record<string, unknown>>
   readonly adminKey?: string
   readonly refreshMs?: number
+  readonly pricing?: unknown
+  readonly upstreamTimeoutMs?: number
 }
 
 /** Build a validated config; providers not listed in `enabled` are disabled. */
@@ -39,7 +41,8 @@ export function testConfig(options: TestConfigOptions = {}): GatewayConfig {
     auth: "required",
     adminKeyEnv: "TEST_GATEWAY_ADMIN_KEY",
     catalogRefreshIntervalMs: options.refreshMs ?? 0,
-    upstreamTimeoutMs: 2_000,
+    upstreamTimeoutMs: options.upstreamTimeoutMs ?? 2_000,
+    ...(options.pricing === undefined ? {} : { pricing: options.pricing }),
     ...(options.adminKey === undefined ? {} : { adminKey: options.adminKey }),
     providers,
   })

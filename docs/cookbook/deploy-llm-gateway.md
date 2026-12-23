@@ -2,7 +2,7 @@
 
 ## 你会得到
 
-本机 `127.0.0.1:4320` 上常驻的 `@matter/llm-gateway` 进程：`/v1/models`、`/v1/chat/completions`（OpenAI 兼容、标准供应商字节透传、MiniMax 协议转换、Qoder/Trae/WorkBuddy 适配）、虚拟 key 与模型白名单、`/admin/*` 治理接口、按天 JSONL 用量日志。网关数据只写 `~/.matter-llm-gateway/`（`gateway.json`、`gateway-keys.json`、`gateway-catalog.json`、`gateway-usage-*.jsonl`，文件 0600、目录 0700），不写 `~/.dsh`，不接管 DSH 进程或配置。
+本机 `127.0.0.1:4320` 上常驻的 `@matter/llm-gateway` 进程：`/v1/models`、`/v1/chat/completions`（OpenAI 兼容、标准供应商字节透传、MiniMax 协议转换、Qoder/Trae/WorkBuddy 适配）、虚拟 key 与模型白名单、`/admin/*` 治理接口（含费用估算汇总与 `/admin/balance` 余额聚合）、按天 JSONL 用量日志。网关数据只写 `~/.matter-llm-gateway/`（`gateway.json`、`gateway-keys.json`、`gateway-catalog.json`、`gateway-usage-*.jsonl`，文件 0600、目录 0700），不写 `~/.dsh`，不接管 DSH 进程或配置。
 
 ## 前置条件
 
@@ -20,6 +20,8 @@
    ```
 
    首次前台运行会立即加载配置；若文件不存在需先复制模板 `cp packages/llm/llm-gateway/gateway.json.example ~/.matter-llm-gateway/gateway.json && chmod 600 ~/.matter-llm-gateway/gateway.json`。需要自定义本地登录态路径或厂商端点时编辑 `providers.<name>.baseURL` / `configDir` / `home` / `stateDbPath` / `cacheDir`。`Ctrl-C` 优雅退出。
+
+   可选的费用估算在 `gateway.json` 的 `pricing` 段配置（`version: 1`、`books` 为 `@matter/llm-pricing` 的 `PriceBook` 列表、可选手动 `fx` 汇率 `{from:"USD", to:"CNY", rate, asOf, source:"manual"}`）；每本按 `provider`/`model` 精确匹配，单价是每百万 token，支持峰谷 `windows` 与 `promotions`。单价表由人工维护，示例数字不是权威价目；未配置价目、缺 token 或币种不是 CNY/USD（且无可用 FX）时不写 `cost`，汇总计入 `unpriced`，不会按 0 计算。修改 `pricing` 后重启网关生效。
 
 2. 注入凭据（任选其一，不要把值写进 plist/apiKey 字段）：
 
@@ -82,10 +84,13 @@
    ```sh
    curl -sS 'http://127.0.0.1:4320/admin/usage?days=7'
    curl -sS 'http://127.0.0.1:4320/admin/overview?days=7'
+   curl -sS http://127.0.0.1:4320/admin/balance
    curl -sS http://127.0.0.1:4320/admin/providers
    ```
 
-   用量文件位于 `~/.matter-llm-gateway/gateway-usage-YYYY-MM-DD.jsonl`（30 天保留），只记 `kid/agent/provider/model/stream/status/code/detail/ms/firstByteMs/inTok/outTok`，不含 key、Authorization 或消息内容。
+   用量文件位于 `~/.matter-llm-gateway/gateway-usage-YYYY-MM-DD.jsonl`（30 天保留），只记 `kid/agent/provider/model/stream/status/code/detail/ms/firstByteMs/inTok/outTok`，有匹配价目的调用另有 `cost: { currency, amountMicros }`（micros 为 1/1,000,000 币种单位）；不含 key、Authorization 或消息内容。`/admin/usage` 的 `totals` 与 `byProvider`/`byModel`/`byAgent` 带 `costCny`/`costUsd`（micros）与 `unpriced`（无有效 cost 的行数）；`/admin/overview` 另带 `cost` 与 `balance`。
+
+   `/admin/balance` 返回 `{checkedAt, providers:[…]}`：`deepseek`、`opencode-go`、`commandcode`、`zai`、`minimax` 走 `@matter/llm-balance` 适配器（环境变量/`credentials.json`/Keychain/本地登录态取钥，不打印），其余 provider 标 `available:false` 与 `reason:"no_adapter"`；单家失败/超时不阻塞其它家，整份结果缓存 60 秒，不写 JSONL。
 
 ## 验证
 
@@ -99,6 +104,8 @@
 
 - `/healthz` 正常但某个 provider `credential: "missing"` → 按第 2 步用 `apiKeyEnv`/Keychain/`credentials.json` 提供凭据并重启服务；未配置的 provider 调用返回 503 `not_configured`。
 - `/healthz` 显示 `stale: true` 或 `lastError` → 查看 `matter-llm-gateway.error.log`；刷新失败保留上次目录快照，修复上游或凭据后调用 `POST /admin/catalog/refresh` 或重启。
+- `/admin/balance` 某家 `available:false` 且 `reason` 为 `auth`/`network`/`timeout`/`upstream-changed` → 按 `error` 与 `matter-llm-gateway.error.log` 检查该家凭据或上游可达性；`no_adapter` 表示该 provider 暂无余额适配器（如 `volcengine` 与三家私有路由）。结果会缓存 60 秒，修复后等待缓存过期再查。
+- `/admin/usage` 的 `unpriced` 偏高 → 检查 `gateway.json` 的 `pricing.books` 是否覆盖对应 `provider`/`model`、调用是否上报了 token、`fx` 是否过期或缺失；这是缺价提示，不是错误。
 - 401 `invalid_key` → 检查环境变量中的 `vk-` key 是否已吊销或拼错；所有权不在时用 `/admin/keys` 重新签发。
 - 403 `model_not_allowed` → 检查 key 的 `allow` 白名单或模型是否被 `/admin/models` 标为 `blocked`。
 - 404 `unknown_model` / 409 `ambiguous_model` → 用 `<provider>/<model>` 命名空间形式；provider 被停用时同样按未知模型处理。

@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { writeJsonAtomic } from "./atomic.ts"
+import { parsePricingConfig, type GatewayPricingConfig } from "./pricing.ts"
 
 /** Gateway package version reported by `/healthz`. */
 export const GATEWAY_VERSION = "0.1.0"
@@ -143,6 +144,8 @@ export interface GatewayConfig {
   readonly adminKey?: string
   readonly catalogRefreshIntervalMs: number
   readonly upstreamTimeoutMs: number
+  /** Optional price books and FX rate for per-call cost estimates. */
+  readonly pricing?: GatewayPricingConfig
   readonly providers: Readonly<Record<GatewayProviderId, ProviderConfig>>
 }
 
@@ -469,6 +472,7 @@ const TOP_LEVEL_FIELDS = new Set([
   "adminKey",
   "catalogRefreshIntervalMs",
   "upstreamTimeoutMs",
+  "pricing",
   "providers",
 ])
 
@@ -503,6 +507,14 @@ export function parseGatewayConfig(raw: unknown): GatewayConfig {
   if (typeof timeoutRaw !== "number" || !Number.isFinite(timeoutRaw) || timeoutRaw <= 0) {
     throw new GatewayConfigError("gateway config upstreamTimeoutMs must be a positive number")
   }
+  let pricing: GatewayPricingConfig | undefined
+  if (raw.pricing !== undefined) {
+    try {
+      pricing = parsePricingConfig(raw.pricing)
+    } catch (error) {
+      throw new GatewayConfigError(error instanceof Error ? error.message : String(error))
+    }
+  }
   let providersRaw: Record<string, unknown> = {}
   if (raw.providers !== undefined) {
     if (!isRecord(raw.providers)) throw new GatewayConfigError("gateway config providers must be an object")
@@ -524,6 +536,7 @@ export function parseGatewayConfig(raw: unknown): GatewayConfig {
     ...(adminKey === undefined ? {} : { adminKey }),
     catalogRefreshIntervalMs: refreshRaw,
     upstreamTimeoutMs: timeoutRaw,
+    ...(pricing === undefined ? {} : { pricing }),
     providers,
   }
 }

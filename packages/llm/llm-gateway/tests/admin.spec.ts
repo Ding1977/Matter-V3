@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
+import type { BalanceAdapter } from "@matter/llm-balance"
 import { describe, expect, it } from "vitest"
+import { defaultBalanceAdapters, type BalanceSummary } from "../src/balance.ts"
 import { readGatewayUsage } from "../src/usage.ts"
 import { adminHeaders, authHeaders, chat, jsonResponse, startGateway, testConfig, waitFor } from "./helpers.ts"
 
@@ -240,6 +242,220 @@ describe("admin API", () => {
       expect(statSync(join(gateway.dir, "gateway-keys.json")).mode & 0o777).toBe(0o600)
       expect(statSync(join(gateway.dir, "gateway-catalog.json")).mode & 0o777).toBe(0o600)
       expect(statSync(gateway.dir).mode & 0o777).toBe(0o700)
+    } finally {
+      await gateway.close()
+    }
+  })
+
+  it("records priced call cost from configured price books and summarizes unpriced calls", async () => {
+    let clock = new Date("2026-12-24T04:00:00.000Z")
+    const gateway = await startGateway({
+      config: testConfig({
+        enabled: ["deepseek", "zai", "minimax"],
+        providers: {
+          deepseek: { baseURL: "https://fake.deepseek/v1", apiKeyEnv: ["TEST_DEEPSEEK_KEY"] },
+          zai: { baseURL: "https://fake.zai/v4", apiKeyEnv: ["TEST_ZAI_KEY"] },
+          minimax: { baseURL: "https://fake.minimax/anthropic", apiKeyEnv: ["TEST_MINIMAX_KEY"] },
+        },
+        pricing: {
+          version: 1,
+          fx: { from: "USD", to: "CNY", rate: 7, asOf: "2026-12-20T00:00:00.000Z", source: "manual" },
+          books: [
+            {
+              provider: "deepseek",
+              model: "deepseek-chat",
+              currency: "CNY",
+              unit: "per_million_tokens",
+              base: { input: 2, output: 8 },
+              windows: [],
+              promotions: [],
+              source: "manual",
+              verifiedAt: "2026-12-24T00:00:00.000Z",
+              version: "deepseek-chat@1",
+            },
+            {
+              provider: "zai",
+              model: "glm-5.4",
+              currency: "USD",
+              unit: "per_million_tokens",
+              base: { input: 1, output: 3 },
+              windows: [],
+              promotions: [],
+              source: "manual",
+              verifiedAt: "2026-12-24T00:00:00.000Z",
+              version: "glm-5.4@1",
+            },
+          ],
+        },
+      }),
+      env: {
+        TEST_GATEWAY_ADMIN_KEY: ADMIN,
+        TEST_DEEPSEEK_KEY: DEEPSEEK_KEY,
+        TEST_ZAI_KEY: ZAI_KEY,
+        TEST_MINIMAX_KEY: "sk-real-minimax-secret",
+      },
+      fetchImpl: fakeFetch(),
+      now: () => new Date(clock),
+    })
+    try {
+      await gateway.gateway.refreshCatalog({ force: true })
+      const key = (await (await fetch(`${gateway.address.url}/admin/keys`, {
+        method: "POST",
+        headers: adminHeaders(gateway.env),
+        body: JSON.stringify({ agent: "cost", allow: ["*"] }),
+      })).json() as { key: string }).key
+      for (const model of ["deepseek/deepseek-chat", "zai/glm-5.4", "deepseek/deepseek-reasoner"]) {
+        expect((await chat(gateway.address, key, { model, messages: [{ role: "user", content: "hi" }] })).status).toBe(200)
+      }
+      expect((await chat(gateway.address, key, { model: "deepseek/not-a-model", messages: [{ role: "user", content: "hi" }] })).status).toBe(404)
+      await waitFor(() => readGatewayUsage(gateway.dir, { days: 1, now: clock.getTime() }).totals.calls === 4)
+
+      const usage = await (await fetch(`${gateway.address.url}/admin/usage?days=1`, { headers: adminHeaders(gateway.env) })).json() as {
+        totals: { calls: number; ok: number; failed: number; costCny: number; costUsd: number; unpriced: number }
+        byProvider: { key: string; calls: number; costCny: number; costUsd: number; unpriced: number }[]
+        byModel: { key: string; calls: number; costCny: number; costUsd: number; unpriced: number }[]
+      }
+      // deepseek-chat: 4 in * 2 + 2 out * 8 = 24 micros CNY.
+      // glm-5.4: USD 1/3 → CNY 7/21 → 4 * 7 + 2 * 21 = 70 micros CNY.
+      expect(usage.totals).toMatchObject({ calls: 4, ok: 3, failed: 1, costCny: 94, costUsd: 0, unpriced: 2 })
+      expect(usage.byProvider.find((bucket) => bucket.key === "deepseek")).toMatchObject({ calls: 2, costCny: 24, costUsd: 0, unpriced: 1 })
+      expect(usage.byProvider.find((bucket) => bucket.key === "(unknown)")).toMatchObject({ calls: 1, costCny: 0, costUsd: 0, unpriced: 1 })
+      expect(usage.byProvider.find((bucket) => bucket.key === "zai")).toMatchObject({ calls: 1, costCny: 70, costUsd: 0, unpriced: 0 })
+      expect(usage.byModel.find((bucket) => bucket.key === "deepseek-chat")).toMatchObject({ calls: 1, costCny: 24, unpriced: 0 })
+      expect(usage.byModel.find((bucket) => bucket.key === "glm-5.4")).toMatchObject({ calls: 1, costCny: 70, unpriced: 0 })
+      expect(usage.byModel.find((bucket) => bucket.key === "deepseek-reasoner")).toMatchObject({ calls: 1, costCny: 0, costUsd: 0, unpriced: 1 })
+
+      const rows = readdirSync(gateway.dir)
+        .filter((name) => name.startsWith("gateway-usage-"))
+        .flatMap((name) => readFileSync(join(gateway.dir, name), "utf8").trim().split("\n"))
+        .map((line) => JSON.parse(line) as { model?: string; cost?: { currency: string; amountMicros: number } })
+      expect(rows.find((row) => row.model === "deepseek-chat")?.cost).toEqual({ currency: "CNY", amountMicros: 24 })
+      expect(rows.find((row) => row.model === "glm-5.4")?.cost).toEqual({ currency: "CNY", amountMicros: 70 })
+      expect(rows.find((row) => row.model === "deepseek-reasoner")).not.toHaveProperty("cost")
+      expect(rows.find((row) => row.model === "deepseek/not-a-model")).not.toHaveProperty("cost")
+
+      const overview = await (await fetch(`${gateway.address.url}/admin/overview?days=1`, { headers: adminHeaders(gateway.env) })).json() as {
+        cost: { days: number; costCny: number; costUsd: number; unpriced: number }
+        balance: BalanceSummary
+        usage: { totals: { costCny: number; costUsd: number; unpriced: number } }
+      }
+      expect(overview.cost).toMatchObject({ days: 1, costCny: 94, costUsd: 0, unpriced: 2 })
+      expect(overview.usage.totals).toMatchObject({ costCny: 94, costUsd: 0, unpriced: 2 })
+      expect(overview.balance.checkedAt).toBe("2026-12-24T04:00:00.000Z")
+      expect(overview.balance.providers).toHaveLength(9)
+    } finally {
+      await gateway.close()
+    }
+  })
+
+  it("aggregates provider balances with fake adapters, failure isolation, timeout, and a 60-second cache", async () => {
+    const OPENCODE_KEY = "sk-real-opencode-secret"
+    const COMMANDCODE_KEY = "sk-real-commandcode-secret"
+    const MINIMAX_KEY = "sk-real-minimax-secret"
+    let clock = new Date("2026-12-24T00:00:00.000Z")
+    let fetches = 0
+    const authorizationHeaders: (string | null)[] = []
+    const fakeFetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      fetches += 1
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      authorizationHeaders.push(new Headers(init?.headers).get("authorization"))
+      if (url.includes("api.deepseek.com")) return jsonResponse(200, { balance_infos: [{ currency: "CNY", total_balance: "88.5" }] })
+      if (url.includes("fake.balance/opencode-go")) return jsonResponse(200, { ok: true })
+      if (url.includes("api.commandcode.ai")) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+        })
+      }
+      if (url.includes("open.bigmodel.cn")) throw new TypeError("connect ECONNREFUSED")
+      if (url.includes("api.minimaxi.com")) return jsonResponse(401, { error: "unauthorized" })
+      throw new Error(`unexpected balance url ${url}`)
+    }) as typeof fetch
+    const fakeOpencodeAdapter: BalanceAdapter = {
+      id: "opencode-go-test",
+      provider: "opencode-go",
+      credentialRef: "OPENCODE_GO_API_KEY",
+      url: "https://fake.balance/opencode-go",
+      headers: (apiKey) => ({ accept: "application/json", ...(apiKey === undefined ? {} : { authorization: `Bearer ${apiKey}` }) }),
+      parse: () => [
+        { id: "5h", label: "5h", unit: "percent", quotaRemaining: 42, resetAt: "2026-12-24T05:00:00.000Z" },
+        { id: "week", label: "week", unit: "percent", quotaRemaining: 80, resetAt: "2026-12-30T00:00:00.000Z" },
+      ],
+    }
+    const gateway = await startGateway({
+      config: testConfig({
+        enabled: ["deepseek", "opencode-go", "commandcode", "zai", "minimax"],
+        upstreamTimeoutMs: 60,
+        providers: {
+          deepseek: { baseURL: "https://fake.deepseek/v1", apiKeyEnv: ["TEST_DEEPSEEK_KEY"] },
+          "opencode-go": { baseURL: "https://fake.opencode/v1", apiKeyEnv: ["TEST_OPENCODE_KEY"] },
+          commandcode: { baseURL: "https://fake.commandcode/v1", apiKeyEnv: ["TEST_COMMANDCODE_KEY"] },
+          zai: { baseURL: "https://fake.zai/v4", apiKeyEnv: ["TEST_ZAI_KEY"] },
+          minimax: { baseURL: "https://fake.minimax/anthropic", apiKeyEnv: ["TEST_MINIMAX_KEY"] },
+        },
+      }),
+      env: {
+        TEST_GATEWAY_ADMIN_KEY: ADMIN,
+        TEST_DEEPSEEK_KEY: DEEPSEEK_KEY,
+        TEST_OPENCODE_KEY: OPENCODE_KEY,
+        TEST_COMMANDCODE_KEY: COMMANDCODE_KEY,
+        TEST_ZAI_KEY: ZAI_KEY,
+        TEST_MINIMAX_KEY: MINIMAX_KEY,
+      },
+      fetchImpl: fakeFetchImpl,
+      balanceAdapters: [...defaultBalanceAdapters(), fakeOpencodeAdapter],
+      now: () => new Date(clock),
+    })
+    try {
+      expect((await fetch(`${gateway.address.url}/admin/balance`)).status).toBe(401)
+      const wrongMethod = await fetch(`${gateway.address.url}/admin/balance`, { method: "POST", headers: adminHeaders(gateway.env) })
+      expect(wrongMethod.status).toBe(405)
+      expect(fetches).toBe(0)
+
+      const response = await fetch(`${gateway.address.url}/admin/balance`, { headers: adminHeaders(gateway.env) })
+      expect(response.status).toBe(200)
+      const text = await response.text()
+      for (const secret of [ADMIN, DEEPSEEK_KEY, OPENCODE_KEY, COMMANDCODE_KEY, ZAI_KEY, MINIMAX_KEY]) {
+        expect(text).not.toContain(secret)
+      }
+      const body = JSON.parse(text) as BalanceSummary
+      expect(body.checkedAt).toBe("2026-12-24T00:00:00.000Z")
+      expect(body.providers).toHaveLength(9)
+      const row = (provider: string) => body.providers.find((entry) => entry.provider === provider)
+      // Real adapter + fake fetch success.
+      expect(row("deepseek")).toMatchObject({ available: true, currency: "CNY", remaining: 88.5 })
+      // Injected fake adapter success; the provider credential is passed to its headers.
+      expect(row("opencode-go")).toMatchObject({ available: true, remaining: 42, resetsAt: "2026-12-24T05:00:00.000Z" })
+      expect(row("opencode-go")?.windows).toHaveLength(2)
+      expect(authorizationHeaders).toContain(`Bearer ${OPENCODE_KEY}`)
+      // Never-resolving upstream times out without blocking other providers.
+      expect(row("commandcode")).toMatchObject({ available: false, reason: "timeout" })
+      expect(row("commandcode")?.error).toMatch(/timed out/)
+      // Network failure and upstream auth failure stay isolated.
+      expect(row("zai")).toMatchObject({ available: false, reason: "network" })
+      expect(row("minimax")).toMatchObject({ available: false, reason: "auth" })
+      expect(row("minimax")?.error).toMatch(/401/)
+      // Providers without a balance adapter are listed as unavailable with a reason.
+      for (const provider of ["volcengine", "qoder-agent", "trae-agent", "workbuddy-agent"]) {
+        expect(row(provider)).toMatchObject({ available: false, reason: "no_adapter" })
+        expect(row(provider)?.error).toMatch(/no balance adapter/)
+      }
+      expect(fetches).toBeGreaterThan(0)
+      const firstFetches = fetches
+
+      // Same summary inside the 60-second cache window: no new upstream reads.
+      clock = new Date("2026-12-24T00:00:30.000Z")
+      const cached = await (await fetch(`${gateway.address.url}/admin/balance`, { headers: adminHeaders(gateway.env) })).json() as BalanceSummary
+      expect(cached.checkedAt).toBe(body.checkedAt)
+      expect(fetches).toBe(firstFetches)
+
+      // After 60 seconds the adapter set is read again.
+      clock = new Date("2026-12-24T00:01:01.000Z")
+      const refreshed = await (await fetch(`${gateway.address.url}/admin/balance`, { headers: adminHeaders(gateway.env) })).json() as BalanceSummary
+      expect(refreshed.checkedAt).toBe("2026-12-24T00:01:01.000Z")
+      expect(fetches).toBe(firstFetches * 2)
+
+      // Balance reads never write usage JSONL.
+      expect(readdirSync(gateway.dir).some((name) => name.startsWith("gateway-usage-"))).toBe(false)
     } finally {
       await gateway.close()
     }

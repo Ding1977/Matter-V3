@@ -12,6 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { AgentAccount, AgentChatCall, AgentDelta, AgentUpstream } from "@matter/llm-agent"
+import type { BalanceAdapter } from "@matter/llm-balance"
 import type { CatalogSyncResult } from "@matter/llm-catalog"
 import {
   AnthropicStreamTranslator,
@@ -20,6 +21,7 @@ import {
   toAnthropicRequest,
 } from "./anthropic.ts"
 import { ensurePrivateDir } from "./atomic.ts"
+import { BalanceAggregator } from "./balance.ts"
 import { GatewayCatalog, type ModelResolution } from "./catalog.ts"
 import {
   GATEWAY_PROVIDER_IDS,
@@ -52,6 +54,7 @@ import {
   parseChatRequest,
   type OpenAiChatRequest,
 } from "./openai.ts"
+import { PriceCatalog } from "./pricing.ts"
 import { createPrivateUpstreams, isAbortError, mapPrivateFailure } from "./private.ts"
 import {
   classifyStatus,
@@ -110,6 +113,8 @@ export interface GatewayOptions {
   readonly useLocalCliCredentials?: boolean
   /** Keychain reader override. */
   readonly readKeychain?: (service: string, account: string) => string | undefined
+  /** Balance adapter override (tests only); defaults to @matter/llm-balance adapters. */
+  readonly balanceAdapters?: readonly BalanceAdapter[]
 }
 
 /** Running gateway handle returned by {@link createGateway}. */
@@ -119,6 +124,8 @@ export interface Gateway {
   readonly catalog: GatewayCatalog
   readonly keys: KeyStore
   readonly credentials: CredentialResolver
+  readonly pricing: PriceCatalog
+  readonly balance: BalanceAggregator
   readonly upstreams: ReadonlyMap<PrivateProviderId, AgentUpstream>
   readonly server: Server
   /** Bind the server, preflight credentials, and refresh the catalog. */
@@ -171,6 +178,8 @@ interface Runtime {
   readonly fetchImpl: typeof fetch
   readonly keys: KeyStore
   readonly credentials: CredentialResolver
+  readonly pricing: PriceCatalog
+  readonly balance: BalanceAggregator
   readonly catalog: GatewayCatalog
   readonly upstreams: ReadonlyMap<PrivateProviderId, AgentUpstream>
   boundPort(): number | undefined
@@ -872,6 +881,12 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
   } finally {
     const status = state.seenStatus || res.statusCode || 0
     const code: UsageCode = state.failure?.code ?? (clientState.clientGone ? "client_aborted" : classifyStatus(status, state.upstreamStatus))
+    const at = runtime.now()
+    const inTok = state.inputTokens ?? tap.result().inputTokens
+    const outTok = state.outputTokens ?? tap.result().outputTokens
+    const cost = state.provider !== null && state.model !== null
+      ? runtime.pricing.costOf(state.provider, state.model, inTok, outTok, at)
+      : undefined
     recordGatewayCall(runtime.dataDir, {
       kid: state.kid,
       agent: state.agent,
@@ -882,11 +897,12 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
       code,
       ...(state.failure?.detail === undefined ? {} : { detail: state.failure.detail }),
       ...(state.upstreamStatus === null ? {} : { upstreamStatus: state.upstreamStatus }),
-      ms: runtime.now().getTime() - startedAt,
+      ms: at.getTime() - startedAt,
       firstByteMs: state.firstByteMs,
-      inTok: state.inputTokens ?? tap.result().inputTokens,
-      outTok: state.outputTokens ?? tap.result().outputTokens,
-    }, { now: () => runtime.now().getTime() })
+      inTok,
+      outTok,
+      ...(cost === undefined ? {} : { cost }),
+    }, { now: () => at.getTime() })
   }
 }
 
@@ -1088,13 +1104,28 @@ async function handleAdminOverview(runtime: Runtime, res: ServerResponse, url: U
     ...(daysOf(url) === undefined ? {} : { days: daysOf(url) }),
     now: runtime.now().getTime(),
   })
+  const balance = await runtime.balance.get()
   sendJson(res, 200, {
     models: runtime.catalog.modelsFor(),
     providers: runtime.providersSummary(health),
     keys: runtime.keys.list(),
     usage,
+    cost: {
+      days: usage.days,
+      fromDay: usage.fromDay,
+      toDay: usage.toDay,
+      costCny: usage.totals.costCny,
+      costUsd: usage.totals.costUsd,
+      unpriced: usage.totals.unpriced,
+    },
+    balance,
     generatedAt: runtime.now().toISOString(),
   })
+}
+
+async function handleAdminBalance(runtime: Runtime, res: ServerResponse): Promise<void> {
+  const summary = await runtime.balance.get()
+  sendJson(res, 200, summary)
 }
 
 async function handleAdmin(runtime: Runtime, req: IncomingMessage, res: ServerResponse, url: URL, method: string): Promise<void> {
@@ -1126,6 +1157,14 @@ async function handleAdmin(runtime: Runtime, req: IncomingMessage, res: ServerRe
       return
     }
     await handleAdminOverview(runtime, res, url)
+    return
+  }
+  if (path === "/admin/balance") {
+    if (method !== "GET") {
+      sendJson(res, 405, openAiError("method not allowed", "invalid_request_error", "method_not_allowed"))
+      return
+    }
+    await handleAdminBalance(runtime, res)
     return
   }
   if (path === "/admin/usage") {
@@ -1264,6 +1303,15 @@ export function createGateway(options: GatewayOptions = {}): Gateway {
   })
   const catalog = new GatewayCatalog({ config, dataDir, credentials, fetchImpl, now, upstreams, logger })
   const keys = new KeyStore(join(dataDir, "gateway-keys.json"))
+  const pricing = new PriceCatalog(config.pricing)
+  const balance = new BalanceAggregator({
+    config,
+    credentials,
+    fetchImpl,
+    now,
+    logger,
+    ...(options.balanceAdapters === undefined ? {} : { adapters: options.balanceAdapters }),
+  })
 
   let preflightCache: { at: number; map: Map<GatewayProviderId, CredentialPreflight> } | undefined
   const preflightAll = async (force = false): Promise<Map<GatewayProviderId, CredentialPreflight>> => {
@@ -1307,6 +1355,8 @@ export function createGateway(options: GatewayOptions = {}): Gateway {
     fetchImpl,
     keys,
     credentials,
+    pricing,
+    balance,
     catalog,
     upstreams,
     boundPort: () => {
@@ -1434,6 +1484,8 @@ export function createGateway(options: GatewayOptions = {}): Gateway {
     catalog,
     keys,
     credentials,
+    pricing,
+    balance,
     upstreams,
     server,
     start,

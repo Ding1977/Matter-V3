@@ -33,6 +33,12 @@ export type UsageCode = (typeof USAGE_CODES)[number]
 /** Usage log retention in days. */
 export const USAGE_RETENTION_DAYS = 30
 
+/** Estimated cost of one call in integer micros (1/1,000,000) of a currency. */
+export interface UsageCost {
+  readonly currency: string
+  readonly amountMicros: number
+}
+
 /** One recorded call row. */
 export interface UsageRow {
   readonly t: number
@@ -48,6 +54,8 @@ export interface UsageRow {
   readonly firstByteMs: number | null
   readonly inTok: number | null
   readonly outTok: number | null
+  /** Present only when a configured price book priced the call; legacy rows omit it. */
+  readonly cost?: UsageCost
 }
 
 /** Input for recording one call. */
@@ -67,6 +75,46 @@ export interface UsageRecordInput {
   readonly firstByteMs?: number | null
   readonly inTok?: number | null
   readonly outTok?: number | null
+  /** Cost estimate computed from the configured price book; omitted when unpriced. */
+  readonly cost?: UsageCost | null
+}
+
+function normalizeCost(value: UsageCost | null | undefined): UsageCost | undefined {
+  if (value === null || value === undefined) return undefined
+  if (typeof value.currency !== "string" || value.currency.trim() === "") return undefined
+  if (typeof value.amountMicros !== "number" || !Number.isFinite(value.amountMicros) || value.amountMicros < 0) return undefined
+  return { currency: value.currency, amountMicros: Math.round(value.amountMicros) }
+}
+
+/** Per-aggregate cost totals in micros; `unpriced` counts rows without a usable cost. */
+export interface UsageCostTotals {
+  readonly costCny: number
+  readonly costUsd: number
+  readonly unpriced: number
+}
+
+interface CostAccumulator {
+  costCny: number
+  costUsd: number
+  unpriced: number
+}
+
+function addRowCost(target: CostAccumulator, row: UsageRow): void {
+  const raw: unknown = (row as { readonly cost?: unknown }).cost
+  if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
+    const entry = raw as { readonly currency?: unknown; readonly amountMicros?: unknown }
+    if (typeof entry.amountMicros === "number" && Number.isFinite(entry.amountMicros) && entry.amountMicros >= 0) {
+      if (entry.currency === "CNY") {
+        target.costCny += Math.round(entry.amountMicros)
+        return
+      }
+      if (entry.currency === "USD") {
+        target.costUsd += Math.round(entry.amountMicros)
+        return
+      }
+    }
+  }
+  target.unpriced += 1
 }
 
 /** Local-timezone `YYYY-MM-DD` day key. */
@@ -139,6 +187,7 @@ export function recordGatewayCall(
     const status = Number(input.status ?? 0)
     const code = input.code ?? classifyStatus(status, input.upstreamStatus)
     const detail = truncateDetail(input.detail ?? input.errorText)
+    const cost = normalizeCost(input.cost)
     const row: UsageRow = {
       t: ts,
       kid: input.kid ?? null,
@@ -153,6 +202,7 @@ export function recordGatewayCall(
       firstByteMs: typeof input.firstByteMs === "number" ? Math.max(0, Math.round(input.firstByteMs)) : null,
       inTok: typeof input.inTok === "number" ? input.inTok : null,
       outTok: typeof input.outTok === "number" ? input.outTok : null,
+      ...(cost === undefined ? {} : { cost }),
     }
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
     appendFileSync(usagePathForDay(dir, dayKey(ts)), `${JSON.stringify(row)}\n`, { mode: 0o600 })
@@ -207,6 +257,12 @@ export interface GatewayUsageSummary {
     readonly msSum: number
     readonly avgMs: number | null
     readonly p95Ms: number | null
+    /** Sum of estimated CNY cost in integer micros; rows without a cost are not counted as zero. */
+    readonly costCny: number
+    /** Sum of estimated USD cost in integer micros. */
+    readonly costUsd: number
+    /** Rows without a usable cost (unpriced provider/model, missing tokens, or legacy rows). */
+    readonly unpriced: number
   }
   readonly firstByte: { readonly avgMs: number | null; readonly p95Ms: number | null }
   readonly byCode: Readonly<Record<string, number>>
@@ -225,6 +281,9 @@ export interface UsageBucket {
   readonly inputTokens: number
   readonly outputTokens: number
   readonly avgMs: number | null
+  readonly costCny: number
+  readonly costUsd: number
+  readonly unpriced: number
 }
 
 function clampDays(raw: unknown, fallback = 7): number {
@@ -264,24 +323,37 @@ export function readGatewayUsage(
   let outputTokens = 0
   let msSum = 0
   const byCode: Record<string, number> = {}
-  const maps: Record<"provider" | "model" | "agent", Map<string, { calls: number; ok: number; failed: number; inputTokens: number; outputTokens: number; msSum: number }>> = {
+  interface BucketAccumulator {
+    calls: number
+    ok: number
+    failed: number
+    inputTokens: number
+    outputTokens: number
+    msSum: number
+    costCny: number
+    costUsd: number
+    unpriced: number
+  }
+  const maps: Record<"provider" | "model" | "agent", Map<string, BucketAccumulator>> = {
     provider: new Map(),
     model: new Map(),
     agent: new Map(),
   }
-  const bump = (map: Map<string, { calls: number; ok: number; failed: number; inputTokens: number; outputTokens: number; msSum: number }>, key: string | null, row: UsageRow): void => {
+  const bump = (map: Map<string, BucketAccumulator>, key: string | null, row: UsageRow): void => {
     const name = key ?? "(unknown)"
-    const entry = map.get(name) ?? { calls: 0, ok: 0, failed: 0, inputTokens: 0, outputTokens: 0, msSum: 0 }
+    const entry = map.get(name) ?? { calls: 0, ok: 0, failed: 0, inputTokens: 0, outputTokens: 0, msSum: 0, costCny: 0, costUsd: 0, unpriced: 0 }
     entry.calls += 1
     if (row.code === "ok") entry.ok += 1
     else entry.failed += 1
     entry.inputTokens += typeof row.inTok === "number" ? row.inTok : 0
     entry.outputTokens += typeof row.outTok === "number" ? row.outTok : 0
     entry.msSum += typeof row.ms === "number" ? row.ms : 0
+    addRowCost(entry, row)
     map.set(name, entry)
   }
   const latencies: number[] = []
   const firstBytes: number[] = []
+  const costTotals: CostAccumulator = { costCny: 0, costUsd: 0, unpriced: 0 }
   for (const row of rows) {
     const rawCode: unknown = (row as { readonly code?: unknown }).code
     const code = typeof rawCode === "string" && rawCode !== "" ? rawCode : "ok"
@@ -292,6 +364,7 @@ export function readGatewayUsage(
     if (code === "ok") ok += 1
     else failed += 1
     byCode[code] = (byCode[code] ?? 0) + 1
+    addRowCost(costTotals, row)
     bump(maps.provider, row.provider ?? null, row)
     bump(maps.model, row.model ?? null, row)
     bump(maps.agent, row.agent ?? null, row)
@@ -300,7 +373,7 @@ export function readGatewayUsage(
   }
   const sortedMs = [...latencies].sort((a, b) => a - b)
   const sortedFirst = [...firstBytes].sort((a, b) => a - b)
-  const buckets = (map: Map<string, { calls: number; ok: number; failed: number; inputTokens: number; outputTokens: number; msSum: number }>): UsageBucket[] =>
+  const buckets = (map: Map<string, BucketAccumulator>): UsageBucket[] =>
     [...map.entries()]
       .map(([key, value]) => ({
         key,
@@ -310,6 +383,9 @@ export function readGatewayUsage(
         inputTokens: value.inputTokens,
         outputTokens: value.outputTokens,
         avgMs: value.calls > 0 ? Math.round(value.msSum / value.calls) : null,
+        costCny: value.costCny,
+        costUsd: value.costUsd,
+        unpriced: value.unpriced,
       }))
       .sort((left, right) => right.calls - left.calls)
   return {
@@ -326,6 +402,9 @@ export function readGatewayUsage(
       msSum,
       avgMs: rows.length > 0 ? Math.round(msSum / rows.length) : null,
       p95Ms: percentile(sortedMs, 95),
+      costCny: costTotals.costCny,
+      costUsd: costTotals.costUsd,
+      unpriced: costTotals.unpriced,
     },
     firstByte: {
       avgMs: sortedFirst.length > 0 ? Math.round(sortedFirst.reduce((sum, value) => sum + value, 0) / sortedFirst.length) : null,

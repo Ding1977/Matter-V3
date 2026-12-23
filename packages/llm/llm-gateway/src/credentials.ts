@@ -165,6 +165,21 @@ export class CredentialResolver {
     return this.resolveStandardKeyDetailed(provider, config).key
   }
 
+  /**
+   * Resolve a literal credential reference (environment variable, then
+   * `$dataDir/credentials.json`). Used by balance adapters whose reference
+   * name is fixed by `@matter/llm-balance`; never logs the value.
+   */
+  resolveCredentialReference(reference: string): string | undefined {
+    try {
+      const fromEnv = this.envValue([reference])
+      if (fromEnv !== undefined) return fromEnv
+      return this.credentialsFileValue([reference])
+    } catch {
+      return undefined
+    }
+  }
+
   /** Preflight status for a standard/WorkBuddy provider. */
   preflightStandard(provider: GatewayProviderId, config: ProviderConfig): CredentialPreflight {
     const result = this.resolveStandardKeyDetailed(provider, config)

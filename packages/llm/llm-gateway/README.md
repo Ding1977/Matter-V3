@@ -10,7 +10,9 @@ Standalone loopback model gateway: aggregates standard and private agent catalog
 
 ## Data directory and configuration
 
-`gateway.json` (`version: 1`) accepts `host`, `port`, `auth` (`required` only), `adminKeyEnv` (default `MATTER_GATEWAY_ADMIN_KEY`), optional `adminKey`, `catalogRefreshIntervalMs` (default 900000; `0` disables the timer), `upstreamTimeoutMs`, and `providers.<id>` with `enabled`, `baseURL`, `apiKeyEnv` (string or array), optional `keychain: {service?, account?}`, `headers`, manual `models`, `authFile`, `configDir`, `home`, `stateDbPath`, `cacheDir`, `region`, `rewriteProductName`, and `timeoutMs`. Unknown fields, unknown providers, and a plaintext `apiKey` field are rejected. `gateway.json.example` contains the default configuration with references only.
+`gateway.json` (`version: 1`) accepts `host`, `port`, `auth` (`required` only), `adminKeyEnv` (default `MATTER_GATEWAY_ADMIN_KEY`), optional `adminKey`, `catalogRefreshIntervalMs` (default 900000; `0` disables the timer), `upstreamTimeoutMs`, optional `pricing: { version: 1, fx?, books }`, and `providers.<id>` with `enabled`, `baseURL`, `apiKeyEnv` (string or array), optional `keychain: {service?, account?}`, `headers`, manual `models`, `authFile`, `configDir`, `home`, `stateDbPath`, `cacheDir`, `region`, `rewriteProductName`, and `timeoutMs`. Unknown fields, unknown providers, and a plaintext `apiKey` field are rejected. `gateway.json.example` contains the default configuration with references only.
+
+Each `pricing.books` entry is a `@matter/llm-pricing` `PriceBook` (exact `provider`/`model`, `currency`, `unit`, `base: TokenRates` per million tokens, optional `PriceWindow` peak/off-peak windows, `Promotion` entries, `verifiedAt`, `version`); optional `pricing.fx` is a manual `FxRate` (`from`, `to: "CNY"`, `rate`, `asOf`, `source: "manual"`). Quotes, peak/off-peak windows, promotions, and FX stale/missing rules come from `@matter/llm-pricing` `quotePrice`; the gateway only multiplies the resolved rates by reported tokens. Only `unit: "per_million_tokens"` books that quote in CNY or USD (directly or via FX) produce a cost; a missing book, missing tokens, another unit/currency, or an invalid book leaves the cost absent and never guesses a price.
 
 Data lives in `$MATTER_GATEWAY_HOME` or `~/.matter-llm-gateway/` (directory 0700): `gateway.json`, `gateway-keys.json`, `gateway-catalog.json` (written atomically, mode 0600), and `gateway-usage-YYYY-MM-DD.jsonl` (30-day retention). Provider enabled gates and model overlays persist in `gateway-catalog.json`; `gateway.json`'s `enabled` is the first-start default.
 
@@ -31,9 +33,15 @@ Nine providers are known: `opencode-go` and `commandcode` read live `/models` li
 
 `gateway-keys.json` stores `{id, key, agent, label, createdAt, allow, revokedAt?}`. Issuance requires an explicit `allow` array (`*`, `provider/*`, exact ids, or `[]` to deny all); the plaintext appears only in the POST response. Revocation is a soft delete and rejects immediately.
 
-Admin endpoints are loopback-only, reject foreign `Origin` headers, and require `Authorization: Bearer <adminKey>` or `x-admin-key` when an admin key is configured: `/admin/keys` (GET/POST/DELETE), `/admin/providers` (GET/POST/PATCH), `/admin/models` (GET/POST/PATCH `hidden`/`blocked`/`alias`/`pinned`/`note`), `/admin/catalog/refresh` (POST), `/admin/overview` (GET), `/admin/usage?days=N` (GET). `/healthz` is unauthenticated and returns `{ok, name, version, providers, keys}` without secrets.
+Admin endpoints are loopback-only, reject foreign `Origin` headers, and require `Authorization: Bearer <adminKey>` or `x-admin-key` when an admin key is configured: `/admin/keys` (GET/POST/DELETE), `/admin/providers` (GET/POST/PATCH), `/admin/models` (GET/POST/PATCH `hidden`/`blocked`/`alias`/`pinned`/`note`), `/admin/catalog/refresh` (POST), `/admin/overview` (GET), `/admin/usage?days=N` (GET), `/admin/balance` (GET). `/healthz` is unauthenticated and returns `{ok, name, version, providers, keys}` without secrets.
 
-Fixed usage codes: `ok`, `invalid_key`, `model_not_allowed`, `model_not_routed`, `ambiguous_model`, `not_configured`, `upstream_unreachable`, `upstream_auth_failed`, `rate_limited`, `upstream_error`, `client_aborted`, `other`. Each chat call (including auth failures) appends one JSONL row with `t/kid/agent/provider/model/stream/status/code/detail?/ms/firstByteMs/inTok/outTok`; rows never include the virtual key, Authorization, or message content, and write failures never affect responses.
+Fixed usage codes: `ok`, `invalid_key`, `model_not_allowed`, `model_not_routed`, `ambiguous_model`, `not_configured`, `upstream_unreachable`, `upstream_auth_failed`, `rate_limited`, `upstream_error`, `client_aborted`, `other`. Each chat call (including auth failures) appends one JSONL row with `t/kid/agent/provider/model/stream/status/code/detail?/ms/firstByteMs/inTok/outTok` and, when a configured price book priced it, `cost: { currency, amountMicros }` (micros = 1/1,000,000 of the currency). Rows without a usable quote (unpriced model, missing tokens, failed call) omit `cost`; rows written before cost fields existed are read as unpriced and never rewritten. Rows never include the virtual key, Authorization, or message content, and write failures never affect responses.
+
+`/admin/usage` keeps its existing fields; `totals` and every `byProvider`/`byModel`/`byAgent` bucket add `costCny` and `costUsd` (sums of integer micros) plus `unpriced` (count of rows with no usable cost). Unpriced rows are never counted as zero cost. `/admin/overview` keeps its existing fields and adds `cost: { days, fromDay, toDay, costCny, costUsd, unpriced }` and `balance` (same shape as `/admin/balance`).
+
+`/admin/balance` reads `deepseek`, `opencode-go`, `commandcode`, `zai`, and `minimax` through their `@matter/llm-balance` adapters; `volcengine`, `qoder-agent`, `trae-agent`, and `workbuddy-agent` have no adapter and appear with `available: false` and `reason: "no_adapter"`. The response is `{ checkedAt, providers: [{ provider, displayName, available, currency?, remaining?, total?, used?, resetsAt?, error?, reason?, windows }] }`: top-level money fields come from the primary window (CNY money window preferred, else the first window) and `windows` lists every normalized window (`id/label/unit/currency?/remaining?/total?/used?/resetsAt?`). Credentials resolve through the same environment/`credentials.json`/Keychain/local-login chain as data-plane calls and are never printed or logged. Each provider has an `upstreamTimeoutMs` timeout and failures stay isolated (`reason`: `auth`, `quota`, `upstream-changed`, `network`, or `timeout`). The combined summary is cached for 60 seconds (failures included); balance reads never write JSONL.
+
+Currency policy: the Matter ledger records CNY and OpenCode reports USD, so the gateway never assumes either and never converts without a configured manual `pricing.fx` rate. Each cost carries its quote currency and totals are kept per currency (`costCny`, `costUsd`); a USD book becomes CNY only through a usable `fx` entry, otherwise the quote stays in USD, and any other currency stays unpriced. A missing price is surfaced as `unpriced`, never as zero.
 
 ## Credentials
 
@@ -43,7 +51,7 @@ Standard and WorkBuddy credential order: `apiKeyEnv` environment variables → `
 
 See [`docs/cookbook/deploy-llm-gateway.md`](../../../docs/cookbook/deploy-llm-gateway.md), `scripts/llm-gateway.sh`, and `scripts/launchd/com.matter.llm-gateway.plist`. The OpenCode plugin is [`plugins/oc-model-gateway`](../../../plugins/oc-model-gateway/README.md).
 
-`pnpm exec vitest run packages/llm/llm-gateway/tests` covers config, keys, usage, catalog, standard passthrough, private routes, MiniMax conversion, admin governance, and CLI (64 tests). `pnpm run smoke:llm-gateway` runs the offline smoke; `pnpm run smoke:llm-gateway -- --live` adds one small real request per provider whose credential is ready.
+`pnpm exec vitest run packages/llm/llm-gateway/tests` covers config, keys, usage, pricing/cost, catalog, standard passthrough, private routes, MiniMax conversion, admin governance, balance aggregation, and CLI (70 tests). `pnpm run smoke:llm-gateway` runs the offline smoke; `pnpm run smoke:llm-gateway -- --live` adds one small real request per provider whose credential is ready.
 
 ## Model Experience
 
@@ -61,7 +69,9 @@ None. The gateway does not add, remove, or reorder cache markers; standard provi
 
 ## Known Limitations and Deferred Work
 
-- Phase 1 does not integrate `llm-ledger`, `llm-accounting`, `llm-balance`, or the `ui-llm` cost views; usage is JSONL plus `/admin/usage` aggregation only.
+- The gateway does not integrate `llm-ledger`, `llm-accounting`, or the `ui-llm` cost views: cost estimates come from `gateway.json` `pricing` books quoted by `@matter/llm-pricing`, balances from `@matter/llm-balance` adapters, and usage is JSONL plus `/admin/usage` aggregation.
+- Price books in `gateway.json` are maintained by hand; there is no automatic upstream price refresh.
+- Balance endpoints are provider pages that may change shape; an unavailable provider is isolated as `available: false` and its summary stays cached for 60 seconds.
 - MiniMax conversion does not map `reasoning_effort` to Anthropic thinking budgets.
 - Private routes support data-URL images only; remote image URLs are placeholders and are not downloaded.
 - `zai`, `minimax`, `deepseek`, and `volcengine` use static catalogs or configured manual overrides, not live listing sync.

@@ -19,6 +19,7 @@ import type {
   IssueDto,
   MatterIssueSource,
   ProjectDto,
+  TeamDto,
   MatterSection,
   MatterSourceKind,
 } from "../contract/index.ts"
@@ -67,6 +68,7 @@ import { ProjectsSection } from "./ProjectsSection.tsx"
 import { DocsSection } from "./DocsSection.tsx"
 import { EmptySectionIcon, PriorityIcon, StatusIcon } from "./icons.tsx"
 import { MembersSection } from "./MembersSection.tsx"
+import { TeamsSection } from "./TeamsSection.tsx"
 import css from "./workspace.module.css"
 
 /** Sections in display order. */
@@ -74,6 +76,7 @@ export const MATTER_SECTIONS: readonly { readonly id: MatterSection; readonly la
   { id: "projects", labelKey: "tab_projects" },
   { id: "issues", labelKey: "tab_issues" },
   { id: "docs", labelKey: "tab_docs" },
+  { id: "teams", labelKey: "tab_teams" },
   { id: "deliverables", labelKey: "tab_deliverables" },
   { id: "members", labelKey: "tab_members" },
 ]
@@ -114,6 +117,12 @@ export interface WorkspaceViewProps {
   readonly includeArchivedProjects?: boolean
   /** Bump to refresh the issues list after an external write such as delete. */
   readonly refreshKey?: number
+  /** Open one team from the teams list into its detail page. */
+  readonly onOpenTeam?: (team: TeamDto) => void
+  /** Selected team id highlighted in the teams list. */
+  readonly selectedTeamId?: string
+  /** Bump to refresh the teams list after a detail write. */
+  readonly teamsRefreshKey?: number
 }
 
 /** Load state of the work-item list. */
@@ -619,6 +628,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   const {
     source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions,
     onOpenProject, selectedProjectId, projectsRefreshKey, includeArchivedProjects, refreshKey,
+    onOpenTeam, selectedTeamId, teamsRefreshKey,
   } = props
   const [sectionState, setSection] = useState<MatterSection>(fixedSection ?? "issues")
   const [viewState, setViewState] = useState<IssueViewState>(() => loadViewState(undefined, t("defaultViewName")))
@@ -775,9 +785,19 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
             )
             : section === "docs"
               ? <DocsSection source={source} t={t} />
-              : section === "members"
-                ? <MembersSection source={source} t={t} />
-                : <EmptySection section={section} t={t} />}
+              : section === "teams"
+                ? (
+                  <TeamsSection
+                    source={source}
+                    t={t}
+                    {...(onOpenTeam === undefined ? {} : { onOpenTeam })}
+                    {...(selectedTeamId === undefined ? {} : { selectedTeamId })}
+                    {...(teamsRefreshKey === undefined ? {} : { refreshKey: teamsRefreshKey })}
+                  />
+                )
+                : section === "members"
+                  ? <MembersSection source={source} t={t} />
+                  : <EmptySection section={section} t={t} />}
       </div>
       <ContextMenu
         open={contextMenu !== null}

@@ -43,6 +43,26 @@ export function projectLink(projectId: string): string {
 }
 
 /**
+ * Build a shareable link for one team without leaking the one-time web token.
+ * @param teamId - team id.
+ * @returns absolute URL with `?team=<id>`, or the raw id when URL fails.
+ */
+export function teamLink(teamId: string): string {
+  const href = globalThis.location?.href ?? "http://localhost/"
+  try {
+    const url = new URL(href)
+    url.searchParams.delete("token")
+    url.searchParams.delete("issue")
+    url.searchParams.delete("project")
+    url.searchParams.set("team", teamId)
+    url.hash = ""
+    return url.toString()
+  } catch {
+    return teamId
+  }
+}
+
+/**
  * Copy text with the Clipboard API and a legacy selection fallback.
  * @param text - text to copy.
  * @returns whether a copy attempt reported success.

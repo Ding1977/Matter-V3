@@ -16,6 +16,7 @@ import PROJECT_REMOTE from "@matter/project-controller/remote"
 import DOCUMENT_REMOTE from "@matter/document-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import IDENTITY_REMOTE from "@matter/identity-controller/remote"
+import TEAM_REMOTE from "@matter/team-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import type {
   AgentChannelOptionDto,
@@ -38,6 +39,13 @@ import type {
   WhoAmIDto,
   WorkspaceDto,
 } from "@matter/identity-controller/types"
+import type {
+  CreateTeamRequest,
+  SetTeamMembersRequest,
+  TeamDto,
+  TeamListOptions,
+  UpdateTeamRequest,
+} from "@matter/team-controller/types"
 import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import type {
   CreateIssuePropertyRequest,
@@ -223,6 +231,17 @@ export interface MatterIdentityNamespace {
   rotateOwnToken(request: RotateOwnTokenRequest): Promise<RemoteResult<RotatedTokenDto>>
 }
 
+/** The generated `matterTeams` namespace surface this client reads. */
+export interface MatterTeamsNamespace {
+  list(options?: TeamListOptions): Promise<RemoteResult<readonly TeamDto[]>>
+  get(teamId: string): Promise<RemoteResult<TeamDto>>
+  create(request: CreateTeamRequest): Promise<RemoteResult<TeamDto>>
+  update(request: UpdateTeamRequest): Promise<RemoteResult<TeamDto>>
+  setMembers(request: SetTeamMembersRequest): Promise<RemoteResult<TeamDto>>
+  archive(teamId: string): Promise<RemoteResult<TeamDto>>
+  unarchive(teamId: string): Promise<RemoteResult<TeamDto>>
+}
+
 /** Generated `matterEvents` namespace surface used by the live invalidation feed. */
 export interface MatterEventsNamespace {
   follow(request: FollowRequest, signal?: AbortSignal): AsyncIterable<EventFrameDto>
@@ -352,6 +371,13 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     createUpdate: request => write<ProjectUpdateDto>("matterProjects/createUpdate", { request }),
     updateUpdate: request => write<ProjectUpdateDto>("matterProjects/updateUpdate", { request }),
     deleteUpdate: request => write<ProjectUpdateDto>("matterProjects/deleteUpdate", { request }),
+    listTeams: options => read<readonly TeamDto[]>("matterTeams/list", { options: options ?? {} }),
+    getTeam: teamId => read<TeamDto>("matterTeams/get", { teamId }),
+    createTeam: request => write<TeamDto>("matterTeams/create", { request }),
+    updateTeam: request => write<TeamDto>("matterTeams/update", { request }),
+    setTeamMembers: request => write<TeamDto>("matterTeams/setMembers", { request }),
+    archiveTeam: teamId => write<TeamDto>("matterTeams/archive", { teamId }),
+    unarchiveTeam: teamId => write<TeamDto>("matterTeams/unarchive", { teamId }),
     listDocuments: () => read<readonly DocumentDto[]>("matterDocuments/list"),
     documentTree: () => read<readonly DocumentTreeNodeDto[]>("matterDocuments/tree"),
     getDocument: documentId => read<DocumentDto>("matterDocuments/get", { documentId }),
@@ -430,6 +456,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const documentsMounted = mount(DOCUMENT_REMOTE)
   const referencesMounted = mount(REFERENCES_REMOTE)
   const identityMounted = mount(IDENTITY_REMOTE)
+  const teamsMounted = mount(TEAM_REMOTE)
   const realtimeMounted = mount(REALTIME_REMOTE)
 
   function namespace<T>(name: string): T {
@@ -456,6 +483,10 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const identity = async (): Promise<MatterIdentityNamespace> => {
     await identityMounted
     return namespace<MatterIdentityNamespace>("remote.matterIdentity")
+  }
+  const teams = async (): Promise<MatterTeamsNamespace> => {
+    await teamsMounted
+    return namespace<MatterTeamsNamespace>("remote.matterTeams")
   }
 
   const rawSource: MatterIssueSource = {
@@ -684,6 +715,27 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       if (ns.deleteUpdate === undefined) throw new Error("matterProjects.deleteUpdate Remote method is unavailable")
       return unwrap(await ns.deleteUpdate(request))
     },
+    async listTeams(options) {
+      return unwrap(await (await teams()).list(options ?? {}))
+    },
+    async getTeam(teamId) {
+      return unwrap(await (await teams()).get(teamId))
+    },
+    async createTeam(request) {
+      return unwrap(await (await teams()).create(request))
+    },
+    async updateTeam(request) {
+      return unwrap(await (await teams()).update(request))
+    },
+    async setTeamMembers(request) {
+      return unwrap(await (await teams()).setMembers(request))
+    },
+    async archiveTeam(teamId) {
+      return unwrap(await (await teams()).archive(teamId))
+    },
+    async unarchiveTeam(teamId) {
+      return unwrap(await (await teams()).unarchive(teamId))
+    },
     async listDocuments() {
       return unwrap(await (await documents()).list())
     },
@@ -812,6 +864,13 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterProjects/updateView": return rawSource.updateView!(request as UpdateSavedViewRequest)
         case "matterProjects/deleteView": return rawSource.deleteView!(request as DeleteSavedViewRequest)
         case "matterProjects/reorderViews": return rawSource.reorderViews!(request as ReorderSavedViewsRequest)
+        case "matterTeams/list": return rawSource.listTeams!(args?.["options"] as TeamListOptions | undefined)
+        case "matterTeams/get": return rawSource.getTeam!(String(args?.["teamId"]))
+        case "matterTeams/create": return rawSource.createTeam!(request as CreateTeamRequest)
+        case "matterTeams/update": return rawSource.updateTeam!(request as UpdateTeamRequest)
+        case "matterTeams/setMembers": return rawSource.setTeamMembers!(request as SetTeamMembersRequest)
+        case "matterTeams/archive": return rawSource.archiveTeam!(String(args?.["teamId"]))
+        case "matterTeams/unarchive": return rawSource.unarchiveTeam!(String(args?.["teamId"]))
         case "matterDocuments/list": return rawSource.listDocuments!()
         case "matterDocuments/tree": return rawSource.documentTree!()
         case "matterDocuments/get": return rawSource.getDocument!(String(args?.["documentId"]))
@@ -858,6 +917,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       case "matterDocuments": return documentsMounted
       case "matterReferences": return referencesMounted
       case "matterIdentity": return identityMounted
+      case "matterTeams": return teamsMounted
       default: return Promise.resolve()
     }
   }
@@ -928,6 +988,17 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       const views = await baseSource.listViews!(request)
       depend("matterProjects/listViews", { request }, request.scopeKind === "project" ? `project:${request.scopeId}` : "project:*")
       return views
+    },
+    async listTeams(options) {
+      const requestOptions = options ?? {}
+      const teams = await baseSource.listTeams!(requestOptions)
+      depend("matterTeams/list", { options: requestOptions }, "team:*")
+      return teams
+    },
+    async getTeam(teamId) {
+      const team = await baseSource.getTeam!(teamId)
+      depend("matterTeams/get", { teamId }, `team:${teamId}`)
+      return team
     },
     async listDocuments() {
       const documents = await baseSource.listDocuments!()

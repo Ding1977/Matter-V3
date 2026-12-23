@@ -1,5 +1,5 @@
 /**
- * Central-panel host layout for the three Matter pages.
+ * Central-panel host layout for the five Matter pages.
  *
  * One shared frame provides the optional right rail; pages that do not need a
  * third column simply omit it. The workspace views own their own content.
@@ -10,7 +10,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { Check, Settings } from "lucide-react"
 import { PROJECT_UPDATE_CADENCES } from "@matter/vocab"
-import type { IssueDto, MatterIssueSource, MatterSourceKind, ProjectDto } from "../contract/index.ts"
+import type { IssueDto, MatterIssueSource, MatterSourceKind, ProjectDto, TeamDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { IssueDetailView } from "./IssueDetailView.tsx"
 import { IssueDetailTopBar } from "./IssueDetailTopBar.tsx"
@@ -18,14 +18,15 @@ import { ISSUE_FAVORITES_KEY } from "./IssueDetailTopBar.tsx"
 import { DetailTopBar, type DetailTopBarExtraItem } from "./DetailTopBar.tsx"
 import { DeleteIssueDialog } from "./DeleteIssueDialog.tsx"
 import { DeleteProjectDialog } from "./DeleteProjectDialog.tsx"
-import { projectLink, issueLink } from "./issue-actions.ts"
+import { projectLink, issueLink, teamLink } from "./issue-actions.ts"
 import { ProjectDetailView } from "./ProjectDetailView.tsx"
+import { TeamDetailView } from "./TeamDetailView.tsx"
 import { WorkspaceView } from "./WorkspaceView.tsx"
 import css from "./central.module.css"
 import workspaceCss from "./workspace.module.css"
 
-/** One of the four central Matter panels. */
-export type MatterDomain = "issues" | "projects" | "docs" | "members"
+/** One of the five central Matter panels. */
+export type MatterDomain = "issues" | "projects" | "docs" | "members" | "teams"
 
 /** Props shared by every central page. */
 export interface MatterCentralPageProps {
@@ -44,6 +45,7 @@ const DOMAIN_CONFIG: Readonly<Record<MatterDomain, { readonly titleKey: string; 
   projects: { titleKey: "tab_projects", introKey: "introProjects" },
   docs: { titleKey: "tab_docs", introKey: "introDocs" },
   members: { titleKey: "tab_members", introKey: "introMembers" },
+  teams: { titleKey: "tab_teams", introKey: "introTeams" },
 }
 
 /**
@@ -61,6 +63,15 @@ export function MatterCentralPage(props: MatterCentralPageProps): ReactNode {
       <div className={css.centralRoot} data-matter-page="projects">
         <div className={css.centralPane}>
           <MatterProjectsPage source={source} sourceKind={sourceKind} t={t} config={config} />
+        </div>
+      </div>
+    )
+  }
+  if (domain === "teams") {
+    return (
+      <div className={css.centralRoot} data-matter-page="teams">
+        <div className={css.centralPane}>
+          <MatterTeamsPage source={source} sourceKind={sourceKind} t={t} config={config} />
         </div>
       </div>
     )
@@ -367,6 +378,113 @@ function MatterProjectsPage(props: {
                   </div>
                 </>
               )}
+          </div>
+        )}
+    </div>
+  )
+}
+
+/** Teams page: the list stays mounted while a full-page detail replaces it. */
+function MatterTeamsPage(props: {
+  readonly source: MatterIssueSource
+  readonly sourceKind: MatterSourceKind
+  readonly t: Translate
+  readonly config: { readonly titleKey: string; readonly introKey: string }
+}): ReactNode {
+  const { source, sourceKind, t, config } = props
+  const [selected, setSelected] = useState<TeamDto | undefined>(undefined)
+  const [listRefresh, setListRefresh] = useState(0)
+  const [detailRefresh, setDetailRefresh] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    let teamId: string | null = null
+    try {
+      teamId = new URLSearchParams(window.location.search).get("team")
+    } catch {
+      teamId = null
+    }
+    if (teamId === null || teamId === "") return
+    const load = async (): Promise<TeamDto | undefined> => {
+      if (source.getTeam !== undefined) return source.getTeam(teamId)
+      if (source.listTeams !== undefined) {
+        return (await source.listTeams({ includeArchived: true })).find(entry => entry.id === teamId)
+      }
+      return undefined
+    }
+    load().then((team) => {
+      if (alive && team !== undefined) setSelected(team)
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [source])
+
+  const setTeamParam = (teamId: string | undefined): void => {
+    try {
+      const url = new URL(window.location.href)
+      if (teamId === undefined) url.searchParams.delete("team")
+      else url.searchParams.set("team", teamId)
+      window.history.replaceState(null, "", url.toString())
+    } catch {
+      // URL sync is best-effort; the pane state already changed.
+    }
+  }
+
+  const openTeam = (team: TeamDto): void => {
+    setSelected(team)
+    setTeamParam(team.id)
+  }
+  const backToList = (): void => {
+    setSelected(undefined)
+    setTeamParam(undefined)
+    setListRefresh(value => value + 1)
+  }
+
+  return (
+    <div className={workspaceCss.pageRoot} data-matter-page="teams">
+      <div
+        className={selected === undefined ? workspaceCss.pagePane : `${workspaceCss.pagePane} ${workspaceCss.pagePaneHidden}`}
+        data-matter-workspace-pane=""
+      >
+        <WorkspaceView
+          source={source}
+          sourceKind={sourceKind}
+          t={t}
+          onOpenIssue={() => undefined}
+          fixedSection="teams"
+          titleKey={config.titleKey}
+          introKey={config.introKey}
+          onOpenTeam={openTeam}
+          {...(selected === undefined ? {} : { selectedTeamId: selected.id })}
+          teamsRefreshKey={listRefresh}
+        />
+      </div>
+      {selected === undefined
+        ? null
+        : (
+          <div className={workspaceCss.detailPane} data-matter-detail-view="open">
+            <DetailTopBar
+              t={t}
+              rootLabel={t("tab_teams")}
+              itemId={selected.id}
+              title={selected.name}
+              onBack={backToList}
+              onRefresh={() => { setDetailRefresh(value => value + 1) }}
+              linkValue={teamLink(selected.id)}
+              favoritesKey="matter.ui-matter.favorites.teams.v1"
+            />
+            <div className={workspaceCss.detailBody}>
+              <TeamDetailView
+                key={selected.id}
+                source={source}
+                t={t}
+                teamId={selected.id}
+                refreshKey={detailRefresh}
+                onChanged={(updated) => {
+                  setSelected(current => current?.id === updated.id ? updated : current)
+                  setListRefresh(value => value + 1)
+                }}
+              />
+            </div>
           </div>
         )}
     </div>

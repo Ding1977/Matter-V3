@@ -837,6 +837,9 @@ importers:
       '@matter/saved-view':
         specifier: workspace:*
         version: link:../../pm/saved-view
+      '@matter/team-controller':
+        specifier: workspace:*
+        version: link:../../api/team-controller
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab

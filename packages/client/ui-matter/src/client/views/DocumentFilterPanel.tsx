@@ -1,12 +1,12 @@
 /**
- * Document filter panel: adapts the shared condition builder with the document
- * field specs (user labels, source, tier, lifecycle, title) and workspace
- * label/tier catalogs.
+ * Document filter panel: adapts the shared condition builder with the unified
+ * document fields (tags = user labels + repository system tags, status, title).
  *
  * @module @matter/ui-matter/client/views/DocumentFilterPanel
  */
 
 import type { ReactNode } from "react"
+import { DOCUMENT_STATUSES } from "@matter/vocab"
 import type { LabelDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import {
@@ -18,7 +18,7 @@ import {
   type DocumentFilter,
   type DocumentFilterField,
 } from "../doc-views.ts"
-import { DOCUMENT_LIFECYCLE_META, DOCUMENT_TIER_META, documentTierLabel } from "../domain/document-labels.ts"
+import { documentStatusLabel } from "../domain/document-labels.ts"
 import { FilterBuilder, type FilterFieldSpec } from "./FilterBuilder.tsx"
 
 /** Props of the document filter panel. */
@@ -29,35 +29,26 @@ export interface DocumentFilterPanelProps {
   readonly onChange: (next: DocumentFilter) => void
   /** Workspace custom label catalog, including archived rows. */
   readonly customLabels: readonly LabelDto[]
-  /** Distinct tiers present in the loaded documents. */
-  readonly tiers: readonly string[]
   /** Dictionary lookup. */
   readonly t: Translate
 }
 
 /** Build document field specs from catalogs and translator. */
-function documentSpecs(
-  customLabels: readonly LabelDto[],
-  tiers: readonly string[],
-  t: Translate,
-): readonly FilterFieldSpec[] {
-  const tierValues = [...new Set([...Object.keys(DOCUMENT_TIER_META), ...tiers])].sort((left, right) =>
-    documentTierLabel(left, t).localeCompare(documentTierLabel(right, t), "zh"))
+function documentSpecs(customLabels: readonly LabelDto[], t: Translate): readonly FilterFieldSpec[] {
   return DOCUMENT_FILTER_FIELDS.map((field: DocumentFilterField) => ({
     field,
     label: t(documentFilterFieldLabelKey(field)),
     kind: documentFilterFieldKind(field),
     ops: documentFilterOpsFor(field),
     defaultOp: defaultDocumentFilterOp(field),
-    options: field === "source"
-      ? ["matter", "repo"].map((value) => ({ value, label: t(`docSource_${value}`) }))
-      : field === "tier"
-        ? tierValues.map((value) => ({ value, label: documentTierLabel(value, t) }))
-        : field === "lifecycle"
-          ? Object.keys(DOCUMENT_LIFECYCLE_META).map((value) => ({ value, label: t(`docLifecycle_${value}`) }))
-          : field === "labels"
-            ? customLabels.filter((label) => label.archived !== true).map((label) => ({ value: label.name, label: label.name }))
-            : undefined,
+    options: field === "status"
+      ? DOCUMENT_STATUSES.map(value => ({ value, label: documentStatusLabel(value, t) }))
+      : field === "tags"
+        ? [
+          ...customLabels.filter((label) => label.archived !== true).map((label) => ({ value: label.name, label: label.name })),
+          { value: "repo", label: t("docSystemTagFromRepo") },
+        ]
+        : undefined,
   }))
 }
 
@@ -66,11 +57,11 @@ function documentSpecs(
  * @param props - filter, catalogs, change callback and dictionary.
  * @returns the panel content.
  */
-export function DocumentFilterPanel({ filter, onChange, customLabels, tiers, t }: DocumentFilterPanelProps): ReactNode {
+export function DocumentFilterPanel({ filter, onChange, customLabels, t }: DocumentFilterPanelProps): ReactNode {
   return (
     <FilterBuilder
       filter={filter}
-      fields={documentSpecs(customLabels, tiers, t)}
+      fields={documentSpecs(customLabels, t)}
       onChange={(next) => { onChange(next as DocumentFilter) }}
       t={t}
     />

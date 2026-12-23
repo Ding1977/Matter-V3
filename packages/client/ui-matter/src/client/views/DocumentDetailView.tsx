@@ -35,12 +35,10 @@ export interface DocumentDetailViewProps {
   readonly refreshKey?: number
   /** Notify the owning page after a write changes the document summary. */
   readonly onDocumentUpdated?: (document: DocumentDto) => void
-  /** Open another document from a parent/subdocument link. */
+  /** Open another document from a related-reference link. */
   readonly onOpenDocument?: (document: DocumentDto) => void
   /** Open the owning project when the host exposes project navigation. */
   readonly onOpenProject?: (projectId: string) => void
-  /** Start creating a direct subdocument. */
-  readonly onAddSubdocument?: (document: DocumentDto) => void
 }
 
 type DetailLoad =
@@ -61,7 +59,7 @@ function messageOf(error: unknown): string {
 export function DocumentDetailView(props: DocumentDetailViewProps): ReactNode {
   const {
     source, t, documentId, embedded = false, refreshKey = 0,
-    onDocumentUpdated: externalDocumentUpdated, onOpenDocument, onOpenProject, onAddSubdocument,
+    onDocumentUpdated: externalDocumentUpdated, onOpenDocument, onOpenProject,
   } = props
   const [load, setLoad] = useState<DetailLoad>({ status: "loading" })
   const [reload, setReload] = useState(0)
@@ -145,7 +143,6 @@ export function DocumentDetailView(props: DocumentDetailViewProps): ReactNode {
     onDocumentsUpdated,
     ...(onOpenDocument === undefined ? {} : { onOpenDocument }),
     ...(onOpenProject === undefined ? {} : { onOpenProject }),
-    ...(onAddSubdocument === undefined ? {} : { onAddSubdocument }),
   }
   const blocks = resolveDocumentDetailBlocks(contributions, context)
   const canEditTitle = doc.source === "matter" && source.updateDocument !== undefined

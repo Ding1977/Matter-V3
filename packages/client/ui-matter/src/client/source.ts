@@ -23,10 +23,14 @@ import type {
   AgentRegistrationCodeDto,
   CreateAgentRegistrationCodeRequest,
   CreateOwnTokenRequest,
+  GrantResourceRequest,
   InviteCreatedDto,
   InviteDto,
   InviteMemberRequest,
   IssuedTokenDto,
+  ListResourceGrantsRequest,
+  ResourceGrantDto,
+  RevokeResourceRequest,
   MemberChannelDto,
   MemberDto,
   PersonalTokenDto,
@@ -102,14 +106,18 @@ import type {
   UpdateSavedViewRequest,
 } from "@matter/project-controller/types"
 import type {
+  AddDocumentRelationRequest,
   CreateDocumentRequest,
   DeleteDocumentRequest,
   DocumentActivityPageDto,
   DocumentDto,
   DocumentEditorDto,
   DocumentLinkSummaryDto,
+  DocumentRelationDto,
+  DocumentRelationsDto,
   DocumentTreeNodeDto,
   GetDocumentActivityRequest,
+  RemoveDocumentRelationRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
@@ -208,6 +216,9 @@ export interface MatterDocumentsNamespace {
   updateContent?(request: UpdateDocumentContentRequest): Promise<RemoteResult<DocumentDto>>
   getActivity?(request: GetDocumentActivityRequest): Promise<RemoteResult<DocumentActivityPageDto>>
   listLinks?(documentId: string): Promise<RemoteResult<readonly DocumentLinkSummaryDto[]>>
+  listRelations?(documentId: string): Promise<RemoteResult<DocumentRelationsDto>>
+  addRelation?(request: AddDocumentRelationRequest): Promise<RemoteResult<DocumentRelationDto>>
+  removeRelation?(request: RemoveDocumentRelationRequest): Promise<RemoteResult<boolean>>
   delete?(request: DeleteDocumentRequest): Promise<RemoteResult<number>>
 }
 
@@ -236,6 +247,9 @@ export interface MatterIdentityNamespace {
   createOwnToken(request: CreateOwnTokenRequest): Promise<RemoteResult<IssuedTokenDto>>
   revokeOwnToken(tokenId: string): Promise<RemoteResult<boolean>>
   rotateOwnToken(request: RotateOwnTokenRequest): Promise<RemoteResult<RotatedTokenDto>>
+  listResourceGrants?(request: ListResourceGrantsRequest): Promise<RemoteResult<readonly ResourceGrantDto[]>>
+  grantResource?(request: GrantResourceRequest): Promise<RemoteResult<ResourceGrantDto>>
+  revokeResource?(request: RevokeResourceRequest): Promise<RemoteResult<boolean>>
 }
 
 /** The generated `matterTeams` namespace surface this client reads. */
@@ -395,6 +409,9 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     deleteDocument: request => write<number>("matterDocuments/delete", { request }),
     getDocumentActivity: request => read<DocumentActivityPageDto>("matterDocuments/getActivity", { request }),
     listDocumentLinks: documentId => read<readonly DocumentLinkSummaryDto[]>("matterDocuments/listLinks", { documentId }),
+    listDocumentRelations: documentId => read<DocumentRelationsDto>("matterDocuments/listRelations", { documentId }),
+    addDocumentRelation: request => write<DocumentRelationDto>("matterDocuments/addRelation", { request }),
+    removeDocumentRelation: request => write<boolean>("matterDocuments/removeRelation", { request }),
     getDocumentReferences: documentId => read<DocumentReferencesDto>("matterReferences/documentReferences", { documentId }),
     getIssueReferences: issueId => read<IssueReferencesDto>("matterReferences/issueReferences", { issueId }),
     whoami: () => read<WhoAmIDto>("matterIdentity/whoami"),
@@ -414,6 +431,9 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     createOwnToken: request => write<IssuedTokenDto>("matterIdentity/createOwnToken", { request }),
     revokeOwnToken: tokenId => write<boolean>("matterIdentity/revokeOwnToken", { tokenId }),
     rotateOwnToken: request => write<RotatedTokenDto>("matterIdentity/rotateOwnToken", { request }),
+    listResourceGrants: request => read<readonly ResourceGrantDto[]>("matterIdentity/listResourceGrants", { request }),
+    grantResource: request => write<ResourceGrantDto>("matterIdentity/grantResource", { request }),
+    revokeResource: request => write<boolean>("matterIdentity/revokeResource", { request }),
   }
 }
 
@@ -786,6 +806,21 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       if (ns.listLinks === undefined) throw new Error("matterDocuments.listLinks Remote method is unavailable")
       return unwrap(await ns.listLinks(documentId))
     },
+    async listDocumentRelations(documentId) {
+      const ns = await documents()
+      if (ns.listRelations === undefined) throw new Error("matterDocuments.listRelations Remote method is unavailable")
+      return unwrap(await ns.listRelations(documentId))
+    },
+    async addDocumentRelation(request) {
+      const ns = await documents()
+      if (ns.addRelation === undefined) throw new Error("matterDocuments.addRelation Remote method is unavailable")
+      return unwrap(await ns.addRelation(request))
+    },
+    async removeDocumentRelation(request) {
+      const ns = await documents()
+      if (ns.removeRelation === undefined) throw new Error("matterDocuments.removeRelation Remote method is unavailable")
+      return unwrap(await ns.removeRelation(request))
+    },
     async getDocumentReferences(documentId) {
       return unwrap(await (await references()).documentReferences(documentId))
     },
@@ -842,6 +877,21 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async rotateOwnToken(request) {
       return unwrap(await (await identity()).rotateOwnToken(request))
+    },
+    async listResourceGrants(request) {
+      const ns = await identity()
+      if (ns.listResourceGrants === undefined) throw new Error("matterIdentity.listResourceGrants Remote method is unavailable")
+      return unwrap(await ns.listResourceGrants(request))
+    },
+    async grantResource(request) {
+      const ns = await identity()
+      if (ns.grantResource === undefined) throw new Error("matterIdentity.grantResource Remote method is unavailable")
+      return unwrap(await ns.grantResource(request))
+    },
+    async revokeResource(request) {
+      const ns = await identity()
+      if (ns.revokeResource === undefined) throw new Error("matterIdentity.revokeResource Remote method is unavailable")
+      return unwrap(await ns.revokeResource(request))
     },
   }
 
@@ -906,6 +956,9 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterDocuments/delete": return rawSource.deleteDocument!(request as DeleteDocumentRequest)
         case "matterDocuments/getActivity": return rawSource.getDocumentActivity!(request as GetDocumentActivityRequest)
         case "matterDocuments/listLinks": return rawSource.listDocumentLinks!(String(args?.["documentId"]))
+        case "matterDocuments/listRelations": return rawSource.listDocumentRelations!(String(args?.["documentId"]))
+        case "matterDocuments/addRelation": return rawSource.addDocumentRelation!(request as AddDocumentRelationRequest)
+        case "matterDocuments/removeRelation": return rawSource.removeDocumentRelation!(request as RemoveDocumentRelationRequest)
         case "matterReferences/documentReferences": return rawSource.getDocumentReferences!(String(args?.["documentId"]))
         case "matterReferences/issueReferences": return rawSource.getIssueReferences!(String(args?.["issueId"]))
         case "matterIdentity/whoami": return rawSource.whoami!()
@@ -925,6 +978,9 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIdentity/createOwnToken": return rawSource.createOwnToken!(request as CreateOwnTokenRequest)
         case "matterIdentity/revokeOwnToken": return rawSource.revokeOwnToken!(String(args?.["tokenId"]))
         case "matterIdentity/rotateOwnToken": return rawSource.rotateOwnToken!(request as RotateOwnTokenRequest)
+        case "matterIdentity/listResourceGrants": return rawSource.listResourceGrants!(request as ListResourceGrantsRequest)
+        case "matterIdentity/grantResource": return rawSource.grantResource!(request as GrantResourceRequest)
+        case "matterIdentity/revokeResource": return rawSource.revokeResource!(request as RevokeResourceRequest)
         default: throw new Error(`matter client transport: unknown method ${method}`)
       }
     },
@@ -1077,6 +1133,22 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       depend("matterDocuments/listLinks", { documentId }, `document:${documentId}`)
       depend("matterDocuments/listLinks", { documentId }, "issue:*")
       return links
+    },
+    async listDocumentRelations(documentId) {
+      const relations = await baseSource.listDocumentRelations!(documentId)
+      depend("matterDocuments/listRelations", { documentId }, `document:${documentId}`)
+      depend("matterDocuments/listRelations", { documentId }, "document:*")
+      return relations
+    },
+    async addDocumentRelation(request) {
+      const relation = await baseSource.addDocumentRelation!(request)
+      depend("matterDocuments/addRelation", { request }, "document:*")
+      return relation
+    },
+    async removeDocumentRelation(request) {
+      const removed = await baseSource.removeDocumentRelation!(request)
+      depend("matterDocuments/removeRelation", { request }, "document:*")
+      return removed
     },
     async getDocumentReferences(documentId) {
       const dto = await baseSource.getDocumentReferences!(documentId)

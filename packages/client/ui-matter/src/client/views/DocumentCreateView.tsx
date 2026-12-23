@@ -14,8 +14,7 @@ import type { Translate } from "../locale.ts"
 import { Capsule, CapsuleList } from "../components/Capsule.tsx"
 import { LabelsPicker } from "../components/LabelsPicker.tsx"
 import { useLabelCatalog } from "../components/useLabelCatalog.ts"
-import { LABEL_COLOR_HEX, labelColorHex } from "../domain/labels.ts"
-import { documentSourceLabel, documentSourceMeta } from "../domain/document-labels.ts"
+import { labelColorHex } from "../domain/labels.ts"
 import { hasDocumentDraftContent, isBlankDocumentBlocks } from "../domain/document-draft.ts"
 import { DetailFields, IssueDetailTemplate, type TemplateField } from "../templates/index.ts"
 import { IssueBodyEditor } from "../editor/IssueBodyEditor.tsx"
@@ -31,8 +30,6 @@ export interface DocumentCreateViewProps {
   readonly source: MatterIssueSource
   /** Dictionary lookup. */
   readonly t: Translate
-  /** Parent document selected from the context, omitted for a root document. */
-  readonly parentId?: string
   /** Called once after the first successful create (id/URL/list refresh). */
   readonly onCreated: (document: DocumentDto) => void
   /** Called after any subsequent save so the list can refresh. */
@@ -80,11 +77,10 @@ type SavePhase = "idle" | "saving" | "saved" | "error"
  * @returns the create page element.
  */
 export function DocumentCreateView(props: DocumentCreateViewProps): ReactNode {
-  const { source, t, parentId, onCreated, onSaved, onBack } = props
+  const { source, t, onCreated, onSaved, onBack } = props
   const [title, setTitle] = useState("")
   const [labels, setLabels] = useState<readonly string[]>([])
   const [doc, setDoc] = useState<DocumentDto | undefined>(undefined)
-  const [parentTitle, setParentTitle] = useState<string | undefined>(undefined)
   const [phase, setPhase] = useState<SavePhase>("idle")
   const [error, setError] = useState<string | null>(null)
   const [labelMenuOpen, setLabelMenuOpen] = useState(false)
@@ -126,25 +122,6 @@ export function DocumentCreateView(props: DocumentCreateViewProps): ReactNode {
     }
   }, [])
 
-  useEffect(() => {
-    if (parentId === undefined) {
-      setParentTitle(undefined)
-      return
-    }
-    let alive = true
-    const readParent = async (): Promise<DocumentDto | undefined> => {
-      if (source.getDocument !== undefined) return source.getDocument(parentId)
-      if (source.listDocuments !== undefined) {
-        return (await source.listDocuments()).find((entry) => entry.id === parentId)
-      }
-      return undefined
-    }
-    readParent().then((parent) => {
-      if (alive && parent !== undefined) setParentTitle(parent.title)
-    }).catch(() => undefined)
-    return () => { alive = false }
-  }, [source, parentId])
-
   const saveOnce = async (): Promise<void> => {
     const latest = latestRef.current
     const current = docRef.current
@@ -159,7 +136,6 @@ export function DocumentCreateView(props: DocumentCreateViewProps): ReactNode {
         kind: "doc",
         source: "matter",
         title: trimmed === "" ? tRef.current("docUntitledTitle") : trimmed,
-        ...(parentId === undefined ? {} : { parentId }),
         ...(latest.labels.length === 0 ? {} : { labels: latest.labels }),
         ...(hasBody ? { blocksJson: latest.blocksJson } : {}),
       }
@@ -309,8 +285,6 @@ export function DocumentCreateView(props: DocumentCreateViewProps): ReactNode {
     if (ok) callbacksRef.current.onBack()
   }
 
-  const sourceMeta = documentSourceMeta("matter")
-  const paletteHex = (color: string): string => LABEL_COLOR_HEX[color as keyof typeof LABEL_COLOR_HEX] ?? LABEL_COLOR_HEX.gray
   const fields: TemplateField[] = [
     {
       key: "labels",
@@ -320,7 +294,7 @@ export function DocumentCreateView(props: DocumentCreateViewProps): ReactNode {
         <span className={createCss.labelsRow} data-doc-labels="">
           <CapsuleList>
             {labels.length === 0
-              ? <Capsule label={t("docNoLabel")} empty dot={false} />
+              ? null
               : labels.map((label) => {
                 const custom = catalog.labels.find((entry) => entry.name === label)
                 return <Capsule key={label} label={label} dotColor={custom === undefined ? undefined : labelColorHex(custom.color as never)} />
@@ -336,38 +310,11 @@ export function DocumentCreateView(props: DocumentCreateViewProps): ReactNode {
             open={labelMenuOpen}
             onOpenChange={setLabelMenuOpen}
             triggerVariant="ghost"
-            placeholder={t("docLabelsAdd")}
+            placeholder={labels.length === 0 ? t("docAddLabel") : "+"}
             triggerLabel={t("docLabelsQuick")}
           />
         </span>
       ),
-    },
-    {
-      key: "source",
-      label: t("docSourceLabel"),
-      value: (
-        <CapsuleList>
-          <Capsule label={documentSourceLabel("matter", t)} dotColor={paletteHex(sourceMeta.color)} />
-        </CapsuleList>
-      ),
-    },
-    { key: "kind", label: t("docKindLabel"), value: <Capsule label={t("docKind_doc")} dot={false} /> },
-    {
-      key: "parent",
-      label: t("docParentDoc"),
-      value: parentId === undefined ? <span>{t("docParentNone")}</span> : <span>{parentTitle ?? parentId}</span>,
-    },
-    { key: "visibility", label: t("docVisibilityLabel"), value: <Capsule label={t("docVisibility_inherit")} dot={false} /> },
-    { key: "createdBy", label: t("docCreatedBy"), value: <span>{doc?.createdBy ?? "—"}</span> },
-    {
-      key: "createdAt",
-      label: t("docCreatedAt"),
-      value: <span>{doc === undefined ? "—" : new Date(doc.createdAt).toISOString().slice(0, 10)}</span>,
-    },
-    {
-      key: "updatedAt",
-      label: t("docUpdatedAt"),
-      value: <span>{doc === undefined ? "—" : new Date(doc.updatedAt).toISOString().slice(0, 10)}</span>,
     },
   ]
 

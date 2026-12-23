@@ -8,7 +8,7 @@
 
 import { exportMarkdown, parseBlockArray, type Block, type InlineNode } from "@matter/blocks"
 import { DOCUMENT_LINK_ROLES, ISSUE_PROPERTY_TYPES, LABEL_COLORS } from "@matter/vocab"
-import type { CreateDocumentRequest, CreateIssuePropertyRequest, CreateLabelRequest, CreateProjectRequest, DeleteDocumentRequest, DeleteIssuePropertyRequest, DeleteLabelRequest, DocumentLinkSummaryDto, LabelDto, UpdateLabelRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest, ProjectActivityPageDto, ProjectActivityItemDto, GetProjectActivityRequest, ListSavedViewsRequest, SavedViewDto, CreateSavedViewRequest, UpdateSavedViewRequest, DeleteSavedViewRequest, ReorderSavedViewsRequest, ProjectTrashRequest, AddProjectLinkRequest, ProjectExternalLinkDto } from "./contract/index.ts"
+import type { AddDocumentRelationRequest, CreateDocumentRequest, CreateIssuePropertyRequest, CreateLabelRequest, CreateProjectRequest, DeleteDocumentRequest, DeleteIssuePropertyRequest, DeleteLabelRequest, DocumentLinkSummaryDto, DocumentRelationDto, DocumentRelationsDto, RemoveDocumentRelationRequest, ResourceGrantDto, LabelDto, UpdateLabelRequest, DocumentDto, DocumentEditorDto, DocumentTreeNodeDto, GetIssueActivityRequest, IssueActivityItemDto, IssueActivityPageDto, IssueCustomValue, IssueDetailDto, IssueDto, IssueEditorDto, IssueLinkDto, IssuePropertyDto, LinkDocumentRequest, MatterIssueSource, ProjectProgressDto, ProjectDto, ProjectMilestoneDto, ProjectMilestoneEditorDto, ProjectUpdateDto, ProjectUpdateEditorDto, CreateMilestoneRequest, UpdateMilestoneRequest, UpdateMilestoneContentRequest, DeleteMilestoneRequest, ReorderMilestonesRequest, CreateProjectUpdateRequest, UpdateProjectUpdateRequest, DeleteProjectUpdateRequest, SessionLinkDto, SessionReviewDto, SessionTimelineDto, SetAssigneesRequest, SetStatusRequest, UpdateDocumentContentRequest, UpdateDocumentRequest, UpdateIssueContentRequest, UpdateIssueRequest, UpdateIssuePropertyRequest, UpdateProjectRequest, ProjectActivityPageDto, ProjectActivityItemDto, GetProjectActivityRequest, ListSavedViewsRequest, SavedViewDto, CreateSavedViewRequest, UpdateSavedViewRequest, DeleteSavedViewRequest, ReorderSavedViewsRequest, ProjectTrashRequest, AddProjectLinkRequest, ProjectExternalLinkDto } from "./contract/index.ts"
 
 const WORKSPACE = "default"
 const PROJECT = "PRJ-1"
@@ -245,7 +245,10 @@ function document(
     source,
     path: "/" + id,
     title,
-    visibility: "inherit",
+    status: "proposed",
+    visibility: "workspace",
+    createdBy: "USR-1",
+    authorName: "林默",
     rev: 1,
     contentRev: 1,
     createdAt: CREATED,
@@ -285,16 +288,7 @@ const SAMPLE_DOCUMENTS: readonly DocumentDto[] = [
 
 /** Rebuild the nested tree from the flat sample list, preserving input order. */
 function sampleDocumentTree(all: readonly DocumentDto[]): readonly DocumentTreeNodeDto[] {
-  const nodes = new Map<string, { document: DocumentDto; children: DocumentTreeNodeDto[] }>()
-  for (const entry of all) nodes.set(entry.id, { document: entry, children: [] })
-  const roots: DocumentTreeNodeDto[] = []
-  for (const entry of all) {
-    const node = nodes.get(entry.id)!
-    const parent = entry.parentId === undefined ? undefined : nodes.get(entry.parentId)
-    if (parent === undefined) roots.push(node)
-    else parent.children.push(node)
-  }
-  return roots
+  return all.map(entry => ({ document: entry, children: [] }))
 }
 
 /** Normalize sample user labels: trim, reject blanks, dedupe, preserve order. */
@@ -306,20 +300,6 @@ function normalizeSampleLabels(raw: readonly string[] | undefined): readonly str
     if (value === "") throw new Error("document/invalid: document label must not be blank")
     if (!out.includes(value)) out.push(value)
   }
-  return out
-}
-
-/** Collect every descendant id of one sample document node. */
-function sampleDescendants(all: readonly DocumentDto[], id: string): readonly string[] {
-  const out: string[] = []
-  const visit = (parentId: string): void => {
-    for (const entry of all) {
-      if (entry.parentId !== parentId) continue
-      out.push(entry.id)
-      visit(entry.id)
-    }
-  }
-  visit(id)
   return out
 }
 
@@ -378,6 +358,9 @@ export function createSampleIssueSource(): MatterIssueSource {
   const documentBlocks = new Map<string, readonly Block[]>(documents.filter(entry => entry.kind === "doc").map(entry => [entry.id, sampleDocumentBlocks(entry.id, entry.md ?? "")]))
   const projectRequests = new Map<string, ProjectDto>()
   const documentRequests = new Map<string, DocumentDto>()
+  const documentRelations: DocumentRelationDto[] = []
+  const resourceGrants: ResourceGrantDto[] = []
+  let nextRelationId = 1
   const issueProperties: IssuePropertyDto[] = []
   let nextPropertyPosition = 0
   const customLabels: LabelDto[] = [
@@ -863,7 +846,7 @@ export function createSampleIssueSource(): MatterIssueSource {
       const overviewId = nextDocumentId()
       const overview: DocumentDto = {
         id: overviewId, workspaceId: WORKSPACE, projectId: id, kind: "doc", source: "matter",
-        path: `/${overviewId}`, title, visibility: "inherit", md: "", rev: 1, contentRev: 1,
+        path: `/${overviewId}`, title, status: "proposed", visibility: "workspace", createdBy: "USR-1", authorName: "林默", md: "", rev: 1, contentRev: 1,
         createdAt: now, updatedAt: now,
       }
       documents.push(overview)
@@ -1393,8 +1376,6 @@ export function createSampleIssueSource(): MatterIssueSource {
       if (title === "") return Promise.reject(new Error("sample source: title is required"))
       if (request.kind !== "folder" && request.kind !== "doc") return Promise.reject(new Error(`document/invalid: unknown kind ${request.kind}`))
       if (request.source !== "matter" && request.source !== "repo") return Promise.reject(new Error(`document/invalid: unknown source ${request.source}`))
-      const parent = request.parentId === undefined ? undefined : documents.find((entry) => entry.id === request.parentId)
-      if (request.parentId !== undefined && parent === undefined) return Promise.reject(new Error(`sample source has no document ${request.parentId}`))
       if (request.kind === "folder" && (request.md !== undefined || request.blocksJson !== undefined)) {
         return Promise.reject(new Error("document/invalid: a folder carries no content"))
       }
@@ -1434,12 +1415,14 @@ export function createSampleIssueSource(): MatterIssueSource {
         workspaceId: WORKSPACE,
         labels,
         ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
-        ...(parent === undefined ? {} : { parentId: parent.id }),
         kind: request.kind,
         source: request.source,
-        path: parent === undefined ? `/${id}` : `${parent.path}/${id}`,
+        path: `/${id}`,
         title,
-        visibility: "inherit",
+        status: request.status ?? "proposed",
+        visibility: request.visibility ?? "workspace",
+        createdBy: "USR-1",
+        authorName: "林默",
         ...(request.repoId === undefined ? {} : { repoId: request.repoId }),
         ...(request.repoPath === undefined ? {} : { repoPath: request.repoPath }),
         ...(request.repoRef === undefined ? {} : { repoRef: request.repoRef }),
@@ -1466,7 +1449,7 @@ export function createSampleIssueSource(): MatterIssueSource {
       const updated: DocumentDto = {
         ...current,
         title,
-        ...(request.patch.status === undefined ? {} : { status: request.patch.status ?? undefined }),
+        ...(request.patch.status === undefined ? {} : { status: request.patch.status }),
         ...(request.patch.visibility === undefined ? {} : { visibility: request.patch.visibility }),
         ...(request.patch.labels === undefined ? {} : { labels: normalizeSampleLabels(request.patch.labels) }),
         rev: current.rev + 1,
@@ -1504,48 +1487,14 @@ export function createSampleIssueSource(): MatterIssueSource {
       return Promise.resolve({ ...updated })
     },
     deleteDocument: (request: DeleteDocumentRequest): Promise<number> => {
-      const target = documents.find((entry) => entry.id === request.documentId)
-      if (target === undefined) return Promise.resolve(0)
-      const now = Date.now()
-      const descendants = sampleDescendants(documents, target.id)
-      let removed: number
-      if (request.mode === "cascade") {
-        const remove = new Set([target.id, ...descendants])
-        removed = remove.size
-        for (let index = documents.length - 1; index >= 0; index -= 1) {
-          if (remove.has(documents[index]!.id)) documents.splice(index, 1)
-        }
-        return Promise.resolve(removed)
+      const index = documents.findIndex((entry) => entry.id === request.documentId)
+      if (index < 0) return Promise.resolve(0)
+      documents.splice(index, 1)
+      for (let i = documentRelations.length - 1; i >= 0; i -= 1) {
+        const relation = documentRelations[i]!
+        if (relation.targetDocumentId === request.documentId) documentRelations.splice(i, 1)
       }
-      if (request.mode === "reparent") {
-        const parent = target.parentId === undefined ? undefined : documents.find((entry) => entry.id === target.parentId)
-        const nextParentId = parent?.id
-        const rewrites = new Map<string, { readonly path: string; readonly parentId?: string }>()
-        const walk = (oldParentId: string, newParentPath: string, directParentId: string | undefined): void => {
-          for (const child of documents.filter((entry) => entry.parentId === oldParentId)) {
-            const path = newParentPath === "" ? `/${child.id}` : `${newParentPath}/${child.id}`
-            rewrites.set(child.id, { path, ...(directParentId === undefined ? {} : { parentId: directParentId }) })
-            walk(child.id, path, child.id)
-          }
-        }
-        walk(target.id, parent?.path ?? "", nextParentId)
-        for (const entry of documents) {
-          const rewrite = rewrites.get(entry.id)
-          if (rewrite === undefined) continue
-          const next: DocumentDto = {
-            ...entry,
-            path: rewrite.path,
-            ...(entry.parentId === target.id ? { parentId: rewrite.parentId } : {}),
-            rev: entry.rev + 1,
-            updatedAt: now,
-          }
-          documents[documents.findIndex((candidate) => candidate.id === entry.id)] = next
-        }
-      }
-      const index = documents.findIndex((entry) => entry.id === target.id)
-      if (index >= 0) documents.splice(index, 1)
-      removed = 1
-      return Promise.resolve(removed)
+      return Promise.resolve(1)
     },
     listDocumentLinks: (documentId: string): Promise<readonly DocumentLinkSummaryDto[]> => {
       const items: DocumentLinkSummaryDto[] = []
@@ -1564,6 +1513,89 @@ export function createSampleIssueSource(): MatterIssueSource {
         }
       }
       return Promise.resolve(items)
+    },
+    listDocumentRelations: (documentId: string): Promise<DocumentRelationsDto> => {
+      const current = documents.find(entry => entry.id === documentId)
+      if (current === undefined) return Promise.reject(new Error(`sample source has no document ${documentId}`))
+      const links = (() => {
+        const items: DocumentLinkSummaryDto[] = []
+        for (const detail of details.values()) {
+          if (detail.issue.deletedAt !== undefined) continue
+          for (const link of detail.links) {
+            if (link.documentId !== documentId) continue
+            items.push({ documentId, issueId: detail.issue.id, role: link.role, title: detail.issue.title, status: detail.issue.status, createdAt: detail.issue.createdAt })
+          }
+        }
+        return items
+      })()
+      const project = current.projectId === undefined ? undefined : (() => {
+        const row = projects.find(entry => entry.id === current.projectId)
+        return row === undefined ? { id: current.projectId } : { id: row.id, title: row.title }
+      })()
+      return Promise.resolve({
+        documentId,
+        documents: documentRelations.filter(relation => relation.documentId === documentId).map(relation => ({ ...relation })),
+        workItems: links,
+        ...(project === undefined ? {} : { project }),
+        ...(current.source === "repo" && current.repoId !== undefined && current.repoPath !== undefined
+          ? { source: { repoId: current.repoId, repoPath: current.repoPath } }
+          : {}),
+      })
+    },
+    addDocumentRelation: (request: AddDocumentRelationRequest): Promise<DocumentRelationDto> => {
+      const sourceDoc = documents.find(entry => entry.id === request.documentId)
+      const target = documents.find(entry => entry.id === request.targetDocumentId)
+      if (sourceDoc === undefined || target === undefined) return Promise.reject(new Error("document not found"))
+      if (sourceDoc.id === target.id) return Promise.reject(new Error("document cannot relate to itself"))
+      const relationType = request.relationType?.trim() || "related"
+      const existing = documentRelations.find(relation => relation.documentId === sourceDoc.id && relation.targetDocumentId === target.id && relation.relationType === relationType)
+      if (existing !== undefined) return Promise.resolve({ ...existing })
+      const relation: DocumentRelationDto = {
+        id: `REL-${String(nextRelationId)}`,
+        documentId: sourceDoc.id,
+        targetDocumentId: target.id,
+        targetTitle: target.title,
+        ...(target.status === undefined ? {} : { targetStatus: target.status }),
+        relationType,
+        ...(request.description === undefined || request.description.trim() === "" ? {} : { description: request.description.trim() }),
+        origin: "manual",
+        createdBy: "USR-1",
+        createdByName: "林默",
+        createdAt: Date.now(),
+      }
+      nextRelationId += 1
+      documentRelations.push(relation)
+      return Promise.resolve({ ...relation })
+    },
+    removeDocumentRelation: (request: RemoveDocumentRelationRequest): Promise<boolean> => {
+      const index = documentRelations.findIndex(relation => relation.id === request.relationId && (request.documentId === undefined || relation.documentId === request.documentId))
+      if (index < 0) return Promise.resolve(false)
+      documentRelations.splice(index, 1)
+      return Promise.resolve(true)
+    },
+    listResourceGrants: (request: { readonly resourceKind: string; readonly resourceId: string }): Promise<readonly ResourceGrantDto[]> =>
+      Promise.resolve(resourceGrants.filter(grant => grant.resourceKind === request.resourceKind && grant.resourceId === request.resourceId)),
+    grantResource: (request: { readonly resourceKind: string; readonly resourceId: string; readonly userId: string; readonly action?: string }): Promise<ResourceGrantDto> => {
+      const grant: ResourceGrantDto = {
+        workspaceId: WORKSPACE,
+        resourceKind: request.resourceKind,
+        resourceId: request.resourceId,
+        memberId: request.userId,
+        action: request.action ?? "document.viewPrivate",
+        grantedBy: "owner",
+        createdAt: Date.now(),
+      }
+      const existing = resourceGrants.findIndex(entry => entry.resourceKind === grant.resourceKind && entry.resourceId === grant.resourceId && entry.memberId === grant.memberId && entry.action === grant.action)
+      if (existing >= 0) resourceGrants[existing] = grant
+      else resourceGrants.push(grant)
+      return Promise.resolve({ ...grant })
+    },
+    revokeResource: (request: { readonly resourceKind: string; readonly resourceId: string; readonly userId: string; readonly action?: string }): Promise<boolean> => {
+      const action = request.action ?? "document.viewPrivate"
+      const index = resourceGrants.findIndex(entry => entry.resourceKind === request.resourceKind && entry.resourceId === request.resourceId && entry.memberId === request.userId && entry.action === action)
+      if (index < 0) return Promise.resolve(false)
+      resourceGrants.splice(index, 1)
+      return Promise.resolve(true)
     },
     getDocumentActivity: () => Promise.resolve({ items: [] }),
     linkDocument: (request: LinkDocumentRequest): Promise<void> => {

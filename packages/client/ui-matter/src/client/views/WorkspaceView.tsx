@@ -113,7 +113,7 @@ export interface WorkspaceViewProps {
   /** Open one document from the documents list into the full-page detail. */
   readonly onOpenDocument?: (document: DocumentDto) => void
   /** Open the full-page document create view from the documents list. */
-  readonly onCreateDocument?: (parent: DocumentDto | null) => void
+  readonly onCreateDocument?: () => void
   /** Selected document id highlighted in the documents list. */
   readonly selectedDocumentId?: string
   /** Bump to refresh the documents list after a detail write. */

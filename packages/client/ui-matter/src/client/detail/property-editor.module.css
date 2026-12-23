@@ -170,3 +170,12 @@
   gap: 6px;
   padding: 6px 4px 2px;
 }
+
+.propertyTime { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.propertyTimeSep { color: var(--dsw-alias-label-tertiary); }
+.relationSummary {
+  display: inline-flex; align-items: center; max-width: 100%;
+  padding: 0; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.relationSummary:disabled { cursor: default; }
+.relationSummary:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }

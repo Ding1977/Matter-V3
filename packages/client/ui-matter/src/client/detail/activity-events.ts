@@ -180,19 +180,113 @@ function projectChangesOf(payload: ActivityPayload, t: Translate): readonly Acti
   return changes
 }
 
+const DOC_FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
+  title: "field_title",
+  status: "docStatusLabel",
+  visibility: "docVisibilityLabel",
+  labels: "field_labels",
+  teamId: "activityFieldTeam",
+  docTier: "activityFieldDocTier",
+  lifecycle: "activityFieldLifecycle",
+  repoPath: "activityFieldRepoPath",
+}
+
+function docFieldLabel(field: string, t: Translate): string {
+  const key = DOC_FIELD_LABEL_KEYS[field]
+  return key === undefined ? field : t(key)
+}
+
+function docFieldValue(field: string, value: unknown, t: Translate): string {
+  if (value === undefined || value === null || value === "") return t("noValue")
+  if (field === "status" && typeof value === "string") {
+    const key = `docStatus_${value}`
+    const translated = t(key)
+    return translated === key ? value : translated
+  }
+  if (field === "visibility" && typeof value === "string") {
+    const key = `docVisibility_${value}`
+    const translated = t(key)
+    return translated === key ? value : translated
+  }
+  if (Array.isArray(value)) return value.length === 0 ? t("noValue") : value.map(item => String(item)).join(", ")
+  return String(value)
+}
+
+function documentChangesOf(payload: ActivityPayload, t: Translate): readonly ActivityChangeView[] {
+  const fields = recordOf(payload["fields"])
+  const changes: ActivityChangeView[] = []
+  for (const field of Object.keys(fields)) {
+    const entry = fields[field]
+    const pair = entry !== null && typeof entry === "object" && !Array.isArray(entry)
+      && ("from" in entry || "to" in entry)
+      ? entry as ActivityPayload
+      : undefined
+    const from = pair?.from
+    const to = pair === undefined ? entry : pair.to
+    changes.push({
+      label: docFieldLabel(field, t),
+      ...(from === undefined || from === null ? {} : { from: docFieldValue(field, from, t) }),
+      to: docFieldValue(field, to, t),
+      kind: "plain",
+    })
+  }
+  if (changes.length === 0 && Array.isArray(payload["labels"])) {
+    changes.push({ label: t("field_labels"), to: docFieldValue("labels", payload["labels"], t), kind: "plain" })
+  }
+  return changes
+}
+
 /** Single source of event → localized prose / icon / tone for current local events. */
 export const ACTIVITY_EVENT_DESCRIPTORS: Readonly<Record<string, ActivityEventDescriptor>> = {
   "document/created": { describe: (_payload, t) => ({ summary: t("activityDocumentCreated"), iconKey: "created", tone: "neutral" }) },
   "document/changed": {
     describe: (payload, t) => {
       const fields = recordOf(payload["fields"])
-      const keys = Object.keys(fields).filter(key => key !== "title")
+      const keys = Object.keys(fields)
+      const changes = documentChangesOf(payload, t)
       const labels = keys.length > 0
-        ? keys.map(key => fieldLabel(key, t)).join(t("activityListSeparator"))
+        ? keys.map(key => docFieldLabel(key, t)).join(t("activityListSeparator"))
         : t("field_title")
-      return { summary: t("activityUpdatedFields", { fields: labels }), iconKey: "pencil", tone: "neutral" }
+      const statusPairValue = keys.includes("status") ? recordOf(fields["status"]) : undefined
+      const tone: ActivityTone = statusPairValue !== undefined && statusPairValue["to"] === "implemented"
+        ? "success"
+        : statusPairValue !== undefined && statusPairValue["to"] === "rejected"
+          ? "danger"
+          : "neutral"
+      return {
+        summary: t("activityUpdatedFields", { fields: labels }),
+        iconKey: keys.includes("status") && keys.length === 1 ? "status" : "pencil",
+        tone,
+        ...(changes.length === 0 ? {} : { changes: changes.slice(0, 4) }),
+      }
     },
   },
+  "document/linked": {
+    describe: (payload, t) => {
+      const target = stringOf(payload["targetDocumentId"]) ?? stringOf(payload["issueId"])
+      const relation = stringOf(payload["relationType"]) ?? stringOf(payload["role"])
+      return {
+        summary: t("activityDocumentLinked"),
+        iconKey: "link",
+        tone: "neutral",
+        ...(target === undefined ? {} : { detail: relation === undefined ? target : `${target} · ${relation}` }),
+      }
+    },
+  },
+  "document/unlinked": {
+    describe: (payload, t) => {
+      const target = stringOf(payload["targetDocumentId"]) ?? stringOf(payload["issueId"])
+      const relation = stringOf(payload["relationType"]) ?? stringOf(payload["role"])
+      return {
+        summary: t("activityDocumentUnlinked"),
+        iconKey: "link",
+        tone: "muted",
+        ...(target === undefined ? {} : { detail: relation === undefined ? target : `${target} · ${relation}` }),
+      }
+    },
+  },
+  "document/permission-granted": { describe: (_payload, t) => ({ summary: t("activityDocumentPermissionGranted"), iconKey: "link", tone: "neutral" }) },
+  "document/permission-revoked": { describe: (_payload, t) => ({ summary: t("activityDocumentPermissionRevoked"), iconKey: "link", tone: "muted" }) },
   "document/content": { describe: (_payload, t) => ({ summary: t("activityDocumentContent"), iconKey: "content", tone: "neutral" }) },
   "document/deleted": { describe: (_payload, t) => ({ summary: t("activityDocumentDeleted"), iconKey: "trash", tone: "muted" }) },
   "document/moved": { describe: (_payload, t) => ({ summary: t("activityDocumentMoved"), iconKey: "pencil", tone: "neutral" }) },
@@ -324,20 +418,26 @@ export function describeActivityEvent(item: IssueActivityItemDto, t: Translate):
 }
 
 /** Actor presentation; never guesses a person's name from an opaque id. */
-export function activityActorOf(item: Pick<IssueActivityItemDto, "actorId">, t: Translate): { label: string; agent: boolean; system: boolean } {
+export function activityActorOf(
+  item: Pick<IssueActivityItemDto, "actorId"> & { readonly actorName?: string },
+  t: Translate,
+): { label: string; agent: boolean; system: boolean } {
+  if (item.actorName !== undefined && item.actorName.trim() !== "") {
+    return { label: item.actorName, agent: false, system: false }
+  }
   if (item.actorId === "owner") return { label: t("activityActorOwner"), agent: false, system: false }
   if (item.actorId.startsWith("dsh:")) return { label: t("activityActorAgent"), agent: true, system: false }
   if (item.actorId === "sync" || item.actorId === "system") return { label: t("activityActorSystem"), agent: false, system: true }
   return { label: item.actorId, agent: false, system: false }
 }
 
-/** Deterministic UTC display for an activity timestamp. */
+/** Local display for an activity timestamp (YYYY-MM-DD HH:mm). */
 export function formatActivityTime(at: number): string {
   if (!Number.isFinite(at)) return "—"
   const date = new Date(at)
   if (Number.isNaN(date.getTime())) return "—"
   const pad = (value: number): string => String(value).padStart(2, "0")
-  return `${String(date.getUTCFullYear())}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 /**

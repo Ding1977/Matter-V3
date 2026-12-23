@@ -8,11 +8,12 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react"
-import type { IssueActivityItemDto } from "../contract/index.ts"
+import type { DocumentDto, IssueActivityItemDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import type { IssueDetailBlockContext } from "./contract.ts"
 import { activityKindRendererOf } from "./activity-registry.tsx"
 import "./activity-registry.tsx"
+import { formatDocumentTime } from "../domain/document-relations.ts"
 import css from "./issue-activity.module.css"
 
 const PAGE_SIZE = 8
@@ -34,11 +35,13 @@ export function IssueActivityBlock(props: {
   readonly issueId?: string
   /** Document id; switches the read to the document namespace. */
   readonly documentId?: string
+  /** Current document summary used for the last-updated/created header. */
+  readonly document?: DocumentDto
   /** Project id; switches the read to the project activity namespace. */
   readonly projectId?: string
   readonly t: Translate
 }): ReactNode {
-  const { source, issueId, documentId, projectId, t } = props
+  const { source, issueId, documentId, document: documentSummary, projectId, t } = props
   const projectMode = projectId !== undefined
   const documentMode = !projectMode && documentId !== undefined
   const entityId = projectMode ? projectId : documentMode ? documentId ?? "" : issueId ?? ""
@@ -132,9 +135,24 @@ export function IssueActivityBlock(props: {
   }
   if (load.items.length === 0) {
     return (
-      <p className={css.empty} data-activity-state="empty">
-        {projectMode ? t("projectActivityEmpty") : t("activityEmpty")}
-      </p>
+      <div data-activity-state="empty">
+        {documentMode && documentSummary !== undefined
+        ? (
+          <div className={css.summary} data-document-activity-summary="">
+            <span>{t("activityDocLastUpdated", { time: formatDocumentTime(documentSummary.updatedAt) })}</span>
+            <span>
+              {t("activityDocCreatedBy", {
+                name: documentSummary.authorName ?? documentSummary.createdBy ?? t("activityActorUnknown"),
+                time: formatDocumentTime(documentSummary.createdAt),
+              })}
+            </span>
+          </div>
+        )
+        : null}
+        <p className={css.empty}>
+          {projectMode ? t("projectActivityEmpty") : t("activityEmpty")}
+        </p>
+      </div>
     )
   }
 
@@ -159,6 +177,19 @@ export function IssueActivityBlock(props: {
       data-activity-scope={projectMode ? "project" : undefined}
       data-activity-state="ready"
     >
+      {documentMode && documentSummary !== undefined
+        ? (
+          <div className={css.summary} data-document-activity-summary="">
+            <span>{t("activityDocLastUpdated", { time: formatDocumentTime(documentSummary.updatedAt) })}</span>
+            <span>
+              {t("activityDocCreatedBy", {
+                name: documentSummary.authorName ?? documentSummary.createdBy ?? t("activityActorUnknown"),
+                time: formatDocumentTime(documentSummary.createdAt),
+              })}
+            </span>
+          </div>
+        )
+        : null}
       <ol className={css.list} aria-label={projectMode ? t("projectActivity") : t("detailTabActivity")}>
         {load.items.map(renderItem)}
       </ol>

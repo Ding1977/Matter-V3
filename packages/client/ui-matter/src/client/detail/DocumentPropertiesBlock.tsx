@@ -1,37 +1,35 @@
 /**
- * Document properties detail block. Renders document metadata through the
- * shared detail property rows (`DetailFields` + `PropertyRowMenu` + per-view
- * property layout) and the shared capsule/label value components used by the
- * issue and project property blocks. Labels save under the document revision
- * without advancing contentRev.
+ * Document properties detail block (v2 row order): tags (editable user labels
+ * plus read-only repository system tags), author, category (tier), status
+ * (four-state lifecycle), time (created/updated, system read-only) and
+ * optional related references. Values save under the document revision without
+ * advancing contentRev.
  *
  * @module @matter/ui-matter/client/detail/DocumentPropertiesBlock
  */
 
-import type { ReactNode } from "react"
-import type { DocumentDto, MatterIssueSource } from "../contract/index.ts"
+import { useEffect, useState, type ReactNode } from "react"
+import type {
+  DocumentDto,
+  DocumentRelationsDto,
+  MatterIssueSource,
+  MemberDto,
+} from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
-import {
-  Capsule,
-  CapsuleLink,
-  CapsuleList,
-  PersonCapsule,
-} from "../components/Capsule.tsx"
+import { Capsule, CapsuleList, PersonCapsule } from "../components/Capsule.tsx"
 import { useLabelCatalog } from "../components/useLabelCatalog.ts"
 import { labelColorHex } from "../domain/labels.ts"
 import {
-  DOCUMENT_LIFECYCLE_META,
-  DOCUMENT_SOURCE_META,
   DOCUMENT_TIER_META,
-  documentLifecycleLabel,
-  documentLifecycleMeta,
-  documentSourceLabel,
-  documentSourceMeta,
   documentTierLabel,
   documentTierMeta,
+  systemTagsOf,
 } from "../domain/document-labels.ts"
-import { LabelsField, TagCapsules } from "./IssuePropertiesBlock.tsx"
+import { formatDocumentTime } from "../domain/document-relations.ts"
+import { LabelsField } from "./IssuePropertiesBlock.tsx"
+import { DocumentStatusField } from "./DocumentStatusField.tsx"
+import { DocumentRelationsDialog } from "../views/DocumentRelationsDialog.tsx"
 import { visiblePropertyKeys } from "./layout.ts"
 import { PropertyRowMenu } from "./property-menu.tsx"
 import { useDetailPropertyLayout } from "./property-layout.tsx"
@@ -44,21 +42,16 @@ export interface DocumentPropertiesBlockProps {
   readonly source: MatterIssueSource
   /** Current document summary. */
   readonly document: DocumentDto
-  /** Workspace documents used to resolve the parent document title. */
+  /** Workspace documents used to resolve related document navigation. */
   readonly documents: readonly DocumentDto[]
   /** Dictionary lookup. */
   readonly t: Translate
   /** Propagate a saved metadata write back to the detail view. */
   readonly onDocumentUpdated: (document: DocumentDto) => void
-  /** Open the parent document when it is listed. */
+  /** Open a related document when it is listed. */
   readonly onOpenDocument?: (document: DocumentDto) => void
   /** Open the owning project when the host exposes project navigation. */
   readonly onOpenProject?: (projectId: string) => void
-}
-
-/** Format an epoch-millisecond timestamp as the shared date-only capsule label. */
-function dateLabel(at: number): string {
-  return new Date(at).toISOString().slice(0, 10)
 }
 
 /**
@@ -74,12 +67,57 @@ export function DocumentPropertiesBlock(props: DocumentPropertiesBlockProps): Re
   const propertyLayout = useDetailPropertyLayout()
   const labels = doc.labels ?? []
   const canEditLabels = source.updateDocument !== undefined
-  const parent = doc.parentId === undefined ? undefined : documents.find((entry) => entry.id === doc.parentId)
+  const [members, setMembers] = useState<readonly MemberDto[]>([])
+  const [relations, setRelations] = useState<DocumentRelationsDto | undefined>(undefined)
+  const [relationsReload, setRelationsReload] = useState(0)
+  const [relationsOpen, setRelationsOpen] = useState(false)
+
+  useEffect(() => {
+    if (doc.authorName !== undefined || source.listMembers === undefined) return
+    let alive = true
+    source.listMembers.call(source).then((rows) => {
+      if (alive) setMembers(rows)
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [source, doc.authorName])
+
+  useEffect(() => {
+    const subscribe = source.subscribeChanges
+    if (subscribe === undefined) return
+    return subscribe((change) => {
+      if (change.kind === "reset" || change.kind === "document" || change.kind === "issue") {
+        setRelationsReload(value => value + 1)
+      }
+    })
+  }, [source])
+
+  useEffect(() => {
+    if (source.listDocumentRelations === undefined) {
+      setRelations(undefined)
+      return
+    }
+    let alive = true
+    source.listDocumentRelations.call(source, doc.id).then((loaded) => {
+      if (alive) setRelations(loaded)
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [source, doc.id, relationsReload])
 
   const saveLabels = async (next: readonly string[]): Promise<void> => {
     const updateDocument = source.updateDocument
     if (updateDocument === undefined) throw new Error(t("docUpdateUnavailable"))
     const updated = await updateDocument.call(source, { documentId: doc.id, baseRev: doc.rev, patch: { labels: next } })
+    onDocumentUpdated(updated)
+  }
+
+  const saveStatus = async (status: string): Promise<void> => {
+    const updateDocument = source.updateDocument
+    if (updateDocument === undefined) throw new Error(t("docUpdateUnavailable"))
+    const updated = await updateDocument.call(source, {
+      documentId: doc.id,
+      baseRev: doc.rev,
+      patch: { status: status as DocumentDto["status"] },
+    })
     onDocumentUpdated(updated)
   }
 
@@ -96,66 +134,79 @@ export function DocumentPropertiesBlock(props: DocumentPropertiesBlockProps): Re
     onDocumentUpdated(found)
   }
 
+  const systemTags = systemTagsOf(doc, t)
   const labelsValue = (
-    <TagCapsules
-      tags={labels}
-      t={t}
-      kind="label"
-      emptyLabel={t("docNoLabel")}
-      {...(canEditLabels ? { addLabel: t("docLabelsAdd") } : {})}
-    />
-  )
-  const sourceMeta = documentSourceMeta(doc.source)
-  const sourceValue = (
     <CapsuleList>
-      <Capsule label={documentSourceLabel(doc.source, t)} dotColor={labelColorHex(sourceMeta.color)} />
-      {doc.source === "repo" && doc.repoPath !== undefined
-        ? <span className={propertyCss.propertyNote}>{doc.repoPath}</span>
-        : null}
+      {systemTags.map(tag => (
+        <Capsule
+          key={`${tag.kind}:${tag.value}`}
+          label={tag.label}
+          dotColor={labelColorHex(tag.color)}
+          title={t("docSystemTagReadonlyHint")}
+        />
+      ))}
+      {labels.map((label) => {
+        const custom = labelCatalog.labels.find((entry) => entry.name === label)
+        const color = custom === undefined ? undefined : labelColorHex(custom.color as never)
+        return <Capsule key={`label:${label}`} label={label} {...(color === undefined ? {} : { dotColor: color })} />
+      })}
+      {systemTags.length === 0 && labels.length === 0
+        ? <Capsule label={t("docLabelsAdd")} empty dot={false} />
+        : <Capsule label="+" dot={false} />}
     </CapsuleList>
   )
-  const tierMeta = doc.docTier === undefined ? undefined : documentTierMeta(doc.docTier)
-  const tierValue = (
-    <Capsule
-      label={documentTierLabel(doc.docTier, t)}
-      dotColor={labelColorHex(tierMeta?.color ?? "gray")}
-    />
-  )
-  const lifecycleMeta = doc.lifecycle === undefined ? undefined : documentLifecycleMeta(doc.lifecycle)
-  const lifecycleValue = (
-    <Capsule
-      label={documentLifecycleLabel(doc.lifecycle, t)}
-      dotColor={labelColorHex(lifecycleMeta?.color ?? "gray")}
-    />
-  )
-  const projectId = doc.projectId
-  const projectValue = projectId === undefined
-    ? undefined
-    : onOpenProject === undefined
-      ? <Capsule label={projectId} dot={false} />
-      : (
-        <CapsuleLink
-          label={projectId}
-          dot={false}
-          ariaLabel={t("docOpenProject", { id: projectId })}
-          onClick={() => { onOpenProject(projectId) }}
-        />
-      )
-  const parentValue = parent === undefined
-    ? <Capsule label={t("docParentNone")} dot={false} />
-    : onOpenDocument === undefined
-      ? <Capsule label={parent.title} dot={false} />
-      : (
-        <CapsuleLink
-          label={parent.title}
-          dot={false}
-          ariaLabel={t("docOpen", { title: parent.title })}
-          onClick={() => { onOpenDocument(parent) }}
-        />
-      )
-  const createdByValue = doc.createdBy === undefined || doc.createdBy === ""
+
+  const authorId = doc.createdBy
+  const authorName = doc.authorName
+    ?? (authorId === undefined ? undefined : members.find(entry => entry.userId === authorId)?.name)
+  const authorValue = authorName === undefined
+    ? <Capsule label={t("docAuthorUnknown")} empty dot={false} />
+    : <PersonCapsule label={authorName} />
+
+  const tierValue = doc.docTier === undefined
     ? <Capsule label={t("noValue")} empty dot={false} />
-    : <PersonCapsule label={doc.createdBy} />
+    : (
+      <Capsule
+        label={documentTierLabel(doc.docTier, t)}
+        dotColor={labelColorHex(documentTierMeta(doc.docTier)?.color ?? "gray")}
+      />
+    )
+
+  const statusEditable = doc.source === "matter" && source.updateDocument !== undefined
+  const statusValue = (
+    <DocumentStatusField
+      status={doc.status}
+      editable={statusEditable}
+      t={t}
+      onSave={saveStatus}
+      onReload={reload}
+    />
+  )
+
+  const timeValue = (
+    <span className={propertyCss.propertyTime} data-doc-time="">
+      <span>{t("docCreatedAtShort")} {formatDocumentTime(doc.createdAt)}</span>
+      <span className={propertyCss.propertyTimeSep} aria-hidden="true">·</span>
+      <span>{t("docUpdatedAtShort")} {formatDocumentTime(doc.updatedAt)}</span>
+    </span>
+  )
+
+  const relationCount = relations?.documents.length ?? 0
+  const workItemCount = relations?.workItems.length ?? 0
+  const relationSummary = relationCount === 0 && workItemCount === 0
+    ? t("docAddRelation")
+    : t("docRelationsSummary", { docs: relationCount, issues: workItemCount })
+  const relationsValue = (
+    <button
+      type="button"
+      className={propertyCss.relationSummary}
+      data-doc-relations-summary=""
+      disabled={typeof source.listDocumentRelations !== "function" && typeof source.addDocumentRelation !== "function"}
+      onClick={() => { setRelationsOpen(true) }}
+    >
+      <Capsule label={relationSummary} dot={false} empty={relationCount === 0 && workItemCount === 0} />
+    </button>
+  )
 
   const fields: TemplateField[] = [
     {
@@ -177,56 +228,26 @@ export function DocumentPropertiesBlock(props: DocumentPropertiesBlockProps): Re
         )
         : labelsValue,
     },
-    { key: "source", label: t("docSourceLabel"), value: sourceValue },
-    ...(doc.docTier === undefined
-      ? []
-      : [{ key: "tier", label: t("docTierLabel"), value: tierValue }]),
-    ...(doc.lifecycle === undefined
-      ? []
-      : [{ key: "lifecycle", label: t("docLifecycleLabel"), value: lifecycleValue }]),
-    ...(projectId === undefined
-      ? []
-      : [{ key: "project", label: t("docProjectLabel"), value: projectValue }]),
-    {
-      key: "visibility",
-      label: t("docVisibilityLabel"),
-      value: <Capsule label={t(`docVisibility_${doc.visibility}`)} dot={false} />,
-    },
-    { key: "parent", label: t("docParentDoc"), value: parentValue },
-    { key: "createdBy", label: t("docCreatedBy"), value: createdByValue },
-    { key: "createdAt", label: t("docCreatedAt"), value: <Capsule label={dateLabel(doc.createdAt)} dot={false} /> },
-    { key: "updatedAt", label: t("docUpdatedAt"), value: <Capsule label={dateLabel(doc.updatedAt)} dot={false} /> },
+    { key: "author", label: t("docAuthor"), value: authorValue },
+    { key: "tier", label: t("docCategoryLabel"), value: tierValue },
+    { key: "status", label: t("docStatusLabel"), value: statusValue },
+    { key: "time", label: t("docTimeLabel"), value: timeValue },
+    { key: "relations", label: t("docRelationsLabel"), value: relationsValue },
   ]
 
   const defaultKeys = fields.map((field) => field.key)
   const kindByKey: Readonly<Record<string, PropertyFieldKind>> = {
     labels: "multi",
-    source: "select",
+    author: "person",
     tier: "select",
-    lifecycle: "select",
-    project: "relation",
-    visibility: "select",
-    parent: "relation",
-    createdBy: "person",
-    createdAt: "date",
-    updatedAt: "date",
+    status: "status",
+    time: "date",
+    relations: "relation",
   }
   const optionsByKey: Readonly<Record<string, readonly PropertyOption[] | undefined>> = {
-    source: Object.keys(DOCUMENT_SOURCE_META).map((value) => ({
-      id: value,
-      label: documentSourceLabel(value, t),
-    })),
     tier: Object.keys(DOCUMENT_TIER_META).map((value) => ({
       id: value,
       label: documentTierLabel(value, t),
-    })),
-    lifecycle: Object.keys(DOCUMENT_LIFECYCLE_META).map((value) => ({
-      id: value,
-      label: documentLifecycleLabel(value, t),
-    })),
-    visibility: ["inherit", "workspace", "private"].map((value) => ({
-      id: value,
-      label: t(`docVisibility_${value}`),
     })),
   }
   const infos: readonly PropertyInfo[] = fields.map((field) => {
@@ -262,5 +283,22 @@ export function DocumentPropertiesBlock(props: DocumentPropertiesBlockProps): Re
       </div>
     )
   }
-  return <DetailFields fields={visibleFields} />
+  return (
+    <>
+      <DetailFields fields={visibleFields} />
+      {relationsOpen
+        ? (
+          <DocumentRelationsDialog
+            source={source}
+            document={doc}
+            t={t}
+            onClose={() => { setRelationsOpen(false) }}
+            onChanged={() => { setRelationsReload(value => value + 1) }}
+            {...(onOpenDocument === undefined ? {} : { onOpenDocument })}
+            {...(onOpenProject === undefined ? {} : { onOpenProject })}
+          />
+        )
+        : null}
+    </>
+  )
 }

@@ -1,20 +1,22 @@
 /**
  * Document list views and their persisted settings. One view bundles filtering,
- * grouping, sorting, visible properties and the "show subdocuments" switch.
- * The built-in "all" view is the only default view; every other view is created
- * by the user and stored in localStorage under a versioned key.
+ * grouping, sorting and visible row properties. Tags unify user labels and the
+ * derived repository system tags; status filters and groups the four-state
+ * lifecycle. The built-in "all" view is the only default view; every other
+ * view is created by the user and stored in localStorage under a versioned key.
  *
  * @module @matter/ui-matter/client/doc-views
  */
 
+import { DOCUMENT_STATUSES } from "@matter/vocab"
 import type { DocumentDto, LabelDto } from "./contract/index.ts"
-import { documentTierMeta } from "./domain/document-labels.ts"
+import { documentTierLabel, documentTierMeta } from "./domain/document-labels.ts"
 
 /** Document view layout. `relations` is reserved for the later network view. */
 export type DocumentViewType = "list"
 
 /** Field the document list groups by. */
-export type DocumentGroupBy = "none" | "labels" | "tier" | "source" | "lifecycle"
+export type DocumentGroupBy = "none" | "tags" | "status"
 
 /** Sort rule for the document list. */
 export type DocumentSort = "manual" | "title" | "updated" | "created" | "tier"
@@ -23,7 +25,7 @@ export type DocumentSort = "manual" | "title" | "updated" | "created" | "tier"
 export type DocumentSortDir = "asc" | "desc"
 
 /** Field a document filter condition tests. */
-export type DocumentFilterField = "labels" | "source" | "tier" | "lifecycle" | "title"
+export type DocumentFilterField = "tags" | "status" | "title"
 
 /** Filter logic across conditions. */
 export type DocumentFilterLogic = "and" | "or"
@@ -47,9 +49,8 @@ export interface DocumentFilter {
 /** Row trailing-property visibility. */
 export interface DocumentDisplayProperties {
   readonly labels: boolean
-  readonly tier: boolean
-  readonly source: boolean
-  readonly lifecycle: boolean
+  readonly systemTags: boolean
+  readonly status: boolean
   readonly project: boolean
   readonly updated: boolean
 }
@@ -66,8 +67,6 @@ export interface DocumentViewConfig {
   readonly sortDir: DocumentSortDir
   readonly compact: boolean
   readonly showEmptyGroups: boolean
-  /** Whether rows list their direct child documents as nested links. */
-  readonly showSubdocs: boolean
   readonly properties: DocumentDisplayProperties
   readonly filter: DocumentFilter
   readonly query: string
@@ -88,9 +87,8 @@ export const DOC_BUILTIN_VIEW_ID = "all"
 /** Default trailing-property visibility. */
 export const DEFAULT_DOC_PROPERTIES: DocumentDisplayProperties = {
   labels: true,
-  tier: true,
-  source: true,
-  lifecycle: true,
+  systemTags: true,
+  status: true,
   project: true,
   updated: true,
 }
@@ -99,23 +97,23 @@ export const DEFAULT_DOC_PROPERTIES: DocumentDisplayProperties = {
 export const EMPTY_DOC_FILTER: DocumentFilter = { logic: "and", conditions: [] }
 
 /** Document filter fields in display order. */
-export const DOCUMENT_FILTER_FIELDS: readonly DocumentFilterField[] = ["labels", "source", "tier", "lifecycle", "title"]
+export const DOCUMENT_FILTER_FIELDS: readonly DocumentFilterField[] = ["tags", "status", "title"]
 
 /** Allowed operators per document filter field. */
 export function documentFilterOpsFor(field: DocumentFilterField): readonly DocumentFilterOp[] {
   switch (field) {
-    case "labels":
-      return ["contains", "is_empty", "is_not_empty"]
+    case "tags":
+      return ["contains", "is", "is_not", "is_empty", "is_not_empty"]
+    case "status":
+      return ["is", "is_not", "is_empty", "is_not_empty"]
     case "title":
       return ["contains"]
-    default:
-      return ["is", "is_not", "is_empty", "is_not_empty"]
   }
 }
 
 /** Default operator when switching to a field. */
 export function defaultDocumentFilterOp(field: DocumentFilterField): DocumentFilterOp {
-  return field === "labels" || field === "title" ? "contains" : "is"
+  return field === "tags" || field === "title" ? "contains" : "is"
 }
 
 /** Input kind of a document filter field. */
@@ -123,7 +121,7 @@ export type DocumentFilterFieldKind = "select" | "labels" | "text"
 
 /** Input kind for one filter field. */
 export function documentFilterFieldKind(field: DocumentFilterField): DocumentFilterFieldKind {
-  if (field === "labels") return "labels"
+  if (field === "tags") return "labels"
   if (field === "title") return "text"
   return "select"
 }
@@ -131,14 +129,10 @@ export function documentFilterFieldKind(field: DocumentFilterField): DocumentFil
 /** Locale key for a document filter field label. */
 export function documentFilterFieldLabelKey(field: DocumentFilterField): string {
   switch (field) {
-    case "labels":
-      return "field_labels"
-    case "source":
-      return "docSourceLabel"
-    case "tier":
-      return "docTierLabel"
-    case "lifecycle":
-      return "docLifecycleLabel"
+    case "tags":
+      return "docTagsLabel"
+    case "status":
+      return "docStatusLabel"
     case "title":
       return "field_title"
   }
@@ -160,7 +154,6 @@ export function defaultDocumentView(name: string): DocumentViewConfig {
     sortDir: "asc",
     compact: false,
     showEmptyGroups: false,
-    showSubdocs: false,
     properties: DEFAULT_DOC_PROPERTIES,
     filter: EMPTY_DOC_FILTER,
     query: "",
@@ -182,7 +175,6 @@ export function resetDocumentDisplay(view: DocumentViewConfig): DocumentViewConf
     sortDir: "asc",
     compact: false,
     showEmptyGroups: false,
-    showSubdocs: false,
     properties: DEFAULT_DOC_PROPERTIES,
   }
 }
@@ -195,13 +187,27 @@ export function isDocumentDisplayDefault(view: DocumentViewConfig): boolean {
     && view.sortDir === "asc"
     && !view.compact
     && !view.showEmptyGroups
-    && !view.showSubdocs
     && Object.keys(DEFAULT_DOC_PROPERTIES).every((key) =>
       view.properties[key as keyof DocumentDisplayProperties] === DEFAULT_DOC_PROPERTIES[key as keyof DocumentDisplayProperties])
 }
 
+/** Map a legacy group-by value to the unified vocabulary. */
+function normalizeGroupBy(raw: unknown): DocumentGroupBy | undefined {
+  if (raw === "none" || raw === "tags" || raw === "status") return raw
+  if (raw === "labels" || raw === "tier" || raw === "source" || raw === "lifecycle") return "tags"
+  return undefined
+}
+
+/** Map a legacy filter field to the unified vocabulary. */
+function normalizeFilterField(raw: unknown): DocumentFilterField | undefined {
+  if (raw === "tags" || raw === "status" || raw === "title") return raw
+  if (raw === "labels" || raw === "tier" || raw === "source" || raw === "lifecycle") return "tags"
+  return undefined
+}
+
 /**
  * Validate and restore a persisted store; malformed data falls back cleanly.
+ * Legacy labels/tier/source/lifecycle settings map onto tags/systemTags.
  * @param raw - parsed JSON value.
  * @param builtinName - localized built-in view name used when missing.
  * @returns a valid view store.
@@ -213,23 +219,43 @@ export function restoreDocumentViewState(raw: unknown, builtinName: string): Doc
   if (!Array.isArray(candidate.views)) return fallback
   const fields = new Set<string>(DOCUMENT_FILTER_FIELDS)
   const ops = new Set<string>(["is", "is_not", "is_empty", "is_not_empty", "contains", "eq", "neq"])
-  const groupBys = new Set<string>(["none", "labels", "tier", "source", "lifecycle"])
   const sorts = new Set<string>(["manual", "title", "updated", "created", "tier"])
   const bool = (value: unknown, fallbackValue: boolean): boolean =>
     typeof value === "boolean" ? value : fallbackValue
   const views: DocumentViewConfig[] = []
   for (const entry of candidate.views) {
     if (typeof entry !== "object" || entry === null) continue
-    const view = entry as Partial<DocumentViewConfig>
+    const view = entry as Partial<DocumentViewConfig> & {
+      readonly showSubdocs?: unknown
+      readonly properties?: Partial<DocumentDisplayProperties> & {
+        readonly tier?: unknown
+        readonly source?: unknown
+        readonly lifecycle?: unknown
+      }
+    }
     if (typeof view.id !== "string" || typeof view.name !== "string") continue
-    const rawProperties = view.properties !== null && typeof view.properties === "object"
-      ? view.properties as Partial<DocumentDisplayProperties>
-      : {}
+    const rawProperties = (view.properties !== null && typeof view.properties === "object"
+      ? view.properties
+      : {}) as {
+      readonly labels?: unknown
+      readonly systemTags?: unknown
+      readonly status?: unknown
+      readonly tier?: unknown
+      readonly source?: unknown
+      readonly lifecycle?: unknown
+      readonly project?: unknown
+      readonly updated?: unknown
+    }
+    const legacyKeysPresent = [rawProperties.tier, rawProperties.source, rawProperties.lifecycle]
+      .some(value => typeof value === "boolean")
+    const legacySystemTag = [rawProperties.tier, rawProperties.source, rawProperties.lifecycle]
+      .some(value => value === true)
     const properties: DocumentDisplayProperties = {
       labels: bool(rawProperties.labels, DEFAULT_DOC_PROPERTIES.labels),
-      tier: bool(rawProperties.tier, DEFAULT_DOC_PROPERTIES.tier),
-      source: bool(rawProperties.source, DEFAULT_DOC_PROPERTIES.source),
-      lifecycle: bool(rawProperties.lifecycle, DEFAULT_DOC_PROPERTIES.lifecycle),
+      systemTags: typeof rawProperties.systemTags === "boolean"
+        ? rawProperties.systemTags
+        : legacyKeysPresent ? legacySystemTag : DEFAULT_DOC_PROPERTIES.systemTags,
+      status: bool(rawProperties.status, DEFAULT_DOC_PROPERTIES.status),
       project: bool(rawProperties.project, DEFAULT_DOC_PROPERTIES.project),
       updated: bool(rawProperties.updated, DEFAULT_DOC_PROPERTIES.updated),
     }
@@ -237,29 +263,29 @@ export function restoreDocumentViewState(raw: unknown, builtinName: string): Doc
     const conditions: DocumentFilterCondition[] = []
     for (const condition of rawConditions) {
       if (condition === null || typeof condition !== "object") continue
-      const field = (condition as { field?: unknown }).field
+      const field = normalizeFilterField((condition as { field?: unknown }).field)
       const op = (condition as { op?: unknown }).op
       const value = (condition as { value?: unknown }).value
-      if (typeof field !== "string" || !fields.has(field)) continue
+      if (field === undefined || !fields.has(field)) continue
       if (typeof op !== "string" || !ops.has(op)) continue
       if (value !== undefined && typeof value !== "string") continue
       conditions.push({
-        field: field as DocumentFilterField,
+        field,
         op: op as DocumentFilterOp,
         ...(value === undefined ? {} : { value }),
       })
     }
     const base = defaultDocumentView(view.name)
+    const groupBy = normalizeGroupBy(view.groupBy)
     views.push({
       ...base,
       ...(typeof view.compact === "boolean" ? { compact: view.compact } : {}),
       ...(typeof view.showEmptyGroups === "boolean" ? { showEmptyGroups: view.showEmptyGroups } : {}),
-      ...(typeof view.showSubdocs === "boolean" ? { showSubdocs: view.showSubdocs } : {}),
       id: view.id,
       name: view.name,
       builtin: view.id === DOC_BUILTIN_VIEW_ID || view.builtin === true,
       type: "list",
-      groupBy: typeof view.groupBy === "string" && groupBys.has(view.groupBy) ? view.groupBy as DocumentGroupBy : base.groupBy,
+      groupBy: groupBy ?? base.groupBy,
       sort: typeof view.sort === "string" && sorts.has(view.sort) ? view.sort as DocumentSort : base.sort,
       sortDir: view.sortDir === "desc" ? "desc" : "asc",
       properties,
@@ -362,21 +388,37 @@ function norm(value: string): string {
   return value.trim().toLowerCase()
 }
 
+/**
+ * One unified tag group key and its matching values. User labels keep their
+ * name; system tags use a kind prefix so repository source/tier stay distinct.
+ */
+function tagKeysOf(doc: DocumentDto): readonly { readonly key: string; readonly values: readonly string[] }[] {
+  const out: { readonly key: string; readonly values: readonly string[] }[] = []
+  for (const label of doc.labels ?? []) {
+    out.push({ key: `label:${label}`, values: [label] })
+  }
+  if (doc.source === "repo") {
+    out.push({ key: "tag:source:repo", values: ["repo", "来自仓库", "repository"] })
+  }
+  if (doc.docTier !== undefined && doc.docTier !== "") {
+    out.push({ key: `tag:tier:${doc.docTier}`, values: [doc.docTier, documentTierMeta(doc.docTier)?.label ?? doc.docTier] })
+  }
+  return out
+}
+
 /** Values a filter condition reads from one document. */
 function valuesOf(field: DocumentFilterField, doc: DocumentDto): readonly string[] {
   switch (field) {
-    case "labels":
-      return doc.labels ?? []
-    case "source":
-      return [doc.source]
-    case "tier":
-      return doc.docTier === undefined ? [] : [doc.docTier]
-    case "lifecycle":
-      return doc.lifecycle === undefined ? [] : [doc.lifecycle]
+    case "tags":
+      return [
+        ...tagKeysOf(doc).flatMap(tag => tag.values),
+        // Legacy lifecycle filters keep matching through the unified tag filter.
+        ...(doc.lifecycle === undefined ? [] : [doc.lifecycle]),
+      ]
+    case "status":
+      return doc.status === undefined ? [] : [doc.status]
     case "title":
       return [doc.title]
-    default:
-      return []
   }
 }
 
@@ -407,7 +449,7 @@ export function documentMatchesFilter(doc: DocumentDto, filter: DocumentFilter):
   return filter.logic === "or" ? results.some(Boolean) : results.every(Boolean)
 }
 
-/** Whether a document matches the search query (title, id, path, labels, body). */
+/** Whether a document matches the search query (title, id, tags, status, body). */
 export function documentMatchesQuery(doc: DocumentDto, query: string): boolean {
   const needle = norm(query)
   if (needle === "") return true
@@ -417,6 +459,8 @@ export function documentMatchesQuery(doc: DocumentDto, query: string): boolean {
     doc.repoPath ?? "",
     doc.docTier ?? "",
     doc.lifecycle ?? "",
+    doc.status ?? "",
+    ...tagKeysOf(doc).flatMap(tag => tag.values),
     ...(doc.labels ?? []),
     doc.md ?? "",
   ].join("\n").toLowerCase()
@@ -458,9 +502,9 @@ export interface DocumentGroup {
   readonly docs: readonly DocumentDto[]
 }
 
-const LIFECYCLE_ORDER = ["proposed", "implemented", "rejected", "archived"]
+const STATUS_ORDER: readonly string[] = DOCUMENT_STATUSES
 
-/** Group filtered documents; a multi-label document appears in each of its label groups. */
+/** Group filtered documents; a multi-tag document appears in each of its tag groups. */
 export function groupDocuments(
   docs: readonly DocumentDto[],
   view: DocumentViewConfig,
@@ -474,33 +518,29 @@ export function groupDocuments(
     else bucket.push(doc)
   }
   for (const doc of docs) {
-    if (view.groupBy === "labels") {
-      const labels = (doc.labels ?? [])
-      if (labels.length === 0) push("", doc)
-      else for (const label of labels) push(label, doc)
-    } else if (view.groupBy === "tier") {
-      push(doc.docTier ?? "", doc)
-    } else if (view.groupBy === "source") {
-      push(doc.source, doc)
+    if (view.groupBy === "tags") {
+      const tags = tagKeysOf(doc)
+      if (tags.length === 0) push("", doc)
+      else for (const tag of tags) push(tag.key, doc)
     } else {
-      push(doc.lifecycle ?? "", doc)
+      push(doc.status ?? "", doc)
     }
   }
   if (view.showEmptyGroups) {
-    if (view.groupBy === "labels") {
+    if (view.groupBy === "tags") {
       for (const label of customLabels.filter((entry) => entry.archived !== true)) {
-        if (!buckets.has(label.name)) buckets.set(label.name, [])
+        if (!buckets.has(`label:${label.name}`)) buckets.set(`label:${label.name}`, [])
       }
+      if (!buckets.has("tag:source:repo")) buckets.set("tag:source:repo", [])
       if (!buckets.has("")) buckets.set("", [])
-    } else if (view.groupBy === "source") {
-      for (const source of ["matter", "repo"]) if (!buckets.has(source)) buckets.set(source, [])
-    } else if (view.groupBy === "lifecycle") {
-      for (const lifecycle of LIFECYCLE_ORDER) if (!buckets.has(lifecycle)) buckets.set(lifecycle, [])
+    } else {
+      for (const status of STATUS_ORDER) if (!buckets.has(status)) buckets.set(status, [])
+      if (!buckets.has("")) buckets.set("", [])
     }
   }
   let keys = [...buckets.keys()]
-  if (view.groupBy === "labels") {
-    const order = customLabels.filter(entry => entry.archived !== true).map(entry => entry.name)
+  if (view.groupBy === "tags") {
+    const order = customLabels.filter(entry => entry.archived !== true).map(entry => `label:${entry.name}`)
     keys = keys.sort((left, right) => {
       if (left === "") return 1
       if (right === "") return -1
@@ -509,29 +549,34 @@ export function groupDocuments(
       if (leftIndex >= 0 && rightIndex >= 0) return leftIndex - rightIndex
       if (leftIndex >= 0) return -1
       if (rightIndex >= 0) return 1
+      if (left.startsWith("tag:source")) return -1
+      if (right.startsWith("tag:source")) return 1
       return left.localeCompare(right, "zh")
     })
-  } else if (view.groupBy === "lifecycle") {
-    keys = keys.sort((left, right) => {
-      const leftIndex = LIFECYCLE_ORDER.indexOf(left)
-      const rightIndex = LIFECYCLE_ORDER.indexOf(right)
-      return (leftIndex < 0 ? 99 : leftIndex) - (rightIndex < 0 ? 99 : rightIndex)
-    })
-  } else if (view.groupBy === "source") {
-    keys = keys.sort((left, right) => (left === "matter" ? -1 : 1) - (right === "matter" ? -1 : 1))
   } else {
     keys = keys.sort((left, right) => {
       if (left === "") return 1
       if (right === "") return -1
-      return (documentTierMeta(left)?.label ?? left).localeCompare(documentTierMeta(right)?.label ?? right, "zh")
+      const leftIndex = STATUS_ORDER.indexOf(left)
+      const rightIndex = STATUS_ORDER.indexOf(right)
+      return (leftIndex < 0 ? 99 : leftIndex) - (rightIndex < 0 ? 99 : rightIndex)
     })
   }
   return keys.map((key) => ({ key, docs: buckets.get(key) ?? [] }))
 }
 
-/** Direct child documents of one document, ordered by path. */
-export function childDocuments(docs: readonly DocumentDto[], parentId: string): readonly DocumentDto[] {
-  return docs
-    .filter((doc) => doc.parentId === parentId)
-    .sort((left, right) => left.path.localeCompare(right.path) || (left.sortKey ?? "").localeCompare(right.sortKey ?? ""))
+/** Localized label for one tag group key; exported for list rendering. */
+export function documentTagGroupLabel(key: string, customLabels: readonly LabelDto[], tierLabel: (tier: string) => string, t: (key: string) => string): string {
+  if (key === "") return t("docNoLabel")
+  if (key.startsWith("label:")) return key.slice("label:".length)
+  if (key === "tag:source:repo") {
+    const translated = t("docSystemTagFromRepo")
+    return translated === "docSystemTagFromRepo" ? "来自仓库" : translated
+  }
+  if (key.startsWith("tag:tier:")) {
+    const tier = key.slice("tag:tier:".length)
+    void customLabels
+    return tierLabel(tier)
+  }
+  return key
 }

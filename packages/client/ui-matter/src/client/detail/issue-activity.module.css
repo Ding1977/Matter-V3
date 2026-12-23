@@ -71,3 +71,4 @@
 .olderBtn:disabled { opacity: 0.55; cursor: default; }
 .footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-left: 36px; }
 .unsupported { padding: 6px 8px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.summary { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }

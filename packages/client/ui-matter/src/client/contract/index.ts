@@ -67,14 +67,18 @@ import type {
   UpdateSavedViewRequest,
 } from "@matter/project-controller/types"
 import type {
+  AddDocumentRelationRequest,
   CreateDocumentRequest,
   DeleteDocumentRequest,
   DocumentActivityPageDto,
   DocumentDto,
   DocumentEditorDto,
   DocumentLinkSummaryDto,
+  DocumentRelationDto,
+  DocumentRelationsDto,
   DocumentTreeNodeDto,
   GetDocumentActivityRequest,
+  RemoveDocumentRelationRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
@@ -99,10 +103,14 @@ import type {
   AgentRegistrationCodeDto,
   CreateAgentRegistrationCodeRequest,
   CreateOwnTokenRequest,
+  GrantResourceRequest,
   InviteCreatedDto,
   InviteDto,
   InviteMemberRequest,
   IssuedTokenDto,
+  ListResourceGrantsRequest,
+  ResourceGrantDto,
+  RevokeResourceRequest,
   MemberChannelDto,
   MemberDto,
   PersonalTokenDto,
@@ -127,6 +135,7 @@ export type {
   AgentRegistrationCodeDto,
   CreateAgentRegistrationCodeRequest,
   CreateOwnTokenRequest,
+  AddDocumentRelationRequest,
   AddProjectLinkRequest,
   CreateDocumentRequest,
   CreateTeamRequest,
@@ -147,20 +156,27 @@ export type {
   DocumentLinkSummaryDto,
   DocumentDto,
   DocumentEditorDto,
+  DocumentRelationDto,
+  DocumentRelationsDto,
   DocumentTreeNodeDto,
   GetDocumentActivityRequest,
   GetIssueActivityRequest,
   IssueActivityItemDto,
   IssueActivityPageDto,
+  GrantResourceRequest,
   InviteCreatedDto,
   InviteDto,
   InviteMemberRequest,
   IssuedTokenDto,
+  ListResourceGrantsRequest,
+  ResourceGrantDto,
+  RevokeResourceRequest,
   MemberChannelDto,
   MemberDto,
   PersonalTokenDto,
   RegisterAgentRequest,
   RegisteredAgentDto,
+  RemoveDocumentRelationRequest,
   RotatedTokenDto,
   RotateOwnTokenRequest,
   SetMemberRoleRequest,
@@ -392,6 +408,18 @@ export interface MatterIssueSource {
   getDocumentActivity?(request: GetDocumentActivityRequest): Promise<DocumentActivityPageDto>
   /** List the work items linked to one document, with summaries. */
   listDocumentLinks?(documentId: string): Promise<readonly DocumentLinkSummaryDto[]>
+  /** Unified relations of one document: documents, work items, project and source. */
+  listDocumentRelations?(documentId: string): Promise<DocumentRelationsDto>
+  /** Add one explicit document-to-document relation. */
+  addDocumentRelation?(request: AddDocumentRelationRequest): Promise<DocumentRelationDto>
+  /** Remove one explicit document-to-document relation. */
+  removeDocumentRelation?(request: RemoveDocumentRelationRequest): Promise<boolean>
+  /** Explicit resource grants on one resource (owner/admin). */
+  listResourceGrants?(request: ListResourceGrantsRequest): Promise<readonly ResourceGrantDto[]>
+  /** Grant one member access to a private resource (owner/admin). */
+  grantResource?(request: GrantResourceRequest): Promise<ResourceGrantDto>
+  /** Revoke one member's explicit grant (owner/admin). */
+  revokeResource?(request: RevokeResourceRequest): Promise<boolean>
   /** Soft-delete one document and return how many nodes were removed. */
   deleteDocument?(request: DeleteDocumentRequest): Promise<number>
   /** Attach a document to a work item under one link role. */

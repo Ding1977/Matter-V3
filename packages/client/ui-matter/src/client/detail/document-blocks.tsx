@@ -1,16 +1,15 @@
 /**
- * Built-in document detail blocks: properties, body, subdocuments, linked work
- * items, references and activity. They register through the document scope of
- * the detail registry and reuse the shared detail template/controller.
+ * Built-in document detail blocks: properties, body, related references,
+ * activity and references. Subdocuments and work-item links are merged into the
+ * unified related-references block.
  *
  * @module @matter/ui-matter/client/detail/document-blocks
  */
 
 import type { DocumentDetailBlockContribution } from "./contract.ts"
 import { DocumentBodyBlock } from "./DocumentBodyBlock.tsx"
-import { DocumentLinksBlock } from "./DocumentLinksBlock.tsx"
 import { DocumentPropertiesBlock } from "./DocumentPropertiesBlock.tsx"
-import { DocumentSubdocumentsBlock } from "./DocumentSubdocumentsBlock.tsx"
+import { DocumentRelationsBlock } from "./DocumentRelationsBlock.tsx"
 import { IssueActivityBlock } from "./IssueActivityBlock.tsx"
 import { IssueReferencesBlock } from "./IssueReferencesBlock.tsx"
 
@@ -52,30 +51,21 @@ export const documentDetailBuiltinBlocks: readonly DocumentDetailBlockContributi
     ),
   },
   {
-    id: "subdocs",
+    id: "relations",
     scope: "document",
     order: 30,
-    title: (t) => t("docSubdocsTitle"),
+    title: (t) => t("docRelationsTitle"),
     group: (t) => t("detailGroupContent"),
-    render: ({ detail, t, onOpenDocument, onAddSubdocument }) => (
-      <DocumentSubdocumentsBlock
+    render: ({ detail, source, t, onOpenDocument, onOpenProject }) => (
+      <DocumentRelationsBlock
+        key={detail.document.id}
+        source={source}
         document={detail.document}
         documents={detail.documents}
         t={t}
         {...(onOpenDocument === undefined ? {} : { onOpenDocument })}
-        {...(onAddSubdocument === undefined ? {} : { onAddSubdocument })}
+        {...(onOpenProject === undefined ? {} : { onOpenProject })}
       />
-    ),
-  },
-  {
-    id: "links",
-    scope: "document",
-    order: 55,
-    title: (t) => t("docLinksTitle"),
-    group: (t) => t("detailGroupContent"),
-    available: ({ source }) => typeof source.listDocumentLinks === "function",
-    render: ({ detail, source, t }) => (
-      <DocumentLinksBlock key={detail.document.id} source={source} documentId={detail.document.id} t={t} />
     ),
   },
   {
@@ -97,7 +87,13 @@ export const documentDetailBuiltinBlocks: readonly DocumentDetailBlockContributi
     group: (t) => t("detailGroupCollaboration"),
     available: ({ source }) => typeof source.getDocumentActivity === "function",
     render: ({ detail, source, t }) => (
-      <IssueActivityBlock key={detail.document.id} source={source} documentId={detail.document.id} t={t} />
+      <IssueActivityBlock
+        key={detail.document.id}
+        source={source}
+        documentId={detail.document.id}
+        document={detail.document}
+        t={t}
+      />
     ),
   },
 ]

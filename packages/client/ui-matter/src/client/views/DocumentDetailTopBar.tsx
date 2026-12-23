@@ -8,7 +8,7 @@
 import type { ReactNode } from "react"
 import type { DocumentDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
-import { DetailTopBar } from "./DetailTopBar.tsx"
+import { DetailTopBar, type DetailTopBarExtraItem } from "./DetailTopBar.tsx"
 import { issueLink } from "./issue-actions.ts"
 
 /** LocalStorage key for favorited document ids, separate from issue and project favorites. */
@@ -26,6 +26,10 @@ export interface DocumentDetailTopBarProps {
   readonly onRefresh: () => void
   /** Ask the owner to confirm moving this document to Trash. */
   readonly onDelete?: () => void
+  /** Extra More-menu actions (access settings, repository info). */
+  readonly extraItems?: readonly DetailTopBarExtraItem[]
+  /** Handle one extra More-menu action. */
+  readonly onExtraSelect?: (id: string) => void
 }
 
 /** Build the shareable document link with `?doc=<id>`. */
@@ -39,7 +43,7 @@ export function documentLink(documentId: string): string {
  * @returns the top bar element.
  */
 export function DocumentDetailTopBar(props: DocumentDetailTopBarProps): ReactNode {
-  const { document: doc, t, onBack, onRefresh, onDelete } = props
+  const { document: doc, t, onBack, onRefresh, onDelete, extraItems, onExtraSelect } = props
   return (
     <DetailTopBar
       t={t}
@@ -52,6 +56,8 @@ export function DocumentDetailTopBar(props: DocumentDetailTopBarProps): ReactNod
       favoritesKey={DOCUMENT_FAVORITES_KEY}
       deleteLabel={t("docDeleteAction")}
       {...(onDelete === undefined ? {} : { onDelete })}
+      {...(extraItems === undefined ? {} : { extraItems })}
+      {...(onExtraSelect === undefined ? {} : { onExtraSelect })}
     />
   )
 }

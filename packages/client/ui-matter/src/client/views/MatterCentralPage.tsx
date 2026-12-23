@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react"
-import { Check, Settings } from "lucide-react"
+import { Check, Lock, Settings } from "lucide-react"
 import { PROJECT_UPDATE_CADENCES } from "@matter/vocab"
 import type { DocumentDto, IssueDto, MatterIssueSource, MatterSourceKind, ProjectDto, TeamDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
@@ -17,12 +17,13 @@ import { DocumentDetailView } from "./DocumentDetailView.tsx"
 import { DocumentDetailTopBar } from "./DocumentDetailTopBar.tsx"
 import { DocumentDeleteDialog } from "./DocumentDeleteDialog.tsx"
 import { DocumentCreateView } from "./DocumentCreateView.tsx"
+import { DocumentPermissionDialog } from "./DocumentPermissionDialog.tsx"
 import { IssueDetailTopBar } from "./IssueDetailTopBar.tsx"
 import { ISSUE_FAVORITES_KEY } from "./IssueDetailTopBar.tsx"
 import { DetailTopBar, type DetailTopBarExtraItem } from "./DetailTopBar.tsx"
 import { DeleteIssueDialog } from "./DeleteIssueDialog.tsx"
 import { DeleteProjectDialog } from "./DeleteProjectDialog.tsx"
-import { projectLink, issueLink, teamLink } from "./issue-actions.ts"
+import { copyText, projectLink, issueLink, teamLink } from "./issue-actions.ts"
 import { ProjectDetailView } from "./ProjectDetailView.tsx"
 import { TeamDetailView } from "./TeamDetailView.tsx"
 import { WorkspaceView } from "./WorkspaceView.tsx"
@@ -626,26 +627,22 @@ function MatterDocsPage(props: {
   const { source, sourceKind, t, config, onOpenProject } = props
   const [selected, setSelected] = useState<DocumentDto | undefined>(undefined)
   const [creating, setCreating] = useState(false)
-  const [createParentId, setCreateParentId] = useState<string | undefined>(undefined)
   const [detailRefresh, setDetailRefresh] = useState(0)
   const [listRefresh, setListRefresh] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<DocumentDto | null>(null)
+  const [permissionTarget, setPermissionTarget] = useState<DocumentDto | null>(null)
 
   useEffect(() => {
     let alive = true
     let docId: string | null = null
-    let parentId: string | null = null
     try {
-      const params = new URLSearchParams(window.location.search)
-      docId = params.get("doc")
-      parentId = params.get("parent")
+      docId = new URLSearchParams(window.location.search).get("doc")
     } catch {
       docId = null
     }
     if (docId === "new") {
       setSelected(undefined)
       setCreating(true)
-      setCreateParentId(parentId === null || parentId === "" ? undefined : parentId)
       return () => { alive = false }
     }
     if (docId === null || docId === "") return
@@ -665,13 +662,12 @@ function MatterDocsPage(props: {
     return () => { alive = false }
   }, [source])
 
-  const setDocParam = (value: string | undefined, parentId?: string): void => {
+  const setDocParam = (value: string | undefined): void => {
     try {
       const url = new URL(window.location.href)
       if (value === undefined) url.searchParams.delete("doc")
       else url.searchParams.set("doc", value)
-      if (parentId === undefined) url.searchParams.delete("parent")
-      else url.searchParams.set("parent", parentId)
+      url.searchParams.delete("parent")
       window.history.replaceState(null, "", url.toString())
     } catch {
       // Deep-link updates are best-effort.
@@ -680,22 +676,19 @@ function MatterDocsPage(props: {
 
   const openDocument = (doc: DocumentDto): void => {
     setCreating(false)
-    setCreateParentId(undefined)
     setSelected(doc)
     setDocParam(doc.id)
   }
 
-  const startCreate = (parent: DocumentDto | null): void => {
+  const startCreate = (): void => {
     setSelected(undefined)
     setCreating(true)
-    setCreateParentId(parent?.id)
-    setDocParam("new", parent?.id)
+    setDocParam("new")
   }
 
   const backToList = (): void => {
     setSelected(undefined)
     setCreating(false)
-    setCreateParentId(undefined)
     setDocParam(undefined)
     setListRefresh((value) => value + 1)
   }
@@ -729,10 +722,9 @@ function MatterDocsPage(props: {
             data-matter-document-create-view="open"
           >
             <DocumentCreateView
-              key={createParentId ?? "root"}
+              key="root"
               source={source}
               t={t}
-              {...(createParentId === undefined ? {} : { parentId: createParentId })}
               onCreated={(created) => {
                 setDocParam(created.id)
                 setListRefresh((value) => value + 1)
@@ -752,6 +744,30 @@ function MatterDocsPage(props: {
               t={t}
               onBack={backToList}
               onRefresh={() => { setDetailRefresh((value) => value + 1) }}
+              extraItems={[
+                { id: "permissions", label: t("docMorePermissions"), icon: <Lock size={14} strokeWidth={1.5} aria-hidden="true" /> },
+                ...(selected.source === "repo" && selected.repoPath !== undefined
+                  ? [{
+                    id: "repo-info",
+                    label: t("docMoreRepoInfo"),
+                    separatorBefore: true,
+                    submenu: [
+                      { type: "label" as const, id: "repo-id", text: `${t("docMoreRepoId")}: ${selected.repoId ?? "—"}` },
+                      { type: "label" as const, id: "repo-path", text: `${t("docMoreRepoPath")}: ${selected.repoPath}` },
+                      { id: "open-repo-path", label: t("docMoreOpenPath") },
+                    ],
+                  }]
+                  : []),
+              ]}
+              onExtraSelect={(id) => {
+                if (id === "permissions") {
+                  setPermissionTarget(selected)
+                  return
+                }
+                if (id === "open-repo-path" && selected.repoPath !== undefined) {
+                  void copyText(selected.repoPath)
+                }
+              }}
               {...(source.deleteDocument === undefined || selected.source !== "matter"
                 ? {}
                 : { onDelete: () => { setDeleteTarget(selected) } })}
@@ -765,7 +781,6 @@ function MatterDocsPage(props: {
                 refreshKey={detailRefresh}
                 onOpenDocument={openDocument}
                 {...(onOpenProject === undefined ? {} : { onOpenProject })}
-                onAddSubdocument={(doc) => { startCreate(doc) }}
                 onDocumentUpdated={(updated) => {
                   setSelected((current) => current?.id === updated.id ? { ...current, ...updated } : current)
                   setListRefresh((value) => value + 1)
@@ -773,6 +788,21 @@ function MatterDocsPage(props: {
               />
             </div>
           </div>
+        )}
+      {permissionTarget === null
+        ? null
+        : (
+          <DocumentPermissionDialog
+            source={source}
+            document={permissionTarget}
+            t={t}
+            onClose={() => { setPermissionTarget(null) }}
+            onUpdated={(updated) => {
+              setPermissionTarget(updated)
+              setSelected((current) => current?.id === updated.id ? updated : current)
+              setListRefresh((value) => value + 1)
+            }}
+          />
         )}
       {deleteTarget === null
         ? null

@@ -24,4 +24,4 @@ export { acquireServerLock, assertNoServerRunning, lockPathOf, releaseServerLock
 export { createEndpoints, type Caller, type EndpointContext, type EndpointDefinition, type EndpointDeps } from "./routes.ts"
 export { createRequestHandler, startMatterServer, type MatterServerOptions, type RunningMatterServer } from "./server.ts"
 export { ValidationError, boolean, isRecord, literal, nullable, number, object, optional, string, stringList, type OptionalSchema, type Schema } from "./validate.ts"
-export { defaultDbFile, parseServerOptions, runCli } from "./cli.ts"
+export { defaultDbFile, oidcConfigFromEnv, parseServerOptions, runCli } from "./cli.ts"

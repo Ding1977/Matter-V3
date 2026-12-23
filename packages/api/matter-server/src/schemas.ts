@@ -56,6 +56,35 @@ import type {
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
+import type {
+  ChangeOwnPasswordRequest,
+  CreateAgentRegistrationCodeRequest,
+  CreateOwnTokenRequest,
+  CreateUserTokenRequest,
+  GrantResourceRequest,
+  InviteMemberRequest,
+  LinkOwnExternalIdentityRequest,
+  ListResourceGrantsRequest,
+  RegisterAgentRequest,
+  ResetUserPasswordRequest,
+  RevokeResourceRequest,
+  RevokeUserSessionRequest,
+  RevokeUserTokenRequest,
+  RotateOwnTokenRequest,
+  RotateUserTokenRequest,
+  SetAccountStatusRequest,
+  SetMemberRoleRequest,
+  UnlinkOwnExternalIdentityRequest,
+  UnlinkUserExternalIdentityRequest,
+  UpdateWorkspaceRequest,
+} from "@matter/identity-controller/types"
+import type {
+  CreateTeamRequest,
+  SetTeamMembersRequest,
+  TeamListOptions,
+  TeamMemberInputDto,
+  UpdateTeamRequest,
+} from "@matter/team-controller/types"
 import type { Schema } from "./validate.ts"
 import { boolean, isRecord, literal, nullable, number, object, optional, string, stringList, ValidationError } from "./validate.ts"
 
@@ -475,4 +504,207 @@ export const moveDocumentSchema = object<MoveDocumentRequest>({
 export const deleteDocumentSchema = object<DeleteDocumentRequest>({
   documentId: string(),
   mode: literal(["cascade", "reparent"]),
+})
+
+/** `matterIdentity/updateWorkspace` arguments. */
+export const updateWorkspaceSchema = object<UpdateWorkspaceRequest>({
+  name: optional(string()),
+  description: optional(string()),
+})
+
+/** `matterIdentity/changeOwnPassword` arguments. */
+export const changeOwnPasswordSchema = object<ChangeOwnPasswordRequest>({
+  currentPassword: string(),
+  password: string(),
+})
+
+/** `matterIdentity/resetUserPassword` arguments. */
+export const resetUserPasswordSchema = object<ResetUserPasswordRequest>({
+  userId: string(),
+  password: string(),
+})
+
+/** `matterIdentity/createAgentRegistrationCode` arguments. */
+export const createAgentRegistrationCodeSchema = object<CreateAgentRegistrationCodeRequest>({
+  requestId: string(),
+  channelId: string(),
+  role: optional(string()),
+  channelRole: optional(literal(["worker", "observer"])),
+  scopes: optional(stringList()),
+  tokenName: optional(string()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/registerAgent` arguments. */
+export const registerAgentSchema = object<RegisterAgentRequest>({
+  requestId: string(),
+  name: string(),
+  email: optional(string()),
+  role: optional(string()),
+  channelId: string(),
+  channelRole: optional(literal(["worker", "observer"])),
+  scopes: optional(stringList()),
+  tokenName: optional(string()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/listResourceGrants` arguments. */
+export const listResourceGrantsSchema = object<ListResourceGrantsRequest>({
+  resourceKind: string(),
+  resourceId: string(),
+})
+
+/** `matterIdentity/grantResource` arguments. */
+export const grantResourceSchema = object<GrantResourceRequest>({
+  resourceKind: string(),
+  resourceId: string(),
+  userId: string(),
+  action: optional(string()),
+})
+
+/** `matterIdentity/revokeResource` arguments. */
+export const revokeResourceSchema = object<RevokeResourceRequest>({
+  resourceKind: string(),
+  resourceId: string(),
+  userId: string(),
+  action: optional(string()),
+})
+
+/** `matterIdentity/inviteMember` arguments. */
+export const inviteMemberSchema = object<InviteMemberRequest>({
+  requestId: string(),
+  email: string(),
+  role: string(),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/setMemberRole` arguments. */
+export const setMemberRoleSchema = object<SetMemberRoleRequest>({
+  userId: string(),
+  role: string(),
+})
+
+/** `matterIdentity/setAccountStatus` arguments. */
+export const setAccountStatusSchema = object<SetAccountStatusRequest>({
+  userId: string(),
+  status: literal(["active", "disabled"]),
+})
+
+/** `matterIdentity/createOwnToken` arguments. */
+export const createOwnTokenSchema = object<CreateOwnTokenRequest>({
+  requestId: string(),
+  name: string(),
+  scopes: optional(stringList()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/createUserToken` arguments. */
+export const createUserTokenSchema = object<CreateUserTokenRequest>({
+  userId: string(),
+  requestId: string(),
+  name: string(),
+  scopes: optional(stringList()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/rotateOwnToken` arguments. */
+export const rotateOwnTokenSchema = object<RotateOwnTokenRequest>({
+  requestId: string(),
+  tokenId: string(),
+  name: string(),
+  scopes: optional(stringList()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/rotateUserToken` arguments. */
+export const rotateUserTokenSchema = object<RotateUserTokenRequest>({
+  userId: string(),
+  requestId: string(),
+  tokenId: string(),
+  name: string(),
+  scopes: optional(stringList()),
+  ttlMs: optional(number()),
+})
+
+/** `matterIdentity/revokeUserToken` arguments. */
+export const revokeUserTokenSchema = object<RevokeUserTokenRequest>({
+  userId: string(),
+  tokenId: string(),
+})
+
+/** `matterIdentity/revokeUserSession` arguments. */
+export const revokeUserSessionSchema = object<RevokeUserSessionRequest>({
+  userId: string(),
+  sessionId: string(),
+})
+
+/** `matterIdentity/linkOwnExternalIdentity` arguments. */
+export const linkOwnExternalIdentitySchema = object<LinkOwnExternalIdentityRequest>({
+  provider: string(),
+  externalId: string(),
+  login: optional(string()),
+})
+
+/** `matterIdentity/unlinkOwnExternalIdentity` arguments. */
+export const unlinkOwnExternalIdentitySchema = object<UnlinkOwnExternalIdentityRequest>({
+  provider: string(),
+  externalId: string(),
+})
+
+/** `matterIdentity/unlinkUserExternalIdentity` arguments. */
+export const unlinkUserExternalIdentitySchema = object<UnlinkUserExternalIdentityRequest>({
+  userId: string(),
+  provider: string(),
+  externalId: string(),
+})
+
+/** Team member list schema; each entry carries only memberId and role. */
+function teamMemberListSchema(): Schema<readonly TeamMemberInputDto[]> {
+  return {
+    parse(value, path) {
+      if (!Array.isArray(value)) throw new ValidationError(path, "expected array of team members")
+      return value.map((entry, index) => {
+        const entryPath = `${path}[${String(index)}]`
+        if (!isRecord(entry)) throw new ValidationError(entryPath, "expected object")
+        for (const key of Object.keys(entry)) {
+          if (key !== "memberId" && key !== "role") throw new ValidationError(`${entryPath}.${key}`, "unexpected field")
+        }
+        const memberId = entry["memberId"]
+        const role = entry["role"]
+        if (typeof memberId !== "string") throw new ValidationError(`${entryPath}.memberId`, "expected string")
+        if (typeof role !== "string") throw new ValidationError(`${entryPath}.role`, "expected string")
+        return { memberId, role }
+      })
+    },
+  }
+}
+
+/** `matterTeams/list` options. */
+export const teamListOptionsSchema = object<TeamListOptions>({
+  includeArchived: optional(boolean()),
+})
+
+/** `matterTeams/create` arguments. */
+export const createTeamSchema = object<CreateTeamRequest>({
+  requestId: string(),
+  name: string(),
+  slug: optional(string()),
+  visibility: optional(string()),
+  members: optional(teamMemberListSchema()),
+})
+
+/** `matterTeams/update` arguments. */
+export const updateTeamSchema = object<UpdateTeamRequest>({
+  teamId: string(),
+  patch: object<NonNullable<UpdateTeamRequest["patch"]>>({
+    name: optional(string()),
+    slug: optional(string()),
+    visibility: optional(string()),
+  }),
+})
+
+/** `matterTeams/setMembers` arguments. */
+export const setTeamMembersSchema = object<SetTeamMembersRequest>({
+  teamId: string(),
+  members: teamMemberListSchema(),
 })

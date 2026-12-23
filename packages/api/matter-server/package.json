@@ -16,9 +16,13 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "dependencies": {
+    "@matter/agent-channel": "workspace:*",
+    "@matter/agent-channel-controller": "workspace:*",
+    "@matter/auth-host": "workspace:*",
     "@matter/authorize": "workspace:*",
     "@matter/document-controller": "workspace:*",
     "@matter/identity": "workspace:*",
+    "@matter/identity-controller": "workspace:*",
     "@matter/issue-controller": "workspace:*",
     "@matter/mcp": "workspace:*",
     "@matter/project-controller": "workspace:*",
@@ -26,6 +30,8 @@
     "@matter/references-controller": "workspace:*",
     "@matter/storage": "workspace:*",
     "@matter/storage-sqlite": "workspace:*",
+    "@matter/team": "workspace:*",
+    "@matter/team-controller": "workspace:*",
     "@matter/vocab": "workspace:*"
   },
   "engines": {

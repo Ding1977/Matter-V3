@@ -132,9 +132,13 @@ graph LR
   _matter_llm_controller --> _matter_llm_ledger
   _matter_llm_controller --> _matter_llm_pricing
   _matter_llm_controller --> _matter_llm_catalog_kit
+  _matter_matter_server --> _matter_agent_channel
+  _matter_matter_server --> _matter_agent_channel_controller
+  _matter_matter_server --> _matter_auth_host
   _matter_matter_server --> _matter_authorize
   _matter_matter_server --> _matter_document_controller
   _matter_matter_server --> _matter_identity
+  _matter_matter_server --> _matter_identity_controller
   _matter_matter_server --> _matter_issue_controller
   _matter_matter_server --> _matter_mcp
   _matter_matter_server --> _matter_project_controller
@@ -142,6 +146,8 @@ graph LR
   _matter_matter_server --> _matter_references_controller
   _matter_matter_server --> _matter_storage
   _matter_matter_server --> _matter_storage_sqlite
+  _matter_matter_server --> _matter_team
+  _matter_matter_server --> _matter_team_controller
   _matter_matter_server --> _matter_vocab
   _matter_project_controller --> _matter_blocks
   _matter_project_controller --> _matter_identity

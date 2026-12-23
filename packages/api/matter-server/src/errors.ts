@@ -9,7 +9,10 @@
  */
 
 import type { ServerResponse } from "node:http"
+import { ChannelError } from "@matter/agent-channel"
 import { documentFailureOf } from "@matter/document-controller/errors"
+import { identityFailureOf } from "@matter/identity-controller/errors"
+import { teamFailureOf } from "@matter/team-controller/errors"
 import { issueFailureOf } from "@matter/issue-controller/errors"
 import { projectFailureOf } from "@matter/project-controller/errors"
 import { StorageError } from "@matter/storage"
@@ -88,6 +91,17 @@ export function failureOf(namespace: string, error: unknown): ErrorBody {
   if (namespace === "matterDocuments") {
     const mapped = documentFailureOf(error)
     if (mapped !== undefined) return mapped
+  }
+  if (namespace === "matterIdentity") {
+    const mapped = identityFailureOf(error)
+    if (mapped !== undefined) return mapped
+  }
+  if (namespace === "matterTeams") {
+    const mapped = teamFailureOf(error)
+    if (mapped !== undefined) return mapped
+  }
+  if (namespace === "matterChannels") {
+    if (error instanceof ChannelError) return failure("channel/failure", error.message, { domainCode: error.code })
   }
   if (error instanceof StorageError) return failure("gateway/bad-request", error.message)
   return failure("http/internal", "internal error")

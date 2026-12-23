@@ -68,7 +68,8 @@ async function click(element: Element | null | undefined): Promise<void> {
 describe("activity event descriptors and extension registry", () => {
   it("describes every local issue activity event type and falls back for unknown future events", () => {
     expect(Object.keys(ACTIVITY_EVENT_DESCRIPTORS).sort()).toEqual([
-      "document/changed", "document/content", "document/created", "document/deleted", "document/moved", "document/rebuilt",
+      "document/changed", "document/content", "document/created", "document/deleted", "document/linked",
+      "document/moved", "document/permission-granted", "document/permission-revoked", "document/rebuilt", "document/unlinked",
       "issue/assigned", "issue/changed", "issue/content", "issue/created", "issue/external-conflict",
       "issue/restored", "issue/status", "issue/trashed", "link/created", "link/removed",
       "project/archived", "project/changed", "project/created", "project/purged",
@@ -105,14 +106,33 @@ describe("activity event descriptors and extension registry", () => {
     expect(describeActivityEvent(item(4, "project/unarchived"), t)).toMatchObject({ summary: t("projectActivityEvent_project_unarchived"), tone: "success" })
   })
 
+  it("describes document status/label diffs and relation events with document field labels", () => {
+    const changed = describeActivityEvent(item(1, "document/changed", {
+      fields: {
+        status: { from: "proposed", to: "implemented" },
+        labels: { from: [], to: ["评审"] },
+      },
+    }), t)
+    expect(changed.summary).toContain("状态（周期）")
+    expect(changed.summary).toContain("标签")
+    expect(changed.changes?.[0]).toMatchObject({ label: t("docStatusLabel"), from: t("docStatus_proposed"), to: t("docStatus_implemented") })
+    expect(changed.changes?.[1]).toMatchObject({ label: t("field_labels"), to: "评审" })
+    expect(changed.tone).toBe("success")
+    const linked = describeActivityEvent(item(2, "document/linked", { targetDocumentId: "DOC-2", relationType: "related" }), t)
+    expect(linked.summary).toBe(t("activityDocumentLinked"))
+    const granted = describeActivityEvent(item(3, "document/permission-granted", { memberId: "USR-2" }), t)
+    expect(granted.summary).toBe(t("activityDocumentPermissionGranted"))
+  })
+
   it("keeps malformed and non-object payloads harmless and resolves actor labels without guessing names", () => {
     expect(parseActivityPayload({ payloadJson: "{broken" })).toEqual({})
     expect(parseActivityPayload({ payloadJson: "[1,2]" })).toEqual({})
     expect(parseActivityPayload({})).toEqual({})
     expect(activityActorOf({ actorId: "owner" }, t)).toEqual({ label: t("activityActorOwner"), agent: false, system: false })
     expect(activityActorOf({ actorId: "dsh:session-7" }, t)).toEqual({ label: t("activityActorAgent"), agent: true, system: false })
+    expect(activityActorOf({ actorId: "USR-77", actorName: "林默" }, t)).toEqual({ label: "林默", agent: false, system: false })
     expect(activityActorOf({ actorId: "USR-77" }, t)).toEqual({ label: "USR-77", agent: false, system: false })
-    expect(formatActivityTime(Date.UTC(2026, 11, 19, 8, 5))).toBe("2026-12-19 08:05 UTC")
+    expect(formatActivityTime(Date.UTC(2026, 11, 19, 8, 5))).toMatch(/^2026-12-19 \d{2}:05$/)
     expect(formatActivityTime(Number.NaN)).toBe("—")
   })
 
@@ -164,7 +184,7 @@ describe("IssueActivityBlock", () => {
     expect(container.querySelectorAll("time").length).toBe(rows.length)
     for (const time of Array.from(container.querySelectorAll("time"))) {
       expect(time.textContent).toMatch(/刚刚|前$/)
-      expect(time.getAttribute("title")).toMatch(/UTC$/)
+      expect(time.getAttribute("title")).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
     }
   })
 
@@ -180,7 +200,7 @@ describe("IssueActivityBlock", () => {
     await flush()
     const time = container.querySelector("time")
     expect(time?.textContent).toBe("8 分钟前")
-    expect(time?.getAttribute("title")).toBe("2026-12-21 11:52 UTC")
+    expect(time?.getAttribute("title")).toMatch(/^2026-12-21 \d{2}:52$/)
   })
 
   it("loads earlier pages on demand and appends without duplicates", async () => {

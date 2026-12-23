@@ -108,9 +108,15 @@ describe("full-page document create", () => {
     expect(container.querySelector('[data-matter-document-create]')).toBeTruthy()
     expect(container.querySelector('[data-doc-create-title]')?.getAttribute("placeholder")).toBe(t("docUntitledTitle"))
     const fields = container.querySelector("[data-ui-template=fields]")?.textContent ?? ""
-    expect(fields).toContain(t("docKind_doc"))
-    expect(fields).toContain(t("docSource_matter"))
-    expect(fields).toContain(t("docVisibility_inherit"))
+    expect(fields).toContain(t("field_labels"))
+    expect(fields).toContain(t("docAddLabel"))
+    expect(fields).not.toContain(t("docKindLabel"))
+    expect(fields).not.toContain(t("docSourceLabel"))
+    expect(fields).not.toContain(t("docParentDoc"))
+    expect(fields).not.toContain(t("docVisibilityLabel"))
+    expect(fields).not.toContain(t("docCreatedBy"))
+    expect(fields).not.toContain(t("docCreatedAt"))
+    expect(fields).not.toContain(t("docUpdatedAt"))
     expect(container.querySelector(".bn-editor")).toBeTruthy()
     expect(container.querySelector("[data-matter-workspace-pane]")?.className).toContain("pagePaneHidden")
     expect(window.location.search).toContain("doc=new")
@@ -264,7 +270,7 @@ describe("document create autosave, deep link and failure", () => {
     expect((await source.listDocuments?.())?.length).toBe(before + 1)
   })
 
-  it("creates a subdocument from the detail entry with the parent id", async () => {
+  it("removes the subdocument entry and ignores legacy ?parent deep links", async () => {
     const sample = createSampleIssueSource()
     const requests: CreateDocumentRequest[] = []
     const createDocument = vi.fn((request: CreateDocumentRequest) => {
@@ -275,17 +281,22 @@ describe("document create autosave, deep link and failure", () => {
     window.history.replaceState(null, "", "/?doc=DOC-1")
     await renderDocs(source)
     await flush()
-    await click(container.querySelector('[data-matter-action="create-subdocument"]'))
+    expect(container.querySelector('[data-matter-action="create-subdocument"]')).toBeNull()
+    const relationsBlock = container.querySelector("[data-doc-relations-block]")
+    expect(relationsBlock).toBeTruthy()
+
+    window.history.replaceState(null, "", "/?doc=new&parent=DOC-1")
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await renderDocs(source)
     await flush()
-    expect(container.querySelector("[data-matter-document-create]")).toBeTruthy()
-    expect(container.querySelector("[data-ui-template=fields]")?.textContent).toContain("产品设计")
-    await type(createTitleInput(), "子页面文档")
+    await type(createTitleInput(), "无父页面")
     await click(createBackButton())
     await flush()
     await wait(900)
     expect(createDocument).toHaveBeenCalledTimes(1)
-    expect(requests[0]).toMatchObject({ kind: "doc", source: "matter", title: "子页面文档", parentId: "DOC-1" })
-    expect(container.textContent).toContain("子页面文档")
+    expect(requests[0]).toMatchObject({ kind: "doc", source: "matter", title: "无父页面" })
+    expect(requests[0]).not.toHaveProperty("parentId")
   })
 })
 

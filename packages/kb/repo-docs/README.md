@@ -20,6 +20,8 @@ report.ids["docs/architecture.md"] // DOC-N
 
 `syncRepoDocs` 按顺序对账：先在库里按 `repoPath` 找；找不到再按 `renames`（Git）、`noteKey`（Agent Note 语义键）、`contentHash`（内容指纹）找可搬家的旧行；都不命中才新建。搬家用 `updateDocumentMeta` 改 `repoPath`，所以 `DOC-N` 不变、工单链接不断。消失且未被认领的行软删。
 
+状态随路径派生并写入 `document.status`：`docs/` 文档为 `implemented`，`.agents/notes/<lifecycle>/` 映射同一 lifecycle 四态；`lifecycle` 列继续作为同步内部值，离开 notes 目录时以 `null` 清空。只有标题、tier、lifecycle、status、内容或路径真的变化才写对应字段，活动由领域写入的真实差异生成。同步不写 `labels_json`。
+
 仓库文档只存 `md` 与 `contentHash`，不写 `blocks_json`，也不调用 `parseMarkdown`。
 
 仓库文档的派生引用边由 [@matter/references](../references/README.md) 负责：同步末尾重建整个工作区的边，兜底对账过程中各文件已提交的写入。

@@ -361,6 +361,7 @@ function RowHit(props: {
       tabIndex={clickable ? 0 : undefined}
       onClick={clickable ? () => onRowClick?.(row.key) : undefined}
       onKeyDown={clickable ? (event) => {
+        if (event.target !== event.currentTarget) return
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault()
           onRowClick?.(row.key)

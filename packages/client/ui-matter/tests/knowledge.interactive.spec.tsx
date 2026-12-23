@@ -211,95 +211,56 @@ describe("WorkspaceView projects section", () => {
 })
 
 describe("WorkspaceView documents section", () => {
-  it("renders the sample document tree, expands folders and opens a document body", async () => {
+  it("renders the shared document list with view tab, rows and tags", async () => {
     await renderWorkspace(createSampleIssueSource())
     await click(tabWith("文档"))
     await flush()
-    expect(container.textContent).toContain("5 篇文档")
-    // Folders auto-expand on first load so every nested doc is visible.
-    expect(container.querySelector('[data-doc-id="DOC-3"]')).toBeTruthy()
-    expect(container.querySelector('[data-doc-id="DOC-7"]')).toBeTruthy()
-
-    // Collapsing "客户端" hides its nested spec.
-    const folderRow = container.querySelector('[data-doc-id="DOC-2"] button[aria-expanded]')
-    await click(folderRow)
-    expect(container.querySelector('[data-doc-id="DOC-3"]')).toBeNull()
-    await click(folderRow)
-    expect(container.querySelector('[data-doc-id="DOC-3"]')).toBeTruthy()
-
-    // Open a repo document: metadata shows the repo path and the body projects Markdown.
-    await click(container.querySelector('[data-doc-id="DOC-7"] button[aria-pressed]'))
-    await flush()
-    const viewer = container.querySelector('[data-matter-viewer="document"]')
-    expect(viewer?.textContent).toContain("客户端 UI 总规划")
-    expect(viewer?.textContent).toContain(".agents/notes/proposed/architecture/2026-12-14-client-ui-master-plan.md")
-    expect(viewer?.textContent).toContain("视图只消费契约")
-    expect(viewer?.textContent).toContain("数据源")
-    // Copy the projected heading/list, not the raw Markdown hashes.
-    expect(viewer?.textContent).not.toContain("## 分层")
-
-    await click(viewer?.querySelector('button[aria-label="关闭文档"]'))
-    expect(container.querySelector('[data-matter-viewer="document"]')).toBeNull()
+    const viewTabs = tabs().filter(tab => tab.textContent?.includes("全部"))
+    expect(viewTabs.length).toBe(1)
+    const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-doc-row]"))
+    expect(rows).toHaveLength(5)
+    const repoRow = container.querySelector<HTMLElement>('[data-doc-row="DOC-7"]')
+    expect(repoRow?.textContent).toContain("客户端 UI 总规划")
+    expect(repoRow?.textContent).toContain("仓库")
+    expect(repoRow?.textContent).toContain("提案中")
+    expect(container.querySelector('[data-matter-action="create-folder"]')).toBeNull()
   })
 
-  it("creates a Matter folder and document through the dialog and reloads the tree", async () => {
+  it("creates a document through the dialog and reloads the list", async () => {
     const created: DocumentDto[] = []
-    const tree = (): readonly DocumentTreeNodeDto[] => [{ document: doc("DOC-1", "新目录", "folder"), children: created.filter((entry) => entry.parentId === "DOC-1").map((entry) => ({ document: entry, children: [] })) }]
+    const listDocuments = vi.fn(() => Promise.resolve(created))
     const createDocument = vi.fn((request: CreateDocumentRequest) => {
-      const next = doc(request.kind === "folder" ? "DOC-1" : `DOC-${created.length + 1}`, request.title, request.kind, {
-        parentId: request.parentId, path: request.parentId === undefined ? "/new" : `/${request.parentId}/new`, md: request.md, source: request.source,
+      const next = doc(`DOC-${created.length + 1}`, request.title, request.kind, {
+        parentId: request.parentId, path: `/${request.parentId ?? "root"}/DOC-${created.length + 1}`, md: request.md, source: request.source,
       })
       created.push(next)
       return Promise.resolve(next)
     })
-    const source: MatterIssueSource = {
-      ...createSampleIssueSource(),
-      documentTree: vi.fn(() => Promise.resolve(tree())),
-      createDocument,
-    }
+    const source: MatterIssueSource = { ...createSampleIssueSource(), listDocuments, createDocument }
     await renderWorkspace(source)
     await click(tabWith("文档"))
     await flush()
-    expect(source.documentTree).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain("新目录")
+    expect(listDocuments).toHaveBeenCalledTimes(1)
 
-    // Create a folder from the toolbar.
-    await click(container.querySelector('[data-matter-action="create-folder"]'))
-    let dialog = document.querySelector<HTMLElement>('[role="dialog"]')
-    expect(dialog).toBeTruthy()
-    await choose(dialog?.querySelector('select[name="doc-kind"]'), "folder")
-    await type(dialog?.querySelector('input[name="doc-title"]'), "交付物")
-    await click(dialog?.querySelector<HTMLButtonElement>('button[type="submit"]'))
-    await flush()
-    expect(createDocument).toHaveBeenCalledWith(expect.objectContaining({ kind: "folder", source: "matter", title: "交付物" }))
-    expect(createDocument.mock.calls[0][0]).not.toHaveProperty("md")
-    expect(dialog?.isConnected).toBe(false)
-    expect(container.textContent).toContain("已创建 交付物")
-
-    // Create a doc under the existing folder.
     await click(container.querySelector('[data-matter-action="create-document"]'))
-    dialog = document.querySelector<HTMLElement>('[role="dialog"]')
-    await choose(dialog?.querySelector('select[name="doc-parent"]'), "DOC-1")
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+    expect(dialog).toBeTruthy()
+    expect(dialog?.querySelector('select[name="doc-kind"]')).toBeNull()
     await type(dialog?.querySelector('input[name="doc-title"]'), "接口说明")
     await type(dialog?.querySelector('textarea[name="doc-md"]'), "## 概览\n- 列表\n- 详情")
     await click(dialog?.querySelector<HTMLButtonElement>('button[type="submit"]'))
     await flush()
-    expect(createDocument).toHaveBeenLastCalledWith(expect.objectContaining({
-      kind: "doc", source: "matter", title: "接口说明", parentId: "DOC-1", md: "## 概览\n- 列表\n- 详情",
+    expect(createDocument).toHaveBeenCalledWith(expect.objectContaining({
+      kind: "doc", source: "matter", title: "接口说明", md: "## 概览\n- 列表\n- 详情",
     }))
-    expect(source.documentTree).toHaveBeenCalledTimes(3)
-
-    // The newly created doc can be opened and its body projected from getDocumentForEditor.
-    const newDocRow = container.querySelector('[data-doc-id="DOC-2"] button[aria-pressed]')
-    await click(newDocRow)
-    await flush()
-    expect(container.querySelector('[data-matter-viewer="document"]')?.textContent).toContain("接口说明")
+    expect(listDocuments).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-doc-row="DOC-1"]')?.textContent).toContain("接口说明")
   })
 
-  it("validates repository document fields and sends repoId, repoPath and md", async () => {
+  it("renders the empty state and validates repository fields", async () => {
     const source: MatterIssueSource = {
       ...createSampleIssueSource(),
-      documentTree: () => Promise.resolve([]),
+      listDocuments: () => Promise.resolve([]),
       createDocument: vi.fn((request) => Promise.resolve(doc("DOC-1", request.title, request.kind, { source: request.source, repoId: request.repoId, repoPath: request.repoPath }))),
     }
     await renderWorkspace(source)
@@ -310,7 +271,6 @@ describe("WorkspaceView documents section", () => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
     await choose(dialog?.querySelector('select[name="doc-source"]'), "repo")
     await type(dialog?.querySelector('input[name="doc-title"]'), "仓库笔记")
-    // Missing repo fields are rejected locally.
     await click(dialog?.querySelector<HTMLButtonElement>('button[type="submit"]'))
     await flush()
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("仓库文档需要填写仓库 ID、仓库路径和 Markdown 正文")
@@ -325,47 +285,6 @@ describe("WorkspaceView documents section", () => {
       kind: "doc", source: "repo", title: "仓库笔记", repoId: "matter", repoPath: "notes/guide.md", md: "# Guide\ncontent",
     }))
     expect(document.querySelector('[role="dialog"]')).toBeNull()
-  })
-
-  it("shows a body error with retry when reading the editor fails", async () => {
-    let attempts = 0
-    const source: MatterIssueSource = {
-      ...createSampleIssueSource(),
-      getDocumentForEditor: vi.fn(async (id: string) => {
-        attempts += 1
-        if (attempts === 1) throw new Error("body offline")
-        return { id, md: "## 恢复后的正文", blocksJson: "[]", contentRev: 1 }
-      }),
-    }
-    await renderWorkspace(source)
-    await click(tabWith("文档"))
-    await flush()
-    await click(container.querySelector('[data-doc-id="DOC-5"] button[aria-pressed]'))
-    await flush()
-    const viewer = container.querySelector('[data-matter-viewer="document"]')
-    expect(viewer?.textContent).toContain("body offline")
-    await click(buttonWith("重试"))
-    await flush()
-    expect(viewer?.textContent).toContain("恢复后的正文")
-  })
-
-  it("shows a load failure with retry for the document tree", async () => {
-    let attempts = 0
-    const source: MatterIssueSource = {
-      ...createSampleIssueSource(),
-      documentTree: vi.fn(() => {
-        attempts += 1
-        if (attempts === 1) return Promise.reject(new Error("docs offline"))
-        return Promise.resolve([{ document: doc("DOC-1", "恢复文档"), children: [] }])
-      }),
-    }
-    await renderWorkspace(source)
-    await click(tabWith("文档"))
-    await flush()
-    expect(container.textContent).toContain("docs offline")
-    await click(buttonWith("重试"))
-    await flush()
-    expect(container.textContent).toContain("恢复文档")
   })
 
   it("keeps only the empty section message for deliverables and members", async () => {

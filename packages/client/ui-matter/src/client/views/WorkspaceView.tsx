@@ -16,6 +16,7 @@ import { Capsule, PersonAvatar, PriorityCapsuleIcon } from "../components/Capsul
 import { useLabelCatalog } from "../components/useLabelCatalog.ts"
 import { catalogLabelHex } from "../label-catalog.ts"
 import type {
+  DocumentDto,
   IssueDto,
   MatterIssueSource,
   ProjectDto,
@@ -65,7 +66,7 @@ import { dateRange } from "../timeline-model.ts"
 import { IssueCreateDialog } from "./IssueCreateDialog.tsx"
 import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ProjectsSection } from "./ProjectsSection.tsx"
-import { DocsSection } from "./DocsSection.tsx"
+import { DocumentsSection } from "./DocumentsSection.tsx"
 import { EmptySectionIcon, PriorityIcon, StatusIcon } from "./icons.tsx"
 import { MembersSection } from "./MembersSection.tsx"
 import { TeamsSection } from "./TeamsSection.tsx"
@@ -109,6 +110,12 @@ export interface WorkspaceViewProps {
   readonly headerActions?: ReactNode
   /** Open one project from the projects list into the detail rail. */
   readonly onOpenProject?: (project: ProjectDto) => void
+  /** Open one document from the documents list into the full-page detail. */
+  readonly onOpenDocument?: (document: DocumentDto) => void
+  /** Selected document id highlighted in the documents list. */
+  readonly selectedDocumentId?: string
+  /** Bump to refresh the documents list after a detail write. */
+  readonly documentsRefreshKey?: number
   /** Selected project id highlighted in the projects list. */
   readonly selectedProjectId?: string
   /** Bump to refresh the project list after a detail write. */
@@ -624,10 +631,10 @@ function EmptySection({ section, t }: { readonly section: MatterSection; readonl
  * @returns the workspace element.
  */
 export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
-  useLabelCatalog(props.source)
   const {
     source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions,
-    onOpenProject, selectedProjectId, projectsRefreshKey, includeArchivedProjects, refreshKey,
+    onOpenProject, onOpenDocument, selectedProjectId, selectedDocumentId, projectsRefreshKey,
+    documentsRefreshKey, includeArchivedProjects, refreshKey,
     onOpenTeam, selectedTeamId, teamsRefreshKey,
   } = props
   const [sectionState, setSection] = useState<MatterSection>(fixedSection ?? "issues")
@@ -646,6 +653,8 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   }, [fixedSection])
 
   const section = fixedSection ?? sectionState
+  const showsIssues = section === "issues"
+  useLabelCatalog(showsIssues ? props.source : undefined)
   const timelineContext = section === "issues" && workspaceView?.type === "timeline"
 
   useEffect(() => {
@@ -653,14 +662,16 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   }, [viewState])
 
   useEffect(() => {
+    if (!showsIssues) return
     const subscribe = source.subscribeChanges
     if (subscribe === undefined) return
     return subscribe((change) => {
       if (change.kind === "issue" || change.kind === "reset") setReload((value) => value + 1)
     })
-  }, [source])
+  }, [source, showsIssues])
 
   useEffect(() => {
+    if (!showsIssues) return
     let alive = true
     setLoad({ status: "loading" })
     source.list().then((issues) => {
@@ -669,10 +680,10 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
     })
     return () => { alive = false }
-  }, [source, reload, refreshKey])
+  }, [source, reload, refreshKey, showsIssues])
 
   useEffect(() => {
-    if (load.status !== "ready" || props.source.listMilestones === undefined) {
+    if (!showsIssues || load.status !== "ready" || props.source.listMilestones === undefined) {
       setMilestones([])
       return
     }
@@ -691,7 +702,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
         if (alive) setMilestones([])
       })
     return () => { alive = false }
-  }, [load, props.source])
+  }, [load, props.source, showsIssues])
 
   const retry = (): void => { setReload((value) => value + 1) }
   const rescheduleIssue = (issue: IssueDto, next: { readonly startDate: string; readonly endDate: string }): void => {
@@ -784,7 +795,15 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
               />
             )
             : section === "docs"
-              ? <DocsSection source={source} t={t} />
+              ? (
+                <DocumentsSection
+                  source={source}
+                  t={t}
+                  {...(onOpenDocument === undefined ? {} : { onOpenDocument })}
+                  {...(selectedDocumentId === undefined ? {} : { selectedDocumentId })}
+                  {...(documentsRefreshKey === undefined ? {} : { refreshKey: documentsRefreshKey })}
+                />
+              )
               : section === "teams"
                 ? (
                   <TeamsSection

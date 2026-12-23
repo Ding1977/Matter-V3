@@ -109,3 +109,4 @@ lsof -nP -iTCP:34872 -sTCP:LISTEN
 - 反向创建与 `matter_watch` 可靠性决策：[Orca 反向创建与追踪](../../.agents/notes/implemented/architecture/2026-12-23-orca-reverse-creation.md)
 - 关联与回写契约理由：[Orca 与 Matter 关联与回写契约](../../.agents/notes/implemented/architecture/2026-12-23-orca-matter-linkback-contract.md)
 - MCP 工具契约与限制：[MCP 工具面](../subsystems/mcp.md)；事件流游标：[实时协作](../subsystems/realtime.md)
+- 桥 worker 常驻、断线重连与失败/死信恢复：[验证 Orca 桥 worker 端到端闭环与故障恢复](orca-bridge-worker-smoke.md)

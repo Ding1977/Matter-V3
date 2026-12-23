@@ -49,6 +49,8 @@
 
 **回写执行者。** 桥接 Bot（linmo）是跨系统调用的执行者，不是第二个状态库：它用业务 PAT 经 `matter_issue` / `matter_comment` / `matter_channel` 写 Matter、用 Orca CLI 写 Item，并把结果分别落回各自正文。Matter 不调用 Orca CLI，Orca 不直连 Matter HTTP API 或 SQLite。
 
+**桥 worker 可靠性。** Orca 侧 `scripts/orca-bridge-worker.mjs`（linmo 技能 `matter-channel-worker/bridge-worker.mjs` 为部署副本）以 Pull 模式消费 `inbox`：每个 Worker RPC/MCP HTTP 请求带超时，仅对网络错误、超时、408/425/429/5xx 做有界指数退避重试；主循环在注册或 `inbox` 失败时退避续跑而不退出。有业务 PAT 时额外订阅 `GET /api/v1/agent-channels/events?since=<游标>` 做 SSE 唤醒并按 `seq` 重连，`MATTER_BRIDGE_POLL_MS` 轮询始终兜底。接受 Handoff 后按剩余租约窗口一半（上限 60s）调用 `heartbeat`；收到 `channel/lease-invalid` 即停止结算、跳过 `complete`/`fail` 回执与失败评论。执行失败按可重试性调用 `fail`：网络/超时与 Orca 启动瞬态错误为 `retryable: true`（进入 `retry_wait`，`attemptCount >= maxAttempts` 时由 Matter 直接置 `dead`），worker 终态失败与审批拒绝为 `retryable: false`；`complete`/`fail` 用 `<workerId>:<handoffId>:<leaseVersion>:<phase>` 幂等重试。状态文件（默认 `~/.orca/bots/linmo/state/bridge-worker.json`，0600）记录每个 Handoff 的 `dispatchId`、状态与最多 50 条 `deadLetters`：重试/重启复用同一 `dispatchId` 的 Orca worker 而不重复起 worker，pid 锁保证单实例。成功/失败/死信均以原生键与稳定 `requestId` best-effort 回写工单评论，状态推进仍经 `matter_issue/status` 并检查当前状态。操作与演练见 [验证 Orca 桥 worker 端到端闭环与故障恢复](../cookbook/orca-bridge-worker-smoke.md)。
+
 **反向创建与追踪。** Orca 发起时桥接 Bot 先写 Matter：`matter_issue/create` 用稳定 `requestId`（可由 `(host, item.uid)` 与意图派生并在重试复用）幂等建单并带 `assignees`，`matter_comment/create` 把 `(host, item.uid)` 原文写入工单评论，`matter_channel/request` 建 `DSP-<n>` 后由 `linkIssue` 写 `linkedIssueId`；随后在 Orca 侧把 `ISS-<n>` 原文写进 Item 描述或评论，`item add` 前按已有 `ISS-<n>` 精确字面量查重，命中则更新原 Item。`matter_watch/poll` 由调用方持久化 `since` 回拉状态与失败事件：同一 `since` 重放幂等、失败不推进游标、`reset: true` 时 `next` 为 0，先全量重读再从 0 恢复；事件摘要只用于唤醒与定位，正文用 `matter_issue get` / `matter_channel read` 读取。执行步骤见 [反向创建操作指南](../cookbook/orca-matter-reverse-sync.md)，理由见 [Orca 反向创建与追踪决策](../../.agents/notes/implemented/architecture/2026-12-23-orca-reverse-creation.md)。
 
 **状态映射只读。** 映射只用于阅读与桥接 Bot 判断，不自动同步。Matter 状态变化不调用 Orca；Orca Item 状态变化不回写 Matter；桥接 Bot 的显式更新仍受目标系统状态机校验。Matter `ISSUE_STATUSES` 为 `backlog / todo / in_progress / in_review / done / canceled / duplicate`，只有进入 `done` 有交付依据门禁；GitHub 映射为 `done → closed/completed`、`canceled → closed/not_planned`、`duplicate → closed/duplicate`、其余 `open`。
@@ -84,6 +86,7 @@
 ## 已知限制
 
 - 跨系统关联没有外键表或集中映射索引；Orca Item `uid`、`dispatch:<ctx_id>` 与 `ISS-<n>` 的对应依赖双方正文/评论与 `item_links` 中写出的原生键。
+- 桥 worker 的去重与死信状态是单机 0600 文件；多机或多实例共享同一 assignee 时只依赖 Matter 租约与幂等 `requestId`。`retry_wait` 放出与过期租约回收仍要求 Host 运行 `ChannelScheduler`，独立 `matter-server` 不包含该维护循环。
 - 状态映射只用于展示与桥接 Bot 判断，不存在自动状态同步或巡检 automation；两侧状态不一致时保持原样，由显式操作对齐。
 - Orca Item 创建没有请求幂等键，防重复依赖单一桥接 Bot 的先查后写；Orca `number` 只在同主机/环境内有效。
 - 运行时审批 TTL 固定 120 秒且只能一次 allow-once；不支持跨系统审批或长时权限挂起。

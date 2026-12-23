@@ -66,6 +66,8 @@ export interface DocumentsSectionProps {
   readonly t: Translate
   /** Open one document's full-page detail; omitted keeps the list read-only. */
   readonly onOpenDocument?: (document: DocumentDto) => void
+  /** Open the full-page create view; omitted keeps the legacy create dialog. */
+  readonly onCreateDocument?: (parent: DocumentDto | null) => void
   /** Highlight the selected document row while its detail is open. */
   readonly selectedDocumentId?: string
   /** Bump to re-read the list after an external write. */
@@ -173,7 +175,7 @@ function trailingOf(
  * @param props - source, dictionary, open callback and refresh key.
  * @returns the document list element.
  */
-export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId, refreshKey = 0 }: DocumentsSectionProps): ReactNode {
+export function DocumentsSection({ source, t, onOpenDocument, onCreateDocument, selectedDocumentId, refreshKey = 0 }: DocumentsSectionProps): ReactNode {
   const { labels: customLabels, setLabels } = useLabelCatalog(source)
   const [load, setLoad] = useState<Load>({ status: "loading" })
   const [reload, setReload] = useState(0)
@@ -316,6 +318,13 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
         ? "empty"
         : "ready"
   const canCreate = typeof source.createDocument === "function"
+  const startCreate = (parentId: string | null): void => {
+    if (onCreateDocument !== undefined) {
+      onCreateDocument(parentId === null ? null : docs.find((entry) => entry.id === parentId) ?? null)
+      return
+    }
+    setCreateParent(parentId)
+  }
   const menuItems: readonly ContextMenuItem[] = contextMenu === null
     ? []
     : [
@@ -370,7 +379,7 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
         <span>{t("empty_docs_title")}</span>
         <span>{t("empty_docs_body")}</span>
         {canCreate
-          ? <button type="button" className={css.textBtn} onClick={() => { setCreateParent(null) }}>{t("newDocument")}</button>
+          ? <button type="button" className={css.textBtn} onClick={() => { startCreate(null) }}>{t("newDocument")}</button>
           : null}
       </div>
     )
@@ -438,7 +447,7 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
           icon: <PlusIcon />,
           showLabel: true,
           attrs: { "data-matter-action": "create-document" },
-          onClick: () => { setCreateParent(null) },
+          onClick: () => { startCreate(null) },
         }
         : undefined}
       t={t}

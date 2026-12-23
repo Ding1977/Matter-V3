@@ -16,7 +16,7 @@ import { IssueDetailView } from "./IssueDetailView.tsx"
 import { DocumentDetailView } from "./DocumentDetailView.tsx"
 import { DocumentDetailTopBar } from "./DocumentDetailTopBar.tsx"
 import { DocumentDeleteDialog } from "./DocumentDeleteDialog.tsx"
-import { DocumentCreateDialog } from "./DocumentCreateDialog.tsx"
+import { DocumentCreateView } from "./DocumentCreateView.tsx"
 import { IssueDetailTopBar } from "./IssueDetailTopBar.tsx"
 import { ISSUE_FAVORITES_KEY } from "./IssueDetailTopBar.tsx"
 import { DetailTopBar, type DetailTopBarExtraItem } from "./DetailTopBar.tsx"
@@ -615,7 +615,7 @@ function MatterIssuesPage(props: {
   )
 }
 
-/** Documents page: the document list stays mounted while a full-page detail replaces it. */
+/** Documents page: the list stays mounted while a full-page detail or create page replaces it. */
 function MatterDocsPage(props: {
   readonly source: MatterIssueSource
   readonly sourceKind: MatterSourceKind
@@ -625,18 +625,28 @@ function MatterDocsPage(props: {
 }): ReactNode {
   const { source, sourceKind, t, config, onOpenProject } = props
   const [selected, setSelected] = useState<DocumentDto | undefined>(undefined)
+  const [creating, setCreating] = useState(false)
+  const [createParentId, setCreateParentId] = useState<string | undefined>(undefined)
   const [detailRefresh, setDetailRefresh] = useState(0)
   const [listRefresh, setListRefresh] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<DocumentDto | null>(null)
-  const [subdocParent, setSubdocParent] = useState<DocumentDto | null>(null)
 
   useEffect(() => {
     let alive = true
     let docId: string | null = null
+    let parentId: string | null = null
     try {
-      docId = new URLSearchParams(window.location.search).get("doc")
+      const params = new URLSearchParams(window.location.search)
+      docId = params.get("doc")
+      parentId = params.get("parent")
     } catch {
       docId = null
+    }
+    if (docId === "new") {
+      setSelected(undefined)
+      setCreating(true)
+      setCreateParentId(parentId === null || parentId === "" ? undefined : parentId)
+      return () => { alive = false }
     }
     if (docId === null || docId === "") return
     const load = async (): Promise<DocumentDto | undefined> => {
@@ -647,39 +657,54 @@ function MatterDocsPage(props: {
       return undefined
     }
     load().then((doc) => {
-      if (alive && doc !== undefined) setSelected(doc)
+      if (alive && doc !== undefined) {
+        setCreating(false)
+        setSelected(doc)
+      }
     }).catch(() => undefined)
     return () => { alive = false }
   }, [source])
 
-  const openDocument = (doc: DocumentDto): void => {
-    setSelected(doc)
+  const setDocParam = (value: string | undefined, parentId?: string): void => {
     try {
       const url = new URL(window.location.href)
-      url.searchParams.set("doc", doc.id)
+      if (value === undefined) url.searchParams.delete("doc")
+      else url.searchParams.set("doc", value)
+      if (parentId === undefined) url.searchParams.delete("parent")
+      else url.searchParams.set("parent", parentId)
       window.history.replaceState(null, "", url.toString())
     } catch {
       // Deep-link updates are best-effort.
     }
   }
 
-  const backToList = (): void => {
-    setSelected(undefined)
-    try {
-      const url = new URL(window.location.href)
-      if (url.searchParams.has("doc")) {
-        url.searchParams.delete("doc")
-        window.history.replaceState(null, "", url.toString())
-      }
-    } catch {
-      // URL updates are best-effort; the list pane is already visible.
-    }
+  const openDocument = (doc: DocumentDto): void => {
+    setCreating(false)
+    setCreateParentId(undefined)
+    setSelected(doc)
+    setDocParam(doc.id)
   }
 
+  const startCreate = (parent: DocumentDto | null): void => {
+    setSelected(undefined)
+    setCreating(true)
+    setCreateParentId(parent?.id)
+    setDocParam("new", parent?.id)
+  }
+
+  const backToList = (): void => {
+    setSelected(undefined)
+    setCreating(false)
+    setCreateParentId(undefined)
+    setDocParam(undefined)
+    setListRefresh((value) => value + 1)
+  }
+
+  const detailOpen = selected !== undefined || creating
   return (
     <div className={workspaceCss.pageRoot}>
       <div
-        className={selected === undefined ? workspaceCss.pagePane : `${workspaceCss.pagePane} ${workspaceCss.pagePaneHidden}`}
+        className={detailOpen ? `${workspaceCss.pagePane} ${workspaceCss.pagePaneHidden}` : workspaceCss.pagePane}
         data-matter-workspace-pane=""
       >
         <WorkspaceView
@@ -691,10 +716,33 @@ function MatterDocsPage(props: {
           titleKey={config.titleKey}
           introKey={config.introKey}
           onOpenDocument={openDocument}
+          onCreateDocument={startCreate}
           {...(selected === undefined ? {} : { selectedDocumentId: selected.id })}
           documentsRefreshKey={listRefresh}
         />
       </div>
+      {creating
+        ? (
+          <div
+            className={workspaceCss.detailPane}
+            data-matter-detail-view="open"
+            data-matter-document-create-view="open"
+          >
+            <DocumentCreateView
+              key={createParentId ?? "root"}
+              source={source}
+              t={t}
+              {...(createParentId === undefined ? {} : { parentId: createParentId })}
+              onCreated={(created) => {
+                setDocParam(created.id)
+                setListRefresh((value) => value + 1)
+              }}
+              onSaved={() => { setListRefresh((value) => value + 1) }}
+              onBack={backToList}
+            />
+          </div>
+        )
+        : null}
       {selected === undefined
         ? null
         : (
@@ -717,7 +765,7 @@ function MatterDocsPage(props: {
                 refreshKey={detailRefresh}
                 onOpenDocument={openDocument}
                 {...(onOpenProject === undefined ? {} : { onOpenProject })}
-                onAddSubdocument={(doc) => { setSubdocParent(doc) }}
+                onAddSubdocument={(doc) => { startCreate(doc) }}
                 onDocumentUpdated={(updated) => {
                   setSelected((current) => current?.id === updated.id ? { ...current, ...updated } : current)
                   setListRefresh((value) => value + 1)
@@ -739,22 +787,6 @@ function MatterDocsPage(props: {
               await remove.call(source, { documentId: deleteTarget.id, mode: "cascade" })
               setDeleteTarget(null)
               backToList()
-              setListRefresh((value) => value + 1)
-            }}
-          />
-        )}
-      {subdocParent === null
-        ? null
-        : (
-          <DocumentCreateDialog
-            source={source}
-            t={t}
-            folders={[subdocParent]}
-            defaultParentId={subdocParent.id}
-            onClose={() => { setSubdocParent(null) }}
-            onCreated={() => {
-              setSubdocParent(null)
-              setDetailRefresh((value) => value + 1)
               setListRefresh((value) => value + 1)
             }}
           />

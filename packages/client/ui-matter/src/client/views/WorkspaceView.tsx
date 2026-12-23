@@ -112,6 +112,8 @@ export interface WorkspaceViewProps {
   readonly onOpenProject?: (project: ProjectDto) => void
   /** Open one document from the documents list into the full-page detail. */
   readonly onOpenDocument?: (document: DocumentDto) => void
+  /** Open the full-page document create view from the documents list. */
+  readonly onCreateDocument?: (parent: DocumentDto | null) => void
   /** Selected document id highlighted in the documents list. */
   readonly selectedDocumentId?: string
   /** Bump to refresh the documents list after a detail write. */
@@ -633,7 +635,7 @@ function EmptySection({ section, t }: { readonly section: MatterSection; readonl
 export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   const {
     source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions,
-    onOpenProject, onOpenDocument, selectedProjectId, selectedDocumentId, projectsRefreshKey,
+    onOpenProject, onOpenDocument, onCreateDocument, selectedProjectId, selectedDocumentId, projectsRefreshKey,
     documentsRefreshKey, includeArchivedProjects, refreshKey,
     onOpenTeam, selectedTeamId, teamsRefreshKey,
   } = props
@@ -800,6 +802,7 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
                   source={source}
                   t={t}
                   {...(onOpenDocument === undefined ? {} : { onOpenDocument })}
+                  {...(onCreateDocument === undefined ? {} : { onCreateDocument })}
                   {...(selectedDocumentId === undefined ? {} : { selectedDocumentId })}
                   {...(documentsRefreshKey === undefined ? {} : { refreshKey: documentsRefreshKey })}
                 />

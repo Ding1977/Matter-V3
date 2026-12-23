@@ -151,7 +151,7 @@ export function DocumentPropertiesBlock(props: DocumentPropertiesBlockProps): Re
         return <Capsule key={`label:${label}`} label={label} {...(color === undefined ? {} : { dotColor: color })} />
       })}
       {systemTags.length === 0 && labels.length === 0
-        ? <Capsule label={t("docLabelsAdd")} empty dot={false} />
+        ? <Capsule label={t("docAddLabel")} empty dot={false} />
         : <Capsule label="+" dot={false} />}
     </CapsuleList>
   )

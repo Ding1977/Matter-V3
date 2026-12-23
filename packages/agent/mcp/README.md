@@ -20,6 +20,8 @@ serveStdio({ db, workspaceId: "WS-1", resolveToken: () => process.env.MATTER_TOK
 
 工具调用形如 `{ name: "matter_issue", arguments: { action: "list" } }`；写操作需要 owner / admin / member 角色。`matter_issue` 支持 `list / get / create / update / updateContent / status`；create 接受 `title / md / issueType / priority / areas / labels / projectId / kind / milestone / startDate / dueDate / assignees / status / requestId`，update 接受元数据字段和 null 清除，正文更新单独走 `updateContent`。
 
+Orca 桥接 Bot 的反向创建直接复用既有工具：`matter_issue/create` 以稳定 `requestId` 幂等建工单并带 `assignees`，`matter_comment/create` 写来源键评论，`matter_channel/request` + `linkIssue` 建请求并写 `linkedIssueId`，`matter_watch/poll` 回拉状态与失败事件；不新增 Orca 专用字段或工具，跨系统引用以原生键字面量落正文/评论，流程见 [Orca 互通](../../../docs/subsystems/orca-interop.md) 与 [反向创建指南](../../../docs/cookbook/orca-matter-reverse-sync.md)。
+
 MCP 命令行入口（OpenCode 等本地 stdio MCP 客户端）：
 
 ```sh
@@ -37,7 +39,7 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 
 `matter_channel` 投影频道、消息、游标、可选 Handoff、暂停/恢复、命名多窗口请求配额策略、owner dispatcher leader 健康（`dispatcherHealth`，`channel.manage` + 频道 owner，归档频道 owner仍可读）与 Webhook 订阅/死信重放动作；权限动作是 `channel.read / channel.post / channel.manage`，由领域继续校验 participant、owner、暂停状态、请求数/深度/用量预算、Webhook secret 与租约，模型调用不能伪造发送者或 sender。request 的 `replyToMessageId` 关联因果链；usage 账本只能由 Worker RPC 的结算上报；Webhook 签名 secret 只在注册结果返回一次。
 
-`matter_watch/poll` 调 `createEventStream(db).poll({ since, limit })`，返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50，权限 `resource.view`。
+`matter_watch/poll` 调 `createEventStream(db).poll({ since, limit })`，返回 `{ events, next, reset }`；`since` 默认 0 且按非负整数取整，`limit` 默认 50 并钳制在 1–200，权限 `resource.view`。同一 `since` 重试是幂等只读；游标过期返回 `reset: true` 且 `next: 0`，调用方全量重读后从 0 恢复。
 
 `cli.ts` 从环境变量读数据库、工作区与 PAT，启动 stdio 循环；诊断只写 stderr。
 
@@ -64,3 +66,4 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 - `@matter/mcp` 只负责 MCP 传输/handler/stdio CLI；原生工具注册在 `@matter/tool-issue/host`。
 - 没有 MCP prompts / sampling。
 - 读面按团队与私有文档授权过滤（`matter_doc` / `matter_project` / `matter_issue` / `matter_watch`）；搜索与跨实体列出暂无独立工具。
+- `matter_watch` 只回拉 outbox 摘要事件（工单状态、频道/Handoff 等）；评论正文用 `matter_comment/list`、频道消息正文用 `matter_channel/read` 读取。

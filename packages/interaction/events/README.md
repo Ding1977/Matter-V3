@@ -11,7 +11,7 @@ import { createEventStream, rebuildTimeline, listTimeline } from "@matter/events
 
 const stream = createEventStream(db)
 const batch = stream.poll({ since: 42 })
-if (batch.reset) reloadEverything()
+if (batch.reset) reloadEverything() // batch.next 已为 0，重读后从 0 恢复
 else apply(batch.events) // 下次传 batch.next
 
 rebuildTimeline(db, "WS-1")
@@ -24,7 +24,7 @@ const history = listTimeline(db, { subjectKind: "issue", subjectId: "ISS-1" })
 
 `poll({ since, visible })` 的 `visible` 谓词逐事件过滤；`next` 越过所有读到的行，包括被隐藏的那些——否则每次轮询都会重读同一批隐藏事件，永远到不了更新的内容。
 
-`poll` 先读 outbox 的保留下界：`since` 落在下界之下说明有事件已被裁剪，返回 `{ reset: true }` 而不是空批次——空批次会被读成「什么都没发生」。
+`poll` 先读 outbox 的保留下界：`since` 落在下界之下说明有事件已被裁剪，返回 `{ events: [], next: 0, reset: true }` 而不是空批次——空批次会被读成「什么都没发生」，而 `next: 0` 让调用方全量重读后从保留下界恢复。
 
 `timeline_entry` 以 `(source_kind, source_id)` 唯一，`rebuildTimeline` 先清空工作区再回放 `activity`，因此重建幂等、可修复脏投影。投影只带事件骨架，富摘要来自写入路径。
 

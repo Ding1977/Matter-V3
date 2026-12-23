@@ -267,7 +267,7 @@ export function tools(): readonly ToolDefinition[] {
     },
     {
       name: "matter_watch",
-      description: "Event stream: poll new events after a cursor.",
+      description: "Event stream: poll new events after a cursor; returns { events, next, reset }; reset=true means reload and resume from 0.",
       inputSchema: {
         type: "object",
         properties: {

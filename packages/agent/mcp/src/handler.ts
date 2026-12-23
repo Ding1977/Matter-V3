@@ -68,6 +68,9 @@ import { permissionOf, toolOf, tools } from "./tools.ts"
 import { runIssueAction } from "@matter/tool-issue"
 import type { Block } from "@matter/blocks"
 
+/** Upper bound for one `matter_watch` poll page. */
+const WATCH_MAX_LIMIT = 200
+
 /** One JSON-RPC request. */
 export interface JsonRpcRequest {
   readonly jsonrpc?: string
@@ -744,11 +747,12 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
       }
       case "matter_watch": {
         const since = typeof args["since"] === "number" && Number.isFinite(args["since"])
-          ? Math.max(0, args["since"])
+          ? Math.max(0, Math.floor(args["since"]))
           : 0
-        const limit = typeof args["limit"] === "number" && Number.isFinite(args["limit"]) && args["limit"] > 0
+        const requestedLimit = typeof args["limit"] === "number" && Number.isFinite(args["limit"]) && args["limit"] > 0
           ? Math.floor(args["limit"])
           : 50
+        const limit = Math.min(WATCH_MAX_LIMIT, Math.max(1, requestedLimit))
         return createEventStream(db).poll({ since, limit, visible: eventVisible })
       }
       default:

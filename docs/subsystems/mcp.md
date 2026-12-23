@@ -38,7 +38,9 @@ Orca 不是本协议面的直连客户端：其 Matter v3 启动器插件只启�
 
 **`matter_channel` 调用 `@matter/agent-channel` 的同步事务服务：消息先落库再写摘要 outbox，Handoff 的租约/重试/结果引用与正文分离；越权、旧 leaseVersion 与过期租约以工具错误返回。Worker 在 complete/fail 携带 `sessionId` / `provider` / `workerId` 时，若 Handoff 已 `linkIssue`，领域在同一事务写 `session_link`，工单详情经 `matterIssues/getSessions` 读取。
 
-**`matter_watch` 复用事件流游标。** `action: "poll"` 调 `createEventStream(db).poll({ since, limit, visible })` 返回 `{ events, next, reset }`；`since` 默认 0、`limit` 默认 50；权限是 `resource.view`，viewer 可拉取。`visible` 与 SSE / DSH Remote 流一致：按频道参与关系、团队作用域与私有文档授权 / 角色判定过滤事件。游标过期按 `reset: true` 返回，调用方全量刷新。
+**`matter_watch` 复用事件流游标。** `action: "poll"` 调 `createEventStream(db).poll({ since, limit, visible })` 返回 `{ events, next, reset }`；`since` 默认 0 且按非负整数取整，`limit` 默认 50 并钳制在 1–200；权限是 `resource.view`，viewer 可拉取。`visible` 与 SSE / DSH Remote 流一致：按频道参与关系、团队作用域与私有文档授权 / 角色判定过滤事件；被过滤事件仍推进 `next`。同一 `since` 重试是幂等只读；请求失败时调用方不推进游标。游标过期按 `reset: true` 且 `next: 0` 返回，调用方全量刷新后从 0（保留下界）恢复。
+
+**反向创建复用既有工具。** Orca 桥接 Bot 用 `matter_issue/create`（稳定 `requestId` 幂等，`assignees` 指派）、`matter_comment/create`（来源键评论）、`matter_channel/request` + `linkIssue`（`DSP-<n>` 与 `linkedIssueId`）与 `matter_watch/poll` 回拉；Matter 不新增 Orca 专用字段或专用工具，跨系统引用以原生键字面量写在正文/评论或结构化引用中，契约与执行步骤见 [Orca 互通](orca-interop.md) 与 [反向创建操作指南](../cookbook/orca-matter-reverse-sync.md)。
 
 **`matter_issue` 是本地优先工具面。** `@matter/tool-issue` 拥有参数/权限契约与 `runIssueAction`：统一处理参数校验、本地 `createIssue` / `updateIssue` / `updateIssueContent` / `setIssueStatus`、outbox 与模型摘要；MCP handler 只做 PAT 鉴权与权限判定，DSH native host 只做 `ToolRunContext` 身份、schema 与工具注册。两端不直写数据库、不等待 GitHub。
 
@@ -50,6 +52,6 @@ Orca 不是本协议面的直连客户端：其 Matter v3 启动器插件只启�
 - stdio 入口的令牌仍由调用方传入的 `resolveToken()` 每次调用读取；HTTP 入口从每次请求的 Bearer 头读取并现验；CLI 令牌只在进程启动时从 `MATTER_TOKEN` 读取。
 - 工具面覆盖 6 个资源的 18 个动作；`matter_session` 与 `matter_todo` 等 P6 后续资源未实现；`session_link` 仅由 Agent Channel Worker 上报写入，尚无独立会话资源工具。
 - 原生 DSH 工具暂以 `service / dsh:<sessionId>` 写入配置 workspace，尚未映射到 Matter member；动作已按共享权限表经 `decide` 鉴权，role 来自插件配置（默认 owner）。
-- `matter_watch` 只有同步 `poll`，没有流式 `follow`。
+- `matter_watch` 只有同步 `poll`，没有流式 `follow`；它只回拉 outbox 摘要事件（工单状态、频道/Handoff 等），评论正文用 `matter_comment/list`、频道消息正文用 `matter_channel/read` 读取。
 - 没有 MCP 的 prompts 与 sampling 能力。
 - `/api/*` 不发送 CORS 头；桌面/原生客户端不受浏览器 CORS 约束，Orca 插件不直连本协议面。

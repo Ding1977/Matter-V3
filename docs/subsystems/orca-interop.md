@@ -49,6 +49,8 @@
 
 **回写执行者。** 桥接 Bot（linmo）是跨系统调用的执行者，不是第二个状态库：它用业务 PAT 经 `matter_issue` / `matter_comment` / `matter_channel` 写 Matter、用 Orca CLI 写 Item，并把结果分别落回各自正文。Matter 不调用 Orca CLI，Orca 不直连 Matter HTTP API 或 SQLite。
 
+**反向创建与追踪。** Orca 发起时桥接 Bot 先写 Matter：`matter_issue/create` 用稳定 `requestId`（可由 `(host, item.uid)` 与意图派生并在重试复用）幂等建单并带 `assignees`，`matter_comment/create` 把 `(host, item.uid)` 原文写入工单评论，`matter_channel/request` 建 `DSP-<n>` 后由 `linkIssue` 写 `linkedIssueId`；随后在 Orca 侧把 `ISS-<n>` 原文写进 Item 描述或评论，`item add` 前按已有 `ISS-<n>` 精确字面量查重，命中则更新原 Item。`matter_watch/poll` 由调用方持久化 `since` 回拉状态与失败事件：同一 `since` 重放幂等、失败不推进游标、`reset: true` 时 `next` 为 0，先全量重读再从 0 恢复；事件摘要只用于唤醒与定位，正文用 `matter_issue get` / `matter_channel read` 读取。执行步骤见 [反向创建操作指南](../cookbook/orca-matter-reverse-sync.md)，理由见 [Orca 反向创建与追踪决策](../../.agents/notes/implemented/architecture/2026-12-23-orca-reverse-creation.md)。
+
 **状态映射只读。** 映射只用于阅读与桥接 Bot 判断，不自动同步。Matter 状态变化不调用 Orca；Orca Item 状态变化不回写 Matter；桥接 Bot 的显式更新仍受目标系统状态机校验。Matter `ISSUE_STATUSES` 为 `backlog / todo / in_progress / in_review / done / canceled / duplicate`，只有进入 `done` 有交付依据门禁；GitHub 映射为 `done → closed/completed`、`canceled → closed/not_planned`、`duplicate → closed/duplicate`、其余 `open`。
 
 **Matter 终态。** Matter Handoff 状态为 `queued / leased / retry_wait / completed / failed / dead / canceled`；`completed / failed / dead / canceled` 是终态，不能原记录重新租用或写入；`failed / dead` 只能 `retry` 创建新的请求消息和新 Handoff（新 `DSP-<n>`），旧记录与审计保留。`leased` 只认当前 `leaseVersion` 与未过期的 `leaseExpiresAt`；旧 attempt 的 `heartbeat` / `complete` / `fail` 抛 `channel/lease-invalid`。

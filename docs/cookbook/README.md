@@ -13,6 +13,7 @@
 | [暂存部署 Air↔mini 的 Agent Channel Host 与 Worker](agent-channel-staged-deployment.md) | 双机 LaunchAgent、Keychain/过渡凭据、TLS、真实工具与重启恢复取证 |
 | [部署 Matter 独立数据服务](deploy-matter-server.md) | mini 上一个独占 SQLite 的 HTTP/SSE/MCP 服务，Air 的 DSH 与 OC 读同一份数据 |
 | [在 Orca 中接入 Matter v3 并验证安全闭环](orca-matter-v3.md) | Orca 启动器打开完整 DSH Web + Matter 应用；临时 loopback 服务验证 viewer 只读、撤权即时、scope 收窄与 CORS |
+| [从 Orca 反向创建 Matter 工单并双向追踪](orca-matter-reverse-sync.md) | 真实 bridge MCP 在临时 loopback 服务建单/发 request/双向留链，幂等重试并回拉状态与失败事件 |
 
 ## 模板
 

@@ -348,22 +348,32 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
       title: (
         <span className={vcss.projectNameCell}>
           <span className={vcss.projectNameLine}>
-            <span className={vcss.projectRowName}>{project.title}</span>
+            <span className={vcss.projectRowName} title={project.title}>{project.title}</span>
             <span className={vcss.projectKey} data-project-key>{project.key}</span>
             {archived ? <span className={vcss.rowBadge}>{t("projectStatus_archived")}</span> : null}
             {project.deletedAt !== undefined ? <span className={vcss.rowBadge}>{t("projectDeleted")}</span> : null}
-            {milestone === undefined
-              ? null
-              : (
-                <span className={vcss.milestoneInline} data-project-milestone={milestone.id}>
+          </span>
+          {milestone === undefined
+            ? null
+            : (
+              <span className={vcss.projectMetaLine}>
+                <span
+                  className={vcss.milestoneInline}
+                  data-project-milestone={milestone.id}
+                  title={milestoneDate === "" ? milestone.title : `${milestone.title} · ${milestoneDate}`}
+                >
                   <span className={vcss.milestoneInlineDiamond} data-milestone-state={milestone.state} aria-hidden="true" />
                   <span className={vcss.milestoneInlineTitle}>{milestone.title}</span>
                   {milestoneDate === "" ? null : <span className={vcss.milestoneInlineDate}>{milestoneDate}</span>}
                 </span>
-              )}
-          </span>
+              </span>
+            )}
           {properties.summary && project.summary !== undefined && project.summary !== ""
-            ? <span className={vcss.projectNameSummary} data-project-summary>{project.summary}</span>
+            ? (
+              <span className={vcss.projectNameSummary} data-project-summary title={project.summary}>
+                {project.summary}
+              </span>
+            )
             : null}
         </span>
       ),

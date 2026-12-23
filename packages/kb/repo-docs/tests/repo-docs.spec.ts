@@ -103,9 +103,9 @@ describe("discoverRepoDocs", () => {
     expect(found.find((item) => item.repoPath === "docs/subsystems/pm.md")?.docTier).toBe("subsystems")
   })
 
-  it("freezes the first-phase scope of the real checkout at 81 candidates", () => {
+  it("freezes the first-phase scope of the real checkout at 82 candidates", () => {
     const found = discoverRepoDocs(REPO_ROOT)
-    expect(found).toHaveLength(81)
+    expect(found).toHaveLength(82)
     const paths = found.map((item) => item.repoPath)
     expect(new Set(paths).size).toBe(paths.length)
     for (const excluded of EXCLUDED) expect(paths).not.toContain(excluded)
@@ -113,10 +113,10 @@ describe("discoverRepoDocs", () => {
     expect(paths.every(path => path.startsWith("docs/") || path.startsWith(".agents/notes/"))).toBe(true)
     expect(found.find((item) => item.repoPath === ".agents/notes/README.md")).toMatchObject({ docTier: "notes" })
     const noteKeys = found.map((item) => item.noteKey).filter((key): key is string => key !== undefined)
-    expect(noteKeys).toHaveLength(47)
+    expect(noteKeys).toHaveLength(48)
     expect(new Set(noteKeys).size).toBe(noteKeys.length)
     expect(found.filter(item => item.repoPath.startsWith("docs/"))).toHaveLength(33)
-    expect(found.filter(item => item.repoPath.startsWith(".agents/notes/"))).toHaveLength(48)
+    expect(found.filter(item => item.repoPath.startsWith(".agents/notes/"))).toHaveLength(49)
   })
 })
 

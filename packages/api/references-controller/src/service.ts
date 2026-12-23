@@ -34,6 +34,7 @@ import type {
   UnavailableReferencesDto,
 } from "./dto.ts"
 import { projectBlockBodyWithLocators, projectMarkdownBodyWithLocators } from "./projection.ts"
+import type { DocumentContentReader } from "./reader.ts"
 
 const UNAVAILABLE: UnavailableReferencesDto = { status: "unavailable" }
 
@@ -50,8 +51,10 @@ export type ReferencesBackend = AsyncBackend<Pick<ReferencesService, keyof Refer
 export class ReferencesService {
   /**
    * @param db - database handle.
+   * @param reader - optional checkout reader for repository documents; absent
+   *   or failing reads degrade their body to `source-unavailable`.
    */
-  constructor(private readonly db: MatterDb) {}
+  constructor(private readonly db: MatterDb, private readonly reader?: DocumentContentReader) {}
 
   /**
    * Document body and references as one reader sees them.
@@ -89,7 +92,7 @@ export class ReferencesService {
     if (record.deletedAt !== undefined) return { ...UNAVAILABLE }
 
     const projection = record.source === "repo"
-      ? projectMarkdownBodyWithLocators(record.md)
+      ? projectMarkdownBodyWithLocators(this.repoMarkdown(record))
       : projectBlockBodyWithLocators(record.blocks)
 
     const outgoing = this.outgoingOf(tx, caller, "document", record.id)
@@ -252,11 +255,22 @@ export class ReferencesService {
     return { status: "unavailable" }
   }
 
+  private repoMarkdown(record: DocumentRecord): string | undefined {
+    if (typeof record.md === "string") return record.md
+    if (this.reader === undefined) return undefined
+    try {
+      return this.reader(record)
+    } catch {
+      return undefined
+    }
+  }
+
   private resolveDocumentTarget(target: DocumentRecord, anchor: string): ResolvedTarget {
     if (target.source === "repo") {
-      if (typeof target.md !== "string") return { status: "source-unavailable" }
+      const md = this.repoMarkdown(target)
+      if (typeof md !== "string") return { status: "source-unavailable" }
       if (anchor === "") return { status: "ok" }
-      const { headings } = readMarkdown(target.md)
+      const { headings } = readMarkdown(md)
       return { status: headings.some(heading => heading.slug === anchor) ? "ok" : "anchor-invalid" }
     }
     let blocks: readonly Block[]

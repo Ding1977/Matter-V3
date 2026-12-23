@@ -28,6 +28,7 @@
     "@matter/project-controller": "workspace:*",
     "@matter/realtime-controller": "workspace:*",
     "@matter/references-controller": "workspace:*",
+    "@matter/repo-docs": "workspace:*",
     "@matter/storage": "workspace:*",
     "@matter/storage-sqlite": "workspace:*",
     "@matter/team": "workspace:*",

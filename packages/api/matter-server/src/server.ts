@@ -27,6 +27,7 @@ import type { MatterDb } from "@matter/storage"
 import { authenticate } from "./auth.ts"
 import { failure, failureOf, sendEnvelope, sendJson } from "./errors.ts"
 import { acquireServerLock, releaseServerLock } from "./lock.ts"
+import { createRepoDocsLoop, RepoSyncInProgressError, type MatterRepo, type RepoDocsLoop } from "./repo-docs-loop.ts"
 import { createEndpoints, type EndpointContext, type EndpointDefinition } from "./routes.ts"
 import { isRecord, ValidationError } from "./validate.ts"
 
@@ -44,6 +45,19 @@ export interface MatterServerOptions {
   readonly allowedOrigins?: readonly string[]
   /** Optional OIDC browser SSO configuration; secrets stay in process memory. */
   readonly oidc?: OidcConfig
+  /** Repository checkouts synced by the built-in loop; absent disables the watcher. */
+  readonly repos?: readonly MatterRepo[]
+  /** Tuning for the built-in repository docs loop, mainly for tests. */
+  readonly repoDocs?: {
+    /** Milliseconds between scheduled ticks; defaults to five minutes. */
+    readonly intervalMs?: number
+    /** Delay before the first tick after start; defaults to 1.5 seconds. */
+    readonly initialDelayMs?: number
+    /** Tick summary sink; defaults to `console.info`. */
+    readonly log?: (line: string) => void
+    /** Warning sink; defaults to `console.warn`. */
+    readonly warn?: (line: string) => void
+  }
   /** Clock override, mainly for tests. */
   readonly now?: () => number
 }
@@ -103,6 +117,8 @@ export function createRequestHandler(deps: {
   readonly now: () => number
   readonly allowedOrigins?: readonly string[]
   readonly oidc?: OidcConfig
+  /** Loop behind `POST /api/v1/repo-docs/sync`; absent answers 404. */
+  readonly repoDocsLoop?: RepoDocsLoop
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const endpoints: ReadonlyMap<string, EndpointDefinition> = new Map(
     createEndpoints(deps).map(definition => [definition.endpoint, definition]),
@@ -183,6 +199,40 @@ export function createRequestHandler(deps: {
     }
   }
 
+  const handleRepoDocsSync = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== "POST") {
+      sendJson(res, 405, { ok: false, error: failure("http/method-not-allowed", "use POST for /api/v1/repo-docs/sync") })
+      return
+    }
+    const caller = authenticate(deps.identity, deps.workspaceId, req)
+    if (caller === undefined) {
+      sendJson(res, 401, { ok: false, error: failure("identity/unauthorized", "a valid personal access token is required") })
+      return
+    }
+    if (caller.role !== "admin" && caller.role !== "owner") {
+      sendJson(res, 403, { ok: false, error: failure("forbidden", `role ${caller.role} may not sync repository documents`) })
+      return
+    }
+    if (deps.repoDocsLoop === undefined) {
+      sendJson(res, 404, { ok: false, error: failure("repo_docs_not_enabled", "repo docs sync is not enabled") })
+      return
+    }
+    try {
+      const report = await deps.repoDocsLoop.runOnce()
+      if (report === undefined) {
+        sendJson(res, 404, { ok: false, error: failure("repo_docs_not_enabled", "repo docs sync is not enabled") })
+        return
+      }
+      sendEnvelope(res, { ok: true, value: report })
+    } catch (error) {
+      if (error instanceof RepoSyncInProgressError) {
+        sendJson(res, 409, { ok: false, error: failure("sync_in_progress", error.message) })
+        return
+      }
+      sendJson(res, 500, { ok: false, error: failureOf("repoDocs", error) })
+    }
+  }
+
   return async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://matter.invalid")
@@ -205,6 +255,10 @@ export function createRequestHandler(deps: {
         || req.method === "OPTIONS"
       if (isAgentRoute) {
         await agentChannelHandler(req, res)
+        return
+      }
+      if (url.pathname === "/api/v1/repo-docs/sync") {
+        await handleRepoDocsSync(req, res)
         return
       }
       if (url.pathname.startsWith("/api/")) {
@@ -241,13 +295,28 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
   acquireServerLock(options.dbFile)
   let db: MatterDb | undefined
   let server: Server | undefined
+  let repoDocsLoop: RepoDocsLoop | undefined
   try {
     db = openMatterDb({ file: options.dbFile, workspaceId, ...(options.now === undefined ? {} : { now: options.now }) })
     const identity = createIdentityService(db, { now })
+    if (options.repos !== undefined && options.repos.length > 0) {
+      const dbHandle = db
+      repoDocsLoop = createRepoDocsLoop({
+        db: dbHandle,
+        workspaceId,
+        repos: options.repos,
+        now,
+        ...(options.repoDocs?.intervalMs === undefined ? {} : { intervalMs: options.repoDocs.intervalMs }),
+        ...(options.repoDocs?.initialDelayMs === undefined ? {} : { initialDelayMs: options.repoDocs.initialDelayMs }),
+        ...(options.repoDocs?.log === undefined ? {} : { log: options.repoDocs.log }),
+        ...(options.repoDocs?.warn === undefined ? {} : { warn: options.repoDocs.warn }),
+      })
+    }
     const handler = createRequestHandler({
       db, identity, workspaceId, now,
       ...(options.allowedOrigins === undefined ? {} : { allowedOrigins: options.allowedOrigins }),
       ...(options.oidc === undefined ? {} : { oidc: options.oidc }),
+      ...(repoDocsLoop === undefined ? {} : { repoDocsLoop }),
     })
     const httpServer = createServer((req, res) => { void handler(req, res) })
     server = httpServer
@@ -262,6 +331,7 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
     const address = httpServer.address()
     if (address === null || typeof address === "string") throw new Error("matter-server: no bound address")
     const actualPort = address.port
+    repoDocsLoop?.start()
     let closed = false
     return {
       url: `http://${authorityOf(host, actualPort)}`,
@@ -272,6 +342,7 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
       async close() {
         if (closed) return
         closed = true
+        await repoDocsLoop?.stop()
         await new Promise<void>((resolve) => {
           httpServer.close(() => resolve())
           httpServer.closeAllConnections?.()
@@ -281,6 +352,7 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
       },
     }
   } catch (error) {
+    void repoDocsLoop?.stop()
     server?.close()
     db?.close()
     releaseServerLock(options.dbFile)

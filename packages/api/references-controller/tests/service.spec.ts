@@ -6,9 +6,10 @@ import { createDocument, deleteDocument, updateDocumentContent, updateDocumentMe
 import { createIssue, linkDocument, restoreIssue, trashIssue, updateIssueContent } from "@matter/issue"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { ActorContext, MatterDb } from "@matter/storage"
+import { refreshDocumentMarkdownEdges } from "@matter/references"
 import type { Block, InlineNode } from "@matter/blocks"
 import type { MemberRole } from "@matter/vocab"
-import { ReferencesService, type CallerIdentity } from "../src/index.ts"
+import { ReferencesService, type CallerIdentity, type DocumentContentReader } from "../src/index.ts"
 
 const dirs: string[] = []
 const OWNER: ActorContext = { kind: "owner", actorId: "owner", workspaceId: "WS-1" }
@@ -23,11 +24,19 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-function open(): { db: MatterDb; service: ReferencesService } {
+type RepoBodies = Map<string, string>
+
+function repoKey(repoId: string | undefined, repoPath: string | undefined): string {
+  return `${repoId ?? ""}\u0000${repoPath ?? ""}`
+}
+
+function open(): { db: MatterDb; service: ReferencesService; repoBodies: RepoBodies } {
   const dir = mkdtempSync(join(tmpdir(), "matter-references-"))
   dirs.push(dir)
   const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
-  return { db, service: new ReferencesService(db) }
+  const repoBodies: RepoBodies = new Map()
+  const reader: DocumentContentReader = record => repoBodies.get(repoKey(record.repoId, record.repoPath))
+  return { db, service: new ReferencesService(db, reader), repoBodies }
 }
 
 let seq = 0
@@ -41,11 +50,14 @@ function doc(db: MatterDb, title: string, extra: Record<string, unknown> = {}) {
   return createDocument(db, OWNER, { requestId: req(), kind: "doc", source: "matter", title, ...extra } as never)
 }
 
-function repo(db: MatterDb, title: string, md: string, extra: Record<string, unknown> = {}) {
-  return createDocument(db, OWNER, {
-    requestId: req(), kind: "doc", source: "repo", title, md,
+function repo(db: MatterDb, repoBodies: RepoBodies, title: string, md: string, extra: Record<string, unknown> = {}) {
+  const record = createDocument(db, OWNER, {
+    requestId: req(), kind: "doc", source: "repo", title,
     repoId: "matter-v3", repoPath: `.agents/notes/${req()}.md`, ...extra,
   } as never)
+  repoBodies.set(repoKey(record.repoId, record.repoPath), md)
+  db.transaction(tx => { refreshDocumentMarkdownEdges(tx, "WS-1", record.id, md) })
+  return record
 }
 
 function issue(db: MatterDb, title: string, extra: Record<string, unknown> = {}) {
@@ -161,8 +173,8 @@ describe("read-only guarantee", () => {
   })
 
   it("never writes blocks for a repository document", () => {
-    const { db, service } = open()
-    const r = repo(db, "规范", "# 标题\n\n[外链](https://example.com)")
+    const { db, service, repoBodies } = open()
+    const r = repo(db, repoBodies, "规范", "# 标题\n\n[外链](https://example.com)")
     const before = db.read(tx => JSON.stringify(tx.documents.get(r.id)))
     const view = service.documentReferences(OWNER_CALLER, r.id)
     expect(view.status).toBe("ok")
@@ -174,6 +186,53 @@ describe("read-only guarantee", () => {
     }
     expect(db.read(tx => JSON.stringify(tx.documents.get(r.id)))).toBe(before)
     expect(db.read(tx => tx.documents.get(r.id)?.blocks)).toBeUndefined()
+    expect(db.read(tx => tx.documents.get(r.id)?.md)).toBeUndefined()
+    db.close()
+  })
+
+  it("degrades a repository body to source-unavailable without a reader or when the reader throws", () => {
+    const { db } = open()
+    const r = createDocument(db, OWNER, {
+      requestId: req(), kind: "doc", source: "repo", title: "无读盘", repoId: "matter-v3", repoPath: "docs/missing.md",
+    } as never)
+    const noReader = new ReferencesService(db)
+    expect(noReader.documentReferences(OWNER_CALLER, r.id)).toMatchObject({
+      status: "ok", source: "repo", contentStatus: "source-unavailable", nodes: [], nodeLocators: [], outgoing: [], incoming: [],
+    })
+    const throwing = new ReferencesService(db, () => { throw new Error("disk down") })
+    expect(throwing.documentReferences(OWNER_CALLER, r.id)).toMatchObject({
+      status: "ok", contentStatus: "source-unavailable", nodes: [], nodeLocators: [],
+    })
+    db.close()
+  })
+
+  it("resolves repository anchors and citations through the reader", () => {
+    const { db, repoBodies } = open()
+    const target = createDocument(db, OWNER, {
+      requestId: req(), kind: "doc", source: "repo", title: "目标库", repoId: "matter-v3", repoPath: "docs/target.md",
+    } as never)
+    repoBodies.set(repoKey(target.repoId, target.repoPath), "# 唯一标题\n\n## 重复\n\n## 重复\n")
+    const source = createDocument(db, OWNER, {
+      requestId: req(), kind: "doc", source: "matter", title: "源",
+      blocks: [
+        rich("b-ok", [link(`matter://doc/${target.id}#唯一标题`, "好")]),
+        rich("b-bad", [link(`matter://doc/${target.id}#不存在`, "坏")]),
+      ],
+    } as never)
+    const view = new ReferencesService(db, record => repoBodies.get(repoKey(record.repoId, record.repoPath))).documentReferences(OWNER_CALLER, source.id)
+    expect(view.status).toBe("ok")
+    if (view.status !== "ok") return
+    expect(Object.fromEntries(view.outgoing.map(edge => [edge.authorText, [edge.status, edge.targetTitle]]))).toEqual({
+      "好": ["ok", "目标库"],
+      "坏": ["anchor-invalid", "目标库"],
+    })
+    repoBodies.delete(repoKey(target.repoId, target.repoPath))
+    const unavailable = new ReferencesService(db, record => repoBodies.get(repoKey(record.repoId, record.repoPath))).documentReferences(OWNER_CALLER, source.id)
+    if (unavailable.status !== "ok") throw new Error("expected ok")
+    expect(Object.fromEntries(unavailable.outgoing.map(edge => [edge.authorText, [edge.status, edge.targetTitle]]))).toEqual({
+      "好": ["source-unavailable", "目标库"],
+      "坏": ["source-unavailable", "目标库"],
+    })
     db.close()
   })
 })
@@ -221,7 +280,7 @@ describe("outgoing citations", () => {
   })
 
   it("keeps every citation when the target is deleted, its anchor invalid, or its body unreadable", () => {
-    const { db, service } = open()
+    const { db, service, repoBodies } = open()
     const deleted = doc(db, "将删除", { md: "正文" })
     const anchorDoc = doc(db, "有标题", { md: "# 唯一标题\n\n段落" })
     const anchorBlockId = db.read(tx => (tx.documents.get(anchorDoc.id)!.blocks as readonly Block[])[0]!.id)
@@ -230,9 +289,9 @@ describe("outgoing citations", () => {
     ] })
     const brokenDoc = doc(db, "坏块", { blocks: [paragraph("ok", "好的")] })
     db.transaction(tx => { tx.documents.updateContent(brokenDoc.id, 1, { md: "x", blocks: "broken" } as never, Date.now()) })
-    const repoDoc = repo(db, "仓库规范", "# 指南\n\n## 指南\n\n正文")
-    const brokenRepo = repo(db, "空仓库", "")
-    db.transaction(tx => { tx.documents.updateContent(brokenRepo.id, 1, { md: null } as never, Date.now()) })
+    const repoDoc = repo(db, repoBodies, "仓库规范", "# 指南\n\n## 指南\n\n正文")
+    const brokenRepo = repo(db, repoBodies, "空仓库", "")
+    repoBodies.delete(repoKey(brokenRepo.repoId, brokenRepo.repoPath))
     const brokenIssue = issue(db, "坏工单", { blocks: [paragraph("ok", "好的")] })
     db.transaction(tx => { tx.issues.updateContent(brokenIssue.id, 1, { md: "x", blocks: "broken" } as never, Date.now()) })
     deleteDocument(db, OWNER, { documentId: deleted.id, mode: "cascade" })
@@ -308,10 +367,10 @@ describe("outgoing citations", () => {
   })
 
   it("treats an empty document as a readable empty body without edges", () => {
-    const { db, service } = open()
+    const { db, service, repoBodies } = open()
     const withEmptyBlocks = doc(db, "空块", { blocks: [] })
     const withoutBody = doc(db, "无正文")
-    const emptyMd = repo(db, "空仓库", "")
+    const emptyMd = repo(db, repoBodies, "空仓库", "")
     const emptyBlocks = service.documentReferences(OWNER_CALLER, withEmptyBlocks.id)
     expect(emptyBlocks).toMatchObject({ status: "ok", contentStatus: "ok", nodes: [], outgoing: [], incoming: [] })
     const missing = service.documentReferences(OWNER_CALLER, withoutBody.id)
@@ -325,10 +384,10 @@ describe("outgoing citations", () => {
   })
 
   it("records repository Markdown citations with one-based lines and ordinals", () => {
-    const { db, service } = open()
+    const { db, service, repoBodies } = open()
     const target = doc(db, "目标", { md: "# 节\n\n正文" })
     const sectionId = db.read(tx => (tx.documents.get(target.id)!.blocks as readonly Block[])[0]!.id)
-    const r = repo(db, "仓库规范", [
+    const r = repo(db, repoBodies, "仓库规范", [
       "# 指引",
       "",
       `第一处 [甲](matter://doc/${target.id}#${sectionId}) 与 [乙](https://example.com/x) 还有 [甲二](matter://doc/${target.id}#${sectionId})。`,
@@ -375,7 +434,7 @@ describe("outgoing citations", () => {
 
 describe("incoming citations", () => {
   it("lists only visible, live sources and never leaks private or deleted ones", () => {
-    const { db, service } = open()
+    const { db, service, repoBodies } = open()
     const target = doc(db, "被引用规范", { md: "正文" })
     const publicDoc = doc(db, "公开来源", { md: `见 [规范](matter://doc/${target.id} "标题")。` })
     const privateDoc = doc(db, "私有来源", { visibility: "private", blocks: [
@@ -386,7 +445,7 @@ describe("incoming citations", () => {
     const liveIssue = issue(db, "工单来源", { md: `见 [规范](matter://doc/${target.id})。` })
     const trashedIssue = issue(db, "已废工单", { md: `见 [规范](matter://doc/${target.id})。` })
     trashIssue(db, OWNER, { issueId: trashedIssue.id })
-    const repoSource = repo(db, "仓库来源", `# 标题\n\n见 [规范](matter://doc/${target.id})。\n`)
+    const repoSource = repo(db, repoBodies, "仓库来源", `# 标题\n\n见 [规范](matter://doc/${target.id})。\n`)
     void privateDoc
 
     const memberIncoming = service.documentReferences(roleCaller("member"), target.id)
@@ -548,7 +607,7 @@ describe("node locators for opening the cited body", () => {
   })
 
   it("locates repository Markdown nodes at one-based source lines that match extracted edges", () => {
-    const { db, service } = open()
+    const { db, service, repoBodies } = open()
     const proposal = doc(db, "关联提案", { md: "提案正文" })
     const md = [
       "# 规范", // 1
@@ -560,7 +619,7 @@ describe("node locators for opening the cited body", () => {
       "| --- | --- |",
       "| 视图 | 引用链接 |",
     ].join("\n")
-    const d = repo(db, "仓库规范", md)
+    const d = repo(db, repoBodies, "仓库规范", md)
     const view = service.documentReferences(OWNER_CALLER, d.id)
     if (view.status !== "ok") throw new Error("expected ok")
     expect(view.nodes.map(node => node.kind)).toEqual(["heading", "paragraph", "table"])
@@ -599,13 +658,13 @@ describe("node locators for opening the cited body", () => {
     db.close()
   })
 
-  it("re-locates nodes after the source content is edited", () => {
-    const { db, service } = open()
-    const d = repo(db, "会改的规范", "# 旧标题\n\n旧正文")
+  it("re-locates nodes after the checkout content changes", () => {
+    const { db, service, repoBodies } = open()
+    const d = repo(db, repoBodies, "会改的规范", "# 旧标题\n\n旧正文")
     const before = service.documentReferences(OWNER_CALLER, d.id)
     if (before.status !== "ok") throw new Error("expected ok")
     expect(before.nodeLocators).toEqual([{ locator: "1", line: 1 }, { locator: "3", line: 3 }])
-    updateDocumentContent(db, OWNER, { documentId: d.id, baseContentRev: 1, channel: { md: "# 新标题\n\n补充一行\n\n新正文" } })
+    repoBodies.set(repoKey(d.repoId, d.repoPath), "# 新标题\n\n补充一行\n\n新正文")
     const after = service.documentReferences(OWNER_CALLER, d.id)
     if (after.status !== "ok") throw new Error("expected ok")
     expect(after.nodes[1]).toMatchObject({ kind: "paragraph", inline: [{ kind: "text", text: "补充一行" }] })

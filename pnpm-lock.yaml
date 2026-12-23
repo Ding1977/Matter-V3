@@ -502,6 +502,9 @@ importers:
       '@matter/references-controller':
         specifier: workspace:*
         version: link:../references-controller
+      '@matter/repo-docs':
+        specifier: workspace:*
+        version: link:../../kb/repo-docs
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -647,6 +650,9 @@ importers:
       '@matter/issue':
         specifier: workspace:*
         version: link:../../pm/issue
+      '@matter/references':
+        specifier: workspace:*
+        version: link:../../kb/references
       '@matter/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage/storage-sqlite

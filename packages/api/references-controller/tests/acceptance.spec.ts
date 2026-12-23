@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Context } from "@deepseek-ai/cordis"
 import type { RemoteInvocation } from "@deepseek-ai/dsh-typert-protocol"
@@ -10,10 +10,12 @@ import { createDocument, deleteDocument, getDocument, updateDocumentContent, upd
 import { createIdentityService, type IdentityService, type MatterMemberPrincipal } from "@matter/identity"
 import { createIssue, getIssue, linkDocument, restoreIssue, setIssueStatus, trashIssue, updateIssue, updateIssueContent } from "@matter/issue"
 import { openMatterDb } from "@matter/storage-sqlite"
+import { refreshDocumentMarkdownEdges } from "@matter/references"
 import type { ActorContext, DocumentRecord, EntityEdgeRecord, IssueRecord, MatterDb } from "@matter/storage"
 import { afterEach, describe, expect, it } from "vitest"
 import { apply } from "../src/host.ts"
 import {
+  createRepoReader,
   projectMarkdownBodyWithLocators,
   ReferencesRemoteService,
   ReferencesService,
@@ -55,6 +57,7 @@ interface World {
   readonly identity: IdentityService
   readonly ctx: Context
   readonly service: ReferencesService
+  readonly checkoutRoot: string
   readonly ownerId: string
   readonly advanceClock: (ms: number) => void
 }
@@ -73,14 +76,20 @@ function world(): World {
     workspaceSlug: "matter-acceptance",
     workspaceName: "Matter 引用验收",
   })
+  const checkoutRoot = join(dir, "checkout")
+  writeCheckoutFile(checkoutRoot, GATE_PATH, GATE.md)
+  writeCheckoutFile(checkoutRoot, TIER_PATH, TIER.md)
+  writeCheckoutFile(checkoutRoot, PLAN_PATH, PLAN.md)
+  const repoRoots = { "matter-v3": checkoutRoot }
   const ctx = new Context()
   ctx.provide("matterDb", db)
-  apply(ctx, { workspaceId: WORKSPACE })
+  apply(ctx, { workspaceId: WORKSPACE, repoRoots })
   return {
     db,
     identity,
     ctx,
-    service: new ReferencesService(db),
+    checkoutRoot,
+    service: new ReferencesService(db, createRepoReader(repoRoots)),
     ownerId: owner.id,
     advanceClock: (ms: number) => {
       now += ms
@@ -152,6 +161,13 @@ function readRepo(relativePath: string): RepoFile {
 const GATE = readRepo(GATE_PATH)
 const TIER = readRepo(TIER_PATH)
 const PLAN = readRepo(PLAN_PATH)
+
+/** Write one checkout-relative file, creating parent directories. */
+function writeCheckoutFile(root: string, relativePath: string, text: string): void {
+  const full = join(root, relativePath)
+  mkdirSync(dirname(full), { recursive: true })
+  writeFileSync(full, text, "utf8")
+}
 
 const GATE_TITLE = "DSH 门禁 ID 与本地门禁映射"
 const TIER_TITLE = "DSH 14 层文档架构（tier taxonomy）"
@@ -361,10 +377,16 @@ interface Repos {
   readonly plan: DocumentRecord
 }
 
+function seedRepoRow(w: World, title: string, repoPath: string, md: string, repoId = "matter-v3"): DocumentRecord {
+  const row = createDocument(w.db, OWNER, { requestId: req(), kind: "doc", source: "repo", title, repoId, repoPath })
+  w.db.transaction(tx => { refreshDocumentMarkdownEdges(tx, WORKSPACE, row.id, md) })
+  return row
+}
+
 function seedRepos(w: World): Repos {
-  const gate = createDocument(w.db, OWNER, { requestId: req(), kind: "doc", source: "repo", title: GATE_TITLE, repoId: "matter-v3", repoPath: GATE_PATH, md: GATE.md })
-  const tier = createDocument(w.db, OWNER, { requestId: req(), kind: "doc", source: "repo", title: TIER_TITLE, repoId: "matter-v3", repoPath: TIER_PATH, md: TIER.md })
-  const plan = createDocument(w.db, OWNER, { requestId: req(), kind: "doc", source: "repo", title: PLAN_TITLE, repoId: "matter-v3", repoPath: PLAN_PATH, md: PLAN.md })
+  const gate = seedRepoRow(w, GATE_TITLE, GATE_PATH, GATE.md)
+  const tier = seedRepoRow(w, TIER_TITLE, TIER_PATH, TIER.md)
+  const plan = seedRepoRow(w, PLAN_TITLE, PLAN_PATH, PLAN.md)
   expect(gate.id).toBe(DOC_GATE)
   expect(tier.id).toBe(DOC_TIER)
   expect(plan.id).toBe(DOC_PLAN)
@@ -420,8 +442,7 @@ describe("R1.8 引用验收：真实仓库文档", () => {
 
     for (const [record, file] of [[gate, GATE], [tier, TIER], [plan, PLAN]] as const) {
       expect(record.source).toBe("repo")
-      expect(record.md).toBe(file.md)
-      expect(Buffer.from(record.md ?? "", "utf8").equals(readFileSync(file.abs))).toBe(true)
+      expect(record.md).toBeUndefined()
       expect(record.blocks).toBeUndefined()
       expect(sha256(readFileSync(file.abs))).toBe(file.hash)
     }
@@ -525,20 +546,23 @@ describe("R1.8 引用验收：真实仓库文档", () => {
     expect(sha256(readFileSync(GATE.abs))).toBe(GATE.hash)
     expect(sha256(readFileSync(TIER.abs))).toBe(TIER.hash)
     expect(sha256(readFileSync(PLAN.abs))).toBe(PLAN.hash)
-    expect(docRecord(w, gate.id).md).toBe(GATE.md)
-    expect(docRecord(w, tier.id).md).toBe(TIER.md)
-    expect(docRecord(w, plan.id).md).toBe(PLAN.md)
+    expect(docRecord(w, gate.id).md).toBeUndefined()
+    expect(docRecord(w, tier.id).md).toBeUndefined()
+    expect(docRecord(w, plan.id).md).toBeUndefined()
   })
 
-  it("仓库格式容错样例：CRLF、details、围栏与无尾换行原样缓存，只读投影不拒收且按正文抽边", () => {
+  it("仓库格式容错样例：CRLF、details、围栏与无尾换行从仓库原样读出，只读投影不拒收且按正文抽边", () => {
     const w = world()
-    const fmt = createDocument(w.db, OWNER, { requestId: req(), kind: "doc", source: "repo", title: "仓库格式容错样例（验收）", repoId: "matter-v3", repoPath: "docs/format-fixture.md", md: FORMAT_SAMPLE })
+    writeCheckoutFile(w.checkoutRoot, "docs/format-fixture.md", FORMAT_SAMPLE)
+    const fmt = createDocument(w.db, OWNER, { requestId: req(), kind: "doc", source: "repo", title: "仓库格式容错样例（验收）", repoId: "matter-v3", repoPath: "docs/format-fixture.md" })
     const record = docRecord(w, fmt.id)
-    expect(record.md).toBe(FORMAT_SAMPLE)
-    expect(record.md?.includes("\r\n")).toBe(true)
-    expect(record.md?.endsWith("无尾换行")).toBe(true)
+    w.db.transaction(tx => { refreshDocumentMarkdownEdges(tx, WORKSPACE, fmt.id, FORMAT_SAMPLE) })
+    expect(record.md).toBeUndefined()
     expect(record.blocks).toBeUndefined()
-    expect(Buffer.from(record.md ?? "", "utf8").equals(Buffer.from(FORMAT_SAMPLE, "utf8"))).toBe(true)
+    const disk = readFileSync(join(w.checkoutRoot, "docs/format-fixture.md"), "utf8")
+    expect(disk).toBe(FORMAT_SAMPLE)
+    expect(disk.includes("\r\n")).toBe(true)
+    expect(disk.endsWith("无尾换行")).toBe(true)
 
     const view = okDoc(w.service.documentReferences(OWNER_CALLER, fmt.id))
     expect(view.contentStatus).toBe("ok")
@@ -570,7 +594,8 @@ describe("R1.8 引用验收：真实仓库文档", () => {
       ["https://example.com/body", 15, "15", "link"],
     ])
     expectEdgesMatchOutgoing(stored, view.outgoing)
-    expect(docRecord(w, fmt.id).md).toBe(FORMAT_SAMPLE)
+    expect(docRecord(w, fmt.id).md).toBeUndefined()
+    expect(readFileSync(join(w.checkoutRoot, "docs/format-fixture.md"), "utf8")).toBe(FORMAT_SAMPLE)
   })
 })
 
@@ -879,14 +904,13 @@ describe("R1.8 引用验收：改源跟随", () => {
     })
     expectEdgesMatchOutgoing(w.db.read(tx => tx.edges.listBySource(WORKSPACE, "document", proposal.id)), revisedProposal.outgoing)
 
-    // 3. Rename the repository document's cached copy (in the database only): anchors resolve against the new Markdown.
-    const originalGate = docRecord(w, gate.id)
+    // 3. Rewrite the checkout copy of the gate spec: anchors resolve against the current Markdown read from disk.
     const renamedGateMd = GATE.md.replace("## 汇总", "## 汇总（改）")
     expect(renamedGateMd).not.toBe(GATE.md)
     expect(readMarkdown(renamedGateMd).headings.some(entry => entry.slug === "汇总")).toBe(false)
-    const renamedGate = updateDocumentContent(w.db, OWNER, { documentId: gate.id, baseContentRev: originalGate.contentRev, channel: { md: renamedGateMd } })
-    expect(renamedGate.md).toBe(renamedGateMd)
-    expect(renamedGate.contentRev).toBe(originalGate.contentRev + 1)
+    writeCheckoutFile(w.checkoutRoot, GATE_PATH, renamedGateMd)
+    const renamedGate = docRecord(w, gate.id)
+    expect(renamedGate.md).toBeUndefined()
     expect(renamedGate.blocks).toBeUndefined()
     const gateView = okDoc(w.service.documentReferences(OWNER_CALLER, gate.id))
     expect(gateView.nodes[2]).toEqual({ kind: "heading", level: 2, inline: [{ kind: "text", text: "汇总（改）" }] })
@@ -899,10 +923,10 @@ describe("R1.8 引用验收：改源跟随", () => {
     expect(edgeAt(revisedProposalView, "blk-proposal-revised", 1)).toMatchObject({ status: "anchor-invalid", targetTitle: GATE_TITLE, anchor: "汇总" })
     expect(edgeAt(revisedProposalView, "blk-proposal-revised", 0)).toMatchObject({ status: "ok", targetTitle: TARGET_TITLE })
     expect(edgeAt(revisedProposalView, "blk-proposal-revised", 2)).toMatchObject({ status: "ok", targetId: "https://example.com/proposal-revised" })
-    const cachedGate = docRecord(w, gate.id)
-    expect(cachedGate.md).toBe(renamedGateMd)
-    expect(cachedGate.blocks).toBeUndefined()
-    // The real repository file is untouched by editing the cached copy.
+    const storedGate = docRecord(w, gate.id)
+    expect(storedGate.md).toBeUndefined()
+    expect(storedGate.blocks).toBeUndefined()
+    // The real repository file is untouched by editing the checkout copy.
     expect(sha256(readFileSync(GATE.abs))).toBe(GATE.hash)
     expect(readFileSync(GATE.abs, "utf8")).toBe(GATE.md)
 
@@ -1448,60 +1472,57 @@ describe("R1.8 引用验收：坏正文与取不到", () => {
 // ---------------------------------------------------------------------------
 
 describe("R1.8 引用验收：仓库原文只读与写入冲突", () => {
-  it("仓库缓存正文逐字保留并拒绝块写入、旧版本写入和空元数据更新；合法缓存改写不触碰仓库磁盘文件", () => {
+  it("仓库文档不存正文、拒绝内容写入，读取只读磁盘，元数据与托管文档写入契约保持", () => {
     const w = world()
-    const created = seedRepos(w)
+    seedRepos(w)
     const diskHashes = { gate: sha256(readFileSync(GATE.abs)), tier: sha256(readFileSync(TIER.abs)), plan: sha256(readFileSync(PLAN.abs)) }
     expect(diskHashes).toEqual({ gate: GATE.hash, tier: TIER.hash, plan: PLAN.hash })
     for (const [record, source] of [[docRecord(w, DOC_GATE), GATE], [docRecord(w, DOC_TIER), TIER], [docRecord(w, DOC_PLAN), PLAN]] as const) {
       expect(record.source).toBe("repo")
-      expect(record.md).toBe(source.md)
-      expect(Buffer.from(record.md ?? "", "utf8").equals(readFileSync(source.abs))).toBe(true)
+      expect(record.md).toBeUndefined()
       expect(record.blocks).toBeUndefined()
       expect(sha256(readFileSync(source.abs))).toBe(source.hash)
     }
-    // Reading through the service never rewrites the cache or the repository files.
-    for (const id of [DOC_GATE, DOC_TIER, DOC_PLAN]) okDoc(w.service.documentReferences(OWNER_CALLER, id))
-    expect(docRecord(w, DOC_GATE).md).toBe(GATE.md)
-    expect(docRecord(w, DOC_TIER).md).toBe(TIER.md)
-    expect(docRecord(w, DOC_PLAN).md).toBe(PLAN.md)
+    // Reading through the service never writes the cache or the repository files.
+    for (const id of [DOC_GATE, DOC_TIER, DOC_PLAN]) {
+      const view = okDoc(w.service.documentReferences(OWNER_CALLER, id))
+      expect(view.contentStatus).toBe("ok")
+      expect(view.nodes.length).toBeGreaterThan(0)
+    }
+    expect(docRecord(w, DOC_GATE).md).toBeUndefined()
+    expect(docRecord(w, DOC_TIER).md).toBeUndefined()
+    expect(docRecord(w, DOC_PLAN).md).toBeUndefined()
     expect({ gate: sha256(readFileSync(GATE.abs)), tier: sha256(readFileSync(TIER.abs)), plan: sha256(readFileSync(PLAN.abs)) }).toEqual(diskHashes)
 
     const gateBefore = docRecord(w, DOC_GATE)
-    // Repository documents take Markdown only; block writes are rejected before touching the row.
-    expect(() => updateDocumentContent(w.db, OWNER, { documentId: DOC_GATE, baseContentRev: gateBefore.contentRev, channel: { blocks: [paragraph("illegal-blk", "试图把仓库规范改成托管块")] } })).toThrow(/repository-owned|Markdown only/)
+    // Repository rows never accept content writes, whether blocks, Markdown or both.
+    expect(() => updateDocumentContent(w.db, OWNER, { documentId: DOC_GATE, baseContentRev: gateBefore.contentRev, channel: { blocks: [paragraph("illegal-blk", "试图把仓库规范改成托管块")] } })).toThrow(/repository-owned/)
+    expect(() => updateDocumentContent(w.db, OWNER, { documentId: DOC_GATE, baseContentRev: gateBefore.contentRev, channel: { md: "# 改写" } })).toThrow(/repository-owned/)
+    expect(() => updateDocumentContent(w.db, OWNER, { documentId: DOC_GATE, baseContentRev: gateBefore.contentRev, channel: { md: "# 改写", blocks: [paragraph("both-blk", "两种表示")] } as never })).toThrow(/repository-owned/)
     expect(docRecord(w, DOC_GATE)).toEqual(gateBefore)
-    expect(docRecord(w, DOC_GATE).md).toBe(GATE.md)
-
-    // A stale content revision cannot overwrite a newer cached Markdown.
-    const validEdit = GATE.md.replace("## 汇总", "## 汇总（缓存改写）")
-    expect(validEdit).not.toBe(GATE.md)
-    expect(() => updateDocumentContent(w.db, OWNER, { documentId: DOC_GATE, baseContentRev: gateBefore.contentRev - 1, channel: { md: validEdit } })).toThrow(/contentRev|storage\/conflict/)
-    // A channel carrying both forms is rejected as well.
-    expect(() => updateDocumentContent(w.db, OWNER, { documentId: DOC_GATE, baseContentRev: gateBefore.contentRev, channel: { md: validEdit, blocks: [paragraph("both-blk", "两种表示")] } as never })).toThrow(/either Markdown or blocks|not both/)
-    expect(docRecord(w, DOC_GATE)).toEqual(gateBefore)
+    expect(docRecord(w, DOC_GATE).md).toBeUndefined()
     expect(sha256(readFileSync(GATE.abs))).toBe(GATE.hash)
+    expect(readFileSync(GATE.abs, "utf8")).toBe(GATE.md)
 
-    // Metadata edits require the current record revision and a non-empty patch.
+    // Metadata edits require the current record revision and a non-empty patch; accepted metadata never touches disk.
     expect(() => updateDocumentMeta(w.db, OWNER, { documentId: DOC_GATE, baseRev: gateBefore.rev - 1, patch: { title: "不该生效的标题" } })).toThrow(/at rev|storage\/conflict/)
     expect(() => updateDocumentMeta(w.db, OWNER, { documentId: DOC_GATE, baseRev: gateBefore.rev, patch: {} })).toThrow(/document update carries no fields/)
     expect(docRecord(w, DOC_GATE)).toEqual(gateBefore)
-
-    // The one accepted edit changes the cached Markdown body only; it never becomes a managed block document.
-    const edited = updateDocumentContent(w.db, OWNER, { documentId: DOC_GATE, baseContentRev: gateBefore.contentRev, channel: { md: validEdit } })
-    expect(edited.source).toBe("repo")
-    expect(edited.md).toBe(validEdit)
-    expect(edited.blocks).toBeUndefined()
-    expect(edited.contentRev).toBe(gateBefore.contentRev + 1)
-    expect(docRecord(w, DOC_GATE).md).toBe(validEdit)
+    const renamed = updateDocumentMeta(w.db, OWNER, { documentId: DOC_GATE, baseRev: gateBefore.rev, patch: { title: "门禁映射（实时标题）" } })
+    expect(renamed.source).toBe("repo")
+    expect(renamed.title).toBe("门禁映射（实时标题）")
+    expect(renamed.md).toBeUndefined()
+    expect(renamed.blocks).toBeUndefined()
+    expect(docRecord(w, DOC_GATE).rev).toBe(gateBefore.rev + 1)
     expect(sha256(readFileSync(GATE.abs))).toBe(GATE.hash)
-    expect(readFileSync(GATE.abs, "utf8")).toBe(GATE.md)
     expect(sha256(readFileSync(TIER.abs))).toBe(TIER.hash)
     expect(sha256(readFileSync(PLAN.abs))).toBe(PLAN.hash)
 
-    // Re-sending the now-stale base revision is rejected and leaves the accepted cache intact.
-    expect(() => updateDocumentContent(w.db, OWNER, { documentId: DOC_GATE, baseContentRev: gateBefore.contentRev, channel: { md: GATE.md } })).toThrow(/contentRev|storage\/conflict/)
-    expect(docRecord(w, DOC_GATE).md).toBe(validEdit)
+    // A repository row without a configured checkout degrades to source-unavailable instead of failing.
+    const unknownRepo = createDocument(w.db, OWNER, { requestId: req(), kind: "doc", source: "repo", title: "未知仓库", repoId: "missing-repo", repoPath: "docs/a.md" })
+    expect(okDoc(w.service.documentReferences(OWNER_CALLER, unknownRepo.id))).toMatchObject({
+      status: "ok", contentStatus: "source-unavailable", nodes: [], nodeLocators: [],
+    })
 
     // Managed documents reject writes based on stale revisions too, keeping the source of truth consistent.
     const target = createDocument(w.db, OWNER, { requestId: req(), kind: "doc", source: "matter", title: "写入冲突验收目标", blocks: [paragraph("conflict-blk", "第一版正文")] })
@@ -1539,10 +1560,12 @@ describe("R1.8 引用验收：派生关系可重建与来源核对", () => {
         doc: edge.sourceKind === "document" ? tx.documents.get(edge.sourceId) : undefined,
         issue: edge.sourceKind === "issue" ? tx.issues.get(edge.sourceId) : undefined,
       }))
-      // Repository sources are plain Markdown rows; managed sources are block trees exported to Markdown, so their snippet is checked against the plain inline text instead.
+      // Repository sources read from the checkout; managed sources are block trees exported to Markdown, so their snippet is checked against the plain inline text instead.
       const repoRow = records.doc?.source === "repo"
-      if (repoRow) expect(records.doc?.md ?? "").toContain(edge.snippet)
-      else {
+      if (repoRow) {
+        expect(records.doc?.md).toBeUndefined()
+        expect(readFileSync(join(w.checkoutRoot, records.doc?.repoPath ?? ""), "utf8")).toContain(edge.snippet)
+      } else {
         const managedMd = records.doc?.md ?? records.issue?.md ?? ""
         expect(managedMd.length).toBeGreaterThan(0)
         expect(records.doc?.blocks !== undefined || records.issue?.blocks !== undefined).toBe(true)
@@ -1591,10 +1614,12 @@ describe("R1.8 引用验收：派生关系可重建与来源核对", () => {
     expect(emptyIssue.linkedDocuments).toHaveLength(5)
     expect(snapshot()).toEqual([])
 
-    // Rebuild through the owning domain APIs: a no-op content rewrite refreshes exactly each source's outgoing edges.
-    updateDocumentContent(w.db, OWNER, { documentId: DOC_GATE, baseContentRev: docRecord(w, DOC_GATE).contentRev, channel: { md: docRecord(w, DOC_GATE).md ?? "" } })
-    updateDocumentContent(w.db, OWNER, { documentId: DOC_TIER, baseContentRev: docRecord(w, DOC_TIER).contentRev, channel: { md: docRecord(w, DOC_TIER).md ?? "" } })
-    updateDocumentContent(w.db, OWNER, { documentId: DOC_PLAN, baseContentRev: docRecord(w, DOC_PLAN).contentRev, channel: { md: docRecord(w, DOC_PLAN).md ?? "" } })
+    // Rebuild through the owning APIs: repo sync refreshes repository rows from candidate Markdown, and managed rewrites refresh their own edges.
+    w.db.transaction(tx => {
+      refreshDocumentMarkdownEdges(tx, WORKSPACE, DOC_GATE, readFileSync(join(w.checkoutRoot, GATE_PATH), "utf8"))
+      refreshDocumentMarkdownEdges(tx, WORKSPACE, DOC_TIER, readFileSync(join(w.checkoutRoot, TIER_PATH), "utf8"))
+      refreshDocumentMarkdownEdges(tx, WORKSPACE, DOC_PLAN, readFileSync(join(w.checkoutRoot, PLAN_PATH), "utf8"))
+    })
     updateDocumentContent(w.db, OWNER, { documentId: DOC_TARGET, baseContentRev: docRecord(w, DOC_TARGET).contentRev, channel: { blocks: targetBlocks() } })
     updateDocumentContent(w.db, OWNER, { documentId: DOC_PROPOSAL, baseContentRev: docRecord(w, DOC_PROPOSAL).contentRev, channel: { blocks: proposalBlocks() } })
     updateIssueContent(w.db, OWNER, { issueId: item.id, baseContentRev: issueRecord(w, item.id).contentRev, channel: { blocks: issueBlocks() } })

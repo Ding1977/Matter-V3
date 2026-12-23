@@ -1,6 +1,6 @@
 /**
  * Small chrome pieces contributed by the Matter client plugin to the shell:
- * the three system-sidebar entry icons, the right-sidebar guide launcher and
+ * the five system-sidebar entry icons, the right-sidebar guide launcher and
  * the compatibility page for previously saved right-sidebar tabs.
  *
  * @module @matter/ui-matter/client/views/CentralChrome
@@ -108,6 +108,22 @@ export function MembersGlyph({ size = 18 }: GlyphProps): ReactNode {
       <circle cx="7" cy="6.4" r="2.4" stroke="currentColor" strokeWidth="1.35" />
       <path d="M2.8 14.2c.4-2.1 2-3.4 4.2-3.4s3.8 1.3 4.2 3.4" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
       <path d="M12.2 5.2a2.1 2.1 0 0 1 0 4.1M13 10.8c1.4.4 2.4 1.5 2.7 3.1" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/**
+ * Teams sidebar glyph.
+ * @param props - optional pixel size.
+ * @returns the glyph.
+ */
+export function TeamsGlyph({ size = 18 }: GlyphProps): ReactNode {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" aria-hidden="true" focusable="false">
+      <circle cx="9" cy="4.3" r="1.8" stroke="currentColor" strokeWidth="1.35" />
+      <circle cx="4.5" cy="12.2" r="1.8" stroke="currentColor" strokeWidth="1.35" />
+      <circle cx="13.5" cy="12.2" r="1.8" stroke="currentColor" strokeWidth="1.35" />
+      <path d="M7.9 5.8 5.3 10.4M10.1 5.8l2.6 4.6M6.3 12.2h5.4" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
     </svg>
   )
 }

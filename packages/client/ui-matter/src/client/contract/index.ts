@@ -80,6 +80,15 @@ import type {
   IssueReferencesDto,
   IssueReferencesAvailableDto,
 } from "@matter/references-controller/types"
+import type {
+  CreateTeamRequest,
+  SetTeamMembersRequest,
+  TeamDto,
+  TeamListOptions,
+  TeamMemberDto,
+  TeamMemberInputDto,
+  UpdateTeamRequest,
+} from "@matter/team-controller/types"
 import type { SavedViewConfig } from "@matter/saved-view"
 import type {
   AgentChannelOptionDto,
@@ -116,6 +125,7 @@ export type {
   CreateOwnTokenRequest,
   AddProjectLinkRequest,
   CreateDocumentRequest,
+  CreateTeamRequest,
   CreateIssuePropertyRequest,
   CreateIssueRequest,
   CreateLabelRequest,
@@ -177,6 +187,11 @@ export type {
   SetAssigneesRequest,
   SetProjectMembersRequest,
   SetStatusRequest,
+  SetTeamMembersRequest,
+  TeamDto,
+  TeamListOptions,
+  TeamMemberDto,
+  TeamMemberInputDto,
   UnarchiveProjectRequest,
   UpdateMilestoneContentRequest,
   UpdateMilestoneRequest,
@@ -189,6 +204,7 @@ export type {
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
   UpdateSavedViewRequest,
+  UpdateTeamRequest,
 }
 
 /** Session-link role from the session_link contract. */
@@ -413,6 +429,20 @@ export interface MatterIssueSource {
   revokeOwnToken?(tokenId: string): Promise<boolean>
   /** Rotate one personal token owned by the caller. */
   rotateOwnToken?(request: RotateOwnTokenRequest): Promise<RotatedTokenDto>
+  /** Teams visible to the caller; archived teams are hidden unless requested. */
+  listTeams?(options?: TeamListOptions): Promise<readonly TeamDto[]>
+  /** Read one visible team with its roster. */
+  getTeam?(teamId: string): Promise<TeamDto>
+  /** Create one team; workspace owner/admin only. */
+  createTeam?(request: CreateTeamRequest): Promise<TeamDto>
+  /** Update one team's name, slug or visibility; team lead or owner/admin. */
+  updateTeam?(request: UpdateTeamRequest): Promise<TeamDto>
+  /** Replace one team's roster; team lead or owner/admin. */
+  setTeamMembers?(request: SetTeamMembersRequest): Promise<TeamDto>
+  /** Archive one team; workspace owner/admin only. */
+  archiveTeam?(teamId: string): Promise<TeamDto>
+  /** Restore one archived team; workspace owner/admin only. */
+  unarchiveTeam?(teamId: string): Promise<TeamDto>
   /** Subscribe to live entity invalidations from the remote event feed. */
   subscribeChanges?(listener: (change: MatterIssueChange) => void): () => void
 }
@@ -436,8 +466,8 @@ export interface MatterSourceHandle {
 
 import type { ViewType } from "@matter/vocab"
 
-/** Sections the workspace tab can show; only `issues` has a body yet. */
-export type MatterSection = "projects" | "issues" | "docs" | "deliverables" | "members"
+/** Sections the workspace tab can show. */
+export type MatterSection = "projects" | "issues" | "docs" | "teams" | "deliverables" | "members"
 
 /** How the issues section renders its data. */
 export type IssuesView = ViewType

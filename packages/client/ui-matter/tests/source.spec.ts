@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import IDENTITY_REMOTE from "@matter/identity-controller/remote"
+import TEAM_REMOTE from "@matter/team-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import {
@@ -12,6 +13,7 @@ import {
   type MatterIssuesNamespace,
   type MatterProjectsNamespace,
   type MatterReferencesNamespace,
+  type MatterTeamsNamespace,
   type RemoteCapableContext,
 } from "../src/client/source.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
@@ -22,6 +24,7 @@ import type {
   IssueDto,
   IssueReferencesDto,
   ProjectDto,
+  TeamDto,
 } from "../src/client/contract/index.ts"
 
 /** One Remote result wrapper matching the generated client. */
@@ -412,6 +415,18 @@ describe("sample source", () => {
     await source.createIssueProperty({ name: "风险", type: "select", options: ["高"] })
     await source.updateIssueProperty({ propertyId: "PRP-1", type: "checkbox" })
     await source.deleteIssueProperty({ propertyId: "PRP-1" })
+    if (source.listTeams === undefined || source.getTeam === undefined || source.createTeam === undefined
+      || source.updateTeam === undefined || source.setTeamMembers === undefined || source.archiveTeam === undefined
+      || source.unarchiveTeam === undefined) {
+      throw new Error("client-data source is missing team methods")
+    }
+    await source.listTeams({ includeArchived: true })
+    await source.getTeam("TEAM-1")
+    await source.createTeam({ requestId: "r-team", name: "平台组", visibility: "private", members: [{ memberId: "USR-1", role: "lead" }] })
+    await source.updateTeam({ teamId: "TEAM-1", patch: { name: "平台组 2", visibility: "workspace" } })
+    await source.setTeamMembers({ teamId: "TEAM-1", members: [{ memberId: "USR-1", role: "lead" }] })
+    await source.archiveTeam("TEAM-1")
+    await source.unarchiveTeam("TEAM-1")
     expect(calls).toEqual([
       { method: "matterIssues/get", args: { issueId: "ISS-1" } },
       { method: "matterIssues/create", args: { request: { requestId: "r1", title: "t", issueType: "task" } } },
@@ -426,6 +441,13 @@ describe("sample source", () => {
       { method: "matterIssues/createProperty", args: { request: { name: "风险", type: "select", options: ["高"] } } },
       { method: "matterIssues/updateProperty", args: { request: { propertyId: "PRP-1", type: "checkbox" } } },
       { method: "matterIssues/deleteProperty", args: { request: { propertyId: "PRP-1" } } },
+      { method: "matterTeams/list", args: { options: { includeArchived: true } } },
+      { method: "matterTeams/get", args: { teamId: "TEAM-1" } },
+      { method: "matterTeams/create", args: { request: { requestId: "r-team", name: "平台组", visibility: "private", members: [{ memberId: "USR-1", role: "lead" }] } } },
+      { method: "matterTeams/update", args: { request: { teamId: "TEAM-1", patch: { name: "平台组 2", visibility: "workspace" } } } },
+      { method: "matterTeams/setMembers", args: { request: { teamId: "TEAM-1", members: [{ memberId: "USR-1", role: "lead" }] } } },
+      { method: "matterTeams/archive", args: { teamId: "TEAM-1" } },
+      { method: "matterTeams/unarchive", args: { teamId: "TEAM-1" } },
     ])
   })
 
@@ -626,6 +648,26 @@ describe("createMatterSource", () => {
         contentStatus: "ok", nodes: [], outgoing: [], incoming: [], linkedDocuments: [],
       })),
     }
+    const team: TeamDto = {
+      id: "TEAM-1",
+      workspaceId: "default",
+      name: "平台组",
+      slug: "platform",
+      visibility: "workspace",
+      createdBy: "USR-1",
+      createdAt: 1,
+      updatedAt: 1,
+      members: [{ memberId: "USR-1", role: "lead", addedBy: "USR-1", addedAt: 1 }],
+    }
+    const teams: MatterTeamsNamespace = {
+      list: () => Promise.resolve(ok([team])),
+      get: (teamId) => Promise.resolve(ok({ ...team, id: teamId })),
+      create: (request) => Promise.resolve(ok({ ...team, id: "TEAM-9", name: request.name })),
+      update: (request) => Promise.resolve(ok({ ...team, name: request.patch.name ?? team.name })),
+      setMembers: (request) => Promise.resolve(ok({ ...team, members: request.members.map((member, index) => ({ ...member, addedBy: "USR-1", addedAt: index + 1 })) })),
+      archive: (teamId) => Promise.resolve(ok({ ...team, id: teamId, archivedAt: 2 })),
+      unarchive: (teamId) => Promise.resolve(ok({ ...team, id: teamId })),
+    }
     const handle = createMatterSource({
       remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
       get: (name) => name === "remote.matterIssues"
@@ -636,12 +678,15 @@ describe("createMatterSource", () => {
             ? documents
             : name === "remote.matterReferences"
               ? references
-              : undefined,
+              : name === "remote.matterTeams"
+                ? teams
+                : undefined,
     })
     expect(handle.kind).toBe("remote")
-    expect(mounted).toHaveLength(6)
+    expect(mounted).toHaveLength(7)
     expect(mounted).toContain(REALTIME_REMOTE)
     expect(mounted).toContain(IDENTITY_REMOTE)
+    expect(mounted).toContain(TEAM_REMOTE)
     const list = await handle.source.list()
     expect(list).toHaveLength(1)
     const got = await handle.source.get("ISS-18")
@@ -674,6 +719,13 @@ describe("createMatterSource", () => {
     expect(issueRefs).toMatchObject({ status: "ok", id: "ISS-18", issueStatus: "in_progress" })
     const activity = await handle.source.getIssueActivity?.({ issueId: "ISS-18", limit: 8 })
     expect(activity).toEqual({ items: [] })
+    expect((await handle.source.listTeams?.())?.map(entry => entry.id)).toEqual(["TEAM-1"])
+    expect((await handle.source.getTeam?.("TEAM-1"))?.name).toBe("平台组")
+    expect((await handle.source.createTeam?.({ requestId: "req-team", name: "平台组" }))?.id).toBe("TEAM-9")
+    expect((await handle.source.updateTeam?.({ teamId: "TEAM-1", patch: { name: "改名" } }))?.name).toBe("改名")
+    expect((await handle.source.setTeamMembers?.({ teamId: "TEAM-1", members: [{ memberId: "USR-2", role: "lead" }] }))?.members[0]?.memberId).toBe("USR-2")
+    expect((await handle.source.archiveTeam?.("TEAM-1"))?.archivedAt).toBe(2)
+    expect((await handle.source.unarchiveTeam?.("TEAM-1"))?.archivedAt).toBeUndefined()
   })
 
   it("throws the Remote error when a call fails", async () => {
@@ -714,6 +766,7 @@ describe("createMatterSource", () => {
     await expect(handle.source.createDocument?.({ requestId: "req-d", title: "失败", kind: "doc", source: "matter" })).rejects.toBe(failure)
     await expect(handle.source.getDocumentReferences?.("DOC-3")).rejects.toBe(failure)
     await expect(handle.source.getIssueReferences?.("ISS-18")).rejects.toBe(failure)
+    await expect(handle.source.listTeams?.()).rejects.toBe(failure)
   })
 
   it("reports a missing namespace after the mount settles for each namespace", async () => {
@@ -725,6 +778,7 @@ describe("createMatterSource", () => {
     await expect(handle.source.listProjects?.()).rejects.toThrow(/matterProjects Remote namespace is unavailable/)
     await expect(handle.source.listDocuments?.()).rejects.toThrow(/matterDocuments Remote namespace is unavailable/)
     await expect(handle.source.getDocumentReferences?.("DOC-3")).rejects.toThrow(/matterReferences Remote namespace is unavailable/)
+    await expect(handle.source.listTeams?.()).rejects.toThrow(/matterTeams Remote namespace is unavailable/)
   })
 
   it("propagates a failed mount to the first read of the affected namespace only", async () => {

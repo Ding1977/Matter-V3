@@ -22,7 +22,7 @@ for await (const frame of remote.follow({ since: 42 }, signal)) {
 
 `RealtimeRemoteService.follow` 用 `@Remote({ mode: "stream" })` 暴露，并在**每次**事件判定时重新读 `ctx.invocation` 的 principal——撤权或改角色在下一条事件生效，不必等客户端重连。输出侧对每帧重新校验 `resource.view` 与频道可见性：本地 `RealtimeService.canSeeChannelEvent` 按当前 participant 过滤 `channel/`、`handoff/` 事件及 channel/handoff/message 实体；backend 没有 `canSeeChannelEvent` 时这些帧 fail-closed，非频道事件仍按 `resource.view` 投递。`fields` 以 JSON 文本（`fieldsJson`）过线，因为 Typert 描述符拒绝 `unknown`。
 
-`sse.ts` 的 `createSseHandler` / `registerSseRoute` 提供 `GET /api/v1/events?since=N`：接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie，未认证 401；每条事件前重读角色并 `decide({ role, action: "resource.view" })`，频道/Handoff 事件另按当前参与者过滤。每帧 `id: <seq>` / `event: <type>` / `data: <frame JSON>`，每 15s 一条 `: ping` 注释；连接关闭即 abort 轮询。`host.ts` 在有 `webServer` 时用 `auth: "anonymous"` 注册该 exact 路由。
+`sse.ts` 的 `createSseHandler` / `registerSseRoute` 提供 `GET /api/v1/events?since=N`：接受 `Authorization: Bearer <PAT>` 或 `matter_session` Cookie，未认证 401；已认证但角色或 token scopes 不允许 `resource.view` 返回 403 `forbidden`；每条事件前重读角色与 scope 并 `decideRequest({ role, scopes, action: "resource.view" })`，频道/Handoff 事件按当前参与者过滤，并按团队与私有文档授权过滤（`eventVisible`，撤销授权后下一条事件即不可见）。每帧 `id: <seq>` / `event: <type>` / `data: <frame JSON>`，每 15s 一条 `: ping` 注释；连接关闭即 abort 轮询。`host.ts` 在有 `webServer` 时用 `auth: "anonymous"` 注册该 exact 路由。
 
 ## Remote backend
 

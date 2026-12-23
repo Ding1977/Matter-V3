@@ -21,17 +21,17 @@ import {
 type Prepare = (sql: string) => StatementSync
 
 const COLUMNS = `
-  id, workspace_id, project_id, parent_id, kind, source, repo_id, repo_path, repo_ref,
+  id, workspace_id, project_id, team_id, parent_id, kind, source, repo_id, repo_path, repo_ref,
   doc_tier, lifecycle, content_hash, path, sort_key, title, status, labels_json, visibility, created_by,
   rev, content_rev, props_json, md, blocks_json, deleted_at, created_at, updated_at
 `
 
 const INSERT = `
 INSERT INTO document (
-  id, workspace_id, project_id, parent_id, kind, source, repo_id, repo_path, repo_ref,
+  id, workspace_id, project_id, team_id, parent_id, kind, source, repo_id, repo_path, repo_ref,
   doc_tier, lifecycle, content_hash, path, sort_key, title, status, labels_json, visibility, created_by,
   rev, content_rev, props_json, md, blocks_json, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?)
 `
 
 const GET = `SELECT ${COLUMNS} FROM document WHERE id = ?`
@@ -46,7 +46,7 @@ ORDER BY path ASC, sort_key ASC
 
 const WRITE_META = `
 UPDATE document
-SET title = ?, status = ?, labels_json = ?, visibility = ?, parent_id = ?, path = ?, sort_key = ?, project_id = ?,
+SET title = ?, status = ?, labels_json = ?, visibility = ?, parent_id = ?, path = ?, sort_key = ?, project_id = ?, team_id = ?,
     props_json = ?, content_hash = ?, repo_ref = ?, repo_path = ?, doc_tier = ?, lifecycle = ?,
     rev = rev + 1, updated_at = ?
 WHERE id = ? AND rev = ?
@@ -84,6 +84,7 @@ export function createDocumentStore(prepare: Prepare): DocumentStore {
         record.id,
         record.workspaceId,
         record.projectId ?? null,
+        record.teamId ?? null,
         record.parentId ?? null,
         record.kind,
         record.source,
@@ -137,6 +138,7 @@ export function createDocumentStore(prepare: Prepare): DocumentStore {
         next.path,
         next.sortKey,
         next.projectId ?? null,
+        next.teamId ?? null,
         serialize(next.props),
         next.contentHash ?? null,
         next.repoRef ?? null,
@@ -211,6 +213,7 @@ function mergeMeta(current: DocumentRecord, patch: DocumentMetaPatch): DocumentR
     ...(patch.path === undefined ? {} : { path: patch.path }),
     ...(patch.sortKey === undefined ? {} : { sortKey: patch.sortKey }),
     ...(patch.projectId === undefined ? {} : patch.projectId === null ? { projectId: undefined } : { projectId: patch.projectId }),
+    ...(patch.teamId === undefined ? {} : patch.teamId === null ? { teamId: undefined } : { teamId: patch.teamId }),
     ...(patch.props === undefined ? {} : { props: patch.props }),
     ...(patch.contentHash === undefined ? {} : { contentHash: patch.contentHash }),
     ...(patch.repoRef === undefined ? {} : { repoRef: patch.repoRef }),
@@ -241,6 +244,7 @@ function conflict(current: DocumentRecord, baseRev: number): StorageError {
  */
 function documentRow(row: Record<string, unknown>): DocumentRecord {
   const projectId = optionalStr(row, "project_id")
+  const teamId = optionalStr(row, "team_id")
   const parentId = optionalStr(row, "parent_id")
   const repoId = optionalStr(row, "repo_id")
   const repoPath = optionalStr(row, "repo_path")
@@ -269,6 +273,7 @@ function documentRow(row: Record<string, unknown>): DocumentRecord {
     createdAt: num(row, "created_at"),
     updatedAt: num(row, "updated_at"),
     ...(projectId === undefined ? {} : { projectId }),
+    ...(teamId === undefined ? {} : { teamId }),
     ...(parentId === undefined ? {} : { parentId }),
     ...(repoId === undefined ? {} : { repoId }),
     ...(repoPath === undefined ? {} : { repoPath }),

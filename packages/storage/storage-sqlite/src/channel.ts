@@ -27,6 +27,8 @@ import type {
   ChannelWebhookPurpose,
   ChannelWebhookRecord,
   ChannelWebhookStore,
+  ChannelWorkerRecord,
+  ChannelWorkerStore,
 } from "@matter/storage"
 
 type Prepare = (sql: string) => StatementSync
@@ -362,5 +364,45 @@ export function createChannelApprovalStore(prepare: Prepare): ChannelApprovalSto
     getByClientRequest: (handoffId, leaseVersion, clientRequestId) => { const row = prepare(`SELECT ${APPROVAL_COLUMNS} FROM agent_channel_approval WHERE handoff_id = ? AND lease_version = ? AND client_request_id = ?`).get(handoffId, leaseVersion, clientRequestId); return row === undefined ? undefined : approvalRow(row as Row) },
     replace: (r) => { prepare(`UPDATE agent_channel_approval SET status = ?, expires_at = ?, decided_at = ?, decided_by = ?, tool_call_id = ?, tool_kind = ?, tool_title = ? WHERE id = ?`).run(r.status, r.expiresAt, r.decidedAt ?? null, r.decidedBy ?? null, r.toolCallId ?? null, r.toolKind ?? null, r.toolTitle ?? null, r.id) },
     listByChannel: (workspaceId, channelId, limit) => prepare(`SELECT ${APPROVAL_COLUMNS} FROM agent_channel_approval WHERE workspace_id = ? AND channel_id = ? ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC, rowid DESC LIMIT ?`).all(workspaceId, channelId, limit).map(row => approvalRow(row as Row)),
+  }
+}
+
+const WORKER_COLUMNS = "workspace_id, member_id, worker_id, runtime, last_heartbeat_at, registered_at, updated_at"
+
+function workerRow(row: Record<string, unknown>): ChannelWorkerRecord {
+  return {
+    workspaceId: String(row["workspace_id"]),
+    memberId: String(row["member_id"]),
+    workerId: String(row["worker_id"]),
+    runtime: String(row["runtime"]),
+    lastHeartbeatAt: Number(row["last_heartbeat_at"]),
+    registeredAt: Number(row["registered_at"]),
+    updatedAt: Number(row["updated_at"]),
+  }
+}
+
+/**
+ * Build the Agent Channel worker presence repository.
+ * @param prepare - statement cache accessor.
+ * @returns the repository.
+ */
+export function createChannelWorkerStore(prepare: Prepare): ChannelWorkerStore {
+  return {
+    upsert: (record) => {
+      prepare(`
+INSERT INTO agent_channel_worker (${WORKER_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (workspace_id, member_id) DO UPDATE SET
+  worker_id = excluded.worker_id,
+  runtime = excluded.runtime,
+  last_heartbeat_at = excluded.last_heartbeat_at,
+  updated_at = excluded.updated_at
+`).run(record.workspaceId, record.memberId, record.workerId, record.runtime, record.lastHeartbeatAt, record.registeredAt, record.updatedAt)
+    },
+    get: (workspaceId, memberId) => {
+      const row = prepare(`SELECT ${WORKER_COLUMNS} FROM agent_channel_worker WHERE workspace_id = ? AND member_id = ?`).get(workspaceId, memberId)
+      return row === undefined ? undefined : workerRow(row as Record<string, unknown>)
+    },
+    list: (workspaceId) => prepare(`SELECT ${WORKER_COLUMNS} FROM agent_channel_worker WHERE workspace_id = ? ORDER BY registered_at ASC, member_id ASC`).all(workspaceId)
+      .map(row => workerRow(row as Record<string, unknown>)),
   }
 }

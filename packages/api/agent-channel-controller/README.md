@@ -50,7 +50,7 @@ Agent Channel 的 DSH Typert Remote 接口：`matterChannels` 的 34 个方法�
 
 ## Known Limitations and Deferred Work
 
-- 这是 DSH Remote gateway surface，不提供 Worker 的 `inbox/accept/heartbeat/complete/fail/requestPermission/permissionDecision/cancelPermission/releaseDue/recoverExpired`；这些只在认证 `channel.work` 的 `/api/v1/agent-worker`。`matterChannels` 也没有事件推送，实时可见性由既有 `matterEvents/follow`、SSE 与客户端刷新承担。
-- 当前生产 `scripts/agent-channel/host.ts` 是独立 Bun HTTPS/MCP Host，原生 `@matter/ui-agent-channel` 仍经已验收的 Matter HTTPS GET、MCP 与 SSE 使用同一领域服务；本包的真实网关验收使用隔离 DSH profile，不表示生产 Host 或原生面板已经迁移到 DSH Remote。未见真实浏览器消费此命名空间的证据。
+- 这是 DSH Remote gateway surface，不提供 Worker 的 `registerWorker/heartbeatWorker/inbox/accept/heartbeat/complete/fail/requestPermission/permissionDecision/cancelPermission/releaseDue/recoverExpired`；这些只在认证 `channel.work` 的 `/api/v1/agent-worker`。`matterChannels` 也没有事件推送，实时可见性由既有 `matterEvents/follow`、SSE 与客户端刷新承担。
+- 生产路径为单个 `@matter/matter-server` 同进程同库挂载 `/api/matterChannels/*`（34 方法）；旧 `scripts/agent-channel/host.ts` 作为历史独立运行器保留。原生 `@matter/ui-agent-channel` 仍经 Matter HTTPS GET 读模型、MCP 与 SSE 使用同一领域服务，不消费 `matterChannels` 命名空间；本包的真实网关验收使用隔离 DSH profile。
 - 频道 action 对非空 PAT scopes 精确匹配，单个 `channel.manage` scope 不会隐式包含 `channel.read`；空 scopes 与浏览器会话沿用既有角色约定。
 - 审批 TTL 固定 120 秒，决定需在活跃租约内作出；本包不自动批准、不重跑任务、不提供跨进程审批恢复。Webhook 只发事件摘要，业务/告警 sink 的重试与 owner 治理由领域 dispatcher 和策略持有；无自动重试模型任务。

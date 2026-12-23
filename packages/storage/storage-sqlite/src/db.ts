@@ -52,6 +52,10 @@ import { createProjectMemberStore } from "./project-members.ts"
 import { createProjectMilestoneStore } from "./project-milestones.ts"
 import { createProjectUpdateStore } from "./project-updates.ts"
 import { createSavedViewStore } from "./saved-views.ts"
+import { createTeamMemberStore, createTeamStore } from "./teams.ts"
+import { createResourceGrantStore } from "./grants.ts"
+import { createAgentRegistrationCodeStore } from "./registration-codes.ts"
+import { createSessionLinkStore } from "./session-links.ts"
 import { createExternalLinkStore } from "./external-links.ts"
 import { createCommentStore, createNotificationStore, createWatchStore } from "./interaction.ts"
 import {
@@ -62,6 +66,7 @@ import {
   createChannelStore,
   createChannelApprovalStore,
   createChannelUsageStore,
+  createChannelWorkerStore,
   createChannelWebhookStore,
 } from "./channel.ts"
 import { createTimelineStore } from "./timeline.ts"
@@ -393,6 +398,8 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const projectMilestones = createProjectMilestoneStore(prepare)
   const projectUpdates = createProjectUpdateStore(prepare)
   const savedViews = createSavedViewStore(prepare)
+  const teams = createTeamStore(prepare)
+  const teamMembers = createTeamMemberStore(prepare)
   const documents = createDocumentStore(prepare)
   const issues = createIssueStore(prepare)
   const issueProperties = createIssuePropertyStore(prepare)
@@ -403,6 +410,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const workspaces = createWorkspaceStore(prepare)
   const sessions = createSessionStore(prepare)
   const externalIdentities = createExternalIdentityStore(prepare)
+  const resourceGrants = createResourceGrantStore(prepare)
   const timeline = createTimelineStore(prepare)
   const comments = createCommentStore(prepare)
   const watches = createWatchStore(prepare)
@@ -413,15 +421,20 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const channelMessages = createChannelMessageStore(prepare)
   const channelHandoffs = createChannelHandoffStore(prepare)
   const channelUsage = createChannelUsageStore(prepare)
+  const channelWorkers = createChannelWorkerStore(prepare)
+  const agentRegistrationCodes = createAgentRegistrationCodeStore(prepare)
+  const sessionLinks = createSessionLinkStore(prepare)
   const channelWebhooks = createChannelWebhookStore(prepare)
   const channelApprovals = createChannelApprovalStore(prepare)
   const channelCursors = createChannelCursorStore(prepare)
   const transaction: MatterTransaction = {
     sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates,
     savedViews,
+    teams, teamMembers,
     documents, issues, issueProperties, labels, links, edges,
-    users, workspaces, sessions, externalIdentities, timeline, comments, watches, notifications, externalLinks,
-    agentChannels, channelParticipants, channelMessages, channelHandoffs, channelUsage, channelWebhooks, channelApprovals, channelCursors,
+    users, workspaces, sessions, externalIdentities, resourceGrants, timeline, comments, watches, notifications, externalLinks,
+    agentChannels, channelParticipants, channelMessages, channelHandoffs, channelUsage, channelWebhooks, channelApprovals, channelCursors, channelWorkers,
+    agentRegistrationCodes, sessionLinks,
   }
 
   return {
@@ -487,10 +500,9 @@ function claimOwnership(db: DatabaseSync, file: string): void {
 /**
  * Bring an open database to {@link MATTER_SCHEMA_VERSION}.
  *
- * After ordered migrations, reconcile columns whose only ALTER lives in a
- * version mainline databases already stamped past (see
- * {@link reconcileAgentChannelPausedAt}) and run the same check on
- * already-current databases.
+ * After ordered migrations, reconcile schema fragments whose version numbers
+ * collided while the mainline and Agent Channel histories evolved in parallel,
+ * and run the same check on already-current databases.
  * @param db - open connection.
  * @param options - clock and backup location.
  */
@@ -507,65 +519,101 @@ function migrate(db: DatabaseSync, options: MatterDbOptions): void {
     )
   }
   const pending = MIGRATIONS.filter(migration => migration.version > version)
-  if (pending.length > 0) {
-    if (hasMeta) {
-      const directory = options.backupDir ?? dirname(options.file)
-      mkdirSync(directory, { recursive: true })
-      const stamp = (options.now ?? (() => Date.now()))()
-      backupTo(db, `${directory}/matter-pre-migration-v${String(version)}-${String(stamp)}.bak`, stamp)
-    }
-    for (const migration of pending) {
+  if (pending.length === 0) {
+    if (version === MATTER_SCHEMA_VERSION) {
       db.exec("BEGIN IMMEDIATE")
       try {
-        db.exec(migration.sql)
-        if (migration.version === 11) migrateLegacyMilestones(db)
-        db.prepare(
-          "INSERT INTO matter_meta (singleton, version) VALUES (1, ?) ON CONFLICT (singleton) DO UPDATE SET version = excluded.version",
-        ).run(migration.version)
+        reconcileSchema(db)
         db.exec("COMMIT")
       } catch (error) {
         db.exec("ROLLBACK")
         throw error
       }
     }
+    return
   }
-  reconcileAgentChannelPausedAt(db)
-}
-
-/**
- * Add `agent_channel.paused_at` when a database skipped the main-line v14 ALTER.
- *
- * Mainline v14 only introduced labels; this branch added `paused_at` in its own
- * v14, while v15 derives its channel base-table batch from v13 without that
- * column. A mainline v14 database therefore runs v15–v26 and lands on version
- * 26 without `paused_at`; the same happens to databases already stamped 26 by
- * an earlier build. SQLite has no conditional ADD COLUMN, so inspect the live
- * table under the write lock and alter only when the column is absent.
- * @param db - connection after ordered migrations have run.
- */
-function reconcileAgentChannelPausedAt(db: DatabaseSync): void {
-  const table = db.prepare(
-    "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'agent_channel'",
-  ).get()
-  if (num(table, "count") === 0) return
-  const present = db.prepare(
-    "SELECT COUNT(*) AS count FROM pragma_table_info('agent_channel') WHERE name = 'paused_at'",
-  ).get()
-  if (num(present, "count") > 0) return
+  if (hasMeta) {
+    const directory = options.backupDir ?? dirname(options.file)
+    mkdirSync(directory, { recursive: true })
+    const stamp = (options.now ?? (() => Date.now()))()
+    backupTo(db, `${directory}/matter-pre-migration-v${String(version)}-${String(stamp)}.bak`, stamp)
+  }
+  for (const migration of pending) {
+    db.exec("BEGIN IMMEDIATE")
+    try {
+      db.exec(migration.sql)
+      if (migration.version === 11) migrateLegacyMilestones(db)
+      db.prepare(
+        "INSERT INTO matter_meta (singleton, version) VALUES (1, ?) ON CONFLICT (singleton) DO UPDATE SET version = excluded.version",
+      ).run(migration.version)
+      db.exec("COMMIT")
+    } catch (error) {
+      db.exec("ROLLBACK")
+      throw error
+    }
+  }
   db.exec("BEGIN IMMEDIATE")
   try {
-    const stillMissing = num(
-      db.prepare(
-        "SELECT COUNT(*) AS count FROM pragma_table_info('agent_channel') WHERE name = 'paused_at'",
-      ).get(),
-      "count",
-    ) === 0
-    if (stillMissing) db.exec("ALTER TABLE agent_channel ADD COLUMN paused_at INTEGER")
+    reconcileSchema(db)
     db.exec("COMMIT")
   } catch (error) {
     db.exec("ROLLBACK")
     throw error
   }
+}
+
+/**
+ * Idempotently converge schema fragments whose version numbers collided while
+ * mainline (teams/grants/project-v3/saved views) and Agent Channel (v14-v24)
+ * evolved independently. Fresh databases and every older layout end up with
+ * the same columns and tables.
+ * @param db - open connection whose migrations have run.
+ */
+function reconcileSchema(db: DatabaseSync): void {
+  const columns = (table: string): readonly string[] =>
+    db.prepare(`PRAGMA table_info(${table})`).all().map(row => String(Reflect.get(row, "name")))
+  const addColumn = (table: string, column: string, definition: string): void => {
+    if (!columns(table).includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  }
+  // Channel tables may be missing on mainline databases that jumped past v14-v16.
+  if (columns("agent_channel").length > 0) addColumn("agent_channel", "paused_at", "INTEGER")
+  if (columns("agent_channel_handoff").length > 0) {
+    addColumn("agent_channel_handoff", "root_request_message_id", "TEXT")
+    addColumn("agent_channel_handoff", "chain_depth", "INTEGER NOT NULL DEFAULT 1")
+    db.exec("UPDATE agent_channel_handoff SET root_request_message_id = request_message_id WHERE root_request_message_id IS NULL")
+  }
+  const hasUsage = db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'agent_channel_usage'").get()
+  if (num(hasUsage as Row, "n") === 0) {
+    db.exec(`CREATE TABLE IF NOT EXISTS agent_channel_usage (
+      handoff_id             TEXT NOT NULL,
+      workspace_id           TEXT NOT NULL,
+      channel_id             TEXT NOT NULL,
+      attempt_count          INTEGER NOT NULL,
+      root_request_message_id TEXT NOT NULL,
+      token_units            INTEGER,
+      tool_calls             INTEGER,
+      source                 TEXT NOT NULL,
+      recorded_at            INTEGER NOT NULL,
+      cost_micros            INTEGER,
+      PRIMARY KEY (handoff_id, attempt_count)
+    ) STRICT`)
+    db.exec("CREATE INDEX IF NOT EXISTS channel_usage_root_idx ON agent_channel_usage (workspace_id, root_request_message_id, recorded_at)")
+    db.exec("CREATE INDEX IF NOT EXISTS channel_usage_channel_idx ON agent_channel_usage (workspace_id, channel_id, recorded_at)")
+  } else {
+    addColumn("agent_channel_usage", "cost_micros", "INTEGER")
+  }
+  // Mainline document labels, team attribution and project v3 fields.
+  addColumn("document", "labels_json", "TEXT")
+  addColumn("project", "team_id", "TEXT")
+  addColumn("issue", "team_id", "TEXT")
+  addColumn("document", "team_id", "TEXT")
+  addColumn("project", "summary", "TEXT")
+  addColumn("project", "icon", "TEXT")
+  addColumn("project", "color", "TEXT")
+  addColumn("project", "update_cadence", "TEXT")
+  db.exec("CREATE INDEX IF NOT EXISTS project_team_idx ON project (workspace_id, team_id)")
+  db.exec("CREATE INDEX IF NOT EXISTS issue_team_idx ON issue (workspace_id, team_id)")
+  db.exec("CREATE INDEX IF NOT EXISTS document_team_idx ON document (workspace_id, team_id)")
 }
 
 /**

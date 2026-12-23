@@ -29,6 +29,8 @@ describe("Matter remote-access policy", () => {
       ...declaredEndpoints("realtime-controller"),
       ...declaredEndpoints("references-controller"),
       ...declaredEndpoints("agent-channel-controller"),
+      ...declaredEndpoints("identity-controller"),
+      ...declaredEndpoints("team-controller"),
     ].sort()
     expect(declared.length).toBeGreaterThan(0)
     expect([...mappedEndpoints()].sort()).toEqual(declared)
@@ -94,6 +96,22 @@ describe("Matter remote-access policy", () => {
       "matterDocuments/listLinks",
       "matterDocuments/tree",
       "matterEvents/follow",
+      "matterIdentity/changeOwnPassword",
+      "matterIdentity/createOwnToken",
+      "matterIdentity/getWorkspace",
+      "matterIdentity/linkOwnExternalIdentity",
+      "matterIdentity/listAgentChannels",
+      "matterIdentity/listMemberChannels",
+      "matterIdentity/listMembers",
+      "matterIdentity/listOwnExternalIdentities",
+      "matterIdentity/listOwnSessions",
+      "matterIdentity/listOwnTokens",
+      "matterIdentity/revokeOwnSession",
+      "matterIdentity/revokeOwnSessions",
+      "matterIdentity/revokeOwnToken",
+      "matterIdentity/rotateOwnToken",
+      "matterIdentity/unlinkOwnExternalIdentity",
+      "matterIdentity/whoami",
       "matterIssues/get",
       "matterIssues/getActivity",
       "matterIssues/getForEditor",
@@ -111,6 +129,8 @@ describe("Matter remote-access policy", () => {
       "matterProjects/listViews",
       "matterReferences/documentReferences",
       "matterReferences/issueReferences",
+      "matterTeams/get",
+      "matterTeams/list",
     ])
   })
 
@@ -119,6 +139,34 @@ describe("Matter remote-access policy", () => {
     const empty = policy.bindings({ kind: "matter-member", memberId: "USR-1", workspaceId: "WS-1", role: "viewer" })
     expect(empty).toHaveLength(1)
     expect(empty[0]?.role.actions).not.toContain("matterIssues/create")
+  })
+
+  it("narrows bindings and explanation by token scopes", () => {
+    const policy = createMatterPolicy()
+    const scoped = policy.bindings({
+      kind: "matter-member", memberId: "USR-1", workspaceId: "WS-1", role: "member", scopes: ["resource.view"],
+    })
+    expect(scoped).toHaveLength(1)
+    expect(scoped[0]?.role.actions).toContain("matterIssues/list")
+    expect(scoped[0]?.role.actions).not.toContain("matterIssues/create")
+
+    const full = policy.bindings({
+      kind: "matter-member", memberId: "USR-1", workspaceId: "WS-1", role: "member", scopes: [],
+    })
+    expect(full[0]?.role.actions).toContain("matterIssues/create")
+
+    const capabilityOnly = policy.bindings({
+      kind: "matter-member", memberId: "USR-1", workspaceId: "WS-1", role: "member", scopes: ["channel.work"],
+    })
+    expect(capabilityOnly).toEqual([])
+
+    const reason = policy.explain({
+      principal: {
+        kind: "matter-member", memberId: "USR-1", workspaceId: "WS-1", role: "member", scopes: ["resource.view"],
+      },
+      action: "matterIssues/create",
+    })
+    expect(reason).toContain("token scope does not grant issue.write")
   })
 
   it("names the role and the refusing endpoint in explain", () => {
@@ -131,45 +179,47 @@ describe("Matter remote-access policy", () => {
     expect(reason).toContain("matterIssues/create")
   })
 
-  it("lets non-empty PAT scopes narrow only the channel namespace", () => {
+  it("lets non-empty PAT scopes narrow every business action by role and scope intersection", () => {
     const policy = createMatterPolicy()
     const member = { kind: "matter-member", memberId: "USR-2", workspaceId: "WS-1", role: "member" } as const
     const actionsOf = (principal: Parameters<typeof policy.bindings>[0]): readonly string[] => policy.bindings(principal)[0]?.role.actions ?? []
     const readOnly = actionsOf({ ...member, scopes: ["channel.read"] })
-    expect(readOnly.filter(endpoint => endpoint.startsWith("matterChannels/")).sort()).toEqual([
+    expect([...readOnly].sort()).toEqual([
       "matterChannels/ackMessages", "matterChannels/cancel", "matterChannels/get", "matterChannels/getCursor", "matterChannels/getHandoff",
-      "matterChannels/linkDocument", "matterChannels/linkIssue", "matterChannels/list",
-      "matterChannels/listApprovals", "matterChannels/listWebhookAlerts", "matterChannels/listWebhookDeliveries",
-      "matterChannels/listWebhooks", "matterChannels/promoteToIssue", "matterChannels/readMessages",
+      "matterChannels/list", "matterChannels/listApprovals", "matterChannels/listWebhookAlerts", "matterChannels/listWebhookDeliveries",
+      "matterChannels/listWebhooks", "matterChannels/readMessages",
+      "matterIdentity/listAgentChannels", "matterIdentity/listMemberChannels",
     ])
-    expect(readOnly).toContain("matterIssues/list")
-    const postOnly = actionsOf({ ...member, scopes: ["channel.post"] }).filter(endpoint => endpoint.startsWith("matterChannels/")).sort()
-    expect(postOnly).toEqual(["matterChannels/linkDocument", "matterChannels/linkIssue", "matterChannels/post", "matterChannels/promoteToIssue", "matterChannels/request", "matterChannels/retry"])
-    const manageOnly = actionsOf({ ...member, scopes: ["channel.manage"] }).filter(endpoint => endpoint.startsWith("matterChannels/"))
+    expect(readOnly).not.toContain("matterIssues/list")
+    expect(readOnly).not.toContain("matterChannels/linkIssue")
+    const postOnly = [...actionsOf({ ...member, scopes: ["channel.post"] })].sort()
+    expect(postOnly).toEqual(["matterChannels/post", "matterChannels/request", "matterChannels/retry"])
+    const manageOnly = actionsOf({ ...member, scopes: ["channel.manage"] })
     expect(manageOnly).toContain("matterChannels/decideApproval")
     expect(manageOnly).toContain("matterChannels/updatePolicy")
     expect(manageOnly).not.toContain("matterChannels/post")
     expect(manageOnly).not.toContain("matterChannels/list")
-    // A channel.work Worker token cannot discover or drive the human/member channel Remote surface.
-    const worker = actionsOf({ ...member, scopes: ["channel.work"] })
-    const channelActionsOf = (endpoints: readonly string[]): readonly string[] => endpoints.filter(endpoint => endpoint.startsWith("matterChannels/") && actionOfEndpoint(endpoint)?.startsWith("channel."))
-    expect(channelActionsOf(worker)).toEqual([])
-    // Project references mirror matter_channel: issue.write/document.write remain role-gated and not PAT-scoped; domain ownership still applies.
-    expect(worker.filter(endpoint => endpoint.startsWith("matterChannels/")).sort()).toEqual(["matterChannels/linkDocument", "matterChannels/linkIssue", "matterChannels/promoteToIssue"])
-    expect(worker).toContain("matterIssues/list")
+    // A channel.work Worker token is a capability scope, not a business action; it yields no endpoints.
+    expect(actionsOf({ ...member, scopes: ["channel.work"] })).toEqual([])
+    expect(actionsOf({ ...member, scopes: ["role"] })).toEqual([])
+    const issueWriter = actionsOf({ ...member, scopes: ["issue.write"] })
+    expect(issueWriter).toEqual(allowedEndpoints("member", ["issue.write"]))
+    expect(issueWriter).toContain("matterChannels/linkIssue")
+    expect(issueWriter).toContain("matterChannels/promoteToIssue")
+    expect(issueWriter).toContain("matterIssues/create")
+    expect(issueWriter).not.toContain("matterIssues/list")
+    expect(issueWriter).not.toContain("matterChannels/post")
     // Scopes narrow an owner PAT as well; browser sessions omit scopes and keep the whole role grant.
-    expect(channelActionsOf(actionsOf({ ...member, role: "owner", scopes: ["channel.work"] }))).toEqual([])
-    expect(actionsOf({ ...member, role: "owner" }).filter(endpoint => endpoint.startsWith("matterChannels/")).sort()).toEqual(
-      allowedEndpoints("owner").filter(endpoint => endpoint.startsWith("matterChannels/")),
-    )
-    expect(actionsOf({ ...member, role: "owner", scopes: [] }).filter(endpoint => endpoint.startsWith("matterChannels/")).sort()).toEqual(
-      allowedEndpoints("owner").filter(endpoint => endpoint.startsWith("matterChannels/")),
-    )
+    expect(actionsOf({ ...member, role: "owner", scopes: ["channel.work"] })).toEqual([])
+    const ownerChannels = allowedEndpoints("owner").filter(endpoint => endpoint.startsWith("matterChannels/")).sort()
+    expect(actionsOf({ ...member, role: "owner" }).filter(endpoint => endpoint.startsWith("matterChannels/")).sort()).toEqual(ownerChannels)
+    expect(actionsOf({ ...member, role: "owner", scopes: [] }).filter(endpoint => endpoint.startsWith("matterChannels/")).sort()).toEqual(ownerChannels)
     // Role and scope intersect: a viewer never gains manage actions from a manage scope, and a
     // manage-only scope does not silently imply channel.read.
-    expect(actionsOf({ ...member, role: "viewer", scopes: ["channel.manage"] }).filter(endpoint => endpoint.startsWith("matterChannels/"))).toEqual([])
-    expect(actionsOf({ ...member, role: "viewer", scopes: ["channel.manage", "channel.read"] }).filter(endpoint => endpoint.startsWith("matterChannels/"))).toEqual(
-      allowedEndpoints("viewer").filter(endpoint => endpoint.startsWith("matterChannels/")),
+    expect(actionsOf({ ...member, role: "viewer", scopes: ["channel.manage"] })).toEqual([])
+    expect([...actionsOf({ ...member, role: "viewer", scopes: ["channel.manage", "channel.read"] })].sort()).toEqual(
+      allowedEndpoints("viewer").filter(endpoint => endpoint.startsWith("matterChannels/")
+        || endpoint === "matterIdentity/listAgentChannels" || endpoint === "matterIdentity/listMemberChannels").sort(),
     )
   })
 

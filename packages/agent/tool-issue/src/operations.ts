@@ -29,6 +29,11 @@ export interface IssueOperationContext {
   readonly workspaceId: string
   /** Authenticated caller; never taken from tool arguments. */
   readonly actor: ActorContext
+  /**
+   * Read-side row predicate, when the surface narrows results by team scope or
+   * the private-document grant table. Omitted means no extra narrowing.
+   */
+  readonly canView?: (issue: IssueRecord) => boolean
   /** Optional clock override. */
   readonly now?: () => number
 }
@@ -174,6 +179,7 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
         ...(projectId === undefined ? {} : { projectId }),
         ...(milestoneId === undefined ? {} : { milestoneId }),
       })
+        .filter((issue) => context.canView === undefined || context.canView(issue))
         .filter((issue) => status === undefined || issue.status === status)
         .filter((issue) => query === undefined || query === ""
           || issue.id.toLowerCase().includes(query)
@@ -183,6 +189,9 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
     }
     case "get": {
       const view = getIssue(db, workspaceId, text(args, "issueId"))
+      if (context.canView !== undefined && !context.canView(view.issue)) {
+        throw new Error("issue not found")
+      }
       return {
         issue: { ...summaryOf(view.issue), md: view.issue.md ?? "" },
         assignees: [...view.assignees],

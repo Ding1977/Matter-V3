@@ -64,7 +64,7 @@ function host(): {
 function seedToken(identity: IdentityService): string {
   const owner = identity.createOwner({
     requestId: "setup", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W",
-    password: "s3cret",
+    password: "s3cret-pass",
   })
   return identity.createPersonalToken({ requestId: "pat-1", userId: owner.id, name: "CI", scopes: ["issue.write"] }).token
 }
@@ -102,20 +102,23 @@ describe("matter-auth-host", () => {
     const token = seedToken(identity)
     const peer = provider()?.authenticate({ headers: new Headers({ authorization: `Bearer ${token}` }) })
     expect(peer).toBeDefined()
-    expect(peer?.principal).toEqual({ kind: "matter-member", memberId: "USR-1", workspaceId: "WS-1", role: "owner", scopes: ["issue.write"] })
+    expect(peer?.principal).toEqual({
+      kind: "matter-member", memberId: "USR-1", workspaceId: "WS-1", role: "owner",
+      tokenId: "PAT-1", scopes: ["issue.write"],
+    })
     db.close()
   })
 
   it("carries channel scopes on PAT principals and leaves session principals scope-free", () => {
     const { db, identity, provider } = host()
     const owner = identity.createOwner({
-      requestId: "scoped-owner", email: "scoped@example.com", name: "Scoped", workspaceSlug: "scoped", workspaceName: "Scoped", password: "pw",
+      requestId: "scoped-owner", email: "scoped@example.com", name: "Scoped", workspaceSlug: "scoped", workspaceName: "Scoped", password: "pw-123456",
     })
     const workerPat = identity.createPersonalToken({ requestId: "worker-pat", userId: owner.id, name: "Worker", scopes: ["channel.work"] }).token
     const emptyPat = identity.createPersonalToken({ requestId: "empty-pat", userId: owner.id, name: "Conventional", scopes: [] }).token
     expect((provider()?.authenticate(requestWith({ authorization: `Bearer ${workerPat}` }))?.principal as { scopes?: readonly string[] } | undefined)?.scopes).toEqual(["channel.work"])
     expect((provider()?.authenticate(requestWith({ authorization: `Bearer ${emptyPat}` }))?.principal as Record<string, unknown>).scopes).toBeUndefined()
-    const session = identity.login({ email: "scoped@example.com", password: "pw" })
+    const session = identity.login({ email: "scoped@example.com", password: "pw-123456" })
     expect(session).toBeDefined()
     if (session === undefined) return
     expect((provider()?.authenticate(requestWith({ cookie: `matter_session=${session.token}` }))?.principal as Record<string, unknown>).scopes).toBeUndefined()
@@ -145,7 +148,7 @@ describe("matter-auth-host", () => {
   it("admits a browser session cookie as a matter-member Peer and stops after logout", () => {
     const { db, identity, provider } = host()
     seedToken(identity)
-    const session = identity.login({ email: "owner@example.com", password: "s3cret" })
+    const session = identity.login({ email: "owner@example.com", password: "s3cret-pass" })
     expect(session).toBeDefined()
     if (session === undefined) return
     const cookie = `matter_session=${session.token}`
@@ -189,6 +192,7 @@ describe("matter-auth-host", () => {
       "/matter/auth/login",
       "/matter/auth/logout",
       "/matter/auth/me",
+      "/matter/auth/password",
       "/matter/auth/setup",
     ])
     expect(routes.get("/matter/auth/setup")?.auth).toBe("anonymous")
@@ -215,7 +219,7 @@ describe("matter-auth-host", () => {
     const identity = createIdentityService(db, { now: () => 1_000 })
     const stranger = identity.createOwner({
       requestId: "other", email: "stranger@example.com", name: "Stranger",
-      workspaceSlug: "other", workspaceName: "Other", password: "pw",
+      workspaceSlug: "other", workspaceName: "Other", password: "pw-123456",
     })
     const token = identity.createPersonalToken({ requestId: "p", userId: stranger.id, name: "CI", scopes: [] }).token
     apply(ctx, { workspaceId: "default", now: () => 1_000 })

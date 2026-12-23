@@ -2,7 +2,7 @@
 
 ## Summary
 
-Matter 的 MCP 工具与传输适配：stdio JSON-RPC、工具权限门控，以及认证 HTTP `/mcp`、Worker RPC 和频道读模型。
+Matter 的 MCP 工具与传输适配：stdio / HTTP JSON-RPC、Worker RPC、频道读模型与认证路由，工具按角色与令牌 scope 判定。
 
 ## Use this package
 
@@ -31,7 +31,7 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 
 ## Understand the implementation
 
-`tools.ts` 是工具目录：每个工具声明 `actions` 与 `permission`（`action` → `AuthorizationAction`），测试要求两者键集合一致；`matter_issue` 的 schema 与权限从 `@matter/tool-issue` 投影。`handler.ts` 每次 `tools/call` / `resources/read` 先 `verifyPersonalToken` → `resolvePrincipal` → `decide`，再分发到 `runIssueAction` 或域函数；越权与参数错都以 `isError: true` 返回。`serve.ts` 是行分隔 JSON 循环，坏行回 `-32700` 后继续。
+`tools.ts` 是工具目录：每个工具声明 `actions` 与 `permission`（`action` → `AuthorizationAction`），测试要求两者键集合一致；`matter_issue` 的 schema 与权限从 `@matter/tool-issue` 投影。`handler.ts` 每次 `tools/call` / `resources/read` 先 `verifyPersonalToken` → `resolvePrincipal` → `decideRequest({ role, scopes, action })`，再分发到 `runIssueAction` 或域函数；越权与参数错都以 `isError: true` 返回；`resources/read` 先要求 `resource.view`。`serve.ts` 是行分隔 JSON 循环，坏行回 `-32700` 后继续。
 
 资源 URI：`matter://issue/{id}` 返回 `getIssue` 结果，`matter://doc/{id}` 返回 `getDocument`，`matter://timeline/{kind}/{id}` 返回该实体的时间线。
 
@@ -60,9 +60,9 @@ DSH 会话内原生工具入口在 `@matter/tool-issue/host`（Cordis host 插�
 ## Known Limitations and Deferred Work
 
 - HTTP `/mcp` 是 Streamable HTTP 的 JSON 响应模式（单 POST 单 JSON-RPC），尚无 SSE 推送/GET 流/会话恢复；`createMatterHttpServer` 为明文未绑定 server，`createMatterHttpsServer({key,cert})` 可由部署方传入 PEM 直接终止 TLS，证书签发/轮换/保密和绑定由部署层负责。
-- `matter_channel` 只含模型安全动作；`/api/v1/agent-worker` 是独立 `channel.work` scope 的受限租约 RPC（含 release），只接受 Bearer PAT，拒绝浏览器 cookie 会话。`GET /channels` 仍是自包含参考面板；当前 DSH 原生 React/SSE 面板由 `@matter/ui-agent-channel` 提供，支持同主机 auth-host 账号 cookie 会话（写操作要 CSRF）、配置 OIDC 后的同主机 SSO 导航按钮及手工内存 PAT 回退；已另行交付隔离验收的 Matter Remote gateway controller（原生面板尚不消费）或生产外部 IdP 配置。
-- CLI 令牌来自环境变量 `MATTER_TOKEN`，没有 HTTP header 入口；每次请求仍要有效 PAT。
-- `matter_session` / `matter_todo` 等资源未实现；来源会话尚未落 `session_link`。
+- `matter_channel` 只含模型安全动作；`/api/v1/agent-worker` 是独立 `channel.work` scope 的受限租约与 presence RPC（含 `release`、`registerWorker` / `heartbeatWorker` 及 complete/fail 的 `sessionId/provider/workerId` 转发），只接受 Bearer PAT，拒绝浏览器 cookie 会话；匿名 `POST /api/v1/agent-register` 只做一次性注册码兑换。`GET /channels` 仍是自包含参考面板；当前 DSH 原生 React/SSE 面板由 `@matter/ui-agent-channel` 提供，支持同主机 auth-host 账号 cookie 会话（写操作要 CSRF）、配置 OIDC 后的同主机 SSO 导航按钮及手工内存 PAT 回退；`matterChannels` Remote gateway controller 已提供（原生面板尚不消费）；把它与 `matterIdentity` / `matterTeams` 一起接入独立服务的路由装配随服务装配切片补齐；生产外部 IdP 凭据与两机验收仍需部署方配置。
+- CLI 令牌来自环境变量 `MATTER_TOKEN`；HTTP 入口从每次请求的 Bearer 头读取并现验。
+- `matter_session` / `matter_todo` 等资源未实现；`session_link` 仅由 Agent Channel Worker 在 complete/fail 上报 `sessionId` 时写入，供工单详情后续切片读取。
 - `@matter/mcp` 只负责 MCP 传输/handler/stdio CLI；原生工具注册在 `@matter/tool-issue/host`。
 - 没有 MCP prompts / sampling。
-- 资源读取走同一套角色矩阵，但没有列表过滤（单条读取按 id）。
+- 读面按团队与私有文档授权过滤（`matter_doc` / `matter_project` / `matter_issue` / `matter_watch`）；搜索与跨实体列出暂无独立工具。

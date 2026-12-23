@@ -22,7 +22,7 @@ DSH 桌面 App 与 OpenCode 都是客户端：DSH 的会话、模型与配置仍
 - **HTTP JSON API**：`POST /api/<namespace>/<method>`，方法集合镜像各控制器包的 `@Remote` 声明（`matterEvents/follow` 由 SSE 承担）。请求体是 `{ "args": { ... } }`，参数名即控制器方法形参名；响应统一使用 `Envelope`。未知字段与类型错误在进入领域函数前由各端点声明并校验的 schema 拒绝，返回 `http/invalid-request`。
 - **状态码**：缺少/无效/撤销令牌返回 `401`（`identity/unauthorized`）；请求体不是合法 JSON 返回 `400`；未知端点 `404`；错误 HTTP 方法 `405`；超大请求体 `413`；通过鉴权后的领域失败、越权与参数校验失败返回 HTTP `200`，由信封的 `error.code` 区分（如 `project/conflict`、`remote-access/denied`、`http/invalid-request`）。
 - **鉴权**：每个请求 `verifyPersonalToken` → `resolvePrincipal` → `decide({ role, action })`；actor 只从令牌 principal 构造，成员种类不参与授权，令牌撤销下一次请求即失效。`matterDocuments` 端点的可见性按解析出的角色现判。
-- **事件流**：复用 `GET /api/v1/events?since=N` 的 SSE 帧形状与 `reset` 语义；接受 Bearer PAT，每条事件前重读角色。远程模式下 DSH 宿主的 `matterEvents/follow` 消费本服务的 SSE，其 `/api/v1/events` 路由用 `createRemoteSseProxy` 原样转发调用方的 Authorization/Cookie，上游仍是唯一鉴权方。
+- **事件流**：复用 `GET /api/v1/events?since=N` 的 SSE 帧形状与 `reset` 语义；接受 Bearer PAT，每条事件前重读角色与 scope，并通过 `eventVisible` 叠加团队与私有文档授权过滤；已认证但角色或 scope 不允许 `resource.view` 返回 403 `forbidden`。远程模式下 DSH 宿主的 `matterEvents/follow` 消费本服务的 SSE，其 `/api/v1/events` 路由用 `createRemoteSseProxy` 原样转发调用方的 Authorization/Cookie，上游仍是唯一鉴权方。
 - **MCP**：`POST /mcp` 由 `@matter/mcp/mcp-http` 的 `createMcpHttpHandler` 实现 MCP Streamable HTTP 的 JSON 响应路径，支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`；Bearer PAT 在 HTTP 层现验，缺失或无效返回 `401` 与 JSON-RPC `-32001`；通知返回 `202`；解析错误 `-32700`、非法请求 `-32600`。工具目录与权限表仍来自 `@matter/mcp`；`@matter/mcp/http` 只提供 Matter HTTP 入口与频道 HTTP/SSE 路由。
 - **进程与数据**：`--host` 必须是具体本机地址并拒绝通配符，`--port` 默认 3211，`--db` 默认 `~/.dsh-matter-v3/data/matter.sqlite`，`--workspace` 默认 `default`。启动时在数据库旁写 `.server-lock`（内容为 pid），同一库第二个服务实例与在线时的离线 `admin` 命令都会被拒绝；关闭数据库后释放锁。`GET /healthz` 返回 `{ "ok": true }`。
 - **离线管理**：`admin bootstrap` 创建首个 owner 并附着到目标 workspace、签发令牌；`admin member add`、`admin token issue`、`admin token revoke` 分别管理成员与 PAT。令牌明文只在签发输出出现一次，库中只存哈希。
@@ -41,3 +41,4 @@ DSH 桌面 App 与 OpenCode 都是客户端：DSH 的会话、模型与配置仍
 - 仅面向可信局域网明文 HTTP；不提供 TLS 终止、反向代理配置或多实例高可用。
 - MCP HTTP 不提供服务端推送、session 恢复或批量请求；`GET /mcp` 被拒绝。
 - 离线 `admin` 命令要求服务未运行；没有在线管理通道。
+- `@matter/identity-controller`、`@matter/team-controller` 与 `@matter/agent-channel-controller` 的领域/Remote 契约已在本仓库提供，但把 `matterIdentity/*` / `matterTeams/*` / `matterChannels/*` 及 `/api/v1/agent-register`、`/api/v1/agent-worker`、`/matter/auth/*` 装配进独立 `matter-server` 路由属于后续服务装配切片；当前独立服务仍只镜像 project / issue / document / references 与实时 SSE。

@@ -15,7 +15,7 @@ import { StorageError, type ProjectInsert, type ProjectPatch, type ProjectRecord
 export type Prepare = (sql: string) => StatementSync
 
 const COLUMNS = `
-  id, workspace_id, key, title, status, priority, lead_id, dsh_workspace_id,
+  id, workspace_id, team_id, key, title, status, priority, lead_id, dsh_workspace_id,
   labels_json, summary, icon, color, update_cadence,
   start_date, start_resolution, target_date, target_resolution,
   started_at, completed_at, canceled_at, archived_at, overview_document_id,
@@ -24,13 +24,13 @@ const COLUMNS = `
 
 const INSERT = `
 INSERT INTO project (
-  id, workspace_id, key, title, status, priority, lead_id, dsh_workspace_id,
+  id, workspace_id, team_id, key, title, status, priority, lead_id, dsh_workspace_id,
   labels_json, summary, icon, color, update_cadence,
   start_date, start_resolution, target_date, target_resolution,
   started_at, completed_at, canceled_at, archived_at, overview_document_id,
   rev, props_json, created_at, updated_at
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
 `
 
 const GET = `SELECT ${COLUMNS} FROM project WHERE id = ?`
@@ -53,7 +53,7 @@ SET title = ?, status = ?, priority = ?, lead_id = ?, dsh_workspace_id = ?, labe
     summary = ?, icon = ?, color = ?, update_cadence = ?,
     start_date = ?, start_resolution = ?, target_date = ?, target_resolution = ?,
     started_at = ?, completed_at = ?, canceled_at = ?, archived_at = ?, overview_document_id = ?,
-    deleted_at = ?, props_json = ?, rev = rev + 1, updated_at = ?
+    deleted_at = ?, props_json = ?, team_id = ?, rev = rev + 1, updated_at = ?
 WHERE id = ? AND rev = ?
 `
 
@@ -70,6 +70,7 @@ export function createProjectStore(prepare: Prepare): ProjectStore {
       prepare(INSERT).run(
         record.id,
         record.workspaceId,
+        record.teamId ?? null,
         record.key,
         record.title,
         record.status,
@@ -133,6 +134,7 @@ export function createProjectStore(prepare: Prepare): ProjectStore {
         next.overviewDocumentId ?? null,
         next.deletedAt ?? null,
         serialize(next.props),
+        next.teamId ?? null,
         updatedAt,
         id,
         baseRev,
@@ -170,6 +172,7 @@ function merge(current: ProjectRecord, patch: ProjectPatch): ProjectRecord {
   return {
     ...current,
     ...(patch.title === undefined ? {} : { title: patch.title }),
+    ...(patch.teamId === undefined ? {} : patch.teamId === null ? { teamId: undefined } : { teamId: patch.teamId }),
     ...(patch.status === undefined ? {} : { status: patch.status }),
     ...(patch.priority === undefined
       ? {}
@@ -275,6 +278,7 @@ function conflict(current: ProjectRecord, baseRev: number): StorageError {
  * @returns typed project record.
  */
 function projectRow(row: Record<string, unknown>): ProjectRecord {
+  const teamId = optionalStr(row, "team_id")
   const priority = optionalStr(row, "priority")
   const leadId = optionalStr(row, "lead_id")
   const dshWorkspaceId = optionalStr(row, "dsh_workspace_id")
@@ -297,6 +301,7 @@ function projectRow(row: Record<string, unknown>): ProjectRecord {
   return {
     id: str(row, "id"),
     workspaceId: str(row, "workspace_id"),
+    ...(teamId === undefined ? {} : { teamId }),
     key: str(row, "key"),
     title: str(row, "title"),
     status: str(row, "status"),

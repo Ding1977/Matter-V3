@@ -113,6 +113,19 @@ const TRANSACTION: MatterTransaction = {
       throw new Error("not implemented")
     },
   },
+  teams: {
+    insert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+    findBySlug: () => undefined,
+    update: () => {
+      throw new Error("not implemented")
+    },
+  },
+  teamMembers: {
+    list: () => [],
+    replace: () => undefined,
+  },
   users: {
     insert: () => undefined,
     get: () => undefined,
@@ -125,6 +138,7 @@ const TRANSACTION: MatterTransaction = {
     insertWorkspace: () => undefined,
     getWorkspace: () => undefined,
     findWorkspaceBySlug: () => undefined,
+    updateWorkspace: () => undefined,
     upsertMember: () => undefined,
     getMember: () => undefined,
     listMembers: () => [],
@@ -133,6 +147,7 @@ const TRANSACTION: MatterTransaction = {
     findInvite: () => undefined,
     acceptInvite: () => undefined,
     listInvites: () => [],
+    deleteInvite: () => false,
   },
   sessions: {
     insertSession: () => undefined,
@@ -143,6 +158,8 @@ const TRANSACTION: MatterTransaction = {
     findToken: () => undefined,
     revokeToken: () => undefined,
     listTokens: () => [],
+    listSessions: () => [],
+    revokeTokensForUser: () => 0,
   },
   externalIdentities: {
     upsert: () => undefined,
@@ -150,6 +167,27 @@ const TRANSACTION: MatterTransaction = {
     listForMember: () => [],
     findByLogin: () => undefined,
     remove: () => false,
+  },
+  resourceGrants: {
+    grant: () => undefined,
+    revoke: () => false,
+    has: () => false,
+    listForResource: () => [],
+  },
+  channelWorkers: {
+    upsert: () => undefined,
+    get: () => undefined,
+    list: () => [],
+  },
+  agentRegistrationCodes: {
+    insert: () => undefined,
+    findByHash: () => undefined,
+    markUsed: () => false,
+  },
+  sessionLinks: {
+    insert: () => false,
+    listByIssue: () => [],
+    listByHandoff: () => [],
   },
   timeline: {
     insert: () => false,

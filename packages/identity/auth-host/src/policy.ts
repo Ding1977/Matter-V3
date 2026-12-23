@@ -14,7 +14,7 @@
  * @module @matter/auth-host/policy
  */
 
-import { actionOfEndpoint, allowedEndpoints } from "@matter/authorize"
+import { actionOfEndpoint, allowedEndpoints, decide, scopeAllows } from "@matter/authorize"
 import type { MatterMemberPrincipal } from "@matter/identity"
 
 export { actionOfEndpoint, allowedEndpoints, mappedEndpoints } from "@matter/authorize"
@@ -44,43 +44,27 @@ export interface MatterPolicy {
 }
 
 /**
- * Channel actions admitted by a token's scopes. Sessions and empty-scope
- * tokens keep the role-only convention used by `matter_channel`; a non-empty
- * list must explicitly carry the endpoint's `channel.*` action. Scopes narrow
- * only the channel namespace, leaving every other Remote endpoint unchanged.
- * @param principal - caller with optional PAT scopes.
- * @returns actions admitted for channel endpoints.
- */
-function channelScopesOf(principal: MatterMemberPrincipal): readonly string[] {
-  const scopes = principal.scopes
-  if (scopes === undefined || scopes.length === 0) return ["channel.read", "channel.post", "channel.manage"]
-  return scopes
-}
-
-/**
  * Build the remote-access policy for `matter-member` principals.
  * @returns the policy.
  */
 export function createMatterPolicy(): MatterPolicy {
   return {
     bindings(principal): readonly MatterPolicyBinding[] {
-      const scoped = channelScopesOf(principal)
-      const actions = allowedEndpoints(principal.role).filter((endpoint) => {
-        if (!endpoint.startsWith("matterChannels/")) return true
-        const action = actionOfEndpoint(endpoint) ?? ""
-        // Only channel.* actions are PAT-scoped, mirroring matter_channel. Project
-        // references stay governed by the workspace role action alone.
-        return action.startsWith("channel.") ? scoped.includes(action) : true
-      })
+      const actions = allowedEndpoints(principal.role, principal.scopes)
       if (actions.length === 0) return []
       // Matter declares no Typert resource kinds, so every call resolves to
-      // `global`; the role's action list is the whole grant.
+      // `global`; the role's action list narrowed by token scope is the whole grant.
       return [{
         role: { name: `matter-${principal.role}`, resource: "global", actions },
         resource: { kind: "global" },
       }]
     },
     explain(request) {
+      const mapped = actionOfEndpoint(request.action)
+      if (mapped !== undefined && decide({ role: request.principal.role, action: mapped }).allowed
+        && !scopeAllows(request.principal.scopes, mapped)) {
+        return `role ${request.principal.role} may not call ${request.action}: token scope does not grant ${mapped}`
+      }
       return `role ${request.principal.role} may not call ${request.action}`
     },
   }

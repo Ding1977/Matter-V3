@@ -64,6 +64,18 @@ export interface ChannelPolicyPatchDto {
   readonly webhookProbeJitterPercent?: number
 }
 
+/** One channel worker participant with online presence (heartbeat TTL evaluated by the server). */
+export interface ChannelWorkerDto {
+  readonly memberId: string
+  readonly name?: string
+  readonly kind?: string
+  readonly workerId?: string
+  readonly runtime?: string
+  readonly registered: boolean
+  readonly online: boolean
+  readonly lastHeartbeatAt?: number
+}
+
 export interface ChannelDto {
   readonly id: string
   readonly workspaceId: string
@@ -247,6 +259,7 @@ export interface ChannelDetailDto {
   readonly webhookAlerts: readonly WebhookAlertDto[]
   /** Present only when the caller is this channel's owner with channel.manage. */
   readonly dispatcherHealth?: DispatcherHealthDto
+  readonly workers?: readonly ChannelWorkerDto[]
 }
 
 export interface MessageReadOptionsDto {

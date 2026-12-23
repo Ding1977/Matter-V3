@@ -109,11 +109,17 @@ function authenticate(identity: IdentityService, workspaceId: string, token: str
   if (verified === undefined) return undefined
   const resolved = identity.resolvePrincipal({ workspaceId, userId: verified.userId })
   if (resolved === undefined) return undefined
-  return { kind: "matter-member", memberId: verified.userId, workspaceId, role: resolved.role }
+  return {
+    kind: "matter-member", memberId: verified.userId, workspaceId, role: resolved.role,
+    tokenId: verified.tokenId,
+    ...(verified.scopes.length === 0 ? {} : { scopes: verified.scopes }),
+  }
 }
 
 function issueToken(w: World, userId: string, options: { readonly ttlMs?: number } = {}) {
-  return w.identity.createPersonalToken({ requestId: req(), userId, name: "验收读取令牌", scopes: ["matter:read"], ...options })
+  return w.identity.createPersonalToken({
+    requestId: req(), userId, name: "验收读取令牌", scopes: ["resource.view", "document.viewPrivate"], ...options,
+  })
 }
 
 function remoteFor(w: World, token: string, workspaceId = WORKSPACE): ReferencesRemoteService {
@@ -1243,10 +1249,10 @@ describe("R1.8 引用验收：权限与真实身份", () => {
     expect(okDoc(await remoteFor(w, memberToken.token).documentReferences(publicDoc.id)).outgoing[0]).toMatchObject({ status: "unavailable" })
     expect(JSON.stringify(okIssue(await remoteFor(w, memberToken.token).issueReferences(item.id)))).not.toContain(SECRET_TITLE)
 
-    // Removing membership immediately invalidates authentication even though the token is not revoked yet.
+    // Removing a member revokes their tokens immediately; membership alone is not the only gate.
     expect(w.identity.removeMember({ workspaceId: WORKSPACE, userId: member.userId })).toBe(true)
     expect(authenticate(w.identity, WORKSPACE, memberToken.token)).toBeUndefined()
-    expect(w.identity.verifyPersonalToken({ token: memberToken.token })).toBeDefined()
+    expect(w.identity.verifyPersonalToken({ token: memberToken.token })).toBeUndefined()
     expect(w.identity.revokePersonalToken({ userId: viewer.userId, tokenId: viewerToken.tokenId })).toBe(true)
     expect(authenticate(w.identity, WORKSPACE, viewerToken.token)).toBeUndefined()
     expect(w.identity.verifyPersonalToken({ token: viewerToken.token })).toBeUndefined()

@@ -1,7 +1,7 @@
 /** Remote Worker RPC client for the authenticated Matter `/api/v1/agent-worker` endpoint. */
 
 import type { ChannelMember, ChannelUsageInput, RuntimePermissionCancelInput } from "@matter/agent-channel"
-import type { ChannelApprovalRecord, ChannelHandoffRecord, ChannelMessageRecord } from "@matter/storage"
+import type { ChannelApprovalRecord, ChannelHandoffRecord, ChannelMessageRecord, ChannelWorkerRecord } from "@matter/storage"
 import type { WorkerChannelClient } from "./index.ts"
 
 export class RemoteWorkerRpcError extends Error {
@@ -108,10 +108,10 @@ export class RemoteWorkerChannelClient implements WorkerChannelClient {
   heartbeat(_member: ChannelMember, handoffId: string, leaseVersion: number, call?: RemoteWorkerCallOptions): Promise<ChannelHandoffRecord> {
     return this.rpc<ChannelHandoffRecord>("heartbeat", { handoffId, leaseVersion }, call)
   }
-  complete(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string; readonly usage?: ChannelUsageInput }, call?: RemoteWorkerCallOptions): Promise<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }> {
+  complete(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string; readonly usage?: ChannelUsageInput; readonly sessionId?: string; readonly provider?: string; readonly workerId?: string }, call?: RemoteWorkerCallOptions): Promise<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }> {
     return this.rpc("complete", { ...input }, call)
   }
-  fail(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean; readonly usage?: ChannelUsageInput }, call?: RemoteWorkerCallOptions): Promise<ChannelHandoffRecord> {
+  fail(_member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean; readonly usage?: ChannelUsageInput; readonly sessionId?: string; readonly provider?: string; readonly workerId?: string }, call?: RemoteWorkerCallOptions): Promise<ChannelHandoffRecord> {
     return this.rpc<ChannelHandoffRecord>("fail", { ...input }, call)
   }
   /** Return an accepted but unexecuted lease to the queue without consuming an attempt. */
@@ -130,12 +130,87 @@ export class RemoteWorkerChannelClient implements WorkerChannelClient {
   cancelPermission(input: RuntimePermissionCancelInput, call?: RemoteWorkerCallOptions): Promise<ChannelApprovalRecord> {
     return this.rpc<ChannelApprovalRecord>("cancelPermission", { ...input }, call)
   }
+  registerWorker(_member: ChannelMember, input: { readonly workerId?: string; readonly runtime?: string } = {}, call?: RemoteWorkerCallOptions): Promise<ChannelWorkerRecord> {
+    return this.rpc<ChannelWorkerRecord>("registerWorker", { ...input }, call)
+  }
+  heartbeatWorker(_member: ChannelMember, input: { readonly workerId?: string; readonly runtime?: string } = {}, call?: RemoteWorkerCallOptions): Promise<ChannelWorkerRecord> {
+    return this.rpc<ChannelWorkerRecord>("heartbeatWorker", { ...input }, call)
+  }
   async readMessages(member: ChannelMember, channelId: string, options: { readonly since?: number; readonly limit?: number } = {}, call?: RemoteWorkerCallOptions) {
     const messages = await this.rpc<ChannelMessageRecord[]>("readMessages", {
       channelId, ...(options.since === undefined ? {} : { since: options.since }), ...(options.limit === undefined ? {} : { limit: options.limit }),
     }, call)
     const last = messages.at(-1)?.seq ?? options.since ?? 0
     return { messages, nextSeq: last, cursor: { channelId, memberId: member.memberId, lastReadSeq: last, lastAckedSeq: 0, updatedAt: Date.now() } }
+  }
+}
+
+/** Redeem a one-time Agent registration code into a member token and channel participation. */
+export interface WorkerRegistrationRedeemOptions {
+  readonly baseUrl: string
+  readonly code: string
+  readonly name: string
+  readonly email?: string
+  readonly workerId?: string
+  readonly runtime?: string
+  readonly fetch?: typeof globalThis.fetch
+  readonly timeoutMs?: number
+}
+
+export interface WorkerRegistrationResult {
+  readonly member: {
+    readonly workspaceId: string
+    readonly userId: string
+    readonly email: string
+    readonly name: string
+    readonly role: string
+    readonly kind: string
+    readonly status: string
+  }
+  readonly token: { readonly tokenId: string; readonly token: string; readonly expiresAt?: number }
+  readonly channelId: string
+  readonly channelRole: string
+}
+
+export async function redeemWorkerRegistration(options: WorkerRegistrationRedeemOptions): Promise<WorkerRegistrationResult> {
+  if (options.code.trim() === "") throw new RemoteWorkerRpcError("REGISTRATION_CODE_MISSING", "registration code is required")
+  const baseUrl = options.baseUrl.replace(/\/+$/, "")
+  const fetchImpl = options.fetch ?? globalThis.fetch
+  const controller = new AbortController()
+  const timer = setTimeout(() => { controller.abort() }, options.timeoutMs ?? 30_000)
+  if (typeof timer.unref === "function") timer.unref()
+  try {
+    let response: Response
+    try {
+      response = await fetchImpl(`${baseUrl}/api/v1/agent-register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          code: options.code, name: options.name,
+          ...(options.email === undefined ? {} : { email: options.email }),
+          ...(options.workerId === undefined ? {} : { workerId: options.workerId }),
+          ...(options.runtime === undefined ? {} : { runtime: options.runtime }),
+        }),
+        signal: controller.signal,
+      })
+    } catch (error: unknown) {
+      throw new RemoteWorkerRpcError("WORKER_TRANSPORT_FAILED", error instanceof Error ? error.message : String(error))
+    }
+    let payload: Record<string, unknown>
+    try { payload = await response.json() as Record<string, unknown> } catch {
+      throw new RemoteWorkerRpcError("WORKER_BAD_RESPONSE", `agent registration returned non-JSON HTTP ${String(response.status)}`, response.status)
+    }
+    if (!response.ok || payload["ok"] !== true) {
+      const failure = payload["error"] as { code?: unknown; message?: unknown } | undefined
+      throw new RemoteWorkerRpcError(
+        typeof failure?.code === "string" ? failure.code : "AGENT_REGISTRATION_FAILED",
+        typeof failure?.message === "string" ? failure.message : `agent registration HTTP ${String(response.status)}`,
+        response.status,
+      )
+    }
+    return payload["result"] as WorkerRegistrationResult
+  } finally {
+    clearTimeout(timer)
   }
 }
 

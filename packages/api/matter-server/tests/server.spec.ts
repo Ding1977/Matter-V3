@@ -252,7 +252,11 @@ describe("standalone Matter server", () => {
     const streamed = declared.filter(endpoint => actionOfEndpoint(endpoint) !== undefined && endpoint === "matterEvents/follow")
     expect(streamed).toEqual(["matterEvents/follow"])
     expect([...registered].sort()).toEqual(declared.filter(endpoint => endpoint !== "matterEvents/follow").sort())
-    // Agent Channels are served by the dedicated authenticated Matter Host, not this standalone data service.
-    expect([...registered, ...streamed].sort()).toEqual([...mappedEndpoints()].filter(endpoint => !endpoint.startsWith("matterChannels/")).sort())
+    // Agent Channels, Identity and Teams controllers are served by dedicated host adapters; wiring them into this standalone data service is a separate slice.
+    expect([...registered, ...streamed].sort()).toEqual([...mappedEndpoints()]
+      .filter(endpoint => !endpoint.startsWith("matterChannels/")
+        && !endpoint.startsWith("matterIdentity/")
+        && !endpoint.startsWith("matterTeams/"))
+      .sort())
   })
 })

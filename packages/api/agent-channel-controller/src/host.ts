@@ -36,7 +36,7 @@ export interface Config {
 export function apply(ctx: Context, config: Config = {}): void {
   const db = ctx.get("matterDb") as MatterDb
   const workspaceId = config.workspaceId ?? "default"
-  const service = createAgentChannelService(db, { workspaceId, ...(config.now === undefined ? {} : { now: config.now }), ...(config.webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts: config.webhookAllowedHosts }) })
+  const service = createAgentChannelService(db, { workspaceId, validateMembers: true, ...(config.now === undefined ? {} : { now: config.now }), ...(config.webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts: config.webhookAllowedHosts }) })
   const resolveCaller = (invocation: Context["invocation"]): ChannelMember | undefined => {
     const principal = invocation?.peer.principal
     if (principal === undefined || principal.kind === "owner") return { memberId: config.ownerMemberId ?? "owner", role: "owner" }

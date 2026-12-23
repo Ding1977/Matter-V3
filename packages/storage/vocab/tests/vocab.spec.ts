@@ -18,6 +18,13 @@ import {
   REFERENCE_STATES,
   REPO_DOCUMENT_LIFECYCLES,
   VOCABULARIES,
+  AUTHORIZATION_ACTIONS,
+  CHANNEL_PARTICIPANT_ROLES,
+  TOKEN_CAPABILITY_SCOPES,
+  TOKEN_SCOPES,
+  TEAM_ROLES,
+  TEAM_VISIBILITIES,
+  isTokenScope,
   canonicalPriorityToDsh,
   githubIssueLabelsOf,
   githubIssueStateOf,
@@ -65,6 +72,46 @@ describe("@matter/vocab", () => {
     expect([...PROJECT_STATUSES]).toEqual(["planned", "active", "paused", "completed", "canceled"])
     expect([...PROJECT_DATE_RESOLUTIONS]).toEqual(["year", "half_year", "quarter", "month", "day"])
     expect([...PROJECT_HEALTHS]).toEqual(["on-track", "at-risk", "off-track"])
+  })
+
+  it("includes channel actions and token capability scopes", () => {
+    expect([...CHANNEL_PARTICIPANT_ROLES]).toEqual(["owner", "worker", "observer"])
+    expect([...TEAM_ROLES]).toEqual(["lead", "member"])
+    expect([...TEAM_VISIBILITIES]).toEqual(["workspace", "private"])
+    expect([...AUTHORIZATION_ACTIONS]).toEqual([
+      "workspace.settings",
+      "member.invite",
+      "member.remove",
+      "member.setRole",
+      "member.setStatus",
+      "project.create",
+      "project.write",
+      "project.archive",
+      "issue.write",
+      "document.write",
+      "entity.deleteOwn",
+      "entity.deleteAny",
+      "comment.write",
+      "resource.view",
+      "document.viewPrivate",
+      "channel.read",
+      "channel.post",
+      "channel.manage",
+      "team.create",
+      "team.manageOwn",
+      "team.manageAny",
+      "team.archive",
+      "token.manageOwn",
+      "token.manageAny",
+      "identity.manageOwn",
+      "identity.manageAny",
+    ])
+    expect([...TOKEN_CAPABILITY_SCOPES]).toEqual(["channel.work"])
+    expect([...TOKEN_SCOPES]).toEqual([...AUTHORIZATION_ACTIONS, ...TOKEN_CAPABILITY_SCOPES])
+    expect(isTokenScope("channel.read")).toBe(true)
+    expect(isTokenScope("channel.work")).toBe(true)
+    expect(isTokenScope("channel.archiveAll")).toBe(false)
+    expect(isTokenScope(7)).toBe(false)
   })
 
   it("pins the document vocabularies including all ten link roles", () => {

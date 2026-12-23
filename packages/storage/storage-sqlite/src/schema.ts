@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 28
+export const MATTER_SCHEMA_VERSION = 30
 
 /** One ordered layout change. */
 export interface Migration {
@@ -825,6 +825,97 @@ CREATE UNIQUE INDEX IF NOT EXISTS saved_view_name_idx
 CREATE INDEX IF NOT EXISTS saved_view_scope_idx
   ON saved_view (workspace_id, scope_kind, scope_id, sort_key, id);
 `
+
+/** Layout version 29: teams, per-resource grants and team attribution columns. */
+const V29 = `
+CREATE TABLE IF NOT EXISTS team (
+  id            TEXT PRIMARY KEY,
+  workspace_id  TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  slug          TEXT NOT NULL,
+  visibility    TEXT NOT NULL CHECK (visibility IN ('workspace', 'private')),
+  created_by    TEXT NOT NULL,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  archived_at   INTEGER
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS team_slug_idx ON team (workspace_id, slug) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS team_workspace_idx ON team (workspace_id, archived_at, created_at);
+
+CREATE TABLE IF NOT EXISTS team_member (
+  team_id     TEXT NOT NULL,
+  member_id   TEXT NOT NULL,
+  role        TEXT NOT NULL CHECK (role IN ('lead', 'member')),
+  added_by    TEXT NOT NULL,
+  added_at    INTEGER NOT NULL,
+  PRIMARY KEY (team_id, member_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS team_member_member_idx ON team_member (member_id, team_id);
+
+CREATE TABLE IF NOT EXISTS resource_grant (
+  workspace_id  TEXT NOT NULL,
+  resource_kind TEXT NOT NULL,
+  resource_id   TEXT NOT NULL,
+  member_id     TEXT NOT NULL,
+  action        TEXT NOT NULL,
+  granted_by    TEXT NOT NULL,
+  created_at    INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, resource_kind, resource_id, member_id, action)
+) STRICT;
+CREATE INDEX IF NOT EXISTS resource_grant_member_idx ON resource_grant (workspace_id, member_id, resource_kind, resource_id);
+
+ALTER TABLE project ADD COLUMN team_id TEXT;
+ALTER TABLE issue ADD COLUMN team_id TEXT;
+ALTER TABLE document ADD COLUMN team_id TEXT;
+CREATE INDEX IF NOT EXISTS project_team_idx ON project (workspace_id, team_id);
+CREATE INDEX IF NOT EXISTS issue_team_idx ON issue (workspace_id, team_id);
+CREATE INDEX IF NOT EXISTS document_team_idx ON document (workspace_id, team_id);
+`
+
+/** Layout version 30: channel worker presence, agent registration codes and worker session links. */
+const V30 = `
+CREATE TABLE IF NOT EXISTS agent_channel_worker (
+  workspace_id      TEXT NOT NULL,
+  member_id         TEXT NOT NULL,
+  worker_id         TEXT NOT NULL,
+  runtime           TEXT NOT NULL,
+  last_heartbeat_at INTEGER NOT NULL,
+  registered_at     INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, member_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_worker_heartbeat_idx ON agent_channel_worker (workspace_id, last_heartbeat_at);
+
+CREATE TABLE IF NOT EXISTS agent_registration_code (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  channel_id   TEXT NOT NULL,
+  channel_role TEXT NOT NULL CHECK (channel_role IN ('worker', 'observer')),
+  role         TEXT NOT NULL,
+  scopes_json  TEXT NOT NULL,
+  token_name   TEXT NOT NULL,
+  token_hash   TEXT NOT NULL,
+  created_by   TEXT NOT NULL,
+  expires_at   INTEGER NOT NULL,
+  used_at      INTEGER,
+  used_by      TEXT,
+  created_at   INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS agent_registration_code_hash_idx ON agent_registration_code (token_hash);
+CREATE INDEX IF NOT EXISTS agent_registration_code_channel_idx ON agent_registration_code (workspace_id, channel_id, created_at);
+
+CREATE TABLE IF NOT EXISTS session_link (
+  workspace_id TEXT NOT NULL,
+  issue_id     TEXT NOT NULL,
+  session_id   TEXT NOT NULL,
+  provider     TEXT NOT NULL,
+  worker_id    TEXT NOT NULL,
+  handoff_id   TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  PRIMARY KEY (handoff_id, session_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS session_link_issue_idx ON session_link (workspace_id, issue_id, created_at);
+`
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -855,4 +946,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 26, sql: V26 },
   { version: 27, sql: V27 },
   { version: 28, sql: V28 },
+  { version: 29, sql: V29 },
+  { version: 30, sql: V30 },
 ]

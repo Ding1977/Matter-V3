@@ -183,11 +183,11 @@ describe("identity: passwords and tokens", () => {
     const { db, identity } = host()
     identity.createOwner({
       requestId: "a", email: "owner@example.com", name: "Owner", workspaceSlug: "w", workspaceName: "W",
-      password: "s3cret",
+      password: "s3cret-pass",
     })
-    expect(identity.authenticate({ email: "owner@example.com", password: "s3cret" })?.id).toBe("USR-1")
+    expect(identity.authenticate({ email: "owner@example.com", password: "s3cret-pass" })?.id).toBe("USR-1")
     expect(identity.authenticate({ email: "owner@example.com", password: "wrong" })).toBeUndefined()
-    expect(identity.authenticate({ email: "nobody@example.com", password: "s3cret" })).toBeUndefined()
+    expect(identity.authenticate({ email: "nobody@example.com", password: "s3cret-pass" })).toBeUndefined()
     db.close()
   })
 

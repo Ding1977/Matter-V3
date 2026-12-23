@@ -12,3 +12,4 @@
 export type * from "./dto.ts"
 export { AgentChannelRemoteService, type AgentChannelCallerResolver } from "./remote.ts"
 export { apply, type Config } from "./host.ts"
+export { AgentChannelControllerService, type ChannelControllerCaller, type ChannelControllerOptions } from "./service.ts"

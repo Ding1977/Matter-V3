@@ -17,8 +17,20 @@ export {
   filterVisible,
   type Cell,
   type Decision,
+  type DecisionReason,
   type Ownership,
 } from "./matrix.ts"
+
+export {
+  decideRequest,
+  resourceAllows,
+  type ChannelResourceScope,
+  type RequestDecisionInput,
+  type ResourceScope,
+  type TeamResourceScope,
+} from "./decision.ts"
+
+export { scopeAllows } from "./scope.ts"
 
 export {
   createMembershipCache,

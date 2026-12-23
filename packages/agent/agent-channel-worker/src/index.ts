@@ -11,7 +11,7 @@
 
 import { randomUUID } from "node:crypto"
 import type { ChannelMember, ChannelUsageInput } from "@matter/agent-channel"
-import type { ChannelHandoffRecord, ChannelMessageRecord } from "@matter/storage"
+import type { ChannelHandoffRecord, ChannelMessageRecord, ChannelWorkerRecord } from "@matter/storage"
 
 type Awaitable<T> = T | Promise<T>
 
@@ -20,11 +20,15 @@ export interface WorkerChannelClient {
   inbox(member: ChannelMember): Awaitable<readonly ChannelHandoffRecord[]>
   accept(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string }): Awaitable<ChannelHandoffRecord>
   heartbeat(member: ChannelMember, handoffId: string, leaseVersion: number): Awaitable<ChannelHandoffRecord>
-  complete(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string; readonly usage?: ChannelUsageInput }): Awaitable<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }>
-  fail(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean; readonly usage?: ChannelUsageInput }): Awaitable<ChannelHandoffRecord>
+  complete(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly bodyMd: string; readonly usage?: ChannelUsageInput; readonly sessionId?: string; readonly provider?: string; readonly workerId?: string }): Awaitable<{ readonly handoff: ChannelHandoffRecord; readonly message: ChannelMessageRecord }>
+  fail(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number; readonly errorCode: string; readonly errorMessage?: string; readonly retryable: boolean; readonly usage?: ChannelUsageInput; readonly sessionId?: string; readonly provider?: string; readonly workerId?: string }): Awaitable<ChannelHandoffRecord>
   /** Optional Worker-only release of a lease accepted but never executed; older custom clients may omit it and fall back to lease expiry. */
   release?(member: ChannelMember, input: { readonly requestId: string; readonly handoffId: string; readonly leaseVersion: number }): Awaitable<ChannelHandoffRecord>
   readMessages(member: ChannelMember, channelId: string, options?: { readonly since?: number; readonly limit?: number }): Awaitable<{ readonly messages: readonly ChannelMessageRecord[]; readonly nextSeq: number; readonly cursor: { readonly channelId: string; readonly memberId: string; readonly lastReadSeq: number; readonly lastAckedSeq: number; readonly updatedAt: number } }>
+  /** Optional worker presence registration for hosts that support it (remote RPC or local service). */
+  registerWorker?(member: ChannelMember, input?: { readonly workerId?: string; readonly runtime?: string }): Awaitable<ChannelWorkerRecord>
+  /** Optional worker presence heartbeat; the host marks the worker offline after its TTL. */
+  heartbeatWorker?(member: ChannelMember, input?: { readonly workerId?: string; readonly runtime?: string }): Awaitable<ChannelWorkerRecord>
 }
 
 /** One execution handled by a runtime adapter inside its dedicated session. */
@@ -40,6 +44,10 @@ export interface WorkerTaskContext {
 export interface WorkerTaskResult {
   readonly output: string
   readonly usage?: ChannelUsageInput
+  /** Actual runtime session id opened for this attempt; linked to the handoff's issue when present. */
+  readonly sessionId?: string
+  /** Runtime provider family (dsh, opencode, ...). */
+  readonly provider?: string
 }
 
 /** Runtime-specific execution adapter (DSH ACP, OpenCode background session, ...). */
@@ -52,12 +60,18 @@ export class WorkerTaskError extends Error {
   readonly code: string
   readonly retryable: boolean
   readonly usage?: ChannelUsageInput
-  constructor(code: string, message: string, retryable: boolean, usage?: ChannelUsageInput) {
+  /** Actual runtime session id when a failure happened after a session had opened. */
+  sessionId?: string
+  /** Runtime provider family for the reported session. */
+  provider?: string
+  constructor(code: string, message: string, retryable: boolean, usage?: ChannelUsageInput, sessionId?: string, provider?: string) {
     super(message)
     this.name = "WorkerTaskError"
     this.code = code
     this.retryable = retryable
     this.usage = usage
+    this.sessionId = sessionId
+    this.provider = provider
   }
 }
 
@@ -66,6 +80,10 @@ export interface WorkerOptions {
   readonly client: WorkerChannelClient
   readonly runtime: ChannelWorkerRuntime
   readonly workerId?: string
+  /** Reported runtime family for presence (`worker` when omitted). */
+  readonly runtimeName?: string
+  /** Worker presence heartbeat cadence while the worker loop is running; defaults to 20 seconds. */
+  readonly presenceMs?: number
   /** Lease heartbeat cadence while runtime.execute is in flight. */
   readonly heartbeatMs: number
   /** Sleep between empty/aborted polls. */
@@ -297,11 +315,16 @@ export class ChannelWorker {
           const code = error instanceof WorkerTaskError ? error.code : "WORKER_RUNTIME_FAILED"
           const message = error instanceof Error ? error.message : String(error)
           const usage = error instanceof WorkerTaskError ? error.usage : undefined
+          const sessionId = error instanceof WorkerTaskError ? error.sessionId : undefined
+          const provider = (error instanceof WorkerTaskError ? error.provider : undefined) ?? this.options.runtimeName ?? "worker"
           try {
             await client.fail(member, {
               requestId: this.requestIdFor(handoff, "fail"), handoffId: handoff.id,
               leaseVersion: handoff.leaseVersion, errorCode: code, errorMessage: message.slice(0, 2_000), retryable,
               ...(usage === undefined ? {} : { usage }),
+              ...(sessionId === undefined ? {} : { sessionId }),
+              provider,
+              workerId: this.workerId,
             })
           } catch (failError: unknown) {
             this.options.onError?.(failError)
@@ -320,6 +343,9 @@ export class ChannelWorker {
               requestId: this.requestIdFor(handoff, "complete"), handoffId: handoff.id,
               leaseVersion: handoff.leaseVersion, bodyMd: result.output,
               ...(result.usage === undefined ? {} : { usage: result.usage }),
+              ...(result.sessionId === undefined ? {} : { sessionId: result.sessionId }),
+              provider: result.provider ?? this.options.runtimeName ?? "worker",
+              workerId: this.workerId,
             })
             completeError = undefined
             break
@@ -357,6 +383,9 @@ export class ChannelWorker {
                   errorMessage: `${completeCode ?? "WORKER_RPC_FAILED"}: ${detail}`.slice(0, 2_000),
                   retryable: false,
                   ...(result.usage === undefined ? {} : { usage: result.usage }),
+                  ...(result.sessionId === undefined ? {} : { sessionId: result.sessionId }),
+                  provider: result.provider ?? this.options.runtimeName ?? "worker",
+                  workerId: this.workerId,
                 })
               } catch (failError: unknown) {
                 this.options.onError?.(failError)
@@ -379,15 +408,55 @@ export class ChannelWorker {
    * classified and settled through the channel instead.
    * @param signal - process shutdown signal.
    */
+  private presenceInput(): { readonly workerId: string; readonly runtime: string } {
+    return { workerId: this.workerId, runtime: this.options.runtimeName ?? "worker" }
+  }
+
+  /** Register this worker with its host so channel/member pages can show it online. */
+  async announcePresence(): Promise<void> {
+    const { client, member } = this.options
+    if (client.registerWorker === undefined) return
+    await client.registerWorker(member, this.presenceInput())
+  }
+
+  /** Refresh this worker's online presence heartbeat, re-registering after a transient startup failure. */
+  async heartbeatPresence(): Promise<void> {
+    const { client, member } = this.options
+    if (client.heartbeatWorker === undefined) return
+    try {
+      await client.heartbeatWorker(member, this.presenceInput())
+    } catch (error: unknown) {
+      if (client.registerWorker === undefined) throw error
+      await client.registerWorker(member, this.presenceInput())
+    }
+  }
+
   async run(signal: AbortSignal): Promise<void> {
-    while (!signal.aborted) {
-      let handled = false
-      try {
-        handled = await this.runOnce(signal)
-      } catch (error: unknown) {
-        this.options.onError?.(error)
+    if (signal.aborted) return
+    try {
+      await this.announcePresence()
+    } catch (error: unknown) {
+      this.options.onError?.(error)
+    }
+    if (signal.aborted) return
+    const presenceTimer = this.options.client.heartbeatWorker === undefined
+      ? undefined
+      : setInterval(() => {
+        void this.heartbeatPresence().catch((error: unknown) => { this.options.onError?.(error) })
+      }, this.options.presenceMs ?? 20_000)
+    if (presenceTimer !== undefined && typeof presenceTimer.unref === "function") presenceTimer.unref()
+    try {
+      while (!signal.aborted) {
+        let handled = false
+        try {
+          handled = await this.runOnce(signal)
+        } catch (error: unknown) {
+          this.options.onError?.(error)
+        }
+        if (!handled && !signal.aborted) await sleep(this.options.pollMs, signal)
       }
-      if (!handled && !signal.aborted) await sleep(this.options.pollMs, signal)
+    } finally {
+      if (presenceTimer !== undefined) clearInterval(presenceTimer)
     }
   }
 }
@@ -404,7 +473,16 @@ export { OpenCodeCliRuntime, parseOpenCodeOutput, type OpenCodeCliRuntimeOptions
 
 export { ChannelScheduler, createChannelScheduler, type ChannelSchedulerOptions } from "./scheduler.ts"
 
-export { RemoteWorkerChannelClient, RemoteWorkerRpcError, createRemoteWorkerClient, type RemoteWorkerCallOptions, type RemoteWorkerClientOptions } from "./remote-client.ts"
+export {
+  RemoteWorkerChannelClient,
+  RemoteWorkerRpcError,
+  createRemoteWorkerClient,
+  redeemWorkerRegistration,
+  type RemoteWorkerCallOptions,
+  type RemoteWorkerClientOptions,
+  type WorkerRegistrationRedeemOptions,
+  type WorkerRegistrationResult,
+} from "./remote-client.ts"
 
 export {
   readKeychainToken,

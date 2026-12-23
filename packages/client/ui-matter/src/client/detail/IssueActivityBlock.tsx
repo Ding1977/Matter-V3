@@ -30,15 +30,19 @@ type Load =
  */
 export function IssueActivityBlock(props: {
   readonly source: IssueDetailBlockContext["source"]
+  /** Work-item id; omit when reading a document's activity. */
   readonly issueId?: string
+  /** Document id; switches the read to the document namespace. */
+  readonly documentId?: string
+  /** Project id; switches the read to the project activity namespace. */
   readonly projectId?: string
   readonly t: Translate
 }): ReactNode {
-  const { source, issueId, projectId, t } = props
-  const isProject = projectId !== undefined
-  const readIssue = issueId !== undefined ? source.getIssueActivity : undefined
-  const readProject = projectId !== undefined ? source.listProjectActivity : undefined
-  const read = isProject ? readProject : readIssue
+  const { source, issueId, documentId, projectId, t } = props
+  const projectMode = projectId !== undefined
+  const documentMode = !projectMode && documentId !== undefined
+  const entityId = projectMode ? projectId : documentMode ? documentId ?? "" : issueId ?? ""
+  const read = projectMode ? source.listProjectActivity : documentMode ? source.getDocumentActivity : source.getIssueActivity
   const [load, setLoad] = useState<Load>(() => read === undefined ? { status: "unavailable" } : { status: "loading" })
   const [epoch, setEpoch] = useState(0)
   const [busyOlder, setBusyOlder] = useState(false)
@@ -53,16 +57,18 @@ export function IssueActivityBlock(props: {
     let alive = true
     setLoad({ status: "loading" })
     setOlderError(null)
-    const request = isProject
-      ? readProject!.call(source, { projectId: projectId!, limit: PAGE_SIZE })
-      : readIssue!.call(source, { issueId: issueId!, limit: PAGE_SIZE })
-    request.then((page) => {
+    const request = projectMode
+      ? { projectId: entityId, limit: PAGE_SIZE }
+      : documentMode
+        ? { documentId: entityId, limit: PAGE_SIZE }
+        : { issueId: entityId, limit: PAGE_SIZE }
+    read.call(source, request as never).then((page) => {
       if (alive) setLoad({ status: "ready", items: page.items, ...(page.nextBeforeSeq === undefined ? {} : { nextBeforeSeq: page.nextBeforeSeq }) })
     }).catch((error: unknown) => {
       if (alive) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) })
     })
     return () => { alive = false }
-  }, [source, issueId, projectId, isProject, readProject, readIssue, read, epoch])
+  }, [source, entityId, projectMode, documentMode, read, epoch])
 
   useEffect(() => {
     const timer = setInterval(() => { setNow(Date.now()) }, 60_000)
@@ -73,24 +79,27 @@ export function IssueActivityBlock(props: {
     const subscribe = source.subscribeChanges
     if (subscribe === undefined) return
     return subscribe((change) => {
-      if (change.kind === "reset") {
-        setEpoch((value) => value + 1)
-        return
-      }
-      if (isProject ? change.kind === "project" : change.kind === "issue" && change.id === issueId) {
+      if (change.kind === "reset"
+        || (projectMode
+          ? change.kind === "project" && change.id === entityId
+          : documentMode
+            ? change.kind === "document" && change.id === entityId
+            : change.kind === "issue" && change.id === entityId)) {
         setEpoch((value) => value + 1)
       }
     })
-  }, [source, issueId, isProject])
+  }, [source, entityId, projectMode, documentMode])
 
   const loadOlder = (): void => {
     if (read === undefined || busyOlder || load.status !== "ready" || load.nextBeforeSeq === undefined) return
     setBusyOlder(true)
     setOlderError(null)
-    const request = isProject
-      ? readProject!.call(source, { projectId: projectId!, limit: PAGE_SIZE, beforeSeq: load.nextBeforeSeq })
-      : readIssue!.call(source, { issueId: issueId!, limit: PAGE_SIZE, beforeSeq: load.nextBeforeSeq })
-    request.then((page) => {
+    const request = projectMode
+      ? { projectId: entityId, limit: PAGE_SIZE, beforeSeq: load.nextBeforeSeq }
+      : documentMode
+        ? { documentId: entityId, limit: PAGE_SIZE, beforeSeq: load.nextBeforeSeq }
+        : { issueId: entityId, limit: PAGE_SIZE, beforeSeq: load.nextBeforeSeq }
+    read.call(source, request as never).then((page) => {
       setLoad((current) => current.status === "ready"
         ? {
           status: "ready",
@@ -108,7 +117,7 @@ export function IssueActivityBlock(props: {
   if (load.status === "unavailable") {
     return (
       <p className={css.empty} data-activity-state="unavailable">
-        {isProject ? t("projectActivityUnavailable") : t("activityUnavailable")}
+        {projectMode ? t("projectActivityUnavailable") : t("activityUnavailable")}
       </p>
     )
   }
@@ -124,7 +133,7 @@ export function IssueActivityBlock(props: {
   if (load.items.length === 0) {
     return (
       <p className={css.empty} data-activity-state="empty">
-        {isProject ? t("projectActivityEmpty") : t("activityEmpty")}
+        {projectMode ? t("projectActivityEmpty") : t("activityEmpty")}
       </p>
     )
   }
@@ -144,11 +153,13 @@ export function IssueActivityBlock(props: {
   return (
     <div
       className={css.root}
+      data-issue-activity={!projectMode && !documentMode ? "" : undefined}
+      data-document-activity={documentMode ? "true" : undefined}
+      data-project-activity-feed={projectMode ? "" : undefined}
+      data-activity-scope={projectMode ? "project" : undefined}
       data-activity-state="ready"
-      data-activity-scope={isProject ? "project" : "issue"}
-      {...(isProject ? { "data-project-activity-feed": "" } : { "data-issue-activity": "" })}
     >
-      <ol className={css.list} aria-label={isProject ? t("projectActivity") : t("detailTabActivity")}>
+      <ol className={css.list} aria-label={projectMode ? t("projectActivity") : t("detailTabActivity")}>
         {load.items.map(renderItem)}
       </ol>
       {load.nextBeforeSeq !== undefined || olderError !== null

@@ -6,6 +6,7 @@ import type { DocumentDto, MatterIssueSource } from "../src/client/contract/inde
 import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import { DocumentsSection } from "../src/client/views/DocumentsSection.tsx"
+import { DocumentDetailView } from "../src/client/views/DocumentDetailView.tsx"
 import { installDomShims } from "./dom-env.ts"
 
 const t = createTranslator()
@@ -212,5 +213,72 @@ describe("DocumentsSection", () => {
     expect(rows.map((row) => row.getAttribute("data-doc-row"))).toEqual(["DOC-2"])
     // Grouped by tier renders a group header label.
     expect(container.textContent).toContain("架构地图")
+  })
+})
+
+describe("DocumentDetailView", () => {
+  it("renders system tags, user labels, subdocuments and a read-only repository body", async () => {
+    const repoDoc = DOCS[1]!
+    const source: MatterIssueSource = {
+      ...createSampleIssueSource(),
+      listDocuments: () => Promise.resolve(DOCS),
+      getDocument: () => Promise.resolve(repoDoc),
+    }
+    await act(async () => {
+      root.render(<DocumentDetailView source={source} t={t} documentId="DOC-2" />)
+    })
+    await flush()
+
+    expect(container.querySelector('[data-matter-detail="document"]')).toBeTruthy()
+    const props = container.querySelector('[data-prop="labels"]')?.textContent ?? ""
+    expect(props).toContain("未打标签")
+    const sourceRow = container.querySelector('[data-prop="source"]')?.textContent ?? ""
+    expect(sourceRow).toContain("仓库")
+    expect(sourceRow).toContain("docs/plan.md")
+    const tierRow = container.querySelector('[data-prop="tier"]')?.textContent ?? ""
+    expect(tierRow).toContain("架构地图")
+    const lifecycleRow = container.querySelector('[data-prop="lifecycle"]')?.textContent ?? ""
+    expect(lifecycleRow).toContain("提案中")
+    expect(container.querySelector("[data-doc-subdocs-block]")?.textContent ?? "").toContain("还没有子文档")
+    expect(container.querySelector('[data-doc-body-source="repo"]')?.textContent).toContain("只读")
+  })
+
+  it("lists direct child documents and opens them", async () => {
+    const matterDoc = DOCS[0]!
+    const onOpenDocument = vi.fn()
+    const source: MatterIssueSource = {
+      ...createSampleIssueSource(),
+      listDocuments: () => Promise.resolve(DOCS),
+      getDocument: () => Promise.resolve(matterDoc),
+    }
+    await act(async () => {
+      root.render(<DocumentDetailView source={source} t={t} documentId="DOC-1" onOpenDocument={onOpenDocument} />)
+    })
+    await flush()
+    const child = container.querySelector('[data-doc-subdoc="DOC-3"]')
+    expect(child?.textContent ?? "").toContain("子文档")
+    await click(child)
+    expect(onOpenDocument).toHaveBeenCalledWith(expect.objectContaining({ id: "DOC-3" }))
+  })
+})
+
+describe("DocumentDetailView states", () => {
+  it("shows a detail load error and recovers on retry", async () => {
+    let attempts = 0
+    const getDocument = vi.fn((documentId: string) => {
+      attempts += 1
+      if (attempts === 1) return Promise.reject(new Error("detail offline"))
+      const found = DOCS.find((entry) => entry.id === documentId)
+      return found === undefined ? Promise.reject(new Error("no document")) : Promise.resolve(found)
+    })
+    const source: MatterIssueSource = { ...createSampleIssueSource(), getDocument, listDocuments: () => Promise.resolve(DOCS) }
+    await act(async () => {
+      root.render(<DocumentDetailView source={source} t={t} documentId="DOC-1" />)
+    })
+    await flush()
+    expect(container.querySelector('[data-matter-detail="error"]')?.textContent).toContain("detail offline")
+    await click(Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "重试"))
+    await flush()
+    expect(container.querySelector('[data-matter-detail="document"]')?.textContent).toContain("规范评审稿")
   })
 })

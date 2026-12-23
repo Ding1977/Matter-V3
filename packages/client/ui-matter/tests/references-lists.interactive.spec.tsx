@@ -15,10 +15,10 @@ import type {
   ProjectionNodeDto,
   ProjectionNodeLocatorDto,
 } from "@matter/references-controller/types"
-import type { DocumentTreeNodeDto, MatterIssueSource } from "../src/client/contract/index.ts"
+import type { DocumentDto, MatterIssueSource } from "../src/client/contract/index.ts"
 import { createTranslator, en as enDictionary } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
-import { DocsSection } from "../src/client/views/DocsSection.tsx"
+import { DocumentDetailView } from "../src/client/views/DocumentDetailView.tsx"
 import { ReferenceLists, locateReference } from "../src/client/views/ReferenceLists.tsx"
 import { installDomShims } from "./dom-env.ts"
 
@@ -124,14 +124,13 @@ describe("ReferenceLists grouping and labels", () => {
     expect(container.innerHTML).toBe("")
 
     const getDocumentReferences = vi.fn(async () => docDto())
-    const tree: readonly DocumentTreeNodeDto[] = [{
-      document: { id: "DOC-1", workspaceId: "default", title: "规格文档", kind: "doc", source: "matter", path: "/DOC-1", visibility: "inherit", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1 },
-      children: [],
-    }]
-    const source = sampleWith({ documentTree: async () => tree, getDocumentReferences })
-    await render(<DocsSection source={source} t={t} />)
-    await click(container.querySelector('[data-doc-id="DOC-1"] button[aria-pressed]'))
-    await flush()
+    const repoDoc: DocumentDto = { id: "DOC-1", workspaceId: "default", title: "规格文档", kind: "doc", source: "repo", repoPath: "docs/spec.md", path: "/DOC-1", visibility: "inherit", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1, md: "规格正文" }
+    const source = sampleWith({
+      getDocument: async () => repoDoc,
+      listDocuments: async () => [repoDoc],
+      getDocumentReferences,
+    })
+    await render(<DocumentDetailView source={source} t={t} documentId="DOC-1" />)
     expect(container.querySelector('[data-projection-body="true"]')?.textContent).toContain("规格正文")
     expect(container.querySelector("[data-reference-lists]")).toBeNull()
     expect(container.querySelector('[data-references-section]')).toBeNull()
@@ -492,17 +491,18 @@ describe("incoming citation jump", () => {
 
 describe("document viewer reference area", () => {
   it("shows lists under the projected body, refreshes with a new document, and keeps them when only the body is unreadable", async () => {
-    const tree: readonly DocumentTreeNodeDto[] = [
-      { document: { id: "DOC-1", workspaceId: "default", title: "规格文档", kind: "doc", source: "matter", path: "/DOC-1", visibility: "inherit", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1 }, children: [] },
-      { document: { id: "DOC-2", workspaceId: "default", title: "会议纪要", kind: "doc", source: "matter", path: "/DOC-2", visibility: "inherit", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1 }, children: [] },
-    ]
+    const doc1: DocumentDto = { id: "DOC-1", workspaceId: "default", title: "规格文档", kind: "doc", source: "repo", repoPath: "docs/a.md", path: "/DOC-1", visibility: "inherit", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1, md: "规格正文" }
+    const doc2: DocumentDto = { id: "DOC-2", workspaceId: "default", title: "会议纪要", kind: "doc", source: "repo", repoPath: "docs/b.md", path: "/DOC-2", visibility: "inherit", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1, md: "会议正文" }
     const getDocumentReferences = vi.fn(async (id: string): Promise<DocumentReferencesDto> => id === "DOC-1"
       ? docDto({ outgoing: [outgoing()], incoming: [incoming()], deliverables: [deliverable()] })
       : docDto({ id: "DOC-2", title: "会议纪要", contentStatus: "source-unavailable", nodes: [], nodeLocators: [], outgoing: [outgoing({ targetKind: "issue", targetId: "ISS-9", targetTitle: "跟随工单", authorText: "工单" })] }))
-    await render(<DocsSection source={sampleWith({ documentTree: async () => tree, getDocumentReferences })} t={t} />)
-    await click(container.querySelector('[data-doc-id="DOC-1"] button[aria-pressed]'))
-    await flush()
-    const viewer = container.querySelector('[data-matter-viewer="document"]')!
+    const source = sampleWith({
+      getDocument: async (id: string) => id === "DOC-1" ? doc1 : doc2,
+      listDocuments: async () => [doc1, doc2],
+      getDocumentReferences,
+    })
+    await render(<DocumentDetailView source={source} t={t} documentId="DOC-1" />)
+    const viewer = container
     expect(viewer.querySelector('[data-projection-body="true"]')?.textContent).toContain("规格正文")
     const area = viewer.querySelector("[data-reference-lists]")!
     expect(area.querySelector('[data-references-section="outgoing"]')?.textContent).toContain("提案甲")
@@ -512,9 +512,8 @@ describe("document viewer reference area", () => {
     const body = viewer.querySelector('[data-projection-body="true"]')!
     expect(body.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    await click(container.querySelector('[data-doc-id="DOC-2"] button[aria-pressed]'))
-    await flush()
-    expect(viewer.querySelector('[data-references-status="source-unavailable"]')?.textContent).toContain("正文暂时读不出来")
+    await render(<DocumentDetailView source={source} t={t} documentId="DOC-2" />)
+    expect(viewer.querySelector('[role="alert"]')?.textContent).toContain("正文暂时读不出来")
     expect(viewer.textContent).toContain("会议纪要")
     // Even when only the body could not be read, the relations the host sent still appear.
     expect(viewer.querySelector('[data-reference-lists]')?.textContent).toContain("跟随工单")

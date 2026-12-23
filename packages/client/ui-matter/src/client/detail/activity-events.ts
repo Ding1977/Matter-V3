@@ -182,6 +182,21 @@ function projectChangesOf(payload: ActivityPayload, t: Translate): readonly Acti
 
 /** Single source of event → localized prose / icon / tone for current local events. */
 export const ACTIVITY_EVENT_DESCRIPTORS: Readonly<Record<string, ActivityEventDescriptor>> = {
+  "document/created": { describe: (_payload, t) => ({ summary: t("activityDocumentCreated"), iconKey: "created", tone: "neutral" }) },
+  "document/changed": {
+    describe: (payload, t) => {
+      const fields = recordOf(payload["fields"])
+      const keys = Object.keys(fields).filter(key => key !== "title")
+      const labels = keys.length > 0
+        ? keys.map(key => fieldLabel(key, t)).join(t("activityListSeparator"))
+        : t("field_title")
+      return { summary: t("activityUpdatedFields", { fields: labels }), iconKey: "pencil", tone: "neutral" }
+    },
+  },
+  "document/content": { describe: (_payload, t) => ({ summary: t("activityDocumentContent"), iconKey: "content", tone: "neutral" }) },
+  "document/deleted": { describe: (_payload, t) => ({ summary: t("activityDocumentDeleted"), iconKey: "trash", tone: "muted" }) },
+  "document/moved": { describe: (_payload, t) => ({ summary: t("activityDocumentMoved"), iconKey: "pencil", tone: "neutral" }) },
+  "document/rebuilt": { describe: (_payload, t) => ({ summary: t("activityDocumentRebuilt"), iconKey: "content", tone: "neutral" }) },
   "issue/created": {
     describe: (payload, t) => {
       const status = stringOf(payload["status"])

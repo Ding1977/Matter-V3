@@ -8,11 +8,29 @@
  */
 
 import type { ReactNode } from "react"
-import type { IssueDetailDto, IssueDto, MatterIssueSource } from "../contract/index.ts"
+import type { DocumentDto, IssueDetailDto, IssueDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 
 /** Record scope a detail block can render for. */
 export type DetailScope = "issue" | "document"
+
+/** Context passed to document detail block renderers. */
+export interface DocumentDetailBlockContext {
+  /** Loaded document and the workspace document list used for parent/child navigation. */
+  readonly detail: { readonly document: DocumentDto; readonly documents: readonly DocumentDto[] }
+  /** Read/write source used by document blocks. */
+  readonly source: MatterIssueSource
+  /** Dictionary lookup. */
+  readonly t: Translate
+  /** Propagate a saved document back to the detail view. */
+  readonly onDocumentUpdated: (document: DocumentDto) => void
+  /** Refresh the loaded document list after a structural write. */
+  readonly onDocumentsUpdated: (documents: readonly DocumentDto[]) => void
+  /** Open another document (parent or subdocument). */
+  readonly onOpenDocument?: (document: DocumentDto) => void
+  /** Start creating a direct subdocument under this document. */
+  readonly onAddSubdocument?: (document: DocumentDto) => void
+}
 
 /** Context passed to issue detail block renderers. */
 export interface IssueDetailBlockContext {
@@ -35,7 +53,7 @@ export interface IssueDetailBlockContext {
 export interface DetailBlockContribution<Context = IssueDetailBlockContext> {
   /** Stable id, namespaced for external plugins (for example plugin/attachment). */
   readonly id: string
-  /** Record scope; only issue contributions are rendered today. */
+  /** Record scope: issue or document contributions are rendered by their own resolver. */
   readonly scope: DetailScope
   /** Localized tab/section title. */
   readonly title: (t: Translate) => string
@@ -53,8 +71,11 @@ export interface DetailBlockContribution<Context = IssueDetailBlockContext> {
   readonly render: (context: Context) => ReactNode
 }
 
-/** Contribution type accepted by the current issue detail registry. */
+/** Contribution type accepted by the issue detail registry. */
 export type IssueDetailBlockContribution = DetailBlockContribution<IssueDetailBlockContext>
+
+/** Contribution type accepted by the document detail registry. */
+export type DocumentDetailBlockContribution = DetailBlockContribution<DocumentDetailBlockContext>
 
 /** A resolved block ready for the display controller. */
 export interface ResolvedDetailBlock {

@@ -161,6 +161,34 @@ describe("standalone Matter server", () => {
     expect(ownerTrash.body).toMatchObject({ ok: true, value: { id: "ISS-1" } })
   })
 
+  it("narrows personal token permissions by scope", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    const readOnly = server.identity.createPersonalToken({
+      requestId: "scoped-read", userId: "USR-2", name: "read-only", scopes: ["resource.view"],
+    })
+    const read = await call(server, readOnly.token, "matterIssues/list", {})
+    expect(read.body).toMatchObject({ ok: true })
+    const write = await call(server, readOnly.token, "matterIssues/create", {
+      request: { requestId: "scoped-1", title: "No", issueType: "task" },
+    })
+    expect(write.body).toMatchObject({
+      ok: false,
+      error: { code: "remote-access/denied", details: { action: "issue.write", reason: "scope" } },
+    })
+    const after = await call(server, seeded.memberToken, "matterIssues/list", {})
+    expect(after.body).toMatchObject({ ok: true, value: [] })
+
+    const capabilityOnly = server.identity.createPersonalToken({
+      requestId: "scoped-worker", userId: "USR-2", name: "worker", scopes: ["channel.work"],
+    })
+    const deniedRead = await call(server, capabilityOnly.token, "matterIssues/list", {})
+    expect(deniedRead.body).toMatchObject({
+      ok: false,
+      error: { code: "remote-access/denied", details: { action: "resource.view", reason: "scope" } },
+    })
+  })
+
   it("maps domain conflicts and validation errors into envelopes", async () => {
     const seeded = seed()
     const server = await serve(seeded)
@@ -226,6 +254,43 @@ describe("standalone Matter server", () => {
     expect(unauth.status).toBe(401)
   })
 
+  it("serves browser setup/login/password, auth CORS preflight and /channels on the same service", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "matter-server-auth-"))
+    dirs.push(dir)
+    const dbFile = join(dir, "matter.sqlite")
+    const server = await startMatterServer({
+      host: "127.0.0.1", port: 0, dbFile, workspaceId: "WS-1", allowedOrigins: ["dsh-app://app"],
+    })
+    servers.push(server)
+    const pre = await fetch(`${server.url}/matter/auth/login`, {
+      method: "OPTIONS", headers: { origin: "dsh-app://app", "access-control-request-method": "POST" },
+    })
+    expect(pre.status).toBe(204)
+    expect(pre.headers.get("access-control-allow-origin")).toBe("dsh-app://app")
+    expect(pre.headers.get("access-control-allow-credentials")).toBe("true")
+    const evil = await fetch(`${server.url}/matter/auth/login`, {
+      method: "OPTIONS", headers: { origin: "https://evil.example", "access-control-request-method": "POST" },
+    })
+    expect(evil.status).toBe(403)
+    const setup = await fetch(`${server.url}/matter/auth/setup`, {
+      method: "POST", headers: { "content-type": "application/json", origin: "dsh-app://app" },
+      body: JSON.stringify({ email: "owner@example.com", name: "Owner", password: "owner-pass-123" }),
+    })
+    expect(setup.status).toBe(201)
+    expect(setup.headers.get("access-control-allow-origin")).toBe("dsh-app://app")
+    const cookie = setup.headers.getSetCookie().map(part => part.split(";")[0]).filter(part => part !== "").join("; ")
+    const me = await fetch(`${server.url}/matter/auth/me`, { headers: { cookie, origin: "dsh-app://app" } })
+    expect(await me.json()).toEqual({ userId: "USR-1", workspaceId: "WS-1", role: "owner" })
+    const short = await fetch(`${server.url}/matter/auth/password`, {
+      method: "POST", headers: { "content-type": "application/json", cookie, origin: "dsh-app://app", "x-matter-csrf": decodeURIComponent(/matter_csrf=([^;]+)/.exec(cookie)?.[1] ?? "") },
+      body: JSON.stringify({ currentPassword: "owner-pass-123", password: "short" }),
+    })
+    expect(short.status).toBe(400)
+    const channelsPage = await fetch(`${server.url}/channels`)
+    expect(channelsPage.status).toBe(200)
+    expect(channelsPage.headers.get("content-type")).toContain("text/html")
+  })
+
   it("enforces a single writer lock per database", async () => {
     const seeded = seed()
     const server = await serve(seeded)
@@ -236,7 +301,7 @@ describe("standalone Matter server", () => {
   it("mirrors every controller Remote endpoint except the SSE stream", async () => {
     const root = join(import.meta.dirname, "..", "..", "..", "..")
     const declared: string[] = []
-    for (const name of ["project-controller", "issue-controller", "document-controller", "realtime-controller", "references-controller"]) {
+    for (const name of ["project-controller", "issue-controller", "document-controller", "realtime-controller", "references-controller", "identity-controller", "team-controller", "agent-channel-controller"]) {
       const source = readFileSync(join(root, "packages", "api", name, "src", "remote.ts"), "utf8")
       const namespace = /super\(ctx, "([^"]+)"\)/.exec(source)?.[1] ?? ""
       for (const match of source.matchAll(/@Remote\("([^"]+)"\)/g)) declared.push(`${namespace}/${match[1] ?? ""}`)
@@ -252,11 +317,6 @@ describe("standalone Matter server", () => {
     const streamed = declared.filter(endpoint => actionOfEndpoint(endpoint) !== undefined && endpoint === "matterEvents/follow")
     expect(streamed).toEqual(["matterEvents/follow"])
     expect([...registered].sort()).toEqual(declared.filter(endpoint => endpoint !== "matterEvents/follow").sort())
-    // Agent Channels, Identity and Teams controllers are served by dedicated host adapters; wiring them into this standalone data service is a separate slice.
-    expect([...registered, ...streamed].sort()).toEqual([...mappedEndpoints()]
-      .filter(endpoint => !endpoint.startsWith("matterChannels/")
-        && !endpoint.startsWith("matterIdentity/")
-        && !endpoint.startsWith("matterTeams/"))
-      .sort())
+    expect([...registered, ...streamed].sort()).toEqual([...mappedEndpoints()].sort())
   })
 })

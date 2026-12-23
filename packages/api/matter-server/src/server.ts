@@ -15,10 +15,11 @@
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
-import { decide } from "@matter/authorize"
+import { decideRequest } from "@matter/authorize"
 import { actionOfEndpoint } from "@matter/authorize"
 import { createIdentityService, type IdentityService } from "@matter/identity"
-import { createMcpHttpHandler } from "@matter/mcp/mcp-http"
+import { createMatterHttpHandler } from "@matter/mcp/http"
+import type { OidcConfig } from "@matter/auth-host/routes"
 import { createSseHandler, SSE_PATH } from "@matter/realtime-controller/sse"
 import { RealtimeService as EventsService } from "@matter/realtime-controller/service"
 import { openMatterDb } from "@matter/storage-sqlite"
@@ -39,6 +40,10 @@ export interface MatterServerOptions {
   readonly dbFile: string
   /** Workspace every request acts in until multi-workspace lands. Defaults to `default`. */
   readonly workspaceId?: string
+  /** Exact browser origins allowed for CORS (for example `dsh-app://app` or the Tailscale origin). */
+  readonly allowedOrigins?: readonly string[]
+  /** Optional OIDC browser SSO configuration; secrets stay in process memory. */
+  readonly oidc?: OidcConfig
   /** Clock override, mainly for tests. */
   readonly now?: () => number
 }
@@ -96,6 +101,8 @@ export function createRequestHandler(deps: {
   readonly identity: IdentityService
   readonly workspaceId: string
   readonly now: () => number
+  readonly allowedOrigins?: readonly string[]
+  readonly oidc?: OidcConfig
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const endpoints: ReadonlyMap<string, EndpointDefinition> = new Map(
     createEndpoints(deps).map(definition => [definition.endpoint, definition]),
@@ -108,10 +115,12 @@ export function createRequestHandler(deps: {
     service: realtimeService,
     now: deps.now,
   })
-  const mcpHandler = createMcpHttpHandler({
+  const agentChannelHandler = createMatterHttpHandler({
     db: deps.db,
     workspaceId: deps.workspaceId,
     now: deps.now,
+    ...(deps.allowedOrigins === undefined ? {} : { allowedOrigins: deps.allowedOrigins }),
+    ...(deps.oidc === undefined ? {} : { oidc: deps.oidc }),
   })
 
   const handleApi = async (req: IncomingMessage, res: ServerResponse, endpoint: EndpointDefinition | undefined): Promise<void> => {
@@ -149,18 +158,20 @@ export function createRequestHandler(deps: {
         sendEnvelope(res, { ok: false, error: failure("http/internal", `no authorization action mapped for ${endpoint.endpoint}`) })
         return
       }
-      const decision = decide({ role: caller.role, action })
+      const decision = decideRequest({ role: caller.role, scopes: caller.scopes, action })
       if (!decision.allowed) {
         sendEnvelope(res, {
           ok: false,
-          error: failure("remote-access/denied", `role ${caller.role} may not call ${endpoint.endpoint}`, {
+          error: failure("remote-access/denied", decision.reason === "scope"
+            ? `token scope may not call ${endpoint.endpoint} (${action})`
+            : `role ${caller.role} may not call ${endpoint.endpoint}`, {
             action,
             reason: decision.reason,
           }),
         })
         return
       }
-      const ctx: EndpointContext = { ...deps, caller: { actor: caller.actor, role: caller.role } }
+      const ctx: EndpointContext = { ...deps, caller: { actor: caller.actor, role: caller.role, scopes: caller.scopes } }
       const value = await endpoint.run(ctx, parsed)
       sendEnvelope(res, value === undefined ? { ok: true, value: undefined } : { ok: true, value })
     } catch (error) {
@@ -187,8 +198,13 @@ export function createRequestHandler(deps: {
         await sseHandler(req, res)
         return
       }
-      if (url.pathname === "/mcp") {
-        await mcpHandler(req, res)
+      const isAgentRoute = url.pathname === "/mcp" || url.pathname === "/channels"
+        || url.pathname.startsWith("/matter/auth/")
+        || url.pathname === "/api/v1/agent-worker" || url.pathname === "/api/v1/agent-register" || url.pathname === "/api/v1/agent-channels"
+        || url.pathname.startsWith("/api/v1/agent-channels/")
+        || req.method === "OPTIONS"
+      if (isAgentRoute) {
+        await agentChannelHandler(req, res)
         return
       }
       if (url.pathname.startsWith("/api/")) {
@@ -228,7 +244,11 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
   try {
     db = openMatterDb({ file: options.dbFile, workspaceId, ...(options.now === undefined ? {} : { now: options.now }) })
     const identity = createIdentityService(db, { now })
-    const handler = createRequestHandler({ db, identity, workspaceId, now })
+    const handler = createRequestHandler({
+      db, identity, workspaceId, now,
+      ...(options.allowedOrigins === undefined ? {} : { allowedOrigins: options.allowedOrigins }),
+      ...(options.oidc === undefined ? {} : { oidc: options.oidc }),
+    })
     const httpServer = createServer((req, res) => { void handler(req, res) })
     server = httpServer
     await new Promise<void>((resolve, reject) => {

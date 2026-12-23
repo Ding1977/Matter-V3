@@ -2,7 +2,7 @@
 
 ## 你会得到
 
-mini 上一个常驻的 `@matter/matter-server` 进程独占 `matter.sqlite` 并提供 HTTP JSON、SSE 与 MCP 接口；Air 上的 DSH 桌面 App 只把 Matter 面板的数据源指向 mini，DSH 其他功能仍在本机；OpenCode 通过远程 MCP 读同一份数据。服务端不依赖 DSH，也不带 LLM 能力。
+mini 上一个常驻的 `@matter/matter-server` 进程独占 `matter.sqlite`，同进程提供 HTTP JSON（含 `matterIdentity` / `matterTeams` / `matterChannels`）、SSE、MCP、浏览器认证路由 `/matter/auth/*`、Agent Channel 读模型与 SSE、Worker 控制面 `/api/v1/agent-worker` 与匿名注册码兑换 `/api/v1/agent-register`；Air 上的 DSH 桌面 App 把 Matter 面板的数据源指向 mini，DSH 其他功能仍在本机；OpenCode 通过远程 MCP 读同一份数据。服务端不依赖 DSH，也不带 LLM 能力。
 
 ## 前置条件
 
@@ -47,7 +47,7 @@ mini 上一个常驻的 `@matter/matter-server` 进程独占 `matter.sqlite` 并
      --db ~/.dsh-matter-v3/data/matter.sqlite --workspace default
    ```
 
-   输出一行 `matter-server: listening on http://192.168.3.153:3211 (workspace default, db …)`。
+   输出一行 `matter-server: listening on http://192.168.3.153:3211 (workspace default, db …)`。浏览器跨域与登录按需用环境变量配置：`MATTER_ALLOWED_ORIGINS`（逗号分隔的显式来源，例如 `dsh-app://app` 与面板来源）与 `MATTER_OIDC_ISSUER` / `MATTER_OIDC_CLIENT_ID` / `MATTER_OIDC_REDIRECT_URI`（密钥可用 `MATTER_OIDC_*_KEYCHAIN_ACCOUNT` 从 Keychain 读取）；未配置 issuer 时 OIDC 关闭，Cookie/密码登录仍由 `/matter/auth/*` 提供。
 
 5. 在 mini 另开终端，用 owner 令牌验证健康检查与 JSON 接口（把 `$MATTER_TOKEN` 换成第 2 步输出的令牌）：
 
@@ -69,7 +69,7 @@ mini 上一个常驻的 `@matter/matter-server` 进程独占 `matter.sqlite` 并
        tokenEnv: MATTER_TOKEN
    ```
 
-   给 DSH 进程提供 `MATTER_TOKEN`（填有读写权限的令牌；macOS 从 Finder 启动时可在 `launchctl setenv MATTER_TOKEN <令牌>` 后重启桌面 App），重启 DSH 并打开工单/项目/文档面板。Air 本机不再产生 Matter 的 SQLite 文件。
+   同一 profile 还需为 `identity`、`team`（以及需要时 `agent-channel`）控制器 host 配置相同 `remote`，并按需挂载对应包；给 DSH 进程提供 `MATTER_TOKEN`（填有读写权限的令牌；macOS 从 Finder 启动时可在 `launchctl setenv MATTER_TOKEN <令牌>` 后重启桌面 App），重启 DSH 并打开工单/项目/文档面板。Air 本机不再产生 Matter 的 SQLite 文件。
 
 7. 在 Air 的 OpenCode 配置里加一个只读远程 MCP 服务器，令牌填第 3 步签发的 viewer 令牌；用 `legacy` 协议避免新版探测，重启 OC 后其 Agent 即可看到六个 `matter_*` 工具：
 
@@ -106,8 +106,26 @@ mini 上一个常驻的 `@matter/matter-server` 进程独占 `matter.sqlite` 并
 - mini 上 `lsof ~/.dsh-matter-v3/data/matter.sqlite` 只有 `matter-server` 一个进程打开该库；停掉并重启服务后数据仍在。
 - Air 的 DSH Matter 面板读到 mini 的数据；在 Air 新建一个工单，mini 上再用第 5 步的 `curl` 列表能查到；Air 本机没有新的 `matter.sqlite`。
 - 用 viewer 令牌 `curl` 调 `matterIssues/create` 返回 HTTP 200 信封 `{"ok":false,"error":{"code":"remote-access/denied",…}}`。
-- OC 的 `tools/list` 返回六个工具，`matter_issue` 的 `list` 结果与 mini 接口一致。
+- MCP 的 `tools/list` 返回六个工具，`matter_issue` 的 `list` 结果与 mini 接口一致；viewer 对私有文档的 `read` 不返回正文。
+- 在 Air 用[两机验收探针脚本](../../scripts/verify-matter-two-machine.ts)跑完整 HTTP / SSE / MCP 检查（令牌只来自环境变量，不落盘）：
+
+  ```sh
+  MATTER_OWNER_TOKEN=... MATTER_VIEWER_TOKEN=... \
+    pnpm exec tsx scripts/verify-matter-two-machine.ts --base-url https://matter.example.ts.net
+  ```
+
+  期望最后一行 `two-machine acceptance: N passed, 0 failed`；探针覆盖业务 API、SSE、MCP、`/api/v1/agent-channels` 读模型、worker 控制面拒绝、`/channels` 与 `/matter/auth/*` 路由可达。
 - 停掉 mini 服务时，Air 的 Matter 面板明确报连接失败，不退回到本地样例数据；DSH 的会话、模型与工作区在本机仍可用。
+- 浏览器端（DSH web profile）：`POST /matter/auth/setup` 拒绝 8 位以下密码；连续错误登录返回 429 与 `Retry-After`；修改密码后旧会话与旧令牌在下一次请求失效。
+
+## 加固与安全口径
+
+- **HTTPS / Tailscale**：mini 对外以 HTTPS 暴露（反向代理或 Tailscale Serve 终止 TLS）；本服务仍只监听具体地址的 HTTP。CSRF 双提交与 `HttpOnly; SameSite=Lax` Cookie 已由 `@matter/auth-host` 提供，HTTPS 下 Cookie 带 `Secure`。
+- **令牌最小权限**：给 DSH / OC / MCP 的每个客户端单独签发 PAT，按用途填最小 scope（只读填 `resource.view`，写工单填对应写动作）；生产环境尽量带 TTL 或定期轮换。空 scope 表示继承角色全权，仅限本地运维。
+- **明文门禁**：库内只存 sha256 哈希；`verify-matter-credential-storage` 检查身份源码不把明文存进哈希列、也不把 password / token / secret 标识符交给日志调用。
+- **单写者**：`matter-server` 启动写 `.server-lock`，同一数据库的第二个服务与在线离线 `admin` 命令被拒绝；停服后离线 `admin` 仅作 bootstrap 与应急。
+- **单服务单库**：通道域、Worker 控制面、认证路由、OIDC/CORS 与业务 API 同进程共用同一个数据库和 `@matter/authorize` 的 `decideRequest`；一个数据库只允许一个服务写者。Agent 与 Human 同权（`memberKind` 不参与授权），非空 PAT scope 只收窄、空 scope 继承角色全权。
+- **Agent 入职与注册码**：`matterIdentity/registerAgent` 与 `matterIdentity/createAgentRegistrationCode` 需要成员邀请与频道管理权限及频道 owner；注册码明文只返回一次、库中只存哈希、默认 10 分钟且单次消费，匿名 `POST /api/v1/agent-register` 重复使用返回 409，过期或错误码返回 400。
 
 ## 失败与恢复
 
@@ -117,6 +135,10 @@ mini 上一个常驻的 `@matter/matter-server` 进程独占 `matter.sqlite` 并
 - Air 面板出现的仍是样例数据或空数据 → profile 没有加载带 `remote` 配置的四个控制器 host，或改完未重启 DSH；同时确认 `@matter/ui-matter` 与 `@matter/client-data` 仍在启用集合中。
 - 返回 `http/invalid-request` → 请求体必须是 `{"args":{…}}` 且参数名与控制器方法形参一致；多余字段会被拒绝。
 - 返回 `an account … is not a member of workspace …` → `--workspace` 与服务端启动参数不一致；重新核对 `workspaceId` 后重签令牌。
+- 组织名称 / 描述在 Air 的成员面板修改无效或 403 → 组织设置与授权管理需要 `workspace.settings`（owner / admin）；成员面板只读角色会隐藏编辑入口。
+- 私有文档对成员不可见 → 由 owner / admin 调 `matterIdentity/grantResource`（`resourceKind: "document"`）授予 `document.viewPrivate`；授权撤销后下一次读取与事件立即不可见。
+- 注册码兑换返回 409 `identity/conflict` → 已被消费或邮箱冲突；返回 400 且提示过期/无效 → 重新生成注册码。Worker 令牌被 `/api/v1/agent-worker` 拒绝（403）→ 令牌缺少 `channel.work` 或使用了 Cookie 会话。
+- 频道详情没有 Worker 在线状态 → 确认 Worker 运行了 `registerWorker` / 心跳且 `lastHeartbeatAt` 在 60 秒内。
 
 ## 延伸
 

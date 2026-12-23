@@ -7,11 +7,13 @@
  * @module @matter/matter-server/cli
  */
 
+import { execFileSync } from "node:child_process"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { addMember, bootstrap, issueToken, revokeToken } from "./admin.ts"
 import { startMatterServer, type MatterServerOptions } from "./server.ts"
+import type { OidcConfig } from "@matter/auth-host/routes"
 
 /** Default database path when `--db` is omitted. */
 export function defaultDbFile(): string {
@@ -44,12 +46,91 @@ export function parseServerOptions(args: readonly string[]): MatterServerOptions
   }
   const port = flags["port"] === undefined ? 3211 : Number(flags["port"])
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`invalid --port: ${String(flags["port"])}`)
+  const allowedOrigins = allowedOriginsFromEnv()
+  const oidc = oidcConfigFromEnv()
   return {
     ...(flags["host"] === undefined ? {} : { host: flags["host"] }),
     port,
     dbFile: flags["db"] === undefined ? defaultDbFile() : resolve(flags["db"]),
     ...(flags["workspace"] === undefined ? {} : { workspaceId: flags["workspace"] }),
+    ...(allowedOrigins === undefined ? {} : { allowedOrigins }),
+    ...(oidc === undefined ? {} : { oidc }),
   }
+}
+
+
+/** Read a trimmed non-empty environment variable. */
+function envText(name: string, env: NodeJS.ProcessEnv): string | undefined {
+  const value = env[name]?.trim()
+  return value === undefined || value === "" ? undefined : value
+}
+
+/** Read an OIDC secret from env or the login Keychain without writing it to disk/logs. */
+function readOidcSecret(directName: string, keychainAccountName: string, env: NodeJS.ProcessEnv): string | undefined {
+  const direct = envText(directName, env)
+  if (direct !== undefined) return direct
+  const account = envText(keychainAccountName, env)
+  if (account === undefined) return undefined
+  const service = envText("MATTER_OIDC_KEYCHAIN_SERVICE", env) ?? "matter-agent-channel"
+  const keychain = join(homedir(), "Library/Keychains/login.keychain-db")
+  const value = execFileSync("/usr/bin/security", ["find-generic-password", "-s", service, "-a", account, "-w", keychain], {
+    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+  }).trim()
+  if (value === "") throw new Error(`OIDC Keychain account ${account} is empty`)
+  return value
+}
+
+/**
+ * Build the optional browser OIDC config from `MATTER_OIDC_*` environment variables.
+ * Returns undefined when no issuer is configured; secrets never enter config.json or logs.
+ * @param env - environment source, defaults to `process.env`.
+ * @returns OIDC config, or undefined when disabled.
+ */
+export function oidcConfigFromEnv(env: NodeJS.ProcessEnv = process.env): OidcConfig | undefined {
+  const issuer = envText("MATTER_OIDC_ISSUER", env)
+  if (issuer === undefined) return undefined
+  const clientId = envText("MATTER_OIDC_CLIENT_ID", env)
+  const redirectUri = envText("MATTER_OIDC_REDIRECT_URI", env)
+  const transactionSecret = readOidcSecret("MATTER_OIDC_TRANSACTION_SECRET", "MATTER_OIDC_TRANSACTION_KEYCHAIN_ACCOUNT", env)
+  if (clientId === undefined || redirectUri === undefined || transactionSecret === undefined) {
+    throw new Error("OIDC requires MATTER_OIDC_CLIENT_ID, MATTER_OIDC_REDIRECT_URI and a transaction secret")
+  }
+  const clientSecret = readOidcSecret("MATTER_OIDC_CLIENT_SECRET", "MATTER_OIDC_CLIENT_SECRET_KEYCHAIN_ACCOUNT", env)
+  const scopes = envText("MATTER_OIDC_SCOPES", env)?.split(/\s+/).filter(Boolean)
+  const allowedAlgorithms = envText("MATTER_OIDC_ALLOWED_ALGORITHMS", env)?.split(",").map(value => value.trim()).filter(Boolean)
+  const number = (name: string): number | undefined => {
+    const raw = envText(name, env)
+    if (raw === undefined) return undefined
+    const value = Number(raw)
+    if (!Number.isFinite(value)) throw new Error(`${name} must be numeric`)
+    return value
+  }
+  const method = envText("MATTER_OIDC_TOKEN_AUTH_METHOD", env)
+  if (method !== undefined && method !== "client_secret_basic" && method !== "client_secret_post" && method !== "none") {
+    throw new Error("MATTER_OIDC_TOKEN_AUTH_METHOD is invalid")
+  }
+  return {
+    issuer,
+    clientId,
+    redirectUri,
+    transactionSecret,
+    ...(clientSecret === undefined ? {} : { clientSecret }),
+    ...(method === undefined ? {} : { tokenAuthMethod: method }),
+    ...(scopes === undefined || scopes.length === 0 ? {} : { scopes }),
+    ...(envText("MATTER_OIDC_PROVIDER", env) === undefined ? {} : { provider: envText("MATTER_OIDC_PROVIDER", env) }),
+    ...(envText("MATTER_OIDC_DISPLAY_NAME", env) === undefined ? {} : { displayName: envText("MATTER_OIDC_DISPLAY_NAME", env) }),
+    ...(envText("MATTER_OIDC_POST_LOGIN_REDIRECT", env) === undefined ? {} : { postLoginRedirect: envText("MATTER_OIDC_POST_LOGIN_REDIRECT", env) }),
+    ...(allowedAlgorithms === undefined ? {} : { allowedAlgorithms }),
+    ...(number("MATTER_OIDC_CLOCK_SKEW_SECONDS") === undefined ? {} : { clockSkewSeconds: number("MATTER_OIDC_CLOCK_SKEW_SECONDS") }),
+    ...(number("MATTER_OIDC_HTTP_TIMEOUT_MS") === undefined ? {} : { httpTimeoutMs: number("MATTER_OIDC_HTTP_TIMEOUT_MS") }),
+    ...(envText("MATTER_OIDC_ALLOW_INSECURE_LOOPBACK", env) === "1" ? { allowInsecureLoopback: true } : {}),
+  }
+}
+
+/** Read CORS allow-list origins from MATTER_ALLOWED_ORIGINS. */
+function allowedOriginsFromEnv(env: NodeJS.ProcessEnv = process.env): readonly string[] | undefined {
+  const list = envText("MATTER_ALLOWED_ORIGINS", env)?.split(",").map(value => value.trim()).filter(value => value !== "")
+  return list === undefined || list.length === 0 ? undefined : list
 }
 
 /** Print token-bearing results as deterministic lines. */

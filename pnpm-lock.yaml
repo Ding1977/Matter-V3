@@ -466,6 +466,15 @@ importers:
 
   packages/api/matter-server:
     dependencies:
+      '@matter/agent-channel':
+        specifier: workspace:*
+        version: link:../../agent/agent-channel
+      '@matter/agent-channel-controller':
+        specifier: workspace:*
+        version: link:../agent-channel-controller
+      '@matter/auth-host':
+        specifier: workspace:*
+        version: link:../../identity/auth-host
       '@matter/authorize':
         specifier: workspace:*
         version: link:../../identity/authorize
@@ -475,6 +484,9 @@ importers:
       '@matter/identity':
         specifier: workspace:*
         version: link:../../identity/identity
+      '@matter/identity-controller':
+        specifier: workspace:*
+        version: link:../identity-controller
       '@matter/issue-controller':
         specifier: workspace:*
         version: link:../issue-controller
@@ -496,6 +508,12 @@ importers:
       '@matter/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
+      '@matter/team':
+        specifier: workspace:*
+        version: link:../../identity/team
+      '@matter/team-controller':
+        specifier: workspace:*
+        version: link:../team-controller
       '@matter/vocab':
         specifier: workspace:*
         version: link:../../storage/vocab

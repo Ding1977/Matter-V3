@@ -21,7 +21,7 @@
 | `@matter/issue-controller` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-typert-protocol` (`>=0.3.0-rc.2 <0.4.0`)<br>`@matter/blocks` (`workspace:*`)<br>`@matter/identity` (`workspace:*`)<br>`@matter/issue` (`workspace:*`)<br>`@matter/matter-http-client` (`workspace:*`)<br>`@matter/storage` (`workspace:*`)<br>`@matter/team` (`workspace:*`)<br>`@matter/vocab` (`workspace:*`)<br>`zod` (`4.6.6`) |
 | `@matter/llm-accounting` | `@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`) |
 | `@matter/llm-accounting-controller` | `@matter/llm-accounting` (`workspace:*`)<br>`@matter/llm-balance` (`workspace:*`)<br>`@matter/llm-catalog` (`workspace:*`)<br>`@matter/llm-catalog-kit` (`workspace:*`)<br>`@matter/llm-ledger` (`workspace:*`)<br>`@matter/llm-pricing` (`workspace:*`)<br>`@matter/llm-serving` (`workspace:*`) |
-| `@matter/llm-agent` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-attachment` (`0.3.0-rc.1`)<br>`@deepseek-ai/dsh-error` (`>=0.3.0-rc.1 <0.4.0`)<br>`@deepseek-ai/dsh-llm` (`0.3.0-rc.1`) |
+| `@matter/llm-agent` | `@deepseek-ai/cordis` (`~4.2.0`)<br>`@deepseek-ai/dsh-attachment` (`0.4.0-alpha.1`)<br>`@deepseek-ai/dsh-error` (`>=0.4.0-alpha.1`)<br>`@deepseek-ai/dsh-llm` (`0.4.0-alpha.1`) |
 | `@matter/llm-agent-host` | `@matter/llm-agent` (`workspace:*`)<br>`@matter/llm-agent-qoder` (`workspace:*`)<br>`@matter/llm-agent-trae` (`workspace:*`)<br>`@matter/llm-agent-workbuddy` (`workspace:*`) |
 | `@matter/llm-agent-qoder` | `@matter/llm-agent` (`workspace:*`) |
 | `@matter/llm-agent-trae` | `@matter/llm-agent` (`workspace:*`) |

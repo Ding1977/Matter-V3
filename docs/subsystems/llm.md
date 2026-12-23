@@ -17,6 +17,7 @@ LLM 域负责“模型有什么、服务哪些、用户能选哪些、用了多�
 | `BalanceAdapter`、`BalanceWindow`、`BalanceFetchResult` | `@matter/llm-balance` |
 | `ProviderAccount`、`UsageInput`、`AccountingStore` | `@matter/llm-accounting` |
 | `ProviderCard`、`ModelCard`、`LlmDashboard` | `@matter/llm-controller` |
+| `GatewayConfig`、`GatewayModelEntry`、`ModelResolution` | `@matter/llm-gateway` |
 
 键：`providerKeyOf(provider)` 与 `modelKeyOf(provider, model)` 是唯一拼接点；账目、价格册、余额、控制器都复用它们。
 
@@ -41,6 +42,10 @@ host 直接写 `llm-pi-ai` settings model profile。
 信息架构为两个标签：`模型` 一页三列展示模型、价格与活动、启用开关，价格和峰谷标签中 OpenCode Go 来自上游 `cost`，Command Code 只显示 client listing 的 USD 参考价、没有峰谷标签，`zai` 与 `minimax` 显示参考价；`账户与用量` 中 OpenCode Go 读取 `https://opencode.ai/zen/go/v1/usage` 的 5 小时、周、月窗口，并用上游 `cost-by-day` 的日用量画柱状图与热力图；Command Code 读取 `https://api.commandcode.ai/alpha/billing/credits` 的月度 credits 与 5h/周窗口；`zai` 读 `open.bigmodel.cn/api/monitor/usage/quota/limit` 的 5h/周额度，`minimax` 读取 `api.minimaxi.com/v1/token_plan/remains` 的 5h/周余量。没有上游日粒度的 provider 用本机账本的日 rollup 画图并标注来源。本机每 15 分钟记录的窗口比例保存在 `llm-usage-history.json`，账户页的本地采样区渲染该文件的全局最高窗口比例。
 
 客户端 `@matter/ui-llm/client` 的 `apply` 注册 `settings.section#models`（order 10），先 `ctx.remote.$mount` 生成的 `llmModelsAdmin` contribution，再通过 `ModelsSectionSource` 读取 provider/model/dashboard 并执行启用、隐藏、阻断、服务重算与余额刷新。桌面构建产物是 `lib/client.js` 的 `__ModuleLoader__` 模块；HTTP source 在没有 Remote gateway 或显式传入 `baseUrl` 时回退到本地测试桥。供应商是手风琴项：点击标题展开该供应商的模型列表，模型搜索下方的左侧图标按钮优先同步目录并重写该供应商的 settings 投影，缺少该 action 时重算服务范围；组件只做展示与本地搜索，不计算价格或汇率。
+
+## 统一模型网关
+
+`@matter/llm-gateway` 是独立的 Node 进程（默认 `127.0.0.1:4320`，数据目录 `~/.matter-llm-gateway/`，文件 0600/目录 0700；不写 `~/.dsh`），聚合标准供应商（opencode-go、commandcode、zai、minimax、deepseek、volcengine）与三家私有 `AgentUpstream` 目录，经 `LlmCatalogBus` 持久化到自己的目录快照并在刷新失败时保留上次快照并标 `stale`。`/v1/models` 使用 `<provider>/<model>` 命名空间并双写 snake/camel 字段；`/v1/chat/completions` 对标准供应商字节级 SSE 透传，对 MiniMax 做 Anthropic Messages ↔ OpenAI 转换（一期不映射 `reasoning_effort`），对私有路由经 `AgentUpstream.stream()` 把 `AgentDelta` 转为 OpenAI SSE 或 `chat.completion`。虚拟 key（`vk-`、显式 `allow` 数组或 `*`/`provider/*`/`[]`、吊销即 401）始终强制；`/admin/keys`、`/admin/providers`、`/admin/models`（`hidden` 只影响列表、`blocked` 拒绝执行）、`/admin/catalog/refresh`、`/admin/overview`、`/admin/usage` 仅回环并受 adminKey/Origin 约束。每次聊天调用追加到 `gateway-usage-YYYY-MM-DD.jsonl`（30 天，字段 `kid/agent/provider/model/stream/status/code/detail/ms/firstByteMs/inTok/outTok`，固定失败码枚举，不记 key/Authorization/消息内容）。契约见 [`packages/llm/llm-gateway/README.md`](../../packages/llm/llm-gateway/README.md)，部署见 [`docs/cookbook/deploy-llm-gateway.md`](../cookbook/deploy-llm-gateway.md)。
 
 ## 已知限制
 

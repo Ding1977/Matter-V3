@@ -1,0 +1,111 @@
+# 部署统一模型网关
+
+## 你会得到
+
+本机 `127.0.0.1:4320` 上常驻的 `@matter/llm-gateway` 进程：`/v1/models`、`/v1/chat/completions`（OpenAI 兼容、标准供应商字节透传、MiniMax 协议转换、Qoder/Trae/WorkBuddy 适配）、虚拟 key 与模型白名单、`/admin/*` 治理接口、按天 JSONL 用量日志。网关数据只写 `~/.matter-llm-gateway/`（`gateway.json`、`gateway-keys.json`、`gateway-catalog.json`、`gateway-usage-*.jsonl`，文件 0600、目录 0700），不写 `~/.dsh`，不接管 DSH 进程或配置。
+
+## 前置条件
+
+- 仓库已 `pnpm install`，本机有 Node 24+（`command -v node`）。
+- 已知上游凭据来源：`apiKeyEnv` 环境变量、macOS Keychain、或 0600 的 `~/.matter-llm-gateway/credentials.json`；Qoder/Trae 读本地登录态（`configDir` / `home` / `stateDbPath` 可配），WorkBuddy 用 `CODEBUDDY_API_KEY` / `WORKBUDDY_API_KEY`。
+- 没有凭据也能启动：缺失的供应商在 `/healthz` 标 `credential: "missing"`，调用返回 503 `not_configured`。
+
+## 步骤
+
+1. 生成默认配置（**不要**把真 key 写进 `gateway.json`；配置校验会拒绝明文 `apiKey` 字段）：
+
+   ```sh
+   mkdir -p ~/.matter-llm-gateway && chmod 700 ~/.matter-llm-gateway
+   node packages/llm/llm-gateway/src/cli.ts --config "$HOME/.matter-llm-gateway/gateway.json" --port 4320
+   ```
+
+   首次前台运行会立即加载配置；若文件不存在需先复制模板 `cp packages/llm/llm-gateway/gateway.json.example ~/.matter-llm-gateway/gateway.json && chmod 600 ~/.matter-llm-gateway/gateway.json`。需要自定义本地登录态路径或厂商端点时编辑 `providers.<name>.baseURL` / `configDir` / `home` / `stateDbPath` / `cacheDir`。`Ctrl-C` 优雅退出。
+
+2. 注入凭据（任选其一，不要把值写进 plist/apiKey 字段）：
+
+   ```sh
+   # 方式 A：当前登录会话 + launchctl setenv（重启后需重做，适合临时验证）
+   launchctl setenv OPENCODE_GO_API_KEY '...'
+   launchctl setenv DEEPSEEK_API_KEY '...'
+
+   # 方式 B：Keychain（在 providers.<name>.keychain 配 {service, account}）
+   security add-generic-password -s matter-llm-gateway -a DEEPSEEK_API_KEY -w
+
+   # 方式 C：0600 的凭据文件（仅本机，不建议长期使用）
+   install -m 600 /dev/null ~/.matter-llm-gateway/credentials.json
+   # 写入 {"version":1,"keys":{"DEEPSEEK_API_KEY":"..."}}
+   ```
+
+3. 安装 launchd LaunchAgent 并启动（模板 `scripts/launchd/com.matter.llm-gateway.plist` 由脚本替换路径）：
+
+   ```sh
+   scripts/llm-gateway.sh install
+   scripts/llm-gateway.sh status
+   ```
+
+   状态应显示 `state = running` 且 `/healthz` 返回 `"ok":true`；日志在 `~/Library/Logs/matter-llm-gateway.log`（stdout）与 `matter-llm-gateway.error.log`（stderr），均不含密钥明文。
+
+4. 签发第一把虚拟 key（key 明文只在签发响应出现一次；`allow` 必须显式给出，`["*"]` 全通、`["deepseek/*"]` 按供应商、`[]` 全禁）：
+
+   ```sh
+   launchctl setenv MATTER_GATEWAY_ADMIN_KEY '...'   # 可选但推荐；未设置时管理接口仅允许回环本机请求
+   curl -sS -X POST http://127.0.0.1:4320/admin/keys \
+     -H 'Content-Type: application/json' \
+     -d '{"agent":"opencode","label":"desktop","allow":["*"]}'
+   ```
+
+   记下返回的 `key`（`vk-…`）。校验模型目录与鉴权：
+
+   ```sh
+   curl -sS http://127.0.0.1:4320/v1/models -H "Authorization: Bearer $MATTER_GATEWAY_KEY"
+   ```
+
+   期望返回 `{"object":"list","data":[…]}`；无 key 或错 key 返回 401；白名单外的模型不在清单里，直接调用返回 403 `model_not_allowed`。
+
+5. 接入 OpenCode：在 `~/.config/opencode/opencode.json` 的 `plugins` 增加本地插件项（不要在配置里写 key）：
+
+   ```jsonc
+   {
+     "plugins": [
+       {
+         "package": "/Users/dylan/projects/matter-v3/plugins/oc-model-gateway",
+         "options": { "baseUrl": "http://127.0.0.1:4320", "apiKeyEnv": "MATTER_GATEWAY_KEY", "providerId": "matter-gateway" }
+       }
+     ]
+   }
+   ```
+
+   启动 OpenCode 前导出 `MATTER_GATEWAY_KEY`（例如 `launchctl setenv MATTER_GATEWAY_KEY 'vk-…'` 后重启 OpenCode）。模型选择器会出现 `matter-gateway` 分组。
+
+6. 检查用量日志与管理接口：
+
+   ```sh
+   curl -sS 'http://127.0.0.1:4320/admin/usage?days=7'
+   curl -sS 'http://127.0.0.1:4320/admin/overview?days=7'
+   curl -sS http://127.0.0.1:4320/admin/providers
+   ```
+
+   用量文件位于 `~/.matter-llm-gateway/gateway-usage-YYYY-MM-DD.jsonl`（30 天保留），只记 `kid/agent/provider/model/stream/status/code/detail/ms/firstByteMs/inTok/outTok`，不含 key、Authorization 或消息内容。
+
+## 验证
+
+- `lsof -nP -iTCP:4320 -sTCP:LISTEN` 只显示单个 `node` 进程监听 `127.0.0.1:4320`（不监听通配地址）。
+- `scripts/llm-gateway.sh health` 返回 `"ok":true`，`keys.active` 随签发/吊销变化；`/healthz` 不含任何密钥。
+- `kill -9` 网关进程后 launchd 自动拉起；`scripts/llm-gateway.sh stop` 后进程退出且端口释放；重新 `start` 后已签发 key、overlay（hidden/blocked/alias）与供应商开关保持不变。
+- 真实只读冒烟（凭据就绪才跑，未就绪自动跳过）：`pnpm run smoke:llm-gateway -- --live`。
+- 回滚：`scripts/llm-gateway.sh uninstall` 移除 LaunchAgent 并停止进程（不删 `~/.matter-llm-gateway/`）；从 OpenCode `plugins` 删掉 `oc-model-gateway` 项并重启即恢复原状。移除网关不改变 DSH 的 `llm-pi-ai`/`llm-agent-host` 配置，DSH 直连不受影响。
+
+## 失败与恢复
+
+- `/healthz` 正常但某个 provider `credential: "missing"` → 按第 2 步用 `apiKeyEnv`/Keychain/`credentials.json` 提供凭据并重启服务；未配置的 provider 调用返回 503 `not_configured`。
+- `/healthz` 显示 `stale: true` 或 `lastError` → 查看 `matter-llm-gateway.error.log`；刷新失败保留上次目录快照，修复上游或凭据后调用 `POST /admin/catalog/refresh` 或重启。
+- 401 `invalid_key` → 检查环境变量中的 `vk-` key 是否已吊销或拼错；所有权不在时用 `/admin/keys` 重新签发。
+- 403 `model_not_allowed` → 检查 key 的 `allow` 白名单或模型是否被 `/admin/models` 标为 `blocked`。
+- 404 `unknown_model` / 409 `ambiguous_model` → 用 `<provider>/<model>` 命名空间形式；provider 被停用时同样按未知模型处理。
+- 端口占用 → `lsof -nP -iTCP:4320 -sTCP:LISTEN` 找到占用进程，或改 `gateway.json` 的 `port` 与脚本的 `MATTER_GATEWAY_PORT`。
+- 回滚 → `scripts/llm-gateway.sh uninstall`，并从 OpenCode `plugins` 移除 `oc-model-gateway` 后重启 OpenCode；网关数据目录可保留或手工删除，DSH 直连配置不受影响。
+
+## 延伸
+
+- 设计决策与拍板：[统一模型网关一期 Agent Note](../../.agents/notes/implemented/feature/2026-12-24-unified-model-gateway-phase1.md)。
+- 包契约：[`@matter/llm-gateway`](../../packages/llm/llm-gateway/README.md)；OpenCode 插件：[`@matter/oc-model-gateway`](../../plugins/oc-model-gateway/README.md)。

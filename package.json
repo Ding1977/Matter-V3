@@ -34,6 +34,7 @@
     "smoke:trae": "tsx scripts/trae-live-smoke.ts",
     "smoke:workbuddy": "tsx scripts/workbuddy-live-smoke.ts",
     "smoke:live-opencode": "tsx scripts/live-opencode-smoke.ts",
+    "smoke:llm-gateway": "tsx scripts/llm-gateway-smoke.ts",
     "smoke:matter-host": "tsx packages/api/issue-controller/scripts/host-smoke.ts",
     "check-all": "tsx scripts/run-gates.ts check-all",
     "build:web": "vite build --config apps/web/vite.config.ts",

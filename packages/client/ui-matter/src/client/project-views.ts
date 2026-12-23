@@ -60,6 +60,7 @@ export type ProjectSortDirection = "asc" | "desc"
 
 /** Display field toggled on project list columns, rows and board cards. */
 export type ProjectDisplayProperty =
+  | "key"
   | "milestones"
   | "summary"
   | "priority"
@@ -75,6 +76,7 @@ export type ProjectDisplayProperty =
 
 /** Visibility switch per project display property. */
 export interface ProjectDisplayProperties {
+  readonly key: boolean
   readonly milestones: boolean
   readonly summary: boolean
   readonly priority: boolean
@@ -91,6 +93,7 @@ export interface ProjectDisplayProperties {
 
 /** Display property order in the display popover and list column renderer. */
 export const PROJECT_DISPLAY_PROPERTIES: readonly ProjectDisplayProperty[] = [
+  "key",
   "milestones",
   "summary",
   "priority",
@@ -107,6 +110,7 @@ export const PROJECT_DISPLAY_PROPERTIES: readonly ProjectDisplayProperty[] = [
 
 /** Default visibility: every property is shown except the optional summary column. */
 export const DEFAULT_PROJECT_PROPERTIES: ProjectDisplayProperties = {
+  key: true,
   milestones: true,
   summary: false,
   priority: true,

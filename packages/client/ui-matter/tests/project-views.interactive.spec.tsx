@@ -402,7 +402,10 @@ describe("project workspace views reuse the shared list framework", () => {
     const columns = () => container.querySelector('[data-ui-template="columns"]')
     expect(row()?.querySelector('[data-project-color="blue"]')).toBeTruthy()
     expect(row()?.querySelector('[data-project-icon="🚀"]')?.textContent).toBe("🚀")
-    expect(row()?.querySelector('[data-project-key]')?.textContent).toBe("MATTER")
+    expect(columns()?.querySelector('[data-column="key"]')?.textContent).toContain("项目 Key")
+    const keyCell = row()?.querySelector('[data-column="key"] [data-project-key]')
+    expect(keyCell?.textContent).toBe("MATTER")
+    expect(keyCell?.parentElement?.getAttribute("data-column")).toBe("key")
     expect(row()?.querySelector('[data-project-summary]')).toBeNull()
     expect(columns()?.querySelector('[data-column="milestones"]')?.textContent).toContain("里程碑")
     expect(columns()?.querySelector('[data-column="summary"]')).toBeNull()
@@ -425,6 +428,17 @@ describe("project workspace views reuse the shared list framework", () => {
       views?: Array<{ properties?: Record<string, boolean> }>
     }
     expect(stored.views?.[0]?.properties?.summary).toBe(true)
+
+    const keyChip = dialog()?.querySelector<HTMLButtonElement>('button[aria-label="项目 Key"]')
+    expect(keyChip?.getAttribute("aria-pressed")).toBe("true")
+    await click(keyChip)
+    await flush()
+    expect(keyChip?.getAttribute("aria-pressed")).toBe("false")
+    expect(columns()?.querySelector('[data-column="key"]')).toBeNull()
+    expect(row()?.querySelector('[data-project-key]')).toBeNull()
+    await click(keyChip)
+    await flush()
+    expect(columns()?.querySelector('[data-column="key"]')).toBeTruthy()
 
     const milestoneChip = dialog()?.querySelector<HTMLButtonElement>('button[aria-label="里程碑"]')
     expect(milestoneChip?.getAttribute("aria-pressed")).toBe("true")
@@ -471,8 +485,10 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(container.querySelector("[data-project-board]")).toBeNull()
     expect(row()?.querySelector('[data-project-summary]')).toBeNull()
     expect(row()?.querySelector('[data-project-milestone="MIL-1"]')).toBeTruthy()
+    expect(row()?.querySelector('[data-column="key"] [data-project-key]')).toBeTruthy()
     stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as typeof stored
     expect(stored.views?.[0]?.properties?.summary).toBe(false)
+    expect(stored.views?.[0]?.properties?.key).toBe(true)
     expect(stored.views?.[0]?.properties?.milestones).toBe(true)
     expect(stored.views?.[0]?.properties?.progress).toBe(true)
   })

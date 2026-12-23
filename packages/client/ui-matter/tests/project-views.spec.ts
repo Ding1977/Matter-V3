@@ -66,6 +66,7 @@ describe("saved project views", () => {
     })
     expect(base.properties.summary).toBe(false)
     expect(base.properties.milestones).toBe(true)
+    expect(base.properties.key).toBe(true)
     expect(activeProjectView(defaultProjectViewState("全部项目")).id).toBe(PROJECT_VIEW_BUILTIN_ID)
     expect(isProjectArchived(ALL[2]!)).toBe(true)
     expect(isProjectArchived(ALL[0]!)).toBe(false)

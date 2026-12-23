@@ -282,6 +282,16 @@ export function ProjectDateCell(props: {
   )
 }
 
+/** Project key cell: muted monospace key on one line with ellipsis. */
+export function ProjectKeyCell(props: { readonly project: ProjectDto }): ReactNode {
+  const { project } = props
+  return (
+    <span className={vcss.projectKeyCell} data-project-key title={project.key}>
+      {project.key}
+    </span>
+  )
+}
+
 /** Milestone cell: focus milestone diamond, title and target date on one line. */
 export function ProjectMilestoneCell(props: {
   readonly milestone: ProjectMilestoneDto | undefined

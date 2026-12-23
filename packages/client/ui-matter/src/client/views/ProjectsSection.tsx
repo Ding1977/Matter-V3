@@ -62,6 +62,7 @@ import {
   ProjectDefaultGlyph,
   ProjectHealthCell,
   ProjectLabelsCell,
+  ProjectKeyCell,
   ProjectLeadCell,
   ProjectMembersCell,
   ProjectMilestoneCell,
@@ -173,7 +174,8 @@ interface ProjectTableColumnSpec {
 
 /** Column order, widths and responsive classes (hidden classes come from project-views CSS). */
 const PROJECT_TABLE_COLUMNS: readonly ProjectTableColumnSpec[] = [
-  { key: "milestones", width: "152px", className: vcss.colMilestones, labelKey: "projectProp_milestones" },
+  { key: "key", width: "56px", className: vcss.colKey, labelKey: "projectProp_key" },
+  { key: "milestones", width: "136px", className: vcss.colMilestones, labelKey: "projectProp_milestones" },
   { key: "summary", width: "110px", className: vcss.colSummary, labelKey: "projectProp_summary" },
   { key: "health", width: "116px", className: vcss.colHealth, labelKey: "projectProp_health", sort: "health" },
   { key: "priority", width: "48px", className: vcss.colPriority, labelKey: "projectProp_priority", sort: "priority" },
@@ -335,6 +337,7 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
       ? focusMilestone(milestonesByProject.get(project.id) ?? [])
       : undefined
     const cells: Record<string, ReactNode> = {
+      key: <ProjectKeyCell project={project} />,
       milestones: <ProjectMilestoneCell milestone={milestone} locale={locale} />,
       summary: <ProjectSummaryCell project={project} />,
       health: <ProjectHealthCell project={project} t={t} />,
@@ -365,7 +368,6 @@ export function ProjectsSection(props: ProjectsSectionProps): ReactNode {
         <span className={vcss.projectNameCell}>
           <span className={vcss.projectNameLine}>
             <span className={vcss.projectRowName} title={project.title}>{project.title}</span>
-            <span className={vcss.projectKey} data-project-key title={project.key}>{project.key}</span>
             {archived ? <span className={vcss.rowBadge}>{t("projectStatus_archived")}</span> : null}
             {project.deletedAt !== undefined ? <span className={vcss.rowBadge}>{t("projectDeleted")}</span> : null}
           </span>

@@ -66,8 +66,8 @@
 .projectColorDot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .projectIcon { flex: none; line-height: 1; font-size: 14px; }
 .projectRowName { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.projectKey {
-  flex: 0 0 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.projectKeyCell {
+  display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--dsw-alias-label-tertiary); font-weight: 400;
   font-family: var(--ds-font-family-code, monospace); font-size: 10.5px; letter-spacing: .01em;
 }
@@ -171,12 +171,12 @@
 }
 
 /* Column visibility follows the list pane width; header and cells share classes. */
-.colHealth, .colPriority, .colLead, .colMembers, .colStart, .colTarget, .colCreated, .colStatus, .colProgress, .colLabels, .colMilestones, .colSummary { min-width: 0; }
+.colHealth, .colPriority, .colLead, .colMembers, .colStart, .colTarget, .colCreated, .colStatus, .colProgress, .colLabels, .colKey, .colMilestones, .colSummary { min-width: 0; }
 @container matter-list (max-width: 1200px) {
   .colLabels, .colMembers, .colStart, .colCreated { display: none; }
 }
 @container matter-list (max-width: 980px) {
-  .colMilestones, .colSummary { display: none; }
+  .colKey, .colMilestones, .colSummary { display: none; }
 }
 @container matter-list (max-width: 900px) {
   .colProgress { display: none; }

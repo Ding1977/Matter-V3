@@ -377,6 +377,22 @@ describe("repositories", () => {
     db.close()
   })
 
+  it("returns the latest activity instant per entity independent of sequence order", () => {
+    const db = open()
+    expect(db.read(tx => tx.activity.latestAt("member", "USR-1"))).toBeUndefined()
+    db.transaction(tx => {
+      tx.activity.append({ entityKind: "member", entityId: "USR-1", event: "member/role-changed", actorId: "USR-1", at: 300, uid: "m1" })
+      tx.activity.append({ entityKind: "member", entityId: "USR-1", event: "token/issued", actorId: "USR-1", at: 100, uid: "m2" })
+      tx.activity.append({ entityKind: "member", entityId: "USR-1", event: "token/revoked", actorId: "USR-1", at: 200, uid: "m3" })
+      tx.activity.append({ entityKind: "member", entityId: "USR-2", event: "agent/registered", actorId: "USR-1", at: 900, uid: "m4" })
+      tx.activity.append({ entityKind: "issue", entityId: "USR-1", event: "issue/created", actorId: "USR-1", at: 950, uid: "m5" })
+    })
+    expect(db.read(tx => tx.activity.latestAt("member", "USR-1"))).toBe(300)
+    expect(db.read(tx => tx.activity.latestAt("member", "USR-2"))).toBe(900)
+    expect(db.read(tx => tx.activity.latestAt("member", "USR-404"))).toBeUndefined()
+    db.close()
+  })
+
   it("reads outbox rows after a cursor and keeps a batch id list in one row", () => {
     const db = open()
     db.transaction(tx => {

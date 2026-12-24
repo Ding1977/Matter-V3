@@ -438,6 +438,10 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       identityService.listMemberChannels(identityCallerOf(ctx))),
     endpoint("matterIdentity", "listMembers", object<Record<string, never>>({}), (ctx) =>
       identityService.listMembers(identityCallerOf(ctx))),
+    endpoint("matterIdentity", "listMemberDirectory", object<Record<string, never>>({}), (ctx) =>
+      identityService.listMemberDirectory(identityCallerOf(ctx))),
+    endpoint("matterIdentity", "getMemberProfile", userIdArgs, (ctx, args) =>
+      identityService.getMemberProfile(identityCallerOf(ctx), args.userId)),
     endpoint("matterIdentity", "inviteMember", requestArgs(inviteMemberSchema), (ctx, args) =>
       identityService.inviteMember(identityCallerOf(ctx), args.request)),
     endpoint("matterIdentity", "listInvites", object<Record<string, never>>({}), (ctx) =>

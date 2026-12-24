@@ -151,6 +151,8 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterIdentity/listAgentChannels": "channel.read",
   "matterIdentity/listMemberChannels": "channel.read",
   "matterIdentity/listMembers": "resource.view",
+  "matterIdentity/listMemberDirectory": "resource.view",
+  "matterIdentity/getMemberProfile": "resource.view",
   "matterIdentity/inviteMember": "member.invite",
   "matterIdentity/listInvites": "member.invite",
   "matterIdentity/revokeInvite": "member.invite",

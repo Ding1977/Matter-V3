@@ -31,7 +31,12 @@ import type {
   IssuedTokenDto,
   LinkOwnExternalIdentityRequest,
   ListResourceGrantsRequest,
+  MemberActivityItemDto,
+  MemberDirectoryDto,
+  MemberDirectoryEntryDto,
   MemberDto,
+  MemberProfileDto,
+  MemberWorkerDto,
   PasswordChangeDto,
   MemberChannelDto,
   PersonalTokenDto,
@@ -73,6 +78,22 @@ function assertGrantTarget(caller: IdentityCaller, resourceKind: string, resourc
     throw new IdentityError("identity/invalid-request", `action is not grantable: ${action}`)
   }
   if (caller.actor.workspaceId === "") throw new IdentityError("identity/invalid-request", "workspace is required")
+}
+
+/**
+ * Mask an email address for callers without permission to see the full value.
+ * Keeps the first character of a multi-character local part; single-character
+ * local parts and strings without a domain degrade to `***`.
+ * @param email - raw email address.
+ * @returns masked address.
+ */
+function maskEmail(email: string): string {
+  const at = email.indexOf("@")
+  if (at <= 0 || at !== email.lastIndexOf("@")) return "***"
+  const local = email.slice(0, at)
+  const domain = email.slice(at + 1)
+  if (local.length <= 1 || domain === "") return "***"
+  return `${local.slice(0, 1)}***@${domain}`
 }
 
 function channelErrorToIdentity(error: ChannelError): IdentityError {
@@ -141,6 +162,26 @@ export class IdentityControllerService {
       }
       throw new IdentityError("identity/forbidden", `role ${caller.role} may not ${action}`)
     }
+  }
+
+  /** Non-throwing companion to {@link assertAction} for field-level visibility. */
+  private canDo(caller: IdentityCaller, action: AuthorizationAction): boolean {
+    return decideRequest({
+      role: caller.role,
+      ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
+      action,
+    }).allowed
+  }
+
+  /** Caller's member id with the same resolution as whoami, without throwing. */
+  private resolvedSelfId(caller: IdentityCaller, members: readonly MemberDto[]): string | undefined {
+    if (caller.actor.kind === "member") {
+      return members.some(row => row.userId === caller.actor.actorId) ? caller.actor.actorId : undefined
+    }
+    if (caller.actor.kind === "owner") {
+      return members.find(row => row.role === "owner")?.userId
+    }
+    return undefined
   }
 
   private members(caller: IdentityCaller): readonly MemberDto[] {
@@ -597,6 +638,107 @@ export class IdentityControllerService {
   listMembers(caller: IdentityCaller): readonly MemberDto[] {
     this.assertAction(caller, "resource.view")
     return this.members(caller)
+  }
+
+  /** List the workspace member directory with activity and presence summary. */
+  listMemberDirectory(caller: IdentityCaller): MemberDirectoryDto {
+    this.assertAction(caller, "resource.view")
+    const workspaceId = caller.actor.workspaceId
+    const members = this.members(caller)
+    const joinedAt = new Map(
+      this.db.read(tx => tx.workspaces.listMembers(workspaceId)).map(row => [row.userId, row.createdAt] as const),
+    )
+    const selfId = this.resolvedSelfId(caller, members)
+    const channelsVisible = this.canDo(caller, "channel.read")
+    const canSeeAnyEmail = this.canDo(caller, "identity.manageAny")
+    const at = this.clock()
+    const channelsByMember = new Map<string, MemberChannelDto[]>()
+    const workerByMember = new Map<string, MemberWorkerDto>()
+    if (channelsVisible) {
+      const actor = this.channelActor(caller)
+      const channels = this.channelsFor(workspaceId)
+      for (const channel of channels.listChannels(actor)) {
+        const detail = channels.getChannel(actor, channel.id)
+        for (const participant of detail.participants) {
+          const worker = this.db.read(tx => tx.channelWorkers.get(workspaceId, participant.memberId))
+          const row: MemberChannelDto = {
+            memberId: participant.memberId,
+            channelId: channel.id,
+            channelName: channel.name,
+            role: participant.role,
+            ...(worker === undefined ? {} : {
+              workerRegistered: true,
+              workerOnline: at - worker.lastHeartbeatAt <= CHANNEL_WORKER_ONLINE_TTL_MS,
+              workerRuntime: worker.runtime,
+              workerLastHeartbeatAt: worker.lastHeartbeatAt,
+            }),
+          }
+          const list = channelsByMember.get(participant.memberId)
+          if (list === undefined) channelsByMember.set(participant.memberId, [row])
+          else list.push(row)
+          if (worker !== undefined && !workerByMember.has(participant.memberId)) {
+            workerByMember.set(participant.memberId, {
+              registered: true,
+              online: at - worker.lastHeartbeatAt <= CHANNEL_WORKER_ONLINE_TTL_MS,
+              runtime: worker.runtime,
+              lastHeartbeatAt: worker.lastHeartbeatAt,
+            })
+          }
+        }
+      }
+    }
+    const entries: MemberDirectoryEntryDto[] = members.map((member) => {
+      const isSelf = selfId === member.userId
+      const emailVisible = isSelf || canSeeAnyEmail
+      const masked = maskEmail(member.email)
+      const lastActiveAt = this.db.read(tx => tx.activity.latestAt("member", member.userId))
+      const worker = channelsVisible ? workerByMember.get(member.userId) : undefined
+      const joined = joinedAt.get(member.userId)
+      return {
+        member: emailVisible ? member : { ...member, email: masked },
+        ...(joined === undefined ? {} : { joinedAt: joined }),
+        isSelf,
+        channels: channelsByMember.get(member.userId) ?? [],
+        ...(worker === undefined ? {} : { worker }),
+        ...(lastActiveAt === undefined ? {} : { lastActiveAt }),
+        ...(emailVisible ? {} : { emailRedacted: true }),
+      }
+    })
+    return { entries, channelsVisible }
+  }
+
+  /** Read one workspace member's profile with activity and permitted details. */
+  getMemberProfile(caller: IdentityCaller, userId: string): MemberProfileDto {
+    this.assertAction(caller, "resource.view")
+    const target = this.memberOf(caller, userId)
+    const directory = this.listMemberDirectory(caller)
+    const entry = directory.entries.find(row => row.member.userId === target.userId)
+    if (entry === undefined) {
+      throw new IdentityError("identity/not-found", `no member ${userId} in ${caller.actor.workspaceId}`)
+    }
+    const isSelf = entry.isSelf
+    const canSeeTokenCounts = this.canDo(caller, "token.manageAny")
+      || (isSelf && this.canDo(caller, "token.manageOwn"))
+    const canSeeIdentity = this.canDo(caller, "identity.manageAny")
+      || (isSelf && this.canDo(caller, "identity.manageOwn"))
+    const at = this.clock()
+    const activity: readonly MemberActivityItemDto[] = this.db.read(
+      tx => tx.activity.listNewest("member", target.userId, { limit: 10 }),
+    ).map(row => ({ seq: row.seq, event: row.event, actorId: row.actorId, at: row.at }))
+    const emailVisible = entry.emailRedacted !== true
+    return {
+      ...entry,
+      ...(emailVisible ? { email: target.email } : {}),
+      emailMasked: maskEmail(target.email),
+      ...(canSeeTokenCounts ? {
+        tokenCount: this.identity.listPersonalTokens(target.userId)
+          .filter(row => row.revokedAt === undefined && (row.expiresAt === undefined || row.expiresAt > at)).length,
+        sessionCount: this.identity.listSessions(target.userId)
+          .filter(row => row.revokedAt === undefined && row.expiresAt > at).length,
+      } : {}),
+      ...(canSeeIdentity ? { externalIdentities: this.externalIdentitiesOf(target.userId) } : {}),
+      activity,
+    }
   }
 
   /** Create one workspace invitation and return its one-time token. */

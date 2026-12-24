@@ -145,6 +145,13 @@ export interface ActivityStore {
     readonly limit?: number
   }): readonly ActivityRow[]
   /**
+   * Newest activity instant for one entity, or undefined when it has none.
+   * @param entityKind - entity family.
+   * @param entityId - entity id inside that family.
+   * @returns maximum `at` across the entity's rows, independent of sequence order.
+   */
+  latestAt(entityKind: string, entityId: string): number | undefined
+  /**
    * Read one workspace's history in ascending order, for projections.
    * @param workspaceId - owning workspace.
    * @param options - cursor and page size; omit `since` to start at the beginning.

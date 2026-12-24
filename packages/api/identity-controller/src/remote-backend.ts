@@ -24,7 +24,9 @@ import type {
   IssuedTokenDto,
   LinkOwnExternalIdentityRequest,
   ListResourceGrantsRequest,
+  MemberDirectoryDto,
   MemberDto,
+  MemberProfileDto,
   PasswordChangeDto,
   PersonalTokenDto,
   ResetUserPasswordRequest,
@@ -93,6 +95,10 @@ export class IdentityRemoteBackend implements IdentityBackend {
     return this.call("listMemberChannels", {})
   }
   listMembers(_caller: IdentityCaller): Promise<readonly MemberDto[]> { return this.call("listMembers", {}) }
+  listMemberDirectory(_caller: IdentityCaller): Promise<MemberDirectoryDto> { return this.call("listMemberDirectory", {}) }
+  getMemberProfile(_caller: IdentityCaller, userId: string): Promise<MemberProfileDto> {
+    return this.call("getMemberProfile", { userId })
+  }
   inviteMember(_caller: IdentityCaller, request: InviteMemberRequest): Promise<InviteCreatedDto> {
     return this.call("inviteMember", { request })
   }

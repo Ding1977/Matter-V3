@@ -143,6 +143,12 @@ ORDER BY seq DESC
 LIMIT ?
 `
 
+const ACTIVITY_LATEST_AT = `
+SELECT MAX(at) AS at
+FROM activity
+WHERE entity_kind = ? AND entity_id = ?
+`
+
 const OUTBOX_APPEND = `
 INSERT INTO outbox (workspace_id, type, entity_kind, entity_id, rev, actor_id, at, payload_json, ids_json)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -326,6 +332,11 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
       return prepare(ACTIVITY_LIST_NEWEST)
         .all(entityKind, entityId, options?.beforeSeq ?? Number.MAX_SAFE_INTEGER, options?.limit ?? 100)
         .map(row => activityRow(row))
+    },
+    latestAt: (entityKind, entityId) => {
+      ensureOpen()
+      const row = prepare(ACTIVITY_LATEST_AT).get(entityKind, entityId)
+      return row === undefined ? undefined : optionalNum(row, "at")
     },
     listWorkspace: (workspace, options) => {
       ensureOpen()

@@ -77,7 +77,7 @@
    }
    ```
 
-   启动 OpenCode 前导出 `MATTER_GATEWAY_KEY`（例如 `launchctl setenv MATTER_GATEWAY_KEY 'vk-…'` 后重启 OpenCode）。不需要预先声明 `providers.matter-gateway` 壳，插件会动态注册。使用 OpenCode Console 时，还需把 `matter-gateway` 加入工作区 Providers 策略的 `provider.use` 允许列表（只加这一条；Console 策略优先于用户配置），然后重启 OpenCode。生效后模型选择器出现 `matter-gateway` 分组，`opencode models | grep -c '^matter-gateway/'` 应返回 200+；若没有出现，按插件 README 的「排障：provider 未出现在模型列表」处理。回滚时把 `matter-gateway` 从该允许列表删掉并重启 OpenCode。
+   启动 OpenCode 前导出 `MATTER_GATEWAY_KEY`（例如 `launchctl setenv MATTER_GATEWAY_KEY 'vk-…'` 后重启 OpenCode）。不需要预先声明 `providers.matter-gateway` 壳，插件会动态注册。使用 OpenCode Console 时，还需把 `matter-gateway` 加入工作区 Providers 策略的 provider 允许列表：Console 界面的 provider 选择器只有 333 家内置供应商、搜不到本地自定义 provider，实际做法是浏览器登录 Console 后在页面上下文 `PUT /console/api/policies/rules`（payload `{audience:{mode:"everyone"},rule:{id:"rule_…",kind:"provider-access",restriction:"only",workspace:true,providers:[…,"matter-gateway"]}}`；CLI 设备码 OAuth token 调会 403）；改完要 `opencode service restart` 才会重拉 Console 配置，且服务进程需要带上 `apiKeyEnv` 指向的环境变量。建议给 OpenCode 单独签一把 `agent: "opencode"` 的虚拟 key（`POST /admin/keys`），用 `MATTER_GATEWAY_KEY_OPENCODE` 并在插件选项里把 `apiKeyEnv` 指过去，这样网关 JSONL 里 `agent=opencode` 的用量不会和 DSH 的 `agent=dsh` 混在一起；本机把该 key 存 Keychain `matter-gateway-opencode`，由 `com.dylan.matter-token-env` 的 launchd 任务开机 `launchctl setenv`。
 
 6. 检查用量日志与管理接口：
 

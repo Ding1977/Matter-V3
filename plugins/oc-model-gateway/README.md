@@ -40,6 +40,7 @@ OpenCode 插件：启动时用虚拟 key 拉取本机统一模型网关（`@matt
 
 - 请求 `GET <baseUrl>/v1/models`，带 `Authorization: Bearer <key>` 与 `accept: application/json`；响应 `data` 中每个模型映射为 OpenCode `Model.Info`：`id`/`modelID` 为网关命名空间 id（如 `opencode-go/deepseek-v4.1-flash`），`name` 取 `display_name`/`name`/`id`，`limit.context`/`limit.output` 取 `context_window`/`max_tokens`（缺省 128000/8192），`capabilities` 为 `{tools:true, input: input ?? ["text"], output:["text"]}`，`cost: []`、`variants: []`、`status: "active"`、`enabled: true`。
 - provider 注册为 `{id, name: "Matter Gateway", activation: "enabled", package: "@opencode/ai/providers/openai-compatible", settings: {baseURL: "<baseUrl>/v1", apiKey: "<key>"}}`；`settings.apiKey` 只在内存里。
+- 网关 `kid` → `agent` 由虚拟 key 决定：给 OpenCode 单独签一把 `agent: "opencode"` 的 key，别与 DSH 共用（`dsh` 的 key 记出来的用量会算在 `agent=dsh` 头上）。本机做法：`launchctl setenv MATTER_GATEWAY_KEY_OPENCODE` 指向这把 key，插件 `apiKeyEnv` 改成 `MATTER_GATEWAY_KEY_OPENCODE`（key 存 Keychain `matter-gateway-opencode`，由 com.dylan.matter-token-env 那个 launchd 任务开机 `launchctl setenv`）。
 - 刷新失败保留上次成功清单，告警只包含脱敏后的失败原因（不回显 key）；未配置 key 时告警一次并保持空清单；`baseUrl` 非法时告警并禁用插件。
 - 清理时清除定时器并释放 provider transform。
 
@@ -52,6 +53,8 @@ OpenCode 插件：启动时用虚拟 key 拉取本机统一模型网关（`@matt
 可用解锁方式：
 
 - **A（推荐，使用 Console 时必需）** 在 OpenCode Console 工作区把 `matter-gateway` 加入 Providers 策略允许列表后重启 OpenCode。需要 Console 工作区管理权限，保留 Console 托管 provider 与策略；回滚时从允许列表移除 `matter-gateway` 并重启。
+  - Console 界面（`/console/<org>/rules` →「所有人的服务商」→「选择服务商」）只能从它的 provider 目录里挑（333 家），`matter-gateway` 是本地自定义 provider，目录里没有、搜不到，所以界面加不进去。2026-12-24 实际生效的方式：浏览器已登录 Console（`/console/auth/session` 的 `recent_sign_in_expires_in > 0`）时，在页面上下文调 `PUT /console/api/policies/rules`，payload 为 `{audience:{mode:"everyone"},rule:{id:"rule_…",kind:"provider-access",restriction:"only",workspace:true,providers:[…原有五家…,"matter-gateway"]}}`。用 CLI 设备码 OAuth token 调同一接口是 403 `{"_tag":"Forbidden"}`（设备码登录不算 Console 的「最近登录」）。
+  - 改完策略后 `opencode models` 可能仍无 `matter-gateway/*`：先看 `opencode debug config` 的 `policies` 里有没有 `{"action":"provider.use","resource":"matter-gateway","effect":"allow"}`；没有就 `opencode service restart`（Console 配置只在服务重启/刷新时重拉）。服务进程还必须带 `apiKeyEnv` 指向的环境变量，否则插件只告警一次并保持空清单。
 - **B** 注销 `opencode` Console 账号集成（`opencode auth logout opencode`）。Console 文档及其策略消失，但会失去 Console 托管 provider 与 websearch；重新登录会恢复策略。
 - **C** 管理员写入系统级 managed policy（macOS 为 `/Library/Application Support/opencode/opencode.json`，内容 `{"policies":[{"action":"provider.use","resource":"matter-gateway","effect":"allow"}]}`）。managed policy 优先级高于 Console，但需要管理员权限且影响整台机器。
 

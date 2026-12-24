@@ -54,7 +54,7 @@ Host 入口 `src/index.ts` 的 `apply(ctx, config)` 用 `ctx.inject(["webServer"
 `src/client/index.ts` 注册 `main` key `matter-gateway`、`sidebar.panellist` id `matter-gateway`（order 20，图标为自画 SVG）与 `matterGateway` 双语字典；`GatewayPanel.tsx` 初始并行读取 `/overview?days=1`、`/usage?days=1`、`/balance`，每次变更操作成功后重新读取这三项（因此 `overview` 始终是刷新后的权威视图）。四个标签页：
 
 - **概览 / 供应商**：9 家供应商的 `displayName`、启用开关（`PATCH /providers {provider, enabled}`）、凭据 ready/missing 与来源、`modelCount`/`availableCount`、`stale`/`lastError`/`lastSyncedAt`、`baseURL` 与 `apiKeyEnv` 变量名（不显示值），以及全局/单供应商目录刷新（`POST /catalog/refresh`）。
-- **模型目录**：按 provider 分组、按 ID/名称/别名搜索与 provider 筛选，每行显示 `hidden`/`blocked`/`served`/`selectable`/`contextWindow`/`maxTokens`，可切换 `hidden`/`blocked` 或保存 `alias`（`PATCH /models {provider, model, ...}`）。
+- **模型目录**：按 provider 分组、按 ID/名称/别名搜索与 provider 筛选；每行只显示模型名称与弱化 ID，隐藏/阻断用行内胶囊开关（`role="switch"`）切换（`PATCH /models {provider, model, ...}`），悬停显示 `hidden`/`blocked`/`served`/`selectable`/上下文/最大输出摘要，点击名称打开详情弹窗（开关、`alias` 输入与保存、只读参数），分组头另有供应商总控开关（`PATCH /providers {provider, enabled}`）。
 - **虚拟 Key**：列表显示 `id`/`agent`/`label`/`allow`/`keyHint`/`createdAt`/`revokedAt`；签发表单解析 `allow`（逗号/空白分隔，仅允许末尾 `*` 或精确模型 ID，留空为 `[]` 全部禁止）后 `POST /keys`，明文只在只读弹窗中显示一次；活跃 Key 可 `DELETE /keys/<id>` 吊销。
 - **用量与费用**：`/admin/usage?days=N` 的 `totals`、`firstByte`、`byCode`、按供应商/模型/Agent 分桶表与 `byDay` SVG 小图；`/admin/balance` 每家余额的 `available`/`reason`/`windows`；费用以整数 micros 精确格式化，缺价保持 `unpriced`，不按 0 计。
 

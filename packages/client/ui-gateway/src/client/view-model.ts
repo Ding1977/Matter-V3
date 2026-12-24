@@ -450,6 +450,23 @@ export function groupModelsByProvider(
 }
 
 /**
+ * Render the model overlay and serving flags as localized `yes`/`no` lines
+ * shared by the hover summary and the detail dialog.
+ * @param model - normalized model row.
+ * @param t - bound translator.
+ * @returns four localized lines in hidden/blocked/served/selectable order.
+ */
+export function modelFlagLines(model: ModelView, t: Translate): readonly string[] {
+  const yesNo = (value: boolean): string => (value ? t("common_yes") : t("common_no"))
+  return [
+    t("model_flag_hidden", { value: yesNo(model.hidden) }),
+    t("model_flag_blocked", { value: yesNo(model.blocked) }),
+    t("model_flag_served", { value: yesNo(model.served) }),
+    t("model_flag_selectable", { value: yesNo(model.selectable) }),
+  ]
+}
+
+/**
  * Filter model groups by free-text search and optional provider id.
  * @param groups - grouped model view.
  * @param query - case-insensitive search across id, names, alias and provider.

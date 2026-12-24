@@ -9,6 +9,7 @@ import {
   formatDuration,
   formatMicros,
   formatQuotaValue,
+  modelFlagLines,
   parseAllowList,
   redactErrorMessage,
 } from "../src/client/view-model.ts"
@@ -114,6 +115,19 @@ describe("overview view model", () => {
     expect(filterModelGroups(view.modelGroups, "ark").map(group => group.provider)).toEqual(["volcengine"])
     expect(filterModelGroups(view.modelGroups, "", "deepseek")[0]?.models).toHaveLength(2)
     expect(filterModelGroups(view.modelGroups, "missing")).toEqual([])
+  })
+
+  it("renders localized model flag lines for hover summaries and detail dialogs", () => {
+    const view = buildOverviewView(overviewSample)
+    const model = view.models.find(entry => entry.id === "deepseek/deepseek-chat")
+    expect(model).toBeDefined()
+    const t = createTranslator()
+    expect(modelFlagLines(model!, t)).toEqual([
+      "hidden: 是", "blocked: 否", "served: 是", "selectable: 否",
+    ])
+    expect(modelFlagLines(model!, createTranslator(en))).toEqual([
+      "hidden: Yes", "blocked: No", "served: Yes", "selectable: No",
+    ])
   })
 
   it("uses /admin/models rows for serving flags, overlays and catalog filtering", () => {

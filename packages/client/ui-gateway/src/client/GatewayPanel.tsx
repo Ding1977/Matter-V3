@@ -21,6 +21,7 @@ import {
   formatDuration,
   formatMicros,
   formatQuotaValue,
+  modelFlagLines,
   parseAllowList,
   redactErrorMessage,
   toBalanceView,
@@ -388,6 +389,7 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
                   }}
                   onToggleHidden={(model) => { void patchModel(model, { hidden: !model.hidden }) }}
                   onToggleBlocked={(model) => { void patchModel(model, { blocked: !model.blocked }) }}
+                  onToggleProvider={(provider) => { void toggleProvider(provider) }}
                 />
               ) : null}
               {tab === "keys" ? (
@@ -551,14 +553,24 @@ function ModelsTab(props: {
   readonly onSaveAlias: (model: ModelView) => void
   readonly onToggleHidden: (model: ModelView) => void
   readonly onToggleBlocked: (model: ModelView) => void
+  readonly onToggleProvider: (provider: ProviderView) => void
 }): ReactNode {
   const {
     providers, models, groups, query, providerFilter, aliases, t, pending,
-    onQuery, onProviderFilter, onAliasChange, onSaveAlias, onToggleHidden, onToggleBlocked,
+    onQuery, onProviderFilter, onAliasChange, onSaveAlias, onToggleHidden, onToggleBlocked, onToggleProvider,
   } = props
   const searchId = useId()
   const filterId = useId()
+  const [detailId, setDetailId] = useState<string | null>(null)
   const visible = groups.reduce((sum, group) => sum + group.models.length, 0)
+  const busy = pending !== null
+  const detailModel = detailId === null
+    ? undefined
+    : groups.flatMap(group => group.models).find(model => model.id === detailId)
+  const detailProvider = detailModel === undefined
+    ? undefined
+    : providers.find(provider => provider.provider === detailModel.provider)
+  const closeDetail = useCallback(() => { setDetailId(null) }, [])
   return (
     <div className={css.stack}>
       <section className={css.section} aria-labelledby="gateway-models-heading">
@@ -595,84 +607,225 @@ function ModelsTab(props: {
         </div>
         {groups.length === 0 ? <p className={css.notice}>{t("models_empty")}</p> : null}
         <div className={css.modelGroups}>
-          {groups.map(group => (
-            <section key={group.provider} className={css.modelGroup} data-gateway-model-group={group.provider}>
-              <div className={css.groupHead}>
-                <h3 className={css.groupTitle}>{group.displayName}</h3>
-                <span className={css.metaChip}>{group.provider}</span>
-                <span className={css.muted}>{t("models_count", { count: group.models.length })}</span>
-              </div>
-              <div className={css.modelList}>
-                {group.models.map((model) => {
-                  const aliasValue = aliases[model.id] ?? model.alias ?? ""
-                  const busy = pending !== null
-                  return (
+          {groups.map((group) => {
+            const provider = providers.find(entry => entry.provider === group.provider)
+            return (
+              <section key={group.provider} className={css.modelGroup} data-gateway-model-group={group.provider}>
+                <div className={css.groupHead}>
+                  <div className={css.groupHeadMain}>
+                    <h3 className={css.groupTitle}>{group.displayName}</h3>
+                    <span className={css.metaChip}>{group.provider}</span>
+                    <span className={css.muted}>{t("models_count", { count: group.models.length })}</span>
+                  </div>
+                  {provider === undefined ? null : (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={provider.enabled}
+                      aria-label={t("model_group_toggle_label", {
+                        action: provider.enabled ? t("provider_disable_action") : t("provider_enable_action"),
+                        provider: provider.displayName,
+                      })}
+                      className={provider.enabled ? `${css.pillSwitch} ${css.pillSuccessOn} ${css.groupToggle}` : `${css.pillSwitch} ${css.groupToggle}`}
+                      onClick={() => onToggleProvider(provider)}
+                      disabled={busy}
+                      data-gateway-group-toggle={group.provider}
+                    >
+                      <span className={css.pillDot} aria-hidden="true" />
+                      {provider.enabled ? t("provider_enabled") : t("provider_disabled")}
+                    </button>
+                  )}
+                </div>
+                <div className={css.modelList}>
+                  {group.models.map((model) => (
                     <div key={model.id} className={css.modelRow} data-gateway-model={model.id}>
-                      <div className={css.modelMain}>
-                        <div className={css.modelTitleRow}>
-                          <span className={css.modelName}>{model.displayName}</span>
-                          <span className={css.mono}>{model.id}</span>
-                        </div>
-                        <div className={css.flagRow}>
-                          <span className={css.flag}>{t("model_flag_hidden", { value: yesNo(model.hidden, t) })}</span>
-                          <span className={css.flag}>{t("model_flag_blocked", { value: yesNo(model.blocked, t) })}</span>
-                          <span className={css.flag}>{t("model_flag_served", { value: yesNo(model.served, t) })}</span>
-                          <span className={css.flag}>{t("model_flag_selectable", { value: yesNo(model.selectable, t) })}</span>
-                          {model.contextWindow === undefined ? null : <span className={css.flag}>{t("model_context", { value: formatCount(model.contextWindow) })}</span>}
-                          {model.maxTokens === undefined ? null : <span className={css.flag}>{t("model_max", { value: formatCount(model.maxTokens) })}</span>}
-                        </div>
-                      </div>
-                      <div className={css.modelActions}>
+                      <button
+                        type="button"
+                        className={css.modelRowMain}
+                        onClick={() => { setDetailId(model.id) }}
+                        aria-label={t("model_detail_open_label", { model: model.displayName })}
+                        data-gateway-model-open={model.id}
+                      >
+                        <span className={css.modelName}>{model.displayName}</span>
+                        <span className={css.modelId}>{model.id}</span>
+                      </button>
+                      <div className={css.modelToggles}>
                         <button
                           type="button"
-                          className={`${css.btn} ${css.btnGhost} ${css.btnSmall}`}
+                          role="switch"
+                          aria-checked={model.hidden}
+                          className={model.hidden ? `${css.pillSwitch} ${css.pillWarnOn}` : css.pillSwitch}
                           onClick={() => onToggleHidden(model)}
                           disabled={busy}
                           aria-label={t("model_toggle_hidden_label", { action: model.hidden ? t("model_unhide_action") : t("model_hidden_action"), model: model.id })}
                           data-gateway-toggle-hidden={model.id}
                         >
-                          {model.hidden ? t("model_unhide_action") : t("model_hidden_action")}
+                          <span className={css.pillDot} aria-hidden="true" />
+                          {t("model_hidden_action")}
                         </button>
                         <button
                           type="button"
-                          className={`${css.btn} ${css.btnGhost} ${css.btnSmall}`}
+                          role="switch"
+                          aria-checked={model.blocked}
+                          className={model.blocked ? `${css.pillSwitch} ${css.pillErrorOn}` : css.pillSwitch}
                           onClick={() => onToggleBlocked(model)}
                           disabled={busy}
                           aria-label={t("model_toggle_blocked_label", { action: model.blocked ? t("model_unblock_action") : t("model_block_action"), model: model.id })}
                           data-gateway-toggle-blocked={model.id}
                         >
-                          {model.blocked ? t("model_unblock_action") : t("model_block_action")}
+                          <span className={css.pillDot} aria-hidden="true" />
+                          {t("model_block_action")}
                         </button>
-                        <div className={css.aliasForm}>
-                          <label className={css.aliasLabel}>
-                            <span className={css.srOnly}>{t("model_alias")}</span>
-                            <input
-                              className={`${css.input} ${css.inputSmall}`}
-                              value={aliasValue}
-                              placeholder={t("model_alias_placeholder")}
-                              onChange={(event) => onAliasChange(model.id, event.target.value)}
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            className={`${css.btn} ${css.btnSecondary} ${css.btnSmall}`}
-                            onClick={() => onSaveAlias(model)}
-                            disabled={busy}
-                            aria-label={t("model_save_alias_label", { model: model.id })}
-                            data-gateway-save-alias={model.id}
-                          >
-                            {t("model_save_alias")}
-                          </button>
-                        </div>
                       </div>
+                      <ModelHoverPanel model={model} t={t} />
                     </div>
-                  )
-                })}
-              </div>
-            </section>
-          ))}
+                  ))}
+                </div>
+              </section>
+            )
+          })}
         </div>
       </section>
+      {detailModel === undefined ? null : (
+        <ModelDetailDialog
+          model={detailModel}
+          provider={detailProvider}
+          aliasValue={aliases[detailModel.id] ?? detailModel.alias ?? ""}
+          t={t}
+          busy={busy}
+          onAliasChange={(value) => onAliasChange(detailModel.id, value)}
+          onSaveAlias={() => onSaveAlias(detailModel)}
+          onToggleHidden={() => onToggleHidden(detailModel)}
+          onToggleBlocked={() => onToggleBlocked(detailModel)}
+          onClose={closeDetail}
+        />
+      )}
+    </div>
+  )
+}
+
+function ModelHoverPanel(props: {
+  readonly model: ModelView
+  readonly t: Translate
+}): ReactNode {
+  const { model, t } = props
+  return (
+    <div className={css.modelHover} data-gateway-model-hover={model.id}>
+      <span className={css.hoverId}>{model.id}</span>
+      <div className={css.hoverFlags}>
+        {modelFlagLines(model, t).map(line => <span key={line} className={css.hoverFlag}>{line}</span>)}
+      </div>
+      {model.contextWindow === undefined && model.maxTokens === undefined ? null : (
+        <div className={css.hoverFlags}>
+          {model.contextWindow === undefined ? null : <span className={css.hoverFlag}>{t("model_context", { value: formatCount(model.contextWindow) })}</span>}
+          {model.maxTokens === undefined ? null : <span className={css.hoverFlag}>{t("model_max", { value: formatCount(model.maxTokens) })}</span>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ModelDetailDialog(props: {
+  readonly model: ModelView
+  readonly provider: ProviderView | undefined
+  readonly aliasValue: string
+  readonly t: Translate
+  readonly busy: boolean
+  readonly onAliasChange: (value: string) => void
+  readonly onSaveAlias: () => void
+  readonly onToggleHidden: () => void
+  readonly onToggleBlocked: () => void
+  readonly onClose: () => void
+}): ReactNode {
+  const {
+    model, provider, aliasValue, t, busy,
+    onAliasChange, onSaveAlias, onToggleHidden, onToggleBlocked, onClose,
+  } = props
+  const titleId = useId()
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") onClose()
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => { document.removeEventListener("keydown", onKeyDown) }
+  }, [onClose])
+  return (
+    <div className={css.modalBackdrop} role="presentation">
+      <div className={css.modal} role="dialog" aria-modal="true" aria-labelledby={titleId} data-gateway-model-detail={model.id}>
+        <div className={css.detailHead}>
+          <div className={css.detailTitleBlock}>
+            <span className={css.detailEyebrow}>{t("model_detail_title")}</span>
+            <h2 id={titleId} className={css.modalTitle}>{model.displayName}</h2>
+          </div>
+          <button
+            type="button"
+            className={`${css.btn} ${css.btnGhost} ${css.btnSmall}`}
+            onClick={onClose}
+            autoFocus
+            data-gateway-model-detail-close={model.id}
+          >
+            {t("model_detail_close")}
+          </button>
+        </div>
+        <div className={css.detailMeta}>
+          <span className={css.mono}>{model.id}</span>
+          <span className={css.metaChip}>{provider?.displayName ?? model.provider}</span>
+        </div>
+        <div className={css.detailSwitches}>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={model.hidden}
+            className={model.hidden ? `${css.pillSwitch} ${css.pillWarnOn}` : css.pillSwitch}
+            onClick={onToggleHidden}
+            disabled={busy}
+            aria-label={t("model_toggle_hidden_label", { action: model.hidden ? t("model_unhide_action") : t("model_hidden_action"), model: model.id })}
+          >
+            <span className={css.pillDot} aria-hidden="true" />
+            {t("model_hidden_action")}
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={model.blocked}
+            className={model.blocked ? `${css.pillSwitch} ${css.pillErrorOn}` : css.pillSwitch}
+            onClick={onToggleBlocked}
+            disabled={busy}
+            aria-label={t("model_toggle_blocked_label", { action: model.blocked ? t("model_unblock_action") : t("model_block_action"), model: model.id })}
+          >
+            <span className={css.pillDot} aria-hidden="true" />
+            {t("model_block_action")}
+          </button>
+        </div>
+        <div className={css.detailAlias}>
+          <label className={css.field}>
+            <span className={css.label}>{t("model_alias")}</span>
+            <input
+              className={css.input}
+              value={aliasValue}
+              placeholder={t("model_alias_placeholder")}
+              onChange={(event) => onAliasChange(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className={`${css.btn} ${css.btnSecondary} ${css.btnSmall}`}
+            onClick={onSaveAlias}
+            disabled={busy}
+            aria-label={t("model_save_alias_label", { model: model.id })}
+            data-gateway-save-alias={model.id}
+          >
+            {t("model_save_alias")}
+          </button>
+        </div>
+        <ul className={css.detailList}>
+          <li>{t("model_flag_served", { value: yesNo(model.served, t) })}</li>
+          <li>{t("model_flag_selectable", { value: yesNo(model.selectable, t) })}</li>
+          {model.contextWindow === undefined ? null : <li>{t("model_context", { value: formatCount(model.contextWindow) })}</li>}
+          {model.maxTokens === undefined ? null : <li>{t("model_max", { value: formatCount(model.maxTokens) })}</li>}
+          <li>{t("model_provider_enabled", { value: yesNo(model.providerEnabled, t) })}</li>
+        </ul>
+      </div>
     </div>
   )
 }

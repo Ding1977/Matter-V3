@@ -57,6 +57,7 @@ function createFakeFetch() {
         balance: balancePayload(),
       })
     }
+    if (url === "/matter/gateway/models" && method === "GET") return json({ models: state.models })
     if (url.startsWith("/matter/gateway/usage")) return json({ ...usagePayload(), generatedAt: "2026-12-24T00:22:45.753Z" })
     if (url.startsWith("/matter/gateway/balance")) return json(balancePayload())
     if (url === "/matter/gateway/providers" && method === "PATCH") {
@@ -160,6 +161,7 @@ describe("GatewayPanel", () => {
     const container = await render(fake.fetchImpl)
     expect(fake.calls.map(call => call.url).sort()).toEqual([
       "/matter/gateway/balance",
+      "/matter/gateway/models",
       "/matter/gateway/overview?days=1",
       "/matter/gateway/usage?days=1",
     ])
@@ -214,7 +216,7 @@ describe("GatewayPanel", () => {
       click(container.querySelector('[data-gateway-toggle-hidden="deepseek/deepseek-chat"]'))
       await new Promise(resolve => setTimeout(resolve, 20))
     })
-    expect(fake.calls.find(call => call.url === "/matter/gateway/models" && (call.body as { hidden?: boolean }).hidden === true)).toBeDefined()
+    expect(fake.calls.find(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { hidden?: boolean }).hidden === true)).toBeDefined()
 
     const row = container.querySelector('[data-gateway-model="deepseek/deepseek-chat"]')
     const preview = row?.querySelector("input")
@@ -229,7 +231,7 @@ describe("GatewayPanel", () => {
       click(container.querySelector('[data-gateway-save-alias="deepseek/deepseek-chat"]'))
       await new Promise(resolve => setTimeout(resolve, 20))
     })
-    expect(fake.calls.find(call => call.url === "/matter/gateway/models" && (call.body as { alias?: string }).alias === "日常")).toBeDefined()
+    expect(fake.calls.find(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { alias?: string }).alias === "日常")).toBeDefined()
   })
 
   it("issues a key with one-time plaintext in a dialog and revokes it without storage writes", async () => {

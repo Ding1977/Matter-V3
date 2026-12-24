@@ -480,14 +480,29 @@ export function filterModelGroups(
 }
 
 /**
+ * Project `/admin/models` into the panel's model list, omitting rows that are
+ * no longer in the active catalog or are marked `gone`.
+ * @param raw - gateway models response.
+ * @returns normalized models available to the catalog tab.
+ */
+export function buildModelsView(raw: unknown): readonly ModelView[] {
+  return arrayOf(recordOf(raw).models)
+    .map(toModelView)
+    .filter(model => model.inCatalog && model.status !== "gone")
+}
+
+/**
  * Project `/admin/overview` into the panel view model.
  * @param raw - gateway overview response.
+ * @param modelsRaw - optional `/admin/models` response carrying overlay and serving fields.
  * @returns normalized overview view.
  */
-export function buildOverviewView(raw: unknown): OverviewView {
+export function buildOverviewView(raw: unknown, modelsRaw?: unknown): OverviewView {
   const row = recordOf(raw)
   const providers = arrayOf(row.providers).map(toProviderView)
-  const models = arrayOf(row.models).map(toModelView)
+  const models = modelsRaw === undefined
+    ? arrayOf(row.models).map(toModelView)
+    : buildModelsView(modelsRaw)
   const keys = arrayOf(row.keys).map(toKeyView)
   const usage = toUsageView(row.usage)
   const cost = recordOf(row.cost)

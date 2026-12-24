@@ -177,13 +177,14 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
     else setLoading(true)
     try {
       const query = `?days=${String(days)}`
-      const [overviewRaw, usageRaw, balanceRaw] = await Promise.all([
+      const [overviewRaw, usageRaw, balanceRaw, modelsRaw] = await Promise.all([
         requestJson<unknown>(fetchImpl, basePath, `/overview${query}`),
         requestJson<unknown>(fetchImpl, basePath, `/usage${query}`),
         requestJson<unknown>(fetchImpl, basePath, "/balance"),
+        requestJson<unknown>(fetchImpl, basePath, "/models"),
       ])
       if (seq !== sequence.current) return
-      setOverview(buildOverviewView(overviewRaw))
+      setOverview(buildOverviewView(overviewRaw, modelsRaw))
       setUsage(toUsageView(usageRaw))
       setBalance(toBalanceView(balanceRaw))
       setError(null)

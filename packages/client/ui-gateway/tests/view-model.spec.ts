@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   buildDayBars,
+  buildModelsView,
   buildOverviewView,
   filterModelGroups,
   formatAllowList,
@@ -113,6 +114,27 @@ describe("overview view model", () => {
     expect(filterModelGroups(view.modelGroups, "ark").map(group => group.provider)).toEqual(["volcengine"])
     expect(filterModelGroups(view.modelGroups, "", "deepseek")[0]?.models).toHaveLength(2)
     expect(filterModelGroups(view.modelGroups, "missing")).toEqual([])
+  })
+
+  it("uses /admin/models rows for serving flags, overlays and catalog filtering", () => {
+    const modelsRaw = {
+      models: [
+        {
+          id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat", name: "DeepSeek Chat", displayName: "DeepSeek Chat",
+          hidden: true, blocked: false, alias: "日常", served: true, selectable: false, providerEnabled: true, inCatalog: true, status: "known",
+        },
+        {
+          id: "deepseek/old-model", provider: "deepseek", model: "old-model", name: "Old", displayName: "Old",
+          hidden: false, blocked: false, served: false, selectable: false, providerEnabled: true, inCatalog: false, status: "gone",
+        },
+      ],
+    }
+    const models = buildModelsView(modelsRaw)
+    expect(models).toHaveLength(1)
+    expect(models[0]).toMatchObject({ id: "deepseek/deepseek-chat", hidden: true, alias: "日常", served: true, selectable: false })
+    const view = buildOverviewView(overviewSample, modelsRaw)
+    expect(view.models).toHaveLength(1)
+    expect(view.modelGroups[0]?.models[0]?.served).toBe(true)
   })
 
   it("tolerates missing or malformed overview fields", () => {

@@ -301,7 +301,7 @@ describe("standalone Matter server", () => {
   it("mirrors every controller Remote endpoint except the SSE stream", async () => {
     const root = join(import.meta.dirname, "..", "..", "..", "..")
     const declared: string[] = []
-    for (const name of ["project-controller", "issue-controller", "document-controller", "realtime-controller", "references-controller", "identity-controller", "team-controller", "agent-channel-controller"]) {
+    for (const name of ["project-controller", "issue-controller", "document-controller", "realtime-controller", "references-controller", "identity-controller", "team-controller", "agent-channel-controller", "comment-controller"]) {
       const source = readFileSync(join(root, "packages", "api", name, "src", "remote.ts"), "utf8")
       const namespace = /super\(ctx, "([^"]+)"\)/.exec(source)?.[1] ?? ""
       for (const match of source.matchAll(/@Remote\("([^"]+)"\)/g)) declared.push(`${namespace}/${match[1] ?? ""}`)

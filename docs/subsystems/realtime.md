@@ -19,7 +19,7 @@ SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` /
 
 `@matter/presence` 提供内存态：`enter` / `leave` / `heartbeat` / `viewers` / `blockLock` / `sweep`，以及 `PRESENCE_TTL_MS`（60 秒）。它不依赖存储包，`verify-matter-presence-memory` 会在 presence 源码 import 存储或提到 `activity` 时判红。
 
-`@matter/comment` 提供评论、关注与通知：`createComment`（一层回复、mention 提取、自动关注、事务内写通知）、`listComments`、`deleteComment`（仅作者）、`watch` / `unwatch` / `listWatches`、`listNotifications` / `markRead` / `unreadCount`。迁移 v7 建三张表：`comment` / `watch` / `notification`。
+`@matter/comment` 提供评论、关注与通知：`createComment`（一层回复、mention 提取、自动关注、事务内写通知、评论活动与 outbox）、`listComments`、`deleteComment`（仅作者）、`watch` / `unwatch` / `listWatches`、`listNotifications` / `markRead` / `unreadCount`。迁移 v7 建三张表：`comment` / `watch` / `notification`。
 
 `@matter/events` 提供三个面：
 
@@ -45,7 +45,7 @@ SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` /
 
 **批量只发一条事件。** 一次事务写一行 outbox，被改动的实体放 `patch.ids`，分发器按订阅者展开成多帧。逐实体发事件会把一次结转放大成几十条通知。
 
-**评论一次性写三样。** `createComment` 在一个事务里写 `comment`、给作者与被提及者加 `watch`、给关注者与父评论作者写 `notification`。分成三次调用会出现「有评论没通知」或「通知两次」的窗口；通知以 `(member_id, kind, source_id)` 唯一去重，重试写不出第二行。作者不会收到自己的通知；同时被提及又在关注的人只收一条 `comment.mention`。
+**评论一次性写四样。** `createComment` 在一个事务里写 `comment`、给作者与被提及者加 `watch`、给关注者与父评论作者写 `notification`，并追加以 `comment/created:<commentId>` 为 uid 的 `activity`（payload `{commentId, md}`，供时间线评论卡显示正文）与同事务 `outbox` 事件（type `comment/created`，payload 只放 `{commentId}`）。outbox payload 不能带 `md`：`eventOf` 在出站口按任意深度拒绝 `md` / `blocks` / `blocksJson` 等键；正文只留在活动行里。分成多次调用会出现「有评论没通知/没活动」或「通知两次」的窗口；通知以 `(member_id, kind, source_id)` 唯一去重，重试写不出第二行。作者不会收到自己的通知；同时被提及又在关注的人只收一条 `comment.mention`；删除评论暂不写活动或 outbox。
 
 **回复只有一层。** 回复的父必须是同一实体的根评论；回复的回复被拒（`replies are one level deep`），不静默改挂。跨实体的父评论同样被拒。
 

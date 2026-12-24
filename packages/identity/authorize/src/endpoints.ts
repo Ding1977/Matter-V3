@@ -176,6 +176,11 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterIdentity/unlinkOwnExternalIdentity": "identity.manageOwn",
   "matterIdentity/listUserExternalIdentities": "identity.manageAny",
   "matterIdentity/unlinkUserExternalIdentity": "identity.manageAny",
+  // Comments: visibility of the commented entity is enforced by the comment
+  // controller; the endpoint gates only decide who may read or write comments.
+  "matterComments/list": "resource.view",
+  "matterComments/create": "comment.write",
+
   // Teams: team-private visibility and resource-level lead rules are enforced
   // by the team controller; these endpoint gates bound workspace roles and scopes.
   "matterTeams/list": "resource.view",

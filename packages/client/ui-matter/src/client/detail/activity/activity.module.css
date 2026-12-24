@@ -469,6 +469,74 @@
   .workerRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 
+/* Comment composer: Markdown input under the activity list. */
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+  container-type: inline-size;
+  container-name: matter-activity-composer;
+}
+.composerInput {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  max-height: 200px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 19px;
+  outline: none;
+}
+.composerInput::placeholder { color: var(--dsw-alias-label-tertiary); }
+.composerInput:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 var(--dsw-focus-ring-width) var(--dsw-alias-state-business-primary);
+}
+.composerInput:disabled { opacity: 0.6; cursor: default; }
+.composerFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.composerHint { min-width: 0; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); }
+.composerSend {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.composerSend:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.composerSend:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+.composerSend:disabled { opacity: 0.55; cursor: default; }
+.composerError { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 1.45; }
+
 @media (prefers-reduced-motion: reduce) {
   .cardInner[data-grows="true"],
   .clampToggle[data-variant="underlined"],
@@ -477,6 +545,11 @@
 }
 
 /* Narrow card: the name or sentence takes the full row and the time wraps below. */
+@container matter-activity-composer (max-width: 320px) {
+  .composerFooter { flex-direction: column; align-items: stretch; }
+  .composerSend { width: 100%; }
+}
+
 @container matter-activity (max-width: 320px) {
   .actorRow { flex: 1 1 100%; }
   .nameRow { flex: 1 1 100%; }

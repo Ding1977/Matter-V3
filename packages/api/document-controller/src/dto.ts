@@ -194,7 +194,7 @@ export function toDocumentActivityDto(row: ActivityRow, actorName?: string): Doc
   return {
     id: `matter:activity:${String(row.seq)}`,
     source: "matter",
-    kind: "event",
+    kind: row.event === "comment/created" ? "comment" : "event",
     eventType: row.event,
     seq: row.seq,
     actorId: row.actorId,

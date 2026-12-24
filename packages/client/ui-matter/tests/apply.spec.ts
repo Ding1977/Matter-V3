@@ -6,6 +6,7 @@ import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import IDENTITY_REMOTE from "@matter/identity-controller/remote"
 import TEAM_REMOTE from "@matter/team-controller/remote"
+import COMMENT_REMOTE from "@matter/comment-controller/remote"
 import { getAnnotationSessionBridge, setAnnotationSessionBridge } from "../src/client/editor/annotation-session.ts"
 import {
   apply,
@@ -204,14 +205,14 @@ describe("ui-matter client apply", () => {
     setAnnotationSessionBridge(null)
   })
 
-  it("mounts the seven generated Remote contributions when a gateway exists", () => {
+  it("mounts the eight generated Remote contributions when a gateway exists", () => {
     const mounted: unknown[] = []
     const client = createClient({
       remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
     })
     apply(client.ctx)
 
-    expect(mounted).toHaveLength(7)
+    expect(mounted).toHaveLength(8)
     expect(mounted[0]).toBe(TYPERT_REMOTE)
     expect(mounted).toContain(PROJECT_REMOTE)
     expect(mounted).toContain(DOCUMENT_REMOTE)
@@ -219,6 +220,7 @@ describe("ui-matter client apply", () => {
     expect(mounted).toContain(REFERENCES_REMOTE)
     expect(mounted).toContain(IDENTITY_REMOTE)
     expect(mounted).toContain(TEAM_REMOTE)
+    expect(mounted).toContain(COMMENT_REMOTE)
     expect(client.effects).toContain("ui-matter: live event feed")
   })
 

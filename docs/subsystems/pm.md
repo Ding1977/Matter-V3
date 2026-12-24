@@ -27,7 +27,8 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档与交付物
 - **文档状态与标签**：`status` 四态 `proposed/implemented/rejected/archived`（新文档默认 `proposed`，仓库文档按目录派生且只读）；`labels_json` 只存用户标签，来源与层级读时派生只读系统标签，生命周期不再作为标签。
 - **文档关联**：文档↔文档走 `entity_relation`（无向、默认 `related`、类型数据驱动、可选描述、软删去重、过滤不可见目标）；工单走 `document_link`，正文引用走 `entity_edge`；关联/权限变更写文档活动。
 - **关单门禁与幂等**：工单进入 `done` 必须有 `deliverable` 链接或非空理由；创建与块操作按 `requestId` 去重。
-- **读面契约**：列表与详情只回 `md`；块树只在 `getForEditor` 返回文本；文档 `getActivity`（含 `actorName` 与字段差异）/`listLinks`/`listRelations` 读活动与关联摘要。
+- **读面契约**：列表与详情只回 `md`；块树只在 `getForEditor` 返回文本；活动读面把 `comment/created` 映射为 `kind: "comment"` 且 payload 带 `{commentId, md}`，工单/项目/文档活动读均解析 `actorName`；文档 `getActivity`（含 `actorName` 与字段差异）/`listLinks`/`listRelations` 读活动与关联摘要。
+- **评论**：`matterComments`（`@matter/comment-controller`）提供 `list` / `create`，只接受 `issue` / `project` / `document` 且按团队范围与文档私有可见性过滤；`create` 把 Markdown 解析为块后经 `@matter/comment` 同事务写评论、活动与 outbox（outbox payload 只带 `{commentId}`）。详情活动块在 source 提供 `createComment` 时于底部显示评论框（Enter 发送、Shift+Enter 换行、输入法合成期间不发送、失败保留文本并以同一 requestId 重试）。
 - **项目**：本体含 summary/icon/color/updateCadence、计划日期、名册与概览文档指针；归档与回收站正交，trash/restore/purge 拒绝仍有工单或非概览文档的项目；进入 active 且无开始日时补当天 `day` 精度并记 `autoStart`；里程碑派生 `done/overdue/next/open`，更新发布冻结快照；外链只存 manual link。
 - **视图与筛选**：`saved_view` 只存 project 作用域配置，`SavedViewConfig.type` 取 `VIEW_TYPES`，读面强制注入并禁止携带 `projectId`；列表按 `projectId`/`milestoneId` 服务端过滤。
 

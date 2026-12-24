@@ -125,6 +125,18 @@ describe("ProjectService v3", () => {
     expect(activity.nextBeforeSeq).toBeUndefined()
     expect(() => service.listActivity(caller, { projectId: "PRJ-404" })).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
 
+    handle.transaction((tx) => {
+      tx.users.insert({ id: "USR-9", email: "alice@example.test", name: "Alice", createdAt: 1 })
+      tx.activity.append({
+        entityKind: "project", entityId: project.id, event: "comment/created", actorId: "USR-9", at: BASE + 1,
+        uid: "comment/created:CMT-1", payload: { commentId: "CMT-1", md: "项目评论" },
+      })
+    })
+    const withComment = service.listActivity(caller, { projectId: project.id })
+    const comment = withComment.items.find(item => item.eventType === "comment/created")
+    expect(comment).toMatchObject({ kind: "comment", actorId: "USR-9", actorName: "Alice" })
+    expect(JSON.parse(comment?.payloadJson ?? "{}")).toEqual({ commentId: "CMT-1", md: "项目评论" })
+
     const config = {
       version: 1 as const,
       type: "list" as const,

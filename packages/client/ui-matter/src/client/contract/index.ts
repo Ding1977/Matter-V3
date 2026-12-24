@@ -97,6 +97,7 @@ import type {
   TeamMemberInputDto,
   UpdateTeamRequest,
 } from "@matter/team-controller/types"
+import type { CommentDto, CreateCommentRequest } from "@matter/comment-controller/types"
 import type { SavedViewConfig } from "@matter/saved-view"
 import type {
   AgentChannelOptionDto,
@@ -126,6 +127,8 @@ import type {
 
 export type {
   SavedViewConfig,
+  CommentDto,
+  CreateCommentRequest,
   DocumentReferencesAvailableDto,
   DocumentReferencesDto,
   IssueReferencesAvailableDto,
@@ -300,6 +303,10 @@ export interface MatterIssueSource {
   create(request: CreateIssueRequest): Promise<IssueDto>
   /** Read one issue's normalized activity page, newest first. */
   getIssueActivity?(request: GetIssueActivityRequest): Promise<IssueActivityPageDto>
+  /** Create one Markdown comment on an issue, project or document. */
+  createComment?(request: CreateCommentRequest): Promise<CommentDto>
+  /** List one entity's live comments in creation order. */
+  listComments?(entityKind: string, entityId: string): Promise<readonly CommentDto[]>
   /** Move one work item to Trash (soft delete). */
   trashIssue?(issueId: string): Promise<IssueDto>
   /** Restore one work item from Trash. */

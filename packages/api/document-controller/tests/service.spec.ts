@@ -200,6 +200,18 @@ describe("DocumentService activity and links", () => {
     expect(service.listLinks(caller, doc.id)).toEqual([
       { documentId: doc.id, issueId: "ISS-9", role: "deliverable", createdAt: 5 },
     ])
+
+    handle.transaction((tx) => {
+      tx.users.insert({ id: "USR-9", email: "alice@example.test", name: "Alice", createdAt: 1 })
+      tx.activity.append({
+        entityKind: "document", entityId: doc.id, event: "comment/created", actorId: "USR-9", at: 600,
+        uid: "comment/created:CMT-1", payload: { commentId: "CMT-1", md: "文档评论" },
+      })
+    })
+    const withComment = service.getActivity(caller, { documentId: doc.id, limit: 10 })
+    const comment = withComment.items.find(item => item.eventType === "comment/created")
+    expect(comment).toMatchObject({ kind: "comment", actorId: "USR-9", actorName: "Alice" })
+    expect(JSON.parse(comment?.payloadJson ?? "{}")).toEqual({ commentId: "CMT-1", md: "文档评论" })
     handle.close()
   })
 })

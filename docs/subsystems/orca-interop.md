@@ -45,6 +45,8 @@
 
 ## 语义
 
+**活动与评论边界。** Matter 本地评论经 `matterComments` 写入并在活动读面把 `comment/created` 投影为 `kind: "comment"`（payload 带 `md`，仅 Matter 内部时间线可见）；Orca 侧评论不镜像进 Matter，Matter 评论也不自动写成 Orca 评论，跨系统仍只经 `matter_comment` 或 Orca CLI 显式调用。
+
 **引用规则。** 跨系统引用只写原生键字面量，落在既有载体：Matter 侧用评论、Handoff 结果、`linkedIssueId` 与 `session_link`（仅 runtime session 引用）；Orca 侧用 Item 描述/评论、`item_links` 的 `dispatch` / `pr` / `url` / `file` / `automation`。匹配按原生键精确等值，不按标题、时间、相似文本或自增序号猜测。反向创建先以 Matter `requestId` 幂等建工单取得 `ISS-<n>`，桥接 Bot 在 Orca 建/更新 Item 时把 `ISS-<n>` 写进描述或评论；建前按已有精确引用查重，命中则更新原 Item。由 Orca 发起时先建/查 Matter 工单，成功后把 `ISS-<n>` 显式回写 Item 评论；Matter 失败时用同一 `requestId` 重试，不建第二个工单。Orca 侧修改 Item 必须带 `--expected-version`，链接受已有 `--link` 去重。
 
 **回写执行者。** 桥接 Bot（linmo）是跨系统调用的执行者，不是第二个状态库：它用业务 PAT 经 `matter_issue` / `matter_comment` / `matter_channel` 写 Matter、用 Orca CLI 写 Item，并把结果分别落回各自正文。Matter 不调用 Orca CLI，Orca 不直连 Matter HTTP API 或 SQLite。

@@ -102,6 +102,9 @@
       ],
       "@matter/tool-project": [
         "./packages/agent/tool-project/src/index.ts"
+      ],
+      "@matter/comment-controller": [
+        "./packages/api/comment-controller/src/index.ts"
       ]
     }
   },
@@ -124,6 +127,9 @@
     },
     {
       "path": "./packages/api/team-controller"
+    },
+    {
+      "path": "./packages/api/comment-controller"
     },
     {
       "path": "./packages/pm/issue"

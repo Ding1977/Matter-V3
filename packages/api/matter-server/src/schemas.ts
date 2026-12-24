@@ -88,6 +88,7 @@ import type {
   TeamMemberInputDto,
   UpdateTeamRequest,
 } from "@matter/team-controller/types"
+import type { CreateCommentRequest } from "@matter/comment-controller/types"
 import type { Schema } from "./validate.ts"
 import { boolean, isRecord, literal, nullable, number, object, optional, string, stringList, ValidationError } from "./validate.ts"
 
@@ -702,6 +703,26 @@ function teamMemberListSchema(): Schema<readonly TeamMemberInputDto[]> {
     },
   }
 }
+
+/** Non-empty string schema for ids and bodies. */
+function nonEmptyString(): Schema<string> {
+  return {
+    parse(value, path) {
+      const text = string().parse(value, path)
+      if (text.trim() === "") throw new ValidationError(path, "expected non-empty string")
+      return text
+    },
+  }
+}
+
+/** `matterComments/create` arguments. */
+export const createCommentSchema = object<CreateCommentRequest>({
+  requestId: nonEmptyString(),
+  entityKind: literal(["issue", "project", "document"] as const),
+  entityId: nonEmptyString(),
+  md: nonEmptyString(),
+  parentId: optional(string()),
+})
 
 /** `matterTeams/list` options. */
 export const teamListOptionsSchema = object<TeamListOptions>({

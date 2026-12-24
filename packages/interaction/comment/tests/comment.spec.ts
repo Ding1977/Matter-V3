@@ -130,6 +130,43 @@ describe("comments", () => {
     db.close()
   })
 
+  it("writes comment activity with markdown and an outbox summary without markdown in the same transaction", () => {
+    const { db, interaction } = host()
+    const result = interaction.createComment({
+      requestId: "c1", ...ENTITY, authorId: "USR-1", blocks: [paragraph("b1", "活动评论")],
+    })
+    const activity = db.read(tx => tx.activity.list("issue", "ISS-1"))
+    expect(activity).toHaveLength(1)
+    expect(activity[0]).toMatchObject({
+      event: "comment/created",
+      actorId: "USR-1",
+      uid: `comment/created:${result.comment.id}`,
+      payload: { commentId: result.comment.id, md: "活动评论" },
+    })
+    const outbox = db.read(tx => tx.outbox.since(0))
+    expect(outbox).toHaveLength(1)
+    expect(outbox[0]).toMatchObject({
+      type: "comment/created",
+      entityKind: "issue",
+      entityId: "ISS-1",
+      actorId: "USR-1",
+      payload: { commentId: result.comment.id },
+    })
+    expect(JSON.stringify(outbox[0]?.payload)).not.toContain("md")
+    db.close()
+  })
+
+  it("does not duplicate activity or outbox events on a retried write", () => {
+    const { db, interaction } = host()
+    const input = { requestId: "c-retry", ...ENTITY, authorId: "USR-1", blocks: [paragraph("b1", "一次")] } as const
+    const first = interaction.createComment(input)
+    const second = interaction.createComment(input)
+    expect(second.comment.id).toBe(first.comment.id)
+    expect(db.read(tx => tx.activity.list("issue", "ISS-1"))).toHaveLength(1)
+    expect(db.read(tx => tx.outbox.since(0)).filter(row => row.type === "comment/created")).toHaveLength(1)
+    db.close()
+  })
+
   it("notifies the parent author on a reply", () => {
     const { db, interaction } = host()
     const root = interaction.createComment({

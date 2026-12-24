@@ -17,6 +17,7 @@ import DOCUMENT_REMOTE from "@matter/document-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import IDENTITY_REMOTE from "@matter/identity-controller/remote"
 import TEAM_REMOTE from "@matter/team-controller/remote"
+import COMMENT_REMOTE from "@matter/comment-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import type {
   AgentChannelOptionDto,
@@ -50,6 +51,7 @@ import type {
   TeamListOptions,
   UpdateTeamRequest,
 } from "@matter/team-controller/types"
+import type { CommentDto, CreateCommentRequest } from "@matter/comment-controller/types"
 import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import type {
   CreateIssuePropertyRequest,
@@ -263,6 +265,12 @@ export interface MatterTeamsNamespace {
   unarchive(teamId: string): Promise<RemoteResult<TeamDto>>
 }
 
+/** The generated `matterComments` namespace surface this client reads. */
+export interface MatterCommentsNamespace {
+  list(entityKind: string, entityId: string): Promise<RemoteResult<readonly CommentDto[]>>
+  create(request: CreateCommentRequest): Promise<RemoteResult<CommentDto>>
+}
+
 /** Generated `matterEvents` namespace surface used by the live invalidation feed. */
 export interface MatterEventsNamespace {
   follow(request: FollowRequest, signal?: AbortSignal): AsyncIterable<EventFrameDto>
@@ -344,6 +352,8 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     get: issueId => read<IssueDetailDto>("matterIssues/get", { issueId }),
     getIssueActivity: request => read<IssueActivityPageDto>("matterIssues/getActivity", { request }),
     getIssueSessions: issueId => read<readonly IssueSessionLinkDto[]>("matterIssues/getSessions", { issueId }).then(toSessionLinks),
+    createComment: request => write<CommentDto>("matterComments/create", { request }),
+    listComments: (entityKind, entityId) => read<readonly CommentDto[]>("matterComments/list", { entityKind, entityId }),
     create: request => write<IssueDto>("matterIssues/create", { request }),
     getForEditor: issueId => read<IssueEditorDto>("matterIssues/getForEditor", { issueId }),
     updateContent: request => write<IssueDto>("matterIssues/updateContent", { request }),
@@ -487,6 +497,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const referencesMounted = mount(REFERENCES_REMOTE)
   const identityMounted = mount(IDENTITY_REMOTE)
   const teamsMounted = mount(TEAM_REMOTE)
+  const commentsMounted = mount(COMMENT_REMOTE)
   const realtimeMounted = mount(REALTIME_REMOTE)
 
   function namespace<T>(name: string): T {
@@ -518,6 +529,10 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     await teamsMounted
     return namespace<MatterTeamsNamespace>("remote.matterTeams")
   }
+  const comments = async (): Promise<MatterCommentsNamespace> => {
+    await commentsMounted
+    return namespace<MatterCommentsNamespace>("remote.matterComments")
+  }
 
   const rawSource: MatterIssueSource = {
     async list(options) {
@@ -533,6 +548,12 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       const ns = await issues()
       if (ns.getSessions === undefined) throw new Error("matterIssues.getSessions Remote method is unavailable")
       return toSessionLinks(unwrap(await ns.getSessions(issueId)))
+    },
+    async createComment(request) {
+      return unwrap(await (await comments()).create(request))
+    },
+    async listComments(entityKind, entityId) {
+      return unwrap(await (await comments()).list(entityKind, entityId))
     },
     async create(request) {
       return unwrap(await (await issues()).create(request))
@@ -906,6 +927,8 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIssues/get": return rawSource.get(String(args?.["issueId"]))
         case "matterIssues/getActivity": return rawSource.getIssueActivity!(request as GetIssueActivityRequest)
         case "matterIssues/getSessions": return rawSource.getIssueSessions!(String(args?.["issueId"]))
+        case "matterComments/list": return rawSource.listComments!(String(args?.["entityKind"]), String(args?.["entityId"]))
+        case "matterComments/create": return rawSource.createComment!(request as CreateCommentRequest)
         case "matterIssues/create": return rawSource.create(request as CreateIssueRequest)
         case "matterIssues/getForEditor": return rawSource.getForEditor!(String(args?.["issueId"]))
         case "matterIssues/updateContent": return rawSource.updateContent!(request as UpdateIssueContentRequest)
@@ -999,6 +1022,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const readyFor = (method: string): Promise<unknown> => {
     switch (method.split("/")[0]) {
       case "matterIssues": return issuesMounted
+      case "matterComments": return commentsMounted
       case "matterProjects": return projectsMounted
       case "matterDocuments": return documentsMounted
       case "matterReferences": return referencesMounted
@@ -1050,6 +1074,16 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       const links = await baseSource.getIssueSessions!(issueId)
       depend("matterIssues/getSessions", { issueId }, `issue:${issueId}`)
       return links
+    },
+    async createComment(request) {
+      const comment = await baseSource.createComment!(request)
+      depend("matterComments/create", { request }, `${request.entityKind}:${request.entityId}`)
+      return comment
+    },
+    async listComments(entityKind, entityId) {
+      const comments = await baseSource.listComments!(entityKind, entityId)
+      depend("matterComments/list", { entityKind, entityId }, `${entityKind}:${entityId}`)
+      return comments
     },
     async getForEditor(issueId) {
       return readIssue("matterIssues/getForEditor", { issueId }, () => baseSource.getForEditor!(issueId))

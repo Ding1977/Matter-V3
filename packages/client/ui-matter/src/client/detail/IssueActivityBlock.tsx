@@ -7,10 +7,11 @@
  * @module @matter/ui-matter/client/detail/IssueActivityBlock
  */
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { DocumentDto, IssueActivityItemDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import type { IssueDetailBlockContext } from "./contract.ts"
+import { ActivityCommentComposer } from "./activity/ActivityCommentComposer.tsx"
 import { activityEntryOf } from "./activity/activity-view-model.ts"
 import { ActivityRail } from "./activity/ActivityRail.tsx"
 import { ActivityUnsupportedItem, activityKindRendererOf } from "./activity-registry.tsx"
@@ -47,12 +48,28 @@ export function IssueActivityBlock(props: {
   const projectMode = projectId !== undefined
   const documentMode = !projectMode && documentId !== undefined
   const entityId = projectMode ? projectId : documentMode ? documentId ?? "" : issueId ?? ""
+  const entityKind = projectMode ? "project" : documentMode ? "document" : "issue"
   const read = projectMode ? source.listProjectActivity : documentMode ? source.getDocumentActivity : source.getIssueActivity
   const [load, setLoad] = useState<Load>(() => read === undefined ? { status: "unavailable" } : { status: "loading" })
   const [epoch, setEpoch] = useState(0)
   const [busyOlder, setBusyOlder] = useState(false)
   const [olderError, setOlderError] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  const commentRequestId = useRef<string | null>(null)
+  const createComment = source.createComment
+  const submitComment = async (md: string): Promise<void> => {
+    if (createComment === undefined) return
+    if (commentRequestId.current === null) {
+      const random = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+      commentRequestId.current = `comment-${random}`
+    }
+    await createComment.call(source, { requestId: commentRequestId.current, entityKind, entityId, md })
+    commentRequestId.current = null
+    setEpoch((value) => value + 1)
+  }
+  const composer = createComment === undefined
+    ? null
+    : <ActivityCommentComposer t={t} onSubmit={submitComment} />
 
   useEffect(() => {
     if (read === undefined) {
@@ -129,31 +146,37 @@ export function IssueActivityBlock(props: {
   if (load.status === "loading") return <p className={css.empty} data-activity-state="loading">{t("loading")}</p>
   if (load.status === "error") {
     return (
-      <div className={css.error} role="alert" data-activity-state="error">
-        <span>{t("activityLoadFailed")}: {load.message}</span>
-        <button type="button" className={css.textBtn} onClick={() => { setEpoch((value) => value + 1) }}>{t("retry")}</button>
+      <div className={css.root}>
+        <div className={css.error} role="alert" data-activity-state="error">
+          <span>{t("activityLoadFailed")}: {load.message}</span>
+          <button type="button" className={css.textBtn} onClick={() => { setEpoch((value) => value + 1) }}>{t("retry")}</button>
+        </div>
+        {composer}
       </div>
     )
   }
   if (load.items.length === 0) {
     return (
-      <div data-activity-state="empty">
-        {documentMode && documentSummary !== undefined
-        ? (
-          <div className={css.summary} data-document-activity-summary="">
-            <span>{t("activityDocLastUpdated", { time: formatDocumentTime(documentSummary.updatedAt) })}</span>
-            <span>
-              {t("activityDocCreatedBy", {
-                name: documentSummary.authorName ?? documentSummary.createdBy ?? t("activityActorUnknown"),
-                time: formatDocumentTime(documentSummary.createdAt),
-              })}
-            </span>
-          </div>
-        )
-        : null}
-        <p className={css.empty}>
-          {projectMode ? t("projectActivityEmpty") : t("activityEmpty")}
-        </p>
+      <div className={css.root}>
+        <div data-activity-state="empty">
+          {documentMode && documentSummary !== undefined
+          ? (
+            <div className={css.summary} data-document-activity-summary="">
+              <span>{t("activityDocLastUpdated", { time: formatDocumentTime(documentSummary.updatedAt) })}</span>
+              <span>
+                {t("activityDocCreatedBy", {
+                  name: documentSummary.authorName ?? documentSummary.createdBy ?? t("activityActorUnknown"),
+                  time: formatDocumentTime(documentSummary.createdAt),
+                })}
+              </span>
+            </div>
+          )
+          : null}
+          <p className={css.empty}>
+            {projectMode ? t("projectActivityEmpty") : t("activityEmpty")}
+          </p>
+        </div>
+        {composer}
       </div>
     )
   }
@@ -214,6 +237,7 @@ export function IssueActivityBlock(props: {
           </div>
         )
         : null}
+      {composer}
     </div>
   )
 }

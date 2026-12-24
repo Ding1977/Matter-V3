@@ -3,6 +3,7 @@ import PROJECT_REMOTE from "@matter/project-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import IDENTITY_REMOTE from "@matter/identity-controller/remote"
 import TEAM_REMOTE from "@matter/team-controller/remote"
+import COMMENT_REMOTE from "@matter/comment-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import {
@@ -10,6 +11,7 @@ import {
   createMatterSource,
   type MatterDocumentsNamespace,
   type MatterEventsNamespace,
+  type MatterCommentsNamespace,
   type MatterIssuesNamespace,
   type MatterProjectsNamespace,
   type MatterReferencesNamespace,
@@ -210,6 +212,19 @@ function createRemoteFixture() {
       return Promise.resolve(ok(issueReferences(issueId)))
     },
   }
+  const comments: MatterCommentsNamespace = {
+    list: (entityKind, entityId) => {
+      calls.push("matterComments/list")
+      return Promise.resolve(ok([{ id: "CMT-1", entityKind, entityId, authorId: "USR-1", md: "旧评论", createdAt: 1 }]))
+    },
+    create: (request) => {
+      calls.push("matterComments/create")
+      return Promise.resolve(ok({
+        id: "CMT-2", entityKind: request.entityKind, entityId: request.entityId,
+        authorId: "USR-1", md: request.md, createdAt: 2,
+      }))
+    },
+  }
   const ctx: RemoteCapableContext = {
     remote: { $mount: () => Promise.resolve() },
     get: (name) => name === "remote.matterIssues"
@@ -220,9 +235,11 @@ function createRemoteFixture() {
           ? documents
           : name === "remote.matterReferences"
             ? references
-            : undefined,
+            : name === "remote.matterComments"
+              ? comments
+              : undefined,
   }
-  return { state, calls, issues, projects, documents, references, ctx }
+  return { state, calls, issues, projects, documents, references, comments, ctx }
 }
 
 /** One controllable event stream, so tests decide when frames arrive. */
@@ -427,6 +444,11 @@ describe("sample source", () => {
     await source.setTeamMembers({ teamId: "TEAM-1", members: [{ memberId: "USR-1", role: "lead" }] })
     await source.archiveTeam("TEAM-1")
     await source.unarchiveTeam("TEAM-1")
+    if (source.createComment === undefined || source.listComments === undefined) {
+      throw new Error("client-data source is missing comment methods")
+    }
+    await source.createComment({ requestId: "r-comment", entityKind: "issue", entityId: "ISS-1", md: "评论" })
+    await source.listComments("issue", "ISS-1")
     expect(calls).toEqual([
       { method: "matterIssues/get", args: { issueId: "ISS-1" } },
       { method: "matterIssues/create", args: { request: { requestId: "r1", title: "t", issueType: "task" } } },
@@ -448,7 +470,25 @@ describe("sample source", () => {
       { method: "matterTeams/setMembers", args: { request: { teamId: "TEAM-1", members: [{ memberId: "USR-1", role: "lead" }] } } },
       { method: "matterTeams/archive", args: { teamId: "TEAM-1" } },
       { method: "matterTeams/unarchive", args: { teamId: "TEAM-1" } },
+      { method: "matterComments/create", args: { request: { requestId: "r-comment", entityKind: "issue", entityId: "ISS-1", md: "评论" } } },
+      { method: "matterComments/list", args: { entityKind: "issue", entityId: "ISS-1" } },
     ])
+  })
+
+  it("forwards matterComments create and list through the remote namespace", async () => {
+    const fixture = createRemoteFixture()
+    const handle = createMatterSource(fixture.ctx)
+    try {
+      const created = await handle.source.createComment!({
+        requestId: "r-cmt", entityKind: "issue", entityId: "ISS-18", md: "新评论",
+      })
+      expect(created).toMatchObject({ id: "CMT-2", md: "新评论" })
+      const listed = await handle.source.listComments!("issue", "ISS-18")
+      expect(listed).toHaveLength(1)
+      expect(fixture.calls).toEqual(["matterComments/create", "matterComments/list"])
+    } finally {
+      handle.dispose?.()
+    }
   })
 
   it("creates a work item that appears in the list and detail reads", async () => {
@@ -699,10 +739,11 @@ describe("createMatterSource", () => {
                 : undefined,
     })
     expect(handle.kind).toBe("remote")
-    expect(mounted).toHaveLength(7)
+    expect(mounted).toHaveLength(8)
     expect(mounted).toContain(REALTIME_REMOTE)
     expect(mounted).toContain(IDENTITY_REMOTE)
     expect(mounted).toContain(TEAM_REMOTE)
+    expect(mounted).toContain(COMMENT_REMOTE)
     const list = await handle.source.list()
     expect(list).toHaveLength(1)
     const got = await handle.source.get("ISS-18")

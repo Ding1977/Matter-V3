@@ -12,6 +12,7 @@ graph LR
   _matter_blocks["@matter/blocks"]
   _matter_client_data["@matter/client-data"]
   _matter_comment["@matter/comment"]
+  _matter_comment_controller["@matter/comment-controller"]
   _matter_document["@matter/document"]
   _matter_document_controller["@matter/document-controller"]
   _matter_events["@matter/events"]
@@ -99,6 +100,14 @@ graph LR
   _matter_agent_channel_controller --> _matter_identity
   _matter_agent_channel_controller --> _matter_storage
   _matter_agent_channel_controller --> _matter_vocab
+  _matter_comment_controller --> _matter_authorize
+  _matter_comment_controller --> _matter_blocks
+  _matter_comment_controller --> _matter_comment
+  _matter_comment_controller --> _matter_identity
+  _matter_comment_controller --> _matter_matter_http_client
+  _matter_comment_controller --> _matter_storage
+  _matter_comment_controller --> _matter_team
+  _matter_comment_controller --> _matter_vocab
   _matter_document_controller --> _matter_authorize
   _matter_document_controller --> _matter_blocks
   _matter_document_controller --> _matter_document
@@ -138,6 +147,7 @@ graph LR
   _matter_matter_server --> _matter_agent_channel_controller
   _matter_matter_server --> _matter_auth_host
   _matter_matter_server --> _matter_authorize
+  _matter_matter_server --> _matter_comment_controller
   _matter_matter_server --> _matter_document_controller
   _matter_matter_server --> _matter_identity
   _matter_matter_server --> _matter_identity_controller
@@ -184,13 +194,14 @@ graph LR
   _matter_ui_llm --> _matter_llm_ledger
   _matter_ui_matter --> _matter_blocks
   _matter_ui_matter --> _matter_client_data
+  _matter_ui_matter --> _matter_comment_controller
   _matter_ui_matter --> _matter_document_controller
   _matter_ui_matter --> _matter_identity_controller
   _matter_ui_matter --> _matter_issue_controller
   _matter_ui_matter --> _matter_project_controller
-  _matter_ui_matter --> _matter_saved_view
   _matter_ui_matter --> _matter_realtime_controller
   _matter_ui_matter --> _matter_references_controller
+  _matter_ui_matter --> _matter_saved_view
   _matter_ui_matter --> _matter_team_controller
   _matter_ui_matter --> _matter_vocab
   _matter_ui_workspace_hub --> _matter_ui_right_rail

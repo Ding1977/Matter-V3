@@ -20,6 +20,7 @@
     "@matter/agent-channel-controller": "workspace:*",
     "@matter/auth-host": "workspace:*",
     "@matter/authorize": "workspace:*",
+    "@matter/comment-controller": "workspace:*",
     "@matter/document-controller": "workspace:*",
     "@matter/identity": "workspace:*",
     "@matter/identity-controller": "workspace:*",

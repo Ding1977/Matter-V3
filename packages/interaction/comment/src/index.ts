@@ -211,6 +211,27 @@ export function createInteractionService(db: MatterDb, options: InteractionOptio
           createdAt: at,
         })
 
+        // Comment activity and the integration event share the comment transaction.
+        // The activity payload carries the Markdown for the timeline; the outbox
+        // event must stay a summary because its payload rejects `md`.
+        tx.activity.append({
+          entityKind: input.entityKind,
+          entityId: input.entityId,
+          event: "comment/created",
+          actorId: input.authorId,
+          at,
+          uid: `comment/created:${id}`,
+          payload: { commentId: id, md },
+        })
+        tx.outbox.append({
+          type: "comment/created",
+          entityKind: input.entityKind,
+          entityId: input.entityId,
+          actorId: input.authorId,
+          at,
+          payload: { commentId: id },
+        })
+
         // Author and mentions follow the thread.
         tx.watches.add({
           workspaceId: input.workspaceId, entityKind: input.entityKind, entityId: input.entityId,

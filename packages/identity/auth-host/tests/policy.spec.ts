@@ -31,6 +31,7 @@ describe("Matter remote-access policy", () => {
       ...declaredEndpoints("agent-channel-controller"),
       ...declaredEndpoints("identity-controller"),
       ...declaredEndpoints("team-controller"),
+      ...declaredEndpoints("comment-controller"),
     ].sort()
     expect(declared.length).toBeGreaterThan(0)
     expect([...mappedEndpoints()].sort()).toEqual(declared)
@@ -70,6 +71,10 @@ describe("Matter remote-access policy", () => {
     expect(actionOfEndpoint("matterChannels/linkIssue")).toBe("issue.write")
     expect(actionOfEndpoint("matterChannels/linkDocument")).toBe("document.write")
     expect(actionOfEndpoint("matterChannels/promoteToIssue")).toBe("issue.write")
+    expect(member).toContain("matterComments/list")
+    expect(member).toContain("matterComments/create")
+    expect(actionOfEndpoint("matterComments/list")).toBe("resource.view")
+    expect(actionOfEndpoint("matterComments/create")).toBe("comment.write")
     expect(member).toContain("matterDocuments/move")
     expect(member).not.toContain("matterIssues/trash")
     expect(member).not.toContain("matterIssues/restore")
@@ -89,11 +94,14 @@ describe("Matter remote-access policy", () => {
       "matterChannels/listWebhookDeliveries",
       "matterChannels/listWebhooks",
       "matterChannels/readMessages",
+      "matterComments/create",
+      "matterComments/list",
       "matterDocuments/get",
       "matterDocuments/getActivity",
       "matterDocuments/getForEditor",
       "matterDocuments/list",
       "matterDocuments/listLinks",
+      "matterDocuments/listRelations",
       "matterDocuments/tree",
       "matterEvents/follow",
       "matterIdentity/changeOwnPassword",

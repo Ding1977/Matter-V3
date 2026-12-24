@@ -13,7 +13,10 @@ import type {
   AgentChannelOptionDto,
   InviteDto,
   MemberChannelDto,
+  MemberDirectoryDto,
+  MemberDirectoryEntryDto,
   MemberDto,
+  MemberProfileDto,
   PersonalTokenDto,
   WhoAmIDto,
   WorkspaceDto,
@@ -66,6 +69,7 @@ type LoadState =
     readonly memberChannels: readonly MemberChannelDto[]
     readonly channelsVisible: boolean
     readonly bots: readonly MemberBotSummary[] | undefined
+    readonly directory: MemberDirectoryDto | undefined
   }
 
 type DialogState =
@@ -96,7 +100,7 @@ function botListPort(source: MatterIssueSource): (() => Promise<readonly MemberB
  * @returns the section element.
  */
 export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
-  const available = typeof source.listMembers === "function"
+  const available = typeof source.listMembers === "function" || typeof source.listMemberDirectory === "function"
   const [load, setLoad] = useState<LoadState>({ status: available ? "loading" : "unavailable" })
   const [refresh, setRefresh] = useState(0)
   const [filter, setFilter] = useState<MembersFilter>("all")
@@ -114,7 +118,8 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
     }
     let alive = true
     setLoad(current => (current.status === "ready" ? current : { status: "loading" }))
-    const listMembers = source.listMembers!
+    const listMemberDirectory = source.listMemberDirectory
+    const listMembers = source.listMembers
     const whoami = source.whoami
     const listInvites = source.listInvites
     const listOwnTokens = source.listOwnTokens
@@ -122,34 +127,55 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
     const listAgentChannels = source.listAgentChannels
     const listMemberChannels = source.listMemberChannels
     const listBots = botListPort(source)
-    const channelsPromise: Promise<{ readonly visible: boolean; readonly rows: readonly MemberChannelDto[] }> = listMemberChannels === undefined
-      ? Promise.resolve({ visible: false, rows: [] })
-      : listMemberChannels().then(rows => ({ visible: true, rows })).catch(() => ({ visible: false, rows: [] }))
+    const directoryPromise: Promise<MemberDirectoryDto | undefined> = listMemberDirectory === undefined
+      ? Promise.resolve(undefined)
+      : listMemberDirectory().then(directory => directory as MemberDirectoryDto | undefined).catch(() => undefined)
+    const membersPromise = directoryPromise.then(async (directory) => {
+      if (directory !== undefined) {
+        return {
+          directory,
+          members: directory.entries.map(entry => entry.member),
+          memberChannels: directory.entries.flatMap(entry => entry.channels),
+          channelsVisible: directory.channelsVisible,
+        }
+      }
+      if (listMembers === undefined) throw new Error("matterIdentity/listMembers Remote method is unavailable")
+      const channelsPromise: Promise<{ readonly visible: boolean; readonly rows: readonly MemberChannelDto[] }> = listMemberChannels === undefined
+        ? Promise.resolve({ visible: false, rows: [] })
+        : listMemberChannels().then(rows => ({ visible: true, rows })).catch(() => ({ visible: false, rows: [] }))
+      const [members, channelInfo] = await Promise.all([listMembers(), channelsPromise])
+      return {
+        directory: undefined,
+        members,
+        memberChannels: channelInfo.rows,
+        channelsVisible: channelInfo.visible,
+      }
+    })
     const botsPromise: Promise<readonly MemberBotSummary[] | undefined> = listBots === undefined
       ? Promise.resolve(undefined)
       : listBots().then(rows => rows).catch(() => undefined)
     Promise.all([
-      listMembers(),
+      membersPromise,
       whoami === undefined ? Promise.resolve(undefined) : whoami().catch(() => undefined),
       listInvites === undefined ? Promise.resolve([]) : listInvites().catch(() => []),
       listOwnTokens === undefined ? Promise.resolve([]) : listOwnTokens().catch(() => []),
       getWorkspace === undefined ? Promise.resolve(undefined) : getWorkspace().catch(() => undefined),
       listAgentChannels === undefined ? Promise.resolve([]) : listAgentChannels().catch(() => []),
-      channelsPromise,
       botsPromise,
-    ]).then(([members, me, invites, tokens, workspace, channels, channelInfo, bots]) => {
+    ]).then(([memberInfo, me, invites, tokens, workspace, channels, bots]) => {
       if (!alive) return
       setLoad({
         status: "ready",
-        members,
+        members: memberInfo.members,
         invites,
         tokens,
         me,
         workspace,
         channels,
-        memberChannels: channelInfo.rows,
-        channelsVisible: channelInfo.visible,
+        memberChannels: memberInfo.memberChannels,
+        channelsVisible: memberInfo.channelsVisible,
         bots,
+        directory: memberInfo.directory,
       })
     }).catch((reason: unknown) => {
       if (!alive) return
@@ -203,7 +229,9 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
     )
   }
 
-  const { members, invites, tokens, me, workspace, channels, memberChannels, channelsVisible, bots } = load
+  const { members, invites, tokens, me, workspace, channels, memberChannels, channelsVisible, bots, directory } = load
+  const entryOf = (userId: string): MemberDirectoryEntryDto | undefined =>
+    directory?.entries.find(entry => entry.member.userId === userId)
   const permissions = workspacePermissions(me)
   const canEditOrg = permissions.canEditOrg && source.updateWorkspace !== undefined
   const canInvite = permissions.canInvite && source.inviteMember !== undefined
@@ -219,12 +247,13 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
     const category = memberCategory(member)
     if (filter !== "all" && filter !== "bot" && category !== filter) return false
     if (filter === "bot") return false
+    const entry = entryOf(member.userId)
     return matchesMemberQuery({
       member,
       channels: channelsOf(member.userId, memberChannels),
       query,
       t,
-      emailVisible: showFullMemberEmail(me, member),
+      emailVisible: entry === undefined ? showFullMemberEmail(me, member) : entry.emailRedacted !== true,
     })
   })
   const visibleBots = filter === "human" || filter === "agent" || bots === undefined
@@ -334,20 +363,26 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
               )
               : (
                 <ul className={css.memberList} data-members-list="">
-                  {visibleMembers.map(member => (
-                    <MemberRow
-                      key={member.userId}
-                      member={member}
-                      me={me}
-                      t={t}
-                      channels={channelsOf(member.userId, memberChannels)}
-                      onOpen={openMember}
-                      canChangeRole={canChangeMemberRole(me, member) && source.setMemberRole !== undefined}
-                      canRemove={canRemoveMember(me, member) && source.removeMember !== undefined}
-                      onChangeRole={(target) => { setDialog({ kind: "role", member: target }) }}
-                      onRemove={(target) => { setDialog({ kind: "remove", member: target }) }}
-                    />
-                  ))}
+                  {visibleMembers.map((member) => {
+                    const entry = entryOf(member.userId)
+                    return (
+                      <MemberRow
+                        key={member.userId}
+                        member={member}
+                        me={me}
+                        t={t}
+                        channels={channelsOf(member.userId, memberChannels)}
+                        joinedAt={entry?.joinedAt}
+                        lastActiveAt={entry?.lastActiveAt}
+                        worker={entry?.worker}
+                        onOpen={openMember}
+                        canChangeRole={canChangeMemberRole(me, member) && source.setMemberRole !== undefined}
+                        canRemove={canRemoveMember(me, member) && source.removeMember !== undefined}
+                        onChangeRole={(target) => { setDialog({ kind: "role", member: target }) }}
+                        onRemove={(target) => { setDialog({ kind: "remove", member: target }) }}
+                      />
+                    )
+                  })}
                   {visibleBots.map(bot => <BotRow key={bot.id} bot={bot} t={t} />)}
                 </ul>
               )}
@@ -400,10 +435,14 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
           <MemberDetailView
             memberId={selectedMemberId}
             member={selectedMember}
+            entry={entryOf(selectedMemberId)}
+            members={members}
             t={t}
             me={me}
             memberChannels={memberChannels}
             channelsVisible={channelsVisible}
+            getMemberProfile={source.getMemberProfile}
+            profileVersion={refresh}
             hasSetRolePort={source.setMemberRole !== undefined}
             hasRemovePort={source.removeMember !== undefined}
             onBack={() => { setSelectedMemberId(undefined) }}

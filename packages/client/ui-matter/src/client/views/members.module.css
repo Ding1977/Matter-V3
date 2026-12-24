@@ -163,6 +163,14 @@
 .roleCapsuleSelf { color: var(--dsw-alias-label-primary); }
 .rowSub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 16px; }
 .rowSummary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowActive { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Member detail activity slice. */
+.activityList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.activityRow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: .5px solid var(--dsw-alias-border-l2); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.activityRow:last-child { border-bottom: 0; }
+.activityText { min-width: 0; overflow-wrap: anywhere; }
+.activityActor { color: var(--dsw-alias-label-primary); font-weight: 500; }
+.activityTime { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .workerBadge { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; box-sizing: border-box; border: .5px solid var(--dsw-alias-border-l2); border-radius: 999px; corner-shape: round; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }
 .statusDot { width: 6px; height: 6px; flex: none; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-label-tertiary); }
 .statusDot[data-online="true"] { background: var(--dsw-alias-state-success-primary); }

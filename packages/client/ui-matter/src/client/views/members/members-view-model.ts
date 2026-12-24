@@ -395,3 +395,46 @@ export function formatRelativeTime(at: number | undefined, now: number, t: Trans
   if (diff < 86_400_000) return t("membersTimeHours", { count: Math.floor(diff / 3_600_000) })
   return t("membersTimeDays", { count: Math.floor(diff / 86_400_000) })
 }
+
+/**
+ * Format an instant as a local calendar date (`YYYY-MM-DD`).
+ * @param at - epoch milliseconds, or undefined when unknown.
+ * @returns formatted local date, or an empty string when unknown.
+ */
+export function formatCalendarDate(at: number | undefined): string {
+  if (at === undefined) return ""
+  const date = new Date(at)
+  const year = String(date.getFullYear()).padStart(4, "0")
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+const ACTIVITY_EVENT_KEYS: Readonly<Record<string, string>> = {
+  "member/role-changed": "membersActivityEvent_roleChanged",
+  "member/token-issued": "membersActivityEvent_tokenIssued",
+  "token/issued": "membersActivityEvent_tokenIssued",
+  "token/revoked": "membersActivityEvent_tokenRevoked",
+  "token/rotated": "membersActivityEvent_tokenRotated",
+  "member/status-changed": "membersActivityEvent_statusChanged",
+  "account/status-changed": "membersActivityEvent_statusChanged",
+  "member/registered": "membersActivityEvent_registered",
+  "agent/registered": "membersActivityEvent_registered",
+  "member/removed": "membersActivityEvent_removed",
+  "password/changed": "membersActivityEvent_passwordChanged",
+  "password/reset": "membersActivityEvent_passwordReset",
+  "session/revoked": "membersActivityEvent_sessionRevoked",
+  "session/revoked-all": "membersActivityEvent_sessionRevoked",
+  "external-identity/linked": "membersActivityEvent_identityLinked",
+  "external-identity/unlinked": "membersActivityEvent_identityUnlinked",
+}
+
+/**
+ * Dictionary key of one safe member activity event sentence; unknown events
+ * fall back to a generic account-update sentence.
+ * @param event - activity event name from the profile DTO.
+ * @returns locale key.
+ */
+export function activityEventKey(event: string): string {
+  return ACTIVITY_EVENT_KEYS[event] ?? "membersActivityEvent_unknown"
+}

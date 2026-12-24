@@ -8,8 +8,13 @@ import { vi } from "vitest"
 import type {
   AgentChannelOptionDto,
   InviteDto,
+  MemberActivityItemDto,
   MemberChannelDto,
+  MemberDirectoryDto,
+  MemberDirectoryEntryDto,
   MemberDto,
+  MemberProfileDto,
+  MemberWorkerDto,
   PersonalTokenDto,
   WhoAmIDto,
   WorkspaceDto,
@@ -46,6 +51,58 @@ export interface MembersFixtureOptions {
   readonly rejectMemberChannels?: boolean
   /** Omit write ports to check read-only degradation. */
   readonly readOnlyPorts?: boolean
+  /** Omit the P1 directory/profile ports to exercise the legacy fallback. */
+  readonly legacyDirectory?: boolean
+  /** Reject `listMemberDirectory` to exercise fallback-on-failure. */
+  readonly rejectMemberDirectory?: boolean
+  /** Override the aggregated directory response. */
+  readonly listMemberDirectory?: () => Promise<MemberDirectoryDto>
+  /** Override one profile response. */
+  readonly getMemberProfile?: (userId: string) => Promise<MemberProfileDto>
+  /** Joined instants keyed by member id in the aggregated directory. */
+  readonly joinedAt?: Readonly<Record<string, number>>
+  /** Last-active instants keyed by member id in the aggregated directory. */
+  readonly lastActiveAt?: Readonly<Record<string, number>>
+  /** Safe activity slices keyed by member id in the profile. */
+  readonly activity?: Readonly<Record<string, readonly MemberActivityItemDto[]>>
+  /** Account data that profiles expose only under the matching permission. */
+  readonly profileExtras?: Readonly<Record<string, {
+    readonly tokenCount?: number
+    readonly sessionCount?: number
+    readonly externalIdentities?: NonNullable<MemberProfileDto["externalIdentities"]>
+  }>>
+}
+
+const DEFAULT_JOINED_AT = 1_767_225_600_000
+
+function maskFixtureEmail(email: string): string {
+  const at = email.indexOf("@")
+  if (at <= 0 || at !== email.lastIndexOf("@")) return "***"
+  const local = email.slice(0, at)
+  const domain = email.slice(at + 1)
+  if (local.length <= 1 || domain === "") return "***"
+  return `${local.slice(0, 1)}***@${domain}`
+}
+
+function fixtureCan(me: WhoAmIDto, action: string): boolean {
+  if (me.scopes !== undefined && me.scopes.length > 0 && !me.scopes.includes(action)) return false
+  const admin = me.role === "owner" || me.role === "admin"
+  if (action === "token.manageAny" || action === "identity.manageAny" || action === "member.setRole" || action === "member.remove") {
+    return admin
+  }
+  return true
+}
+
+function workerOfRows(memberId: string, rows: readonly MemberChannelDto[]): MemberWorkerDto | undefined {
+  const mine = rows.filter(row => row.memberId === memberId && row.workerRegistered === true)
+  const first = mine[0]
+  if (first === undefined) return undefined
+  return {
+    registered: true,
+    online: mine.some(row => row.workerOnline === true),
+    ...(first.workerRuntime === undefined ? {} : { runtime: first.workerRuntime }),
+    ...(first.workerLastHeartbeatAt === undefined ? {} : { lastHeartbeatAt: first.workerLastHeartbeatAt }),
+  }
 }
 
 /** Built fixture with mutable arrays and recorded calls. */
@@ -280,6 +337,55 @@ export function createMembersFixture(options: MembersFixtureOptions = {}): Membe
     }),
   }
 
+  const directoryOf = (): MemberDirectoryDto => {
+    const channelsVisible = options.rejectMemberChannels !== true
+    const entries: MemberDirectoryEntryDto[] = members.map((member) => {
+      const isSelf = defaultMe.userId === member.userId
+      const emailVisible = isSelf || fixtureCan(defaultMe, "identity.manageAny")
+      const joinedAt = options.joinedAt?.[member.userId] ?? DEFAULT_JOINED_AT
+      const lastActiveAt = options.lastActiveAt?.[member.userId]
+      const channels = channelsVisible ? memberChannels.filter(row => row.memberId === member.userId) : []
+      const worker = channelsVisible ? workerOfRows(member.userId, memberChannels) : undefined
+      return {
+        member: emailVisible ? member : { ...member, email: maskFixtureEmail(member.email) },
+        joinedAt,
+        isSelf,
+        channels,
+        ...(worker === undefined ? {} : { worker }),
+        ...(lastActiveAt === undefined ? {} : { lastActiveAt }),
+        ...(emailVisible ? {} : { emailRedacted: true }),
+      }
+    })
+    return { entries, channelsVisible }
+  }
+  const profileOf = (userId: string): MemberProfileDto => {
+    const entry = directoryOf().entries.find(row => row.member.userId === userId)
+    if (entry === undefined) throw new Error("identity/not-found")
+    const raw = members.find(row => row.userId === userId)
+    const email = raw?.email ?? ""
+    const isSelf = defaultMe.userId === userId
+    const emailVisible = isSelf || fixtureCan(defaultMe, "identity.manageAny")
+    const countsVisible = fixtureCan(defaultMe, "token.manageAny") || (isSelf && fixtureCan(defaultMe, "token.manageOwn"))
+    const identityVisible = fixtureCan(defaultMe, "identity.manageAny") || (isSelf && fixtureCan(defaultMe, "identity.manageOwn"))
+    const extras = options.profileExtras?.[userId]
+    const activity = options.activity?.[userId] ?? []
+    return {
+      ...entry,
+      member: emailVisible ? { ...entry.member, email } : { ...entry.member, email: maskFixtureEmail(email) },
+      ...(emailVisible ? { email } : {}),
+      emailMasked: maskFixtureEmail(email),
+      activity,
+      ...(countsVisible && extras?.tokenCount !== undefined ? { tokenCount: extras.tokenCount } : {}),
+      ...(countsVisible && extras?.sessionCount !== undefined ? { sessionCount: extras.sessionCount } : {}),
+      ...(identityVisible && extras?.externalIdentities !== undefined ? { externalIdentities: extras.externalIdentities } : {}),
+    }
+  }
+  base.listMemberDirectory = options.listMemberDirectory ?? vi.fn(() => {
+    if (options.rejectMemberDirectory === true) return Promise.reject(new Error("identity/not-found"))
+    return Promise.resolve(directoryOf())
+  })
+  base.getMemberProfile = options.getMemberProfile ?? vi.fn((userId: string) => Promise.resolve().then(() => profileOf(userId)))
+
   let source: MatterIssueSource = base
   if (options.readOnlyPorts === true) {
     delete base.updateWorkspace
@@ -292,6 +398,10 @@ export function createMembersFixture(options: MembersFixtureOptions = {}): Membe
     delete base.createOwnToken
     delete base.rotateOwnToken
     delete base.revokeOwnToken
+  }
+  if (options.legacyDirectory === true) {
+    delete base.listMemberDirectory
+    delete base.getMemberProfile
   }
   if (options.listBots !== undefined) {
     const listBots = options.listBots

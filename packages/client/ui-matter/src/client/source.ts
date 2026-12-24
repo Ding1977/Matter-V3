@@ -33,7 +33,9 @@ import type {
   ResourceGrantDto,
   RevokeResourceRequest,
   MemberChannelDto,
+  MemberDirectoryDto,
   MemberDto,
+  MemberProfileDto,
   PersonalTokenDto,
   RegisterAgentRequest,
   RegisteredAgentDto,
@@ -240,6 +242,8 @@ export interface MatterIdentityNamespace {
   getWorkspace(): Promise<RemoteResult<WorkspaceDto>>
   updateWorkspace(request: UpdateWorkspaceRequest): Promise<RemoteResult<WorkspaceDto>>
   listMembers(): Promise<RemoteResult<readonly MemberDto[]>>
+  listMemberDirectory(): Promise<RemoteResult<MemberDirectoryDto>>
+  getMemberProfile(userId: string): Promise<RemoteResult<MemberProfileDto>>
   inviteMember(request: InviteMemberRequest): Promise<RemoteResult<InviteCreatedDto>>
   listInvites(): Promise<RemoteResult<readonly InviteDto[]>>
   revokeInvite(inviteId: string): Promise<RemoteResult<boolean>>
@@ -432,6 +436,8 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     getWorkspace: () => read<WorkspaceDto>("matterIdentity/getWorkspace"),
     updateWorkspace: request => write<WorkspaceDto>("matterIdentity/updateWorkspace", { request }),
     listMembers: () => read<readonly MemberDto[]>("matterIdentity/listMembers"),
+    listMemberDirectory: () => read<MemberDirectoryDto>("matterIdentity/listMemberDirectory"),
+    getMemberProfile: userId => read<MemberProfileDto>("matterIdentity/getMemberProfile", { userId }),
     inviteMember: request => write<InviteCreatedDto>("matterIdentity/inviteMember", { request }),
     listInvites: () => read<readonly InviteDto[]>("matterIdentity/listInvites"),
     revokeInvite: inviteId => write<boolean>("matterIdentity/revokeInvite", { inviteId }),
@@ -872,6 +878,12 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async listMembers() {
       return unwrap(await (await identity()).listMembers())
     },
+    async listMemberDirectory() {
+      return unwrap(await (await identity()).listMemberDirectory())
+    },
+    async getMemberProfile(userId) {
+      return unwrap(await (await identity()).getMemberProfile(userId))
+    },
     async inviteMember(request) {
       return unwrap(await (await identity()).inviteMember(request))
     },
@@ -992,6 +1004,8 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIdentity/getWorkspace": return rawSource.getWorkspace!()
         case "matterIdentity/updateWorkspace": return rawSource.updateWorkspace!(request as UpdateWorkspaceRequest)
         case "matterIdentity/listMembers": return rawSource.listMembers!()
+        case "matterIdentity/listMemberDirectory": return rawSource.listMemberDirectory!()
+        case "matterIdentity/getMemberProfile": return rawSource.getMemberProfile!(String(args?.["userId"]))
         case "matterIdentity/inviteMember": return rawSource.inviteMember!(request as InviteMemberRequest)
         case "matterIdentity/listInvites": return rawSource.listInvites!()
         case "matterIdentity/revokeInvite": return rawSource.revokeInvite!(String(args?.["inviteId"]))
@@ -1108,6 +1122,16 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       const views = await baseSource.listViews!(request)
       depend("matterProjects/listViews", { request }, request.scopeKind === "project" ? `project:${request.scopeId}` : "project:*")
       return views
+    },
+    async listMemberDirectory() {
+      const directory = await baseSource.listMemberDirectory!()
+      depend("matterIdentity/listMemberDirectory", undefined, "member:*")
+      return directory
+    },
+    async getMemberProfile(userId) {
+      const profile = await baseSource.getMemberProfile!(userId)
+      depend("matterIdentity/getMemberProfile", { userId }, `member:${userId}`)
+      return profile
     },
     async listTeams(options) {
       const requestOptions = options ?? {}

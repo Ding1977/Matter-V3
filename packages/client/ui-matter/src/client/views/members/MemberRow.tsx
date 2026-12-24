@@ -8,13 +8,14 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import type { MemberChannelDto, MemberDto, WhoAmIDto } from "@matter/identity-controller/types"
+import type { MemberChannelDto, MemberDto, MemberWorkerDto, WhoAmIDto } from "@matter/identity-controller/types"
 import { PersonAvatar } from "../../components/Capsule.tsx"
 import type { Translate } from "../../locale.ts"
 import {
   accessRoleKey,
   channelBadgeRoleKey,
   channelsOf,
+  formatRelativeTime,
   isSelf,
   memberCategory,
   roleHintKey,
@@ -34,6 +35,12 @@ export interface MemberRowProps {
   readonly t: Translate
   /** Channel participation rows of this member. */
   readonly channels: readonly MemberChannelDto[]
+  /** Membership creation instant from the aggregated directory. */
+  readonly joinedAt?: number
+  /** Newest activity instant from the aggregated directory. */
+  readonly lastActiveAt?: number
+  /** Worker presence summary from the aggregated directory. */
+  readonly worker?: MemberWorkerDto
   /** Open the full-page detail for this member. */
   readonly onOpen: (member: MemberDto) => void
   /** Whether the change-role action is offered for this member. */
@@ -52,13 +59,13 @@ export interface MemberRowProps {
  * @returns the list item element.
  */
 export function MemberRow(props: MemberRowProps): ReactNode {
-  const { member, me, t, channels, onOpen, canChangeRole, canRemove, onChangeRole, onRemove } = props
+  const { member, me, t, channels, lastActiveAt, worker, onOpen, canChangeRole, canRemove, onChangeRole, onRemove } = props
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const agent = memberCategory(member) === "agent"
   const self = isSelf(me, member)
-  const online = workerOnlineOf(channels)
-  const showWorker = showsWorker(member, channels)
+  const online = worker?.online ?? workerOnlineOf(channels)
+  const showWorker = worker?.registered === true || showsWorker(member, channels)
   const firstChannel = channels[0]
 
   useEffect(() => {
@@ -114,6 +121,17 @@ export function MemberRow(props: MemberRowProps): ReactNode {
           </span>
           <span className={css.rowSub}>
             <span className={css.rowSummary}>{summary}</span>
+            {lastActiveAt === undefined
+              ? null
+              : (
+                <span
+                  className={css.rowActive}
+                  data-member-last-active={member.userId}
+                  title={new Date(lastActiveAt).toISOString()}
+                >
+                  {formatRelativeTime(lastActiveAt, Date.now(), t)}
+                </span>
+              )}
             {channels.length === 0
               ? null
               : (

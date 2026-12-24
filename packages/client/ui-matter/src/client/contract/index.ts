@@ -112,8 +112,13 @@ import type {
   ListResourceGrantsRequest,
   ResourceGrantDto,
   RevokeResourceRequest,
+  MemberActivityItemDto,
   MemberChannelDto,
+  MemberDirectoryDto,
+  MemberDirectoryEntryDto,
   MemberDto,
+  MemberProfileDto,
+  MemberWorkerDto,
   PersonalTokenDto,
   RegisterAgentRequest,
   RegisteredAgentDto,
@@ -174,8 +179,13 @@ export type {
   ListResourceGrantsRequest,
   ResourceGrantDto,
   RevokeResourceRequest,
+  MemberActivityItemDto,
   MemberChannelDto,
+  MemberDirectoryDto,
+  MemberDirectoryEntryDto,
   MemberDto,
+  MemberProfileDto,
+  MemberWorkerDto,
   PersonalTokenDto,
   RegisterAgentRequest,
   RegisteredAgentDto,
@@ -460,6 +470,10 @@ export interface MatterIssueSource {
   updateWorkspace?(request: UpdateWorkspaceRequest): Promise<WorkspaceDto>
   /** Workspace members with account fields joined. */
   listMembers?(): Promise<readonly MemberDto[]>
+  /** Aggregated member directory with joined time, activity, presence and capability hints. */
+  listMemberDirectory?(): Promise<MemberDirectoryDto>
+  /** Aggregated member detail with permission-scoped fields and safe activity slice. */
+  getMemberProfile?(userId: string): Promise<MemberProfileDto>
   /** Create one workspace invitation; the plaintext token is shown once. */
   inviteMember?(request: InviteMemberRequest): Promise<InviteCreatedDto>
   /** List workspace invitations. */

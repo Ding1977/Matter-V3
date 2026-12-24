@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { IssueActivityItemDto, IssueActivityPageDto, MatterIssueSource } from "../src/client/contract/index.ts"
+import type { DocumentDto, IssueActivityItemDto, IssueActivityPageDto, MatterIssueSource } from "../src/client/contract/index.ts"
 import { IssueActivityBlock } from "../src/client/detail/IssueActivityBlock.tsx"
 import {
   ACTIVITY_EVENT_DESCRIPTORS,
@@ -296,6 +296,85 @@ describe("IssueActivityBlock", () => {
     await act(async () => { root.render(<IssueActivityBlock source={futureSource} issueId="ISS-21" t={t} />) })
     await flush()
     expect(container.textContent).toContain(t("activityUnsupportedKind"))
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(1)
+    expect(container.querySelector('[data-activity-kind="future-kind"]')?.getAttribute("data-activity-item")).toBe("matter:activity:9")
+  })
+
+  it("renders document activity with the document summary and refreshes on document and reset events", async () => {
+    const sample = createSampleIssueSource()
+    const document: DocumentDto = {
+      workspaceId: "default",
+      kind: "doc",
+      source: "matter",
+      path: "/DOC-1",
+      id: "DOC-1",
+      title: "规范评审稿",
+      status: "implemented",
+      labels: ["评审"],
+      visibility: "workspace",
+      createdBy: "USR-1",
+      authorName: "林默",
+      rev: 1,
+      contentRev: 1,
+      createdAt: Date.UTC(2026, 11, 18, 8),
+      updatedAt: Date.UTC(2026, 11, 19, 8),
+    }
+    let listener: ((change: { kind: string; id: string }) => void) | undefined
+    let calls = 0
+    const source: MatterIssueSource = {
+      ...sample,
+      getDocumentActivity: () => {
+        calls += 1
+        return Promise.resolve({
+          items: calls === 1
+            ? [item(1, "document/created")]
+            : [item(2, "document/changed", { fields: { status: { from: "proposed", to: "implemented" } } }), item(1, "document/created")],
+        })
+      },
+      subscribeChanges: (next) => {
+        listener = next
+        return () => { listener = undefined }
+      },
+    }
+    await act(async () => { root.render(<IssueActivityBlock source={source} documentId="DOC-1" document={document} t={t} />) })
+    await flush()
+    expect(container.querySelector("[data-document-activity]")).toBeTruthy()
+    expect(container.querySelector("[data-document-activity-summary]")?.textContent).toContain("林默")
+    expect(container.querySelector("[data-document-activity-summary]")?.textContent).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(1)
+    expect(container.textContent).toContain(t("activityDocumentCreated"))
+    await act(async () => { listener?.({ kind: "document", id: "DOC-1" }) })
+    await flush()
+    expect(calls).toBe(2)
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(2)
+    expect(container.textContent).toContain(t("activityUpdatedFields", { fields: t("docStatusLabel") }))
+    expect(container.querySelector('[data-activity-status="implemented"]')).toBeNull()
+    await act(async () => { listener?.({ kind: "reset", id: "" }) })
+    await flush()
+    expect(calls).toBe(3)
+  })
+
+  it("refreshes relative activity time when the sixty-second clock ticks", async () => {
+    const sample = createSampleIssueSource()
+    const start = Date.UTC(2026, 11, 21, 12, 0)
+    let tick: (() => void) | undefined
+    vi.spyOn(Date, "now").mockReturnValue(start)
+    vi.spyOn(globalThis, "setInterval").mockImplementation(((handler: () => void) => {
+      tick = handler
+      return 1 as unknown as ReturnType<typeof setInterval>
+    }) as typeof setInterval)
+    vi.spyOn(globalThis, "clearInterval").mockImplementation(() => undefined)
+    const source: MatterIssueSource = {
+      ...sample,
+      getIssueActivity: () => Promise.resolve({ items: [item(1, "issue/created", undefined, { at: start - 20_000 })] }),
+    }
+    await act(async () => { root.render(<IssueActivityBlock source={source} issueId="ISS-18" t={t} />) })
+    await flush()
+    expect(container.querySelector("time")?.textContent).toBe(t("time_now"))
+    vi.mocked(Date.now).mockReturnValue(start + 2 * 3_600_000)
+    await act(async () => { tick?.() })
+    await flush()
+    expect(container.querySelector("time")?.textContent).toBe(`2${t("time_hours")}`)
   })
 
   it("refreshes when an issue event invalidates the activity read", async () => {

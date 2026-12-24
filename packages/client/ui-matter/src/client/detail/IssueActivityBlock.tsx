@@ -11,7 +11,9 @@ import { useEffect, useState, type ReactNode } from "react"
 import type { DocumentDto, IssueActivityItemDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import type { IssueDetailBlockContext } from "./contract.ts"
-import { activityKindRendererOf } from "./activity-registry.tsx"
+import { activityEntryOf } from "./activity/activity-view-model.ts"
+import { ActivityRail } from "./activity/ActivityRail.tsx"
+import { ActivityUnsupportedItem, activityKindRendererOf } from "./activity-registry.tsx"
 import "./activity-registry.tsx"
 import { formatDocumentTime } from "../domain/document-relations.ts"
 import css from "./issue-activity.module.css"
@@ -160,12 +162,17 @@ export function IssueActivityBlock(props: {
     const renderer = activityKindRendererOf(item.kind)
     if (renderer === undefined) {
       return (
-        <div className={css.unsupported} key={item.id} data-activity-item={item.id} data-activity-kind={item.kind}>
-          {t("activityUnsupportedKind")}
-        </div>
+        <li className={css.itemWrap} key={item.id}>
+          <ActivityUnsupportedItem item={item} t={t} />
+        </li>
       )
     }
-    return <div className={css.itemWrap} key={item.id}>{renderer({ item, t, now })}</div>
+    const entry = activityEntryOf(item, { t })
+    return (
+      <li className={css.itemWrap} key={item.id}>
+        {renderer({ item, t, now, ...(entry === undefined ? {} : { entry }) })}
+      </li>
+    )
   }
 
   return (
@@ -190,9 +197,9 @@ export function IssueActivityBlock(props: {
           </div>
         )
         : null}
-      <ol className={css.list} aria-label={projectMode ? t("projectActivity") : t("detailTabActivity")}>
+      <ActivityRail label={projectMode ? t("projectActivity") : t("detailTabActivity")}>
         {load.items.map(renderItem)}
-      </ol>
+      </ActivityRail>
       {load.nextBeforeSeq !== undefined || olderError !== null
         ? (
           <div className={css.footer}>

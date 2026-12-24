@@ -282,8 +282,8 @@ describe("document create autosave, deep link and failure", () => {
     await renderDocs(source)
     await flush()
     expect(container.querySelector('[data-matter-action="create-subdocument"]')).toBeNull()
-    const relationsBlock = container.querySelector("[data-doc-relations-block]")
-    expect(relationsBlock).toBeTruthy()
+    expect(container.querySelector("[data-doc-relations-block]")).toBeNull()
+    expect(container.querySelector('[data-detail-block="relations"]')).toBeNull()
 
     window.history.replaceState(null, "", "/?doc=new&parent=DOC-1")
     act(() => { root.unmount() })

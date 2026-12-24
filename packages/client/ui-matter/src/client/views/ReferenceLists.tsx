@@ -2,7 +2,9 @@
  * Read-only reference lists shared by the document viewer and the work-item
  * references block. Only the rows the host sent are rendered; nothing here
  * fetches extra entities or fills in hidden ones. Each group appears only when
- * it has rows, and an all-empty projection renders nothing at all.
+ * it has rows, and an all-empty projection renders nothing at all. Document
+ * deliverables are omitted here because related-work-item links are edited
+ * from the document relations dialog instead.
  *
  * Incoming rows can open the citing body in place. The citing body is read
  * from the source whenever a row is opened or refreshed, and is positioned
@@ -18,7 +20,6 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react"
 import type {
-  DocumentDeliverableDto,
   DocumentReferencesAvailableDto,
   IncomingReferenceDto,
   IssueLinkedDocumentDto,
@@ -28,7 +29,7 @@ import type {
   UnavailableReferencesDto,
 } from "@matter/references-controller/types"
 import type { MatterIssueSource } from "../contract/index.ts"
-import { roleLabelKey, statusLabelKey, typeLabelKey } from "../domain/index.ts"
+import { roleLabelKey } from "../domain/index.ts"
 import type { Translate } from "../locale.ts"
 import { ChevronIcon, RefreshIcon } from "./icons.tsx"
 import { ProjectedBody } from "./ProjectedBody.tsx"
@@ -142,16 +143,6 @@ function resolutionLabel(status: string, t: Translate): string | null {
 /** Label for a document link role, falling back to a neutral word for unknown roles. */
 function roleLabel(role: string, t: Translate): string {
   return labelOr(t, roleLabelKey(role), t("roleRelated"))
-}
-
-/** Label for a work-item type, falling back to the generic work-item word. */
-function issueTypeLabel(type: string, t: Translate): string {
-  return labelOr(t, typeLabelKey(type), t("refsKindIssue"))
-}
-
-/** Label for a work-item workflow status, falling back to a neutral word. */
-function issueStatusLabel(status: string, t: Translate): string {
-  return labelOr(t, statusLabelKey(status), t("refsStatusOther"))
 }
 
 /** One-based line when the citation comes from Markdown; a hosted block says it is in the body. */
@@ -452,32 +443,6 @@ function IncomingReferenceRow({
   )
 }
 
-/** One work item linked to a document through `document_link`. */
-function DeliverableRow({ entry, t }: { readonly entry: DocumentDeliverableDto; readonly t: Translate }): ReactNode {
-  return (
-    <li
-      className={css.referenceItem}
-      data-reference-entry="deliverable"
-      data-reference-issue-id={entry.issueId}
-      data-reference-issue-type={entry.issueType}
-      data-reference-issue-status={entry.issueStatus}
-      data-reference-role={entry.role}
-      data-reference-relation="document-link"
-    >
-      <div className={css.referenceHead}>
-        <span className={css.referenceKind} data-reference-kind>{issueTypeLabel(entry.issueType, t)}</span>
-        <span className={css.referenceTitle}>{entry.title}</span>
-        {entry.issueId !== "" ? <span className={css.referenceId}>{entry.issueId}</span> : null}
-        <span className={css.referenceTag} data-reference-role-label>{roleLabel(entry.role, t)}</span>
-      </div>
-      <div className={css.referenceMeta}>
-        <span data-reference-issue-status-label>{issueStatusLabel(entry.issueStatus, t)}</span>
-        <span data-reference-origin-label>{t("refsOriginDocumentLink")}</span>
-      </div>
-    </li>
-  )
-}
-
 /** One document linked to a work item through `document_link`. */
 function LinkedDocumentRow({ entry, t }: { readonly entry: IssueLinkedDocumentDto; readonly t: Translate }): ReactNode {
   return (
@@ -532,9 +497,10 @@ function isDocumentDto(dto: ReferencesDto): dto is DocumentReferencesAvailableDt
  * @returns `true` when at least one group has rows.
  */
 export function hasReferenceRows(dto: ReferencesDto): boolean {
+  const linkedCount = isDocumentDto(dto) ? 0 : dto.linkedDocuments?.length ?? 0
   return (dto.outgoing?.length ?? 0) > 0
     || (dto.incoming?.length ?? 0) > 0
-    || (isDocumentDto(dto) ? dto.deliverables?.length ?? 0 : dto.linkedDocuments?.length ?? 0) > 0
+    || linkedCount > 0
 }
 
 /**
@@ -546,7 +512,6 @@ export function ReferenceLists({ dto, source, t }: ReferenceListsProps): ReactNo
   if (!hasReferenceRows(dto)) return null
   const outgoing = dto.outgoing ?? []
   const incoming = dto.incoming ?? []
-  const deliverables: readonly DocumentDeliverableDto[] = isDocumentDto(dto) ? dto.deliverables ?? [] : []
   const linkedDocuments: readonly IssueLinkedDocumentDto[] = isDocumentDto(dto) ? [] : dto.linkedDocuments ?? []
   return (
     <div className={css.referenceLists} data-reference-lists data-reference-for={dto.id}>
@@ -569,15 +534,6 @@ export function ReferenceLists({ dto, source, t }: ReferenceListsProps): ReactNo
                 source={source}
                 t={t}
               />
-            ))}
-          </ReferenceSection>
-        )
-        : null}
-      {deliverables.length > 0
-        ? (
-          <ReferenceSection id="deliverables" title={t("refsDeliverables")}>
-            {deliverables.map((entry, index) => (
-              <DeliverableRow key={`${entry.issueId}:${entry.role}:${index}`} entry={entry} t={t} />
             ))}
           </ReferenceSection>
         )

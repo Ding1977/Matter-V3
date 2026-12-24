@@ -28,7 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
-  document.body.querySelectorAll('[role="dialog"]').forEach((node) => { node.remove() })
+  document.body.querySelectorAll('[role="dialog"], [data-menu-material], [data-menu-backing]').forEach((node) => { node.remove() })
 })
 
 async function flush(): Promise<void> {
@@ -44,6 +44,22 @@ async function click(element: Element | null | undefined): Promise<void> {
   await act(async () => {
     element?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
   })
+}
+
+/** Full pointer sequence as a browser sends it; DSH Menu items need pointerdown before click. */
+async function pointerClick(element: Element | null | undefined): Promise<void> {
+  expect(element).toBeTruthy()
+  await act(async () => {
+    element?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }))
+    element?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }))
+  })
+  await flush()
+  await act(async () => {
+    element?.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, cancelable: true, button: 0 }))
+    element?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0 }))
+    element?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }))
+  })
+  await flush()
 }
 
 async function choose(select: HTMLSelectElement | null | undefined, value: string): Promise<void> {
@@ -239,18 +255,21 @@ describe("DocumentDetailView v2 properties", () => {
     expect(container.querySelector('[data-matter-detail="document"]')).toBeTruthy()
     const rowKeys = Array.from(container.querySelectorAll('[data-ui-template="fields"] [data-prop]'))
       .map((row) => row.getAttribute("data-prop"))
-    expect(rowKeys).toEqual(["labels", "author", "tier", "status", "time", "relations"])
+    expect(rowKeys).toEqual(["labels", "author", "tier", "status", "createdAt", "updatedAt", "relations"])
     const labelsRow = container.querySelector('[data-prop="labels"]')?.textContent ?? ""
     expect(labelsRow).toContain("来自仓库")
     expect(labelsRow).toContain("架构地图")
     expect(container.querySelector('[data-prop="author"]')?.textContent).toContain("林默")
     expect(container.querySelector('[data-prop="status"]')?.textContent).toContain("提案中")
     expect(container.querySelector('[data-prop="status"] [data-doc-status-readonly]')).toBeTruthy()
-    expect(container.querySelector('[data-prop="time"]')?.textContent).toContain("创建")
-    expect(container.querySelector('[data-prop="time"]')?.textContent).toContain("更新")
+    expect(container.querySelector('[data-prop="createdAt"]')?.textContent).toContain(t("docCreatedAtLabel"))
+    expect(container.querySelector('[data-prop="updatedAt"]')?.textContent).toContain(t("docUpdatedAtLabel"))
+    expect(container.querySelector('[data-prop="createdAt"] [data-doc-created-at]')).toBeTruthy()
+    expect(container.querySelector('[data-prop="updatedAt"] [data-doc-updated-at]')).toBeTruthy()
     expect(container.querySelector('[data-doc-relations-summary]')?.textContent).toContain("+ 添加关联")
     expect(container.querySelector("[data-doc-subdocs-block]")).toBeNull()
-    expect(container.querySelector("[data-doc-relations-block]")).toBeTruthy()
+    expect(container.querySelector("[data-doc-relations-block]")).toBeNull()
+    expect(container.querySelector('[data-detail-block="relations"]')).toBeNull()
     expect(container.querySelector('[data-doc-body-source="repo"]')?.textContent).toContain("只读")
   })
 
@@ -499,5 +518,32 @@ describe("Document detail More menu", () => {
     await click(permissions)
     await flush()
     expect(document.body.querySelector('[role="dialog"][aria-label="权限设置"]')).toBeTruthy()
+  })
+
+  it("opens the relations dialog from the More menu while the property summary row still works", async () => {
+    const source = createSampleIssueSource()
+    window.history.replaceState(null, "", "/?doc=DOC-7")
+    await act(async () => {
+      root.render(<MatterCentralPage domain="docs" source={source} sourceKind="sample" t={t} />)
+    })
+    await flush()
+    await flush()
+    expect(container.querySelector('[data-matter-detail="DOC-7"]')).toBeTruthy()
+    expect(container.querySelector("[data-doc-relations-block]")).toBeNull()
+    expect(container.querySelector('[data-detail-block="relations"]')).toBeNull()
+    const more = container.querySelector<HTMLButtonElement>('[aria-label="更多操作"]') ?? container.querySelector<HTMLButtonElement>('[aria-label="' + t("detailMoreActions") + '"]')
+    expect(more).toBeTruthy()
+    await pointerClick(more)
+    const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+    const relations = items.find(item => item.textContent?.includes(t("docMoreRelations")))
+    expect(relations).toBeTruthy()
+    await pointerClick(relations)
+    expect(document.body.querySelector("[data-matter-document-relations-dialog]")).toBeTruthy()
+    const close = document.body.querySelector<HTMLButtonElement>(`[data-matter-document-relations-dialog] button[aria-label="${t("close")}"]`)
+    await pointerClick(close)
+    expect(document.body.querySelector("[data-matter-document-relations-dialog]")).toBeNull()
+    await click(container.querySelector("[data-doc-relations-summary]"))
+    await flush()
+    expect(document.body.querySelector("[data-matter-document-relations-dialog]")).toBeTruthy()
   })
 })

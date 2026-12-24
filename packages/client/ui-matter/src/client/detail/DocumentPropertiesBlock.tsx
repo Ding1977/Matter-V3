@@ -1,7 +1,7 @@
 /**
  * Document properties detail block (v2 row order): tags (editable user labels
  * plus read-only repository system tags), author, category (tier), status
- * (four-state lifecycle), time (created/updated, system read-only) and
+ * (four-state lifecycle), created time, updated time (system read-only) and
  * optional related references. Values save under the document revision without
  * advancing contentRev.
  *
@@ -183,12 +183,11 @@ export function DocumentPropertiesBlock(props: DocumentPropertiesBlockProps): Re
     />
   )
 
-  const timeValue = (
-    <span className={propertyCss.propertyTime} data-doc-time="">
-      <span>{t("docCreatedAtShort")} {formatDocumentTime(doc.createdAt)}</span>
-      <span className={propertyCss.propertyTimeSep} aria-hidden="true">·</span>
-      <span>{t("docUpdatedAtShort")} {formatDocumentTime(doc.updatedAt)}</span>
-    </span>
+  const createdAtValue = (
+    <span data-doc-created-at="">{formatDocumentTime(doc.createdAt)}</span>
+  )
+  const updatedAtValue = (
+    <span data-doc-updated-at="">{formatDocumentTime(doc.updatedAt)}</span>
   )
 
   const relationCount = relations?.documents.length ?? 0
@@ -231,7 +230,8 @@ export function DocumentPropertiesBlock(props: DocumentPropertiesBlockProps): Re
     { key: "author", label: t("docAuthor"), value: authorValue },
     { key: "tier", label: t("docCategoryLabel"), value: tierValue },
     { key: "status", label: t("docStatusLabel"), value: statusValue },
-    { key: "time", label: t("docTimeLabel"), value: timeValue },
+    { key: "createdAt", label: t("docCreatedAtLabel"), value: createdAtValue },
+    { key: "updatedAt", label: t("docUpdatedAtLabel"), value: updatedAtValue },
     { key: "relations", label: t("docRelationsLabel"), value: relationsValue },
   ]
 
@@ -241,7 +241,8 @@ export function DocumentPropertiesBlock(props: DocumentPropertiesBlockProps): Re
     author: "person",
     tier: "select",
     status: "status",
-    time: "date",
+    createdAt: "date",
+    updatedAt: "date",
     relations: "relation",
   }
   const optionsByKey: Readonly<Record<string, readonly PropertyOption[] | undefined>> = {

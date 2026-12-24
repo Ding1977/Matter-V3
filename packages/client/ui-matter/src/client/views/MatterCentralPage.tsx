@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react"
-import { Check, Lock, Settings } from "lucide-react"
+import { ArrowUpRight, Check, Lock, Settings } from "lucide-react"
 import { PROJECT_UPDATE_CADENCES } from "@matter/vocab"
 import type { DocumentDto, IssueDto, MatterIssueSource, MatterSourceKind, ProjectDto, TeamDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
@@ -18,6 +18,7 @@ import { DocumentDetailTopBar } from "./DocumentDetailTopBar.tsx"
 import { DocumentDeleteDialog } from "./DocumentDeleteDialog.tsx"
 import { DocumentCreateView } from "./DocumentCreateView.tsx"
 import { DocumentPermissionDialog } from "./DocumentPermissionDialog.tsx"
+import { DocumentRelationsDialog } from "./DocumentRelationsDialog.tsx"
 import { IssueDetailTopBar } from "./IssueDetailTopBar.tsx"
 import { ISSUE_FAVORITES_KEY } from "./IssueDetailTopBar.tsx"
 import { DetailTopBar, type DetailTopBarExtraItem } from "./DetailTopBar.tsx"
@@ -631,6 +632,7 @@ function MatterDocsPage(props: {
   const [listRefresh, setListRefresh] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<DocumentDto | null>(null)
   const [permissionTarget, setPermissionTarget] = useState<DocumentDto | null>(null)
+  const [relationTarget, setRelationTarget] = useState<DocumentDto | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -745,6 +747,7 @@ function MatterDocsPage(props: {
               onBack={backToList}
               onRefresh={() => { setDetailRefresh((value) => value + 1) }}
               extraItems={[
+                { id: "relations", label: t("docMoreRelations"), icon: <ArrowUpRight size={14} strokeWidth={1.5} aria-hidden="true" /> },
                 { id: "permissions", label: t("docMorePermissions"), icon: <Lock size={14} strokeWidth={1.5} aria-hidden="true" /> },
                 ...(selected.source === "repo" && selected.repoPath !== undefined
                   ? [{
@@ -760,6 +763,10 @@ function MatterDocsPage(props: {
                   : []),
               ]}
               onExtraSelect={(id) => {
+                if (id === "relations") {
+                  setRelationTarget(selected)
+                  return
+                }
                 if (id === "permissions") {
                   setPermissionTarget(selected)
                   return
@@ -802,6 +809,23 @@ function MatterDocsPage(props: {
               setSelected((current) => current?.id === updated.id ? updated : current)
               setListRefresh((value) => value + 1)
             }}
+          />
+        )}
+      {relationTarget === null
+        ? null
+        : (
+          <DocumentRelationsDialog
+            source={source}
+            document={relationTarget}
+            t={t}
+            onClose={() => { setRelationTarget(null) }}
+            onChanged={() => {
+              setSelected((current) => current?.id === relationTarget.id ? { ...current } : current)
+              setDetailRefresh((value) => value + 1)
+              setListRefresh((value) => value + 1)
+            }}
+            onOpenDocument={openDocument}
+            {...(onOpenProject === undefined ? {} : { onOpenProject })}
           />
         )}
       {deleteTarget === null

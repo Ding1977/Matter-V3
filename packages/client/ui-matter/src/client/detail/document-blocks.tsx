@@ -1,7 +1,7 @@
 /**
- * Built-in document detail blocks: properties, body, related references,
- * activity and references. Subdocuments and work-item links are merged into the
- * unified related-references block.
+ * Built-in document detail blocks: properties, body, references and activity.
+ * Related-reference editing lives in the detail More menu and the property
+ * summary row.
  *
  * @module @matter/ui-matter/client/detail/document-blocks
  */
@@ -9,7 +9,6 @@
 import type { DocumentDetailBlockContribution } from "./contract.ts"
 import { DocumentBodyBlock } from "./DocumentBodyBlock.tsx"
 import { DocumentPropertiesBlock } from "./DocumentPropertiesBlock.tsx"
-import { DocumentRelationsBlock } from "./DocumentRelationsBlock.tsx"
 import { IssueActivityBlock } from "./IssueActivityBlock.tsx"
 import { IssueReferencesBlock } from "./IssueReferencesBlock.tsx"
 
@@ -47,24 +46,6 @@ export const documentDetailBuiltinBlocks: readonly DocumentDetailBlockContributi
         document={detail.document}
         t={t}
         onDocumentUpdated={onDocumentUpdated}
-      />
-    ),
-  },
-  {
-    id: "relations",
-    scope: "document",
-    order: 30,
-    title: (t) => t("docRelationsTitle"),
-    group: (t) => t("detailGroupContent"),
-    render: ({ detail, source, t, onOpenDocument, onOpenProject }) => (
-      <DocumentRelationsBlock
-        key={detail.document.id}
-        source={source}
-        document={detail.document}
-        documents={detail.documents}
-        t={t}
-        {...(onOpenDocument === undefined ? {} : { onOpenDocument })}
-        {...(onOpenProject === undefined ? {} : { onOpenProject })}
       />
     ),
   },

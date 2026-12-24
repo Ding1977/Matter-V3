@@ -7,6 +7,7 @@
     "@matter/llm-accounting": "internal",
     "@matter/llm-accounting-controller": "internal",
     "@matter/ui-llm": "internal",
+    "@matter/ui-gateway": "internal",
     "@matter/ui-appearance": "internal",
     "@matter/llm-agent": "internal",
     "@matter/llm-agent-host": "internal",

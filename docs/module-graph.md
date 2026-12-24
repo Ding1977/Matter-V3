@@ -57,6 +57,7 @@ graph LR
   _matter_tool_project["@matter/tool-project"]
   _matter_ui_agent_channel["@matter/ui-agent-channel"]
   _matter_ui_appearance["@matter/ui-appearance"]
+  _matter_ui_gateway["@matter/ui-gateway"]
   _matter_ui_llm["@matter/ui-llm"]
   _matter_ui_matter["@matter/ui-matter"]
   _matter_ui_right_rail["@matter/ui-right-rail"]
@@ -145,6 +146,7 @@ graph LR
   _matter_matter_server --> _matter_project_controller
   _matter_matter_server --> _matter_realtime_controller
   _matter_matter_server --> _matter_references_controller
+  _matter_matter_server --> _matter_repo_docs
   _matter_matter_server --> _matter_storage
   _matter_matter_server --> _matter_storage_sqlite
   _matter_matter_server --> _matter_team
@@ -235,8 +237,10 @@ graph LR
   _matter_llm_gateway --> _matter_llm_agent_qoder
   _matter_llm_gateway --> _matter_llm_agent_trae
   _matter_llm_gateway --> _matter_llm_agent_workbuddy
+  _matter_llm_gateway --> _matter_llm_balance
   _matter_llm_gateway --> _matter_llm_catalog
   _matter_llm_gateway --> _matter_llm_catalog_kit
+  _matter_llm_gateway --> _matter_llm_pricing
   _matter_llm_ledger --> _matter_llm_catalog_kit
   _matter_llm_price_modelsdev --> _matter_llm_pricing
   _matter_llm_price_upstream --> _matter_llm_pricing

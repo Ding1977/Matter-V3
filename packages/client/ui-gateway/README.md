@@ -1,0 +1,89 @@
+# @matter/ui-gateway
+
+## Summary
+
+模型网关管理面板与同源管理代理：Host 半边把 DSH webserver 的 `/matter/gateway/*` 转发到回环 `@matter/llm-gateway` 的 `/admin/*`，Client 半边在 Matter 中央面板与侧栏注册「模型网关」页，展示供应商、模型目录、虚拟 Key、用量与余额并支持启停、模型 overlay、签发/吊销 Key 与目录刷新。
+
+## Use this package
+
+构建并安装到 DSH profile：
+
+1. 运行 `pnpm --filter @matter/ui-gateway build`，生成 `lib/index.js`、`lib/client.js` 与声明文件。
+2. 在目标 profile 的 `package.json` 或 `node_modules/@matter/ui-gateway` 建立指向本包目录的链接（与 `@matter/ui-matter` 相同做法的 symlink）。
+3. 在 profile 的 `~/.dsh/profiles/<profile>/cordis.patch.yml` 追加一个无配置的插入行：
+
+   ```yaml
+   - insert:
+       - id: ui-gateway
+         name: '@matter/ui-gateway'
+   ```
+
+4. 重启对应 DSH profile（或 `dsh web` 进程）。Host 半边在存在 `webServer` 时注册 `/matter/gateway` 前缀路由；没有 DSH webserver 的组合（例如单独启动的 `matter-server`）不会注册也不报错。
+
+Host 配置项均在插件行 `config` 下，全部可省略：
+
+| 选项 | 默认值 | 含义 |
+|---|---|---|
+| `gatewayUrl` | `http://127.0.0.1:4320` | 网关管理接口的回环源；只接受 `http`/`https` 且主机为 `127.0.0.1`、`localhost`、`::1` 的无凭据源，其他值回退默认值。 |
+| `adminKeyEnv` | `MATTER_GATEWAY_ADMIN_KEY` | 保存网关管理员密钥的环境变量名；请求时读取，非空才向网关追加 `Authorization: Bearer <value>`。仓库与 profile 不写密钥值。 |
+| `timeoutMs` | `30000` | 单次代理请求上限（100–120000 ms）；超时返回 504 `gateway_timeout`。 |
+
+Client 通过同源相对路径 `/matter/gateway/*` 访问代理，携带当前页面的 DSH Cookie（`credentials: "include"`）；浏览器从不直连 `127.0.0.1:4320`，也不持有网关管理员密钥。签发虚拟 Key 得到的明文只保存在面板组件的 React state 中，关闭弹窗即丢弃；不写入 `localStorage`、`sessionStorage`、URL、配置或日志。
+
+## Understand the implementation
+
+### 代理契约与白名单
+
+Host 入口 `src/index.ts` 的 `apply(ctx, config)` 用 `ctx.inject(["webServer"], ...)` 注册 `kind: "prefix"`、`path: "/matter/gateway"`、`auth: "required"` 的路由；`src/proxy.ts` 的 `resolveAdminRequest` 只接受下表白名单，其余路径（包括 `/v1/*` 与未知 `/admin/*`）返回 404，方法不匹配返回 405，路径穿越/非法 id/非法 `days` 返回 400：
+
+| 浏览器路径（`/matter/gateway` 后） | 方法 | 网关目标 | 允许的查询参数 |
+|---|---|---|---|
+| `/overview` | GET | `/admin/overview` | `days` |
+| `/usage` | GET | `/admin/usage` | `days` |
+| `/balance` | GET | `/admin/balance` | — |
+| `/providers` | GET, POST, PATCH | `/admin/providers` | — |
+| `/models` | GET, POST, PATCH | `/admin/models` | `provider` |
+| `/keys` | GET, POST | `/admin/keys` | — |
+| `/keys/<id>` | DELETE | `/admin/keys/<id>` | — |
+| `/catalog/refresh` | POST | `/admin/catalog/refresh` | — |
+
+代理不转发浏览器的 `Origin`、`Cookie`、`Authorization`，只向网关发送 `accept: application/json`、可选 `content-type: application/json`、可选管理员 Bearer；请求体上限 256 KiB（超限 413），响应上限 8 MiB。网关不可达映射为 502 `gateway_unreachable`，超时映射为 504 `gateway_timeout`；上游非 2xx 保留状态码与 JSON 错误体，但响应文本中出现的管理员密钥会被替换为 `[redacted]`。所有响应都带 `Cache-Control: no-store`。
+
+### 面板与数据来源
+
+`src/client/index.ts` 注册 `main` key `matter-gateway`、`sidebar.panellist` id `matter-gateway`（order 20，图标为自画 SVG）与 `matterGateway` 双语字典；`GatewayPanel.tsx` 初始并行读取 `/overview?days=1`、`/usage?days=1`、`/balance`，每次变更操作成功后重新读取这三项（因此 `overview` 始终是刷新后的权威视图）。四个标签页：
+
+- **概览 / 供应商**：9 家供应商的 `displayName`、启用开关（`PATCH /providers {provider, enabled}`）、凭据 ready/missing 与来源、`modelCount`/`availableCount`、`stale`/`lastError`/`lastSyncedAt`、`baseURL` 与 `apiKeyEnv` 变量名（不显示值），以及全局/单供应商目录刷新（`POST /catalog/refresh`）。
+- **模型目录**：按 provider 分组、按 ID/名称/别名搜索与 provider 筛选，每行显示 `hidden`/`blocked`/`served`/`selectable`/`contextWindow`/`maxTokens`，可切换 `hidden`/`blocked` 或保存 `alias`（`PATCH /models {provider, model, ...}`）。
+- **虚拟 Key**：列表显示 `id`/`agent`/`label`/`allow`/`keyHint`/`createdAt`/`revokedAt`；签发表单解析 `allow`（逗号/空白分隔，仅允许末尾 `*` 或精确模型 ID，留空为 `[]` 全部禁止）后 `POST /keys`，明文只在只读弹窗中显示一次；活跃 Key 可 `DELETE /keys/<id>` 吊销。
+- **用量与费用**：`/admin/usage?days=N` 的 `totals`、`firstByte`、`byCode`、按供应商/模型/Agent 分桶表与 `byDay` SVG 小图；`/admin/balance` 每家余额的 `available`/`reason`/`windows`；费用以整数 micros 精确格式化，缺价保持 `unpriced`，不按 0 计。
+
+`src/client/view-model.ts` 拥有全部纯投影与格式化：overview 归一化、模型分组/过滤、allow 解析、micros/时长/UTC 时间/额度值格式化、错误脱敏与按天柱状图比例；不发请求、不读存储。所有可见文案来自 `src/client/locale.ts` 的 `zh`/`en` 字典；`locale/*.json` 只放包元数据。
+
+### 权限与安全边界
+
+- DSH 路由使用 `auth: "required"`，未认证的浏览器请求由 DSH webserver 拒绝；Desktop 经 `dsh-app://app` 协议转发并附带私有 Host Cookie，Web 经同源 Cookie。
+- 网关自身的 `/admin/*` 仍只接受回环请求与同源 Origin；代理在服务端发请求时不带 `Origin`，并在配置了 `adminKeyEnv` 时附管理员 Bearer，从而满足网关的回环+Origin 约束。
+- 代理不暴露 `/v1/*`、不透传任意管理路径、不使用浏览器传入的 `Origin`/`Cookie`/`Authorization`；错误消息在代理端与面板端都会脱敏 `vk-*`/Bearer/Authorization 片段。
+- 管理员密钥只存在于 Host 进程环境变量；虚拟 Key 明文只存在于签发响应与面板弹窗 state，不在任何存储、日志或仓库配置中。
+
+## Model Experience
+
+#### What the model sees
+
+无。本包只提供人工操作的网关管理界面与 Host 代理，不向模型注入提示词、工具或上下文。
+
+#### Token effect
+
+无。
+
+#### KV Cache effect
+
+无。
+
+## Known Limitations and Deferred Work
+
+- 面板只覆盖网关已有 JSON 管理接口；模型 `pinned`/`note` overlay 字段不在表单中（仍可通过 `PATCH /admin/models` 经代理提交），没有批量编辑、分页或虚拟滚动，258 个模型以分组列表一次性渲染。
+- 面板不替代 DSH 设置页「账户与用量」的每次采样历史或上游日曲线；`ui-llm` 的该页在 `llm-controller-host` 停用后为空，用量、余额与费用统一看「模型网关」页；若未来要把 `ui-llm` 设置页改接到同源代理，需要另加 `llmModelsAdmin` 只读适配，不在本包范围。
+- 代理依赖 DSH webserver 的 `auth: "required"` 与浏览器同源 Cookie；脱离 DSH 的静态前端无法直接使用该路由。没有 admin key 时仅依赖网关自身的回环+Origin 校验；管理员密钥不轮换、面板不保存。
+- 用量窗口选项固定为 1/7/30/90 天；`byModel` 只展示网关返回的前 50 个分桶；余额结果沿用网关 60 秒缓存，刷新按钮不绕过缓存。

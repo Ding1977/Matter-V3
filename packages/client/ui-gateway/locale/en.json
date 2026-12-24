@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Model Gateway",
+    "description": "Manage providers, model catalog, virtual keys, usage and cost for the local model gateway."
+  }
+}

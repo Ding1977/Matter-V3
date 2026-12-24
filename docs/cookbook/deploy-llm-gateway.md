@@ -123,7 +123,7 @@
   - `trae-agent`：最小 provider，只含 1 个模型 `deepseek-v4.1-flash-1214`（裸 id，`name` 取网关 `trae-agent/deepseek-v4.1-flash-1214` 的名称），`baseURL` 同样指向 `http://127.0.0.1:4320/v1`、`apiKeyEnv: MATTER_GATEWAY_KEY`。原因是 `agent-default-model` 保持 `provider: trae-agent, model: deepseek-v4.1-flash-1214` 未改；网关接受这个裸 id 并唯一路由到 `trae-agent`。
 - `llm-agent-host` 与 `llm-controller-host` 均以 `- id: ...` + `disabled: true` 停用；前者避免 `qoder-agent`/`trae-agent`/`workbuddy-agent` 双路径，后者不再调用 `writeOfficialModels` 覆盖 `llm-pi-ai.providers`。`ui-settings-models` 仍停用，`ui-settings-models-dsh`（`@matter/ui-llm`）保留。
 - `agent-default-model` 与 `subagent-model-selection-settings` 未改；`subagent-model-selection-settings` 仍指向 `deepseek-account / deepseek-flash`，`deepseek-account` 保持直连、不进入 `llm-pi-ai.providers`。
-- 停用 `llm-controller-host` 的代价：DSH 设置页的「账户与用量」不再有数据（`llm-catalog.json`/`llm-provider-profile.json` 不再由它写入）；用量与余额改用网关 `/admin/usage`、`/admin/overview`、`/admin/balance`。后续若恢复页面，需要把 `llm-controller` 的写入路径改成只读，而不是重新启用 `writeOfficialModels`。
+- 停用 `llm-controller-host` 的代价：DSH 设置页的「账户与用量」不再有数据（`llm-catalog.json`/`llm-provider-profile.json` 不再由它写入）；用量、余额与费用统一看 DSH 侧栏/面板的「模型网关」页（`@matter/ui-gateway`，读网关 `/admin/usage`、`/admin/overview`、`/admin/balance`），不恢复 `ui-llm` 设置页。后续若恢复页面，需要把 `llm-controller` 的写入路径改成只读，而不是重新启用 `writeOfficialModels`。
 - `MATTER_GATEWAY_KEY` 使用单独签发的 `agent: "dsh"` 虚拟 key（`label: dsh-gateway`，`allow: ["*"]`），只写进 `~/.dsh/.credentials.yaml` 的 `refs.MATTER_GATEWAY_KEY`（0600，DSH credentials 服务解析并监听）并执行 `launchctl setenv MATTER_GATEWAY_KEY <key>`（desktop 与 web 进程继承）；`cordis.patch.yml` 只写 `apiKeyEnv: MATTER_GATEWAY_KEY`，不写 key。旧四家的 `apiKeyEnv` 与 `.credentials.yaml` 原值保留，不写进 `cordis.patch.yml`。
 
 ### 目录投影器
@@ -168,7 +168,50 @@ open -a "DeepSeek Harness"
 
 恢复后重新打开 `dsh web`（`oc-dsh-web` 会同步 desktop 的旧配置到 web），确认旧四家与 `llm-agent-host` 路由重新出现在模型选择器中，并跑一次直连对话。`MATTER_GATEWAY_KEY` 与 `refs.MATTER_GATEWAY_KEY` 可以保留（不影响旧直连）；`deepseek-account` 的直连记录未动。网关停掉时 DSH 仍会显示 `matter-gateway` 模型但请求会失败，不会自动回退直连；恢复网关用 `scripts/llm-gateway.sh start`，或按上面回滚。
 
+## 管理面板（@matter/ui-gateway）
+
+DSH 面板/侧栏的「模型网关」页由 `@matter/ui-gateway` 提供：Client 半边注册中央面板 `matter-gateway` 与 `sidebar.panellist` 入口（order 20），页面含「概览 / 供应商」「模型目录」「虚拟 Key」「用量与费用」四个标签；Host 半边在 DSH webserver 上注册同源 `/matter/gateway/*`（`auth: "required"`）管理代理，服务端转发到 `http://127.0.0.1:4320/admin/*`。浏览器不直连 4320，也不持有网关管理员密钥；代理白名单只含 overview/usage/balance/providers/models/keys/catalog refresh，不暴露 `/v1/*`，不转发浏览器 `Origin`/`Cookie`/`Authorization`，配置了 `MATTER_GATEWAY_ADMIN_KEY` 时在服务端追加 `Authorization: Bearer`，并对回传错误里的密钥与 `vk-*` 脱敏。
+
+### 接上 DSH profile
+
+1. 构建并确认包存在：`pnpm --filter @matter/ui-gateway build` 与 `pnpm --filter @matter/ui-gateway typecheck`。
+2. 在 `desktop`、`web` 两个 profile 的 `cordis.patch.yml` 末尾追加（不要改既有插件项）：
+
+   ```yaml
+   - insert:
+       - id: ui-gateway
+         name: "@matter/ui-gateway"
+   ```
+
+3. 建 profile symlink（与本机既有 `@matter/ui-*` 一样指向主仓库包目录）：
+
+   ```sh
+   ln -s /Users/dylan/projects/matter-v3/packages/client/ui-gateway ~/.dsh/profiles/desktop/node_modules/@matter/ui-gateway
+   ln -s /Users/dylan/projects/matter-v3/packages/client/ui-gateway ~/.dsh/profiles/web/node_modules/@matter/ui-gateway
+   ```
+
+4. 改前备份两个 profile（带时间戳），改完重启 DSH / `dsh web`：
+
+   ```sh
+   cp -p ~/.dsh/profiles/desktop/cordis.patch.yml ~/.dsh/profiles/desktop/cordis.patch.yml.bak-gateway-panel-$(date +%Y%m%d-%H%M%S)
+   cp -p ~/.dsh/profiles/web/cordis.patch.yml ~/.dsh/profiles/web/cordis.patch.yml.bak-gateway-panel-$(date +%Y%m%d-%H%M%S)
+   ```
+
+   若网关配置了管理员密钥，确认启动 DSH 的环境里有 `MATTER_GATEWAY_ADMIN_KEY`（`launchctl setenv MATTER_GATEWAY_ADMIN_KEY '…'`，只放环境变量，不写进 profile/仓库/日志）；也可在插件行 `config.adminKeyEnv` 指定别的变量名。网关未启动时面板显示「模型网关未启动或不可达」，DSH 自身仍可运行（Host 半边无 `webServer` 时只不注册，不报错）。
+
+### 验收
+
+- 重启后在 DSH 侧栏出现「模型网关」，打开能看到 9 家供应商、258 个模型、4 把虚拟 Key、今日用量与各家余额（数字随网关实时状态变化；以 `curl -s 'http://127.0.0.1:4320/admin/overview?days=1'` 对照）。
+- 在「概览 / 供应商」把某家 enabled 关掉再打开，`~/.matter-llm-gateway/gateway-catalog.json` 的该家开关随操作变化；点「刷新全部目录」成功并刷新模型数。
+- 在「虚拟 Key」签发一把新 Key（弹窗显示明文一次、关闭后不可见），列表多一条；再点吊销后该条状态变「已吊销」。
+- 在「模型目录」搜索、切换 hidden/blocked、保存 alias；在「用量与费用」切换今日/7 天/30 天/90 天，检查 totals、分桶表、按天柱状图与余额窗口。
+- 重启 DSH 后入口与数据仍在。
+
+### 回滚
+
+停 DSH 后恢复两个 profile 备份（`cp -p <备份> ~/.dsh/profiles/<profile>/cordis.patch.yml`），删除 `~/.dsh/profiles/{desktop,web}/node_modules/@matter/ui-gateway` symlink，再重启 DSH；网关与 `~/.matter-llm-gateway/` 数据无需改动。Host 路由随插件卸载一起移除。
+
 ## 延伸
 
-- 设计决策与拍板：[统一模型网关一期 Agent Note](../../.agents/notes/implemented/feature/2026-12-24-unified-model-gateway-phase1.md)、[DSH 走网关（二期）Agent Note](../../.agents/notes/implemented/feature/2026-12-24-dsh-on-gateway.md)。
+- 设计决策与拍板：[统一模型网关一期 Agent Note](../../.agents/notes/implemented/feature/2026-12-24-unified-model-gateway-phase1.md)、[DSH 走网关（二期）Agent Note](../../.agents/notes/implemented/feature/2026-12-24-dsh-on-gateway.md)、[模型网关管理面板 Agent Note](../../.agents/notes/implemented/feature/2026-12-24-model-gateway-panel.md)。
 - 包契约：[`@matter/llm-gateway`](../../packages/llm/llm-gateway/README.md)；OpenCode 插件：[`@matter/oc-model-gateway`](../../plugins/oc-model-gateway/README.md)。

@@ -65,7 +65,8 @@ export interface ProjectedModel {
 export interface ProjectionResult {
   readonly text: string
   readonly models: readonly ProjectedModel[]
-  readonly traeModel: ProjectedModel
+  /** Visible Trae default model; omitted when the gateway hides or blocks it. */
+  readonly traeModel?: ProjectedModel
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -117,24 +118,37 @@ export function projectGatewayModels(gateway: GatewayModelSet): ProjectedModel[]
 }
 
 /**
- * Project the single bare-id model that the unchanged `agent-default-model`
- * (`provider: trae-agent`) still points at. The gateway identifies the same
- * entry as `trae-agent/<model>`.
+ * Find the single bare-id model that the unchanged `agent-default-model`
+ * (`provider: trae-agent`) still points at. Returns undefined when the
+ * gateway's visible `/v1/models` list omits it (for example while it is hidden
+ * or blocked). The gateway identifies the same entry as `trae-agent/<model>`.
  *
  * @param gateway - normalized gateway model set.
- * @returns the projected entry with the bare model id.
+ * @returns the projected entry with the bare model id, if visible.
  */
-export function projectTraeDefaultModel(gateway: GatewayModelSet): ProjectedModel {
+export function findTraeDefaultModel(gateway: GatewayModelSet): ProjectedModel | undefined {
   const namespacedId = `${TRAE_PROVIDER}/${TRAE_DEFAULT_MODEL}`
   let found: GatewayModel | undefined
   for (const models of Object.values(gateway.providers)) {
     found = models.find((model) => model.id === namespacedId)
     if (found !== undefined) break
   }
+  return found === undefined ? undefined : { ...projectGatewayModel(found), id: found.model }
+}
+
+/**
+ * Project the single bare-id model that the unchanged `agent-default-model`
+ * (`provider: trae-agent`) still points at. Throws when `/v1/models` omits it.
+ *
+ * @param gateway - normalized gateway model set.
+ * @returns the projected entry with the bare model id.
+ */
+export function projectTraeDefaultModel(gateway: GatewayModelSet): ProjectedModel {
+  const found = findTraeDefaultModel(gateway)
   if (found === undefined) {
-    throw new Error(`网关模型列表缺少 ${namespacedId}；无法生成 ${TRAE_PROVIDER} 默认模型`)
+    throw new Error(`网关模型列表缺少 ${TRAE_PROVIDER}/${TRAE_DEFAULT_MODEL}；无法生成 ${TRAE_PROVIDER} 默认模型`)
   }
-  return { ...projectGatewayModel(found), id: found.model }
+  return found
 }
 
 /**
@@ -153,22 +167,13 @@ function indentLines(text: string, indent: string): string {
   return text.split("\n").map((line) => `${indent}${line}`).join("\n")
 }
 
-/**
- * Replace the lines strictly between a matched pair of generated markers,
- * leaving every byte outside those marker lines untouched.
- *
- * @param text - full `cordis.patch.yml` text.
- * @param start - opening marker line (without indentation).
- * @param end - closing marker line (without indentation).
- * @param models - models to render between the markers.
- * @returns updated patch text.
- */
-export function replaceGeneratedBlock(
-  text: string,
-  start: string,
-  end: string,
-  models: readonly ProjectedModel[],
-): string {
+interface GeneratedBlockLocation {
+  readonly lineStart: number
+  readonly indent: string
+  readonly endLineEndIndex: number
+}
+
+function locateGeneratedBlock(text: string, start: string, end: string): GeneratedBlockLocation {
   const startIndex = text.indexOf(start)
   if (startIndex === -1) throw new Error(`缺少生成标记：${start}`)
   if (text.indexOf(start, startIndex + start.length) !== -1) throw new Error(`生成标记重复：${start}`)
@@ -193,7 +198,26 @@ export function replaceGeneratedBlock(
   if (text.slice(endIndex + end.length, endLineEndIndex).trim() !== "") {
     throw new Error(`生成结束标记后不能有内容：${end}`)
   }
+  return { lineStart, indent, endLineEndIndex }
+}
 
+/**
+ * Replace the lines strictly between a matched pair of generated markers,
+ * leaving every byte outside those marker lines untouched.
+ *
+ * @param text - full `cordis.patch.yml` text.
+ * @param start - opening marker line (without indentation).
+ * @param end - closing marker line (without indentation).
+ * @param models - models to render between the markers.
+ * @returns updated patch text.
+ */
+export function replaceGeneratedBlock(
+  text: string,
+  start: string,
+  end: string,
+  models: readonly ProjectedModel[],
+): string {
+  const { lineStart, indent, endLineEndIndex } = locateGeneratedBlock(text, start, end)
   const body = indentLines(renderModelList(models), indent)
   const replacement = `${indent}${start}\n${body === "" ? "" : `${body}\n`}${indent}${end}`
   return text.slice(0, lineStart) + replacement + text.slice(endLineEndIndex)
@@ -201,8 +225,10 @@ export function replaceGeneratedBlock(
 
 /**
  * Rewrite both generated marker blocks in a profile patch from the gateway
- * catalog. Throws when a marker is missing or the gateway omits the Trae
- * default model rather than writing an unusable profile.
+ * catalog. When the Trae default model is hidden or blocked it is absent from
+ * `/v1/models`; the existing `trae-agent` block is kept as-is so the unchanged
+ * `agent-default-model` route keeps its entry while the rest of the catalog
+ * still projects. Throws when a marker is missing or duplicated.
  *
  * @param currentText - current `cordis.patch.yml` text.
  * @param gateway - normalized gateway model set.
@@ -211,10 +237,14 @@ export function replaceGeneratedBlock(
 export function projectPatchText(currentText: string, gateway: GatewayModelSet): ProjectionResult {
   const models = projectGatewayModels(gateway)
   if (models.length === 0) throw new Error("网关 /v1/models 返回空模型列表，拒绝写入")
-  const traeModel = projectTraeDefaultModel(gateway)
+  const traeModel = findTraeDefaultModel(gateway)
   let text = replaceGeneratedBlock(currentText, GATEWAY_MODELS_START, GATEWAY_MODELS_END, models)
-  text = replaceGeneratedBlock(text, TRAE_MODEL_START, TRAE_MODEL_END, [traeModel])
-  return { text, models, traeModel }
+  if (traeModel === undefined) {
+    locateGeneratedBlock(text, TRAE_MODEL_START, TRAE_MODEL_END)
+  } else {
+    text = replaceGeneratedBlock(text, TRAE_MODEL_START, TRAE_MODEL_END, [traeModel])
+  }
+  return { text, models, ...(traeModel === undefined ? {} : { traeModel }) }
 }
 
 /**

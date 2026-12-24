@@ -117,8 +117,8 @@ describe("llm-gateway-dsh-project: projection", () => {
       "trae-agent/deepseek-v4.1-flash-1214",
       "zai/glm-5.3",
     ])
-    expect(result.traeModel.id).toBe("deepseek-v4.1-flash-1214")
-    expect(result.traeModel.name).toBe("Trae CN/DeepSeek-V4.1-Flash-1214")
+    expect(result.traeModel?.id).toBe("deepseek-v4.1-flash-1214")
+    expect(result.traeModel?.name).toBe("Trae CN/DeepSeek-V4.1-Flash-1214")
     expect(result.text).toContain("          - id: commandcode/deepseek/deepseek-v4.1-flash")
     expect(result.text).toContain("          - id: deepseek-v4.1-flash-1214")
     expect(result.text).toContain("            reasoningEfforts:")
@@ -142,6 +142,33 @@ describe("llm-gateway-dsh-project: projection", () => {
     const first = projectPatchText(GATEWAY_PATCH, gatewaySet())
     const second = projectPatchText(first.text, gatewaySet())
     expect(second.text).toBe(first.text)
+  })
+
+  it("keeps the existing trae block when the default model is hidden from /v1/models", () => {
+    const first = projectPatchText(GATEWAY_PATCH, gatewaySet())
+    const hiddenDefault = parseGatewayModelsPayload({
+      object: "list",
+      data: GATEWAY_PAYLOAD.data.filter((model) => (
+        model.id !== "trae-agent/deepseek-v4.1-flash-1214" && model.id !== "zai/glm-5.3"
+      )),
+    })
+    const result = projectPatchText(first.text, hiddenDefault)
+    expect(result.models.map((model) => model.id)).toEqual(["commandcode/deepseek/deepseek-v4.1-flash"])
+    expect(result.traeModel).toBeUndefined()
+    expect(result.text).toContain("          - id: commandcode/deepseek/deepseek-v4.1-flash")
+    expect(result.text).not.toContain("          - id: zai/glm-5.3")
+    const traeBlock = (text: string): string => text.slice(text.indexOf(TRAE_MODEL_START), text.indexOf(TRAE_MODEL_END))
+    expect(traeBlock(result.text)).toBe(traeBlock(first.text))
+    expect(traeBlock(result.text)).toContain("          - id: deepseek-v4.1-flash-1214")
+  })
+
+  it("still rejects a patch with a missing trae marker when the default model is hidden", () => {
+    const withoutTraeMarker = GATEWAY_PATCH.replace(TRAE_MODEL_START, "# removed")
+    const hiddenDefault = parseGatewayModelsPayload({
+      object: "list",
+      data: GATEWAY_PAYLOAD.data.filter((model) => model.id !== "trae-agent/deepseek-v4.1-flash-1214"),
+    })
+    expect(() => projectPatchText(withoutTraeMarker, hiddenDefault)).toThrow("缺少生成标记")
   })
 
   it("parses projected output as valid YAML with namespaced ids and quoted names", () => {
@@ -302,6 +329,51 @@ describe("llm-gateway-dsh-project: CLI check and write", () => {
     expect(again).toBe(0)
     expect(readdirSync(dir).filter((name) => name.includes(".bak-gateway-")).length).toBe(backupsBefore)
     expect(readFileSync(patchPath, "utf8")).toBe(patched)
+  })
+
+  it("checks stale and writes when the default model is hidden, keeping the trae block", async () => {
+    const dir = makeTempDir()
+    const patchPath = join(dir, "cordis.patch.yml")
+    const keyPath = join(dir, "key.txt")
+    const initial = projectPatchText(GATEWAY_PATCH, gatewaySet()).text
+    writeFileSync(patchPath, initial, { mode: 0o600 })
+    writeFileSync(keyPath, "vk-test-key\n", { mode: 0o600 })
+    const visible = GATEWAY_PAYLOAD.data.filter((model) => (
+      model.id !== "trae-agent/deepseek-v4.1-flash-1214" && model.id !== "zai/glm-5.3"
+    ))
+    const fetchImpl = (async () => new Response(JSON.stringify({ object: "list", data: visible }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })) as typeof fetch
+    const output: string[] = []
+    const errors: string[] = []
+
+    const stale = await runCli({
+      argv: ["--patch", patchPath, "--check", "--key-from", keyPath],
+      env: {},
+      fetchImpl,
+      writeStdout: (text) => output.push(text),
+      writeStderr: (text) => errors.push(text),
+    })
+    expect(stale).toBe(1)
+    expect(errors).toEqual([])
+    expect(output.join("\n")).toContain("已过期")
+
+    const written = await runCli({
+      argv: ["--patch", patchPath, "--key-from", keyPath],
+      env: {},
+      fetchImpl,
+      now: () => new Date(2026, 11, 24, 7, 31, 5),
+      writeStdout: (text) => output.push(text),
+      writeStderr: (text) => errors.push(text),
+    })
+    expect(written).toBe(0)
+    expect(errors).toEqual([])
+    const patched = readFileSync(patchPath, "utf8")
+    expect(patched).toContain("          - id: commandcode/deepseek/deepseek-v4.1-flash")
+    expect(patched).not.toContain("          - id: zai/glm-5.3")
+    expect(patched).not.toContain("          - id: trae-agent/deepseek-v4.1-flash-1214")
+    expect(patched).toContain("          - id: deepseek-v4.1-flash-1214")
   })
 
   it("accepts a credentials document for --key-from and reports errors with exit 2", async () => {

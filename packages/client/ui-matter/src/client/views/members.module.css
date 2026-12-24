@@ -259,6 +259,38 @@
 .channelHint { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; }
 .advancedBody { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 4px; }
 .advancedBody[hidden] { display: none; }
+.detailList { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.detailRows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.detailRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 5px 0; border-bottom: .5px solid var(--dsw-alias-border-l2); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-primary); }
+.detailRow:last-child { border-bottom: 0; }
+.detailRowMain { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.detailRowTitle { font-weight: 500; overflow-wrap: anywhere; }
+.detailRowTime { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Add-Agent wizard choices and controlled token scope picker. */
+.wizardHead { display: flex; flex-direction: column; gap: 2px; }
+.wizardStep { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 16px; }
+.choiceGroup { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.choiceGroup legend { padding: 0; margin-bottom: 2px; }
+.choice {
+  display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; box-sizing: border-box;
+  border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1); cursor: pointer;
+}
+.choiceDisabled { opacity: .55; cursor: not-allowed; }
+.choice input { flex: none; margin: 3px 0 0; accent-color: var(--dsw-alias-state-business-primary); }
+.choiceText { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.choiceTitle { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-label-primary); }
+.choice .hint { white-space: normal; overflow: visible; }
+.scopePanel { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.scopeHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.scopeGrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 8px; max-height: 220px; overflow: auto; }
+.scopeOption { min-width: 0; }
+.scopeLabel { display: flex; align-items: flex-start; gap: 6px; padding: 5px 6px; box-sizing: border-box; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-1); cursor: pointer; }
+.scopeLabel input { flex: none; margin: 2px 0 0; accent-color: var(--dsw-alias-state-business-primary); }
+.scopeText { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.scopeCode { font-family: var(--ds-font-family-code, monospace); font-size: 11.5px; color: var(--dsw-alias-label-primary); }
+.scopeText .hint { white-space: normal; overflow: visible; }
 
 /* Dialog body helpers (modal shell lives in form-dialog.module.css). */
 .dialogField { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

@@ -24,6 +24,7 @@ import type {
   AgentRegistrationCodeDto,
   CreateAgentRegistrationCodeRequest,
   CreateOwnTokenRequest,
+  ExternalIdentityDto,
   GrantResourceRequest,
   InviteCreatedDto,
   InviteDto,
@@ -41,6 +42,8 @@ import type {
   RegisteredAgentDto,
   RotatedTokenDto,
   RotateOwnTokenRequest,
+  SessionDto,
+  SetAccountStatusRequest,
   SetMemberRoleRequest,
   UpdateWorkspaceRequest,
   WhoAmIDto,
@@ -249,10 +252,16 @@ export interface MatterIdentityNamespace {
   revokeInvite(inviteId: string): Promise<RemoteResult<boolean>>
   setMemberRole(request: SetMemberRoleRequest): Promise<RemoteResult<MemberDto>>
   removeMember(userId: string): Promise<RemoteResult<boolean>>
+  setAccountStatus(request: SetAccountStatusRequest): Promise<RemoteResult<MemberDto>>
   listOwnTokens(): Promise<RemoteResult<readonly PersonalTokenDto[]>>
   createOwnToken(request: CreateOwnTokenRequest): Promise<RemoteResult<IssuedTokenDto>>
   revokeOwnToken(tokenId: string): Promise<RemoteResult<boolean>>
   rotateOwnToken(request: RotateOwnTokenRequest): Promise<RemoteResult<RotatedTokenDto>>
+  listOwnSessions(): Promise<RemoteResult<readonly SessionDto[]>>
+  listUserTokens(userId: string): Promise<RemoteResult<readonly PersonalTokenDto[]>>
+  listUserSessions(userId: string): Promise<RemoteResult<readonly SessionDto[]>>
+  listOwnExternalIdentities(): Promise<RemoteResult<readonly ExternalIdentityDto[]>>
+  listUserExternalIdentities(userId: string): Promise<RemoteResult<readonly ExternalIdentityDto[]>>
   listResourceGrants?(request: ListResourceGrantsRequest): Promise<RemoteResult<readonly ResourceGrantDto[]>>
   grantResource?(request: GrantResourceRequest): Promise<RemoteResult<ResourceGrantDto>>
   revokeResource?(request: RevokeResourceRequest): Promise<RemoteResult<boolean>>
@@ -443,10 +452,16 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     revokeInvite: inviteId => write<boolean>("matterIdentity/revokeInvite", { inviteId }),
     setMemberRole: request => write<MemberDto>("matterIdentity/setMemberRole", { request }),
     removeMember: userId => write<boolean>("matterIdentity/removeMember", { userId }),
+    setAccountStatus: request => write<MemberDto>("matterIdentity/setAccountStatus", { request }),
     listOwnTokens: () => read<readonly PersonalTokenDto[]>("matterIdentity/listOwnTokens"),
     createOwnToken: request => write<IssuedTokenDto>("matterIdentity/createOwnToken", { request }),
     revokeOwnToken: tokenId => write<boolean>("matterIdentity/revokeOwnToken", { tokenId }),
     rotateOwnToken: request => write<RotatedTokenDto>("matterIdentity/rotateOwnToken", { request }),
+    listOwnSessions: () => read<readonly SessionDto[]>("matterIdentity/listOwnSessions"),
+    listUserTokens: userId => read<readonly PersonalTokenDto[]>("matterIdentity/listUserTokens", { userId }),
+    listUserSessions: userId => read<readonly SessionDto[]>("matterIdentity/listUserSessions", { userId }),
+    listOwnExternalIdentities: () => read<readonly ExternalIdentityDto[]>("matterIdentity/listOwnExternalIdentities"),
+    listUserExternalIdentities: userId => read<readonly ExternalIdentityDto[]>("matterIdentity/listUserExternalIdentities", { userId }),
     listResourceGrants: request => read<readonly ResourceGrantDto[]>("matterIdentity/listResourceGrants", { request }),
     grantResource: request => write<ResourceGrantDto>("matterIdentity/grantResource", { request }),
     revokeResource: request => write<boolean>("matterIdentity/revokeResource", { request }),
@@ -899,6 +914,9 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async removeMember(userId) {
       return unwrap(await (await identity()).removeMember(userId))
     },
+    async setAccountStatus(request) {
+      return unwrap(await (await identity()).setAccountStatus(request))
+    },
     async listOwnTokens() {
       return unwrap(await (await identity()).listOwnTokens())
     },
@@ -910,6 +928,21 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async rotateOwnToken(request) {
       return unwrap(await (await identity()).rotateOwnToken(request))
+    },
+    async listOwnSessions() {
+      return unwrap(await (await identity()).listOwnSessions())
+    },
+    async listUserTokens(userId) {
+      return unwrap(await (await identity()).listUserTokens(userId))
+    },
+    async listUserSessions(userId) {
+      return unwrap(await (await identity()).listUserSessions(userId))
+    },
+    async listOwnExternalIdentities() {
+      return unwrap(await (await identity()).listOwnExternalIdentities())
+    },
+    async listUserExternalIdentities(userId) {
+      return unwrap(await (await identity()).listUserExternalIdentities(userId))
     },
     async listResourceGrants(request) {
       const ns = await identity()
@@ -1011,10 +1044,16 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIdentity/revokeInvite": return rawSource.revokeInvite!(String(args?.["inviteId"]))
         case "matterIdentity/setMemberRole": return rawSource.setMemberRole!(request as SetMemberRoleRequest)
         case "matterIdentity/removeMember": return rawSource.removeMember!(String(args?.["userId"]))
+        case "matterIdentity/setAccountStatus": return rawSource.setAccountStatus!(request as SetAccountStatusRequest)
         case "matterIdentity/listOwnTokens": return rawSource.listOwnTokens!()
         case "matterIdentity/createOwnToken": return rawSource.createOwnToken!(request as CreateOwnTokenRequest)
         case "matterIdentity/revokeOwnToken": return rawSource.revokeOwnToken!(String(args?.["tokenId"]))
         case "matterIdentity/rotateOwnToken": return rawSource.rotateOwnToken!(request as RotateOwnTokenRequest)
+        case "matterIdentity/listOwnSessions": return rawSource.listOwnSessions!()
+        case "matterIdentity/listUserTokens": return rawSource.listUserTokens!(String(args?.["userId"]))
+        case "matterIdentity/listUserSessions": return rawSource.listUserSessions!(String(args?.["userId"]))
+        case "matterIdentity/listOwnExternalIdentities": return rawSource.listOwnExternalIdentities!()
+        case "matterIdentity/listUserExternalIdentities": return rawSource.listUserExternalIdentities!(String(args?.["userId"]))
         case "matterIdentity/listResourceGrants": return rawSource.listResourceGrants!(request as ListResourceGrantsRequest)
         case "matterIdentity/grantResource": return rawSource.grantResource!(request as GrantResourceRequest)
         case "matterIdentity/revokeResource": return rawSource.revokeResource!(request as RevokeResourceRequest)
@@ -1132,6 +1171,31 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       const profile = await baseSource.getMemberProfile!(userId)
       depend("matterIdentity/getMemberProfile", { userId }, `member:${userId}`)
       return profile
+    },
+    async listOwnSessions() {
+      const sessions = await baseSource.listOwnSessions!()
+      depend("matterIdentity/listOwnSessions", undefined, "member:*")
+      return sessions
+    },
+    async listUserTokens(userId) {
+      const tokens = await baseSource.listUserTokens!(userId)
+      depend("matterIdentity/listUserTokens", { userId }, `member:${userId}`)
+      return tokens
+    },
+    async listUserSessions(userId) {
+      const sessions = await baseSource.listUserSessions!(userId)
+      depend("matterIdentity/listUserSessions", { userId }, `member:${userId}`)
+      return sessions
+    },
+    async listOwnExternalIdentities() {
+      const identities = await baseSource.listOwnExternalIdentities!()
+      depend("matterIdentity/listOwnExternalIdentities", undefined, "member:*")
+      return identities
+    },
+    async listUserExternalIdentities(userId) {
+      const identities = await baseSource.listUserExternalIdentities!(userId)
+      depend("matterIdentity/listUserExternalIdentities", { userId }, `member:${userId}`)
+      return identities
     },
     async listTeams(options) {
       const requestOptions = options ?? {}

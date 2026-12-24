@@ -9,10 +9,13 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import type {
+  ExternalIdentityDto,
   MemberChannelDto,
   MemberDirectoryEntryDto,
   MemberDto,
   MemberProfileDto,
+  PersonalTokenDto,
+  SessionDto,
   WhoAmIDto,
 } from "@matter/identity-controller/types"
 import { PersonAvatar } from "../../components/Capsule.tsx"
@@ -22,6 +25,7 @@ import {
   accessRoleKey,
   activityEventKey,
   canChangeMemberRole,
+  canChangeMemberStatus,
   canRemoveMember,
   channelBadgeRoleKey,
   channelsOf,
@@ -33,6 +37,7 @@ import {
   roleHintKey,
   scopeAllows,
   showsWorker,
+  statusBlockedHintKey,
   visibleEmail,
   workspacePermissions,
   workerOnlineOf,
@@ -65,6 +70,16 @@ export interface MemberDetailViewProps {
   readonly hasSetRolePort: boolean
   /** Whether `removeMember` is available on the source. */
   readonly hasRemovePort: boolean
+  /** Whether `setAccountStatus` is available on the source. */
+  readonly hasStatusPort: boolean
+  /** Whether `createAgentRegistrationCode` is available on the source. */
+  readonly hasResendPort: boolean
+  /** Load the target's personal tokens on demand. */
+  readonly listTokens?: (userId: string) => Promise<readonly PersonalTokenDto[]>
+  /** Load the target's login sessions on demand. */
+  readonly listSessions?: (userId: string) => Promise<readonly SessionDto[]>
+  /** Load the target's external identities on demand. */
+  readonly listExternalIdentities?: (userId: string) => Promise<readonly ExternalIdentityDto[]>
   /** Return to the directory. */
   readonly onBack: () => void
   /** Escape returns when no dialog is open above the detail. */
@@ -73,6 +88,10 @@ export interface MemberDetailViewProps {
   readonly onChangeRole: (member: MemberDto) => void
   /** Open the remove confirmation dialog. */
   readonly onRemove: (member: MemberDto) => void
+  /** Open the account status confirmation dialog. */
+  readonly onChangeStatus: (member: MemberDto) => void
+  /** Reissue a registration code for one Agent's channel. */
+  readonly onResendCredentials: (member: MemberDto, channelId: string, channelRole: "worker" | "observer") => void
 }
 
 /**
@@ -89,12 +108,32 @@ type ProfileState =
 export function MemberDetailView(props: MemberDetailViewProps): ReactNode {
   const {
     memberId, member, entry, members, t, me, memberChannels, channelsVisible,
-    getMemberProfile, profileVersion, hasSetRolePort, hasRemovePort, onBack, allowEscape, onChangeRole, onRemove,
+    getMemberProfile, profileVersion, hasSetRolePort, hasRemovePort, hasStatusPort,
+    hasResendPort, listTokens, listSessions, listExternalIdentities,
+    onBack, allowEscape, onChangeRole, onRemove, onChangeStatus, onResendCredentials,
   } = props
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [tokensOpen, setTokensOpen] = useState(false)
+  const [sessionsOpen, setSessionsOpen] = useState(false)
+  const [identitiesOpen, setIdentitiesOpen] = useState(false)
+  const [detailTokens, setDetailTokens] = useState<readonly PersonalTokenDto[] | undefined>(undefined)
+  const [detailSessions, setDetailSessions] = useState<readonly SessionDto[] | undefined>(undefined)
+  const [detailIdentities, setDetailIdentities] = useState<readonly ExternalIdentityDto[] | undefined>(undefined)
+  const [detailError, setDetailError] = useState<string | undefined>(undefined)
   const [profileState, setProfileState] = useState<ProfileState>(() =>
     getMemberProfile === undefined ? { status: "unavailable" } : { status: "loading" })
   const advancedId = `member-detail-advanced-${memberId}`
+
+  useEffect(() => {
+    setAdvancedOpen(false)
+    setTokensOpen(false)
+    setSessionsOpen(false)
+    setIdentitiesOpen(false)
+    setDetailTokens(undefined)
+    setDetailSessions(undefined)
+    setDetailIdentities(undefined)
+    setDetailError(undefined)
+  }, [memberId])
 
   useEffect(() => {
     if (getMemberProfile === undefined) {
@@ -198,6 +237,31 @@ export function MemberDetailView(props: MemberDetailViewProps): ReactNode {
   const permissions = workspacePermissions(me)
   const roleAllowed = canChangeMemberRole(me, member) && hasSetRolePort
   const removeAllowed = canRemoveMember(me, member) && hasRemovePort
+  const statusAllowed = canChangeMemberStatus(me, member) && hasStatusPort
+  const statusBlockedHint = statusBlockedHintKey(me, member, hasStatusPort)
+  const canInspectDetails = self || profile?.tokenCount !== undefined || profile?.sessionCount !== undefined
+  const resendChannel = agent ? rows[0] : undefined
+  const detailFail = (reason: unknown): void => {
+    setDetailError(reason instanceof Error ? reason.message : String(reason))
+  }
+  const toggleTokens = (): void => {
+    setTokensOpen(open => !open)
+    if (tokensOpen || detailTokens !== undefined || listTokens === undefined) return
+    setDetailError(undefined)
+    listTokens(member.userId).then(setDetailTokens, detailFail)
+  }
+  const toggleSessions = (): void => {
+    setSessionsOpen(open => !open)
+    if (sessionsOpen || detailSessions !== undefined || listSessions === undefined) return
+    setDetailError(undefined)
+    listSessions(member.userId).then(setDetailSessions, detailFail)
+  }
+  const toggleIdentities = (): void => {
+    setIdentitiesOpen(open => !open)
+    if (identitiesOpen || detailIdentities !== undefined || listExternalIdentities === undefined) return
+    setDetailError(undefined)
+    listExternalIdentities(member.userId).then(setDetailIdentities, detailFail)
+  }
   const roleBlockedHint = !permissions.isAdmin
     ? t("membersReadOnly")
     : self
@@ -367,6 +431,47 @@ export function MemberDetailView(props: MemberDetailViewProps): ReactNode {
               </>
             )
             : <p className={css.hint} data-member-detail-channels-hidden="true">{t("membersChannelsHidden")}</p>}
+          <div className={css.detailActions} data-member-detail-access-actions="">
+            {agent && hasResendPort
+              ? (
+                <button
+                  type="button"
+                  className={css.btn}
+                  data-member-detail-resend=""
+                  disabled={resendChannel === undefined}
+                  title={resendChannel === undefined ? t("membersAgentResendNoChannel") : undefined}
+                  onClick={() => {
+                    if (resendChannel === undefined) return
+                    const channelRole = resendChannel.role === "observer" ? "observer" : "worker"
+                    onResendCredentials(member, resendChannel.channelId, channelRole)
+                  }}
+                >
+                  {t("membersAgentResend")}
+                </button>
+              )
+              : null}
+            {agent && hasResendPort && resendChannel === undefined
+              ? <span className={css.hint}>{t("membersAgentResendNoChannel")}</span>
+              : null}
+            {rows.length === 0 ? null : <span className={css.hint}>{t("membersAgentChannelRoleHint")}</span>}
+            {hasStatusPort
+              ? (
+                <button
+                  type="button"
+                  className={member.status === "active" ? `${css.btn} ${css.danger}` : css.btn}
+                  data-member-detail-status-action=""
+                  disabled={!statusAllowed}
+                  title={statusAllowed ? undefined : t(statusBlockedHint ?? "membersStatusNoPort")}
+                  onClick={() => { onChangeStatus(member) }}
+                >
+                  {member.status === "active" ? t("membersDetailDisable") : t("membersDetailEnable")}
+                </button>
+              )
+              : null}
+            {statusBlockedHint !== undefined
+              ? <span className={css.hint}>{t(statusBlockedHint)}</span>
+              : null}
+          </div>
         </section>
 
         <section className={css.detailCard} data-member-detail-section="activity" aria-label={t("membersDetailSection_activity")}>
@@ -444,6 +549,144 @@ export function MemberDetailView(props: MemberDetailViewProps): ReactNode {
                   </span>
                 </div>
               )}
+            {!canInspectDetails || (listTokens === undefined && listSessions === undefined && listExternalIdentities === undefined)
+              ? null
+              : (
+                <div className={css.detailActions} data-member-detail-extra-actions="">
+                  {listTokens === undefined
+                    ? null
+                    : (
+                      <button
+                        type="button"
+                        className={css.btn}
+                        data-member-detail-tokens-toggle=""
+                        aria-expanded={tokensOpen}
+                        onClick={toggleTokens}
+                      >
+                        {tokensOpen ? t("membersDetailHideTokens") : t("membersDetailViewTokens")}
+                      </button>
+                    )}
+                  {listSessions === undefined
+                    ? null
+                    : (
+                      <button
+                        type="button"
+                        className={css.btn}
+                        data-member-detail-sessions-toggle=""
+                        aria-expanded={sessionsOpen}
+                        onClick={toggleSessions}
+                      >
+                        {sessionsOpen ? t("membersDetailHideSessions") : t("membersDetailViewSessions")}
+                      </button>
+                    )}
+                  {listExternalIdentities === undefined
+                    ? null
+                    : (
+                      <button
+                        type="button"
+                        className={css.btn}
+                        data-member-detail-identities-toggle=""
+                        aria-expanded={identitiesOpen}
+                        onClick={toggleIdentities}
+                      >
+                        {identitiesOpen ? t("membersDetailHideIdentities") : t("membersDetailViewIdentities")}
+                      </button>
+                    )}
+                </div>
+              )}
+            {detailError === undefined ? null : <p className={css.dialogError} role="alert">{t("membersActionFailed")}: {detailError}</p>}
+            {tokensOpen && listTokens !== undefined
+              ? (
+                <div className={css.detailList}>
+                  <h4 className={css.dialogLabel}>{t("membersDetailTokenListTitle")}</h4>
+                  {detailTokens === undefined
+                    ? <p className={css.hint}>{t("membersLoading")}</p>
+                    : detailTokens.length === 0
+                      ? <p className={css.hint}>{t("membersDetailTokensEmpty")}</p>
+                      : (
+                        <ul className={css.detailRows} data-member-detail-token-list="">
+                          {detailTokens.map(token => (
+                            <li key={token.tokenId} className={css.detailRow} data-member-detail-token-row={token.tokenId}>
+                              <div className={css.detailRowMain}>
+                                <span className={css.detailRowTitle}>{token.name}</span>
+                                <span className={css.tokenScopes}>
+                                  {token.scopes.length === 0
+                                    ? <span className={css.badge}>{t("tokensFullRole")}</span>
+                                    : token.scopes.map(scope => <span key={scope} className={css.badge}>{scope}</span>)}
+                                  {token.revokedAt === undefined
+                                    ? null
+                                    : <span className={css.hint}> · {t("membersDetailTokenRevoked")}</span>}
+                                </span>
+                              </div>
+                              <span className={css.detailRowTime}>
+                                {t("membersDetailCreatedAt", { at: formatCalendarDate(token.createdAt) })}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                </div>
+              )
+              : null}
+            {sessionsOpen && listSessions !== undefined
+              ? (
+                <div className={css.detailList}>
+                  <h4 className={css.dialogLabel}>{t("membersDetailSessionListTitle")}</h4>
+                  {detailSessions === undefined
+                    ? <p className={css.hint}>{t("membersLoading")}</p>
+                    : detailSessions.length === 0
+                      ? <p className={css.hint}>{t("membersDetailSessionsEmpty")}</p>
+                      : (
+                        <ul className={css.detailRows} data-member-detail-session-list="">
+                          {detailSessions.map(session => (
+                            <li key={session.sessionId} className={css.detailRow} data-member-detail-session-row={session.sessionId}>
+                              <div className={css.detailRowMain}>
+                                <span className={css.detailRowTitle}>{session.sessionId}</span>
+                                <span className={css.hint}>
+                                  {session.revokedAt !== undefined
+                                    ? t("membersDetailSessionRevoked")
+                                    : session.expiresAt <= Date.now()
+                                      ? t("membersDetailSessionExpired")
+                                      : t("membersDetailStatusActive")}
+                                </span>
+                              </div>
+                              <span className={css.detailRowTime}>
+                                {t("membersDetailCreatedAt", { at: formatCalendarDate(session.createdAt) })} · {" "}
+                                {t("membersDetailExpiresAt", { at: formatCalendarDate(session.expiresAt) })}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                </div>
+              )
+              : null}
+            {identitiesOpen && listExternalIdentities !== undefined
+              ? (
+                <div className={css.detailList}>
+                  <h4 className={css.dialogLabel}>{t("membersDetailIdentityListTitle")}</h4>
+                  {detailIdentities === undefined
+                    ? <p className={css.hint}>{t("membersLoading")}</p>
+                    : detailIdentities.length === 0
+                      ? <p className={css.hint}>{t("membersDetailIdentitiesEmpty")}</p>
+                      : (
+                        <ul className={css.detailRows} data-member-detail-identity-list="">
+                          {detailIdentities.map(item => {
+                            const key = `${item.provider}:${item.externalId}`
+                            return (
+                              <li key={key} className={css.detailRow} data-member-detail-identity-row={key}>
+                                <div className={css.detailRowMain}>
+                                  <span className={css.detailRowTitle}>{item.provider}</span>
+                                  <span className={css.hint}>{item.login ?? item.externalId}</span>
+                                </div>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                </div>
+              )
+              : null}
           </div>
         </section>
       </div>

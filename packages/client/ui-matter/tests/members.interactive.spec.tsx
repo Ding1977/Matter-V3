@@ -128,8 +128,9 @@ function identitySource() {
     { memberId: "USR-2", channelId: "CHN-1", channelName: "Build", role: "worker", workerRegistered: true, workerOnline: true, workerRuntime: "codex", workerLastHeartbeatAt: 900 },
   ]
   const calls: Record<string, unknown[]> = {
-    setMemberRole: [], removeMember: [], inviteMember: [], revokeInvite: [],
+    setMemberRole: [], removeMember: [], setAccountStatus: [], inviteMember: [], revokeInvite: [],
     createOwnToken: [], rotateOwnToken: [], revokeOwnToken: [], updateWorkspace: [], registerAgent: [], createAgentRegistrationCode: [],
+    listUserTokens: [], listUserSessions: [], listOwnSessions: [], listUserExternalIdentities: [], listOwnExternalIdentities: [],
   }
   const source: MatterIssueSource = {
     ...createSampleIssueSource(),
@@ -196,6 +197,12 @@ function identitySource() {
       if (index >= 0) members.splice(index, 1)
       return Promise.resolve(true)
     }),
+    setAccountStatus: vi.fn((request) => {
+      calls["setAccountStatus"]?.push(request)
+      const member = members.find(row => row.userId === request.userId)
+      if (member !== undefined) (member as { status: string }).status = request.status
+      return Promise.resolve(member === undefined ? me : { ...member })
+    }),
     listOwnTokens: vi.fn(() => Promise.resolve([...tokens])),
     createOwnToken: vi.fn((request) => {
       calls["createOwnToken"]?.push(request)
@@ -216,6 +223,11 @@ function identitySource() {
         tokenId: "PAT-3", token: "rotated-secret", previousTokenId: request.tokenId,
       })
     }),
+    listUserTokens: vi.fn((userId: string) => { calls["listUserTokens"]?.push(userId); return Promise.resolve([...tokens]) }),
+    listOwnSessions: vi.fn(() => { calls["listOwnSessions"]?.push("self"); return Promise.resolve([]) }),
+    listUserSessions: vi.fn((userId: string) => { calls["listUserSessions"]?.push(userId); return Promise.resolve([]) }),
+    listOwnExternalIdentities: vi.fn(() => { calls["listOwnExternalIdentities"]?.push("self"); return Promise.resolve([]) }),
+    listUserExternalIdentities: vi.fn((userId: string) => { calls["listUserExternalIdentities"]?.push(userId); return Promise.resolve([]) }),
   }
   return { source, calls, members, invites, tokens }
 }
@@ -270,6 +282,12 @@ describe("MembersSection", () => {
     await pointerClick(buttonWith("添加 Agent", document.querySelector('[role="menu"]') ?? undefined))
     expect(dialog()?.querySelector("[data-agent-form]")).toBeTruthy()
     await type(dialog()?.querySelector<HTMLInputElement>('input[aria-label="Agent 名称"]'), "Codex")
+    await click(buttonWith("下一步", dialog() ?? undefined))
+    expect(dialog()?.querySelector('[data-agent-step="2"]')).toBeTruthy()
+    await selectValue(dialog()?.querySelector<HTMLSelectElement>('select[aria-label="所属频道（你管理的频道）"]'), "CHN-1")
+    await click(buttonWith("下一步", dialog() ?? undefined))
+    expect(dialog()?.querySelector('[data-agent-step="3"]')).toBeTruthy()
+    await pointerClick(dialog()?.querySelector('input[name="matter-agent-method"][value="direct"]'))
     await click(buttonWith("注册 Agent", dialog() ?? undefined))
     await flush()
     expect(fake.calls["registerAgent"]).toEqual([
@@ -281,6 +299,10 @@ describe("MembersSection", () => {
     await pointerClick(buttonWith("完成", dialog() ?? undefined))
     await pointerClick(container.querySelector("[data-add-member-menu]"))
     await pointerClick(buttonWith("添加 Agent", document.querySelector('[role="menu"]') ?? undefined))
+    await type(dialog()?.querySelector<HTMLInputElement>('input[aria-label="Agent 名称"]'), "Codex")
+    await click(buttonWith("下一步", dialog() ?? undefined))
+    await selectValue(dialog()?.querySelector<HTMLSelectElement>('select[aria-label="所属频道（你管理的频道）"]'), "CHN-1")
+    await click(buttonWith("下一步", dialog() ?? undefined))
     await click(buttonWith("生成注册码", dialog() ?? undefined))
     await flush()
     expect(fake.calls["createAgentRegistrationCode"]).toEqual([
@@ -361,7 +383,8 @@ describe("MembersSection", () => {
     expect(container.querySelector('[data-token-row="PAT-1"]')?.textContent).toContain("resource.view")
 
     await type(container.querySelector<HTMLInputElement>('input[aria-label="令牌名称"]'), "ci")
-    await type(container.querySelector<HTMLInputElement>('input[aria-label="scope（逗号分隔，留空为角色全权）"]'), "resource.view, issue.write")
+    await pointerClick(container.querySelector('[data-token-scope="resource.view"]'))
+    await pointerClick(container.querySelector('[data-token-scope="issue.write"]'))
     await click(buttonWith("创建令牌"))
     await flush()
     expect(fake.calls["createOwnToken"]).toEqual([

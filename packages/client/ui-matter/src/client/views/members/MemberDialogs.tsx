@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { createPortal } from "react-dom"
 import { MEMBER_ROLES } from "@matter/vocab"
 import type {
+  AgentRegistrationCodeDto,
   InviteCreatedDto,
   MemberDto,
   WhoAmIDto,
@@ -20,7 +21,7 @@ import type { MatterIssueSource } from "../../contract/index.ts"
 import type { Translate } from "../../locale.ts"
 import { CloseIcon } from "../icons.tsx"
 import { copyText } from "../issue-actions.ts"
-import { roleHintKey } from "./members-view-model.ts"
+import { formatCalendarDate, roleHintKey } from "./members-view-model.ts"
 import { newMemberRequestId } from "./request-id.ts"
 import dialogCss from "../form-dialog.module.css"
 import css from "../members.module.css"
@@ -506,6 +507,131 @@ export function RemoveConfirmDialog(props: RemoveDialogProps): ReactNode {
       <div className={dialogCss.content}>
         <p className={css.dialogNotice}>{t("membersRemoveConfirmBody", { name: member.name })}</p>
         {error === undefined ? null : <p className={css.dialogError} role="alert">{error}</p>}
+      </div>
+    </ModalShell>
+  )
+}
+
+/** Props of the account status confirmation dialog. */
+export interface StatusConfirmDialogProps {
+  /** Target member. */
+  readonly member: MemberDto
+  /** Status to apply to the target account. */
+  readonly status: "active" | "disabled"
+  /** Dictionary lookup. */
+  readonly t: Translate
+  /** Confirm the status change. */
+  readonly onConfirm: () => Promise<void>
+  /** Close request. */
+  readonly onClose: () => void
+}
+
+/**
+ * Confirm disabling or enabling one account, explaining the effect on sessions
+ * and personal tokens.
+ * @param props - target member, target status, confirm callback and dictionary.
+ * @returns the dialog element.
+ */
+export function StatusConfirmDialog(props: StatusConfirmDialogProps): ReactNode {
+  const { member, status, t, onConfirm, onClose } = props
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | undefined>(undefined)
+  const disabling = status === "disabled"
+
+  const submit = async (): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      await onConfirm()
+      onClose()
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <ModalShell
+      headingId="matter-status-title"
+      title={t(disabling ? "membersStatusDisableDialogTitle" : "membersStatusEnableDialogTitle")}
+      t={t}
+      onClose={onClose}
+      busy={busy}
+      footer={(
+        <div className={dialogCss.footer}>
+          <button type="button" className={dialogCss.secondaryBtn} onClick={onClose} disabled={busy}>{t("commonCancel")}</button>
+          <button
+            type="button"
+            className={disabling ? `${dialogCss.primaryBtn} ${css.danger}` : dialogCss.primaryBtn}
+            data-confirm-status=""
+            disabled={busy}
+            onClick={() => { void submit() }}
+          >
+            {t(disabling ? "membersStatusConfirmDisable" : "membersStatusConfirmEnable")}
+          </button>
+        </div>
+      )}
+    >
+      <div className={dialogCss.content}>
+        <p className={css.dialogNotice}>
+          {t(disabling ? "membersStatusDisableConfirmBody" : "membersStatusEnableConfirmBody", { name: member.name })}
+        </p>
+        {error === undefined ? null : <p className={css.dialogError} role="alert">{error}</p>}
+      </div>
+    </ModalShell>
+  )
+}
+
+/** Props of the one-time Agent registration code dialog. */
+export interface AgentCredentialDialogProps {
+  /** Issued one-time code shown once. */
+  readonly code: AgentRegistrationCodeDto
+  /** Dictionary lookup. */
+  readonly t: Translate
+  /** Close request. */
+  readonly onClose: () => void
+}
+
+/**
+ * Show a reissued Agent registration code with copy and expiry.
+ * @param props - issued code, dictionary and close callback.
+ * @returns the dialog element.
+ */
+export function AgentCredentialDialog(props: AgentCredentialDialogProps): ReactNode {
+  const { code, t, onClose } = props
+  const [copied, setCopied] = useState(false)
+
+  return (
+    <ModalShell
+      headingId="matter-agent-credential-title"
+      title={t("membersAgentResend")}
+      t={t}
+      onClose={onClose}
+      footer={(
+        <div className={dialogCss.footer}>
+          <button type="button" className={dialogCss.primaryBtn} onClick={onClose}>{t("membersAgentDone")}</button>
+        </div>
+      )}
+    >
+      <div className={dialogCss.content} data-agent-form="">
+        <p className={css.dialogNotice}>{t("membersAgentResendSuccess")}</p>
+        <div className={css.secretBox} data-member-secret="registration">
+          <span>{t("membersRegistrationCode")}</span>
+          <code className={css.secretCode}>{code.code}</code>
+          <div className={css.dialogCopyRow}>
+            <button
+              type="button"
+              className={css.btn}
+              onClick={() => {
+                void copyText(code.code).then((ok) => { if (ok) setCopied(true) })
+              }}
+            >
+              {copied ? t("membersCopied") : t("membersCopy")}
+            </button>
+          </div>
+        </div>
+        <p className={css.hint}>{t("membersAgentExpiresAt", { at: formatCalendarDate(code.expiresAt) })}</p>
       </div>
     </ModalShell>
   )

@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import type {
   AgentChannelOptionDto,
+  AgentRegistrationCodeDto,
   InviteDto,
   MemberChannelDto,
   MemberDirectoryDto,
@@ -25,15 +26,24 @@ import type { MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { AgentOnboardingDialog } from "./members/AgentOnboardingDialog.tsx"
 import { DeveloperSection } from "./members/DeveloperSection.tsx"
-import { InviteDialog, OrgEditDialog, RemoveConfirmDialog, RoleDialog } from "./members/MemberDialogs.tsx"
+import {
+  AgentCredentialDialog,
+  InviteDialog,
+  OrgEditDialog,
+  RemoveConfirmDialog,
+  RoleDialog,
+  StatusConfirmDialog,
+} from "./members/MemberDialogs.tsx"
 import { BotRow, MemberRow } from "./members/MemberRow.tsx"
 import { MemberDetailView } from "./members/MemberDetailView.tsx"
 import { MembersToolbar } from "./members/MembersToolbar.tsx"
 import {
   canChangeMemberRole,
+  canChangeMemberStatus,
   canRemoveMember,
   channelsOf,
   directoryCounts,
+  isSelf,
   matchesBotQuery,
   matchesMemberQuery,
   memberCategory,
@@ -44,6 +54,7 @@ import {
   type MemberBotSummary,
   type MembersFilter,
 } from "./members/members-view-model.ts"
+import { newMemberRequestId } from "./members/request-id.ts"
 import css from "./members.module.css"
 
 /** Props of the members section. */
@@ -78,6 +89,8 @@ type DialogState =
   | { readonly kind: "agent" }
   | { readonly kind: "role"; readonly member: MemberDto }
   | { readonly kind: "remove"; readonly member: MemberDto }
+  | { readonly kind: "status"; readonly member: MemberDto; readonly status: "active" | "disabled" }
+  | { readonly kind: "resend"; readonly code: AgentRegistrationCodeDto }
   | undefined
 
 type BotPort = {
@@ -262,6 +275,9 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
   const noMatches = visibleMembers.length === 0 && visibleBots.length === 0
   const searching = query.trim() !== ""
   const selectedMember = selectedMemberId === undefined ? undefined : members.find(member => member.userId === selectedMemberId)
+  const detailSelf = selectedMember === undefined
+    ? false
+    : entryOf(selectedMember.userId)?.isSelf ?? isSelf(me, selectedMember)
   const clearFilters = (): void => { setFilter("all"); setQuery("") }
   const emptyText = searching
     ? t("membersSearchEmpty")
@@ -298,6 +314,37 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
     await remove(targetId)
     if (selectedMemberId === targetId) setSelectedMemberId(undefined)
     reload()
+  }
+
+  const confirmStatus = async (): Promise<void> => {
+    if (dialog?.kind !== "status") return
+    const setStatus = source.setAccountStatus
+    if (setStatus === undefined) throw new Error(t("membersStatusNoPort"))
+    await setStatus({ userId: dialog.member.userId, status: dialog.status })
+    reload()
+  }
+
+  const requestStatus = (member: MemberDto): void => {
+    if (source.setAccountStatus === undefined) return
+    setDialog({
+      kind: "status",
+      member,
+      status: member.status === "active" ? "disabled" : "active",
+    })
+  }
+
+  const resendCredentials = (member: MemberDto, channelId: string, channelRole: "worker" | "observer"): void => {
+    const create = source.createAgentRegistrationCode
+    if (create === undefined) return
+    void run(async () => {
+      const code = await create({
+        requestId: newMemberRequestId(),
+        channelId,
+        role: member.role,
+        channelRole,
+      })
+      setDialog({ kind: "resend", code })
+    })
   }
 
   const revokeInvite = (inviteId: string): void => {
@@ -378,8 +425,10 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
                         onOpen={openMember}
                         canChangeRole={canChangeMemberRole(me, member) && source.setMemberRole !== undefined}
                         canRemove={canRemoveMember(me, member) && source.removeMember !== undefined}
+                        canChangeStatus={canChangeMemberStatus(me, member) && source.setAccountStatus !== undefined}
                         onChangeRole={(target) => { setDialog({ kind: "role", member: target }) }}
                         onRemove={(target) => { setDialog({ kind: "remove", member: target }) }}
+                        onChangeStatus={requestStatus}
                       />
                     )
                   })}
@@ -445,10 +494,17 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
             profileVersion={refresh}
             hasSetRolePort={source.setMemberRole !== undefined}
             hasRemovePort={source.removeMember !== undefined}
+            hasStatusPort={source.setAccountStatus !== undefined}
+            hasResendPort={source.createAgentRegistrationCode !== undefined}
+            listTokens={detailSelf ? source.listOwnTokens : source.listUserTokens}
+            listSessions={detailSelf ? source.listOwnSessions : source.listUserSessions}
+            listExternalIdentities={detailSelf ? source.listOwnExternalIdentities : source.listUserExternalIdentities}
             onBack={() => { setSelectedMemberId(undefined) }}
             allowEscape={dialog === undefined}
             onChangeRole={(member) => { setDialog({ kind: "role", member }) }}
             onRemove={(member) => { setDialog({ kind: "remove", member }) }}
+            onChangeStatus={requestStatus}
+            onResendCredentials={resendCredentials}
           />
         )}
 
@@ -466,6 +522,12 @@ export function MembersSection({ source, t }: MembersSectionProps): ReactNode {
         : null}
       {dialog?.kind === "remove"
         ? <RemoveConfirmDialog member={dialog.member} t={t} onConfirm={confirmRemove} onClose={closeDialog} />
+        : null}
+      {dialog?.kind === "status"
+        ? <StatusConfirmDialog member={dialog.member} status={dialog.status} t={t} onConfirm={confirmStatus} onClose={closeDialog} />
+        : null}
+      {dialog?.kind === "resend"
+        ? <AgentCredentialDialog code={dialog.code} t={t} onClose={closeDialog} />
         : null}
     </div>
   )

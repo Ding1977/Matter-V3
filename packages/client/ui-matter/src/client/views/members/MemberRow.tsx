@@ -47,10 +47,14 @@ export interface MemberRowProps {
   readonly canChangeRole: boolean
   /** Whether the remove action is offered for this member. */
   readonly canRemove: boolean
+  /** Whether the account status action is offered for this member. */
+  readonly canChangeStatus?: boolean
   /** Change-role request (undefined when the port is unavailable). */
   readonly onChangeRole?: (member: MemberDto) => void
   /** Remove request (undefined when the port is unavailable). */
   readonly onRemove?: (member: MemberDto) => void
+  /** Status change request (undefined when the port is unavailable). */
+  readonly onChangeStatus?: (member: MemberDto) => void
 }
 
 /**
@@ -59,7 +63,7 @@ export interface MemberRowProps {
  * @returns the list item element.
  */
 export function MemberRow(props: MemberRowProps): ReactNode {
-  const { member, me, t, channels, lastActiveAt, worker, onOpen, canChangeRole, canRemove, onChangeRole, onRemove } = props
+  const { member, me, t, channels, lastActiveAt, worker, onOpen, canChangeRole, canRemove, canChangeStatus = false, onChangeRole, onRemove, onChangeStatus } = props
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const agent = memberCategory(member) === "agent"
@@ -197,6 +201,22 @@ export function MemberRow(props: MemberRowProps): ReactNode {
                     }}
                   >
                     {t("membersMenuChangeRole")}
+                  </button>
+                )
+                : null}
+              {canChangeStatus && onChangeStatus !== undefined
+                ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={member.status === "disabled" ? css.menuItem : `${css.menuItem} ${css.menuItemDanger}`}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setMenuOpen(false)
+                      onChangeStatus(member)
+                    }}
+                  >
+                    {member.status === "active" ? t("membersMenuDisable") : t("membersMenuEnable")}
                   </button>
                 )
                 : null}

@@ -7,6 +7,7 @@
  * @module @matter/ui-matter/client/views/members/members-view-model
  */
 
+import { TOKEN_SCOPES } from "@matter/vocab"
 import type { MemberChannelDto, MemberDto, WhoAmIDto } from "@matter/identity-controller/types"
 import type { Translate } from "../../locale.ts"
 
@@ -148,6 +149,40 @@ export function canRemoveMember(me: WhoAmIDto | undefined, member: Pick<MemberDt
   if (!workspacePermissions(me).isAdmin) return false
   if (!scopeAllows(me, "member.remove")) return false
   return !isSelf(me, member) && !isProtectedOwner(me, member)
+}
+
+/**
+ * Whether the caller may enable or disable one member's account.
+ * @param me - caller identity.
+ * @param member - target member.
+ * @returns whether the status action should be offered.
+ */
+export function canChangeMemberStatus(me: WhoAmIDto | undefined, member: Pick<MemberDto, "userId" | "role">): boolean {
+  if (me === undefined) return false
+  if (!workspacePermissions(me).isAdmin) return false
+  if (!scopeAllows(me, "member.setStatus")) return false
+  return !isSelf(me, member) && !isProtectedOwner(me, member)
+}
+
+/**
+ * Dictionary key explaining why the account status action is unavailable, or
+ * `undefined` when the caller may perform it.
+ * @param me - caller identity.
+ * @param member - target member.
+ * @param hasPort - whether `setAccountStatus` exists on the source.
+ * @returns locale key of the blocking reason, when blocked.
+ */
+export function statusBlockedHintKey(
+  me: WhoAmIDto | undefined,
+  member: Pick<MemberDto, "userId" | "role">,
+  hasPort: boolean,
+): string | undefined {
+  if (canChangeMemberStatus(me, member)) return undefined
+  if (!workspacePermissions(me).isAdmin) return "membersReadOnly"
+  if (isSelf(me, member)) return "membersStatusSelfHint"
+  if (isProtectedOwner(me, member)) return "membersStatusProtectedOwner"
+  if (!scopeAllows(me, "member.setStatus")) return "membersStatusForbidden"
+  return hasPort ? undefined : "membersStatusNoPort"
 }
 
 /**
@@ -437,4 +472,15 @@ const ACTIVITY_EVENT_KEYS: Readonly<Record<string, string>> = {
  */
 export function activityEventKey(event: string): string {
   return ACTIVITY_EVENT_KEYS[event] ?? "membersActivityEvent_unknown"
+}
+
+/**
+ * Dictionary key of the plain-language description for one token scope.
+ * @param scope - scope from `TOKEN_SCOPES` or an unknown custom value.
+ * @returns locale key, falling back to a generic description.
+ */
+export function tokenScopeDescKey(scope: string): string {
+  return (TOKEN_SCOPES as readonly string[]).includes(scope)
+    ? `tokensScopeDesc_${scope}`
+    : "tokensScopeDesc_unknown"
 }

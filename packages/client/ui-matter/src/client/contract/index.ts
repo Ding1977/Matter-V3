@@ -104,6 +104,7 @@ import type {
   AgentRegistrationCodeDto,
   CreateAgentRegistrationCodeRequest,
   CreateOwnTokenRequest,
+  ExternalIdentityDto,
   GrantResourceRequest,
   InviteCreatedDto,
   InviteDto,
@@ -124,6 +125,8 @@ import type {
   RegisteredAgentDto,
   RotatedTokenDto,
   RotateOwnTokenRequest,
+  SessionDto,
+  SetAccountStatusRequest,
   SetMemberRoleRequest,
   UpdateWorkspaceRequest,
   WhoAmIDto,
@@ -143,6 +146,7 @@ export type {
   AgentRegistrationCodeDto,
   CreateAgentRegistrationCodeRequest,
   CreateOwnTokenRequest,
+  ExternalIdentityDto,
   AddDocumentRelationRequest,
   AddProjectLinkRequest,
   CreateDocumentRequest,
@@ -192,6 +196,8 @@ export type {
   RemoveDocumentRelationRequest,
   RotatedTokenDto,
   RotateOwnTokenRequest,
+  SessionDto,
+  SetAccountStatusRequest,
   SetMemberRoleRequest,
   UpdateWorkspaceRequest,
   WhoAmIDto,
@@ -484,6 +490,8 @@ export interface MatterIssueSource {
   setMemberRole?(request: SetMemberRoleRequest): Promise<MemberDto>
   /** Remove one member; sessions and tokens are revoked server-side. */
   removeMember?(userId: string): Promise<boolean>
+  /** Enable or disable one account. */
+  setAccountStatus?(request: SetAccountStatusRequest): Promise<MemberDto>
   /** List the caller's personal tokens without secrets. */
   listOwnTokens?(): Promise<readonly PersonalTokenDto[]>
   /** Issue one personal token for the caller. */
@@ -492,6 +500,16 @@ export interface MatterIssueSource {
   revokeOwnToken?(tokenId: string): Promise<boolean>
   /** Rotate one personal token owned by the caller. */
   rotateOwnToken?(request: RotateOwnTokenRequest): Promise<RotatedTokenDto>
+  /** List one user's personal tokens for administrators. */
+  listUserTokens?(userId: string): Promise<readonly PersonalTokenDto[]>
+  /** List the caller's login sessions. */
+  listOwnSessions?(): Promise<readonly SessionDto[]>
+  /** List one user's login sessions for administrators. */
+  listUserSessions?(userId: string): Promise<readonly SessionDto[]>
+  /** List the caller's external identity bindings. */
+  listOwnExternalIdentities?(): Promise<readonly ExternalIdentityDto[]>
+  /** List one user's external identity bindings for administrators. */
+  listUserExternalIdentities?(userId: string): Promise<readonly ExternalIdentityDto[]>
   /** Teams visible to the caller; archived teams are hidden unless requested. */
   listTeams?(options?: TeamListOptions): Promise<readonly TeamDto[]>
   /** Read one visible team with its roster. */

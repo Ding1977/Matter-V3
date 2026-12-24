@@ -7,6 +7,7 @@
 import { vi } from "vitest"
 import type {
   AgentChannelOptionDto,
+  ExternalIdentityDto,
   InviteDto,
   MemberActivityItemDto,
   MemberChannelDto,
@@ -16,6 +17,7 @@ import type {
   MemberProfileDto,
   MemberWorkerDto,
   PersonalTokenDto,
+  SessionDto,
   WhoAmIDto,
   WorkspaceDto,
 } from "@matter/identity-controller/types"
@@ -71,6 +73,14 @@ export interface MembersFixtureOptions {
     readonly sessionCount?: number
     readonly externalIdentities?: NonNullable<MemberProfileDto["externalIdentities"]>
   }>>
+  /** Personal token details returned by `listUserTokens`. */
+  readonly userTokens?: Readonly<Record<string, readonly PersonalTokenDto[]>>
+  /** Login session details returned by `listUserSessions`. */
+  readonly userSessions?: Readonly<Record<string, readonly SessionDto[]>>
+  /** External identity details returned by `listUserExternalIdentities`. */
+  readonly userExternalIdentities?: Readonly<Record<string, readonly ExternalIdentityDto[]>>
+  /** Expiry instant of issued registration codes. */
+  readonly agentRegistrationExpiresAt?: number
 }
 
 const DEFAULT_JOINED_AT = 1_767_225_600_000
@@ -205,11 +215,18 @@ export function createMembersFixture(options: MembersFixtureOptions = {}): Membe
   const calls: Record<string, unknown[]> = {
     setMemberRole: [],
     removeMember: [],
+    setAccountStatus: [],
     inviteMember: [],
     revokeInvite: [],
     createOwnToken: [],
     rotateOwnToken: [],
     revokeOwnToken: [],
+    listOwnTokens: [],
+    listUserTokens: [],
+    listUserSessions: [],
+    listUserExternalIdentities: [],
+    listOwnSessions: [],
+    listOwnExternalIdentities: [],
     updateWorkspace: [],
     registerAgent: [],
     createAgentRegistrationCode: [],
@@ -234,7 +251,7 @@ export function createMembersFixture(options: MembersFixtureOptions = {}): Membe
         channelRole: request.channelRole ?? "worker",
         role: request.role ?? "member",
         scopes: ["channel.work"],
-        expiresAt: 999,
+        expiresAt: options.agentRegistrationExpiresAt ?? 999,
         createdAt: 1,
       })
     }),
@@ -309,6 +326,12 @@ export function createMembersFixture(options: MembersFixtureOptions = {}): Membe
       if (index >= 0) members.splice(index, 1)
       return Promise.resolve(true)
     }),
+    setAccountStatus: vi.fn((request) => {
+      calls["setAccountStatus"]?.push(request)
+      const member = members.find(row => row.userId === request.userId)
+      if (member !== undefined) (member as { status: string }).status = request.status
+      return Promise.resolve(member === undefined ? defaultMe : { ...member })
+    }),
     listOwnTokens: vi.fn(() => Promise.resolve([...tokens])),
     createOwnToken: vi.fn((request) => {
       calls["createOwnToken"]?.push(request)
@@ -334,6 +357,26 @@ export function createMembersFixture(options: MembersFixtureOptions = {}): Membe
         token: "rotated-secret",
         previousTokenId: request.tokenId,
       })
+    }),
+    listUserTokens: vi.fn((userId: string) => {
+      calls["listUserTokens"]?.push(userId)
+      return Promise.resolve([...(options.userTokens?.[userId] ?? [])])
+    }),
+    listOwnSessions: vi.fn(() => {
+      calls["listOwnSessions"]?.push("self")
+      return Promise.resolve([...(options.userSessions?.[defaultMe.userId] ?? [])])
+    }),
+    listUserSessions: vi.fn((userId: string) => {
+      calls["listUserSessions"]?.push(userId)
+      return Promise.resolve([...(options.userSessions?.[userId] ?? [])])
+    }),
+    listOwnExternalIdentities: vi.fn(() => {
+      calls["listOwnExternalIdentities"]?.push("self")
+      return Promise.resolve([...(options.userExternalIdentities?.[defaultMe.userId] ?? [])])
+    }),
+    listUserExternalIdentities: vi.fn((userId: string) => {
+      calls["listUserExternalIdentities"]?.push(userId)
+      return Promise.resolve([...(options.userExternalIdentities?.[userId] ?? [])])
     }),
   }
 
@@ -395,6 +438,7 @@ export function createMembersFixture(options: MembersFixtureOptions = {}): Membe
     delete base.revokeInvite
     delete base.setMemberRole
     delete base.removeMember
+    delete base.setAccountStatus
     delete base.createOwnToken
     delete base.rotateOwnToken
     delete base.revokeOwnToken

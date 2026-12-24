@@ -9,7 +9,8 @@ import {
   formatDuration,
   formatMicros,
   formatQuotaValue,
-  groupHiddenState,
+  groupHiddenSummary,
+  isModelHidden,
   modelFlagLines,
   parseAllowList,
   redactErrorMessage,
@@ -204,19 +205,28 @@ describe("allow list parsing and rendering", () => {
 })
 
 describe("group visibility", () => {
-  it("reports all visible only when no model is hidden", () => {
+  it("treats hidden or blocked as effectively hidden", () => {
+    const models = buildModelsView({ models: overviewSample.models })
+    expect(isModelHidden({ ...models[0]!, hidden: false, blocked: true })).toBe(true)
+    expect(isModelHidden({ ...models[1]!, hidden: true, blocked: false })).toBe(true)
+    expect(isModelHidden({ ...models[1]!, hidden: false, blocked: false })).toBe(false)
+  })
+
+  it("reports allHidden only when every model is effectively hidden", () => {
     const models = buildModelsView({ models: overviewSample.models })
     const group = {
       provider: "deepseek",
       displayName: "DeepSeek",
       models: [
-        { ...models[0]!, hidden: false },
-        { ...models[1]!, hidden: true },
+        { ...models[0]!, hidden: false, blocked: false },
+        { ...models[1]!, hidden: true, blocked: false },
       ],
     }
-    expect(groupHiddenState(group)).toEqual({ allVisible: false, hiddenCount: 1 })
-    expect(groupHiddenState({ ...group, models: [group.models[0]!] })).toEqual({ allVisible: true, hiddenCount: 0 })
-    expect(groupHiddenState({ ...group, models: [] })).toEqual({ allVisible: true, hiddenCount: 0 })
+    expect(groupHiddenSummary(group)).toEqual({ allHidden: false, hiddenCount: 1 })
+    expect(groupHiddenSummary({ ...group, models: [group.models[1]!] })).toEqual({ allHidden: true, hiddenCount: 1 })
+    expect(groupHiddenSummary({ ...group, models: [{ ...group.models[0]!, hidden: false, blocked: true }] }))
+      .toEqual({ allHidden: true, hiddenCount: 1 })
+    expect(groupHiddenSummary({ ...group, models: [] })).toEqual({ allHidden: false, hiddenCount: 0 })
   })
 })
 

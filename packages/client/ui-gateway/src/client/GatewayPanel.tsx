@@ -22,7 +22,8 @@ import {
   formatDuration,
   formatMicros,
   formatQuotaValue,
-  groupHiddenState,
+  groupHiddenSummary,
+  isModelHidden,
   modelFlagLines,
   parseAllowList,
   redactErrorMessage,
@@ -274,12 +275,12 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
   }
 
   const toggleGroupVisibility = async (group: ModelGroupView): Promise<void> => {
-    const hidden = groupHiddenState(group).allVisible
+    const hidden = !groupHiddenSummary(group).allHidden
     await runAction(
       `group:${group.provider}`,
       () => Promise.all(group.models.map(model => requestJson<unknown>(fetchImpl, basePath, "/models", {
         method: "PATCH",
-        body: { provider: model.provider, model: model.model, hidden },
+        body: { provider: model.provider, model: model.model, hidden, blocked: hidden },
       }))),
       () => hidden ? t("action_models_hidden") : t("action_models_shown"),
     )
@@ -401,8 +402,10 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
                       })
                     })
                   }}
-                  onToggleHidden={(model) => { void patchModel(model, { hidden: !model.hidden }) }}
-                  onToggleBlocked={(model) => { void patchModel(model, { blocked: !model.blocked }) }}
+                  onToggleHidden={(model) => {
+                    const hidden = !isModelHidden(model)
+                    void patchModel(model, { hidden, blocked: hidden })
+                  }}
                   onToggleGroup={(group) => { void toggleGroupVisibility(group) }}
                 />
               ) : null}
@@ -566,12 +569,11 @@ function ModelsTab(props: {
   readonly onAliasChange: (id: string, value: string) => void
   readonly onSaveAlias: (model: ModelView) => void
   readonly onToggleHidden: (model: ModelView) => void
-  readonly onToggleBlocked: (model: ModelView) => void
   readonly onToggleGroup: (group: ModelGroupView) => void
 }): ReactNode {
   const {
     providers, models, groups, query, providerFilter, aliases, t, pending,
-    onQuery, onProviderFilter, onAliasChange, onSaveAlias, onToggleHidden, onToggleBlocked, onToggleGroup,
+    onQuery, onProviderFilter, onAliasChange, onSaveAlias, onToggleHidden, onToggleGroup,
   } = props
   const searchId = useId()
   const filterId = useId()
@@ -622,7 +624,7 @@ function ModelsTab(props: {
         {groups.length === 0 ? <p className={css.notice}>{t("models_empty")}</p> : null}
         <div className={css.modelGroups}>
           {groups.map((group) => {
-            const { allVisible, hiddenCount } = groupHiddenState(group)
+            const { allHidden } = groupHiddenSummary(group)
             return (
               <section key={group.provider} className={css.modelGroup} data-gateway-model-group={group.provider}>
                 <div className={css.groupHead}>
@@ -635,68 +637,53 @@ function ModelsTab(props: {
                     <Tooltip label={t("model_group_hint")} side="top">
                       <span className={css.toggleControl}>
                         <Switch
-                          checked={allVisible}
+                          checked={allHidden}
                           onChange={() => onToggleGroup(group)}
                           disabled={busy}
                           label={t("model_group_toggle_label", {
-                            action: allVisible ? t("model_group_hide_all_action") : t("model_group_show_all_action"),
+                            action: allHidden ? t("model_group_show_all_action") : t("model_group_hide_all_action"),
                             provider: group.displayName,
                           })}
                           title={t("model_group_hint")}
                         />
-                        <span className={css.toggleText}>
-                          {allVisible ? t("model_group_all_shown") : t("model_group_some_hidden", { count: hiddenCount })}
-                        </span>
                       </span>
                     </Tooltip>
                   </span>
                 </div>
                 <div className={css.modelList}>
-                  {group.models.map((model) => (
-                    <div key={model.id} className={css.modelRow} data-gateway-model={model.id}>
-                      <button
-                        type="button"
-                        className={css.modelRowMain}
-                        onClick={() => { setDetailId(model.id) }}
-                        aria-label={t("model_detail_open_label", { model: model.displayName })}
-                        data-gateway-model-open={model.id}
-                      >
-                        <span className={css.modelName}>{model.displayName}</span>
-                        <span className={css.modelId}>{model.id}</span>
-                      </button>
-                      <div className={css.modelToggles}>
-                        <Tooltip label={t("model_hidden_hint")} side="top">
-                          <span className={css.toggleControl}>
-                            <span data-gateway-toggle-hidden={model.id}>
-                              <Switch
-                                checked={model.hidden}
-                                onChange={() => onToggleHidden(model)}
-                                disabled={busy}
-                                label={t("model_toggle_hidden_label", { action: model.hidden ? t("model_unhide_action") : t("model_hidden_action"), model: model.id })}
-                                title={t("model_hidden_hint")}
-                              />
+                  {group.models.map((model) => {
+                    const hidden = isModelHidden(model)
+                    return (
+                      <div key={model.id} className={css.modelRow} data-gateway-model={model.id}>
+                        <button
+                          type="button"
+                          className={css.modelRowMain}
+                          onClick={() => { setDetailId(model.id) }}
+                          aria-label={t("model_detail_open_label", { model: model.displayName })}
+                          data-gateway-model-open={model.id}
+                        >
+                          <span className={css.modelName}>{model.displayName}</span>
+                          <span className={css.modelId}>{model.id}</span>
+                        </button>
+                        <div className={css.modelToggles}>
+                          <Tooltip label={t("model_hidden_hint")} side="top">
+                            <span className={css.toggleControl}>
+                              <span data-gateway-toggle-hidden={model.id}>
+                                <Switch
+                                  checked={hidden}
+                                  onChange={() => onToggleHidden(model)}
+                                  disabled={busy}
+                                  label={t("model_toggle_hidden_label", { action: hidden ? t("model_unhide_action") : t("model_hidden_action"), model: model.id })}
+                                  title={t("model_hidden_hint")}
+                                />
+                              </span>
                             </span>
-                            <span className={css.toggleText}>{t("model_hidden_action")}</span>
-                          </span>
-                        </Tooltip>
-                        <Tooltip label={t("model_blocked_hint")} side="top">
-                          <span className={css.toggleControl}>
-                            <span data-gateway-toggle-blocked={model.id}>
-                              <Switch
-                                checked={model.blocked}
-                                onChange={() => onToggleBlocked(model)}
-                                disabled={busy}
-                                label={t("model_toggle_blocked_label", { action: model.blocked ? t("model_unblock_action") : t("model_block_action"), model: model.id })}
-                                title={t("model_blocked_hint")}
-                              />
-                            </span>
-                            <span className={css.toggleText}>{t("model_block_action")}</span>
-                          </span>
-                        </Tooltip>
+                          </Tooltip>
+                        </div>
+                        <ModelHoverPanel model={model} t={t} />
                       </div>
-                      <ModelHoverPanel model={model} t={t} />
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </section>
             )
@@ -713,7 +700,6 @@ function ModelsTab(props: {
           onAliasChange={(value) => onAliasChange(detailModel.id, value)}
           onSaveAlias={() => onSaveAlias(detailModel)}
           onToggleHidden={() => onToggleHidden(detailModel)}
-          onToggleBlocked={() => onToggleBlocked(detailModel)}
           onClose={closeDetail}
         />
       )}
@@ -751,12 +737,11 @@ function ModelDetailDialog(props: {
   readonly onAliasChange: (value: string) => void
   readonly onSaveAlias: () => void
   readonly onToggleHidden: () => void
-  readonly onToggleBlocked: () => void
   readonly onClose: () => void
 }): ReactNode {
   const {
     model, provider, aliasValue, t, busy,
-    onAliasChange, onSaveAlias, onToggleHidden, onToggleBlocked, onClose,
+    onAliasChange, onSaveAlias, onToggleHidden, onClose,
   } = props
   return (
     <Modal
@@ -784,37 +769,19 @@ function ModelDetailDialog(props: {
           <span className={css.mono}>{model.id}</span>
           <span className={css.metaChip}>{provider?.displayName ?? model.provider}</span>
         </div>
-        <div className={css.detailSwitches}>
-          <div className={css.detailSwitchItem}>
-            <Tooltip label={t("model_hidden_hint")} side="top">
-              <span className={css.toggleControl}>
-                <Switch
-                  checked={model.hidden}
-                  onChange={onToggleHidden}
-                  disabled={busy}
-                  label={t("model_toggle_hidden_label", { action: model.hidden ? t("model_unhide_action") : t("model_hidden_action"), model: model.id })}
-                  title={t("model_hidden_hint")}
-                />
-                <span className={css.toggleText}>{t("model_hidden_action")}</span>
-              </span>
-            </Tooltip>
-            <p className={css.detailHint}>{t("model_hidden_hint")}</p>
-          </div>
-          <div className={css.detailSwitchItem}>
-            <Tooltip label={t("model_blocked_hint")} side="top">
-              <span className={css.toggleControl}>
-                <Switch
-                  checked={model.blocked}
-                  onChange={onToggleBlocked}
-                  disabled={busy}
-                  label={t("model_toggle_blocked_label", { action: model.blocked ? t("model_unblock_action") : t("model_block_action"), model: model.id })}
-                  title={t("model_blocked_hint")}
-                />
-                <span className={css.toggleText}>{t("model_block_action")}</span>
-              </span>
-            </Tooltip>
-            <p className={css.detailHint}>{t("model_blocked_hint")}</p>
-          </div>
+        <div className={css.detailSwitchItem}>
+          <Tooltip label={t("model_hidden_hint")} side="top">
+            <span className={css.toggleControl}>
+              <Switch
+                checked={isModelHidden(model)}
+                onChange={onToggleHidden}
+                disabled={busy}
+                label={t("model_toggle_hidden_label", { action: isModelHidden(model) ? t("model_unhide_action") : t("model_hidden_action"), model: model.id })}
+                title={t("model_hidden_hint")}
+              />
+            </span>
+          </Tooltip>
+          <p className={css.detailHint}>{t("model_hidden_hint")}</p>
         </div>
         <div className={css.detailAlias}>
           <label className={css.field}>

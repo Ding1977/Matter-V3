@@ -449,20 +449,33 @@ export function groupModelsByProvider(
     }))
 }
 
+/**
+ * Whether a model is effectively hidden in the panel, covering legacy rows
+ * that only carry `blocked: true`.
+ * @param model - normalized model row.
+ * @returns true when hidden or blocked.
+ */
+export function isModelHidden(model: ModelView): boolean {
+  return model.hidden || model.blocked
+}
+
 /** Visibility summary for one provider group's global model switch. */
-export interface GroupHiddenState {
-  readonly allVisible: boolean
+export interface GroupHiddenSummary {
+  readonly allHidden: boolean
   readonly hiddenCount: number
 }
 
 /**
- * Summarize how many models in a group are hidden.
+ * Summarize how many models in a group are effectively hidden.
  * @param group - grouped model view.
- * @returns whether every model is visible and the hidden count.
+ * @returns whether every model is hidden and the hidden count.
  */
-export function groupHiddenState(group: ModelGroupView): GroupHiddenState {
-  const hiddenCount = group.models.filter(model => model.hidden).length
-  return { allVisible: hiddenCount === 0, hiddenCount }
+export function groupHiddenSummary(group: ModelGroupView): GroupHiddenSummary {
+  const hiddenCount = group.models.filter(isModelHidden).length
+  return {
+    allHidden: group.models.length > 0 && hiddenCount === group.models.length,
+    hiddenCount,
+  }
 }
 
 /**

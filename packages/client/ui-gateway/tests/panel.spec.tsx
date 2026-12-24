@@ -212,7 +212,7 @@ describe("GatewayPanel", () => {
     expect(fake.calls.find(call => call.url === "/matter/gateway/catalog/refresh")).toMatchObject({ method: "POST", body: {} })
   })
 
-  it("edits hidden/blocked/alias in the model catalog", async () => {
+  it("toggles effective hidden with both hidden and blocked fields, hint and alias", async () => {
     const fake = createFakeFetch()
     const container = await render(fake.fetchImpl)
     await act(async () => { click(container.querySelector('[data-gateway-tab="models"]')) })
@@ -221,6 +221,7 @@ describe("GatewayPanel", () => {
     const hover = container.querySelector('[data-gateway-model-hover="deepseek/deepseek-chat"]')
     expect(hover?.textContent).toContain("hidden: 否")
     expect(hover?.textContent).toContain("上下文 128,000")
+    expect(container.querySelector('[data-gateway-toggle-blocked]')).toBeNull()
 
     await act(async () => {
       click(container.querySelector('[data-gateway-model-open="deepseek/deepseek-chat"]'))
@@ -235,8 +236,11 @@ describe("GatewayPanel", () => {
     expect(detail?.textContent).toContain("上下文 128,000")
     expect(detail?.textContent).toContain("served: 是")
     expect(detail?.textContent).toContain("供应商启用：是")
-    expect(detail?.textContent).toContain("仅从 /v1/models 列表隐藏，模型仍可被正常调用。")
-    expect(detail?.textContent).toContain("直接拒绝该模型的调用（403 model_not_allowed）。")
+    expect(detail?.textContent).toContain("从 /v1/models 列表隐藏并拒绝调用（403 model_not_allowed）。")
+    expect(detail?.textContent).not.toContain("仅从 /v1/models 列表隐藏")
+    expect(detail?.textContent).not.toContain("直接拒绝该模型的调用")
+    expect(detail?.querySelectorAll('[role="switch"]')).toHaveLength(1)
+    expect(detail?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false")
     await act(async () => {
       click(document.body.querySelector('[data-gateway-model-detail-close="deepseek/deepseek-chat"]'))
     })
@@ -245,22 +249,25 @@ describe("GatewayPanel", () => {
     const hiddenToggle = container.querySelector('[data-gateway-toggle-hidden="deepseek/deepseek-chat"] [role="switch"]')
     expect(hiddenToggle?.getAttribute("role")).toBe("switch")
     expect(hiddenToggle?.getAttribute("aria-checked")).toBe("false")
-    expect(hiddenToggle?.getAttribute("title")).toContain("仅从 /v1/models 列表隐藏")
+    expect(hiddenToggle?.getAttribute("aria-label")).toBe("隐藏 deepseek/deepseek-chat")
+    expect(hiddenToggle?.getAttribute("title")).toContain("从 /v1/models 列表隐藏并拒绝调用")
+    expect(container.querySelector('[data-gateway-toggle-hidden="deepseek/deepseek-chat"]')?.textContent).toBe("")
     await act(async () => {
       click(hiddenToggle)
       await new Promise(resolve => setTimeout(resolve, 20))
     })
-    expect(fake.calls.find(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { hidden?: boolean }).hidden === true)).toBeDefined()
+    const hidePatch = fake.calls.find(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { hidden?: boolean }).hidden === true)
+    expect(hidePatch).toMatchObject({ body: { provider: "deepseek", model: "deepseek-chat", hidden: true, blocked: true } })
+    expect(container.querySelector('[data-gateway-toggle-hidden="deepseek/deepseek-chat"] [role="switch"]')?.getAttribute("aria-checked")).toBe("true")
+    expect(container.querySelector('[data-gateway-toggle-hidden="deepseek/deepseek-chat"] [role="switch"]')?.getAttribute("aria-label")).toBe("取消隐藏 deepseek/deepseek-chat")
 
-    const blockedToggle = container.querySelector('[data-gateway-toggle-blocked="deepseek/deepseek-chat"] [role="switch"]')
-    expect(blockedToggle?.getAttribute("role")).toBe("switch")
-    expect(blockedToggle?.getAttribute("aria-checked")).toBe("false")
-    expect(blockedToggle?.getAttribute("title")).toContain("403 model_not_allowed")
     await act(async () => {
-      click(blockedToggle)
+      click(container.querySelector('[data-gateway-toggle-hidden="deepseek/deepseek-chat"] [role="switch"]'))
       await new Promise(resolve => setTimeout(resolve, 20))
     })
-    expect(fake.calls.find(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { blocked?: boolean }).blocked === true)).toBeDefined()
+    const showPatch = fake.calls.find(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { model?: string; hidden?: boolean }).model === "deepseek-chat" && (call.body as { hidden?: boolean }).hidden === false)
+    expect(showPatch).toMatchObject({ body: { provider: "deepseek", model: "deepseek-chat", hidden: false, blocked: false } })
+    expect(container.querySelector('[data-gateway-toggle-hidden="deepseek/deepseek-chat"] [role="switch"]')?.getAttribute("aria-checked")).toBe("false")
 
     await act(async () => {
       click(container.querySelector('[data-gateway-model-open="deepseek/deepseek-chat"]'))
@@ -281,6 +288,26 @@ describe("GatewayPanel", () => {
     expect(fake.calls.find(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { alias?: string }).alias === "日常")).toBeDefined()
   })
 
+  it("shows legacy blocked-only models as hidden and restores both flags", async () => {
+    const fake = createFakeFetch()
+    const legacy = fake.state.models.find(model => model.id === "deepseek/deepseek-chat")
+    expect(legacy).toBeDefined()
+    if (legacy !== undefined) (legacy as { hidden: boolean; blocked: boolean }).blocked = true
+    const container = await render(fake.fetchImpl)
+    await act(async () => { click(container.querySelector('[data-gateway-tab="models"]')) })
+    await flush()
+    const toggle = container.querySelector('[data-gateway-toggle-hidden="deepseek/deepseek-chat"] [role="switch"]')
+    expect(toggle?.getAttribute("aria-checked")).toBe("true")
+    expect(toggle?.getAttribute("aria-label")).toBe("取消隐藏 deepseek/deepseek-chat")
+    await act(async () => {
+      click(toggle)
+      await new Promise(resolve => setTimeout(resolve, 20))
+    })
+    expect(fake.calls.find(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { model?: string }).model === "deepseek-chat"))
+      .toMatchObject({ body: { hidden: false, blocked: false } })
+    expect(container.querySelector('[data-gateway-toggle-hidden="deepseek/deepseek-chat"] [role="switch"]')?.getAttribute("aria-checked")).toBe("false")
+  })
+
   it("toggles all models of a provider from the group switch in the model catalog", async () => {
     const fake = createFakeFetch()
     const container = await render(fake.fetchImpl)
@@ -288,8 +315,10 @@ describe("GatewayPanel", () => {
     await flush()
     const toggle = container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')
     expect(toggle?.getAttribute("role")).toBe("switch")
-    expect(toggle?.getAttribute("aria-checked")).toBe("true")
-    expect(container.querySelector('[data-gateway-group-toggle="deepseek"]')?.textContent).toContain("全部显示")
+    expect(toggle?.getAttribute("aria-checked")).toBe("false")
+    expect(toggle?.getAttribute("aria-label")).toBe("全部隐藏 DeepSeek 的模型")
+    expect(toggle?.getAttribute("title")).toContain("开启全部隐藏，关闭全部显示")
+    expect(container.querySelector('[data-gateway-group-toggle="deepseek"]')?.textContent).toBe("")
     await act(async () => {
       click(toggle)
       await new Promise(resolve => setTimeout(resolve, 20))
@@ -297,9 +326,11 @@ describe("GatewayPanel", () => {
     const hidePatches = fake.calls.filter(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { hidden?: boolean }).hidden === true)
     expect(hidePatches).toHaveLength(2)
     expect(hidePatches.map(call => (call.body as { model: string }).model).sort()).toEqual(["deepseek-chat", "deepseek-reasoner"])
+    for (const patch of hidePatches) expect(patch.body).toMatchObject({ blocked: true })
     expect(fake.calls.find(call => call.url === "/matter/gateway/providers" && call.method === "PATCH")).toBeUndefined()
-    expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')?.getAttribute("aria-checked")).toBe("false")
-    expect(container.querySelector('[data-gateway-group-toggle="deepseek"]')?.textContent).toContain("已隐藏 2 个")
+    expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')?.getAttribute("aria-checked")).toBe("true")
+    expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')?.getAttribute("aria-label")).toBe("全部显示 DeepSeek 的模型")
+    expect(container.querySelector('[data-gateway-group-toggle="deepseek"]')?.textContent).toBe("")
 
     await act(async () => {
       click(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]'))
@@ -307,15 +338,16 @@ describe("GatewayPanel", () => {
     })
     const showPatches = fake.calls.filter(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { hidden?: boolean }).hidden === false)
     expect(showPatches).toHaveLength(2)
-    expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')?.getAttribute("aria-checked")).toBe("true")
+    for (const patch of showPatches) expect(patch.body).toMatchObject({ blocked: false })
+    expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')?.getAttribute("aria-checked")).toBe("false")
   })
 
-  it("shows mixed group state as unchecked and reveals all when clicked", async () => {
+  it("shows mixed group state as unchecked and hides all when clicked", async () => {
     const fake = createFakeFetch()
     await act(async () => {
       await fake.fetchImpl("/matter/gateway/models", {
         method: "PATCH",
-        body: JSON.stringify({ provider: "deepseek", model: "deepseek-chat", hidden: true }),
+        body: JSON.stringify({ provider: "deepseek", model: "deepseek-chat", hidden: true, blocked: true }),
       })
     })
     const container = await render(fake.fetchImpl)
@@ -323,13 +355,15 @@ describe("GatewayPanel", () => {
     await flush()
     const toggle = container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')
     expect(toggle?.getAttribute("aria-checked")).toBe("false")
-    expect(container.querySelector('[data-gateway-group-toggle="deepseek"]')?.textContent).toContain("已隐藏 1 个")
+    expect(container.querySelector('[data-gateway-group-toggle="deepseek"]')?.textContent).toBe("")
+    const callsBefore = fake.calls.length
     await act(async () => {
       click(toggle)
       await new Promise(resolve => setTimeout(resolve, 20))
     })
-    const showPatches = fake.calls.filter(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { hidden?: boolean }).hidden === false)
-    expect(showPatches).toHaveLength(2)
+    const hidePatches = fake.calls.slice(callsBefore).filter(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { hidden?: boolean }).hidden === true)
+    expect(hidePatches).toHaveLength(2)
+    for (const patch of hidePatches) expect(patch.body).toMatchObject({ blocked: true })
     expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')?.getAttribute("aria-checked")).toBe("true")
   })
 

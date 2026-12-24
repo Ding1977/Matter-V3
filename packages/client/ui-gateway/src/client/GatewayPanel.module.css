@@ -303,8 +303,7 @@
   overflow-wrap: anywhere;
 }
 .modelToggles { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
-.toggleControl { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
-.toggleText { color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 16px; }
+.toggleControl { display: inline-flex; align-items: center; }
 
 .modelHover {
   position: absolute;
@@ -342,7 +341,6 @@
 .detailBody { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .detailHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .detailMeta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; color: var(--dsw-alias-label-secondary); }
-.detailSwitches { display: flex; flex-direction: column; gap: 10px; }
 .detailSwitchItem { display: flex; flex-direction: column; gap: 3px; }
 .detailHint { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 16px; overflow-wrap: anywhere; }
 .detailAlias { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }

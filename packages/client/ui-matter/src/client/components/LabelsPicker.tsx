@@ -1,13 +1,14 @@
 /**
  * Shared label picker for the create dialog and issue detail properties. Lists
  * system collaboration labels and workspace custom labels in groups, keeps
- * archived labels that are already selected, and opens the custom label
- * manager from the menu footer.
+ * archived labels that are already selected, creates a custom label inline
+ * when the search query has no match, and opens the custom label manager from
+ * the menu footer.
  *
  * @module @matter/ui-matter/client/components/LabelsPicker
  */
 
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import type { LabelDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { activeCustomLabels, labelColorHex, labelColorFor, SYSTEM_COLLAB_TAGS } from "../domain/labels.ts"
@@ -89,6 +90,12 @@ export function LabelsPicker(props: LabelsPickerProps): ReactNode {
     children,
   } = props
   const [managerOpen, setManagerOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const valueRef = useRef(value)
+  valueRef.current = value
+  const customLabelsRef = useRef(customLabels)
+  customLabelsRef.current = customLabels
   const active = activeCustomLabels(customLabels)
   const archivedSelected = customLabels.filter(label => label.archived && value.includes(label.name))
   const options: SelectMenuOption[] = [
@@ -101,7 +108,32 @@ export function LabelsPicker(props: LabelsPickerProps): ReactNode {
     if (!known.has(selected)) options.push(labelOption(selected, customLabels, t("labelCustomGroup")))
   }
   const finalOptions = optionsDisabled ? options.map(option => ({ ...option, disabled: true })) : options
-  const canManage = source.createLabel !== undefined && source.updateLabel !== undefined && source.deleteLabel !== undefined
+  const canCreate = source.createLabel !== undefined
+  const canManage = canCreate && source.updateLabel !== undefined && source.deleteLabel !== undefined
+  const createCustomLabel = async (raw: string): Promise<void> => {
+    const createLabel = source.createLabel
+    if (createLabel === undefined || creating || optionsDisabled) return
+    const name = raw.trim()
+    if (name === "" || name.length > 40) return
+    const lower = name.toLowerCase()
+    const taken = [
+      ...SYSTEM_COLLAB_TAGS.map(tag => tag.name),
+      ...customLabelsRef.current.map(label => label.name),
+    ].some(existing => existing.toLowerCase() === lower)
+    if (taken) return
+    setCreating(true)
+    setCreateError(null)
+    try {
+      const created = await createLabel({ name, color: labelColorFor(name, customLabelsRef.current) })
+      onCustomLabelsChange([...customLabelsRef.current, created])
+      if (!valueRef.current.includes(created.name)) onChange([...valueRef.current, created.name])
+      setCreateError(null)
+    } catch (error: unknown) {
+      setCreateError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setCreating(false)
+    }
+  }
   return (
     <>
       <SelectMenu
@@ -111,7 +143,10 @@ export function LabelsPicker(props: LabelsPickerProps): ReactNode {
         options={finalOptions}
         onSelectedChange={onChange}
         open={open}
-        onOpenChange={onOpenChange}
+        onOpenChange={(next) => {
+          if (!next) setCreateError(null)
+          onOpenChange(next)
+        }}
         disabled={disabled}
         {...(triggerVariant === undefined ? {} : { triggerVariant })}
         {...(triggerClassName === undefined ? {} : { triggerClassName })}
@@ -119,8 +154,17 @@ export function LabelsPicker(props: LabelsPickerProps): ReactNode {
         {...(trigger === undefined ? {} : { trigger })}
         searchLabel={searchLabel ?? t("searchOptions")}
         emptyMessage={t("noOptionsMatch")}
+        {...(canCreate
+          ? {
+            onCreate: (next: string) => { void createCustomLabel(next) },
+            createLabel: (next: string) => t("labelCreateOption", { name: next }),
+          }
+          : {})}
       >
         {children}
+        {createError === null
+          ? null
+          : <span className={css.error} role="alert" title={createError}>{t("labelCreateFailed")}</span>}
         {canManage
           ? (
             <button

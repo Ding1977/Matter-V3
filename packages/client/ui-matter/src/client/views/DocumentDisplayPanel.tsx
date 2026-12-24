@@ -37,6 +37,7 @@ const PROPERTIES: readonly { readonly id: keyof DocumentDisplayProperties; reado
   { id: "status", labelKey: "docStatusLabel" },
   { id: "project", labelKey: "docProperty_project" },
   { id: "updated", labelKey: "docProperty_updated" },
+  { id: "path", labelKey: "docProperty_path" },
 ]
 
 const SORT_OPTIONS: readonly { readonly value: DocumentSort; readonly labelKey: string }[] = [

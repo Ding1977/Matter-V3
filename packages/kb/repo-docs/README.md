@@ -16,7 +16,7 @@ report.ids["docs/architecture.md"] // DOC-N
 
 ## Understand the implementation
 
-`discoverRepoDocs` 只读文件系统：仓库根下 `docs/**/*.md` 与 `.agents/notes/**/*.md`，排除冻结表中的 8 个路径（生成目录、退役架构文档、双语样例与 `docs/AGENTS.md`）以及任意 `AGENTS.md`；给出标题（首行 `# ` 或文件名）、候选原始 md（仅本次同步临时使用）、`sha256` 指纹、`docTier`、`lifecycle` 与 `noteKey`。`.agents/notes/README.md` 等根笔记的 `docTier` 为 `notes`。
+`discoverRepoDocs` 只读文件系统：仓库根下 `docs/**/*.md` 与 `.agents/notes/**/*.md`，排除冻结表中的 8 个路径（生成目录、退役架构文档、双语样例与 `docs/AGENTS.md`）以及任意 `AGENTS.md`；给出标题（首行 `# ` 或文件名；`.agents/notes/` 下的笔记会去掉门禁前缀 `Agent Note:`，去完为空则回退文件名，`docs/` 保持原样）、候选原始 md（仅本次同步临时使用）、`sha256` 指纹、`docTier`、`lifecycle` 与 `noteKey`。`.agents/notes/README.md` 等根笔记的 `docTier` 为 `notes`。
 
 `syncRepoDocs` 按顺序对账：先在库里按 `repoPath` 找；找不到再按 `renames`（Git）、`noteKey`（Agent Note 语义键）、`contentHash`（内容指纹）找可搬家的旧行；都不命中才新建。搬家用 `updateDocumentMeta` 改 `repoPath`，所以 `DOC-N` 不变、工单链接不断。消失且未被认领的行软删。
 

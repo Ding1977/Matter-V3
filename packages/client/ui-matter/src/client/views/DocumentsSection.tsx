@@ -148,13 +148,17 @@ function trailingOf(
   if (properties.updated) {
     tags.push({ key: "updated", node: <span className={css.stamp}>{formatStamp(doc.updatedAt)}</span> })
   }
-  if (tags.length === 0) return undefined
+  const pathNode = properties.path === true && doc.repoPath !== undefined
+    ? <span className={css.stamp} title={doc.repoPath} data-doc-path={doc.repoPath}>{doc.repoPath}</span>
+    : null
+  if (tags.length === 0 && pathNode === null) return undefined
   const shown = tags.slice(0, 4)
   const rest = tags.length - shown.length
   return (
     <span className={css.tags} data-doc-tags="">
       {shown.map((tag) => <span key={tag.key}>{tag.node}</span>)}
       {rest > 0 ? <span className={css.stamp} title={tags.slice(4).map((tag) => tag.key).join(", ")}>+{String(rest)}</span> : null}
+      {pathNode}
     </span>
   )
 }
@@ -235,7 +239,6 @@ export function DocumentsSection({ source, t, onOpenDocument, onCreateDocument, 
   }
 
   const rowOf = (doc: DocumentDto): TemplateRow => {
-    const subtitle = doc.repoPath
     return {
       key: doc.id,
       leading: (
@@ -245,10 +248,7 @@ export function DocumentsSection({ source, t, onOpenDocument, onCreateDocument, 
       ),
       title: (
         <span className={css.titleCell} data-doc-id={doc.id} data-doc-source={doc.source}>
-          <span className={css.titleLine}>
-            <span className={css.docTitle}>{doc.title}</span>
-          </span>
-          {subtitle === undefined ? null : <span className={css.docPath}>{subtitle}</span>}
+          <span className={css.docTitle} title={doc.title}>{doc.title}</span>
         </span>
       ),
       trailing: trailingOf(doc, activeView.properties, customLabels, t),

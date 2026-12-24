@@ -13,9 +13,9 @@
 | `discoverRepoDocs(root)` | 扫 `docs/` 与 `.agents/notes/`，返回候选（路径、标题、临时 md、`contentHash`、`docTier`、`lifecycle`、`noteKey`） |
 | `syncRepoDocs({ db, workspaceId, repoId, root, actor, renames?, now? })` | 把候选对账进库，返回 `RepoSyncReport`：`{ created, updated, moved, removed, unchanged, ids }` |
 
-扫描范围只有仓库根下 `docs/**/*.md` 与 `.agents/notes/**/*.md`；显式排除表冻结为 `docs/dependency-catalog.md`、`docs/module-graph.md`、`docs/dsh-14-tier-doc-architecture.md`、`docs/dsh-gate-parity.md`、`docs/dsh-gates-adoption-plan.md`、`docs/i18n/pair-example.md`、`docs/i18n/pair-example.zh.md`、`docs/AGENTS.md`，以及任意路径的 `AGENTS.md`。当前仓库检出实测为 82 篇候选（`docs/` 33 篇 + `.agents/notes/` 49 篇）。
+扫描范围只有仓库根下 `docs/**/*.md` 与 `.agents/notes/**/*.md`；显式排除表冻结为 `docs/dependency-catalog.md`、`docs/module-graph.md`、`docs/dsh-14-tier-doc-architecture.md`、`docs/dsh-gate-parity.md`、`docs/dsh-gates-adoption-plan.md`、`docs/i18n/pair-example.md`、`docs/i18n/pair-example.zh.md`、`docs/AGENTS.md`，以及任意路径的 `AGENTS.md`。当前仓库检出实测为 84 篇候选（`docs/` 33 篇 + `.agents/notes/` 51 篇）。
 
-`docTier` 由路径推断：`docs/subsystems/` 下的文件 → `subsystems`，`docs/` 根的文件 → 去掉 `.md` 的名字，`.agents/notes/<lifecycle>/<class>/` 下的 → `notes/<class>`，`.agents/notes/README.md` 等根笔记 → `notes`。`noteKey` 只在四类生命周期目录（`proposed` / `implemented` / `rejected` / `archived`）下的 Agent Note 上有值，形如 `{class}/{filename}`。`document.status` 随路径派生：`docs/` 为 `implemented`，Agent Note 映射同一 lifecycle。
+`docTier` 由路径推断：`docs/subsystems/` 下的文件 → `subsystems`，`docs/` 根的文件 → 去掉 `.md` 的名字，`.agents/notes/<lifecycle>/<class>/` 下的 → `notes/<class>`，`.agents/notes/README.md` 等根笔记 → `notes`。`noteKey` 只在四类生命周期目录（`proposed` / `implemented` / `rejected` / `archived`）下的 Agent Note 上有值，形如 `{class}/{filename}`。`document.status` 随路径派生：`docs/` 为 `implemented`，Agent Note 映射同一 lifecycle。标题取正文首个 `# ` 标题、无 H1 时回退文件名；`.agents/notes/` 下的标题会去掉门禁要求的 `Agent Note:` 前缀（大小写不敏感，去完为空则回退文件名），`docs/` 标题保持原样。
 
 ## 语义
 

@@ -53,6 +53,7 @@ export interface DocumentDisplayProperties {
   readonly status: boolean
   readonly project: boolean
   readonly updated: boolean
+  readonly path: boolean
 }
 
 /** One saved document view's complete configuration. */
@@ -91,6 +92,7 @@ export const DEFAULT_DOC_PROPERTIES: DocumentDisplayProperties = {
   status: true,
   project: true,
   updated: true,
+  path: false,
 }
 
 /** Default (empty) document filter. */
@@ -245,6 +247,7 @@ export function restoreDocumentViewState(raw: unknown, builtinName: string): Doc
       readonly lifecycle?: unknown
       readonly project?: unknown
       readonly updated?: unknown
+      readonly path?: unknown
     }
     const legacyKeysPresent = [rawProperties.tier, rawProperties.source, rawProperties.lifecycle]
       .some(value => typeof value === "boolean")
@@ -258,6 +261,7 @@ export function restoreDocumentViewState(raw: unknown, builtinName: string): Doc
       status: bool(rawProperties.status, DEFAULT_DOC_PROPERTIES.status),
       project: bool(rawProperties.project, DEFAULT_DOC_PROPERTIES.project),
       updated: bool(rawProperties.updated, DEFAULT_DOC_PROPERTIES.updated),
+      path: bool(rawProperties.path, DEFAULT_DOC_PROPERTIES.path),
     }
     const rawConditions = Array.isArray(view.filter?.conditions) ? view.filter.conditions : []
     const conditions: DocumentFilterCondition[] = []

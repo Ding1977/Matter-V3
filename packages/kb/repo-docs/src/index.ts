@@ -39,7 +39,7 @@ import type { ActorContext, DocumentRecord, MatterDb } from "@matter/storage"
 export interface RepoDocCandidate {
   /** Path relative to the repository root, forward slashes. */
   readonly repoPath: string
-  /** Title from the first heading, or the file name. */
+  /** Title from the first heading (Agent Note gate prefix stripped for notes), or the file name. */
   readonly title: string
   /** Raw Markdown read from the checkout; used for hashing and edges, never stored. */
   readonly md: string
@@ -132,16 +132,26 @@ function markdownFiles(dir: string): string[] {
 }
 
 /**
- * First `# ` heading, or the file name without extension.
+ * First `# ` heading, or the file name without extension. Agent Notes carry a
+ * gate-mandated `Agent Note: ` H1 prefix, so titles derived from notes strip
+ * that prefix (case-insensitively) and fall back to the file name if empty.
  * @param md - file contents.
- * @param repoPath - path used as the fallback title.
+ * @param repoPath - path used as the fallback title and notes check.
  * @returns the title.
  */
 function titleOf(md: string, repoPath: string): string {
+  const fallback = (repoPath.split("/").at(-1) ?? repoPath).replace(/\.md$/, "")
   for (const line of md.split("\n")) {
-    if (line.startsWith("# ")) return line.slice(2).trim()
+    if (line.startsWith("# ")) {
+      const heading = line.slice(2).trim()
+      if (repoPath.startsWith(".agents/notes/") && /^agent note:/i.test(heading)) {
+        const stripped = heading.replace(/^agent note:/i, "").trim()
+        return stripped === "" ? fallback : stripped
+      }
+      return heading
+    }
   }
-  return (repoPath.split("/").at(-1) ?? repoPath).replace(/\.md$/, "")
+  return fallback
 }
 
 /**

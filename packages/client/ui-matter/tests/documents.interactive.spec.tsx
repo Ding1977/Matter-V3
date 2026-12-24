@@ -150,6 +150,33 @@ describe("DocumentsSection", () => {
     expect(document.querySelector('[role="switch"][aria-label="显示子文档"]')).toBeNull()
   })
 
+  it("shows repository path only when the repository path display property is enabled", async () => {
+    const source: MatterIssueSource = { ...createSampleIssueSource(), listDocuments: () => Promise.resolve(DOCS) }
+    await act(async () => {
+      root.render(<DocumentsSection source={source} t={t} onOpenDocument={() => undefined} />)
+    })
+    await flush()
+    expect(container.querySelector("[data-doc-path]")).toBeNull()
+    expect(container.querySelector('[data-doc-row="DOC-2"]')?.textContent ?? "").not.toContain("docs/plan.md")
+
+    await click(container.querySelector('[aria-label="显示"]'))
+    await flush()
+    const pathToggle = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-document-display-panel] button'))
+      .find((button) => button.textContent?.trim() === t("docProperty_path"))
+    expect(pathToggle).toBeTruthy()
+    expect(pathToggle?.getAttribute("aria-pressed")).toBe("false")
+    await click(pathToggle)
+    await flush()
+    const enabledToggle = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-document-display-panel] button'))
+      .find((button) => button.textContent?.trim() === t("docProperty_path"))
+    expect(enabledToggle?.getAttribute("aria-pressed")).toBe("true")
+    const pathStamp = container.querySelector('[data-doc-row="DOC-2"] [data-doc-path="docs/plan.md"]')
+    expect(pathStamp).toBeTruthy()
+    expect(pathStamp?.getAttribute("title")).toBe("docs/plan.md")
+    expect(pathStamp?.textContent).toBe("docs/plan.md")
+    expect(container.querySelector('[data-doc-row="DOC-1"] [data-doc-path]')).toBeNull()
+  })
+
   it("edits labels from the row context menu and saves under the document revision", async () => {
     const updateDocument = vi.fn((request: { documentId: string; baseRev: number; patch: { labels?: readonly string[] } }) =>
       Promise.resolve({ ...DOCS[0]!, labels: request.patch.labels ?? [], rev: DOCS[0]!.rev + 1 }))
@@ -220,8 +247,8 @@ describe("DocumentsSection", () => {
   it("restores legacy views, maps them to tags, and allows deleting only user views", async () => {
     window.localStorage.setItem("matter.ui-matter.doc-views.v1", JSON.stringify({
       views: [
-        { id: "all", name: "全部", builtin: true, type: "list", groupBy: "none", sort: "manual", sortDir: "asc", compact: false, showEmptyGroups: false, showSubdocs: false, properties: { labels: true, tier: true, source: true, lifecycle: true, project: true, updated: true }, filter: { logic: "and", conditions: [] }, query: "" },
-        { id: "v1", name: "规范", type: "list", groupBy: "tier", sort: "title", sortDir: "asc", compact: true, showEmptyGroups: false, showSubdocs: false, properties: { labels: true, tier: true, source: true, lifecycle: true, project: true, updated: true }, filter: { logic: "and", conditions: [{ field: "source", op: "is", value: "repo" }] }, query: "" },
+        { id: "all", name: "全部", builtin: true, type: "list", groupBy: "none", sort: "manual", sortDir: "asc", compact: false, showEmptyGroups: false, showSubdocs: false, properties: { labels: true, tier: true, source: true, lifecycle: true, project: true, updated: true, path: false }, filter: { logic: "and", conditions: [] }, query: "" },
+        { id: "v1", name: "规范", type: "list", groupBy: "tier", sort: "title", sortDir: "asc", compact: true, showEmptyGroups: false, showSubdocs: false, properties: { labels: true, tier: true, source: true, lifecycle: true, project: true, updated: true, path: false }, filter: { logic: "and", conditions: [{ field: "source", op: "is", value: "repo" }] }, query: "" },
       ],
       activeId: "v1",
     }))

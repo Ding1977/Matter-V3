@@ -93,7 +93,7 @@ describe("document views", () => {
       builtin: true,
       groupBy: "tags",
       sort: "title",
-      properties: { labels: true, systemTags: false, status: true, project: true, updated: true },
+      properties: { labels: true, systemTags: false, status: true, project: true, updated: true, path: false },
       filter: { logic: "and", conditions: [{ field: "tags", op: "is", value: "repo" }, { field: "tags", op: "is", value: "proposed" }] },
     })
     expect(legacy.views[0]).not.toHaveProperty("showSubdocs")

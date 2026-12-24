@@ -103,9 +103,9 @@ describe("discoverRepoDocs", () => {
     expect(found.find((item) => item.repoPath === "docs/subsystems/pm.md")?.docTier).toBe("subsystems")
   })
 
-  it("freezes the first-phase scope of the real checkout at 82 candidates", () => {
+  it("freezes the first-phase scope of the real checkout at 84 candidates", () => {
     const found = discoverRepoDocs(REPO_ROOT)
-    expect(found).toHaveLength(82)
+    expect(found).toHaveLength(84)
     const paths = found.map((item) => item.repoPath)
     expect(new Set(paths).size).toBe(paths.length)
     for (const excluded of EXCLUDED) expect(paths).not.toContain(excluded)
@@ -113,10 +113,27 @@ describe("discoverRepoDocs", () => {
     expect(paths.every(path => path.startsWith("docs/") || path.startsWith(".agents/notes/"))).toBe(true)
     expect(found.find((item) => item.repoPath === ".agents/notes/README.md")).toMatchObject({ docTier: "notes" })
     const noteKeys = found.map((item) => item.noteKey).filter((key): key is string => key !== undefined)
-    expect(noteKeys).toHaveLength(48)
+    expect(noteKeys).toHaveLength(50)
     expect(new Set(noteKeys).size).toBe(noteKeys.length)
     expect(found.filter(item => item.repoPath.startsWith("docs/"))).toHaveLength(33)
-    expect(found.filter(item => item.repoPath.startsWith(".agents/notes/"))).toHaveLength(49)
+    expect(found.filter(item => item.repoPath.startsWith(".agents/notes/"))).toHaveLength(51)
+  })
+
+  it("strips the Agent Note gate prefix only for notes paths and falls back when empty", () => {
+    const { root } = host()
+    put(root, ".agents/notes/implemented/architecture/x.md", "# Agent Note: 标题\n")
+    put(root, ".agents/notes/implemented/architecture/upper.md", "# AGENT NOTE:大写标题\n")
+    put(root, ".agents/notes/implemented/architecture/empty.md", "# Agent Note:   \n")
+    put(root, "docs/x.md", "# Agent Note: 某文\n")
+    put(root, "docs/plain.md", "# 普通标题\n")
+    put(root, "docs/fallback.md", "正文没有一级标题\n")
+    const titles = new Map(discoverRepoDocs(root).map((item) => [item.repoPath, item.title]))
+    expect(titles.get(".agents/notes/implemented/architecture/x.md")).toBe("标题")
+    expect(titles.get(".agents/notes/implemented/architecture/upper.md")).toBe("大写标题")
+    expect(titles.get(".agents/notes/implemented/architecture/empty.md")).toBe("empty")
+    expect(titles.get("docs/x.md")).toBe("Agent Note: 某文")
+    expect(titles.get("docs/plain.md")).toBe("普通标题")
+    expect(titles.get("docs/fallback.md")).toBe("fallback")
   })
 })
 

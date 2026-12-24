@@ -177,6 +177,24 @@ describe("Popover with portaled SelectMenu", () => {
     expect(stored.views?.[0]?.groupBy).toBe("priority")
   })
 
+  it("keeps the timeline display options popover open and saves zoom after a real pointer choice", async () => {
+    await renderIssues()
+    await click(displayButton())
+    await click(panelButton("时间轴"))
+    expect(dialog()?.querySelector("[data-timeline-options]")).toBeTruthy()
+
+    const trigger = dialog()?.querySelector<HTMLButtonElement>('button[aria-label="时间轴缩放"]')
+    await chooseMenuWithPointer(trigger, "季")
+
+    expect(dialog(), "timeline display popover stays mounted").toBeTruthy()
+    expect(dialog()?.querySelector('button[aria-label="时间轴缩放"]')?.textContent).toContain("季")
+    const stored = JSON.parse(window.localStorage.getItem(VIEW_STORAGE_KEY) ?? "{}") as {
+      views?: Array<{ type?: string; timeline?: { zoom?: number } }>
+    }
+    expect(stored.views?.[0]?.type).toBe("timeline")
+    expect(Number(stored.views?.[0]?.timeline?.zoom)).toBeCloseTo(0.9, 5)
+  })
+
   it("keeps the project display popover open and saves grouping after a real pointer choice", async () => {
     await act(async () => {
       root.render(<MatterCentralPage domain="projects" source={createSampleIssueSource()} sourceKind="sample" t={t} />)

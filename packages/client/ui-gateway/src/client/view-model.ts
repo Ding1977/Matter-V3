@@ -449,6 +449,22 @@ export function groupModelsByProvider(
     }))
 }
 
+/** Visibility summary for one provider group's global model switch. */
+export interface GroupHiddenState {
+  readonly allVisible: boolean
+  readonly hiddenCount: number
+}
+
+/**
+ * Summarize how many models in a group are hidden.
+ * @param group - grouped model view.
+ * @returns whether every model is visible and the hidden count.
+ */
+export function groupHiddenState(group: ModelGroupView): GroupHiddenState {
+  const hiddenCount = group.models.filter(model => model.hidden).length
+  return { allVisible: hiddenCount === 0, hiddenCount }
+}
+
 /**
  * Render the model overlay and serving flags as localized `yes`/`no` lines
  * shared by the hover summary and the detail dialog.

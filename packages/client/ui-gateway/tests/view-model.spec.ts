@@ -9,6 +9,7 @@ import {
   formatDuration,
   formatMicros,
   formatQuotaValue,
+  groupHiddenState,
   modelFlagLines,
   parseAllowList,
   redactErrorMessage,
@@ -199,6 +200,23 @@ describe("allow list parsing and rendering", () => {
     expect(parseAllowList("foo/*/bar")).toEqual({ ok: false, reason: "allow-bad-wildcard" })
     expect(formatAllowList([])).toBe("[]")
     expect(formatAllowList(["*", "deepseek/*"])).toBe("*, deepseek/*")
+  })
+})
+
+describe("group visibility", () => {
+  it("reports all visible only when no model is hidden", () => {
+    const models = buildModelsView({ models: overviewSample.models })
+    const group = {
+      provider: "deepseek",
+      displayName: "DeepSeek",
+      models: [
+        { ...models[0]!, hidden: false },
+        { ...models[1]!, hidden: true },
+      ],
+    }
+    expect(groupHiddenState(group)).toEqual({ allVisible: false, hiddenCount: 1 })
+    expect(groupHiddenState({ ...group, models: [group.models[0]!] })).toEqual({ allVisible: true, hiddenCount: 0 })
+    expect(groupHiddenState({ ...group, models: [] })).toEqual({ allVisible: true, hiddenCount: 0 })
   })
 })
 

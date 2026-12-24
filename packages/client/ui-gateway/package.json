@@ -17,5 +17,5 @@
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" }, "client": { "entry": "./src/client/index.ts", "platform": "web" } },
   "dependencies": { "@deepseek-ai/schemastery": "~3.20.0" },
   "peerDependencies": { "react": "^19.3.1" },
-  "devDependencies": { "@types/react": "^19.3.3", "@types/react-dom": "^19.3.0", "react": "19.3.1", "react-dom": "19.3.1" }
+  "devDependencies": { "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.4", "@types/react": "^19.3.3", "@types/react-dom": "^19.3.0", "react": "19.3.1", "react-dom": "19.3.1" }
 }

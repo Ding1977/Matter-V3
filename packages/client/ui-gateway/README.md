@@ -54,11 +54,11 @@ Host 入口 `src/index.ts` 的 `apply(ctx, config)` 用 `ctx.inject(["webServer"
 `src/client/index.ts` 注册 `main` key `matter-gateway`、`sidebar.panellist` id `matter-gateway`（order 20，图标为自画 SVG）与 `matterGateway` 双语字典；`GatewayPanel.tsx` 初始并行读取 `/overview?days=1`、`/usage?days=1`、`/balance`，每次变更操作成功后重新读取这三项（因此 `overview` 始终是刷新后的权威视图）。四个标签页：
 
 - **概览 / 供应商**：9 家供应商的 `displayName`、启用开关（`PATCH /providers {provider, enabled}`）、凭据 ready/missing 与来源、`modelCount`/`availableCount`、`stale`/`lastError`/`lastSyncedAt`、`baseURL` 与 `apiKeyEnv` 变量名（不显示值），以及全局/单供应商目录刷新（`POST /catalog/refresh`）。
-- **模型目录**：按 provider 分组、按 ID/名称/别名搜索与 provider 筛选；每行只显示模型名称与弱化 ID，隐藏/阻断用行内胶囊开关（`role="switch"`）切换（`PATCH /models {provider, model, ...}`），悬停显示 `hidden`/`blocked`/`served`/`selectable`/上下文/最大输出摘要，点击名称打开详情弹窗（开关、`alias` 输入与保存、只读参数），分组头另有供应商总控开关（`PATCH /providers {provider, enabled}`）。
+- **模型目录**：按 provider 分组、按 ID/名称/别名搜索与 provider 筛选；每行只显示模型名称与弱化 ID，隐藏/阻断用 DSH `Switch` 胶囊开关（`role="switch"`）切换（`PATCH /models {provider, model, ...}`；隐藏仅从 `/v1/models` 列表移除、仍可调用，阻断拒绝调用并返回 403 `model_not_allowed`），悬停显示 `hidden`/`blocked`/`served`/`selectable`/上下文/最大输出摘要，点击名称打开 DSH `Modal` 详情弹窗（带说明的隐藏/阻断开关、`alias` 输入与保存、只读参数），分组头开关控制该供应商全部模型的显示/隐藏（全显时对每个模型 `PATCH /models {hidden:true}`，否则 `hidden:false`，不调用 `PATCH /providers`）。供应商启用/停用总控只保留在「概览 / 供应商」页。
 - **虚拟 Key**：列表显示 `id`/`agent`/`label`/`allow`/`keyHint`/`createdAt`/`revokedAt`；签发表单解析 `allow`（逗号/空白分隔，仅允许末尾 `*` 或精确模型 ID，留空为 `[]` 全部禁止）后 `POST /keys`，明文只在只读弹窗中显示一次；活跃 Key 可 `DELETE /keys/<id>` 吊销。
 - **用量与费用**：`/admin/usage?days=N` 的 `totals`、`firstByte`、`byCode`、按供应商/模型/Agent 分桶表与 `byDay` SVG 小图；`/admin/balance` 每家余额的 `available`/`reason`/`windows`；费用以整数 micros 精确格式化，缺价保持 `unpriced`，不按 0 计。
 
-`src/client/view-model.ts` 拥有全部纯投影与格式化：overview 归一化、模型分组/过滤、allow 解析、micros/时长/UTC 时间/额度值格式化、错误脱敏与按天柱状图比例；不发请求、不读存储。所有可见文案来自 `src/client/locale.ts` 的 `zh`/`en` 字典；`locale/*.json` 只放包元数据。
+`src/client/view-model.ts` 拥有全部纯投影与格式化：overview 归一化、模型分组/过滤与分组隐藏状态、allow 解析、micros/时长/UTC 时间/额度值格式化、错误脱敏与按天柱状图比例；不发请求、不读存储。`GatewayPanel.tsx` 的开关、提示与详情弹窗使用 `@deepseek-ai/dsh-client-ui-primitives/client` 的 `Switch`/`Tooltip`/`Button`/`Modal`。所有可见文案来自 `src/client/locale.ts` 的 `zh`/`en` 字典；`locale/*.json` 只放包元数据。
 
 ### 权限与安全边界
 

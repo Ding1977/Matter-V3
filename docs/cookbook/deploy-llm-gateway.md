@@ -170,7 +170,7 @@ open -a "DeepSeek Harness"
 
 ## 管理面板（@matter/ui-gateway）
 
-DSH 面板/侧栏的「模型网关」页由 `@matter/ui-gateway` 提供：Client 半边注册中央面板 `matter-gateway` 与 `sidebar.panellist` 入口（order 20），页面含「概览 / 供应商」「模型目录」「虚拟 Key」「用量与费用」四个标签；Host 半边在 DSH webserver 上注册同源 `/matter/gateway/*`（`auth: "required"`）管理代理，服务端转发到 `http://127.0.0.1:4320/admin/*`。浏览器不直连 4320，也不持有网关管理员密钥；代理白名单只含 overview/usage/balance/providers/models/keys/catalog refresh，不暴露 `/v1/*`，不转发浏览器 `Origin`/`Cookie`/`Authorization`，配置了 `MATTER_GATEWAY_ADMIN_KEY` 时在服务端追加 `Authorization: Bearer`，并对回传错误里的密钥与 `vk-*` 脱敏。「模型目录」按供应商分组，每行只显示名称与弱化 ID，隐藏/阻断用行内胶囊开关，悬停显示摘要，点击名称打开详情弹窗（开关、别名保存与只读参数），分组头的总控开关启停该供应商全部模型。
+DSH 面板/侧栏的「模型网关」页由 `@matter/ui-gateway` 提供：Client 半边注册中央面板 `matter-gateway` 与 `sidebar.panellist` 入口（order 20），页面含「概览 / 供应商」「模型目录」「虚拟 Key」「用量与费用」四个标签；Host 半边在 DSH webserver 上注册同源 `/matter/gateway/*`（`auth: "required"`）管理代理，服务端转发到 `http://127.0.0.1:4320/admin/*`。浏览器不直连 4320，也不持有网关管理员密钥；代理白名单只含 overview/usage/balance/providers/models/keys/catalog refresh，不暴露 `/v1/*`，不转发浏览器 `Origin`/`Cookie`/`Authorization`，配置了 `MATTER_GATEWAY_ADMIN_KEY` 时在服务端追加 `Authorization: Bearer`，并对回传错误里的密钥与 `vk-*` 脱敏。「模型目录」按供应商分组，每行只显示名称与弱化 ID，隐藏/阻断用 DSH `Switch` 胶囊开关并附说明（隐藏仅从 `/v1/models` 隐藏、仍可调用；阻断返回 403 `model_not_allowed`），悬停显示摘要，点击名称打开 DSH `Modal` 详情弹窗（带说明的开关、别名保存与只读参数），分组头开关控制该供应商下模型全部显示或全部隐藏（逐个 `PATCH /models {hidden}`，不调用 `PATCH /providers`）。
 
 ### 接上 DSH profile
 
@@ -204,7 +204,7 @@ DSH 面板/侧栏的「模型网关」页由 `@matter/ui-gateway` 提供：Clien
 - 重启后在 DSH 侧栏出现「模型网关」，打开能看到 9 家供应商、258 个模型、4 把虚拟 Key、今日用量与各家余额（数字随网关实时状态变化；以 `curl -s 'http://127.0.0.1:4320/admin/overview?days=1'` 对照）。
 - 在「概览 / 供应商」把某家 enabled 关掉再打开，`~/.matter-llm-gateway/gateway-catalog.json` 的该家开关随操作变化；点「刷新全部目录」成功并刷新模型数。
 - 在「虚拟 Key」签发一把新 Key（弹窗显示明文一次、关闭后不可见），列表多一条；再点吊销后该条状态变「已吊销」。
-- 在「模型目录」搜索/筛选，用行内胶囊开关切换隐藏/阻断，悬停查看摘要，点击模型名称打开详情弹窗保存 alias 并查看上下文/最大输出/服务状态，用分组头总控开关启停整个供应商；在「用量与费用」切换今日/7 天/30 天/90 天，检查 totals、分桶表、按天柱状图与余额窗口。
+- 在「模型目录」搜索/筛选，用行内胶囊开关切换隐藏/阻断并确认说明文案，悬停查看摘要，点击模型名称打开详情弹窗保存 alias 并查看上下文/最大输出/服务状态，用分组头开关全部隐藏/全部显示该供应商模型；在「用量与费用」切换今日/7 天/30 天/90 天，检查 totals、分桶表、按天柱状图与余额窗口。
 - 重启 DSH 后入口与数据仍在。
 
 ### 回滚

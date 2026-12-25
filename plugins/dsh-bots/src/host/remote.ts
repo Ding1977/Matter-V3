@@ -14,18 +14,29 @@ import type {
   ActivityDetailDto,
   AnswerBlockerRequestDto,
   ArchiveBotRequestDto,
+  AutomationDto,
+  AutomationRunDto,
   BotDetailDto,
   BotSummaryDto,
   BotsSnapshotDto,
+  CreateAutomationRequestDto,
   CreateBotRequestDto,
+  DeleteAutomationRequestDto,
+  DeleteAutomationResultDto,
   GetBoardOptionsDto,
+  IngestAutomationEventRequestDto,
+  ListAutomationRunsOptionsDto,
+  ListAutomationsOptionsDto,
   ListWorkerRunsOptionsDto,
   RestoreBotRequestDto,
+  RunAutomationRequestDto,
+  UpdateAutomationRequestDto,
   UpdateBotRequestDto,
   WakeOutboxDto,
   WorkerRunDto,
 } from '../shared/remote-types.ts'
 import { BotActivity } from './activity.ts'
+import { BotAutomations } from './automations.ts'
 import type { Config } from './config.ts'
 import type { DshBotsDomain } from './domain.ts'
 import { type ActivityExecutionReader } from './execution.ts'
@@ -48,9 +59,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     /** Request parameters failed validation. */
     'bots/invalid': { readonly field?: string; readonly reason?: string }
     /** A Bot, Activity, or WorkerRun does not exist. */
-    'bots/not-found': { readonly botId?: string; readonly activityId?: string; readonly workerRunId?: string; readonly outboxId?: string; readonly issueId?: string }
+    'bots/not-found': { readonly botId?: string; readonly activityId?: string; readonly workerRunId?: string; readonly outboxId?: string; readonly issueId?: string; readonly automationId?: string; readonly subscriptionId?: string }
     /** An optimistic-lock revision or idempotency key conflicted. */
-    'bots/conflict': { readonly rev?: number; readonly requestId?: string; readonly entity?: string; readonly issueId?: string; readonly activityId?: string }
+    'bots/conflict': { readonly rev?: number; readonly requestId?: string; readonly entity?: string; readonly issueId?: string; readonly activityId?: string; readonly automationId?: string; readonly subscriptionId?: string }
     /** The caller is not the local owner or lacks permission. */
     'bots/forbidden': { readonly reason?: string }
     /** A session preset is locked or a state-machine guard refused the change. */
@@ -96,6 +107,8 @@ export interface BotAdminServiceDeps {
   readonly usage?: { previewOf(sessionId: string): { readonly text: string; readonly at: number } | undefined }
   /** Shared wake outbox service for manual replay; created locally when omitted (direct tests). */
   readonly wake?: BotWake
+  /** Shared Automations service; created locally when omitted (direct tests). */
+  readonly automations?: BotAutomations
 }
 
 /** Remote namespace `dshBots` backed by the plugin's durable domain. */
@@ -104,6 +117,7 @@ export class BotAdminService extends TypertRemoteService {
   private readonly activity: BotActivity
   private readonly transition: BotTransition
   private readonly wake: BotWake
+  private readonly automations: BotAutomations
 
   /**
    * @param ctx - owning Cordis context.
@@ -134,6 +148,16 @@ export class BotAdminService extends TypertRemoteService {
       activity: this.activity,
       mutationQueue: queue,
       ...(deps.usage === undefined ? {} : { usage: deps.usage }),
+    })
+    this.automations = deps.automations ?? new BotAutomations({
+      ctx,
+      ready: deps.ready,
+      now: deps.now,
+      config: deps.config,
+      queue,
+      activity: this.activity,
+      wake: this.wake,
+      enableCleanupTimer: false,
     })
   }
 
@@ -207,6 +231,62 @@ export class BotAdminService extends TypertRemoteService {
       })
     }
     return await this.wake.retryOutbox(outboxId)
+  }
+
+  /** List Automations visible to the local owner, optionally filtered by Bot. */
+  @Remote('listAutomations')
+  async listAutomations(options?: ListAutomationsOptionsDto): Promise<readonly AutomationDto[]> {
+    this.requireOwner()
+    return await this.automations.listAutomations(options)
+  }
+
+  /** Read one Automation with its bounded recent run history. */
+  @Remote('getAutomation')
+  async getAutomation(automationId: string): Promise<AutomationDto> {
+    this.requireOwner()
+    return await this.automations.getAutomation(automationId)
+  }
+
+  /** Create one Automation; owner-only and `requestId` idempotent. */
+  @Remote('createAutomation')
+  async createAutomation(request: CreateAutomationRequestDto): Promise<AutomationDto> {
+    this.requireOwner()
+    return await this.automations.createAutomation(request)
+  }
+
+  /** Update one Automation with optimistic locking and `requestId` idempotency. */
+  @Remote('updateAutomation')
+  async updateAutomation(request: UpdateAutomationRequestDto): Promise<AutomationDto> {
+    this.requireOwner()
+    return await this.automations.updateAutomation(request)
+  }
+
+  /** Delete one Automation; owner-only and `requestId` idempotent. */
+  @Remote('deleteAutomation')
+  async deleteAutomation(request: DeleteAutomationRequestDto): Promise<DeleteAutomationResultDto> {
+    this.requireOwner()
+    return await this.automations.deleteAutomation(request)
+  }
+
+  /** Run one Automation immediately as the local owner. */
+  @Remote('runAutomation')
+  async runAutomation(request: RunAutomationRequestDto): Promise<AutomationRunDto> {
+    this.requireOwner()
+    return await this.automations.runAutomation(request)
+  }
+
+  /** List bounded Automation run history newest-first. */
+  @Remote('listAutomationRuns')
+  async listAutomationRuns(options?: ListAutomationRunsOptionsDto): Promise<readonly AutomationRunDto[]> {
+    this.requireOwner()
+    return await this.automations.listAutomationRuns(options)
+  }
+
+  /** Ingress one webhook event through the host extension point (owner-only; idempotent on `<subscriptionId>:<eventSeq>`). */
+  @Remote('ingestAutomationEvent')
+  async ingestAutomationEvent(request: IngestAutomationEventRequestDto): Promise<AutomationRunDto> {
+    this.requireOwner()
+    return await this.automations.handleWebhookEvent(request)
   }
 
   /** Create one Bot, its home directory, and its Home session when available. */

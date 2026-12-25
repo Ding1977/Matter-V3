@@ -726,6 +726,17 @@ export class WorkerRuns {
     }
     if (status.state === 'failed' || status.state === 'dead') {
       const info = status.error ?? { code: 'worker_failed', message: 'worker failed after restart', retryable: false }
+      if (status.state === 'dead') {
+        await this.settleTerminal(run, {
+          state: 'dead',
+          error: { ...info, retryable: false, message: truncateSummaryBytes(info.message, 512) },
+          eventKind: 'worker/dead',
+          wakeKind: 'worker-settled',
+          requiredAction: 'Inspect the dead-lettered worker result with activity_get and decide the next step or settle the Activity.',
+        })
+        await this.deps.scheduler.settleWorkerJobs(run.workerRunId, 'dead', info.code)
+        return
+      }
       await this.reconcileFailed(run, info)
       return
     }
@@ -864,7 +875,10 @@ export class WorkerRuns {
     // Resolve or create the managed worktree cwd.
     let worktree = initial.worktree
     let worktreeId = initial.worktreeId
-    if (worktree === undefined) {
+    // S5b adapters (Orca/Matter) hand worktree creation to their external
+    // surface; they must not create a second local managed worktree.
+    const externalS5bAdapter = initial.adapter === 'orca-orcad' || initial.adapter === 'matter-channel'
+    if (worktree === undefined && !externalS5bAdapter) {
       try {
         const resolved = await this.prepareWorktree(initial)
         worktree = resolved.path
@@ -925,6 +939,8 @@ export class WorkerRuns {
       botId: started.botId,
       signal: context.signal,
       worktree: cwd,
+      attempt,
+      ...(initial.handle === undefined ? {} : { previousHandle: initial.handle }),
       ...(permissionSnapshot === undefined ? {} : { permissionSnapshot }),
     }
     let handle: WorkerHandle
@@ -1067,6 +1083,23 @@ export class WorkerRuns {
       const budget = await this.checkBudgets(running)
       await this.settleBudgetExceeded(running, budget.exceeded ? budget : this.fallbackBudget(running), context, attempt)
       return
+    }
+    if (workerStatus.state === 'dead') {
+      const deadInfo: WorkerErrorInfo = {
+        code: info.code,
+        message: truncateSummaryBytes(info.message, 512),
+        retryable: false,
+      }
+      await this.settleTerminal(running, {
+        state: 'dead',
+        error: deadInfo,
+        eventKind: 'worker/dead',
+        wakeKind: 'worker-settled',
+        requiredAction: 'Inspect the dead-lettered worker result with activity_get and decide the next step or settle the Activity.',
+        attempt,
+        jobId: job.jobId,
+      })
+      throw new SchedulerJobError(deadInfo.code, deadInfo.message, false)
     }
     const result = workerStatus.result === undefined
       ? undefined

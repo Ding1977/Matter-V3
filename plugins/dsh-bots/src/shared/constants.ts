@@ -33,3 +33,5 @@ export const BOTS_MATTER_SERVICE = 'matterBotsMatter'
 export const BOTS_WORKERS_SERVICE = 'matterBotsWorkers'
 /** Host service key for the managed WorktreeManager (S5a). */
 export const BOTS_WORKTREE_SERVICE = 'matterBotsWorktree'
+/** Host service key for the Automations service (S5b). */
+export const BOTS_AUTOMATIONS_SERVICE = 'matterBotsAutomations'

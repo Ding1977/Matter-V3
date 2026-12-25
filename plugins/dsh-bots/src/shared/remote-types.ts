@@ -378,3 +378,151 @@ export interface WakeOutboxDto {
   readonly createdAt: number
   readonly updatedAt: number
 }
+
+/** Automation trigger kind supported by `dshBots` owner-only methods. */
+export type AutomationTriggerKind = 'schedule' | 'webhook'
+
+/** Daily timing selector accepted by the Host schedule service. */
+export interface AutomationDailyTimingDto {
+  readonly time: string
+  readonly time_zone: string
+}
+
+/** Weekly timing selector accepted by the Host schedule service. */
+export interface AutomationWeeklyTimingDto {
+  readonly time: string
+  readonly time_zone: string
+  readonly weekdays: readonly number[]
+}
+
+/** Five-field cron timing selector accepted by the Host schedule service. */
+export interface AutomationCronTimingDto {
+  readonly expression: string
+  readonly time_zone: string
+}
+
+/** Schedule timing selector passed through to `ctx.schedule`; only the matching member is used. */
+export interface AutomationTimingDto {
+  readonly kind: 'after' | 'at' | 'every' | 'daily' | 'weekly' | 'cron' | 'rrule'
+  readonly at?: string
+  readonly after_seconds?: number
+  readonly every_seconds?: number
+  readonly daily?: AutomationDailyTimingDto
+  readonly weekly?: AutomationWeeklyTimingDto
+  readonly cron?: AutomationCronTimingDto
+  readonly rrule?: string
+}
+
+/** Trigger projection of an automation. */
+export interface AutomationTriggerDto {
+  readonly kind: AutomationTriggerKind
+  readonly timing?: AutomationTimingDto
+  readonly subscriptionId?: string
+  readonly events?: readonly string[]
+}
+
+/** Run history entry; never contains prompts, bodies, or secrets. */
+export interface AutomationRunDto {
+  readonly runId: string
+  readonly automationId: string
+  readonly trigger: 'schedule' | 'webhook' | 'manual'
+  readonly status: 'scheduled' | 'triggered' | 'delivered' | 'failed' | 'dead' | 'skipped'
+  readonly at: number
+  readonly eventSeq?: string
+  readonly subscriptionId?: string
+  readonly scheduleMessageId?: string
+  readonly errorCode?: string
+  readonly summary?: string
+}
+
+/** Owner-visible automation read model; never contains webhook secrets or hashes. */
+export interface AutomationDto {
+  readonly automationId: string
+  readonly botId: string
+  readonly title: string
+  readonly prompt: string
+  readonly trigger: AutomationTriggerDto
+  readonly enabled: boolean
+  readonly scheduleId?: string
+  readonly targetSessionId?: string
+  readonly webhookSubscriptionId?: string
+  readonly webhookEndpoint?: string
+  readonly activityId?: string
+  readonly scheduleAvailable?: boolean
+  readonly degradedReason?: string
+  readonly rev: number
+  readonly createdAt: number
+  readonly updatedAt: number
+  readonly lastRunAt?: number
+  readonly lastRunStatus?: AutomationRunDto['status']
+  readonly recentRuns?: readonly AutomationRunDto[]
+}
+
+/** Create request for one automation; owner-only and `requestId` idempotent. */
+export interface CreateAutomationRequestDto {
+  readonly requestId: string
+  readonly botId: string
+  readonly title: string
+  readonly prompt: string
+  readonly trigger: AutomationTriggerDto
+  readonly enabled?: boolean
+  readonly targetSessionId?: string
+  readonly activityId?: string
+}
+
+/** Partial update accepted by `updateAutomation`. */
+export interface UpdateAutomationPatchDto {
+  readonly title?: string
+  readonly prompt?: string
+  readonly trigger?: AutomationTriggerDto
+  readonly enabled?: boolean
+  readonly targetSessionId?: string
+  readonly activityId?: string
+}
+
+/** Update request for one automation with optimistic revision locking. */
+export interface UpdateAutomationRequestDto {
+  readonly requestId: string
+  readonly automationId: string
+  readonly patch: UpdateAutomationPatchDto
+  readonly expectedRev?: number
+}
+
+/** Delete request for one automation. */
+export interface DeleteAutomationRequestDto {
+  readonly requestId: string
+  readonly automationId: string
+  readonly expectedRev?: number
+}
+
+/** Delete outcome for one automation. */
+export interface DeleteAutomationResultDto {
+  readonly automationId: string
+  readonly deleted: boolean
+}
+
+/** Manual run-now request for one automation. */
+export interface RunAutomationRequestDto {
+  readonly requestId: string
+  readonly automationId: string
+}
+
+/** Optional Bot filter for automation listing. */
+export interface ListAutomationsOptionsDto {
+  readonly botId?: string
+}
+
+/** Options for owner-only automation run history reads. */
+export interface ListAutomationRunsOptionsDto {
+  readonly automationId?: string
+  readonly botId?: string
+  readonly limit?: number
+}
+
+/** Host-side webhook event ingress request (owner-only Remote extension point). */
+export interface IngestAutomationEventRequestDto {
+  readonly subscriptionId: string
+  readonly eventSeq: string
+  readonly eventType?: string
+  readonly summary?: string
+}

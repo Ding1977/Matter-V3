@@ -19,12 +19,14 @@ export const WORKER_ADAPTER_KINDS: readonly WorkerAdapterKind[] = [
   'matter-channel',
 ] as const
 
-/** Worker adapters implemented in S5a. */
+/** Worker adapters implemented by the host plugin (S5a + S5b). */
 export const IMPLEMENTED_WORKER_ADAPTERS: readonly WorkerAdapterKind[] = [
   'dsh-session',
   'opencode2',
   'claude-acp',
   'codex-acp',
+  'orca-orcad',
+  'matter-channel',
 ] as const
 
 /** Worker execution states. */
@@ -146,6 +148,16 @@ export interface WorkerHandle {
   readonly worktree?: string
   readonly handoffId?: string
   readonly dispatchId?: string
+  /** Matter channel id bound to a handoff handle (S5b adapters). */
+  readonly channelId?: string
+  /** WorkerRun id that owns an external dispatch/handoff (S5b adapters). */
+  readonly workerRunId?: string
+  /** Owning Activity id for adapter settlement/links/usage (S5b adapters). */
+  readonly activityId?: string
+  /** Owning Bot id for adapter settlement/links/usage (S5b adapters). */
+  readonly botId?: string
+  /** Request message id of a Matter handoff, when known. */
+  readonly requestMessageId?: string
   /** Process id for one-shot external CLI adapters. */
   readonly pid?: number
   /** Managed worktree metadata id when WorktreeManager created the directory. */
@@ -197,6 +209,10 @@ export interface WorkerAdapterStartContext {
   readonly worktree?: string
   /** Permission snapshot computed by the orchestrator. */
   readonly permissionSnapshot?: WorkerPermissionSnapshot
+  /** 1-based local attempt number for adapters that derive attempt-scoped idempotency keys (S5b). */
+  readonly attempt?: number
+  /** Previous attempt handle retained by the run when retrying a failed attempt (S5b). */
+  readonly previousHandle?: WorkerHandle
 }
 
 /** Optional options for awaiting settlement. */

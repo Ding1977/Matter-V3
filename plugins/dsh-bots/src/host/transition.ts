@@ -50,6 +50,15 @@ export interface ActivitySettleCommand {
   readonly outcome: 'done' | 'canceled' | 'duplicate'
   readonly evidence?: string
   readonly requestId?: string
+  /** Force a guarded close when an active Automation is still linked; requires forceReason. */
+  readonly force?: boolean
+  /** Reason recorded when force closes an Activity with an active Automation link. */
+  readonly forceReason?: string
+}
+
+/** Optional close-guard port used by the Orca/Automation gate (§8.5). */
+export interface ActivitySettleGuard {
+  hasActiveForActivity(activityId: string): Promise<boolean>
 }
 
 /** Input accepted by `activity_ask`. */
@@ -251,6 +260,7 @@ export class BotTransition {
     private readonly activity: BotActivity,
     execution?: ActivityExecutionReader,
     private readonly matter?: MatterBindingPort,
+    private readonly settleGuard?: ActivitySettleGuard,
   ) {
     this.execution = execution ?? activity.execution
   }
@@ -382,17 +392,33 @@ export class BotTransition {
   /** Settle one Activity into a terminal status after the completion guard. */
   async settle(command: unknown, actor?: ActivityActor): Promise<ActivityDetailDto> {
     if (!isRecord(command)) invalid('command', 'must-be-object')
-    assertAllowedKeys(command, ['activityId', 'expectedRev', 'outcome', 'evidence', 'requestId'])
+    assertAllowedKeys(command, ['activityId', 'expectedRev', 'outcome', 'evidence', 'requestId', 'force', 'forceReason'])
     const activityId = parseActivityId(command.activityId)
     const expectedRev = parseExpectedRev(command.expectedRev)
     const outcome = command.outcome
     if (outcome !== 'done' && outcome !== 'canceled' && outcome !== 'duplicate') invalid('outcome', 'invalid')
     const evidenceRaw = parseOptionalString(command, 'evidence', 4096)
     const evidence = evidenceRaw === undefined ? undefined : evidenceRaw.trim()
+    if (command.force !== undefined && typeof command.force !== 'boolean') invalid('force', 'invalid')
+    const force = command.force === true
+    const forceReasonRaw = parseOptionalString(command, 'forceReason', 512)
+    const forceReason = forceReasonRaw === undefined ? undefined : forceReasonRaw.trim()
+    if (force && (forceReason === undefined || forceReason.length === 0)) invalid('forceReason', 'invalid')
     const { requestId, explicit } = normalizeRequestId(this.activity, command)
-    const settleFingerprint = { activityId, expectedRev, outcome, evidence: evidence ?? null }
+    const settleFingerprint = {
+      activityId,
+      expectedRev,
+      outcome,
+      evidence: evidence ?? null,
+      force: force ? true : null,
+      forceReason: force ? forceReason ?? null : null,
+    }
     if (outcome === 'done' && (evidence === undefined || evidence.length === 0) && this.matter === undefined) {
       locked('evidence-required')
+    }
+    if (outcome === 'done' && this.settleGuard !== undefined && !force) {
+      const blocked = await this.settleGuard.hasActiveForActivity(activityId)
+      if (blocked) locked('active-automation-wait')
     }
     if (this.matter !== undefined) {
       const handled = await this.matter.settleBound({
@@ -435,6 +461,9 @@ export class BotTransition {
         }
         await this.activity.putSidecar(domain, next)
         const eventActor = actor ?? { kind: 'bot' as const, id: current.botId }
+        const settledSummary = evidence === undefined || evidence.length === 0
+          ? `settled ${outcome}`
+          : `settled ${outcome}: ${evidence}`
         await this.activity.appendEvent(domain, {
           activityId,
           botId: current.botId,
@@ -444,7 +473,7 @@ export class BotTransition {
           requestId,
           baseRev: current.rev,
           rev: nextRev,
-          summary: evidence === undefined || evidence.length === 0 ? `settled ${outcome}` : `settled ${outcome}: ${evidence}`,
+          summary: force && forceReason !== undefined ? `${settledSummary}; forced: ${forceReason}` : settledSummary,
           mail: actor !== undefined && actor.kind !== 'bot' ? 'owed' : 'none',
         })
         await this.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId })

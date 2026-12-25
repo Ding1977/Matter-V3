@@ -1,0 +1,349 @@
+Matter Bots S5b — DSH 0.4.0-alpha.1 隔离实测记录（2026-12-26）
+
+环境与安全
+- 安装版 DSH 0.4.0-alpha.1：/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh。
+- 隔离：临时 DSH_HOME、临时 HOME、临时 botsRoot/worktree.basePath；自定义 profile bundles=@deepseek-ai/dsh-base,@deepseek-ai/dsh-web-app,@deepseek-ai/dsh-timeline,@matter/dsh-bots（node_modules 链接本 worktree 插件）+ 临时 probe driver（s5b-probe，不属于仓库）；临时 .credentials.yaml 仅 fake refs（MATTER_BOT_PAT/DSH_BOTS_WEBHOOK_TOKEN/ORCA_ORCAD_TOKEN），0600。
+- 本地 fake Matter Channel HTTP MCP/read-model server 绑定 127.0.0.1，PAT fake；/api/v1/events 保持 SSE 连接；未连接/写入任何生产 Matter 或 Orca，未调用真实模型/付费服务。
+- 运行结束后已 kill dsh/fake server/Chrome 并删除临时 DSH_HOME/profile/probe/脚本与临时 HOME（证据为本文件内记录）。
+
+========================================================================
+Run A：orca.mode=disabled（默认）
+========================================================================
+{
+  "ok": true,
+  "mode": "disabled",
+  "checks": {
+    "dshBotsReady": true,
+    "scheduleServiceMounted": true,
+    "webServerMounted": true,
+    "credentialsMounted": true,
+    "matterChannelAvailable": true,
+    "orcaDisabled": true,
+    "runSettled": true,
+    "dspOrDispatchLink": true,
+    "usageMapped": true,
+    "approvalNotBlocker": true,
+    "scheduleRegistered": true,
+    "schedulePauseEdit": true,
+    "scheduleResumeEdit": true,
+    "scheduleDeleteEdit": true,
+    "webhookSubscriptionAllocated": true,
+    "automationLink": true,
+    "settleGuardBlocks": true,
+    "settleForceOverride": true,
+    "webhookHttpAccepted": true,
+    "webhookHttpIdempotent": true,
+    "webhookHttpUnauthorized": true,
+    "runHistoryNoPrompt": true,
+    "manualRunRecorded": true,
+    "cleanupRan": true,
+    "webhookDelete": true
+  },
+  "errors": [],
+  "detections": {
+    "matter-channel": {
+      "available": true,
+      "command": "matter-channel",
+      "detail": "channel=CHN-1 assignee=USR-worker"
+    },
+    "orca-orcad": {
+      "available": false,
+      "detail": "orca-disabled"
+    },
+    "dsh-session": {
+      "available": true,
+      "command": "sessionController",
+      "detail": "preset:matter-worker"
+    }
+  },
+  "bot": {
+    "id": "bot_1deef6c4-72e9-47b6-b338-9a7a134dc503",
+    "homeSessionState": "ready",
+    "homeSessionIdPresent": true
+  },
+  "activity": {
+    "activityId": "act_89bcc9aa-5645-461d-a586-282ccb04ebb7",
+    "displayId": "#1",
+    "rev": 1
+  },
+  "run": {
+    "workerRunId": "wr_5a058c1e-931c-4dc6-ba18-1d46f49bf8bd",
+    "adapter": "matter-channel",
+    "state": "succeeded",
+    "handoffId": "DSP-1",
+    "summary": "Probe result for DSP-1 evidence: npm test green https://github.com/acme/repo/pull/3"
+  },
+  "links": [
+    {
+      "kind": "dsp",
+      "value": "DSP-1"
+    }
+  ],
+  "usage": [
+    {
+      "input": 77,
+      "output": 0,
+      "toolCalls": 2,
+      "costMicros": 1234,
+      "currency": "USD",
+      "workerRunId": "wr_5a058c1e-931c-4dc6-ba18-1d46f49bf8bd"
+    }
+  ],
+  "activityAfter": {
+    "status": "todo",
+    "blocker": null,
+    "rev": 1,
+    "eventKinds": [
+      "activity/registered",
+      "worker/started",
+      "activity/linked",
+      "worker/settled",
+      "activity/wake-owed"
+    ]
+  },
+  "scheduleAutomation": {
+    "automationId": "aut_09f1c707-9bef-48a2-9da6-4a410014903e",
+    "scheduleId": "schedule-c1c45a57-b164-444a-ade5-db3836f1591e",
+    "scheduleAvailable": true,
+    "enabled": true,
+    "rev": 1,
+    "scheduleView": {
+      "id": "schedule-c1c45a57-b164-444a-ade5-db3836f1591e",
+      "status": "active",
+      "title": "Probe schedule automation"
+    }
+  },
+  "schedulePaused": {
+    "enabled": false,
+    "rev": 2,
+    "scheduleStatus": "paused"
+  },
+  "scheduleResumed": {
+    "enabled": true,
+    "rev": 3,
+    "scheduleStatus": "active"
+  },
+  "scheduleDeleted": {
+    "deleted": true,
+    "scheduleViewCode": "schedule_not_found"
+  },
+  "webhookAutomation": {
+    "automationId": "aut_bf7205fc-c5a7-47ce-9144-b9d856027f18",
+    "subscriptionId": "WHK-1",
+    "webhookEndpoint": "/api/dsh-bots/automations/events",
+    "enabled": true,
+    "rev": 1
+  },
+  "guardBlockedReason": "active-automation-wait",
+  "guardForcedStatus": "done",
+  "webhookHttp": {
+    "firstStatus": 200,
+    "firstRunId": "run_3de9723c-086f-45de-bf79-985984e6bc6e",
+    "firstRunStatus": "triggered",
+    "replayStatus": 200,
+    "replayRunId": "run_3de9723c-086f-45de-bf79-985984e6bc6e",
+    "wrongTokenStatus": 401,
+    "runCount": 1
+  },
+  "manualRun": {
+    "trigger": "manual",
+    "status": "triggered",
+    "runId": "run_720a2ffb-979c-4cba-86ef-66ca00301746"
+  },
+  "cleanup": {
+    "automationRowsUpdated": 0,
+    "runsPruned": 0,
+    "idempotencyKeysDeleted": 0,
+    "outboxDeleted": 0,
+    "workerRunsDeleted": 0,
+    "activityEventsDeleted": 0
+  },
+  "durationMs": 2001
+}
+
+--- dsh-disabled.log（token 已脱敏；仅 Web URL 行，无 dsh-bots warning/error）---
+dsh web: http://127.0.0.1:58484/?token=<redacted>
+
+========================================================================
+Run B：orca.mode=matter-handoff
+========================================================================
+{
+  "ok": true,
+  "mode": "handoff",
+  "checks": {
+    "dshBotsReady": true,
+    "scheduleServiceMounted": true,
+    "webServerMounted": true,
+    "credentialsMounted": true,
+    "orcaHandoffAvailable": true,
+    "matterChannelAvailable": true,
+    "runSettled": true,
+    "dspOrDispatchLink": true,
+    "usageMapped": true,
+    "approvalNotBlocker": true,
+    "scheduleRegistered": true,
+    "schedulePauseEdit": true,
+    "scheduleResumeEdit": true,
+    "scheduleDeleteEdit": true,
+    "webhookSubscriptionAllocated": true,
+    "automationLink": true,
+    "settleGuardBlocks": true,
+    "settleForceOverride": true,
+    "webhookHttpAccepted": true,
+    "webhookHttpIdempotent": true,
+    "webhookHttpUnauthorized": true,
+    "runHistoryNoPrompt": true,
+    "manualRunRecorded": true,
+    "cleanupRan": true,
+    "webhookDelete": true
+  },
+  "errors": [],
+  "detections": {
+    "matter-channel": {
+      "available": true,
+      "command": "matter-channel",
+      "detail": "channel=CHN-1 assignee=USR-worker"
+    },
+    "orca-orcad": {
+      "available": true,
+      "command": "orca-orcad",
+      "detail": "orca-matter-handoff:channel=CHN-1 assignee=USR-worker"
+    },
+    "dsh-session": {
+      "available": true,
+      "command": "sessionController",
+      "detail": "preset:matter-worker"
+    }
+  },
+  "bot": {
+    "id": "bot_da4cbe16-77e5-4905-94c6-8e2fab3bcc52",
+    "homeSessionState": "ready",
+    "homeSessionIdPresent": true
+  },
+  "activity": {
+    "activityId": "act_254e7a1a-d8ac-4e10-8235-8d49dced46a6",
+    "displayId": "#1",
+    "rev": 1
+  },
+  "run": {
+    "workerRunId": "wr_22d4b3d5-b310-4c9c-b52e-f018c213cc89",
+    "adapter": "orca-orcad",
+    "state": "succeeded",
+    "handoffId": "DSP-1",
+    "summary": "Probe result for DSP-1 evidence: npm test green https://github.com/acme/repo/pull/3"
+  },
+  "links": [
+    {
+      "kind": "dsp",
+      "value": "DSP-1"
+    }
+  ],
+  "usage": [
+    {
+      "input": 77,
+      "output": 0,
+      "toolCalls": 2,
+      "costMicros": 1234,
+      "currency": "USD",
+      "workerRunId": "wr_22d4b3d5-b310-4c9c-b52e-f018c213cc89"
+    }
+  ],
+  "activityAfter": {
+    "status": "todo",
+    "blocker": null,
+    "rev": 1,
+    "eventKinds": [
+      "activity/registered",
+      "worker/started",
+      "activity/linked",
+      "worker/settled",
+      "activity/wake-owed"
+    ]
+  },
+  "scheduleAutomation": {
+    "automationId": "aut_4a5431fd-181a-4bb2-ad66-d921b6336354",
+    "scheduleId": "schedule-7f6f4252-6c63-48c3-95ae-2d0be82e91b4",
+    "scheduleAvailable": true,
+    "enabled": true,
+    "rev": 1,
+    "scheduleView": {
+      "id": "schedule-7f6f4252-6c63-48c3-95ae-2d0be82e91b4",
+      "status": "active",
+      "title": "Probe schedule automation"
+    }
+  },
+  "schedulePaused": {
+    "enabled": false,
+    "rev": 2,
+    "scheduleStatus": "paused"
+  },
+  "scheduleResumed": {
+    "enabled": true,
+    "rev": 3,
+    "scheduleStatus": "active"
+  },
+  "scheduleDeleted": {
+    "deleted": true,
+    "scheduleViewCode": "schedule_not_found"
+  },
+  "webhookAutomation": {
+    "automationId": "aut_1ecef9da-fc33-4cda-bc10-ef4ecf5cad7e",
+    "subscriptionId": "WHK-1",
+    "webhookEndpoint": "/api/dsh-bots/automations/events",
+    "enabled": true,
+    "rev": 1
+  },
+  "guardBlockedReason": "active-automation-wait",
+  "guardForcedStatus": "done",
+  "webhookHttp": {
+    "firstStatus": 200,
+    "firstRunId": "run_b2da96b9-dc6a-41d0-95ff-8716b75e8815",
+    "firstRunStatus": "triggered",
+    "replayStatus": 200,
+    "replayRunId": "run_b2da96b9-dc6a-41d0-95ff-8716b75e8815",
+    "wrongTokenStatus": 401,
+    "runCount": 1
+  },
+  "manualRun": {
+    "trigger": "manual",
+    "status": "triggered",
+    "runId": "run_35b66281-a4db-4aad-92d0-73ea74d38c78"
+  },
+  "cleanup": {
+    "automationRowsUpdated": 0,
+    "runsPruned": 0,
+    "idempotencyKeysDeleted": 0,
+    "outboxDeleted": 0,
+    "workerRunsDeleted": 0,
+    "activityEventsDeleted": 0
+  },
+  "durationMs": 2175
+}
+
+--- dsh-handoff.log（token 已脱敏；仅 Web URL 行，无 dsh-bots warning/error）---
+dsh web: http://127.0.0.1:59115/?token=<redacted>
+
+========================================================================
+Chrome headless 最小 profile 页面加载检查（独立 Chrome user-data-dir + 独立调试端口 9333；S5b 未改 Client UI）
+========================================================================
+{
+  "evaluated": {
+    "title": "DeepSeek Harness",
+    "platform": null,
+    "slotErrors": 0,
+    "botsRoot": true,
+    "sidebarPresent": true,
+    "bodyLength": 341,
+    "bodyError": false
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "dshLog": "dsh web URL 一行（token 已脱敏）+ 内置模型列表提示",
+  "note": "页面加载成功，title=DeepSeek Harness，platform=null（web runtime），slotErrors=0，.dsh-bots-root 存在，无 console error/warning、无 pageerror、无 slot crash。"
+}
+
+========================================================================
+补充：真实链路只读核对（详见 audit-2026-12-26-s5b-report.md）
+- Matter: matter-server 进程监听 192.168.3.153:3211（sqlite /Users/dylan/.dsh-matter-v3/data/matter.sqlite），未调用其 /api、未创建/修改 Handoff/工单/频道；真实部署还需 baseUrl + MATTER_BOT_PAT 凭据 + channelId/assigneeId/频道成员与 scope。
+- Orca: Orca.app 进程监听 6768，GET http://127.0.0.1:6768/ 返回 200（Orca Web HTML）；orca-runtime.json 存在 unix socket + ws://0.0.0.0:6768（authToken 未读取/输出）；本机 node v24.13.1 低于 orcad.js 要求的 24.16+/26.1+（或使用 bun-aot 运行时）；未派真实任务/未写入。实际 RPC 为 NDJSON（Unix socket authToken / WebSocket 设备 token），spec 的 orcadUrl=http://127.0.0.1:6768 无通用 HTTP JSON-RPC 路由，需部署核实/桥接。
+- DSH: 安装版 0.4.0-alpha.1 含 dsh-schedule 服务（create/edit/run/view/history/list）与 dsh-host-webserver（register）；无 dsh-webhook 包/公开 webhook service，故入站 webhook 由插件 webServer 路由 + Bearer token 实现并在隔离中真实 200/401 验证。

@@ -12,6 +12,7 @@ graph LR
   _matter_blocks["@matter/blocks"]
   _matter_client_data["@matter/client-data"]
   _matter_comment["@matter/comment"]
+  _matter_comment_controller["@matter/comment-controller"]
   _matter_document["@matter/document"]
   _matter_document_controller["@matter/document-controller"]
   _matter_events["@matter/events"]
@@ -31,6 +32,7 @@ graph LR
   _matter_llm_catalog_kit["@matter/llm-catalog-kit"]
   _matter_llm_controller["@matter/llm-controller"]
   _matter_llm_e2e["@matter/llm-e2e"]
+  _matter_llm_gateway["@matter/llm-gateway"]
   _matter_llm_ledger["@matter/llm-ledger"]
   _matter_llm_price_modelsdev["@matter/llm-price-modelsdev"]
   _matter_llm_price_upstream["@matter/llm-price-upstream"]
@@ -56,6 +58,7 @@ graph LR
   _matter_tool_project["@matter/tool-project"]
   _matter_ui_agent_channel["@matter/ui-agent-channel"]
   _matter_ui_appearance["@matter/ui-appearance"]
+  _matter_ui_gateway["@matter/ui-gateway"]
   _matter_ui_llm["@matter/ui-llm"]
   _matter_ui_matter["@matter/ui-matter"]
   _matter_ui_right_rail["@matter/ui-right-rail"]
@@ -97,6 +100,14 @@ graph LR
   _matter_agent_channel_controller --> _matter_identity
   _matter_agent_channel_controller --> _matter_storage
   _matter_agent_channel_controller --> _matter_vocab
+  _matter_comment_controller --> _matter_authorize
+  _matter_comment_controller --> _matter_blocks
+  _matter_comment_controller --> _matter_comment
+  _matter_comment_controller --> _matter_identity
+  _matter_comment_controller --> _matter_matter_http_client
+  _matter_comment_controller --> _matter_storage
+  _matter_comment_controller --> _matter_team
+  _matter_comment_controller --> _matter_vocab
   _matter_document_controller --> _matter_authorize
   _matter_document_controller --> _matter_blocks
   _matter_document_controller --> _matter_document
@@ -136,6 +147,7 @@ graph LR
   _matter_matter_server --> _matter_agent_channel_controller
   _matter_matter_server --> _matter_auth_host
   _matter_matter_server --> _matter_authorize
+  _matter_matter_server --> _matter_comment_controller
   _matter_matter_server --> _matter_document_controller
   _matter_matter_server --> _matter_identity
   _matter_matter_server --> _matter_identity_controller
@@ -144,6 +156,7 @@ graph LR
   _matter_matter_server --> _matter_project_controller
   _matter_matter_server --> _matter_realtime_controller
   _matter_matter_server --> _matter_references_controller
+  _matter_matter_server --> _matter_repo_docs
   _matter_matter_server --> _matter_storage
   _matter_matter_server --> _matter_storage_sqlite
   _matter_matter_server --> _matter_team
@@ -181,14 +194,16 @@ graph LR
   _matter_ui_llm --> _matter_llm_ledger
   _matter_ui_matter --> _matter_blocks
   _matter_ui_matter --> _matter_client_data
+  _matter_ui_matter --> _matter_comment_controller
   _matter_ui_matter --> _matter_document_controller
+  _matter_ui_matter --> _matter_identity_controller
   _matter_ui_matter --> _matter_issue_controller
   _matter_ui_matter --> _matter_project_controller
-  _matter_ui_matter --> _matter_saved_view
   _matter_ui_matter --> _matter_realtime_controller
   _matter_ui_matter --> _matter_references_controller
+  _matter_ui_matter --> _matter_saved_view
+  _matter_ui_matter --> _matter_team_controller
   _matter_ui_matter --> _matter_vocab
-  _matter_ui_matter --> _matter_identity_controller
   _matter_ui_workspace_hub --> _matter_ui_right_rail
   _matter_auth_host --> _matter_authorize
   _matter_auth_host --> _matter_identity
@@ -228,6 +243,15 @@ graph LR
   _matter_llm_agent_trae --> _matter_llm_agent
   _matter_llm_agent_workbuddy --> _matter_llm_agent
   _matter_llm_catalog --> _matter_llm_catalog_kit
+  _matter_llm_gateway --> _matter_llm_accounting
+  _matter_llm_gateway --> _matter_llm_agent
+  _matter_llm_gateway --> _matter_llm_agent_qoder
+  _matter_llm_gateway --> _matter_llm_agent_trae
+  _matter_llm_gateway --> _matter_llm_agent_workbuddy
+  _matter_llm_gateway --> _matter_llm_balance
+  _matter_llm_gateway --> _matter_llm_catalog
+  _matter_llm_gateway --> _matter_llm_catalog_kit
+  _matter_llm_gateway --> _matter_llm_pricing
   _matter_llm_ledger --> _matter_llm_catalog_kit
   _matter_llm_price_modelsdev --> _matter_llm_pricing
   _matter_llm_price_upstream --> _matter_llm_pricing

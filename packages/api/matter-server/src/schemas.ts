@@ -49,13 +49,16 @@ import type {
   UpdateSavedViewRequest,
 } from "@matter/project-controller/types"
 import type {
+  AddDocumentRelationRequest,
   CreateDocumentRequest,
   DeleteDocumentRequest,
   GetDocumentActivityRequest,
   MoveDocumentRequest,
+  RemoveDocumentRelationRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
+import { DOCUMENT_STATUSES, DOCUMENT_VISIBILITIES } from "@matter/vocab"
 import type {
   ChangeOwnPasswordRequest,
   CreateAgentRegistrationCodeRequest,
@@ -85,6 +88,7 @@ import type {
   TeamMemberInputDto,
   UpdateTeamRequest,
 } from "@matter/team-controller/types"
+import type { CreateCommentRequest } from "@matter/comment-controller/types"
 import type { Schema } from "./validate.ts"
 import { boolean, isRecord, literal, nullable, number, object, optional, string, stringList, ValidationError } from "./validate.ts"
 
@@ -260,8 +264,8 @@ export const createProjectSchema = object<CreateProjectRequest>({
   status: optional(string()),
   priority: optional(string()),
   leadId: optional(string()),
-  teamId: optional(string()),
   dshWorkspaceId: optional(string()),
+  teamId: optional(string()),
   labels: optional(stringList()),
   startDate: optional(string()),
   startResolution: optional(string()),
@@ -283,8 +287,8 @@ export const updateProjectSchema = object<UpdateProjectRequest>({
     status: optional(string()),
     priority: optional(nullable(string())),
     leadId: optional(nullable(string())),
-    teamId: optional(nullable(string())),
     dshWorkspaceId: optional(nullable(string())),
+    teamId: optional(nullable(string())),
     labels: optional(stringList()),
     summary: optional(nullable(string())),
     icon: optional(nullable(string())),
@@ -461,6 +465,8 @@ export const createDocumentSchema = object<CreateDocumentRequest>({
   docTier: optional(string()),
   labels: optional(stringList()),
   lifecycle: optional(string()),
+  status: optional(literal(DOCUMENT_STATUSES)),
+  visibility: optional(literal(DOCUMENT_VISIBILITIES)),
   contentHash: optional(string()),
 })
 
@@ -470,11 +476,30 @@ export const updateDocumentSchema = object<UpdateDocumentRequest>({
   baseRev: number(),
   patch: object<NonNullable<UpdateDocumentRequest["patch"]>>({
     title: optional(string()),
-    status: optional(nullable(string())),
-    visibility: optional(string()),
+    status: optional(literal(DOCUMENT_STATUSES)),
+    visibility: optional(literal(DOCUMENT_VISIBILITIES)),
     labels: optional(stringList()),
     teamId: optional(nullable(string())),
   }),
+})
+
+/** `matterDocuments/listRelations` arguments. */
+export const listDocumentRelationsSchema = object<{ documentId: string }>({
+  documentId: string(),
+})
+
+/** `matterDocuments/addRelation` arguments. */
+export const addDocumentRelationSchema = object<AddDocumentRelationRequest>({
+  documentId: string(),
+  targetDocumentId: string(),
+  relationType: optional(string()),
+  description: optional(string()),
+})
+
+/** `matterDocuments/removeRelation` arguments. */
+export const removeDocumentRelationSchema = object<RemoveDocumentRelationRequest>({
+  relationId: string(),
+  documentId: optional(string()),
 })
 
 /** `matterDocuments/getActivity` arguments. */
@@ -678,6 +703,26 @@ function teamMemberListSchema(): Schema<readonly TeamMemberInputDto[]> {
     },
   }
 }
+
+/** Non-empty string schema for ids and bodies. */
+function nonEmptyString(): Schema<string> {
+  return {
+    parse(value, path) {
+      const text = string().parse(value, path)
+      if (text.trim() === "") throw new ValidationError(path, "expected non-empty string")
+      return text
+    },
+  }
+}
+
+/** `matterComments/create` arguments. */
+export const createCommentSchema = object<CreateCommentRequest>({
+  requestId: nonEmptyString(),
+  entityKind: literal(["issue", "project", "document"] as const),
+  entityId: nonEmptyString(),
+  md: nonEmptyString(),
+  parentId: optional(string()),
+})
 
 /** `matterTeams/list` options. */
 export const teamListOptionsSchema = object<TeamListOptions>({

@@ -20,7 +20,16 @@
 import { decideRequest, type Decision } from "@matter/authorize"
 import { createAgentChannelService } from "@matter/agent-channel"
 import { createInteractionService } from "@matter/comment"
-import { createDocument, getDocument, listDocuments, updateDocumentContent } from "@matter/document"
+import {
+  addDocumentRelation,
+  createDocument,
+  getDocument,
+  listDocumentRelations,
+  listDocuments,
+  removeDocumentRelation,
+  updateDocumentContent,
+  updateDocumentMeta,
+} from "@matter/document"
 import { createEventStream, listTimeline, type MatterEvent } from "@matter/events"
 import { createIdentityService, hasResourceGrant } from "@matter/identity"
 import { entityTeamVisible, teamScopeVisible } from "@matter/team"
@@ -67,6 +76,9 @@ import type { AuthorizationAction, MemberRole } from "@matter/vocab"
 import { permissionOf, toolOf, tools } from "./tools.ts"
 import { runIssueAction } from "@matter/tool-issue"
 import type { Block } from "@matter/blocks"
+
+/** Upper bound for one `matter_watch` poll page. */
+const WATCH_MAX_LIMIT = 200
 
 /** One JSON-RPC request. */
 export interface JsonRpcRequest {
@@ -349,16 +361,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           if (!teamVisible(record.teamId)) throw new Error("project not found")
           const limit = typeof args["limit"] === "number" ? Math.min(100, Math.max(1, Math.floor(args["limit"]))) : 20
           const beforeSeq = typeof args["beforeSeq"] === "number" ? args["beforeSeq"] : undefined
-          const rows = db.read((tx) => {
-            const projectRows = tx.activity.list("project", projectId, 1000)
-            const milestones = tx.projectMilestones.list(workspaceId, projectId, { includeDeleted: true })
-            const updates = tx.projectUpdates.list(workspaceId, projectId, { includeDeleted: true })
-            const childRows = [
-              ...milestones.flatMap(entry => tx.activity.list("project-milestone", entry.id, 1000)),
-              ...updates.flatMap(entry => tx.activity.list("project-update", entry.id, 1000)),
-            ]
-            return [...projectRows, ...childRows].sort((a, b) => a.seq - b.seq)
-          })
+          const rows = db.read(tx => tx.activity.list("project", projectId, 1000))
             .filter(row => beforeSeq === undefined || row.seq < beforeSeq)
           const pageRows = rows.slice(Math.max(0, rows.length - limit))
           const oldest = pageRows[0]
@@ -454,6 +457,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           return {
             projectId,
             draft: true,
+            health: "on-track",
             md: lines.join("\n"),
             citations: [
               { kind: "project", id: projectId },
@@ -642,9 +646,51 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
             source: text("source") as "matter" | "repo",
             title: text("title"),
             ...(optionalText("md") === undefined ? {} : { md: text("md") }),
-            ...(optionalText("parentId") === undefined ? {} : { parentId: text("parentId") }),
+            ...(optionalText("status") === undefined ? {} : { status: text("status") }),
+            ...(optionalText("visibility") === undefined ? {} : { visibility: text("visibility") }),
+            ...(Array.isArray(args["labels"]) ? { labels: args["labels"].map(String) } : {}),
           }, { now })
         }
+        if (action === "setMeta") {
+          const documentId = text("documentId")
+          const record = getDocument(db, workspaceId, documentId)
+          if (!documentVisible(record)) throw new Error("document not found")
+          return updateDocumentMeta(db, caller.actor, {
+            documentId,
+            baseRev: number("baseRev"),
+            patch: {
+              ...(optionalText("title") === undefined ? {} : { title: text("title") }),
+              ...(optionalText("status") === undefined ? {} : { status: text("status") }),
+              ...(optionalText("visibility") === undefined ? {} : { visibility: text("visibility") }),
+              ...(Array.isArray(args["labels"]) ? { labels: args["labels"].map(String) } : {}),
+            },
+          }, { now })
+        }
+        if (action === "listRelations") {
+          const record = getDocument(db, workspaceId, text("documentId"))
+          if (!documentVisible(record)) throw new Error("document not found")
+          return listDocumentRelations(db, workspaceId, record.id, { canView: documentVisible })
+        }
+        if (action === "addRelation") {
+          const record = getDocument(db, workspaceId, text("documentId"))
+          if (!documentVisible(record)) throw new Error("document not found")
+          const target = getDocument(db, workspaceId, text("targetDocumentId"))
+          if (!documentVisible(target)) throw new Error("document not found")
+          return addDocumentRelation(db, caller.actor, {
+            documentId: record.id,
+            targetDocumentId: target.id,
+            ...(optionalText("relationType") === undefined ? {} : { relationType: text("relationType") }),
+            ...(optionalText("description") === undefined ? {} : { description: text("description") }),
+          }, { now, canViewTarget: documentVisible })
+        }
+        if (action === "removeRelation") {
+          return removeDocumentRelation(db, caller.actor, {
+            relationId: text("relationId"),
+            ...(optionalText("documentId") === undefined ? {} : { documentId: text("documentId") }),
+          }, { now })
+        }
+        const doc = getDocument(db, workspaceId, text("documentId"))
+        if (!documentVisible(doc)) throw new Error("document not found")
         return updateDocumentContent(db, caller.actor, {
           documentId: text("documentId"),
           baseContentRev: number("baseContentRev"),
@@ -757,11 +803,12 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
       }
       case "matter_watch": {
         const since = typeof args["since"] === "number" && Number.isFinite(args["since"])
-          ? Math.max(0, args["since"])
+          ? Math.max(0, Math.floor(args["since"]))
           : 0
-        const limit = typeof args["limit"] === "number" && Number.isFinite(args["limit"]) && args["limit"] > 0
+        const requestedLimit = typeof args["limit"] === "number" && Number.isFinite(args["limit"]) && args["limit"] > 0
           ? Math.floor(args["limit"])
           : 50
+        const limit = Math.min(WATCH_MAX_LIMIT, Math.max(1, requestedLimit))
         return createEventStream(db).poll({ since, limit, visible: eventVisible })
       }
       default:

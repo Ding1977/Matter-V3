@@ -201,6 +201,53 @@
   .fieldRow[data-interactive="true"]:hover .fieldValue { color: var(--dsw-alias-state-business-primary); }
 }
 
+/* 简洁属性显示（Linear 风格）：属性值横向排成一行可换行的胶囊栏，不再铺成两列表单；
+   胶囊保持原有尺寸，行控件在 hover / focus-visible 时出现。 */
+.fieldsCompact {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.fieldsCompact .fieldRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0 10px 0 8px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsw-font-xs-13-font-size);
+  line-height: 18px;
+}
+.fieldsCompact .fieldLabel {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsw-font-xxs-12-font-size);
+  overflow: visible;
+}
+.fieldsCompact .fieldValue {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: normal;
+}
+@media (hover: hover) {
+  .fieldsCompact .fieldRow[data-interactive="true"]:hover .fieldValue { color: inherit; }
+  .fieldsCompact .fieldRow:hover { background: var(--dsw-alias-bg-layer-1); }
+}
+
 /* 窄容器（右栏、移动端全屏）：两栏收成单栏，侧栏不再吸顶；字段标签列收窄，
    值独占剩余宽度。按容器宽度判定，桌面端窄右栏也会收成单栏。 */
 @container matter-detail (max-width: 900px) {
@@ -208,4 +255,5 @@
   .aside { position: static; }
   .header { flex-direction: column; align-items: stretch; }
   .fieldRow { grid-template-columns: 96px minmax(0, 1fr); }
+  .fieldsCompact { gap: 6px; }
 }

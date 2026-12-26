@@ -67,14 +67,18 @@ import type {
   UpdateSavedViewRequest,
 } from "@matter/project-controller/types"
 import type {
+  AddDocumentRelationRequest,
   CreateDocumentRequest,
   DeleteDocumentRequest,
   DocumentActivityPageDto,
   DocumentDto,
   DocumentEditorDto,
   DocumentLinkSummaryDto,
+  DocumentRelationDto,
+  DocumentRelationsDto,
   DocumentTreeNodeDto,
   GetDocumentActivityRequest,
+  RemoveDocumentRelationRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
@@ -84,23 +88,45 @@ import type {
   IssueReferencesDto,
   IssueReferencesAvailableDto,
 } from "@matter/references-controller/types"
+import type {
+  CreateTeamRequest,
+  SetTeamMembersRequest,
+  TeamDto,
+  TeamListOptions,
+  TeamMemberDto,
+  TeamMemberInputDto,
+  UpdateTeamRequest,
+} from "@matter/team-controller/types"
+import type { CommentDto, CreateCommentRequest } from "@matter/comment-controller/types"
 import type { SavedViewConfig } from "@matter/saved-view"
 import type {
   AgentChannelOptionDto,
   AgentRegistrationCodeDto,
   CreateAgentRegistrationCodeRequest,
   CreateOwnTokenRequest,
+  ExternalIdentityDto,
+  GrantResourceRequest,
   InviteCreatedDto,
   InviteDto,
   InviteMemberRequest,
   IssuedTokenDto,
+  ListResourceGrantsRequest,
+  ResourceGrantDto,
+  RevokeResourceRequest,
+  MemberActivityItemDto,
   MemberChannelDto,
+  MemberDirectoryDto,
+  MemberDirectoryEntryDto,
   MemberDto,
+  MemberProfileDto,
+  MemberWorkerDto,
   PersonalTokenDto,
   RegisterAgentRequest,
   RegisteredAgentDto,
   RotatedTokenDto,
   RotateOwnTokenRequest,
+  SessionDto,
+  SetAccountStatusRequest,
   SetMemberRoleRequest,
   UpdateWorkspaceRequest,
   WhoAmIDto,
@@ -109,6 +135,8 @@ import type {
 
 export type {
   SavedViewConfig,
+  CommentDto,
+  CreateCommentRequest,
   DocumentReferencesAvailableDto,
   DocumentReferencesDto,
   IssueReferencesAvailableDto,
@@ -118,12 +146,11 @@ export type {
   AgentRegistrationCodeDto,
   CreateAgentRegistrationCodeRequest,
   CreateOwnTokenRequest,
+  ExternalIdentityDto,
+  AddDocumentRelationRequest,
   AddProjectLinkRequest,
   CreateDocumentRequest,
-  DeleteDocumentRequest,
-  DocumentActivityPageDto,
-  DocumentLinkSummaryDto,
-  GetDocumentActivityRequest,
+  CreateTeamRequest,
   CreateIssuePropertyRequest,
   CreateIssueRequest,
   CreateLabelRequest,
@@ -131,28 +158,46 @@ export type {
   CreateProjectRequest,
   CreateProjectUpdateRequest,
   CreateSavedViewRequest,
+  DeleteDocumentRequest,
   DeleteIssuePropertyRequest,
   DeleteLabelRequest,
   DeleteMilestoneRequest,
   DeleteProjectUpdateRequest,
   DeleteSavedViewRequest,
+  DocumentActivityPageDto,
+  DocumentLinkSummaryDto,
   DocumentDto,
   DocumentEditorDto,
+  DocumentRelationDto,
+  DocumentRelationsDto,
   DocumentTreeNodeDto,
+  GetDocumentActivityRequest,
   GetIssueActivityRequest,
   IssueActivityItemDto,
   IssueActivityPageDto,
+  GrantResourceRequest,
   InviteCreatedDto,
   InviteDto,
   InviteMemberRequest,
   IssuedTokenDto,
+  ListResourceGrantsRequest,
+  ResourceGrantDto,
+  RevokeResourceRequest,
+  MemberActivityItemDto,
   MemberChannelDto,
+  MemberDirectoryDto,
+  MemberDirectoryEntryDto,
   MemberDto,
+  MemberProfileDto,
+  MemberWorkerDto,
   PersonalTokenDto,
   RegisterAgentRequest,
   RegisteredAgentDto,
+  RemoveDocumentRelationRequest,
   RotatedTokenDto,
   RotateOwnTokenRequest,
+  SessionDto,
+  SetAccountStatusRequest,
   SetMemberRoleRequest,
   UpdateWorkspaceRequest,
   WhoAmIDto,
@@ -185,6 +230,11 @@ export type {
   SetAssigneesRequest,
   SetProjectMembersRequest,
   SetStatusRequest,
+  SetTeamMembersRequest,
+  TeamDto,
+  TeamListOptions,
+  TeamMemberDto,
+  TeamMemberInputDto,
   UnarchiveProjectRequest,
   UpdateMilestoneContentRequest,
   UpdateMilestoneRequest,
@@ -197,6 +247,63 @@ export type {
   UpdateProjectRequest,
   UpdateProjectUpdateRequest,
   UpdateSavedViewRequest,
+  UpdateTeamRequest,
+}
+
+/** One read-only Bot projection row from the host BotRegistry (Matter stores no Bot rows). */
+export interface BotSummaryDto {
+  /** Stable Bot id owned by the Bot registry. */
+  readonly id: string
+  /** Display name. */
+  readonly name: string
+  /** Optional avatar identifier or color; missing means initials. */
+  readonly avatar?: string | null
+  /** Optional avatar color; missing means initials. */
+  readonly avatarColor?: string
+  /** Short purpose text (first SOUL paragraph), when the projection exposes it. */
+  readonly purpose?: string
+  /** Running agent or agent preset display name. */
+  readonly agent?: string
+  /** Launch model id. */
+  readonly model?: string
+  /** Permission preset name; Matter shows the raw value without translating enum names. */
+  readonly permissionMode?: string
+  /** Home session bound to this Bot, when one exists. */
+  readonly homeSessionId?: string
+  /** Bot home directory summary, when the projection exposes it. */
+  readonly homeDir?: string
+  /** Channel name associated with this Bot, when mapped. */
+  readonly channelName?: string
+  /** Channel id associated with this Bot, when mapped. */
+  readonly channelId?: string
+  /** Who-can-ask allowlist count, when exposed by the projection. */
+  readonly whoCanAskCount?: number
+  /** Own skills count, when exposed by the projection. */
+  readonly skillsCount?: number
+  /** Newest activity instant, when exposed by the projection. */
+  readonly lastActiveAt?: number
+  /** Whether the Bot is paused, when the projection exposes it. */
+  readonly paused?: boolean
+  /** Optional raw registry status text. */
+  readonly status?: string
+}
+
+/** One read-only Bot detail projection; missing fields hide their UI section. */
+export interface BotDetailDto extends BotSummaryDto {
+  /** Agent preset id. */
+  readonly agentPreset?: string
+  /** Launch model and options snapshot. */
+  readonly launch?: { readonly model?: string; readonly options?: Readonly<Record<string, unknown>> }
+  /** Truncated SOUL preview; full editing stays in DSH. */
+  readonly soulPreview?: string
+  /** Memory topic file count. */
+  readonly memoryTopicCount?: number
+  /** Skill entries exposed by the Bot registry. */
+  readonly skills?: readonly { readonly name: string; readonly source: string }[]
+  /** Who-can-ask entries already filtered by the Bot plugin. */
+  readonly whoCanAsk?: readonly { readonly kind: string; readonly name: string }[]
+  /** Number of shares, when exposed. */
+  readonly sharesCount?: number
 }
 
 /** Session-link role from the session_link contract. */
@@ -268,6 +375,10 @@ export interface MatterIssueSource {
   create(request: CreateIssueRequest): Promise<IssueDto>
   /** Read one issue's normalized activity page, newest first. */
   getIssueActivity?(request: GetIssueActivityRequest): Promise<IssueActivityPageDto>
+  /** Create one Markdown comment on an issue, project or document. */
+  createComment?(request: CreateCommentRequest): Promise<CommentDto>
+  /** List one entity's live comments in creation order. */
+  listComments?(entityKind: string, entityId: string): Promise<readonly CommentDto[]>
   /** Move one work item to Trash (soft delete). */
   trashIssue?(issueId: string): Promise<IssueDto>
   /** Restore one work item from Trash. */
@@ -376,6 +487,18 @@ export interface MatterIssueSource {
   getDocumentActivity?(request: GetDocumentActivityRequest): Promise<DocumentActivityPageDto>
   /** List the work items linked to one document, with summaries. */
   listDocumentLinks?(documentId: string): Promise<readonly DocumentLinkSummaryDto[]>
+  /** Unified relations of one document: documents, work items, project and source. */
+  listDocumentRelations?(documentId: string): Promise<DocumentRelationsDto>
+  /** Add one explicit document-to-document relation. */
+  addDocumentRelation?(request: AddDocumentRelationRequest): Promise<DocumentRelationDto>
+  /** Remove one explicit document-to-document relation. */
+  removeDocumentRelation?(request: RemoveDocumentRelationRequest): Promise<boolean>
+  /** Explicit resource grants on one resource (owner/admin). */
+  listResourceGrants?(request: ListResourceGrantsRequest): Promise<readonly ResourceGrantDto[]>
+  /** Grant one member access to a private resource (owner/admin). */
+  grantResource?(request: GrantResourceRequest): Promise<ResourceGrantDto>
+  /** Revoke one member's explicit grant (owner/admin). */
+  revokeResource?(request: RevokeResourceRequest): Promise<boolean>
   /** Soft-delete one document and return how many nodes were removed. */
   deleteDocument?(request: DeleteDocumentRequest): Promise<number>
   /** Attach a document to a work item under one link role. */
@@ -409,6 +532,10 @@ export interface MatterIssueSource {
   updateWorkspace?(request: UpdateWorkspaceRequest): Promise<WorkspaceDto>
   /** Workspace members with account fields joined. */
   listMembers?(): Promise<readonly MemberDto[]>
+  /** Aggregated member directory with joined time, activity, presence and capability hints. */
+  listMemberDirectory?(): Promise<MemberDirectoryDto>
+  /** Aggregated member detail with permission-scoped fields and safe activity slice. */
+  getMemberProfile?(userId: string): Promise<MemberProfileDto>
   /** Create one workspace invitation; the plaintext token is shown once. */
   inviteMember?(request: InviteMemberRequest): Promise<InviteCreatedDto>
   /** List workspace invitations. */
@@ -419,6 +546,8 @@ export interface MatterIssueSource {
   setMemberRole?(request: SetMemberRoleRequest): Promise<MemberDto>
   /** Remove one member; sessions and tokens are revoked server-side. */
   removeMember?(userId: string): Promise<boolean>
+  /** Enable or disable one account. */
+  setAccountStatus?(request: SetAccountStatusRequest): Promise<MemberDto>
   /** List the caller's personal tokens without secrets. */
   listOwnTokens?(): Promise<readonly PersonalTokenDto[]>
   /** Issue one personal token for the caller. */
@@ -427,6 +556,38 @@ export interface MatterIssueSource {
   revokeOwnToken?(tokenId: string): Promise<boolean>
   /** Rotate one personal token owned by the caller. */
   rotateOwnToken?(request: RotateOwnTokenRequest): Promise<RotatedTokenDto>
+  /** List one user's personal tokens for administrators. */
+  listUserTokens?(userId: string): Promise<readonly PersonalTokenDto[]>
+  /** List the caller's login sessions. */
+  listOwnSessions?(): Promise<readonly SessionDto[]>
+  /** List one user's login sessions for administrators. */
+  listUserSessions?(userId: string): Promise<readonly SessionDto[]>
+  /** List the caller's external identity bindings. */
+  listOwnExternalIdentities?(): Promise<readonly ExternalIdentityDto[]>
+  /** List one user's external identity bindings for administrators. */
+  listUserExternalIdentities?(userId: string): Promise<readonly ExternalIdentityDto[]>
+  /** Teams visible to the caller; archived teams are hidden unless requested. */
+  listTeams?(options?: TeamListOptions): Promise<readonly TeamDto[]>
+  /** Read one visible team with its roster. */
+  getTeam?(teamId: string): Promise<TeamDto>
+  /** Create one team; workspace owner/admin only. */
+  createTeam?(request: CreateTeamRequest): Promise<TeamDto>
+  /** Update one team's name, slug or visibility; team lead or owner/admin. */
+  updateTeam?(request: UpdateTeamRequest): Promise<TeamDto>
+  /** Replace one team's roster; team lead or owner/admin. */
+  setTeamMembers?(request: SetTeamMembersRequest): Promise<TeamDto>
+  /** Archive one team; workspace owner/admin only. */
+  archiveTeam?(teamId: string): Promise<TeamDto>
+  /** Restore one archived team; workspace owner/admin only. */
+  unarchiveTeam?(teamId: string): Promise<TeamDto>
+  /** Read the optional host Bot projection (no Matter table behind it). */
+  listBots?(): Promise<readonly BotSummaryDto[]>
+  /** Read one Bot's read-only detail projection; failures stay local to Bot detail. */
+  getBot?(botId: string): Promise<BotDetailDto>
+  /** Open DSH's Bot creation surface when the host provides it; never a Matter write. */
+  openBotCreate?(): void
+  /** Open DSH's Bot settings surface for one Bot when the host provides it. */
+  openBotSettings?(botId: string): void
   /** Subscribe to live entity invalidations from the remote event feed. */
   subscribeChanges?(listener: (change: MatterIssueChange) => void): () => void
 }
@@ -450,8 +611,8 @@ export interface MatterSourceHandle {
 
 import type { ViewType } from "@matter/vocab"
 
-/** Sections the workspace tab can show; only `issues` has a body yet. */
-export type MatterSection = "projects" | "issues" | "docs" | "deliverables" | "members"
+/** Sections the workspace tab can show. */
+export type MatterSection = "projects" | "issues" | "docs" | "teams" | "deliverables" | "members"
 
 /** How the issues section renders its data. */
 export type IssuesView = ViewType

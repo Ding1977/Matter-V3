@@ -1,0 +1,181 @@
+# Matter Bots S7a bundle layer: select the Matter sidebar shell by default and
+# disable the official ui-sidebar occupant so this plugin's Client face can own
+# the `sidebar` single slot and declare the official child seats (brand mark/
+# name, toggle badge, panellist actions, workspaces, settings, footer action,
+# session action) without a duplicate declaration conflict.
+#
+# Fallback to the official shell: run with DSH_BOTS_SIDEBAR_SHELL=official
+# (this row stays enabled and Config.ui.sidebarShell defaults to 'official'),
+# or in the profile cordis.patch.yml override this row with `disabled: false`
+# together with `- id: dsh-bots` + `config: { ui: { sidebarShell: official } }`.
+# This bundle must be listed after the web-app/desktop bundle in the profile
+# bundles so the row exists before this override is applied.
+- id: ui-sidebar
+  name: '@deepseek-ai/dsh-client-ui-sidebar'
+  disabled: !!js "process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'"
+
+# Matter Bots S0 bundle layer: the host skeleton plus two static agent presets.
+# `matter` and `matter-worker` publish names, so they appear in the Custom group
+# and never change the deployment default preset.
+- insert:
+    - id: dsh-bots
+      name: '@matter/dsh-bots'
+      config: {}
+
+    - id: preset-matter
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: matter
+        name: Matter 模式
+        description: Matter Bots 协调者模式：委派任务、调度活动、跟踪状态并在需要主人拍板时提问。
+        order: 20
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                You are a Matter Bot coordinator powered by the {{model}} model.
+                You plan work, delegate execution to worker agents, track Activity
+                state, and ask the user only for decisions that require their authority.
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              modelDiscovery: true
+              agentPreset: matter-worker
+              allowedAgentPresets:
+                - matter-worker
+          - id: tool-subagent-fork
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: fork
+              toolName: subagent_fork
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+            config:
+              excludedSkills: [official-plugins, personalized-pages]
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+    - id: preset-matter-worker
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: matter-worker
+        name: Matter Worker
+        description: Matter Bots 工作执行模式：读写文件、运行命令并回报结果。
+        order: 21
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                You are a Matter Worker powered by the {{model}} model.
+                Execute the assigned work carefully in the provided workspace,
+                report concise results, and do not broaden the task beyond the request.
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+            config:
+              excludedSkills: [official-plugins, personalized-pages]
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+# §6.2 loop guard baseline pinned on the installed base row so `matter` and
+# `matter-worker` inherit the repeat-tool-reminder thresholds/exclusions even
+# if the base bundle defaults drift. A second per-preset detector would
+# duplicate reminders, so the global row is configured once here.
+- id: repeat-tool-reminder
+  name: '@deepseek-ai/dsh-repeat-tool-reminder'
+  config:
+    thresholds: [3, 5, 8]
+    include: []
+    exclude: [todo_write, team_task_update, update_goal]
+    restartCountAfter: [wait_agent, job_output, ask_user_question]
+    argumentsPreviewChars: 500

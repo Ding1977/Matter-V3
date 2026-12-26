@@ -41,6 +41,7 @@ export function nativeFailureKey(code: string): NativeFailureReason {
   if (code === 'native/permission-denied') return 'native.permission';
   if (code === 'native/not-found') return 'native.notFound';
   if (code === 'native/unsupported-platform' || code === 'native/runner-missing') return 'native.unavailable';
+  if (code === 'native/forbidden') return 'native.permission';
   if (code === 'native/invalid-response' || code === 'native/unavailable') return 'native.invalid';
   if (code === 'native/transport-failed') return 'native.transport';
   return 'native.failed';

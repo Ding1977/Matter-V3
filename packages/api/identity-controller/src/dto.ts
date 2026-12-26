@@ -48,6 +48,66 @@ export interface AgentChannelOptionDto {
   readonly canManage: boolean
 }
 
+/** Worker presence aggregated for one member; omitted when the caller cannot read channels. */
+export interface MemberWorkerDto {
+  /** Whether the member has registered a channel worker identity. */
+  readonly registered: boolean
+  /** Whether the last heartbeat is within the worker online TTL (60 seconds). */
+  readonly online: boolean
+  readonly runtime?: string
+  readonly lastHeartbeatAt?: number
+  readonly workerId?: string
+}
+
+/** One member list row for the user-facing directory. */
+export interface MemberDirectoryEntryDto {
+  /** Existing member fields; `email` is masked when the caller may not see the full address. */
+  readonly member: MemberDto
+  /** `member.created_at` for this workspace membership. */
+  readonly joinedAt?: number
+  /** Whether this entry belongs to the calling principal. */
+  readonly isSelf: boolean
+  /** Channel participation visible to the caller; empty when `channelsVisible` is false. */
+  readonly channels: readonly MemberChannelDto[]
+  /** Worker presence summary; omitted when the caller cannot read channels or the member has no worker. */
+  readonly worker?: MemberWorkerDto
+  /** Newest activity instant for this member (`activity` max `at`); omitted when there is none. */
+  readonly lastActiveAt?: number
+  /** True when `member.email` is the masked value rather than the full address. */
+  readonly emailRedacted?: boolean
+}
+
+/** Directory read model with capability hints for the client. */
+export interface MemberDirectoryDto {
+  readonly entries: readonly MemberDirectoryEntryDto[]
+  /** False when the caller lacks channel.read (or a narrowing token scope); channels are then empty. */
+  readonly channelsVisible: boolean
+}
+
+/** One safe member activity row (no payload). */
+export interface MemberActivityItemDto {
+  readonly seq: number
+  readonly event: string
+  readonly actorId: string
+  readonly at: number
+}
+
+/** Full member detail; restricted fields are omitted unless the caller passes the matching check. */
+export interface MemberProfileDto extends MemberDirectoryEntryDto {
+  /** Full address for the member themself or an identity.manageAny caller; otherwise absent. */
+  readonly email?: string
+  /** Always present; shown when `email` is absent. */
+  readonly emailMasked: string
+  /** Count of unrevoked, unexpired personal tokens; omitted without token.manageAny or self token.manageOwn. */
+  readonly tokenCount?: number
+  /** Count of unrevoked, unexpired login sessions; omitted without token.manageAny or self token.manageOwn. */
+  readonly sessionCount?: number
+  /** External account bindings; omitted without identity.manageAny or self identity.manageOwn. */
+  readonly externalIdentities?: readonly ExternalIdentityDto[]
+  /** Newest 10 safe activity rows, newest first; never includes payload. */
+  readonly activity: readonly MemberActivityItemDto[]
+}
+
 /** One member-to-channel participation row used by member and channel pages. */
 export interface MemberChannelDto {
   readonly memberId: string

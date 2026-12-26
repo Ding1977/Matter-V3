@@ -316,13 +316,13 @@ export class MailStore implements MailRepository {
   }
 
   insertFolder(row: FolderRow): void {
-    this.run('INSERT INTO folders (id, account_id, path, name, delimiter, role, selectable, total, unseen, special_use) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      row.id, row.account_id, row.path, row.name, row.delimiter, row.role, row.selectable, row.total, row.unseen, row.special_use)
+    this.run('INSERT INTO folders (id, account_id, path, name, delimiter, role, selectable, total, unseen, special_use, uid_validity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      row.id, row.account_id, row.path, row.name, row.delimiter, row.role, row.selectable, row.total, row.unseen, row.special_use, row.uid_validity)
   }
 
   updateFolder(row: FolderRow): void {
-    this.run('UPDATE folders SET name = ?, delimiter = ?, role = ?, selectable = ?, total = ?, unseen = ?, special_use = ? WHERE id = ?',
-      row.name, row.delimiter, row.role, row.selectable, row.total, row.unseen, row.special_use, row.id)
+    this.run('UPDATE folders SET name = ?, delimiter = ?, role = ?, selectable = ?, total = ?, unseen = ?, special_use = ?, uid_validity = ? WHERE id = ?',
+      row.name, row.delimiter, row.role, row.selectable, row.total, row.unseen, row.special_use, row.uid_validity, row.id)
   }
 
   markFolderUnselectable(folderId: string): void {
@@ -667,8 +667,22 @@ export class MailStore implements MailRepository {
     this.run('UPDATE drafts SET state = ?, updated_at = ? WHERE id = (SELECT draft_id FROM send_requests WHERE id = (SELECT send_request_id FROM delivery_jobs WHERE id = ?))', state, at, jobId)
   }
 
+  /**
+   * Jobs that still require an account to stay present: queued (not yet sent),
+   * in flight, or awaiting owner reconciliation. `partial` is a terminal,
+   * evidenced outcome and never blocks removal.
+   */
   pendingDeliveryCount(accountId: string): number {
-    return this.get<{ n: number }>("SELECT count(*) AS n FROM delivery_jobs WHERE account_id = ? AND status IN ('sending', 'unknown', 'partial')", accountId)?.n ?? 0
+    return this.get<{ n: number }>("SELECT count(*) AS n FROM delivery_jobs WHERE account_id = ? AND status IN ('queued', 'sending', 'unknown')", accountId)?.n ?? 0
+  }
+
+  /** Bound the local audit ledger; changes follow their operations. */
+  pruneLedger(keep = 5000): number {
+    const max = this.get<{ seq: number | null }>('SELECT max(seq) AS seq FROM operations')?.seq
+    if (max === null || max === undefined || max <= keep) return 0
+    const cutoff = max - keep
+    this.run('DELETE FROM changes WHERE operation_seq <= ?', cutoff)
+    return this.changes('DELETE FROM operations WHERE seq <= ?', cutoff)
   }
 
   refreshSendRequestFailure(requestId: string, jobId: string, at: string): void {

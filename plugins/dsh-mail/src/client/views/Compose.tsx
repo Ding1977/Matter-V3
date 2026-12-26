@@ -3,18 +3,20 @@
  *
  * It floats over the mailbox instead of replacing the three columns, so the
  * mailbox stays visible while writing. Body content is a Matter block tree
- * edited with the shared BlockNote editor; edits save to the local draft on a
- * short debounce. Sending always goes through the confirmation request, never
- * straight to the queue.
+ * edited with the built-in lightweight block editor; edits save to the local
+ * draft on a short debounce. Sending always goes through the confirmation
+ * request, never straight to the queue.
  */
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles, X } from 'lucide-react'
-import { BlockBodyEditor, isEditableHostBlocks } from '@matter/ui-matter/editor'
-import { renderEmailHtml } from '@matter/blocks/render-html'
-import type { Block } from '@matter/blocks'
+import { BlockEditor } from './BlockEditor.tsx'
+import { isEditableHostBlocks } from '../domain/editor-blocks.ts'
+import { renderEmailHtml } from '../../vendor/blocks/render-html.ts'
+import type { Block } from '../../vendor/blocks/index.ts'
 import type { MailApi } from '../contract/api.ts'
 import type { AiActionResponse, AiReviewResult } from '../contract/ai.ts'
 import type { MailLocale } from '../domain/locale.ts'
+import { useMailTranslator } from '../domain/i18n.tsx'
 import { isBlankBlocks } from '../../domain/block-guards.ts'
 import { plainTextToBlocks } from '../../domain/plain-blocks.ts'
 import { DraftSaver, flushDraft, type DraftFields as Fields } from '../domain/draft-save.ts'
@@ -44,19 +46,13 @@ export interface ComposeProps {
 
 type Status = 'idle' | 'saving' | 'saved' | 'error'
 
-/** Pick the BlockNote UI dictionary from the host locale snapshot. */
-function editorLocale(locale?: MailLocale): 'zh' | 'en' {
-  const snapshot = locale?.getSnapshot?.()
-  const active = snapshot?.active ?? snapshot?.locale
-  return typeof active === 'string' && active.toLowerCase().startsWith('en') ? 'en' : 'zh'
-}
-
 /**
  * Render the compose window.
- * @param props - api, pre-filled seed, host locale and close callback.
+ * @param props - api, pre-filled seed and close callback.
  * @returns the floating editor.
  */
-export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: ComposeProps): React.ReactNode {
+export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposeProps): React.ReactNode {
+  const tr = useMailTranslator()
   const [to, setTo] = useState(seed.to ?? '')
   const [cc, setCc] = useState(seed.cc ?? '')
   const [bcc, setBcc] = useState('')
@@ -84,8 +80,9 @@ export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: C
   const closingRef = useRef(false)
   const checkAbort = useRef<AbortController | null>(null)
   const alive = useRef(true)
-  // 每次渲染更新字段 ref，等待在途保存结束后关闭或保存屏障能读到最新编辑，
-  // 而不是发起等待时的旧闭包值。
+  const trRef = useRef(tr)
+  trRef.current = tr
+  // Keep field refs current so close/save barriers see the latest edit instead of a stale closure.
   const toRef = useRef(to)
   toRef.current = to
   const ccRef = useRef(cc)
@@ -113,7 +110,7 @@ export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: C
       },
       onError: (cause) => {
         if (!alive.current) return
-        setError(errorText(cause))
+        setError(errorText(cause, trRef.current))
       },
     })
   }
@@ -135,8 +132,8 @@ export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: C
     timer.current = null
   }
 
-  // 1 秒防抖自动保存，首次挂载不保存。服务端回灌块树或一次完整保存后字段
-  // 没有变化时跳过更新；发送/关闭期间由各自的保存屏障独占保存队列，暂停定时器。
+  // One-second debounced autosave, skipped on first mount. A full save or
+  // server quote restore that leaves fields unchanged does not bump revision.
   useEffect(() => {
     if (!touched) return
     if (sendingRef.current || closingRef.current) return
@@ -152,7 +149,7 @@ export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: C
       void saver.save(payload())
     }, 1000)
     return cancelTimer
-    // 通过 ref 读取最新字段；saver 实例在整个窗口生命周期内稳定。
+    // Fields are read through refs; the saver instance is stable for the window lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [to, cc, bcc, subject, blocks, touched])
 
@@ -183,7 +180,7 @@ export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: C
 
   const flushClose = async (): Promise<void> => {
     if (sending || sendingRef.current || closingRef.current) return
-    // 未编辑的新窗口关闭时不创建空草稿。
+    // A new, untouched window closes without creating an empty draft.
     if (!touchedRef.current && saver.draftId === null) {
       onClose()
       return
@@ -201,7 +198,7 @@ export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: C
 
   const send = async (): Promise<void> => {
     if (sending || sendingRef.current || closingRef.current) return
-    if (!splitAddressList(toRef.current).length) { setError('请填写收件人。'); return }
+    if (!splitAddressList(toRef.current).length) { setError(tr('compose.requiredRecipient')); return }
     sendingRef.current = true
     cancelTimer()
     setSending(true)
@@ -214,7 +211,7 @@ export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: C
       onSentRequest?.(request.id ?? '')
       onClose()
     } catch (e) {
-      if (alive.current) setError(errorText(e))
+      if (alive.current) setError(errorText(e, tr))
     } finally {
       sendingRef.current = false
       if (alive.current) { setSending(false); onBusy?.(false) }
@@ -236,15 +233,15 @@ export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: C
       const id = await saver.save(payload())
       if (!alive.current || checkGen.current !== token) return
       if (!id) {
-        setCheckError('草稿尚未保存成功，请先处理保存问题再检查。')
+        setCheckError(tr('compose.draftNotSaved'))
         return
       }
       const response = await apiRef.current('ai/action', { action: 'review_send', draftId: id }, { signal: controller.signal }) as AiActionResponse
       if (!alive.current || checkGen.current !== token) return
-      if (response?.action !== 'review_send') throw new Error('AI 返回了无法识别的检查结果。')
+      if (response?.action !== 'review_send') throw new Error(tr('compose.aiInvalid'))
       setCheckResult(response.result)
     } catch (e) {
-      if (alive.current && checkGen.current === token) setCheckError(errorText(e))
+      if (alive.current && checkGen.current === token) setCheckError(errorText(e, tr))
     } finally {
       if (checkGen.current === token) {
         checkingRef.current = false
@@ -257,78 +254,83 @@ export function Compose({ api, seed, locale, onClose, onBusy, onSentRequest }: C
   }
 
   const editable = isEditableHostBlocks(blocks)
-  const dictionaryLocale = editorLocale(locale)
-  const readonlyPreviewHtml = editable ? '' : renderEmailHtml(blocks, { title: subject.replace(/[\r\n]/g, ' ') })
-  const label = seed.kind === 'forward' ? '转发' : seed.kind === 'new' ? '新邮件' : seed.kind === 'reply_all' ? '回复全部' : '回复'
+  const readonlyPreviewHtml = editable ? '' : renderEmailHtml(blocks, { title: subject.replace(/[\r\n]/g, ' '), preview: true })
+  const label = tr(`compose.title.${seed.kind}`)
+  const severity = (value: string) => tr(`compose.severity.${value}`)
   return <section className={styles.window} aria-label={label}>
     <header className={styles.head}>
       <h2 className={styles.title}>{label}</h2>
-      <IconButton label="关闭" disabled={sending} onClick={() => { void flushClose() }}><X size={16} aria-hidden /></IconButton>
+      <IconButton label={tr('common.close')} disabled={sending} onClick={() => { void flushClose() }}><X size={16} aria-hidden /></IconButton>
     </header>
     <div className={styles.fields}>
       <div className={styles.row}>
-        <label className={styles.rowLabel} htmlFor="mail-compose-to">收件人</label>
-        <input id="mail-compose-to" className={styles.rowInput} value={to} onChange={e => edit(toRef, setTo)(e.currentTarget.value)} placeholder="a@example.com, b@example.com" disabled={sending} autoComplete="off" spellCheck={false} />
-        {!showCc || !showBcc ? <button type="button" className={styles.toggle} onClick={() => { if (!showCc) setShowCc(true); else setShowBcc(true) }}>抄送/密送</button> : null}
+        <label className={styles.rowLabel} htmlFor="mail-compose-to">{tr('compose.to')}</label>
+        <input id="mail-compose-to" className={styles.rowInput} value={to} onChange={e => edit(toRef, setTo)(e.currentTarget.value)} placeholder={tr('compose.toPlaceholder')} disabled={sending} autoComplete="off" spellCheck={false} />
+        {!showCc || !showBcc ? <button type="button" className={styles.toggle} onClick={() => { if (!showCc) setShowCc(true); else setShowBcc(true) }}>{tr('compose.toggleCcBcc')}</button> : null}
       </div>
       {showCc ? <div className={styles.row}>
-        <label className={styles.rowLabel} htmlFor="mail-compose-cc">抄送</label>
-        <input id="mail-compose-cc" className={styles.rowInput} value={cc} onChange={e => edit(ccRef, setCc)(e.currentTarget.value)} placeholder="可选" disabled={sending} autoComplete="off" spellCheck={false} />
-        {!showBcc ? <button type="button" className={styles.toggle} onClick={() => setShowBcc(true)}>添加密送</button> : null}
+        <label className={styles.rowLabel} htmlFor="mail-compose-cc">{tr('compose.cc')}</label>
+        <input id="mail-compose-cc" className={styles.rowInput} value={cc} onChange={e => edit(ccRef, setCc)(e.currentTarget.value)} placeholder={tr('compose.optional')} disabled={sending} autoComplete="off" spellCheck={false} />
+        {!showBcc ? <button type="button" className={styles.toggle} onClick={() => setShowBcc(true)}>{tr('compose.addBcc')}</button> : null}
       </div> : null}
       {showBcc ? <div className={styles.row}>
-        <label className={styles.rowLabel} htmlFor="mail-compose-bcc">密送</label>
-        <input id="mail-compose-bcc" className={styles.rowInput} value={bcc} onChange={e => edit(bccRef, setBcc)(e.currentTarget.value)} placeholder="可选" disabled={sending} autoComplete="off" spellCheck={false} />
+        <label className={styles.rowLabel} htmlFor="mail-compose-bcc">{tr('compose.bcc')}</label>
+        <input id="mail-compose-bcc" className={styles.rowInput} value={bcc} onChange={e => edit(bccRef, setBcc)(e.currentTarget.value)} placeholder={tr('compose.optional')} disabled={sending} autoComplete="off" spellCheck={false} />
       </div> : null}
       <div className={styles.row}>
-        <label className={styles.rowLabel} htmlFor="mail-compose-subject">主题</label>
+        <label className={styles.rowLabel} htmlFor="mail-compose-subject">{tr('compose.subject')}</label>
         <input id="mail-compose-subject" className={styles.rowInput} value={subject} onChange={e => edit(subjectRef, setSubject)(e.currentTarget.value)} disabled={sending} autoComplete="off" />
       </div>
       <div className={styles.bodyRow}>
         {editable
           ? <div className={styles.bodyEditorScroll}>
-            <BlockBodyEditor
-              key={dictionaryLocale}
+            <BlockEditor
               blocks={blocks}
               onChange={editBlocks}
-              locale={dictionaryLocale}
               editable={!sending}
-              ariaLabel="正文"
+              ariaLabel={tr('compose.body')}
+              tr={(key, params) => tr(key, undefined, params)}
             />
           </div>
           : <div className={styles.bodyReadonly}>
-            <p className={styles.bodyReadonlyNote}>此正文含当前编辑器不支持的块，正文区以只读 HTML 预览显示；收件人与主题仍可编辑。</p>
-            <iframe className={styles.bodyPreview} sandbox="" srcDoc={readonlyPreviewHtml} title="正文只读 HTML 预览" />
+            <p className={styles.bodyReadonlyNote}>{tr('compose.unsupportedBlocks')}</p>
+            <iframe
+              className={styles.bodyPreview}
+              sandbox=""
+              referrerPolicy="no-referrer"
+              srcDoc={readonlyPreviewHtml}
+              title={tr('compose.previewTitle')}
+            />
           </div>}
       </div>
-      {checking || checkError || checkResult ? <section className={styles.aiCheck} aria-label="发送前检查">
-        <div className={styles.aiHead}>
-          <span className={styles.aiTitle}><Sparkles size={14} aria-hidden />发送前检查</span>
-          {!checking && (checkError || checkResult) ? <button type="button" className={styles.aiClear} onClick={() => { checkGen.current += 1; setChecking(false); setCheckResult(null); setCheckError('') }}>清除</button> : null}
-        </div>
-        {checking
-          ? <p className={styles.aiMuted}>正在根据当前草稿检查收件人、正文与附件…</p>
-          : checkError
-            ? <p className={styles.aiError} role="alert">{checkError}</p>
-            : checkResult
-              ? <>
-                <span className={checkResult.verdict === 'ok' ? `${styles.aiBadge} ${styles.aiBadgeOk}` : `${styles.aiBadge} ${styles.aiBadgeWarn}`}>
-                  {checkResult.verdict === 'ok' ? '可以发送' : '建议先修改'}
-                </span>
-                {checkResult.issues.length ? <ul className={styles.aiList}>{checkResult.issues.map((issue, index) => <li key={index} className={styles.aiIssue}>
-                  <span className={styles.aiIssueTitle}>{`[${issue.severity === 'high' ? '高' : issue.severity === 'medium' ? '中' : '低'}] ${issue.title}`}</span>
-                  <span className={styles.aiIssueDetail}>{issue.detail}</span>
-                </li>)}</ul> : null}
-                {checkResult.suggestions.length ? <ul className={styles.aiList}>{checkResult.suggestions.map((tip, index) => <li key={index}>{tip}</li>)}</ul> : null}
-              </>
-              : null}
-      </section> : null}
     </div>
+    {checking || checkError || checkResult ? <section className={styles.aiCheck} aria-label={tr('compose.aiCheck')}>
+      <div className={styles.aiHead}>
+        <span className={styles.aiTitle}><Sparkles size={14} aria-hidden />{tr('compose.aiCheck')}</span>
+        {!checking && (checkError || checkResult) ? <button type="button" className={styles.aiClear} onClick={() => { checkGen.current += 1; setChecking(false); setCheckResult(null); setCheckError('') }}>{tr('compose.clear')}</button> : null}
+      </div>
+      {checking
+        ? <p className={styles.aiMuted}>{tr('compose.checking')}</p>
+        : checkError
+          ? <p className={styles.aiError} role="alert">{checkError}</p>
+          : checkResult
+            ? <>
+              <span className={checkResult.verdict === 'ok' ? `${styles.aiBadge} ${styles.aiBadgeOk}` : `${styles.aiBadge} ${styles.aiBadgeWarn}`}>
+                {checkResult.verdict === 'ok' ? tr('compose.canSend') : tr('compose.reviseFirst')}
+              </span>
+              {checkResult.issues.length ? <ul className={styles.aiList}>{checkResult.issues.map((issue, index) => <li key={index} className={styles.aiIssue}>
+                <span className={styles.aiIssueTitle}>{`[${severity(issue.severity)}] ${issue.title}`}</span>
+                <span className={styles.aiIssueDetail}>{issue.detail}</span>
+              </li>)}</ul> : null}
+              {checkResult.suggestions.length ? <ul className={styles.aiList}>{checkResult.suggestions.map((tip, index) => <li key={index}>{tip}</li>)}</ul> : null}
+            </>
+            : null}
+    </section> : null}
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
     <footer className={styles.foot}>
-      <Button variant="primary" size="md" busy={sending} onClick={() => { void send() }}>提交审核</Button>
-      <Button variant="secondary" size="md" icon={<Sparkles size={15} aria-hidden />} busy={checking} disabled={sending} onClick={() => { void checkDraft() }}>AI 检查</Button>
-      <span className={styles.status}>{status === 'saving' ? '保存中…' : status === 'saved' ? '已保存草稿' : status === 'error' ? '保存失败' : ''}</span>
+      <Button variant="primary" size="md" busy={sending} onClick={() => { void send() }}>{tr('compose.submitReview')}</Button>
+      <Button variant="secondary" size="md" icon={<Sparkles size={15} aria-hidden />} busy={checking} disabled={sending} onClick={() => { void checkDraft() }}>{tr('compose.aiCheck')}</Button>
+      <span className={styles.status}>{status === 'saving' ? tr('compose.saving') : status === 'saved' ? tr('compose.saved') : status === 'error' ? tr('compose.saveFailed') : ''}</span>
     </footer>
   </section>
 }

@@ -1,7 +1,7 @@
 export {
   clampSplitRatio, clampWidth, useThreeColumnLayout,
-  type ColumnOptions, type PanelController, type RightRailController, type RightRailOptions,
-  type ThreeColumnLayoutController, type ThreeColumnLayoutOptions,
+  type ColumnOptions, type LayoutPersistence, type PanelController, type RightRailController, type RightRailOptions,
+  type StoredLayoutState, type ThreeColumnLayoutController, type ThreeColumnLayoutOptions,
 } from './controller';
 export { LayoutFrame, type LayoutFrameProps, type LayoutResizeLabels } from './LayoutFrame';
 export { RightRail, type RightRailLabels, type RightRailProps, type RightRailTab } from './RightRail';

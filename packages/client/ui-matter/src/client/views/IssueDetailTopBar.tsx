@@ -1,6 +1,6 @@
 /**
- * Full-page issue detail top bar: composes the shared DetailTopBar with the
- * issue breadcrumb root and issue link helper.
+ * Issue detail top bar: a thin wrapper over the shared {@link DetailTopBar}
+ * with the issue list breadcrumb, issue link and existing favorites key.
  *
  * @module @matter/ui-matter/client/views/IssueDetailTopBar
  */
@@ -8,8 +8,11 @@
 import type { ReactNode } from "react"
 import type { IssueDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
-import { issueLink } from "./issue-actions.ts"
 import { DetailTopBar } from "./DetailTopBar.tsx"
+import { issueLink } from "./issue-actions.ts"
+
+/** LocalStorage key for favorited issue ids. */
+export const ISSUE_FAVORITES_KEY = "matter.ui-matter.favorites.v1"
 
 /** Props of the detail top bar. */
 export interface IssueDetailTopBarProps {
@@ -34,16 +37,16 @@ export function IssueDetailTopBar(props: IssueDetailTopBarProps): ReactNode {
   const { issue, t, onBack, onRefresh, onDelete } = props
   return (
     <DetailTopBar
-      rootLabel={t("tab_issues")}
-      recordId={issue.id}
-      recordTitle={issue.title}
-      untitledLabel={t("untitledIssue")}
-      link={issueLink(issue.id)}
       t={t}
+      rootLabel={t("tab_issues")}
+      itemId={issue.id}
+      title={issue.title}
       onBack={onBack}
       onRefresh={onRefresh}
-      {...(onDelete === undefined ? {} : { onDelete })}
+      linkValue={issueLink(issue.id)}
+      favoritesKey={ISSUE_FAVORITES_KEY}
       deleteLabel={t("contextDeleteIssue")}
+      {...(onDelete === undefined ? {} : { onDelete })}
     />
   )
 }

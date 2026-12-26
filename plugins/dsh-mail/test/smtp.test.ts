@@ -1102,7 +1102,9 @@ test('verify: a hung greeting, stalled EHLO or unanswered STARTTLS fails within 
   await tick(20)
   assert.equal(stalled.conns.length, 2)
   for (const conn of stalled.conns) {
-    assert.deepEqual(conn.plaintextCommands, ['EHLO localhost', 'STARTTLS'])
+    // After STARTTLS the client may send TLS ClientHello bytes before the stalled handshake times out; only SMTP commands matter here.
+    assert.deepEqual(conn.plaintextCommands.slice(0, 2), ['EHLO localhost', 'STARTTLS'])
+    assert.equal(conn.plaintextCommands.slice(2).some(line => /^(?:AUTH|MAIL|RCPT|DATA)\b/i.test(line)), false)
     assert.ok(!startsWithAny(conn.encryptedCommands, ['AUTH', 'MAIL', 'RCPT', 'DATA']))
     assert.equal(conn.lastUser, '')
     assert.equal(conn.bodies.length, 0)

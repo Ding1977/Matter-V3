@@ -59,7 +59,7 @@ function ownerHandling(service: any, ai: MailAiService, caller: Actor, route: st
     case '/api/mail/send/decline': return service.declineSend(caller, input.requestId)
     case '/api/mail/send/resolve-unknown': return service.resolveUnknownDelivery(caller, input.jobId, input.outcome)
     case '/api/mail/delivery/get': return service.getDeliveryJob(caller, input.jobId)
-    case '/api/mail/queue/run': return service.deliverQueue(input.limit)
+    case '/api/mail/queue/run': return service.deliverQueue(caller, input.limit)
     case '/api/mail/settings/get': return service.getSettings(caller)
     case '/api/mail/settings/set': return service.setSettings(caller, omitUndefined(input))
     case '/api/mail/ai/status': return ai.status(caller)
@@ -112,7 +112,7 @@ async function addAttachment(service: any, caller: Actor, input: any): Promise<u
 /** Strict request boundaries. Unknown fields, malformed types and missing revisions are rejected before service calls. */
 const routes: Route[] = [...accountsRoutes, ...messagesRoutes, ...annotationsRoutes, ...draftsRoutes, ...sendRoutes, ...settingsRoutes, ...aiRoutes]
 const routesByPath = new Map(routes.map(route => [route.path, route]))
-const STATUS = { name: 'dsh-mail', version: '0.1.0', ownerOnly: true, liveMailTested: false, deliveryIsExplicit: true, maxRequestBytes: 1024, maxAttachmentBytes: 32 * 1024 * 1024 }
+const STATUS = { name: 'dsh-mail', version: '0.1.0', ownerOnly: true, liveMailTested: false, deliveryIsExplicit: true, maxRequestBytes: 48 * 1024 * 1024, maxAttachmentBytes: 32 * 1024 * 1024 }
 // status is answered without instantiating storage or exposing paths and configuration secrets.
 const STATUS_PATH = '/api/mail/status'
 

@@ -122,8 +122,6 @@ export interface ListToolbarProps<
   readonly searchInputName?: string
   /** Accessible name of the view tab list. */
   readonly viewsLabel?: string
-  /** Hide view creation, renaming and deletion (for archived records). */
-  readonly viewsReadOnly?: boolean
   /** Optional display-name override for one saved view, such as a timeline-context built-in label. */
   readonly viewNameOverride?: (view: TView) => string
   /** Render the saved-view tab strip; false keeps only the action group. */
@@ -160,8 +158,7 @@ export function ListToolbar<
 >(props: ListToolbarProps<TView, TState>): ReactNode {
   const {
     viewState, activeView, onChangeViewState, actions, count, searchable, t, filter, display,
-    extraActions, secondaryActions, create, showViews = true, leading,
-    viewsReadOnly = false, viewNameOverride,
+    extraActions, secondaryActions, create, showViews = true, leading, viewNameOverride,
   } = props
   const searchLabel = props.searchLabel ?? t("searchLabel")
   const searchPlaceholder = props.searchPlaceholder ?? t("searchPlaceholder")
@@ -198,7 +195,6 @@ export function ListToolbar<
     onChangeViewState((current) => actions.update(current, current.activeId, update))
   }
   const startRename = (view: TView): void => {
-    if (viewsReadOnly) return
     setEditingId(view.id)
     setDraft(view.name)
   }
@@ -209,14 +205,12 @@ export function ListToolbar<
     setEditingId(null)
   }
   const createView = (): void => {
-    if (viewsReadOnly) return
     const next = actions.add(viewState, activeView, (index) => t("viewNamePattern", { n: index }))
     onChangeViewState(() => next.state)
     setEditingId(next.view.id)
     setDraft(next.view.name)
   }
   const removeView = (id: string): void => {
-    if (viewsReadOnly) return
     setEditingId((current) => (current === id ? null : current))
     onChangeViewState((current) => actions.remove(current, id))
   }
@@ -293,7 +287,7 @@ export function ListToolbar<
                     )
                     : null}
                 </button>
-                {view.builtin === true || viewsReadOnly
+                {view.builtin === true
                   ? null
                   : (
                     <Tooltip side="bottom" portal label={t("deleteView", { name: view.name })}>
@@ -311,20 +305,16 @@ export function ListToolbar<
             )
           })}
         </div>
-        {viewsReadOnly
-          ? null
-          : (
-            <Tooltip side="bottom" portal label={t("newViewHint")}>
-              <button
-                type="button"
-                className={css.viewAdd}
-                aria-label={t("newView")}
-                onClick={createView}
-              >
-                <PlusIcon />
-              </button>
-            </Tooltip>
-          )}
+        <Tooltip side="bottom" portal label={t("newViewHint")}>
+          <button
+            type="button"
+            className={css.viewAdd}
+            aria-label={t("newView")}
+            onClick={createView}
+          >
+            <PlusIcon />
+          </button>
+        </Tooltip>
           </div>
         )
         : leading === undefined

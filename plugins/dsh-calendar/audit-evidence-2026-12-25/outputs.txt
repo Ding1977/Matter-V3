@@ -1,0 +1,62 @@
+@matter/dsh-calendar 2026-12-25 隔离验收关键输出摘录
+环境：DSH 0.4.0-alpha.1（安装版 DeepSeek Harness.app）、Node runtime 24.22.3、Chrome headless 159 CDP、临时 DSH_HOME=/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/opencode/cal-fixes-accept/home（验收后已清理）。
+
+[启动/加载]
+dsh web: http://127.0.0.1:43125/?token=<redacted>
+dsh-web.log: 仅启动 URL + [llm-deepseek-api-key] model listing ...（无 warning/error）
+page: title=DeepSeek Harness, __DSH_BOOT__.entries=99, hasCalendar=true, logs=[]
+sidebar: ['插件','自动化任务','日历','更多']（无侧栏去重/未改 pin）
+
+[布局/拖拽/持久化]
+before drag width 320 handle {x:1121,y:450}
+after mousePressed {frame:'right', handle:'true'} width 320
+during move left 60 {frame:'right', width:380}
+after release {frame:null, width:380, now:'380'}
+after keyboard ArrowLeft 396
+split {width:600, split:'true', panes:2, tabs: 8 (all title/aria-label present)}
+storages/dsh_calendar.json layout: {"version":1,"state":{"leftOpen":false,"leftWidth":240,"rightOpen":true,"rightWidth":600,"activeTabId":"calendar","secondaryActiveTabId":null,"split":true,"splitRatio":0.5,"splitRestoreWidth":396,"fullscreen":false}}
+views: week 第 52 周 / day 2026年12月25日 周五 / year 2026年 / month 2026年12月
+narrow 800x900 initial load: mode=overlay, mainInert=true, rail covers frame; collapse mode=closed mainInert=false; reopen mode=overlay
+fullscreen: mode=fullscreen mainInert=true; exit push; collapsed rightMode=closed hidden=true mainWidth=1160; reopened push focusLabel=日历
+
+[CRUD/示例语义]
+initial events: ['专注时段 · 整理本周重点','复盘 · 本周进展','留白日 · 不排会议']
+validation: invalid=_r_12_-title-input errors=['请为日程填写标题。'] focus=_r_12_-title-input
+after save: grid=['验收测试日程'], samples=null
+after edit grid: ['验收测试日程-已编辑']
+after delete grid: [], after reload events=[], samples=null, layoutRight=600
+
+[写入失败/重试/脏确认/颜色筛选]
+SAVE FAILED: dialog=false, storage='日程还没有保存 / DSH 本机存储暂时不可用或写入失败。你的修改仍在这个页面中，但刷新后可能丢失。/ 重试保存', toast=null, grid=['写入失败重试测试'], fails=1
+RETRY STILL FAILS: storage=true, fails=2
+RETRY RECOVERED: grid=['写入失败重试测试']
+DISCARD CONFIRM: 当前更改尚未保存，确定放弃吗？你对这条日程的修改不会被保存。继续编辑 / 放弃更改
+after reload: grid=['写入失败重试测试'] (+自动化前事件 +1), rightWidth=600, split=true, localStorage keys=['dsh.workspace.view.v5']
+
+[语言/主题]
+en+dark split: lang=en rootLang=en h1=Calendar titles=['Month','Week','Day','Year'] pageTabs=['Calendar','Automation tasks'] rightWidth=600 split=true bg=rgb(21,21,23) color=rgb(249,250,251)
+en split tabs: Selected day (w85 scrollW85 clientW85), Coming up (72/72/72), Agenda (54/54/54), Calendar (62/62/62); second pane controls at x=1342..1434 visible; pane2 tablist clientW=188 scrollW=279 (scrollable, no ellipsis)
+zh+light: scheme=light lang=zh-CN bg=rgb(255,255,255) color=rgb(15,17,21) rightWidth=600
+
+[设置页原生只读 — 全流程使用 window.fetch 合成 mock]
+on open calls: ['calendars']
+events: titles=['合成日程一','合成日程二'], calls=['calendars','events'], body snippet: 2 条单次日程 · 1 条重复日程未展开 · 0 条不可用记录未显示 · 0 条长文本已截断
+readonly: 未检索此日历的日程 / 系统仅返回这个日历的基本信息，未允许读取其中的日程，因此无法确认内容。
+after switching to reminders tab (before click): calls unchanged 3
+after clicking read: calls=['calendars','events:1','events:2','reminders'], cards=2
+reminderTimes: ['截止时间（UTC） 2026-12-25 09:30 UTC','完成时间记录为 2026-12-25 10:00 UTC','系统报告的优先级：5'] (无 UTC UTC)
+bodyHasRawScriptText: '<script>alert(1)</script> 纯文本备注', script not executed
+filter completed: cards=['合成提醒一'], nativeCalls length 4 (unchanged)
+
+[自动化任务公开导航]
+after click #cal-page-tab-automation: hasCalendarFrame=false, text begins '自动化任务 新建 已开启 已暂停 已结束 全部 ... 新建自动化任务 推荐 ...', notices=null, sidebarItems=['插件','自动化任务','日历','更多']
+returned calendar: event '自动化前事件' retained, rightWidth=600
+
+[停用/启用/卸载]
+after disable: sidebar=['插件','自动化任务','更多'], hasCalendarEntry=false, panelButtons=['启用插件']; reload: sidebar=['插件','自动化任务','更多'], hasAutomation=true
+after enable: sidebar=['插件','自动化任务','日历','更多'], calendar returns with event '写入失败重试测试' (+自动化前事件), rightWidth=600 split=true, localStorage=['dsh.workspace.view.v5']
+after remove @matter/dsh-calendar: bootHasCalendar=false, sidebar=['插件','自动化任务','更多'], hasAutomation=true, logs=[], storages/dsh_calendar.json 保留
+
+[插件/根检查]
+plugin: pnpm install --frozen-lockfile ok (仅 Node 24.13 engine warning); pnpm run typecheck ok; pnpm run build ok (built host + client 246 KiB); pnpm test 17 files / 209 tests passed; pnpm run check:docs plugin docs ok (5 Markdown files)
+root: verify-md-wrap ok; verify-md-links ok; verify-doc-budgets ok; check:docs 全部通过; root typecheck ok (需先 root pnpm install --frozen-lockfile)

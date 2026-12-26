@@ -33,11 +33,11 @@ export interface DocumentDisplayPanelProps {
 
 const PROPERTIES: readonly { readonly id: keyof DocumentDisplayProperties; readonly labelKey: string }[] = [
   { id: "labels", labelKey: "docProperty_labels" },
-  { id: "tier", labelKey: "docProperty_tier" },
-  { id: "source", labelKey: "docProperty_source" },
-  { id: "lifecycle", labelKey: "docProperty_lifecycle" },
+  { id: "systemTags", labelKey: "docSystemTags" },
+  { id: "status", labelKey: "docStatusLabel" },
   { id: "project", labelKey: "docProperty_project" },
   { id: "updated", labelKey: "docProperty_updated" },
+  { id: "path", labelKey: "docProperty_path" },
 ]
 
 const SORT_OPTIONS: readonly { readonly value: DocumentSort; readonly labelKey: string }[] = [
@@ -66,10 +66,8 @@ export function DocumentDisplayPanel({ view, onPatch, onReset, t }: DocumentDisp
             value={view.groupBy}
             options={[
               { value: "none", label: t("displayNoGroup") },
-              { value: "labels", label: t("docGroup_labels") },
-              { value: "tier", label: t("docGroup_tier") },
-              { value: "source", label: t("docGroup_source") },
-              { value: "lifecycle", label: t("docGroup_lifecycle") },
+              { value: "tags", label: t("docTagsLabel") },
+              { value: "status", label: t("docStatusLabel") },
             ]}
             onChange={(value) => { onPatch({ groupBy: value as DocumentGroupBy }) }}
             className={css.rowSelect}
@@ -109,14 +107,6 @@ export function DocumentDisplayPanel({ view, onPatch, onReset, t }: DocumentDisp
         <div className={css.row}>
           <span className={css.rowLabel}>{t("displayCompact")}</span>
           <Switch checked={view.compact} label={t("displayCompact")} onChange={(next) => { onPatch({ compact: next }) }} />
-        </div>
-        <div className={css.row}>
-          <span className={css.rowLabel}>{t("docShowSubdocs")}</span>
-          <Switch
-            checked={view.showSubdocs}
-            label={t("docShowSubdocs")}
-            onChange={(next) => { onPatch({ showSubdocs: next }) }}
-          />
         </div>
         <div className={css.row}>
           <span className={css.rowLabel}>{t("displayShowEmptyGroups")}</span>

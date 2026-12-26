@@ -8,14 +8,16 @@
  */
 
 import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
+import { CircleAlert, CircleCheck, CircleDashed, CircleX } from "lucide-react"
 import type { Block } from "@matter/blocks"
-import type { DocumentDto, IssueDto, MatterIssueSource, ProjectActivityItemDto, ProjectDto, ProjectExternalLinkDto, ProjectMilestoneDto, ProjectProgressDto, ProjectUpdateDto } from "../contract/index.ts"
+import type { DocumentDto, IssueDto, MatterIssueSource, ProjectDto, ProjectExternalLinkDto, ProjectMilestoneDto, ProjectUpdateDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { DetailDisplayController } from "../detail/DetailDisplayController.tsx"
 import type { ResolvedDetailBlock } from "../detail/contract.ts"
+import { IssueActivityBlock } from "../detail/IssueActivityBlock.tsx"
 import { IssueTitle } from "../detail/IssueTitle.tsx"
 import { ProjectIconPicker, ProjectSummaryInline } from "../detail/ProjectIdentity.tsx"
-import { LABEL_COLOR_HEX } from "../domain/labels.ts"
+import { ProjectOverviewEditor } from "../detail/ProjectOverviewEditor.tsx"
 import { PROJECT_DETAIL_VIEWS_STORAGE_KEY } from "../detail/layout.ts"
 import { ProjectPropertiesBlock } from "../detail/ProjectPropertiesBlock.tsx"
 import { isEditableHostBlocks } from "../editor/host-bridge.ts"
@@ -43,19 +45,6 @@ export interface ProjectDetailViewProps {
   /** Open one work item from the project's work-item tab. */
   readonly onOpenIssue?: (issue: IssueDto) => void
 }
-
-/** Overview editor load state; the block tree is the editing truth, md the projection. */
-type OverviewState =
-  | { readonly status: "none" }
-  | { readonly status: "loading" }
-  | { readonly status: "error"; readonly message: string }
-  | {
-    readonly status: "ready"
-    readonly contentRev: number
-    readonly md: string
-    readonly blocks: readonly Block[]
-    readonly savedBlocksKey: string
-  }
 
 /** Inline milestone editor state; `contentRev` and `rev` let edits use the exact revisions they read. */
 interface MilestoneForm {
@@ -98,40 +87,6 @@ function parseBlocks(json: string): readonly Block[] {
   }
 }
 
-/** Relative or compact timestamp for activity rows. */
-function activityTime(at: number): string {
-  try {
-    return new Date(at).toISOString().slice(0, 16).replace("T", " ")
-  } catch {
-    return String(at)
-  }
-}
-
-/** Stable locale keys for project activity event names. */
-const PROJECT_ACTIVITY_EVENT_KEYS: Readonly<Record<string, string>> = {
-  "project/created": "projectActivityEvent_project_created",
-  "project/changed": "projectActivityEvent_project_changed",
-  "project/archived": "projectActivityEvent_project_archived",
-  "project/unarchived": "projectActivityEvent_project_unarchived",
-  "project/trashed": "projectActivityEvent_project_trashed",
-  "project/restored": "projectActivityEvent_project_restored",
-  "project/purged": "projectActivityEvent_project_purged",
-  "project-milestone/created": "projectActivityEvent_project_milestone_created",
-  "project-milestone/changed": "projectActivityEvent_project_milestone_changed",
-  "project-milestone/content-updated": "projectActivityEvent_project_milestone_content_updated",
-  "project-milestone/deleted": "projectActivityEvent_project_milestone_deleted",
-  "project-milestone/reordered": "projectActivityEvent_project_milestone_reordered",
-  "project-update/created": "projectActivityEvent_project_update_created",
-  "project-update/changed": "projectActivityEvent_project_update_changed",
-  "project-update/deleted": "projectActivityEvent_project_update_deleted",
-}
-
-/** Translate one project activity event name, keeping unknown values raw. */
-function projectActivityEventLabel(t: Translate, eventType: string): string {
-  const key = PROJECT_ACTIVITY_EVENT_KEYS[eventType]
-  return key === undefined ? eventType : t(key)
-}
-
 /** Signed integer label for a delta. */
 function signed(value: number): string {
   return value > 0 ? `+${String(value)}` : String(value)
@@ -150,113 +105,37 @@ function diffSummaryText(diff: NonNullable<ProjectUpdateDto["diff"]>, t: Transla
   return parts.length === 0 ? t("noValue") : parts.join(" · ")
 }
 
-/** Pull request external link aggregated from a project work item. */
-interface ProjectEvidencePullRequest {
-  readonly issueId: string
-  readonly provider: string
-  readonly kind: string
-  readonly externalId: string
-  readonly url?: string
-}
-
-/** Flattened todo projection task from one linked session. */
-interface ProjectEvidenceTodo {
-  readonly key: string
-  readonly issueId: string
-  readonly sessionId: string
-  readonly title: string
-  readonly status: string
-  readonly note?: string
-}
-
-/** Project-scope engineering evidence read model (JP5). */
-interface ProjectEvidenceState {
-  readonly missingDeliverable: readonly IssueDto[]
-  readonly linksByRole: Readonly<Record<string, number>>
-  readonly pullRequests: readonly ProjectEvidencePullRequest[]
-  readonly pullRequestsUnavailable: boolean
-  readonly sessions: readonly { readonly issueId: string; readonly sessionId: string; readonly title?: string }[]
-  readonly sessionsUnavailable: boolean
-  readonly todos: readonly ProjectEvidenceTodo[]
-  readonly todosUnavailable: boolean
-  readonly partialUnreadable: boolean
-}
-
-/** Translate a session timeline task status or return the raw value. */
-function timelineStatusLabel(t: Translate, status: string): string {
-  switch (status) {
-    case "pending": return t("timelineStatusPending")
-    case "active": return t("timelineStatusActive")
-    case "done": return t("timelineStatusDone")
-    case "blocked": return t("timelineStatusBlocked")
-    default: return status
-  }
-}
-
-/** Flatten nested timeline tasks into display rows. */
-function flattenTimelineTasks(
-  issueId: string,
-  sessionId: string,
-  tasks: readonly { readonly id: string; readonly title: string; readonly status: string; readonly note?: string; readonly children?: readonly unknown[] }[],
-  parentKey = "",
-): ProjectEvidenceTodo[] {
-  const rows: ProjectEvidenceTodo[] = []
-  for (const task of tasks) {
-    const key = `${issueId}:${sessionId}:${parentKey}${task.id}`
-    rows.push({
-      key,
-      issueId,
-      sessionId,
-      title: task.title,
-      status: task.status,
-      ...(task.note === undefined ? {} : { note: task.note }),
-    })
-    const children = Array.isArray(task.children) ? task.children as typeof tasks : []
-    if (children.length > 0) rows.push(...flattenTimelineTasks(issueId, sessionId, children, `${parentKey}${task.id}/`))
-  }
-  return rows
-}
-
 /** Project load state. */
 type ProjectState =
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly message: string }
   | { readonly status: "ready"; readonly project: ProjectDto }
 
-/** Zero-work progress used when an older source omits the derived model. */
-const EMPTY_PROGRESS: ProjectProgressDto = {
-  total: 0, scope: 0, completed: 0, started: 0, unstarted: 0, excluded: 0, canceled: 0, duplicate: 0, progress: null,
-}
-
 /** Human error message. */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Progress block body with a null-ratio empty state distinct from 0%. */
-function ProgressBlock({ progress, t }: { readonly progress: ProjectProgressDto; readonly t: Translate }): ReactNode {
-  const percent = progress.progress === null ? null : Math.round(progress.progress * 100)
+/** Health block body: current reported health (or unreported) with stale progress hint. */
+function HealthBlock({ project, t }: { readonly project: ProjectDto; readonly t: Translate }): ReactNode {
+  const health = project.health
+  const glyph = health === "on-track"
+    ? <CircleCheck size={16} strokeWidth={1.6} aria-hidden="true" />
+    : health === "at-risk"
+      ? <CircleAlert size={16} strokeWidth={1.6} aria-hidden="true" />
+      : health === "off-track"
+        ? <CircleX size={16} strokeWidth={1.6} aria-hidden="true" />
+        : <CircleDashed size={16} strokeWidth={1.6} aria-hidden="true" />
+  const label = health === undefined ? t("projectView_unreported") : t(`health_${health}`)
   return (
-    <div className={css.section} data-project-progress-block>
-      {percent === null
-        ? <p className={css.muted} data-project-progress-null>{t("projectProgressEmpty")}</p>
-        : (
-          <div className={css.progressHead}>
-            <span className={css.progressValue}>{String(percent)}%</span>
-            <span className={css.progressRatio}>{String(progress.completed)}/{String(progress.scope)} · {t("projectProgressSummary", { completed: progress.completed, scope: progress.scope })}</span>
-          </div>
-        )}
-      {percent === null ? null : (
-        <div className={css.progressTrack} role="progressbar" aria-label={t("projectProgress")} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
-          <div className={css.progressFill} style={{ width: `${String(percent)}%` }} />
-        </div>
-      )}
-      <ul className={css.progressCounts}>
-        <li><span className={css.progressDot} data-tone="done" aria-hidden="true" />{t("projectCountDone")} {progress.completed}</li>
-        <li><span className={css.progressDot} data-tone="started" aria-hidden="true" />{t("projectCountStarted")} {progress.started}</li>
-        <li><span className={css.progressDot} data-tone="excluded" aria-hidden="true" />{t("projectCountExcluded")} {progress.excluded}</li>
-        {progress.unstarted > 0 ? <li><span className={css.progressDot} aria-hidden="true" />{t("projectCountUnstarted")} {progress.unstarted}</li> : null}
-      </ul>
+    <div className={css.healthBlock} data-project-health-block data-project-health-value={health ?? "unreported"}>
+      <span className={css.healthValue} data-health-tone={health ?? "unreported"}>
+        <span className={css.healthIcon} aria-hidden="true">{glyph}</span>
+        <span>{label}</span>
+      </span>
+      {project.healthStale === true
+        ? <span className={css.staleBadge} data-project-health-block-stale>{t("projectHealthStale")}</span>
+        : null}
     </div>
   )
 }
@@ -271,10 +150,9 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
   const width = useDetailWidth()
   const [load, setLoad] = useState<ProjectState>({ status: "loading" })
   const [pageTab, setPageTab] = useState<"overview" | "issues">("overview")
-  const [overview, setOverview] = useState<OverviewState>({ status: "none" })
   const [reload, setReload] = useState(0)
   const [notice, setNotice] = useState<{ readonly kind: "error" | "success"; readonly text: string } | undefined>(undefined)
-  const [busy, setBusy] = useState<"overview" | "archive" | "milestone" | "update" | undefined>(undefined)
+  const [busy, setBusy] = useState<"archive" | "milestone" | "update" | undefined>(undefined)
   const [milestones, setMilestones] = useState<readonly ProjectMilestoneDto[]>([])
   const [milestoneError, setMilestoneError] = useState<string | undefined>(undefined)
   const [milestoneForm, setMilestoneForm] = useState<MilestoneForm | undefined>(undefined)
@@ -283,17 +161,11 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
   const [updateError, setUpdateError] = useState<string | undefined>(undefined)
   const [updateForm, setUpdateForm] = useState<UpdateForm | undefined>(undefined)
   const [updateReload, setUpdateReload] = useState(0)
-  const [activity, setActivity] = useState<readonly ProjectActivityItemDto[]>([])
-  const [activityNextBeforeSeq, setActivityNextBeforeSeq] = useState<number | undefined>(undefined)
-  const [activityMoreBusy, setActivityMoreBusy] = useState(false)
-  const [activityError, setActivityError] = useState<string | undefined>(undefined)
   const [documents, setDocuments] = useState<readonly DocumentDto[]>([])
   const [links, setLinks] = useState<readonly ProjectExternalLinkDto[]>([])
+  const [linkFormOpen, setLinkFormOpen] = useState(false)
   const [linkUrl, setLinkUrl] = useState("")
   const [linkBusy, setLinkBusy] = useState(false)
-  const [evidence, setEvidence] = useState<ProjectEvidenceState | undefined>(undefined)
-  const [evidenceError, setEvidenceError] = useState<string | undefined>(undefined)
-  const [evidenceLoading, setEvidenceLoading] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -339,24 +211,6 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
           }
         })
       }
-      setActivityError(undefined)
-      setActivityNextBeforeSeq(undefined)
-      if (source.listProjectActivity === undefined) {
-        setActivity([])
-      } else {
-        source.listProjectActivity({ projectId, limit: 20 }).then((page) => {
-          if (alive) {
-            setActivity(page.items)
-            setActivityNextBeforeSeq(page.nextBeforeSeq)
-          }
-        }).catch((error: unknown) => {
-          if (alive) {
-            setActivity([])
-            setActivityNextBeforeSeq(undefined)
-            setActivityError(messageOf(error))
-          }
-        })
-      }
     }).catch((error: unknown) => {
       if (alive) setLoad({ status: "error", message: messageOf(error) })
     })
@@ -364,33 +218,6 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
   }, [source, projectId, reload, refreshKey, milestoneReload, updateReload, t])
 
   const project = load.status === "ready" ? load.project : undefined
-  const overviewDocumentId = project?.overviewDocumentId
-
-  useEffect(() => {
-    let alive = true
-    setOverview({ status: "none" })
-    if (overviewDocumentId === undefined) return
-    if (source.getDocumentForEditor === undefined) {
-      setOverview({ status: "error", message: t("projectOverviewUnavailable") })
-      return
-    }
-    setOverview({ status: "loading" })
-    source.getDocumentForEditor(overviewDocumentId).then((editor) => {
-      const blocks = parseBlocks(editor.blocksJson)
-      if (alive) {
-        setOverview({
-          status: "ready",
-          contentRev: editor.contentRev,
-          md: editor.md,
-          blocks,
-          savedBlocksKey: blocksKey(blocks),
-        })
-      }
-    }).catch((error: unknown) => {
-      if (alive) setOverview({ status: "error", message: messageOf(error) })
-    })
-    return () => { alive = false }
-  }, [overviewDocumentId, source, reload, refreshKey, t])
 
   useEffect(() => {
     let alive = true
@@ -420,24 +247,6 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
     return () => { alive = false }
   }, [source, projectId, reload, refreshKey])
 
-  const loadMoreActivity = async (): Promise<void> => {
-    if (source.listProjectActivity === undefined || activityNextBeforeSeq === undefined || activityMoreBusy) return
-    setActivityMoreBusy(true)
-    setActivityError(undefined)
-    try {
-      const page = await source.listProjectActivity({ projectId, beforeSeq: activityNextBeforeSeq, limit: 20 })
-      setActivity(current => {
-        const seen = new Set(current.map(entry => entry.id))
-        return [...current, ...page.items.filter(entry => !seen.has(entry.id))]
-      })
-      setActivityNextBeforeSeq(page.nextBeforeSeq)
-    } catch (error: unknown) {
-      setActivityError(messageOf(error))
-    } finally {
-      setActivityMoreBusy(false)
-    }
-  }
-
   const addLink = async (): Promise<void> => {
     if (linkBusy || source.addProjectLink === undefined || project === undefined) return
     const url = linkUrl.trim()
@@ -446,6 +255,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
     try {
       await source.addProjectLink({ projectId: project.id, url, requestId: `link-${Date.now().toString(36)}` })
       setLinkUrl("")
+      setLinkFormOpen(false)
       setLinks(await source.listProjectLinks?.(project.id) ?? [])
       setNotice({ kind: "success", text: t("projectLinkAdded") })
     } catch (error: unknown) {
@@ -455,130 +265,9 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
     }
   }
 
-  useEffect(() => {
-    let alive = true
-    if (source.list === undefined || load.status !== "ready") {
-      setEvidence(undefined)
-      return
-    }
-    setEvidenceLoading(true)
-    setEvidenceError(undefined)
-    const list = source.list
-    list.call(source, { projectId }).then(async (issues) => {
-      if (!alive) return
-      const details = await Promise.all(issues.map(async (issue) => {
-        if (source.get === undefined) return undefined
-        try {
-          return await source.get(issue.id)
-        } catch {
-          return undefined
-        }
-      }))
-      let sessionsUnavailable = source.getIssueSessions === undefined
-      const sessionGroups = await Promise.all(issues.map(async (issue) => {
-        if (source.getIssueSessions === undefined) return []
-        try {
-          return (await source.getIssueSessions(issue.id)).map(entry => ({
-            issueId: issue.id,
-            sessionId: entry.sessionId,
-            ...(entry.title === undefined ? {} : { title: entry.title }),
-          }))
-        } catch {
-          sessionsUnavailable = true
-          return []
-        }
-      }))
-      const pullRequests: ProjectEvidencePullRequest[] = []
-      let todosUnavailable = source.getSessionTimeline === undefined || source.getIssueSessions === undefined
-      const linkedSessions = sessionGroups.flat()
-      const todoGroups = await Promise.all(linkedSessions.map(async (session) => {
-        if (source.getSessionTimeline === undefined) return []
-        try {
-          const timeline = await source.getSessionTimeline(session.sessionId)
-          return timeline === undefined ? [] : flattenTimelineTasks(session.issueId, session.sessionId, timeline.tasks)
-        } catch {
-          todosUnavailable = true
-          return []
-        }
-      }))
-      if (sessionsUnavailable) todosUnavailable = true
-      if (!alive) return
-      const linksByRole: Record<string, number> = {}
-      const missingDeliverable: IssueDto[] = []
-      issues.forEach((issue, index) => {
-        const detail = details[index]
-        const links = detail?.links ?? []
-        for (const link of links) linksByRole[link.role] = (linksByRole[link.role] ?? 0) + 1
-        for (const link of detail?.issue.externalLinks ?? []) {
-          const kind = link.kind.toLowerCase()
-          if (kind === "pull_request" || kind === "pull-request" || kind === "pr") {
-            pullRequests.push({
-              issueId: issue.id,
-              provider: link.provider,
-              kind: link.kind,
-              externalId: link.externalId,
-              ...(link.url === undefined ? {} : { url: link.url }),
-            })
-          }
-        }
-        const excluded = issue.status === "canceled" || issue.status === "duplicate"
-        const hasDeliverable = links.some(link => link.role === "deliverable")
-        const hasNoDeliverableReason = (issue.noDeliverableReason ?? "").trim() !== ""
-        if (!excluded && !hasDeliverable && !hasNoDeliverableReason) missingDeliverable.push(issue)
-      })
-      setEvidence({
-        missingDeliverable,
-        linksByRole,
-        pullRequests,
-        pullRequestsUnavailable: source.get === undefined,
-        sessions: linkedSessions,
-        sessionsUnavailable,
-        todos: todoGroups.flat(),
-        todosUnavailable,
-        partialUnreadable: details.some(detail => detail === undefined) && source.get !== undefined,
-      })
-      setEvidenceLoading(false)
-    }).catch((caught: unknown) => {
-      if (!alive) return
-      setEvidence(undefined)
-      setEvidenceError(messageOf(caught))
-      setEvidenceLoading(false)
-    })
-    return () => { alive = false }
-  }, [source, projectId, load.status, reload, refreshKey])
-
   const accept = (updated: ProjectDto): void => {
     setLoad({ status: "ready", project: updated })
     onChanged?.(updated)
-  }
-
-  const saveOverview = async (): Promise<void> => {
-    if (busy !== undefined || project === undefined || overview.status !== "ready") return
-    if (source.updateDocumentContent === undefined || project.overviewDocumentId === undefined) {
-      setNotice({ kind: "error", text: t("projectOverviewUnavailable") })
-      return
-    }
-    setBusy("overview")
-    setNotice(undefined)
-    try {
-      const updated = await source.updateDocumentContent({
-        documentId: project.overviewDocumentId,
-        baseContentRev: overview.contentRev,
-        blocksJson: JSON.stringify(overview.blocks),
-      })
-      setOverview({
-        status: "ready",
-        contentRev: updated.contentRev,
-        md: updated.md ?? overview.md,
-        blocks: overview.blocks,
-        savedBlocksKey: blocksKey(overview.blocks),
-      })
-      setNotice({ kind: "success", text: t("projectOverviewSaved") })
-    } catch (error: unknown) {
-      setNotice({ kind: "error", text: messageOf(error) })
-    } finally {
-      setBusy(undefined)
-    }
   }
 
   const toggleArchive = async (): Promise<void> => {
@@ -944,9 +633,6 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
   }
 
   const archived = project.archivedAt !== undefined || project.status === "archived"
-  const progress = project.progress ?? EMPTY_PROGRESS
-  const overviewDirty = overview.status === "ready" && blocksKey(overview.blocks) !== overview.savedBlocksKey
-  const dirtyOverview = overviewDirty
 
   const milestoneAction = source.listMilestones !== undefined && !archived && milestoneForm === undefined
     ? (
@@ -957,18 +643,6 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
         onClick={() => { openMilestoneForm() }}
       >
         {t("milestoneAdd")}
-      </button>
-    )
-    : undefined
-  const overviewAction = overview.status === "ready"
-    ? (
-      <button
-        type="button"
-        className={`${css.btn} ${css.btnPrimary}`}
-        disabled={busy !== undefined || archived || !dirtyOverview}
-        onClick={() => { void saveOverview() }}
-      >
-        {busy === "overview" ? t("saving") : dirtyOverview ? t("save") : t("saved")}
       </button>
     )
     : undefined
@@ -1007,11 +681,11 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
       ),
     },
     {
-      id: "progress",
-      title: t("projectProgress"),
+      id: "health",
+      title: t("projectHealth"),
       order: 10,
-      attrs: { "data-project-progress-block": "" },
-      content: <ProgressBlock progress={progress} t={t} />,
+      attrs: { "data-project-health-block": "" },
+      content: <HealthBlock project={project} t={t} />,
     },
     {
       id: "milestones",
@@ -1157,48 +831,16 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
       id: "overview",
       title: t("projectOverview"),
       order: 30,
+      headless: true,
       attrs: { "data-project-overview-editor": "" },
-      ...(overviewAction === undefined ? {} : { action: overviewAction }),
       content: (
-        <>
-
-  {overview.status === "none"
-    ? <p className={css.muted}>{t("projectOverviewUnavailable")}</p>
-    : overview.status === "loading"
-      ? <p className={css.muted}>{t("loading")}</p>
-      : overview.status === "error"
-        ? (
-          <div className={`${css.notice} ${css.noticeError}`} role="alert">
-            <span>{t("projectOverviewUnavailable")}：{overview.message}</span>
-            <button type="button" className={css.btn} onClick={() => { setReload(value => value + 1) }}>{t("retry")}</button>
-          </div>
-        )
-        : (
-          <>
-            <div
-              className={css.blockEditorWrap}
-              data-project-overview-editor=""
-              {...(isEditableHostBlocks(overview.blocks) ? {} : { "data-overview-readonly": "true" })}
-            >
-              <BlockBodyEditor
-                blocks={overview.blocks}
-                onChange={(next) => {
-                  setOverview(current => current.status === "ready" ? { ...current, blocks: next } : current)
-                }}
-                locale={t("editorLocale") === "en" ? "en" : "zh"}
-                editable={busy === undefined && !archived}
-                ariaLabel={t("projectOverview")}
-              />
-            </div>
-            {isEditableHostBlocks(overview.blocks)
-              ? null
-              : <p className={css.muted} role="status" data-overview-unsupported>{t("editorUnsupportedBlocks")}</p>}
-            <span className={css.overviewStatus}>
-              {t("projectOverviewRevHint").replace("{rev}", String(overview.contentRev))}
-            </span>
-          </>
-        )}
-        </>
+        <ProjectOverviewEditor
+          source={source}
+          documentId={project.overviewDocumentId}
+          t={t}
+          editable={!archived}
+          refreshKey={refreshKey + reload}
+        />
       ),
     },
     {
@@ -1340,47 +982,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
       title: t("projectActivity"),
       order: 50,
       attrs: { "data-project-activity": "" },
-      content: (
-        <>
-          {activityError !== undefined
-            ? (
-              <div className={`${css.notice} ${css.noticeError}`} role="alert">
-                <span>{activityError}</span>
-                <button type="button" className={`${css.btn} ${css.btnCompact}`} onClick={() => { setReload(value => value + 1) }}>{t("retry")}</button>
-              </div>
-            )
-            : null}
-          {source.listProjectActivity === undefined
-            ? <p className={css.muted}>{t("projectActivityUnavailable")}</p>
-            : activity.length === 0 && activityError === undefined
-              ? <p className={css.muted}>{t("projectActivityEmpty")}</p>
-              : (
-                <>
-                  <ol className={css.activityList} data-project-activity-list>
-                    {activity.map(entry => (
-                      <li key={entry.id} className={css.activityRow} data-activity-event={entry.eventType}>
-                        <span className={css.activityEvent}>{projectActivityEventLabel(t, entry.eventType)}</span>
-                        <span className={css.activityMeta}>{entry.actorId} · {activityTime(entry.at)}</span>
-                      </li>
-                    ))}
-                  </ol>
-                  {activityNextBeforeSeq === undefined
-                    ? null
-                    : (
-                      <button
-                        type="button"
-                        className={`${css.btn} ${css.btnCompact}`}
-                        data-project-activity-more
-                        disabled={activityMoreBusy}
-                        onClick={() => { void loadMoreActivity() }}
-                      >
-                        {activityMoreBusy ? t("loading") : t("projectActivityLoadMore")}
-                      </button>
-                    )}
-                </>
-              )}
-        </>
-      ),
+      content: <IssueActivityBlock source={source} projectId={project.id} t={t} />,
     },
     {
       id: "documents",
@@ -1403,191 +1005,123 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
                   ))}
                 </ul>
               )}
-          <div className={css.linkSection} data-project-links>
-            <span className={css.label}>{t("projectLinks")}</span>
-            {source.listProjectLinks === undefined
-              ? <p className={css.muted}>{t("evidenceUnavailable")}</p>
-              : links.length === 0
-                ? <p className={css.muted}>{t("projectLinksEmpty")}</p>
-                : (
-                  <ul className={css.docList}>
-                    {links.map(link => (
-                      <li key={link.id} className={css.docRow} data-project-link-id={link.id}>
-                        <a href={link.url} target="_blank" rel="noreferrer">{link.label ?? link.url}</a>
-                        <span className={css.docMeta}>{link.provider}/{link.kind}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-            {!archived && source.addProjectLink !== undefined
-              ? (
-                <div className={css.linkForm}>
-                  <input
-                    className={css.input}
-                    name="project-link-url"
-                    aria-label={t("projectLinkUrl")}
-                    placeholder={t("projectLinkUrlPlaceholder")}
-                    value={linkUrl}
-                    disabled={linkBusy}
-                    onChange={(event) => { setLinkUrl(event.target.value) }}
-                  />
-                  <button
-                    type="button"
-                    className={`${css.btn} ${css.btnCompact}`}
-                    disabled={linkBusy || linkUrl.trim() === ""}
-                    onClick={() => { void addLink() }}
-                  >
-                    {linkBusy ? t("saving") : t("projectLinkAdd")}
-                  </button>
-                </div>
-              )
-              : null}
-          </div>
         </>
       ),
     },
     {
-      id: "evidence",
-      title: t("projectEvidence"),
+      id: "links",
+      title: t("projectLinks"),
       order: 65,
-      attrs: { "data-project-evidence": "" },
+      attrs: { "data-project-links": "" },
+      ...(!archived && source.addProjectLink !== undefined && !linkFormOpen
+        ? {
+          action: (
+            <button
+              type="button"
+              className={`${css.btn} ${css.btnCompact}`}
+              onClick={() => {
+                setNotice(undefined)
+                setLinkFormOpen(true)
+              }}
+            >
+              {t("projectLinkAdd")}
+            </button>
+          ),
+        }
+        : {}),
       content: (
-        <>
-          {evidenceError !== undefined
+        <div className={css.linkSection}>
+          {source.listProjectLinks === undefined
+            ? <p className={css.muted}>{t("evidenceUnavailable")}</p>
+            : links.length === 0
+              ? <p className={css.muted}>{t("projectLinksEmpty")}</p>
+              : (
+                <ul className={css.docList}>
+                  {links.map(link => (
+                    <li key={link.id} className={css.docRow} data-project-link-id={link.id}>
+                      <a href={link.url} target="_blank" rel="noreferrer">{link.label ?? link.url}</a>
+                      <span className={css.docMeta}>{link.provider}/{link.kind}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+          {!archived && source.addProjectLink !== undefined && linkFormOpen
             ? (
-              <div className={`${css.notice} ${css.noticeError}`} role="alert">
-                <span>{evidenceError}</span>
-                <button type="button" className={`${css.btn} ${css.btnCompact}`} onClick={() => { setReload(value => value + 1) }}>{t("retry")}</button>
+              <div className={css.linkForm}>
+                <input
+                  className={css.input}
+                  name="project-link-url"
+                  aria-label={t("projectLinkUrl")}
+                  placeholder={t("projectLinkUrlPlaceholder")}
+                  value={linkUrl}
+                  disabled={linkBusy}
+                  autoFocus
+                  onChange={(event) => { setLinkUrl(event.target.value) }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape") return
+                    event.preventDefault()
+                    setLinkFormOpen(false)
+                    setLinkUrl("")
+                  }}
+                />
+                <button
+                  type="button"
+                  className={`${css.btn} ${css.btnCompact}`}
+                  disabled={linkBusy || linkUrl.trim() === ""}
+                  onClick={() => { void addLink() }}
+                >
+                  {linkBusy ? t("saving") : t("projectLinkAdd")}
+                </button>
+                <button
+                  type="button"
+                  className={`${css.btn} ${css.btnCompact}`}
+                  disabled={linkBusy}
+                  onClick={() => {
+                    setLinkFormOpen(false)
+                    setLinkUrl("")
+                  }}
+                >
+                  {t("cancel")}
+                </button>
               </div>
             )
             : null}
-          {source.list === undefined
-            ? <p className={css.muted}>{t("evidenceUnavailable")}</p>
-            : evidenceLoading
-              ? <p className={css.muted}>{t("loading")}</p>
-              : evidence === undefined
-                ? <p className={css.muted}>{t("evidenceUnavailable")}</p>
-                : (
-                  <div className={css.stack}>
-                    <p className={css.muted} data-evidence-workspace>
-                      {t("projectWorkspace")}: {project.dshWorkspaceId === undefined
-                        ? t("noValue")
-                        : source.openWorkspaceHub === undefined
-                          ? project.dshWorkspaceId
-                          : (
-                            <button
-                              type="button"
-                              className={`${css.btn} ${css.btnCompact}`}
-                              data-project-workspace-link={project.dshWorkspaceId}
-                              title={t("openWorkspaceHub")}
-                              onClick={() => { source.openWorkspaceHub?.(project.dshWorkspaceId) }}
-                            >
-                              {project.dshWorkspaceId} · {t("openWorkspaceHub")}
-                            </button>
-                          )}
-                    </p>
-                    {evidence.partialUnreadable
-                      ? <p className={css.muted} data-evidence-partial>{t("evidencePartialUnreadable")}</p>
-                      : null}
-                    <div data-evidence-gaps>
-                      <span className={css.label}>{t("evidenceDeliverableGaps")}</span>
-                      {evidence.missingDeliverable.length === 0
-                        ? <p className={css.muted} data-evidence-no-gaps>{t("evidenceNoGaps")}</p>
-                        : (
-                          <ul className={css.docList}>
-                            {evidence.missingDeliverable.slice(0, 8).map(issue => (
-                              <li key={issue.id} className={css.docRow} data-evidence-gap={issue.id}>
-                                <span>{issue.id} · {issue.title}</span>
-                                <span className={css.docMeta}>{t(`status_${issue.status}`)}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                    </div>
-                    <div data-evidence-roles>
-                      <span className={css.label}>{t("evidenceLinksByRole")}</span>
-                      <p className={css.muted}>
-                        {Object.keys(evidence.linksByRole).length === 0
-                          ? t("noValue")
-                          : Object.entries(evidence.linksByRole).map(([role, count]) => `${role} ×${String(count)}`).join(" · ")}
-                      </p>
-                    </div>
-                    <div data-evidence-prs>
-                      <span className={css.label}>{t("evidencePullRequests")}</span>
-                      {evidence.pullRequestsUnavailable
-                        ? <p className={css.muted} data-evidence-prs-unavailable>{t("evidencePullRequestsUnavailable")}</p>
-                        : evidence.pullRequests.length === 0
-                          ? <p className={css.muted} data-evidence-prs-empty>{t("evidenceNoPullRequests")}</p>
-                          : (
-                            <ul className={css.docList}>
-                              {evidence.pullRequests.slice(0, 6).map(pull => (
-                                <li key={`${pull.issueId}:${pull.provider}:${pull.externalId}`} className={css.docRow} data-evidence-pr={pull.externalId}>
-                                  {pull.url === undefined
-                                    ? <span>{pull.provider} {pull.kind} · {pull.externalId}</span>
-                                    : <a href={pull.url} target="_blank" rel="noreferrer">{pull.provider} {pull.kind} · {pull.externalId}</a>}
-                                  <span className={css.docMeta}>{pull.issueId}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                    </div>
-                    <div data-evidence-sessions>
-                      <span className={css.label}>{t("evidenceSessions")}</span>
-                      {evidence.sessionsUnavailable && evidence.sessions.length === 0
-                        ? <p className={css.muted} data-evidence-sessions-unavailable>{t("evidenceSessionsUnavailable")}</p>
-                        : evidence.sessions.length === 0
-                          ? <p className={css.muted}>{t("evidenceNoSessions")}</p>
-                          : (
-                            <ul className={css.docList}>
-                              {evidence.sessions.slice(0, 6).map(session => (
-                                <li key={`${session.issueId}:${session.sessionId}`} className={css.docRow} data-evidence-session={session.sessionId}>
-                                  <span>{session.title ?? session.sessionId}</span>
-                                  <span className={css.docMeta}>{session.issueId}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                    </div>
-                    <div data-evidence-todos>
-                      <span className={css.label}>{t("evidenceTodos")}</span>
-                      {evidence.todosUnavailable
-                        ? <p className={css.muted} data-evidence-todos-unavailable>{t("evidenceTodosUnavailable")}</p>
-                        : evidence.todos.length === 0
-                          ? <p className={css.muted} data-evidence-todos-empty>{t("evidenceNoTodos")}</p>
-                          : (
-                            <ul className={css.docList}>
-                              {evidence.todos.slice(0, 8).map(todo => (
-                                <li key={todo.key} className={css.docRow} data-evidence-todo={todo.key}>
-                                  <span>{todo.title}</span>
-                                  <span className={css.docMeta}>{timelineStatusLabel(t, todo.status)} · {todo.issueId}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                    </div>
-                  </div>
-                )}
-        </>
+        </div>
       ),
     },
   ]
+
+  const pageTabs = (
+    <div className={css.pageTabs} role="tablist" aria-label={t("projectPageTabs")}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={pageTab === "overview"}
+        className={css.pageTab}
+        data-project-page-tab="overview"
+        onClick={() => { setPageTab("overview") }}
+      >
+        {t("projectTabOverview")}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={pageTab === "issues"}
+        className={css.pageTab}
+        data-project-page-tab="issues"
+        onClick={() => { setPageTab("issues") }}
+      >
+        {t("projectTabIssues")}
+      </button>
+    </div>
+  )
 
   return (
     <div className={css.root} data-matter-project-detail={projectId} data-state="ready" data-archived={archived ? "true" : "false"}>
       <div className={detailCss.scroll} ref={width.scrollRef}>
         <div className={detailCss.column} style={props.embedded === true ? undefined : width.columnStyle} data-matter-detail-column="">
           <IssueDetailTemplate
-            leading={(
-              <span className={css.headerLeading}>
-                <ProjectIconPicker
-                  source={source}
-                  project={project}
-                  t={t}
-                  archived={archived}
-                  onProjectChange={handleProjectChange}
-                />
-              </span>
-            )}
+            leading={<span className={css.headerLeading}><ProjectIconPicker source={source} project={project} t={t} archived={archived} onProjectChange={handleProjectChange} /></span>}
             title={archived || source.updateProject === undefined
               ? project.title
               : (
@@ -1606,18 +1140,13 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
             meta={(
               <>
                 {project.key} · {t(`projectStatus_${project.status}`)}
-                <ProjectSummaryInline
-                  source={source}
-                  project={project}
-                  t={t}
-                  archived={archived}
-                  onProjectChange={handleProjectChange}
-                />
+                <ProjectSummaryInline source={source} project={project} t={t} archived={archived} onProjectChange={handleProjectChange} />
                 {project.healthStale === true
                   ? <span className={css.headerStale} data-project-header-health-stale>{t("projectHealthStale")}</span>
                   : null}
               </>
             )}
+            metaBelowTitle
             body={(
           <div className={css.stack}>
             {archived ? <p className={`${css.notice} ${css.readonlyNotice}`} role="status">{t("projectArchivedNotice")}</p> : null}
@@ -1628,38 +1157,26 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
                 </p>
               )
               : null}
-            <div className={css.pageTabs} role="tablist" aria-label={t("projectIssueViews")}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={pageTab === "overview"}
-                className={css.pageTab}
-                data-project-page-tab="overview"
-                onClick={() => { setPageTab("overview") }}
-              >
-                {t("projectTabOverview")}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={pageTab === "issues"}
-                className={css.pageTab}
-                data-project-page-tab="issues"
-                onClick={() => { setPageTab("issues") }}
-              >
-                {t("projectTabIssues")}
-              </button>
-            </div>
             {pageTab === "overview"
-              ? <DetailDisplayController blocks={blocks} t={t} storageKey={PROJECT_DETAIL_VIEWS_STORAGE_KEY} />
-              : (
-                <ProjectIssueTabs
-                  source={source}
+              ? (
+                <DetailDisplayController
+                  blocks={blocks}
                   t={t}
-                  projectId={project.id}
-                  archived={archived}
-                  {...(onOpenIssue === undefined ? {} : { onOpenIssue })}
+                  storageKey={PROJECT_DETAIL_VIEWS_STORAGE_KEY}
+                  viewBarLeading={pageTabs}
                 />
+              )
+              : (
+                <>
+                  <ProjectIssueTabs
+                    source={source}
+                    t={t}
+                    projectId={project.id}
+                    archived={archived}
+                    leading={pageTabs}
+                    {...(onOpenIssue === undefined ? {} : { onOpenIssue })}
+                  />
+                </>
               )}
           </div>
         )}

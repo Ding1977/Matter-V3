@@ -6,7 +6,7 @@ import { report } from './cli.ts'
 /** Repository root, derived from this file's location. */
 export const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 
-const ALWAYS_EXCLUDED = new Set(['.git', 'node_modules', 'coverage', '.playwright-mcp'])
+const ALWAYS_EXCLUDED = new Set(['.git', 'node_modules', 'coverage', '.playwright-mcp', 'dist'])
 
 /**
  * Repository-relative directories holding local scratch copies, not the source

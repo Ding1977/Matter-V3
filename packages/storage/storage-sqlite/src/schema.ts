@@ -20,7 +20,7 @@
 export const MATTER_APPLICATION_ID = 0x4d545233
 
 /** Highest layout version this build understands. */
-export const MATTER_SCHEMA_VERSION = 30
+export const MATTER_SCHEMA_VERSION = 33
 
 /** One ordered layout change. */
 export interface Migration {
@@ -794,98 +794,62 @@ CREATE INDEX IF NOT EXISTS label_workspace_idx
   ON label (workspace_id, created_at ASC, id ASC);
 `
 
-/** Layout version 27: workspace user labels on document rows. */
-const V27 = `
-ALTER TABLE document ADD COLUMN labels_json TEXT;
-`
+/** Layout version 27: teams, per-resource grants, project v3 fields and saved views on the unified line. */
+const V27_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS team (
+    id            TEXT PRIMARY KEY,
+    workspace_id  TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    slug          TEXT NOT NULL,
+    visibility    TEXT NOT NULL CHECK (visibility IN ('workspace', 'private')),
+    created_by    TEXT NOT NULL,
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    archived_at   INTEGER
+  ) STRICT`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS team_slug_idx ON team (workspace_id, slug) WHERE archived_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS team_workspace_idx ON team (workspace_id, archived_at, created_at)`,
+  `CREATE TABLE IF NOT EXISTS team_member (
+    team_id     TEXT NOT NULL,
+    member_id   TEXT NOT NULL,
+    role        TEXT NOT NULL CHECK (role IN ('lead', 'member')),
+    added_by    TEXT NOT NULL,
+    added_at    INTEGER NOT NULL,
+    PRIMARY KEY (team_id, member_id)
+  ) STRICT`,
+  `CREATE INDEX IF NOT EXISTS team_member_member_idx ON team_member (member_id, team_id)`,
+  `CREATE TABLE IF NOT EXISTS resource_grant (
+    workspace_id  TEXT NOT NULL,
+    resource_kind TEXT NOT NULL,
+    resource_id   TEXT NOT NULL,
+    member_id     TEXT NOT NULL,
+    action        TEXT NOT NULL,
+    granted_by    TEXT NOT NULL,
+    created_at    INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, resource_kind, resource_id, member_id, action)
+  ) STRICT`,
+  `CREATE INDEX IF NOT EXISTS resource_grant_member_idx ON resource_grant (workspace_id, member_id, resource_kind, resource_id)`,
+  `CREATE TABLE IF NOT EXISTS saved_view (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    scope_kind   TEXT NOT NULL CHECK (scope_kind IN ('project', 'workspace')),
+    scope_id     TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    config_json  TEXT NOT NULL,
+    sort_key     TEXT NOT NULL,
+    rev          INTEGER NOT NULL,
+    created_by   TEXT NOT NULL,
+    deleted_at   INTEGER,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL
+  ) STRICT`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS saved_view_name_idx ON saved_view (workspace_id, scope_kind, scope_id, name) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS saved_view_scope_idx ON saved_view (workspace_id, scope_kind, scope_id, sort_key, id)`,
+]
+const V27 = V27_STATEMENTS.map(statement => `${statement};`).join('\n')
 
-/** Layout version 28: project v3 fields and saved view configurations. */
-const V28 = `
-ALTER TABLE project ADD COLUMN summary TEXT;
-ALTER TABLE project ADD COLUMN icon TEXT;
-ALTER TABLE project ADD COLUMN color TEXT;
-ALTER TABLE project ADD COLUMN update_cadence TEXT;
-
-CREATE TABLE IF NOT EXISTS saved_view (
-  id           TEXT PRIMARY KEY,
-  workspace_id TEXT NOT NULL,
-  scope_kind   TEXT NOT NULL CHECK (scope_kind IN ('project', 'workspace')),
-  scope_id     TEXT NOT NULL,
-  name         TEXT NOT NULL,
-  config_json  TEXT NOT NULL,
-  sort_key     TEXT NOT NULL,
-  rev          INTEGER NOT NULL,
-  created_by   TEXT NOT NULL,
-  deleted_at   INTEGER,
-  created_at   INTEGER NOT NULL,
-  updated_at   INTEGER NOT NULL
-) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS saved_view_name_idx
-  ON saved_view (workspace_id, scope_kind, scope_id, name) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS saved_view_scope_idx
-  ON saved_view (workspace_id, scope_kind, scope_id, sort_key, id);
-`
-
-/** Layout version 29: teams, per-resource grants and team attribution columns. */
+/** Layout version 28: Agent Channel worker registration and presence heartbeat. */
 const V29 = `
-CREATE TABLE IF NOT EXISTS team (
-  id            TEXT PRIMARY KEY,
-  workspace_id  TEXT NOT NULL,
-  name          TEXT NOT NULL,
-  slug          TEXT NOT NULL,
-  visibility    TEXT NOT NULL CHECK (visibility IN ('workspace', 'private')),
-  created_by    TEXT NOT NULL,
-  created_at    INTEGER NOT NULL,
-  updated_at    INTEGER NOT NULL,
-  archived_at   INTEGER
-) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS team_slug_idx ON team (workspace_id, slug) WHERE archived_at IS NULL;
-CREATE INDEX IF NOT EXISTS team_workspace_idx ON team (workspace_id, archived_at, created_at);
-
-CREATE TABLE IF NOT EXISTS team_member (
-  team_id     TEXT NOT NULL,
-  member_id   TEXT NOT NULL,
-  role        TEXT NOT NULL CHECK (role IN ('lead', 'member')),
-  added_by    TEXT NOT NULL,
-  added_at    INTEGER NOT NULL,
-  PRIMARY KEY (team_id, member_id)
-) STRICT;
-CREATE INDEX IF NOT EXISTS team_member_member_idx ON team_member (member_id, team_id);
-
-CREATE TABLE IF NOT EXISTS resource_grant (
-  workspace_id  TEXT NOT NULL,
-  resource_kind TEXT NOT NULL,
-  resource_id   TEXT NOT NULL,
-  member_id     TEXT NOT NULL,
-  action        TEXT NOT NULL,
-  granted_by    TEXT NOT NULL,
-  created_at    INTEGER NOT NULL,
-  PRIMARY KEY (workspace_id, resource_kind, resource_id, member_id, action)
-) STRICT;
-CREATE INDEX IF NOT EXISTS resource_grant_member_idx ON resource_grant (workspace_id, member_id, resource_kind, resource_id);
-
-ALTER TABLE project ADD COLUMN team_id TEXT;
-ALTER TABLE issue ADD COLUMN team_id TEXT;
-ALTER TABLE document ADD COLUMN team_id TEXT;
-CREATE INDEX IF NOT EXISTS project_team_idx ON project (workspace_id, team_id);
-CREATE INDEX IF NOT EXISTS issue_team_idx ON issue (workspace_id, team_id);
-CREATE INDEX IF NOT EXISTS document_team_idx ON document (workspace_id, team_id);
-`
-
-/** Layout version 30: channel worker presence, agent registration codes and worker session links. */
-const V30 = `
-CREATE TABLE IF NOT EXISTS agent_channel_worker (
-  workspace_id      TEXT NOT NULL,
-  member_id         TEXT NOT NULL,
-  worker_id         TEXT NOT NULL,
-  runtime           TEXT NOT NULL,
-  last_heartbeat_at INTEGER NOT NULL,
-  registered_at     INTEGER NOT NULL,
-  updated_at        INTEGER NOT NULL,
-  PRIMARY KEY (workspace_id, member_id)
-) STRICT;
-CREATE INDEX IF NOT EXISTS channel_worker_heartbeat_idx ON agent_channel_worker (workspace_id, last_heartbeat_at);
-
 CREATE TABLE IF NOT EXISTS agent_registration_code (
   id           TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,
@@ -904,6 +868,9 @@ CREATE TABLE IF NOT EXISTS agent_registration_code (
 CREATE UNIQUE INDEX IF NOT EXISTS agent_registration_code_hash_idx ON agent_registration_code (token_hash);
 CREATE INDEX IF NOT EXISTS agent_registration_code_channel_idx ON agent_registration_code (workspace_id, channel_id, created_at);
 
+`
+
+const V30 = `
 CREATE TABLE IF NOT EXISTS session_link (
   workspace_id TEXT NOT NULL,
   issue_id     TEXT NOT NULL,
@@ -915,7 +882,92 @@ CREATE TABLE IF NOT EXISTS session_link (
   PRIMARY KEY (handoff_id, session_id)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS session_link_issue_idx ON session_link (workspace_id, issue_id, created_at);
+
 `
+
+const V28 = `
+CREATE TABLE IF NOT EXISTS agent_channel_worker (
+  workspace_id      TEXT NOT NULL,
+  member_id         TEXT NOT NULL,
+  worker_id         TEXT NOT NULL,
+  runtime           TEXT NOT NULL,
+  last_heartbeat_at INTEGER NOT NULL,
+  registered_at     INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, member_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS channel_worker_heartbeat_idx ON agent_channel_worker (workspace_id, last_heartbeat_at);
+`
+
+/** Layout version 31: workspace user labels on document rows. */
+const V31 = `
+ALTER TABLE document ADD COLUMN labels_json TEXT;
+`
+
+/**
+ * Layout version 32: explicit entity relations, document status lifecycle,
+ * visibility cleanup and legacy parent migration.
+ */
+const V32 = `
+CREATE TABLE IF NOT EXISTS entity_relation (
+  id             TEXT PRIMARY KEY,
+  workspace_id   TEXT NOT NULL,
+  source_kind    TEXT NOT NULL,
+  source_id      TEXT NOT NULL,
+  target_kind    TEXT NOT NULL,
+  target_id      TEXT NOT NULL,
+  relation_type  TEXT NOT NULL DEFAULT 'related',
+  role           TEXT,
+  description    TEXT,
+  origin         TEXT NOT NULL DEFAULT 'manual',
+  created_by     TEXT NOT NULL,
+  created_at     INTEGER NOT NULL,
+  deleted_at     INTEGER
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS entity_relation_live_uniq
+  ON entity_relation (workspace_id, source_kind, source_id, target_kind, target_id, relation_type, origin)
+  WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS entity_relation_source_idx
+  ON entity_relation (workspace_id, source_kind, source_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS entity_relation_target_idx
+  ON entity_relation (workspace_id, target_kind, target_id) WHERE deleted_at IS NULL;
+
+UPDATE document SET visibility = 'workspace' WHERE visibility = 'inherit' OR visibility IS NULL OR visibility = '';
+
+UPDATE document SET status = CASE
+  WHEN status IS NULL OR status = '' OR status = 'draft' OR status = 'proposed' THEN 'proposed'
+  WHEN status = 'in_progress' OR status = 'implemented' OR status = 'active' THEN 'implemented'
+  WHEN status = 'rejected' THEN 'rejected'
+  WHEN status = 'done' OR status = 'archived' OR status = 'revising' THEN 'archived'
+  ELSE 'proposed'
+END;
+
+UPDATE document SET path = '/' || id;
+
+INSERT INTO entity_relation (
+  id, workspace_id, source_kind, source_id, target_kind, target_id,
+  relation_type, role, description, origin, created_by, created_at, deleted_at
+)
+SELECT
+  'REL-legacy-' || d.id, d.workspace_id, 'document', d.parent_id, 'document', d.id,
+  'related', NULL, NULL, 'legacy_parent', d.created_by, d.created_at, NULL
+FROM document d
+JOIN document p
+  ON p.id = d.parent_id
+ AND p.workspace_id = d.workspace_id
+ AND p.kind = 'doc'
+ AND p.deleted_at IS NULL
+WHERE d.parent_id IS NOT NULL
+  AND d.kind = 'doc'
+  AND d.deleted_at IS NULL
+  AND d.parent_id <> d.id;
+`
+
+/** Layout version 33: disk modification time for repository-mapped documents. */
+const V33 = `
+ALTER TABLE document ADD COLUMN repo_modified_at INTEGER;
+`
+
 /** Ordered migrations; never edit a released entry, append a new one. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: V1 },
@@ -948,4 +1000,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 28, sql: V28 },
   { version: 29, sql: V29 },
   { version: 30, sql: V30 },
+  { version: 31, sql: V31 },
+  { version: 32, sql: V32 },
+  { version: 33, sql: V33 },
 ]

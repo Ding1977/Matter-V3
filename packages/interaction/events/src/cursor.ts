@@ -22,9 +22,13 @@ import { eventOf, type MatterEvent } from "./shape.ts"
 export interface EventBatch {
   /** Events after `since`, ascending. */
   readonly events: readonly MatterEvent[]
-  /** Cursor to pass to the next poll; unchanged when the batch is empty. */
+  /**
+   * Cursor to pass to the next poll; unchanged when the batch is empty. On
+   * `reset`, `next` is `0` so the caller resumes from the retained floor after a
+   * full reload instead of retrying a stale cursor.
+   */
   readonly next: number
-  /** True when `since` fell below retention: the client must reload everything. */
+  /** True when `since` fell below retention: reload everything, then resume from `next`. */
   readonly reset: boolean
 }
 
@@ -62,7 +66,7 @@ export function createEventStream(db: MatterDb): EventStream {
       // A cursor below the retained floor has lost rows. `since === floor - 1` is
       // still contiguous, so the comparison is strict.
       if (since > 0 && since < floor - 1) {
-        return { events: [], next: since, reset: true }
+        return { events: [], next: 0, reset: true }
       }
       const rows = tx.outbox.since(since, limit)
       if (rows.length === 0) return { events: [], next: since, reset: false }

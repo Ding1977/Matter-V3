@@ -177,7 +177,7 @@ function FormDialog({ ctrl, modal, t, lang, close, confirm, setConfirm, requestC
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (confirm) return;
-    // saveDraft updates the controller synchronously; read the fresh snapshot for validation.
+    // Validation is synchronous; persistence may settle asynchronously while the modal closes.
     const before = ctrl.getSnapshot().modal;
     const saved = ctrl.saveDraft();
     if (!saved) {
@@ -251,7 +251,7 @@ function FormDialog({ ctrl, modal, t, lang, close, confirm, setConfirm, requestC
               </div>
             </div>
             <label className="cal-switch">
-              <input type="checkbox" checked={draft.allDay} aria-describedby={draft.allDay ? `${id}-allday-help` : undefined} onChange={event => ctrl.updateDraft({ allDay: event.target.checked }, 'allDay')} />
+              <input type="checkbox" role="switch" aria-checked={draft.allDay} checked={draft.allDay} aria-describedby={draft.allDay ? `${id}-allday-help` : undefined} onChange={event => ctrl.updateDraft({ allDay: event.target.checked }, 'allDay')} />
               <span className="cal-switch-track" aria-hidden="true"><span className="cal-switch-thumb" /></span>
               <span className="cal-switch-label">{t('form.allDay')}</span>
             </label>

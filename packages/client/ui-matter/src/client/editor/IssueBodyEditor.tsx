@@ -54,6 +54,13 @@ export interface IssueBodyEditorProps {
   readonly heading?: boolean
   /** Optional host context included in prompts sent to the Conversation window. */
   readonly annotationContext?: string
+  /** Local draft mode for unsaved documents: no read/write port is called. */
+  readonly draft?: {
+    /** Serialized host blocks to seed the editor; empty starts a blank document. */
+    readonly blocksJson?: string
+    /** Receive serialized host blocks after every edit. */
+    readonly onChange: (blocksJson: string) => void
+  }
 }
 
 /** Editor load state. */
@@ -85,12 +92,18 @@ function messageOf(error: unknown): string {
  * @returns the body section.
  */
 export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
-  const { source, issueId, documentId, md, t, onSaved, onDocumentSaved, links = [], onDetailUpdated, heading = true, annotationContext } = props
+  const { source, issueId, documentId, md, t, onSaved, onDocumentSaved, links = [], onDetailUpdated, heading = true, annotationContext, draft } = props
   const targetId = documentId ?? issueId ?? ""
   const documentMode = documentId !== undefined
-  const canEdit = documentMode
-    ? source.getDocumentForEditor !== undefined && source.updateDocumentContent !== undefined
-    : source.getForEditor !== undefined && source.updateContent !== undefined
+  const draftMode = draft !== undefined
+  const draftBlocksJson = draft?.blocksJson
+  const draftChangeRef = useRef(draft?.onChange)
+  draftChangeRef.current = draft?.onChange
+  const canEdit = draftMode
+    ? true
+    : documentMode
+      ? source.getDocumentForEditor !== undefined && source.updateDocumentContent !== undefined
+      : source.getForEditor !== undefined && source.updateContent !== undefined
   const [load, setLoad] = useState<EditorLoad>({ status: "loading" })
   const [reloadKey, setReloadKey] = useState(0)
   const [saveState, setSaveState] = useState<SaveState>("idle")
@@ -139,6 +152,15 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     setError(null)
     if (!canEdit) return
     let alive = true
+    if (draftMode) {
+      try {
+        const host = parseHostBlocks(draftBlocksJson ?? "[]")
+        setLoad({ status: "ready", blocks: hostBlocksToOur(host), host, contentRev: 0 })
+      } catch (caught: unknown) {
+        setLoad({ status: "error", message: `${t("editorLoadFailed")}: ${messageOf(caught)}` })
+      }
+      return () => { alive = false }
+    }
     setLoad({ status: "loading" })
     const readDocument = source.getDocumentForEditor
     const readIssue = source.getForEditor
@@ -162,7 +184,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       if (alive) setLoad({ status: "error", message: `${t("editorLoadFailed")}: ${messageOf(caught)}` })
     })
     return () => { alive = false }
-  }, [source, targetId, documentMode, reloadKey, t, canEdit])
+  }, [source, targetId, documentMode, reloadKey, t, canEdit, draftMode, draftBlocksJson])
 
   const editorLocale = t("editorLocale")
   const editor = useMemo(() => {
@@ -188,6 +210,15 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     }, delay)
   }, [])
 
+  const emitDraft = useCallback((): void => {
+    const state = stateRef.current
+    const liveEditor = editorRef.current
+    if (liveEditor === null) return
+    const host = ourBlocksToHost(readBodyEditor(liveEditor), state.host)
+    state.host = host
+    draftChangeRef.current?.(JSON.stringify(host))
+  }, [])
+
   const saveNow = useCallback(async (): Promise<void> => {
     const state = stateRef.current
     if (state.timer !== null) {
@@ -195,6 +226,10 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       state.timer = null
     }
     const liveEditor = editorRef.current
+    if (draftMode) {
+      if (liveEditor !== null) emitDraft()
+      return
+    }
     const updateDocument = source.updateDocumentContent
     const updateIssue = source.updateContent
     const update = documentMode ? updateDocument : updateIssue
@@ -257,10 +292,14 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     const state = stateRef.current
     state.dirty = true
     state.changeSeq += 1
-    setSaveState("saving")
     setError(null)
+    if (draftMode) {
+      emitDraft()
+      return
+    }
+    setSaveState("saving")
     scheduleSave()
-  }, [scheduleSave])
+  }, [draftMode, emitDraft, scheduleSave])
 
   useEffect(() => {
     disposedRef.current = false
@@ -302,14 +341,14 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
         void saveNowRef.current()
       }}
     >
-      {heading || (canEdit && load.status === "ready" && (saveState === "saving" || saveState === "saved"))
+      {heading || (!draftMode && canEdit && load.status === "ready" && (saveState === "saving" || saveState === "saved"))
         ? (
           <div className={heading ? css.head : css.headCompact}>
             {heading ? <h2 className={css.title}>{t("descriptionTitle")}</h2> : null}
-            {canEdit && load.status === "ready" && saveState === "saving"
+            {!draftMode && canEdit && load.status === "ready" && saveState === "saving"
               ? <span className={css.status} role="status">{t("saving")}</span>
               : null}
-            {canEdit && load.status === "ready" && saveState === "saved"
+            {!draftMode && canEdit && load.status === "ready" && saveState === "saved"
               ? <span className={css.status} role="status">{t("saved")}</span>
               : null}
           </div>

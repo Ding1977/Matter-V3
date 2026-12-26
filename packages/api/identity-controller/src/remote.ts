@@ -26,7 +26,9 @@ import type {
   IssuedTokenDto,
   LinkOwnExternalIdentityRequest,
   ListResourceGrantsRequest,
+  MemberDirectoryDto,
   MemberDto,
+  MemberProfileDto,
   PasswordChangeDto,
   PersonalTokenDto,
   ResetUserPasswordRequest,
@@ -184,6 +186,22 @@ export class IdentityRemoteService extends TypertRemoteService {
     const caller = this.caller()
     if (caller === undefined) return this.denial()
     return translate(() => this.service.listMembers(caller))
+  }
+
+  /** List the workspace member directory with activity and presence summary. */
+  @Remote("listMemberDirectory")
+  async listMemberDirectory(): Promise<MemberDirectoryDto> {
+    const caller = this.caller()
+    if (caller === undefined) return this.denial()
+    return translate(() => this.service.listMemberDirectory(caller))
+  }
+
+  /** Read one workspace member's profile with activity and permitted details. */
+  @Remote("getMemberProfile")
+  async getMemberProfile(userId: string): Promise<MemberProfileDto> {
+    const caller = this.caller()
+    if (caller === undefined) return this.denial()
+    return translate(() => this.service.getMemberProfile(caller, userId))
   }
 
   /** Create one invitation. */

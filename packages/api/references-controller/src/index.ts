@@ -35,5 +35,6 @@ export {
   type ProjectionResult,
   type ProjectionResultWithLocators,
 } from "./projection.ts"
+export { createRepoReader, type DocumentContentReader } from "./reader.ts"
 export { ReferencesRemoteService, type ReferencesCallerResolver } from "./remote.ts"
 export { ReferencesService } from "./service.ts"

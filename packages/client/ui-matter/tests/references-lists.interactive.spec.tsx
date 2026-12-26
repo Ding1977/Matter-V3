@@ -124,7 +124,7 @@ describe("ReferenceLists grouping and labels", () => {
     expect(container.innerHTML).toBe("")
 
     const getDocumentReferences = vi.fn(async () => docDto())
-    const repoDoc: DocumentDto = { id: "DOC-1", workspaceId: "default", title: "规格文档", kind: "doc", source: "repo", repoPath: "docs/spec.md", path: "/DOC-1", visibility: "inherit", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1, md: "规格正文" }
+    const repoDoc: DocumentDto = { id: "DOC-1", workspaceId: "default", title: "规格文档", kind: "doc", source: "repo", repoPath: "docs/spec.md", path: "/DOC-1", visibility: "workspace", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1, md: "规格正文" }
     const source = sampleWith({
       getDocument: async () => repoDoc,
       listDocuments: async () => [repoDoc],
@@ -143,7 +143,9 @@ describe("ReferenceLists grouping and labels", () => {
       deliverables: [deliverable()],
     })
     await render(<ReferenceLists dto={dto} t={t} />)
-    expect(Array.from(container.querySelectorAll("[data-references-section]")).map((node) => node.getAttribute("data-references-section"))).toEqual(["outgoing", "incoming", "deliverables"])
+    expect(Array.from(container.querySelectorAll("[data-references-section]")).map((node) => node.getAttribute("data-references-section"))).toEqual(["outgoing", "incoming"])
+    expect(container.querySelector('[data-references-section="deliverables"]')).toBeNull()
+    expect(container.querySelector('[data-reference-entry="deliverable"]')).toBeNull()
     expect(container.querySelector('[data-references-section="linked"]')).toBeNull()
     const out = container.querySelector('[data-reference-entry="outgoing"]')!
     expect(out.textContent).toContain("文档")
@@ -158,20 +160,30 @@ describe("ReferenceLists grouping and labels", () => {
     expect(inc.textContent).toContain("正文链接")
     expect(inc.querySelector("[data-reference-position]")?.textContent).toBe("第 3 行")
     expect(inc.querySelector("[data-reference-jump]")?.textContent).toBe("按规格实现")
-    const del = container.querySelector('[data-reference-entry="deliverable"]')!
-    expect(del.textContent).toContain("实现反查列表")
-    expect(del.textContent).toContain("ISS-7")
-    expect(del.textContent).toContain("任务")
-    expect(del.textContent).toContain("进行中")
-    expect(del.textContent).toContain("交付物")
-    expect(del.textContent).toContain("文档关联")
-    expect(del.getAttribute("data-reference-relation")).toBe("document-link")
+    expect(container.querySelector('[data-reference-entry="deliverable"]')).toBeNull()
 
     await render(<ReferenceLists dto={dto} t={en} />)
     expect(container.querySelector('[data-reference-entry="outgoing"]')?.textContent).toContain("Document reference")
     expect(container.querySelector('[data-reference-entry="incoming"]')?.textContent).toContain("Line 3")
-    expect(container.querySelector('[data-reference-entry="deliverable"]')?.textContent).toContain("In progress")
-    expect(container.querySelector('[data-reference-entry="deliverable"]')?.textContent).toContain("Document link")
+  })
+
+  it("omits the deliverables group from a document projection and shows the empty state when it is the only group", async () => {
+    await render(<ReferenceLists dto={docDto({ deliverables: [deliverable()] })} t={t} />)
+    expect(container.innerHTML).toBe("")
+    expect(container.querySelector('[data-references-section="deliverables"]')).toBeNull()
+    expect(container.querySelector('[data-reference-entry="deliverable"]')).toBeNull()
+
+    const getDocumentReferences = vi.fn(async () => docDto({ deliverables: [deliverable()] }))
+    const repoDoc: DocumentDto = { id: "DOC-1", workspaceId: "default", title: "规格文档", kind: "doc", source: "repo", repoPath: "docs/spec.md", path: "/DOC-1", visibility: "workspace", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1, md: "规格正文" }
+    const source = sampleWith({
+      getDocument: async () => repoDoc,
+      listDocuments: async () => [repoDoc],
+      getDocumentReferences,
+    })
+    await render(<DocumentDetailView source={source} t={t} documentId="DOC-1" />)
+    expect(container.querySelector("[data-reference-lists]")).toBeNull()
+    expect(container.querySelector('[data-references-section="deliverables"]')).toBeNull()
+    expect(container.querySelector('[data-reference-lists-empty="true"]')).toBeTruthy()
   })
 
   it("shows linked documents on a work item with their role and neutral fallbacks for unknown values", async () => {
@@ -491,8 +503,8 @@ describe("incoming citation jump", () => {
 
 describe("document viewer reference area", () => {
   it("shows lists under the projected body, refreshes with a new document, and keeps them when only the body is unreadable", async () => {
-    const doc1: DocumentDto = { id: "DOC-1", workspaceId: "default", title: "规格文档", kind: "doc", source: "repo", repoPath: "docs/a.md", path: "/DOC-1", visibility: "inherit", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1, md: "规格正文" }
-    const doc2: DocumentDto = { id: "DOC-2", workspaceId: "default", title: "会议纪要", kind: "doc", source: "repo", repoPath: "docs/b.md", path: "/DOC-2", visibility: "inherit", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1, md: "会议正文" }
+    const doc1: DocumentDto = { id: "DOC-1", workspaceId: "default", title: "规格文档", kind: "doc", source: "repo", repoPath: "docs/a.md", path: "/DOC-1", visibility: "workspace", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1, md: "规格正文" }
+    const doc2: DocumentDto = { id: "DOC-2", workspaceId: "default", title: "会议纪要", kind: "doc", source: "repo", repoPath: "docs/b.md", path: "/DOC-2", visibility: "workspace", rev: 1, contentRev: 1, createdAt: 1, updatedAt: 1, md: "会议正文" }
     const getDocumentReferences = vi.fn(async (id: string): Promise<DocumentReferencesDto> => id === "DOC-1"
       ? docDto({ outgoing: [outgoing()], incoming: [incoming()], deliverables: [deliverable()] })
       : docDto({ id: "DOC-2", title: "会议纪要", contentStatus: "source-unavailable", nodes: [], nodeLocators: [], outgoing: [outgoing({ targetKind: "issue", targetId: "ISS-9", targetTitle: "跟随工单", authorText: "工单" })] }))
@@ -507,7 +519,8 @@ describe("document viewer reference area", () => {
     const area = viewer.querySelector("[data-reference-lists]")!
     expect(area.querySelector('[data-references-section="outgoing"]')?.textContent).toContain("提案甲")
     expect(area.querySelector('[data-references-section="incoming"]')?.textContent).toContain("会议纪要")
-    expect(area.querySelector('[data-references-section="deliverables"]')?.textContent).toContain("实现反查列表")
+    expect(area.querySelector('[data-references-section="deliverables"]')).toBeNull()
+    expect(area.textContent).not.toContain("实现反查列表")
     // The projected body stays before the lists.
     const body = viewer.querySelector('[data-projection-body="true"]')!
     expect(body.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

@@ -14,6 +14,7 @@
 | 仓库文档索引 | [`repo-docs.md`](repo-docs.md) | `packages/kb` |
 | MCP 工具面 | [`mcp.md`](mcp.md) | `packages/agent` |
 | Agent Channel | [`agent-channel.md`](agent-channel.md) | `packages/agent`、`packages/storage` |
+| Orca 互通 | [`orca-interop.md`](orca-interop.md) | `plugins/orca-matter-panel`、`packages/agent`、`packages/integration` |
 | 独立数据服务 | [`standalone-server.md`](standalone-server.md) | `packages/api/matter-server`、`packages/api/matter-http-client` |
 | 团队 | [`teams.md`](teams.md) | `packages/identity/team`、`packages/api/team-controller` |
 | GitHub 同步 | [`github-sync.md`](github-sync.md) | `packages/integration` |

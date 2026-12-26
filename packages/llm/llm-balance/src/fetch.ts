@@ -16,6 +16,50 @@ import type {
 const FAST_INTERVAL_MS = 10 * 60_000
 const SLOW_INTERVAL_MS = 60 * 60_000
 
+/** Retry attempts for transient fetch failures. */
+const MAX_FETCH_ATTEMPTS = 3
+/** Backoff before each retry, in milliseconds. */
+const RETRY_DELAYS_MS = [250, 600] as const
+
+/** Balance fetch dependencies plus an injectable retry delay for tests. */
+export interface BalanceFetchDeps extends BalanceDeps {
+  /** Sleep between retry attempts; defaults to a timer. */
+  readonly delay?: (milliseconds: number) => Promise<void>
+}
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, milliseconds) })
+}
+
+/**
+ * Fetch the primary balance endpoint, retrying thrown network errors and HTTP
+ * 5xx responses up to three attempts. Other statuses and aborted calls return
+ * or throw on the first attempt.
+ */
+async function fetchWithRetry(url: string, init: RequestInit, deps: BalanceFetchDeps): Promise<Response> {
+  const delay = deps.delay ?? wait
+  let lastResponse: Response | undefined
+  let lastError: unknown
+  for (let attempt = 0; attempt < MAX_FETCH_ATTEMPTS; attempt += 1) {
+    if (attempt > 0 && deps.signal?.aborted === true) break
+    try {
+      const response = await deps.fetch(url, init)
+      if (response.status < 500) return response
+      lastResponse = response
+      lastError = undefined
+    } catch (error) {
+      lastResponse = undefined
+      lastError = error
+      if (deps.signal?.aborted === true) throw error
+    }
+    if (attempt < MAX_FETCH_ATTEMPTS - 1) {
+      await delay(RETRY_DELAYS_MS[attempt] ?? 0)
+    }
+  }
+  if (lastResponse !== undefined) return lastResponse
+  throw lastError
+}
+
 /** Map an HTTP status to a graded failure. */
 function statusKind(status: number): BalanceErrorKind {
   if (status === 401) return "auth"
@@ -54,7 +98,7 @@ async function refineWindows(
 }
 
 /** Fetch one adapter's balance. */
-export async function fetchBalance(adapter: BalanceAdapter, deps: BalanceDeps): Promise<BalanceFetchResult> {
+export async function fetchBalance(adapter: BalanceAdapter, deps: BalanceFetchDeps): Promise<BalanceFetchResult> {
   let apiKey: string | undefined
   try {
     apiKey = adapter.credentialRef === undefined ? undefined : await deps.credential.resolve(adapter.credentialRef)
@@ -66,10 +110,10 @@ export async function fetchBalance(adapter: BalanceAdapter, deps: BalanceDeps): 
   }
   let response: Response
   try {
-    response = await deps.fetch(adapter.url, {
+    response = await fetchWithRetry(adapter.url, {
       headers: adapter.headers(apiKey),
       ...(deps.signal === undefined ? {} : { signal: deps.signal }),
-    })
+    }, deps)
   } catch (error) {
     return { ok: false, provider: adapter.provider, errorKind: "network", message: messageOf(error) }
   }
@@ -104,7 +148,7 @@ export async function fetchBalance(adapter: BalanceAdapter, deps: BalanceDeps): 
 /** Refresh every adapter; one failure does not block the others. */
 export async function refreshAllBalances(
   adapters: readonly BalanceAdapter[],
-  deps: BalanceDeps,
+  deps: BalanceFetchDeps,
 ): Promise<readonly BalanceFetchResult[]> {
   return Promise.all(adapters.map((adapter) => fetchBalance(adapter, deps)))
 }

@@ -79,6 +79,9 @@ export interface SelectMenuProps {
 /** Synthetic row id prefix for the inline add row. */
 const CREATE_PREFIX = "__select_create__:"
 
+/** Stable class on the portaled menu card, used by Popover outside-click checks. */
+export const SELECT_MENU_LIST_CLASS = "matter-select-menu-list"
+
 /**
  * Render one official-Menu select.
  * @param props - label, current value(s), options, trigger and change callbacks.
@@ -192,7 +195,9 @@ export function SelectMenu(props: SelectMenuProps): ReactNode {
   }
   const accessibleName = triggerLabel ?? label
   const triggerClass = triggerClassName === undefined ? css.trigger : `${css.trigger} ${triggerClassName}`
-  const listClass = listClassName === undefined ? css.list : `${css.list} ${listClassName}`
+  const listClass = listClassName === undefined
+    ? `${css.list} ${SELECT_MENU_LIST_CLASS}`
+    : `${css.list} ${SELECT_MENU_LIST_CLASS} ${listClassName}`
   const multiTitle = isMulti && selectedLabels.length > 0 ? selectedLabels.join(", ") : undefined
   return (
     <Menu

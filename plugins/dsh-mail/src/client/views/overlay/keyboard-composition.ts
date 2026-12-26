@@ -1,7 +1,7 @@
 /**
  * Composition guards for keyboard handling.
  *
- * Copied from the DSH client primitives (`keyboard-composition.ts`, 0.3.0-rc.3, MIT) so an IME
+ * Copied and verified against the DSH client primitives (`keyboard-composition.ts`, 0.4.0-alpha.1, MIT) so an IME
  * composition never triggers a dialog command.
  */
 

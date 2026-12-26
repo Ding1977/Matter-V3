@@ -85,6 +85,35 @@ export function deepseekBalance(url = "https://api.deepseek.com/user/balance"): 
   }
 }
 
+/** OpenRouter credits balance adapter: one USD money window. */
+export function openrouterBalance(url = "https://openrouter.ai/api/v1/credits"): BalanceAdapter {
+  return {
+    id: "openrouter-balance",
+    provider: "openrouter",
+    credentialRef: "OPENROUTER_API_KEY",
+    url,
+    headers: bearer,
+    parse(payload: unknown): readonly BalanceWindow[] {
+      const data = recordOf(recordOf(payload)?.data)
+      if (data === undefined) throw new Error("openrouter balance: missing data")
+      const total = numberOf(data.total_credits)
+      if (total === undefined) throw new Error("openrouter balance: missing data.total_credits")
+      const used = numberOf(data.total_usage)
+      if (used === undefined) throw new Error("openrouter balance: missing data.total_usage")
+      return [{
+        id: "USD",
+        label: "Balance USD",
+        unit: "money",
+        currency: "USD",
+        quotaTotal: total,
+        quotaUsed: used,
+        quotaRemaining: Math.max(0, total - used),
+        raw: data,
+      }]
+    },
+  }
+}
+
 /** OpenCode Go balance adapter: three percentage windows. */
 export function opencodeBalance(url = "https://opencode.ai/zen/go/v1/usage"): BalanceAdapter {
   return {
@@ -116,12 +145,15 @@ function opencodeParser(payload: unknown): readonly BalanceWindow[] {
     const entry = recordOf(usage[key])
     const used = numberOf(entry?.percent)
     if (used === undefined) continue
+    const clampedUsed = Math.max(0, Math.min(100, used))
     const remaining = Math.max(0, Math.min(100, 100 - used))
     const resetsAt = used > 0 ? isoOf(entry?.resetsAt) : undefined
     windows.push({
       id,
       label: id,
       unit: "percent",
+      quotaTotal: 100,
+      quotaUsed: clampedUsed,
       quotaRemaining: remaining,
       ...(resetsAt === undefined ? {} : { resetAt: resetsAt }),
       raw: entry,
@@ -278,6 +310,8 @@ export function minimaxBalance(url = "https://api.minimaxi.com/v1/token_plan/rem
           id: "5h",
           label: "5h",
           unit: "percent",
+          quotaTotal: 100,
+          quotaUsed: Math.max(0, Math.min(100, 100 - five)),
           quotaRemaining: five,
           ...(fiveReset === undefined ? {} : { resetAt: fiveReset }),
         })
@@ -287,6 +321,8 @@ export function minimaxBalance(url = "https://api.minimaxi.com/v1/token_plan/rem
           id: "week",
           label: "Week",
           unit: "percent",
+          quotaTotal: 100,
+          quotaUsed: Math.max(0, Math.min(100, 100 - week)),
           quotaRemaining: week,
           ...(weekReset === undefined ? {} : { resetAt: weekReset }),
         })

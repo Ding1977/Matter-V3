@@ -7,7 +7,7 @@
  *
  * @module dsh-mail/domain/blocks
  */
-import { countBlocks, exportMarkdown, isContainer, parseBlockArray, type Block } from '@matter/blocks'
+import { countBlocks, exportMarkdown, isContainer, parseBlockArray, type Block } from '../vendor/blocks/index.ts'
 import { LIMITS, invalid, requireText } from './validate.ts'
 import { plainTextToBlocks } from './plain-blocks.ts'
 

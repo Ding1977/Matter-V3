@@ -1,0 +1,275 @@
+/**
+ * `dshBots` Remote service: the thin host facade for Bot and Activity reads.
+ *
+ * Every method requires the local owner; non-owner principals are refused
+ * with `bots/forbidden` in addition to the Gateway access policy. Bot
+ * lifecycle logic lives in BotRegistry; this facade only validates ownership
+ * and maps service failures to RemoteError.
+ */
+import type { Context } from '@deepseek-ai/cordis'
+import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { BOT_ERROR_CODES } from '../shared/error-codes.ts'
+import type {
+  ActivityBoardDto,
+  ActivityDetailDto,
+  AnswerBlockerRequestDto,
+  ArchiveBotRequestDto,
+  BotDetailDto,
+  BotSummaryDto,
+  BotsSnapshotDto,
+  CreateBotRequestDto,
+  GetBoardOptionsDto,
+  ListWorkerRunsOptionsDto,
+  RestoreBotRequestDto,
+  UpdateBotRequestDto,
+  WakeOutboxDto,
+  WorkerRunDto,
+} from '../shared/remote-types.ts'
+import { BotActivity } from './activity.ts'
+import type { Config } from './config.ts'
+import type { DshBotsDomain } from './domain.ts'
+import { type ActivityExecutionReader } from './execution.ts'
+import { SerialQueue } from './queue.ts'
+import { BotRegistry } from './registry.ts'
+import { BotTransition } from './transition.ts'
+import { BotWake } from './wake.ts'
+import { workerRunDto, type WorkerRunRecord } from './worker.ts'
+import type { OptionalServiceName, OptionalServices } from './services.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** `dshBots` Remote facade backed by the open `dsh_bots` domain. */
+    dshBots: BotAdminService
+  }
+}
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    /** Request parameters failed validation. */
+    'bots/invalid': { readonly field?: string; readonly reason?: string }
+    /** A Bot, Activity, or WorkerRun does not exist. */
+    'bots/not-found': { readonly botId?: string; readonly activityId?: string; readonly workerRunId?: string; readonly outboxId?: string; readonly issueId?: string }
+    /** An optimistic-lock revision or idempotency key conflicted. */
+    'bots/conflict': { readonly rev?: number; readonly requestId?: string; readonly entity?: string; readonly issueId?: string; readonly activityId?: string }
+    /** The caller is not the local owner or lacks permission. */
+    'bots/forbidden': { readonly reason?: string }
+    /** A session preset is locked or a state-machine guard refused the change. */
+    'bots/locked': { readonly reason?: string }
+    /** The Activity is bound to Matter and must be answered there. */
+    'bots/blocker-in-matter': { readonly activityId?: string }
+    /** Startup, Home session, or a required service is not ready. */
+    'bots/not-ready': { readonly service?: string; readonly reason?: string; readonly credentialRef?: string }
+    /** The Home session is missing or archived and could not be repaired. */
+    'bots/home-session-unavailable': { readonly botId?: string }
+    /** A concurrency, depth, or chain budget limit was exceeded. */
+    'bots/limit-exceeded': { readonly reason?: string }
+    /** Token or cost budget was exceeded. */
+    'bots/budget-exceeded': { readonly reason?: string }
+    /** A Matter or Orca upstream call failed transiently. */
+    'bots/upstream-unavailable': { readonly causeCode?: string; readonly reason?: string }
+    /** The delivery or job is waiting in the dead-letter queue. */
+    'bots/dead-letter': { readonly reason?: string }
+  }
+}
+
+/** Host services supplied to the `dshBots` Remote facade. */
+export interface BotAdminServiceDeps {
+  /** Resolves with the open `dsh_bots` domain. */
+  readonly ready: Promise<DshBotsDomain>
+  /** Clock override for deterministic hosts and tests. */
+  readonly now: () => number
+  /** Resolved plugin configuration. */
+  readonly config: Config
+  /** Live availability of optional host services. */
+  readonly optionalServices: OptionalServices
+  /** Shared BotRegistry when apply also exposes `matterBotProjection`. */
+  readonly registry?: BotRegistry
+  /** Shared Activity service; created locally when omitted (direct tests). */
+  readonly activity?: BotActivity
+  /** Shared guarded transition service; created locally when omitted. */
+  readonly transition?: BotTransition
+  /** Shared execution reader; created locally when omitted. */
+  readonly execution?: ActivityExecutionReader
+  /** Shared mutation queue for Bot and Activity serialization. */
+  readonly mutationQueue?: SerialQueue
+  /** Optional usage preview provider for Bot summaries. */
+  readonly usage?: { previewOf(sessionId: string): { readonly text: string; readonly at: number } | undefined }
+  /** Shared wake outbox service for manual replay; created locally when omitted (direct tests). */
+  readonly wake?: BotWake
+}
+
+/** Remote namespace `dshBots` backed by the plugin's durable domain. */
+export class BotAdminService extends TypertRemoteService {
+  private readonly registry: BotRegistry
+  private readonly activity: BotActivity
+  private readonly transition: BotTransition
+  private readonly wake: BotWake
+
+  /**
+   * @param ctx - owning Cordis context.
+   * @param deps - domain readiness, clock, config, optional-service state.
+   */
+  constructor(ctx: Context, private readonly deps: BotAdminServiceDeps) {
+    super(ctx, 'dshBots')
+    const queue = deps.mutationQueue ?? new SerialQueue()
+    this.activity = deps.activity ?? new BotActivity(ctx, {
+      ready: deps.ready,
+      now: deps.now,
+      config: deps.config,
+      queue,
+      ...(deps.execution === undefined ? {} : { execution: deps.execution }),
+    })
+    this.transition = deps.transition ?? new BotTransition(this.activity, deps.execution)
+    this.wake = deps.wake ?? new BotWake(ctx, {
+      ready: deps.ready,
+      now: deps.now,
+      config: deps.config,
+      queue,
+      activity: this.activity,
+    })
+    this.registry = deps.registry ?? new BotRegistry(ctx, {
+      ready: deps.ready,
+      now: deps.now,
+      config: deps.config,
+      activity: this.activity,
+      mutationQueue: queue,
+      ...(deps.usage === undefined ? {} : { usage: deps.usage }),
+    })
+  }
+
+  /** Read the sidebar and Bots-list snapshot. */
+  @Remote('getBotsSnapshot')
+  async getBotsSnapshot(): Promise<BotsSnapshotDto> {
+    this.requireOwner()
+    return await this.registry.getSnapshot()
+  }
+
+  /** Read one Bot detail; missing Bots reject with `bots/not-found`. */
+  @Remote('getBot')
+  async getBot(botId: string): Promise<BotDetailDto> {
+    this.requireOwner()
+    return await this.registry.getBot(botId)
+  }
+
+  /** Read the derived Home board; columns derive from status plus blocker. */
+  @Remote('getBoard')
+  async getBoard(options?: GetBoardOptionsDto): Promise<ActivityBoardDto> {
+    this.requireOwner()
+    return await this.activity.getBoard(options)
+  }
+
+  /** Read one Activity detail including derived execution and recent events. */
+  @Remote('getActivity')
+  async getActivity(activityId: string): Promise<ActivityDetailDto> {
+    this.requireOwner()
+    if (typeof activityId !== 'string' || activityId.length === 0 || activityId.length > 200) {
+      throw new RemoteError(BOT_ERROR_CODES.invalid, 'invalid activityId: invalid', {
+        field: 'activityId',
+        reason: 'invalid',
+      })
+    }
+    return await this.activity.getActivityDetail(activityId)
+  }
+
+  /** Answer an unbound Activity's human blocker as the local owner. */
+  @Remote('answerBlocker')
+  async answerBlocker(request: AnswerBlockerRequestDto): Promise<ActivityDetailDto> {
+    this.requireOwner()
+    return await this.transition.answerBlocker(request)
+  }
+
+  /** List worker runs filtered by Bot or Activity, newest first. */
+  @Remote('listWorkerRuns')
+  async listWorkerRuns(options?: ListWorkerRunsOptionsDto): Promise<readonly WorkerRunDto[]> {
+    this.requireOwner()
+    const domain = await this.openDomain()
+    const botId = options?.botId
+    const activityId = options?.activityId
+    const rows: WorkerRunDto[] = []
+    for (const [, row] of domain.table('worker_runs').entries()) {
+      const run = row as unknown as WorkerRunRecord
+      if (botId !== undefined && run.botId !== botId) continue
+      if (activityId !== undefined && run.activityId !== activityId) continue
+      rows.push(workerRunDto(run))
+    }
+    rows.sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0) || left.workerRunId.localeCompare(right.workerRunId))
+    return rows
+  }
+
+  /** Replay one sent/dead wake outbox row as the local owner. */
+  @Remote('retryOutbox')
+  async retryOutbox(outboxId: string): Promise<WakeOutboxDto> {
+    this.requireOwner()
+    if (typeof outboxId !== 'string' || outboxId.length === 0 || outboxId.length > 200) {
+      throw new RemoteError(BOT_ERROR_CODES.invalid, 'invalid outboxId: invalid', {
+        field: 'outboxId',
+        reason: 'invalid',
+      })
+    }
+    return await this.wake.retryOutbox(outboxId)
+  }
+
+  /** Create one Bot, its home directory, and its Home session when available. */
+  @Remote('createBot')
+  async createBot(request: CreateBotRequestDto): Promise<BotSummaryDto> {
+    this.requireOwner()
+    return await this.registry.createBot(request)
+  }
+
+  /** Update editable Bot fields with optimistic locking and request idempotency. */
+  @Remote('updateBot')
+  async updateBot(request: UpdateBotRequestDto): Promise<BotDetailDto> {
+    this.requireOwner()
+    return await this.registry.updateBot(request)
+  }
+
+  /** Ensure the Bot has a live Home session, creating or repairing it when needed. */
+  @Remote('ensureHomeSession')
+  async ensureHomeSession(botId: string): Promise<BotDetailDto> {
+    this.requireOwner()
+    return await this.registry.ensureHomeSession(botId)
+  }
+
+  /** Archive one Bot; files and history are kept. */
+  @Remote('archiveBot')
+  async archiveBot(request: ArchiveBotRequestDto): Promise<BotDetailDto> {
+    this.requireOwner()
+    return await this.registry.archiveBot(request)
+  }
+
+  /** Restore one archived Bot to the visible list. */
+  @Remote('restoreBot')
+  async restoreBot(request: RestoreBotRequestDto): Promise<BotDetailDto> {
+    this.requireOwner()
+    return await this.registry.restoreBot(request)
+  }
+
+  /**
+   * Report whether an optional host service is mounted right now.
+   * @param service - optional service name from `OPTIONAL_SERVICES`.
+   * @returns true while that service is available to the plugin.
+   */
+  hasOptionalService(service: OptionalServiceName): boolean {
+    return this.deps.optionalServices.isAvailable(service)
+  }
+
+  /** Local-owner-only default: a non-owner principal never reaches storage. */
+  private requireOwner(): void {
+    if (principalOf(this.ctx.invocation) !== undefined) {
+      throw new RemoteError(BOT_ERROR_CODES.forbidden, 'only the local owner may call dshBots', {
+        reason: 'not-owner',
+      })
+    }
+  }
+
+  /** Await storage readiness and map open failures to `bots/not-ready`. */
+  private async openDomain(): Promise<DshBotsDomain> {
+    try {
+      return await this.deps.ready
+    } catch {
+      throw new RemoteError(BOT_ERROR_CODES.notReady, 'Matter Bots storage domain is not ready', {
+        service: 'storageDomain',
+      })
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import type { Block } from '@matter/blocks'
+import type { Block } from '../vendor/blocks/index.ts'
 
 export type Actor =
   | { readonly kind: 'user'; readonly id: string }

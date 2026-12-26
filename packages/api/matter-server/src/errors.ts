@@ -10,6 +10,7 @@
 
 import type { ServerResponse } from "node:http"
 import { ChannelError } from "@matter/agent-channel"
+import { commentFailureOf } from "@matter/comment-controller/errors"
 import { documentFailureOf } from "@matter/document-controller/errors"
 import { identityFailureOf } from "@matter/identity-controller/errors"
 import { teamFailureOf } from "@matter/team-controller/errors"
@@ -98,6 +99,10 @@ export function failureOf(namespace: string, error: unknown): ErrorBody {
   }
   if (namespace === "matterTeams") {
     const mapped = teamFailureOf(error)
+    if (mapped !== undefined) return mapped
+  }
+  if (namespace === "matterComments") {
+    const mapped = commentFailureOf(error)
     if (mapped !== undefined) return mapped
   }
   if (namespace === "matterChannels") {

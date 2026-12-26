@@ -15,10 +15,8 @@
 .textBtn:disabled { opacity: .5; cursor: not-allowed; }
 .leading { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; color: var(--dsw-alias-label-tertiary); flex: none; }
 .leading[data-source="repo"] { color: var(--dsw-alias-label-secondary); }
-.titleCell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.titleLine { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.titleCell { display: flex; align-items: center; min-width: 0; }
 .docTitle { font-size: 13.5px; line-height: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.docPath { font-size: 11.5px; line-height: 16px; color: var(--dsw-alias-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .children { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 2px 0 0 2px; }
 .childrenLabel { color: var(--dsw-alias-label-tertiary); font-size: 11px; }
 .childLink {
@@ -33,5 +31,6 @@
 .childTitle { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tags { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .stamp { color: var(--dsw-alias-label-tertiary); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stamp[data-doc-path] { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .emptyBox { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); font-size: 13px; text-align: center; }
 .notice { margin: 0; padding: 6px 12px; color: var(--dsw-alias-label-secondary); font-size: 12px; }

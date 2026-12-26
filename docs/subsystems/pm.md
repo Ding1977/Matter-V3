@@ -2,47 +2,47 @@
 
 ## 职责
 
-PM 域负责项目、工单、双源文档树与交付物链接的业务真相；认证、身份权限、实时推送与 GitHub 同步归后续适配阶段。
+PM 域负责 Matter 的业务真相：项目、工单、双源文档与交付物链接。认证、实时推送与 GitHub 同步归适配层与后续阶段。
 
 ## 类型定义
 
-公开类型各有唯一出处：
-
 | 类型 | 出处 |
 |---|---|
-| `MatterDb`、`MatterTransaction`、`ActorContext`、`StorageError`、`ProjectRecord`、`DocumentRecord`、`IssueRecord`、`DocumentLinkRecord` | `@matter/storage` |
+| `MatterDb`、`MatterTransaction`、`ActorContext`、`StorageError`、`ProjectRecord`、`DocumentRecord`、`IssueRecord`、`DocumentLinkRecord`、`EntityRelationRecord` | `@matter/storage` |
 | `Block`、`RichText`、`InlineNode`、`BlockOp`、`exportMarkdown`、`parseMarkdown`、`renderEmailHtml` | `@matter/blocks` |
-| `CreateProjectInput`、`UpdateProjectInput`、`SetProjectMembersInput`、`UnarchiveProjectInput`、`CreateProjectMilestoneInput`、`CreateProjectUpdateInput` | `@matter/project` |
+| 项目/里程碑/更新输入、`ProjectUpdateSnapshot`、`ProjectUpdateDiff` | `@matter/project` |
 | `SavedViewConfig` 与视图输入 | `@matter/saved-view` |
-| `CreateDocumentInput`、`ContentChannel`、`DocumentTreeNode` | `@matter/document` |
+| `CreateDocumentInput`、`ContentChannel`、`DocumentTreeNode`、`DocumentRelationView` | `@matter/document` |
 | `CreateIssueInput`、`IssueFieldsPatch`、`ContentChannel` | `@matter/issue` |
 | `ProjectDto`、`ProjectMilestoneDto`、`ProjectUpdateDto`、`ProjectActivityPageDto`、`ProjectExternalLinkDto`、`SavedViewDto`、`IssueDto`、`IssueEditorDto`、`DocumentDto`、`DocumentEditorDto` | 三个控制器包 |
 
-状态、类型、优先级、视图形态（`VIEW_TYPES`）、文档来源、节点种类、可见性、Note 生命周期与 10 种交付物角色来自 `@matter/vocab`。
+状态、类型、优先级、视图形态（`VIEW_TYPES`）、文档来源、节点种类、四态文档状态、可见性与 New 10 种交付物角色来自 `@matter/vocab`。
 
 ## 语义
 
-- **事务与 revision**：业务表、`activity`、单行 `outbox` 与搜索索引在一个同步事务写入；元数据 `rev`、正文 `contentRev`、块 `rev` 独立，改名与改正文互不阻塞。
-- **双源正文与稳定路径**：`matter` 以块树为真相、`md` 为投影，`repo` 以 Git 为真相、`blocks_json` 恒空；文档 `path` 由稳定 id 组成，移动同事务重写子树，成环或超过 8 层拒绝。
-- **文档标签**：`labels_json` 只存用户标签，写入走 `rev` 不推进 `contentRev`；来源、层级与生命周期是派生系统标签，不入库。
-- **关单与幂等**：工单进入 `done` 必须有 `deliverable` 链接或「无交付物」理由；创建与块操作按 `requestId` 去重。
-- **读面契约**：列表与详情只回 `md`，块树只在 `getForEditor` 返回；文档 `getActivity` / `listLinks` 读活动与关联工单摘要，读方法应用宿主可见性谓词。
-- **项目**：本体含 summary/icon/color/updateCadence、计划日期、名册与概览指针；归档与回收站正交，trash/restore/purge 拒绝仍有工单或非概览文档并清理 saved_view/external_link；进入 active 且无开始日补当天 `day` 并记 `autoStart`；里程碑派生 `done/overdue/next/open`；更新冻结快照、相邻存活快照派生 diff，`healthStale` 按配置节奏判定；外链仅 manual link；archived/trashed 写面拒绝，`project/trashed` 映射错误码。
-- **视图与筛选**：`saved_view` 只存配置（project 作用域），读面强制注入 `projectId`，config 禁止携带它；视图带 `rev`、幂等创建、软删与排序；`matterIssues.list` 与 MCP 按 `projectId`/`milestoneId` 服务端过滤。
+- **单库事务**：业务写在一个同步事务里完成业务表、`activity`、单行 `outbox` 与搜索索引。
+- **双 revision 与双源正文**：`rev`、`contentRev`、块级 `rev` 独立；`matter` 以块树为真相、`md` 为投影，`repo` 以 Git 文件为真相、`blocks_json` 恒空。
+- **团队与可见性**：项目、工单、文档可选 `teamId`，读面按团队可见性过滤（见[团队](teams.md)）；文档 `visibility` 仅 `workspace`/`private`（v32 归一旧 `inherit`），`private` 经 `resource_grant` 授权。
+- **文档模型**：扁平无父子树，`path` 为 `/<DOC-id>`；`parent_id` 停读停写，旧值 v32 迁为 `entity_relation`（`legacy_parent`，folder 跳过）；`move` 非空 `parentId` 返回 `document/tree-removed`；`documentTree` 扁平兼容；删除只删当前文档。
+- **文档状态与标签**：`status` 四态 `proposed/implemented/rejected/archived`（新文档默认 `proposed`，仓库文档按目录派生且只读）；`labels_json` 只存用户标签，来源与层级读时派生只读系统标签，生命周期不再作为标签。
+- **文档关联**：文档↔文档走 `entity_relation`（无向、默认 `related`、类型数据驱动、可选描述、软删去重、过滤不可见目标）；工单走 `document_link`，正文引用走 `entity_edge`；关联/权限变更写文档活动。
+- **关单门禁与幂等**：工单进入 `done` 必须有 `deliverable` 链接或非空理由；创建与块操作按 `requestId` 去重。
+- **读面契约**：列表与详情只回 `md`；块树只在 `getForEditor` 返回文本；活动读面把 `comment/created` 映射为 `kind: "comment"` 且 payload 带 `{commentId, md}`，工单/项目/文档活动读均解析 `actorName`；文档 `getActivity`（含 `actorName` 与字段差异）/`listLinks`/`listRelations` 读活动与关联摘要。
+- **评论**：`matterComments`（`@matter/comment-controller`）提供 `list` / `create`，只接受 `issue` / `project` / `document` 且按团队范围与文档私有可见性过滤；`create` 把 Markdown 解析为块后经 `@matter/comment` 同事务写评论、活动与 outbox（outbox payload 只带 `{commentId}`）。详情活动块在 source 提供 `createComment` 时于底部显示评论框（Enter 发送、Shift+Enter 换行、输入法合成期间不发送、失败保留文本并以同一 requestId 重试）。
+- **项目**：本体含 summary/icon/color/updateCadence、计划日期、名册与概览文档指针；归档与回收站正交，trash/restore/purge 拒绝仍有工单或非概览文档的项目；进入 active 且无开始日时补当天 `day` 精度并记 `autoStart`；里程碑派生 `done/overdue/next/open`，更新发布冻结快照；外链只存 manual link。
+- **视图与筛选**：`saved_view` 只存 project 作用域配置，`SavedViewConfig.type` 取 `VIEW_TYPES`，读面强制注入并禁止携带 `projectId`；列表按 `projectId`/`milestoneId` 服务端过滤。
 
 ## 生成的 Cordis API
 
-三个控制器用 `@Remote` 声明契约，typert 生成 `lib/typert.host.*` 与 `lib/typert.remote-client.*`，命名空间 `matterProjects`、`matterIssues`、`matterDocuments`。`@matter/storage-sqlite/host` 发布 `matterDb`，控制器 `/host` 注入并构造 Remote；`pnpm run smoke:matter-host` 在 Cordis `Context` 验证，隔离步骤见[验证 Matter Remote](../cookbook/matter-host-smoke.md)。`@matter/matter-server` 用同一批 Service 提供 HTTP/SSE/MCP，控制器 `/host` 配 `remote` 时转发，见[独立数据服务](standalone-server.md)。
+三个控制器用 `@Remote` 声明契约，typert 生成 `lib/typert.host.*` 与 `lib/typert.remote-client.*`（`matterProjects`、`matterIssues`、`matterDocuments`）；`/host` 注入 `matterDb` 或按 `remote` 配置转发。`@matter/matter-server` 用同一批 Service 提供 HTTP/SSE/MCP，见[独立数据服务](standalone-server.md)。
 
 ## 客户端插件
 
-`@matter/ui-matter` 是 dsh bundle 客户端插件：`cordis.patch.yml` 经 `dsh.bundle.patch` 插入 `matter-ui-matter`，`dsh.client` 声明入口与注入面，文案走 `matter.panel`。`apply` 注册四个中央面板（`matter-issues` / `matter-projects` / `matter-docs` / `matter-members`），各包一层 `ctx.effect`；`MatterCentralPage` 在中央面板内切换列表与整页详情并支持 `?issue=` / `?project=` / `?doc=` 深链；项目详情含概览/工单页签与项目作用域保存视图，详情宽度由显示设置三档选择并持久化 `matter.detail.widthTier`。数据经 `MatterIssueSource`（网关走 Remote，否则样例源）；布局最小验收 390px。
-
-列表几何归 `templates/list-template.tsx`，变体只填 `leading` / `title` / `trailing` / `action` 槽；三域列表经 `WorkspaceView` 共用页头与布局。三域共用 `ListTemplate`、`ListToolbar`、`IssueDetailTemplate`、`DetailDisplayController`、`useDetailWidth` 与 `DetailTopBar`，详情复用 `pageRoot` / `detailPane` / `detailBody` 布局；`FilterPanel` 与 `DocumentFilterPanel` 共用 `FilterBuilder`。项目详情含属性/进度/里程碑/概览/更新/活动（本地化分页）、文档外链与工程证据（缺口/文档角色/PR/会话/todo，缺能力单列未接入，DSH 工作区可跳 workspace-hub）；文档详情经 `document` scope 注册属性/正文/子文档/关联工单/引用/活动块，托管正文块编辑、仓库正文只读；样式为 CSS Module，`tsc -b` 只出 `lib/client/*.js`，bundle 由 `scripts/build-client.mjs` 生成。
+`@matter/ui-matter` 是标准 dsh bundle，注册五个中央面板，文档支持 `?doc=`/`?doc=new` 整页流，数据经 `MatterIssueSource`，文案走 `matter.panel`。文档详情注册属性/正文/引用/活动四块（关联引用编辑在「更多」菜单）；属性区为标签、作者、类别（层级）、状态、创建时间、更新时间、关联引用七行，关联引用、权限设置与仓库信息都在「更多」菜单；列表按统一标签与四态状态筛选分组（详见包 README）。
 
 ## 已知限制
 
-- 文档按 `private`、`resource_grant` 与角色判定（host 组装谓词）；项目、工单与文档的可选 `teamId` 读面按团队可见性过滤；`visibility` 仅文档有。
-- 列表未分页；更新提醒/通知、项目级 ACL 与跨设备共享视图待补；项目列表视图存本机，项目内工单视图仅 project 作用域，workspace 视图后置。
-- `comment` 与仓库文档索引只在 schema 预留；项目资料含文档清单与 manual 外链，工程证据桥依赖真实 session/forge；仓库文档扫描与在线建议后置。
-- 看板不支持拖拽改期，里程碑升格、项目依赖与速度预测不做；有网关走 Remote，否则样例源。
+- 列表未分页；项目/工单视图共享与项目级 ACL 待补。
+- 仓库文档扫描、在线建议与评论通知后置。
+- 文档关联的项目仅只读展示；「打开路径」复制仓库路径；自定义关系类型可写库。
+- 看板不支持拖拽改期，里程碑升格、项目依赖与速度预测不做。

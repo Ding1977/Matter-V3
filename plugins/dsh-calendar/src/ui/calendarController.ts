@@ -1,14 +1,14 @@
 import {
-  CalendarRepository,
   deleteEvent,
   draftFromEvent,
   eventFromDraft,
+  hasWelcomeEvents,
   normalizeDraft,
   sortEvents,
   updateEvent,
   type DraftErrors,
   type DraftField,
-  type LocalStorageLike,
+  type RepositoryLoad,
   type WelcomeCopy,
 } from '../domain/eventStore';
 import {
@@ -36,6 +36,8 @@ export type FormModal = {
   dirty?: boolean;
   /** Immutable baseline for the dirty check; reverting a field clears the warning. */
   initial?: EventDraft;
+  /** Timed wall times captured when all-day was switched on, restored when it is switched off. */
+  beforeAllDay?: { start: string; end: string };
 };
 export type DeleteModal = { kind: 'delete'; id: string };
 export type CalendarModal = FormModal | DeleteModal | null;
@@ -55,15 +57,26 @@ export type CalendarState = {
   protectedData: boolean;
   seeded: boolean;
   seedNotSaved: boolean;
+  /** Welcome sample events are still present (saved or only in memory). */
+  samples: boolean;
   toast: Toast | null;
 };
 
-type CalendarRepo = Pick<CalendarRepository, 'load' | 'save'>;
-
-function browserStorage(): LocalStorageLike {
-  if (typeof window === 'undefined') throw new Error('Local storage requires a browser window');
-  return window.localStorage;
+export type CalendarSaveResult = { ok: true } | { ok: false; reason: 'storage' };
+export interface CalendarRepositoryLike {
+  load(): RepositoryLoad | Promise<RepositoryLoad>;
+  save(store: EventStoreV1): CalendarSaveResult | Promise<CalendarSaveResult>;
 }
+
+function isThenable<T>(value: T | Promise<T>): value is Promise<T> {
+  return typeof value === 'object' && value !== null && typeof (value as { then?: unknown }).then === 'function';
+}
+
+/** No Host storage service: report an explicit read failure, never fall back to browser localStorage. */
+const UNAVAILABLE_REPO: CalendarRepositoryLike = {
+  load: () => ({ ok: false, reason: 'unavailable' }),
+  save: () => ({ ok: false, reason: 'storage' }),
+};
 
 function wallFromUtcMs(ms: number): string {
   return new Date(ms).toISOString().slice(0, 19);
@@ -73,6 +86,12 @@ function wallMs(value: string): number | null {
   const parsed = parseWallTime(value);
   if (!parsed) return null;
   return dateKeyToUtcMs(parsed.dateKey) + (Number(parsed.time.slice(0, 2)) * 60 + Number(parsed.time.slice(3, 5))) * 60_000 + Number(parsed.time.slice(6, 8)) * 1000;
+}
+
+function allDayEndDate(previous: { start: string; end: string }): { startDate: string; endDate: string } {
+  const start = parseWallTime(previous.start)?.dateKey ?? toDateKey(new Date());
+  const end = parseWallTime(previous.end)?.dateKey ?? start;
+  return { startDate: start, endDate: end <= start ? addCalendarDays(start, 1) : end > addCalendarDays(start, 1) ? addCalendarDays(end, 1) : end };
 }
 
 /**
@@ -87,16 +106,17 @@ export class CalendarController {
   private listeners = new Set<() => void>();
   private disposed = false;
   private readonly clock: () => Date;
-  private readonly repo: CalendarRepo;
+  private readonly repo: CalendarRepositoryLike;
   private anchorClock: () => Date;
+  private loadToken = 0;
 
-  constructor(clock: () => Date, welcomeCopy: WelcomeCopy, repo?: CalendarRepo) {
+  constructor(clock: () => Date, welcomeCopy: WelcomeCopy, repo?: CalendarRepositoryLike) {
     this.clock = clock;
-    this.repo = repo ?? new CalendarRepository(browserStorage, EVENT_STORE_KEY, clock, welcomeCopy);
+    this.repo = repo ?? UNAVAILABLE_REPO;
     this.anchorClock = clock;
     this.snapshot = {
       status: 'loading', failure: null, view: 'month', anchor: toDateKey(clock()), selectedDate: null,
-      events: [], hiddenColors: [], modal: null, expandedDays: [], storageError: false, protectedData: false, seeded: false, seedNotSaved: false, toast: null,
+      events: [], hiddenColors: [], modal: null, expandedDays: [], storageError: false, protectedData: false, seeded: false, seedNotSaved: false, samples: false, toast: null,
     };
   }
 
@@ -108,6 +128,7 @@ export class CalendarController {
   };
   dispose(): void {
     this.disposed = true;
+    this.loadToken++;
     this.listeners.clear();
   }
   private set(next: Partial<CalendarState>): void {
@@ -115,43 +136,68 @@ export class CalendarController {
     this.snapshot = Object.freeze({ ...this.snapshot, ...next });
     for (const listener of [...this.listeners]) listener();
   }
-  private persist(store: EventStoreV1): boolean {
-    try {
-      return this.repo.save(store).ok === true;
-    } catch {
-      return false;
-    }
+  private storeFor(events: readonly CalendarEvent[]): EventStoreV1 {
+    return { version: 1, seeded: true, events: sortEvents(events) };
   }
-  load(): void {
-    // Loading is an explicit attachment point; React StrictMode may replay mount effects.
-    this.disposed = false;
-    const today = toDateKey(this.clock());
-    let result: ReturnType<CalendarRepo['load']>;
+  private persistOutcome(store: EventStoreV1, done: (saved: boolean) => void): void {
+    let result: CalendarSaveResult | Promise<CalendarSaveResult>;
     try {
-      result = this.repo.load();
+      result = this.repo.save(store);
     } catch {
-      // A broken storage adapter is a read failure, never a reason to replace saved events.
-      this.set({ status: 'failure', failure: 'unavailable', events: [], storageError: false, modal: null, protectedData: true, seeded: false, seedNotSaved: false });
+      done(false);
       return;
     }
+    if (isThenable(result)) {
+      result.then(outcome => done(outcome.ok === true), () => done(false));
+    } else {
+      done(result.ok === true);
+    }
+  }
+  private applyLoadResult(result: RepositoryLoad, token: number): void {
+    if (this.disposed || token !== this.loadToken) return;
+    const today = toDateKey(this.clock());
     if (!result.ok) {
-      this.set({ status: 'failure', failure: result.reason, events: [], storageError: false, modal: null, protectedData: true, seeded: false, seedNotSaved: false });
+      this.set({ status: 'failure', failure: result.reason, events: [], storageError: false, modal: null, protectedData: true, seeded: false, seedNotSaved: false, samples: false });
       return;
     }
     this.set({
       status: 'ready', failure: null, events: result.store.events, hiddenColors: [], storageError: result.seededNow && !result.persistent, protectedData: false,
-      seeded: result.seededNow, seedNotSaved: result.seededNow && !result.persistent, modal: null, selectedDate: null,
+      seeded: result.seededNow, seedNotSaved: result.seededNow && !result.persistent, samples: hasWelcomeEvents(result.store.events), modal: null, selectedDate: null,
       anchor: this.anchorClock === this.clock ? today : this.snapshot.anchor, toast: null,
     });
+  }
+  load(): void {
+    // Loading is an explicit attachment point; React StrictMode may replay mount effects.
+    this.disposed = false;
+    const token = ++this.loadToken;
+    let result: RepositoryLoad | Promise<RepositoryLoad>;
+    try {
+      result = this.repo.load();
+    } catch {
+      // A broken storage adapter is a read failure, never a reason to replace saved events.
+      this.set({ status: 'failure', failure: 'unavailable', events: [], storageError: false, modal: null, protectedData: true, seeded: false, seedNotSaved: false, samples: false });
+      return;
+    }
+    if (isThenable(result)) {
+      this.set({ status: 'loading', failure: null, modal: null });
+      result.then((loaded) => { this.applyLoadResult(loaded, token); }, () => {
+        if (this.disposed || token !== this.loadToken) return;
+        this.set({ status: 'failure', failure: 'unavailable', events: [], storageError: false, modal: null, protectedData: true, seeded: false, seedNotSaved: false, samples: false });
+      });
+    } else {
+      this.applyLoadResult(result, token);
+    }
   }
   /** Retry a failed read, or retry saving the latest in-memory events without discarding them. */
   retry(): void {
     if (this.disposed || this.snapshot.status === 'loading') return;
     if (this.snapshot.status === 'failure') { this.load(); return; }
     if (!this.snapshot.storageError) return;
-    const store: EventStoreV1 = { version: 1, seeded: true, events: sortEvents(this.snapshot.events) };
-    const saved = this.persist(store);
-    this.set({ storageError: !saved, seedNotSaved: this.snapshot.seedNotSaved && !saved });
+    const wasSeedNotSaved = this.snapshot.seedNotSaved;
+    const store = this.storeFor(this.snapshot.events);
+    this.persistOutcome(store, (saved) => {
+      this.set({ storageError: !saved, seedNotSaved: saved ? false : wasSeedNotSaved });
+    });
   }
   setView(view: View): void { this.set({ view, selectedDate: null, expandedDays: [] }); }
   /** Toggle one color category in the local views. This is presentational: no request, write or toast is involved. */
@@ -210,16 +256,39 @@ export class CalendarController {
     if (!modal || modal.kind !== 'form') return;
     const previous = modal.draft;
     const next: EventDraft = { ...previous, ...patch };
+    let beforeAllDay = modal.beforeAllDay;
     if (field === 'allDay' && typeof patch.allDay === 'boolean') {
-      const start = parseWallTime(previous.start)?.dateKey ?? this.snapshot.anchor;
-      const end = parseWallTime(previous.end)?.dateKey ?? start;
       if (patch.allDay) {
+        const { startDate, endDate } = allDayEndDate(previous);
+        if (!previous.allDay) beforeAllDay = { start: previous.start, end: previous.end };
         // All-day intervals are half-open and always start at midnight.
-        next.start = `${start}T00:00:00`;
-        next.end = `${(end <= start ? addCalendarDays(start, 1) : end > addCalendarDays(start, 1) ? addCalendarDays(end, 1) : end)}T00:00:00`;
+        next.start = `${startDate}T00:00:00`;
+        next.end = `${endDate}T00:00:00`;
       } else {
-        next.start = `${start}T09:00:00`;
-        next.end = `${start}T10:00:00`;
+        const start = parseWallTime(previous.start)?.dateKey ?? this.snapshot.anchor;
+        const backup = beforeAllDay;
+        const backupStart = backup ? parseWallTime(backup.start) : null;
+        const backupEnd = backup ? parseWallTime(backup.end) : null;
+        if (backup && backupStart && backupEnd) {
+          const expected = allDayEndDate(backup);
+          if (previous.start.slice(0, 10) === expected.startDate && previous.end.slice(0, 10) === expected.endDate) {
+            // Dates were not changed while all-day: restore the exact timed interval.
+            next.start = backup.start;
+            next.end = backup.end;
+          } else {
+            // Dates were edited while all-day: keep the chosen dates, recover the remembered clock times.
+            const endDate = parseWallTime(previous.end)?.dateKey ?? start;
+            next.start = `${start}T${backupStart.time}`;
+            next.end = `${endDate > start ? endDate : start}T${backupEnd.time}`;
+            if (next.end <= next.start) {
+              next.start = `${start}T09:00:00`;
+              next.end = `${start}T10:00:00`;
+            }
+          }
+        } else {
+          next.start = `${start}T09:00:00`;
+          next.end = `${start}T10:00:00`;
+        }
       }
     } else if (field === 'start' && typeof patch.start === 'string' && !next.allDay) {
       const oldStart = wallMs(previous.start);
@@ -240,7 +309,7 @@ export class CalendarController {
     }
     const fieldErrors = modal.errors ? { ...modal.errors } : {};
     if (field && field in fieldErrors) delete fieldErrors[field];
-    this.set({ modal: { ...modal, draft: next, errors: fieldErrors, dirty: dirtyAgainst(next, modal.initial ?? previous) } });
+    this.set({ modal: { ...modal, draft: next, errors: fieldErrors, dirty: dirtyAgainst(next, modal.initial ?? previous), ...(beforeAllDay === undefined ? {} : { beforeAllDay }) } });
   }
   saveDraft(): boolean {
     const modal = this.snapshot.modal;
@@ -255,14 +324,22 @@ export class CalendarController {
     if (modal.editingId) {
       events = updateEvent(this.snapshot.events, modal.editingId, checked.value);
     } else {
-      events = sortEvents([...this.snapshot.events, eventFromDraft(checked.value, now)]);
+      // Saving a user-created event replaces the welcome samples, matching the README promise.
+      const base = hasWelcomeEvents(this.snapshot.events) ? this.snapshot.events.filter(event => !event.id.startsWith('welcome-')) : this.snapshot.events;
+      events = sortEvents([...base, eventFromDraft(checked.value, now)]);
     }
-    const store: EventStoreV1 = { version: 1, seeded: true, events };
-    const saved = this.persist(store);
+    const store = this.storeFor(events);
     const selected = parseWallTime(checked.value.start)?.dateKey ?? this.snapshot.anchor;
+    const title = checked.value.title;
     // Saving must show the saved event, so reveal its color if that category happened to be hidden.
     // A failed write keeps the in-memory state for Retry, but never reports a successful save.
-    this.set({ events, hiddenColors: this.snapshot.hiddenColors.filter(color => color !== checked.value.color), storageError: !saved, protectedData: false, seeded: false, seedNotSaved: false, modal: null, anchor: selected, selectedDate: selected, toast: saved ? { kind: 'saved', title: checked.value.title } : null });
+    this.set({
+      events, hiddenColors: this.snapshot.hiddenColors.filter(color => color !== checked.value.color), storageError: false, protectedData: false,
+      seeded: false, seedNotSaved: false, samples: hasWelcomeEvents(events), modal: null, anchor: selected, selectedDate: selected, toast: null,
+    });
+    this.persistOutcome(store, (saved) => {
+      this.set(saved ? { storageError: false, toast: { kind: 'saved', title } } : { storageError: true, toast: null });
+    });
     return true;
   }
   confirmDelete(): boolean {
@@ -271,16 +348,27 @@ export class CalendarController {
     const event = this.snapshot.events.find(e => e.id === modal.id);
     if (!event) { this.set({ modal: null }); return false; }
     const events = deleteEvent(this.snapshot.events, modal.id);
-    const saved = this.persist({ version: 1, seeded: true, events });
-    this.set({ events, storageError: !saved, protectedData: false, seeded: false, seedNotSaved: false, modal: null, toast: saved ? { kind: 'deleted', title: event.title } : null });
+    const store = this.storeFor(events);
+    const title = event.title;
+    this.set({
+      events, storageError: false, protectedData: false, seeded: false, seedNotSaved: false,
+      samples: hasWelcomeEvents(events), modal: null, toast: null,
+    });
+    this.persistOutcome(store, (saved) => {
+      this.set(saved ? { storageError: false, toast: { kind: 'deleted', title } } : { storageError: true, toast: null });
+    });
     return true;
   }
   dismissToast(): void { this.set({ toast: null }); }
-  /** Replace welcome content with an empty store only at the user's explicit request. */
+  /** Remove welcome samples on the user's explicit request, keeping any event the user created. */
   clearAll(): boolean {
-    if (this.snapshot.status !== 'ready' || !this.snapshot.seeded) return false;
-    const saved = this.persist({ version: 1, seeded: true, events: [] });
-    this.set({ events: [], hiddenColors: [], seeded: false, seedNotSaved: false, storageError: !saved, modal: null, toast: null, expandedDays: [] });
+    if (this.snapshot.status !== 'ready' || !this.snapshot.samples) return false;
+    const events = this.snapshot.events.filter(event => !event.id.startsWith('welcome-'));
+    const store = this.storeFor(events);
+    this.set({ events, hiddenColors: [], seeded: false, seedNotSaved: false, samples: false, storageError: false, modal: null, toast: null, expandedDays: [] });
+    this.persistOutcome(store, (saved) => {
+      this.set({ storageError: !saved });
+    });
     return true;
   }
 }

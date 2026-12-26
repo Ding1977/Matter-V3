@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import type { Block } from '@matter/blocks'
+import type { Block } from '../vendor/blocks/index.ts'
 import { MailError } from '../domain/errors.ts'
 import { blocksToBody, preserveQuotedBlocks, resolveDraftBlocks, validateDraftBlocks } from '../domain/blocks.ts'
 import { draftBodyPreview } from '../domain/preview.ts'
@@ -14,7 +14,7 @@ import type {
   MimeComposer, Page, Permission, SearchQuery, SendRequestView, SendSnapshot, SyncFolder,
 } from '../domain/types.ts'
 import type { CredentialStore } from '../runtime/credentials.ts'
-import type { BlobStore, MailRepository } from '../storage/port.ts'
+import type { BlobStore, CacheSettings, MailRepository } from '../storage/port.ts'
 import type { AnnotationRow, AttachmentRow, DeliveryJobRow, DraftAttachmentRow, DraftRow, FolderRow, MessageRow, SendRequestRow } from '../storage/port.ts'
 // OperationRow now stays inside the repository } from '../storage/port.ts'
 import { contentDigest } from '../protocol/content-digest.ts'
@@ -26,6 +26,16 @@ import { SAFE_REMOTE_IMAGE_TYPE, blockedImageSources, secureFetchRemoteImage, ty
 
 export type RemoteImageFetcher = (url: string, signal?: AbortSignal) => Promise<RemoteImageResult>
 
+export interface MailSettingsPort {
+  read(): CacheSettings
+  write(value: CacheSettings, actor: Actor, at: string): Promise<void>
+}
+
+export interface SettingsView extends CacheSettings {
+  /** Effective owner request body limit (host Config.maxRequestBytes), read-only in the UI. */
+  maxRequestBytes: number
+}
+
 export interface MailServiceDependencies {
   store: MailRepository
   credentials: CredentialStore
@@ -36,6 +46,10 @@ export interface MailServiceDependencies {
   now?: () => string
   /** Override for protocol tests; production uses the guarded in-memory fetcher. */
   remoteImageFetcher?: RemoteImageFetcher
+  /** When the host provides storageDomain, the settings record lives there instead of SQLite. */
+  settingsPort?: MailSettingsPort
+  /** Effective host request body limit reported in owner settings. */
+  maxRequestBytes?: number
 }
 
 /**
@@ -51,6 +65,8 @@ export class MailService {
   private readonly mime: MimeComposer
   private readonly now: () => string
   private readonly remoteImageFetcher: RemoteImageFetcher
+  private settingsPort: MailSettingsPort | null
+  private readonly maxRequestBytes: number
   /** A claim older than this is surfaced as uncertain by other callers; it is never reassigned for another send. */
   private readonly deliveryLeaseMs: number
 
@@ -63,8 +79,15 @@ export class MailService {
     this.mime = deps.mime
     this.now = deps.now ?? (() => new Date().toISOString())
     this.remoteImageFetcher = deps.remoteImageFetcher ?? ((url, signal) => secureFetchRemoteImage(url, signal ? { signal } : {}))
+    this.settingsPort = deps.settingsPort ?? null
+    this.maxRequestBytes = typeof deps.maxRequestBytes === 'number' && Number.isFinite(deps.maxRequestBytes) && deps.maxRequestBytes > 0 ? deps.maxRequestBytes : 48 * 1024 * 1024
     this.deliveryLeaseMs = typeof deps.deliveryLeaseMs === 'number' && Number.isFinite(deps.deliveryLeaseMs) && deps.deliveryLeaseMs > 0 ? deps.deliveryLeaseMs : 120_000
   }
+
+  /** Swap the settings source once the host storage domain has opened. */
+  attachSettingsPort(port: MailSettingsPort | null): void { this.settingsPort = port }
+
+  settingsValue(): CacheSettings { return this.settingsPort ? this.settingsPort.read() : this.store.settings() }
 
   attachOperations(operations: MailOperations | null): void { this.operations = operations }
   attachTransport(transport: DeliveryTransport | null): void { this.transport = transport }
@@ -108,7 +131,9 @@ export class MailService {
   async listAccounts(caller: Actor, opts?: { readableOnly?: boolean }): Promise<AccountView[]> {
     const rows = this.store.listAccounts()
     const views = rows.map(row => this.accountView(toAccount(row), caller))
-    return opts?.readableOnly ? views.filter(view => view.allowed) : views
+    // An assistant never learns the existence, address or grant of accounts it cannot read.
+    const readableOnly = opts?.readableOnly === true || caller.kind === 'agent'
+    return readableOnly ? views.filter(view => view.allowed) : views
   }
 
   async getGrant(caller: Actor, accountId: string): Promise<Grant> {
@@ -198,7 +223,7 @@ export class MailService {
     const attachments = this.store.attachmentPathsForAccount(accountId)
     const drafts = this.store.draftAttachmentPathsForAccount(accountId)
     const pendingCount = this.store.pendingDeliveryCount(accountId)
-    if (pendingCount > 0) throw new MailError('needs_user_confirmation', 'A delivery is still in progress or its result is uncertain. Check Sent before removing this account.')
+    if (pendingCount > 0) throw new MailError('needs_user_confirmation', 'A delivery is queued, still in progress, or its result is uncertain. Check Sent before removing this account.')
     // Delete the external credential first: if it fails, local records stay intact so removal can be retried.
     await this.credentials.delete(accountId)
     this.store.withTransaction(() => {
@@ -230,8 +255,16 @@ export class MailService {
     if (!target) return { folders: folders.length, stored: 0, folderPath: '' }
     const folder = this.store.folderByPath(accountId, target)
     if (!folder) return { folders: folders.length, stored: 0, folderPath: target }
-    const page = await ops.readSyncPage(account, secrets, target, folder.uid_validity ?? '1', 1)
+    // UIDVALIDITY from the server's folder listing is authoritative: a first sync
+    // (no stored value) and a server UIDVALIDITY change both use the fresh value,
+    // never a fabricated '1'. applySyncPage archives the old index on a change.
+    const listed = folders.find(f => f.path === target)?.uidValidity ?? null
+    const expectedValidity = listed ?? folder.uid_validity
+    if (expectedValidity === null) throw new MailError('unavailable', 'The mail server did not provide a folder validity value.')
+    const page = await ops.readSyncPage(account, secrets, target, expectedValidity, 1)
     const result = this.applySyncPage(accountId, target, page.uidValidity, page.messages, { replace: true })
+    try { this.pruneBodies() } catch { /* retention maintenance must not fail a completed sync */ }
+    try { this.store.pruneLedger() } catch { /* audit retention maintenance must not fail a completed sync */ }
     return { folders: folders.length, stored: result.stored, folderPath: target }
   }
 
@@ -266,12 +299,13 @@ export class MailService {
           this.store.updateFolder({
             ...existing, name: input.name, delimiter: input.delimiter, role: input.role,
             selectable: +input.selectable, total: input.total, unseen: input.unseen, special_use: input.specialUse,
+            uid_validity: input.uidValidity ?? existing.uid_validity,
           })
         } else {
           this.store.insertFolder({
             id: randomBytes(16).toString('hex'), account_id: accountId, path: input.path, name: input.name,
             delimiter: input.delimiter, role: input.role, selectable: +input.selectable, total: input.total,
-            unseen: input.unseen, special_use: input.specialUse, uid_validity: null,
+            unseen: input.unseen, special_use: input.specialUse, uid_validity: input.uidValidity,
           })
         }
       }
@@ -351,7 +385,7 @@ export class MailService {
 
   /** Cache eviction: removes hydrated bodies older than retention; never removes drafts or annotations. */
   pruneBodies(): number {
-    const { retentionDays } = this.store.settings()
+    const { retentionDays } = this.settingsValue()
     const cutoff = new Date(Date.parse(this.now()) - retentionDays * 86_400_000).toISOString()
     return this.store.withTransaction(() => {
       const rows = this.store.expiredBodyIdsByTime(cutoff)
@@ -401,6 +435,15 @@ export class MailService {
   async searchMessages(caller: Actor, query: SearchQuery): Promise<Page<MessageSummary>> {
     const q = query && typeof query === 'object' ? query : {}
     if (q.accountId !== undefined) await this.authorize(caller, requireText(q.accountId, 'accountId', 80, true), 'read')
+    if (q.folderId !== undefined) {
+      const folder = this.store.folderById(requireText(q.folderId, 'folderId', 80, true))
+      if (!folder) throw new MailError('not_found', 'Folder was not found.')
+      if (q.accountId !== undefined && folder.account_id !== q.accountId) invalid('folderId does not belong to accountId')
+      await this.authorize(caller, folder.account_id, 'read')
+    }
+    if (caller.kind === 'agent' && q.accountId === undefined && q.folderId === undefined) {
+      invalid('accountId or folderId is required for assistant message searches')
+    }
     const limit = parseInteger(q.limit ?? 30, 'limit', 1, LIMITS.pageSize)
     const cursor = decodeCursor(q.cursor)
     if (q.cursor !== undefined && q.cursor !== null && q.cursor !== '' && !cursor) invalid('cursor is invalid')
@@ -497,7 +540,7 @@ export class MailService {
     if (!att.storage_path || !att.downloaded) throw new MailError('unavailable', 'This attachment is not downloaded yet.')
     const bytes = this.blobs.read(att.storage_path)
     if (bytes.length !== att.size) throw new MailError('unavailable', 'The cached attachment does not match its recorded size.')
-    const limit = this.store.settings().maxAttachmentBytes
+    const limit = this.settingsValue().maxAttachmentBytes
     if (bytes.length > limit) throw new MailError('invalid_request', 'This attachment exceeds the configured cache limit.')
     return { filename: att.filename, contentType: att.content_type, size: att.size, bytes }
   }
@@ -528,7 +571,7 @@ export class MailService {
   async fetchRemoteImage(caller: Actor, messageId: string, rawUrl: string, signal?: AbortSignal): Promise<{ contentType: string; size: number; bytes: Buffer }> {
     const row = this.liveMessage(requireText(messageId, 'messageId', 80, true))
     await this.authorize(caller, row.account_id, 'read')
-    const settings = this.store.settings()
+    const settings = this.settingsValue()
     if (settings.remoteImagePolicy === 'block') throw new MailError('forbidden', 'Remote images are blocked by settings.')
     if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > 2048) throw new MailError('invalid_request', 'Remote image URL is invalid.')
     const body = this.store.bodyForMessage(row.id)
@@ -543,9 +586,9 @@ export class MailService {
 
   /** Sync side only: store a hydrated body and its attachment metadata/cache. */
   storeHydratedBody(messageId: string, body: HydratedBody): MessageDetail {
-    const maxAtt = this.store.settings().maxAttachmentBytes
+    const maxAtt = this.settingsValue().maxAttachmentBytes
     const total = body.attachments.reduce((n, a) => n + a.bytes.length, 0)
-    if (body.bodyText.length > this.store.settings().maxBodyChars || total > maxAtt) throw new MailError('invalid_request', 'Message exceeds the local cache size limit.')
+    if (body.bodyText.length > this.settingsValue().maxBodyChars || total > maxAtt) throw new MailError('invalid_request', 'Message exceeds the local cache size limit.')
     return this.store.withTransaction(() => {
       const row = this.liveMessage(messageId)
       const now = this.now()
@@ -603,7 +646,18 @@ export class MailService {
     const wantsFlags = input.seen !== undefined || input.flagged !== undefined
     const wantsMove = input.moveToFolderId !== undefined
     if (!wantsFlags && !wantsMove) invalid('nothing to change')
-    if (requestId !== undefined) requireText(requestId, 'requestId', LIMITS.requestId, true)
+    const rid = requestId === undefined ? undefined : requireText(requestId, 'requestId', LIMITS.requestId, true)
+    const replayAction = `message.change:${need}`
+    const replayPayload = {
+      messageIds: [...input.messageIds],
+      ...(input.seen === undefined ? {} : { seen: input.seen }),
+      ...(input.flagged === undefined ? {} : { flagged: input.flagged }),
+      ...(input.moveToFolderId === undefined ? {} : { moveToFolderId: input.moveToFolderId }),
+    }
+    if (rid !== undefined) {
+      const prior = this.replay(caller, replayAction, rid, replayPayload)
+      if (prior) return JSON.parse(prior) as { messages: MessageSummary[] }
+    }
     const rows = input.messageIds.map(id => this.liveMessage(id))
     const accountId = rows[0]?.account_id as string
     if (rows.some(r => r.account_id !== accountId)) invalid('messages must belong to one account')
@@ -655,6 +709,14 @@ export class MailService {
           })
         }
         results.push(toMessageSummary(this.messageRow(row.id)))
+      }
+      if (rid !== undefined) {
+        return this.store.withTransaction(() => {
+          const prior = this.replay(caller, replayAction, rid, replayPayload)
+          if (prior) return JSON.parse(prior) as { messages: MessageSummary[] }
+          this.saveReplay(caller, replayAction, rid, replayPayload, { messages: results }, this.now())
+          return { messages: results }
+        })
       }
       return { messages: results }
     })
@@ -812,6 +874,22 @@ export class MailService {
     })
   }
 
+  /**
+   * Blocks that own the server-appended quote for a reply/forward draft.
+   * Legacy body-only drafts have no quote-* block ids yet; their quoted tail is
+   * recovered from the stored body so editing them with blocks keeps the quote.
+   */
+  private quoteSourceBlocks(row: DraftRow): Block[] {
+    const legacy = row.blocks_json.trim() === '' || row.blocks_json.trim() === '[]'
+    if (!legacy) return resolveDraftBlocks(row.blocks_json, row.body)
+    const marker = /\n\nOn [^\n]{1,500} wrote:\n/g
+    let start = -1
+    let match: RegExpExecArray | null
+    while ((match = marker.exec(row.body)) !== null) start = match.index + 2
+    if (start < 0) return []
+    return appendPlainTextBlocks([], row.body.slice(start).trimEnd(), 'quote')
+  }
+
   private ownsDraft(row: DraftRow, caller: Actor): boolean {
     // The local owner may see and edit every draft in their mailboxes; the assistant only its own.
     return caller.kind === 'user' ? true : row.created_by === 'agent' && row.created_by_id === caller.id
@@ -839,7 +917,7 @@ export class MailService {
       const incoming = validateDraftBlocks(input.blocks)
       const blocks = currentRow.kind === 'new'
         ? incoming
-        : validateDraftBlocks(preserveQuotedBlocks(resolveDraftBlocks(currentRow.blocks_json, currentRow.body), incoming))
+        : validateDraftBlocks(preserveQuotedBlocks(this.quoteSourceBlocks(currentRow), incoming))
       patch.blocks_json = JSON.stringify(blocks)
       patch.body = blocksToBody(blocks)
     } else if (input.body !== undefined) {
@@ -981,7 +1059,7 @@ export class MailService {
     const name = safeFilename(requireText(filename, 'filename', 240, true))
     const type = requireText(contentType, 'contentType', 120, true).trim().toLowerCase()
     if (!/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(type)) invalid('contentType is invalid')
-    if (!Buffer.isBuffer(bytes) || bytes.length === 0 || bytes.length > Math.min(LIMITS.attachmentBytes, this.store.settings().maxAttachmentBytes)) invalid('attachment size is invalid')
+    if (!Buffer.isBuffer(bytes) || bytes.length === 0 || bytes.length > Math.min(LIMITS.attachmentBytes, this.settingsValue().maxAttachmentBytes)) invalid('attachment size is invalid')
     if (row.revision !== revision) throw new MailError('revision_conflict', 'The draft has changed since it was loaded.', this.draft(draftId))
     if (row.locked === 1 || row.state !== 'open') throw new MailError('revision_conflict', 'The draft has a pending or uncertain delivery and cannot be edited.', this.draft(draftId))
     const count = this.store.draftAttachmentCount(draftId)
@@ -1044,6 +1122,10 @@ export class MailService {
       if (prior) return this.sendRequest((JSON.parse(prior) as { id: string }).id)
     }
     return this.store.withTransaction(() => {
+      if (rid !== undefined) {
+        const priorInside = this.replay(caller, 'send.request', rid, payload)
+        if (priorInside) return this.sendRequest((JSON.parse(priorInside) as { id: string }).id)
+      }
       const latest = this.store.draftById(draftId)
       if (!latest) throw new MailError('not_found', 'Draft was not found.')
       if (latest.state !== 'open' || latest.locked === 1) throw new MailError('revision_conflict', 'The draft has a pending or uncertain delivery and cannot be requested again.', this.draft(draftId))
@@ -1287,7 +1369,8 @@ export class MailService {
   }
 
   /** Deliver queued jobs and proven retryable failures in order for this page. No background loop. */
-  async deliverQueue(limit = 5): Promise<DeliveryJob[]> {
+  async deliverQueue(caller: Actor, limit = 5): Promise<DeliveryJob[]> {
+    this.requireUser(caller, 'Only the mailbox owner can run the delivery queue.')
     const queued = parseInteger(limit, 'limit', 1, 20)
     const ids = this.store.retryableJobIds(queued)
     const results: DeliveryJob[] = []
@@ -1347,6 +1430,12 @@ export class MailService {
   async getDeliveryJob(caller: Actor, jobId: string): Promise<DeliveryJob> {
     const job = this.job(requireText(jobId, 'jobId', 80, true))
     await this.authorize(caller, job.accountId, 'draft')
+    if (caller.kind === 'agent') {
+      const request = this.store.sendRequestById(job.sendRequestId)
+      if (!request || request.requested_by !== 'agent' || request.requested_by_id !== caller.id) {
+        throw new MailError('forbidden', 'The assistant can only view delivery jobs for its own send requests.')
+      }
+    }
     return publicJob(job)
   }
 
@@ -1368,15 +1457,15 @@ export class MailService {
     return { changes, nextSeq: changes.at(-1)?.seq ?? after }
   }
 
-  async getSettings(caller: Actor): Promise<{ retentionDays: number; maxBodyChars: number; maxAttachmentBytes: number; remoteImagePolicy: 'block' | 'allow'; aiEnabled: boolean }> {
+  async getSettings(caller: Actor): Promise<SettingsView> {
     this.requireUser(caller, 'Only the mailbox owner can read local settings.')
-    return this.store.settings()
+    return { ...this.settingsValue(), maxRequestBytes: this.maxRequestBytes }
   }
 
-  async setSettings(caller: Actor, patch: { retentionDays?: number; maxAttachmentBytes?: number; remoteImagePolicy?: 'block' | 'allow'; aiEnabled?: boolean }): Promise<{ retentionDays: number; maxBodyChars: number; maxAttachmentBytes: number; remoteImagePolicy: 'block' | 'allow'; aiEnabled: boolean }> {
+  async setSettings(caller: Actor, patch: { retentionDays?: number; maxAttachmentBytes?: number; remoteImagePolicy?: 'block' | 'allow'; aiEnabled?: boolean }): Promise<SettingsView> {
     this.requireUser(caller, 'Only the mailbox owner can change local settings.')
     if (!patch || typeof patch !== 'object') invalid('settings are invalid')
-    const next = this.store.settings()
+    const next = this.settingsValue()
     if (patch.retentionDays !== undefined) next.retentionDays = parseInteger(patch.retentionDays, 'retentionDays', 0, 3650)
     if (patch.maxAttachmentBytes !== undefined) next.maxAttachmentBytes = parseInteger(patch.maxAttachmentBytes, 'maxAttachmentBytes', 1024, LIMITS.attachmentBytes)
     if (patch.remoteImagePolicy !== undefined) {
@@ -1387,12 +1476,20 @@ export class MailService {
       if (typeof patch.aiEnabled !== 'boolean') invalid('aiEnabled is invalid')
       next.aiEnabled = patch.aiEnabled
     }
-    this.store.withTransaction(() => {
-      this.store.writeSettings(next, caller, this.now())
-      this.store.record(caller, 'settings.update', 'settings', 'cache', 'Updated local cache limits', null, this.now(), 'settings', 'settings.updated', 'cache')
-    })
+    if (this.settingsPort) {
+      // The host storage domain writes durably first, then the local audit ledger records it.
+      await this.settingsPort.write(next, caller, this.now())
+      this.store.withTransaction(() => {
+        this.store.record(caller, 'settings.update', 'settings', 'cache', 'Updated local cache limits', null, this.now(), 'settings', 'settings.updated', 'cache')
+      })
+    } else {
+      this.store.withTransaction(() => {
+        // writeSettings records the single settings.update audit entry in the same commit.
+        this.store.writeSettings(next, caller, this.now())
+      })
+    }
     if (patch.retentionDays !== undefined) this.pruneBodies()
-    return next
+    return { ...next, maxRequestBytes: this.maxRequestBytes }
   }
 
   // ── internals ───────────────────────────────────────────────────────
@@ -1643,17 +1740,18 @@ function isReadableText(contentType: string, filename: string): boolean {
   return type.startsWith('text/') || type === 'application/json' || type === 'application/xml' || type === 'application/csv' || /\.(txt|csv|md|json|log)$/i.test(filename)
 }
 
-function parseFolder(f: SyncFolder): { path: string; name: string; delimiter: string; role: FolderRoleValue; selectable: boolean; total: number | null; unseen: number | null; specialUse: string | null } {
+function parseFolder(f: SyncFolder): { path: string; name: string; delimiter: string; role: FolderRoleValue; selectable: boolean; total: number | null; unseen: number | null; specialUse: string | null; uidValidity: string | null } {
   const path = requireText(f.path, 'folder.path', 512, true)
   const name = typeof f.name === 'string' && f.name ? f.name.slice(0, 512) : path
   const delimiter = typeof f.delimiter === 'string' && f.delimiter.length <= 4 ? f.delimiter : '/'
   const specialUse = f.specialUse ?? null
   const role = f.role === 'inbox' || f.role === 'sent' || f.role === 'drafts' || f.role === 'trash' || f.role === 'archive' || f.role === 'junk' || f.role === 'custom' ? f.role : inferRole(path)
+  const uidValidity = typeof f.uidValidity === 'string' && /^[1-9][0-9]{0,15}$/.test(f.uidValidity) ? f.uidValidity : null
   return {
     path, name, delimiter, role, selectable: f.selectable !== false,
     total: typeof f.total === 'number' && Number.isFinite(f.total) ? Math.max(0, Math.floor(f.total)) : null,
     unseen: typeof f.unseen === 'number' && Number.isFinite(f.unseen) ? Math.max(0, Math.floor(f.unseen)) : null,
-    specialUse,
+    specialUse, uidValidity,
   }
 }
 type FolderRoleValue = Folder['role']

@@ -44,10 +44,29 @@ mini 上一个常驻的 `@matter/matter-server` 进程独占 `matter.sqlite`，�
    ```sh
    pnpm exec tsx packages/api/matter-server/src/cli.ts \
      --host 192.168.3.153 --port 3211 \
-     --db ~/.dsh-matter-v3/data/matter.sqlite --workspace default
+     --db ~/.dsh-matter-v3/data/matter.sqlite --workspace default \
+     --repo-root /Users/dylan/projects/matter-v3 --repo-id matter-v3
    ```
 
-   输出一行 `matter-server: listening on http://192.168.3.153:3211 (workspace default, db …)`。浏览器跨域与登录按需用环境变量配置：`MATTER_ALLOWED_ORIGINS`（逗号分隔的显式来源，例如 `dsh-app://app` 与面板来源）与 `MATTER_OIDC_ISSUER` / `MATTER_OIDC_CLIENT_ID` / `MATTER_OIDC_REDIRECT_URI`（密钥可用 `MATTER_OIDC_*_KEYCHAIN_ACCOUNT` 从 Keychain 读取）；未配置 issuer 时 OIDC 关闭，Cookie/密码登录仍由 `/matter/auth/*` 提供。
+   输出一行 `matter-server: listening on http://192.168.3.153:3211 (workspace default, db …)`。`--repo-root` 与 `--repo-id` 必须成对出现；启用后约 1.5 秒跑首轮仓库文档同步，之后每 5 分钟复查一次，启动首轮会创建 `source = repo` 指针行（不存 md）并写活动与 FTS 标题索引。正式常驻的 launchd plist 把同样参数写进 `ProgramArguments`：
+
+   ```xml
+   <key>ProgramArguments</key>
+   <array>
+     <string>/usr/local/bin/pnpm</string>
+     <string>exec</string>
+     <string>tsx</string>
+     <string>packages/api/matter-server/src/cli.ts</string>
+     <string>--host</string><string>192.168.3.153</string>
+     <string>--port</string><string>3211</string>
+     <string>--db</string><string>/Users/dylan/.dsh-matter-v3/data/matter.sqlite</string>
+     <string>--workspace</string><string>default</string>
+     <string>--repo-root</string><string>/Users/dylan/projects/matter-v3</string>
+     <string>--repo-id</string><string>matter-v3</string>
+   </array>
+   ```
+
+   浏览器跨域与登录按需用环境变量配置：`MATTER_ALLOWED_ORIGINS`（逗号分隔的显式来源，例如 `dsh-app://app` 与面板来源）与 `MATTER_OIDC_ISSUER` / `MATTER_OIDC_CLIENT_ID` / `MATTER_OIDC_REDIRECT_URI`（密钥可用 `MATTER_OIDC_*_KEYCHAIN_ACCOUNT` 从 Keychain 读取）；未配置 issuer 时 OIDC 关闭，Cookie/密码登录仍由 `/matter/auth/*` 提供。
 
 5. 在 mini 另开终端，用 owner 令牌验证健康检查与 JSON 接口（把 `$MATTER_TOKEN` 换成第 2 步输出的令牌）：
 
@@ -103,6 +122,14 @@ mini 上一个常驻的 `@matter/matter-server` 进程独占 `matter.sqlite`，�
 ## 验证
 
 - mini 上 `lsof -nP -iTCP:3211 -sTCP:LISTEN` 只显示 `matter-server` 监听在 `192.168.3.153:3211`。
+- 启动日志出现首轮仓库同步 `repo-docs: matter-v3 82 candidates created=82 updated=0 moved=0 removed=0 unchanged=0`；再触发一次手动同步应返回 `200` 且零变更：
+
+  ```sh
+  curl -s -X POST http://192.168.3.153:3211/api/v1/repo-docs/sync \
+    -H "Authorization: Bearer $MATTER_TOKEN"
+  ```
+
+  期望信封 `{"ok":true,"value":{"created":0,"updated":0,"moved":0,"removed":0,"unchanged":82,"ids":{…}}}`；无令牌 `401`，viewer 令牌 `403 forbidden`。
 - mini 上 `lsof ~/.dsh-matter-v3/data/matter.sqlite` 只有 `matter-server` 一个进程打开该库；停掉并重启服务后数据仍在。
 - Air 的 DSH Matter 面板读到 mini 的数据；在 Air 新建一个工单，mini 上再用第 5 步的 `curl` 列表能查到；Air 本机没有新的 `matter.sqlite`。
 - 用 viewer 令牌 `curl` 调 `matterIssues/create` 返回 HTTP 200 信封 `{"ok":false,"error":{"code":"remote-access/denied",…}}`。

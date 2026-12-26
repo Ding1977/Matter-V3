@@ -61,3 +61,4 @@ Matter 的 Remote 方法不声明 `TypertResourceMap` 资源，所以网关把�
 - 限流计数只在进程内，重启清零；多进程部署需要共享计数存储。OIDC 登录协议与 CORS 白名单由本包与部署层配置。
 - 一个 provider 服务一个工作区（`config.workspaceId`）；多工作区需要按请求解析或注册多个。
 - 每次请求新建一个 Peer，连接断开后的复用与回收由 DSH 的 Peer 生命周期处理。
+- 限流计数只在进程内，重启清零；多进程部署需要共享计数存储。OIDC 登录协议与 CORS 白名单不在本包。

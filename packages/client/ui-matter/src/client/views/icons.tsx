@@ -258,13 +258,36 @@ function ProgressIcon({ fraction }: { readonly fraction: number }): ReactNode {
   )
 }
 
+/** Ring with pause bars, the Linear-style project status mark for paused work. */
+function PauseIcon(): ReactNode {
+  return (
+    <svg {...markSvg} fill="none">
+      <rect x="1" y="1" width="12" height="12" rx="6" stroke="currentColor" strokeWidth="1.5" />
+      <rect x="5.1" y="4.5" width="1.5" height="5" rx="0.75" fill="currentColor" />
+      <rect x="7.4" y="4.5" width="1.5" height="5" rx="0.75" fill="currentColor" />
+    </svg>
+  )
+}
+
+/** Project workflow values that map onto the shared Linear-style status set. */
+const PROJECT_STATUS_ALIASES: Readonly<Record<string, string>> = {
+  planned: "todo",
+  active: "in_progress",
+  paused: "paused",
+  completed: "done",
+  canceled: "canceled",
+  archived: "archived",
+}
+
 /**
- * Render the status mark for a work item.
+ * Render the status mark for a work item or project.
  * @param props - status value.
  * @returns the status glyph.
  */
 export function StatusIcon({ status }: { readonly status: string }): ReactNode {
-  const disc = STATUS_GLYPHS[status]
+  const resolved = PROJECT_STATUS_ALIASES[status] ?? status
+  if (resolved === "paused") return <PauseIcon />
+  const disc = STATUS_GLYPHS[resolved]
   if (disc !== undefined) {
     return (
       <svg {...markSvg} fill="currentColor">
@@ -272,10 +295,28 @@ export function StatusIcon({ status }: { readonly status: string }): ReactNode {
       </svg>
     )
   }
-  if (status === "backlog") return <GearIcon />
-  if (status === "in_progress") return <ProgressIcon fraction={0.25} />
-  if (status === "in_review") return <ProgressIcon fraction={0.4} />
+  if (resolved === "backlog") return <GearIcon />
+  if (resolved === "in_progress") return <ProgressIcon fraction={0.25} />
+  if (resolved === "in_review") return <ProgressIcon fraction={0.4} />
   return <ProgressIcon fraction={0} />
+}
+
+/**
+ * Render a project health trend mark (rising / volatile / falling).
+ * @param props - health value (`on-track` / `at-risk` / `off-track`).
+ * @returns the health glyph.
+ */
+export function HealthIcon({ health }: { readonly health: string }): ReactNode {
+  const path = health === "at-risk"
+    ? "M2.5 9.4 L5.4 6.8 L7.9 9.6 L12.8 7"
+    : health === "off-track"
+      ? "M2.5 5.4 L5.4 8 L7.9 6.4 L12.8 10.4"
+      : "M2.5 10.2 L5.4 7.2 L7.7 9.4 L12.8 5"
+  return (
+    <svg {...markSvg} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d={path} />
+    </svg>
+  )
 }
 
 /**

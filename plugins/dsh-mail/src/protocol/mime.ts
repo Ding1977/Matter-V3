@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
-import { renderEmailHtml } from '@matter/blocks/render-html'
+import { renderEmailHtml } from '../vendor/blocks/render-html.ts'
 import type { Account, SendSnapshot } from '../domain/types.ts'
 import { plainTextToBlocks } from '../domain/plain-blocks.ts'
 import { MailError } from '../domain/errors.ts'

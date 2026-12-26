@@ -13,6 +13,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
+import { SELECT_MENU_LIST_CLASS } from "../components/SelectMenu.tsx"
 import css from "./popover.module.css"
 
 /** Props the popover receives. */
@@ -95,10 +96,20 @@ export function Popover(props: PopoverProps): ReactNode {
       if (!(target instanceof Node)) return
       if (panelRef.current?.contains(target) === true) return
       if (anchorRef.current?.contains(target) === true) return
+      // SelectMenu renders its list through the official Menu in a body
+      // portal, so a choice inside a dropdown is outside the panel DOM subtree.
+      // Treat portaled menu surfaces as part of the popover; closing here would
+      // unmount the dropdown on pointerdown before its click can select. The
+      // stable SelectMenu list class backstops the official data attribute.
+      if (target instanceof Element && target.closest(`[data-menu-material], .${SELECT_MENU_LIST_CLASS}`) !== null) return
       onOpenChange(false)
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return
+      // An open portaled Menu closes itself on Escape in the capture phase and
+      // calls preventDefault(); let that first press close only the dropdown
+      // and a second press close this popover.
+      if (event.defaultPrevented) return
       event.stopPropagation()
       onOpenChange(false)
       anchorRef.current?.querySelector<HTMLElement>("button")?.focus()

@@ -9,6 +9,7 @@
  */
 
 import type { ActivityRow, DocumentRecord } from "@matter/storage"
+import type { DocumentStatus, DocumentVisibility } from "@matter/vocab"
 
 /** One document node as the client receives it. */
 export interface DocumentDto {
@@ -20,7 +21,7 @@ export interface DocumentDto {
   readonly projectId?: string
   /** Team scope, when any. */
   readonly teamId?: string
-  /** Parent node, when nested. */
+  /** @deprecated Hierarchy was removed; kept only for wire compatibility. */
   readonly parentId?: string
   /** `folder` or `doc`. */
   readonly kind: string
@@ -32,16 +33,18 @@ export interface DocumentDto {
   readonly sortKey?: string
   /** Display title. */
   readonly title: string
-  /** Status, when set. */
-  readonly status?: string
+  /** Document status from the four-state lifecycle. */
+  readonly status?: DocumentStatus
   /** Workspace user labels. */
   readonly labels?: readonly string[]
-  /** Document tier for repository-mapped documents. */
+  /** Document tier for repository-mapped documents and system tags. */
   readonly docTier?: string
   /** Repository revision the cached Markdown was read at. */
   readonly repoRef?: string
-  /** Visibility. */
-  readonly visibility: string
+  /** Disk modification time of the repository file in epoch milliseconds, for `repo` documents. */
+  readonly repoModifiedAt?: number
+  /** Visibility; only `private` narrows read access. */
+  readonly visibility: DocumentVisibility
   /** Repository identity, for `repo` documents. */
   readonly repoId?: string
   /** Path inside that repository. */
@@ -52,6 +55,8 @@ export interface DocumentDto {
   readonly md?: string
   /** Author member id. */
   readonly createdBy?: string
+  /** Resolved author display name when the member directory knows it. */
+  readonly authorName?: string
   /** Metadata revision. */
   readonly rev: number
   /** Content revision. */
@@ -84,6 +89,8 @@ export interface DocumentActivityItemDto {
   readonly seq: number
   /** Acting principal id. */
   readonly actorId: string
+  /** Resolved actor display name when the member directory knows it. */
+  readonly actorName?: string
   /** Activity instant in epoch milliseconds. */
   readonly at: number
   /** Serialized detail payload. */
@@ -124,15 +131,76 @@ export interface DocumentLinkSummaryDto {
   readonly createdAt: number
 }
 
+/** One explicit document-to-document relation on the wire. */
+export interface DocumentRelationDto {
+  /** Relation id, `REL-<n>`. */
+  readonly id: string
+  /** Document the relation was read from (the current document). */
+  readonly documentId: string
+  /** The other document id. */
+  readonly targetDocumentId: string
+  /** The other document title when visible. */
+  readonly targetTitle?: string
+  /** The other document status when visible. */
+  readonly targetStatus?: string
+  /** Data-driven relation type; defaults to `related`. */
+  readonly relationType: string
+  /** Optional short description. */
+  readonly description?: string
+  /** `manual`, `legacy_parent` or `sync`. */
+  readonly origin: string
+  /** Creator principal id. */
+  readonly createdBy: string
+  /** Creator display name when known. */
+  readonly createdByName?: string
+  /** Creation instant. */
+  readonly createdAt: number
+}
+
+/** Aggregate relation read for one document. */
+export interface DocumentRelationsDto {
+  /** Current document id. */
+  readonly documentId: string
+  /** Explicit document-to-document relations, both directions. */
+  readonly documents: readonly DocumentRelationDto[]
+  /** Work-item links from `document_link`. */
+  readonly workItems: readonly DocumentLinkSummaryDto[]
+  /** Owning project, when the document carries one. */
+  readonly project?: { readonly id: string; readonly title?: string }
+  /** Repository source identity for repository documents. */
+  readonly source?: { readonly repoId: string; readonly repoPath: string }
+}
+
+/** `matterDocuments/addRelation` request. */
+export interface AddDocumentRelationRequest {
+  /** Current document id. */
+  readonly documentId: string
+  /** Target document id. */
+  readonly targetDocumentId: string
+  /** Data-driven relation type; defaults to `related`. */
+  readonly relationType?: string
+  /** Optional short description (at most 120 characters). */
+  readonly description?: string
+}
+
+/** `matterDocuments/removeRelation` request. */
+export interface RemoveDocumentRelationRequest {
+  /** Relation id to soft-delete. */
+  readonly relationId: string
+  /** Current document id, for visibility and membership checks. */
+  readonly documentId?: string
+}
+
 /** Project one local activity row onto the normalized wire item. */
-export function toDocumentActivityDto(row: ActivityRow): DocumentActivityItemDto {
+export function toDocumentActivityDto(row: ActivityRow, actorName?: string): DocumentActivityItemDto {
   return {
     id: `matter:activity:${String(row.seq)}`,
     source: "matter",
-    kind: "event",
+    kind: row.event === "comment/created" ? "comment" : "event",
     eventType: row.event,
     seq: row.seq,
     actorId: row.actorId,
+    ...(actorName === undefined ? {} : { actorName }),
     at: row.at,
     ...(row.payload === undefined ? {} : { payloadJson: JSON.stringify(row.payload) }),
   }
@@ -162,7 +230,7 @@ export interface CreateDocumentRequest {
   readonly title: string
   /** Workspace user labels. */
   readonly labels?: readonly string[]
-  /** Parent node. */
+  /** @deprecated Hierarchy was removed; ignored on create. */
   readonly parentId?: string
   /** Project scope. */
   readonly projectId?: string
@@ -182,6 +250,10 @@ export interface CreateDocumentRequest {
   readonly repoRef?: string
   /** Note lifecycle. */
   readonly lifecycle?: string
+  /** Initial status; defaults to `proposed`. */
+  readonly status?: DocumentStatus
+  /** Visibility; defaults to `workspace`. */
+  readonly visibility?: DocumentVisibility
   /** Markdown fingerprint. */
   readonly contentHash?: string
 }
@@ -196,10 +268,10 @@ export interface UpdateDocumentRequest {
   readonly patch: {
     /** New title. */
     readonly title?: string
-    /** New status. */
-    readonly status?: string | null
+    /** New status from the four-state lifecycle; clearing is not allowed. */
+    readonly status?: DocumentStatus
     /** New visibility. */
-    readonly visibility?: string
+    readonly visibility?: DocumentVisibility
     /** Replacement user labels; an empty array clears. */
     readonly labels?: readonly string[]
     /** New team scope; `null` clears it. */
@@ -225,7 +297,7 @@ export interface MoveDocumentRequest {
   readonly documentId: string
   /** Revision the caller read. */
   readonly baseRev: number
-  /** Destination parent; `null` moves to the root. */
+  /** @deprecated Hierarchy was removed; a non-null value fails with `document/tree-removed`. */
   readonly parentId: string | null
   /** New sibling order. */
   readonly sortKey?: string
@@ -235,7 +307,7 @@ export interface MoveDocumentRequest {
 export interface DeleteDocumentRequest {
   /** Document id. */
   readonly documentId: string
-  /** How children are treated. */
+  /** @deprecated Legacy mode; ignored because delete only removes the current document. */
   readonly mode: "cascade" | "reparent"
 }
 
@@ -244,7 +316,7 @@ export interface DeleteDocumentRequest {
  * @param record - stored node.
  * @returns the wire value.
  */
-export function toDocumentDto(record: DocumentRecord): DocumentDto {
+export function toDocumentDto(record: DocumentRecord, authorName?: string): DocumentDto {
   return {
     id: record.id,
     workspaceId: record.workspaceId,
@@ -253,21 +325,22 @@ export function toDocumentDto(record: DocumentRecord): DocumentDto {
     path: record.path,
     sortKey: record.sortKey,
     createdBy: record.createdBy,
+    ...(authorName === undefined ? {} : { authorName }),
     title: record.title,
     labels: record.labels ?? [],
-    visibility: record.visibility,
+    visibility: record.visibility as DocumentVisibility,
     rev: record.rev,
     contentRev: record.contentRev,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     ...(record.projectId === undefined ? {} : { projectId: record.projectId }),
     ...(record.teamId === undefined ? {} : { teamId: record.teamId }),
-    ...(record.parentId === undefined ? {} : { parentId: record.parentId }),
-    ...(record.status === undefined ? {} : { status: record.status }),
+    ...(record.status === undefined ? {} : { status: record.status as DocumentStatus }),
     ...(record.repoId === undefined ? {} : { repoId: record.repoId }),
     ...(record.repoPath === undefined ? {} : { repoPath: record.repoPath }),
     ...(record.docTier === undefined ? {} : { docTier: record.docTier }),
     ...(record.repoRef === undefined ? {} : { repoRef: record.repoRef }),
+    ...(record.repoModifiedAt === undefined ? {} : { repoModifiedAt: record.repoModifiedAt }),
     ...(record.lifecycle === undefined ? {} : { lifecycle: record.lifecycle }),
     ...(record.md === undefined ? {} : { md: record.md }),
   }

@@ -53,7 +53,7 @@ test('partial recipient receipts persist verified evidence; ambiguous and corrup
   assert.equal(partial.status, 'partial'); assert.equal(partial.outcomeSource, 'smtp'); assert.equal(partial.errorCode, 'partial_delivery'); assert.equal(partial.attempts, 1)
   assert.deepEqual(partial.recipientResults, [{ address: 'one@example.com', status: 'accepted' }, { address: 'two@example.com', status: 'rejected' }, { address: 'three@example.com', status: 'accepted' }])
   assert.equal((await env.service.getSendRequest(owner, req.id)).status, 'partial'); assert.equal((await env.service.getDraft(owner, draft.id)).state, 'partial')
-  assert.equal((await env.service.deliverQueue()).length, 0); assert.equal((await env.service.deliverJob(jobId)).status, 'partial'); assert.equal(calls, 1)
+  assert.equal((await env.service.deliverQueue(owner)).length, 0); assert.equal((await env.service.deliverJob(jobId)).status, 'partial'); assert.equal(calls, 1)
   await assert.rejects(env.service.updateDraft(owner, { draftId: draft.id, expectedRevision: 1, subject: 'x' }), (e: unknown) => e instanceof MailError && e.code === 'revision_conflict')
   await assert.rejects(env.service.resolveUnknownDelivery(owner, jobId, 'sent'), (e: unknown) => e instanceof MailError && e.code === 'revision_conflict')
   // A second independent envelope for rejection of the outer recipient and acceptance of the middle one is accepted in canonical form.
@@ -83,7 +83,7 @@ test('partial recipient receipts persist verified evidence; ambiguous and corrup
     if (valid) assert.deepEqual(job.recipientResults, [{ address: 'good@example.com', status: 'rejected' }, { address: 'bad@example.com', status: 'uncertain' }])
     assert.ok(job.lastError); assert.equal(job.lastError?.includes('secret'), false)
     const before: number = calls
-    assert.equal((await env.service.deliverJob(id)).status, 'unknown'); assert.equal((await env.service.deliverQueue()).length, 0); assert.equal(calls, before)
+    assert.equal((await env.service.deliverJob(id)).status, 'unknown'); assert.equal((await env.service.deliverQueue(owner)).length, 0); assert.equal(calls, before)
     assert.equal((await env.service.getSendRequest(owner, job.sendRequestId)).status, 'unknown')
     const locked = await env.service.getDraft(owner, d.id)
     assert.equal(locked.state, 'open'); assert.equal(env.store.get<{ locked: number }>('SELECT locked FROM drafts WHERE id = ?', d.id)?.locked, 1)
@@ -112,9 +112,9 @@ test('proved pre-DATA failures retry the same frozen MIME; queue limits retries 
   assert.equal(first.lastError?.includes('535'), false); assert.equal(env.store.get<{ locked: number }>('SELECT locked FROM drafts WHERE id = ?', draft.id)?.locked, 1)
   assert.equal((await env.service.getSendRequest(owner, req.id)).status, 'failed')
   modes.push('authentication', 'ok')
-  const firstRetry = await env.service.deliverQueue(5)
+  const firstRetry = await env.service.deliverQueue(owner, 5)
   assert.equal(firstRetry.length, 1); assert.equal(firstRetry[0]?.status, 'failed'); assert.equal(firstRetry[0]?.attempts, 2); assert.equal(raw.length, 2)
-  const retries = await env.service.deliverQueue(5)
+  const retries = await env.service.deliverQueue(owner, 5)
   assert.equal(retries.length, 1); assert.equal(retries[0]?.status, 'sent'); assert.equal(retries[0]?.attempts, 3); assert.equal(raw.length, 3)
   assert.deepEqual(raw[0], raw[1]); assert.deepEqual(raw[1], raw[2])
   assert.equal(env.store.get<{ n: number }>('SELECT count(*) n FROM delivery_jobs')?.n, 1)
@@ -124,7 +124,7 @@ test('proved pre-DATA failures retry the same frozen MIME; queue limits retries 
     const failed = await env.service.deliverJob(id)
     assert.equal(failed.status, 'failed'); assert.equal(failed.errorCode, m === 'refused' ? 'rejected' : m)
     assert.equal(failed.recipientResults[0]?.status, m === 'refused' ? 'rejected' : 'not_sent')
-    assert.equal((await env.service.deliverQueue()).length, 0); await env.service.deliverJob(id)
+    assert.equal((await env.service.deliverQueue(owner)).length, 0); await env.service.deliverJob(id)
     assert.equal((await env.service.deliverJob(id)).attempts, 1, `${m} is not retried automatically or by a bare replay`)
   }
   modes.length = 0
@@ -134,7 +134,7 @@ test('proved pre-DATA failures retry the same frozen MIME; queue limits retries 
   await assert.rejects(env.service.deliverJob(unhandledId), /secret-unexpected/)
   const after = await env.service.deliverJob(unhandledId)
   assert.equal(after.status, 'unknown'); assert.equal(after.outcomeSource, null); assert.equal(after.recipientResults.length, 0)
-  assert.equal((await env.service.deliverQueue()).length, 0); assert.equal(raw.length, before)
+  assert.equal((await env.service.deliverQueue(owner)).length, 0); assert.equal(raw.length, before)
   // A live token must not be stolen by another caller looking at this persistent row.
   const older = env.mount(async job => ok(job))
   const fresh = await env.service.deliverJob(jobId); assert.equal(fresh.status, 'sent'); assert.equal((await older.deliverJob(jobId)).status, 'sent')

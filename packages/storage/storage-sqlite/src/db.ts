@@ -37,6 +37,7 @@ import {
   type SequenceStore,
 } from "@matter/storage"
 import { createDocumentStore } from "./documents.ts"
+import { createEntityRelationStore } from "./relations.ts"
 import { createEntityEdgeStore } from "./edges.ts"
 import {
   createExternalIdentityStore,
@@ -140,6 +141,12 @@ FROM activity
 WHERE entity_kind = ? AND entity_id = ? AND seq < ?
 ORDER BY seq DESC
 LIMIT ?
+`
+
+const ACTIVITY_LATEST_AT = `
+SELECT MAX(at) AS at
+FROM activity
+WHERE entity_kind = ? AND entity_id = ?
 `
 
 const OUTBOX_APPEND = `
@@ -326,6 +333,11 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
         .all(entityKind, entityId, options?.beforeSeq ?? Number.MAX_SAFE_INTEGER, options?.limit ?? 100)
         .map(row => activityRow(row))
     },
+    latestAt: (entityKind, entityId) => {
+      ensureOpen()
+      const row = prepare(ACTIVITY_LATEST_AT).get(entityKind, entityId)
+      return row === undefined ? undefined : optionalNum(row, "at")
+    },
     listWorkspace: (workspace, options) => {
       ensureOpen()
       const since = options?.since ?? 0
@@ -401,6 +413,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
   const teams = createTeamStore(prepare)
   const teamMembers = createTeamMemberStore(prepare)
   const documents = createDocumentStore(prepare)
+  const entityRelations = createEntityRelationStore(prepare)
   const issues = createIssueStore(prepare)
   const issueProperties = createIssuePropertyStore(prepare)
   const labels = createLabelStore(prepare)
@@ -431,7 +444,7 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
     sequences, idempotency, activity, outbox, search, projects, projectMembers, projectMilestones, projectUpdates,
     savedViews,
     teams, teamMembers,
-    documents, issues, issueProperties, labels, links, edges,
+    documents, entityRelations, issues, issueProperties, labels, links, edges,
     users, workspaces, sessions, externalIdentities, resourceGrants, timeline, comments, watches, notifications, externalLinks,
     agentChannels, channelParticipants, channelMessages, channelHandoffs, channelUsage, channelWebhooks, channelApprovals, channelCursors, channelWorkers,
     agentRegistrationCodes, sessionLinks,
@@ -499,10 +512,6 @@ function claimOwnership(db: DatabaseSync, file: string): void {
 
 /**
  * Bring an open database to {@link MATTER_SCHEMA_VERSION}.
- *
- * After ordered migrations, reconcile schema fragments whose version numbers
- * collided while the mainline and Agent Channel histories evolved in parallel,
- * and run the same check on already-current databases.
  * @param db - open connection.
  * @param options - clock and backup location.
  */
@@ -520,16 +529,7 @@ function migrate(db: DatabaseSync, options: MatterDbOptions): void {
   }
   const pending = MIGRATIONS.filter(migration => migration.version > version)
   if (pending.length === 0) {
-    if (version === MATTER_SCHEMA_VERSION) {
-      db.exec("BEGIN IMMEDIATE")
-      try {
-        reconcileSchema(db)
-        db.exec("COMMIT")
-      } catch (error) {
-        db.exec("ROLLBACK")
-        throw error
-      }
-    }
+    if (version === MATTER_SCHEMA_VERSION) reconcileSchema(db)
     return
   }
   if (hasMeta) {
@@ -567,7 +567,7 @@ function migrate(db: DatabaseSync, options: MatterDbOptions): void {
  * mainline (teams/grants/project-v3/saved views) and Agent Channel (v14-v24)
  * evolved independently. Fresh databases and every older layout end up with
  * the same columns and tables.
- * @param db - open connection whose migrations have run.
+ * @param db - open connection before version 27 is recorded.
  */
 function reconcileSchema(db: DatabaseSync): void {
   const columns = (table: string): readonly string[] =>
@@ -611,6 +611,7 @@ function reconcileSchema(db: DatabaseSync): void {
   addColumn("project", "icon", "TEXT")
   addColumn("project", "color", "TEXT")
   addColumn("project", "update_cadence", "TEXT")
+  addColumn("document", "repo_modified_at", "INTEGER")
   db.exec("CREATE INDEX IF NOT EXISTS project_team_idx ON project (workspace_id, team_id)")
   db.exec("CREATE INDEX IF NOT EXISTS issue_team_idx ON issue (workspace_id, team_id)")
   db.exec("CREATE INDEX IF NOT EXISTS document_team_idx ON document (workspace_id, team_id)")

@@ -172,6 +172,7 @@ describe('native reminders surface: explicit reads and confirmation', () => {
       `${zh('native.dueUtc')}2026-06-15 01:00 UTC`, interpolate(zh('native.completedUtc'), { time: '2026-06-15 02:00 UTC' }), interpolate(zh('native.priorityReported'), { priority: 0 }),
     ].filter((value, index) => index < host.querySelectorAll('.cal-reminder')[0]!.querySelectorAll('.cal-reminder-time').length));
     expect(host.querySelector('.cal-reminder time')?.getAttribute('datetime')).toBe('2026-06-15T01:00:00.000Z');
+    expect(texts('.cal-reminder-time').join(' ')).not.toContain('UTC UTC');
     // Only reported values show: the second and third cards must not gain a due date, priority, completion time or note.
     expect(host.querySelectorAll('.cal-reminder')[1]?.querySelector('.cal-reminder-time, .cal-reminder-notes')).toBeNull();
     expect(host.querySelectorAll('.cal-reminder')[2]?.querySelector('.cal-reminder-time, .cal-reminder-notes')).toBeNull();

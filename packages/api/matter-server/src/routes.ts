@@ -14,16 +14,19 @@ import { hasResourceGrant, type IdentityService } from "@matter/identity"
 import { teamScopeVisible } from "@matter/team"
 import type { IdentityCaller } from "@matter/identity-controller/service"
 import { IdentityControllerService } from "@matter/identity-controller/service"
+import { CommentControllerService } from "@matter/comment-controller/service"
 import { DocumentService } from "@matter/document-controller/service"
 import { IssueService } from "@matter/issue-controller/service"
 import { ProjectService } from "@matter/project-controller/service"
 import { AgentChannelControllerService, type ChannelControllerCaller } from "@matter/agent-channel-controller/service"
+import { createRepoReader } from "@matter/references-controller/reader"
 import { ReferencesService } from "@matter/references-controller/service"
 import type { TeamCaller } from "@matter/team-controller/service"
 import { TeamControllerService } from "@matter/team-controller/service"
 import type { ActorContext, DocumentRecord, MatterDb } from "@matter/storage"
 import type { MemberRole } from "@matter/vocab"
 import {
+  addDocumentRelationSchema,
   archiveProjectSchema,
   createDocumentSchema,
   createIssuePropertySchema,
@@ -34,6 +37,7 @@ import {
   getIssueActivitySchema,
   issueListOptions,
   addProjectLinkSchema,
+  createCommentSchema,
   listProjectActivitySchema,
   listSavedViewsSchema,
   projectTrashSchema,
@@ -65,6 +69,7 @@ import {
   linkOwnExternalIdentitySchema,
   moveDocumentSchema,
   projectListOptions,
+  removeDocumentRelationSchema,
   reorderMilestonesSchema,
   setAssigneesSchema,
   setProjectMembersSchema,
@@ -109,6 +114,8 @@ export interface EndpointDeps {
   readonly identity: IdentityService
   readonly workspaceId: string
   readonly now: () => number
+  /** Repository checkouts by `repoId` for reading `source = repo` document bodies. */
+  readonly repoRoots?: Readonly<Record<string, string>>
 }
 
 /** Per-request context handed to an endpoint implementation. */
@@ -231,9 +238,14 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
     workspaceId: deps.workspaceId,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   })
-  const referencesService = new ReferencesService(deps.db)
+  const referencesService = new ReferencesService(
+    deps.db,
+    deps.repoRoots === undefined ? undefined : createRepoReader(deps.repoRoots),
+  )
   const documentServiceFor = (role: MemberRole, scopes: readonly string[]): DocumentService =>
     new DocumentService(deps.db, undefined, documentVisible(role, scopes, deps.db))
+  const commentServiceFor = (role: MemberRole, scopes: readonly string[]): CommentControllerService =>
+    new CommentControllerService(deps.db, deps.now, documentVisible(role, scopes, deps.db))
 
   const callerOf = (ctx: EndpointContext) => ({ actor: ctx.caller.actor, role: ctx.caller.role })
   const identityCallerOf = (ctx: EndpointContext): IdentityCaller => ({
@@ -322,10 +334,10 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
     endpoint("matterIssues", "get", issueIdArgs, (ctx, args) => issueService.get(callerOf(ctx), args.issueId)),
     endpoint("matterIssues", "getForEditor", issueIdArgs, (ctx, args) =>
       issueService.getForEditor(callerOf(ctx), args.issueId)),
-    endpoint("matterIssues", "getActivity", requestArgs(getIssueActivitySchema), (ctx, args) =>
-      issueService.getActivity(callerOf(ctx), args.request)),
     endpoint("matterIssues", "getSessions", issueIdArgs, (ctx, args) =>
       issueService.getSessions(callerOf(ctx), args.issueId)),
+    endpoint("matterIssues", "getActivity", requestArgs(getIssueActivitySchema), (ctx, args) =>
+      issueService.getActivity(callerOf(ctx), args.request)),
     endpoint("matterIssues", "create", requestArgs(createIssueSchema), (ctx, args) =>
       issueService.create(callerOf(ctx), args.request)),
     endpoint("matterIssues", "update", requestArgs(updateIssueSchema), (ctx, args) =>
@@ -374,6 +386,12 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       documentServiceFor(ctx.caller.role, ctx.caller.scopes).getActivity(callerOf(ctx), args.request)),
     endpoint("matterDocuments", "listLinks", documentIdArgs, (ctx, args) =>
       documentServiceFor(ctx.caller.role, ctx.caller.scopes).listLinks(callerOf(ctx), args.documentId)),
+    endpoint("matterDocuments", "listRelations", documentIdArgs, (ctx, args) =>
+      documentServiceFor(ctx.caller.role, ctx.caller.scopes).listRelations(callerOf(ctx), args.documentId)),
+    endpoint("matterDocuments", "addRelation", requestArgs(addDocumentRelationSchema), (ctx, args) =>
+      documentServiceFor(ctx.caller.role, ctx.caller.scopes).addRelation(callerOf(ctx), args.request)),
+    endpoint("matterDocuments", "removeRelation", requestArgs(removeDocumentRelationSchema), (ctx, args) =>
+      documentServiceFor(ctx.caller.role, ctx.caller.scopes).removeRelation(callerOf(ctx), args.request)),
     endpoint("matterDocuments", "create", requestArgs(createDocumentSchema), (ctx, args) =>
       documentServiceFor(ctx.caller.role, ctx.caller.scopes).create(callerOf(ctx), args.request)),
     endpoint("matterDocuments", "update", requestArgs(updateDocumentSchema), (ctx, args) =>
@@ -420,6 +438,10 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       identityService.listMemberChannels(identityCallerOf(ctx))),
     endpoint("matterIdentity", "listMembers", object<Record<string, never>>({}), (ctx) =>
       identityService.listMembers(identityCallerOf(ctx))),
+    endpoint("matterIdentity", "listMemberDirectory", object<Record<string, never>>({}), (ctx) =>
+      identityService.listMemberDirectory(identityCallerOf(ctx))),
+    endpoint("matterIdentity", "getMemberProfile", userIdArgs, (ctx, args) =>
+      identityService.getMemberProfile(identityCallerOf(ctx), args.userId)),
     endpoint("matterIdentity", "inviteMember", requestArgs(inviteMemberSchema), (ctx, args) =>
       identityService.inviteMember(identityCallerOf(ctx), args.request)),
     endpoint("matterIdentity", "listInvites", object<Record<string, never>>({}), (ctx) =>
@@ -470,6 +492,15 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       identityService.listUserExternalIdentities(identityCallerOf(ctx), args.userId)),
     endpoint("matterIdentity", "unlinkUserExternalIdentity", requestArgs(unlinkUserExternalIdentitySchema), (ctx, args) =>
       identityService.unlinkUserExternalIdentity(identityCallerOf(ctx), args.request)),
+
+    // Comments
+    endpoint("matterComments", "list", object<{ entityKind: string; entityId: string }>({
+      entityKind: string(),
+      entityId: string(),
+    }), (ctx, args) =>
+      commentServiceFor(ctx.caller.role, ctx.caller.scopes).list(callerOf(ctx), args.entityKind, args.entityId)),
+    endpoint("matterComments", "create", requestArgs(createCommentSchema), (ctx, args) =>
+      commentServiceFor(ctx.caller.role, ctx.caller.scopes).create(callerOf(ctx), args.request)),
 
     // Teams
     endpoint("matterTeams", "list", object<{ options?: { readonly includeArchived?: boolean } }>({

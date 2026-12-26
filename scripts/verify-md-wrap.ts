@@ -14,6 +14,9 @@ const PATTERNS = [
   'docs/**/*.md',
   '.agents/notes/**/*.md',
   '.agents/skills/**/*.md',
+  'plugins/dsh-mail/README.md',
+  'plugins/dsh-mail/docs/**/*.md',
+  'plugins/dsh-mail/.agents/**/*.md',
 ]
 
 /** A hard-wrapped paragraph located in source. */

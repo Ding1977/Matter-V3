@@ -122,16 +122,27 @@ function DetailHeader(props: {
   )
 }
 
+/** Display style for the property fields list. */
+export type DetailFieldsDisplay = "standard" | "compact"
+
 /**
  * 字段区：标签列 + 值列；值缺失时保留行高，避免下方内容跳动。
- * @param props - 字段行。
+ * @param props - 字段行与显示方式。
  * @returns 字段区元素，或空数组时的 null。
  */
-export function DetailFields(props: { readonly fields?: readonly TemplateField[] }): ReactNode {
+export function DetailFields(props: {
+  readonly fields?: readonly TemplateField[]
+  readonly display?: DetailFieldsDisplay
+}): ReactNode {
   const fields = props.fields
   if (fields === undefined || fields.length === 0) return null
+  const display = props.display ?? "standard"
   return (
-    <dl className={css.fields} data-ui-template="fields">
+    <dl
+      className={display === "compact" ? `${css.fields} ${css.fieldsCompact}` : css.fields}
+      data-ui-template="fields"
+      data-properties-display={display}
+    >
       {fields.map((field) => (
         <div
           className={css.fieldRow}

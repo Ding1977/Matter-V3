@@ -3,6 +3,8 @@
    the local Popover portal with native controls from this package. */
 
 .optionDot { width: 8px; height: 8px; flex: none; border-radius: 50%; corner-shape: round; }
+/* Inline secondary text beside a property capsule, such as a repository path. */
+.propertyNote { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; overflow-wrap: anywhere; }
 .choiceMenu .error { margin: 4px 0 0; }
 .choiceMenu .multiActions { padding: 6px 8px 4px; }
 
@@ -168,3 +170,10 @@
   gap: 6px;
   padding: 6px 4px 2px;
 }
+
+.relationSummary {
+  display: inline-flex; align-items: center; max-width: 100%;
+  padding: 0; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.relationSummary:disabled { cursor: default; }
+.relationSummary:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }

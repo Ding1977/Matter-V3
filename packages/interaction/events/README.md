@@ -11,7 +11,7 @@ import { createEventStream, rebuildTimeline, listTimeline } from "@matter/events
 
 const stream = createEventStream(db)
 const batch = stream.poll({ since: 42 })
-if (batch.reset) reloadEverything()
+if (batch.reset) reloadEverything() // batch.next 已为 0，重读后从 0 恢复
 else apply(batch.events) // 下次传 batch.next
 
 rebuildTimeline(db, "WS-1")
@@ -24,7 +24,7 @@ const history = listTimeline(db, { subjectKind: "issue", subjectId: "ISS-1" })
 
 `poll({ since, visible })` 的 `visible` 谓词逐事件过滤；`next` 越过所有读到的行，包括被隐藏的那些——否则每次轮询都会重读同一批隐藏事件，永远到不了更新的内容。
 
-`poll` 先读 outbox 的保留下界：`since` 落在下界之下说明有事件已被裁剪，返回 `{ reset: true }` 而不是空批次——空批次会被读成「什么都没发生」。
+`poll` 先读 outbox 的保留下界：`since` 落在下界之下说明有事件已被裁剪，返回 `{ events: [], next: 0, reset: true }` 而不是空批次——空批次会被读成「什么都没发生」，而 `next: 0` 让调用方全量重读后从保留下界恢复。
 
 `timeline_entry` 以 `(source_kind, source_id)` 唯一，`rebuildTimeline` 先清空工作区再回放 `activity`，因此重建幂等、可修复脏投影。投影只带事件骨架，富摘要来自写入路径。
 
@@ -44,7 +44,8 @@ const history = listTimeline(db, { subjectKind: "issue", subjectId: "ISS-1" })
 
 ## Known Limitations and Deferred Work
 
-- 过滤谓词由调用方提供；本包不读 principal，角色与频道参与者过滤由 `@matter/realtime-controller` 和 MCP `matter_watch` 组装。
-- 评论、关注、通知与 presence 由 `@matter/comment` 与 `@matter/presence` 拥有，不在本包。
+- 过滤谓词由调用方提供；把角色判定接进 `poll` 的组装归传输层。
+- 传输层未接：Remote stream / SSE / MCP watch 都没有。
+- 评论、关注、通知与 presence 未实现。
 - 时间线条目的 `payload` 暂时为空，摘要随写入路径补。
-- 分发器按 seq 推进、不做推送；Remote stream、SSE 与 MCP `matter_watch` 消费本包的 `poll`。
+- 分发器按 seq 推进、不做推送；拉模式只有调用方自己轮询。

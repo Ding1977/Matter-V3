@@ -9,6 +9,7 @@
   "scripts": {
     "postinstall": "node scripts/install-git-hooks.mjs",
     "check:docs": "tsx scripts/run-gates.ts doc-quick",
+    "check:orca-plugin": "node scripts/check-orca-plugin.mjs",
     "doc-sync": "tsx scripts/run-gates.ts doc-sync",
     "hygiene": "tsx scripts/run-gates.ts hygiene",
     "packages": "tsx scripts/run-gates.ts packages",
@@ -33,7 +34,10 @@
     "smoke:trae": "tsx scripts/trae-live-smoke.ts",
     "smoke:workbuddy": "tsx scripts/workbuddy-live-smoke.ts",
     "smoke:live-opencode": "tsx scripts/live-opencode-smoke.ts",
+    "smoke:llm-gateway": "tsx scripts/llm-gateway-smoke.ts",
     "smoke:matter-host": "tsx packages/api/issue-controller/scripts/host-smoke.ts",
+    "shadow:llm-gateway-dsh": "tsx scripts/llm-gateway-dsh-shadow.ts",
+    "project:llm-gateway-dsh": "tsx scripts/llm-gateway-dsh-project.ts",
     "check-all": "tsx scripts/run-gates.ts check-all",
     "build:web": "vite build --config apps/web/vite.config.ts",
     "desktop:live": "tsx scripts/llm-admin-server.ts"

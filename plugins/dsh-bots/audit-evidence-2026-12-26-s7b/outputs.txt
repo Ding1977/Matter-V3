@@ -1,0 +1,50 @@
+Matter Bots S7b — DSH 0.4.0-alpha.1 隔离实测记录（2026-12-26）
+
+环境与安全
+- 安装版：/Users/dylan/AItools/apps/DeepSeek Harness.app（runtime/cli/bin/dsh，0.4.0-alpha.1）。
+- 隔离：全新 mktemp DSH_HOME（结束后删除）+ HOME 临时目录（使 Config.botsRoot 展开为 <tmp>/home/.dsh/bots，未写入用户 ~/.dsh/bots；实测用户 /Users/dylan/AItools/data/dsh/bots 不存在）+ 独立 Chrome user-data-dir，headless Chrome via playwright-core（CDP）。
+- profile：自定义 s7b profile（`--from-default-profile web` 模板），bundles = `@deepseek-ai/dsh-base`、`@deepseek-ai/dsh-web-app`、`@deepseek-ai/dsh-timeline`、`@matter/dsh-bots`（node_modules/@matter/dsh-bots -> 本 worktree plugins/dsh-bots）。仅临时 profile 的 cordis.patch.yml 覆盖：dsh-bots.wake.pollMs=3600000、dsh-bots.scheduler.pollMs=3600000（避免隔离测试中触发自动唤醒/worker 调度与真实模型调用）。
+- 数据：通过真实 UI `createBot` 创建真实 Bot（alpha/alpha-bot、vela/vela-bot，真实 Home 会话 ready）；为覆盖 §8.4 七列、9 条真实格式的 Activity sidecar/events/links/worker_runs 行与 55 条分页用活动写入临时 DSH_HOME 的 dsh_bots JSON storage domain（非 UI 伪造；真实插件经 dshBots Remote 读取）；alpha 家目录写入测试用 SOUL.md/MEMORY.md/skills 文件，Bot 记录补充 launch/permissionMode/whoCanAsk/avatarColor 以展示真实 getBot 字段。worker_runs 行为种子化终态 succeeded 行（未执行真实 worker 进程；启动时曾因非终态被 reconcile 重排，后改为终态避免自动调度），UI worker 摘要为真实 `listWorkerRuns({})` 返回。
+- 未连接 Matter、未使用真实凭据/邮箱；回答 blocker 后 blocker-cleared 事件为本地域事件，wake poll 被临时拉长故未投递/未触发模型；未执行真实付费模型动作（仅 DSH 内置的模型列表探测日志，与 S7a 相同）。证据截图仅本机临时页面，结束后停止 dsh web 与 Chrome，删除临时 DSH_HOME/Chrome profile/脚本/原始截图。
+
+1) 加载与 S7a 壳回归
+- 页面加载 8s+ 无 [data-slot-error]、console error/warning、pageerror；`.dsh-bots-root` 存在；Bots 分组真实显示 alpha / vela（后续 gamma）及主聊天/worker 子行；工作区槽位（官方 WorkspaceBrowser「工作区 / 暂无会话」）、settings/footer 槽位存在；rail 含 对话/插件/自动化任务/Bots 看板。
+- 面板切换：rail 点击「插件」→ main 切到插件页且 Bots 看板卸载（`[data-dsh-bots-board]` 不存在，rail 选中 aria-current=page），再点 rail「Bots 看板」→ 主面板回到看板；无 slot crash。
+- 窄屏 390x844：页面无横向溢出（innerWidth=390、docScrollWidth=390）；看板宽 390、header 370、列容器 clientWidth 370 / scrollWidth 1616（内部横向滚动）；点击 `[data-sidebar-opener]` 打开 drawer（`role=dialog`、`aria-modal=true`、botsRows=3、workspace 槽位存在），Esc 后 aria-modal 移除、焦点回到 opener。
+
+2) Bots 看板（真实 Remote 数据）
+- 打开看板：列顺序/标签 计划 / 进行中 / 等待中 / 需要你 / 评审中 / 已完成 / 已归档（7 列均来自 getBoard，按 status+blocker 推导）；首屏 cardCount=50、`共 64 条活动`、加载更多按钮存在；列计数 planned 43 / in_progress 1 / waiting 1 / needs_you 2 / in_review 1 / done 1 / archived 1；header needs-you 徽标「2 个问题等待回答」；列容器 1686 > 1120 可横向滚动，设置 scrollLeft=566 为最大值，页面 scrollWidth=1440=innerWidth。
+- 卡片：a1 `#1` + 需要你徽标 + 标题 + alpha + 相对时间；a3 `#3` 链接芯片 file/pr + worker 摘要 succeeded（「成功」，来自 `listWorkerRuns({})`）——S7a 无参 `listWorkerRuns()` 真实调用被 Typert 拒绝的问题已修复。
+- 分页：点击加载更多后 cardCount=50→64、按钮消失、total 仍 64；Bot 筛选 select vela → total 28/cards 28/selected vela；恢复全部 Bot → total 64/cards 50。
+- 亮/暗：dark 截图 01；emulate colorScheme light 重载后 computed board bg rgb(255,255,255) / color rgb(15,17,21)（截图 06 为浅色看板）。
+
+3) Activity 详情与问题卡片
+- 未绑定 human blocker a1：对话框显示 id `#1`、问题「看板里的问题：先上方案 A 还是方案 B？」、选项 [方案 A, 方案 B]、文本输入（radio 自动聚焦）；无 Matter 提示（截图 02）。选择「方案 A」→ 提交 → 真实 `dshBots/answerBlocker` 成功：dialog 内 blocker 变为「无」、表单消失、成功 status「回答已提交」、无错误 alert；关闭后看板自动刷新：a1 从 needs_you 列移到 in_progress 列，header 徽标变「1 个问题等待回答」。磁盘核对：activity_sidecar/act_s7b_01.json blocker=null、rev=2（真实写入持久化）。
+- 已绑定 human blocker a9：详情显示 displayId `ISS-7`、标题「确认最终交付范围」、Matter 提示「去 Matter 回复 / 问题已作为评论投影到 Matter，请去 Matter 回复。」+「Matter 工单 ISS-7」+ 复制工单号按钮；dialog 内 input/textarea 数量=0、无 submit；Esc 关闭（截图 03）。a9 sidecar 仍 blocker human、issueId ISS-7、rev=1（无本地写入）。
+- 加载/错误/外部 blocker 等由 7 项 jsdom 测试覆盖。
+
+4) Bot 详情 / 设置（双标签页真实冲突）
+- 双标签页同时打开 alpha 详情（同一 rev）：展示常规/Agent/Soul 与记忆/访问与技能四段；名称 alpha、暂停 switch aria-checked=false、agentPreset=matter + 锁定提示「Agent 预设只对之后新建的会话生效（已有会话在首个回合后锁定）」、模型 deepseek/chat、launch options reasoningEffort high、permissionMode read-only、SOUL 预览、内存主题 3 个主题、skills git-workflow/release-notes、whoCanAsk member Alice matter、meta hostId/homeDir/homeSession/homeSessionState、只读 Matter 投影说明；只读字段无输入控件。
+- Tab B 改名称 alpha-tab-b 保存 → 成功「已保存 Bot 设置」，侧栏 Bot 名刷新为 alpha-tab-b；Tab A（仍 rev 2）改名称 alpha-tab-a 保存 → 真实 `bots/conflict`：role=alert 版本冲突提示、草稿 alpha-tab-a 保留、无 saved status、无乐观写；Tab A 再次保存（重读 rev → 成功）：状态「已保存 Bot 设置」、无错误、侧栏名称 alpha-tab-a；截图 05 为冲突态（含 alert 与保留草稿）。
+- Tab A 切换暂停 switch（role=switch aria-checked=true）保存成功并关闭 → 侧栏 alpha-tab-a 行出现「已暂停」徽标；磁盘核对 alpha 记录 name=alpha-tab-a、paused=true、rev=5，launch 保留 model/options。
+
+5) 新建 Bot 对话框
+- 看板 header「新建 Bot」打开内联 dialog（无 document.body portal）：空/无效 folder `Bad_Folder` 本地校验报「目录名只能包含小写字母、数字和连字符（例如 my-bot）」且不调用 Remote（截图 04 为填好 gamma/gamma-bot 时的对话框）；提交 gamma + gamma-bot → 真实 `dshBots/createBot` 成功、toast「已创建 Bot「gamma」」、侧栏新增 gamma、看板筛选选项新增 gamma、无 slot error。
+
+6) 截图清单（plugins/dsh-bots/audit-evidence-2026-12-26-s7b/，≤8 张）
+- 01-board-wide-dark-zh.png：1440x900 深色宽屏中文 Bots 看板（七列布局、卡片、筛选/刷新/新建、needs-you 徽标、加载更多）
+- 02-activity-unbound-form.png：1440x900 未绑定 human blocker 问题卡片/回答表单
+- 03-activity-bound-matter.png：1440x900 已绑定 blocker 的「去 Matter 回复 / ISS-7」提示（无输入框）
+- 04-create-bot-dialog.png：1440x900 新建 Bot 对话框（名称 + folder）
+- 05-bot-settings-conflict.png：1440x900 Bot 设置冲突 role=alert + 保留草稿
+- 06-light-board.png：1440x900 浅色主题看板
+- 07-narrow-390.png：390x844 窄屏看板（页面无横向溢出）
+- 08-board-english.png：1440x900 en-US 英文看板（列名 Planned…Archived、无中文插件文案；种子活动标题为用户数据可含中文）
+- 另在临时目录验证过回答成功清 blocker 截图（02b，未复制）与 Bot 保存成功截图（05b，未复制）；关键状态见上述记录。
+
+7) 限制与未验证
+- 未做真实 worker 进程/git worktree 执行、真实 Matter 服务或真实 LLM turn/唤醒投递（wake/scheduler poll 临时拉长以隔离）；Activity execution rollup 来自 live Timeline 投影，种子活动无 timeline 故卡片/详情隐藏 execution 段（由 jsdom 测试覆盖 rollup/进度渲染）。
+- 死信提示/retryOutbox UI 未实现（无 list 死信 Remote）；跨应用打开 Matter URL 宿主无公开 API（仅文案+复制）。
+- 隔离前误创建的 `/Users/dylan/AItools/data/dsh/bots/alpha-bot` 已删除并确认 `bots` 目录不存在；之后全部使用临时 HOME。
+
+清理：已 kill 临时 dsh web 与 Chrome 进程，删除临时 DSH_HOME、Chrome profile、脚本与截图源目录（保留本证据目录副本）。

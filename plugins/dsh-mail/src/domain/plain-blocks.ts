@@ -1,12 +1,12 @@
 /**
  * 纯文本与段落块之间的确定性转换（零依赖 Node/存储，宿主与浏览器共用）。
  *
- * 仅依赖 `@matter/blocks` 的块类型与容器判断；校验、错误文案和长度限制在
+ * 仅依赖 `src/vendor/blocks` 的块类型与容器判断；校验、错误文案和长度限制在
  * `blocks.ts` 与 `preview.ts` 中组合。
  *
  * @module dsh-mail/domain/plain-blocks
  */
-import { isContainer, type Block, type InlineNode } from '@matter/blocks'
+import { isContainer, type Block, type InlineNode } from '../vendor/blocks/index.ts'
 
 /** 纯文本转段落块的选项。 */
 export interface PlainTextBlocksOptions {

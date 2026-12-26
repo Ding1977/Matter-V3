@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { IssueActivityItemDto, IssueActivityPageDto, MatterIssueSource } from "../src/client/contract/index.ts"
+import type { DocumentDto, IssueActivityItemDto, IssueActivityPageDto, MatterIssueSource } from "../src/client/contract/index.ts"
 import { IssueActivityBlock } from "../src/client/detail/IssueActivityBlock.tsx"
 import {
   ACTIVITY_EVENT_DESCRIPTORS,
@@ -68,7 +68,8 @@ async function click(element: Element | null | undefined): Promise<void> {
 describe("activity event descriptors and extension registry", () => {
   it("describes every local issue activity event type and falls back for unknown future events", () => {
     expect(Object.keys(ACTIVITY_EVENT_DESCRIPTORS).sort()).toEqual([
-      "document/changed", "document/content", "document/created", "document/deleted", "document/moved", "document/rebuilt",
+      "document/changed", "document/content", "document/created", "document/deleted", "document/linked",
+      "document/moved", "document/permission-granted", "document/permission-revoked", "document/rebuilt", "document/unlinked",
       "issue/assigned", "issue/changed", "issue/content", "issue/created", "issue/external-conflict",
       "issue/restored", "issue/status", "issue/trashed", "link/created", "link/removed",
       "project/archived", "project/changed", "project/created", "project/purged",
@@ -105,14 +106,33 @@ describe("activity event descriptors and extension registry", () => {
     expect(describeActivityEvent(item(4, "project/unarchived"), t)).toMatchObject({ summary: t("projectActivityEvent_project_unarchived"), tone: "success" })
   })
 
+  it("describes document status/label diffs and relation events with document field labels", () => {
+    const changed = describeActivityEvent(item(1, "document/changed", {
+      fields: {
+        status: { from: "proposed", to: "implemented" },
+        labels: { from: [], to: ["评审"] },
+      },
+    }), t)
+    expect(changed.summary).toContain("状态（周期）")
+    expect(changed.summary).toContain("标签")
+    expect(changed.changes?.[0]).toMatchObject({ label: t("docStatusLabel"), from: t("docStatus_proposed"), to: t("docStatus_implemented") })
+    expect(changed.changes?.[1]).toMatchObject({ label: t("field_labels"), to: "评审" })
+    expect(changed.tone).toBe("success")
+    const linked = describeActivityEvent(item(2, "document/linked", { targetDocumentId: "DOC-2", relationType: "related" }), t)
+    expect(linked.summary).toBe(t("activityDocumentLinked"))
+    const granted = describeActivityEvent(item(3, "document/permission-granted", { memberId: "USR-2" }), t)
+    expect(granted.summary).toBe(t("activityDocumentPermissionGranted"))
+  })
+
   it("keeps malformed and non-object payloads harmless and resolves actor labels without guessing names", () => {
     expect(parseActivityPayload({ payloadJson: "{broken" })).toEqual({})
     expect(parseActivityPayload({ payloadJson: "[1,2]" })).toEqual({})
     expect(parseActivityPayload({})).toEqual({})
     expect(activityActorOf({ actorId: "owner" }, t)).toEqual({ label: t("activityActorOwner"), agent: false, system: false })
     expect(activityActorOf({ actorId: "dsh:session-7" }, t)).toEqual({ label: t("activityActorAgent"), agent: true, system: false })
+    expect(activityActorOf({ actorId: "USR-77", actorName: "林默" }, t)).toEqual({ label: "林默", agent: false, system: false })
     expect(activityActorOf({ actorId: "USR-77" }, t)).toEqual({ label: "USR-77", agent: false, system: false })
-    expect(formatActivityTime(Date.UTC(2026, 11, 19, 8, 5))).toBe("2026-12-19 08:05 UTC")
+    expect(formatActivityTime(Date.UTC(2026, 11, 19, 8, 5))).toMatch(/^2026-12-19 \d{2}:05$/)
     expect(formatActivityTime(Number.NaN)).toBe("—")
   })
 
@@ -164,7 +184,7 @@ describe("IssueActivityBlock", () => {
     expect(container.querySelectorAll("time").length).toBe(rows.length)
     for (const time of Array.from(container.querySelectorAll("time"))) {
       expect(time.textContent).toMatch(/刚刚|前$/)
-      expect(time.getAttribute("title")).toMatch(/UTC$/)
+      expect(time.getAttribute("title")).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
     }
   })
 
@@ -180,7 +200,7 @@ describe("IssueActivityBlock", () => {
     await flush()
     const time = container.querySelector("time")
     expect(time?.textContent).toBe("8 分钟前")
-    expect(time?.getAttribute("title")).toBe("2026-12-21 11:52 UTC")
+    expect(time?.getAttribute("title")).toMatch(/^2026-12-21 \d{2}:52$/)
   })
 
   it("loads earlier pages on demand and appends without duplicates", async () => {
@@ -276,6 +296,85 @@ describe("IssueActivityBlock", () => {
     await act(async () => { root.render(<IssueActivityBlock source={futureSource} issueId="ISS-21" t={t} />) })
     await flush()
     expect(container.textContent).toContain(t("activityUnsupportedKind"))
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(1)
+    expect(container.querySelector('[data-activity-kind="future-kind"]')?.getAttribute("data-activity-item")).toBe("matter:activity:9")
+  })
+
+  it("renders document activity with the document summary and refreshes on document and reset events", async () => {
+    const sample = createSampleIssueSource()
+    const document: DocumentDto = {
+      workspaceId: "default",
+      kind: "doc",
+      source: "matter",
+      path: "/DOC-1",
+      id: "DOC-1",
+      title: "规范评审稿",
+      status: "implemented",
+      labels: ["评审"],
+      visibility: "workspace",
+      createdBy: "USR-1",
+      authorName: "林默",
+      rev: 1,
+      contentRev: 1,
+      createdAt: Date.UTC(2026, 11, 18, 8),
+      updatedAt: Date.UTC(2026, 11, 19, 8),
+    }
+    let listener: ((change: { kind: string; id: string }) => void) | undefined
+    let calls = 0
+    const source: MatterIssueSource = {
+      ...sample,
+      getDocumentActivity: () => {
+        calls += 1
+        return Promise.resolve({
+          items: calls === 1
+            ? [item(1, "document/created")]
+            : [item(2, "document/changed", { fields: { status: { from: "proposed", to: "implemented" } } }), item(1, "document/created")],
+        })
+      },
+      subscribeChanges: (next) => {
+        listener = next
+        return () => { listener = undefined }
+      },
+    }
+    await act(async () => { root.render(<IssueActivityBlock source={source} documentId="DOC-1" document={document} t={t} />) })
+    await flush()
+    expect(container.querySelector("[data-document-activity]")).toBeTruthy()
+    expect(container.querySelector("[data-document-activity-summary]")?.textContent).toContain("林默")
+    expect(container.querySelector("[data-document-activity-summary]")?.textContent).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(1)
+    expect(container.textContent).toContain(t("activityDocumentCreated"))
+    await act(async () => { listener?.({ kind: "document", id: "DOC-1" }) })
+    await flush()
+    expect(calls).toBe(2)
+    expect(container.querySelectorAll("[data-activity-item]")).toHaveLength(2)
+    expect(container.textContent).toContain(t("activityUpdatedFields", { fields: t("docStatusLabel") }))
+    expect(container.querySelector('[data-activity-status="implemented"]')).toBeNull()
+    await act(async () => { listener?.({ kind: "reset", id: "" }) })
+    await flush()
+    expect(calls).toBe(3)
+  })
+
+  it("refreshes relative activity time when the sixty-second clock ticks", async () => {
+    const sample = createSampleIssueSource()
+    const start = Date.UTC(2026, 11, 21, 12, 0)
+    let tick: (() => void) | undefined
+    vi.spyOn(Date, "now").mockReturnValue(start)
+    vi.spyOn(globalThis, "setInterval").mockImplementation(((handler: () => void) => {
+      tick = handler
+      return 1 as unknown as ReturnType<typeof setInterval>
+    }) as typeof setInterval)
+    vi.spyOn(globalThis, "clearInterval").mockImplementation(() => undefined)
+    const source: MatterIssueSource = {
+      ...sample,
+      getIssueActivity: () => Promise.resolve({ items: [item(1, "issue/created", undefined, { at: start - 20_000 })] }),
+    }
+    await act(async () => { root.render(<IssueActivityBlock source={source} issueId="ISS-18" t={t} />) })
+    await flush()
+    expect(container.querySelector("time")?.textContent).toBe(t("time_now"))
+    vi.mocked(Date.now).mockReturnValue(start + 2 * 3_600_000)
+    await act(async () => { tick?.() })
+    await flush()
+    expect(container.querySelector("time")?.textContent).toBe(`2${t("time_hours")}`)
   })
 
   it("refreshes when an issue event invalidates the activity read", async () => {

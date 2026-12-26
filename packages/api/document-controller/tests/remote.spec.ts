@@ -33,8 +33,9 @@ describe("DocumentRemoteService error mapping", () => {
       requestId: "r2", kind: "doc", source: "matter", title: "架构", parentId: folder.id, md: "# 架构",
     })
     const tree = await remote.tree()
-    expect(tree).toHaveLength(1)
-    expect(tree[0]?.children[0]?.document.path).toBe(`/${folder.id}/DOC-2`)
+    expect(tree).toHaveLength(2)
+    expect(tree.every(node => node.children.length === 0)).toBe(true)
+    expect(tree.map(node => node.document.path)).toEqual([`/${folder.id}`, "/DOC-2"])
     expect(JSON.stringify(tree)).not.toContain("blocks")
     db.close()
   })
@@ -50,7 +51,7 @@ describe("DocumentRemoteService error mapping", () => {
     db.close()
   })
 
-  it("maps a missing row to document/not-found and a bad move to gateway/bad-request", async () => {
+  it("maps a missing row to document/not-found and a non-null parent move to document/tree-removed", async () => {
     const { db, remote } = host()
     const missing = await remote.get("DOC-404")
       .then(() => undefined, (thrown: RemoteError<"document/not-found">) => thrown)
@@ -61,8 +62,8 @@ describe("DocumentRemoteService error mapping", () => {
       requestId: "r2", kind: "folder", source: "matter", title: "i", parentId: outer.id,
     })
     const error = await remote.move({ documentId: outer.id, baseRev: outer.rev, parentId: inner.id })
-      .then(() => undefined, (thrown: RemoteError<"gateway/bad-request">) => thrown)
-    expect(error?.code).toBe("gateway/bad-request")
+      .then(() => undefined, (thrown: RemoteError<"document/tree-removed">) => thrown)
+    expect(error?.code).toBe("document/tree-removed")
     db.close()
   })
 })

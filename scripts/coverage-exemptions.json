@@ -35,6 +35,11 @@
       "file": "scripts/agent-channel/rotate-worker-pat-batch.ts",
       "reason": "Batch launcher behavior is covered by worker-pat-batch.spec.ts plus the real Air/mini prepare-commit-rollback evidence; this file is the deployable runner.",
       "lane": "test:gates"
+    },
+    {
+      "file": "scripts/llm-gateway-smoke.ts",
+      "reason": "Offline and live smoke modes are exercised by the LLM gateway e2e suite and production smoke runs; this file is the deployable smoke runner.",
+      "lane": "smoke:llm-gateway"
     }
   ]
 }

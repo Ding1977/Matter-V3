@@ -1,7 +1,7 @@
 /**
  * Command-line entry for the standalone Matter data service.
  *
- * Server mode: `matter-server [--host <ip>] [--port <n>] [--db <file>] [--workspace <id>]`.
+ * Server mode: `matter-server [--host <ip>] [--port <n>] [--db <file>] [--workspace <id>] [--repo-root <abs path> --repo-id <id>]`.
  * Offline admin mode: `matter-server admin <bootstrap|member add|token issue|token revoke> ...`.
  *
  * @module @matter/matter-server/cli
@@ -9,7 +9,7 @@
 
 import { execFileSync } from "node:child_process"
 import { homedir } from "node:os"
-import { join, resolve } from "node:path"
+import { isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { addMember, bootstrap, issueToken, revokeToken } from "./admin.ts"
 import { startMatterServer, type MatterServerOptions } from "./server.ts"
@@ -42,7 +42,18 @@ function flagsOf(args: readonly string[]): Record<string, string> {
 export function parseServerOptions(args: readonly string[]): MatterServerOptions {
   const flags = flagsOf(args)
   for (const key of Object.keys(flags)) {
-    if (!["host", "port", "db", "workspace"].includes(key)) throw new Error(`unknown option --${key}`)
+    if (!["host", "port", "db", "workspace", "repo-root", "repo-id"].includes(key)) throw new Error(`unknown option --${key}`)
+  }
+  const hasRepoRoot = flags["repo-root"] !== undefined
+  const hasRepoId = flags["repo-id"] !== undefined
+  if (hasRepoRoot !== hasRepoId) throw new Error("--repo-root and --repo-id must be provided together")
+  let repos: readonly { readonly repoId: string; readonly root: string }[] | undefined
+  if (hasRepoRoot && hasRepoId) {
+    const root = flags["repo-root"] as string
+    const repoId = flags["repo-id"] as string
+    if (!isAbsolute(root)) throw new Error(`--repo-root must be an absolute path: ${root}`)
+    if (repoId.trim() === "") throw new Error("--repo-id must not be blank")
+    repos = [{ repoId, root: resolve(root) }]
   }
   const port = flags["port"] === undefined ? 3211 : Number(flags["port"])
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`invalid --port: ${String(flags["port"])}`)
@@ -55,6 +66,7 @@ export function parseServerOptions(args: readonly string[]): MatterServerOptions
     ...(flags["workspace"] === undefined ? {} : { workspaceId: flags["workspace"] }),
     ...(allowedOrigins === undefined ? {} : { allowedOrigins }),
     ...(oidc === undefined ? {} : { oidc }),
+    ...(repos === undefined ? {} : { repos }),
   }
 }
 
@@ -229,7 +241,7 @@ export async function runCli(args: readonly string[]): Promise<number> {
     if (args[0] === "admin") return runAdmin(args.slice(1))
     if (args.includes("--help") || args.includes("-h")) {
       process.stdout.write([
-        "usage: matter-server [--host <ip>] [--port <port>] [--db <file>] [--workspace <id>]",
+        "usage: matter-server [--host <ip>] [--port <port>] [--db <file>] [--workspace <id>] [--repo-root <abs path> --repo-id <id>]",
         "       matter-server admin bootstrap --db <file> --email <email> --name <name> [--workspace <id>]",
         "       matter-server admin member add --db <file> --workspace <id> --email <email> --name <name> --role <role>",
         "       matter-server admin token issue --db <file> --workspace <id> --login <email> [--name <label>]",

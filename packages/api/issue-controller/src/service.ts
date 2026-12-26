@@ -170,17 +170,35 @@ export class IssueService {
   getActivity(caller: IssueCaller, request: GetIssueActivityRequest): IssueActivityPageDto {
     getIssue(this.db, caller.actor.workspaceId, request.issueId)
     const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
-    const rows = this.db.read(tx => tx.activity.listNewest("issue", request.issueId, {
-      limit: limit + 1,
-      ...(request.beforeSeq === undefined ? {} : { beforeSeq: request.beforeSeq }),
-    }))
-    const hasOlder = rows.length > limit
-    const pageRows = rows.slice(0, limit)
-    const oldest = pageRows[pageRows.length - 1]
+    const rows = this.db.read(tx => tx.activity.list("issue", request.issueId, 1000))
+      .filter(row => request.beforeSeq === undefined || row.seq < request.beforeSeq)
+    const pageRows = rows.slice(Math.max(0, rows.length - limit))
+    const oldest = pageRows[0]
+    const hasOlder = rows.length > pageRows.length
+    const names = this.resolveNames(pageRows.map(row => row.actorId))
     return {
-      items: pageRows.map(toIssueActivityDto),
+      items: [...pageRows].reverse().map(row => toIssueActivityDto(row, names.get(row.actorId))),
       ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
     }
+  }
+
+  /**
+   * Resolve actor ids to account display names in one read transaction.
+   * @param actorIds - principal ids.
+   * @returns id to name map for known accounts.
+   */
+  private resolveNames(actorIds: readonly string[]): Map<string, string> {
+    const out = new Map<string, string>()
+    const unique = [...new Set(actorIds)].filter(id => id !== ""
+      && id !== "owner" && id !== "sync" && id !== "system" && !id.startsWith("dsh:"))
+    if (unique.length === 0) return out
+    this.db.read((tx) => {
+      for (const id of unique) {
+        const user = tx.users.get(id)
+        if (user !== undefined && user.name.trim() !== "") out.set(id, user.name)
+      }
+    })
+    return out
   }
 
   /**

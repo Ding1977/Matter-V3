@@ -43,7 +43,7 @@ async function withAccount(t: test.TestContext, remoteImageFetcher?: (url: strin
 test('new account grants the assistant nothing; user retains access; secrets are not in views', async t => {
   const { service, account } = await withAccount(t)
   assert.deepEqual((await service.listAccounts(user))[0]?.grant, { read: false, draft: false, organize: false, trash: false })
-  assert.equal((await service.listAccounts(agentA)).length, 1)
+  assert.equal((await service.listAccounts(agentA)).length, 0)
   assert.equal((await service.listAccounts(agentA, { readableOnly: true })).length, 0)
   assert.equal(JSON.stringify(await service.listAccounts(user)).includes('secret-'), false)
   assert.equal(JSON.stringify(account).includes('Password'), false)
@@ -271,7 +271,7 @@ test('send requires owner confirmation with matching revision/digest, then freez
   await assert.rejects(env.service.updateDraft(user, { draftId: draft.id, expectedRevision: 2, body: 'late edit' }), (e: unknown) => e instanceof MailError && e.code === 'revision_conflict')
   await assert.rejects(env.service.requestSend(agentA, draft.id, 2), (e: unknown) => e instanceof MailError && e.code === 'revision_conflict')
   // Delivery uses the frozen raw MIME and envelope recipients (To+Cc+Bcc), then marks sent once.
-  const jobs = await env.service.deliverQueue(5)
+  const jobs = await env.service.deliverQueue(user, 5)
   assert.equal(jobs.length, 1); assert.equal(jobs[0]?.status, 'sent'); assert.equal(calls, 1)
   assert.equal(sent[0]?.job, confirmed.jobId)
   assert.deepEqual(sent[0]?.recipients.sort(), ['bob@example.net', 'carol@example.net', 'secret-bcc@example.net'])

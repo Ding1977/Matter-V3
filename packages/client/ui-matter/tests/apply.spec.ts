@@ -5,6 +5,8 @@ import DOCUMENT_REMOTE from "@matter/document-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import IDENTITY_REMOTE from "@matter/identity-controller/remote"
+import TEAM_REMOTE from "@matter/team-controller/remote"
+import COMMENT_REMOTE from "@matter/comment-controller/remote"
 import { getAnnotationSessionBridge, setAnnotationSessionBridge } from "../src/client/editor/annotation-session.ts"
 import {
   apply,
@@ -15,6 +17,7 @@ import {
   MATTER_MEMBERS_PANEL_ID,
   MATTER_PANEL_ORDERS,
   MATTER_PROJECTS_PANEL_ID,
+  MATTER_TEAMS_PANEL_ID,
   MATTER_TAB_ID,
   type MatterClientContext,
   type SidebarRightTabDefinition,
@@ -75,36 +78,38 @@ describe("ui-matter client apply", () => {
     expect(inject).toContain("layout")
   })
 
-  it("registers four main panels for issues, projects, docs and members", () => {
+  it("registers five main panels for issues, projects, docs, members and teams", () => {
     const client = createClient()
     apply(client.ctx)
 
     const mains = client.slots.filter((slot) => slot.name === "main")
     expect(mains.map((slot) => slot.key).sort()).toEqual([
-      MATTER_DOCS_PANEL_ID, MATTER_ISSUES_PANEL_ID, MATTER_MEMBERS_PANEL_ID, MATTER_PROJECTS_PANEL_ID,
+      MATTER_DOCS_PANEL_ID, MATTER_ISSUES_PANEL_ID, MATTER_MEMBERS_PANEL_ID, MATTER_PROJECTS_PANEL_ID, MATTER_TEAMS_PANEL_ID,
     ])
     expect(mains.every((slot) => slot.locale === "matter.panel")).toBe(true)
     expect(mains.every((slot) => typeof slot.component === "function")).toBe(true)
     expect(mains.every((slot) => (slot.component as { prototype?: unknown }).prototype !== undefined)).toBe(true)
   })
 
-  it("registers four system sidebar entries with matching ids and labels", () => {
+  it("registers five system sidebar entries with matching ids and labels", () => {
     const client = createClient()
     apply(client.ctx)
 
     const entries = client.slots.filter((slot) => slot.name === "sidebar.panellist")
-    expect(entries).toHaveLength(4)
+    expect(entries).toHaveLength(5)
     expect(entries.map((slot) => slot.id).sort()).toEqual([
-      MATTER_DOCS_PANEL_ID, MATTER_ISSUES_PANEL_ID, MATTER_MEMBERS_PANEL_ID, MATTER_PROJECTS_PANEL_ID,
+      MATTER_DOCS_PANEL_ID, MATTER_ISSUES_PANEL_ID, MATTER_MEMBERS_PANEL_ID, MATTER_PROJECTS_PANEL_ID, MATTER_TEAMS_PANEL_ID,
     ])
     expect(entries.find((slot) => slot.id === MATTER_ISSUES_PANEL_ID)?.order).toBe(MATTER_PANEL_ORDERS.issues)
     expect(entries.find((slot) => slot.id === MATTER_PROJECTS_PANEL_ID)?.order).toBe(MATTER_PANEL_ORDERS.projects)
     expect(entries.find((slot) => slot.id === MATTER_DOCS_PANEL_ID)?.order).toBe(MATTER_PANEL_ORDERS.docs)
     expect(entries.find((slot) => slot.id === MATTER_MEMBERS_PANEL_ID)?.order).toBe(MATTER_PANEL_ORDERS.members)
+    expect(entries.find((slot) => slot.id === MATTER_TEAMS_PANEL_ID)?.order).toBe(MATTER_PANEL_ORDERS.teams)
     expect(entries.find((slot) => slot.id === MATTER_ISSUES_PANEL_ID)?.label?.()).toBe("tab_issues")
     expect(entries.find((slot) => slot.id === MATTER_PROJECTS_PANEL_ID)?.label?.()).toBe("tab_projects")
     expect(entries.find((slot) => slot.id === MATTER_DOCS_PANEL_ID)?.label?.()).toBe("tab_docs")
     expect(entries.find((slot) => slot.id === MATTER_MEMBERS_PANEL_ID)?.label?.()).toBe("tab_members")
+    expect(entries.find((slot) => slot.id === MATTER_TEAMS_PANEL_ID)?.label?.()).toBe("tab_teams")
   })
 
   it("keeps one right-sidebar tab type and contributes a launcher plus a legacy body", () => {
@@ -127,28 +132,14 @@ describe("ui-matter client apply", () => {
     const guideInject = guideEntry?.inject?.() as { onOpen?: () => void; translate?: (key: string) => string } | undefined
     expect(guideInject?.translate?.("panel")).toBe("panel")
     guideInject?.onOpen?.()
-    expect(client.selected).toEqual([MATTER_ISSUES_PANEL_ID, MATTER_ISSUES_PANEL_ID])
+    expect(client.selected).toEqual([MATTER_ISSUES_PANEL_ID])
 
     const legacy = client.slots.find((slot) => slot.name === "sidebar.right.pane.tab")
     expect(legacy?.key).toBe(MATTER_TAB_ID)
     const legacyInject = legacy?.inject?.() as { onOpen?: () => void } | undefined
     legacyInject?.onOpen?.()
-    expect(client.selected).toEqual([MATTER_ISSUES_PANEL_ID, MATTER_ISSUES_PANEL_ID, MATTER_ISSUES_PANEL_ID])
+    expect(client.selected).toEqual([MATTER_ISSUES_PANEL_ID, MATTER_ISSUES_PANEL_ID])
     expect(client.slots.map((slot) => slot.name)).not.toContain("sidebar.right.pane.tab.title")
-  })
-
-  it("selects the issues panel by default on boot and keeps an already active panel", () => {
-    const fresh = createClient()
-    apply(fresh.ctx)
-    expect(fresh.selected).toEqual([MATTER_ISSUES_PANEL_ID])
-
-    const existing = createClient({
-      layout: {
-        panelInfo: { getSnapshot: () => ({ activePanelId: MATTER_DOCS_PANEL_ID }) },
-        selectPanel: () => { throw new Error("must not override an active panel") },
-      },
-    })
-    apply(existing.ctx)
   })
 
   it("wraps every registration in its own named effect", () => {
@@ -166,6 +157,8 @@ describe("ui-matter client apply", () => {
       "ui-matter: docs sidebar entry",
       "ui-matter: members main panel",
       "ui-matter: members sidebar entry",
+      "ui-matter: teams main panel",
+      "ui-matter: teams sidebar entry",
       "ui-matter: matter tab type",
       "ui-matter: guide launcher",
       "ui-matter: legacy tab body",
@@ -212,29 +205,31 @@ describe("ui-matter client apply", () => {
     setAnnotationSessionBridge(null)
   })
 
-  it("mounts the six generated Remote contributions when a gateway exists", () => {
+  it("mounts the eight generated Remote contributions when a gateway exists", () => {
     const mounted: unknown[] = []
     const client = createClient({
       remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
     })
     apply(client.ctx)
 
-    expect(mounted).toHaveLength(6)
+    expect(mounted).toHaveLength(8)
     expect(mounted[0]).toBe(TYPERT_REMOTE)
     expect(mounted).toContain(PROJECT_REMOTE)
     expect(mounted).toContain(DOCUMENT_REMOTE)
     expect(mounted).toContain(REALTIME_REMOTE)
     expect(mounted).toContain(REFERENCES_REMOTE)
     expect(mounted).toContain(IDENTITY_REMOTE)
+    expect(mounted).toContain(TEAM_REMOTE)
+    expect(mounted).toContain(COMMENT_REMOTE)
     expect(client.effects).toContain("ui-matter: live event feed")
   })
 
-  it("applies without a gateway and still registers all four panels and entries", () => {
+  it("applies without a gateway and still registers all five panels and entries", () => {
     const client = createClient()
     apply(client.ctx)
 
     expect(client.tabs).toHaveLength(1)
-    expect(client.slots.filter((slot) => slot.name === "main")).toHaveLength(4)
-    expect(client.slots.filter((slot) => slot.name === "sidebar.panellist")).toHaveLength(4)
+    expect(client.slots.filter((slot) => slot.name === "main")).toHaveLength(5)
+    expect(client.slots.filter((slot) => slot.name === "sidebar.panellist")).toHaveLength(5)
   })
 })

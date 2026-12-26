@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { Block } from '@matter/blocks'
+import type { Block } from '../src/vendor/blocks/index.ts'
 import { ApiError, type MailApi } from '../src/client/contract/api.ts'
 import {
   DraftSaver,

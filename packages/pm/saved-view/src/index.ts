@@ -182,7 +182,7 @@ export function createSavedView(
   return db.transaction(tx => {
     const cached = tx.idempotency.get(CREATE_SCOPE, input.requestId)
     if (cached !== undefined) return JSON.parse(cached) as SavedViewRecord
-    requireScopeExists(tx, actor.workspaceId, scope, input.scopeId, { writable: true })
+    requireScopeExists(tx, actor.workspaceId, scope, input.scopeId)
     const existing = tx.savedViews.list(actor.workspaceId, scope, input.scopeId)
     assertNameFree(existing, name)
     const sortKey = input.sortKey === undefined
@@ -280,7 +280,6 @@ export function updateSavedView(
   const now = (options.now ?? Date.now)()
   return db.transaction(tx => {
     const current = requireView(tx, actor.workspaceId, input.viewId)
-    requireScopeExists(tx, actor.workspaceId, requireScopeKind(current.scopeKind), current.scopeId, { writable: true })
     if (input.patch.name === undefined && input.patch.config === undefined && input.patch.sortKey === undefined) {
       throw invalid("saved-view update carries no fields")
     }
@@ -336,7 +335,6 @@ export function deleteSavedView(
   const now = (options.now ?? Date.now)()
   return db.transaction(tx => {
     const current = requireView(tx, actor.workspaceId, input.viewId)
-    requireScopeExists(tx, actor.workspaceId, requireScopeKind(current.scopeKind), current.scopeId, { writable: true })
     const deleted = tx.savedViews.softDelete(input.viewId, input.baseRev, now, now)
     tx.activity.append({
       entityKind: "saved-view",
@@ -378,7 +376,7 @@ export function reorderSavedViews(
   const scope = requireScopeKind(input.scopeKind)
   const now = (options.now ?? Date.now)()
   return db.transaction(tx => {
-    requireScopeExists(tx, actor.workspaceId, scope, input.scopeId, { writable: true })
+    requireScopeExists(tx, actor.workspaceId, scope, input.scopeId)
     const current = tx.savedViews.list(actor.workspaceId, scope, input.scopeId)
     const live = new Set(current.map(view => view.id))
     if (input.ids.length !== current.length || new Set(input.ids).size !== input.ids.length
@@ -479,9 +477,9 @@ function rejectForbiddenKey(value: unknown): void {
 }
 
 function requireScopeKind(raw: string): SavedViewScopeKind {
-  if (raw === "workspace") throw invalid("workspace-scoped saved views are not enabled yet")
-  if (raw !== "project") throw invalid(`unknown saved-view scope ${JSON.stringify(raw)}`)
-  return "project"
+  const match = SAVED_VIEW_SCOPE_KINDS.find(candidate => candidate === raw)
+  if (match === undefined) throw invalid(`unknown saved-view scope ${JSON.stringify(raw)}`)
+  return match
 }
 
 function requireName(raw: string): string {
@@ -492,19 +490,18 @@ function requireName(raw: string): string {
 }
 
 function requireScopeExists(
-  tx: { readonly projects: { get(id: string): { workspaceId: string; deletedAt?: number; archivedAt?: number; status?: string } | undefined } },
+  tx: { readonly projects: { get(id: string): { workspaceId: string; deletedAt?: number } | undefined } },
   workspaceId: string,
   scopeKind: SavedViewScopeKind,
   scopeId: string,
-  options: { readonly writable?: boolean } = {},
 ): void {
-  if (scopeKind !== "project") throw invalid(`saved-view scope ${JSON.stringify(scopeKind)} is not enabled yet`)
+  if (scopeKind === "workspace") {
+    if (scopeId !== workspaceId) throw invalid("workspace-scoped view must use the owning workspace id")
+    return
+  }
   const project = tx.projects.get(scopeId)
   if (project === undefined || project.workspaceId !== workspaceId || project.deletedAt !== undefined) {
     throw invalid(`project ${scopeId} is not available for saved views`)
-  }
-  if (options.writable === true && (project.archivedAt !== undefined || project.status === "archived")) {
-    throw invalid(`project ${scopeId} is archived; saved views are read-only`)
   }
 }
 

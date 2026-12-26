@@ -26,7 +26,6 @@ import {
   getProjectProgress,
   getProjectUpdate,
   healthStale,
-  isArchived,
   listProjectMembers,
   listProjectMilestones,
   listProjectUpdates,
@@ -301,24 +300,35 @@ export class ProjectService {
   listActivity(caller: ProjectCaller, request: GetProjectActivityRequest): ProjectActivityPageDto {
     this.visibleProject(caller, getProject(this.db, caller.actor.workspaceId, request.projectId))
     const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 20)))
-    const rows = this.db.read((tx) => {
-      const projectRows = tx.activity.list("project", request.projectId, 1000)
-      const milestones = tx.projectMilestones.list(caller.actor.workspaceId, request.projectId, { includeDeleted: true })
-      const updates = tx.projectUpdates.list(caller.actor.workspaceId, request.projectId, { includeDeleted: true })
-      const childRows = [
-        ...milestones.flatMap(entry => tx.activity.list("project-milestone", entry.id, 1000)),
-        ...updates.flatMap(entry => tx.activity.list("project-update", entry.id, 1000)),
-      ]
-      return [...projectRows, ...childRows].sort((a, b) => a.seq - b.seq)
-    })
+    const rows = this.db.read(tx => tx.activity.list("project", request.projectId, 1000))
       .filter(row => request.beforeSeq === undefined || row.seq < request.beforeSeq)
     const pageRows = rows.slice(Math.max(0, rows.length - limit))
     const oldest = pageRows[0]
     const hasOlder = rows.length > pageRows.length
+    const names = this.resolveNames(pageRows.map(row => row.actorId))
     return {
-      items: [...pageRows].reverse().map(toProjectActivityDto),
+      items: [...pageRows].reverse().map(row => toProjectActivityDto(row, names.get(row.actorId))),
       ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
     }
+  }
+
+  /**
+   * Resolve actor ids to account display names in one read transaction.
+   * @param actorIds - principal ids.
+   * @returns id to name map for known accounts.
+   */
+  private resolveNames(actorIds: readonly string[]): Map<string, string> {
+    const out = new Map<string, string>()
+    const unique = [...new Set(actorIds)].filter(id => id !== ""
+      && id !== "owner" && id !== "sync" && id !== "system" && !id.startsWith("dsh:"))
+    if (unique.length === 0) return out
+    this.db.read((tx) => {
+      for (const id of unique) {
+        const user = tx.users.get(id)
+        if (user !== undefined && user.name.trim() !== "") out.set(id, user.name)
+      }
+    })
+    return out
   }
 
   /**
@@ -350,12 +360,6 @@ export class ProjectService {
    */
   addLink(caller: ProjectCaller, request: AddProjectLinkRequest): ProjectExternalLinkDto {
     const project = this.visibleProject(caller, getProject(this.db, caller.actor.workspaceId, request.projectId))
-    if (project.deletedAt !== undefined) {
-      throw new StorageError("storage/invalid-request", `project ${project.id} is trashed; links are read-only`, {
-        cause: { reason: "project/trashed", projectId: project.id },
-      })
-    }
-    if (isArchived(project)) throw new StorageError("storage/invalid-request", `project ${project.id} is archived; links are read-only`)
     const url = request.url.trim()
     if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new StorageError("storage/invalid-request", "project link URL must be an http(s) URL")
     const label = request.label?.trim()
@@ -726,7 +730,7 @@ export class ProjectService {
    * @param scopeId - owning project or workspace id.
    */
   private assertScopeVisible(caller: ProjectCaller, scopeKind: string, scopeId: string): void {
-    if (scopeKind === "workspace") throw new StorageError("storage/invalid-request", "workspace-scoped saved views are not enabled yet")
+    if (scopeKind === "workspace") return
     if (scopeKind !== "project") throw new StorageError("storage/invalid-request", `unknown saved-view scope ${scopeKind}`)
     this.visibleProject(caller, getProject(this.db, caller.actor.workspaceId, scopeId))
   }

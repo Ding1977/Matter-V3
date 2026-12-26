@@ -5,6 +5,7 @@ import {
 } from 'react'
 import { CircleAlert, CircleCheck, CircleX, X } from 'lucide-react'
 import { copy, stateLabel, stateTone, type Tone } from '../domain/format.ts'
+import { useMailTranslator } from '../domain/i18n.tsx'
 import { Overlay, OverlayBody, OverlayFooter } from './overlay/Overlay.tsx'
 import styles from './ui.module.css'
 
@@ -49,6 +50,14 @@ export function Submit({
   return <Button {...rest} type="submit" variant="primary" busy={busy} icon={icon} className={className}>{children}</Button>
 }
 
+/** Host-like tooltip without portals or body writes; opens on hover/focus within the inline wrapper. */
+export function Tooltip({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return <span className={clsx(styles.tooltipWrap, className)}>
+    {children}
+    <span role="tooltip" className={styles.tooltipBubble}>{label}</span>
+  </span>
+}
+
 export function IconButton({
   label, busy, variant = 'ghost', size = 'md', className, children, disabled, type = 'button', ...rest
 }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'title'> & {
@@ -58,17 +67,17 @@ export function IconButton({
   size?: 'sm' | 'md'
   children: ReactNode
 }) {
-  return <button
+  const button = <button
     {...rest}
     type={type}
-    className={clsx(styles.iconButton, styles[variant], size === 'sm' && styles.sm, className)}
+    className={clsx(styles.iconButton, styles[variant], size === 'sm' && styles.sm)}
     aria-label={label}
-    title={label}
     disabled={disabled || busy}
     aria-busy={busy || undefined}
   >
     {busy ? <span className={clsx(styles.spinner, styles.sm)} aria-hidden /> : children}
   </button>
+  return <Tooltip label={label} className={className}>{button}</Tooltip>
 }
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
@@ -90,6 +99,50 @@ export function Checkbox({ label, className, ...rest }: Omit<InputHTMLAttributes
   </label>
 }
 
+/** Switch control with `role="switch"` and `aria-checked`, matching DSH host controls. */
+export function Switch({ label, checked, onChange, disabled, className, hideLabel }: {
+  label: ReactNode
+  checked: boolean
+  onChange: (checked: boolean) => void
+  disabled?: boolean
+  className?: string
+  hideLabel?: boolean
+}) {
+  return <label className={clsx(styles.switchRow, className)}>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={typeof label === 'string' ? label : undefined}
+      className={clsx(styles.switch, checked && styles.switchOn)}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+    >
+      <span className={styles.switchThumb} aria-hidden />
+    </button>
+    {hideLabel ? null : <span className={styles.switchLabel}>{label}</span>}
+  </label>
+}
+
+export function ProgressBar({ label, value, max = 100 }: { label: string; value?: number; max?: number }) {
+  const determinate = typeof value === 'number' && Number.isFinite(value) && Number.isFinite(max) && max > 0
+  const clamped = determinate ? Math.max(0, Math.min(max, value)) : undefined
+  return <div className={styles.progressBlock}>
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={determinate ? 0 : undefined}
+      aria-valuemax={determinate ? max : undefined}
+      aria-valuenow={determinate ? clamped : undefined}
+      aria-valuetext={determinate ? undefined : label}
+      className={clsx(styles.progressTrack, !determinate && styles.progressIndeterminate)}
+    >
+      <span className={styles.progressFill} style={determinate ? { width: `${((clamped ?? 0) / max) * 100}%` } : undefined} />
+    </div>
+    <span className={styles.progressLabel}>{label}</span>
+  </div>
+}
+
 export function Field({ label, hint, children, className }: { label?: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
   return <label className={clsx(styles.field, className)}>
     {label ? <span className={styles.fieldLabel}>{label}</span> : null}
@@ -99,6 +152,7 @@ export function Field({ label, hint, children, className }: { label?: ReactNode;
 }
 
 export function Notify({ error, notice, onClose }: NotifyState & { onClose: () => void }) {
+  const tr = useMailTranslator()
   if (!error && !notice) return null
   const failed = Boolean(error)
   return <div role={failed ? 'alert' : 'status'} className={clsx(styles.notify, failed ? styles.notifyError : styles.notifySuccess)}>
@@ -106,24 +160,27 @@ export function Notify({ error, notice, onClose }: NotifyState & { onClose: () =
       ? <CircleAlert size={16} aria-hidden className={styles.notifyIcon} />
       : <CircleCheck size={16} aria-hidden className={styles.notifyIcon} />}
     <div className={styles.notifyText}>{error || notice}</div>
-    <IconButton label="关闭消息" className={styles.notifyClose} size="sm" onClick={onClose}><X size={14} aria-hidden /></IconButton>
+    <IconButton label={tr('common.closeMessage')} className={styles.notifyClose} size="sm" onClick={onClose}><X size={14} aria-hidden /></IconButton>
   </div>
 }
 
 export function State({ status }: { status?: unknown }) {
+  const tr = useMailTranslator()
   const tone = stateTone(status)
   const classes: Record<Tone, string | undefined> = {
     primary: undefined, secondary: undefined, tertiary: undefined, neutral: undefined,
     brand: styles.stateBrand, danger: styles.stateDanger, success: styles.stateSuccess,
     warn: styles.stateWarn, done: styles.stateDone, oncolor: undefined,
   }
-  return <span className={clsx(styles.state, classes[tone])}>{stateLabel(status)}</span>
+  return <span className={clsx(styles.state, classes[tone])}>{stateLabel(status, tr)}</span>
 }
 
-export function Spinner({ label = '正在处理…' }: { label?: string }) {
+export function Spinner({ label }: { label?: string }) {
+  const tr = useMailTranslator()
+  const text = label ?? tr('common.working')
   return <span role="status" className={styles.actions}>
     <span className={styles.spinner} aria-hidden />
-    {label ? <span className={styles.muted}>{label}</span> : null}
+    {text ? <span className={styles.muted}>{text}</span> : null}
   </span>
 }
 
@@ -155,12 +212,13 @@ export function Panel({ title, children, aside, id, className }: { title: string
 }
 
 export function ConfirmDialog({ state, busy, onCancel, onConfirm }: { state: ConfirmState; busy?: boolean; onCancel: () => void; onConfirm?: () => () => void }) {
+  const tr = useMailTranslator()
   const opened = !!state
-  return <Overlay open={opened} onClose={onCancel} label={state?.title ?? '确认'} title={state?.title} closeLabel="关闭" withClose={!busy} locked={!!busy}>
+  return <Overlay open={opened} onClose={onCancel} label={state?.title ?? tr('common.confirm')} title={state?.title} closeLabel={tr('common.close')} withClose={!busy} locked={!!busy}>
     {state ? <OverlayBody>
       <p className={styles.notifyText}>{state.body}</p>
       <OverlayFooter>
-        <Button variant="secondary" onClick={onCancel} disabled={!!busy}>取消</Button>
+        <Button variant="secondary" onClick={onCancel} disabled={!!busy}>{tr('common.cancel')}</Button>
         <Button
           variant={state.danger ? 'danger' : 'primary'}
           busy={!!busy}

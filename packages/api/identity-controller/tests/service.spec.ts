@@ -325,6 +325,8 @@ describe("IdentityControllerService", () => {
       .toThrow(/grant not found/)
     expect(db.read(tx => tx.activity.listWorkspace(WS)).map(row => row.event))
       .toEqual(expect.arrayContaining(["resource/granted", "resource/revoked"]))
+    const docEvents = db.read(tx => tx.activity.listNewest("document", "DOC-1", { limit: 10 })).map(row => row.event)
+    expect(docEvents).toEqual(expect.arrayContaining(["document/permission-granted", "document/permission-revoked"]))
     db.close()
   })
 
@@ -344,6 +346,170 @@ describe("IdentityControllerService", () => {
     expect(() => service.updateWorkspace(admin, {})).toThrow(/nothing to update/)
     expect(() => service.updateWorkspace(admin, { description: "x".repeat(2001) })).toThrow(/2000/)
     expect(db.read(tx => tx.activity.listWorkspace(WS)).map(row => row.event)).toContain("workspace/updated")
+    db.close()
+  })
+
+  it("builds the member directory with joinedAt, self flag, soft channel visibility, presence and lastActiveAt", () => {
+    const { db, caller } = host()
+    let clock = NOW
+    const timed = new IdentityControllerService(db, () => clock)
+    const owner = caller("USR-1", "owner")
+    const admin = caller("USR-2", "admin")
+    const late = createIdentityService(db, { now: () => NOW + 5_000 }).addMember({
+      requestId: "late", workspaceId: WS, email: "late@example.com", name: "Late", role: "member",
+    })
+    const channels = createAgentChannelService(db, { workspaceId: WS, now: () => clock })
+    const build = channels.createChannel({ memberId: "USR-1", role: "owner" }, { requestId: "dir-ch", name: "Build" })
+    channels.addParticipant({ memberId: "USR-1", role: "owner" }, build.id, "USR-3", "worker")
+    channels.registerWorker({ memberId: "USR-3", role: "member" }, { runtime: "codex" })
+    db.transaction(tx => {
+      tx.activity.append({ entityKind: "member", entityId: "USR-3", event: "member/role-changed", actorId: "USR-1", at: NOW - 1_000, uid: "dir-a1" })
+      tx.activity.append({ entityKind: "member", entityId: "USR-3", event: "token/issued", actorId: "USR-1", at: NOW + 2_000, uid: "dir-a2" })
+      tx.activity.append({ entityKind: "member", entityId: "USR-3", event: "token/revoked", actorId: "USR-1", at: NOW - 500, uid: "dir-a3" })
+    })
+
+    const directory = timed.listMemberDirectory(owner)
+    expect(directory.channelsVisible).toBe(true)
+    expect(directory.entries.map(entry => entry.member.userId).sort()).toEqual(["USR-1", "USR-2", "USR-3", "USR-4", late.userId])
+    const self = directory.entries.find(entry => entry.member.userId === "USR-1")
+    expect(self).toMatchObject({ isSelf: true, joinedAt: NOW })
+    expect(self?.member.email).toBe("owner@example.com")
+    expect(self?.emailRedacted).toBeUndefined()
+    const agent = directory.entries.find(entry => entry.member.userId === "USR-3")
+    expect(agent).toMatchObject({
+      isSelf: false,
+      joinedAt: NOW,
+      lastActiveAt: NOW + 2_000,
+      worker: { registered: true, online: true, runtime: "codex", lastHeartbeatAt: NOW },
+    })
+    expect(agent?.member.email).toBe("member@example.com")
+    expect(agent?.emailRedacted).toBeUndefined()
+    // A viewer is neither self nor an identity manager, so other addresses are masked.
+    const viewerDirectory = timed.listMemberDirectory(caller("USR-4", "viewer"))
+    const maskedAgent = viewerDirectory.entries.find(entry => entry.member.userId === "USR-3")
+    expect(maskedAgent?.member.email).toBe("m***@example.com")
+    expect(maskedAgent?.emailRedacted).toBe(true)
+    const viewerSelf = viewerDirectory.entries.find(entry => entry.member.userId === "USR-4")
+    expect(viewerSelf?.isSelf).toBe(true)
+    expect(viewerSelf?.emailRedacted).toBeUndefined()
+    expect(viewerSelf?.member.email).toBe("viewer@example.com")
+    expect(agent?.channels).toEqual([
+      expect.objectContaining({
+        memberId: "USR-3", channelId: build.id, channelName: "Build", role: "worker",
+        workerRegistered: true, workerOnline: true, workerRuntime: "codex",
+      }),
+    ])
+    const lateEntry = directory.entries.find(entry => entry.member.userId === late.userId)
+    expect(lateEntry).toMatchObject({ joinedAt: NOW + 5_000, isSelf: false })
+    expect(lateEntry?.lastActiveAt).toBeUndefined()
+    const inactive = directory.entries.find(entry => entry.member.userId === "USR-4")
+    expect(inactive).toMatchObject({ joinedAt: NOW })
+    expect(inactive?.lastActiveAt).toBeUndefined()
+    expect(inactive?.emailRedacted).toBeUndefined()
+    // Admin sees full addresses; the owner principal resolves self from the owner role.
+    expect(timed.listMemberDirectory(admin).entries.find(entry => entry.member.userId === "USR-3")?.member.email)
+      .toBe("member@example.com")
+    const ownerPrincipal: IdentityCaller = { actor: { kind: "owner", actorId: "owner", workspaceId: WS }, role: "owner" }
+    expect(timed.listMemberDirectory(ownerPrincipal).entries.find(entry => entry.isSelf)?.member.userId).toBe("USR-1")
+
+    // Presence TTL boundary: exactly TTL is online, one millisecond past is offline.
+    clock = NOW + 60_000
+    expect(timed.listMemberDirectory(owner).entries.find(entry => entry.member.userId === "USR-3")?.worker?.online).toBe(true)
+    clock = NOW + 60_001
+    expect(timed.listMemberDirectory(owner).entries.find(entry => entry.member.userId === "USR-3")?.worker?.online).toBe(false)
+
+    // Narrow scope without channel.read: channels and worker are omitted, channelsVisible is false.
+    const narrow = caller("USR-3", "member", ["resource.view"])
+    const hidden = timed.listMemberDirectory(narrow)
+    expect(hidden.channelsVisible).toBe(false)
+    expect(hidden.entries.every(entry => entry.channels.length === 0 && entry.worker === undefined)).toBe(true)
+    const hiddenSelf = hidden.entries.find(entry => entry.member.userId === "USR-3")
+    expect(hiddenSelf).toMatchObject({ isSelf: true, lastActiveAt: NOW + 2_000 })
+    expect(hiddenSelf?.emailRedacted).toBeUndefined()
+    expect(hiddenSelf?.member.email).toBe("member@example.com")
+    expect(() => timed.listMemberDirectory(caller("USR-4", "viewer", ["channel.read"]))).toThrow(/scope/)
+    db.close()
+  })
+
+  it("returns member profiles with permission-scoped email, counts, external identities and safe activity", () => {
+    const { db, service, caller } = host()
+    const owner = caller("USR-1", "owner")
+    const admin = caller("USR-2", "admin")
+    const member = caller("USR-3", "member")
+    const viewer = caller("USR-4", "viewer")
+    const identity = createIdentityService(db, { now: () => NOW })
+    service.resetUserPassword(admin, { userId: "USR-4", password: "viewer-pass-123" })
+    expect(identity.login({ email: "viewer@example.com", password: "viewer-pass-123" })).toBeDefined()
+    const live = service.createUserToken(admin, { requestId: "prof-live", userId: "USR-4", name: "cli", scopes: ["resource.view"] })
+    const revoked = service.createUserToken(admin, { requestId: "prof-revoked", userId: "USR-4", name: "old", scopes: ["resource.view"] })
+    expect(service.revokeUserToken(admin, { userId: "USR-4", tokenId: revoked.tokenId })).toBe(true)
+    service.linkOwnExternalIdentity(viewer, { provider: "github", externalId: "gh-viewer", login: "viewer" })
+    db.transaction(tx => {
+      for (let i = 0; i < 12; i += 1) {
+        tx.activity.append({
+          entityKind: "member", entityId: "USR-4", event: "token/issued", actorId: "USR-1",
+          at: NOW + i, payload: { tokenId: "PAT-1", secret: "payload-secret" }, uid: `prof-act-${String(i)}`,
+        })
+      }
+    })
+
+    const activityBefore = db.read(tx => tx.activity.listWorkspace(WS)).length
+    const byAdmin = service.getMemberProfile(admin, "USR-4")
+    expect(byAdmin).toMatchObject({
+      isSelf: false,
+      email: "viewer@example.com",
+      emailMasked: "v***@example.com",
+      tokenCount: 1,
+      sessionCount: 1,
+    })
+    expect(byAdmin.member.email).toBe("viewer@example.com")
+    expect(byAdmin.emailRedacted).toBeUndefined()
+    expect(byAdmin.externalIdentities).toEqual([
+      expect.objectContaining({ memberId: "USR-4", provider: "github", externalId: "gh-viewer", login: "viewer" }),
+    ])
+    expect(byAdmin.activity).toHaveLength(10)
+    expect(byAdmin.activity[0]?.at).toBe(NOW + 11)
+    expect(byAdmin.activity[9]?.at).toBe(NOW + 2)
+    expect(byAdmin.activity.every(item => Object.keys(item).sort().join(",") === "actorId,at,event,seq")).toBe(true)
+    expect(JSON.stringify(byAdmin)).not.toContain("payload-secret")
+    expect(JSON.stringify(byAdmin)).not.toContain("PAT-1")
+
+    // Self sees own full profile even as a viewer; another member sees only the safe view.
+    const bySelf = service.getMemberProfile(viewer, "USR-4")
+    expect(bySelf).toMatchObject({ isSelf: true, email: "viewer@example.com", tokenCount: 1, sessionCount: 1 })
+    expect(bySelf.externalIdentities).toHaveLength(1)
+    const byOtherMember = service.getMemberProfile(member, "USR-4")
+    expect(byOtherMember.isSelf).toBe(false)
+    expect("email" in byOtherMember).toBe(false)
+    expect(byOtherMember.emailMasked).toBe("v***@example.com")
+    expect(byOtherMember.member.email).toBe("v***@example.com")
+    expect(byOtherMember.emailRedacted).toBe(true)
+    expect(byOtherMember.tokenCount).toBeUndefined()
+    expect(byOtherMember.sessionCount).toBeUndefined()
+    expect(byOtherMember.externalIdentities).toBeUndefined()
+    expect(byOtherMember.activity).toHaveLength(10)
+
+    // A narrow-scope admin loses the field permissions that the scope does not grant.
+    const narrowAdmin = caller("USR-2", "admin", ["resource.view"])
+    const byNarrow = service.getMemberProfile(narrowAdmin, "USR-4")
+    expect("email" in byNarrow).toBe(false)
+    expect(byNarrow.emailMasked).toBe("v***@example.com")
+    expect(byNarrow.tokenCount).toBeUndefined()
+    expect(byNarrow.externalIdentities).toBeUndefined()
+    // The owner sees own profile and keeps activity scoped to themselves.
+    expect(service.getMemberProfile(owner, "USR-1")).toMatchObject({ isSelf: true, email: "owner@example.com" })
+
+    // Unknown and cross-workspace targets return not-found; missing resource.view is forbidden.
+    expect(() => service.getMemberProfile(admin, "USR-404")).toThrow(/no member/)
+    const crossWorkspace: IdentityCaller = {
+      actor: { kind: "member", actorId: "USR-9", workspaceId: "WS-OTHER" }, role: "admin",
+    }
+    expect(() => service.getMemberProfile(crossWorkspace, "USR-4")).toThrow(/no member/)
+    expect(() => service.getMemberProfile(caller("USR-4", "viewer", ["channel.read"]), "USR-4")).toThrow(/scope/)
+
+    // Read-only: profile reads append no activity or outbox rows.
+    expect(db.read(tx => tx.activity.listWorkspace(WS)).length).toBe(activityBefore)
+    expect(live.tokenId).toMatch(/^PAT-/)
     db.close()
   })
 

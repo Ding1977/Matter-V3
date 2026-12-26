@@ -293,6 +293,8 @@ export interface MailRepository {
   insertSendRequest(row: SendRequestRow): void
   insertDeliveryJob(row: DeliveryJobRow): void
   pendingDeliveryCount(accountId: string): number
+  /** Delete operations/changes older than the most recent `keep` operations. */
+  pruneLedger(keep?: number): number
   refreshSendRequestFailure(requestId: string, jobId: string, at: string): void
   /** Claim a queued job for one attempt; returns rows changed so a lost race is visible. */
   claimDeliveryJob(jobId: string, token: string, claimExpiresAt: number, expectedStatus: string, expectedAttempts: number, at: string): number

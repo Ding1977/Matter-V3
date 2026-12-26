@@ -15,9 +15,8 @@ import { addCalendarDays, clockTime, isValidDateKey, parseWallTime, toDateKey, w
 import type { CalendarEvent, EventColor } from '../domain/types';
 import {
   LayoutFrame, LayoutToggle, RightRail, useThreeColumnLayout,
-  type RightRailLabels, type RightRailTab,
+  type LayoutPersistence, type RightRailLabels, type RightRailTab, type ThreeColumnLayoutController,
 } from './layout';
-import { AutomationTasksPanel, type AutomationBridge } from './AutomationTasks';
 
 export type CalendarProps = {
   ctrl: CalendarController;
@@ -25,8 +24,12 @@ export type CalendarProps = {
   t: Translate;
   lang: LocaleLang;
   scheme: 'light' | 'dark';
-  /** Host wiring that lets the top-level Automation tasks tab render the official panel. */
-  automation?: AutomationBridge;
+  /** Host-provided layout preference load/save; absent in isolated component tests. */
+  layoutPersistence?: LayoutPersistence;
+  /** Non-blocking issue reported by the Host layout record reader. */
+  layoutIssue?: 'corrupt' | 'unsupported' | 'unavailable' | null;
+  /** Navigate to DSH's official Automation tasks panel; returns false when unavailable. */
+  onOpenAutomation?: () => boolean;
 };
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -353,12 +356,16 @@ function YearView({ state, ctrl, t, lang }: Omit<CalendarProps, 'scheme'>) {
 type PageTab = 'calendar' | 'automation';
 
 /** Top-level page switch shared by Calendar and Automation tasks; uses the DSH capsule tabs. */
-function PageSwitch({ page, onChange, t }: { page: PageTab; onChange: (next: PageTab) => void; t: Translate }) {
+function PageSwitch({ onOpenAutomation, t }: { onOpenAutomation: () => boolean; t: Translate }) {
   const tabs: readonly { id: PageTab; label: string }[] = [
     { id: 'calendar', label: t('pages.calendar') },
     { id: 'automation', label: t('pages.automation') },
   ];
-  const selectedIndex = Math.max(0, tabs.findIndex(tab => tab.id === page));
+  // The calendar tab is the current page; the automation tab is a navigable sibling
+  // panel owned by DSH. It calls the public layout navigation instead of embedding it.
+  const activate = (next: PageTab): void => {
+    if (next === 'automation') onOpenAutomation();
+  };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number): void => {
     let next: number | undefined;
     if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
@@ -370,16 +377,16 @@ function PageSwitch({ page, onChange, t }: { page: PageTab; onChange: (next: Pag
     event.stopPropagation();
     const target = tabs[next];
     if (target === undefined) return;
-    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]').item(next)?.focus();
-    onChange(target.id);
+    if (target.id === 'automation') activate(target.id);
+    else event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]').item(next)?.focus();
   };
   return (
     <div className="cal-viewtabs cal-page-switch" role="tablist" aria-label={t('pages.label')} data-size="md" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
-      <span className="cal-viewtabs-indicator" aria-hidden="true" style={{ width: `calc((100% - 8px) / ${tabs.length})`, transform: `translateX(${selectedIndex * 100}%)` }} />
+      <span className="cal-viewtabs-indicator" aria-hidden="true" style={{ width: `calc((100% - 8px) / ${tabs.length})`, transform: 'translateX(0%)' }} />
       {tabs.map((tab, index) => {
-        const selected = page === tab.id;
+        const selected = tab.id === 'calendar';
         return (
-          <button key={tab.id} id={`cal-page-tab-${tab.id}`} type="button" role="tab" className="cal-viewpill" aria-selected={selected} aria-controls="cal-page-panel" tabIndex={selected ? 0 : -1} onClick={() => onChange(tab.id)} onKeyDown={event => onKeyDown(event, index)}>
+          <button key={tab.id} id={`cal-page-tab-${tab.id}`} type="button" role="tab" className="cal-viewpill" aria-selected={selected} aria-controls="cal-page-panel" tabIndex={selected ? 0 : -1} onClick={() => activate(tab.id)} onKeyDown={event => onKeyDown(event, index)}>
             {tab.label}
           </button>
         );
@@ -388,7 +395,7 @@ function PageSwitch({ page, onChange, t }: { page: PageTab; onChange: (next: Pag
   );
 }
 
-function Toolbar({ state, ctrl, t, lang, pageSwitch, rightToggle }: Omit<CalendarProps, 'scheme'> & { pageSwitch?: ReactNode; rightToggle?: ReactNode }) {
+function Toolbar({ state, ctrl, t, lang, layout, onOpenAutomation }: Omit<CalendarProps, 'scheme' | 'layoutPersistence' | 'layoutIssue' | 'onOpenAutomation'> & { layout: ThreeColumnLayoutController; onOpenAutomation: () => boolean }) {
   const period = state.view === 'week' ? 'week' : state.view === 'day' ? 'day' : state.view === 'year' ? 'year' : 'month';
   const range = viewRange(state.view, state.anchor, state.events, t, lang);
   const selectedView = state.view;
@@ -416,8 +423,8 @@ function Toolbar({ state, ctrl, t, lang, pageSwitch, rightToggle }: Omit<Calenda
           <div><p className="cal-eyebrow">{t('tagline')}</p><h1>{t('panel')}</h1></div>
         </div>
         <div className="cal-head-actions">
-          {pageSwitch}
-          {rightToggle}
+          <PageSwitch t={t} onOpenAutomation={onOpenAutomation} />
+          <LayoutToggle panel={layout.right} side="right" labels={{ expandAria: t('rail.expand') }} />
         </div>
       </div>
       <div className="cal-toolbar" data-lang={lang}>
@@ -565,34 +572,72 @@ function CalendarUpcomingRail({ state, ctrl, t, lang }: { state: CalendarState; 
   );
 }
 
-function Notice({ state, ctrl, t, seedCleared, setSeedCleared }: { state: CalendarState; ctrl: CalendarController; t: Translate; seedCleared: boolean; setSeedCleared: (value: boolean) => void }) {
-  const messages = [
-    { tone: 'error', icon: <TriangleAlert size={18} aria-hidden="true" />, title: t('storageErrorTitle'), body: t('storageErrorBody'), action: <button type="button" className="cal-btn cal-btn-secondary" onClick={() => ctrl.retry()}><RotateCw size={15} aria-hidden="true" />{t('storageRetry')}</button> },
-    { tone: 'success', icon: <CheckCircle2 size={18} aria-hidden="true" />, title: state.toast ? t(state.toast.kind === 'saved' ? 'form.savedTitle' : 'form.deletedTitle') : '', body: state.toast ? t(state.toast.kind === 'saved' ? 'form.saved' : 'form.deleted', { title: state.toast.title }) : '', action: <IconButton label={t('dismiss')} onClick={() => ctrl.dismissToast()}><X size={16} aria-hidden="true" /></IconButton> },
-    { tone: 'info', icon: <Info size={18} aria-hidden="true" />, title: state.seedNotSaved ? t('form.notSavedTitle') : t('form.seededTitle'), body: state.seeded && !state.storageError ? t(state.seedNotSaved ? 'form.notSaved' : 'form.seeded') : '', action: state.seeded && !state.seedNotSaved ? <button type="button" className="cal-btn cal-btn-secondary" onClick={() => { ctrl.clearAll(); setSeedCleared(true); }}>{t('clearSamples')}</button> : null },
-  ];
+function Notice({ state, ctrl, t, seedCleared, setSeedCleared, automationUnavailable, onDismissAutomation, layoutIssue }: {
+  state: CalendarState; ctrl: CalendarController; t: Translate; seedCleared: boolean; setSeedCleared: (value: boolean) => void;
+  automationUnavailable: boolean; onDismissAutomation: () => void; layoutIssue?: 'corrupt' | 'unsupported' | 'unavailable' | null;
+}) {
+  const showSamples = (state.seeded || state.samples) && !seedCleared;
+  const sampleTitle = state.seedNotSaved ? t('form.notSavedTitle') : state.seeded ? t('form.seededTitle') : t('samples.remainingTitle');
+  const sampleBody = state.seedNotSaved ? t('form.notSaved') : state.seeded ? t('form.seeded') : t('samples.remainingBody');
   return (
     <div className="cal-notices">
-      {state.storageError && <div className="cal-notice is-error" role="alert" data-notice="storage">{messages[0]!.icon}<div className="cal-notice-body"><strong>{messages[0]!.title}</strong><p>{messages[0]!.body}</p></div><div className="cal-notice-action">{messages[0]!.action}</div></div>}
-      {state.toast && <div className="cal-notice is-success" role="status" aria-live="polite" data-notice="toast">{messages[1]!.icon}<div className="cal-notice-body"><strong>{messages[1]!.title}</strong><p>{messages[1]!.body}</p></div><div className="cal-notice-action">{messages[1]!.action}</div></div>}
-      {state.seeded && !seedCleared && <div className="cal-notice is-info" data-notice="samples">{messages[2]!.icon}<div className="cal-notice-body"><strong>{messages[2]!.title}</strong><p>{messages[2]!.body}</p></div><div className="cal-notice-action">{messages[2]!.action}</div></div>}
+      {state.storageError && (
+        <div className="cal-notice is-error" role="alert" data-notice="storage">
+          <TriangleAlert size={18} aria-hidden="true" />
+          <div className="cal-notice-body"><strong>{t('storageErrorTitle')}</strong><p>{t('storageErrorBody')}</p></div>
+          <div className="cal-notice-action"><button type="button" className="cal-btn cal-btn-secondary" onClick={() => ctrl.retry()}><RotateCw size={15} aria-hidden="true" />{t('storageRetry')}</button></div>
+        </div>
+      )}
+      {state.toast && (
+        <div className="cal-notice is-success" role="status" aria-live="polite" data-notice="toast">
+          <CheckCircle2 size={18} aria-hidden="true" />
+          <div className="cal-notice-body"><strong>{t(state.toast.kind === 'saved' ? 'form.savedTitle' : 'form.deletedTitle')}</strong><p>{t(state.toast.kind === 'saved' ? 'form.saved' : 'form.deleted', { title: state.toast.title })}</p></div>
+          <div className="cal-notice-action"><IconButton label={t('dismiss')} onClick={() => ctrl.dismissToast()}><X size={16} aria-hidden="true" /></IconButton></div>
+        </div>
+      )}
+      {showSamples && (
+        <div className="cal-notice is-info" data-notice="samples">
+          <Info size={18} aria-hidden="true" />
+          <div className="cal-notice-body"><strong>{sampleTitle}</strong><p>{sampleBody}</p></div>
+          <div className="cal-notice-action">
+            {state.samples && !state.seedNotSaved && <button type="button" className="cal-btn cal-btn-secondary" onClick={() => { ctrl.clearAll(); setSeedCleared(true); }}>{t('clearSamples')}</button>}
+          </div>
+        </div>
+      )}
+      {layoutIssue && (
+        <div className="cal-notice is-info" role="status" data-notice="layout">
+          <Info size={18} aria-hidden="true" />
+          <div className="cal-notice-body"><strong>{t('layoutIssueTitle')}</strong><p>{t(`layoutIssue.${layoutIssue}`)}</p></div>
+        </div>
+      )}
+      {automationUnavailable && (
+        <div className="cal-notice is-error" role="alert" data-notice="automation">
+          <TriangleAlert size={18} aria-hidden="true" />
+          <div className="cal-notice-body"><strong>{t('automation.unavailableTitle')}</strong><p>{t('automation.unavailableBody')}</p></div>
+          <div className="cal-notice-action"><IconButton label={t('dismiss')} onClick={onDismissAutomation}><X size={16} aria-hidden="true" /></IconButton></div>
+        </div>
+      )}
     </div>
   );
 }
 
-export function CalendarView({ ctrl, state, t, lang, scheme, automation }: CalendarProps) {
+export function CalendarView({ ctrl, state, t, lang, scheme, layoutPersistence, layoutIssue, onOpenAutomation }: CalendarProps) {
   const [seedCleared, setSeedCleared] = useState(false);
-  const [page, setPage] = useState<PageTab>('calendar');
-  const firstPageRender = useRef(true);
+  const [automationUnavailable, setAutomationUnavailable] = useState(false);
   const mainRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const hadModal = useRef(false);
   const layout = useThreeColumnLayout({
-    right: { defaultOpen: true, defaultWidth: 320, minWidth: 320, maxWidth: 560, defaultTab: 'day' },
+    right: { defaultOpen: true, defaultWidth: 320, minWidth: 320, maxWidth: 640, defaultTab: 'day', splitMinWidth: 600 },
     minMainWidth: 340,
     sidebarAutoCollapseWidth: 720,
-    storageKey: 'matter.dsh-calendar:layout:v2',
+    persisted: layoutPersistence,
   });
+  const tryOpenAutomation = (): boolean => {
+    const opened = typeof onOpenAutomation === 'function' ? onOpenAutomation() : false;
+    if (!opened) setAutomationUnavailable(true);
+    return opened;
+  };
   // Only focus inside the calendar layout is an opener candidate for the modal.
   useEffect(() => {
     const onFocusIn = (event: FocusEvent) => {
@@ -604,15 +649,17 @@ export function CalendarView({ ctrl, state, t, lang, scheme, automation }: Calen
     return () => document.removeEventListener('focusin', onFocusIn);
   }, []);
   // Keep inert and focus restoration in one owner, after the React commit that removes a saved or deleted trigger.
+  // The whole calendar frame (main column and right rail) is inert while a modal is open.
   useLayoutEffect(() => {
     const main = mainRef.current;
     if (!main) return;
+    const frame = main.closest<HTMLElement>('.cal-layout-frame') ?? main;
     if (state.modal) {
       hadModal.current = true;
-      main.setAttribute('inert', '');
+      frame.setAttribute('inert', '');
       return;
     }
-    main.removeAttribute('inert');
+    frame.removeAttribute('inert');
     if (hadModal.current) {
       hadModal.current = false;
       const target = opener.current;
@@ -626,13 +673,6 @@ export function CalendarView({ ctrl, state, t, lang, scheme, automation }: Calen
       main.focus({ preventScroll: true });
     }
   }, [state.modal]);
-  useEffect(() => {
-    if (firstPageRender.current) {
-      firstPageRender.current = false;
-      return;
-    }
-    document.querySelector<HTMLButtonElement>('.cal-page-switch [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
-  }, [page]);
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (state.modal || event.target !== event.currentTarget) return;
     if (event.key === 'ArrowLeft') { event.preventDefault(); ctrl.nav(-1); }
@@ -657,21 +697,6 @@ export function CalendarView({ ctrl, state, t, lang, scheme, automation }: Calen
   }
   const visible = visibleEvents(state.events, state.hiddenColors);
   const viewState: CalendarState = visible === state.events ? state : { ...state, events: visible };
-  const pageSwitch = <PageSwitch page={page} onChange={setPage} t={t} />;
-  if (page === 'automation') {
-    return (
-      <main className="cal-page cal-page-automation" id="cal-page-panel" ref={mainRef} tabIndex={-1} aria-label={t('pages.automation')}>
-        <div className="cal-shell cal-automation-shell">
-          <header className="cal-head cal-automation-head" data-window-drag="">
-            <div className="cal-automation-head-inner">{pageSwitch}</div>
-          </header>
-          <div className="cal-automation-embed">
-            <AutomationTasksPanel store={automation?.store} hostProps={automation?.hostProps} bindLocale={automation?.bindLocale} t={t} lang={lang} />
-          </div>
-        </div>
-      </main>
-    );
-  }
   const railLabels: RightRailLabels = {
     collapseAria: t('rail.collapse'),
     tabsAria: t('rail.tabs'),
@@ -689,7 +714,6 @@ export function CalendarView({ ctrl, state, t, lang, scheme, automation }: Calen
     { id: 'agenda', title: t('views.agenda'), content: <div className="cal-rail-panel cal-rail-agenda"><AgendaView state={viewState} ctrl={ctrl} t={t} lang={lang} /></div> },
     { id: 'calendar', title: t('panel'), content: <CalendarRailCalendar state={viewState} allEvents={state.events} ctrl={ctrl} t={t} lang={lang} /> },
   ];
-  const rightToggle = <LayoutToggle panel={layout.right} side="right" labels={{ expandAria: t('rail.expand') }} />;
   const mainView = viewState.view === 'month' || viewState.view === 'week' || viewState.view === 'day' || viewState.view === 'year' ? viewState.view : 'month';
   const mainState: CalendarState = mainView === viewState.view ? viewState : { ...viewState, view: mainView };
   return (
@@ -703,8 +727,8 @@ export function CalendarView({ ctrl, state, t, lang, scheme, automation }: Calen
       >
         <main className="cal-page" id="cal-page-panel" ref={mainRef} tabIndex={-1} onKeyDown={onKeyDown} aria-label={t('panel')}>
           <div className="cal-shell">
-            <Toolbar state={mainState} ctrl={ctrl} t={t} lang={lang} pageSwitch={pageSwitch} rightToggle={rightToggle} />
-            <Notice state={state} ctrl={ctrl} t={t} seedCleared={seedCleared} setSeedCleared={setSeedCleared} />
+            <Toolbar state={mainState} ctrl={ctrl} t={t} lang={lang} layout={layout} onOpenAutomation={tryOpenAutomation} />
+            <Notice state={state} ctrl={ctrl} t={t} seedCleared={seedCleared} setSeedCleared={setSeedCleared} automationUnavailable={automationUnavailable} onDismissAutomation={() => setAutomationUnavailable(false)} layoutIssue={layoutIssue} />
             <div className="cal-main" id="cal-view-panel" data-view={mainState.view}>
               {mainState.view === 'month' && <MonthView state={mainState} ctrl={ctrl} t={t} lang={lang} />}
               {mainState.view === 'week' && <WeekView state={mainState} ctrl={ctrl} t={t} lang={lang} />}

@@ -62,7 +62,7 @@ export interface IssueToolParameterSpec {
 export const ISSUE_TOOL_PARAMETERS: readonly IssueToolParameterSpec[] = [
   { key: "action", type: "string", enum: ISSUE_TOOL_ACTIONS, required: true, description: "Action to perform." },
   { key: "issueId", type: "string", description: "Work-item id, e.g. ISS-1." },
-  { key: "requestId", type: "string", description: "Stable idempotency key for create; reuse on retry." },
+  { key: "requestId", type: "string", description: "Stable idempotency key for create; derive it per logical intent and reuse on retry." },
   { key: "title", type: "string", description: "Work-item title (create/update)." },
   { key: "issueType", type: "string", enum: ISSUE_TYPES, description: "Work-item type (create/update)." },
   { key: "status", type: "string", enum: ISSUE_STATUSES, description: "Status for create/status actions." },
@@ -89,7 +89,8 @@ export const ISSUE_TOOL_PARAMETERS: readonly IssueToolParameterSpec[] = [
 export const ISSUE_TOOL_DESCRIPTION =
   "Work items: search/list, read, create, update fields, update the body, or change status. "
   + "Writes go to local Matter first and GitHub mirroring is asynchronous. "
-  + "Use list first to avoid duplicates, and call create only when the user explicitly asks to record or confirm a requirement."
+  + "Use list first to avoid duplicates, and call create only when the user explicitly asks to record or confirm a requirement. "
+  + "Pass a stable requestId per logical intent (retrying with it returns the first work item), put source references as literal keys in md, and assign with assignees."
 
 /**
  * Project the shared parameters to MCP JSON Schema.

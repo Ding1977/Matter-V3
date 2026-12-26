@@ -1,0 +1,3 @@
+- insert:
+    - id: ui-gateway
+      name: '@matter/ui-gateway'

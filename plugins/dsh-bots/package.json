@@ -1,0 +1,101 @@
+{
+  "name": "@matter/dsh-bots",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Matter Bots: multi-session scheduling bots, Activity state and worker coordination for DeepSeek Harness.",
+  "license": "MIT",
+  "type": "module",
+  "icon": "./icon.svg",
+  "engines": {
+    "node": ">=24",
+    "dsh": ">=0.4.0-alpha.1"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/host/index.d.ts",
+      "default": "./lib/host/index.js"
+    },
+    "./client": "./lib/client.js",
+    "./types": {
+      "types": "./lib/shared/remote-types.d.ts",
+      "default": "./lib/shared/remote-types.js"
+    },
+    "./typert": {
+      "types": "./lib/typert.host.d.ts",
+      "default": "./lib/typert.host.js"
+    },
+    "./remote": {
+      "types": "./lib/typert.remote-client.d.ts",
+      "default": "./lib/typert.remote-client.js"
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/host",
+    "lib/shared",
+    "lib/client.js",
+    "lib/typert.host.js",
+    "lib/typert.host.d.ts",
+    "lib/typert.remote-client.js",
+    "lib/typert.remote-client.d.ts",
+    "lib/typert.remote-client.d.ts.map",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-shortcuts"
+      ]
+    }
+  },
+  "scripts": {
+    "generate:typert": "node scripts/generate-typert.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "node --import tsx --test test/*.test.ts test/*.test.tsx",
+    "check": "npm run build && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh-error": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-llm": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-scope": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-storage": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-storage-domain": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-tools": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.4.0-alpha.1",
+    "@deepseek-ai/schemastery": "3.20.2-alpha.3",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-repeat-tool-reminder": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-storage-json": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-typert-generator": "0.4.0-alpha.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "0.28.2",
+    "jsdom": "^31.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "yaml": "2.8.0"
+  }
+}

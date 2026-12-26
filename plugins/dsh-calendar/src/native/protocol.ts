@@ -66,6 +66,7 @@ export type NativeErrorCode =
   | 'native/unsupported-platform' | 'native/runner-missing' | 'native/permission-denied'
   | 'native/not-found' | 'native/timeout' | 'native/cancelled' | 'native/unavailable'
   | 'native/invalid-payload' | 'native/invalid-response' | 'native/not-verified' | 'native/operation-failed'
+  | 'native/forbidden' | 'native/rate-limited' | 'native/busy'
   | 'native/write-disabled' | 'native/unknown-outcome';
 
 export class NativeBridgeError extends Error {

@@ -59,3 +59,36 @@
 .avatar[data-tone="5"] { background: var(--dsw-alias-label-secondary); }
 
 .chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; }
+
+/* Clickable capsule link/button: same visuals as a value capsule with an interactive wrapper. */
+.capsuleLink {
+  display: inline-flex; align-items: center; max-width: 100%;
+  padding: 0; border: 0; border-radius: 999px; corner-shape: round;
+  background: transparent; color: inherit; font: inherit; text-align: left;
+  text-decoration: none; cursor: pointer;
+}
+.capsuleLink:disabled { cursor: default; }
+.capsuleLink:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .capsuleLink:hover:not(:disabled) .capsule { color: var(--dsw-alias-state-business-primary); }
+}
+
+/* 简洁属性区：胶囊并入横排属性胶囊，保留语义图标/头像/圆点，只去掉自身边框与背景。 */
+[data-ui-template="fields"][data-properties-display="compact"] .capsule,
+[data-ui-template="fields"][data-properties-display="compact"] .personCapsule {
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+[data-ui-template="fields"][data-properties-display="compact"] .personCapsule {
+  gap: 6px;
+  padding: 0;
+}
+[data-ui-template="fields"][data-properties-display="compact"] .chips { gap: 4px 6px; }

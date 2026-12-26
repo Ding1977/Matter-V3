@@ -30,6 +30,10 @@
       "types": "./src/service.ts",
       "default": "./src/service.ts"
     },
+    "./reader": {
+      "types": "./src/reader.ts",
+      "default": "./src/reader.ts"
+    },
     "./caller": {
       "types": "./src/caller.ts",
       "default": "./src/caller.ts"
@@ -60,6 +64,7 @@
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
     "@matter/document": "workspace:*",
     "@matter/issue": "workspace:*",
+    "@matter/references": "workspace:*",
     "@matter/storage-sqlite": "workspace:*",
     "@types/node": "^24.0.0"
   },

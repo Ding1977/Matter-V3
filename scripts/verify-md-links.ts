@@ -13,6 +13,9 @@ const PATTERNS = [
   'AGENTS.md',
   'docs/**/*.md',
   '.agents/**/*.md',
+  'plugins/dsh-mail/README.md',
+  'plugins/dsh-mail/docs/**/*.md',
+  'plugins/dsh-mail/.agents/**/*.md',
 ]
 
 const EXTERNAL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i

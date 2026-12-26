@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Mail",
-    "description": "A local mail workspace in DeepSeek Harness with drafts, annotations and confirmation before sending.",
+    "description": "Mail workspace in DeepSeek Harness: add IMAP/SMTP accounts, read cached mail with remote images blocked by default, annotate messages, write drafts with a built-in block editor, review a frozen snapshot and confirm before delivery. Find Mail in the sidebar; accounts, assistant permissions, local cache limits, remote-image policy and AI assistance live under Plugin management → Mail. Live mailbox login and delivery are not yet accepted against real providers; see the README for setup and limits.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -543,6 +543,42 @@ export function computeShadowReport(
 }
 
 /**
+ * Extract a gateway virtual key from a JSON key-store document.
+ *
+ * @param text - trimmed JSON text.
+ * @param sourceLabel - non-secret label used in diagnostics.
+ * @param preferredAgent - optional agent whose active key is preferred when present.
+ * @returns trimmed key value.
+ */
+export function extractGatewayKeyFromJson(text: string, sourceLabel: string, preferredAgent?: string): string {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error(`${sourceLabel} 不是有效 JSON`)
+  }
+  if (!isRecord(parsed)) throw new Error(`${sourceLabel} 不是对象`)
+  if (typeof parsed.key === "string" && parsed.key.trim() !== "") return parsed.key.trim()
+  if (Array.isArray(parsed.keys)) {
+    const active: { readonly key: string; readonly agent?: string }[] = []
+    for (const entry of parsed.keys) {
+      if (!isRecord(entry) || entry.revokedAt !== undefined) continue
+      if (typeof entry.key !== "string" || entry.key.trim() === "") continue
+      active.push({
+        key: entry.key.trim(),
+        ...(typeof entry.agent === "string" ? { agent: entry.agent } : {}),
+      })
+    }
+    const chosen = preferredAgent === undefined
+      ? active[0]
+      : active.find((entry) => entry.agent === preferredAgent) ?? active[0]
+    if (chosen !== undefined) return chosen.key
+    throw new Error(`${sourceLabel} 中没有可用的未吊销虚拟 key`)
+  }
+  throw new Error(`${sourceLabel} 缺少 key 字段或 keys 数组`)
+}
+
+/**
  * Extract a gateway virtual key from plain text or a gateway key-store JSON
  * document. The returned key is never included in thrown error messages.
  *
@@ -553,24 +589,7 @@ export function computeShadowReport(
 export function extractGatewayKey(text: string, sourceLabel: string): string {
   const trimmed = text.trim()
   if (trimmed === "") throw new Error(`${sourceLabel} 为空`)
-  if (trimmed.startsWith("{")) {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(trimmed)
-    } catch {
-      throw new Error(`${sourceLabel} 不是有效 JSON`)
-    }
-    if (!isRecord(parsed)) throw new Error(`${sourceLabel} 不是对象`)
-    if (typeof parsed.key === "string" && parsed.key.trim() !== "") return parsed.key.trim()
-    if (Array.isArray(parsed.keys)) {
-      for (const entry of parsed.keys) {
-        if (!isRecord(entry) || entry.revokedAt !== undefined) continue
-        if (typeof entry.key === "string" && entry.key.trim() !== "") return entry.key.trim()
-      }
-      throw new Error(`${sourceLabel} 中没有可用的未吊销虚拟 key`)
-    }
-    throw new Error(`${sourceLabel} 缺少 key 字段或 keys 数组`)
-  }
+  if (trimmed.startsWith("{")) return extractGatewayKeyFromJson(trimmed, sourceLabel)
   return trimmed
 }
 
@@ -582,13 +601,17 @@ export interface GatewayKeyOptions {
 }
 
 /**
- * Resolve the gateway virtual key from `--key-from` first, then
+ * Resolve a virtual key from `--key-from` with the caller's extractor, then
  * `MATTER_GATEWAY_KEY`. Read failures report only the path.
  *
  * @param options - environment and optional key file path.
+ * @param extract - key text extractor.
  * @returns trimmed virtual key.
  */
-export function resolveGatewayKey(options: GatewayKeyOptions): string {
+export function resolveGatewayKeyWith(
+  options: GatewayKeyOptions,
+  extract: (text: string, sourceLabel: string) => string,
+): string {
   if (options.keyFrom !== undefined) {
     const readFile = options.readFile ?? ((path: string) => readFileSync(path, "utf8"))
     let text: string
@@ -597,11 +620,22 @@ export function resolveGatewayKey(options: GatewayKeyOptions): string {
     } catch {
       throw new Error(`无法读取 key 文件 ${options.keyFrom}`)
     }
-    return extractGatewayKey(text, `key 文件 ${options.keyFrom}`)
+    return extract(text, `key 文件 ${options.keyFrom}`)
   }
   const envKey = options.env.MATTER_GATEWAY_KEY
   if (typeof envKey === "string" && envKey.trim() !== "") return envKey.trim()
   throw new Error("未提供网关虚拟 key：请设置 MATTER_GATEWAY_KEY 或使用 --key-from <文件>")
+}
+
+/**
+ * Resolve the gateway virtual key from `--key-from` first, then
+ * `MATTER_GATEWAY_KEY`. Read failures report only the path.
+ *
+ * @param options - environment and optional key file path.
+ * @returns trimmed virtual key.
+ */
+export function resolveGatewayKey(options: GatewayKeyOptions): string {
+  return resolveGatewayKeyWith(options, extractGatewayKey)
 }
 
 /**
@@ -758,6 +792,77 @@ export function formatSummary(report: ShadowReport, options: SummaryOptions): st
   return lines.join("\n")
 }
 
+/** Shared base options parsed by both DSH gateway scripts. */
+export interface GatewayCliBaseOptions {
+  readonly profile: string
+  readonly patchPath?: string
+  readonly gatewayUrl: string
+  readonly keyFrom?: string
+  readonly timeoutMs: number
+  readonly modeEnabled: boolean
+}
+
+/**
+ * Parse the CLI options shared by the projector and shadow scripts.
+ *
+ * @param argv - arguments after the script path.
+ * @param env - environment used for the default gateway URL.
+ * @param modeFlag - script-specific boolean flag (`--check` or `--json`).
+ * @returns parsed base options plus whether `modeFlag` was provided.
+ */
+export function parseGatewayCliArgs(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+  modeFlag: "--check" | "--json",
+): GatewayCliBaseOptions {
+  let profile = "desktop"
+  let patchPath: string | undefined
+  let gatewayUrl = env.MATTER_GATEWAY_URL?.trim() || "http://127.0.0.1:4320"
+  let keyFrom: string | undefined
+  let timeoutMs = 10_000
+  let modeEnabled = false
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]
+    const next = (): string => {
+      const value = argv[index + 1]
+      if (value === undefined) throw new Error(`${arg} 缺少参数`)
+      index += 1
+      return value
+    }
+    if (arg === "--") continue
+    else if (arg === "--profile") profile = next()
+    else if (arg === "--patch") patchPath = next()
+    else if (arg === "--gateway") gatewayUrl = next()
+    else if (arg === "--key-from") keyFrom = next()
+    else if (arg === "--timeout-ms") {
+      const parsed = Number.parseInt(next(), 10)
+      if (!Number.isFinite(parsed) || parsed <= 0) throw new Error("--timeout-ms 必须是正整数")
+      timeoutMs = parsed
+    } else if (arg === modeFlag) modeEnabled = true
+    else throw new Error(`未知参数：${arg}`)
+  }
+  return {
+    profile,
+    ...(patchPath === undefined ? {} : { patchPath }),
+    gatewayUrl,
+    ...(keyFrom === undefined ? {} : { keyFrom }),
+    timeoutMs,
+    modeEnabled,
+  }
+}
+
+/**
+ * Resolve the default `cordis.patch.yml` path for one DSH profile.
+ *
+ * @param profile - DSH profile name.
+ * @param env - environment used for `DSH_HOME`.
+ * @returns profile patch path.
+ */
+export function defaultDshPatchPath(profile: string, env: Readonly<Record<string, string | undefined>>): string {
+  const dshHome = env.DSH_HOME?.trim() || join(homedir(), ".dsh")
+  return join(dshHome, "profiles", profile, "cordis.patch.yml")
+}
+
 interface CliOptions {
   readonly profile: string
   readonly patchPath?: string
@@ -783,45 +888,12 @@ const USAGE = [
 ].join("\n")
 
 function parseCliArgs(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): CliOptions {
-  let profile = "desktop"
-  let patchPath: string | undefined
-  let gatewayUrl = env.MATTER_GATEWAY_URL?.trim() || "http://127.0.0.1:4320"
-  let keyFrom: string | undefined
-  let timeoutMs = 10_000
-  let json = false
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index]
-    const next = (): string => {
-      const value = argv[index + 1]
-      if (value === undefined) throw new Error(`${arg} 缺少参数`)
-      index += 1
-      return value
-    }
-    if (arg === "--") continue
-    else if (arg === "--profile") profile = next()
-    else if (arg === "--patch") patchPath = next()
-    else if (arg === "--gateway") gatewayUrl = next()
-    else if (arg === "--key-from") keyFrom = next()
-    else if (arg === "--timeout-ms") {
-      const parsed = Number.parseInt(next(), 10)
-      if (!Number.isFinite(parsed) || parsed <= 0) throw new Error("--timeout-ms 必须是正整数")
-      timeoutMs = parsed
-    } else if (arg === "--json") json = true
-    else throw new Error(`未知参数：${arg}`)
-  }
-  return {
-    profile,
-    ...(patchPath === undefined ? {} : { patchPath }),
-    gatewayUrl,
-    ...(keyFrom === undefined ? {} : { keyFrom }),
-    timeoutMs,
-    json,
-  }
+  const { modeEnabled, ...base } = parseGatewayCliArgs(argv, env, "--json")
+  return { ...base, json: modeEnabled }
 }
 
 function defaultPatchPath(profile: string, env: Readonly<Record<string, string | undefined>>): string {
-  const dshHome = env.DSH_HOME?.trim() || join(homedir(), ".dsh")
-  return join(dshHome, "profiles", profile, "cordis.patch.yml")
+  return defaultDshPatchPath(profile, env)
 }
 
 async function main(): Promise<void> {

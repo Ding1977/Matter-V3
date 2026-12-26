@@ -20,13 +20,16 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs"
-import { homedir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml"
 import {
+  defaultDshPatchPath,
+  extractGatewayKeyFromJson,
   fetchGatewayModels,
+  parseGatewayCliArgs,
   redactSecrets,
+  resolveGatewayKeyWith,
   type GatewayModel,
   type GatewayModelSet,
 } from "./llm-gateway-dsh-shadow.ts"
@@ -100,7 +103,9 @@ export function projectGatewayModel(model: GatewayModel): ProjectedModel {
 }
 
 function compareModelIds(left: ProjectedModel, right: ProjectedModel): number {
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0
+  if (left.id < right.id) return -1
+  if (left.id > right.id) return 1
+  return 0
 }
 
 /**
@@ -259,31 +264,7 @@ export function projectPatchText(currentText: string, gateway: GatewayModelSet):
 export function extractKeyFromText(text: string, sourceLabel: string): string {
   const trimmed = text.trim()
   if (trimmed === "") throw new Error(`${sourceLabel} 为空`)
-  if (trimmed.startsWith("{")) {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(trimmed)
-    } catch {
-      throw new Error(`${sourceLabel} 不是有效 JSON`)
-    }
-    if (!isRecord(parsed)) throw new Error(`${sourceLabel} 不是对象`)
-    if (typeof parsed.key === "string" && parsed.key.trim() !== "") return parsed.key.trim()
-    if (Array.isArray(parsed.keys)) {
-      const active: { readonly key: string; readonly agent?: string }[] = []
-      for (const entry of parsed.keys) {
-        if (!isRecord(entry) || entry.revokedAt !== undefined) continue
-        if (typeof entry.key !== "string" || entry.key.trim() === "") continue
-        active.push({
-          key: entry.key.trim(),
-          ...(typeof entry.agent === "string" ? { agent: entry.agent } : {}),
-        })
-      }
-      const chosen = active.find((entry) => entry.agent === "dsh") ?? active[0]
-      if (chosen !== undefined) return chosen.key
-      throw new Error(`${sourceLabel} 中没有可用的未吊销虚拟 key`)
-    }
-    throw new Error(`${sourceLabel} 缺少 key 字段或 keys 数组`)
-  }
+  if (trimmed.startsWith("{")) return extractGatewayKeyFromJson(trimmed, sourceLabel, "dsh")
   if (trimmed.startsWith("refs:") || trimmed.includes("\nrefs:")) {
     let parsed: unknown
     try {
@@ -320,19 +301,7 @@ export interface ResolveKeyOptions {
  * @returns trimmed virtual key.
  */
 export function resolveProjectKey(options: ResolveKeyOptions): string {
-  if (options.keyFrom !== undefined) {
-    const readFile = options.readFile ?? ((path: string) => readFileSync(path, "utf8"))
-    let text: string
-    try {
-      text = readFile(options.keyFrom)
-    } catch {
-      throw new Error(`无法读取 key 文件 ${options.keyFrom}`)
-    }
-    return extractKeyFromText(text, `key 文件 ${options.keyFrom}`)
-  }
-  const envKey = options.env.MATTER_GATEWAY_KEY
-  if (typeof envKey === "string" && envKey.trim() !== "") return envKey.trim()
-  throw new Error("未提供网关虚拟 key：请设置 MATTER_GATEWAY_KEY 或使用 --key-from <文件>")
+  return resolveGatewayKeyWith(options, extractKeyFromText)
 }
 
 /** Parsed command-line options for the projector. */
@@ -356,45 +325,12 @@ export function parseProjectorArgs(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
 ): ProjectorCliOptions {
-  let profile = "desktop"
-  let patchPath: string | undefined
-  let gatewayUrl = env.MATTER_GATEWAY_URL?.trim() || "http://127.0.0.1:4320"
-  let keyFrom: string | undefined
-  let timeoutMs = 10_000
-  let check = false
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index]
-    const next = (): string => {
-      const value = argv[index + 1]
-      if (value === undefined) throw new Error(`${arg} 缺少参数`)
-      index += 1
-      return value
-    }
-    if (arg === "--") continue
-    else if (arg === "--profile") profile = next()
-    else if (arg === "--patch") patchPath = next()
-    else if (arg === "--gateway") gatewayUrl = next()
-    else if (arg === "--key-from") keyFrom = next()
-    else if (arg === "--timeout-ms") {
-      const parsed = Number.parseInt(next(), 10)
-      if (!Number.isFinite(parsed) || parsed <= 0) throw new Error("--timeout-ms 必须是正整数")
-      timeoutMs = parsed
-    } else if (arg === "--check") check = true
-    else throw new Error(`未知参数：${arg}`)
-  }
-  return {
-    profile,
-    ...(patchPath === undefined ? {} : { patchPath }),
-    gatewayUrl,
-    ...(keyFrom === undefined ? {} : { keyFrom }),
-    timeoutMs,
-    check,
-  }
+  const { modeEnabled, ...base } = parseGatewayCliArgs(argv, env, "--check")
+  return { ...base, check: modeEnabled }
 }
 
 function defaultPatchPath(profile: string, env: Readonly<Record<string, string | undefined>>): string {
-  const dshHome = env.DSH_HOME?.trim() || join(homedir(), ".dsh")
-  return join(dshHome, "profiles", profile, "cordis.patch.yml")
+  return defaultDshPatchPath(profile, env)
 }
 
 function formatTimestamp(date: Date): string {

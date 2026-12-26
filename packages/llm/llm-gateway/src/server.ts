@@ -21,6 +21,7 @@ import {
   toAnthropicRequest,
 } from "./anthropic.ts"
 import { handleAnthropicCountTokens, handleAnthropicMessages } from "./anthropic-messages.ts"
+import { applyCommandCodeSessionHeader } from "./commandcode-session.ts"
 import { ensurePrivateDir } from "./atomic.ts"
 import { handleResponses } from "./responses.ts"
 import { BalanceAggregator } from "./balance.ts"
@@ -431,6 +432,7 @@ async function handleOpenAiChat(chat: ChatContext, provider: GatewayProviderId):
     headers["x-opencode-session"] = typeof incoming === "string" && incoming !== "" ? incoming : fallback ?? randomUUID()
   }
   headers.Authorization = `Bearer ${key}`
+  applyCommandCodeSessionHeader(provider, headers, chat.req.headers, chat.input)
   let upstream: Response
   try {
     upstream = await chat.runtime.fetchImpl(`${base}/chat/completions`, {
@@ -538,6 +540,7 @@ async function handleAnthropicChat(chat: ChatContext, provider: GatewayProviderI
     "x-api-key": key,
     "authorization": `Bearer ${key}`,
   }
+  applyCommandCodeSessionHeader(provider, headers, chat.req.headers, chat.input)
   let upstream: Response
   try {
     upstream = await chat.runtime.fetchImpl(anthropicMessagesUrl(base), {

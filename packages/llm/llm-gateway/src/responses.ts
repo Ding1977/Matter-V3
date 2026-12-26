@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { GatewayCatalog } from "./catalog.ts"
 import type { GatewayConfig } from "./config.ts"
+import { forwardCommandCodeSessionHeaders } from "./commandcode-session.ts"
 import { bearerOf, type KeyStore, type KeyVerification } from "./keys.ts"
 import type { OpenAiChatRequest } from "./openai.ts"
 import { DEFAULT_ANTHROPIC_MODEL } from "./anthropic-messages.ts"
@@ -797,8 +798,7 @@ export async function handleResponses(runtime: ResponsesRuntime, req: IncomingMe
       "content-type": "application/json",
       authorization: `Bearer ${token}`,
     }
-    const opencodeSession = req.headers["x-opencode-session"]
-    if (typeof opencodeSession === "string" && opencodeSession !== "") headers["x-opencode-session"] = opencodeSession
+    forwardCommandCodeSessionHeaders(req.headers, headers)
     let chat: Response
     try {
       chat = await fetch(`${base}/v1/chat/completions`, {

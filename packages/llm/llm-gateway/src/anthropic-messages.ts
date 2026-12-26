@@ -22,6 +22,7 @@ import type { GatewayConfig, GatewayProviderId, PrivateProviderId } from "./conf
 import { providerKind } from "./config.ts"
 import type { CredentialResolver } from "./credentials.ts"
 import { isModelAllowed, type KeyStore, type KeyVerification } from "./keys.ts"
+import { applyCommandCodeSessionHeader } from "./commandcode-session.ts"
 import { safeMessage, type Logger } from "./logs.ts"
 import {
   AgentResponseAggregator,
@@ -843,6 +844,7 @@ async function proxyOpenAiChat(ctx: AnthropicContext, provider: GatewayProviderI
     headers["x-opencode-session"] = typeof incoming === "string" && incoming !== "" ? incoming : fallback ?? randomUUID()
   }
   headers.Authorization = `Bearer ${key}`
+  applyCommandCodeSessionHeader(provider, headers, ctx.req.headers, ctx.input)
   let upstream: Response
   try {
     upstream = await ctx.runtime.fetchImpl(`${base}/chat/completions`, {
@@ -940,6 +942,7 @@ async function proxyAnthropicChat(ctx: AnthropicContext, provider: GatewayProvid
     "x-api-key": key,
     "authorization": `Bearer ${key}`,
   }
+  applyCommandCodeSessionHeader(provider, headers, ctx.req.headers, ctx.input)
   let upstream: Response
   try {
     upstream = await ctx.runtime.fetchImpl(anthropicMessagesUrl(base), {

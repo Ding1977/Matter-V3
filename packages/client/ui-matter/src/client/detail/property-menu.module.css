@@ -123,6 +123,37 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* 简洁属性区：横排胶囊内标签作为行菜单入口，名称只在空值行显示，行控件在 hover / focus-visible 时出现。 */
+[data-ui-template="fields"][data-properties-display="compact"] .labelRoot {
+  width: auto;
+  height: 20px;
+  border-radius: var(--dsw-radius-xs);
+}
+[data-ui-template="fields"][data-properties-display="compact"] .labelRoot:hover,
+[data-ui-template="fields"][data-properties-display="compact"] .labelRoot[data-property-drop-target="true"],
+[data-ui-template="fields"][data-properties-display="compact"] .labelRoot[data-property-drop-target="true"]:hover {
+  background: transparent;
+}
+[data-ui-template="fields"][data-properties-display="compact"] .trigger {
+  height: 20px;
+  gap: 4px;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+[data-ui-template="fields"][data-properties-display="compact"] .handleButton {
+  left: 0;
+  height: 20px;
+}
+[data-ui-template="fields"][data-properties-display="compact"] .triggerName { display: none; }
+[data-ui-template="fields"][data-properties-display="compact"] [data-prop]:has([data-empty="true"]) .triggerName {
+  display: inline;
+}
+[data-ui-template="fields"][data-properties-display="compact"] .labelRoot:hover .triggerName,
+[data-ui-template="fields"][data-properties-display="compact"] .trigger:focus-visible .triggerName {
+  display: inline;
+}
+
 .triggerName {
   min-width: 0;
   overflow: hidden;

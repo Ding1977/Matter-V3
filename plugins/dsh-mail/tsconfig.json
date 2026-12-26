@@ -26,6 +26,8 @@
     "test/**/*.ts"
   ],
   "exclude": [
-    "src/client/**"
+    "src/client/**",
+    "test/client-ui.test.ts",
+    "test/locale.test.ts"
   ]
 }

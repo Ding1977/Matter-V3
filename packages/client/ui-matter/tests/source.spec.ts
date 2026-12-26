@@ -2,26 +2,34 @@ import { describe, expect, it } from "vitest"
 import PROJECT_REMOTE from "@matter/project-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import IDENTITY_REMOTE from "@matter/identity-controller/remote"
+import TEAM_REMOTE from "@matter/team-controller/remote"
+import COMMENT_REMOTE from "@matter/comment-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import {
   createClientDataSource,
   createMatterSource,
+  MATTER_BOT_PROJECTION_SERVICE,
   type MatterDocumentsNamespace,
   type MatterEventsNamespace,
+  type MatterCommentsNamespace,
   type MatterIssuesNamespace,
   type MatterProjectsNamespace,
   type MatterReferencesNamespace,
+  type MatterTeamsNamespace,
   type RemoteCapableContext,
 } from "../src/client/source.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import type {
+  BotDetailDto,
+  BotSummaryDto,
   DocumentDto,
   DocumentReferencesDto,
   IssueDetailDto,
   IssueDto,
   IssueReferencesDto,
   ProjectDto,
+  TeamDto,
 } from "../src/client/contract/index.ts"
 
 /** One Remote result wrapper matching the generated client. */
@@ -108,7 +116,7 @@ function createRemoteFixture() {
     kind: "doc",
     source: "matter",
     title: "规格",
-    visibility: "inherit",
+    visibility: "workspace",
     contentStatus: "ok",
     nodes: [],
     outgoing: [],
@@ -207,6 +215,19 @@ function createRemoteFixture() {
       return Promise.resolve(ok(issueReferences(issueId)))
     },
   }
+  const comments: MatterCommentsNamespace = {
+    list: (entityKind, entityId) => {
+      calls.push("matterComments/list")
+      return Promise.resolve(ok([{ id: "CMT-1", entityKind, entityId, authorId: "USR-1", md: "旧评论", createdAt: 1 }]))
+    },
+    create: (request) => {
+      calls.push("matterComments/create")
+      return Promise.resolve(ok({
+        id: "CMT-2", entityKind: request.entityKind, entityId: request.entityId,
+        authorId: "USR-1", md: request.md, createdAt: 2,
+      }))
+    },
+  }
   const ctx: RemoteCapableContext = {
     remote: { $mount: () => Promise.resolve() },
     get: (name) => name === "remote.matterIssues"
@@ -217,9 +238,11 @@ function createRemoteFixture() {
           ? documents
           : name === "remote.matterReferences"
             ? references
-            : undefined,
+            : name === "remote.matterComments"
+              ? comments
+              : undefined,
   }
-  return { state, calls, issues, projects, documents, references, ctx }
+  return { state, calls, issues, projects, documents, references, comments, ctx }
 }
 
 /** One controllable event stream, so tests decide when frames arrive. */
@@ -412,6 +435,23 @@ describe("sample source", () => {
     await source.createIssueProperty({ name: "风险", type: "select", options: ["高"] })
     await source.updateIssueProperty({ propertyId: "PRP-1", type: "checkbox" })
     await source.deleteIssueProperty({ propertyId: "PRP-1" })
+    if (source.listTeams === undefined || source.getTeam === undefined || source.createTeam === undefined
+      || source.updateTeam === undefined || source.setTeamMembers === undefined || source.archiveTeam === undefined
+      || source.unarchiveTeam === undefined) {
+      throw new Error("client-data source is missing team methods")
+    }
+    await source.listTeams({ includeArchived: true })
+    await source.getTeam("TEAM-1")
+    await source.createTeam({ requestId: "r-team", name: "平台组", visibility: "private", members: [{ memberId: "USR-1", role: "lead" }] })
+    await source.updateTeam({ teamId: "TEAM-1", patch: { name: "平台组 2", visibility: "workspace" } })
+    await source.setTeamMembers({ teamId: "TEAM-1", members: [{ memberId: "USR-1", role: "lead" }] })
+    await source.archiveTeam("TEAM-1")
+    await source.unarchiveTeam("TEAM-1")
+    if (source.createComment === undefined || source.listComments === undefined) {
+      throw new Error("client-data source is missing comment methods")
+    }
+    await source.createComment({ requestId: "r-comment", entityKind: "issue", entityId: "ISS-1", md: "评论" })
+    await source.listComments("issue", "ISS-1")
     expect(calls).toEqual([
       { method: "matterIssues/get", args: { issueId: "ISS-1" } },
       { method: "matterIssues/create", args: { request: { requestId: "r1", title: "t", issueType: "task" } } },
@@ -426,7 +466,32 @@ describe("sample source", () => {
       { method: "matterIssues/createProperty", args: { request: { name: "风险", type: "select", options: ["高"] } } },
       { method: "matterIssues/updateProperty", args: { request: { propertyId: "PRP-1", type: "checkbox" } } },
       { method: "matterIssues/deleteProperty", args: { request: { propertyId: "PRP-1" } } },
+      { method: "matterTeams/list", args: { options: { includeArchived: true } } },
+      { method: "matterTeams/get", args: { teamId: "TEAM-1" } },
+      { method: "matterTeams/create", args: { request: { requestId: "r-team", name: "平台组", visibility: "private", members: [{ memberId: "USR-1", role: "lead" }] } } },
+      { method: "matterTeams/update", args: { request: { teamId: "TEAM-1", patch: { name: "平台组 2", visibility: "workspace" } } } },
+      { method: "matterTeams/setMembers", args: { request: { teamId: "TEAM-1", members: [{ memberId: "USR-1", role: "lead" }] } } },
+      { method: "matterTeams/archive", args: { teamId: "TEAM-1" } },
+      { method: "matterTeams/unarchive", args: { teamId: "TEAM-1" } },
+      { method: "matterComments/create", args: { request: { requestId: "r-comment", entityKind: "issue", entityId: "ISS-1", md: "评论" } } },
+      { method: "matterComments/list", args: { entityKind: "issue", entityId: "ISS-1" } },
     ])
+  })
+
+  it("forwards matterComments create and list through the remote namespace", async () => {
+    const fixture = createRemoteFixture()
+    const handle = createMatterSource(fixture.ctx)
+    try {
+      const created = await handle.source.createComment!({
+        requestId: "r-cmt", entityKind: "issue", entityId: "ISS-18", md: "新评论",
+      })
+      expect(created).toMatchObject({ id: "CMT-2", md: "新评论" })
+      const listed = await handle.source.listComments!("issue", "ISS-18")
+      expect(listed).toHaveLength(1)
+      expect(fixture.calls).toEqual(["matterComments/create", "matterComments/list"])
+    } finally {
+      handle.dispose?.()
+    }
   })
 
   it("creates a work item that appears in the list and detail reads", async () => {
@@ -520,7 +585,7 @@ describe("sample source", () => {
     expect(restored?.status).toBe("planned")
   })
 
-  it("lists sample documents as a tree and creates folders and docs", async () => {
+  it("lists sample documents flat and creates documents without hierarchy", async () => {
     const source = createSampleIssueSource()
     const tree = await source.documentTree?.()
     expect(tree?.length).toBeGreaterThan(0)
@@ -532,13 +597,13 @@ describe("sample source", () => {
     await expect(source.getDocumentForEditor?.("DOC-1")).rejects.toThrow(/folder/)
 
     const folder = await source.createDocument?.({ requestId: "req-d1", kind: "folder", source: "matter", title: "新文件夹" })
-    expect(folder).toMatchObject({ id: "DOC-10", kind: "folder", path: "/DOC-10", visibility: "inherit" })
+    expect(folder).toMatchObject({ id: "DOC-10", kind: "folder", path: "/DOC-10", visibility: "workspace", status: "proposed" })
     expect(folder?.md).toBeUndefined()
     const child = await source.createDocument?.({
       requestId: "req-d2", kind: "doc", source: "matter", title: "子文档", parentId: folder!.id, md: "## 标题\n正文",
     })
-    expect(child?.path).toBe(`/DOC-10/${child?.id}`)
-    expect(child?.parentId).toBe("DOC-10")
+    expect(child?.path).toBe(`/${child?.id}`)
+    expect(child?.parentId).toBeUndefined()
     expect(await source.createDocument?.({ requestId: "req-d2", kind: "doc", source: "matter", title: "重复" })).toEqual(child)
     expect((await source.getDocumentForEditor?.(child!.id))?.md).toContain("正文")
     const repo = await source.createDocument?.({
@@ -548,26 +613,23 @@ describe("sample source", () => {
     await expect(source.createDocument?.({ requestId: "req-d4", kind: "folder", source: "matter", title: "带正文文件夹", md: "x" })).rejects.toThrow(/folder/)
     await expect(source.createDocument?.({ requestId: "req-d5", kind: "doc", source: "repo", title: "缺字段", md: "x" })).rejects.toThrow(/repoId/)
     const nested = await source.createDocument?.({ requestId: "req-d6", kind: "doc", source: "matter", title: "嵌套子文档", parentId: "DOC-3" })
-    expect(nested?.parentId).toBe("DOC-3")
-    expect(nested?.path).toBe(`/DOC-1/DOC-2/DOC-3/${nested?.id}`)
+    expect(nested?.parentId).toBeUndefined()
+    expect(nested?.path).toBe(`/${nested?.id}`)
     const nestedLegacy = await source.createDocument?.({ requestId: "req-d8", kind: "doc", source: "repo", title: "带层级", repoId: "matter", repoPath: "docs/a.md", docTier: "architecture", md: "# A" })
     expect(nestedLegacy?.docTier).toBe("architecture")
     await expect(source.createDocument?.({ requestId: "req-d7", kind: "doc", source: "matter", title: "双通道", md: "x", blocksJson: "[]" })).rejects.toThrow(/either Markdown or blocks/)
   })
 
-  it("cascades deletes through nested sample documents and reparents subtree paths", async () => {
+  it("deletes only the current sample document regardless of legacy mode", async () => {
     const source = createSampleIssueSource()
     const root = await source.createDocument?.({ requestId: "r-root", kind: "doc", source: "matter", title: "根" })
     const child = await source.createDocument?.({ requestId: "r-child", kind: "doc", source: "matter", title: "子", parentId: root!.id })
     const grandchild = await source.createDocument?.({ requestId: "r-grand", kind: "doc", source: "matter", title: "孙", parentId: child!.id })
     expect(await source.deleteDocument?.({ documentId: child!.id, mode: "reparent" })).toBe(1)
-    const moved = await source.getDocument?.(grandchild!.id)
-    expect(moved?.parentId).toBe(root!.id)
-    expect(moved?.path).toBe(`/${root!.id}/${grandchild!.id}`)
-    const sub = await source.createDocument?.({ requestId: "r-sub", kind: "doc", source: "matter", title: "再挂", parentId: moved!.id })
-    expect(sub?.path).toBe(`/${root!.id}/${grandchild!.id}/${sub?.id}`)
-    expect(await source.deleteDocument?.({ documentId: root!.id, mode: "cascade" })).toBe(3)
-    await expect(source.getDocument?.(sub!.id)).rejects.toThrow(/no document/)
+    expect((await source.getDocument?.(root!.id))?.id).toBe(root!.id)
+    expect((await source.getDocument?.(grandchild!.id))?.id).toBe(grandchild!.id)
+    expect(await source.deleteDocument?.({ documentId: root!.id, mode: "cascade" })).toBe(1)
+    expect((await source.getDocument?.(grandchild!.id))?.id).toBe(grandchild!.id)
   })
 
   it("links and unlinks sample documents with role validation", async () => {
@@ -593,6 +655,81 @@ describe("createMatterSource", () => {
     expect(handle.kind).toBe("sample")
   })
 
+  it("does not expose Bot projection ports when the host provides none", () => {
+    const handle = createMatterSource({})
+    expect(handle.source.listBots).toBeUndefined()
+    expect(handle.source.getBot).toBeUndefined()
+    expect(handle.source.openBotCreate).toBeUndefined()
+    expect(handle.source.openBotSettings).toBeUndefined()
+  })
+
+  it("attaches Bot projection ports only when the host service exposes them", async () => {
+    const fixture = createRemoteFixture()
+    const calls: string[] = []
+    const opened: string[] = []
+    const summary: BotSummaryDto = { id: "BOT-1", name: "研究助理", purpose: "帮我看 CI 失败", model: "deepseek-chat" }
+    const detail: BotDetailDto = { ...summary, agentPreset: "standard", soulPreview: "AI 助理" }
+    const projection = {
+      listBots: () => {
+        calls.push("list")
+        return Promise.resolve([summary])
+      },
+      getBot: (botId: string) => {
+        calls.push(`get:${botId}`)
+        return Promise.resolve(detail)
+      },
+      openBotCreate: () => { opened.push("create") },
+      openBotSettings: (botId: string) => { opened.push(`settings:${botId}`) },
+    }
+    const handle = createMatterSource({
+      ...fixture.ctx,
+      get: name => name === MATTER_BOT_PROJECTION_SERVICE ? projection : fixture.ctx.get?.(name),
+    })
+    try {
+      expect(typeof handle.source.listBots).toBe("function")
+      expect(typeof handle.source.getBot).toBe("function")
+      expect(await handle.source.listBots?.()).toEqual([summary])
+      expect(await handle.source.getBot?.("BOT-1")).toEqual(detail)
+      handle.source.openBotCreate?.()
+      handle.source.openBotSettings?.("BOT-1")
+      expect(calls).toEqual(["list", "get:BOT-1"])
+      expect(opened).toEqual(["create", "settings:BOT-1"])
+    } finally {
+      handle.dispose?.()
+    }
+
+    const listOnly = createMatterSource({
+      ...fixture.ctx,
+      get: name => name === MATTER_BOT_PROJECTION_SERVICE ? { listBots: () => Promise.resolve([]) } : fixture.ctx.get?.(name),
+    })
+    try {
+      expect(typeof listOnly.source.listBots).toBe("function")
+      expect(listOnly.source.getBot).toBeUndefined()
+      expect(listOnly.source.openBotCreate).toBeUndefined()
+      expect(listOnly.source.openBotSettings).toBeUndefined()
+    } finally {
+      listOnly.dispose?.()
+    }
+
+    const malformed = createMatterSource({
+      ...fixture.ctx,
+      get: name => name === MATTER_BOT_PROJECTION_SERVICE ? { getBot: () => Promise.resolve(detail) } : fixture.ctx.get?.(name),
+    })
+    try {
+      expect(malformed.source.listBots).toBeUndefined()
+      expect(malformed.source.getBot).toBeUndefined()
+    } finally {
+      malformed.dispose?.()
+    }
+
+    const sample = createMatterSource({
+      get: name => name === MATTER_BOT_PROJECTION_SERVICE ? projection : undefined,
+    })
+    expect(sample.kind).toBe("sample")
+    expect(typeof sample.source.listBots).toBe("function")
+    expect(await sample.source.listBots?.()).toEqual([summary])
+  })
+
   it("mounts the generated contributions and reads through each namespace", async () => {
     const mounted: unknown[] = []
     const ns = namespace()
@@ -614,7 +751,7 @@ describe("createMatterSource", () => {
       source: "matter",
       path: "/DOC-3",
       title: "规格",
-      visibility: "inherit",
+      visibility: "workspace",
       md: "## 正文",
       rev: 1,
       contentRev: 1,
@@ -645,6 +782,26 @@ describe("createMatterSource", () => {
         contentStatus: "ok", nodes: [], outgoing: [], incoming: [], linkedDocuments: [],
       })),
     }
+    const team: TeamDto = {
+      id: "TEAM-1",
+      workspaceId: "default",
+      name: "平台组",
+      slug: "platform",
+      visibility: "workspace",
+      createdBy: "USR-1",
+      createdAt: 1,
+      updatedAt: 1,
+      members: [{ memberId: "USR-1", role: "lead", addedBy: "USR-1", addedAt: 1 }],
+    }
+    const teams: MatterTeamsNamespace = {
+      list: () => Promise.resolve(ok([team])),
+      get: (teamId) => Promise.resolve(ok({ ...team, id: teamId })),
+      create: (request) => Promise.resolve(ok({ ...team, id: "TEAM-9", name: request.name })),
+      update: (request) => Promise.resolve(ok({ ...team, name: request.patch.name ?? team.name })),
+      setMembers: (request) => Promise.resolve(ok({ ...team, members: request.members.map((member, index) => ({ ...member, addedBy: "USR-1", addedAt: index + 1 })) })),
+      archive: (teamId) => Promise.resolve(ok({ ...team, id: teamId, archivedAt: 2 })),
+      unarchive: (teamId) => Promise.resolve(ok({ ...team, id: teamId })),
+    }
     const handle = createMatterSource({
       remote: { $mount: (contribution) => { mounted.push(contribution); return Promise.resolve() } },
       get: (name) => name === "remote.matterIssues"
@@ -655,12 +812,16 @@ describe("createMatterSource", () => {
             ? documents
             : name === "remote.matterReferences"
               ? references
-              : undefined,
+              : name === "remote.matterTeams"
+                ? teams
+                : undefined,
     })
     expect(handle.kind).toBe("remote")
-    expect(mounted).toHaveLength(6)
+    expect(mounted).toHaveLength(8)
     expect(mounted).toContain(REALTIME_REMOTE)
     expect(mounted).toContain(IDENTITY_REMOTE)
+    expect(mounted).toContain(TEAM_REMOTE)
+    expect(mounted).toContain(COMMENT_REMOTE)
     const list = await handle.source.list()
     expect(list).toHaveLength(1)
     const got = await handle.source.get("ISS-18")
@@ -693,6 +854,13 @@ describe("createMatterSource", () => {
     expect(issueRefs).toMatchObject({ status: "ok", id: "ISS-18", issueStatus: "in_progress" })
     const activity = await handle.source.getIssueActivity?.({ issueId: "ISS-18", limit: 8 })
     expect(activity).toEqual({ items: [] })
+    expect((await handle.source.listTeams?.())?.map(entry => entry.id)).toEqual(["TEAM-1"])
+    expect((await handle.source.getTeam?.("TEAM-1"))?.name).toBe("平台组")
+    expect((await handle.source.createTeam?.({ requestId: "req-team", name: "平台组" }))?.id).toBe("TEAM-9")
+    expect((await handle.source.updateTeam?.({ teamId: "TEAM-1", patch: { name: "改名" } }))?.name).toBe("改名")
+    expect((await handle.source.setTeamMembers?.({ teamId: "TEAM-1", members: [{ memberId: "USR-2", role: "lead" }] }))?.members[0]?.memberId).toBe("USR-2")
+    expect((await handle.source.archiveTeam?.("TEAM-1"))?.archivedAt).toBe(2)
+    expect((await handle.source.unarchiveTeam?.("TEAM-1"))?.archivedAt).toBeUndefined()
   })
 
   it("throws the Remote error when a call fails", async () => {
@@ -733,6 +901,7 @@ describe("createMatterSource", () => {
     await expect(handle.source.createDocument?.({ requestId: "req-d", title: "失败", kind: "doc", source: "matter" })).rejects.toBe(failure)
     await expect(handle.source.getDocumentReferences?.("DOC-3")).rejects.toBe(failure)
     await expect(handle.source.getIssueReferences?.("ISS-18")).rejects.toBe(failure)
+    await expect(handle.source.listTeams?.()).rejects.toBe(failure)
   })
 
   it("reports a missing namespace after the mount settles for each namespace", async () => {
@@ -744,6 +913,7 @@ describe("createMatterSource", () => {
     await expect(handle.source.listProjects?.()).rejects.toThrow(/matterProjects Remote namespace is unavailable/)
     await expect(handle.source.listDocuments?.()).rejects.toThrow(/matterDocuments Remote namespace is unavailable/)
     await expect(handle.source.getDocumentReferences?.("DOC-3")).rejects.toThrow(/matterReferences Remote namespace is unavailable/)
+    await expect(handle.source.listTeams?.()).rejects.toThrow(/matterTeams Remote namespace is unavailable/)
   })
 
   it("propagates a failed mount to the first read of the affected namespace only", async () => {

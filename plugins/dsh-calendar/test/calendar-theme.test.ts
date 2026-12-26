@@ -126,6 +126,32 @@ describe('DSH token contract for the scoped calendar stylesheet', () => {
     expect(hover).toContain('.cal-btn-danger:hover:not(:disabled) { background: var(--cal-danger-hover); }');
   });
 
+  it('uses the dsh-calendar namespace, inlines its own glyph, and does not style another plugin\'s DOM', async () => {
+    const [chrome, frame, rail] = await Promise.all([
+      readFile(new URL('../src/ui/layout/chrome.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/ui/layout/LayoutFrame.tsx', import.meta.url), 'utf8'),
+      readFile(new URL('../src/ui/layout/RightRail.tsx', import.meta.url), 'utf8'),
+    ]);
+    expect(css).not.toMatch(/\.matter-(?:layout|rail)/);
+    expect(css).not.toContain('data-matter-');
+    expect(css).not.toMatch(/--matter-/);
+    expect(css).not.toContain('task-manager-page');
+    expect(css).not.toContain('cal-page-automation');
+    expect(css).not.toContain('portaled into body');
+    for (const source of [chrome, frame, rail]) {
+      expect(source).not.toContain('dsw-icon');
+      expect(source).not.toContain('<use');
+      expect(source).not.toMatch(/\.matter-(?:layout|rail)/);
+    }
+    expect(chrome).toContain('viewBox="0 0 16 16"');
+    const client = await readFile(new URL('../src/client.tsx', import.meta.url), 'utf8');
+    expect(client).not.toContain('hideRepeatedSidebarPanels');
+    expect(client).not.toContain('entriesOfSlot');
+    expect(client).not.toContain('AutomationTasks');
+    expect(client).not.toContain('export default');
+    expect(client).not.toContain('export const BUNDLE_PACKAGE');
+  });
+
   it('keeps control resets at zero specificity so authored theme colors and typography win', () => {
     expect(css).toContain(':where(.dsh-cal-root) :where(button, input, textarea) { font: inherit; color: inherit; margin: 0; }');
     expect(css).toContain('.cal-overlay :where(button, input, textarea) { font: inherit; color: inherit; margin: 0; }');

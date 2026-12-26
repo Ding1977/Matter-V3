@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Matter Bots",
+    "description": "面向 DeepSeek Harness 的多会话多 Agent 调度 Bot 插件：管理 Bot 与 Activity 状态、委派 Worker、与 Matter 工单协作，并在 Matter 模式下以 Orca 风格侧栏壳展示 Bots 分组、工作区与全局面板入口（可回退官方侧栏）。"
+  }
+}

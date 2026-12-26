@@ -41,7 +41,7 @@ if (/sourceMappingURL|\b(?:localStorage|sessionStorage|document\.|window\.|eval\
 if (/(?:^|\})\s*(?:html|body|:root|:host)\b/.test(own.replace(/\/\*[\s\S]*?\*\//g, ''))) throw new Error('calendar CSS must remain scoped to its root');
 if (own.includes('</style>')) throw new Error('unsafe sequence in inline stylesheet');
 const stylesheet = own;
-// ModuleLoader factory shape, observed in the installed DSH client bundles.
+// ModuleLoader factory shape, verified against the installed DSH 0.4 client bundles.
 const source = `window.__ModuleLoader__.load({id:${JSON.stringify('@matter/dsh-calendar')},factory:require=>{var module={exports:{}};var exports=module.exports;${js}\nreturn module.exports},meta:()=>({stylesheets:{"src/calendar.css":{text:context=>${JSON.stringify(stylesheet)}}}})});`;
 await writeFile(p('lib/client.js'), source);
 console.log(`built host + client (${(source.length / 1024).toFixed(0)} KiB; self-contained scoped stylesheet)`);

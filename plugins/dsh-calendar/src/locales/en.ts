@@ -39,11 +39,11 @@ export const en = {
   "locationTooLong": "Keep the location within {max} characters.",
   "notesTooLong": "Keep the notes within {max} characters.",
   "storageErrorTitle": "Your events are not being saved",
-  "storageErrorBody": "Local storage is unavailable or full. Your changes remain on this page, but may be lost if you refresh.",
+  "storageErrorBody": "DSH host storage is unavailable or the write failed. Your changes remain on this page, but may be lost if you refresh.",
   "loadErrorTitle": "Could not read your local events",
   "loadCorrupt": "The saved data is invalid, so the calendar has not changed or overwritten it.",
   "loadUnsupported": "These events use an unsupported storage version. They have not been changed or overwritten.",
-  "loadUnavailable": "Local storage is unavailable. Check site data settings, then reopen the calendar.",
+  "loadUnavailable": "DSH host storage is unavailable. Check the connection, then read again.",
   "retry": "Try again",
   "protected": "Original data protected, no automatic reset",
   "form": {
@@ -67,9 +67,11 @@ export const en = {
   "savingHint": "Saving keeps your events on this device.",
   "week": { "allDay": "All day", "noAllDay": "No all-day events", "now": "Now" },
   "list": { "title": "Plans for these days", "more": "Show all {count} events", "collapse": "Show fewer events" },
-  "footer": "Single events · Local storage · Weeks start Monday",
+  "footer": "Single events · DSH host storage · Weeks start Monday",
   "clearSamples": "Clear samples",
-  "samples": { "focusTitle": "Focus block · Weekly priorities", "focusNotes": "This sample event is saved on this device; edit or delete it.", "reviewTitle": "Review · Weekly progress", "reviewLocation": "Meeting room A", "reviewNotes": "Gather completed items, blockers, and next steps.", "breakTitle": "No-meeting day · Keep it clear" },
+  "samples": { "focusTitle": "Focus block · Weekly priorities", "focusNotes": "This sample event is saved on this device; edit or delete it.", "reviewTitle": "Review · Weekly progress", "reviewLocation": "Meeting room A", "reviewNotes": "Gather completed items, blockers, and next steps.", "breakTitle": "No-meeting day · Keep it clear", "remainingTitle": "Sample events are still here", "remainingBody": "Save your own event or clear the samples to remove these three sample events." },
+  "layoutIssueTitle": "Layout preference not restored",
+  "layoutIssue": { "corrupt": "The saved layout preference is invalid. The default layout is in use and the original record was not overwritten.", "unsupported": "The saved layout preference uses an unsupported version. The default layout is in use.", "unavailable": "The layout preference could not be read. The default layout is in use." },
 "viewEvents": "Events in this view",
 "noEvents": "No events on this day.",
 "dismiss": "Dismiss notification",
@@ -121,8 +123,8 @@ export const en = {
   "settings": {
     "title": "Calendar settings",
     "summary": "Local events and Mac calendar settings; optionally read this Mac's calendars and reminders.",
-    "localTitle": "Saved on this device only",
-    "localBody": "Events stay in this browser on this device and are not synced to other devices."
+    "localTitle": "Saved in this device's DSH storage",
+    "localBody": "Events stay in this device's DSH profile storage and are not synced to other devices."
   },
   "pages": {
     "label": "Switch page",
@@ -179,7 +181,7 @@ export const en = {
     "dueUtc": "Due in UTC",
     "reminderOpen": "Not marked completed",
     "reminderMore": "Showing the first {shown} of {total} matching reminders in this read.",
-    "completedUtc": "Completion recorded at {time} UTC",
+    "completedUtc": "Completion recorded at {time}",
     "priorityReported": "Priority reported by the system: {priority}",
     "notSearchedTitle": "This calendar's events were not searched",
     "notSearchedHint": "macOS returned only basic information for this calendar and did not allow its events to be read. Its contents remain unknown.",

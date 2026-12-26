@@ -12,7 +12,6 @@ import { Button, Switch, Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/c
 import { ISSUE_PRIORITIES, PROJECT_STATUSES } from "@matter/vocab"
 import type { Translate } from "../locale.ts"
 import {
-  DEFAULT_PROJECT_PROPERTIES,
   PROJECT_DISPLAY_PROPERTIES,
   PROJECT_FILTER_FIELDS,
   PROJECT_GROUP_BYS,
@@ -196,6 +195,10 @@ export interface ProjectDisplayPanelProps {
   readonly view: ProjectViewConfig
   readonly onPatch: (patch: Partial<Omit<ProjectViewConfig, "id" | "name" | "builtin">>) => void
   readonly onReset: () => void
+  /** Personal default view id, when one was saved. */
+  readonly defaultViewId?: string
+  /** Save the active view as the personal default. */
+  readonly onSetDefault?: () => void
   readonly t: Translate
 }
 
@@ -224,8 +227,11 @@ function ViewTypeGlyph({ type }: { readonly type: ProjectViewConfig["type"] }): 
  * @returns the panel content.
  */
 export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode {
-  const { view, onPatch, onReset, t } = props
+  const { view, onPatch, onReset, defaultViewId, onSetDefault, t } = props
   const sortDirLabel = view.sortDir === "desc" ? t("sortDescending") : t("sortAscending")
+  const closedValue = view.showDeleted ? "all" : view.showArchived ? "archived" : "hide"
+  const isDefault = defaultViewId === undefined ? view.builtin === true : defaultViewId === view.id
+  const groupOptions = PROJECT_GROUP_BYS.map(group => ({ value: group, label: groupOptionLabel(group, t) }))
   return (
     <div className={css.panel} data-project-display>
       <div className={css.section}>
@@ -251,9 +257,21 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
             label={t("projectView_groupBy")}
             name="project-view-group"
             value={view.groupBy}
-            options={PROJECT_GROUP_BYS.map((group) => ({ value: group, label: groupOptionLabel(group, t) }))}
+            options={groupOptions}
             onChange={(value) => { onPatch({ groupBy: value as ProjectViewConfig["groupBy"] }) }}
             className={css.rowSelect}
+          />
+        </div>
+        <div className={css.row}>
+          <span className={css.rowLabel}>{t("projectView_subGroupBy")}</span>
+          <SelectMenu
+            label={t("projectView_subGroupBy")}
+            name="project-view-subgroup"
+            value={view.subGroupBy}
+            options={groupOptions}
+            onChange={(value) => { onPatch({ subGroupBy: value as ProjectViewConfig["subGroupBy"] }) }}
+            className={css.rowSelect}
+            disabled={view.type !== "list"}
           />
         </div>
         <div className={css.row}>
@@ -287,12 +305,34 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
       </div>
       <div className={css.section}>
         <div className={css.row}>
-          <span className={css.rowLabel}>{t("projectView_showArchived")}</span>
-          <Switch checked={view.showArchived} label={t("projectView_showArchived")} onChange={(next) => { onPatch({ showArchived: next }) }} />
-        </div>
-        <div className={css.row}>
-          <span className={css.rowLabel}>{t("projectView_showDeleted")}</span>
-          <Switch checked={view.showDeleted} label={t("projectView_showDeleted")} onChange={(next) => { onPatch({ showDeleted: next }) }} />
+          <span className={css.rowLabel}>{t("projectView_showClosed")}</span>
+          {view.type === "timeline"
+            ? (
+              <Switch
+                checked={view.showArchived || view.showDeleted}
+                label={t("projectView_showClosed")}
+                onChange={(next) => { onPatch({ showArchived: next, showDeleted: false }) }}
+              />
+            )
+            : (
+              <SelectMenu
+                label={t("projectView_showClosed")}
+                name="project-view-closed"
+                value={closedValue}
+                options={[
+                  { value: "hide", label: t("projectView_closed_hide") },
+                  { value: "archived", label: t("projectView_closed_archived") },
+                  { value: "all", label: t("projectView_closed_all") },
+                ]}
+                onChange={(value) => {
+                  onPatch({
+                    showArchived: value === "archived" || value === "all",
+                    showDeleted: value === "all",
+                  })
+                }}
+                className={css.rowSelect}
+              />
+            )}
         </div>
       </div>
       {view.type === "timeline"
@@ -326,22 +366,44 @@ export function ProjectDisplayPanel(props: ProjectDisplayPanelProps): ReactNode 
         : (
           <div className={css.section}>
             <span className={css.sectionTitle}>{t("projectDisplayProperties")}</span>
-            {PROJECT_DISPLAY_PROPERTIES.map(property => (
-              <div className={css.row} key={property}>
-                <span className={css.rowLabel}>{t(`projectProp_${property}`)}</span>
-                <Switch
-                  checked={view.properties[property]}
-                  label={t(`projectProp_${property}`)}
-                  onChange={(next) => { onPatch({ properties: { ...view.properties, [property]: next } }) }}
-                />
-              </div>
-            ))}
+            <div className={css.chips} role="group" aria-label={t("projectDisplayProperties")}>
+              {PROJECT_DISPLAY_PROPERTIES.map(property => {
+                const label = t(`projectProp_${property}`)
+                const shown = view.properties[property]
+                return (
+                  <button
+                    key={property}
+                    type="button"
+                    className={css.propChip}
+                    aria-pressed={shown}
+                    aria-label={label}
+                    onClick={() => { onPatch({ properties: { ...view.properties, [property]: !shown } }) }}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
         )}
       <div className={css.panelFooter}>
         <Button type="button" variant="ghost" size="sm" className={css.resetBtn} onClick={onReset}>
           {t("displayReset")}
         </Button>
+        {onSetDefault === undefined
+          ? null
+          : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={css.defaultBtn}
+              disabled={isDefault}
+              onClick={onSetDefault}
+            >
+              {isDefault ? t("projectDisplayIsDefault") : t("projectDisplaySetDefault")}
+            </Button>
+          )}
       </div>
     </div>
   )

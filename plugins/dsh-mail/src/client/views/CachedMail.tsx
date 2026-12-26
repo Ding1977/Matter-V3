@@ -13,8 +13,9 @@ import { OverlayScrollBody } from './overlay/Overlay.tsx'
 import type { MailApi } from '../contract/api.ts'
 import { draftPreview } from '../../domain/preview.ts'
 import type { MailLocale } from '../domain/locale.ts'
+import { useMailTranslator } from '../domain/i18n.tsx'
 import { addresses, base64ToBlob, bytes, copy, decodePreview, errorText, rid, safeFileName, shortStamp, stamp } from '../domain/format.ts'
-import { Button, Field, InlineNote, Notify, Select, Submit, TextArea, IconButton, useBusyReport } from './ui.tsx'
+import { Button, Field, InlineNote, Notify, ProgressBar, Select, Submit, TextArea, IconButton, useBusyReport } from './ui.tsx'
 import ui from './ui.module.css'
 import styles from './CachedMail.module.css'
 
@@ -29,19 +30,20 @@ type Draft = { id: string; subject?: string; updatedAt?: string; to?: unknown; b
 type DraftSummary = Omit<Draft, 'body' | 'blocks'> & { preview?: string }
 type FolderIcon = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>
 
-const kindLabel: Record<string, string> = { summary: '摘要', todo: '待办', question: '问题', note: '笔记' }
+const KIND_KEYS: Record<string, string> = { summary: 'mail.kind.summary', todo: 'mail.kind.todo', question: 'mail.kind.question', note: 'mail.kind.note' }
 const SYSTEM_ROLES = new Set(['inbox', 'drafts', 'sent', 'junk', 'trash', 'archive'])
-const SYSTEM_FOLDERS: Array<{ role: string; label: string; Icon: FolderIcon }> = [
-  { role: 'inbox', label: '收件箱', Icon: Inbox },
-  { role: 'sent', label: '已发送', Icon: Send },
-  { role: 'junk', label: '垃圾邮件', Icon: ShieldAlert },
-  { role: 'trash', label: '已删除', Icon: Trash2 },
-  { role: 'archive', label: '归档', Icon: Archive },
+const SYSTEM_FOLDERS: Array<{ role: string; labelKey: string; Icon: FolderIcon }> = [
+  { role: 'inbox', labelKey: 'mail.folder.inbox', Icon: Inbox },
+  { role: 'sent', labelKey: 'mail.folder.sent', Icon: Send },
+  { role: 'junk', labelKey: 'mail.folder.junk', Icon: ShieldAlert },
+  { role: 'trash', labelKey: 'mail.folder.trash', Icon: Trash2 },
+  { role: 'archive', labelKey: 'mail.folder.archive', Icon: Archive },
 ]
 
 function ListSkeleton({ rows = 6 }: { rows?: number }) {
+  const tr = useMailTranslator()
   return <div role="status" aria-busy="true">
-    <span className={ui.srOnly}>正在加载邮件…</span>
+    <span className={ui.srOnly}>{tr('mail.loadingMessages')}</span>
     <div className={styles.skeletonList} aria-hidden>
       {Array.from({ length: rows }, (_, i) => <div key={i} className={styles.skeletonRow}>
         <span className={styles.skeletonDot} />
@@ -67,8 +69,9 @@ function FolderSkeleton({ rows = 7 }: { rows?: number }) {
 }
 
 function ReadingSkeleton() {
+  const tr = useMailTranslator()
   return <div role="status" aria-busy="true">
-    <span className={ui.srOnly}>正在加载邮件…</span>
+    <span className={ui.srOnly}>{tr('mail.loadingMessages')}</span>
     <div className={styles.readingSkeleton} aria-hidden>
       <span className={styles.skeletonSubject} />
       <div className={styles.skeletonSender}>
@@ -91,13 +94,17 @@ function ReadingSkeleton() {
 
 /** Draft bodies are block trees; render them through the same email HTML as sending. */
 function DraftBodyPreview({ draft }: { draft: Draft }) {
+  const tr = useMailTranslator()
   const preview = draftPreview(draft.blocks, draft.body, draft.subject)
-  if (preview.empty) return <p className={styles.paneEmpty}>（空草稿）</p>
-  return <iframe className={styles.draftPreview} sandbox="" srcDoc={preview.html} title="草稿正文渲染预览" />
+  if (preview.empty) return <p className={styles.paneEmpty}>{tr('common.emptyDraft')}</p>
+  return <iframe className={styles.draftPreview} sandbox="" referrerPolicy="no-referrer" srcDoc={preview.html} title={tr('mail.draftPreviewTitle')} />
 }
 
 /** Read cached content as text or host-sanitised HTML. Nothing else writes markup into the DOM. */
 export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy, onAccountsChanged }: { api: MailApi; accounts: AccountChoice[]; accountsReady?: boolean; locale?: MailLocale; onBusy?: (busy: boolean) => void; onAccountsChanged?: () => void }) {
+  const tr = useMailTranslator()
+  const trRef = useRef(tr)
+  trRef.current = tr
   const [accountId, setAccountId] = useState('')
   const [folders, setFolders] = useState<Folder[]>([])
   const [folderId, setFolderId] = useState('')
@@ -119,6 +126,8 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const [note, setNote] = useState('')
   const [noteKind, setNoteKind] = useState('note')
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [download, setDownload] = useState<{ url: string; name: string } | null>(null)
+  const downloadLinkRef = useRef<HTMLAnchorElement>(null)
   const [loading, setLoading] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [syncingFolderId, setSyncingFolderId] = useState('')
@@ -186,7 +195,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       if (!alive.current || syncSeq.current !== seq || accountRef.current !== account || folderRef.current !== folder.id) return
       setMessages(Array.isArray(page?.items) ? page.items : [])
     } catch (e) {
-      if (alive.current && syncSeq.current === seq && accountRef.current === account) setError(errorText(e))
+      if (alive.current && syncSeq.current === seq && accountRef.current === account) setError(errorText(e, trRef.current))
     }
   }
 
@@ -218,9 +227,17 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       if (!showDraftsRef.current && folderRef.current) {
         const folder = nextFolders.find(f => f.id === folderRef.current)
         if (folder) await reloadFolderQuietly(folder, seq)
+      } else if (!showDraftsRef.current && !folderRef.current) {
+        // The first sync populated folders from an initially empty cache: open
+        // the inbox (or first selectable folder) instead of leaving a blank pane.
+        const first = nextFolders.find(f => f.role === 'inbox') ?? nextFolders[0]
+        if (first) {
+          folderSyncedAt.current[first.path] = Date.now()
+          await listFolder(first, true, true, false)
+        }
       }
     } catch (e) {
-      if (alive.current && syncSeq.current === seq && accountRef.current === account) setError(errorText(e))
+      if (alive.current && syncSeq.current === seq && accountRef.current === account) setError(errorText(e, trRef.current))
     } finally {
       if (syncSeq.current === seq) {
         syncingRef.current = false
@@ -285,7 +302,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
           void runSync(next, { folderId: first.id, folderPath: first.path })
         } else void runSync(next)
       }
-    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
   }
 
@@ -305,7 +322,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     try {
       const page = await api('messages/list', { accountId: account, folderId: folder.id, limit: 30 })
       if (owned(token)) setMessages(Array.isArray(page?.items) ? page.items : [])
-    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
   }
 
@@ -334,7 +351,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       if (owned(token)) setAnnotations(Array.isArray(list) ? list : [])
       return true
     } catch (e) {
-      if (owned(token)) { setError(errorText(e)); if (openedRef.current?.message.id !== messageId) setAnnotations([]) }
+      if (owned(token)) { setError(errorText(e, trRef.current)); if (openedRef.current?.message.id !== messageId) setAnnotations([]) }
       return false
     }
   }
@@ -354,7 +371,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       setOpened(result)
       void loadInlineImages(result.message, token)
       await readAnnotations(id, token)
-    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
   }
 
@@ -370,10 +387,10 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     try {
       const result = await api('drafts/get', { draftId: id }) as Draft
       if (!owned(token)) return
-      if (result?.id !== id) throw new Error('草稿响应与请求不一致。')
+      if (result?.id !== id) throw new Error(tr('mail.error.draftMismatch'))
       setOpenDraft(result)
     } catch (e) {
-      if (owned(token)) { setError(errorText(e)); setMobilePane('list') }
+      if (owned(token)) { setError(errorText(e, trRef.current)); setMobilePane('list') }
     } finally { if (owned(token)) setBusy('', token) }
   }
 
@@ -425,7 +442,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       }
       if (owned(token) && openedRef.current?.message.id === current.id) {
         setRemoteImages(old => ({ ...old, ...next }))
-        if (failures > 0) setError(`有 ${failures} 张远程图片未能加载。`)
+        if (failures > 0) setError(tr('mail.error.remoteImages', undefined, { count: failures }))
       }
     } finally {
       if (owned(token) && openedRef.current?.message.id === current.id) {
@@ -472,11 +489,24 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened?.message.id, opened?.message.bodyHtml, remotePolicy])
 
+  // The download anchor lives inside the plugin component tree; clicking it is
+  // how a browser initiates the save without appending nodes to document.body.
+  useEffect(() => {
+    if (!download) return
+    const link = downloadLinkRef.current
+    if (link) link.click()
+    const timer = setTimeout(() => {
+      URL.revokeObjectURL(download.url)
+      if (alive.current) setDownload(null)
+    }, 1000)
+    return () => clearTimeout(timer)
+  }, [download])
+
   const addNote = async (event: FormEvent) => {
     event.preventDefault()
     const messageId = openedRef.current?.message.id
     if (busyRef.current) return
-    if (!messageId || !note.trim()) { setError('请先输入批注内容。'); return }
+    if (!messageId || !note.trim()) { setError(tr('mail.error.noteEmpty')); return }
     const token = epoch.current
     const body = note
     setBusy('note', token)
@@ -486,7 +516,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       if (!owned(token)) return
       setNote('')
       await readAnnotations(messageId, token)
-    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) setBusy('', token) }
   }
 
@@ -497,7 +527,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     setBusy('note', token)
     setError('')
     try { await api('annotations/status', { annotationId: id, status }); if (owned(token)) await readAnnotations(messageId, token) }
-    catch (e) { if (owned(token)) setError(errorText(e)) }
+    catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) setBusy('', token) }
   }
 
@@ -519,7 +549,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         const result: Preview = await api('messages/attachment', { attachmentId: attachment.id })
         if (owned(token)) setPreview(result)
       }
-    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) setBusy('', token) }
   }
 
@@ -540,7 +570,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       link.click()
       link.remove()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) setBusy('', token) }
   }
 
@@ -562,7 +592,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         openedRef.current = { message: { ...current.message, ...patch } }
         setOpened(openedRef.current)
       }
-    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) setBusy('', token) }
   }
 
@@ -570,7 +600,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const openingMessage = busy === 'message'
   const readingLoading = openingMessage || busy === 'draft' || (loading && folders.length === 0 && !message)
 
-  const paneHead = (title: ReactNode, meta?: ReactNode, actions?: ReactNode, back?: () => void, backLabel = '返回列表') => <div className={styles.paneHead}>
+  const paneHead = (title: ReactNode, meta?: ReactNode, actions?: ReactNode, back?: () => void, backLabel = tr('mail.backToList')) => <div className={styles.paneHead}>
     {back ? <IconButton className={clsx(styles.mobileOnly, styles.headIcon)} label={backLabel} onClick={back}><ChevronLeft size={18} aria-hidden /></IconButton> : null}
     <div className={styles.paneTitleWrap}>
       <h2 className={styles.paneTitle}>{title}</h2>
@@ -581,7 +611,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
 
   const accountPicker = accounts.length > 1
     ? <div className={styles.accountBox}>
-      <span className={styles.accountLabel}>读取账户</span>
+      <span className={styles.accountLabel}>{tr('mail.account.read')}</span>
       <select className={styles.accountSelect} value={accountId} onChange={e => { if (!busyRef.current) { setShowDrafts(false); setAccountId(e.currentTarget.value) } }} disabled={!!busy}>
         {accounts.map(a => <option key={a.id} value={a.id}>{`${a.email}${a.displayName ? ' · ' + a.displayName : ''}`}</option>)}
       </select>
@@ -589,37 +619,37 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     : null
 
   const previewImage = preview?.contentType?.startsWith('image/') === true
-  const attachmentPreview = preview ? <section className={styles.previewPanel} aria-label={`附件预览：${preview.filename ?? ''}`}>
+  const attachmentPreview = preview ? <section className={styles.previewPanel} aria-label={tr('mail.attachmentPreview.aria', undefined, { filename: preview.filename ?? '' })}>
     <div className={ui.between}>
-      <h3 className={ui.cardTitle}>{`${previewImage ? '图片预览' : '文本预览'}：${preview.filename ?? ''}`}</h3>
-      <Button variant="ghost" size="sm" onClick={() => setPreview(null)}>关闭</Button>
+      <h3 className={ui.cardTitle}>{tr(previewImage ? 'mail.preview.image' : 'mail.preview.text', undefined, { filename: preview.filename ?? '' })}</h3>
+      <Button variant="ghost" size="sm" onClick={() => setPreview(null)}>{tr('common.close')}</Button>
     </div>
-    {preview.truncated ? <InlineNote tone="warning">宿主只返回了被截断的预览，不是完整附件。</InlineNote> : null}
+    {preview.truncated ? <InlineNote tone="warning">{tr('mail.preview.truncated')}</InlineNote> : null}
     {previewImage
       ? preview.dataBase64
-        ? <img className={styles.previewImage} src={`data:${preview.contentType};base64,${preview.dataBase64}`} alt={preview.filename || '附件图片'} />
-        : <p className={ui.muted}>图片超过内嵌预览上限，请下载后查看。</p>
+        ? <img className={styles.previewImage} src={`data:${preview.contentType};base64,${preview.dataBase64}`} alt={preview.filename || tr('mail.preview.imageAlt')} />
+        : <p className={ui.muted}>{tr('mail.preview.imageTooLarge')}</p>
       : preview.dataBase64
         ? (() => {
           const decoded = decodePreview(preview.dataBase64)
           return decoded.ok
-            ? <pre className={clsx(styles.plainBody, styles.monoBody)}>{decoded.text || '（空正文）'}</pre>
-            : <InlineNote tone="error">宿主返回的文本预览无法解码。</InlineNote>
+            ? <pre className={clsx(styles.plainBody, styles.monoBody)}>{decoded.text || tr('common.emptyBody')}</pre>
+            : <InlineNote tone="error">{tr('mail.preview.decodeError')}</InlineNote>
         })()
         : <p className={ui.muted}>{preview.contentType?.startsWith('text/')
-          ? '宿主没有返回文本预览：附件可能尚未缓存，或不是可预览的文本。'
-          : `这是 ${preview.contentType || '未知类型'} 附件；宿主不提供内嵌预览，请下载查看。`}</p>}
+          ? tr('mail.preview.noText')
+          : tr('mail.preview.noInline', undefined, { type: preview.contentType || tr('common.unknownType') })}</p>}
   </section> : null
 
   const attachmentList = message?.attachments?.length ? <section className={styles.attachmentPanel} aria-labelledby="mail-cached-attachments-title">
-    <h3 id="mail-cached-attachments-title" className={ui.cardTitle}>{`附件（${message.attachments.length}）`}</h3>
+    <h3 id="mail-cached-attachments-title" className={ui.cardTitle}>{tr('mail.attachmentsCount', undefined, { count: message.attachments.length })}</h3>
     <ul className={styles.attachmentList}>{message.attachments.map(a => {
       const image = a.contentType?.startsWith('image/') === true
       const canPreview = a.readable || image
       return <li key={a.id} className={styles.attachmentRow}>
         <span className={ui.min0}>
           <strong className={ui.wrap}>{a.filename}</strong>
-          <span className={styles.attachmentMeta}>{`${a.contentType || '未知类型'} · ${bytes(a.size)}`}</span>
+          <span className={styles.attachmentMeta}>{`${a.contentType || tr('common.unknownType')} · ${bytes(a.size)}`}</span>
         </span>
         <span className={styles.attachmentActions}>
           {canPreview ? <Button
@@ -628,9 +658,9 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
             busy={busy === `attachment-preview:${a.id}`}
             disabled={!!busy || !a.downloaded}
             icon={<FileText size={14} aria-hidden />}
-            title={a.downloaded ? (image ? '查看缓存图片' : '读取宿主本地缓存的文本预览') : '尚未缓存，需同步后才可预览'}
+            title={a.downloaded ? (image ? tr('mail.attachment.viewImage') : tr('mail.attachment.readText')) : tr('mail.attachment.notCached')}
             onClick={() => { void previewAttachment(a) }}
-          >{image ? '图片' : '预览'}</Button> : null}
+          >{image ? tr('mail.attachment.image') : tr('mail.attachment.preview')}</Button> : null}
           {a.downloaded
             ? <Button
               variant="secondary"
@@ -638,10 +668,10 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
               busy={busy === `attachment-download:${a.id}`}
               disabled={!!busy}
               icon={<Download size={14} aria-hidden />}
-              title="下载附件原文件到本地"
+              title={tr('mail.attachment.downloadHint')}
               onClick={() => { void downloadAttachment(a) }}
-            >下载</Button>
-            : <Button variant="secondary" size="sm" disabled icon={<Download size={14} aria-hidden />}>未缓存</Button>}
+            >{tr('mail.attachment.download')}</Button>
+            : <Button variant="secondary" size="sm" disabled icon={<Download size={14} aria-hidden />}>{tr('mail.attachment.notCachedShort')}</Button>}
         </span>
       </li>
     })}</ul>
@@ -649,37 +679,37 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
 
   const noteItems = annotations.map(a => <li key={a.id} className={styles.noteItem}>
     <div className={styles.noteHead}>
-      <span className={ui.state}>{kindLabel[a.kind] || a.kind}</span>
-      <span className={ui.muted}>{a.status === 'resolved' ? '已解决' : a.status === 'open' ? '开放' : copy(a.status)}</span>
+      <span className={ui.state}>{KIND_KEYS[a.kind] ? tr(KIND_KEYS[a.kind] ?? '') : a.kind}</span>
+      <span className={ui.muted}>{a.status === 'resolved' ? tr('mail.annotation.resolved') : a.status === 'open' ? tr('mail.annotation.open') : copy(a.status)}</span>
     </div>
     <pre className={styles.noteBody}>{copy(a.body)}</pre>
     <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => { void setNoteStatus(a.id, a.status === 'resolved' ? 'open' : 'resolved') }}>
-      {a.status === 'resolved' ? '重新打开批注' : '标记为已解决'}
+      {a.status === 'resolved' ? tr('mail.annotation.reopen') : tr('mail.annotation.resolve')}
     </Button>
   </li>)
 
   const annotationsPanel = <aside className={styles.annotations} aria-labelledby="mail-annotations-title">
-    <h3 id="mail-annotations-title" className={styles.annotationsTitle}>批注</h3>
-    <p className={styles.annotationHelp}>这里添加的是本地批注，不会写回邮件内容。</p>
-    {annotations.length === 0 ? <span className={ui.muted}>这封邮件还没有批注。</span> : <ul className={styles.noteList}>{noteItems}</ul>}
+    <h3 id="mail-annotations-title" className={styles.annotationsTitle}>{tr('mail.annotations.title')}</h3>
+    <p className={styles.annotationHelp}>{tr('mail.annotations.help')}</p>
+    {annotations.length === 0 ? <span className={ui.muted}>{tr('mail.annotations.empty')}</span> : <ul className={styles.noteList}>{noteItems}</ul>}
     <form onSubmit={addNote} className={styles.noteForm}>
-      <Field label="批注类型">
+      <Field label={tr('mail.annotations.kind')}>
         <Select value={noteKind} onChange={e => setNoteKind(e.currentTarget.value)}>
-          {Object.entries(kindLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {Object.entries(KIND_KEYS).map(([value, key]) => <option key={value} value={value}>{tr(key)}</option>)}
         </Select>
       </Field>
-      <Field label="批注内容"><TextArea rows={4} maxLength={8000} value={note} onChange={e => setNote(e.currentTarget.value)} /></Field>
-      <Submit busy={busy === 'note'} disabled={!!busy}>添加批注</Submit>
+      <Field label={tr('mail.annotations.body')}><TextArea rows={4} maxLength={8000} value={note} onChange={e => setNote(e.currentTarget.value)} /></Field>
+      <Submit busy={busy === 'note'} disabled={!!busy}>{tr('mail.annotations.add')}</Submit>
     </form>
   </aside>
 
   const systemFolders = SYSTEM_FOLDERS
     .map(meta => ({ ...meta, folder: folders.find(f => f.role === meta.role) }))
-    .filter((entry): entry is { role: string; label: string; Icon: FolderIcon; folder: Folder } => entry.folder !== undefined)
+    .filter((entry): entry is { role: string; labelKey: string; Icon: FolderIcon; folder: Folder } => entry.folder !== undefined)
   const otherFolders = folders.filter(f => !SYSTEM_ROLES.has(f.role ?? ''))
   const folderLabel = (f: Folder) => {
     const system = SYSTEM_FOLDERS.find(meta => meta.role === f.role)
-    return system?.label ?? f.path
+    return system?.labelKey ? tr(system.labelKey) : f.path
   }
   const folderRow = (f: Folder) => {
     const meta = SYSTEM_FOLDERS.find(entry => entry.role === f.role)
@@ -694,26 +724,26 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     </button>
   }
 
-  const folderMeta = accounts.length === 1 ? (accounts[0]?.email ?? '') : accounts.length > 1 ? '多账户' : ''
+  const folderMeta = accounts.length === 1 ? (accounts[0]?.email ?? '') : accounts.length > 1 ? tr('mail.multiAccount') : ''
   const folderPane = <aside className={clsx(styles.pane, styles.folderPane)} data-pane="folders">
-    {paneHead('邮箱', folderMeta)}
+    {paneHead(tr('mail.folders.title'), folderMeta)}
     {accountPicker}
     <div className={styles.paneScroll}>
       {loading && folders.length === 0
-        ? <div role="status" aria-busy="true"><span className={ui.srOnly}>正在加载文件夹…</span><div className={styles.folderTree}><FolderSkeleton /></div></div>
-        : <nav className={styles.folderTree} aria-label="邮箱文件夹">
+        ? <div role="status" aria-busy="true"><span className={ui.srOnly}>{tr('mail.folders.loading')}</span><div className={styles.folderTree}><FolderSkeleton /></div></div>
+        : <nav className={styles.folderTree} aria-label={tr('mail.folders.aria')}>
           {systemFolders.filter(entry => entry.role === 'inbox').map(entry => folderRow(entry.folder))}
           <button type="button" className={styles.folderItem} aria-current={showDrafts || undefined} disabled={!!busy}
             onClick={() => { if (busyRef.current) return; setShowDrafts(true); setOpenDraft(null); clearReading(); setMobilePane('list') }}>
             <FilePenLine size={16} aria-hidden className={styles.folderIcon} />
-            <span className={styles.folderName}>草稿</span>
+            <span className={styles.folderName}>{tr('mail.folder.drafts')}</span>
             {drafts.length ? <span className={styles.folderCount}>{drafts.length}</span> : null}
           </button>
           {systemFolders.filter(entry => entry.role !== 'inbox').map(entry => folderRow(entry.folder))}
           {otherFolders.length ? <div className={styles.folderSep} role="separator" /> : null}
           {otherFolders.map(folderRow)}
         </nav>}
-      {!loading && folders.length === 0 ? <p className={styles.paneEmpty}>还没有文件夹。</p> : null}
+      {!loading && folders.length === 0 ? <p className={styles.paneEmpty}>{tr('mail.folders.empty')}</p> : null}
     </div>
   </aside>
 
@@ -723,44 +753,44 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     return hay.includes(needle)
   })
   const currentFolder = folders.find(f => f.id === folderId)
-  const listTitle = showDrafts ? '草稿' : currentFolder ? folderLabel(currentFolder) : '邮件'
+  const listTitle = showDrafts ? tr('mail.folder.drafts') : currentFolder ? folderLabel(currentFolder) : tr('mail.list.title')
   const syncingCurrent = syncing && syncingFolderId !== '' && syncingFolderId === folderId
   const listMeta = showDrafts
-    ? (loading && drafts.length === 0 ? '' : `${drafts.length} 封草稿`)
+    ? (loading && drafts.length === 0 ? '' : tr('mail.list.draftsMeta', undefined, { count: drafts.length }))
     : syncingCurrent && messages.length === 0
-      ? '正在同步文件夹…'
+      ? tr('mail.list.syncingFolder')
       : folderId && messages.length > 0
-        ? (needle ? `匹配 ${visibleMessages.length} / ${messages.length} 封` : `${messages.length} 封邮件`)
+        ? (needle ? tr('mail.list.matchedMeta', undefined, { matched: visibleMessages.length, total: messages.length }) : tr('mail.list.messagesMeta', undefined, { count: messages.length }))
         : ''
 
   const listPane = showDrafts ? <section className={clsx(styles.pane, styles.listPane)} data-pane="list">
-    {paneHead('草稿', listMeta, undefined, () => setMobilePane('folders'), '返回文件夹')}
+    {paneHead(tr('mail.folder.drafts'), listMeta, undefined, () => setMobilePane('folders'), tr('mail.backToFolders'))}
     <div className={styles.listScroll}>
       {loading && drafts.length === 0
         ? <ListSkeleton rows={4} />
         : drafts.length
-          ? <ul className={styles.rows} aria-label="草稿列表">
+          ? <ul className={styles.rows} aria-label={tr('mail.list.draftsAria')}>
             {drafts.map(d => <li key={d.id} className={styles.rowLi}>
               <button type="button" className={styles.rowItem} aria-current={openDraft?.id === d.id || undefined} disabled={!!busy}
                 onClick={() => { if (busyRef.current) return; void openDraftById(d.id) }}>
                 <span className={styles.rowTop}>
                   <span className={styles.readSpacer} aria-hidden />
-                  <span className={styles.rowFrom}>{addresses(d.to) || '（无收件人）'}</span>
-                  <span className={styles.rowTime}>{shortStamp(d.updatedAt)}</span>
+                  <span className={styles.rowFrom}>{addresses(d.to) || tr('common.noRecipients')}</span>
+                  <span className={styles.rowTime}>{shortStamp(d.updatedAt, tr)}</span>
                 </span>
-                <span className={styles.rowSubjectLine}><span className={styles.rowSubject}>{d.subject || '（无主题）'}</span></span>
+                <span className={styles.rowSubjectLine}><span className={styles.rowSubject}>{d.subject || tr('common.noSubject')}</span></span>
               </button>
             </li>)}
           </ul>
-          : <p className={styles.paneEmpty}>还没有草稿。在「写邮件」里新建一封。</p>}
+          : <p className={styles.paneEmpty}>{tr('mail.list.noDrafts')}</p>}
     </div>
   </section> : <section className={clsx(styles.pane, styles.listPane)} data-pane="list">
-    {paneHead(listTitle, listMeta, undefined, () => setMobilePane('folders'), '返回文件夹')}
+    {paneHead(listTitle, listMeta, undefined, () => setMobilePane('folders'), tr('mail.backToFolders'))}
     <div className={styles.listScroll}>
       {(loading || syncingCurrent) && messages.length === 0
         ? <ListSkeleton />
         : messages.length
-          ? <ul className={styles.rows} aria-label="缓存邮件列表">
+          ? <ul className={styles.rows} aria-label={tr('mail.list.aria')}>
             {visibleMessages.map(m => <li key={m.id} className={styles.rowLi}>
               <button type="button"
                 className={clsx(styles.rowItem, !m.seen && styles.unread)}
@@ -769,83 +799,83 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
                 onClick={() => { if (!busyRef.current) void openMessage(m.id) }}>
                 <span className={styles.rowTop}>
                   {m.seen ? <span className={styles.readSpacer} aria-hidden /> : <span className={styles.unreadDot} aria-hidden />}
-                  <span className={styles.rowFrom}>{addresses(m.from) || '（未知发件人）'}</span>
-                  <span className={styles.rowTime}>{shortStamp(m.date || m.internalDate)}</span>
+                  <span className={styles.rowFrom}>{addresses(m.from) || tr('common.unknownSender')}</span>
+                  <span className={styles.rowTime}>{shortStamp(m.date || m.internalDate, tr)}</span>
                 </span>
                 <span className={styles.rowSubjectLine}>
-                  <span className={styles.rowSubject}>{m.subject || '（无主题）'}</span>
+                  <span className={styles.rowSubject}>{m.subject || tr('common.noSubject')}</span>
                   {m.flagged ? <Star size={14} aria-hidden className={clsx(styles.rowIcon, styles.rowIconFlagged)} /> : null}
                   {m.hasAttachments ? <Paperclip size={14} aria-hidden className={styles.rowIcon} /> : null}
                 </span>
                 <span className={styles.rowPreview}>{m.preview || ''}</span>
-                {m.seen ? null : <span className={ui.srOnly}>未读</span>}
+                {m.seen ? null : <span className={ui.srOnly}>{tr('mail.unread')}</span>}
               </button>
             </li>)}
           </ul>
           : null}
-      {!loading && !syncingCurrent && !folderId && !showDrafts ? <p className={styles.paneEmpty}>选择一个文件夹。</p> : null}
-      {!loading && !syncingCurrent && folderId && messages.length > 0 && visibleMessages.length === 0 ? <p className={styles.paneEmpty}>没有匹配的邮件。</p> : null}
-      {!loading && !syncingCurrent && folderId && messages.length === 0 ? <p className={styles.paneEmpty}>这个文件夹没有缓存的邮件。</p> : null}
+      {!loading && !syncingCurrent && !folderId && !showDrafts ? <p className={styles.paneEmpty}>{tr('mail.list.selectFolder')}</p> : null}
+      {!loading && !syncingCurrent && folderId && messages.length > 0 && visibleMessages.length === 0 ? <p className={styles.paneEmpty}>{tr('mail.list.noMatches')}</p> : null}
+      {!loading && !syncingCurrent && folderId && messages.length === 0 ? <p className={styles.paneEmpty}>{tr('mail.list.noCached')}</p> : null}
     </div>
   </section>
 
   const draftOpen = showDrafts && openDraft !== null
-  const readingTitle = draftOpen ? '草稿' : '阅读'
+  const readingTitle = draftOpen ? tr('mail.folder.drafts') : tr('mail.read.title')
   const readingMeta = draftOpen && openDraft ? (addresses(openDraft.to) || '') : message ? (addresses(message.from) || '') : ''
   const readingActions = draftOpen && openDraft
-    ? <IconButton className={styles.headIcon} label="关闭草稿" onClick={() => { setOpenDraft(null); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
+    ? <IconButton className={styles.headIcon} label={tr('mail.read.closeDraft')} onClick={() => { setOpenDraft(null); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
     : <>
       <Button variant="secondary" size="sm" icon={<Sparkles size={14} aria-hidden />} disabled={!message || !!busy} aria-pressed={aiOpen || undefined} onClick={() => setAiOpen(open => !open)}>AI</Button>
-      <IconButton className={styles.headIcon} label="回复" disabled={!message || !!busy} onClick={() => { if (message) startCompose('reply') }}><Reply size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} label="回复全部" disabled={!message || !!busy} onClick={() => { if (message) startCompose('reply_all') }}><ReplyAll size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} label="转发" disabled={!message || !!busy} onClick={() => { if (message) startCompose('forward') }}><Forward size={16} aria-hidden /></IconButton>
-      <IconButton className={clsx(styles.headIcon, message?.flagged && styles.rowIconFlagged)} variant={message?.flagged ? 'primary' : 'ghost'} label={message?.flagged ? '取消旗标' : '添加旗标'} disabled={!message || !!busy} onClick={() => { void updateMessage({ flagged: !message?.flagged }) }}><Star size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} label="标记为未读" disabled={!message || !!busy} onClick={() => { void updateMessage({ seen: false }) }}><MailOpen size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} variant="danger" label="删除" disabled={!message || !!busy} onClick={() => { if (message) void trashMessage(message.id) }}><Trash2 size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} label="关闭阅读区" disabled={!message} onClick={() => { clearReading(); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('mail.action.reply')} disabled={!message || !!busy} onClick={() => { if (message) startCompose('reply') }}><Reply size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('mail.action.replyAll')} disabled={!message || !!busy} onClick={() => { if (message) startCompose('reply_all') }}><ReplyAll size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('mail.action.forward')} disabled={!message || !!busy} onClick={() => { if (message) startCompose('forward') }}><Forward size={16} aria-hidden /></IconButton>
+      <IconButton className={clsx(styles.headIcon, message?.flagged && styles.rowIconFlagged)} variant={message?.flagged ? 'primary' : 'ghost'} label={message?.flagged ? tr('mail.action.unflag') : tr('mail.action.flag')} disabled={!message || !!busy} onClick={() => { void updateMessage({ flagged: !message?.flagged }) }}><Star size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('mail.action.markUnread')} disabled={!message || !!busy} onClick={() => { void updateMessage({ seen: false }) }}><MailOpen size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} variant="danger" label={tr('mail.action.delete')} disabled={!message || !!busy} onClick={() => { if (message) void trashMessage(message.id) }}><Trash2 size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('mail.read.close')} disabled={!message} onClick={() => { clearReading(); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
     </>
 
-  const readingPane = <section className={clsx(styles.pane, styles.readingPane)} data-pane="reading" aria-label="阅读区">
-    {paneHead(readingTitle, readingMeta, readingActions, () => setMobilePane('list'), '返回列表')}
+  const readingPane = <section className={clsx(styles.pane, styles.readingPane)} data-pane="reading" aria-label={tr('mail.read.aria')}>
+    {paneHead(readingTitle, readingMeta, readingActions, () => setMobilePane('list'), tr('mail.backToList'))}
     {draftOpen && openDraft
       ? <div className={styles.readingScroll}><div className={styles.readingInner}>
-        <h2 className={styles.subject}>{openDraft.subject || '（无主题）'}</h2>
+        <h2 className={styles.subject}>{openDraft.subject || tr('common.noSubject')}</h2>
         <dl className={styles.facts}>
-          <div><dt>收件人</dt><dd>{addresses(openDraft.to) || '（无）'}</dd></div>
-          <div><dt>抄送</dt><dd>{addresses(openDraft.cc) || '（无）'}</dd></div>
-          <div><dt>更新时间</dt><dd>{stamp(openDraft.updatedAt)}</dd></div>
+          <div><dt>{tr('review.field.to')}</dt><dd>{addresses(openDraft.to) || tr('common.none')}</dd></div>
+          <div><dt>{tr('review.field.cc')}</dt><dd>{addresses(openDraft.cc) || tr('common.none')}</dd></div>
+          <div><dt>{tr('mail.updatedAt')}</dt><dd>{stamp(openDraft.updatedAt)}</dd></div>
         </dl>
         <DraftBodyPreview draft={openDraft} />
       </div></div>
       : message
         ? <div className={styles.readingScroll}><div className={styles.readingInner}>
-          <h2 className={styles.subject}>{message.subject || '（无主题）'}</h2>
+          <h2 className={styles.subject}>{message.subject || tr('common.noSubject')}</h2>
           <div className={styles.senderRow}>
             <span className={styles.avatar} aria-hidden>{(addresses(message.from) || '?').slice(0, 1).toUpperCase()}</span>
             <div className={styles.senderText}>
-              <span className={styles.senderName}>{addresses(message.from) || '（未知发件人）'}</span>
-              <span className={styles.senderMeta}>收件人：{addresses(message.to) || '（无）'}{message.cc ? `　抄送：${addresses(message.cc)}` : ''}</span>
+              <span className={styles.senderName}>{addresses(message.from) || tr('common.unknownSender')}</span>
+              <span className={styles.senderMeta}>{tr('mail.read.to', undefined, { to: addresses(message.to) || tr('common.none') })}{message.cc ? `　${tr('mail.read.cc', undefined, { cc: addresses(message.cc) })}` : ''}</span>
             </div>
             <time className={styles.senderTime}>{stamp(message.date || message.internalDate)}</time>
           </div>
           {message.bodyHtml && blockedImages > 0
             ? <div className={styles.remoteNotice} role="note">
               <span className={styles.remoteNoticeText}>{remotePolicy === 'block'
-                ? `已阻止 ${blockedImages} 个远程图片，不会自动加载外部资源。`
+                ? tr('mail.remote.blocked', undefined, { count: blockedImages })
                 : remoteLoading
-                  ? '正在通过本机代理加载远程图片…'
-                  : `还有 ${blockedImages} 个远程图片未能加载。`}</span>
+                  ? tr('mail.remote.loading')
+                  : tr('mail.remote.remaining', undefined, { count: blockedImages })}</span>
               {remotePolicy === 'block'
-                ? <Button variant="secondary" size="sm" icon={<Settings size={14} aria-hidden />} onClick={() => setSettingsOpen(true)}>设置</Button>
-                : !remoteLoading ? <span className={styles.remoteNoticeHint}>可在设置中改为始终阻止</span> : null}
+                ? <Button variant="secondary" size="sm" icon={<Settings size={14} aria-hidden />} onClick={() => setSettingsOpen(true)}>{tr('common.settings')}</Button>
+                : !remoteLoading ? <span className={styles.remoteNoticeHint}>{tr('mail.remote.hint')}</span> : null}
             </div>
             : null}
           {message.bodyHtml
             // The host stores HTML after stripping scripts, frames and remote images; cached cid: images are resolved from local bytes only.
             ? <div key={`${opened?.message.id}-${remotePolicy}`} ref={htmlBodyRef} className={styles.htmlBody} dangerouslySetInnerHTML={{ __html: message.bodyHtml }} />
             : message.bodyText != null
-              ? <pre className={clsx(styles.plainBody, styles.monoBody)}>{message.bodyText || '（空正文）'}</pre>
-              : <p className={styles.paneEmpty}>正在加载正文…</p>}
+              ? <pre className={clsx(styles.plainBody, styles.monoBody)}>{message.bodyText || tr('common.emptyBody')}</pre>
+              : <p className={styles.paneEmpty}>{tr('mail.read.loadingBody')}</p>}
           {attachmentList}
           {attachmentPreview}
           {annotationsPanel}
@@ -853,7 +883,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         : <div className={styles.readingScroll}><div className={styles.readingInner}>
           {readingLoading
             ? <ReadingSkeleton />
-            : <div className={styles.paneEmpty}><Mail size={24} aria-hidden /><span>从列表选择一封邮件。</span></div>}
+            : <div className={styles.paneEmpty}><Mail size={24} aria-hidden /><span>{tr('mail.read.selectMessage')}</span></div>}
         </div></div>}
   </section>
 
@@ -870,14 +900,14 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       setMobilePane('list')
       const folder = folders.find(f => f.id === folderId)
       if (folder) await listFolder(folder, true, true, false)
-    } catch (e) { if (owned(token)) setError(errorText(e)) }
+    } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
   }
 
   const startCompose = (kind: 'new' | 'reply' | 'reply_all' | 'forward', draft?: { subject?: string; body?: string }) => {
     setAiOpen(false)
     const account = accountId || accounts[0]?.id
-    if (!account) { setError('先添加一个邮箱账户。'); return }
+    if (!account) { setError(tr('mail.error.noAccount')); return }
     setComposeKey(key => key + 1)
     if (kind === 'new') { setCompose({ kind: 'new', accountId: account, ...(draft?.body !== undefined ? { body: draft.body } : {}), ...(draft?.subject !== undefined ? { subject: draft.subject } : {}) }); return }
     const src = opened?.message
@@ -887,7 +917,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       kind, accountId: account, sourceMessageId: src.id,
       ...(kind === 'forward' ? {} : { to: replyTo }),
       ...(kind === 'reply_all' && src.cc ? { cc: addresses(src.cc) } : {}),
-      subject: draft?.subject ?? (kind === 'forward' ? `转发：${src.subject ?? ''}` : `回复：${src.subject ?? ''}`),
+      subject: draft?.subject ?? (kind === 'forward' ? `${tr('mail.subject.forwardPrefix')}${src.subject ?? ''}` : `${tr('mail.subject.replyPrefix')}${src.subject ?? ''}`),
       // The host appends the quoted original for reply/forward create requests.
       body: draft?.body ?? '',
     })
@@ -900,7 +930,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       setError('')
       api('drafts/list', { accountId, limit: 50 })
         .then(page => { if (alive.current) setDrafts(Array.isArray(page?.items) ? page.items : []) })
-        .catch(e => { if (alive.current) setError(errorText(e)) })
+        .catch(e => { if (alive.current) setError(errorText(e, trRef.current)) })
         .finally(() => { if (alive.current) setLoading(false) })
       return
     }
@@ -911,15 +941,15 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
 
   const bootSkeleton = <div className={styles.threePane} data-mobile-pane={mobilePane}>
     <aside className={clsx(styles.pane, styles.folderPane)}>
-      {paneHead('邮箱')}
+      {paneHead(tr('mail.folders.title'))}
       <div className={styles.paneScroll}><div className={styles.folderTree}><FolderSkeleton /></div></div>
     </aside>
     <section className={clsx(styles.pane, styles.listPane)}>
-      {paneHead('邮件')}
+      {paneHead(tr('mail.list.title'))}
       <div className={styles.listScroll}><ListSkeleton /></div>
     </section>
     <section className={clsx(styles.pane, styles.readingPane)}>
-      {paneHead('阅读')}
+      {paneHead(tr('mail.read.title'))}
       <div className={styles.readingScroll}><div className={styles.readingInner}><ReadingSkeleton /></div></div>
     </section>
   </div>
@@ -927,22 +957,23 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   return <div className={styles.page}>
     <header className={styles.toolbar}>
       <div className={styles.toolbarLeft}>
-        <IconButton className={clsx(styles.mobileOnly, styles.headIcon)} label="邮箱文件夹" onClick={() => setMobilePane('folders')}><Menu size={18} aria-hidden /></IconButton>
-        <Button variant="primary" size="md" icon={<SquarePen size={16} aria-hidden />} onClick={() => startCompose('new')} disabled={!accounts.length}>写邮件</Button>
+        <IconButton className={clsx(styles.mobileOnly, styles.headIcon)} label={tr('mail.folders.toggle')} onClick={() => setMobilePane('folders')}><Menu size={18} aria-hidden /></IconButton>
+        <Button variant="primary" size="md" icon={<SquarePen size={16} aria-hidden />} onClick={() => startCompose('new')} disabled={!accounts.length}>{tr('mail.action.compose')}</Button>
       </div>
       <div className={styles.searchWrap}>
         <Search size={15} aria-hidden className={styles.searchIcon} />
-        <input type="search" className={styles.search} value={search} onChange={e => setSearch(e.currentTarget.value)} placeholder="搜索邮件" aria-label="搜索邮件" />
+        <input type="search" className={styles.search} value={search} onChange={e => setSearch(e.currentTarget.value)} placeholder={tr('mail.search.placeholder')} aria-label={tr('mail.search.aria')} />
       </div>
-      <IconButton className={styles.headIcon} label="发送审核" onClick={() => { setAiOpen(false); setReviewRequest('') }}><ListChecks size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} label="设置" onClick={() => { setAiOpen(false); setSettingsOpen(true) }}><Settings size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} label="刷新" busy={syncing} disabled={!accountId || loading} onClick={refresh}><RefreshCw size={17} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('mail.action.review')} onClick={() => { setAiOpen(false); setReviewRequest('') }}><ListChecks size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('common.settings')} onClick={() => { setAiOpen(false); setSettingsOpen(true) }}><Settings size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('common.refresh')} busy={syncing} disabled={!accountId || loading} onClick={refresh}><RefreshCw size={17} aria-hidden /></IconButton>
+      {syncing ? <div className={styles.syncProgress}><ProgressBar label={tr('mail.syncing')} /></div> : null}
     </header>
     {error ? <div className={styles.notifyBar}><Notify error={error} notice="" onClose={() => setError('')} /></div> : null}
     {!accountsReady
       ? bootSkeleton
       : !accounts.length
-        ? <div className={styles.paneEmpty}><Mail size={24} aria-hidden /><span>还没有邮箱账户，到「插件管理 → 邮件」设置区添加。</span></div>
+        ? <div className={styles.paneEmpty}><Mail size={24} aria-hidden /><span>{tr('mail.empty.noAccounts')}</span></div>
         : <div className={styles.threePane} data-mobile-pane={mobilePane}>
           {folderPane}
           {listPane}
@@ -962,15 +993,16 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     {reviewRequest !== null ? <Overlay
       open
       onClose={() => { setReviewRequest(null); refresh() }}
-      label="发送审核"
-      title="发送审核"
-      closeLabel="关闭"
+      label={tr('review.title')}
+      title={tr('review.title')}
+      closeLabel={tr('common.close')}
       size="wide"
     >
       <OverlayScrollBody>
         <Review api={api} {...(reviewRequest ? { initialRequest: reviewRequest } : {})} onBusy={b => onBusy?.(b)} />
       </OverlayScrollBody>
     </Overlay> : null}
+    <a ref={downloadLinkRef} className={styles.downloadAnchor} href={download?.url ?? undefined} download={download?.name} tabIndex={-1} aria-hidden="true" />
     {settingsOpen ? <Overlay
       open
       onClose={() => {
@@ -980,9 +1012,9 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
           if (alive.current) setRemotePolicy(value?.remoteImagePolicy === 'allow' ? 'allow' : 'block')
         }).catch(() => undefined)
       }}
-      label="邮件设置"
-      title="邮件设置"
-      closeLabel="关闭"
+      label={tr('settings.title')}
+      title={tr('settings.title')}
+      closeLabel={tr('common.close')}
       size="wide"
     >
       <OverlayScrollBody>

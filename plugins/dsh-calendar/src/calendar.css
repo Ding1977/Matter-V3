@@ -88,9 +88,8 @@
    the window edge and owns the desktop top clearance (macOS traffic lights and
    drag strip) inside its own draggable box. */
 .cal-layout-main > .cal-page { padding-top: 0; }
-.cal-layout-main .cal-head, .cal-page-automation .cal-head { box-sizing: border-box; padding-top: 24px; }
-[data-platform='darwin'] .cal-layout-main .cal-head,
-[data-platform='darwin'] .cal-page-automation .cal-head { padding-top: calc(24px + var(--dsh-frame-top-clearance, 0px)); }
+.cal-layout-main .cal-head { box-sizing: border-box; padding-top: 24px; }
+[data-platform='darwin'] .cal-layout-main .cal-head { padding-top: calc(24px + var(--dsh-frame-top-clearance, 0px)); }
 .cal-card { background: var(--cal-surface); border: 1px solid var(--cal-border); border-radius: var(--dsw-radius-lg); min-width: 0; }
 .cal-eyebrow { color: var(--cal-text-2); font-size: 11px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; line-height: 1.4; }
 .cal-iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex: none; border-radius: var(--dsw-radius-sm); border: 1px solid transparent; background: transparent; color: var(--cal-text-2); padding: 0; transition: background var(--cal-duration), color var(--cal-duration); }
@@ -389,7 +388,7 @@
 .cal-protected svg { margin-top: 2px; flex: none; }
 @keyframes cal-spin { to { transform: rotate(360deg); } }
 
-/* Dialog layer (portaled into body, rooted at .cal-overlay) */
+/* Dialog layer (mounted at the slot root, rooted at .cal-overlay) */
 .cal-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 20px; overflow: auto; background: var(--dsw-alias-bg-mask-3); color: var(--cal-text); }
 .cal-overlay :where(button, input, textarea) { font: inherit; color: inherit; margin: 0; }
 .cal-overlay button { cursor: pointer; }
@@ -611,10 +610,8 @@
 }
 @media (max-width: 720px) {
   .cal-page { padding: 16px 12px 16px; }
-  .cal-page-automation { padding: 0; }
-  .cal-layout-main .cal-head, .cal-page-automation .cal-head { padding-top: 16px; }
-  [data-platform='darwin'] .cal-layout-main .cal-head,
-  [data-platform='darwin'] .cal-page-automation .cal-head { padding-top: calc(16px + var(--dsh-frame-top-clearance, 0px)); }
+  .cal-layout-main .cal-head { padding-top: 16px; }
+  [data-platform='darwin'] .cal-layout-main .cal-head { padding-top: calc(16px + var(--dsh-frame-top-clearance, 0px)); }
   .cal-shell { gap: 12px; }
   .cal-head { gap: 12px; }
   .cal-head-top { align-items: flex-start; }
@@ -812,57 +809,6 @@
 .cal-layout-main > .cal-page { min-height: 100%; }
 .cal-layout-frame .cal-title-toggle-slot { display: inline-flex; }
 .cal-page-switch { flex: none; }
-/* Top-level Automation tasks page hosted inside the calendar plugin; the official
-   schedule panel owns its own scrolling, toolbar, cards and rules. */
-.cal-page-automation {
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  color: var(--cal-text);
-  background: var(--cal-surface);
-}
-.cal-automation-shell { flex: 1 1 auto; height: 100%; min-height: 0; max-width: none; gap: 0; }
-.cal-automation-head { flex: none; gap: 0; }
-.cal-automation-head-inner {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: calc(960px + 2 * clamp(24px, 4vw, 48px));
-  min-height: 42px;
-  margin: 0 auto;
-  padding: 0 clamp(24px, 4vw, 48px);
-}
-.cal-automation-embed { display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.cal-automation-embed > [data-testid="task-manager-page"] { flex: 1 1 auto; height: 100%; min-height: 0; }
-/* Our header above already carries the desktop top clearance, so the hosted
-   panel's heading starts directly beneath it instead of adding another 76px. */
-.cal-automation-embed [data-testid="task-manager-page"] > div:first-child > div:first-child > div:first-child > div:first-child { padding-top: 12px; }
-.cal-automation-empty {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 0;
-  padding: 40px 24px;
-  color: var(--cal-text);
-  background: var(--cal-surface);
-  text-align: center;
-}
-.cal-automation-empty h2 { font-size: 17px; font-weight: 500; color: var(--cal-text); }
-.cal-automation-empty p { max-width: 42ch; color: var(--cal-text-2); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
-
 @media (hover: hover) {
   .cal-color-filter:hover { background: var(--cal-hover); }
 }

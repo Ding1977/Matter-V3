@@ -16,17 +16,16 @@ import { Capsule } from "../components/Capsule.tsx"
 import { useLabelCatalog } from "../components/useLabelCatalog.ts"
 import { LABEL_COLOR_HEX, labelColorHex } from "../domain/labels.ts"
 import {
-  documentLifecycleLabel,
-  documentSourceLabel,
+  documentStatusLabel,
+  documentStatusMeta,
   documentTierLabel,
-  documentLifecycleMeta,
-  documentSourceMeta,
-  documentTierMeta,
+  systemTagsOf,
 } from "../domain/document-labels.ts"
+import { documentUpdatedAt, formatDocumentTime } from "../domain/document-relations.ts"
 import {
   addDocumentView,
-  childDocuments,
   defaultDocumentView,
+  documentTagGroupLabel,
   deleteDocumentView,
   filterDocuments,
   groupDocuments,
@@ -66,6 +65,8 @@ export interface DocumentsSectionProps {
   readonly t: Translate
   /** Open one document's full-page detail; omitted keeps the list read-only. */
   readonly onOpenDocument?: (document: DocumentDto) => void
+  /** Open the full-page create view; omitted keeps the legacy create dialog. */
+  readonly onCreateDocument?: () => void
   /** Highlight the selected document row while its detail is open. */
   readonly selectedDocumentId?: string
   /** Bump to re-read the list after an external write. */
@@ -94,20 +95,16 @@ function documentLink(documentId: string): string {
 function groupLabel(
   groupBy: DocumentGroupBy,
   key: string,
+  customLabels: readonly LabelDto[],
   t: Translate,
 ): string {
-  switch (groupBy) {
-    case "labels":
-      return key === "" ? t("docNoLabel") : key
-    case "tier":
-      return key === "" ? t("docNoTier") : documentTierLabel(key, t)
-    case "source":
-      return key === "" ? t("docNoSource") : documentSourceLabel(key, t)
-    case "lifecycle":
-      return key === "" ? t("docNoLifecycle") : documentLifecycleLabel(key, t)
-    default:
-      return ""
+  if (groupBy === "tags") {
+    return documentTagGroupLabel(key, customLabels, tier => documentTierLabel(tier, t), t)
   }
+  if (groupBy === "status") {
+    return key === "" ? t("noValue") : documentStatusLabel(key, t)
+  }
+  return ""
 }
 
 /** Palette hex for a system tag color key. */
@@ -123,29 +120,13 @@ function trailingOf(
   t: Translate,
 ): ReactNode {
   const tags: { readonly key: string; readonly node: ReactNode }[] = []
-  if (properties.source) {
-    const meta = documentSourceMeta(doc.source)
-    tags.push({
-      key: "source",
-      node: <Capsule label={documentSourceLabel(doc.source, t)} dotColor={paletteHex(meta.color)} />,
-    })
-  }
-  if (properties.tier && doc.docTier !== undefined) {
-    const meta = documentTierMeta(doc.docTier)
-    tags.push({
-      key: "tier",
-      node: <Capsule label={documentTierLabel(doc.docTier, t)} dotColor={meta === undefined ? undefined : paletteHex(meta.color)} />,
-    })
-  }
-  if (properties.lifecycle && doc.lifecycle !== undefined) {
-    const meta = documentLifecycleMeta(doc.lifecycle)
-    tags.push({
-      key: "lifecycle",
-      node: <Capsule label={documentLifecycleLabel(doc.lifecycle, t)} dotColor={meta === undefined ? undefined : paletteHex(meta.color)} />,
-    })
-  }
-  if (properties.project && doc.projectId !== undefined) {
-    tags.push({ key: "project", node: <Capsule label={doc.projectId} dot={false} /> })
+  if (properties.systemTags) {
+    for (const tag of systemTagsOf(doc, t)) {
+      tags.push({
+        key: `system:${tag.kind}:${tag.value}`,
+        node: <Capsule label={tag.label} dotColor={paletteHex(tag.color)} title={t("docSystemTagReadonlyHint")} />,
+      })
+    }
   }
   if (properties.labels) {
     for (const label of doc.labels ?? []) {
@@ -154,16 +135,41 @@ function trailingOf(
       tags.push({ key: `label:${label}`, node: <Capsule label={label} dotColor={color} /> })
     }
   }
-  if (properties.updated) {
-    tags.push({ key: "updated", node: <span className={css.stamp}>{formatStamp(doc.updatedAt)}</span> })
+  if (properties.status) {
+    const status = doc.status ?? "proposed"
+    const meta = documentStatusMeta(status)
+    tags.push({
+      key: "status",
+      node: <Capsule label={documentStatusLabel(status, t)} dotColor={meta === undefined ? undefined : paletteHex(meta.color)} />,
+    })
   }
-  if (tags.length === 0) return undefined
+  if (properties.project && doc.projectId !== undefined) {
+    tags.push({ key: "project", node: <Capsule label={doc.projectId} dot={false} /> })
+  }
+  if (properties.updated) {
+    const repoHint = doc.repoModifiedAt === undefined
+      ? {}
+      : { title: t("docRepoSyncedAtHint", { time: formatDocumentTime(doc.updatedAt) }) }
+    tags.push({
+      key: "updated",
+      node: (
+        <span className={css.stamp} data-doc-updated-at="" {...repoHint}>
+          {formatStamp(documentUpdatedAt(doc))}
+        </span>
+      ),
+    })
+  }
+  const pathNode = properties.path === true && doc.repoPath !== undefined
+    ? <span className={css.stamp} title={doc.repoPath} data-doc-path={doc.repoPath}>{doc.repoPath}</span>
+    : null
+  if (tags.length === 0 && pathNode === null) return undefined
   const shown = tags.slice(0, 4)
   const rest = tags.length - shown.length
   return (
     <span className={css.tags} data-doc-tags="">
       {shown.map((tag) => <span key={tag.key}>{tag.node}</span>)}
       {rest > 0 ? <span className={css.stamp} title={tags.slice(4).map((tag) => tag.key).join(", ")}>+{String(rest)}</span> : null}
+      {pathNode}
     </span>
   )
 }
@@ -173,13 +179,13 @@ function trailingOf(
  * @param props - source, dictionary, open callback and refresh key.
  * @returns the document list element.
  */
-export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId, refreshKey = 0 }: DocumentsSectionProps): ReactNode {
+export function DocumentsSection({ source, t, onOpenDocument, onCreateDocument, selectedDocumentId, refreshKey = 0 }: DocumentsSectionProps): ReactNode {
   const { labels: customLabels, setLabels } = useLabelCatalog(source)
   const [load, setLoad] = useState<Load>({ status: "loading" })
   const [reload, setReload] = useState(0)
   const [viewState, setViewState] = useState<DocumentViewState>(() => loadDocumentViewState(t("docsViewAll")))
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
-  const [createParent, setCreateParent] = useState<string | null | undefined>(undefined)
+  const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [labelsTarget, setLabelsTarget] = useState<DocumentDto | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<DocumentDto | null>(null)
   const [contextMenu, setContextMenu] = useState<{ readonly doc: DocumentDto; readonly point: { readonly x: number; readonly y: number } } | null>(null)
@@ -223,8 +229,6 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
 
   const docs = load.status === "ready" ? load.docs : []
   const docRows = useMemo(() => docs.filter((entry) => entry.kind === "doc"), [docs])
-  const folders = useMemo(() => docs.filter((entry) => entry.kind === "folder"), [docs])
-  const tiers = useMemo(() => [...new Set(docs.map((entry) => entry.docTier).filter((tier): tier is string => tier !== undefined))], [docs])
   const visible = useMemo(
     () => sortDocuments(filterDocuments(docRows, activeView), activeView),
     [docRows, activeView],
@@ -246,8 +250,6 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
   }
 
   const rowOf = (doc: DocumentDto): TemplateRow => {
-    const children = activeView.showSubdocs ? childDocuments(docs, doc.id) : []
-    const subtitle = doc.repoPath ?? (doc.docTier === undefined ? undefined : documentTierLabel(doc.docTier, t))
     return {
       key: doc.id,
       leading: (
@@ -257,38 +259,11 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
       ),
       title: (
         <span className={css.titleCell} data-doc-id={doc.id} data-doc-source={doc.source}>
-          <span className={css.titleLine}>
-            <span className={css.docTitle}>{doc.title}</span>
-          </span>
-          {subtitle === undefined ? null : <span className={css.docPath}>{subtitle}</span>}
-          {children.length === 0
-            ? null
-            : (
-              <span className={css.children} data-doc-children="">
-                <span className={css.childrenLabel}>{t("docSubdocsCount", { count: children.length })}</span>
-                {children.map((child) => (
-                  <button
-                    key={child.id}
-                    type="button"
-                    className={css.childLink}
-                    title={t("docSubdocsOpen", { title: child.title })}
-                    disabled={onOpenDocument === undefined}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onOpenDocument?.(child)
-                    }}
-                  >
-                    <DocIcon />
-                    <span className={css.childTitle}>{child.title}</span>
-                  </button>
-                ))}
-              </span>
-            )}
+          <span className={css.docTitle} title={doc.title}>{doc.title}</span>
         </span>
       ),
       trailing: trailingOf(doc, activeView.properties, customLabels, t),
       selected: selectedDocumentId === doc.id,
-      ...(children.length > 0 ? { hit: "none" as const } : {}),
       rowProps: { "data-doc-row": doc.id },
     }
   }
@@ -299,7 +274,7 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
       const groupKey = `${activeView.groupBy}:${group.key}`
       return {
         key: groupKey,
-        label: groupLabel(activeView.groupBy, group.key, t),
+        label: groupLabel(activeView.groupBy, group.key, customLabels, t),
         count: group.docs.length,
         collapsed: collapsed.has(groupKey),
         onToggle: () => { toggleGroup(groupKey) },
@@ -316,6 +291,13 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
         ? "empty"
         : "ready"
   const canCreate = typeof source.createDocument === "function"
+  const startCreate = (): void => {
+    if (onCreateDocument !== undefined) {
+      onCreateDocument()
+      return
+    }
+    setCreateDialogOpen(true)
+  }
   const menuItems: readonly ContextMenuItem[] = contextMenu === null
     ? []
     : [
@@ -370,7 +352,7 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
         <span>{t("empty_docs_title")}</span>
         <span>{t("empty_docs_body")}</span>
         {canCreate
-          ? <button type="button" className={css.textBtn} onClick={() => { setCreateParent(null) }}>{t("newDocument")}</button>
+          ? <button type="button" className={css.textBtn} onClick={() => { startCreate() }}>{t("newDocument")}</button>
           : null}
       </div>
     )
@@ -401,7 +383,6 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
           <DocumentFilterPanel
             filter={activeView.filter}
             customLabels={customLabels}
-            tiers={tiers}
             onChange={(filter) => { patchActive({ filter }) }}
             t={t}
           />
@@ -438,7 +419,7 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
           icon: <PlusIcon />,
           showLabel: true,
           attrs: { "data-matter-action": "create-document" },
-          onClick: () => { setCreateParent(null) },
+          onClick: () => { startCreate() },
         }
         : undefined}
       t={t}
@@ -485,18 +466,15 @@ export function DocumentsSection({ source, t, onOpenDocument, selectedDocumentId
         items={menuItems}
         onClose={() => { setContextMenu(null) }}
       />
-      {createParent !== undefined
+      {createDialogOpen
         ? (
           <DocumentCreateDialog
             source={source}
             t={t}
-            folders={folders}
-            defaultParentId={createParent}
-            allowFolder={false}
-            onClose={() => { setCreateParent(undefined) }}
+            onClose={() => { setCreateDialogOpen(false) }}
             onCreated={(created) => {
               setNotice(t("docCreated", { title: created.title }))
-              setCreateParent(undefined)
+              setCreateDialogOpen(false)
               setReload((value) => value + 1)
             }}
           />

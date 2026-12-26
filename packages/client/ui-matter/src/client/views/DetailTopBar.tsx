@@ -1,7 +1,8 @@
 /**
- * Shared full-page detail top bar: breadcrumb back to a list and the current
- * record id/title, plus quick actions (favorite, copy link, refresh, actions
- * menu and optional delete). Issues, projects and documents fill the same geometry.
+ * Shared full-page detail top bar: breadcrumb back to the owning list and the
+ * current id/title, followed by Linear-style quick actions (favorite, copy
+ * link, refresh, more menu). Issues and projects both render this component so
+ * geometry, notices and keyboard behavior stay in one place.
  *
  * @module @matter/ui-matter/client/views/DetailTopBar
  */
@@ -13,8 +14,17 @@ import type { Translate } from "../locale.ts"
 import { copyText } from "./issue-actions.ts"
 import css from "./detail-topbar.module.css"
 
-/** Default localStorage key for favorited record ids. */
-const DEFAULT_FAVORITES_KEY = "matter.ui-matter.favorites.v1"
+/** One nested action row inside an extra more-menu item. */
+export type DetailTopBarSubmenuEntry =
+  | { readonly type: "separator"; readonly id: string }
+  | { readonly type: "label"; readonly id: string; readonly text: string }
+  | {
+    readonly id: string
+    readonly label: string
+    readonly icon?: ReactNode
+    readonly disabled?: boolean
+    readonly danger?: boolean
+  }
 
 /** One extra action in the more-actions menu. */
 export interface DetailTopBarExtraItem {
@@ -22,8 +32,40 @@ export interface DetailTopBarExtraItem {
   readonly label: string
   readonly danger?: boolean
   readonly separatorBefore?: boolean
+  readonly icon?: ReactNode
+  readonly disabled?: boolean
+  /** Child actions opened in a submenu; a submenu parent does not select itself. */
+  readonly submenu?: readonly DetailTopBarSubmenuEntry[]
 }
 
+/** Props of the shared detail top bar. */
+export interface DetailTopBarProps {
+  readonly t: Translate
+  /** Breadcrumb root label (for example the issues or projects list). */
+  readonly rootLabel: string
+  /** Stable id shown in the breadcrumb current segment. */
+  readonly itemId: string
+  /** Display title used in the breadcrumb and copy-title action. */
+  readonly title: string
+  /** Leave the detail page back to its list (or parent). */
+  readonly onBack: () => void
+  /** Re-read the detail from the source. */
+  readonly onRefresh: () => void
+  /** Link value the copy-link actions copy. */
+  readonly linkValue: string
+  /** localStorage key holding favorited ids for this record family. */
+  readonly favoritesKey: string
+  /** Localized delete action label; omitted hides the delete action. */
+  readonly deleteLabel?: string
+  /** Ask the owner to confirm deletion; required for the delete menu item. */
+  readonly onDelete?: () => void
+  /** Extra more-menu actions after favorite/refresh (archive, restore, etc.). */
+  readonly extraItems?: readonly DetailTopBarExtraItem[]
+  /** Handle one extra menu action. */
+  readonly onExtraSelect?: (id: string) => void
+}
+
+/** Read favorited ids from localStorage; blocked storage is an empty set. */
 function readFavorites(key: string): ReadonlySet<string> {
   try {
     const raw = globalThis.localStorage?.getItem(key)
@@ -34,6 +76,7 @@ function readFavorites(key: string): ReadonlySet<string> {
   }
 }
 
+/** Persist favorited ids; blocked storage keeps the session-only state. */
 function writeFavorites(key: string, ids: ReadonlySet<string>): void {
   try {
     globalThis.localStorage?.setItem(key, JSON.stringify([...ids]))
@@ -42,56 +85,26 @@ function writeFavorites(key: string, ids: ReadonlySet<string>): void {
   }
 }
 
-/** Props of the shared detail top bar. */
-export interface DetailTopBarProps {
-  /** List name shown as the breadcrumb root and back label. */
-  readonly rootLabel: string
-  /** Record id shown in the breadcrumb. */
-  readonly recordId: string
-  /** Record title shown in the breadcrumb. */
-  readonly recordTitle: string
-  /** Untitled fallback for a blank title. */
-  readonly untitledLabel: string
-  /** Shareable link copied by the copy-link action. */
-  readonly link: string
-  /** Dictionary lookup. */
-  readonly t: Translate
-  /** Return to the hidden list pane. */
-  readonly onBack: () => void
-  /** Re-read the detail from the source. */
-  readonly onRefresh: () => void
-  /** Ask the owner to confirm moving this record to Trash. */
-  readonly onDelete?: () => void
-  /** Label of the delete action; defaults to the work-item wording. */
-  readonly deleteLabel?: string
-  /** localStorage key holding favorited ids for this record family. */
-  readonly favoritesKey?: string
-  /** Extra more-menu actions after favorite/refresh (archive, restore, etc.). */
-  readonly extraItems?: readonly DetailTopBarExtraItem[]
-  /** Handle one extra menu action. */
-  readonly onExtraSelect?: (id: string) => void
-}
-
 /**
  * Render the shared full-page detail top bar.
- * @param props - record identity, link, dictionary and navigation callbacks.
+ * @param props - breadcrumb, identity, copy values and action callbacks.
  * @returns the top bar element.
  */
 export function DetailTopBar(props: DetailTopBarProps): ReactNode {
   const {
-    rootLabel, recordId, recordTitle, untitledLabel, link, t, onBack, onRefresh, onDelete, deleteLabel,
-    favoritesKey = DEFAULT_FAVORITES_KEY, extraItems = [], onExtraSelect,
+    t, rootLabel, itemId, title: rawTitle, onBack, onRefresh, linkValue, favoritesKey,
+    deleteLabel, onDelete, extraItems = [], onExtraSelect,
   } = props
-  const [favorite, setFavorite] = useState(() => readFavorites(favoritesKey).has(recordId))
+  const [favorite, setFavorite] = useState(() => readFavorites(favoritesKey).has(itemId))
   const [menuOpen, setMenuOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
-    setFavorite(readFavorites(favoritesKey).has(recordId))
+    setFavorite(readFavorites(favoritesKey).has(itemId))
     setMenuOpen(false)
     setNotice(null)
-  }, [favoritesKey, recordId])
+  }, [favoritesKey, itemId])
 
   useEffect(() => () => {
     if (noticeTimer.current !== null) clearTimeout(noticeTimer.current)
@@ -105,27 +118,44 @@ export function DetailTopBar(props: DetailTopBarProps): ReactNode {
 
   const toggleFavorite = (): void => {
     const ids = new Set(readFavorites(favoritesKey))
-    const next = !ids.has(recordId)
-    if (next) ids.add(recordId)
-    else ids.delete(recordId)
+    const next = !ids.has(itemId)
+    if (next) ids.add(itemId)
+    else ids.delete(itemId)
     writeFavorites(favoritesKey, ids)
     setFavorite(next)
   }
 
   const copy = (kind: "link" | "id" | "title"): void => {
-    const value = kind === "link" ? link : kind === "id" ? recordId : recordTitle
+    const value = kind === "link" ? linkValue : kind === "id" ? itemId : rawTitle
     void copyText(value).then((ok) => {
       if (!ok) { flash(t("detailCopyFailed")); return }
       flash(kind === "link" ? t("detailCopiedLink") : kind === "id" ? t("detailCopiedId") : t("detailCopiedTitle"))
     })
   }
 
-  const title = recordTitle.trim() === "" ? untitledLabel : recordTitle
+  const title = rawTitle.trim() === "" ? t("untitledIssue") : rawTitle
   const extraMenuItems = extraItems.map(item => ({
     id: item.id,
     label: item.label,
+    ...(item.icon === undefined ? {} : { icon: item.icon }),
+    ...(item.disabled === true ? { disabled: true } : {}),
     ...(item.danger === true ? { danger: true } : {}),
     ...(item.separatorBefore === true ? { separatorBefore: true } : {}),
+    ...(item.submenu === undefined
+      ? {}
+      : {
+        submenu: item.submenu.map(entry => (
+          "type" in entry
+            ? entry
+            : {
+              id: entry.id,
+              label: entry.label,
+              ...(entry.icon === undefined ? {} : { icon: entry.icon }),
+              ...(entry.disabled === true ? { disabled: true } : {}),
+              ...(entry.danger === true ? { danger: true } : {}),
+            }
+        )),
+      }),
   }))
   const items = [
     { id: "copy-link", label: t("detailCopyLink"), icon: <Link size={14} strokeWidth={1.5} aria-hidden="true" /> },
@@ -139,11 +169,11 @@ export function DetailTopBar(props: DetailTopBarProps): ReactNode {
     },
     { id: "refresh", label: t("detailRefresh"), icon: <RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" /> },
     ...extraMenuItems,
-    ...(onDelete === undefined
+    ...(deleteLabel === undefined || onDelete === undefined
       ? []
       : [
         { type: "separator" as const, id: "sep-delete" },
-        { id: "delete", label: deleteLabel ?? t("contextDeleteIssue"), icon: <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />, danger: true },
+        { id: "delete", label: deleteLabel, icon: <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />, danger: true },
       ]),
     { type: "separator" as const, id: "sep-nav" },
     { id: "back", label: t("backToList"), icon: <ArrowLeft size={14} strokeWidth={1.5} aria-hidden="true" /> },
@@ -163,8 +193,8 @@ export function DetailTopBar(props: DetailTopBarProps): ReactNode {
             {rootLabel}
           </button>
           <ChevronRight className={css.separator} size={14} strokeWidth={1.5} aria-hidden="true" />
-          <span className={css.current} title={`${recordId} ${title}`}>
-            <span className={css.crumbId}>{recordId}</span>
+          <span className={css.current} title={`${itemId} ${title}`}>
+            <span className={css.crumbId}>{itemId}</span>
             <span className={css.crumbTitle}>{title}</span>
           </span>
         </nav>

@@ -1,6 +1,6 @@
 /**
  * Full-page document detail top bar: composes the shared DetailTopBar with the
- * document breadcrumb root and document link helper.
+ * document breadcrumb root, document link helper and document favorites key.
  *
  * @module @matter/ui-matter/client/views/DocumentDetailTopBar
  */
@@ -8,8 +8,11 @@
 import type { ReactNode } from "react"
 import type { DocumentDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
-import { DetailTopBar } from "./DetailTopBar.tsx"
+import { DetailTopBar, type DetailTopBarExtraItem } from "./DetailTopBar.tsx"
 import { issueLink } from "./issue-actions.ts"
+
+/** LocalStorage key for favorited document ids, separate from issue and project favorites. */
+export const DOCUMENT_FAVORITES_KEY = "matter.ui-matter.doc-favorites.v1"
 
 /** Props of the document detail top bar. */
 export interface DocumentDetailTopBarProps {
@@ -23,6 +26,10 @@ export interface DocumentDetailTopBarProps {
   readonly onRefresh: () => void
   /** Ask the owner to confirm moving this document to Trash. */
   readonly onDelete?: () => void
+  /** Extra More-menu actions (access settings, repository info). */
+  readonly extraItems?: readonly DetailTopBarExtraItem[]
+  /** Handle one extra More-menu action. */
+  readonly onExtraSelect?: (id: string) => void
 }
 
 /** Build the shareable document link with `?doc=<id>`. */
@@ -36,19 +43,21 @@ export function documentLink(documentId: string): string {
  * @returns the top bar element.
  */
 export function DocumentDetailTopBar(props: DocumentDetailTopBarProps): ReactNode {
-  const { document: doc, t, onBack, onRefresh, onDelete } = props
+  const { document: doc, t, onBack, onRefresh, onDelete, extraItems, onExtraSelect } = props
   return (
     <DetailTopBar
-      rootLabel={t("tab_docs")}
-      recordId={doc.id}
-      recordTitle={doc.title}
-      untitledLabel={t("untitledIssue")}
-      link={documentLink(doc.id)}
       t={t}
+      rootLabel={t("tab_docs")}
+      itemId={doc.id}
+      title={doc.title}
       onBack={onBack}
       onRefresh={onRefresh}
-      {...(onDelete === undefined ? {} : { onDelete })}
+      linkValue={documentLink(doc.id)}
+      favoritesKey={DOCUMENT_FAVORITES_KEY}
       deleteLabel={t("docDeleteAction")}
+      {...(onDelete === undefined ? {} : { onDelete })}
+      {...(extraItems === undefined ? {} : { extraItems })}
+      {...(onExtraSelect === undefined ? {} : { onExtraSelect })}
     />
   )
 }

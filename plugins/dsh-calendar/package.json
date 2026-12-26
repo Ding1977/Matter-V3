@@ -6,8 +6,8 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "dsh": ">=0.3.0-rc.2 <0.4.0",
-    "node": ">=24"
+    "dsh": "^0.4.0-alpha.1",
+    "node": "^24.22.3 || >=26.13.1"
   },
   "exports": {
     ".": "./lib/index.js",
@@ -27,7 +27,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "check:docs": "node scripts/verify-docs.mjs",
+    "test": "node --check scripts/build.mjs && node --check scripts/verify-docs.mjs && node scripts/build.mjs && vitest run"
   },
   "dsh": {
     "bundle": {
@@ -35,7 +36,6 @@
     },
     "client": {
       "platform": "web",
-      "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-layout",

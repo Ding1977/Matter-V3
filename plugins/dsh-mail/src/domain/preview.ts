@@ -7,8 +7,8 @@
  *
  * @module dsh-mail/domain/preview
  */
-import { parseBlockArray, type Block } from '@matter/blocks'
-import { renderEmailHtml } from '@matter/blocks/render-html'
+import { parseBlockArray, type Block } from '../vendor/blocks/index.ts'
+import { renderEmailHtml } from '../vendor/blocks/render-html.ts'
 import { isBlankBlocks } from './block-guards.ts'
 import { plainTextToBlocks } from './plain-blocks.ts'
 
@@ -60,7 +60,10 @@ export function draftPreview(blocksRaw: unknown, body: unknown, title?: unknown)
   const safeTitle = typeof title === 'string' ? title.replace(/[\r\n]/g, ' ') : ''
   return {
     blocks,
-    html: renderEmailHtml(blocks, { title: safeTitle }),
+    // Draft/review previews never contact remote hosts: network images stay inert
+    // placeholders and the document carries its own restrictive CSP. Outgoing
+    // mail uses the same renderer without the preview flag.
+    html: renderEmailHtml(blocks, { title: safeTitle, preview: true }),
     empty: isBlankBlocks(blocks),
   }
 }

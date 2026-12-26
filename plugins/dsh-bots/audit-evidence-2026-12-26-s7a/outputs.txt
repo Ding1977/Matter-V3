@@ -1,0 +1,51 @@
+Matter Bots S7a — DSH 0.4.0-alpha.1 隔离实测记录（2026-12-26）
+
+环境与安全
+- 安装版：/Users/dylan/AItools/apps/DeepSeek Harness.app（runtime/cli/bin/dsh，0.4.0-alpha.1）
+- 临时 DSH_HOME：mktemp 创建的独立目录（验证结束后删除），未读写用户 ~/.dsh 正常 profile，未修改用户数据。
+- 临时 profile bundles：@deepseek-ai/dsh-base、@deepseek-ai/dsh-web-app、@deepseek-ai/dsh-timeline、@matter/dsh-bots（后续兼容性一轮加入 @matter/dsh-calendar 的 link 依赖，只读使用主 worktree 已构建产物）。
+- 启动方式：DSH_HOME=<tmp> dsh --profile web --no-open --port 0；Chrome headless（独立 user-data-dir + CDP）访问日志中的本机 URL，token 仅用于本机临时访问并在记录中省略。
+- 未连接真实模型/邮箱/数据库，未使用真实凭据；createBot 调用只创建本地临时 BotRegistry 记录与 Home 会话，未发送模型消息。
+
+1) 默认新壳加载（无 DSH_BOTS_SIDEBAR_SHELL 环境变量）
+- boot graph 包含 @matter/dsh-bots；ui-sidebar bundle patch 生效（disabled 为 true 条件）。
+- 页面加载后 [data-slot-error] 数量 0，无 "slot entry crashed"，首次干净加载后无 console error/warning 事件；服务端日志无 dsh-bots warning/error（仅有 URL 行与 DSH 内置模型列表提示）。
+- DOM：.dsh-bots-root 存在、data-wide="true"、root 280px（rail 56px + main 224px）；三色点 3 个；官方 ui-brand-official 占据 sidebar.brand.mark/name 槽位（鱼标 + deepseek 字标）正常渲染；后退/前进按钮 disabled 且 aria-label 标明宿主未提供历史导航；搜索框 placeholder="搜索" aria-label="搜索 Bot 与入口"；左侧 rail 渲染 对话（选中层叠图标）+ 插件 + 自动化任务（官方 sidebar.panellist 注册）+ 更多；底部圆形占位 + 头像 D；settings/footer/workspaces 子槽位均渲染。
+- Bots 分组初始为 ready + 空态："暂无 Bot / 点击 Bots 右侧的加号创建一个 Bot。"，无伪造行。
+- 点开「更多」→ role=menu 面板（右侧弹出）渲染官方 entry-customization 的 sidebar.panellist.actions 行（浏览更多插件 / 创建你的插件）；Escape 关闭并恢复焦点。
+- 点击 rail「插件」→ main panel 切换到插件面板（active rail pill 变为插件；main 内容为插件管理页）。
+- 点击 rail「对话」→ 回到对话、主聊天选中态清除。
+
+2) Bots 分组真实 createBot + 主聊天打开 + 新建会话
+- 点 Bots 标题 + → 新建对话框 role=dialog aria-modal=true，输入框自动聚焦（id=dsh-bots-create-name）。
+- 输入「小助手」提交 → 调用真实 dshBots/createBot；toast「已创建 Bot「小助手」」；行出现：方形圆角头像「小」、名字、右对齐「现在」；首个 Bot 自动展开，显示「主聊天」选中胶囊与时间。
+- 再创建「vela」→ 行显示头像「V」、名字、右对齐时间；第二个 Bot 默认折叠，展开后仅「主聊天」，无伪造 worker。
+- 点击「主聊天」→ 调用 uiWorkspace.openSession(homeSessionId)，主视图切到 Matter 模式的 Home 会话，主聊天行 aria-current="page" + is-selected；无 slot error。
+- 点击搜索行右侧新建会话按钮 → 主视图切到 标准模式 新建会话页，主聊天选中态清除；再点主聊天 → 回到 Matter 模式 Home 会话选中态。
+- 工作区子槽位为官方 WorkspaceBrowser：显示「工作区」标题、搜索/视图选项/添加工作区图标、未分组 / 新会话列表；主聊天打开后列表显示该会话行。
+
+3) 现有 sidebar.panellist 插件兼容（真实 dsh-calendar）
+- 将主 worktree 已构建的 @matter/dsh-calendar（其 dsh.client.inject 含被停用的 @deepseek-ai/dsh-client-ui-sidebar）加入临时 profile bundles 后重启。
+- 激活正常，无 slot error/crash；rail 出现「日历」入口与真实图标（sidebar.panel.icon 工厂）；点击后 main 切换到日历面板（月历、3 条示例日程、右侧日程栏），rail 选中态为日历；Bots 分组仍正常显示两个 Bot。
+- 结论：客户端 arrive 逻辑对 inject 列表里缺失（被停用）的 ui-sidebar 行静默跳过；未修改 dsh-calendar / dsh-mail 的 package.json。
+
+4) 折叠 / rail / 窄屏 drawer（700x800）
+- 点击侧栏切换按钮折叠：AppFrame 列宽 56px；root data-wide="false"、.dsh-bots-main 卸载；rail 显示折叠 toggle（鱼标/面板图标）、新会话、对话/插件/自动化任务/日历/…；官方 WorkspaceBrowser 的 rail 模式控件（添加工作区 36px、搜索会话）在 rail 中保留；底部用户头像与 settings/footer 仍可用。
+- 窗口缩到 700px：frame cols "0px 700px 0px"，data-sidebar-drawer="true"；shell.leading 挂载 [data-sidebar-opener]（28x28，位于 x=12,y=11）。
+- 点击 opener：drawer 打开，root role="dialog" aria-modal="true" data-drawer="true"，x=0 宽 280px，mask 存在；初始焦点在 toggle（aria-label="收起侧边栏"）；Tab 从最后一项回绕到第一项、Shift+Tab 反向回绕；Escape 关闭 drawer，焦点回到 shell.leading opener（aria-label="打开侧边栏"）；无 inert 祖先阻挡。
+
+5) 官方壳回退开关
+- 方式 A（环境变量）：重启命令加 DSH_BOTS_SIDEBAR_SHELL=official（未改 profile）：bundle patch 的 disabled 表达式为 false，ui-sidebar 行启用；Host Config ui.sidebarShell 默认 official 并同步给 Client；Client 不注册新壳/leading。
+  结果：.dsh-bots-root 与 .dsh-bots-leading 均不存在；官方侧栏 root 渲染（官方 New Session、插件、自动化任务、更多、工作区、暂无会话）；点击官方「插件」入口正常切换 main；[data-slot-error]=0；服务端日志无 dsh-bots warning/error。
+- 方式 B（仅 profile 配置，不设环境变量）：profile cordis.patch.yml 添加 ui.sidebarShell: official 与 ui-sidebar disabled: false；重启后同样恢复官方侧栏（.dsh-bots-root 不存在，官方 root 存在，slot error=0）。
+
+截图（由临时目录复制，均为隔离实测真实页面）
+- 01-wide-bots.png：默认新壳宽侧栏 + 两个真实创建 Bot（首展开主聊天选中）+ 官方工作区浏览器。
+- 02-plugins-panel.png：rail「插件」入口切换 main 面板。
+- 04-collapsed-rail.png：折叠后 56px rail（含官方 workspace rail 控件、底部用户）。
+- 05-drawer-open.png：700px 窄屏 drawer 打开（role=dialog + mask）。
+- 06-more-menu.png：更多菜单（官方 sidebar.panellist.actions 槽位内容）。
+- 07-official-fallback.png：DSH_BOTS_SIDEBAR_SHELL=official 官方壳回退。
+- 09-calendar-panel.png：真实 dsh-calendar 插件入口在 rail 中出现并切换 main 面板。
+
+清理：已停止临时 dsh web 进程与 Chrome，删除临时 DSH_HOME、Chrome profile 与临时脚本/截图源目录（证据副本保留在 plugins/dsh-bots/audit-evidence-2026-12-26-s7a/）。

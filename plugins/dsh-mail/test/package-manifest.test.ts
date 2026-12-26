@@ -35,3 +35,45 @@ test('browser bundle registers under the package name it publishes', () => {
   assert.equal(typeof clientDecl.immediately, 'boolean')
   assert.ok(clientDecl.inject.every((name: string) => typeof name === 'string'))
 })
+
+
+test('manifest is portable: no repo-local file/workspace dependencies, host packages are peers and versions align to DSH 0.4', () => {
+  const all = { ...manifest.dependencies, ...manifest.devDependencies }
+  assert.equal(JSON.stringify(all).includes('file:'), false, 'no file: dependencies')
+  assert.equal(JSON.stringify(all).includes('workspace:'), false, 'no workspace:* dependencies')
+  assert.equal('@napi-rs/keyring' in all, false, 'unused native keyring dependency is gone')
+  assert.equal('@matter/blocks' in all || '@matter/ui-matter' in all, false, 'matter packages are vendored')
+  for (const peer of ['@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-credentials', '@deepseek-ai/dsh-home-paths', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-storage-domain', '@deepseek-ai/schemastery']) {
+    assert.ok(peer in (manifest.peerDependencies ?? {}), `${peer} is a host-provided peer`)
+    assert.equal(peer in (manifest.dependencies ?? {}), false, `${peer} is not a runtime dependency`)
+  }
+  assert.equal(manifest.engines.dsh, '^0.4.0-alpha.1')
+  assert.match(manifest.engines.node, />=24/)
+  assert.equal(manifest.files.includes('docs'), true)
+  assert.equal(manifest.files.includes('.npmrc'), true)
+  const lockText = readFileSync(join(project, 'package-lock.json'), 'utf8')
+  assert.equal(lockText.includes('../../packages'), false, 'lockfile has no repo-local links')
+  assert.match(lockText, /@deepseek-ai\/dsh-tools[\s\S]{0,120}0\.4\.0-alpha\.1/)
+})
+
+test('locale detail documents are localized single-image guides and the client bundle stays lightweight', () => {
+  const en = JSON.parse(readFileSync(join(project, 'locale/en.json'), 'utf8'))
+  const zh = JSON.parse(readFileSync(join(project, 'locale/zh.json'), 'utf8'))
+  assert.equal(en.meta.detail, 'docs/DETAIL.md')
+  assert.equal(zh.meta.detail, 'docs/DETAIL.zh.md')
+  for (const detail of [en.meta.detail as string, zh.meta.detail as string]) {
+    const text = readFileSync(join(project, detail), 'utf8').trim()
+    const lines = text.split('\n').filter((line: string) => line.trim() !== '')
+    assert.equal(lines.length, 1, `${detail} is exactly one image line`)
+    assert.match(lines[0] ?? '', /^!\[[^\]]+\]\(preview\.svg\)$/)
+    assert.equal(existsSync(join(project, 'docs/preview.svg')), true)
+  }
+  assert.notEqual(en.meta.title, '邮件')
+  const host = readFileSync(join(project, manifest.main), 'utf8')
+  const client = readFileSync(join(project, manifest.exports['./client']), 'utf8')
+  assert.ok(host.length < 1024 * 1024, `host bundle stays small (${host.length} B)`)
+  assert.ok(client.length < 2 * 1024 * 1024, `client bundle stays lightweight after editor replacement (${client.length} B)`)
+  assert.equal(client.length < 8_000_000, true, 'client bundle is far smaller than the removed BlockNote/Mantine build')
+  assert.equal(client.includes('BlockNote'), false)
+  assert.equal(client.includes('mantine'), false)
+})

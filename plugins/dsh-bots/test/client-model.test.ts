@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  avatarImageSrc, avatarInitial, avatarTone, botChatTime, botRowTime, buildBotsView, buildWorkersByBot,
+  filterBots, formatRelativeTime, safeCssColor, truncateText, visibleWorkers,
+} from '../src/client/model.ts'
+import { en, zh, createTranslator } from '../src/client/locales.ts'
+import type { ActivityBoardDto, ActivitySummaryDto, BotSummaryDto, BotsSnapshotDto, WorkerRunDto } from '../src/shared/remote-types.ts'
+
+const t = createTranslator(zh)
+const ten = createTranslator(en)
+
+test('relative time uses compact Orca-style units and omits missing timestamps', () => {
+  const now = 1_700_000_000_000
+  assert.equal(formatRelativeTime(now, undefined, t), undefined)
+  assert.equal(formatRelativeTime(now, Number.NaN, t), undefined)
+  assert.equal(formatRelativeTime(now, now - 20_000, t), '现在')
+  assert.equal(formatRelativeTime(now, now + 20_000, t), '现在')
+  assert.equal(formatRelativeTime(now, now - 4 * 60_000, t), '4分钟')
+  assert.equal(formatRelativeTime(now, now - 21 * 3_600_000, t), '21小时')
+  assert.equal(formatRelativeTime(now, now - 2 * 86_400_000, t), '2天')
+  assert.equal(formatRelativeTime(now, now - 65 * 86_400_000, t), '2个月')
+  assert.equal(formatRelativeTime(now, now - 400 * 86_400_000, t), '1年')
+  assert.equal(formatRelativeTime(now, now - 4 * 60_000, ten), '4m')
+  assert.equal(formatRelativeTime(now, now - 2 * 86_400_000, ten), '2d')
+})
+
+test('preview text collapses whitespace and clamps at 200 characters including the ellipsis', () => {
+  assert.equal(truncateText(undefined), undefined)
+  assert.equal(truncateText('   '), undefined)
+  assert.equal(truncateText(' a\n\nb\tc '), 'a b c')
+  const exact = 'x'.repeat(200)
+  assert.equal(truncateText(exact), exact)
+  const long = 'y'.repeat(250)
+  const clipped = truncateText(long)
+  assert.equal(clipped?.length, 200)
+  assert.equal(clipped?.endsWith('…'), true)
+  assert.equal(Array.from(clipped ?? '').length, 200)
+  assert.equal(truncateText('😀'.repeat(205))?.length !== undefined, true)
+  assert.equal(Array.from(truncateText('😀'.repeat(205)) ?? '').length, 200)
+})
+
+test('avatar helpers accept only web/data image sources and safe CSS colors', () => {
+  assert.equal(avatarInitial('alpha'), 'A')
+  assert.equal(avatarInitial('vela'), 'V')
+  assert.equal(avatarInitial(' 小助手 '), '小')
+  assert.equal(avatarInitial('😀bot'), '😀')
+  assert.equal(avatarInitial('   '), '?')
+  assert.equal(avatarImageSrc('https://example.test/a.png'), 'https://example.test/a.png')
+  assert.equal(avatarImageSrc('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA')
+  assert.equal(avatarImageSrc('blob:http://localhost/1'), 'blob:http://localhost/1')
+  assert.equal(avatarImageSrc('/etc/passwd'), undefined)
+  assert.equal(avatarImageSrc('javascript:alert(1)'), undefined)
+  assert.equal(avatarImageSrc(null), undefined)
+  assert.equal(avatarImageSrc('  '), undefined)
+  assert.equal(safeCssColor('#ab12ef'), '#ab12ef')
+  assert.equal(safeCssColor('rgb(10, 20, 30)'), 'rgb(10, 20, 30)')
+  assert.equal(safeCssColor('hsl(120 40% 50%)'), 'hsl(120 40% 50%)')
+  assert.equal(safeCssColor('red; position: fixed'), undefined)
+  assert.equal(safeCssColor(undefined), undefined)
+  assert.equal(avatarTone('alpha'), avatarTone('alpha'))
+  assert.ok(avatarTone('alpha') >= 0 && avatarTone('alpha') < 5)
+})
+
+function bot(id: string, patch: Partial<BotSummaryDto> = {}): BotSummaryDto {
+  return { id, name: id.toUpperCase(), ...patch }
+}
+
+function run(id: string, botId: string, activityId: string, patch: Partial<WorkerRunDto> = {}): WorkerRunDto {
+  return { workerRunId: id, activityId, botId, adapter: 'dsh-session', status: 'succeeded', attempt: 1, ...patch }
+}
+
+function activity(id: string, patch: Partial<ActivitySummaryDto> = {}): ActivitySummaryDto {
+  return {
+    activityId: id, displayId: '#1', botId: 'b1', title: `Title ${id}`, status: 'in_progress',
+    blocker: null, execution: null, rev: 1, updatedAt: 0, ...patch,
+  }
+}
+
+function board(activities: ActivitySummaryDto[]): ActivityBoardDto {
+  return {
+    revision: 1, generatedAt: 0, total: activities.length,
+    columns: [{ key: 'in_progress', status: 'in_progress', activities }],
+  }
+}
+
+test('bot row/chat timestamps prefer the last message time and fall back to last active time', () => {
+  assert.equal(botRowTime(bot('a', { lastActiveAt: 10 })), 10)
+  assert.equal(botRowTime(bot('a', { lastActiveAt: 10, lastMessageAt: 20 })), 20)
+  assert.equal(botChatTime(bot('a', { lastActiveAt: 10 })), 10)
+  assert.equal(botChatTime(bot('a', { lastMessageAt: 20 })), 20)
+  assert.equal(botRowTime(bot('a')), undefined)
+})
+
+test('worker rows join activity titles, sort newest first, and degrade to summaries/ids', () => {
+  const bots = [bot('b1'), bot('b2')]
+  const runs: WorkerRunDto[] = [
+    run('w1', 'b1', 'a1', { startedAt: 1_000, status: 'running' }),
+    run('w2', 'b1', 'a2', { startedAt: 2_000, finishedAt: 5_000, summary: 'fallback summary' }),
+    run('w3', 'b1', 'a3', { startedAt: 3_000 }),
+    run('w4', 'b1', 'a4', { startedAt: 4_000 }),
+    run('w5', 'b2', 'a5', { startedAt: 1_500 }),
+    run('w9', 'ghost', 'a1', { startedAt: 9_000 }),
+  ]
+  const grouped = buildWorkersByBot(bots, runs, [
+    activity('a1', { title: 'Matter 工单「开始…」', displayId: 'ISS-1' }),
+    activity('a3', { title: '第三个' }),
+    activity('a4', { title: '第四个' }),
+    activity('a5', { title: '无活动标题' }),
+  ])
+  assert.deepEqual(grouped.get('ghost'), undefined)
+  assert.deepEqual(grouped.get('b2')?.map(row => [row.workerRunId, row.displayId]), [['w5', '#1']])
+  const b1 = grouped.get('b1') ?? []
+  assert.deepEqual(b1.map(row => row.workerRunId), ['w2', 'w4', 'w3', 'w1'])
+  assert.equal(b1[0]?.title, 'fallback summary')
+  assert.equal(b1[0]?.timeAt, 5_000)
+  assert.deepEqual(b1[1], {
+    workerRunId: 'w4', activityId: 'a4', displayId: '#1', title: '第四个', status: 'succeeded', adapter: 'dsh-session',
+    timeAt: 4_000,
+  })
+  assert.equal(b1[2]?.title, '第三个')
+  assert.equal(b1[3]?.title, 'Matter 工单「开始…」')
+  assert.equal(b1[3]?.displayId, 'ISS-1')
+  // Unknown activity uses the run's activityId, not a fabricated title.
+  const a = run('w6', 'b1', 'missing-activity', { summary: undefined, startedAt: 10 })
+  const degraded = buildWorkersByBot([bot('b1')], [a], [])
+  assert.equal(degraded.get('b1')?.[0]?.title, 'missing-activity')
+  assert.equal(degraded.get('b1')?.[0]?.displayId, undefined)
+})
+
+test('visibleWorkers caps the default list at three and reports the hidden remainder', () => {
+  const rows = [1, 2, 3, 4, 5].map(n => ({
+    workerRunId: `w${n}`, activityId: `a${n}`, title: `t${n}`, status: 'succeeded' as const, adapter: 'dsh-session' as const,
+  }))
+  assert.deepEqual(visibleWorkers(rows.slice(0, 2), false), { visible: rows.slice(0, 2), hiddenCount: 0 })
+  const capped = visibleWorkers(rows, false)
+  assert.equal(capped.visible.length, 3)
+  assert.equal(capped.hiddenCount, 2)
+  assert.equal(visibleWorkers(rows, true).hiddenCount, 0)
+  assert.equal(visibleWorkers(rows, true).visible.length, 5)
+})
+
+test('buildBotsView and filterBots match names, previews, and worker titles without reordering', () => {
+  const bots = [
+    bot('b1', { name: 'vela', lastMessagePreview: '我读完了这份 1374 行…', purpose: 'reports' }),
+    bot('b2', { name: 'alpha', lastMessagePreview: 'building parser' }),
+  ]
+  const snapshot: BotsSnapshotDto = { revision: 3, generatedAt: 1, bots }
+  const view = buildBotsView(
+    snapshot,
+    board([activity('a1', { title: 'Matter 工单「开始做」', botId: 'b2' })]),
+    [run('w1', 'b2', 'a1', { startedAt: 100 })],
+  )
+  assert.equal(view.bots.length, 2)
+  assert.equal(view.workersByBot.get('b2')?.[0]?.title, 'Matter 工单「开始做」')
+  assert.deepEqual(filterBots(view, '').map(b => b.id), ['b1', 'b2'])
+  assert.deepEqual(filterBots(view, '  ').map(b => b.id), ['b1', 'b2'])
+  assert.deepEqual(filterBots(view, '1374').map(b => b.id), ['b1'])
+  assert.deepEqual(filterBots(view, 'REPORTS').map(b => b.id), ['b1'])
+  assert.deepEqual(filterBots(view, 'ALPHA').map(b => b.id), ['b2'])
+  assert.deepEqual(filterBots(view, '工单').map(b => b.id), ['b2'])
+  assert.deepEqual(filterBots(view, 'nothing-matches'), [])
+  const noSnapshot = buildBotsView(undefined, undefined, undefined)
+  assert.deepEqual(noSnapshot.bots, [])
+  assert.equal(noSnapshot.workersByBot.size, 0)
+})
+
+test('locale banks cover the same keys and interpolate parameters', () => {
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
+  assert.equal(t('bots.showMoreWorkers', { count: 7 }), '再显示 7 个工作者')
+  assert.equal(ten('bots.showMoreWorkers', { count: 7 }), 'Show 7 more workers')
+  assert.equal(t('missing.key'), 'missing.key')
+})

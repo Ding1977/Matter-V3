@@ -42,6 +42,8 @@ function ResizeHandle(props: {
 }): ReactNode {
   const { panel, side, onDraggingChange } = props;
   const drag = useRef<DragState | null>(null);
+  const draggingChangeRef = useRef(onDraggingChange);
+  draggingChangeRef.current = onDraggingChange;
 
   const finish = useCallback((event?: PointerEvent<HTMLDivElement>) => {
     const active = drag.current;
@@ -50,23 +52,24 @@ function ResizeHandle(props: {
     if (event !== undefined && active.element.hasPointerCapture?.(active.pointerId)) {
       active.element.releasePointerCapture(active.pointerId);
     }
-    onDraggingChange(false);
-  }, [onDraggingChange]);
+    draggingChangeRef.current(false);
+  }, []);
 
+  // Cleanup only on unmount: re-running on a new callback identity would cancel an active drag.
   useEffect(() => () => {
     if (drag.current !== null) {
       drag.current = null;
-      onDraggingChange(false);
+      draggingChangeRef.current(false);
     }
-  }, [onDraggingChange]);
+  }, []);
 
   const onPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || drag.current !== null) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: panel.width, element: event.currentTarget };
-    onDraggingChange(true);
-  }, [onDraggingChange, panel.width]);
+    draggingChangeRef.current(true);
+  }, [panel.width]);
 
   const onPointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
     const active = drag.current;
@@ -90,7 +93,7 @@ function ResizeHandle(props: {
 
   return (
     <div
-      className="matter-layout-handle"
+      className="dsh-calendar-layout-handle"
       data-side={side}
       data-dragging={props.dragging || undefined}
       role="separator"
@@ -204,25 +207,25 @@ export function LayoutFrame(props: LayoutFrameProps): ReactNode {
   const coverLeft = rightOverlay || rightFullscreen;
   const coverRight = leftDrawer && !rightOverlay && !rightFullscreen;
   const style = {
-    '--matter-left-width': `${layout.left.width}px`,
-    '--matter-right-width': `${layout.right.width}px`,
+    '--dsh-calendar-left-width': `${layout.left.width}px`,
+    '--dsh-calendar-right-width': `${layout.right.width}px`,
   } as CSSProperties;
 
   return (
     <div
       ref={frameRef}
-      className={cx('matter-layout-frame', props.className)}
+      className={cx('dsh-calendar-layout-frame', props.className)}
       style={style}
-      data-matter-layout-frame=""
+      data-dsh-calendar-layout-frame=""
       data-left-mode={leftMode}
       data-right-mode={rightMode}
       data-dragging={dragging ?? undefined}
     >
-      <div className="matter-layout-grid">
+      <div className="dsh-calendar-layout-grid">
         <div
           ref={leftRef}
           id={layout.left.panelId}
-          className={cx('matter-layout-left', props.leftClassName)}
+          className={cx('dsh-calendar-layout-left', props.leftClassName)}
           hidden={!leftOpen}
           inert={coverLeft ? true : undefined}
           aria-hidden={coverLeft ? true : undefined}
@@ -239,7 +242,7 @@ export function LayoutFrame(props: LayoutFrameProps): ReactNode {
           )}
         </div>
         <div
-          className={cx('matter-layout-main', props.mainClassName)}
+          className={cx('dsh-calendar-layout-main', props.mainClassName)}
           inert={coverMain ? true : undefined}
           aria-hidden={coverMain ? true : undefined}
         >
@@ -247,7 +250,7 @@ export function LayoutFrame(props: LayoutFrameProps): ReactNode {
         </div>
         {props.right !== undefined && (
           <div
-            className={cx('matter-layout-right', props.rightClassName)}
+            className={cx('dsh-calendar-layout-right', props.rightClassName)}
             hidden={!rightOpen}
             inert={coverRight ? true : undefined}
             aria-hidden={coverRight ? true : undefined}
@@ -266,7 +269,7 @@ export function LayoutFrame(props: LayoutFrameProps): ReactNode {
         )}
       </div>
       {leftDrawer && !rightOverlay && (
-        <div className="matter-layout-backdrop" aria-hidden="true" onClick={() => { layout.left.close(); }} />
+        <div className="dsh-calendar-layout-backdrop" aria-hidden="true" onClick={() => { layout.left.close(); }} />
       )}
     </div>
   );

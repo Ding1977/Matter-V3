@@ -13,6 +13,7 @@ import { serializeStore, type EventStoreV1 } from '../src/domain/eventStore';
 import { EVENT_STORE_KEY } from '../src/domain/types';
 import { NATIVE_CHANNEL, NATIVE_ENDPOINT, type NativeRequest } from '../src/native/protocol';
 import { dictionaryFor, flattenDictionary, interpolate, type Translate } from '../src/ui/copy';
+import { createFakeHostStore } from './support/fakeHostStore';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -24,6 +25,7 @@ type Settings = React.ComponentType<{ t: Translate; view?: 'page' | 'summary' } 
 /** A dependency change tears down every live child and injects again only while a provider exists. */
 function syntheticHost() {
   let service: unknown = null;
+  let layoutService: unknown = null;
   let running = true;
   const roots: Effect[] = [];
   const children: Effect[] = [];
@@ -40,9 +42,11 @@ function syntheticHost() {
       watchers.push(callback);
     },
     effect(fn: () => void | (() => void), label?: string) { register(roots, fn, label); },
+    get(serviceName: string) { return serviceName === 'layout' ? layoutService : undefined; },
   };
   return {
     ctx,
+    provideLayout(next: unknown) { layoutService = next; },
     provide(next: unknown) {
       if (Object.is(service, next)) return;
       service = next;
@@ -82,10 +86,11 @@ const envelope = (value: unknown) => ({ ok: true, value });
 type Wire = { payload: NativeRequest; signal: AbortSignal; reply: ReturnType<typeof defer> };
 function syntheticRpc() {
   const calls: Wire[] = [];
-  const handle = {
+  const store = createFakeHostStore();
+  const rawHandle = {
     rpc: {
       call(this: unknown, channel: string, endpoint: string, payload: NativeRequest, signal?: AbortSignal) {
-        expect(this).toBe(handle.rpc);
+        expect(this).toBe(rawHandle.rpc);
         expect([channel, endpoint]).toEqual([NATIVE_CHANNEL, NATIVE_ENDPOINT]);
         expect(payload.action).toMatch(/^(calendars|events|reminders)$/);
         expect(signal).toBeInstanceOf(AbortSignal);
@@ -95,7 +100,7 @@ function syntheticRpc() {
       },
     },
   };
-  return { handle, calls };
+  return { handle: store.route(rawHandle), rawHandle, calls, store };
 }
 
 let host: HTMLDivElement;
@@ -192,29 +197,38 @@ const provide = async (synthetic: Awaited<ReturnType<typeof mountEntry>>, next: 
 };
 
 describe('real client entry with a synthetic optional connection', () => {
-  it('keeps local data usable without a provider, then reads only while the plugin settings page is open', async () => {
+  it('shows an explicit unavailable state without a provider, migrates legacy localStorage data once a provider arrives, then reads native data only in plugin settings', async () => {
     const raw = localSeed();
     const remote = syntheticRpc();
     const synthetic = await mountEntry();
     await synthetic.render();
-    expect(localTitle()).toBe('Synthetic local event');
-    expect(host.querySelector('.cal-native-entry')).toBeNull();
+    await until(() => host.querySelector('.cal-page-failure') !== null);
+    expect(host.querySelector('.cal-failure')?.textContent).toContain(interpolate('DSH host storage is unavailable. Check the connection, then read again.', {}));
+    expect(localTitle()).toBeUndefined();
     expect(remote.calls).toHaveLength(0);
+    expect(remote.store.requests).toHaveLength(0);
+    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
     await synthetic.renderSettings();
     expect(host.querySelector('.cal-plugin-settings-host')).not.toBeNull();
     expect(host.querySelector('.cal-native-unavailable')).not.toBeNull();
     expect(remote.calls).toHaveLength(0);
     expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
     await synthetic.render();
-    await until(() => localTitle() === 'Synthetic local event');
+    await until(() => host.querySelector('.cal-page-failure') !== null);
     await provide(synthetic, remote.handle);
+    // The provider arrives: the failed read retries and the legacy localStorage record migrates into Host storage once.
+    await until(() => localTitle() === 'Synthetic local event');
+    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBeNull();
+    expect(remote.store.events?.events).toMatchObject([{ id: 'synthetic-local', title: 'Synthetic local event' }]);
+    expect(remote.store.requests.map(request => request.op)).toEqual(expect.arrayContaining(['loadEvents', 'saveEvents', 'loadLayout']));
+    expect(remote.store.requests).toHaveLength(3);
     // Publishing the optional connection alone does not dispatch a native read.
     expect(remote.calls).toHaveLength(0);
     expect(localTitle()).toBe('Synthetic local event');
     await synthetic.dark();
     await synthetic.render();
     expect(host.querySelector('.dsh-cal-root')?.getAttribute('data-scheme')).toBe('dark');
-    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
+    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBeNull();
     expect(remote.calls).toHaveLength(0);
     await synthetic.renderSettings();
     await until(() => remote.calls.length === 1);
@@ -224,7 +238,7 @@ describe('real client entry with a synthetic optional connection', () => {
     await until(() => host.querySelectorAll('.cal-native-calendar').length === 1);
     expect(host.querySelector('.cal-native-calendar-label')?.textContent).toBe('Synthetic calendar');
     expect(remote.calls.map(call => call.payload.action)).toEqual(['calendars']);
-    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
+    expect(remote.store.events?.events).toMatchObject([{ id: 'synthetic-local', title: 'Synthetic local event' }]);
     await act(async () => { synthetic.dispose(); });
   });
 
@@ -309,5 +323,32 @@ describe('real client entry with a synthetic optional connection', () => {
     } finally {
       errorLog.mockRestore();
     }
+  });
+
+  it('navigates to the official schedules panel with ctx.layout.selectPanel and shows a non-blocking notice when navigation fails', async () => {
+    const remote = syntheticRpc();
+    const synthetic = await mountEntry();
+    await provide(synthetic, remote.handle);
+    await synthetic.render();
+    await until(() => host.querySelector('.cal-layout-frame') !== null);
+    const selectPanel = vi.fn();
+    synthetic.provideLayout({ selectPanel });
+    await click('#cal-page-tab-automation');
+    expect(selectPanel).toHaveBeenCalledWith('schedules');
+    expect(host.querySelector('[data-notice="automation"]')).toBeNull();
+    expect(host.querySelector('.cal-layout-frame')).not.toBeNull();
+
+    const failing = vi.fn(() => { throw new Error('main panel "schedules" is not registered'); });
+    synthetic.provideLayout({ selectPanel: failing });
+    await click('#cal-page-tab-automation');
+    expect(failing).toHaveBeenCalledWith('schedules');
+    expect(host.querySelector('[data-notice="automation"]')?.textContent).toContain('Automation tasks are unavailable');
+    expect(host.querySelector('.cal-layout-frame')).not.toBeNull();
+    expect(host.querySelector('.cal-main')).not.toBeNull();
+
+    synthetic.provideLayout(null);
+    await click('#cal-page-tab-automation');
+    expect(host.querySelector('[data-notice="automation"]')).not.toBeNull();
+    await act(async () => { synthetic.dispose(); });
   });
 });

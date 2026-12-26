@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CalendarController } from '../src/ui/calendarController';
-import { createWelcomeStore, parseStore, serializeStore, type EventStoreV1 } from '../src/domain/eventStore';
+import { CalendarRepository, createWelcomeStore, parseStore, serializeStore, type EventStoreV1 } from '../src/domain/eventStore';
 import type { CalendarEvent } from '../src/domain/types';
 
 // CalendarStorage type is not exported from types; repository accepts structural values.
@@ -17,9 +17,8 @@ function setup(initial?: EventStoreV1 | 'corrupt' | 'unsupported') {
   if (initial === 'corrupt') storage.data.set('matter.dsh-calendar:events:v1', '{bad');
   else if (initial === 'unsupported') storage.data.set('matter.dsh-calendar:events:v1', '{"version":99,"events":[]}');
   else if (initial) storage.data.set('matter.dsh-calendar:events:v1', serializeStore(initial));
-  const ctrl = new CalendarController(fixed, welcome);
-  // Use default browser repository through a saved window shape, mirroring the client.
-  (globalThis as { window?: unknown }).window = { localStorage: storage };
+  const repo = new CalendarRepository(() => storage, 'matter.dsh-calendar:events:v1', fixed, welcome);
+  const ctrl = new CalendarController(fixed, welcome, repo);
   return { ctrl, storage };
 }
 
@@ -29,21 +28,22 @@ describe('CalendarController', () => {
     ctrl.load();
     expect(ctrl.getSnapshot()).toMatchObject({ status: 'ready', seeded: true, storageError: false, seedNotSaved: false });
     expect(ctrl.getSnapshot().events).toHaveLength(3);
-    const second = new CalendarController(fixed, welcome); second.load();
+    const secondStorage = new Storage();
+    secondStorage.data.set('matter.dsh-calendar:events:v1', storage.data.get('matter.dsh-calendar:events:v1')!);
+    const second = new CalendarController(fixed, welcome, new CalendarRepository(() => secondStorage, 'matter.dsh-calendar:events:v1', fixed, welcome)); second.load();
     expect(second.getSnapshot().seeded).toBe(false);
-    storage.failSet = true;
-    storage.data.clear();
-    const failing = new CalendarController(fixed, welcome); failing.load();
+    const failStorage = new Storage(); failStorage.failSet = true;
+    const failing = new CalendarController(fixed, welcome, new CalendarRepository(() => failStorage, 'matter.dsh-calendar:events:v1', fixed, welcome)); failing.load();
     expect(failing.getSnapshot()).toMatchObject({ status: 'ready', seeded: true, storageError: true, seedNotSaved: true });
     failing.openCreate({ date: NOW.toISOString().slice(0, 10), hour: 11 });
     failing.updateDraft({ title: 'Not persisted' });
     expect(failing.saveDraft()).toBe(true);
     expect(failing.getSnapshot()).toMatchObject({ storageError: true, seedNotSaved: false, seeded: false, toast: null });
     expect(failing.getSnapshot().events.find(e => e.title === 'Not persisted')).toBeTruthy();
-    storage.failSet = false;
+    failStorage.failSet = false;
     failing.retry();
     expect(failing.getSnapshot().storageError).toBe(false);
-    expect(parseStore(storage.data.get('matter.dsh-calendar:events:v1')!)?.ok).toBe(true);
+    expect(parseStore(failStorage.data.get('matter.dsh-calendar:events:v1')!)?.ok).toBe(true);
   });
 
   it('never overwrites corrupt or future-version data and retries reads', () => {
@@ -119,9 +119,9 @@ describe('CalendarController', () => {
     ctrl.updateDraft({ allDay: true }, 'allDay');
     expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', draft: { allDay: true, start: '2026-03-12T00:00:00', end: '2026-03-13T00:00:00' } });
     ctrl.updateDraft({ allDay: false }, 'allDay');
-    expect(ctrl.getSnapshot().modal).toMatchObject({ draft: { allDay: false, start: '2026-03-12T09:00:00', end: '2026-03-12T10:00:00' } });
+    expect(ctrl.getSnapshot().modal).toMatchObject({ draft: { allDay: false, start: '2026-03-12T09:00:00', end: '2026-03-12T11:30:00' } });
     ctrl.updateDraft({ start: '2026-03-12T10:00:00' }, 'start');
-    expect(ctrl.getSnapshot().modal).toMatchObject({ draft: { start: '2026-03-12T10:00:00', end: '2026-03-12T11:00:00' } });
+    expect(ctrl.getSnapshot().modal).toMatchObject({ draft: { start: '2026-03-12T10:00:00', end: '2026-03-12T12:30:00' } });
     expect(storage.data.get('matter.dsh-calendar:events:v1')).toBe(before);
   });
 
@@ -145,5 +145,66 @@ describe('CalendarController', () => {
     expect(ctrl.clearAll()).toBe(true);
     expect(ctrl.getSnapshot()).toMatchObject({ events: [], seeded: false, seedNotSaved: false });
     expect(ctrl.clearAll()).toBe(false);
+  });
+
+  it('removes welcome samples on the first saved user event, keeps them available for explicit clearing, and keeps user events when clearing samples', () => {
+    const { ctrl, storage } = setup();
+    ctrl.load();
+    expect(ctrl.getSnapshot()).toMatchObject({ samples: true, seeded: true });
+    ctrl.openCreate({ date: '2026-03-08', hour: 12 });
+    ctrl.updateDraft({ title: 'My own event' }, 'title');
+    expect(ctrl.saveDraft()).toBe(true);
+    expect(ctrl.getSnapshot()).toMatchObject({ samples: false, seeded: false, toast: { kind: 'saved', title: 'My own event' } });
+    expect(ctrl.getSnapshot().events.map(event => event.title)).toEqual(['My own event']);
+    const stored = parseStore(storage.data.get('matter.dsh-calendar:events:v1')!);
+    expect(stored.ok && stored.value?.events.map(event => event.title)).toEqual(['My own event']);
+
+    // Clearing samples after editing one of them keeps the user's own events intact.
+    const mixed = setup({ version: 1, seeded: true, events: [
+      { id: 'welcome-focus', title: 'Sample', start: '2026-03-08T09:00:00', end: '2026-03-08T10:00:00', allDay: false, color: 'cobalt', createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() },
+      { id: 'own-event', title: 'Own', start: '2026-03-08T11:00:00', end: '2026-03-08T12:00:00', allDay: false, color: 'rose', createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() },
+    ] });
+    mixed.ctrl.load();
+    expect(mixed.ctrl.getSnapshot().samples).toBe(true);
+    expect(mixed.ctrl.clearAll()).toBe(true);
+    expect(mixed.ctrl.getSnapshot()).toMatchObject({ samples: false, seeded: false });
+    expect(mixed.ctrl.getSnapshot().events.map(event => event.id)).toEqual(['own-event']);
+    expect(mixed.ctrl.clearAll()).toBe(false);
+  });
+
+  it('removes samples when a new event is saved even if that write fails, then retries the same snapshot', () => {
+    const storage = new Storage();
+    const repo = new CalendarRepository(() => storage, 'matter.dsh-calendar:events:v1', fixed, welcome);
+    const ctrl = new CalendarController(fixed, welcome, repo);
+    ctrl.load();
+    storage.failSet = true;
+    ctrl.openCreate({ date: '2026-03-08', hour: 12 });
+    ctrl.updateDraft({ title: 'Failing own event' }, 'title');
+    expect(ctrl.saveDraft()).toBe(true);
+    expect(ctrl.getSnapshot()).toMatchObject({ storageError: true, toast: null, samples: false });
+    expect(ctrl.getSnapshot().events.map(event => event.title)).toEqual(['Failing own event']);
+    storage.failSet = false;
+    ctrl.retry();
+    expect(ctrl.getSnapshot().storageError).toBe(false);
+    const stored = parseStore(storage.data.get('matter.dsh-calendar:events:v1')!);
+    expect(stored.ok && stored.value?.events.map(event => event.title)).toEqual(['Failing own event']);
+  });
+
+  it('restores the timed interval when switching all-day back off, preserving and editing dates deliberately', () => {
+    const { ctrl } = setup({ version: 1, seeded: true, events: [] });
+    ctrl.load();
+    ctrl.openCreate({ date: '2026-03-12', hour: 11 });
+    ctrl.updateDraft({ end: '2026-03-12T12:30:00' }, 'end');
+    ctrl.updateDraft({ allDay: true }, 'allDay');
+    expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', draft: { allDay: true, start: '2026-03-12T00:00:00', end: '2026-03-13T00:00:00' } });
+    ctrl.updateDraft({ allDay: false }, 'allDay');
+    expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', draft: { allDay: false, start: '2026-03-12T11:00:00', end: '2026-03-12T12:30:00' } });
+
+    // Changing the all-day dates keeps those dates and restores the remembered clock times.
+    ctrl.updateDraft({ allDay: true }, 'allDay');
+    ctrl.updateDraft({ start: '2026-03-14T00:00:00' }, 'start');
+    ctrl.updateDraft({ end: '2026-03-16T00:00:00' }, 'end');
+    ctrl.updateDraft({ allDay: false }, 'allDay');
+    expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', draft: { allDay: false, start: '2026-03-14T11:00:00', end: '2026-03-16T12:30:00' } });
   });
 });

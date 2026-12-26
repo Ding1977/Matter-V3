@@ -156,6 +156,10 @@ html[data-platform='darwin'] .headerBar {
   padding: 24px 16px; color: var(--dsw-alias-label-secondary); text-align: center; font-size: 13px;
 }
 .stateHint { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.deepLinkError {
+  flex: none; margin: 0; padding: 10px var(--page-inset) 0;
+  color: var(--dsw-alias-state-error-primary); font-size: 12.5px; line-height: 18px;
+}
 
 /* Loading skeleton mirrors the list row axis: priority, id, status, title, meta. */
 .srOnly {

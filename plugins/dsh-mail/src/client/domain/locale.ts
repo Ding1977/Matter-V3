@@ -13,7 +13,7 @@ export type MailLocale = {
 
 export type MailSlotProps = { api?: ReturnType<typeof createApi>; locale?: MailLocale }
 
-export type MailTranslator = (key: string, fallback: string) => string
+export type MailTranslator = (key: string, fallback?: string, params?: Record<string, string | number>) => string
 export const mailNamespace = 'mail'
 
 /**
@@ -22,12 +22,17 @@ export const mailNamespace = 'mail'
  * Only the keys in the catalog are promised by this module. Other screens still
  * contain literal Chinese and are not a complete bilingual interface.
  */
+function interpolate(template: string, params?: Record<string, string | number>): string {
+  if (!params) return template
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) => Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : whole)
+}
+
 export function mailTranslator(locale?: MailLocale): MailTranslator {
-  if (!locale) return (_key, fallback) => fallback
+  if (!locale) return (key, fallback, params) => interpolate(fallback ?? key, params)
   const translate = locale.bind(mailNamespace)
-  return (key, fallback) => {
+  return (key, fallback, params) => {
     const result = translate(key)
-    return result && result !== key ? result : fallback
+    return interpolate(result && result !== key ? result : (fallback ?? key), params)
   }
 }
 

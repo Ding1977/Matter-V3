@@ -19,8 +19,8 @@ export type CalendarPluginSettingsProps = {
   readonly connections: ConnectionStore;
 };
 
-function readScheme(snapshot: ThemeSnapshot): 'light' | 'dark' {
-  return snapshot?.active?.colorScheme === 'dark' ? 'dark' : 'light';
+function fallbackThemeHook<T>(selector: (snapshot: ThemeSnapshot) => T): T {
+  return selector({ active: { colorScheme: 'light' } });
 }
 
 /**
@@ -34,7 +34,9 @@ export function CalendarPluginSettings(props: CalendarPluginSettingsProps): Reac
   const lang: LocaleLang = readLang ? readLang() : langFromTranslation(t);
   const connection = useSyncExternalStore(connections.subscribe, connections.getSnapshot, connections.getSnapshot);
   const rpc = useMemo(() => connectionNativeRpc(connection), [connection]);
-  const scheme = typeof props.useTheme === 'function' ? readScheme(props.useTheme(snapshot => snapshot)) : 'light';
+  const themeHook = typeof props.useTheme === 'function' ? props.useTheme : fallbackThemeHook;
+  const activeScheme = themeHook(snapshot => snapshot?.active?.colorScheme);
+  const scheme = activeScheme === 'dark' ? 'dark' : 'light';
   const style = useMemo(() => ({ colorScheme: scheme, fontFamily: 'var(--dsw-font-family)' }) as CSSProperties, [scheme]);
   if (view === 'summary') return <>{t('settings.summary')}</>;
   return (

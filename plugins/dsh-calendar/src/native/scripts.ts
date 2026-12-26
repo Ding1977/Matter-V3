@@ -73,8 +73,46 @@ function run(argv) {
 export const REMINDERS_SCRIPT = String.raw`
 ObjC.import('EventKit');
 ObjC.import('Foundation');
-function run() {
+function run(argv) {
+  var spinLimitMs = 9000;
+  if (argv && argv.length > 0) {
+    var requested = Number(argv[0]);
+    if (isFinite(requested) && requested > 0) spinLimitMs = Math.min(requested, 20000);
+  }
+  var spins = Math.max(1, Math.ceil(spinLimitMs / 25));
+  function waitUntil(check, limit) {
+    var count = limit || spins;
+    for (var i = 0; i < count && !check(); i++) {
+      $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.025));
+    }
+    return check();
+  }
   var store = $.EKEventStore.alloc.init;
+  // EKAuthorizationStatus: 0 not determined, 1 restricted, 2 denied, 3 full access/authorized, 4 write-only.
+  var status = 3;
+  if (typeof store.authorizationStatusForEntityType === 'function') {
+    var rawStatus = ObjC.unwrap(store.authorizationStatusForEntityType(1));
+    status = Number(rawStatus);
+  }
+  if (status === 0) {
+    var requested = false, granted = false, requestCompleted = false;
+    if (typeof store.requestFullAccessToRemindersWithCompletionHandler === 'function') {
+      store.requestFullAccessToRemindersWithCompletionHandler(function (ok, err) {
+        granted = Boolean(ObjC.unwrap(ok)); requestCompleted = true;
+      });
+    } else if (typeof store.requestAccessToEntityTypeCompletion === 'function') {
+      store.requestAccessToEntityTypeCompletion(1, function (ok, err) {
+        granted = Boolean(ObjC.unwrap(ok)); requestCompleted = true;
+      });
+    } else {
+      throw new Error('DSH_NATIVE_PERMISSION_DENIED');
+    }
+    requested = true;
+    if (!waitUntil(function () { return requestCompleted; }, spins)) throw new Error('DSH_NATIVE_TIMEOUT');
+    if (!granted) throw new Error('DSH_NATIVE_PERMISSION_DENIED');
+  } else if (status !== 3 && status !== 4) {
+    throw new Error('DSH_NATIVE_PERMISSION_DENIED');
+  }
   var rawCals = store.calendarsForEntityType(1);
   if (!rawCals) throw new Error('DSH_CALENDAR_INVALID_RESPONSE');
   var cals = ObjC.unwrap(rawCals) || [];
@@ -93,13 +131,22 @@ function run() {
   }
   var fetched = null;
   var delivered = false;
+  var fetchError = null;
   var predicate = store.predicateForRemindersInCalendars(rawCals);
-  store.fetchRemindersMatchingPredicateCompletion(predicate, function (items) { fetched = items; delivered = true; });
-  for (var spin = 0; spin < 900 && !delivered; spin++) {
-    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.025));
+  store.fetchRemindersMatchingPredicateCompletion(predicate, function (items, error) {
+    if (error) {
+      var message = ObjC.unwrap(error);
+      fetchError = message === null || message === undefined ? 'unknown' : String(message);
+    }
+    fetched = items;
+    delivered = true;
+  });
+  if (!waitUntil(function () { return delivered; })) throw new Error('DSH_NATIVE_TIMEOUT');
+  if (fetchError !== null) {
+    if (/denied|not authori[sz]ed|not permitted|not allowed|permission|权限/i.test(fetchError)) throw new Error('DSH_NATIVE_PERMISSION_DENIED');
+    throw new Error('DSH_CALENDAR_INVALID_RESPONSE');
   }
   // A delivered null or missing record collection is invalid data, not a timeout or a confirmed empty result.
-  if (!delivered) throw new Error('DSH_NATIVE_TIMEOUT');
   // No fetched objects is not proof of an empty account; an absent container is invalid data.
   var rows = ObjC.unwrap(fetched);
   if (!rows) throw new Error('DSH_CALENDAR_INVALID_RESPONSE');

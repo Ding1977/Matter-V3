@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { Block } from '@matter/blocks'
+import type { Block } from '../vendor/blocks/index.ts'
 import type { SendSnapshot } from '../domain/types.ts'
 
 /** The exact reviewed content that the owner confirms. Headers are transport-owned. */

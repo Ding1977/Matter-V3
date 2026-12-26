@@ -1,7 +1,7 @@
 /**
  * Modal keyboard ownership and focus lifetime.
  *
- * Copied from the DSH client primitives (`useModalLayer.ts`, 0.3.0-rc.3, MIT) so this plugin
+ * Copied and verified against the DSH client primitives (`useModalLayer.ts`, 0.4.0-alpha.1, MIT) so this plugin
  * owns one Escape and Tab authority instead of stacking a second modal implementation.
  * Only the element selector prefix differs from the source.
  */

@@ -32,6 +32,7 @@ export interface DocumentDeleteDialogProps {
 export function DocumentDeleteDialog(props: DocumentDeleteDialogProps): ReactNode {
   const { document: doc, t, onClose, onConfirm } = props
   const dialogRef = useRef<HTMLDivElement>(null)
+  const busyRef = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -47,13 +48,16 @@ export function DocumentDeleteDialog(props: DocumentDeleteDialogProps): ReactNod
   }, [busy, onClose])
 
   const confirm = (): void => {
-    if (busy) return
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     setError(null)
     onConfirm().then(() => {
+      busyRef.current = false
       setBusy(false)
       onClose()
     }).catch((caught: unknown) => {
+      busyRef.current = false
       setBusy(false)
       setError(caught instanceof Error ? caught.message : String(caught))
     })
@@ -86,7 +90,7 @@ export function DocumentDeleteDialog(props: DocumentDeleteDialogProps): ReactNod
         <div className={dialogCss.body}>
           <p className={css.message}>{doc.id} · {doc.title}</p>
           <p className={css.hint}>{t("docDeleteConfirmBody")}</p>
-          {error === null ? null : <p className={css.error} role="alert">{error}</p>}
+          {error === null ? null : <p className={css.error} role="alert">{t("deleteIssueFailed")}: {error}</p>}
           <div className={css.actions}>
             <button type="button" className={css.secondary} disabled={busy} onClick={onClose}>
               {t("cancel")}

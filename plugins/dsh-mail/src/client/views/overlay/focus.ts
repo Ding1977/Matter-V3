@@ -1,7 +1,7 @@
 /**
  * Automatic focus presentation.
  *
- * Copied from the DSH client primitives (`focus.ts`, 0.3.0-rc.3, MIT); the helper keeps an
+ * Copied and verified against the DSH client primitives (`focus.ts`, 0.4.0-alpha.1, MIT); the helper keeps an
  * automatic focus outline suppressed until the user navigates by keyboard.
  */
 const releases = new WeakMap<HTMLElement, () => void>()

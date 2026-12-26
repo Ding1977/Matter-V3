@@ -31,6 +31,11 @@ import {
   type PropertyDropPosition,
 } from "./layout.ts"
 import { DetailPropertyLayoutProvider } from "./property-layout.tsx"
+import {
+  DetailPropertiesDisplayProvider,
+  usePropertiesDisplayMode,
+} from "./property-display.tsx"
+import { DetailPropertiesDisplaySetting } from "./DetailPropertiesDisplaySetting.tsx"
 import { DetailWidthSetting } from "./DetailWidthSetting.tsx"
 import { Popover } from "../views/Popover.tsx"
 import { ChevronIcon, CloseIcon, PlusIcon, SlidersIcon } from "../views/icons.tsx"
@@ -143,6 +148,7 @@ function renderBlock(
  */
 export function DetailDisplayController(props: DetailDisplayControllerProps): ReactNode {
   const { blocks, t, storageKey } = props
+  const propertiesDisplay = usePropertiesDisplayMode()
   const [viewsState, setViewsState] = useState(() => readDetailViewsState(undefined, storageKey))
   const [menuOpen, setMenuOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -352,7 +358,7 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
   }
 
   return (
-    <div className={css.root} data-detail-view={activeView.id}>
+    <div className={css.root} data-detail-view={activeView.id} data-properties-display={propertiesDisplay.mode}>
       <div className={css.viewBar}>
         {props.viewBarLeading !== undefined ? props.viewBarLeading : (
           <>
@@ -507,25 +513,28 @@ export function DetailDisplayController(props: DetailDisplayControllerProps): Re
                 </div>
               </section>
               <DetailWidthSetting t={t} />
+              <DetailPropertiesDisplaySetting t={t} />
             </div>
           </Popover>
         </div>
       </div>
-      <DetailPropertyLayoutProvider value={propertyLayout}>
-        {visibleBlocks.length === 0
-          ? <p className={css.emptyBlocks} role="status">{t("detailNoVisibleBlocks")}</p>
-          : (
-            <div className={css.pageBlocks}>
-              {visibleBlocks.map((block) => renderBlock(
-                block,
-                block.id === "body"
-                  ? undefined
-                  : { collapsed: collapsedBlocks.has(block.id), toggle: () => { toggleBlockCollapsed(block.id) } },
-                t,
-              ))}
-            </div>
-          )}
-      </DetailPropertyLayoutProvider>
+      <DetailPropertiesDisplayProvider mode={propertiesDisplay.mode}>
+        <DetailPropertyLayoutProvider value={propertyLayout}>
+          {visibleBlocks.length === 0
+            ? <p className={css.emptyBlocks} role="status">{t("detailNoVisibleBlocks")}</p>
+            : (
+              <div className={css.pageBlocks}>
+                {visibleBlocks.map((block) => renderBlock(
+                  block,
+                  block.id === "body"
+                    ? undefined
+                    : { collapsed: collapsedBlocks.has(block.id), toggle: () => { toggleBlockCollapsed(block.id) } },
+                  t,
+                ))}
+              </div>
+            )}
+        </DetailPropertyLayoutProvider>
+      </DetailPropertiesDisplayProvider>
     </div>
   )
 }

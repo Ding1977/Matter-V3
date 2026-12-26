@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Matter Bots",
+    "description": "Multi-session, multi-agent scheduling bots for DeepSeek Harness: manage Bot and Activity state, delegate workers, collaborate with Matter issues, and browse Bots, workspaces, and global panels in an Orca-style Matter sidebar shell (with an official-shell fallback)."
+  }
+}

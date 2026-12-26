@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import type { StoredLayoutState } from "../../domain/layoutStore"
+
+export type { StoredLayoutState }
 
 /** Initial geometry and bounds for one resizable column. */
 export interface ColumnOptions {
@@ -11,6 +14,14 @@ export interface ColumnOptions {
 /** Right rail also owns the active tab and the two-pane split state. */
 export interface RightRailOptions extends ColumnOptions {
   readonly defaultTab?: string | null
+  /** Width the rail grows to when split; must sit inside the column bounds. */
+  readonly splitMinWidth?: number
+}
+
+/** Host-provided layout persistence. `initial` undefined means the load is still in flight. */
+export interface LayoutPersistence {
+  readonly initial?: StoredLayoutState | null
+  readonly save?: (state: StoredLayoutState) => void
 }
 
 /** Options accepted by {@link useThreeColumnLayout}. */
@@ -21,8 +32,8 @@ export interface ThreeColumnLayoutOptions {
   readonly minMainWidth?: number
   /** Frame width below which sidebars collapse by default and act as drawers. */
   readonly sidebarAutoCollapseWidth?: number
-  /** Optional JSON state slot in localStorage for this page instance. */
-  readonly storageKey?: string
+  /** Optional Host persistence; the hook never touches browser storage itself. */
+  readonly persisted?: LayoutPersistence
 }
 
 /** Shared controller for the left sidebar or the right rail column. */
@@ -61,7 +72,6 @@ export interface ThreeColumnLayoutController {
   readonly right: RightRailController
   readonly minMainWidth: number
   readonly sidebarAutoCollapseWidth: number
-  readonly storageKey?: string
 }
 
 const LEFT_DEFAULT_WIDTH = 240
@@ -89,55 +99,38 @@ export function clampSplitRatio(value: number): number {
   return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, value))
 }
 
-interface StoredLayout {
-  readonly leftOpen?: unknown
-  readonly leftWidth?: unknown
-  readonly rightOpen?: unknown
-  readonly rightWidth?: unknown
-  readonly activeTabId?: unknown
-  readonly secondaryTabId?: unknown
-  readonly split?: unknown
-  readonly splitRatio?: unknown
-  readonly splitRestoreWidth?: unknown
-  readonly fullscreen?: unknown
+interface LayoutState extends StoredLayoutState {}
+
+interface LayoutBounds {
+  readonly leftMin: number
+  readonly leftMax: number
+  readonly rightMin: number
+  readonly rightMax: number
 }
 
-function readStored(key: string | undefined): StoredLayout {
-  if (key === undefined || typeof window === "undefined") return {}
-  try {
-    const raw = window.localStorage.getItem(key)
-    if (raw === null) return {}
-    const parsed: unknown = JSON.parse(raw)
-    return typeof parsed === "object" && parsed !== null ? parsed as StoredLayout : {}
-  } catch {
-    return {}
+function applyStored(source: StoredLayoutState | null | undefined, fallback: LayoutState, bounds: LayoutBounds): LayoutState {
+  if (source === null || source === undefined) return fallback
+  const tab = (value: unknown, fallbackValue: string | null): string | null =>
+    value === null || typeof value === "string" ? value : fallbackValue
+  return {
+    leftOpen: typeof source.leftOpen === "boolean" ? source.leftOpen : fallback.leftOpen,
+    leftWidth: typeof source.leftWidth === "number" ? clampWidth(source.leftWidth, bounds.leftMin, bounds.leftMax) : fallback.leftWidth,
+    rightOpen: typeof source.rightOpen === "boolean" ? source.rightOpen : fallback.rightOpen,
+    rightWidth: typeof source.rightWidth === "number" ? clampWidth(source.rightWidth, bounds.rightMin, bounds.rightMax) : fallback.rightWidth,
+    activeTabId: tab(source.activeTabId, fallback.activeTabId),
+    secondaryActiveTabId: tab(source.secondaryActiveTabId, fallback.secondaryActiveTabId),
+    split: typeof source.split === "boolean" ? source.split : fallback.split,
+    splitRatio: typeof source.splitRatio === "number" ? clampSplitRatio(source.splitRatio) : fallback.splitRatio,
+    splitRestoreWidth: source.splitRestoreWidth === null ? null
+      : typeof source.splitRestoreWidth === "number" ? clampWidth(source.splitRestoreWidth, bounds.rightMin, bounds.rightMax) : fallback.splitRestoreWidth,
+    fullscreen: typeof source.fullscreen === "boolean" ? source.fullscreen : fallback.fullscreen,
   }
-}
-
-function storedTab(value: unknown): string | null | undefined {
-  if (typeof value === "string") return value
-  if (value === null) return null
-  return undefined
-}
-
-interface LayoutState {
-  readonly leftOpen: boolean
-  readonly leftWidth: number
-  readonly rightOpen: boolean
-  readonly rightWidth: number
-  readonly activeTabId: string | null
-  readonly secondaryTabId: string | null
-  readonly split: boolean
-  readonly splitRatio: number
-  /** Width saved while split grew the rail, restored when the split closes. */
-  readonly splitRestoreWidth: number | null
-  readonly fullscreen: boolean
 }
 
 /**
  * State for one three-column page instance. Nothing is global: two pages
  * mounted side by side keep independent open, width, tab and split state.
- * Widths and open flags are restored from `storageKey` when supplied.
+ * Host persistence arrives through `persisted.initial` and `persisted.save`.
  */
 export function useThreeColumnLayout(options: ThreeColumnLayoutOptions = {}): ThreeColumnLayoutController {
   const leftDefaultOpen = options.left?.defaultOpen ?? false
@@ -148,89 +141,105 @@ export function useThreeColumnLayout(options: ThreeColumnLayoutOptions = {}): Th
   const rightDefaultWidth = options.right?.defaultWidth ?? RIGHT_DEFAULT_WIDTH
   const rightMinWidth = options.right?.minWidth ?? RIGHT_MIN_WIDTH
   const rightMaxWidth = options.right?.maxWidth ?? RIGHT_MAX_WIDTH
+  const splitMinWidth = Math.max(rightMinWidth, Math.min(rightMaxWidth, options.right?.splitMinWidth ?? SPLIT_RAIL_MIN_WIDTH))
   const minMainWidth = options.minMainWidth ?? DEFAULT_MIN_MAIN_WIDTH
   const sidebarAutoCollapseWidth = options.sidebarAutoCollapseWidth ?? DEFAULT_AUTO_COLLAPSE_WIDTH
   const leftId = `${useId()}-left`
   const rightId = `${useId()}-right`
+  const bounds: LayoutBounds = useMemo(() => ({
+    leftMin: leftMinWidth, leftMax: leftMaxWidth, rightMin: rightMinWidth, rightMax: rightMaxWidth,
+  }), [leftMinWidth, leftMaxWidth, rightMinWidth, rightMaxWidth])
+  const defaults: LayoutState = useMemo(() => ({
+    leftOpen: leftDefaultOpen,
+    leftWidth: clampWidth(leftDefaultWidth, leftMinWidth, leftMaxWidth),
+    rightOpen: rightDefaultOpen,
+    rightWidth: clampWidth(rightDefaultWidth, rightMinWidth, rightMaxWidth),
+    activeTabId: options.right?.defaultTab ?? null,
+    secondaryActiveTabId: null,
+    split: false,
+    splitRatio: 0.5,
+    splitRestoreWidth: null,
+    fullscreen: false,
+  }), [leftDefaultOpen, leftDefaultWidth, leftMinWidth, leftMaxWidth, rightDefaultOpen, rightDefaultWidth, rightMinWidth, rightMaxWidth, options.right?.defaultTab])
 
-  const [state, setState] = useState<LayoutState>(() => {
-    const stored = readStored(options.storageKey)
-    const leftOpen = typeof stored.leftOpen === "boolean" ? stored.leftOpen : leftDefaultOpen
-    const leftWidth = typeof stored.leftWidth === "number" ? clampWidth(stored.leftWidth, leftMinWidth, leftMaxWidth) : clampWidth(leftDefaultWidth, leftMinWidth, leftMaxWidth)
-    const rightOpen = typeof stored.rightOpen === "boolean" ? stored.rightOpen : rightDefaultOpen
-    const rightWidth = typeof stored.rightWidth === "number" ? clampWidth(stored.rightWidth, rightMinWidth, rightMaxWidth) : clampWidth(rightDefaultWidth, rightMinWidth, rightMaxWidth)
-    const activeTabId = storedTab(stored.activeTabId) ?? options.right?.defaultTab ?? null
-    const secondaryTabId = storedTab(stored.secondaryTabId) ?? null
-    const split = typeof stored.split === "boolean" ? stored.split : false
-    const splitRatio = typeof stored.splitRatio === "number" ? clampSplitRatio(stored.splitRatio) : 0.5
-    const splitRestoreWidth = typeof stored.splitRestoreWidth === "number"
-      ? clampWidth(stored.splitRestoreWidth, rightMinWidth, rightMaxWidth)
-      : null
-    const fullscreen = typeof stored.fullscreen === "boolean" ? stored.fullscreen : false
-    return { leftOpen, leftWidth, rightOpen, rightWidth, activeTabId, secondaryTabId, split, splitRatio, splitRestoreWidth, fullscreen }
-  })
+  const persisted = options.persisted
+  const [state, setState] = useState<LayoutState>(() => applyStored(persisted?.initial, defaults, bounds))
+  const [hydrated, setHydrated] = useState<boolean>(() => persisted === undefined || persisted.initial !== undefined)
+  const dirty = useRef(false)
+  const saveRef = useRef(persisted?.save)
+  saveRef.current = persisted?.save
+
+  // Apply a Host snapshot that arrives after mount only while the user has not
+  // already interacted with the layout; an explicit `null` means "no saved state".
+  useEffect(() => {
+    if (hydrated) return
+    const initial = persisted?.initial
+    if (initial === undefined) return
+    if (!dirty.current) setState(applyStored(initial, defaults, bounds))
+    setHydrated(true)
+  }, [hydrated, persisted?.initial, defaults, bounds])
 
   useEffect(() => {
-    if (options.storageKey === undefined || typeof window === "undefined") return
-    try {
-      window.localStorage.setItem(options.storageKey, JSON.stringify(state))
-    } catch {
-      // Storage may be unavailable or full; the mounted layout stays usable.
-    }
-  }, [options.storageKey, state])
+    if (!hydrated || !dirty.current) return
+    saveRef.current?.(state)
+  }, [hydrated, state])
+
+  const update = useCallback((next: (current: LayoutState) => LayoutState) => {
+    dirty.current = true
+    setState(next)
+  }, [])
 
   const leftToggle = useCallback(() => {
-    setState(current => ({ ...current, leftOpen: !current.leftOpen }))
-  }, [])
+    update(current => ({ ...current, leftOpen: !current.leftOpen }))
+  }, [update])
   const leftOpenPanel = useCallback(() => {
-    setState(current => current.leftOpen ? current : { ...current, leftOpen: true })
-  }, [])
+    update(current => current.leftOpen ? current : { ...current, leftOpen: true })
+  }, [update])
   const leftClose = useCallback(() => {
-    setState(current => current.leftOpen ? { ...current, leftOpen: false } : current)
-  }, [])
+    update(current => current.leftOpen ? { ...current, leftOpen: false } : current)
+  }, [update])
   const leftSetWidth = useCallback((px: number) => {
     const width = clampWidth(px, leftMinWidth, leftMaxWidth)
-    setState(current => current.leftWidth === width ? current : { ...current, leftWidth: width })
-  }, [leftMinWidth, leftMaxWidth])
+    update(current => current.leftWidth === width ? current : { ...current, leftWidth: width })
+  }, [leftMinWidth, leftMaxWidth, update])
 
   const rightToggle = useCallback(() => {
-    setState(current => {
+    update(current => {
       if (current.rightOpen) return current.fullscreen ? { ...current, rightOpen: false, fullscreen: false } : { ...current, rightOpen: false }
       return { ...current, rightOpen: true }
     })
-  }, [])
+  }, [update])
   const rightOpenPanel = useCallback(() => {
-    setState(current => current.rightOpen ? current : { ...current, rightOpen: true })
-  }, [])
+    update(current => current.rightOpen ? current : { ...current, rightOpen: true })
+  }, [update])
   const rightClose = useCallback(() => {
-    setState(current => current.rightOpen || current.fullscreen ? { ...current, rightOpen: false, fullscreen: false } : current)
-  }, [])
+    update(current => current.rightOpen || current.fullscreen ? { ...current, rightOpen: false, fullscreen: false } : current)
+  }, [update])
   const rightSetWidth = useCallback((px: number) => {
     const width = clampWidth(px, rightMinWidth, rightMaxWidth)
-    setState(current => (current.rightWidth === width && current.splitRestoreWidth === null
+    update(current => (current.rightWidth === width && current.splitRestoreWidth === null
       ? current
       : { ...current, rightWidth: width, splitRestoreWidth: null }))
-  }, [rightMinWidth, rightMaxWidth])
+  }, [rightMinWidth, rightMaxWidth, update])
   const openTab = useCallback((tabId?: string) => {
-    setState(current => (
+    update(current => (
       current.rightOpen && (tabId === undefined || current.activeTabId === tabId)
         ? current
         : { ...current, rightOpen: true, ...(tabId === undefined ? {} : { activeTabId: tabId }) }
     ))
-  }, [])
+  }, [update])
   const setActiveTab = useCallback((tabId: string | null) => {
-    setState(current => current.activeTabId === tabId ? current : { ...current, activeTabId: tabId })
-  }, [])
+    update(current => current.activeTabId === tabId ? current : { ...current, activeTabId: tabId })
+  }, [update])
   const setSecondaryActiveTab = useCallback((tabId: string | null) => {
-    setState(current => current.secondaryTabId === tabId ? current : { ...current, secondaryTabId: tabId })
-  }, [])
+    update(current => current.secondaryActiveTabId === tabId ? current : { ...current, secondaryActiveTabId: tabId })
+  }, [update])
   const setSplit = useCallback((split: boolean) => {
-    setState(current => {
+    update(current => {
       if (current.split === split) return current
       if (split) {
-        const target = Math.min(rightMaxWidth, Math.max(rightMinWidth, SPLIT_RAIL_MIN_WIDTH))
-        if (current.rightWidth < target) {
-          return { ...current, split: true, rightWidth: target, splitRestoreWidth: current.rightWidth }
+        if (current.rightWidth < splitMinWidth) {
+          return { ...current, split: true, rightWidth: splitMinWidth, splitRestoreWidth: current.rightWidth }
         }
         return { ...current, split: true, splitRestoreWidth: null }
       }
@@ -239,20 +248,20 @@ export function useThreeColumnLayout(options: ThreeColumnLayoutOptions = {}): Th
         : clampWidth(current.splitRestoreWidth, rightMinWidth, rightMaxWidth)
       return { ...current, split: false, splitRestoreWidth: null, rightWidth: restored }
     })
-  }, [rightMinWidth, rightMaxWidth])
+  }, [rightMinWidth, rightMaxWidth, splitMinWidth, update])
   const setSplitRatio = useCallback((ratio: number) => {
     const next = clampSplitRatio(ratio)
-    setState(current => current.splitRatio === next ? current : { ...current, splitRatio: next })
-  }, [])
+    update(current => current.splitRatio === next ? current : { ...current, splitRatio: next })
+  }, [update])
   const setFullscreen = useCallback((fullscreen: boolean) => {
-    setState(current => {
+    update(current => {
       if (current.fullscreen === fullscreen && (!fullscreen || current.rightOpen)) return current
       return { ...current, rightOpen: fullscreen ? true : current.rightOpen, fullscreen }
     })
-  }, [])
+  }, [update])
   const toggleFullscreen = useCallback(() => {
-    setState(current => ({ ...current, rightOpen: true, fullscreen: !current.fullscreen }))
-  }, [])
+    update(current => ({ ...current, rightOpen: true, fullscreen: !current.fullscreen }))
+  }, [update])
 
   const left = useMemo<PanelController>(() => ({
     open: state.leftOpen,
@@ -273,7 +282,7 @@ export function useThreeColumnLayout(options: ThreeColumnLayoutOptions = {}): Th
     maxWidth: rightMaxWidth,
     panelId: rightId,
     activeTabId: state.activeTabId,
-    secondaryActiveTabId: state.secondaryTabId,
+    secondaryActiveTabId: state.secondaryActiveTabId,
     split: state.split,
     splitRatio: state.splitRatio,
     fullscreen: state.fullscreen,
@@ -289,7 +298,7 @@ export function useThreeColumnLayout(options: ThreeColumnLayoutOptions = {}): Th
     setFullscreen,
     toggleFullscreen,
   }), [
-    state.rightOpen, state.rightWidth, state.activeTabId, state.secondaryTabId, state.split, state.splitRatio, state.fullscreen,
+    state.rightOpen, state.rightWidth, state.activeTabId, state.secondaryActiveTabId, state.split, state.splitRatio, state.fullscreen,
     rightMinWidth, rightMaxWidth, rightId, rightToggle, rightOpenPanel, rightClose, rightSetWidth,
     openTab, setActiveTab, setSecondaryActiveTab, setSplit, setSplitRatio, setFullscreen, toggleFullscreen,
   ])
@@ -299,6 +308,5 @@ export function useThreeColumnLayout(options: ThreeColumnLayoutOptions = {}): Th
     right,
     minMainWidth,
     sidebarAutoCollapseWidth,
-    ...(options.storageKey === undefined ? {} : { storageKey: options.storageKey }),
-  }), [left, right, minMainWidth, sidebarAutoCollapseWidth, options.storageKey])
+  }), [left, right, minMainWidth, sidebarAutoCollapseWidth])
 }

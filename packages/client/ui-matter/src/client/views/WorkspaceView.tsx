@@ -20,6 +20,7 @@ import type {
   IssueDto,
   MatterIssueSource,
   ProjectDto,
+  TeamDto,
   MatterSection,
   MatterSourceKind,
 } from "../contract/index.ts"
@@ -68,6 +69,7 @@ import { ProjectsSection } from "./ProjectsSection.tsx"
 import { DocumentsSection } from "./DocumentsSection.tsx"
 import { EmptySectionIcon, PriorityIcon, StatusIcon } from "./icons.tsx"
 import { MembersSection } from "./MembersSection.tsx"
+import { TeamsSection } from "./TeamsSection.tsx"
 import css from "./workspace.module.css"
 
 /** Sections in display order. */
@@ -75,6 +77,7 @@ export const MATTER_SECTIONS: readonly { readonly id: MatterSection; readonly la
   { id: "projects", labelKey: "tab_projects" },
   { id: "issues", labelKey: "tab_issues" },
   { id: "docs", labelKey: "tab_docs" },
+  { id: "teams", labelKey: "tab_teams" },
   { id: "deliverables", labelKey: "tab_deliverables" },
   { id: "members", labelKey: "tab_members" },
 ]
@@ -109,6 +112,8 @@ export interface WorkspaceViewProps {
   readonly onOpenProject?: (project: ProjectDto) => void
   /** Open one document from the documents list into the full-page detail. */
   readonly onOpenDocument?: (document: DocumentDto) => void
+  /** Open the full-page document create view from the documents list. */
+  readonly onCreateDocument?: () => void
   /** Selected document id highlighted in the documents list. */
   readonly selectedDocumentId?: string
   /** Bump to refresh the documents list after a detail write. */
@@ -121,6 +126,12 @@ export interface WorkspaceViewProps {
   readonly includeArchivedProjects?: boolean
   /** Bump to refresh the issues list after an external write such as delete. */
   readonly refreshKey?: number
+  /** Open one team from the teams list into its detail page. */
+  readonly onOpenTeam?: (team: TeamDto) => void
+  /** Selected team id highlighted in the teams list. */
+  readonly selectedTeamId?: string
+  /** Bump to refresh the teams list after a detail write. */
+  readonly teamsRefreshKey?: number
 }
 
 /** Load state of the work-item list. */
@@ -624,8 +635,9 @@ function EmptySection({ section, t }: { readonly section: MatterSection; readonl
 export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
   const {
     source, sourceKind, t, onOpenIssue, fixedSection, titleKey, introKey, headerActions,
-    onOpenProject, onOpenDocument, selectedProjectId, selectedDocumentId, projectsRefreshKey,
+    onOpenProject, onOpenDocument, onCreateDocument, selectedProjectId, selectedDocumentId, projectsRefreshKey,
     documentsRefreshKey, includeArchivedProjects, refreshKey,
+    onOpenTeam, selectedTeamId, teamsRefreshKey,
   } = props
   const [sectionState, setSection] = useState<MatterSection>(fixedSection ?? "issues")
   const [viewState, setViewState] = useState<IssueViewState>(() => loadViewState(undefined, t("defaultViewName")))
@@ -693,28 +705,6 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
       })
     return () => { alive = false }
   }, [load, props.source, showsIssues])
-
-  useEffect(() => {
-    if (load.status !== "ready" || props.source.listMilestones === undefined) {
-      setMilestones([])
-      return
-    }
-    const listMilestones = props.source.listMilestones
-    const projectIds = [...new Set(load.issues.map(issue => issue.projectId).filter((id): id is string => id !== undefined))]
-    if (projectIds.length === 0) {
-      setMilestones([])
-      return
-    }
-    let alive = true
-    Promise.all(projectIds.map(projectId => listMilestones.call(props.source, projectId).catch(() => [])))
-      .then((groups) => {
-        if (alive) setMilestones(groups.flat())
-      })
-      .catch(() => {
-        if (alive) setMilestones([])
-      })
-    return () => { alive = false }
-  }, [load, props.source])
 
   const retry = (): void => { setReload((value) => value + 1) }
   const rescheduleIssue = (issue: IssueDto, next: { readonly startDate: string; readonly endDate: string }): void => {
@@ -812,13 +802,24 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
                   source={source}
                   t={t}
                   {...(onOpenDocument === undefined ? {} : { onOpenDocument })}
+                  {...(onCreateDocument === undefined ? {} : { onCreateDocument })}
                   {...(selectedDocumentId === undefined ? {} : { selectedDocumentId })}
                   {...(documentsRefreshKey === undefined ? {} : { refreshKey: documentsRefreshKey })}
                 />
               )
-              : section === "members"
-                ? <MembersSection source={source} t={t} />
-                : <EmptySection section={section} t={t} />}
+              : section === "teams"
+                ? (
+                  <TeamsSection
+                    source={source}
+                    t={t}
+                    {...(onOpenTeam === undefined ? {} : { onOpenTeam })}
+                    {...(selectedTeamId === undefined ? {} : { selectedTeamId })}
+                    {...(teamsRefreshKey === undefined ? {} : { refreshKey: teamsRefreshKey })}
+                  />
+                )
+                : section === "members"
+                  ? <MembersSection source={source} t={t} />
+                  : <EmptySection section={section} t={t} />}
       </div>
       <ContextMenu
         open={contextMenu !== null}

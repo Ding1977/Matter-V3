@@ -11,7 +11,7 @@
  * element it should return to.
  */
 import clsx from 'clsx'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useModalLayer } from './useModalLayer.ts'
@@ -43,12 +43,6 @@ export function Overlay({ open, onClose, label, target, size = 'dialog', title, 
   const dialog = useRef<HTMLDivElement>(null)
   useModalLayer(dialog, open, () => { if (!locked) onClose() })
 
-  useEffect(() => {
-    if (!open) return
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { document.body.style.overflow = previous }
-  }, [open])
 
   if (!open) return null
   const card = <div className={styles.root} role="presentation">

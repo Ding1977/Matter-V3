@@ -8,13 +8,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: max(24px, var(--dsh-frame-overlay-top, 24px)) 24px;
+  padding: 24px;
 }
 
 .mask {
   position: absolute;
-  inset: var(--dsh-frame-chrome-top, 0px) 0 0;
-  backdrop-filter: var(--dsw-mask-blur);
+  inset: 0;
+  backdrop-filter: blur(2px);
 }
 
 .mask::after {
@@ -22,7 +22,7 @@
   position: absolute;
   inset: 0;
   background: var(--dsw-alias-bg-mask-1);
-  animation: overlayEnter var(--ds-transition-duration) var(--ds-ease-in-out);
+  animation: overlayEnter 160ms ease;
 }
 
 .dialog {
@@ -40,7 +40,7 @@
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-alias-bg-layer-2);
   box-shadow: var(--dsw-elevation-prominent);
-  animation: overlayEnter var(--ds-transition-duration) var(--ds-ease-in-out);
+  animation: overlayEnter 160ms ease;
 }
 
 .dialog:focus {

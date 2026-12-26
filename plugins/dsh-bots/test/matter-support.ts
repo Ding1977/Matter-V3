@@ -1,0 +1,897 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import { BotActivity, type ActivitySidecarRecord, type RegisterTimelineActivityInput } from '../src/host/activity.ts'
+import { Config } from '../src/host/config.ts'
+import type { Config as BotsConfig } from '../src/host/config.ts'
+import { dshBotsDomain, type DshBotsDomain } from '../src/host/domain.ts'
+import { TimelineExecutionReader, type ActivityExecutionReader } from '../src/host/execution.ts'
+import { BotMatter } from '../src/host/matter.ts'
+import type { MatterEventTimers } from '../src/host/matter-events.ts'
+import { BotsMetrics } from '../src/host/metrics.ts'
+import { SerialQueue } from '../src/host/queue.ts'
+import { createActivityTools, type ActivityToolDefinition } from '../src/host/tools.ts'
+import { BotTransition } from '../src/host/transition.ts'
+import { BotWake } from '../src/host/wake.ts'
+import { createStorageHarness, provide, type StorageHarness } from './support.ts'
+
+export const FAKE_MATTER_TOKEN = 'fake-bot-pat-secret-DO-NOT-LEAK'
+
+interface FakeIssue {
+  id: string
+  title: string
+  status: string
+  issueType: string
+  rev: number
+  contentRev: number
+  md?: string
+  noDeliverableReason?: string
+  links: { documentId: string; role: string; createdBy?: string; createdAt?: number }[]
+  assignees: string[]
+  createdAt: number
+  updatedAt: number
+  deleted: boolean
+}
+
+interface FakeComment {
+  id: string
+  workspaceId: string
+  entityKind: string
+  entityId: string
+  parentId?: string
+  authorId: string
+  md: string
+  createdAt: number
+  updatedAt: number
+}
+
+interface FakeEvent {
+  seq: number
+  type: string
+  entityKind: string
+  entityId: string
+  rev?: number
+  actorId?: string
+  at: number
+  fields?: Record<string, { from?: unknown; to: unknown }>
+}
+
+export interface FakeMatterOptions {
+  readonly token?: string
+  readonly sseStatus?: number
+  readonly eventsContentType?: string
+  readonly pollMode?: 'supported' | 'unsupported' | 'fail'
+  readonly linkDocumentSupported?: boolean
+}
+
+export interface FakeMcpCall {
+  readonly name: string
+  readonly args: Record<string, unknown>
+}
+
+/** Local HTTP fake implementing the deployed Matter MCP, SSE, and poll contracts. */
+export class FakeMatterServer {
+  readonly token: string
+  private readonly server: Server
+  private readonly options: FakeMatterOptions
+  private issues = new Map<string, FakeIssue>()
+  private comments = new Map<string, FakeComment[]>()
+  private events: FakeEvent[] = []
+  private seq = 0
+  private idSeq = 0
+  private commentSeq = 0
+  private issueCreateRequests = new Map<string, string>()
+  private commentCreateRequests = new Map<string, string>()
+  private sseClients = new Set<ServerResponse>()
+  private started = false
+  baseUrl = ''
+  readonly mcpCalls: FakeMcpCall[] = []
+  readonly requests: { method: string; url: string; authorization?: string; cookie?: string }[] = []
+  sseConnections = 0
+  resetOnNextPoll = false
+  eventFloor = 0
+  private sseStatusOverride: number | undefined
+  failNextSseConnections = 0
+  private readonly mcpFailures: { tool?: string; action?: string; status: number; left: number }[] = []
+
+  constructor(options: FakeMatterOptions = {}) {
+    this.options = options
+    this.token = options.token ?? FAKE_MATTER_TOKEN
+    this.server = createServer((req, res) => {
+      void this.handle(req, res).catch(() => {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: 'internal' }))
+        } else {
+          res.end()
+        }
+      })
+    })
+  }
+
+  async start(): Promise<string> {
+    if (this.started) return this.baseUrl
+    this.started = true
+    await new Promise<void>((resolve) => {
+      this.server.listen(0, '127.0.0.1', () => resolve())
+    })
+    const address = this.server.address()
+    if (address === null || typeof address === 'string') throw new Error('fake Matter server did not bind')
+    this.baseUrl = `http://127.0.0.1:${String(address.port)}`
+    return this.baseUrl
+  }
+
+  async dispose(): Promise<void> {
+    for (const res of this.sseClients) {
+      try { res.destroy() } catch { /* already closed */ }
+    }
+    this.sseClients.clear()
+    const server = this.server
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve())
+      server.closeAllConnections?.()
+    })
+    this.started = false
+  }
+
+  issue(issueId: string): FakeIssue | undefined {
+    return this.issues.get(issueId)
+  }
+
+  issueIds(): readonly string[] {
+    return [...this.issues.keys()]
+  }
+
+  issueList(): readonly FakeIssue[] {
+    return [...this.issues.values()]
+  }
+
+  commentsFor(issueId: string): readonly FakeComment[] {
+    return [...(this.comments.get(issueId) ?? [])]
+  }
+
+  eventsSoFar(): readonly FakeEvent[] {
+    return [...this.events]
+  }
+
+  createCallsFor(tool: string): number {
+    return this.mcpCalls.filter(call => call.name === tool && call.args.action === 'create').length
+  }
+
+  /** Emulate linking a deliverable document in the Matter UI. */
+  linkDeliverable(issueId: string, documentId = 'DOC-1'): void {
+    const issue = this.requireIssue(issueId)
+    if (!issue.links.some(link => link.documentId === documentId && link.role === 'deliverable')) {
+      issue.links.push({ documentId, role: 'deliverable', createdBy: 'USR-human', createdAt: Date.now() })
+    }
+    issue.rev += 1
+  }
+
+  /** Emulate a human directly changing status in Matter (with the same close gate). */
+  humanSetStatus(issueId: string, status: string): void {
+    const issue = this.requireIssue(issueId)
+    this.assertGate(issue, status)
+    const from = issue.status
+    issue.status = status
+    issue.rev += 1
+    issue.updatedAt = Date.now()
+    this.recordEvent('issue/status', 'issue', issue.id, { actorId: 'USR-human', rev: issue.rev, fields: { status: { from, to: status } } })
+  }
+
+  /** Emulate a human commenting on an issue, optionally as a reply thread. */
+  humanComment(issueId: string, md: string, parentId?: string): FakeComment {
+    const issue = this.requireIssue(issueId)
+    if (parentId !== undefined) {
+      const parent = (this.comments.get(issueId) ?? []).find(comment => comment.id === parentId)
+      if (parent === undefined) throw new Error(`no parent comment ${parentId}`)
+    }
+    this.commentSeq += 1
+    const comment: FakeComment = {
+      id: `CMT-${String(this.commentSeq)}`,
+      workspaceId: 'workspace-default',
+      entityKind: 'issue',
+      entityId: issue.id,
+      ...(parentId === undefined ? {} : { parentId }),
+      authorId: 'USR-human',
+      md,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }
+    const list = this.comments.get(issueId) ?? []
+    list.push(comment)
+    this.comments.set(issueId, list)
+    this.recordEvent('comment/created', 'issue', issue.id, {
+      actorId: 'USR-human',
+      fields: { commentId: { to: comment.id } },
+    })
+    return comment
+  }
+
+  humanTrash(issueId: string): void {
+    const issue = this.requireIssue(issueId)
+    issue.deleted = true
+    issue.rev += 1
+    this.recordEvent('issue/trashed', 'issue', issue.id, { actorId: 'USR-human', rev: issue.rev })
+  }
+
+  humanRestore(issueId: string): void {
+    const issue = this.issues.get(issueId)
+    if (issue === undefined || !issue.deleted) throw new Error(`issue ${issueId} is not trashed`)
+    issue.deleted = false
+    issue.rev += 1
+    this.recordEvent('issue/restored', 'issue', issue.id, { actorId: 'USR-human', rev: issue.rev })
+  }
+
+  /** Write a reset frame to every open SSE connection (retention reset simulation). */
+  sendReset(): number {
+    for (const res of this.sseClients) {
+      try {
+        res.write(`id: 0\nevent: reset\ndata: ${JSON.stringify({ seq: 0, type: 'reset', entityKind: '', entityId: '', at: Date.now(), reset: true })}\n\n`)
+      } catch { /* closed */ }
+    }
+    return this.sseClients.size
+  }
+
+  /** Close all active SSE connections to simulate a dropped stream. */
+  closeStreams(): void {
+    for (const res of this.sseClients) {
+      try { res.end() } catch { /* already closed */ }
+    }
+    this.sseClients.clear()
+  }
+
+  /** Number of currently open SSE responses. */
+  get connectedSseClients(): number {
+    return this.sseClients.size
+  }
+
+  /** Override the SSE HTTP status to simulate an outage (`undefined` restores SSE). */
+  setSseStatus(status: number | undefined): void {
+    this.sseStatusOverride = status
+  }
+
+  /** Fail the next matching MCP tool calls with one HTTP status. */
+  failNextMcp(input: { readonly tool?: string; readonly action?: string; readonly status: number; readonly times?: number }): void {
+    this.mcpFailures.push({
+      ...(input.tool === undefined ? {} : { tool: input.tool }),
+      ...(input.action === undefined ? {} : { action: input.action }),
+      status: input.status,
+      left: input.times ?? 1,
+    })
+  }
+
+  /** Emit one arbitrary outbox event to SSE and poll subscribers. */
+  emit(type: string, entityKind: string, entityId: string, options: { readonly actorId?: string; readonly rev?: number; readonly fields?: Record<string, { from?: unknown; to: unknown }> } = {}): number {
+    return this.recordEvent(type, entityKind, entityId, options).seq
+  }
+
+  /** Change status without writing an outbox event (discovered only by full reread). */
+  humanSetStatusSilent(issueId: string, status: string): void {
+    const issue = this.requireIssue(issueId)
+    this.assertGate(issue, status)
+    issue.status = status
+    issue.rev += 1
+    issue.updatedAt = Date.now()
+  }
+
+  /** Create an issue directly for adopt tests. */
+  createIssueDirect(title: string, status = 'todo', md?: string): FakeIssue {
+    this.idSeq += 1
+    const now = Date.now()
+    const issue: FakeIssue = {
+      id: `ISS-${String(this.idSeq)}`,
+      title,
+      status,
+      issueType: 'task',
+      rev: 1,
+      contentRev: 1,
+      ...(md === undefined ? {} : { md }),
+      links: [],
+      assignees: [],
+      createdAt: now,
+      updatedAt: now,
+      deleted: false,
+    }
+    this.issues.set(issue.id, issue)
+    return issue
+  }
+
+  pushRawSse(text: string): void {
+    for (const res of this.sseClients) {
+      try { res.write(text) } catch { /* closed */ }
+    }
+  }
+
+  private requireIssue(issueId: string): FakeIssue {
+    const issue = this.issues.get(issueId)
+    if (issue === undefined || issue.deleted) throw new Error(`no issue ${issueId}`)
+    return issue
+  }
+
+  private assertGate(issue: FakeIssue, status: string): void {
+    if (status !== 'done') return
+    const delivered = issue.links.some(link => link.role === 'deliverable')
+    if (!delivered && (issue.noDeliverableReason === undefined || issue.noDeliverableReason.trim().length === 0)) {
+      throw new Error(`issue ${issue.id} needs a deliverable document link or a no-deliverable reason before it can close`)
+    }
+  }
+
+  private recordEvent(
+    type: string,
+    entityKind: string,
+    entityId: string,
+    input: { readonly actorId?: string; readonly rev?: number; readonly fields?: Record<string, { from?: unknown; to: unknown }>; readonly at?: number } = {},
+  ): FakeEvent {
+    this.seq += 1
+    const event: FakeEvent = {
+      seq: this.seq,
+      type,
+      entityKind,
+      entityId,
+      ...(input.rev === undefined ? {} : { rev: input.rev }),
+      ...(input.actorId === undefined ? {} : { actorId: input.actorId }),
+      at: input.at ?? Date.now(),
+      ...(input.fields === undefined ? {} : { fields: input.fields }),
+    }
+    this.events.push(event)
+    this.broadcast(event)
+    return event
+  }
+
+  private wireFrame(event: FakeEvent): Record<string, unknown> {
+    return {
+      seq: event.seq,
+      type: event.type,
+      entityKind: event.entityKind,
+      entityId: event.entityId,
+      ...(event.rev === undefined ? {} : { rev: event.rev }),
+      ...(event.actorId === undefined ? {} : { actorId: event.actorId }),
+      at: event.at,
+      ...(event.fields === undefined ? {} : { fieldsJson: JSON.stringify(event.fields) }),
+    }
+  }
+
+  private sseFrame(event: FakeEvent): string {
+    return `id: ${String(event.seq)}\nevent: ${event.type}\ndata: ${JSON.stringify(this.wireFrame(event))}\n\n`
+  }
+
+  private broadcast(event: FakeEvent): void {
+    const text = this.sseFrame(event)
+    for (const res of this.sseClients) {
+      try { res.write(text) } catch { /* closed */ }
+    }
+  }
+
+  private authorize(req: IncomingMessage): boolean {
+    const value = req.headers.authorization
+    const token = typeof value === 'string' ? value.trim() : ''
+    return token === `Bearer ${this.token}`
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://fake-matter.invalid')
+    const authorization = typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
+    const cookie = typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined
+    this.requests.push({
+      method: req.method ?? 'GET',
+      url: req.url ?? '/',
+      ...(authorization === undefined ? {} : { authorization }),
+      ...(cookie === undefined ? {} : { cookie }),
+    })
+    if (req.method === 'POST' && url.pathname === '/mcp') {
+      await this.handleMcp(req, res)
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/events') {
+      this.handleSse(req, res, url)
+      return
+    }
+    res.writeHead(404, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: 'not-found' }))
+  }
+
+  private async handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!this.authorize(req)) {
+      res.writeHead(401, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthorized: a valid personal access token is required' } }))
+      return
+    }
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)))
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+      id?: number | string | null
+      method?: string
+      params?: { name?: string; arguments?: Record<string, unknown> }
+    }
+    if (body.method !== 'tools/call') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id ?? null, error: { code: -32601, message: 'method not found' } }))
+      return
+    }
+    const name = body.params?.name ?? ''
+    const args = body.params?.arguments ?? {}
+    const action = String(args.action ?? '')
+    const failIndex = this.mcpFailures.findIndex(item => item.left > 0 && (item.tool === undefined || item.tool === name) && (item.action === undefined || item.action === action))
+    if (failIndex >= 0) {
+      const fail = this.mcpFailures[failIndex]
+      if (fail !== undefined) {
+        fail.left -= 1
+        if (fail.left <= 0) this.mcpFailures.splice(failIndex, 1)
+        res.writeHead(fail.status, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: `injected ${String(fail.status)}` }))
+        return
+      }
+    }
+    this.mcpCalls.push({ name, args })
+    try {
+      const value = this.runTool(name, args)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        jsonrpc: '2.0',
+        id: body.id ?? null,
+        result: { content: [{ type: 'text', text: JSON.stringify(value) }], isError: false },
+      }))
+    } catch (error) {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        jsonrpc: '2.0',
+        id: body.id ?? null,
+        result: { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true },
+      }))
+    }
+  }
+
+  private issueSummary(issue: FakeIssue): Record<string, unknown> {
+    return {
+      id: issue.id,
+      title: issue.title,
+      status: issue.status,
+      issueType: issue.issueType,
+      rev: issue.rev,
+      contentRev: issue.contentRev,
+      createdAt: issue.createdAt,
+      updatedAt: issue.updatedAt,
+      ...(issue.noDeliverableReason === undefined ? {} : { noDeliverableReason: issue.noDeliverableReason }),
+    }
+  }
+
+  private runTool(name: string, args: Record<string, unknown>): unknown {
+    if (name === 'matter_issue') {
+      const action = String(args.action ?? '')
+      if (action === 'get') {
+        const issue = this.requireIssue(String(args.issueId ?? ''))
+        const md = issue.md ?? ''
+        return {
+          issue: { ...this.issueSummary(issue), md },
+          assignees: [...issue.assignees],
+          links: issue.links.map(link => ({ ...link })),
+        }
+      }
+      if (action === 'create') {
+        const requestId = String(args.requestId ?? '')
+        if (requestId.length === 0) throw new Error('matter_issue/create needs requestId')
+        const cached = this.issueCreateRequests.get(requestId)
+        if (cached !== undefined) {
+          const existing = this.issues.get(cached)
+          if (existing === undefined) throw new Error(`no issue ${cached}`)
+          return this.issueSummary(existing)
+        }
+        this.idSeq += 1
+        const now = Date.now()
+        const issue: FakeIssue = {
+          id: `ISS-${String(this.idSeq)}`,
+          title: String(args.title ?? ''),
+          status: String(args.status ?? 'todo'),
+          issueType: String(args.issueType ?? 'task'),
+          rev: 1,
+          contentRev: 1,
+          ...(typeof args.md === 'string' ? { md: args.md } : {}),
+          links: [],
+          assignees: [],
+          createdAt: now,
+          updatedAt: now,
+          deleted: false,
+        }
+        this.issues.set(issue.id, issue)
+        this.issueCreateRequests.set(requestId, issue.id)
+        return this.issueSummary(issue)
+      }
+      if (action === 'status') {
+        const issue = this.requireIssue(String(args.issueId ?? ''))
+        const baseRev = Number(args.baseRev)
+        if (baseRev !== issue.rev) throw new Error(`issue ${issue.id} is at rev ${String(issue.rev)}, not ${String(baseRev)}`)
+        const status = String(args.status ?? '')
+        const reason = typeof args.noDeliverableReason === 'string' && args.noDeliverableReason.trim().length > 0
+          ? args.noDeliverableReason
+          : undefined
+        const before = issue.status
+        const delivered = issue.links.some(link => link.role === 'deliverable')
+        const effectiveReason = issue.noDeliverableReason ?? reason
+        if (status === 'done' && !delivered && (effectiveReason === undefined || effectiveReason.trim().length === 0)) {
+          throw new Error(`issue ${issue.id} needs a deliverable document link or a no-deliverable reason before it can close`)
+        }
+        issue.status = status
+        if (reason !== undefined) issue.noDeliverableReason = reason
+        issue.rev += 1
+        issue.updatedAt = Date.now()
+        this.recordEvent('issue/status', 'issue', issue.id, {
+          actorId: 'USR-bot',
+          rev: issue.rev,
+          fields: { status: { from: before, to: status } },
+        })
+        return this.issueSummary(issue)
+      }
+      throw new Error(`unknown action for matter_issue: ${action}`)
+    }
+    if (name === 'matter_comment') {
+      const action = String(args.action ?? '')
+      if (action === 'create') {
+        const requestId = String(args.requestId ?? '')
+        if (requestId.length === 0) throw new Error('matter_comment/create needs requestId')
+        const data = JSON.stringify({ entityId: String(args.entityId ?? ''), text: String(args.text ?? '') })
+        const cached = this.commentCreateRequests.get(requestId)
+        if (cached !== undefined) {
+          const all = [...this.comments.values()].flat()
+          const existing = all.find(comment => comment.id === cached)
+          if (existing === undefined) throw new Error(`no comment ${cached}`)
+          return { comment: existing, notified: [], mentions: [] }
+        }
+        const entityId = String(args.entityId ?? '')
+        this.requireIssue(entityId)
+        this.commentSeq += 1
+        const comment: FakeComment = {
+          id: `CMT-${String(this.commentSeq)}`,
+          workspaceId: 'workspace-default',
+          entityKind: String(args.entityKind ?? 'issue'),
+          entityId,
+          authorId: 'USR-bot',
+          md: String(args.text ?? ''),
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        }
+        if (typeof args.parentId === 'string' && args.parentId.length > 0) comment.parentId = args.parentId
+        const list = this.comments.get(entityId) ?? []
+        list.push(comment)
+        this.comments.set(entityId, list)
+        this.commentCreateRequests.set(requestId, comment.id)
+        if (entityId.length > 0 && String(args.entityKind ?? 'issue') === 'issue') {
+          this.recordEvent('comment/created', 'issue', entityId, {
+            actorId: 'USR-bot',
+            fields: { commentId: { to: comment.id } },
+          })
+        }
+        void data
+        return { comment, notified: [], mentions: [] }
+      }
+      if (action === 'list') {
+        const entityId = String(args.entityId ?? '')
+        const list = (this.comments.get(entityId) ?? []).map(comment => ({ ...comment }))
+        return list
+      }
+      throw new Error(`unknown action for matter_comment: ${action}`)
+    }
+    if (name === 'matter_watch') {
+      const action = String(args.action ?? '')
+      if (action !== 'poll') throw new Error(`unknown action for matter_watch: ${action}`)
+      if (this.options.pollMode === 'unsupported') throw new Error('unknown action for matter_watch: poll')
+      if (this.options.pollMode === 'fail') throw new Error('Matter poll unavailable')
+      if (this.resetOnNextPoll) {
+        this.resetOnNextPoll = false
+        return { events: [], next: 0, reset: true }
+      }
+      const since = Number.isFinite(Number(args.since)) ? Math.max(0, Math.floor(Number(args.since))) : 0
+      const limitRaw = Number.isFinite(Number(args.limit)) ? Math.floor(Number(args.limit)) : 50
+      const limit = Math.min(200, Math.max(1, limitRaw))
+      if (since > 0 && since < this.eventFloor - 1) return { events: [], next: 0, reset: true }
+      const rows = this.events.filter(event => event.seq > since).slice(0, limit)
+      const next = rows.length === 0 ? since : rows[rows.length - 1]?.seq ?? since
+      return {
+        events: rows.map(event => ({
+          seq: event.seq,
+          type: event.type,
+          entity: { kind: event.entityKind, id: event.entityId },
+          ...(event.rev === undefined ? {} : { rev: event.rev }),
+          ...(event.actorId === undefined ? {} : { actorId: event.actorId }),
+          at: event.at,
+          ...(event.fields === undefined ? {} : { patch: { fields: event.fields } }),
+        })),
+        next,
+        reset: false,
+      }
+    }
+    throw new Error(`unknown tool: ${name}`)
+  }
+
+  private handleSse(req: IncomingMessage, res: ServerResponse, url: URL): void {
+    if (!this.authorize(req)) {
+      res.writeHead(401, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: 'unauthorized' }))
+      return
+    }
+    if (this.failNextSseConnections > 0) {
+      this.failNextSseConnections -= 1
+      res.writeHead(503, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: 'sse-unavailable' }))
+      return
+    }
+    const statusOverride = this.sseStatusOverride ?? this.options.sseStatus
+    if (statusOverride !== undefined) {
+      res.writeHead(statusOverride, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: 'sse-status' }))
+      return
+    }
+    if (this.options.eventsContentType !== undefined) {
+      res.writeHead(200, { 'content-type': this.options.eventsContentType })
+      res.end(JSON.stringify({ events: [] }))
+      return
+    }
+    const sinceRaw = Number(url.searchParams.get('since') ?? '0')
+    const since = Number.isFinite(sinceRaw) && sinceRaw > 0 ? Math.floor(sinceRaw) : 0
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache',
+      connection: 'keep-alive',
+    })
+    res.write(': ping\n\n')
+    this.sseConnections += 1
+    this.sseClients.add(res)
+    res.on('close', () => {
+      this.sseClients.delete(res)
+    })
+    if (since > 0 && since < this.eventFloor - 1) {
+      res.write(`id: 0\nevent: reset\ndata: ${JSON.stringify({ seq: 0, type: 'reset', entityKind: '', entityId: '', at: Date.now(), reset: true })}\n\n`)
+    }
+    for (const event of this.events.filter(item => item.seq > since)) {
+      try { res.write(this.sseFrame(event)) } catch { /* closed */ }
+    }
+  }
+}
+
+export interface MatterEnvOptions {
+  readonly clock?: { value: number }
+  readonly matter?: Partial<BotsConfig['matter']>
+  readonly wake?: Partial<BotsConfig['wake']>
+  readonly fake?: FakeMatterOptions | false
+  readonly withCredentials?: boolean
+  readonly credentialToken?: string | null
+  readonly reconnectBaseMs?: number
+  readonly reconnectMaxMs?: number
+  readonly rng?: () => number
+  readonly timers?: MatterEventTimers
+  readonly execution?: ActivityExecutionReader
+}
+
+export interface MatterEnv {
+  readonly harness: StorageHarness
+  readonly ctx: Context
+  readonly domain: DshBotsDomain
+  readonly clock: { value: number }
+  readonly botsRoot: string
+  readonly queue: SerialQueue
+  readonly config: BotsConfig
+  readonly activity: BotActivity
+  readonly transition: BotTransition
+  readonly matter: BotMatter
+  readonly wake: BotWake
+  readonly metrics: BotsMetrics
+  readonly logs: string[]
+  readonly fake: FakeMatterServer | undefined
+  readonly agents: Map<string, FakeAgent>
+  readonly delivered: { readonly sessionId: string; readonly message: unknown }[]
+  readonly tools: readonly ActivityToolDefinition[]
+  flushOk: boolean
+  seedBot(id?: string, overrides?: Record<string, unknown>): Promise<string>
+  registerActivity(overrides?: Partial<RegisterTimelineActivityInput>, botId?: string): Promise<ActivitySidecarRecord>
+  outbox(): readonly Record<string, unknown>[]
+  startEvents(): void
+  stopEvents(): Promise<void>
+  callTool(name: string, args: unknown, sessionId?: string): Promise<any>
+  dispose(): Promise<void>
+}
+
+export interface FakeAgent {
+  readonly id: string
+  readonly session: { readonly id: string; readonly header: { readonly agentPreset?: string } }
+  followup(message: unknown): void
+}
+
+/** Isolated S2+S3+S4 stack backed by local fake Matter HTTP MCP/SSE. */
+export async function createMatterEnv(options: MatterEnvOptions = {}): Promise<MatterEnv> {
+  const harness = await createStorageHarness()
+  const domain = await harness.facility.open(dshBotsDomain)
+  const ctx = new Context()
+  const clock = options.clock ?? { value: 100_000 }
+  const botsRoot = mkdtempSync(join(tmpdir(), 'dsh-bots-matter-'))
+  const queue = new SerialQueue()
+  const fake = options.fake === false
+    ? undefined
+    : new FakeMatterServer({
+      ...(options.fake ?? {}),
+      ...(options.credentialToken === null ? {} : {}),
+    })
+  const baseUrl = fake === undefined ? '' : await fake.start()
+  const config = Config({
+    botsRoot,
+    ...(options.wake === undefined ? {} : { wake: options.wake }),
+    matter: {
+      baseUrl,
+      credentialRef: 'MATTER_BOT_PAT',
+      eventsPath: '/api/v1/events',
+      pollFallbackMs: 5,
+      ...(options.matter ?? {}),
+    },
+  } as BotsConfig) as BotsConfig
+  const logs: string[] = []
+  const logger = {
+    info(message: string) { logs.push(message) },
+    warn(message: string) { logs.push(message) },
+    debug(message: string) { logs.push(message) },
+  }
+  const metrics = new BotsMetrics()
+  const execution = options.execution ?? new TimelineExecutionReader(ctx)
+  const activity = new BotActivity(ctx, {
+    ready: Promise.resolve(domain),
+    now: () => clock.value,
+    config,
+    queue,
+    execution,
+  })
+  await activity.ensureInitialized()
+  const agents = new Map<string, FakeAgent>()
+  const delivered: { readonly sessionId: string; readonly message: unknown }[] = []
+  provide(ctx, 'agents', { get: (id: string) => agents.get(id), list: () => [...agents.values()] })
+  provide(ctx, 'sessions', {
+    get: (id: string) => (agents.has(id) ? { id } : undefined),
+    flush: async (session: unknown) => {
+      const id = typeof session === 'object' && session !== null && typeof (session as { id?: unknown }).id === 'string'
+        ? (session as { id: string }).id
+        : 'unknown'
+      void id
+      return env.flushOk
+    },
+  })
+  provide(ctx, 'sessionController', {
+    resolveAgent: async (sessionId: string) => {
+      const agent = agents.get(sessionId)
+      if (agent === undefined) return { error: { code: 'session/not-found', message: 'not found', details: { sessionId } } }
+      return { agent }
+    },
+  })
+  provide(ctx, 'workspaceRegistry', {
+    archivedSessionIds: [],
+    isSessionArchived: () => false,
+  })
+  if (options.withCredentials !== false) {
+    const token = options.credentialToken === undefined ? FAKE_MATTER_TOKEN : options.credentialToken
+    provide(ctx, 'credentials', {
+      resolve: async (ref: string) => ref === config.matter.credentialRef && token !== null ? { value: token } : undefined,
+    })
+  }
+  const wake = new BotWake(ctx, {
+    ready: Promise.resolve(domain),
+    now: () => clock.value,
+    config,
+    queue,
+    activity,
+    metrics,
+    logger,
+    rng: options.rng,
+    instanceId: 'matter_test_1',
+  })
+  const matter = new BotMatter(ctx, {
+    ready: Promise.resolve(domain),
+    now: () => clock.value,
+    config,
+    queue,
+    activity,
+    wake,
+    metrics,
+    logger,
+    ...(options.reconnectBaseMs === undefined ? {} : { reconnectBaseMs: options.reconnectBaseMs }),
+    ...(options.reconnectMaxMs === undefined ? {} : { reconnectMaxMs: options.reconnectMaxMs }),
+    ...(options.rng === undefined ? {} : { rng: options.rng }),
+    ...(options.timers === undefined ? {} : { timers: options.timers }),
+  })
+  const transition = new BotTransition(activity, execution, matter)
+  const tools = createActivityTools({ activity, transition, matter })
+  let regCounter = 0
+  let env!: MatterEnv
+  const addAgent = (sessionId: string): void => {
+    agents.set(sessionId, {
+      id: sessionId,
+      session: { id: sessionId, header: { agentPreset: 'matter' } },
+      followup(message: unknown) { delivered.push({ sessionId, message }) },
+    })
+  }
+  env = {
+    harness,
+    ctx,
+    domain,
+    clock,
+    botsRoot,
+    queue,
+    config,
+    activity,
+    transition,
+    matter,
+    wake,
+    metrics,
+    logs,
+    fake,
+    agents,
+    delivered,
+    tools,
+    flushOk: true,
+    async seedBot(id = 'bot_1', overrides: Record<string, unknown> = {}): Promise<string> {
+      const sessionId = typeof overrides.homeSessionId === 'string' ? overrides.homeSessionId : `session-home-${id}`
+      await domain.table('bots').put(id, {
+        id,
+        hostId: 'local',
+        name: `Bot ${id}`,
+        folder: id,
+        homeDir: join(botsRoot, id),
+        agentPreset: 'matter',
+        homeSessionState: 'ready',
+        homeSessionId: sessionId,
+        whoCanAsk: [],
+        paused: false,
+        createdAt: 1,
+        updatedAt: 1,
+        rev: 1,
+        ...overrides,
+      } as never)
+      addAgent(sessionId)
+      return sessionId
+    },
+    async registerActivity(overrides: Partial<RegisterTimelineActivityInput> = {}, botId = 'bot_1'): Promise<ActivitySidecarRecord> {
+      regCounter += 1
+      const result = await activity.registerFromTimeline({
+        ownerSessionId: `session-home-${botId}`,
+        botId,
+        treeId: 'tree-1',
+        rootTaskId: `root-${regCounter}`,
+        title: `Activity ${regCounter}`,
+        description: `Description ${regCounter}`,
+        ...overrides,
+      })
+      return result.activity
+    },
+    outbox(): readonly Record<string, unknown>[] {
+      return [...domain.table('mail_outbox').entries()].map(([, row]) => row as Record<string, unknown>)
+    },
+    startEvents(): void {
+      matter.start()
+    },
+    async stopEvents(): Promise<void> {
+      matter.stop()
+      await matter.whenEventsIdle()
+    },
+    async callTool(name: string, args: unknown, sessionId = 'session-home-bot_1'): Promise<any> {
+      const definition = tools.find(item => item.name === name)
+      if (definition === undefined) throw new Error(`unknown tool ${name}`)
+      const exec = { agent: { id: sessionId, session: { id: sessionId } }, signal: new AbortController().signal }
+      return await definition.execute(args, exec as never)
+    },
+    async dispose(): Promise<void> {
+      matter.stop()
+      await matter.whenEventsIdle().catch(() => undefined)
+      wake.stop()
+      await harness.dispose()
+      await fake?.dispose()
+      rmSync(botsRoot, { recursive: true, force: true })
+    },
+  }
+  return env
+}
+
+/** Wait until a condition holds, or fail after the timeout. */
+export async function waitFor(check: () => boolean | Promise<boolean>, timeoutMs = 2000, label = 'condition'): Promise<void> {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    if (await check()) return
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  throw new Error(`timed out waiting for ${label}`)
+}

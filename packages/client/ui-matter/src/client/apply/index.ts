@@ -1,10 +1,11 @@
 /**
- * Client plugin body: registers Matter as three standard central panels.
+ * Client plugin body: registers Matter as five standard central panels.
  *
  * ## Seats
  *
- * - `main` keyed slots: `matter-issues`, `matter-projects`, `matter-docs`.
- * - `sidebar.panellist` entries: the same three ids and labels, so the DSH
+ * - `main` keyed slots: `matter-issues`, `matter-projects`, `matter-docs`,
+ *   `matter-members`, `matter-teams`.
+ * - `sidebar.panellist` entries: the same five ids and labels, so the DSH
  *   system sidebar selects the matching panel.
  * - Right sidebar: the `matter` tab type remains for the guide card, whose
  *   custom entry opens the central Issues panel; a light compatibility body
@@ -39,6 +40,7 @@ import {
   MatterMovedTab,
   MembersGlyph,
   ProjectsGlyph,
+  TeamsGlyph,
 } from "../views/CentralChrome.tsx"
 
 /** Client services this plugin requires from the shell. */
@@ -60,13 +62,16 @@ export const MATTER_PROJECTS_PANEL_ID = "matter-projects"
 export const MATTER_DOCS_PANEL_ID = "matter-docs"
 /** Central Members panel key. */
 export const MATTER_MEMBERS_PANEL_ID = "matter-members"
+/** Central Teams panel key. */
+export const MATTER_TEAMS_PANEL_ID = "matter-teams"
 
-/** Sidebar order values for the four entries. */
+/** Sidebar order values for the five entries. */
 export const MATTER_PANEL_ORDERS = {
   issues: 15,
   projects: 16,
   docs: 17,
   members: 18,
+  teams: 19,
 } as const
 
 /** One guide capsule entry published by a tab type. */
@@ -142,7 +147,7 @@ function openPanel(ctx: MatterClientContext, id: string): void {
 }
 
 /**
- * Register the three Matter central panels, their system-sidebar entries and
+ * Register the five Matter central panels, their system-sidebar entries and
  * the right-sidebar launcher/compatibility entries.
  * @param ctx - client context with the slot and right-sidebar services.
  */
@@ -199,6 +204,18 @@ export function apply(ctx: MatterClientContext): void {
       },
     }
 
+  const openProjectPanel = (projectId: string): void => {
+    try {
+      const url = new URL(window.location.href)
+      url.searchParams.delete("doc")
+      url.searchParams.set("project", projectId)
+      window.history.replaceState(null, "", url.toString())
+    } catch {
+      // URL sync is best-effort; switching panels still opens the project.
+    }
+    openPanel(ctx, MATTER_PROJECTS_PANEL_ID)
+  }
+
   const panels: readonly {
     readonly domain: MatterDomain
     readonly id: string
@@ -210,6 +227,7 @@ export function apply(ctx: MatterClientContext): void {
     { domain: "projects", id: MATTER_PROJECTS_PANEL_ID, labelKey: "tab_projects", order: MATTER_PANEL_ORDERS.projects, icon: () => createElement(ProjectsGlyph) },
     { domain: "docs", id: MATTER_DOCS_PANEL_ID, labelKey: "tab_docs", order: MATTER_PANEL_ORDERS.docs, icon: () => createElement(DocsGlyph) },
     { domain: "members", id: MATTER_MEMBERS_PANEL_ID, labelKey: "tab_members", order: MATTER_PANEL_ORDERS.members, icon: () => createElement(MembersGlyph) },
+    { domain: "teams", id: MATTER_TEAMS_PANEL_ID, labelKey: "tab_teams", order: MATTER_PANEL_ORDERS.teams, icon: () => createElement(TeamsGlyph) },
   ]
 
   for (const panel of panels) {
@@ -219,6 +237,7 @@ export function apply(ctx: MatterClientContext): void {
         source,
         sourceKind: handle.kind,
         t,
+        ...(panel.domain === "docs" ? { onOpenProject: openProjectPanel } : {}),
       })
     }
     ctx.effect(() => ctx.slots.inject("main", () => ctx.slots.register({
@@ -235,11 +254,6 @@ export function apply(ctx: MatterClientContext): void {
       label: () => t(panel.labelKey),
       locale: "matter.panel",
     }, Icon)), `ui-matter: ${panel.domain} sidebar entry`)
-  }
-
-  // Opening Matter lands on the Issues panel unless a panel is already active.
-  if (ctx.layout?.panelInfo?.getSnapshot().activePanelId === null) {
-    openPanel(ctx, MATTER_ISSUES_PANEL_ID)
   }
 
   ctx.effect(() => ctx.sidebarRightTabs.register({

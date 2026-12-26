@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "邮件",
-    "description": "DeepSeek Harness 内的本地邮件工作区，支持草稿、批注和确认后发送。",
-    "detail": "docs/DETAIL.md"
+    "description": "DeepSeek Harness 内的邮件工作区：添加 IMAP/SMTP 邮箱账户，阅读本地缓存邮件（默认阻止远程图片），添加批注，用内置块编辑器写草稿，在发送审核中核对冻结快照并确认后入队。侧栏「邮件」进入；账户、助手权限、本地缓存上限、远程图片策略与 AI 辅助在「插件管理 → 邮件」中设置。真实邮箱登录与投递尚未对真实服务商验收；安装与限制见 README。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

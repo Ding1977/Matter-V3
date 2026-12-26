@@ -13,6 +13,7 @@ import { EVENT_STORE_KEY } from '../src/domain/types';
 import { serializeStore, type EventStoreV1 } from '../src/domain/eventStore';
 import { NATIVE_CHANNEL, NATIVE_ENDPOINT, type NativeRequest } from '../src/native/protocol';
 import { dictionaryFor, flattenDictionary, interpolate, type Translate } from '../src/ui/copy';
+import { createFakeHostStore } from './support/fakeHostStore';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -64,6 +65,12 @@ function syntheticSeed(): string {
 function assembly(options: { connection?: unknown; lang?: Active; scheme?: 'light' | 'dark' } = {}) {
   let lang = options.lang ?? 'en';
   let scheme = options.scheme ?? 'light';
+  const store = createFakeHostStore();
+  let connection: unknown = options.connection;
+  const candidate = options.connection as { rpc?: { call?: unknown } } | null | undefined;
+  if (candidate !== null && typeof candidate === 'object' && typeof candidate.rpc?.call === 'function') {
+    connection = store.route(options.connection as { rpc?: { call?: (...args: unknown[]) => Promise<unknown> } });
+  }
   const slots = new Map<string, { options: Record<string, unknown>; component: Main | Settings | ((props: unknown) => unknown) }>();
   const disposers: Array<() => void> = [];
   const dictionary = new Map<string, Record<string, Record<string, string>>>();
@@ -77,10 +84,10 @@ function assembly(options: { connection?: unknown; lang?: Active; scheme?: 'ligh
       bind(ns: string) { return (key: string, params?: Record<string, string | number>) => interpolate(dictionary.get(ns)?.[lang]?.[key] ?? key, params); },
       register(ns: string, banks: Record<string, Record<string, string>>) { dictionary.set(ns, banks); return () => { dictionary.delete(ns); }; },
     },
-    ...(options.connection === undefined ? {} : { get: (service: string) => service === 'connection' ? options.connection : undefined }),
+    ...(connection === undefined ? {} : { get: (service: string) => service === 'connection' ? connection : undefined }),
   };
   expect(name).toBe('dsh-calendar');
-  expect(inject).toEqual(['slots', 'locale']);
+  expect(inject).toEqual(['slots', 'locale', 'theme']);
   apply(ctx);
   const main = slots.get('main')!.component as Main;
   const settings = slots.get('plugins.bundle.config')!.component as Settings;
@@ -95,7 +102,8 @@ function assembly(options: { connection?: unknown; lang?: Active; scheme?: 'ligh
     await act(async () => { root.render(React.createElement(settings, { t, view, ...props })); });
   };
   return {
-    render, renderSettings, useTheme, main, settings,
+    render, renderSettings, useTheme, main, settings, store,
+    copy: (active: Active) => copy(active),
     sidebar: (t = copy(lang)) => sidebar({ t }),
     label: () => (slots.get('sidebar.panellist')?.options.label as () => string)(),
     title: () => (slots.get('main')?.options.key),
@@ -145,7 +153,8 @@ describe('synthetic assembled client: local planner and plugin-settings native r
     expect(host.querySelector('.cal-native-entry')).toBeNull();
     expect(host.querySelector('.cal-native-embedded')).toBeNull();
     expect(wire).not.toHaveBeenCalled();
-    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
+    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBeNull();
+    expect(ui.store.events?.events).toMatchObject([{ id: 'synthetic-local-record', title: 'Synthetic local event' }]);
 
     await ui.renderSettings('page', { useTheme: ui.useTheme });
     await until(() => nativeButton(1) !== null);
@@ -156,23 +165,23 @@ describe('synthetic assembled client: local planner and plugin-settings native r
     ui.dispose();
   });
 
-  it.each([['absent', undefined], ['null', null], ['missing rpc', {}], ['partial rpc', { rpc: { call: 'not callable' } }]] as const)('keeps local data usable when the connection service is %s', async (_name, candidate) => {
+  it.each([['absent', undefined], ['null', null], ['missing rpc', {}], ['partial rpc', { rpc: { call: 'not callable' } }]] as const)('shows an explicit Host-storage unavailable state and leaves legacy localStorage untouched when the connection service is %s', async (_name, candidate) => {
     const raw = syntheticSeed();
-    const wire = vi.fn();
     let ui = assembly({ connection: candidate ?? undefined, lang: 'zh' });
     await ui.render({ useTheme: ui.useTheme });
-    await until(() => localTitle() === 'Synthetic local event');
+    await until(() => host.querySelector('.cal-page-failure') !== null);
+    expect(host.querySelector('.cal-failure')?.textContent).toContain(ui.copy('zh')('loadUnavailable'));
+    expect(localTitle()).toBeUndefined();
     expect(host.querySelector('.cal-native-entry')).toBeNull();
-    expect(wire).not.toHaveBeenCalled();
     await ui.renderSettings('page', { useTheme: ui.useTheme });
     expect(host.querySelector('.cal-native-embedded')).not.toBeNull();
-    expect(host.querySelector('.cal-plugin-local h3')?.textContent).toBe('仅保存在这台设备');
+    expect(host.querySelector('.cal-plugin-local h3')?.textContent).toBe(ui.copy('zh')('settings.localTitle'));
     expect(host.querySelector('.cal-native-unavailable')).not.toBeNull();
     expect(host.querySelector('.cal-native-calendar')).toBeNull();
-    expect(wire).not.toHaveBeenCalled();
     await ui.render({ useTheme: ui.useTheme });
-    await until(() => localTitle() === 'Synthetic local event');
+    await until(() => host.querySelector('.cal-page-failure') !== null);
     expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
+    expect(ui.store.events).toBeNull();
     ui.dispose();
   });
 
@@ -209,7 +218,8 @@ describe('synthetic assembled client: local planner and plugin-settings native r
     // The first metadata request is intentionally replaced by the later selection; completed reads are not aborted.
     expect(nativeCalls.map(call => call.signal?.aborted)).toEqual([true, false]);
     expect(host.querySelector('.cal-main')).toBeNull();
-    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
+    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBeNull();
+    expect(ui.store.events?.events).toMatchObject([{ id: 'synthetic-local-record' }]);
     await click(nativeButton(2));
     await until(() => host.querySelector('.cal-notice.is-info strong') !== null);
     expect(nativeTitles()).toEqual([]);
@@ -221,12 +231,13 @@ describe('synthetic assembled client: local planner and plugin-settings native r
     expect(host.querySelector('.cal-native-calendar')).not.toBeNull();
     ui.switchLanguage('zh');
     await ui.renderSettings('page', { useTheme: ui.useTheme });
-    expect(host.querySelector('.cal-plugin-local h3')?.textContent).toBe('仅保存在这台设备');
+    expect(host.querySelector('.cal-plugin-local h3')?.textContent).toBe(copy('zh')('settings.localTitle'));
     expect(host.querySelector('.cal-native-back')).toBeNull();
     await ui.render({ useTheme: ui.useTheme });
     await until(() => localTitle() === 'Synthetic local event');
     expect(host.querySelector('.cal-native-calendar')).toBeNull();
-    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
+    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBeNull();
+    expect(ui.store.events?.events).toMatchObject([{ id: 'synthetic-local-record' }]);
     expect(copy('zh')('panel')).not.toBe(copy('en')('panel'));
     ui.dispose();
   });
@@ -276,7 +287,7 @@ describe('synthetic assembled client: local planner and plugin-settings native r
     expect(host.querySelector('.cal-reminders-list input, .cal-reminders-list button, .cal-reminder input, .cal-reminder button')).toBeNull();
     expect(host.querySelector('.cal-reminder-notes')?.textContent).toBe('first line\nsecond line');
     expect(host.querySelector('.cal-reminder-notes')?.querySelector('svg + .cal-native-event-copy')?.textContent).toBe('first line\nsecond line');
-    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
+    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBeNull();
     expect(calls()).toEqual([{ action: 'calendars' }, { action: 'events', calendarIndex: 1 }, { action: 'reminders' }]);
     // The local list/status controls do not write or request native mutations.
     await click(buttons('.cal-reminder-status')[2]!);
@@ -293,12 +304,13 @@ describe('synthetic assembled client: local planner and plugin-settings native r
     await until(() => localTitle() === 'Synthetic local event');
     expect(pending[1]!.signal?.aborted).toBe(true);
     expect(host.querySelector('.cal-reminder, .cal-reminders')).toBeNull();
-    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
+    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBeNull();
     // A late reply from the abandoned surface is ignored; the local planner and its storage remain intact.
     reminderSnapshot = { lists: [], reminders: [] };
     await act(async () => { pending[1]!.resolve({ ok: true, value: fresh(reminderSnapshot) }); await Promise.resolve(); });
     expect(localTitle()).toBe('Synthetic local event');
-    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(raw);
+    expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBeNull();
+    expect(ui.store.events?.events).toMatchObject([{ id: 'synthetic-local-record' }]);
     expect(nativeCalls.map(call => call.payload.action).filter(action => action !== 'calendars' && action !== 'events' && action !== 'reminders')).toEqual([]);
     ui.dispose();
   });

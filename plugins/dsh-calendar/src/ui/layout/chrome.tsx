@@ -6,8 +6,9 @@ export function cx(...names: readonly (string | undefined | false)[]): string {
 }
 
 /**
- * Panel glyph from the official DSH icon sprite. Right-side toggles mirror the
- * left-panel outline glyph so the control matches the official expand button.
+ * Panel glyph copied from DSH's panel-left outline artwork as inline paths; no
+ * host icon sprite id or another plugin's DOM is referenced. Right-side toggles
+ * mirror the left-panel glyph so the control matches the official expand button.
  */
 export function LayoutPanelGlyph(props: { readonly side: 'left' | 'right'; readonly size?: number }): ReactNode {
   const size = props.size ?? 15;
@@ -15,12 +16,17 @@ export function LayoutPanelGlyph(props: { readonly side: 'left' | 'right'; reado
     <svg
       width={size}
       height={size}
-      className="matter-layout-glyph"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1"
+      className="dsh-calendar-layout-glyph"
       data-side={props.side}
       aria-hidden="true"
       focusable="false"
     >
-      <use href="#dsw-icon-panel-left-outline-regular" />
+      <path vectorEffect="non-scaling-stroke" d="M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z" />
+      <path vectorEffect="non-scaling-stroke" d="M5.5 1.5V14.5" />
     </svg>
   );
 }
@@ -47,7 +53,7 @@ export function LayoutToggle(props: LayoutToggleProps): ReactNode {
   return (
     <button
       type="button"
-      className={cx('matter-layout-toggle', props.className)}
+      className={cx('dsh-calendar-layout-toggle', props.className)}
       data-layout-toggle=""
       data-side={props.side}
       data-open={panel.open ? 'true' : 'false'}

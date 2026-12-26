@@ -177,6 +177,10 @@
 .colStatus[data-status="done"] { color: var(--dsw-alias-state-success-primary); }
 .colStatus[data-status="canceled"] { color: var(--dsw-alias-state-error-primary); }
 .colStatus[data-status="duplicate"] { color: var(--dsw-alias-label-tertiary); }
+.colStatus[data-status="planned"], .colStatus[data-status="archived"] { color: var(--dsw-alias-label-secondary); }
+.colStatus[data-status="active"] { color: var(--dsw-alias-state-business-primary); }
+.colStatus[data-status="paused"] { color: var(--dsw-alias-state-warn-primary); }
+.colStatus[data-status="completed"] { color: var(--dsw-alias-state-success-primary); }
 .colPriority { color: var(--dsw-alias-label-secondary); }
 .colDate, .colProgress, .colCreated { font-size: 10px; font-variant-numeric: tabular-nums; }
 .colProgress { justify-content: flex-end; }

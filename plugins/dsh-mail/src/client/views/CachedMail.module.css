@@ -560,7 +560,7 @@
   margin-top: 4px;
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-md);
-  background: #ffffff;
+  background: var(--dsw-alias-bg-base);
 }
 
 .plainBody {
@@ -576,7 +576,7 @@
 }
 
 .monoBody {
-  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 13px;
   line-height: 1.65;
 }
@@ -1037,4 +1037,13 @@
   .draftPreview {
     height: 320px;
   }
+}
+
+.downloadAnchor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
 }

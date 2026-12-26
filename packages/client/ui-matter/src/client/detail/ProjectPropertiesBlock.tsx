@@ -8,7 +8,7 @@
  */
 
 import type { ReactNode } from "react"
-import { ISSUE_PRIORITIES, LABEL_COLORS, PROJECT_DATE_RESOLUTIONS, PROJECT_STATUSES, PROJECT_UPDATE_CADENCES } from "@matter/vocab"
+import { ISSUE_PRIORITIES, PROJECT_DATE_RESOLUTIONS, PROJECT_STATUSES } from "@matter/vocab"
 import type { MatterIssueSource, ProjectDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { DetailFields, type TemplateField } from "../templates/detail-template.tsx"
@@ -16,7 +16,6 @@ import {
   ChoiceField, DateFieldProps, LabelsField, TagCapsules, TextFieldProps, splitList,
 } from "./IssuePropertiesBlock.tsx"
 import { PersonPicker } from "../components/PersonPicker.tsx"
-import { LABEL_COLOR_HEX, LABEL_COLOR_NAME_KEYS } from "../domain/labels.ts"
 import {
   Capsule,
   CapsuleList,
@@ -25,9 +24,11 @@ import {
   type CapsuleTone,
 } from "../components/Capsule.tsx"
 import { useLabelCatalog } from "../components/useLabelCatalog.ts"
+import { projectPlanDateLabel } from "../domain/project-date.ts"
 import { visiblePropertyKeys } from "./layout.ts"
 import { PropertyRowMenu } from "./property-menu.tsx"
 import { useDetailPropertyLayout } from "./property-layout.tsx"
+import { useDetailPropertiesDisplayMode } from "./property-display.tsx"
 import type { PropertyFieldKind, PropertyInfo, PropertyOption } from "./property-info.tsx"
 import propertyCss from "./property-editor.module.css"
 
@@ -59,16 +60,6 @@ function projectStatusTone(status: string): CapsuleTone {
   }
 }
 
-/** Capsule tone for derived project health. */
-function healthTone(health: string): CapsuleTone {
-  switch (health) {
-    case "on-track": return "success"
-    case "at-risk": return "warning"
-    case "off-track": return "danger"
-    default: return "neutral"
-  }
-}
-
 /**
  * Render project properties as editable value capsules through the shared
  * detail fields layout.
@@ -79,6 +70,7 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
   const labelCatalog = useLabelCatalog(props.source)
   const { source, project, t, archived, onProjectChange } = props
   const propertyLayout = useDetailPropertyLayout()
+  const propertiesDisplay = useDetailPropertiesDisplayMode()
   const updateProject = source.updateProject
   const setProjectMembers = source.setProjectMembers
   const canPatch = !archived && updateProject !== undefined
@@ -156,13 +148,10 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
   const membersValue = members.length === 0
     ? <Capsule label={t("unassigned")} empty />
     : <CapsuleList>{members.map(member => <PersonCapsule key={member} label={member} />)}</CapsuleList>
-  const dateValue = (value: string | undefined): ReactNode => value === undefined
+  const dateValue = (value: string | undefined, resolution: string | undefined): ReactNode => value === undefined
     ? <Capsule label={t("projectNoDate")} dot={false} empty />
-    : <Capsule label={value} dot={false} />
+    : <Capsule label={projectPlanDateLabel(value, resolution, t("editorLocale"))} dot={false} />
   const resolutionOptions = PROJECT_DATE_RESOLUTIONS.map(value => ({ value, label: t(`projectResolution_${value}`) }))
-  const resolutionValue = (value: string | undefined): ReactNode => (
-    <Capsule label={t(`projectResolution_${value ?? "day"}`)} />
-  )
 
   const fields: TemplateField[] = [
     {
@@ -296,168 +285,44 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
         : membersValue,
     },
     {
-      key: "summary", label: t("projectSummary"),
-      value: canPatch
-        ? (
-          <TextFieldProps
-            label={t("projectSummary")}
-            trigger={project.summary === undefined || project.summary === ""
-              ? <Capsule label={t("noValue")} empty dot={false} />
-              : <Capsule label={project.summary} />}
-            initial={project.summary ?? ""}
-            kind="text"
-            placeholder={t("projectSummaryPlaceholder")}
-            t={t}
-            onReload={reload}
-            onSave={(value) => patchProject({ summary: value.trim() === "" ? null : value })}
-          />
-        )
-        : (project.summary === undefined || project.summary === ""
-          ? <Capsule label={t("noValue")} empty dot={false} />
-          : <Capsule label={project.summary} />),
-    },
-    {
-      key: "icon", label: t("projectIcon"),
-      value: canPatch
-        ? (
-          <ChoiceField
-            label={t("projectIcon")}
-            trigger={project.icon === undefined ? <Capsule label={t("noValue")} empty dot={false} /> : <Capsule label={project.icon} />}
-            current={project.icon ?? ""}
-            options={[
-              { value: "", label: t("noValue") },
-              ...["🚀", "🎯", "📦", "🧭", "🛠", "🧪", "📚", "🌱", "💡", "📐"].map(icon => ({ value: icon, label: icon })),
-              ...(project.icon === undefined || ["🚀", "🎯", "📦", "🧭", "🛠", "🧪", "📚", "🌱", "💡", "📐"].includes(project.icon)
-                ? []
-                : [{ value: project.icon, label: project.icon }]),
-            ]}
-            t={t}
-            onReload={reload}
-            onSave={(value) => patchProject({ icon: value === "" ? null : value })}
-          />
-        )
-        : <Capsule label={project.icon ?? t("noValue")} empty={project.icon === undefined} dot={false} />,
-    },
-    {
-      key: "color", label: t("projectColor"),
-      value: canPatch
-        ? (
-          <ChoiceField
-            label={t("projectColor")}
-            trigger={project.color === undefined
-              ? <Capsule label={t("noValue")} empty dot={false} />
-              : <Capsule label={t(LABEL_COLOR_NAME_KEYS[project.color as keyof typeof LABEL_COLOR_NAME_KEYS] ?? "field_color")} dotColor={LABEL_COLOR_HEX[project.color as keyof typeof LABEL_COLOR_HEX]} />}
-            current={project.color ?? "gray"}
-            options={LABEL_COLORS.map(color => ({
-              value: color,
-              label: t(LABEL_COLOR_NAME_KEYS[color]),
-              icon: <span className={propertyCss.optionDot} style={{ background: LABEL_COLOR_HEX[color] }} aria-hidden="true" />,
-            }))}
-            t={t}
-            onReload={reload}
-            onSave={(value) => patchProject({ color: value })}
-          />
-        )
-        : <Capsule label={project.color ?? t("noValue")} empty={project.color === undefined} dot={false} />,
-    },
-    {
-      key: "updateCadence", label: t("projectUpdateCadence"),
-      value: canPatch
-        ? (
-          <ChoiceField
-            label={t("projectUpdateCadence")}
-            trigger={<Capsule label={t(`projectCadence_${project.updateCadence ?? "off"}`)} />}
-            current={project.updateCadence ?? "off"}
-            options={PROJECT_UPDATE_CADENCES.map(cadence => ({ value: cadence, label: t(`projectCadence_${cadence}`) }))}
-            t={t}
-            onReload={reload}
-            onSave={(value) => patchProject({ updateCadence: value })}
-          />
-        )
-        : <Capsule label={t(`projectCadence_${project.updateCadence ?? "off"}`)} />,
-    },
-    {
       key: "start", label: t("projectStart"),
       value: canPatch
         ? (
           <DateFieldProps
             label={t("projectStart")}
-            trigger={dateValue(project.startDate)}
+            trigger={dateValue(project.startDate, project.startResolution)}
             value={project.startDate ?? ""}
             t={t}
             onReload={reload}
-            onSave={(value) => patchProject(value === ""
+            onSave={(value, resolution) => patchProject(value === ""
               ? { startDate: null }
-              : { startDate: value, startResolution: project.startResolution ?? "day" })}
+              : { startDate: value, startResolution: resolution ?? project.startResolution ?? "day" })}
+            resolution={project.startResolution}
+            resolutionOptions={resolutionOptions}
+            onResolutionChange={(value) => patchProject({ startResolution: value })}
           />
         )
-        : dateValue(project.startDate),
+        : dateValue(project.startDate, project.startResolution),
     },
-    ...(project.startDate === undefined
-      ? []
-      : [{
-        key: "startResolution", label: t("projectResolution"),
-        value: canPatch
-          ? (
-            <ChoiceField
-              label={t("projectResolution")}
-              trigger={resolutionValue(project.startResolution)}
-              current={project.startResolution ?? "day"}
-              options={resolutionOptions}
-              t={t}
-              onReload={reload}
-              onSave={(value) => patchProject({ startResolution: value })}
-            />
-          )
-          : resolutionValue(project.startResolution),
-      }]),
     {
       key: "target", label: t("projectEnd"),
       value: canPatch
         ? (
           <DateFieldProps
             label={t("projectEnd")}
-            trigger={dateValue(project.targetDate)}
+            trigger={dateValue(project.targetDate, project.targetResolution)}
             value={project.targetDate ?? ""}
             t={t}
             onReload={reload}
-            onSave={(value) => patchProject(value === ""
+            onSave={(value, resolution) => patchProject(value === ""
               ? { targetDate: null }
-              : { targetDate: value, targetResolution: project.targetResolution ?? "day" })}
+              : { targetDate: value, targetResolution: resolution ?? project.targetResolution ?? "day" })}
+            resolution={project.targetResolution}
+            resolutionOptions={resolutionOptions}
+            onResolutionChange={(value) => patchProject({ targetResolution: value })}
           />
         )
-        : dateValue(project.targetDate),
-    },
-    ...(project.targetDate === undefined
-      ? []
-      : [{
-        key: "targetResolution", label: t("projectResolution"),
-        value: canPatch
-          ? (
-            <ChoiceField
-              label={t("projectResolution")}
-              trigger={resolutionValue(project.targetResolution)}
-              current={project.targetResolution ?? "day"}
-              options={resolutionOptions}
-              t={t}
-              onReload={reload}
-              onSave={(value) => patchProject({ targetResolution: value })}
-            />
-          )
-          : resolutionValue(project.targetResolution),
-      }]),
-    {
-      key: "health", label: t("projectHealth"),
-      value: (
-        <>
-          {project.health === undefined
-            ? <Capsule label={t("projectView_unreported")} empty dot={false} />
-            : <Capsule label={t(`health_${project.health}`)} tone={healthTone(project.health)} />}
-          {project.healthStale === true
-            ? <Capsule label={t("projectHealthStale")} tone="warning" />
-            : null}
-        </>
-      ),
+        : dateValue(project.targetDate, project.targetResolution),
     },
   ]
 
@@ -468,20 +333,9 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
     lead: "person",
     labels: "multi",
     members: "person",
-    summary: "text",
-    icon: "select",
-    color: "select",
-    updateCadence: "select",
     start: "date",
-    startResolution: "select",
     target: "date",
-    targetResolution: "select",
-    health: "status",
   }
-  const propertyResolutionOptions: readonly PropertyOption[] = PROJECT_DATE_RESOLUTIONS.map((value) => ({
-    id: value,
-    label: t(`projectResolution_${value}`),
-  }))
   const optionsByKey: Readonly<Record<string, readonly PropertyOption[] | undefined>> = {
     status: PROJECT_STATUSES.map((status) => ({ id: status, label: t(`projectStatus_${status}`) })),
     priority: ISSUE_PRIORITIES.map((priority) => ({
@@ -489,9 +343,6 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       label: t(`priority_${priority}`),
       icon: <PriorityCapsuleIcon priority={priority} />,
     })),
-    updateCadence: PROJECT_UPDATE_CADENCES.map((cadence) => ({ id: cadence, label: t(`projectCadence_${cadence}`) })),
-    startResolution: propertyResolutionOptions,
-    targetResolution: propertyResolutionOptions,
   }
   const infos: readonly PropertyInfo[] = fields.map((field) => {
     const name = typeof field.label === "string" ? field.label : field.key
@@ -526,5 +377,5 @@ export function ProjectPropertiesBlock(props: ProjectPropertiesBlockProps): Reac
       </div>
     )
   }
-  return <DetailFields fields={visibleFields} />
+  return <DetailFields fields={visibleFields} display={propertiesDisplay} />
 }

@@ -2,6 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { MatterIssueSource } from "../src/client/contract/index.ts"
 import { createTranslator } from "../src/client/locale.ts"
 import { createSampleIssueSource } from "../src/client/sample.ts"
 import { installDomShims } from "./dom-env.ts"
@@ -23,6 +24,9 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  document.body.querySelectorAll("[data-matter-document-delete-dialog], [data-matter-delete-dialog]")
+    .forEach((node) => { node.remove() })
+  window.history.replaceState(null, "", "/")
 })
 
 async function flush(): Promise<void> {
@@ -184,7 +188,8 @@ describe("MatterCentralPage", () => {
     expect(container.querySelector('[data-matter-right-rail]')).toBeNull()
     expect(container.querySelector('[data-matter-detail-view="open"]')).toBeTruthy()
     expect(container.querySelector('[data-matter-project-detail="PRJ-1"]')).toBeTruthy()
-    expect(container.querySelector('[data-matter-project-detail]')?.textContent).toContain("项目概览")
+    expect(container.querySelector('[data-matter-project-detail] [data-project-overview-editor]')).toBeTruthy()
+    expect(container.querySelector('[data-matter-project-detail]')?.textContent).toContain("健康度")
     // The shared top bar returns to the hidden project list.
     const back = container.querySelector<HTMLButtonElement>('[data-matter-detail-topbar] nav button')
     await click(back)
@@ -208,5 +213,132 @@ describe("MatterCentralPage", () => {
     await click(buttonWith("返回列表"))
     await flush()
     expect(container.querySelector('[data-matter-section="docs"]')).toBeTruthy()
+  })
+
+  it("supports ?doc= deep links, clears the query on back, highlights the row and deletes back to the list", async () => {
+    window.history.replaceState(null, "", "/?doc=DOC-3")
+    await render("docs")
+    expect(container.querySelector('[data-matter-detail="DOC-3"]')).toBeTruthy()
+    expect(container.querySelector('[data-matter-detail-kind="document"]')?.textContent).toContain("Matter 右栏交互规格")
+    expect(container.querySelector('[data-matter-workspace-pane]')?.className).toContain("pagePaneHidden")
+    expect(container.querySelector('[data-doc-row="DOC-3"]')?.getAttribute("data-selected")).toBe("true")
+
+    await click(buttonWith("返回列表"))
+    await flush()
+    expect(container.querySelector('[data-matter-detail="DOC-3"]')).toBeNull()
+    expect(window.location.search).not.toContain("doc=")
+    expect(container.querySelector('[data-doc-row="DOC-3"]')?.getAttribute("data-selected")).toBe("false")
+
+    await click(container.querySelector('[data-doc-row="DOC-3"] button'))
+    await flush()
+    expect(window.location.search).toContain("doc=DOC-3")
+    const topbar = container.querySelector<HTMLElement>("[data-matter-detail-topbar]")
+    await click(topbar?.querySelector('button[aria-label="更多操作"]'))
+    await flush()
+    const del = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((button) => button.textContent?.trim() === t("docDeleteAction"))
+    await click(del)
+    await flush()
+    const dialog = document.body.querySelector<HTMLElement>("[data-matter-document-delete-dialog]")
+    expect(dialog?.textContent).toContain("DOC-3")
+    const confirm = Array.from(dialog?.querySelectorAll<HTMLButtonElement>("button") ?? [])
+      .find((button) => button.textContent?.trim() === t("docDeleteAction"))
+    await click(confirm)
+    await flush()
+    expect(container.querySelector("[data-matter-detail-view]")).toBeNull()
+    expect(container.querySelector('[data-doc-row="DOC-3"]')).toBeNull()
+    expect(window.location.search).not.toContain("doc=")
+  })
+
+  it("reports a failed ?doc= deep-link load on the list instead of swallowing it", async () => {
+    window.history.replaceState(null, "", "/?doc=DOC-3")
+    const sample = createSampleIssueSource()
+    const source: MatterIssueSource = {
+      ...sample,
+      getDocument: () => Promise.reject(new Error("deep link offline")),
+    }
+    await act(async () => {
+      root.render(<MatterCentralPage domain="docs" source={source} sourceKind="sample" t={t} />)
+    })
+    await flush()
+
+    const notice = container.querySelector('[data-doc-deeplink-error]')
+    expect(notice?.getAttribute("role")).toBe("alert")
+    expect(notice?.textContent).toContain(t("loadFailed"))
+    expect(notice?.textContent).toContain("deep link offline")
+    expect(container.querySelector('[data-matter-detail-view="open"]')).toBeNull()
+    expect(container.querySelector('[data-matter-workspace-pane]')?.className).not.toContain("pagePaneHidden")
+    expect(container.querySelector('[data-doc-row="DOC-3"]')).toBeTruthy()
+  })
+
+  it("reports a missing ?doc= deep link as an explicit error state", async () => {
+    window.history.replaceState(null, "", "/?doc=DOC-404")
+    await render("docs")
+
+    const notice = container.querySelector('[data-doc-deeplink-error]')
+    expect(notice?.getAttribute("role")).toBe("alert")
+    expect(notice?.textContent).toContain(t("loadFailed"))
+    expect(notice?.textContent).toContain("DOC-404")
+    expect(container.querySelector('[data-matter-detail-view="open"]')).toBeNull()
+    expect(container.querySelector("[data-matter-workspace-pane]")).toBeTruthy()
+    expect(container.querySelector('[data-doc-row="DOC-3"]')).toBeTruthy()
+  })
+
+  it("keeps the delete dialog open with the error on failure, ignores duplicate submits and returns to the list on success", async () => {
+    window.history.replaceState(null, "", "/?doc=DOC-3")
+    let attempts = 0
+    const sample = createSampleIssueSource()
+    const deleteDocument = vi.fn((request: Parameters<NonNullable<MatterIssueSource["deleteDocument"]>>[0]) => {
+      attempts += 1
+      if (attempts === 1) return Promise.reject(new Error("delete offline"))
+      return sample.deleteDocument!(request)
+    })
+    const source: MatterIssueSource = { ...sample, deleteDocument }
+    await act(async () => {
+      root.render(<MatterCentralPage domain="docs" source={source} sourceKind="sample" t={t} />)
+    })
+    await flush()
+
+    const topbar = container.querySelector<HTMLElement>("[data-matter-detail-topbar]")
+    await click(topbar?.querySelector('button[aria-label="更多操作"]'))
+    await flush()
+    const del = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((button) => button.textContent?.trim() === t("docDeleteAction"))
+    await click(del)
+    await flush()
+    const confirmButton = (): HTMLButtonElement | undefined =>
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>("[data-matter-document-delete-dialog] button"))
+        .find((button) => button.textContent?.trim() === t("docDeleteAction"))
+
+    // Two clicks in the same tick must only submit once while the first request is in flight.
+    await act(async () => {
+      const confirm = confirmButton()
+      expect(confirm).toBeTruthy()
+      confirm?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+      confirm?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    await flush()
+    expect(deleteDocument).toHaveBeenCalledTimes(1)
+    const alert = document.body.querySelector('[data-matter-document-delete-dialog] [role="alert"]')
+    expect(alert?.textContent).toContain(t("deleteIssueFailed"))
+    expect(alert?.textContent).toContain("delete offline")
+    expect(document.body.querySelector("[data-matter-document-delete-dialog]")).toBeTruthy()
+    expect(container.querySelector('[data-matter-detail-view="open"]')).toBeTruthy()
+    expect(container.querySelector('[data-matter-detail="DOC-3"]')).toBeTruthy()
+    expect(window.location.search).toContain("doc=DOC-3")
+
+    await act(async () => {
+      const confirm = confirmButton()
+      expect(confirm).toBeTruthy()
+      confirm?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+      confirm?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    await flush()
+    await flush()
+    expect(deleteDocument).toHaveBeenCalledTimes(2)
+    expect(document.body.querySelector("[data-matter-document-delete-dialog]")).toBeNull()
+    expect(container.querySelector("[data-matter-detail-view]")).toBeNull()
+    expect(container.querySelector('[data-doc-row="DOC-3"]')).toBeNull()
+    expect(window.location.search).not.toContain("doc=")
   })
 })

@@ -1,0 +1,46 @@
+{
+  "manifestVersion": 2,
+  "id": "matter-v3",
+  "name": "Matter v3",
+  "version": "0.1.0",
+  "description": "在 Orca 内置浏览器中启动并打开完整的 DSH + Matter v3 应用（工单、项目、文档、代码评审、日历、邮件等）。",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "matter-v3",
+        "title": "Matter v3",
+        "icon": "globe",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "commands": [
+      {
+        "id": "matter.open",
+        "title": "打开 Matter v3",
+        "when": "global"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "matter-v3",
+        "text": "Matter v3",
+        "icon": "globe",
+        "tone": "neutral",
+        "tooltip": "打开 Matter v3（DSH Web）",
+        "command": "matter.open"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    }
+  ]
+}

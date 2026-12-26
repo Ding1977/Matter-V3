@@ -1,0 +1,360 @@
+/**
+ * Client-side data source for the sidebar Bots group.
+ *
+ * All Bot, Activity, and WorkerRun facts come from the Host `dshBots` Remote
+ * namespace. The store keeps the latest successful read model, never mutates
+ * business state, and degrades to explicit loading/empty/error/unavailable
+ * states rather than inventing rows.
+ */
+import type {
+  ActivityBoardDto,
+  ActivityDetailDto,
+  AnswerBlockerRequestDto,
+  BotDetailDto,
+  BotSummaryDto,
+  BotsSnapshotDto,
+  CreateBotRequestDto,
+  GetBoardOptionsDto,
+  ListWorkerRunsOptionsDto,
+  UpdateBotRequestDto,
+  WorkerRunDto,
+} from '../shared/remote-types.ts'
+import { buildBotsView, needsYouCountOf, type BotsView } from './model.ts'
+
+/** Structural subset of DSH `RemoteResult` needed by the sidebar reads. */
+export type RemoteOutcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: { readonly code?: string; readonly message?: string; readonly details?: unknown } }
+
+/** The `dshBots` Remote methods consumed by the sidebar. */
+export interface BotsRemoteApi {
+  getBotsSnapshot(): Promise<RemoteOutcome<BotsSnapshotDto>>
+  getBoard(options?: GetBoardOptionsDto): Promise<RemoteOutcome<ActivityBoardDto>>
+  listWorkerRuns(options?: ListWorkerRunsOptionsDto): Promise<RemoteOutcome<readonly WorkerRunDto[]>>
+  createBot(request: CreateBotRequestDto): Promise<RemoteOutcome<BotSummaryDto>>
+  ensureHomeSession(botId: string): Promise<RemoteOutcome<BotDetailDto>>
+  getBot?(botId: string): Promise<RemoteOutcome<BotDetailDto>>
+  getActivity?(activityId: string): Promise<RemoteOutcome<ActivityDetailDto>>
+  updateBot?(request: UpdateBotRequestDto): Promise<RemoteOutcome<BotDetailDto>>
+  answerBlocker?(request: AnswerBlockerRequestDto): Promise<RemoteOutcome<ActivityDetailDto>>
+}
+
+/** One transient notification raised from Host-derived read models. */
+export interface BotsNotice {
+  readonly seq: number
+  readonly kind: 'needs-you'
+  readonly count: number
+}
+
+/** Observable snapshot exposed to slot components as the `bots` hook source. */
+export interface BotsStoreState {
+  readonly status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable'
+  readonly snapshot?: BotsSnapshotDto
+  readonly board?: ActivityBoardDto
+  readonly workerRuns: readonly WorkerRunDto[]
+  /** Stable failure code such as `remote-unavailable` or the Host code. */
+  readonly error?: string
+  readonly refreshing: boolean
+  /** Epoch ms of the latest successful snapshot read. */
+  readonly updatedAt?: number
+  /** Latest blocking-question notification derived from snapshot needs-you counts. */
+  readonly notice?: BotsNotice
+}
+
+const INITIAL: BotsStoreState = {
+  status: 'idle',
+  workerRuns: [],
+  refreshing: false,
+}
+
+/** Board page bound honoured by `getBoard` (1–200). */
+export const BOARD_PAGE_LIMIT = 200
+
+/** Default fallback refresh interval; correctness does not depend on events. */
+export const BOTS_POLL_MS = 30_000
+
+function errorCodeOf(error: { readonly code?: string; readonly message?: string } | undefined): string {
+  const code = error?.code
+  return typeof code === 'string' && code !== '' ? code : 'load-failed'
+}
+
+function fromThrown(error: unknown): RemoteOutcome<never> {
+  const message = error instanceof Error ? error.message : String(error)
+  return { ok: false, error: { code: 'load-failed', message } }
+}
+
+/** Request id helper for `createBot` idempotency. */
+export function newRequestId(): string {
+  const cryptoApi = globalThis.crypto as { randomUUID?: () => string } | undefined
+  if (typeof cryptoApi?.randomUUID === 'function') return `req_${cryptoApi.randomUUID()}`
+  return `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`
+}
+
+/** Observable store behind the Bots group. */
+export class BotsStore {
+  private state: BotsStoreState = INITIAL
+  private readonly listeners = new Set<() => void>()
+  private api: BotsRemoteApi | undefined
+  private requestSeq = 0
+  private noticeSeq = 0
+  private disposed = false
+
+  /**
+   * @param options.clock - injectable wall clock for deterministic tests.
+   * @param options.now - alias kept as a plain function override.
+   */
+  constructor(private readonly options: { readonly now?: () => number } = {}) {}
+
+  /** Read the current immutable snapshot. */
+  getSnapshot = (): BotsStoreState => this.state
+
+  /** Subscribe to snapshot changes; returns the unsubscribe callback. */
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  /** Derived view model consumed by the renderer. */
+  view(): BotsView {
+    return buildBotsView(this.state.snapshot, this.state.board, this.state.workerRuns)
+  }
+
+  private set(next: BotsStoreState): void {
+    if (next === this.state) return
+    this.state = next
+    for (const listener of [...this.listeners]) listener()
+  }
+
+  /** The Remote namespace is mounted and ready for reads. */
+  attach(api: BotsRemoteApi): void {
+    if (this.disposed) return
+    this.api = api
+    if (this.state.snapshot === undefined) {
+      this.set({ ...this.state, status: 'loading', error: undefined, refreshing: true })
+    }
+    void this.refresh()
+  }
+
+  /** The Remote namespace went away (disconnect, unmount, unavailable service). */
+  detach(): void {
+    this.api = undefined
+    this.requestSeq += 1
+    this.set({ ...INITIAL, status: 'unavailable' })
+  }
+
+  /** Mark the Remote as unavailable without clearing a visible error reason. */
+  markUnavailable(): void {
+    this.api = undefined
+    this.requestSeq += 1
+    this.set({ ...INITIAL, status: 'unavailable' })
+  }
+
+  /** Polling/effects are torn down; further reads are ignored. */
+  dispose(): void {
+    this.disposed = true
+    this.api = undefined
+    this.requestSeq += 1
+    this.listeners.clear()
+  }
+
+  /**
+   * Re-read Bot snapshot, board activities, and worker runs.
+   * The snapshot is required; board/worker reads degrade independently.
+   */
+  async refresh(): Promise<void> {
+    const api = this.api
+    if (api === undefined || this.disposed) return
+    const seq = ++this.requestSeq
+    if (!this.state.refreshing) this.set({ ...this.state, refreshing: true })
+    const stale = this.state.snapshot !== undefined
+    let snapshotOutcome: RemoteOutcome<BotsSnapshotDto>
+    let boardOutcome: RemoteOutcome<ActivityBoardDto> | undefined
+    let runsOutcome: RemoteOutcome<readonly WorkerRunDto[]> | undefined
+    try {
+      const [snapshot, board, runs] = await Promise.all([
+        api.getBotsSnapshot().catch(fromThrown),
+        api.getBoard({ limit: BOARD_PAGE_LIMIT }).catch(fromThrown),
+        api.listWorkerRuns({}).catch(fromThrown),
+      ])
+      snapshotOutcome = snapshot as RemoteOutcome<BotsSnapshotDto>
+      boardOutcome = board as RemoteOutcome<ActivityBoardDto>
+      runsOutcome = runs as RemoteOutcome<readonly WorkerRunDto[]>
+    } catch (error: unknown) {
+      snapshotOutcome = fromThrown(error)
+    }
+    if (this.disposed || this.api !== api || seq !== this.requestSeq) return
+    if (!snapshotOutcome.ok) {
+      this.set({
+        ...this.state,
+        status: 'error',
+        error: errorCodeOf(snapshotOutcome.error),
+        refreshing: false,
+        ...(stale ? {} : { snapshot: undefined }),
+      })
+      return
+    }
+    const board = boardOutcome?.ok === true ? boardOutcome.value : undefined
+    const workerRuns = runsOutcome?.ok === true ? runsOutcome.value : []
+    const previousNeedsYou = needsYouCountOf(this.state.snapshot)
+    const nextNeedsYou = needsYouCountOf(snapshotOutcome.value)
+    const notice = nextNeedsYou > previousNeedsYou
+      ? { seq: ++this.noticeSeq, kind: 'needs-you' as const, count: nextNeedsYou }
+      : this.state.notice
+    this.set({
+      status: 'ready',
+      snapshot: snapshotOutcome.value,
+      ...(board === undefined ? {} : { board }),
+      workerRuns,
+      refreshing: false,
+      updatedAt: this.options.now?.() ?? Date.now(),
+      ...(notice === undefined ? {} : { notice }),
+    })
+  }
+
+  private unavailable<T>(): RemoteOutcome<T> {
+    return { ok: false, error: { code: 'remote-unavailable' } }
+  }
+
+  private async invoke<T>(
+    operation: (api: BotsRemoteApi) => Promise<RemoteOutcome<T>> | undefined,
+  ): Promise<RemoteOutcome<T>> {
+    const api = this.api
+    if (api === undefined || this.disposed) return this.unavailable()
+    try {
+      const call = operation(api)
+      if (call === undefined) return this.unavailable()
+      return await call.catch(fromThrown)
+    } catch (error: unknown) {
+      return fromThrown(error)
+    }
+  }
+
+  /** Read one board page through the Host Remote (filter by Bot and cursor). */
+  async fetchBoard(options?: GetBoardOptionsDto): Promise<RemoteOutcome<ActivityBoardDto>> {
+    return await this.invoke(api => api.getBoard(options))
+  }
+
+  /** Read one Activity detail through the Host Remote. */
+  async fetchActivity(activityId: string): Promise<RemoteOutcome<ActivityDetailDto>> {
+    return await this.invoke(api => typeof api.getActivity === 'function' ? api.getActivity(activityId) : undefined)
+  }
+
+  /** Read one Bot detail through the Host Remote. */
+  async fetchBotDetail(botId: string): Promise<RemoteOutcome<BotDetailDto>> {
+    return await this.invoke(api => typeof api.getBot === 'function' ? api.getBot(botId) : undefined)
+  }
+
+  /** Read WorkerRuns filtered by Bot or Activity. */
+  async listWorkerRuns(options?: ListWorkerRunsOptionsDto): Promise<RemoteOutcome<readonly WorkerRunDto[]>> {
+    return await this.invoke(api => api.listWorkerRuns(options ?? {}))
+  }
+
+  /** Answer an unbound human blocker through the Host Remote, then refresh snapshots. */
+  async answerBlocker(request: AnswerBlockerRequestDto): Promise<RemoteOutcome<ActivityDetailDto>> {
+    const outcome = await this.invoke(api => typeof api.answerBlocker === 'function' ? api.answerBlocker(request) : undefined)
+    if (outcome.ok) await this.refresh()
+    return outcome
+  }
+
+  /** Update one Bot's editable settings; refresh snapshots after a successful write. */
+  async updateBot(request: UpdateBotRequestDto): Promise<RemoteOutcome<BotDetailDto>> {
+    const outcome = await this.invoke(api => typeof api.updateBot === 'function' ? api.updateBot(request) : undefined)
+    if (outcome.ok) await this.refresh()
+    return outcome
+  }
+
+  /** Create a Bot through the Host Remote, then refresh the snapshot. */
+  async createBot(name: string, folder?: string): Promise<RemoteOutcome<BotSummaryDto>> {
+    const api = this.api
+    if (api === undefined) return { ok: false, error: { code: 'remote-unavailable' } }
+    const trimmedFolder = typeof folder === 'string' ? folder.trim() : ''
+    const request: CreateBotRequestDto = {
+      requestId: newRequestId(),
+      name,
+      ...(trimmedFolder === '' ? {} : { folder: trimmedFolder }),
+    }
+    let outcome: RemoteOutcome<BotSummaryDto>
+    try {
+      outcome = await api.createBot(request).catch(fromThrown)
+    } catch (error: unknown) {
+      outcome = fromThrown(error)
+    }
+    if (outcome.ok) await this.refresh()
+    return outcome
+  }
+
+  /** Repair/read the Bot Home Session before opening it. */
+  async ensureHomeSession(botId: string): Promise<RemoteOutcome<BotDetailDto>> {
+    const api = this.api
+    if (api === undefined) return { ok: false, error: { code: 'remote-unavailable' } }
+    try {
+      return await api.ensureHomeSession(botId).catch(fromThrown)
+    } catch (error: unknown) {
+      return fromThrown(error)
+    }
+  }
+}
+
+/** Minimal DOM faces for the refresh loop so tests can use plain event targets. */
+export interface RefreshLoopEnv {
+  readonly window: Pick<Window, 'addEventListener' | 'removeEventListener'>
+  readonly document: Pick<Document, 'addEventListener' | 'removeEventListener'> & { readonly visibilityState?: DocumentVisibilityState }
+  readonly setTimeout?: typeof setTimeout
+  readonly clearTimeout?: typeof clearTimeout
+  readonly setInterval?: typeof setInterval
+  readonly clearInterval?: typeof clearInterval
+}
+
+/**
+ * Call `refresh()` on focus, visibility, online, and a low-frequency poll.
+ * Polls only while the page is visible; never polls agent/status or other forbidden sources.
+ * @param store - live Bots store.
+ * @param env - window/document and timer sources (defaults to globals).
+ * @param pollMs - fallback polling interval, defaults to 30 seconds.
+ * @returns disposer removing all listeners and timers.
+ */
+export function startRefreshLoop(
+  store: Pick<BotsStore, 'refresh'>,
+  env: RefreshLoopEnv,
+  pollMs = BOTS_POLL_MS,
+): () => void {
+  const setInt = env.setInterval ?? setInterval
+  const clearInt = env.clearInterval ?? clearInterval
+  const setT = env.setTimeout ?? setTimeout
+  const clearT = env.clearTimeout ?? clearTimeout
+  let disposed = false
+  let debounce: ReturnType<typeof setTimeout> | undefined
+
+  const schedule = (delay: number): void => {
+    if (disposed) return
+    if (debounce !== undefined) clearT(debounce)
+    debounce = setT(() => {
+      debounce = undefined
+      if (disposed) return
+      if (env.document.visibilityState === 'hidden') return
+      void store.refresh()
+    }, delay)
+  }
+  const onFocus = (): void => { schedule(0) }
+  const onVisible = (): void => { if (env.document.visibilityState !== 'hidden') schedule(0) }
+  const onOnline = (): void => { schedule(0) }
+
+  env.window.addEventListener('focus', onFocus)
+  env.window.addEventListener('online', onOnline)
+  env.document.addEventListener('visibilitychange', onVisible)
+  const poll = setInt(() => {
+    if (disposed) return
+    if (env.document.visibilityState === 'hidden') return
+    void store.refresh()
+  }, Math.max(1, pollMs))
+
+  return () => {
+    disposed = true
+    if (debounce !== undefined) clearT(debounce)
+    debounce = undefined
+    clearInt(poll)
+    env.window.removeEventListener('focus', onFocus)
+    env.window.removeEventListener('online', onOnline)
+    env.document.removeEventListener('visibilitychange', onVisible)
+  }
+}

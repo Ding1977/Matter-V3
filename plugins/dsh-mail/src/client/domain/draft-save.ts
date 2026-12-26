@@ -7,7 +7,7 @@
  *
  * @module dsh-mail/client/domain/draft-save
  */
-import type { Block } from '@matter/blocks'
+import type { Block } from '../../vendor/blocks/index.ts'
 import type { MailApi } from '../contract/api.ts'
 import { preserveQuotedBlocks } from '../../domain/block-guards.ts'
 import { rid } from './format.ts'
@@ -243,7 +243,7 @@ export class DraftSaver {
         }
         if (this.seed.sourceMessageId !== undefined) input.sourceMessageId = this.seed.sourceMessageId
         const created = await this.api('drafts/create', input) as { id?: unknown; revision?: unknown; blocks?: unknown } | null
-        if (typeof created?.id !== 'string' || created.id === '') throw new Error('草稿创建响应无效。')
+        if (typeof created?.id !== 'string' || created.id === '') throw new Error('Invalid draft create response.')
         this.draftIdValue = created.id
         this.revisionValue = typeof created.revision === 'number' ? created.revision : 1
         returned = Array.isArray(created.blocks) ? created.blocks as Block[] : null
@@ -266,7 +266,7 @@ export class DraftSaver {
 
   private async updateExisting(fields: DraftFields): Promise<readonly Block[] | null> {
     const draftId = this.draftIdValue
-    if (draftId === null) throw new Error('草稿 id 缺失。')
+    if (draftId === null) throw new Error('Draft id is missing.')
     let expected = this.revisionValue
     let updated: unknown
     try {

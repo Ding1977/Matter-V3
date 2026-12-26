@@ -82,7 +82,7 @@ function project(id: string, key: string, title: string, status = "planned", pri
 
 function doc(id: string, title: string, kind = "doc", extra: Partial<DocumentDto> = {}): DocumentDto {
   return {
-    id, workspaceId: "default", title, kind, source: "matter", path: `/${id}`, visibility: "inherit",
+    id, workspaceId: "default", title, kind, source: "matter", path: `/${id}`, visibility: "workspace",
     rev: 1, contentRev: 1, createdAt: 1765000000000, updatedAt: 1765000000000, ...extra,
   }
 }

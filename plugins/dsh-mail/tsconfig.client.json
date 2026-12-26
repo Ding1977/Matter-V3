@@ -33,6 +33,7 @@
     "src/client/views/**/*.tsx",
     "src/client/views/**/*.ts",
     "src/client/apply/**/*.ts",
-    "src/client/apply/**/*.tsx"
+    "src/client/apply/**/*.tsx",
+    "src/vendor/**/*.ts"
   ]
 }

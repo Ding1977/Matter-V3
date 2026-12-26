@@ -25,25 +25,25 @@ export function createApi(fetchImpl: typeof fetch = defaultFetch): MailApi {
         ...(options.signal ? { signal: options.signal } : {}),
       })
     } catch {
-      if (options.signal?.aborted) throw new ApiError('请求已取消。', 'aborted', 0)
-      throw new ApiError('无法连接邮件宿主。请检查连接后重试。', 'network', 0)
+      if (options.signal?.aborted) throw new ApiError('Request was cancelled.', 'aborted', 0)
+      throw new ApiError('Could not reach the mail host. Check the connection and retry.', 'network', 0)
     }
     let text: string
     try { text = await response.text() }
-    catch { throw new ApiError('邮件宿主返回了无法读取的响应。', 'bad_response', response.status) }
+    catch { throw new ApiError('The mail host returned an unreadable response.', 'bad_response', response.status) }
     let envelope: any
     try { envelope = text === '' ? null : JSON.parse(text) }
     catch { envelope = null }
     if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
       throw new ApiError(
-        `邮件宿主返回了无法读取的响应（HTTP ${response.status}）。如果刚更新插件，请重启 DSH 后再试。`,
+        `The mail host returned an unreadable response (HTTP ${response.status}). If the plugin was just updated, restart DSH and retry.`,
         'bad_response',
         response.status,
       )
     }
     if (!response.ok || envelope?.ok !== true) {
       const fault = envelope?.error
-      throw new ApiError(typeof fault?.message === 'string' && fault.message ? fault.message : `请求失败（${response.status}）。`, typeof fault?.code === 'string' && fault.code ? fault.code : 'request_failed', response.status, fault?.detail)
+      throw new ApiError(typeof fault?.message === 'string' && fault.message ? fault.message : `Request failed (HTTP ${response.status}).`, typeof fault?.code === 'string' && fault.code ? fault.code : 'request_failed', response.status, fault?.detail)
     }
     return envelope.data
   }

@@ -42,7 +42,7 @@ export interface MatterError {
 }
 
 /** Entity kinds the event stream addresses. */
-export type MatterEntityKind = "issue" | "document" | "project" | "comment" | "session"
+export type MatterEntityKind = "issue" | "document" | "project" | "comment" | "session" | "team"
 
 /** One change the Host pushed, as far as the cache cares. */
 export interface MatterEvent {

@@ -7,6 +7,7 @@
  */
 
 import type { LabelColor } from "@matter/vocab"
+import type { DocumentDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 
 /** Display and palette color for one derived tag. */
@@ -49,6 +50,53 @@ export const DOCUMENT_LIFECYCLE_META: Readonly<Record<string, DocumentSystemTagM
 export const DOCUMENT_SOURCE_META: Readonly<Record<string, DocumentSystemTagMeta>> = {
   matter: { label: "托管", color: "blue" },
   repo: { label: "仓库", color: "slate" },
+}
+
+/** Four-state document status metadata (DSH Agent Notes semantics). */
+export const DOCUMENT_STATUS_META: Readonly<Record<string, DocumentSystemTagMeta>> = {
+  proposed: { label: "提案中", color: "amber" },
+  implemented: { label: "已生效", color: "green" },
+  rejected: { label: "已否决", color: "red" },
+  archived: { label: "已归档", color: "gray" },
+}
+
+/** One read-only system tag derived from repository document fields. */
+export interface DocumentSystemTag {
+  readonly kind: "source" | "tier"
+  readonly value: string
+  readonly label: string
+  readonly color: LabelColor
+}
+
+/**
+ * Derive the read-only system tags of one document. Only repository documents
+ * carry a source tag (`来自仓库`); tier is derived when present. Lifecycle is
+ * not a tag: it is merged into the four-state status.
+ * @param doc - document summary.
+ * @param t - dictionary lookup.
+ * @returns ordered system tags.
+ */
+export function systemTagsOf(doc: DocumentDto, t: Translate): readonly DocumentSystemTag[] {
+  const tags: DocumentSystemTag[] = []
+  if (doc.source === "repo") {
+    const key = "docSystemTagFromRepo"
+    const translated = t(key)
+    tags.push({
+      kind: "source",
+      value: "repo",
+      label: translated === key ? "来自仓库" : translated,
+      color: "slate",
+    })
+  }
+  if (doc.docTier !== undefined && doc.docTier !== "") {
+    tags.push({
+      kind: "tier",
+      value: doc.docTier,
+      label: documentTierLabel(doc.docTier, t),
+      color: documentTierMeta(doc.docTier)?.color ?? "gray",
+    })
+  }
+  return tags
 }
 
 /** Normalize a tier key for map lookups without losing the original fallback. */
@@ -99,4 +147,18 @@ export function documentLifecycleLabel(lifecycle: string | undefined, t: Transla
   const key = `docLifecycle_${lifecycle}`
   const translated = t(key)
   return translated === key ? documentLifecycleMeta(lifecycle)?.label ?? lifecycle : translated
+}
+
+/** Resolve one document status value to its display metadata. */
+export function documentStatusMeta(status: string | undefined): DocumentSystemTagMeta | undefined {
+  if (status === undefined || status === "") return undefined
+  return DOCUMENT_STATUS_META[status] ?? { label: status, color: "gray" }
+}
+
+/** Localized label for a document status value. */
+export function documentStatusLabel(status: string | undefined, t: Translate): string {
+  if (status === undefined || status === "") return t("noValue")
+  const key = `docStatus_${status}`
+  const translated = t(key)
+  return translated === key ? documentStatusMeta(status)?.label ?? status : translated
 }

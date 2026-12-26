@@ -1,0 +1,41 @@
+/* Related-references dialog: grouped lists, add form and permission dialog body. */
+.section { display: flex; flex-direction: column; gap: 6px; }
+.sectionTitle { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 30px; padding: 4px 8px; border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.rowMain { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
+.rowTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary); font-size: 12.5px; }
+.rowMeta { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; white-space: nowrap; }
+.rowDesc { color: var(--dsw-alias-label-secondary); font-size: 11.5px; overflow-wrap: anywhere; }
+.linkBtn {
+  flex: none; height: 26px; padding: 0 8px; border: 0; border-radius: var(--dsw-radius-sm);
+  background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; cursor: pointer;
+}
+.linkBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+.linkBtn:focus-visible, .formSelect:focus-visible, .formInput:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: 1px;
+}
+@media (hover: hover) { .linkBtn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); } }
+.empty { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.form { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
+.formRow { display: flex; flex-direction: column; gap: 4px; }
+.formLabel { color: var(--dsw-alias-label-secondary); font-size: 11.5px; }
+.formSelect, .formInput {
+  width: 100%; height: 30px; padding: 0 8px; box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px;
+}
+.formActions { display: flex; justify-content: flex-end; gap: 6px; }
+.error { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
+.success { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.radioRow { display: flex; flex-direction: column; gap: 6px; }
+.radioOption { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--dsw-alias-label-primary); cursor: pointer; }
+.radioOption input { margin-top: 2px; }
+.radioHint { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 1.5; }
+.grantRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 4px 8px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-1); font-size: 12.5px; }
+.grantForm { display: flex; gap: 6px; align-items: center; }
+.grantForm select { flex: 1 1 auto; }

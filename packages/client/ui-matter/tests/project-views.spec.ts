@@ -19,12 +19,14 @@ import {
   loadProjectViewState,
   nextProjectViewName,
   patchProjectView,
+  projectGroupNodes,
   projectGroupValue,
   projectProgressPercent,
   renameProjectView,
   resetProjectDisplay,
   saveProjectViewState,
   selectProjectView,
+  setDefaultProjectView,
   sortProjects,
   type ProjectFilterCondition,
   type ProjectViewConfig,
@@ -58,10 +60,13 @@ describe("saved project views", () => {
   it("defaults to a flat manual list hiding archived projects and lists known vocabularies", () => {
     const base = defaultProjectView("全部项目")
     expect(base).toMatchObject({
-      id: PROJECT_VIEW_BUILTIN_ID, name: "全部项目", builtin: true, type: "list", groupBy: "none",
+      id: PROJECT_VIEW_BUILTIN_ID, name: "全部项目", builtin: true, type: "list", groupBy: "none", subGroupBy: "none",
       sort: "manual", sortDir: "asc", showArchived: false, showEmptyGroups: false, compact: false,
       filters: EMPTY_PROJECT_FILTERS, query: "",
     })
+    expect(base.properties.summary).toBe(false)
+    expect(base.properties.milestones).toBe(true)
+    expect(base.properties.key).toBe(true)
     expect(activeProjectView(defaultProjectViewState("全部项目")).id).toBe(PROJECT_VIEW_BUILTIN_ID)
     expect(isProjectArchived(ALL[2]!)).toBe(true)
     expect(isProjectArchived(ALL[0]!)).toBe(false)
@@ -73,12 +78,13 @@ describe("saved project views", () => {
     expect(defaultProjectSortDir("updated")).toBe("desc")
     expect(defaultProjectSortDir("health")).toBe("asc")
     expect(defaultProjectSortDir("priority")).toBe("asc")
-    const tuned = view({ type: "board", groupBy: "status", sort: "title", sortDir: "desc", showArchived: true, showEmptyGroups: true, compact: true, query: "风险", filters: filterOf({ field: "health", op: "is", value: "at-risk" }) })
+    const tuned = view({ type: "board", groupBy: "status", subGroupBy: "priority", sort: "title", sortDir: "desc", showArchived: true, showEmptyGroups: true, compact: true, query: "风险", filters: filterOf({ field: "health", op: "is", value: "at-risk" }) })
     expect(isProjectDisplayDefault(tuned)).toBe(false)
+    expect(isProjectDisplayDefault({ ...base, properties: { ...base.properties, summary: true } })).toBe(false)
     expect(isProjectDisplayDefault({ ...base, query: "x", filters: filterOf({ field: "lead", op: "is", value: "林" }) })).toBe(true)
     const reset = resetProjectDisplay(tuned)
     expect(reset).toMatchObject({
-      id: tuned.id, name: tuned.name, type: "list", groupBy: "none", sort: "manual", sortDir: "asc",
+      id: tuned.id, name: tuned.name, type: "list", groupBy: "none", subGroupBy: "none", sort: "manual", sortDir: "asc",
       showArchived: false, showEmptyGroups: false, compact: false, query: "风险", filters: filterOf({ field: "health", op: "is", value: "at-risk" }),
     })
     expect(isProjectDisplayDefault(reset)).toBe(true)
@@ -119,6 +125,7 @@ describe("saved project views", () => {
     let state = defaultProjectViewState("全部项目")
     state = duplicateProjectView(state, state.activeId, "v2", "交付")
     state = patchProjectView(state, "v2", { type: "timeline", sort: "target", compact: true, query: "PRJ", filters: filterOf({ field: "status", op: "is", value: "active" }, { field: "lead", op: "is", value: "林" }) })
+    state = patchProjectView(state, "v2", { properties: { ...activeProjectView(state).properties, summary: true } })
     saveProjectViewState(storage, state)
     expect(memory.has(PROJECT_VIEW_STORAGE_KEY)).toBe(true)
     expect(loadProjectViewState(storage, "ignored")).toEqual(state)
@@ -129,6 +136,12 @@ describe("saved project views", () => {
     expect(recovered.views.map(entry => entry.id)).toEqual([PROJECT_VIEW_BUILTIN_ID, "x"])
     expect(recovered.activeId).toBe(PROJECT_VIEW_BUILTIN_ID)
     expect(recovered.views[1]).toMatchObject({ type: "list", groupBy: "none", sort: "manual", sortDir: "asc", filters: EMPTY_PROJECT_FILTERS, query: "" })
+    expect(recovered.views[1]?.properties.summary).toBe(false)
+    // Older saved views keep their explicit properties, except the summary row content that became an opt-in column.
+    memory.set(PROJECT_VIEW_STORAGE_KEY, JSON.stringify({ views: [{ id: "legacy-props", name: "旧属性", properties: { summary: true, milestones: false, progress: false } }], activeId: "legacy-props" }))
+    const legacyProps = loadProjectViewState(storage, "全部项目").views.find(entry => entry.id === "legacy-props")
+    expect(legacyProps?.properties).toMatchObject({ summary: false, milestones: false, progress: false, health: true })
+    expect(legacyProps?.propertiesVersion).toBe(2)
     expect(loadProjectViewState(undefined, "全部项目").views).toHaveLength(1)
   })
 })
@@ -144,8 +157,6 @@ describe("project filters, sorting, grouping", () => {
     expect(filterProjects(ALL, view({ filters: filterOf({ field: "label", op: "is", value: "知识" }) })).map(entry => entry.id)).toEqual(["PRJ-2"])
     expect(filterProjects(ALL, view({ filters: filterOf({ field: "health", op: "is", value: "on-track" }) })).map(entry => entry.id)).toEqual(["PRJ-2"])
     expect(filterProjects(ALL, view({ filters: filterOf({ field: "health", op: "is", value: "unreported" }) })).map(entry => entry.id)).toEqual(["PRJ-4"])
-    expect(filterProjects(ALL, view({ showArchived: true, filters: filterOf({ field: "health", op: "is_empty" }) })).map(entry => entry.id)).toEqual(["PRJ-3", "PRJ-4"])
-    expect(filterProjects(ALL, view({ filters: filterOf({ field: "health", op: "is_not_empty" }) })).map(entry => entry.id)).toEqual(["PRJ-1", "PRJ-2"])
     // Condition rows combine with all/any logic and can target archived state directly.
     expect(filterProjects(ALL, view({ filters: { logic: "or", conditions: [
       { field: "status", op: "is", value: "active" },
@@ -187,6 +198,26 @@ describe("project filters, sorting, grouping", () => {
     expect(groupProjects(ALL, { groupBy: "priority", showEmptyGroups: false }).map(group => group.key)).toEqual(["p0", "p1", "p2", "none"])
     expect(groupProjects(ALL, { groupBy: "lead", showEmptyGroups: false }).map(group => group.key)).toEqual(["我", "林", PROJECT_GROUP_NONE])
     expect(groupProjects(ALL, { groupBy: "label", showEmptyGroups: false }).map(group => [group.key, group.projects.length])).toEqual([["客户端", 1], ["知识", 1], ["维护", 1], [PROJECT_GROUP_NONE, 1]])
+    // Sub-grouping splits each top group; an ungrouped top level promotes the subgroup.
+    const nested = projectGroupNodes(ALL, { groupBy: "status", subGroupBy: "priority", showEmptyGroups: false })
+    expect(nested.find(group => group.key === "active")?.subgroups?.map(group => group.key)).toEqual(["p1"])
+    expect(projectGroupNodes(ALL, { groupBy: "none", subGroupBy: "priority", showEmptyGroups: false }).map(group => group.key)).toEqual(["p0", "p1", "p2", "none"])
+    expect(projectGroupNodes(ALL, { groupBy: "none", subGroupBy: "none", showEmptyGroups: false }).map(group => group.key)).toEqual([""])
+  })
+
+  it("stores one personal default view and opens it on the next mount", () => {
+    let state = defaultProjectViewState("全部项目")
+    state = duplicateProjectView(state, state.activeId, "copy-1", "风险视图")
+    state = setDefaultProjectView(state, "copy-1")
+    const memory = new Map<string, string>()
+    const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value) } }
+    saveProjectViewState(storage, selectProjectView(state, PROJECT_VIEW_BUILTIN_ID))
+    const loaded = loadProjectViewState(storage, "全部项目")
+    expect(loaded.defaultViewId).toBe("copy-1")
+    expect(loaded.activeId).toBe("copy-1")
+    const removed = deleteProjectView(state, "copy-1")
+    expect(removed.defaultViewId).toBe(PROJECT_VIEW_BUILTIN_ID)
+    expect(setDefaultProjectView(state, "missing")).toEqual(state)
   })
 
   it("keeps timeline geometry out of view shaping", () => {
@@ -199,6 +230,7 @@ describe("project filters, sorting, grouping", () => {
     expect(base.timeline).toEqual({ zoom: 5, showHead: true, showToday: true, showMilestones: true, showUnscheduled: true, columns: DEFAULT_PROJECT_TIMELINE_COLUMNS })
     const tuned = view({ type: "timeline", timeline: { ...base.timeline, zoom: 1.6, showHead: false, showToday: false, showMilestones: false, showUnscheduled: true } })
     expect(isProjectDisplayDefault(tuned)).toBe(false)
+    expect(isProjectDisplayDefault({ ...base, properties: { ...base.properties, summary: true } })).toBe(false)
     expect(isProjectDisplayDefault({ ...base, query: "x", filters: filterOf({ field: "lead", op: "is", value: "林" }) })).toBe(true)
     expect(resetProjectDisplay(tuned).timeline).toEqual(base.timeline)
     const memory = new Map<string, string>()

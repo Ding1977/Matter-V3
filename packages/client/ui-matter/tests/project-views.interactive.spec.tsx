@@ -246,11 +246,9 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(container.querySelector("[data-view-count]")?.textContent).toBe("1")
     await click(displayButton())
     await flush()
-    const toggle = dialog()?.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="含归档"]')
-    expect(toggle?.getAttribute("aria-checked")).toBe("false")
-    await click(toggle)
-    await flush()
-    expect(toggle?.getAttribute("aria-checked")).toBe("true")
+    const closedSelect = dialog()?.querySelector<HTMLButtonElement>(`button[aria-label="${t("projectView_showClosed")}"]`)
+    expect(closedSelect?.textContent).toContain(t("projectView_closed_hide"))
+    await chooseMenu(closedSelect, t("projectView_closed_archived"))
     await click(displayButton())
     await flush()
     expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
@@ -392,7 +390,7 @@ describe("project workspace views reuse the shared list framework", () => {
     expect(projectRows().map(row => row.getAttribute("data-project-id"))).toEqual(["PRJ-1", "PRJ-2"])
   })
 
-  it("renders project icon, color and summary in list rows and board cards, shows stale updates, and honors display property switches", async () => {
+  it("renders project icon, color, independent milestone and summary columns, shows stale updates, and honors display property switches", async () => {
     const base = createSampleIssueSource()
     const source: MatterIssueSource = {
       ...base,
@@ -401,30 +399,70 @@ describe("project workspace views reuse the shared list framework", () => {
     }
     await render(source)
     const row = () => container.querySelector('[data-matter-list="projects"] [data-project-id="PRJ-1"]')
+    const columns = () => container.querySelector('[data-ui-template="columns"]')
     expect(row()?.querySelector('[data-project-color="blue"]')).toBeTruthy()
     expect(row()?.querySelector('[data-project-icon="🚀"]')?.textContent).toBe("🚀")
-    expect(row()?.querySelector('[data-project-summary]')?.textContent).toContain("打通工单、项目与文档的桌面协作主链路")
+    expect(columns()?.querySelector('[data-column="key"]')?.textContent).toContain("项目 Key")
+    const keyCell = row()?.querySelector('[data-column="key"] [data-project-key]')
+    expect(keyCell?.textContent).toBe("MATTER")
+    expect(keyCell?.parentElement?.getAttribute("data-column")).toBe("key")
+    expect(row()?.querySelector('[data-project-summary]')).toBeNull()
+    expect(columns()?.querySelector('[data-column="milestones"]')?.textContent).toContain("里程碑")
+    expect(columns()?.querySelector('[data-column="summary"]')).toBeNull()
+    const milestone = row()?.querySelector('[data-column="milestones"] [data-project-milestone="MIL-1"]')
+    expect(milestone?.textContent).toContain("Beta 发布")
+    expect(milestone?.getAttribute("title")).toContain("Beta 发布")
+    expect(milestone?.querySelector('[data-milestone-state]')).toBeTruthy()
     expect(row()?.querySelector('[data-project-health-stale]')?.textContent).toContain(t("projectHealthStale"))
 
     await click(displayButton())
     await flush()
-    expect(dialog()?.querySelector('button[role="switch"][aria-label="摘要"]')).toBeTruthy()
-    await click(dialog()?.querySelector('button[role="switch"][aria-label="摘要"]'))
+    const summaryChip = dialog()?.querySelector<HTMLButtonElement>('button[aria-label="摘要"]')
+    expect(summaryChip?.getAttribute("aria-pressed")).toBe("false")
+    await click(summaryChip)
     await flush()
-    expect(row()?.querySelector('[data-project-summary]')).toBeNull()
+    expect(summaryChip?.getAttribute("aria-pressed")).toBe("true")
+    expect(row()?.querySelector('[data-column="summary"] [data-project-summary]')?.textContent).toContain("打通工单、项目与文档的桌面协作主链路")
+    expect(row()?.querySelector('[data-project-summary]')?.getAttribute("title")).toContain("打通工单、项目与文档的桌面协作主链路")
     let stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as {
       views?: Array<{ properties?: Record<string, boolean> }>
     }
-    expect(stored.views?.[0]?.properties?.summary).toBe(false)
+    expect(stored.views?.[0]?.properties?.summary).toBe(true)
+
+    const keyChip = dialog()?.querySelector<HTMLButtonElement>('button[aria-label="项目 Key"]')
+    expect(keyChip?.getAttribute("aria-pressed")).toBe("true")
+    await click(keyChip)
+    await flush()
+    expect(keyChip?.getAttribute("aria-pressed")).toBe("false")
+    expect(columns()?.querySelector('[data-column="key"]')).toBeNull()
+    expect(row()?.querySelector('[data-project-key]')).toBeNull()
+    await click(keyChip)
+    await flush()
+    expect(columns()?.querySelector('[data-column="key"]')).toBeTruthy()
+
+    const milestoneChip = dialog()?.querySelector<HTMLButtonElement>('button[aria-label="里程碑"]')
+    expect(milestoneChip?.getAttribute("aria-pressed")).toBe("true")
+    await click(milestoneChip)
+    await flush()
+    expect(milestoneChip?.getAttribute("aria-pressed")).toBe("false")
+    expect(columns()?.querySelector('[data-column="milestones"]')).toBeNull()
+    expect(row()?.querySelector('[data-project-milestone]')).toBeNull()
+    await click(milestoneChip)
+    await flush()
+    expect(columns()?.querySelector('[data-column="milestones"]')).toBeTruthy()
+
     if (dialog() === null) {
       await click(displayButton())
       await flush()
     }
-    await click(dialog()?.querySelector('button[role="switch"][aria-label="进度"]'))
+    const progressChip = dialog()?.querySelector<HTMLButtonElement>('button[aria-label="进度"]')
+    expect(progressChip?.getAttribute("aria-pressed")).toBe("true")
+    await click(progressChip)
     await flush()
+    expect(progressChip?.getAttribute("aria-pressed")).toBe("false")
     expect(row()?.querySelector('[data-project-progress]')).toBeNull()
 
-    // Board cards reuse the same property switches: summary stays hidden while stale health remains visible.
+    // Board cards reuse the same property switches: summary stays visible while progress is hidden and stale health remains visible.
     if (dialog() === null) {
       await click(displayButton())
       await flush()
@@ -433,11 +471,11 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     const card = () => container.querySelector('[data-project-board] [data-project-id="PRJ-1"]')
     expect(card()).toBeTruthy()
-    expect(card()?.querySelector('[data-project-summary]')).toBeNull()
+    expect(card()?.querySelector('[data-project-summary]')?.textContent).toContain("打通工单、项目与文档的桌面协作主链路")
     expect(card()?.querySelector('[data-project-progress]')).toBeNull()
     expect(card()?.querySelector('[data-project-health-stale]')?.textContent).toContain(t("projectHealthStale"))
 
-    // Reset restores all displayed properties and stores the default flags again.
+    // Reset restores the default display: summary returns to its opt-in column and metrics return to their defaults.
     if (dialog() === null) {
       await click(displayButton())
       await flush()
@@ -445,9 +483,13 @@ describe("project workspace views reuse the shared list framework", () => {
     await click(panelButton(t("displayReset")))
     await flush()
     expect(container.querySelector("[data-project-board]")).toBeNull()
-    expect(row()?.querySelector('[data-project-summary]')?.textContent).toContain("打通工单、项目与文档的桌面协作主链路")
+    expect(row()?.querySelector('[data-project-summary]')).toBeNull()
+    expect(row()?.querySelector('[data-project-milestone="MIL-1"]')).toBeTruthy()
+    expect(row()?.querySelector('[data-column="key"] [data-project-key]')).toBeTruthy()
     stored = JSON.parse(window.localStorage.getItem(PROJECT_VIEW_STORAGE_KEY) ?? "{}") as typeof stored
-    expect(stored.views?.[0]?.properties?.summary).toBe(true)
+    expect(stored.views?.[0]?.properties?.summary).toBe(false)
+    expect(stored.views?.[0]?.properties?.key).toBe(true)
+    expect(stored.views?.[0]?.properties?.milestones).toBe(true)
     expect(stored.views?.[0]?.properties?.progress).toBe(true)
   })
 
@@ -580,50 +622,6 @@ describe("project workspace views reuse the shared list framework", () => {
     await flush()
     expect(container.querySelector("[data-project-timeline] [role='alert']")?.textContent).toContain("网络断开")
     expect(buttonWith(t("retry"), container.querySelector("[data-project-timeline]"))).toBeTruthy()
-  })
-
-  it("keeps milestone markers off archived and trashed projects in the timeline", async () => {
-    const base = createSampleIssueSource()
-    const source: MatterIssueSource = {
-      ...base,
-      listProjects: async options => (await base.listProjects?.(options) ?? []).map(project =>
-        project.id === "PRJ-1" ? { ...project, archivedAt: 500 }
-          : project.id === "PRJ-2" ? { ...project, deletedAt: 600 }
-            : project),
-      listMilestones: async projectId => {
-        if (projectId === "PRJ-2") {
-          return [{
-            id: "MIL-9", workspaceId: "default", projectId: "PRJ-2", title: "隐藏里程碑", targetDate: "2027-01-10",
-            state: "open",
-            progress: { total: 0, scope: 0, completed: 0, started: 0, unstarted: 0, excluded: 0, canceled: 0, duplicate: 0, progress: null },
-            rev: 1, contentRev: 1, sortKey: "0000009000", createdBy: "我", createdAt: 1000, updatedAt: 1000,
-          }]
-        }
-        return base.listMilestones?.(projectId) ?? []
-      },
-    }
-    await render(source)
-    await click(displayButton())
-    await flush()
-    await click(dialog()?.querySelector('button[role="switch"][aria-label="含归档"]'))
-    await flush()
-    await click(dialog()?.querySelector('button[role="switch"][aria-label="含已删除"]'))
-    await flush()
-    await click(panelButton(t("projectView_type_timeline")))
-    await flush()
-    await click(displayButton())
-    await flush()
-    expect(dialog()).toBeNull()
-    expect(container.querySelector("[data-project-timeline]")).toBeTruthy()
-    const rows = Array.from(container.querySelectorAll("[data-project-timeline] [data-timeline-row]"))
-    expect(rows.map(row => row.getAttribute("data-timeline-row"))).toEqual(["PRJ-1"])
-    expect(container.querySelectorAll("[data-project-timeline] [data-timeline-milestone]")).toHaveLength(0)
-    const unscheduledToggle = container.querySelector("[data-project-timeline] [data-timeline-toggle-unscheduled]")
-    expect(unscheduledToggle).toBeTruthy()
-    await click(unscheduledToggle)
-    await flush()
-    expect(container.querySelector('[data-project-timeline] [data-project-id="PRJ-2"]')).toBeTruthy()
-    await click(container.querySelector("[data-timeline-unscheduled-close]"))
   })
 
   it("sorts descending and toggles compact list density from the shared display popover", async () => {

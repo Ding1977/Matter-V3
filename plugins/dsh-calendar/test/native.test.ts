@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { NativeBridge, errorEnvelope, nativeRpcHandler, registerNativeRpc } from '../src/native/bridge';
+import { NativeBridge, assertNativePlatform, errorEnvelope, minimalOsascriptEnv, nativeRpcHandler, registerNativeRpc } from '../src/native/bridge';
 import { EVENT_SOURCE_LIMITS, NATIVE_CHANNEL, NativeBridgeError, parseEventsResult, parseRequest, parseRemindersResult, type NativeCalendar, type NativeEvent, type NativeEventsResult } from '../src/native/protocol';
 import { EVENTS_SCRIPT, REMINDERS_SCRIPT } from '../src/native/scripts';
 
@@ -58,7 +58,7 @@ describe('read-only native bridge with a fake runner', () => {
     runner.mockResolvedValueOnce(JSON.stringify({ lists, reminders: [reminder] }));
     expect(await bridge.executePayload({ action: 'reminders' })).toEqual({ lists, reminders: [reminder] });
     expect(runner.mock.calls[2]![0]).toBe(REMINDERS_SCRIPT);
-    expect(runner.mock.calls[2]![1]).toEqual([]);
+    expect(runner.mock.calls[2]![1]).toEqual(['9000']);
     const signal = new AbortController().signal;
     await bridge.executePayload({ action: 'events', calendarIndex: 1 }, { signal });
     expect(runner.mock.calls[3]![2]).toEqual({ signal });
@@ -82,7 +82,7 @@ describe('read-only native bridge with a fake runner', () => {
       expect(errorEnvelope(await bridge.executePayload(payload).catch(e => e))).toMatchObject({ ok: false, error: { code: 'native/write-disabled', details: {} } });
     }
     expect(runner).not.toHaveBeenCalled();
-    expect(() => bridge.completeReminder('fixture', false)).toThrowError(expect.objectContaining({ code: 'native/write-disabled' }));
+    await expect(bridge.completeReminder('fixture', false)).rejects.toMatchObject({ code: 'native/write-disabled' });
   });
   it('rejects wrong scopes, foreign calendars, bad metadata, and empty/non-JSON or over-quota runner results', async () => {
     const runner = vi.fn(async (_script: string, _args?: readonly string[], _options?: unknown) => JSON.stringify(metadata()));
@@ -137,20 +137,47 @@ describe('real RPC handler contract, with an in-memory bridge', () => {
     const handle = vi.fn((_channel: string, h: ReturnType<typeof nativeRpcHandler>) => { handler = h; return dispose; });
     const executePayload = vi.fn(async () => metadata());
     const bridge = { executePayload };
-    expect(registerNativeRpc({ connection: { rpc: { handle } } }, bridge)).toBe(dispose);
+    expect(registerNativeRpc({ connection: { rpc: { handle } } }, bridge, { minIntervalMs: 0, maxConcurrent: 4, maxConcurrentPerPeer: 2 })).toBe(dispose);
     expect(handle).toHaveBeenCalledWith(NATIVE_CHANNEL, expect.any(Function));
     const signal = new AbortController().signal;
     const payload = { action: 'calendars' };
-    expect(await handler!('native', payload, signal)).toEqual({ ok: true, value: metadata() });
+    const owner = { id: 'owner-peer', principal: { kind: 'owner' } };
+    expect(await handler!('native', payload, signal, owner)).toEqual({ ok: true, value: metadata() });
     expect(executePayload).toHaveBeenCalledWith(payload, { signal });
-    expect(await handler!('unknown', payload, signal)).toMatchObject({ ok: false, error: { code: 'native/not-found', details: {} } });
+    expect(await handler!('unknown', payload, signal, owner)).toMatchObject({ ok: false, error: { code: 'native/not-found', details: {} } });
     expect(executePayload).toHaveBeenCalledTimes(1);
     executePayload.mockRejectedValueOnce(new NativeBridgeError('native/write-disabled', 'Fixture only'));
-    expect(await handler!('native', payload, signal)).toMatchObject({ ok: false, error: { code: 'native/write-disabled' } });
+    expect(await handler!('native', payload, signal, owner)).toMatchObject({ ok: false, error: { code: 'native/write-disabled' } });
     await dispose();
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(handler).toBeTypeOf('function');
     void ({} as Handler);
+  });
+
+  it('rejects every action for non-owner Peers and enforces per-peer concurrency, global concurrency and rate limits', async () => {
+    const signal = new AbortController().signal;
+    const owner = { id: 'owner-peer', principal: { kind: 'owner' } };
+    const guest = { id: 'guest-peer', principal: { kind: 'guest' } };
+    const createPayload = { action: 'createEvent', calendarIndex: 1, title: 'Fixture', start: `${DAY}T01:00:00`, end: `${DAY}T02:00:00`, allDay: false };
+    const executePayload = vi.fn(async () => metadata());
+    const handler = nativeRpcHandler({ executePayload }, { minIntervalMs: 0, maxConcurrent: 2, maxConcurrentPerPeer: 1 });
+    for (const payload of [{ action: 'calendars' }, { action: 'events', calendarIndex: 1 }, { action: 'reminders' }, createPayload]) {
+      expect(await handler('native', payload, signal, guest)).toMatchObject({ ok: false, error: { code: 'native/forbidden', details: {} } });
+      expect(await handler('native', payload, signal)).toMatchObject({ ok: false, error: { code: 'native/forbidden' } });
+    }
+    expect(executePayload).not.toHaveBeenCalled();
+    let release!: () => void;
+    executePayload.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(metadata()); }));
+    const first = handler('native', { action: 'calendars' }, signal, owner);
+    expect(await handler('native', { action: 'calendars' }, signal, owner)).toMatchObject({ ok: false, error: { code: 'native/busy' } });
+    release();
+    expect(await first).toMatchObject({ ok: true });
+    // A per-peer rate limit rejects a second immediate request from the same owner.
+    let calls = 0;
+    const paced = nativeRpcHandler({ executePayload: async () => { calls++; return metadata(); } }, { minIntervalMs: 1000, maxConcurrent: 4, maxConcurrentPerPeer: 2 });
+    expect(await paced('native', { action: 'calendars' }, signal, owner)).toMatchObject({ ok: true });
+    expect(await paced('native', { action: 'calendars' }, signal, owner)).toMatchObject({ ok: false, error: { code: 'native/rate-limited' } });
+    expect(calls).toBe(1);
   });
 });
 
@@ -361,25 +388,31 @@ describe('reminder JXA normalization in an isolated synthetic VM', () => {
     { calendarIdentifier: 'fixture-list-2', title: 'Fixture list two', allowsContentModifications: false },
   ];
   /** Runs the actual script text in an in-memory VM. These proxies are not EventKit objects or live data. */
-  const runReminderLogic = async (fetched: unknown, options: { lists?: unknown; deliver?: boolean; onStore?: (store: ReminderFixtureStore, predicate: unknown) => void; spinLimit?: number } = {}) => {
+  const runReminderLogic = async (fetched: unknown, options: { lists?: unknown; deliver?: boolean; onStore?: (store: ReminderFixtureStore, predicate: unknown) => void; spinLimit?: number; status?: number; requestResult?: boolean | 'timeout'; fetchError?: unknown; argv?: readonly string[] } = {}) => {
     const { runInNewContext } = await import('node:vm');
     let reads = 0;
     const imported: string[] = [];
     const lists = 'lists' in options ? options.lists : fixtureLists;
-    const store: ReminderFixtureStore = {
+    const store: ReminderFixtureStore & { authorizationStatusForEntityType?: (type: number) => unknown; requestFullAccessToRemindersWithCompletionHandler?: (done: (ok: unknown, err: unknown) => void) => void } = {
       calendarsForEntityType: (type: number) => {
         expect(type).toBe(1);
         return lists;
       },
       predicateForRemindersInCalendars: () => ({ fixturePredicate: true }),
-      fetchRemindersMatchingPredicateCompletion: (_predicate: unknown, done: (items: unknown) => void) => {
-        if (options.deliver !== false) done(fetched);
+      fetchRemindersMatchingPredicateCompletion: (_predicate: unknown, done: (items: unknown, err?: unknown) => void) => {
+        if (options.deliver !== false) done(fetched, options.fetchError ?? null);
       },
     };
+    if (options.status !== undefined) store.authorizationStatusForEntityType = () => options.status;
+    if (options.requestResult !== undefined) {
+      store.requestFullAccessToRemindersWithCompletionHandler = (done) => {
+        if (options.requestResult !== 'timeout') done(options.requestResult, null);
+      };
+    }
     const spin = { currentRunLoop: { runUntilDate: () => { reads++; if (reads > (options.spinLimit ?? 1000)) throw new Error('FIXTURE_SPIN_LIMIT'); } } };
     const $ = { EKEventStore: { alloc: { init: store } }, NSDate: { dateWithTimeIntervalSinceNow: () => 0 }, NSRunLoop: spin };
     try {
-      const value = runInNewContext(`${REMINDERS_SCRIPT}; run()`, { $, ObjC: { import: (name: string) => { imported.push(name); }, unwrap: (v: unknown) => v }, Date, String, Number, Boolean, Array, JSON }, { timeout: 1000 });
+      const value = runInNewContext(`${REMINDERS_SCRIPT}; run(JSON.parse(argv))`, { $, ObjC: { import: (name: string) => { imported.push(name); }, unwrap: (v: unknown) => v }, argv: JSON.stringify(options.argv ?? []), Date, String, Number, Boolean, Array, JSON }, { timeout: 1000 });
       expect(typeof value).toBe('string');
       expect(new Set(imported)).toEqual(new Set(['Foundation', 'EventKit']));
       return { ok: true as const, value: JSON.parse(value as string) as unknown, reads };
@@ -409,7 +442,7 @@ describe('reminder JXA normalization in an isolated synthetic VM', () => {
     const empty = await runReminderLogic([]);
     expect(empty).toEqual({ ok: true, reads: 0, value: { lists: fixtureLists.map(list => ({ id: list.calendarIdentifier, title: list.title, writable: list.allowsContentModifications })), reminders: [] } });
     expect(await runReminderLogic([], { lists: [] })).toEqual({ ok: true, reads: 0, value: { lists: [], reminders: [] } });
-    expect(await runReminderLogic([], { deliver: false })).toEqual({ ok: false, reads: 900, error: 'DSH_NATIVE_TIMEOUT' });
+    expect(await runReminderLogic([], { deliver: false })).toEqual({ ok: false, reads: 360, error: 'DSH_NATIVE_TIMEOUT' });
   });
 
   it('does not turn an absent or unusable fetched collection or list into empty success', async () => {
@@ -436,5 +469,40 @@ describe('reminder JXA normalization in an isolated synthetic VM', () => {
     }
     // A valid record remains visible to the script; the later wire parser, not the script, enforces duplicate identities.
     expect(await runReminderLogic([valid, { ...valid }])).toMatchObject({ ok: true });
+  });
+
+  it('requests reminder access only when authorization is undetermined and maps denied/error callbacks to permission errors', async () => {
+    const valid = [{ calendarItemIdentifier: 'fixture-reminder-1', calendar: fixtureLists[0], title: 'Fixture first', completed: false }];
+    expect(await runReminderLogic(valid, { status: 2 })).toEqual({ ok: false, reads: 0, error: 'DSH_NATIVE_PERMISSION_DENIED' });
+    expect(await runReminderLogic(valid, { status: 0, requestResult: false })).toEqual({ ok: false, reads: 0, error: 'DSH_NATIVE_PERMISSION_DENIED' });
+    const granted = await runReminderLogic(valid, { status: 0, requestResult: true });
+    expect(granted).toMatchObject({ ok: true, reads: 0, value: { reminders: [{ id: 'fixture-reminder-1', completed: false }] } });
+    expect(await runReminderLogic(valid, { status: 0, requestResult: 'timeout' })).toEqual({ ok: false, reads: 360, error: 'DSH_NATIVE_TIMEOUT' });
+    expect(await runReminderLogic(valid, { status: 4 })).toMatchObject({ ok: true });
+    expect(await runReminderLogic(null, { fetchError: new Error('not authorized to access reminders') })).toEqual({ ok: false, reads: 0, error: 'DSH_NATIVE_PERMISSION_DENIED' });
+    expect(await runReminderLogic(null, { fetchError: new Error('fixture store failure') })).toEqual({ ok: false, reads: 0, error: 'DSH_CALENDAR_INVALID_RESPONSE' });
+    // The subprocess deadline is passed as argv; polling stops at that bounded deadline.
+    expect(await runReminderLogic([], { deliver: false, argv: ['1000'] })).toEqual({ ok: false, reads: 40, error: 'DSH_NATIVE_TIMEOUT' });
+  });
+});
+
+describe('native platform, environment and bridge config boundaries', () => {
+  it('leaves only the minimal osascript environment and rejects unsupported platforms with a stable code', async () => {
+    const env = minimalOsascriptEnv({ PATH: '/custom/bin', HOME: '/home/fixture', USER: 'fixture', SECRET_TOKEN: 'hidden', LC_ALL: 'zh_CN', TMPDIR: '/tmp/fixture' });
+    expect(env).toEqual({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: '/home/fixture', USER: 'fixture', TMPDIR: '/tmp/fixture', LC_ALL: 'en_US.UTF-8', LANG: 'en_US.UTF-8' });
+    expect(env).not.toHaveProperty('SECRET_TOKEN');
+    await expect(assertNativePlatform('linux')).rejects.toMatchObject({ code: 'native/unsupported-platform' });
+  });
+
+  it('keeps the reminder spin window below the configured subprocess deadline and maps permission diagnostics', async () => {
+    const runner = vi.fn(async (_script: string, _args?: readonly string[]) => JSON.stringify({ lists, reminders: [] }));
+    const bridge = new NativeBridge(runner, { readTimeoutMs: 5000, reminderSpinMs: 9000, maxOutputBytes: 128 * 1024 });
+    await bridge.readReminders();
+    expect(runner.mock.calls[0]![1]).toEqual(['4500']);
+    const tight = new NativeBridge(runner, { readTimeoutMs: 1200, reminderSpinMs: 900 });
+    await tight.readReminders();
+    expect(runner.mock.calls[1]![1]).toEqual(['700']);
+    runner.mockRejectedValueOnce(Object.assign(new Error('fixture'), { stderr: 'DSH_NATIVE_PERMISSION_DENIED' }));
+    await expect(tight.readCalendars()).rejects.toMatchObject({ code: 'native/permission-denied' });
   });
 });

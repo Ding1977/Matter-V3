@@ -221,7 +221,7 @@
   max-height: 60vh;
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-md);
-  background: #ffffff;
+  background: var(--dsw-alias-bg-base);
 }
 
 .facts {

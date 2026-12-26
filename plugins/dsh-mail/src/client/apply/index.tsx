@@ -4,6 +4,7 @@ import { createApi, type MailApi } from '../contract/api.ts'
 import { MailTheme } from './theme.tsx'
 import { installMailStyles } from './styles.ts'
 import { attachLocale, mailTranslator, type MailLocale } from '../domain/locale.ts'
+import { MailLocaleProvider } from '../domain/i18n.tsx'
 import { CachedMail } from '../views/CachedMail.tsx'
 import { MailSettings } from '../views/MailSettings.tsx'
 import styles from './apply.module.css'
@@ -54,13 +55,15 @@ export function MailWorkspace({ api: injected, locale }: WorkspaceProps) {
   }, [])
   const busyFor = (which: Tab) => (pending: boolean) => reportBusy(which, pending)
 
-  return <MailTheme>
-    <div className={styles.host} data-mail-workspace aria-busy={busy || undefined}>
-      <h1 className={styles.srOnly}>{tr('workspace.title', '邮件')}</h1>
-      {busy ? <div className={styles.busyNote} role="status">{tr('workspace.waitToClose', '正在处理操作，完成后再关闭')}</div> : null}
-      <CachedMail api={api} accounts={accounts} accountsReady={accountsReady} locale={locale} onBusy={busyFor('mail')} onAccountsChanged={reloadAccounts} />
-    </div>
-  </MailTheme>
+  return <MailLocaleProvider locale={locale}>
+    <MailTheme>
+      <div className={styles.host} data-mail-workspace aria-busy={busy || undefined}>
+        <h1 className={styles.srOnly}>{tr('workspace.title')}</h1>
+        {busy ? <div className={styles.busyNote} role="status">{tr('workspace.waitToClose')}</div> : null}
+        <CachedMail api={api} accounts={accounts} accountsReady={accountsReady} locale={locale} onBusy={busyFor('mail')} onAccountsChanged={reloadAccounts} />
+      </div>
+    </MailTheme>
+  </MailLocaleProvider>
 }
 
 /** Panel id shared by the navigation entry and the main surface. */
@@ -97,9 +100,9 @@ export const inject = ['slots', 'locale']
 export function apply(ctx: Ctx) {
   ctx.effect(() => installMailStyles(), 'dsh-mail: styles')
   ctx.effect(() => attachLocale(ctx.locale), 'dsh-mail: dictionaries')
-  const t = (key: string, fallback: string) => mailTranslator(ctx.locale)(key, fallback)
+  const t = (key: string, fallback?: string) => mailTranslator(ctx.locale)(key, fallback)
   ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-    name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => t('panel.mail', '邮件'), locale: 'mail',
+    name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => t('panel.mail'), locale: 'mail',
   }, PanelIcon)), 'dsh-mail: navigation entry')
   ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: PANEL_ID, locale: 'mail',

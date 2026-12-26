@@ -6,7 +6,8 @@
  * only reading and writing mail.
  */
 import { useRef } from 'react'
-import { mailTranslator, type MailLocale } from '../domain/locale.ts'
+import type { MailLocale } from '../domain/locale.ts'
+import { MailLocaleProvider, useMailTranslator } from '../domain/i18n.tsx'
 import { createApi, type MailApi } from '../contract/api.ts'
 import { Accounts } from './Accounts.tsx'
 import { Activity } from './Activity.tsx'
@@ -16,19 +17,25 @@ export type MailSettingsProps = { api?: MailApi; locale?: MailLocale; embedded?:
 
 /** Render the settings surface with accounts and local limits in one column. */
 export function MailSettings({ api: injected, locale, embedded = false, onAccountsChanged }: MailSettingsProps): React.ReactNode {
-  const tr = mailTranslator(locale)
   const fallback = useRef<MailApi | null>(null)
   if (fallback.current === null) fallback.current = createApi()
   const api = injected ?? fallback.current
+  return <MailLocaleProvider locale={locale}>
+    <MailSettingsContent api={api} embedded={embedded} onAccountsChanged={onAccountsChanged} />
+  </MailLocaleProvider>
+}
+
+function MailSettingsContent({ api, embedded, onAccountsChanged }: { api: MailApi; embedded: boolean; onAccountsChanged?: () => void }) {
+  const tr = useMailTranslator()
   return <div className={embedded ? `${styles.page} ${styles.embedded}` : styles.page} data-mail-settings>
     {embedded ? null : <header className={styles.head}>
-      <h2 className={styles.title}>{tr('settings.title', '邮件设置')}</h2>
-      <p className={styles.note}>{tr('settings.note', '账户、助手权限、本地缓存上限、远程图片策略与 AI 辅助。邮件正文在「邮件」页查看。')}</p>
+      <h2 className={styles.title}>{tr('settings.title')}</h2>
+      <p className={styles.note}>{tr('settings.note')}</p>
     </header>}
-    <section className={styles.block} aria-label={tr('settings.accounts', '邮箱账户')}>
+    <section className={styles.block} aria-label={tr('settings.accounts')}>
       <Accounts api={api} active onMutate={onAccountsChanged} />
     </section>
-    <section className={styles.block} aria-label={tr('settings.local', '本地设置')}>
+    <section className={styles.block} aria-label={tr('settings.local')}>
       <Activity api={api} />
     </section>
   </div>

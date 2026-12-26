@@ -1,0 +1,52 @@
+{
+  "unit": {
+    "name": "dsh_calendar",
+    "version": 1
+  },
+  "global": null,
+  "tables": {
+    "records": {
+      "events": {
+        "version": 1,
+        "seeded": true,
+        "events": [
+          {
+            "title": "写入失败重试测试",
+            "start": "2026-12-25T09:00:00",
+            "end": "2026-12-25T10:00:00",
+            "allDay": false,
+            "color": "cobalt",
+            "id": "65ef3fa1-da63-438c-9f23-824de77c8a21",
+            "createdAt": "2026-12-25T15:45:48.431Z",
+            "updatedAt": "2026-12-25T15:45:48.431Z"
+          },
+          {
+            "title": "自动化前事件",
+            "start": "2026-12-25T09:00:00",
+            "end": "2026-12-25T10:00:00",
+            "allDay": false,
+            "color": "cobalt",
+            "id": "f09e070e-5e32-44b3-bc43-38d3def439af",
+            "createdAt": "2026-12-25T15:45:00.241Z",
+            "updatedAt": "2026-12-25T15:45:00.241Z"
+          }
+        ]
+      },
+      "layout": {
+        "version": 1,
+        "state": {
+          "leftOpen": false,
+          "leftWidth": 240,
+          "rightOpen": true,
+          "rightWidth": 600,
+          "activeTabId": "calendar",
+          "secondaryActiveTabId": null,
+          "split": true,
+          "splitRatio": 0.5,
+          "splitRestoreWidth": 396,
+          "fullscreen": false
+        }
+      }
+    }
+  }
+}

@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   LayoutFrame, LayoutToggle, RightRail, useThreeColumnLayout,
-  type RightRailController, type RightRailLabels, type RightRailTab, type ThreeColumnLayoutController,
+  type RightRailController, type RightRailLabels, type RightRailTab, type StoredLayoutState, type ThreeColumnLayoutController,
   type ThreeColumnLayoutOptions,
 } from '../src/ui/layout';
 
@@ -90,10 +90,10 @@ function separators(): HTMLElement[] {
 describe('reusable three-column layout', () => {
   it('renders resizable left sidebar, main column and right rail with header toggles', async () => {
     await act(async () => { root.render(<Harness options={openBoth} />); });
-    expect(container.querySelector('[data-matter-layout-frame]')?.getAttribute('data-left-mode')).toBe('push');
-    expect(container.querySelector('[data-matter-layout-frame]')?.getAttribute('data-right-mode')).toBe('push');
-    expect((container.querySelector('.matter-layout-left') as HTMLElement).hidden).toBe(false);
-    expect((container.querySelector('.matter-layout-right') as HTMLElement).hidden).toBe(false);
+    expect(container.querySelector('[data-dsh-calendar-layout-frame]')?.getAttribute('data-left-mode')).toBe('push');
+    expect(container.querySelector('[data-dsh-calendar-layout-frame]')?.getAttribute('data-right-mode')).toBe('push');
+    expect((container.querySelector('.dsh-calendar-layout-left') as HTMLElement).hidden).toBe(false);
+    expect((container.querySelector('.dsh-calendar-layout-right') as HTMLElement).hidden).toBe(false);
     const leftToggle = container.querySelector<HTMLButtonElement>('[data-layout-toggle][data-side=left]')!;
     const rightToggle = container.querySelector<HTMLButtonElement>('[data-layout-toggle][data-side=right]')!;
     expect(leftToggle.disabled).toBe(true);
@@ -132,7 +132,7 @@ describe('reusable three-column layout', () => {
     await act(async () => { root.render(<Harness options={openBoth} />); });
     await click(container.querySelector('[data-testid=left-collapse]')!);
     expect(latest?.left.open).toBe(false);
-    expect((container.querySelector('.matter-layout-left') as HTMLElement).hidden).toBe(true);
+    expect((container.querySelector('.dsh-calendar-layout-left') as HTMLElement).hidden).toBe(true);
     const leftToggle = container.querySelector<HTMLButtonElement>('[data-layout-toggle][data-side=left]')!;
     expect(leftToggle.disabled).toBe(false);
     expect(document.activeElement).toBe(leftToggle);
@@ -143,43 +143,94 @@ describe('reusable three-column layout', () => {
     const collapseRight = container.querySelector<HTMLButtonElement>('button[aria-label="Collapse right sidebar"]')!;
     await click(collapseRight);
     expect(latest?.right.open).toBe(false);
-    expect((container.querySelector('.matter-layout-right') as HTMLElement).hidden).toBe(true);
+    expect((container.querySelector('.dsh-calendar-layout-right') as HTMLElement).hidden).toBe(true);
     const rightToggle = container.querySelector<HTMLButtonElement>('[data-layout-toggle][data-side=right]')!;
     expect(rightToggle.disabled).toBe(false);
     expect(document.activeElement).toBe(rightToggle);
     await click(rightToggle);
     expect(latest?.right.open).toBe(true);
-    expect((container.querySelector('.matter-layout-right') as HTMLElement).hidden).toBe(false);
+    expect((container.querySelector('.dsh-calendar-layout-right') as HTMLElement).hidden).toBe(false);
   });
 
-  it('persists widths, open flags, active tab and split state through storageKey', async () => {
-    const options: ThreeColumnLayoutOptions = {
+  it('persists widths, open flags, active tab and split state through Host-provided layout persistence', async () => {
+    let saved: StoredLayoutState | null = null;
+    const makeOptions = (): ThreeColumnLayoutOptions => ({
       ...openBoth,
-      storageKey: 'matter.test.layout.v1',
-    };
-    await act(async () => { root.render(<Harness options={options} />); });
+      persisted: { initial: saved, save: (state) => { saved = state; } },
+    });
+    await act(async () => { root.render(<Harness options={makeOptions()} />); });
     await key(separators()[1]!, 'ArrowLeft');
     await click(container.querySelector('[role=tab][id*="upcoming"]')!);
-    await click(container.querySelector('[data-matter-rail-split]')!);
-    const saved = JSON.parse(window.localStorage.getItem('matter.test.layout.v1') ?? 'null') as Record<string, unknown>;
+    await click(container.querySelector('[data-dsh-calendar-rail-split]')!);
     expect(saved).toMatchObject({ leftOpen: true, leftWidth: 240, rightOpen: true, rightWidth: 500, activeTabId: 'upcoming', split: true, splitRatio: 0.5, splitRestoreWidth: 356 });
+    expect(window.localStorage.getItem('matter.test.layout.v1')).toBeNull();
     await act(async () => { root.unmount(); });
     root = createRoot(container);
-    await act(async () => { root.render(<Harness options={options} />); });
+    await act(async () => { root.render(<Harness options={makeOptions()} />); });
     expect(latest?.right.width).toBe(500);
     expect(latest?.right.activeTabId).toBe('upcoming');
     expect(latest?.right.split).toBe(true);
-    expect((container.querySelector('[data-matter-rail]') as HTMLElement).getAttribute('data-split')).toBe('true');
-    await click(container.querySelector('[data-matter-rail-split]')!);
+    expect((container.querySelector('[data-dsh-calendar-rail]') as HTMLElement).getAttribute('data-split')).toBe('true');
+    await click(container.querySelector('[data-dsh-calendar-rail-split]')!);
     expect(latest?.right.split).toBe(false);
     expect(latest?.right.width).toBe(356);
+  });
+
+  it('applies a layout snapshot that arrives after mount only until the user interacts', async () => {
+    let initial: StoredLayoutState | undefined;
+    const render = async () => { await act(async () => { root.render(<Harness options={{ ...openBoth, persisted: { initial, save: () => {} } }} />); }); };
+    await render();
+    expect(latest?.right.width).toBe(340);
+    initial = { leftOpen: true, leftWidth: 260, rightOpen: true, rightWidth: 480, activeTabId: 'upcoming', secondaryActiveTabId: null, split: false, splitRatio: 0.5, splitRestoreWidth: null, fullscreen: false };
+    await render();
+    expect(latest?.right.width).toBe(480);
+    expect(latest?.right.activeTabId).toBe('upcoming');
+  });
+
+  it('resizes the right rail with real pointer drag even though the parent supplies a fresh callback each render', async () => {
+    await act(async () => { root.render(<Harness options={openBoth} />); });
+    const frame = container.querySelector<HTMLElement>('[data-dsh-calendar-layout-frame]')!;
+    const handle = separators()[1]!;
+    const pointer = (type: string, x: number) => {
+      const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 7 });
+      return event;
+    };
+    await act(async () => { handle.dispatchEvent(pointer('pointerdown', 500)); });
+    expect(frame.getAttribute('data-dragging')).toBe('right');
+    expect(handle.getAttribute('data-dragging')).toBe('true');
+    await act(async () => { handle.dispatchEvent(pointer('pointermove', 420)); });
+    expect(latest?.right.width).toBe(420);
+    expect(handle.getAttribute('aria-valuenow')).toBe('420');
+    await act(async () => { handle.dispatchEvent(pointer('pointerup', 420)); });
+    expect(latest?.right.width).toBe(420);
+    expect(frame.getAttribute('data-dragging')).toBeNull();
+  });
+
+  it('resizes the split divider with pointer drag', async () => {
+    await act(async () => { root.render(<Harness options={openBoth} />); });
+    await click(container.querySelector('[data-dsh-calendar-rail-split]')!);
+    const panes = container.querySelector<HTMLElement>('.dsh-calendar-rail-panes')!;
+    panes.getBoundingClientRect = () => ({ width: 500, height: 400, top: 0, left: 0, right: 500, bottom: 400, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const divider = container.querySelector<HTMLElement>('[role=separator][aria-label="Resize split panes"]')!;
+    const pointer = (type: string, x: number) => {
+      const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 9 });
+      return event;
+    };
+    await act(async () => { divider.dispatchEvent(pointer('pointerdown', 250)); });
+    expect(divider.getAttribute('data-dragging')).toBe('true');
+    await act(async () => { divider.dispatchEvent(pointer('pointermove', 300)); });
+    expect(latest?.right.splitRatio).toBeCloseTo(0.6, 5);
+    await act(async () => { divider.dispatchEvent(pointer('pointerup', 300)); });
+    expect(divider.getAttribute('data-dragging')).toBeNull();
   });
 
   it('splits the right rail into two panes, selects a tab in each pane and resizes the divider', async () => {
     await act(async () => { root.render(<Harness options={openBoth} />); });
     expect(container.querySelectorAll('[role=tab]')).toHaveLength(2);
-    await click(container.querySelector('[data-matter-rail-split]')!);
-    expect(container.querySelector('[data-matter-rail]')?.getAttribute('data-split')).toBe('true');
+    await click(container.querySelector('[data-dsh-calendar-rail-split]')!);
+    expect(container.querySelector('[data-dsh-calendar-rail]')?.getAttribute('data-split')).toBe('true');
     expect(latest?.right.split).toBe(true);
     expect(latest?.right.width).toBe(500);
     const tabsNow = [...container.querySelectorAll<HTMLButtonElement>('[role=tab]')];
@@ -195,7 +246,7 @@ describe('reusable three-column layout', () => {
     await key(divider, 'Home');
     expect(latest?.right.splitRatio).toBe(0.2);
     expect(divider.getAttribute('aria-valuenow')).toBe('20');
-    await click(container.querySelector('[data-matter-rail-split]')!);
+    await click(container.querySelector('[data-dsh-calendar-rail-split]')!);
     expect(latest?.right.split).toBe(false);
     expect(latest?.right.width).toBe(340);
     expect(container.querySelectorAll('[role=tab]')).toHaveLength(2);
@@ -203,24 +254,24 @@ describe('reusable three-column layout', () => {
 
   it('toggles right-rail fullscreen, keeps content mounted, and exits on collapse', async () => {
     await act(async () => { root.render(<Harness options={openBoth} />); });
-    const frame = container.querySelector<HTMLElement>('[data-matter-layout-frame]')!;
-    const fullscreen = container.querySelector<HTMLButtonElement>('[data-matter-rail-fullscreen]')!;
+    const frame = container.querySelector<HTMLElement>('[data-dsh-calendar-layout-frame]')!;
+    const fullscreen = container.querySelector<HTMLButtonElement>('[data-dsh-calendar-rail-fullscreen]')!;
     expect(fullscreen.getAttribute('aria-label')).toBe(railLabels.fullscreenAria);
     expect(fullscreen.getAttribute('aria-pressed')).toBe('false');
     await click(fullscreen);
     expect(latest?.right.fullscreen).toBe(true);
     expect(frame.getAttribute('data-right-mode')).toBe('fullscreen');
-    expect((container.querySelector('.matter-layout-main') as HTMLElement).hasAttribute('inert')).toBe(true);
-    expect((container.querySelector('.matter-layout-left') as HTMLElement).hasAttribute('inert')).toBe(true);
+    expect((container.querySelector('.dsh-calendar-layout-main') as HTMLElement).hasAttribute('inert')).toBe(true);
+    expect((container.querySelector('.dsh-calendar-layout-left') as HTMLElement).hasAttribute('inert')).toBe(true);
     expect(container.querySelector('[role=tab][aria-selected=true]')).not.toBeNull();
-    const exit = container.querySelector<HTMLButtonElement>('[data-matter-rail-fullscreen]')!;
+    const exit = container.querySelector<HTMLButtonElement>('[data-dsh-calendar-rail-fullscreen]')!;
     expect(exit.getAttribute('aria-label')).toBe(railLabels.exitFullscreenAria);
     expect(exit.getAttribute('aria-pressed')).toBe('true');
     await click(exit);
     expect(latest?.right.fullscreen).toBe(false);
     expect(frame.getAttribute('data-right-mode')).toBe('push');
-    expect((container.querySelector('.matter-layout-main') as HTMLElement).hasAttribute('inert')).toBe(false);
-    await click(container.querySelector('[data-matter-rail-fullscreen]')!);
+    expect((container.querySelector('.dsh-calendar-layout-main') as HTMLElement).hasAttribute('inert')).toBe(false);
+    await click(container.querySelector('[data-dsh-calendar-rail-fullscreen]')!);
     expect(latest?.right.fullscreen).toBe(true);
     await click(container.querySelector('button[aria-label="Collapse right sidebar"]')!);
     expect(latest?.right.open).toBe(false);
@@ -230,7 +281,7 @@ describe('reusable three-column layout', () => {
 
   it('switches to overlay/drawer modes on a narrow frame and isolates covered columns with inert', async () => {
     await act(async () => { root.render(<Harness options={openBoth} />); });
-    const frame = container.querySelector<HTMLElement>('[data-matter-layout-frame]')!;
+    const frame = container.querySelector<HTMLElement>('[data-dsh-calendar-layout-frame]')!;
     // Crossing from a wide frame into a narrow one folds the sides once.
     frame.getBoundingClientRect = () => ({ width: 900, height: 700, top: 0, left: 0, right: 900, bottom: 700, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { window.dispatchEvent(new Event('resize')); });
@@ -244,17 +295,17 @@ describe('reusable three-column layout', () => {
     const rightToggle = container.querySelector<HTMLButtonElement>('[data-layout-toggle][data-side=right]')!;
     await click(rightToggle);
     expect(frame.getAttribute('data-right-mode')).toBe('overlay');
-    expect((container.querySelector('.matter-layout-main') as HTMLElement).hasAttribute('inert')).toBe(true);
-    expect((container.querySelector('.matter-layout-main') as HTMLElement).getAttribute('aria-hidden')).toBe('true');
+    expect((container.querySelector('.dsh-calendar-layout-main') as HTMLElement).hasAttribute('inert')).toBe(true);
+    expect((container.querySelector('.dsh-calendar-layout-main') as HTMLElement).getAttribute('aria-hidden')).toBe('true');
     await click(container.querySelector('button[aria-label="Collapse right sidebar"]')!);
     expect(frame.getAttribute('data-right-mode')).toBe('closed');
-    expect((container.querySelector('.matter-layout-main') as HTMLElement).hasAttribute('inert')).toBe(false);
+    expect((container.querySelector('.dsh-calendar-layout-main') as HTMLElement).hasAttribute('inert')).toBe(false);
     const leftToggle = container.querySelector<HTMLButtonElement>('[data-layout-toggle][data-side=left]')!;
     await click(leftToggle);
     expect(frame.getAttribute('data-left-mode')).toBe('drawer');
-    expect((container.querySelector('.matter-layout-main') as HTMLElement).hasAttribute('inert')).toBe(true);
-    expect(container.querySelector('.matter-layout-backdrop')).not.toBeNull();
-    await click(container.querySelector('.matter-layout-backdrop')!);
+    expect((container.querySelector('.dsh-calendar-layout-main') as HTMLElement).hasAttribute('inert')).toBe(true);
+    expect(container.querySelector('.dsh-calendar-layout-backdrop')).not.toBeNull();
+    await click(container.querySelector('.dsh-calendar-layout-backdrop')!);
     expect(latest?.left.open).toBe(false);
     expect(frame.getAttribute('data-left-mode')).toBe('closed');
   });

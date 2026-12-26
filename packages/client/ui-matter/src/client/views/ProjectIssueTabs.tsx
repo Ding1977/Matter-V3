@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import { ChevronLeft, ChevronRight, Link2 } from "lucide-react"
+import { Link2 } from "lucide-react"
 import type {
   IssueDto, ListSavedViewsRequest, MatterIssueSource, ProjectMilestoneDto, SavedViewConfig, SavedViewDto,
 } from "../contract/index.ts"
@@ -69,6 +69,8 @@ export interface ProjectIssueTabsProps {
   readonly archived: boolean
   /** Open one work item in the project page's issue detail view. */
   readonly onOpenIssue?: (issue: IssueDto) => void
+  /** Page tabs rendered at the leading edge of the work-item toolbar row. */
+  readonly leading?: ReactNode
 }
 
 /** Built-in synthetic view id, never stored on the server. */
@@ -208,12 +210,11 @@ function rowOf(issue: IssueDto, t: Translate, properties: DisplayProperties): Te
 
 /** Render project-scoped work-item view tabs. */
 export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
-  const { source, t, projectId, archived, onOpenIssue } = props
+  const { source, t, projectId, archived, onOpenIssue, leading } = props
   const [load, setLoad] = useState<{ status: "loading" } | { status: "error"; message: string } | { status: "ready"; issues: readonly IssueDto[] }>({ status: "loading" })
   const [viewState, setViewState] = useState<IssueViewState>(() => ({ views: [builtinView(t)], activeId: BUILTIN_ID }))
   const [milestones, setMilestones] = useState<readonly ProjectMilestoneDto[]>([])
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [reorderBusy, setReorderBusy] = useState(false)
   const [rescheduleError, setRescheduleError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
@@ -346,7 +347,6 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
       return next
     },
     rename: (state: IssueViewState, viewId: string, name: string): IssueViewState => {
-      if (archived || viewId === BUILTIN_ID) return state
       const next = renameView(state, viewId, name)
       if (viewId === BUILTIN_ID) return state
       const server = serverViewsRef.current.get(viewId)
@@ -361,7 +361,7 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
       return next
     },
     remove: (state: IssueViewState, viewId: string): IssueViewState => {
-      if (archived || viewId === BUILTIN_ID) return state
+      if (viewId === BUILTIN_ID) return state
       const next = deleteView(state, viewId)
       const server = serverViewsRef.current.get(viewId)
       if (server !== undefined && source.deleteView !== undefined) {
@@ -407,53 +407,6 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
   }
 
   const activeView = viewState.views.find(view => view.id === viewState.activeId) ?? viewState.views[0] ?? builtinView(t)
-  const userViews = viewState.views.filter(view => view.id !== BUILTIN_ID)
-  const activeUserIndex = userViews.findIndex(view => view.id === activeView.id)
-  const canMoveEarlier = activeUserIndex > 0 && !archived && !reorderBusy && source.reorderViews !== undefined
-  const canMoveLater = activeUserIndex >= 0 && activeUserIndex < userViews.length - 1 && !archived && !reorderBusy && source.reorderViews !== undefined
-
-  const moveActiveView = async (delta: -1 | 1): Promise<void> => {
-    if (archived || reorderBusy || source.reorderViews === undefined) return
-    const index = userViews.findIndex(view => view.id === activeView.id)
-    const target = index + delta
-    if (index < 0 || target < 0 || target >= userViews.length) return
-    const localIds = userViews.map(view => view.id)
-    const moved = localIds[index]
-    const swapped = localIds[target]
-    if (moved === undefined || swapped === undefined) return
-    localIds[index] = swapped
-    localIds[target] = moved
-    const serverIds: string[] = []
-    for (const localId of localIds) {
-      const server = serverViewsRef.current.get(localId)
-      if (server === undefined) return
-      serverIds.push(server.id)
-    }
-    setReorderBusy(true)
-    setSaveError(null)
-    try {
-      const updated = await source.reorderViews({ scopeKind: "project", scopeId: projectId, ids: serverIds })
-      const previous = new Map([...serverViewsRef.current.entries()].map(([localId, saved]) => [saved.id, localId]))
-      for (const saved of updated) {
-        const localId = previous.get(saved.id) ?? saved.id
-        serverViewsRef.current.set(localId, saved)
-      }
-      setViewState(current => {
-        const byId = new Map(current.views.map(view => [view.id, view]))
-        const builtin = current.views.find(view => view.id === BUILTIN_ID) ?? builtinView(t)
-        const ordered = localIds.flatMap((id) => {
-          const view = byId.get(id)
-          return view === undefined ? [] : [view]
-        })
-        return { views: [builtin, ...ordered], activeId: current.activeId }
-      })
-    } catch (caught: unknown) {
-      setSaveError(caught instanceof Error ? caught.message : String(caught))
-    } finally {
-      setReorderBusy(false)
-    }
-  }
-
   const issues = load.status === "ready" ? load.issues : []
   const canCreate = !archived
   const canLink = !archived && source.updateIssue !== undefined
@@ -562,35 +515,9 @@ export function ProjectIssueTabs(props: ProjectIssueTabsProps): ReactNode {
           },
         }
         : {})}
-      viewsReadOnly={archived}
-      extraActions={archived || userViews.length === 0
-        ? undefined
-        : (
-          <span className={vcss.viewMoveGroup} data-project-view-reorder-group="">
-            <button
-              type="button"
-              className={vcss.viewMoveBtn}
-              aria-label={t("viewMoveEarlier")}
-              title={t("viewMoveEarlier")}
-              data-project-view-reorder="earlier"
-              disabled={!canMoveEarlier}
-              onClick={() => { void moveActiveView(-1) }}
-            >
-              <ChevronLeft size={14} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={vcss.viewMoveBtn}
-              aria-label={t("viewMoveLater")}
-              title={t("viewMoveLater")}
-              data-project-view-reorder="later"
-              disabled={!canMoveLater}
-              onClick={() => { void moveActiveView(1) }}
-            >
-              <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </span>
-        )}
+      showViews={false}
+      {...(leading === undefined ? {} : { leading })}
+      className={vcss.issueToolbar}
       t={t}
     />
   )

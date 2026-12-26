@@ -151,6 +151,22 @@ export interface EventStoreV1 {
 
 export type StoreRead = { ok: true; value: EventStoreV1 | null } | { ok: false; reason: 'corrupt' | 'unsupported' };
 
+/** Validate an already decoded store object (used by the Host storage domain and the legacy reader). */
+export function parseStoreValue(candidate: unknown): StoreRead {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return { ok: false, reason: 'corrupt' };
+  const store = candidate as Record<string, unknown>;
+  if (store.version !== EVENT_STORE_VERSION) return { ok: false, reason: 'unsupported' };
+  // Only the opaque version-1 envelope is accepted; unexpected envelope fields are corruption.
+  if (Object.keys(store).some((key) => key !== 'version' && key !== 'seeded' && key !== 'events')) return { ok: false, reason: 'corrupt' };
+  if (typeof store.seeded !== 'boolean' || !Array.isArray(store.events)) return { ok: false, reason: 'corrupt' };
+  const ids = new Set<string>();
+  for (const item of store.events) {
+    if (!validateStoredEvent(item) || ids.has(item.id)) return { ok: false, reason: 'corrupt' };
+    ids.add(item.id);
+  }
+  return { ok: true, value: { version: 1, seeded: store.seeded, events: sortEvents(store.events) } };
+}
+
 export function parseStore(raw: string | null): StoreRead {
   if (raw === null) return { ok: true, value: null };
   let candidate: unknown;
@@ -159,16 +175,11 @@ export function parseStore(raw: string | null): StoreRead {
   } catch {
     return { ok: false, reason: 'corrupt' };
   }
-  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return { ok: false, reason: 'corrupt' };
-  const store = candidate as Record<string, unknown>;
-  if (store.version !== EVENT_STORE_VERSION) return { ok: false, reason: 'unsupported' };
-  if (typeof store.seeded !== 'boolean' || !Array.isArray(store.events)) return { ok: false, reason: 'corrupt' };
-  const ids = new Set<string>();
-  for (const item of store.events) {
-    if (!validateStoredEvent(item) || ids.has(item.id)) return { ok: false, reason: 'corrupt' };
-    ids.add(item.id);
-  }
-  return { ok: true, value: { version: 1, seeded: store.seeded, events: sortEvents(store.events) } };
+  return parseStoreValue(candidate);
+}
+
+export function hasWelcomeEvents(events: readonly CalendarEvent[]): boolean {
+  return events.some((event) => event.id.startsWith('welcome-'));
 }
 
 export function emptyStore(): EventStoreV1 {

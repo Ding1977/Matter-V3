@@ -6,7 +6,7 @@
  *
  * @module dsh-mail/domain/block-guards
  */
-import type { Block } from '@matter/blocks'
+import type { Block } from '../vendor/blocks/index.ts'
 
 /** 服务端拥有的引用块 id 前缀（回复/转发追加的原文引用）。 */
 export const QUOTE_BLOCK_PREFIX = 'quote-'

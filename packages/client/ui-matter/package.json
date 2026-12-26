@@ -73,14 +73,16 @@
     "@mantine/hooks": "8.3.11",
     "@matter/blocks": "workspace:*",
     "@matter/client-data": "workspace:*",
+    "@matter/comment-controller": "workspace:*",
     "@matter/document-controller": "workspace:*",
+    "@matter/identity-controller": "workspace:*",
     "@matter/issue-controller": "workspace:*",
     "@matter/project-controller": "workspace:*",
-    "@matter/saved-view": "workspace:*",
     "@matter/realtime-controller": "workspace:*",
     "@matter/references-controller": "workspace:*",
+    "@matter/saved-view": "workspace:*",
+    "@matter/team-controller": "workspace:*",
     "@matter/vocab": "workspace:*",
-    "lucide-react": "^1.94.0",
-    "@matter/identity-controller": "workspace:*"
+    "lucide-react": "^1.94.0"
   }
 }

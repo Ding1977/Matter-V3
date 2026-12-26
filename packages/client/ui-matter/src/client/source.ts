@@ -16,28 +16,47 @@ import PROJECT_REMOTE from "@matter/project-controller/remote"
 import DOCUMENT_REMOTE from "@matter/document-controller/remote"
 import REFERENCES_REMOTE from "@matter/references-controller/remote"
 import IDENTITY_REMOTE from "@matter/identity-controller/remote"
+import TEAM_REMOTE from "@matter/team-controller/remote"
+import COMMENT_REMOTE from "@matter/comment-controller/remote"
 import REALTIME_REMOTE from "@matter/realtime-controller/remote"
 import type {
   AgentChannelOptionDto,
   AgentRegistrationCodeDto,
   CreateAgentRegistrationCodeRequest,
   CreateOwnTokenRequest,
+  ExternalIdentityDto,
+  GrantResourceRequest,
   InviteCreatedDto,
   InviteDto,
   InviteMemberRequest,
   IssuedTokenDto,
+  ListResourceGrantsRequest,
+  ResourceGrantDto,
+  RevokeResourceRequest,
   MemberChannelDto,
+  MemberDirectoryDto,
   MemberDto,
+  MemberProfileDto,
   PersonalTokenDto,
   RegisterAgentRequest,
   RegisteredAgentDto,
   RotatedTokenDto,
   RotateOwnTokenRequest,
+  SessionDto,
+  SetAccountStatusRequest,
   SetMemberRoleRequest,
   UpdateWorkspaceRequest,
   WhoAmIDto,
   WorkspaceDto,
 } from "@matter/identity-controller/types"
+import type {
+  CreateTeamRequest,
+  SetTeamMembersRequest,
+  TeamDto,
+  TeamListOptions,
+  UpdateTeamRequest,
+} from "@matter/team-controller/types"
+import type { CommentDto, CreateCommentRequest } from "@matter/comment-controller/types"
 import type { EventFrameDto, FollowRequest } from "@matter/realtime-controller/types"
 import type {
   CreateIssuePropertyRequest,
@@ -94,21 +113,25 @@ import type {
   UpdateSavedViewRequest,
 } from "@matter/project-controller/types"
 import type {
+  AddDocumentRelationRequest,
   CreateDocumentRequest,
   DeleteDocumentRequest,
   DocumentActivityPageDto,
   DocumentDto,
   DocumentEditorDto,
   DocumentLinkSummaryDto,
+  DocumentRelationDto,
+  DocumentRelationsDto,
   DocumentTreeNodeDto,
   GetDocumentActivityRequest,
+  RemoveDocumentRelationRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "@matter/document-controller/types"
 import { createMatterClient } from "@matter/client-data/cache"
 import type { MatterEntityKind, MatterEvent } from "@matter/client-data/cache"
 import type { DocumentReferencesDto, IssueReferencesDto } from "@matter/references-controller/types"
-import type { MatterIssueChange, MatterIssueSource, MatterSourceHandle,
+import type { BotDetailDto, BotSummaryDto, MatterIssueChange, MatterIssueSource, MatterSourceHandle,
   SessionLinkDto,
 } from "./contract/index.ts"
 import { createSampleIssueSource } from "./sample.ts"
@@ -200,6 +223,9 @@ export interface MatterDocumentsNamespace {
   updateContent?(request: UpdateDocumentContentRequest): Promise<RemoteResult<DocumentDto>>
   getActivity?(request: GetDocumentActivityRequest): Promise<RemoteResult<DocumentActivityPageDto>>
   listLinks?(documentId: string): Promise<RemoteResult<readonly DocumentLinkSummaryDto[]>>
+  listRelations?(documentId: string): Promise<RemoteResult<DocumentRelationsDto>>
+  addRelation?(request: AddDocumentRelationRequest): Promise<RemoteResult<DocumentRelationDto>>
+  removeRelation?(request: RemoveDocumentRelationRequest): Promise<RemoteResult<boolean>>
   delete?(request: DeleteDocumentRequest): Promise<RemoteResult<number>>
 }
 
@@ -219,15 +245,43 @@ export interface MatterIdentityNamespace {
   getWorkspace(): Promise<RemoteResult<WorkspaceDto>>
   updateWorkspace(request: UpdateWorkspaceRequest): Promise<RemoteResult<WorkspaceDto>>
   listMembers(): Promise<RemoteResult<readonly MemberDto[]>>
+  listMemberDirectory(): Promise<RemoteResult<MemberDirectoryDto>>
+  getMemberProfile(userId: string): Promise<RemoteResult<MemberProfileDto>>
   inviteMember(request: InviteMemberRequest): Promise<RemoteResult<InviteCreatedDto>>
   listInvites(): Promise<RemoteResult<readonly InviteDto[]>>
   revokeInvite(inviteId: string): Promise<RemoteResult<boolean>>
   setMemberRole(request: SetMemberRoleRequest): Promise<RemoteResult<MemberDto>>
   removeMember(userId: string): Promise<RemoteResult<boolean>>
+  setAccountStatus(request: SetAccountStatusRequest): Promise<RemoteResult<MemberDto>>
   listOwnTokens(): Promise<RemoteResult<readonly PersonalTokenDto[]>>
   createOwnToken(request: CreateOwnTokenRequest): Promise<RemoteResult<IssuedTokenDto>>
   revokeOwnToken(tokenId: string): Promise<RemoteResult<boolean>>
   rotateOwnToken(request: RotateOwnTokenRequest): Promise<RemoteResult<RotatedTokenDto>>
+  listOwnSessions(): Promise<RemoteResult<readonly SessionDto[]>>
+  listUserTokens(userId: string): Promise<RemoteResult<readonly PersonalTokenDto[]>>
+  listUserSessions(userId: string): Promise<RemoteResult<readonly SessionDto[]>>
+  listOwnExternalIdentities(): Promise<RemoteResult<readonly ExternalIdentityDto[]>>
+  listUserExternalIdentities(userId: string): Promise<RemoteResult<readonly ExternalIdentityDto[]>>
+  listResourceGrants?(request: ListResourceGrantsRequest): Promise<RemoteResult<readonly ResourceGrantDto[]>>
+  grantResource?(request: GrantResourceRequest): Promise<RemoteResult<ResourceGrantDto>>
+  revokeResource?(request: RevokeResourceRequest): Promise<RemoteResult<boolean>>
+}
+
+/** The generated `matterTeams` namespace surface this client reads. */
+export interface MatterTeamsNamespace {
+  list(options?: TeamListOptions): Promise<RemoteResult<readonly TeamDto[]>>
+  get(teamId: string): Promise<RemoteResult<TeamDto>>
+  create(request: CreateTeamRequest): Promise<RemoteResult<TeamDto>>
+  update(request: UpdateTeamRequest): Promise<RemoteResult<TeamDto>>
+  setMembers(request: SetTeamMembersRequest): Promise<RemoteResult<TeamDto>>
+  archive(teamId: string): Promise<RemoteResult<TeamDto>>
+  unarchive(teamId: string): Promise<RemoteResult<TeamDto>>
+}
+
+/** The generated `matterComments` namespace surface this client reads. */
+export interface MatterCommentsNamespace {
+  list(entityKind: string, entityId: string): Promise<RemoteResult<readonly CommentDto[]>>
+  create(request: CreateCommentRequest): Promise<RemoteResult<CommentDto>>
 }
 
 /** Generated `matterEvents` namespace surface used by the live invalidation feed. */
@@ -260,10 +314,61 @@ function eventOfFrame(frame: EventFrameDto): MatterEvent | undefined {
   }
 }
 
+/** Host service name for the optional read-only Bot projection. */
+export const MATTER_BOT_PROJECTION_SERVICE = "matterBotProjection"
+
+/** Optional host-provided read-only Bot projection backed by the Bot registry. */
+export interface MatterBotProjection {
+  /** List visible Bots; the Bot plugin performs its own permission filtering. */
+  listBots(): Promise<readonly BotSummaryDto[]>
+  /** Read one Bot detail projection. */
+  getBot?(botId: string): Promise<BotDetailDto>
+  /** Open the host Bot creation surface; never a Matter write. */
+  openBotCreate?(): void
+  /** Open the host Bot settings surface for one Bot. */
+  openBotSettings?(botId: string): void
+}
+
 /** Minimal gateway surface the source mounts the generated contribution on. */
 export interface RemoteCapableContext {
   readonly remote?: { $mount(contribution: unknown): Promise<unknown> }
   get?(name: string): unknown
+}
+
+/** Read the optional host Bot projection service, if one is mounted. */
+function botProjectionOf(ctx: RemoteCapableContext): MatterBotProjection | undefined {
+  let candidate: unknown
+  try {
+    candidate = ctx.get?.(MATTER_BOT_PROJECTION_SERVICE)
+  } catch {
+    return undefined
+  }
+  if (typeof candidate !== "object" || candidate === null) return undefined
+  const projection = candidate as Partial<MatterBotProjection>
+  if (typeof projection.listBots !== "function") return undefined
+  return projection as MatterBotProjection
+}
+
+/** Attach Bot projection ports only when the host provides them. */
+function withBotProjection(source: MatterIssueSource, ctx: RemoteCapableContext): MatterIssueSource {
+  const projection = botProjectionOf(ctx)
+  if (projection === undefined) return source
+  const attached: MatterIssueSource = { ...source }
+  const listBots = projection.listBots.bind(projection)
+  attached.listBots = () => listBots()
+  if (typeof projection.getBot === "function") {
+    const getBot = projection.getBot.bind(projection)
+    attached.getBot = (botId: string) => getBot(botId)
+  }
+  if (typeof projection.openBotCreate === "function") {
+    const openBotCreate = projection.openBotCreate.bind(projection)
+    attached.openBotCreate = () => { openBotCreate() }
+  }
+  if (typeof projection.openBotSettings === "function") {
+    const openBotSettings = projection.openBotSettings.bind(projection)
+    attached.openBotSettings = (botId: string) => { openBotSettings(botId) }
+  }
+  return attached
 }
 
 /** Turn one generation error into an Error. */
@@ -311,6 +416,8 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     get: issueId => read<IssueDetailDto>("matterIssues/get", { issueId }),
     getIssueActivity: request => read<IssueActivityPageDto>("matterIssues/getActivity", { request }),
     getIssueSessions: issueId => read<readonly IssueSessionLinkDto[]>("matterIssues/getSessions", { issueId }).then(toSessionLinks),
+    createComment: request => write<CommentDto>("matterComments/create", { request }),
+    listComments: (entityKind, entityId) => read<readonly CommentDto[]>("matterComments/list", { entityKind, entityId }),
     create: request => write<IssueDto>("matterIssues/create", { request }),
     getForEditor: issueId => read<IssueEditorDto>("matterIssues/getForEditor", { issueId }),
     updateContent: request => write<IssueDto>("matterIssues/updateContent", { request }),
@@ -359,6 +466,13 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     createUpdate: request => write<ProjectUpdateDto>("matterProjects/createUpdate", { request }),
     updateUpdate: request => write<ProjectUpdateDto>("matterProjects/updateUpdate", { request }),
     deleteUpdate: request => write<ProjectUpdateDto>("matterProjects/deleteUpdate", { request }),
+    listTeams: options => read<readonly TeamDto[]>("matterTeams/list", { options: options ?? {} }),
+    getTeam: teamId => read<TeamDto>("matterTeams/get", { teamId }),
+    createTeam: request => write<TeamDto>("matterTeams/create", { request }),
+    updateTeam: request => write<TeamDto>("matterTeams/update", { request }),
+    setTeamMembers: request => write<TeamDto>("matterTeams/setMembers", { request }),
+    archiveTeam: teamId => write<TeamDto>("matterTeams/archive", { teamId }),
+    unarchiveTeam: teamId => write<TeamDto>("matterTeams/unarchive", { teamId }),
     listDocuments: () => read<readonly DocumentDto[]>("matterDocuments/list"),
     documentTree: () => read<readonly DocumentTreeNodeDto[]>("matterDocuments/tree"),
     getDocument: documentId => read<DocumentDto>("matterDocuments/get", { documentId }),
@@ -369,6 +483,9 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     deleteDocument: request => write<number>("matterDocuments/delete", { request }),
     getDocumentActivity: request => read<DocumentActivityPageDto>("matterDocuments/getActivity", { request }),
     listDocumentLinks: documentId => read<readonly DocumentLinkSummaryDto[]>("matterDocuments/listLinks", { documentId }),
+    listDocumentRelations: documentId => read<DocumentRelationsDto>("matterDocuments/listRelations", { documentId }),
+    addDocumentRelation: request => write<DocumentRelationDto>("matterDocuments/addRelation", { request }),
+    removeDocumentRelation: request => write<boolean>("matterDocuments/removeRelation", { request }),
     getDocumentReferences: documentId => read<DocumentReferencesDto>("matterReferences/documentReferences", { documentId }),
     getIssueReferences: issueId => read<IssueReferencesDto>("matterReferences/issueReferences", { issueId }),
     whoami: () => read<WhoAmIDto>("matterIdentity/whoami"),
@@ -379,15 +496,26 @@ export function createClientDataSource(client: MatterDataClient): MatterIssueSou
     getWorkspace: () => read<WorkspaceDto>("matterIdentity/getWorkspace"),
     updateWorkspace: request => write<WorkspaceDto>("matterIdentity/updateWorkspace", { request }),
     listMembers: () => read<readonly MemberDto[]>("matterIdentity/listMembers"),
+    listMemberDirectory: () => read<MemberDirectoryDto>("matterIdentity/listMemberDirectory"),
+    getMemberProfile: userId => read<MemberProfileDto>("matterIdentity/getMemberProfile", { userId }),
     inviteMember: request => write<InviteCreatedDto>("matterIdentity/inviteMember", { request }),
     listInvites: () => read<readonly InviteDto[]>("matterIdentity/listInvites"),
     revokeInvite: inviteId => write<boolean>("matterIdentity/revokeInvite", { inviteId }),
     setMemberRole: request => write<MemberDto>("matterIdentity/setMemberRole", { request }),
     removeMember: userId => write<boolean>("matterIdentity/removeMember", { userId }),
+    setAccountStatus: request => write<MemberDto>("matterIdentity/setAccountStatus", { request }),
     listOwnTokens: () => read<readonly PersonalTokenDto[]>("matterIdentity/listOwnTokens"),
     createOwnToken: request => write<IssuedTokenDto>("matterIdentity/createOwnToken", { request }),
     revokeOwnToken: tokenId => write<boolean>("matterIdentity/revokeOwnToken", { tokenId }),
     rotateOwnToken: request => write<RotatedTokenDto>("matterIdentity/rotateOwnToken", { request }),
+    listOwnSessions: () => read<readonly SessionDto[]>("matterIdentity/listOwnSessions"),
+    listUserTokens: userId => read<readonly PersonalTokenDto[]>("matterIdentity/listUserTokens", { userId }),
+    listUserSessions: userId => read<readonly SessionDto[]>("matterIdentity/listUserSessions", { userId }),
+    listOwnExternalIdentities: () => read<readonly ExternalIdentityDto[]>("matterIdentity/listOwnExternalIdentities"),
+    listUserExternalIdentities: userId => read<readonly ExternalIdentityDto[]>("matterIdentity/listUserExternalIdentities", { userId }),
+    listResourceGrants: request => read<readonly ResourceGrantDto[]>("matterIdentity/listResourceGrants", { request }),
+    grantResource: request => write<ResourceGrantDto>("matterIdentity/grantResource", { request }),
+    revokeResource: request => write<boolean>("matterIdentity/revokeResource", { request }),
   }
 }
 
@@ -421,7 +549,7 @@ function sharedDataClient(
 /** Build the source for this client context. */
 export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandle {
   const remote = ctx.remote
-  if (remote === undefined) return { kind: "sample", source: createSampleIssueSource() }
+  if (remote === undefined) return { kind: "sample", source: withBotProjection(createSampleIssueSource(), ctx) }
 
   const mount = (contribution: unknown): Promise<unknown> => {
     let mounting: Promise<unknown>
@@ -440,6 +568,8 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const documentsMounted = mount(DOCUMENT_REMOTE)
   const referencesMounted = mount(REFERENCES_REMOTE)
   const identityMounted = mount(IDENTITY_REMOTE)
+  const teamsMounted = mount(TEAM_REMOTE)
+  const commentsMounted = mount(COMMENT_REMOTE)
   const realtimeMounted = mount(REALTIME_REMOTE)
 
   function namespace<T>(name: string): T {
@@ -467,6 +597,14 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     await identityMounted
     return namespace<MatterIdentityNamespace>("remote.matterIdentity")
   }
+  const teams = async (): Promise<MatterTeamsNamespace> => {
+    await teamsMounted
+    return namespace<MatterTeamsNamespace>("remote.matterTeams")
+  }
+  const comments = async (): Promise<MatterCommentsNamespace> => {
+    await commentsMounted
+    return namespace<MatterCommentsNamespace>("remote.matterComments")
+  }
 
   const rawSource: MatterIssueSource = {
     async list(options) {
@@ -482,6 +620,12 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       const ns = await issues()
       if (ns.getSessions === undefined) throw new Error("matterIssues.getSessions Remote method is unavailable")
       return toSessionLinks(unwrap(await ns.getSessions(issueId)))
+    },
+    async createComment(request) {
+      return unwrap(await (await comments()).create(request))
+    },
+    async listComments(entityKind, entityId) {
+      return unwrap(await (await comments()).list(entityKind, entityId))
     },
     async create(request) {
       return unwrap(await (await issues()).create(request))
@@ -694,6 +838,27 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       if (ns.deleteUpdate === undefined) throw new Error("matterProjects.deleteUpdate Remote method is unavailable")
       return unwrap(await ns.deleteUpdate(request))
     },
+    async listTeams(options) {
+      return unwrap(await (await teams()).list(options ?? {}))
+    },
+    async getTeam(teamId) {
+      return unwrap(await (await teams()).get(teamId))
+    },
+    async createTeam(request) {
+      return unwrap(await (await teams()).create(request))
+    },
+    async updateTeam(request) {
+      return unwrap(await (await teams()).update(request))
+    },
+    async setTeamMembers(request) {
+      return unwrap(await (await teams()).setMembers(request))
+    },
+    async archiveTeam(teamId) {
+      return unwrap(await (await teams()).archive(teamId))
+    },
+    async unarchiveTeam(teamId) {
+      return unwrap(await (await teams()).unarchive(teamId))
+    },
     async listDocuments() {
       return unwrap(await (await documents()).list())
     },
@@ -734,6 +899,21 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       if (ns.listLinks === undefined) throw new Error("matterDocuments.listLinks Remote method is unavailable")
       return unwrap(await ns.listLinks(documentId))
     },
+    async listDocumentRelations(documentId) {
+      const ns = await documents()
+      if (ns.listRelations === undefined) throw new Error("matterDocuments.listRelations Remote method is unavailable")
+      return unwrap(await ns.listRelations(documentId))
+    },
+    async addDocumentRelation(request) {
+      const ns = await documents()
+      if (ns.addRelation === undefined) throw new Error("matterDocuments.addRelation Remote method is unavailable")
+      return unwrap(await ns.addRelation(request))
+    },
+    async removeDocumentRelation(request) {
+      const ns = await documents()
+      if (ns.removeRelation === undefined) throw new Error("matterDocuments.removeRelation Remote method is unavailable")
+      return unwrap(await ns.removeRelation(request))
+    },
     async getDocumentReferences(documentId) {
       return unwrap(await (await references()).documentReferences(documentId))
     },
@@ -764,6 +944,12 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async listMembers() {
       return unwrap(await (await identity()).listMembers())
     },
+    async listMemberDirectory() {
+      return unwrap(await (await identity()).listMemberDirectory())
+    },
+    async getMemberProfile(userId) {
+      return unwrap(await (await identity()).getMemberProfile(userId))
+    },
     async inviteMember(request) {
       return unwrap(await (await identity()).inviteMember(request))
     },
@@ -779,6 +965,9 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     async removeMember(userId) {
       return unwrap(await (await identity()).removeMember(userId))
     },
+    async setAccountStatus(request) {
+      return unwrap(await (await identity()).setAccountStatus(request))
+    },
     async listOwnTokens() {
       return unwrap(await (await identity()).listOwnTokens())
     },
@@ -790,6 +979,36 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
     },
     async rotateOwnToken(request) {
       return unwrap(await (await identity()).rotateOwnToken(request))
+    },
+    async listOwnSessions() {
+      return unwrap(await (await identity()).listOwnSessions())
+    },
+    async listUserTokens(userId) {
+      return unwrap(await (await identity()).listUserTokens(userId))
+    },
+    async listUserSessions(userId) {
+      return unwrap(await (await identity()).listUserSessions(userId))
+    },
+    async listOwnExternalIdentities() {
+      return unwrap(await (await identity()).listOwnExternalIdentities())
+    },
+    async listUserExternalIdentities(userId) {
+      return unwrap(await (await identity()).listUserExternalIdentities(userId))
+    },
+    async listResourceGrants(request) {
+      const ns = await identity()
+      if (ns.listResourceGrants === undefined) throw new Error("matterIdentity.listResourceGrants Remote method is unavailable")
+      return unwrap(await ns.listResourceGrants(request))
+    },
+    async grantResource(request) {
+      const ns = await identity()
+      if (ns.grantResource === undefined) throw new Error("matterIdentity.grantResource Remote method is unavailable")
+      return unwrap(await ns.grantResource(request))
+    },
+    async revokeResource(request) {
+      const ns = await identity()
+      if (ns.revokeResource === undefined) throw new Error("matterIdentity.revokeResource Remote method is unavailable")
+      return unwrap(await ns.revokeResource(request))
     },
   }
 
@@ -804,6 +1023,8 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIssues/get": return rawSource.get(String(args?.["issueId"]))
         case "matterIssues/getActivity": return rawSource.getIssueActivity!(request as GetIssueActivityRequest)
         case "matterIssues/getSessions": return rawSource.getIssueSessions!(String(args?.["issueId"]))
+        case "matterComments/list": return rawSource.listComments!(String(args?.["entityKind"]), String(args?.["entityId"]))
+        case "matterComments/create": return rawSource.createComment!(request as CreateCommentRequest)
         case "matterIssues/create": return rawSource.create(request as CreateIssueRequest)
         case "matterIssues/getForEditor": return rawSource.getForEditor!(String(args?.["issueId"]))
         case "matterIssues/updateContent": return rawSource.updateContent!(request as UpdateIssueContentRequest)
@@ -837,6 +1058,13 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterProjects/updateView": return rawSource.updateView!(request as UpdateSavedViewRequest)
         case "matterProjects/deleteView": return rawSource.deleteView!(request as DeleteSavedViewRequest)
         case "matterProjects/reorderViews": return rawSource.reorderViews!(request as ReorderSavedViewsRequest)
+        case "matterTeams/list": return rawSource.listTeams!(args?.["options"] as TeamListOptions | undefined)
+        case "matterTeams/get": return rawSource.getTeam!(String(args?.["teamId"]))
+        case "matterTeams/create": return rawSource.createTeam!(request as CreateTeamRequest)
+        case "matterTeams/update": return rawSource.updateTeam!(request as UpdateTeamRequest)
+        case "matterTeams/setMembers": return rawSource.setTeamMembers!(request as SetTeamMembersRequest)
+        case "matterTeams/archive": return rawSource.archiveTeam!(String(args?.["teamId"]))
+        case "matterTeams/unarchive": return rawSource.unarchiveTeam!(String(args?.["teamId"]))
         case "matterDocuments/list": return rawSource.listDocuments!()
         case "matterDocuments/tree": return rawSource.documentTree!()
         case "matterDocuments/get": return rawSource.getDocument!(String(args?.["documentId"]))
@@ -847,6 +1075,9 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterDocuments/delete": return rawSource.deleteDocument!(request as DeleteDocumentRequest)
         case "matterDocuments/getActivity": return rawSource.getDocumentActivity!(request as GetDocumentActivityRequest)
         case "matterDocuments/listLinks": return rawSource.listDocumentLinks!(String(args?.["documentId"]))
+        case "matterDocuments/listRelations": return rawSource.listDocumentRelations!(String(args?.["documentId"]))
+        case "matterDocuments/addRelation": return rawSource.addDocumentRelation!(request as AddDocumentRelationRequest)
+        case "matterDocuments/removeRelation": return rawSource.removeDocumentRelation!(request as RemoveDocumentRelationRequest)
         case "matterReferences/documentReferences": return rawSource.getDocumentReferences!(String(args?.["documentId"]))
         case "matterReferences/issueReferences": return rawSource.getIssueReferences!(String(args?.["issueId"]))
         case "matterIdentity/whoami": return rawSource.whoami!()
@@ -857,15 +1088,26 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
         case "matterIdentity/getWorkspace": return rawSource.getWorkspace!()
         case "matterIdentity/updateWorkspace": return rawSource.updateWorkspace!(request as UpdateWorkspaceRequest)
         case "matterIdentity/listMembers": return rawSource.listMembers!()
+        case "matterIdentity/listMemberDirectory": return rawSource.listMemberDirectory!()
+        case "matterIdentity/getMemberProfile": return rawSource.getMemberProfile!(String(args?.["userId"]))
         case "matterIdentity/inviteMember": return rawSource.inviteMember!(request as InviteMemberRequest)
         case "matterIdentity/listInvites": return rawSource.listInvites!()
         case "matterIdentity/revokeInvite": return rawSource.revokeInvite!(String(args?.["inviteId"]))
         case "matterIdentity/setMemberRole": return rawSource.setMemberRole!(request as SetMemberRoleRequest)
         case "matterIdentity/removeMember": return rawSource.removeMember!(String(args?.["userId"]))
+        case "matterIdentity/setAccountStatus": return rawSource.setAccountStatus!(request as SetAccountStatusRequest)
         case "matterIdentity/listOwnTokens": return rawSource.listOwnTokens!()
         case "matterIdentity/createOwnToken": return rawSource.createOwnToken!(request as CreateOwnTokenRequest)
         case "matterIdentity/revokeOwnToken": return rawSource.revokeOwnToken!(String(args?.["tokenId"]))
         case "matterIdentity/rotateOwnToken": return rawSource.rotateOwnToken!(request as RotateOwnTokenRequest)
+        case "matterIdentity/listOwnSessions": return rawSource.listOwnSessions!()
+        case "matterIdentity/listUserTokens": return rawSource.listUserTokens!(String(args?.["userId"]))
+        case "matterIdentity/listUserSessions": return rawSource.listUserSessions!(String(args?.["userId"]))
+        case "matterIdentity/listOwnExternalIdentities": return rawSource.listOwnExternalIdentities!()
+        case "matterIdentity/listUserExternalIdentities": return rawSource.listUserExternalIdentities!(String(args?.["userId"]))
+        case "matterIdentity/listResourceGrants": return rawSource.listResourceGrants!(request as ListResourceGrantsRequest)
+        case "matterIdentity/grantResource": return rawSource.grantResource!(request as GrantResourceRequest)
+        case "matterIdentity/revokeResource": return rawSource.revokeResource!(request as RevokeResourceRequest)
         default: throw new Error(`matter client transport: unknown method ${method}`)
       }
     },
@@ -884,10 +1126,12 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
   const readyFor = (method: string): Promise<unknown> => {
     switch (method.split("/")[0]) {
       case "matterIssues": return issuesMounted
+      case "matterComments": return commentsMounted
       case "matterProjects": return projectsMounted
       case "matterDocuments": return documentsMounted
       case "matterReferences": return referencesMounted
       case "matterIdentity": return identityMounted
+      case "matterTeams": return teamsMounted
       default: return Promise.resolve()
     }
   }
@@ -935,6 +1179,16 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       depend("matterIssues/getSessions", { issueId }, `issue:${issueId}`)
       return links
     },
+    async createComment(request) {
+      const comment = await baseSource.createComment!(request)
+      depend("matterComments/create", { request }, `${request.entityKind}:${request.entityId}`)
+      return comment
+    },
+    async listComments(entityKind, entityId) {
+      const comments = await baseSource.listComments!(entityKind, entityId)
+      depend("matterComments/list", { entityKind, entityId }, `${entityKind}:${entityId}`)
+      return comments
+    },
     async getForEditor(issueId) {
       return readIssue("matterIssues/getForEditor", { issueId }, () => baseSource.getForEditor!(issueId))
     },
@@ -959,6 +1213,52 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       depend("matterProjects/listViews", { request }, request.scopeKind === "project" ? `project:${request.scopeId}` : "project:*")
       return views
     },
+    async listMemberDirectory() {
+      const directory = await baseSource.listMemberDirectory!()
+      depend("matterIdentity/listMemberDirectory", undefined, "member:*")
+      return directory
+    },
+    async getMemberProfile(userId) {
+      const profile = await baseSource.getMemberProfile!(userId)
+      depend("matterIdentity/getMemberProfile", { userId }, `member:${userId}`)
+      return profile
+    },
+    async listOwnSessions() {
+      const sessions = await baseSource.listOwnSessions!()
+      depend("matterIdentity/listOwnSessions", undefined, "member:*")
+      return sessions
+    },
+    async listUserTokens(userId) {
+      const tokens = await baseSource.listUserTokens!(userId)
+      depend("matterIdentity/listUserTokens", { userId }, `member:${userId}`)
+      return tokens
+    },
+    async listUserSessions(userId) {
+      const sessions = await baseSource.listUserSessions!(userId)
+      depend("matterIdentity/listUserSessions", { userId }, `member:${userId}`)
+      return sessions
+    },
+    async listOwnExternalIdentities() {
+      const identities = await baseSource.listOwnExternalIdentities!()
+      depend("matterIdentity/listOwnExternalIdentities", undefined, "member:*")
+      return identities
+    },
+    async listUserExternalIdentities(userId) {
+      const identities = await baseSource.listUserExternalIdentities!(userId)
+      depend("matterIdentity/listUserExternalIdentities", { userId }, `member:${userId}`)
+      return identities
+    },
+    async listTeams(options) {
+      const requestOptions = options ?? {}
+      const teams = await baseSource.listTeams!(requestOptions)
+      depend("matterTeams/list", { options: requestOptions }, "team:*")
+      return teams
+    },
+    async getTeam(teamId) {
+      const team = await baseSource.getTeam!(teamId)
+      depend("matterTeams/get", { teamId }, `team:${teamId}`)
+      return team
+    },
     async listDocuments() {
       const documents = await baseSource.listDocuments!()
       depend("matterDocuments/list", undefined, "document:*")
@@ -978,12 +1278,6 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       const document = await baseSource.getDocumentForEditor!(documentId)
       depend("matterDocuments/getForEditor", { documentId }, `document:${documentId}`)
       return document
-    },
-    async getDocumentReferences(documentId) {
-      const dto = await baseSource.getDocumentReferences!(documentId)
-      depend("matterReferences/documentReferences", { documentId }, "document:*")
-      depend("matterReferences/documentReferences", { documentId }, "issue:*")
-      return dto
     },
     async updateDocument(request) {
       const updated = await baseSource.updateDocument!(request)
@@ -1012,6 +1306,28 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
       depend("matterDocuments/listLinks", { documentId }, `document:${documentId}`)
       depend("matterDocuments/listLinks", { documentId }, "issue:*")
       return links
+    },
+    async listDocumentRelations(documentId) {
+      const relations = await baseSource.listDocumentRelations!(documentId)
+      depend("matterDocuments/listRelations", { documentId }, `document:${documentId}`)
+      depend("matterDocuments/listRelations", { documentId }, "document:*")
+      return relations
+    },
+    async addDocumentRelation(request) {
+      const relation = await baseSource.addDocumentRelation!(request)
+      depend("matterDocuments/addRelation", { request }, "document:*")
+      return relation
+    },
+    async removeDocumentRelation(request) {
+      const removed = await baseSource.removeDocumentRelation!(request)
+      depend("matterDocuments/removeRelation", { request }, "document:*")
+      return removed
+    },
+    async getDocumentReferences(documentId) {
+      const dto = await baseSource.getDocumentReferences!(documentId)
+      depend("matterReferences/documentReferences", { documentId }, "document:*")
+      depend("matterReferences/documentReferences", { documentId }, "issue:*")
+      return dto
     },
     async getIssueReferences(issueId) {
       const dto = await baseSource.getIssueReferences!(issueId)
@@ -1104,7 +1420,7 @@ export function createMatterSource(ctx: RemoteCapableContext): MatterSourceHandl
 
   return {
     kind: "remote",
-    source,
+    source: withBotProjection(source, ctx),
     dispose: () => {
       disposed = true
       abort.abort()

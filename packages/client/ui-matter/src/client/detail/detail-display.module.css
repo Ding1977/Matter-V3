@@ -125,6 +125,18 @@
 .widthGlyph[data-width-glyph="standard"] { width: 9px; }
 .widthGlyph[data-width-glyph="wide"] { width: 12px; }
 
+.propertiesModeOptions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.propertiesModeGlyph {
+  display: inline-flex; flex-direction: column; justify-content: center; gap: 2px;
+  width: 10px; height: 10px; flex: none;
+}
+.propertiesModeGlyph::before,
+.propertiesModeGlyph::after {
+  content: ""; display: block; height: 2px; border-radius: 1px;
+  background: currentColor; opacity: 0.55;
+}
+.propertiesModeGlyph[data-properties-display-glyph="compact"] { gap: 1px; }
+
 .blockList { display: flex; flex-direction: column; gap: 1px; }
 .blockRow {
   display: flex; align-items: center; gap: 4px;

@@ -15,7 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CalendarView from '../src/ui/Calendar';
 import { CalendarController } from '../src/ui/calendarController';
 import { dictionaryFor, interpolate, localeBanks, lookup, NS, PANEL_ID, welcomeCopyFor, type LocaleLang, type Translate } from '../src/ui/copy';
-import { parseStore, serializeStore, type EventStoreV1 } from '../src/domain/eventStore';
+import { CalendarRepository, parseStore, serializeStore, type EventStoreV1 } from '../src/domain/eventStore';
+import { createFakeHostStore } from './support/fakeHostStore';
 import { EVENT_STORE_KEY, type CalendarEvent } from '../src/domain/types';
 import { apply as applySource, inject as sourceInject, name as sourceName } from '../src/client';
 
@@ -36,6 +37,11 @@ function translator(lang: LocaleLang): Translate {
 const zh = translator('zh');
 const en = translator('en');
 const zhWelcome = welcomeCopyFor(zh);
+
+function makeController(clock = fixedClock, welcome = zhWelcome): CalendarController {
+  const repo = new CalendarRepository(() => window.localStorage, EVENT_STORE_KEY, clock, welcome);
+  return new CalendarController(clock, welcome, repo);
+}
 
 let container: HTMLDivElement;
 let root: Root;
@@ -131,6 +137,11 @@ async function click(element: Element): Promise<void> {
   await act(async () => { (element as HTMLElement).click(); });
 }
 
+async function until(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 160 && !check(); i++) await act(async () => { await Promise.resolve(); });
+  expect(check()).toBe(true);
+}
+
 async function pressKey(target: Element, key: string, init: KeyboardEventInit = {}): Promise<void> {
   await act(async () => {
     target.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
@@ -149,16 +160,21 @@ function toolbarNewButton(): HTMLButtonElement {
 }
 
 /** Minimal host services matching the surface client.tsx consumes. */
-function createHost() {
+function createHost(options: { storage?: boolean } = {}) {
   let activeLang: LocaleLang = 'zh';
   const effects: Array<{ label: string | undefined; cleanup: unknown }> = [];
   const calls: string[] = [];
   const slots = new Map<string, { options: Record<string, unknown>; component: (props: Record<string, unknown>) => unknown }>();
   let banks: Record<string, Readonly<Record<string, string>>> | null = null;
+  const store = createFakeHostStore();
+  const connection = options.storage === true ? store.route() : undefined;
   const ctx = {
     effect(fn: () => unknown, label?: string) {
       calls.push(`effect:${label ?? ''}`);
       effects.push({ label, cleanup: fn() });
+    },
+    get(service: string) {
+      return service === 'connection' ? connection : undefined;
     },
     slots: {
       inject(name: string, callback: () => unknown) {
@@ -194,6 +210,7 @@ function createHost() {
     effects,
     calls,
     slots,
+    store,
     banks: () => banks,
     active: () => activeLang,
     setActive(lang: LocaleLang) { activeLang = lang; },
@@ -205,7 +222,7 @@ type MainComponent = (props: { t: Translate; useTheme?: unknown }) => React.Reac
 
 describe('CalendarView smoke', () => {
   it('renders the month view with seeded data and opens the create dialog from the toolbar', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     expect(ctrl.getSnapshot()).toMatchObject({ status: 'loading', view: 'month', anchor: '2026-06-15' });
     await renderView(ctrl);
     expect(container.querySelector('main.cal-page')?.getAttribute('role')).toBeNull();
@@ -249,11 +266,12 @@ describe('CalendarView smoke', () => {
     expect((titleField as HTMLInputElement).value).toBe('');
     expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', dirty: false, draft: { title: '', start: '2026-06-15T09:00:00', end: '2026-06-15T10:00:00' } });
     expect(buttonByText(form!, '保存日程').type).toBe('submit');
-    expect(container.querySelector('main.cal-page')?.hasAttribute('inert')).toBe(true);
+    expect(container.querySelector('.cal-layout-frame')?.hasAttribute('inert')).toBe(true);
+    expect(container.querySelector('main.cal-page')?.hasAttribute('inert')).toBe(false);
   });
 
   it('rejects an empty title on save, marks the title aria-invalid, focuses it and persists nothing', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     await renderLoaded(ctrl);
     const rawBefore = window.localStorage.getItem(EVENT_STORE_KEY);
     const countBefore = ctrl.getSnapshot().events.length;
@@ -295,7 +313,7 @@ describe('CalendarView smoke', () => {
   });
 
   it('saves a valid event, closes the dialog and renders the persisted event in the month grid', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     window.localStorage.setItem(EVENT_STORE_KEY, JSON.stringify({ version: 1, seeded: true, events: [] }));
     await renderLoaded(ctrl);
     expect(ctrl.getSnapshot()).toMatchObject({ status: 'ready', seeded: false, events: [] });
@@ -341,6 +359,7 @@ describe('CalendarView smoke', () => {
     expect(rendered[0]!.closest('[role="gridcell"]')?.getAttribute('data-date')).toBe('2026-06-15');
     const page = container.querySelector<HTMLElement>('main.cal-page')!;
     expect(page.hasAttribute('inert')).toBe(false);
+    expect(container.querySelector('.cal-layout-frame')?.hasAttribute('inert')).toBe(false);
     // A new chip does not become the opener of the toolbar action that created it; the toolbar button stays actionable.
     expect(document.activeElement).toBe(toolbarNewButton());
     const toast = container.querySelector<HTMLElement>('[data-notice="toast"]');
@@ -350,7 +369,7 @@ describe('CalendarView smoke', () => {
   });
 
   it('asks before deleting; cancel keeps the event while confirm removes it from the UI and storage', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     const original = fixtureEvent({ title: '需要删除的日程' });
     const rawBefore = seedStore([original]);
     await renderLoaded(ctrl);
@@ -415,7 +434,7 @@ describe('CalendarView smoke', () => {
   });
 
   it('closes a clean form on Escape, but protects dirty edits with a discard confirmation', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     const original = fixtureEvent();
     const rawBefore = seedStore([original]);
     await renderLoaded(ctrl);
@@ -501,7 +520,7 @@ describe('CalendarView smoke', () => {
   });
 
   it('warns before deleting a dirty edit and only deletes the saved version after explicit discard', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     const original = fixtureEvent({ title: '保留版本' });
     const rawBefore = seedStore([original]);
     await renderLoaded(ctrl);
@@ -584,7 +603,7 @@ describe('CalendarView smoke', () => {
   });
 
   it('keeps an opened saved event editing when Cmd+A is pressed in the title and text replaces it', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     const original = fixtureEvent({ title: '初稿标题' });
     seedStore([original]);
     await renderLoaded(ctrl);
@@ -630,10 +649,63 @@ describe('CalendarView smoke', () => {
     expect(gridEventButtons('改写后的标题')).toHaveLength(1);
     expect(gridEventButtons(original.title)).toHaveLength(0);
   });
+
+  it('shows the sample-not-saved explanation when the first sample write fails and recovers on retry', async () => {
+    const ctrl = makeController();
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    try { await renderLoaded(ctrl); } finally { spy.mockRestore(); }
+    expect(ctrl.getSnapshot()).toMatchObject({ storageError: true, seedNotSaved: true, seeded: true, samples: true });
+    const storageNotice = container.querySelector<HTMLElement>('[data-notice="storage"]')!;
+    expect(storageNotice.textContent).toContain(zh('storageErrorTitle'));
+    const samplesNotice = container.querySelector<HTMLElement>('[data-notice="samples"]')!;
+    expect(samplesNotice.textContent).toContain(zh('form.notSavedTitle'));
+    expect(samplesNotice.textContent).toContain(zh('form.notSaved'));
+    expect(samplesNotice.querySelector('button')).toBeNull();
+    await click(buttonByText(storageNotice, zh('storageRetry')));
+    expect(ctrl.getSnapshot()).toMatchObject({ storageError: false, seedNotSaved: false, seeded: true });
+    expect(container.querySelector('[data-notice="samples"]')?.textContent).toContain(zh('form.seeded'));
+    expect(container.querySelector('[data-notice="samples"] button')?.textContent).toBe(zh('clearSamples'));
+  });
+
+  it('exposes the all-day control as an ARIA switch and restores typed times when switched back', async () => {
+    const ctrl = makeController();
+    await renderLoaded(ctrl);
+    await click(toolbarNewButton());
+    const form = dialog()!;
+    await editValue(fieldByLabel(form, zh('form.title')), '全日程测试');
+    await editValue(fieldByLabel(form, zh('form.endTime')), '12:30');
+    const toggle = form.querySelector<HTMLInputElement>('.cal-switch input')!;
+    expect(toggle.getAttribute('role')).toBe('switch');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    await click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(toggle.checked).toBe(true);
+    expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', draft: { allDay: true } });
+    await click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', draft: { allDay: false, start: '2026-06-15T09:00:00', end: '2026-06-15T12:30:00' } });
+  });
+
+  it('shows a non-blocking notice for a corrupt layout record while keeping calendar content usable', async () => {
+    const ctrl = makeController();
+    await renderLoaded(ctrl);
+    const t = translator('zh');
+    function View() {
+      const state = React.useSyncExternalStore(ctrl.subscribe, ctrl.getSnapshot, ctrl.getSnapshot);
+      return <CalendarView ctrl={ctrl} state={state} t={t} lang="zh" scheme="light" layoutIssue="corrupt" />;
+    }
+    await act(async () => { root.render(<View />); });
+    const notice = container.querySelector<HTMLElement>('[data-notice="layout"]');
+    expect(notice?.getAttribute('role')).toBe('status');
+    expect(notice?.textContent).toContain(zh('layoutIssueTitle'));
+    expect(notice?.textContent).toContain(zh('layoutIssue.corrupt'));
+    expect(container.querySelector('.cal-layout-frame')).not.toBeNull();
+    expect(gridEventButtons('专注时段 · 整理本周重点')).toHaveLength(1);
+  });
 });
 
-function applyWith(apply: (ctx: unknown) => void): Host {
-  const host = createHost();
+function applyWith(apply: (ctx: unknown) => void, options: { storage?: boolean } = {}): Host {
+  const host = createHost(options);
   apply(host.ctx);
   return host;
 }
@@ -653,7 +725,7 @@ async function renderMain(main: MainComponent, host: Host, lang: LocaleLang): Pr
 describe('client entry (source)', () => {
   it('registers the dictionaries, sidebar glyph and main panel in named effects and returns their disposers', () => {
     expect(sourceName).toBe('dsh-calendar');
-    expect(sourceInject).toEqual(['slots', 'locale']);
+    expect(sourceInject).toEqual(['slots', 'locale', 'theme']);
     const host = applyWith(applySource as (ctx: unknown) => void);
 
     expect(host.calls[0]).toBe('bind:dsh-calendar');
@@ -705,8 +777,26 @@ describe('client entry (source)', () => {
     ]));
   });
 
+  it('selects only active.colorScheme from the standard theme prop so font or token changes do not rerender the calendar', async () => {
+    const host = applyWith(applySource as (ctx: unknown) => void, { storage: true });
+    const main = host.slots.get('main')!.component as MainComponent;
+    let selector: ((snapshot: unknown) => unknown) | undefined;
+    const useTheme = (select: (snapshot: unknown) => unknown) => {
+      selector = select;
+      return select({ active: { colorScheme: 'dark', fontSizes: { text: 14 }, revision: 1 } });
+    };
+    await act(async () => { root.render(React.createElement(main, { t: translator('zh'), useTheme })); });
+    await until(() => container.querySelector('.cal-layout-frame') !== null);
+    expect(selector).toBeTypeOf('function');
+    expect(selector!({ active: { colorScheme: 'dark', fontSizes: { text: 14 }, revision: 1 } })).toBe('dark');
+    expect(selector!({ active: { colorScheme: 'dark', fontSizes: { text: 20 }, revision: 2 } })).toBe('dark');
+    expect(selector!({ active: { colorScheme: 'light' } })).toBe('light');
+    expect(container.querySelector('.dsh-cal-root')?.getAttribute('data-scheme')).toBe('dark');
+    for (const effect of host.effects) (effect.cleanup as () => void)();
+  });
+
   it('moves local storage notes and Mac readings off the calendar header onto the plugin settings page', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     await renderLoaded(ctrl);
     const actions = container.querySelector<HTMLElement>('.cal-head-actions')!;
     expect(actions.querySelector('.cal-local')).toBeNull();
@@ -732,12 +822,12 @@ describe('client entry (source)', () => {
   });
 
   it('renders the two-column calendar layout with right-rail tabs, mini calendar, color filters and split rail', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     await renderLoaded(ctrl);
-    const frame = container.querySelector<HTMLElement>('[data-matter-layout-frame]')!;
+    const frame = container.querySelector<HTMLElement>('[data-dsh-calendar-layout-frame]')!;
     expect(frame.getAttribute('data-left-mode')).toBe('closed');
     expect(frame.getAttribute('data-right-mode')).toBe('push');
-    expect((frame.querySelector('.matter-layout-left') as HTMLElement).hidden).toBe(true);
+    expect((frame.querySelector('.dsh-calendar-layout-left') as HTMLElement).hidden).toBe(true);
     expect(container.querySelector('.cal-sidebar')).toBeNull();
     expect(container.querySelector('.cal-head [data-layout-toggle][data-side="left"]')).toBeNull();
     const toolbar = container.querySelector<HTMLElement>('.cal-toolbar')!;
@@ -747,7 +837,7 @@ describe('client entry (source)', () => {
       zh('views.month'), zh('views.week'), zh('views.day'), zh('views.year'),
     ]);
     expect([...container.querySelectorAll('.cal-toolbar .cal-viewtabs .cal-viewpill')].map(tab => tab.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false']);
-    const rail = container.querySelector<HTMLElement>('.matter-rail')!;
+    const rail = container.querySelector<HTMLElement>('.dsh-calendar-rail')!;
     expect(rail.hidden).toBe(false);
     const railTab = (title: string) => [...rail.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent?.trim() === title)!;
     expect([...rail.querySelectorAll<HTMLButtonElement>('[role="tab"]')].map(tab => tab.textContent?.trim())).toEqual([
@@ -782,52 +872,54 @@ describe('client entry (source)', () => {
     await click(container.querySelector('.cal-rail-calendar .cal-color-filter[data-color="cobalt"]')!);
     expect(gridEventButtons('专注时段 · 整理本周重点')).toHaveLength(1);
 
-    const fullscreen = container.querySelector<HTMLButtonElement>('[data-matter-rail-fullscreen]')!;
+    const fullscreen = container.querySelector<HTMLButtonElement>('[data-dsh-calendar-rail-fullscreen]')!;
     expect(fullscreen.getAttribute('aria-label')).toBe(zh('rail.fullscreen'));
     await click(fullscreen);
     expect(frame.getAttribute('data-right-mode')).toBe('fullscreen');
-    expect(container.querySelector('.matter-layout-main')?.hasAttribute('inert')).toBe(true);
-    await click(container.querySelector('[data-matter-rail-fullscreen]')!);
+    expect(container.querySelector('.dsh-calendar-layout-main')?.hasAttribute('inert')).toBe(true);
+    await click(container.querySelector('[data-dsh-calendar-rail-fullscreen]')!);
     expect(frame.getAttribute('data-right-mode')).toBe('push');
-    await click(container.querySelector('[data-matter-rail-split]')!);
+    await click(container.querySelector('[data-dsh-calendar-rail-split]')!);
     expect(rail.getAttribute('data-split')).toBe('true');
-    expect(container.querySelectorAll('.matter-rail [role="tab"]')).toHaveLength(8);
+    expect(container.querySelectorAll('.dsh-calendar-rail [role="tab"]')).toHaveLength(8);
     const splitter = container.querySelector<HTMLElement>('[role="separator"][aria-label="' + zh('rail.paneResize') + '"]')!;
     expect(splitter).not.toBeNull();
     await pressKey(splitter, 'ArrowRight');
     await click(container.querySelector('button[aria-label="' + zh('rail.collapse') + '"]')!);
-    expect(container.querySelector<HTMLElement>('.matter-layout-right')?.hidden).toBe(true);
+    expect(container.querySelector<HTMLElement>('.dsh-calendar-layout-right')?.hidden).toBe(true);
     const rightToggle = container.querySelector<HTMLButtonElement>('.cal-head [data-layout-toggle][data-side="right"]')!;
     expect(rightToggle.disabled).toBe(false);
     await click(rightToggle);
-    expect(container.querySelector<HTMLElement>('.matter-layout-right')?.hidden).toBe(false);
-    expect(container.querySelector('.matter-rail')?.getAttribute('data-split')).toBe('true');
+    expect(container.querySelector<HTMLElement>('.dsh-calendar-layout-right')?.hidden).toBe(false);
+    expect(container.querySelector('.dsh-calendar-rail')?.getAttribute('data-split')).toBe('true');
   });
 
-  it('switches between Calendar and Automation tasks through the top-level capsule tabs', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+  it('switches toward Automation tasks via the top-level capsule and keeps the calendar with an unavailable notice when navigation fails', async () => {
+    const ctrl = makeController();
     await renderLoaded(ctrl);
     const pageTabs = [...container.querySelectorAll<HTMLButtonElement>('.cal-page-switch [role="tab"]')];
     expect(pageTabs.map(tab => tab.textContent)).toEqual([zh('pages.calendar'), zh('pages.automation')]);
     expect(pageTabs[0]!.getAttribute('aria-selected')).toBe('true');
+    expect(pageTabs[1]!.getAttribute('aria-selected')).toBe('false');
     await click(pageTabs[1]!);
-    expect(container.querySelector('.cal-page-automation')).not.toBeNull();
-    expect(container.querySelector('.cal-layout-frame')).toBeNull();
-    expect(container.querySelector('.cal-automation-empty')?.textContent).toContain(zh('automation.unavailableTitle'));
-    const active = container.querySelector<HTMLButtonElement>('.cal-page-switch [role="tab"][aria-selected="true"]')!;
-    expect(active.textContent).toBe(zh('pages.automation'));
-    expect(document.activeElement).toBe(active);
-    await click(container.querySelector<HTMLButtonElement>('.cal-page-switch [role="tab"]:not([aria-selected="true"])')!);
     expect(container.querySelector('.cal-page-automation')).toBeNull();
     expect(container.querySelector('.cal-layout-frame')).not.toBeNull();
     expect(container.querySelector('.cal-toolbar .cal-viewtabs')).not.toBeNull();
+    const notice = container.querySelector<HTMLElement>('[data-notice="automation"]');
+    expect(notice?.getAttribute('role')).toBe('alert');
+    expect(notice?.textContent).toContain(zh('automation.unavailableTitle'));
+    expect(notice?.textContent).toContain(zh('automation.unavailableBody'));
+    expect(container.querySelector('.cal-page-switch [role="tab"][aria-selected="true"]')?.textContent).toBe(zh('pages.calendar'));
+    await click(notice!.querySelector('button')!);
+    expect(container.querySelector('[data-notice="automation"]')).toBeNull();
     const calendarTab = container.querySelector<HTMLButtonElement>('.cal-page-switch [role="tab"][aria-selected="true"]')!;
     await pressKey(calendarTab, 'ArrowRight');
-    expect(container.querySelector('.cal-page-automation')).not.toBeNull();
+    expect(container.querySelector('[data-notice="automation"]')).not.toBeNull();
+    expect(container.querySelector('.cal-layout-frame')).not.toBeNull();
   });
 
   it('seeds editable sample events in the active locale', async () => {
-    const ctrl = new CalendarController(fixedClock, welcomeCopyFor(en));
+    const ctrl = makeController(fixedClock, welcomeCopyFor(en));
     await renderLoaded(ctrl, 'en');
     const titles = ctrl.getSnapshot().events.map(event => event.title);
     expect(titles).toEqual(expect.arrayContaining([
@@ -837,7 +929,7 @@ describe('client entry (source)', () => {
   });
 
   it('reports a failed local write as an error, never as a successful save, and persists it on retry', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     seedStore([]);
     await renderLoaded(ctrl);
     await click(toolbarNewButton());
@@ -863,7 +955,7 @@ describe('client entry (source)', () => {
   });
 
   it('updates the mounted surface, open dialog and lang attribute when the host switches it from Chinese to English', async () => {
-    const host = applyWith(applySource as (ctx: unknown) => void);
+    const host = applyWith(applySource as (ctx: unknown) => void, { storage: true });
     const main = host.slots.get('main')!.component as MainComponent;
     const now = new Date();
     const year = now.getFullYear();
@@ -872,6 +964,7 @@ describe('client entry (source)', () => {
     const enPeriod = `${en(`months.${monthIndex}`)} ${year}`;
 
     await renderMain(main, host, 'zh');
+    await until(() => container.querySelector('.cal-layout-frame') !== null);
     const rootElement = container.querySelector<HTMLElement>('.dsh-cal-root.cal-host');
     expect(rootElement).not.toBeNull();
     expect(rootElement?.getAttribute('lang')).toBe('zh-CN');
@@ -958,11 +1051,13 @@ describe('built client bundle (lib/client.js)', () => {
       if (!runtime.has(id)) throw new Error(`Unexpected external require: ${id}`);
       return runtime.get(id);
     });
+    expect(Object.keys(exports).sort()).toEqual(['apply', 'inject', 'name']);
     expect(exports.name).toBe('dsh-calendar');
-    expect(exports.inject).toEqual(['slots', 'locale']);
+    expect(exports.inject).toEqual(['slots', 'locale', 'theme']);
+    expect(exports.default).toBeUndefined();
     expect(typeof exports.apply).toBe('function');
 
-    const host = applyWith(exports.apply as (ctx: unknown) => void);
+    const host = applyWith(exports.apply as (ctx: unknown) => void, { storage: true });
     expect(host.effects.map(effect => effect.label)).toEqual([
       'dsh-calendar: dictionaries',
       'dsh-calendar: sidebar',
@@ -986,6 +1081,7 @@ describe('built client bundle (lib/client.js)', () => {
     const zhPeriod = `${now.getFullYear()}年${now.getMonth() + 1}月`;
     const enPeriod = `${en(`months.${now.getMonth()}`)} ${now.getFullYear()}`;
     await renderMain(main, host, 'zh');
+    await until(() => container.querySelector('.cal-layout-frame') !== null);
     const hostRoot = container.querySelector<HTMLElement>('.dsh-cal-root.cal-host');
     expect(hostRoot?.getAttribute('lang')).toBe('zh-CN');
     expect(hostRoot?.getAttribute('data-mounted')).toBe('true');
@@ -1020,7 +1116,7 @@ describe('built client bundle (lib/client.js)', () => {
 
 describe('period summary copy', () => {
   it('keeps the header subtitle free of a stray trailing classifier in month, week and day views', async () => {
-    const ctrl = new CalendarController(fixedClock, zhWelcome);
+    const ctrl = makeController();
     const second = fixtureEvent({ id: 'evt-second', title: '下午的日程', start: '2026-06-15T14:00:00', end: '2026-06-15T15:00:00' });
     seedStore([fixtureEvent(), second]);
     await renderLoaded(ctrl, 'zh');

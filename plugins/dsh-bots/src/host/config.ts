@@ -71,6 +71,12 @@ export interface MatterConfig {
   workspaceId?: string
   eventsPath: string
   pollFallbackMs: number
+  /** Matter channel id (CHN-n) used by MatterAdapter handoffs. */
+  channelId: string
+  /** Assignee member id of handoffs requested by MatterAdapter. */
+  assigneeId: string
+  /** Handoff status poll interval for MatterAdapter wait/status. */
+  channelPollMs: number
 }
 
 /** Optional Orca bridge configuration. */
@@ -78,6 +84,38 @@ export interface OrcaConfig {
   mode: OrcaMode
   orcadUrl?: string
   credentialRef?: string
+  /** Matter channel id (CHN-n) used by OrcaAdapter matter-handoff mode. */
+  channelId: string
+  /** Assignee member id (orca-bridge-worker) for handoffs in matter-handoff mode. */
+  assigneeId: string
+  /** Orcad worker status poll interval in milliseconds. */
+  pollMs: number
+  /** Orca repository selector used by orcad workerStart. */
+  repo: string
+  /** Orca agent used by orcad workerStart. */
+  agent: string
+  /** Optional Orca model id used by orcad workerStart. */
+  model: string
+  /** Orca worktree selector used by orcad workerStart (new-child|new-top-level). */
+  worktree: string
+  /** Orca setup mode used by orcad workerStart (run|skip|inherit). */
+  setup: string
+  /** Optional existing Orca terminal handle passed as workerStart `terminal` instead of `agent`. */
+  terminalHandle: string
+  /** Task title prefix used for Orca worker starts. */
+  taskTitlePrefix: string
+  /** Orcad RPC request timeout in milliseconds. */
+  requestTimeoutMs: number
+  /** Consecutive status poll failures tolerated by orcad wait before failing the attempt. */
+  maxPollErrors: number
+}
+
+/** Automation webhook endpoint configuration. */
+export interface AutomationsConfig {
+  /** DSH webServer path prefix for inbound automation webhook events. */
+  webhookPath: string
+  /** Credential reference for the inbound webhook bearer token; never the token itself. */
+  webhookCredentialRef: string
 }
 
 /** Managed worktree settings. */
@@ -97,8 +135,13 @@ export interface ExecHostConfig {
 
 /** Group chat guardrails. */
 export interface GroupsConfig {
-  replyMode: 'mentions'
+  replyMode: 'mentions' | 'all'
   maxRequestDepth: number
+  chainBudgets?: {
+    maxTokens?: number
+    maxToolCalls?: number
+    maxCostMicros?: number
+  }
 }
 
 /** Data retention periods in days. */
@@ -131,6 +174,7 @@ export interface Config {
   scheduler: SchedulerConfig
   matter: MatterConfig
   orca: OrcaConfig
+  automations: AutomationsConfig
   worktree: WorktreeConfig
   execHost: ExecHostConfig
   groups: GroupsConfig
@@ -197,12 +241,41 @@ export const Config: Schema<Config> = Schema.object({
       .description('Matter SSE event stream path.'),
     pollFallbackMs: Schema.natural().min(1).default(30000)
       .description('Fallback polling interval when the SSE stream is unavailable.'),
+    channelId: Schema.string().default('')
+      .description('Matter Agent Channel id (CHN-n) used by MatterAdapter handoffs; empty marks matter-channel unavailable.'),
+    assigneeId: Schema.string().default('')
+      .description('Assignee member id that receives MatterAdapter handoffs; empty marks matter-channel unavailable.'),
+    channelPollMs: Schema.natural().min(1).default(2000)
+      .description('MatterAdapter handoff status poll interval in milliseconds.'),
   }),
   orca: Schema.object({
     mode: orcaModeSchema.default('disabled')
       .description('Orca integration mode; disabled until a deployment opts in.'),
     orcadUrl: Schema.string().default('http://127.0.0.1:6768'),
     credentialRef: Schema.string().default('ORCA_ORCAD_TOKEN'),
+    channelId: Schema.string().default('')
+      .description('Matter channel id used by OrcaAdapter matter-handoff mode.'),
+    assigneeId: Schema.string().default('')
+      .description('Matter assignee (orca-bridge-worker) for OrcaAdapter matter-handoff mode.'),
+    pollMs: Schema.natural().min(1).default(2000)
+      .description('OrcaAdapter status poll interval in milliseconds.'),
+    repo: Schema.string().default('')
+      .description('Orca repository selector for orcad workerStart; empty marks orca-orcad orcad mode unavailable.'),
+    agent: Schema.string().default('opencode'),
+    model: Schema.string().default(''),
+    worktree: Schema.string().default('new-child'),
+    setup: Schema.string().default('skip'),
+    terminalHandle: Schema.string().default('')
+      .description('Optional existing Orca terminal handle for orcad workerStart; empty uses the configured agent.'),
+    taskTitlePrefix: Schema.string().default('Matter Bot'),
+    requestTimeoutMs: Schema.natural().min(1).default(15000),
+    maxPollErrors: Schema.natural().min(1).default(5),
+  }),
+  automations: Schema.object({
+    webhookPath: Schema.string().default('/api/dsh-bots/automations/events')
+      .description('DSH webServer path for inbound automation webhook events.'),
+    webhookCredentialRef: Schema.string().default('DSH_BOTS_WEBHOOK_TOKEN')
+      .description('Credential reference for the inbound automation webhook bearer token.'),
   }),
   worktree: Schema.object({
     enabled: Schema.boolean().default(true),
@@ -216,8 +289,13 @@ export const Config: Schema<Config> = Schema.object({
     aliases: Schema.array(Schema.string()).default([]),
   }),
   groups: Schema.object({
-    replyMode: Schema.const('mentions').default('mentions'),
+    replyMode: Schema.union(['mentions', 'all'] as const).default('mentions'),
     maxRequestDepth: Schema.natural().min(0).default(4),
+    chainBudgets: Schema.object({
+      maxTokens: Schema.natural(),
+      maxToolCalls: Schema.natural(),
+      maxCostMicros: Schema.natural(),
+    }),
   }),
   retention: Schema.object({
     eventsDays: Schema.natural().min(0).default(90),

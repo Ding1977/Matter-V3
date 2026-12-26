@@ -33,9 +33,30 @@ test('Config resolves the §16.11 defaults', () => {
     workspaceId: '',
     eventsPath: '/api/v1/events',
     pollFallbackMs: 30000,
+    channelId: '',
+    assigneeId: '',
+    channelPollMs: 2000,
   })
   assert.deepEqual(config.orca, {
-    mode: 'disabled', orcadUrl: 'http://127.0.0.1:6768', credentialRef: 'ORCA_ORCAD_TOKEN',
+    mode: 'disabled',
+    orcadUrl: 'http://127.0.0.1:6768',
+    credentialRef: 'ORCA_ORCAD_TOKEN',
+    channelId: '',
+    assigneeId: '',
+    pollMs: 2000,
+    repo: '',
+    agent: 'opencode',
+    model: '',
+    worktree: 'new-child',
+    setup: 'skip',
+    terminalHandle: '',
+    taskTitlePrefix: 'Matter Bot',
+    requestTimeoutMs: 15000,
+    maxPollErrors: 5,
+  })
+  assert.deepEqual(config.automations, {
+    webhookPath: '/api/dsh-bots/automations/events',
+    webhookCredentialRef: 'DSH_BOTS_WEBHOOK_TOKEN',
   })
   assert.deepEqual(config.worktree, {
     enabled: true,
@@ -45,7 +66,7 @@ test('Config resolves the §16.11 defaults', () => {
     lockTtlMs: 300000,
   })
   assert.deepEqual(config.execHost, { enabled: false, aliases: [] })
-  assert.deepEqual(config.groups, { replyMode: 'mentions', maxRequestDepth: 4 })
+  assert.deepEqual(config.groups, { replyMode: 'mentions', maxRequestDepth: 4, chainBudgets: {} })
   assert.deepEqual(config.retention, {
     eventsDays: 90, workerRunsDays: 90, outboxSentDays: 7, outboxDeadDays: 30, idempotencyDays: 7,
   })
@@ -72,5 +93,7 @@ test('partial Config overrides merge with nested defaults', () => {
   assert.equal(config.matter.baseUrl, 'https://matter.example')
   assert.equal(config.matter.credentialRef, 'MATTER_BOT_PAT')
   assert.equal(config.orca.mode, 'orcad')
+  assert.equal(config.orca.orcadUrl, 'http://127.0.0.1:6768')
+  assert.equal(config.automations.webhookPath, '/api/dsh-bots/automations/events')
   assert.equal(config.ui.get()?.sidebarShell, 'official')
 })

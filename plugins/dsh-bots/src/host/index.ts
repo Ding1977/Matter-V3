@@ -10,6 +10,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import {
   BOTS_ACTIVITY_SERVICE,
+  BOTS_AUTOMATIONS_SERVICE,
+  BOTS_GROUPS_SERVICE,
   BOTS_MATTER_SERVICE,
   BOTS_METRICS_SERVICE,
   BOTS_SCHEDULER_SERVICE,
@@ -21,7 +23,13 @@ import {
 import { BotActivity } from './activity.ts'
 import { Config } from './config.ts'
 import type { Config as BotsConfig } from './config.ts'
+import { BotAutomations, installAutomationWebhookRoute } from './automations.ts'
+import { resolveCredentialRef } from './credentials.ts'
 import { openDshBotsDomain } from './domain.ts'
+import { createGroupTools, installGroupTools } from './group-tools.ts'
+import { BotGroups } from './groups.ts'
+import { MatterChannelAdapter } from './matter-channel-adapter.ts'
+import { OrcaAdapter } from './orca-adapter.ts'
 import { getHostService } from './home-session.ts'
 import { TimelineExecutionReader } from './execution.ts'
 import { BotsMetrics } from './metrics.ts'
@@ -161,6 +169,49 @@ export {
   safeClaudePermissionMode,
 } from './worker-cli.ts'
 export type { CliAdapterDeps, ExternalCliAdapterKind } from './worker-cli.ts'
+export { MatterChannelAdapter, extractResultReferences, workerResultFromHandoff } from './matter-channel-adapter.ts'
+export type { MatterChannelAdapterDeps, MatterChannelAdapterOptions } from './matter-channel-adapter.ts'
+export {
+  HttpMatterChannelClient,
+  type MatterCancelHandoffInput,
+  type MatterChannelApprovalView,
+  type MatterChannelClient,
+  type MatterChannelDetailView,
+  type MatterChannelHttpClientOptions,
+  type MatterChannelMessageView,
+  type MatterChannelUsageView,
+  type MatterHandoffStatus,
+  type MatterHandoffView,
+  type MatterReadMessagesInput,
+  type MatterReadMessagesResult,
+  type MatterRequestHandoffInput,
+  type MatterRequestHandoffResult,
+  type MatterRetryHandoffInput,
+} from './matter-channel-client.ts'
+export { OrcaAdapter, lastAssistantText } from './orca-adapter.ts'
+export type { OrcaAdapterDeps } from './orca-adapter.ts'
+export {
+  HttpOrcadTransport,
+  OrcadRpcError,
+  WebSocketOrcadTransport,
+  normalizeOrcadRpcUrl,
+  normalizeOrcadWsUrl,
+  orcadErrorRetryable,
+  type HttpOrcadTransportOptions,
+  type OrcadRpcCallOptions,
+  type OrcadRpcTransport,
+  type WebSocketOrcadTransportOptions,
+} from './orcad-rpc.ts'
+export { BotAutomations, installAutomationWebhookRoute } from './automations.ts'
+export type {
+  AutomationBotView,
+  AutomationRecord,
+  AutomationRunRecord,
+  AutomationTriggerRecord,
+  BotAutomationsDeps,
+  ScheduleServiceLike,
+} from './automations.ts'
+export { resolveCredentialRef } from './credentials.ts'
 export { WorktreeManager, WorktreeError, parseWorktreePorcelain } from './worktree.ts'
 export type {
   CreateWorktreeRequest,
@@ -208,6 +259,34 @@ export type { WorkerToolDeps } from './worker-tools.ts'
 export { BotsMetrics } from './metrics.ts'
 export type { BotsLogger } from './metrics.ts'
 export {
+  BotGroups,
+  GROUP_EXCERPT_AFTER_CHARS,
+  GROUP_EXCERPT_BEFORE_CHARS,
+  GROUP_MESSAGE_MAX_BYTES,
+  GROUP_REQUEST_MAX_DEPTH,
+  GROUP_REQUEST_MAX_RETRIES,
+  GROUP_REQUEST_SEND_TIMEOUT_MS,
+  buildBoundedMentionExcerpt,
+  groupCounterStorageKey,
+  isQuietGroupReply,
+  parseGroupMentions,
+} from './groups.ts'
+export type {
+  BoundedMentionExcerpt,
+  BotGroupsDeps,
+  CreateGroupRoomInput,
+  GroupAmbiguousMention,
+  GroupMatterOutboundResult,
+  GroupMentionMember,
+  IngestInboundInput,
+  ParsedGroupMentions,
+  RequestBotInput,
+  SendGroupMessageInput,
+  UpdateGroupRoomInput,
+} from './groups.ts'
+export { GROUP_TOOL_NAMES, createGroupTools, installGroupTools } from './group-tools.ts'
+export type { GroupToolDeps } from './group-tools.ts'
+export {
   BOT_TO_BOT_HOP_LIMIT,
   LOOP_GUARD_BASELINE,
   QUIET_REPLY_MARKER,
@@ -244,7 +323,9 @@ export { BOT_ERROR_CODES } from '../shared/error-codes.ts'
 export type { BotErrorCode } from '../shared/error-codes.ts'
 export {
   BOTS_ACTIVITY_SERVICE,
+  BOTS_AUTOMATIONS_SERVICE,
   BOTS_CHANGED_EVENT,
+  BOTS_GROUPS_SERVICE,
   BOTS_MATTER_SERVICE,
   BOTS_METRICS_SERVICE,
   BOTS_PACKAGE_NAME,
@@ -265,6 +346,8 @@ interface WorkerAdapterHostDeps {
   readonly botPermission: (botId: string) => Promise<string | undefined>
   readonly readUsageState: (sessionId: string) => Promise<{ readonly turns: number; readonly lastAssistantText?: string } | undefined>
   readonly resolveParentAgent: (botId: string) => Promise<unknown>
+  readonly activity: BotActivity
+  readonly now: () => number
 }
 
 function createWorkerAdapters(ctx: Context, config: BotsConfig, deps: WorkerAdapterHostDeps): Map<WorkerAdapterKind, WorkerAdapter> {
@@ -283,6 +366,30 @@ function createWorkerAdapters(ctx: Context, config: BotsConfig, deps: WorkerAdap
       resolveParentAgent: deps.resolveParentAgent,
     }))
   }
+  map.set('matter-channel', new MatterChannelAdapter({
+    ctx,
+    kind: 'matter-channel',
+    options: {
+      channelId: config.matter.channelId,
+      assigneeId: config.matter.assigneeId,
+      baseUrl: config.matter.baseUrl ?? '',
+      credentialRef: config.matter.credentialRef,
+      pollMs: config.matter.channelPollMs,
+      requestTimeoutMs: config.orca.requestTimeoutMs,
+    },
+    resolveCredential: async ref => await resolveCredentialRef(ctx, ref),
+    activity: deps.activity,
+    now: deps.now,
+    ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
+  }))
+  map.set('orca-orcad', new OrcaAdapter({
+    ctx,
+    config,
+    resolveCredential: async ref => await resolveCredentialRef(ctx, ref),
+    activity: deps.activity,
+    now: deps.now,
+    ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
+  }))
   return map
 }
 
@@ -323,6 +430,7 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     resolveWorkerSession: async (sessionId) => await workerRuns?.resolveWorkerSession(sessionId),
   })
   let registry: BotRegistry | undefined
+  let groups: BotGroups | undefined
   const wake = new BotWake(ctx, {
     ready: domain.ready,
     now,
@@ -334,6 +442,19 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
       if (registry === undefined) return undefined
       return await registry.ensureHomeSession(botId)
     },
+    onDelivered: async (openDomain, row, messageId, at) => {
+      if (groups !== undefined) await groups.handleOutboxDelivered(openDomain, row, messageId, at)
+    },
+  })
+  groups = new BotGroups(ctx, {
+    ready: domain.ready,
+    now,
+    config,
+    queue: mutationQueue,
+    activity,
+    wake,
+    metrics,
+    resolveCredential: async ref => await resolveCredentialRef(ctx, ref),
   })
   const matter = new BotMatter(ctx, {
     ready: domain.ready,
@@ -343,8 +464,13 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     activity,
     wake,
     metrics,
+    onChannelEvent: async (frame) => {
+      if (groups !== undefined) await groups.handleMatterChannelFrame(frame)
+    },
   })
-  const transition = new BotTransition(activity, execution, matter)
+  const transition = new BotTransition(activity, execution, matter, {
+    hasActiveForActivity: async activityId => await automations.hasActiveForActivity(activityId),
+  })
   const scheduler = new BotScheduler(ctx, {
     ready: domain.ready,
     now,
@@ -361,6 +487,8 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     activity,
   })
   const adapters = createWorkerAdapters(ctx, config, {
+    activity,
+    now,
     botPermission: async (botId) => {
       const open = await domain.ready
       const bot = open.table('bots').get(botId)
@@ -417,6 +545,40 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
       await workerRuns?.handleBotArchivedInDomain(openDomain, botId, at)
     },
   })
+  const botViewOf = (bot: { readonly id: string; readonly homeSessionId?: string; readonly archivedAt?: number; readonly agentPreset?: string }) => ({
+    id: bot.id,
+    ...(bot.homeSessionId === undefined ? {} : { homeSessionId: bot.homeSessionId }),
+    ...(bot.archivedAt === undefined ? {} : { archivedAt: bot.archivedAt }),
+    ...(bot.agentPreset === undefined ? {} : { agentPreset: bot.agentPreset }),
+  })
+  const automations = new BotAutomations({
+    ctx,
+    ready: domain.ready,
+    now,
+    config,
+    queue: mutationQueue,
+    activity,
+    wake,
+    scheduler,
+    metrics,
+    resolveCredential: async ref => await resolveCredentialRef(ctx, ref),
+    getBot: async (botId) => {
+      try {
+        return botViewOf(await registry!.getBot(botId))
+      } catch (error) {
+        if ((error as { readonly code?: unknown }).code === 'bots/not-found') return undefined
+        throw error
+      }
+    },
+    ensureHomeSession: async (botId) => {
+      try {
+        return botViewOf(await registry!.ensureHomeSession(botId))
+      } catch {
+        return undefined
+      }
+    },
+    ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
+  })
   void new ActivityRegistrar(ctx, {
     activity,
     viewOfSession: session => execution.timelineViewOf(session),
@@ -426,9 +588,13 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
   installActivityTools(ctx, tools)
   const workerTools = createWorkerTools({ activity, workers: workerRuns })
   installWorkerTools(ctx, workerTools)
+  const groupTools = createGroupTools({ activity, groups })
+  installGroupTools(ctx, groupTools)
   wake.start()
   scheduler.start()
   matter.start()
+  automations.start()
+  installAutomationWebhookRoute(ctx, automations)
   void workerRuns.reconcile().catch((error: unknown) => {
     ctx.logger?.warn?.(`dsh-bots: worker reconcile failed: ${error instanceof Error ? error.message : 'unknown'}`)
   })
@@ -440,6 +606,8 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
   ctx.provide(BOTS_TRANSITION_SERVICE, transition)
   ctx.provide(BOTS_WORKERS_SERVICE, workerRuns)
   ctx.provide(BOTS_WORKTREE_SERVICE, worktree)
+  ctx.provide(BOTS_AUTOMATIONS_SERVICE, automations)
+  ctx.provide(BOTS_GROUPS_SERVICE, groups)
   const service = new BotAdminService(ctx, {
     ready: domain.ready,
     now,
@@ -452,6 +620,8 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     mutationQueue,
     usage,
     wake,
+    automations,
+    groups,
   })
   ctx.provide(MATTER_BOT_PROJECTION_SERVICE, createMatterBotProjection(registry))
   void service

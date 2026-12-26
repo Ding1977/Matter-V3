@@ -109,6 +109,7 @@ async function requireCallerBot(activity: BotActivity, exec: ToolRunContext): Pr
 // Schema DSL helpers for the DSH tool registry.
 const str = (description?: string) => ({ type: 'string' as const, ...(description === undefined ? {} : { description }) })
 const integer = (description?: string) => ({ type: 'integer' as const, ...(description === undefined ? {} : { description }) })
+const boolean = (description?: string) => ({ type: 'boolean' as const, ...(description === undefined ? {} : { description }) })
 const number = (description?: string) => ({ type: 'number' as const, ...(description === undefined ? {} : { description }) })
 const json = () => ({ type: 'json' as const })
 const req = <T extends VS>(value: T): T & { readonly required: true } => ({ ...value, required: true })
@@ -233,6 +234,8 @@ const settleArgsZod = z.object({
   outcome: z.enum(['done', 'canceled', 'duplicate']),
   evidence: z.string().max(4096).optional(),
   requestId: z.string().min(1).max(128).optional(),
+  force: z.boolean().optional(),
+  forceReason: z.string().max(512).optional(),
 }).strict()
 const askArgsZod = z.object({
   activityId: z.string().min(1).max(200),
@@ -450,12 +453,14 @@ export function createActivityTools(deps: ActivityToolDeps): ActivityToolDefinit
   const settleTool = authoredTool({
     name: 'activity_settle',
     description:
-      'Close Activity as done, canceled, or duplicate. Clearing any blocker first is required; done requires non-empty delivery evidence unless a Matter deliverable already exists. Bound Activities pass Matter close gates before status changes. Returns the updated Activity detail.',
+      'Close Activity as done, canceled, or duplicate. Clearing any blocker first is required; done requires non-empty delivery evidence unless a Matter deliverable already exists. Bound Activities pass Matter close gates before status changes. An active Automation link blocks done unless force and forceReason are supplied, and the forced reason is recorded. Returns the updated Activity detail.',
     parameters: {
       activityId: req(str('Activity to update.')),
       expectedRev: req(integer('Current rev from the last read.')),
       outcome: req({ type: 'string', enum: ['done', 'canceled', 'duplicate'], description: 'Terminal main status.' }),
       evidence: str('Delivery evidence or brief outcome reason; required when outcome is done.'),
+      force: boolean('Force done while an active Automation is linked; requires forceReason.'),
+      forceReason: str('Reason recorded in the settle event when force is true.'),
       requestId: requestIdDsl,
     },
     output: { schema: detailSchema, render: renderJson },

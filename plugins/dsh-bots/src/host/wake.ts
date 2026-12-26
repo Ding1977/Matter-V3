@@ -11,6 +11,7 @@ import { createUserMessage, type ContextFormed } from '@deepseek-ai/dsh-llm'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { BOT_ERROR_CODES } from '../shared/error-codes.ts'
 import type {
+  WakeDigestGroupContextDto,
   WakeDigestItemDto,
   WakeOutboxDto,
   WakeOutboxKind,
@@ -33,12 +34,16 @@ declare module '@deepseek-ai/dsh-llm' {
 
 /** Single-flight delivery lease duration for one Bot. */
 export const WAKE_DELIVERY_LEASE_MS = 30_000
-/** Default upper bound for one digest item's fact text in UTF-8 bytes. */
+/** Maximum number of UTF-8 bytes in one digest item's fact text. */
 export const DIGEST_FACT_MAX_BYTES = 280
 /** Default upper bound for one digest item's requiredAction in UTF-8 bytes. */
 export const DIGEST_ACTION_MAX_BYTES = 200
 /** Maximum number of completedSteps entries kept in a digest item. */
 export const DIGEST_COMPLETED_STEPS_MAX = 5
+/** Maximum excerpt characters kept before a group mention. */
+export const DIGEST_GROUP_EXCERPT_BEFORE_MAX = 1_000
+/** Maximum excerpt characters kept after a group mention. */
+export const DIGEST_GROUP_EXCERPT_AFTER_MAX = 3_000
 
 /** Persisted outbox ledger row. */
 export interface WakeOutboxRecord {
@@ -48,6 +53,7 @@ export interface WakeOutboxRecord {
   readonly kind: WakeOutboxKind
   readonly idempotencyKey: string
   readonly digestItem: WakeDigestItemDto
+  readonly followUps?: 'steer' | 'queue'
   readonly sourceEventId?: string
   readonly wakeEventId?: string
   readonly state: WakeOutboxState
@@ -79,6 +85,7 @@ export interface WakeEnqueueInput {
   readonly activityId?: string
   readonly kind?: WakeOutboxKind
   readonly idempotencyKey: string
+  readonly followUps?: 'steer' | 'queue'
   readonly digestItem: {
     readonly activityId?: string
     readonly displayId?: string
@@ -87,6 +94,7 @@ export interface WakeEnqueueInput {
     readonly requiredAction?: string
     readonly idempotencyKey?: string
     readonly completedSteps?: readonly string[]
+    readonly groupContext?: WakeDigestGroupContextDto
   }
   readonly sourceEventId?: string
 }
@@ -105,6 +113,60 @@ export interface BuiltWakeDigest {
   readonly bytes: number
 }
 
+/** Truncate text to a maximum number of Unicode code points. */
+function truncateChars(text: string, maxChars: number): string {
+  const chars = Array.from(text)
+  if (chars.length <= maxChars) return text
+  return chars.slice(0, Math.max(0, maxChars)).join('')
+}
+
+function optionalGroupContext(value: unknown): WakeDigestGroupContextDto | undefined {
+  if (!isRecordLike(value)) return undefined
+  const roomId = typeof value.roomId === 'string' && value.roomId.trim().length > 0
+    ? truncateChars(value.roomId, 200)
+    : undefined
+  if (roomId === undefined) return undefined
+  const optionalText = (key: string, maxChars: number): string | undefined => {
+    const raw = value[key]
+    if (typeof raw !== 'string' || raw.length === 0) return undefined
+    return truncateChars(raw, maxChars)
+  }
+  const optionalNumber = (key: string): number | undefined => {
+    const raw = value[key]
+    return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : undefined
+  }
+  const messageId = optionalText('messageId', 200)
+  const threadId = optionalText('threadId', 200)
+  const author = optionalText('author', 120)
+  const mention = optionalText('mention', 120)
+  const excerptRaw = value.excerpt
+  const excerpt = typeof excerptRaw === 'string' && excerptRaw.length > 0
+    ? truncateChars(excerptRaw, DIGEST_GROUP_EXCERPT_BEFORE_MAX + DIGEST_GROUP_EXCERPT_AFTER_MAX)
+    : undefined
+  const seq = optionalNumber('seq')
+  const excerptBeforeChars = optionalNumber('excerptBeforeChars')
+  const excerptAfterChars = optionalNumber('excerptAfterChars')
+  const depth = optionalNumber('depth')
+  const chainId = optionalText('chainId', 200)
+  const replyTo = optionalText('replyTo', 200)
+  const followUps = value.followUps === 'steer' || value.followUps === 'queue' ? value.followUps : undefined
+  return {
+    roomId,
+    ...(messageId === undefined ? {} : { messageId }),
+    ...(seq === undefined ? {} : { seq }),
+    ...(threadId === undefined ? {} : { threadId }),
+    ...(author === undefined ? {} : { author }),
+    ...(mention === undefined ? {} : { mention }),
+    ...(excerpt === undefined ? {} : { excerpt }),
+    ...(excerptBeforeChars === undefined ? {} : { excerptBeforeChars: Math.min(excerptBeforeChars, DIGEST_GROUP_EXCERPT_BEFORE_MAX) }),
+    ...(excerptAfterChars === undefined ? {} : { excerptAfterChars: Math.min(excerptAfterChars, DIGEST_GROUP_EXCERPT_AFTER_MAX) }),
+    ...(chainId === undefined ? {} : { chainId }),
+    ...(depth === undefined ? {} : { depth }),
+    ...(followUps === undefined ? {} : { followUps }),
+    ...(replyTo === undefined ? {} : { replyTo }),
+  }
+}
+
 /**
  * Normalize one digest item into a bounded structured fact. Unknown fields
  * (transcript, toolargs, bodies) are never copied.
@@ -120,6 +182,7 @@ export function normalizeWakeDigestItem(outboxId: string, input: WakeEnqueueInpu
   const fact = truncateSummaryBytes(input.digestItem.fact ?? '', DIGEST_FACT_MAX_BYTES).trim()
   const requiredAction = truncateSummaryBytes(input.digestItem.requiredAction ?? '', DIGEST_ACTION_MAX_BYTES).trim()
   const steps = normalizeCompletedSteps(input.digestItem.completedSteps)
+  const groupContext = optionalGroupContext(input.digestItem.groupContext)
   void outboxId
   return {
     ...(activityId === undefined ? {} : { activityId }),
@@ -129,7 +192,12 @@ export function normalizeWakeDigestItem(outboxId: string, input: WakeEnqueueInpu
     requiredAction,
     idempotencyKey: key,
     ...(steps === undefined ? {} : { completedSteps: steps }),
+    ...(groupContext === undefined ? {} : { groupContext }),
   }
+}
+
+function isRecordLike(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function optionalBoundedString(value: unknown, maxBytes: number): string | undefined {
@@ -164,7 +232,12 @@ export function normalizeIdempotencyKey(value: unknown): string {
   return value
 }
 
-function renderDigestLine(item: WakeDigestItemDto, factCap = DIGEST_FACT_MAX_BYTES, actionCap = DIGEST_ACTION_MAX_BYTES): string {
+function renderDigestLine(
+  item: WakeDigestItemDto,
+  factCap = DIGEST_FACT_MAX_BYTES,
+  actionCap = DIGEST_ACTION_MAX_BYTES,
+  groupExcerptCap?: number,
+): string {
   const picked: Record<string, unknown> = {
     ...(item.activityId === undefined ? {} : { activityId: item.activityId }),
     ...(item.displayId === undefined ? {} : { displayId: item.displayId }),
@@ -175,6 +248,29 @@ function renderDigestLine(item: WakeDigestItemDto, factCap = DIGEST_FACT_MAX_BYT
   }
   if (item.completedSteps !== undefined && item.completedSteps.length > 0) {
     picked.completedSteps = item.completedSteps.slice(0, DIGEST_COMPLETED_STEPS_MAX)
+  }
+  if (item.groupContext !== undefined) {
+    const context = item.groupContext
+    const excerpt = context.excerpt === undefined
+      ? undefined
+      : groupExcerptCap === undefined
+        ? context.excerpt
+        : truncateChars(context.excerpt, Math.max(0, groupExcerptCap))
+    picked.groupContext = {
+      roomId: context.roomId,
+      ...(context.messageId === undefined ? {} : { messageId: context.messageId }),
+      ...(context.seq === undefined ? {} : { seq: context.seq }),
+      ...(context.threadId === undefined ? {} : { threadId: context.threadId }),
+      ...(context.author === undefined ? {} : { author: context.author }),
+      ...(context.mention === undefined ? {} : { mention: context.mention }),
+      ...(excerpt === undefined || excerpt.length === 0 ? {} : { excerpt }),
+      ...(context.excerptBeforeChars === undefined ? {} : { excerptBeforeChars: context.excerptBeforeChars }),
+      ...(context.excerptAfterChars === undefined ? {} : { excerptAfterChars: context.excerptAfterChars }),
+      ...(context.chainId === undefined ? {} : { chainId: context.chainId }),
+      ...(context.depth === undefined ? {} : { depth: context.depth }),
+      ...(context.followUps === undefined ? {} : { followUps: context.followUps }),
+      ...(context.replyTo === undefined ? {} : { replyTo: context.replyTo }),
+    }
   }
   return `- ${JSON.stringify(picked)}`
 }
@@ -211,15 +307,25 @@ export function buildWakeDigest(
   }
   for (const entry of entries) {
     if (includedOutboxIds.length >= maxItems) break
-    const attempts: Array<readonly [number, number]> = [
-      [DIGEST_FACT_MAX_BYTES, DIGEST_ACTION_MAX_BYTES],
-      [140, 120],
-      [72, 64],
-      [0, 0],
-    ]
+    const attempts: Array<readonly [number, number, number | undefined]> = []
+    const groupCaps: readonly (number | undefined)[] = entry.digestItem.groupContext?.excerpt === undefined
+      ? [undefined]
+      : (() => {
+          const full = Array.from(entry.digestItem.groupContext?.excerpt ?? '').length
+          return [...new Set([full, 1_500, 600, 200, 0])].filter(value => value <= full)
+        })()
+    for (const groupCap of groupCaps) {
+      attempts.push([DIGEST_FACT_MAX_BYTES, DIGEST_ACTION_MAX_BYTES, groupCap])
+      attempts.push([140, 120, groupCap])
+      if (groupCap === undefined) {
+        attempts.push([72, 64, groupCap])
+        attempts.push([0, 0, groupCap])
+      }
+    }
+    attempts.push([DIGEST_FACT_MAX_BYTES, DIGEST_ACTION_MAX_BYTES, 0])
     let accepted: string | undefined
-    for (const [factCap, actionCap] of attempts) {
-      const line = renderDigestLine(entry.digestItem, factCap, actionCap)
+    for (const [factCap, actionCap, groupCap] of attempts) {
+      const line = renderDigestLine(entry.digestItem, factCap, actionCap, groupCap)
       const candidateLines = [...lines, line]
       const omitted = Math.max(0, entries.length - (includedOutboxIds.length + 1))
       const parts = [truncateSummaryBytes(header, maxBytes), ...candidateLines]
@@ -257,11 +363,19 @@ function safeCode(value: unknown): string {
 interface AgentLike {
   readonly id?: string
   readonly status?: string
+  readonly running?: boolean
   readonly session?: {
     readonly id?: string
     readonly header?: { readonly origin?: string; readonly agentPreset?: string }
   }
   followup?(message: unknown): unknown
+  steer?(message: unknown): unknown
+}
+
+function isAgentRunning(agent: AgentLike): boolean {
+  if (agent.running === true) return true
+  const status = typeof agent.status === 'string' ? agent.status.toLowerCase() : ''
+  return status === 'running' || status === 'busy' || status === 'working' || status === 'active'
 }
 
 interface SessionControllerLike {
@@ -340,6 +454,13 @@ export interface BotWakeDeps {
   readonly instanceId?: string
   /** Repair hook for a Bot whose Home session is missing; usually `BotRegistry.ensureHomeSession`. */
   readonly ensureHomeSession?: (botId: string) => Promise<{ readonly homeSessionId?: string } | undefined>
+  /** Post-delivery hook invoked in the write chain for each delivered outbox row (S6 group delivery). */
+  readonly onDelivered?: (
+    domain: DshBotsDomain,
+    row: WakeOutboxRecord,
+    messageId: string,
+    now: number,
+  ) => Promise<void> | void
 }
 
 interface BotSnapshot {
@@ -438,6 +559,7 @@ export class BotWake {
     const activityId = optionalInputString(input.activityId, 'activityId', 200)
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey)
     const kind = normalizeOutboxKind(input.kind)
+    const followUps = normalizeFollowUps(input.followUps)
     const digestItem = normalizeWakeDigestItem('pending', { ...input, botId, idempotencyKey, ...(activityId === undefined ? {} : { activityId }) })
     const sourceEventId = optionalInputString(input.sourceEventId, 'sourceEventId', 200)
     await this.deps.activity.ensureInitialized()
@@ -449,6 +571,7 @@ export class BotWake {
         kind,
         idempotencyKey,
         digestItem,
+        ...(followUps === undefined ? {} : { followUps }),
         ...(sourceEventId === undefined ? {} : { sourceEventId }),
       })
       if (outcome.created) {
@@ -920,8 +1043,11 @@ export class BotWake {
       content: [{ type: 'text', text: plan.digest.text }],
       source: { kind: 'dsh-bots-wake' },
     })
+    const wantsSteer = plan.rows.length > 0 && plan.rows.every(row => row.followUps === 'steer')
+    const useSteer = wantsSteer && typeof agent.steer === 'function' && isAgentRunning(agent)
     try {
-      await Promise.resolve(agent.followup(message))
+      if (useSteer && typeof agent.steer === 'function') await Promise.resolve(agent.steer(message))
+      else await Promise.resolve(agent.followup(message))
     } catch (error) {
       if (isSubagentOwnershipError(error)) return { ok: false, permanent: true, code: 'target-subagent' }
       const classification = classifyFailure(error)
@@ -1014,6 +1140,17 @@ export class BotWake {
           }
           await domain.table('mail_outbox').put(next.outboxId, sanitizeOutboxRow(next) as never)
           await this.markSourceEventsSent(domain, next, now)
+          if (this.deps.onDelivered !== undefined) {
+            try {
+              await this.deps.onDelivered(domain, next, outcome.messageId, now)
+            } catch (error) {
+              this.log('warn', 'delivered-hook-failed', {
+                botId: next.botId,
+                outboxId: next.outboxId,
+                code: safeCode(isRecord(error) ? error.code : undefined),
+              })
+            }
+          }
           if (next.activityId !== undefined) {
             const sidecar = domain.table('activity_sidecar').get(next.activityId) as unknown as ActivitySidecarRecord | undefined
             await this.deps.activity.appendEvent(domain, {
@@ -1133,6 +1270,7 @@ export class BotWake {
       readonly kind: WakeOutboxKind
       readonly idempotencyKey: string
       readonly digestItem: WakeDigestItemDto
+      readonly followUps?: 'steer' | 'queue'
       readonly sourceEventId?: string
     },
   ): Promise<{ readonly outbox: WakeOutboxRecord; readonly created: boolean }> {
@@ -1166,6 +1304,7 @@ export class BotWake {
       kind: input.kind,
       idempotencyKey: input.idempotencyKey,
       digestItem: input.digestItem,
+      ...(input.followUps === undefined ? {} : { followUps: input.followUps }),
       ...(input.sourceEventId === undefined ? {} : { sourceEventId: input.sourceEventId }),
       ...(wakeEvent === undefined ? {} : { wakeEventId: wakeEvent.eventId }),
       state: 'owed',
@@ -1229,6 +1368,12 @@ function optionalInputString(value: unknown, field: string, max: number): string
   return value
 }
 
+function normalizeFollowUps(value: unknown): 'steer' | 'queue' | undefined {
+  if (value === undefined) return undefined
+  if (value === 'steer' || value === 'queue') return value
+  throw new RemoteError(BOT_ERROR_CODES.invalid, 'invalid followUps: invalid', { field: 'followUps', reason: 'invalid' })
+}
+
 function normalizeOutboxKind(value: unknown): WakeOutboxKind {
   if (value === undefined) return 'wake'
   const kinds: readonly WakeOutboxKind[] = ['wake', 'question-answered', 'matter-event', 'worker-settled', 'group-mention', 'human-directive']
@@ -1246,6 +1391,7 @@ function sanitizeOutboxRow(row: WakeOutboxRecord): Record<string, unknown> {
     kind: row.kind,
     idempotencyKey: row.idempotencyKey,
     digestItem: row.digestItem,
+    ...(row.followUps === undefined ? {} : { followUps: row.followUps }),
     ...(row.sourceEventId === undefined ? {} : { sourceEventId: row.sourceEventId }),
     ...(row.wakeEventId === undefined ? {} : { wakeEventId: row.wakeEventId }),
     state: row.state,
@@ -1272,6 +1418,7 @@ export function outboxDto(row: WakeOutboxRecord): WakeOutboxDto {
     kind: row.kind,
     idempotencyKey: row.idempotencyKey,
     digestItem: row.digestItem,
+    ...(row.followUps === undefined ? {} : { followUps: row.followUps }),
     state: row.state,
     attempts: row.attempts,
     replayCount: row.replayCount,

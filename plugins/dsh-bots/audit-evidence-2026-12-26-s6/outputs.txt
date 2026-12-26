@@ -1,0 +1,214 @@
+Matter Bots S6 — DSH 0.4.0-alpha.1 隔离实测记录（2026-12-26）
+
+环境与安全
+- 安装版 DSH 0.4.0-alpha.1：/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh。
+- 两轮隔离：临时 DSH_HOME、临时 HOME、临时 botsRoot；profile bundles=@deepseek-ai/dsh-base,@deepseek-ai/dsh-web-app,@deepseek-ai/dsh-timeline,s6-probe,@matter/dsh-bots（s6-probe 为临时 probe driver，不属于仓库；profile node_modules 链接本 worktree 插件与 probe）。
+- Round local：Config.matter.baseUrl 为空（纯本地房间），无 Matter 服务/凭据；Round matter：临时 .credentials.yaml 仅 fake refs.MATTER_BOT_PAT（0600），本地 fake Matter Channel HTTP MCP/read-model/SSE fixture 绑定 127.0.0.1 临时端口。
+- 未调用真实模型/付费服务/真实凭据；未连接或写入任何生产 Matter/Orca；目标 Bot 隔离期间处于 paused，wake outbox 行保持 owed，仅验证 digest 构造与不触发真实 Home 模型回合（真实 followup/steer 投递与 deliveredTo 由 test/groups.test.ts 的 fake agent 集成测试覆盖）。
+- 运行结束后已 kill dsh/Chrome/fake server 并删除临时 DSH_HOME/profile/probe 与临时 HOME（证据为本文件内记录）。
+
+========================================================================
+Round local：Config.matter.baseUrl 为空（本地房间）
+========================================================================
+{
+  "ok": true,
+  "round": "local",
+  "checks": {
+    "servicesReady": true,
+    "botsCreated": true,
+    "bothHomeSessionsReady": true,
+    "botBPaused": true,
+    "groupToolsRegistered": true,
+    "roomCreated": true,
+    "roomIdempotent": true,
+    "message1Stored": true,
+    "ownerMessageNoOutboxForAuthor": true,
+    "outboxDigestBuilt": true,
+    "pausedBotStaysOwed": true,
+    "noModelTurnTriggered": true,
+    "listMessagesStored": true,
+    "localRoomNoMatter": true,
+    "requestStateMachine": true,
+    "requestListDone": true,
+    "quietSuppressed": true,
+    "quietNoOutbox": true
+  },
+  "errors": [],
+  "details": {
+    "bots": {
+      "a": {
+        "id": "bot_02d58334-df3f-4a59-a508-4babb1f5b27d",
+        "homeSessionState": "ready",
+        "homeSessionIdPresent": true
+      },
+      "b": {
+        "id": "bot_c31ee818-1af2-4633-8f0e-3069b489b1db",
+        "homeSessionState": "ready",
+        "homeSessionIdPresent": true
+      }
+    },
+    "toolCount": 26,
+    "groupTools": [
+      "bot_group_send",
+      "bot_group_ask",
+      "bot_group_handoff"
+    ],
+    "room": {
+      "roomId": "room_abb99529-bd76-459a-b608-b7a65b0c79c2",
+      "settings": {
+        "replyMode": "mentions",
+        "maxRequestDepth": 4
+      }
+    },
+    "message1": {
+      "seq": 1,
+      "messageId": "gm_e201dee6-1404-4513-ba96-03262a051a61",
+      "mentions": [
+        "bot_c31ee818-1af2-4633-8f0e-3069b489b1db"
+      ],
+      "effectiveFollowUps": "queue",
+      "matter": null
+    },
+    "outboxRow1": {
+      "state": "owed",
+      "kind": "group-mention",
+      "followUps": "queue",
+      "excerptChars": 20,
+      "before": 0,
+      "after": 20
+    },
+    "metrics": {
+      "group_matter_outbound": 0,
+      "group_matter_inbound": 0
+    },
+    "activityUsageRows": 1
+  }
+}
+
+--- dsh-local.log（token 已脱敏；仅 Web URL 行，无 dsh-bots warning/error）---
+dsh web: http://127.0.0.1:51465/?token=<redacted>
+
+========================================================================
+Round matter：fake Matter Channel + SSE 回流
+========================================================================
+{
+  "ok": true,
+  "round": "matter",
+  "checks": {
+    "fakeServerStarted": true,
+    "servicesReady": true,
+    "botsCreated": true,
+    "bothHomeSessionsReady": true,
+    "botBPaused": true,
+    "groupToolsRegistered": true,
+    "roomCreated": true,
+    "roomIdempotent": true,
+    "sseConnected": true,
+    "message1Stored": true,
+    "ownerMessageNoOutboxForAuthor": true,
+    "outboxDigestBuilt": true,
+    "pausedBotStaysOwed": true,
+    "noModelTurnTriggered": true,
+    "listMessagesStored": true,
+    "matterOutboundPost": true,
+    "ownLoopbackSkipped": true,
+    "inboundFromSse": true,
+    "inboundBodyReadViaMcp": true,
+    "inboundDedup": true,
+    "requestStateMachine": true,
+    "requestListDone": true,
+    "quietSuppressed": true,
+    "quietNoOutbox": true
+  },
+  "errors": [],
+  "details": {
+    "bots": {
+      "a": {
+        "id": "bot_fdfaafc3-2880-47ee-b9b0-c247dc90fa06",
+        "homeSessionState": "ready",
+        "homeSessionIdPresent": true
+      },
+      "b": {
+        "id": "bot_74798a0e-2eb0-4ac1-992a-33f8012648fa",
+        "homeSessionState": "ready",
+        "homeSessionIdPresent": true
+      }
+    },
+    "toolCount": 26,
+    "groupTools": [
+      "bot_group_send",
+      "bot_group_ask",
+      "bot_group_handoff"
+    ],
+    "room": {
+      "roomId": "room_8d2efe70-210a-43eb-9991-f656af63019a",
+      "settings": {
+        "replyMode": "mentions",
+        "maxRequestDepth": 4
+      },
+      "channelId": "CHN-1"
+    },
+    "message1": {
+      "seq": 1,
+      "messageId": "gm_f4fa6d6c-17cd-4ebf-8d61-9ebf397fd883",
+      "mentions": [
+        "bot_74798a0e-2eb0-4ac1-992a-33f8012648fa"
+      ],
+      "effectiveFollowUps": "queue",
+      "matter": {
+        "linked": true,
+        "matterChannelId": "CHN-1",
+        "matterMessageId": "MSG-1"
+      }
+    },
+    "outboxRow1": {
+      "state": "owed",
+      "kind": "group-mention",
+      "followUps": "queue",
+      "excerptChars": 20,
+      "before": 0,
+      "after": 20
+    },
+    "inbound": {
+      "matterSeq": 3,
+      "roomSeq": 2,
+      "text": "@Bob hello from fake channel",
+      "mentions": [
+        "bot_74798a0e-2eb0-4ac1-992a-33f8012648fa"
+      ]
+    },
+    "metrics": {
+      "group_matter_outbound": 1,
+      "group_matter_inbound": 1
+    },
+    "activityUsageRows": 1
+  }
+}
+
+--- dsh-matter.log（token 已脱敏；仅 Web URL 行，无 dsh-bots warning/error）---
+dsh web: http://127.0.0.1:51469/?token=<redacted>
+
+========================================================================
+Chrome headless 最小 profile 页面加载检查（独立 Chrome user-data-dir + 独立调试端口；S6 未改 Client UI，沿用 S5b 检查方式）
+========================================================================
+{
+  "evaluated": {
+    "title": "DeepSeek Harness",
+    "platform": null,
+    "slotErrors": 0,
+    "botsRoot": true,
+    "sidebarPresent": true,
+    "bodyLength": 296,
+    "bodyError": false
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "logErrors": [],
+  "dshLog": "dsh web: http://127.0.0.1:51485/?token=<redacted>"
+}
+
+========================================================================
+补充说明
+- 真实链路核对：未调用生产 Matter/Orca；真实 Matter MCP 的 action 名称与参数按仓库 packages/agent/mcp/src/{handler,tools}.ts 核对（matter_channel/post/read 与 channel/message 事件 payload 不含正文，入站正文经 read 拉取），本地 fake fixture 复刻同一响应/SSE 形状。
+- 隔离中的 S6 覆盖：插件两轮 active 无 dsh-bots 告警；真实 createBot 生成两个 Home 会话；owner createGroupRoom 幂等与 settings 默认 mentions/maxRequestDepth 4；owner sendGroupMessage 生成 room seq 1/mention 按显示名解析/独立会话 outbox digest（group-mention kind、groupContext excerpt 前后界）；quiet NO_REPLY 抑制房间消息/outbox/Matter post；requestBot peer 幂等→acknowledge done→listGroupRequests；fake Matter 出站 post requestId=room:<id>:msg:<seq> + out link + 自身 SSE 回声跳过；fake Matter 入站 channel/message 经 read 拉正文→room seq 与 Matter seq 独立（Matter seq 3 vs room seq 2）→in link→outbox→重复帧去重；真实工具面注册 3 个 bot_group_*（总 26）。
+- 边界：真实 Matter/Orca 生产链路、真实模型回合、真实 Web 凭据/多设备、S7 UI（群聊面板）未在本次验收范围。

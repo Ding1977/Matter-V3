@@ -315,7 +315,7 @@ export interface RestoreBotRequestDto {
 /** Client-visible Bots change notification emitted on the Cordis event bus. */
 export interface BotsChangedEvent {
   readonly revision: number
-  readonly scope: 'bot' | 'activity' | 'worker'
+  readonly scope: 'bot' | 'activity' | 'worker' | 'group'
   readonly botId?: string
   readonly activityId?: string
 }
@@ -347,6 +347,23 @@ export type WakeOutboxKind =
   | 'group-mention'
   | 'human-directive'
 
+/** Bounded group room context carried by a group mention digest item. */
+export interface WakeDigestGroupContextDto {
+  readonly roomId: string
+  readonly messageId?: string
+  readonly seq?: number
+  readonly threadId?: string
+  readonly author?: string
+  readonly mention?: string
+  readonly excerpt?: string
+  readonly excerptBeforeChars?: number
+  readonly excerptAfterChars?: number
+  readonly chainId?: string
+  readonly depth?: number
+  readonly followUps?: 'steer' | 'queue'
+  readonly replyTo?: string
+}
+
 /** One bounded structured fact included in a wake digest. */
 export interface WakeDigestItemDto {
   readonly activityId?: string
@@ -356,6 +373,7 @@ export interface WakeDigestItemDto {
   readonly requiredAction: string
   readonly idempotencyKey: string
   readonly completedSteps?: readonly string[]
+  readonly groupContext?: WakeDigestGroupContextDto
 }
 
 /** Owner-visible summary of one outbox row returned by `retryOutbox`. */
@@ -366,6 +384,7 @@ export interface WakeOutboxDto {
   readonly kind: WakeOutboxKind
   readonly idempotencyKey: string
   readonly digestItem?: WakeDigestItemDto
+  readonly followUps?: 'steer' | 'queue'
   readonly state: WakeOutboxState
   readonly attempts: number
   readonly replayCount: number
@@ -377,4 +396,317 @@ export interface WakeOutboxDto {
   readonly lastError?: string
   readonly createdAt: number
   readonly updatedAt: number
+}
+
+/** Automation trigger kind supported by `dshBots` owner-only methods. */
+export type AutomationTriggerKind = 'schedule' | 'webhook'
+
+/** Daily timing selector accepted by the Host schedule service. */
+export interface AutomationDailyTimingDto {
+  readonly time: string
+  readonly time_zone: string
+}
+
+/** Weekly timing selector accepted by the Host schedule service. */
+export interface AutomationWeeklyTimingDto {
+  readonly time: string
+  readonly time_zone: string
+  readonly weekdays: readonly number[]
+}
+
+/** Five-field cron timing selector accepted by the Host schedule service. */
+export interface AutomationCronTimingDto {
+  readonly expression: string
+  readonly time_zone: string
+}
+
+/** Schedule timing selector passed through to `ctx.schedule`; only the matching member is used. */
+export interface AutomationTimingDto {
+  readonly kind: 'after' | 'at' | 'every' | 'daily' | 'weekly' | 'cron' | 'rrule'
+  readonly at?: string
+  readonly after_seconds?: number
+  readonly every_seconds?: number
+  readonly daily?: AutomationDailyTimingDto
+  readonly weekly?: AutomationWeeklyTimingDto
+  readonly cron?: AutomationCronTimingDto
+  readonly rrule?: string
+}
+
+/** Trigger projection of an automation. */
+export interface AutomationTriggerDto {
+  readonly kind: AutomationTriggerKind
+  readonly timing?: AutomationTimingDto
+  readonly subscriptionId?: string
+  readonly events?: readonly string[]
+}
+
+/** Run history entry; never contains prompts, bodies, or secrets. */
+export interface AutomationRunDto {
+  readonly runId: string
+  readonly automationId: string
+  readonly trigger: 'schedule' | 'webhook' | 'manual'
+  readonly status: 'scheduled' | 'triggered' | 'delivered' | 'failed' | 'dead' | 'skipped'
+  readonly at: number
+  readonly eventSeq?: string
+  readonly subscriptionId?: string
+  readonly scheduleMessageId?: string
+  readonly errorCode?: string
+  readonly summary?: string
+}
+
+/** Owner-visible automation read model; never contains webhook secrets or hashes. */
+export interface AutomationDto {
+  readonly automationId: string
+  readonly botId: string
+  readonly title: string
+  readonly prompt: string
+  readonly trigger: AutomationTriggerDto
+  readonly enabled: boolean
+  readonly scheduleId?: string
+  readonly targetSessionId?: string
+  readonly webhookSubscriptionId?: string
+  readonly webhookEndpoint?: string
+  readonly activityId?: string
+  readonly scheduleAvailable?: boolean
+  readonly degradedReason?: string
+  readonly rev: number
+  readonly createdAt: number
+  readonly updatedAt: number
+  readonly lastRunAt?: number
+  readonly lastRunStatus?: AutomationRunDto['status']
+  readonly recentRuns?: readonly AutomationRunDto[]
+}
+
+/** Create request for one automation; owner-only and `requestId` idempotent. */
+export interface CreateAutomationRequestDto {
+  readonly requestId: string
+  readonly botId: string
+  readonly title: string
+  readonly prompt: string
+  readonly trigger: AutomationTriggerDto
+  readonly enabled?: boolean
+  readonly targetSessionId?: string
+  readonly activityId?: string
+}
+
+/** Partial update accepted by `updateAutomation`. */
+export interface UpdateAutomationPatchDto {
+  readonly title?: string
+  readonly prompt?: string
+  readonly trigger?: AutomationTriggerDto
+  readonly enabled?: boolean
+  readonly targetSessionId?: string
+  readonly activityId?: string
+}
+
+/** Update request for one automation with optimistic revision locking. */
+export interface UpdateAutomationRequestDto {
+  readonly requestId: string
+  readonly automationId: string
+  readonly patch: UpdateAutomationPatchDto
+  readonly expectedRev?: number
+}
+
+/** Delete request for one automation. */
+export interface DeleteAutomationRequestDto {
+  readonly requestId: string
+  readonly automationId: string
+  readonly expectedRev?: number
+}
+
+/** Delete outcome for one automation. */
+export interface DeleteAutomationResultDto {
+  readonly automationId: string
+  readonly deleted: boolean
+}
+
+/** Manual run-now request for one automation. */
+export interface RunAutomationRequestDto {
+  readonly requestId: string
+  readonly automationId: string
+}
+
+/** Optional Bot filter for automation listing. */
+export interface ListAutomationsOptionsDto {
+  readonly botId?: string
+}
+
+/** Options for owner-only automation run history reads. */
+export interface ListAutomationRunsOptionsDto {
+  readonly automationId?: string
+  readonly botId?: string
+  readonly limit?: number
+}
+
+/** Group message delivery record owned by the outbox digest handoff. */
+export interface GroupMessageDeliveryDto {
+  readonly botId: string
+  readonly messageId?: string
+}
+
+/** Author of one group room message. */
+export interface GroupMessageAuthorDto {
+  readonly kind: 'owner' | 'bot' | 'system'
+  readonly id: string
+  readonly name?: string
+}
+
+/** Chain-level budget ceilings applied to bot-to-bot group requests. */
+export interface GroupChainBudgetsDto {
+  readonly maxTokens?: number
+  readonly maxToolCalls?: number
+  readonly maxCostMicros?: number
+}
+
+/** Guardrail settings of one group room. */
+export interface GroupRoomSettingsDto {
+  readonly replyMode: 'mentions' | 'all'
+  readonly maxRequestDepth: number
+  readonly chainBudgets?: GroupChainBudgetsDto
+}
+
+/** Settings accepted when creating or updating a group room. */
+export interface GroupRoomSettingsInputDto {
+  readonly replyMode?: 'mentions' | 'all'
+  readonly maxRequestDepth?: number
+  readonly chainBudgets?: GroupChainBudgetsDto | null
+}
+
+/** Owner-visible group room read model. */
+export interface GroupRoomDto {
+  readonly roomId: string
+  readonly name: string
+  readonly memberBotIds: readonly string[]
+  readonly channelId?: string
+  readonly settings: GroupRoomSettingsDto
+  readonly createdBy?: string
+  readonly createdAt: number
+  readonly updatedAt?: number
+  readonly rev: number
+}
+
+/** Owner-visible group message read model. */
+export interface GroupMessageDto {
+  readonly messageId: string
+  readonly roomId: string
+  readonly threadId?: string
+  readonly seq: number
+  readonly author: GroupMessageAuthorDto
+  readonly text: string
+  readonly mentions: readonly string[]
+  readonly followUps: 'steer' | 'queue'
+  readonly effectiveFollowUps?: 'steer' | 'queue'
+  readonly replyTo?: string
+  readonly requestId?: string
+  readonly chainId?: string
+  readonly depth?: number
+  readonly createdAt: number
+  readonly deliveredTo: readonly GroupMessageDeliveryDto[]
+  readonly ambiguousMentions?: readonly string[]
+  readonly matter?: {
+    readonly linked: boolean
+    readonly matterChannelId?: string
+    readonly matterMessageId?: string
+    readonly errorCode?: string
+  }
+}
+
+/** Group request lifecycle states for handoff and peer ask. */
+export type GroupRequestState = 'sending' | 'sent' | 'failed' | 'unknown' | 'done'
+
+/** Kind of a bot-to-bot group request. */
+export type GroupRequestKind = 'handoff' | 'peer'
+
+/** Owner-visible group request read model. */
+export interface GroupRequestDto {
+  readonly requestId: string
+  readonly roomId: string
+  readonly fromBotId: string
+  readonly toBotId: string
+  readonly kind: GroupRequestKind
+  readonly state: GroupRequestState
+  readonly payload?: string
+  readonly depth: number
+  readonly chainId: string
+  readonly retries: number
+  readonly messageId?: string
+  readonly lastError?: string
+  readonly createdAt: number
+  readonly updatedAt: number
+  readonly rev: number
+}
+
+/** Create request accepted by owner-only `createGroupRoom`. */
+export interface CreateGroupRoomRequestDto {
+  readonly requestId: string
+  readonly name: string
+  readonly memberBotIds: readonly string[]
+  readonly channelId?: string
+  readonly settings?: GroupRoomSettingsInputDto
+}
+
+/** Partial room changes accepted by `updateGroupRoom`. */
+export interface UpdateGroupRoomPatchDto {
+  readonly name?: string
+  readonly memberBotIds?: readonly string[]
+  readonly channelId?: string | null
+  readonly settings?: GroupRoomSettingsInputDto
+}
+
+/** Update request accepted by owner-only `updateGroupRoom`. */
+export interface UpdateGroupRoomRequestDto {
+  readonly requestId: string
+  readonly roomId: string
+  readonly patch: UpdateGroupRoomPatchDto
+  readonly expectedRev?: number
+}
+
+/** Options accepted by `listGroupMessages`. */
+export interface ListGroupMessagesOptionsDto {
+  readonly roomId: string
+  readonly threadId?: string
+  readonly sinceSeq?: number
+  readonly limit?: number
+}
+
+/** Owner-authored group message accepted by `sendGroupMessage`. */
+export interface SendGroupMessageRequestDto {
+  readonly requestId: string
+  readonly roomId: string
+  readonly text: string
+  readonly mentions?: readonly string[]
+  readonly followUps?: 'steer' | 'queue'
+  readonly threadId?: string
+  readonly replyTo?: string
+}
+
+/** Result returned by group message sends (quiet suppresses the room message). */
+export interface GroupSendResultDto {
+  readonly quiet: boolean
+  readonly message?: GroupMessageDto
+  readonly effectiveFollowUps: 'steer' | 'queue'
+  readonly deliveredTo: readonly GroupMessageDeliveryDto[]
+  readonly ambiguousMentions: readonly string[]
+}
+
+/** Options accepted by `listGroupRequests`. */
+export interface ListGroupRequestsOptionsDto {
+  readonly roomId?: string
+  readonly state?: GroupRequestState
+  readonly limit?: number
+}
+
+/** Request accepted by owner-only `acknowledgeGroupRequest`. */
+export interface AcknowledgeGroupRequestDto {
+  readonly requestId: string
+  readonly groupRequestId: string
+  readonly result?: string
+}
+
+/** Host-side webhook event ingress request (owner-only Remote extension point). */
+export interface IngestAutomationEventRequestDto {
+  readonly subscriptionId: string
+  readonly eventSeq: string
+  readonly eventType?: string
+  readonly summary?: string
 }

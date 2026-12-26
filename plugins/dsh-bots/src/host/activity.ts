@@ -134,6 +134,8 @@ export interface ActivityUsageRecord {
   readonly sessionId?: string
   readonly workerRunId?: string
   readonly turnId?: string
+  readonly chainId?: string
+  readonly roomId?: string
   readonly at: number
   readonly input: number
   readonly output: number
@@ -561,7 +563,7 @@ export class BotActivity {
   /** Increment the global revision and emit `dshBots/changed`. */
   async touchRevision(
     domain: DshBotsDomain,
-    change: { readonly scope: 'bot' | 'activity' | 'worker'; readonly botId?: string; readonly activityId?: string },
+    change: { readonly scope: 'bot' | 'activity' | 'worker' | 'group'; readonly botId?: string; readonly activityId?: string },
   ): Promise<number> {
     const global = domain.global.get()
     const nextRevision = global.revision + 1
@@ -872,6 +874,8 @@ export class BotActivity {
     readonly sessionId?: string
     readonly workerRunId?: string
     readonly turnId?: string
+    readonly chainId?: string
+    readonly roomId?: string
     readonly at: number
     readonly input: number
     readonly output: number
@@ -893,6 +897,8 @@ export class BotActivity {
         ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
         ...(input.workerRunId === undefined ? {} : { workerRunId: input.workerRunId }),
         ...(input.turnId === undefined ? {} : { turnId: input.turnId }),
+        ...(input.chainId === undefined ? {} : { chainId: input.chainId }),
+        ...(input.roomId === undefined ? {} : { roomId: input.roomId }),
         at: input.at,
         input: Math.max(0, input.input),
         output: Math.max(0, input.output),
@@ -910,7 +916,7 @@ export class BotActivity {
   }
 
   /** Read usage rows (optionally filtered) for skeleton verification. */
-  async listUsage(filter?: { readonly botId?: string; readonly activityId?: string }): Promise<readonly ActivityUsageRecord[]> {
+  async listUsage(filter?: { readonly botId?: string; readonly activityId?: string; readonly chainId?: string; readonly roomId?: string }): Promise<readonly ActivityUsageRecord[]> {
     await this.ensureInitialized()
     const domain = await this.openDomain()
     const rows: ActivityUsageRecord[] = []
@@ -918,6 +924,8 @@ export class BotActivity {
       const record = row as unknown as ActivityUsageRecord
       if (filter?.botId !== undefined && record.botId !== filter.botId) continue
       if (filter?.activityId !== undefined && record.activityId !== filter.activityId) continue
+      if (filter?.chainId !== undefined && record.chainId !== filter.chainId) continue
+      if (filter?.roomId !== undefined && record.roomId !== filter.roomId) continue
       rows.push(record)
     }
     rows.sort((left, right) => left.at - right.at || left.usageId.localeCompare(right.usageId))

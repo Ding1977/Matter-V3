@@ -151,6 +151,8 @@ export interface BotMatterDeps {
   readonly reconnectBaseMs?: number
   readonly reconnectMaxMs?: number
   readonly timers?: MatterEventTimers
+  /** S6: forwards `channel/*` frames to the group chat service for channel-bound rooms. */
+  readonly onChannelEvent?: (frame: MatterEventFrame) => Promise<void> | void
 }
 
 interface CredentialsLike {
@@ -1564,6 +1566,9 @@ export class BotMatter {
         await this.handleCommentCreated(client, frame)
         return
       default:
+        if (frame.type.startsWith('channel/') && this.deps.onChannelEvent !== undefined) {
+          await this.deps.onChannelEvent(frame)
+        }
         return
     }
   }

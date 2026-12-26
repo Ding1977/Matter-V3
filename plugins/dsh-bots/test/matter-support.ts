@@ -71,6 +71,63 @@ export interface FakeMcpCall {
   readonly args: Record<string, unknown>
 }
 
+export interface FakeChannelMessage {
+  id: string
+  channelId: string
+  seq: number
+  senderId: string
+  kind: 'message' | 'request' | 'reply' | 'result'
+  bodyMd: string
+  createdAt: number
+  replyToMessageId?: string
+  requestMessageId?: string
+}
+
+export interface FakeChannelHandoff {
+  id: string
+  channelId: string
+  requestMessageId: string
+  rootRequestMessageId?: string
+  chainDepth?: number
+  requesterId: string
+  assigneeId: string
+  status: 'queued' | 'leased' | 'retry_wait' | 'completed' | 'failed' | 'dead' | 'canceled'
+  attemptCount: number
+  maxAttempts: number
+  leaseVersion: number
+  leaseExpiresAt?: number
+  availableAt?: number
+  resultMessageId?: string
+  linkedIssueId?: string
+  linkedDocumentId?: string
+  errorCode?: string
+  errorMessage?: string
+  createdAt: number
+  updatedAt: number
+  terminalAt?: number
+}
+
+export interface FakeChannelUsage {
+  handoffId: string
+  channelId?: string
+  attemptCount: number
+  tokenUnits?: number
+  toolCalls?: number
+  costMicros?: number
+  source?: string
+  recordedAt?: number
+}
+
+export interface FakeChannelApproval {
+  id: string
+  channelId?: string
+  handoffId: string
+  leaseVersion: number
+  status: 'pending' | 'approved' | 'denied' | 'expired' | 'canceled'
+  createdAt?: number
+  expiresAt?: number
+}
+
 /** Local HTTP fake implementing the deployed Matter MCP, SSE, and poll contracts. */
 export class FakeMatterServer {
   readonly token: string
@@ -84,6 +141,17 @@ export class FakeMatterServer {
   private commentSeq = 0
   private issueCreateRequests = new Map<string, string>()
   private commentCreateRequests = new Map<string, string>()
+  private channelIds = new Set<string>()
+  private channelMessageRows: FakeChannelMessage[] = []
+  private channelHandoffMap = new Map<string, FakeChannelHandoff>()
+  private channelUsageRows: FakeChannelUsage[] = []
+  private channelApprovals: FakeChannelApproval[] = []
+  private channelRequestIdempotency = new Map<string, { message: FakeChannelMessage; handoff: FakeChannelHandoff }>()
+  private channelRetryIdempotency = new Map<string, { message: FakeChannelMessage; handoff: FakeChannelHandoff }>()
+  private channelPostIdempotency = new Map<string, FakeChannelMessage>()
+  private channelMsgSeq = 0
+  private channelHandoffSeq = 0
+  private channelApprovalSeq = 0
   private sseClients = new Set<ServerResponse>()
   private started = false
   baseUrl = ''
@@ -158,6 +226,210 @@ export class FakeMatterServer {
 
   createCallsFor(tool: string): number {
     return this.mcpCalls.filter(call => call.name === tool && call.args.action === 'create').length
+  }
+
+  /** Ensure one fake Agent Channel exists. */
+  ensureChannel(channelId = 'CHN-1'): void {
+    this.channelIds.add(channelId)
+  }
+
+  /**
+   * Emulate an inbound Matter Channel message from a human (or another member)
+   * and broadcast its `channel/message` SSE event.
+   */
+  humanChannelMessage(channelId: string, bodyMd: string, senderId = 'USR-human', replyToMessageId?: string): FakeChannelMessage {
+    if (!this.channelIds.has(channelId)) throw new Error(`channel/not-found: no channel ${channelId}`)
+    const message = this.appendChannelMessage(channelId, senderId, replyToMessageId === undefined ? 'message' : 'reply', bodyMd, replyToMessageId)
+    this.recordEvent('channel/message', 'message', message.id, {
+      actorId: senderId,
+      fields: {
+        channelId: { to: channelId },
+        messageId: { to: message.id },
+        seq: { to: message.seq },
+        kind: { to: message.kind },
+        senderId: { to: senderId },
+        ...(replyToMessageId === undefined ? {} : { replyToMessageId: { to: replyToMessageId } }),
+      },
+    })
+    return message
+  }
+
+  /** Create one issue row directly for linkIssue/adopt tests. */
+  seedIssue(issueId: string, title = 'Seed issue', status = 'todo'): void {
+    const now = Date.now()
+    this.issues.set(issueId, {
+      id: issueId,
+      title,
+      status,
+      issueType: 'task',
+      rev: 1,
+      contentRev: 1,
+      links: [],
+      assignees: [],
+      createdAt: now,
+      updatedAt: now,
+      deleted: false,
+    })
+  }
+
+  channelCallCount(action: string): number {
+    return this.mcpCalls.filter(call => call.name === 'matter_channel' && call.args.action === action).length
+  }
+
+  channelHandoff(handoffId: string): FakeChannelHandoff | undefined {
+    return this.channelHandoffMap.get(handoffId)
+  }
+
+  channelHandoffs(): readonly FakeChannelHandoff[] {
+    return [...this.channelHandoffMap.values()]
+  }
+
+  channelMessages(channelId?: string): readonly FakeChannelMessage[] {
+    return channelId === undefined ? [...this.channelMessageRows] : this.channelMessageRows.filter(message => message.channelId === channelId)
+  }
+
+  channelUsage(channelId?: string): readonly FakeChannelUsage[] {
+    return channelId === undefined ? [...this.channelUsageRows] : this.channelUsageRows.filter(row => row.channelId === channelId)
+  }
+
+  channelApprovalsFor(handoffId: string): readonly FakeChannelApproval[] {
+    return this.channelApprovals.filter(row => row.handoffId === handoffId)
+  }
+
+  /** Emulate a worker leasing a handoff (attempt + lease increment). */
+  acceptHandoff(handoffId: string): FakeChannelHandoff {
+    const handoff = this.requireChannelHandoff(handoffId)
+    if (handoff.status !== 'queued') throw new Error(`handoff/invalid-state: ${handoff.id} is ${handoff.status}, not queued`)
+    handoff.status = 'leased'
+    handoff.attemptCount += 1
+    handoff.leaseVersion += 1
+    handoff.leaseExpiresAt = Date.now() + 60_000
+    handoff.updatedAt = Date.now()
+    return handoff
+  }
+
+  /** Emulate a worker completing a handoff with an optional usage ledger row and a result message. */
+  completeHandoff(handoffId: string, bodyMd: string, usage?: { readonly tokenUnits?: number; readonly toolCalls?: number; readonly costMicros?: number }): { readonly handoff: FakeChannelHandoff; readonly message: FakeChannelMessage } {
+    const handoff = this.requireChannelHandoff(handoffId)
+    if (handoff.status === 'queued') this.acceptHandoff(handoffId)
+    if (handoff.status !== 'leased') throw new Error(`handoff/invalid-state: ${handoff.id} is ${handoff.status}`)
+    const now = Date.now()
+    const message = this.appendChannelMessage(handoff.channelId, handoff.assigneeId, 'result', bodyMd, handoff.requestMessageId, handoff.rootRequestMessageId)
+    handoff.status = 'completed'
+    handoff.resultMessageId = message.id
+    handoff.leaseExpiresAt = undefined
+    handoff.updatedAt = now
+    handoff.terminalAt = now
+    if (usage !== undefined) {
+      this.channelUsageRows.push({
+        handoffId: handoff.id,
+        channelId: handoff.channelId,
+        attemptCount: handoff.attemptCount,
+        ...(usage.tokenUnits === undefined ? {} : { tokenUnits: usage.tokenUnits }),
+        ...(usage.toolCalls === undefined ? {} : { toolCalls: usage.toolCalls }),
+        ...(usage.costMicros === undefined ? {} : { costMicros: usage.costMicros }),
+        source: 'test',
+        recordedAt: now,
+      })
+    }
+    return { handoff, message }
+  }
+
+  /** Emulate a worker failing a handoff; retryable consumes attempts and yields retry_wait or dead. */
+  failHandoff(handoffId: string, input: { readonly retryable: boolean; readonly errorCode: string; readonly errorMessage?: string }): FakeChannelHandoff {
+    const handoff = this.requireChannelHandoff(handoffId)
+    if (handoff.status === 'queued') this.acceptHandoff(handoffId)
+    if (handoff.status !== 'leased') throw new Error(`handoff/invalid-state: ${handoff.id} is ${handoff.status}`)
+    const now = Date.now()
+    const retry = input.retryable && handoff.attemptCount < handoff.maxAttempts
+    const exhausted = input.retryable && handoff.attemptCount >= handoff.maxAttempts
+    handoff.status = retry ? 'retry_wait' : exhausted ? 'dead' : 'failed'
+    handoff.availableAt = retry ? now + 10 : undefined
+    handoff.leaseExpiresAt = undefined
+    handoff.errorCode = input.errorCode
+    handoff.errorMessage = input.errorMessage
+    handoff.updatedAt = now
+    handoff.terminalAt = retry ? undefined : now
+    return handoff
+  }
+
+  /** Emulate a channel owner canceling a non-terminal handoff. */
+  cancelHandoff(handoffId: string): FakeChannelHandoff {
+    const handoff = this.requireChannelHandoff(handoffId)
+    if (!['queued', 'leased', 'retry_wait'].includes(handoff.status)) throw new Error(`handoff/invalid-state: ${handoff.id} is already ${handoff.status}`)
+    const now = Date.now()
+    handoff.status = 'canceled'
+    handoff.leaseExpiresAt = undefined
+    handoff.availableAt = undefined
+    handoff.updatedAt = now
+    handoff.terminalAt = now
+    return handoff
+  }
+
+  /** Attach one runtime approval row kept in the Matter channel panel. */
+  addChannelApproval(handoffId: string, status: FakeChannelApproval['status'] = 'pending'): FakeChannelApproval {
+    const handoff = this.requireChannelHandoff(handoffId)
+    this.channelApprovalSeq += 1
+    const approval: FakeChannelApproval = {
+      id: `APR-${String(this.channelApprovalSeq)}`,
+      channelId: handoff.channelId,
+      handoffId: handoff.id,
+      leaseVersion: handoff.leaseVersion,
+      status,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 120_000,
+    }
+    this.channelApprovals.push(approval)
+    return approval
+  }
+
+  private requireChannelHandoff(handoffId: string): FakeChannelHandoff {
+    const handoff = this.channelHandoffMap.get(handoffId)
+    if (handoff === undefined) throw new Error(`handoff/not-found: no handoff ${handoffId}`)
+    return handoff
+  }
+
+  private appendChannelMessage(channelId: string, senderId: string, kind: FakeChannelMessage['kind'], bodyMd: string, replyToMessageId?: string, requestMessageId?: string): FakeChannelMessage {
+    this.channelMsgSeq += 1
+    const message: FakeChannelMessage = {
+      id: `MSG-${String(this.channelMsgSeq)}`,
+      channelId,
+      seq: this.channelMsgSeq,
+      senderId,
+      kind,
+      bodyMd,
+      createdAt: Date.now(),
+      ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
+      ...(requestMessageId === undefined ? {} : { requestMessageId }),
+    }
+    this.channelMessageRows.push(message)
+    return message
+  }
+
+  private createChannelRequest(channelId: string, assigneeId: string, bodyMd: string, maxAttempts?: number): { message: FakeChannelMessage; handoff: FakeChannelHandoff } {
+    if (!this.channelIds.has(channelId)) throw new Error(`channel/not-found: no channel ${channelId}`)
+    this.channelHandoffSeq += 1
+    const now = Date.now()
+    const handoffId = `DSP-${String(this.channelHandoffSeq)}`
+    const message = this.appendChannelMessage(channelId, 'USR-bot', 'request', bodyMd)
+    const handoff: FakeChannelHandoff = {
+      id: handoffId,
+      channelId,
+      requestMessageId: message.id,
+      rootRequestMessageId: message.id,
+      chainDepth: 1,
+      requesterId: 'USR-bot',
+      assigneeId,
+      status: 'queued',
+      attemptCount: 0,
+      maxAttempts: maxAttempts ?? 3,
+      leaseVersion: 0,
+      createdAt: now,
+      updatedAt: now,
+    }
+    message.requestMessageId = message.id
+    this.channelHandoffMap.set(handoffId, handoff)
+    return { message, handoff }
   }
 
   /** Emulate linking a deliverable document in the Matter UI. */
@@ -388,6 +660,33 @@ export class FakeMatterServer {
       this.handleSse(req, res, url)
       return
     }
+    const channelPath = '/api/v1/agent-channels/'
+    if (req.method === 'GET' && url.pathname.startsWith(channelPath) && url.pathname.slice(channelPath.length).length > 0) {
+      if (!this.authorize(req)) {
+        res.writeHead(401, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: { code: 'unauthorized', message: 'invalid token' } }))
+        return
+      }
+      const channelId = decodeURIComponent(url.pathname.slice(channelPath.length))
+      if (!this.channelIds.has(channelId)) {
+        res.writeHead(404, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: { code: 'channel/not-found', message: `no channel ${channelId}` } }))
+        return
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        ok: true,
+        result: {
+          channel: { id: channelId, workspaceId: 'workspace-default', name: channelId, policyJson: '{}', createdBy: 'USR-bot', createdAt: 1 },
+          participants: [{ channelId, memberId: 'USR-bot', role: 'owner', joinedAt: 1 }],
+          handoffs: [...this.channelHandoffMap.values()].filter(handoff => handoff.channelId === channelId).map(handoff => ({ ...handoff })),
+          usage: this.channelUsageRows.filter(row => row.channelId === channelId).map(row => ({ ...row })),
+          approvals: this.channelApprovals.filter(row => row.channelId === channelId).map(row => ({ ...row })),
+          cursor: { channelId, memberId: 'USR-bot', lastReadSeq: 0, lastAckedSeq: 0, updatedAt: 1 },
+        },
+      }))
+      return
+    }
     res.writeHead(404, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ error: 'not-found' }))
   }
@@ -571,6 +870,119 @@ export class FakeMatterServer {
         return list
       }
       throw new Error(`unknown action for matter_comment: ${action}`)
+    }
+    if (name === 'matter_channel') {
+      const action = String(args.action ?? '')
+      if (action === 'request') {
+        const channelId = String(args.channelId ?? '')
+        const assigneeId = String(args.assigneeId ?? '')
+        const bodyMd = String(args.bodyMd ?? '')
+        const requestId = String(args.requestId ?? '')
+        if (requestId.length === 0) throw new Error('channel/invalid-request: requestId is required')
+        const key = `${channelId}:${requestId}`
+        const cached = this.channelRequestIdempotency.get(key)
+        if (cached !== undefined) {
+          return { message: { ...cached.message }, handoff: { ...cached.handoff } }
+        }
+        const created = this.createChannelRequest(
+          channelId,
+          assigneeId,
+          bodyMd,
+          typeof args.maxAttempts === 'number' ? args.maxAttempts : undefined,
+        )
+        this.channelRequestIdempotency.set(key, created)
+        return { message: { ...created.message }, handoff: { ...created.handoff } }
+      }
+      if (action === 'getHandoff') {
+        const handoff = this.requireChannelHandoff(String(args.handoffId ?? ''))
+        return { ...handoff }
+      }
+      if (action === 'linkIssue') {
+        const handoff = this.requireChannelHandoff(String(args.handoffId ?? ''))
+        const issueId = String(args.issueId ?? '')
+        if (!this.issues.has(issueId)) throw new Error(`channel/not-found: no issue ${issueId}`)
+        handoff.linkedIssueId = issueId
+        handoff.updatedAt = Date.now()
+        return { ...handoff }
+      }
+      if (action === 'cancel') {
+        const requestId = String(args.requestId ?? '')
+        if (requestId.length === 0) throw new Error('channel/invalid-request: requestId is required')
+        const handoff = this.requireChannelHandoff(String(args.handoffId ?? ''))
+        if (!['queued', 'leased', 'retry_wait'].includes(handoff.status)) {
+          throw new Error(`handoff/invalid-state: handoff ${handoff.id} is already ${handoff.status}`)
+        }
+        handoff.status = 'canceled'
+        handoff.leaseExpiresAt = undefined
+        handoff.availableAt = undefined
+        handoff.updatedAt = Date.now()
+        handoff.terminalAt = handoff.updatedAt
+        return { ...handoff }
+      }
+      if (action === 'retry') {
+        const requestId = String(args.requestId ?? '')
+        if (requestId.length === 0) throw new Error('channel/invalid-request: requestId is required')
+        const key = `${args.handoffId as string}:${requestId}`
+        const cached = this.channelRetryIdempotency.get(key)
+        if (cached !== undefined) return { message: { ...cached.message }, handoff: { ...cached.handoff } }
+        const previous = this.requireChannelHandoff(String(args.handoffId ?? ''))
+        if (previous.status !== 'failed' && previous.status !== 'dead') {
+          throw new Error(`handoff/invalid-state: only failed or dead handoffs may be retried (status ${previous.status})`)
+        }
+        const original = this.channelMessageRows.find(message => message.id === previous.requestMessageId)
+        const bodyMd = typeof args.bodyMd === 'string' ? args.bodyMd : original?.bodyMd ?? ''
+        const created = this.createChannelRequest(previous.channelId, previous.assigneeId, bodyMd, previous.maxAttempts)
+        this.channelRetryIdempotency.set(key, created)
+        return { message: { ...created.message }, handoff: { ...created.handoff } }
+      }
+      if (action === 'read') {
+        const channelId = String(args.channelId ?? '')
+        if (!this.channelIds.has(channelId)) throw new Error(`channel/not-found: no channel ${channelId}`)
+        const since = Number.isFinite(Number(args.since)) ? Math.max(0, Math.floor(Number(args.since))) : 0
+        const limit = Number.isFinite(Number(args.limit)) ? Math.min(100, Math.max(1, Math.floor(Number(args.limit)))) : 50
+        const messages = this.channelMessageRows
+          .filter(message => message.channelId === channelId && message.seq > since)
+          .slice(0, limit)
+          .map(message => ({ ...message }))
+        const nextSeq = messages.at(-1)?.seq ?? since
+        return { messages, nextSeq, cursor: { channelId, memberId: 'USR-bot', lastReadSeq: nextSeq, lastAckedSeq: 0, updatedAt: Date.now() } }
+      }
+      if (action === 'post') {
+        const channelId = String(args.channelId ?? '')
+        const requestId = String(args.requestId ?? '')
+        if (channelId.length === 0 || !this.channelIds.has(channelId)) throw new Error(`channel/not-found: no channel ${channelId}`)
+        if (requestId.length === 0) throw new Error('channel/invalid-request: requestId is required')
+        const key = `${channelId}:USR-bot:${requestId}`
+        const cached = this.channelPostIdempotency.get(key)
+        if (cached !== undefined) return { ...cached }
+        const bodyMd = String(args.bodyMd ?? '')
+        const replyToMessageId = typeof args.replyToMessageId === 'string' && args.replyToMessageId.length > 0 ? args.replyToMessageId : undefined
+        if (replyToMessageId !== undefined && !this.channelMessageRows.some(message => message.id === replyToMessageId && message.channelId === channelId)) {
+          throw new Error('channel/invalid-request: replyToMessageId must reference a message in the same channel')
+        }
+        const message = this.appendChannelMessage(channelId, 'USR-bot', replyToMessageId === undefined ? 'message' : 'reply', bodyMd, replyToMessageId)
+        this.channelPostIdempotency.set(key, message)
+        // The deployed Matter outbox delivers channel events asynchronously after the post commits.
+        setTimeout(() => {
+          try {
+            this.recordEvent('channel/message', 'message', message.id, {
+              actorId: 'USR-bot',
+              fields: {
+                channelId: { to: channelId },
+                messageId: { to: message.id },
+                seq: { to: message.seq },
+                kind: { to: message.kind },
+                senderId: { to: 'USR-bot' },
+                ...(replyToMessageId === undefined ? {} : { replyToMessageId: { to: replyToMessageId } }),
+              },
+            })
+          } catch {
+            // Server may be closed before the async event fires.
+          }
+        }, 10)
+        return { ...message }
+      }
+      throw new Error(`unknown action for matter_channel: ${action}`)
     }
     if (name === 'matter_watch') {
       const action = String(args.action ?? '')

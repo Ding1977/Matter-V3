@@ -155,7 +155,7 @@ MATTER_GATEWAY_KEY="$(launchctl getenv MATTER_GATEWAY_KEY)" \
 
 `shadow` 会把 `matter-gateway` 的模型 id 按首个 `/` 拆回网关 provider 并合并 `trae-agent` 的裸模型，切换后 desktop/web 的 `totals` 是 `dshModels: 258`、`gatewayModels: 258`、`commonModels: 258`、`dshOnlyModels: 0`、`gatewayOnlyModels: 0`、`modelsWithDifferences: 0`。真实请求验证用最小 Web 会话（`dsh web` 的 `POST /api/session/create` + `POST /api/session/prompt`，不向已有会话发消息）完成后，`gateway-usage-YYYY-MM-DD.jsonl` 新增 `agent: "dsh"`、`provider: "trae-agent"`、`model: "deepseek-v4.1-flash-1214"`、`stream: true`、`status: 200`、`code: "ok"` 的行；本机桌面 app 重启后仍是运行中的进程，`matter.sqlite` 只由 matter-server 打开，`~/.dsh/llm-provider-profile.json` 与 `llm-catalog.json` 未被回写。
 
-### 回滚
+### 回滚二期切换
 
 切换前的备份在 `~/.dsh/profiles/{desktop,web}/cordis.patch.yml.bak-gateway-20261224-072248` 与 `~/.dsh/llm-provider-profile.json.bak-gateway-20261224-072248`；之后投影器写入前的 `*.bak-gateway-<ts>` 是中间态，不要用来回滚。先停止桌面 app 与 `dsh web` 进程，然后：
 
@@ -207,7 +207,7 @@ DSH 面板/侧栏的「模型网关」页由 `@matter/ui-gateway` 提供：Clien
 - 在「模型目录」搜索/筛选，用行内胶囊开关切换隐藏（确认同时写 hidden/blocked 与说明文案），悬停查看摘要，点击模型名称打开详情弹窗保存 alias 并查看上下文/最大输出/服务状态，用分组头开关全部隐藏/全部显示该供应商模型（开=全部隐藏）；在「用量与费用」切换今日/7 天/30 天/90 天，检查 totals、分桶表、按天柱状图与余额窗口。
 - 重启 DSH 后入口与数据仍在。
 
-### 回滚
+### 回滚管理面板
 
 停 DSH 后恢复两个 profile 备份（`cp -p <备份> ~/.dsh/profiles/<profile>/cordis.patch.yml`），删除 `~/.dsh/profiles/{desktop,web}/node_modules/@matter/ui-gateway` symlink，再重启 DSH；网关与 `~/.matter-llm-gateway/` 数据无需改动。Host 路由随插件卸载一起移除。
 

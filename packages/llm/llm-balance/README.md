@@ -2,7 +2,7 @@
 
 ## Summary
 
-Balance adapters for DeepSeek, OpenCode/OpenCode Go, CommandCode, Z.ai, MiniMax, and OpenRouter (reads `/api/v1/credits`), plus a two-tier refresh plan. Each adapter owns one provider's endpoint, credential reference, header shape, and payload parser; failures are graded as `auth`, `quota`, `upstream-changed`, or `network`, and one failing provider never blocks the rest. OpenCode and MiniMax percentage windows set `quotaTotal` to 100 and a clamped `quotaUsed` (OpenCode reports the used percentage; MiniMax reports the remaining percentage, so used is 100 minus remaining) for progress-bar display. `fetchBalance` retries thrown network errors and HTTP 5xx up to three attempts with 250 ms and 600 ms backoff; 4xx responses and aborted calls are not retried. The caller keeps the last good rows and marks them stale. `pnpm run smoke:live-opencode` exercises the OpenCode Go balance and a real DeepSeek stream through pi-ai.
+Balance adapters for DeepSeek, OpenCode, CommandCode, Z.ai, MiniMax, and OpenRouter, plus a two-tier refresh plan. Each adapter owns one provider's endpoint, credential reference, header shape, and payload parser; failures are graded as `auth`, `quota`, `upstream-changed`, or `network`, and one failing provider never blocks the rest. Percentage windows normalize to `quotaTotal=100` and a clamped `quotaUsed`; `fetchBalance` retries network errors and HTTP 5xx up to three attempts, while the caller keeps the last good rows and marks them stale.
 
 An adapter may declare one follow-up read whose payload refines its parsed windows; a failed follow-up keeps the parsed windows.
 

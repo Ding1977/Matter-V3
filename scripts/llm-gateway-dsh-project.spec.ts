@@ -175,7 +175,8 @@ describe("llm-gateway-dsh-project: projection", () => {
     const result = projectPatchText(GATEWAY_PATCH, gatewaySet())
     const parsed = parseYaml(result.text) as Array<Record<string, unknown>>
     const piAi = parsed.find((row) => row["id"] === "llm-pi-ai")
-    const providers = (piAi?.["config"] as Record<string, unknown>)["providers"] as Record<string, unknown>
+    if (piAi === undefined) throw new Error("missing llm-pi-ai provider row")
+    const providers = (piAi["config"] as Record<string, unknown>)["providers"] as Record<string, unknown>
     const gateway = providers["matter-gateway"] as { models: Array<Record<string, unknown>> }
     const trae = providers["trae-agent"] as { models: Array<Record<string, unknown>> }
     expect(gateway.models.map((model) => model["id"])).toEqual([

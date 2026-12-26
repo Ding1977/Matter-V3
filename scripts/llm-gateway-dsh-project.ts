@@ -20,7 +20,6 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs"
-import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml"
 import {

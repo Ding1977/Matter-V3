@@ -113,7 +113,7 @@ export function MemberRow(props: MemberRowProps): ReactNode {
       <button type="button" className={css.rowButton}>
         <span className={css.avatarWrap}>
           <PersonAvatar name={member.name} decorative />
-          {agent ? <span className={css.agentCorner} aria-hidden="true">A</span> : null}
+          {agent ? <span className={css.agentCorner} aria-hidden="true">{t("membersAgentCorner")}</span> : null}
         </span>
         <span className={css.rowMain}>
           <span className={css.rowTop}>

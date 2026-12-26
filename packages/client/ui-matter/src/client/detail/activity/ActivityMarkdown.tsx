@@ -66,8 +66,8 @@ function MarkdownBlockView({ block, tokens }: { readonly block: MarkdownBlock; r
       return <p className={css.mdParagraph}>{renderInline(block.text, tokens)}</p>
     case "list":
       return block.ordered
-        ? <ol className={css.mdList} data-ordered="true">{block.items.map((item, index) => <li key={index}>{renderInline(item, tokens)}</li>)}</ol>
-        : <ul className={css.mdList} data-ordered="false">{block.items.map((item, index) => <li key={index}>{renderInline(item, tokens)}</li>)}</ul>
+        ? <ol className={css.mdList} data-ordered="true">{block.items.map((item, index) => <li className={css.mdListItem} key={index}>{renderInline(item, tokens)}</li>)}</ol>
+        : <ul className={css.mdList} data-ordered="false">{block.items.map((item, index) => <li className={css.mdListItem} key={index}>{renderInline(item, tokens)}</li>)}</ul>
     case "code":
       return <pre className={css.mdCode}><code>{block.text}</code></pre>
     default:

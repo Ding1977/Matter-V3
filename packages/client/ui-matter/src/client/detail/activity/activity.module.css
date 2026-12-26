@@ -399,7 +399,13 @@
   overflow-wrap: anywhere;
 }
 .markdown[data-muted="true"],
-.markdown[data-muted="true"] :where(p, li, h4, h5, strong, em, code) { color: var(--dsw-alias-label-tertiary); }
+.markdown[data-muted="true"] .mdParagraph,
+.markdown[data-muted="true"] .mdHeading,
+.markdown[data-muted="true"] .mdListItem,
+.markdown[data-muted="true"] .mdStrong,
+.markdown[data-muted="true"] .mdEm,
+.markdown[data-muted="true"] .mdInlineCode,
+.markdown[data-muted="true"] .mdCode { color: var(--dsw-alias-label-tertiary); }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
 .mdParagraph { margin: 0 0 6px; }
@@ -407,7 +413,7 @@
 .mdList { margin: 0 0 6px; padding-left: 20px; }
 .mdList[data-ordered="true"] { list-style: decimal; }
 .mdList[data-ordered="false"] { list-style: disc; }
-.mdList li { margin: 0; }
+.mdListItem { margin: 0; }
 .mdCode {
   margin: 8px 0;
   padding: 8px 10px;

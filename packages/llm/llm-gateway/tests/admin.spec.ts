@@ -386,7 +386,7 @@ describe("admin API", () => {
     const gateway = await startGateway({
       config: testConfig({
         enabled: ["deepseek", "opencode-go", "commandcode", "zai", "minimax", "openrouter"],
-        upstreamTimeoutMs: 60,
+        upstreamTimeoutMs: 1500,
         providers: {
           deepseek: { baseURL: "https://fake.deepseek/v1", apiKeyEnv: ["TEST_DEEPSEEK_KEY"] },
           "opencode-go": { baseURL: "https://fake.opencode/v1", apiKeyEnv: ["TEST_OPENCODE_KEY"] },

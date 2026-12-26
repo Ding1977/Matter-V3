@@ -30,7 +30,7 @@ jobs:
           node-version: '24'
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @matter/llm-controller --filter @matter/ui-llm --filter @matter/ui-appearance --filter @matter/storage-sqlite --filter @matter/project-controller --filter @matter/issue-controller --filter @matter/identity-controller --filter @matter/team-controller --filter @matter/document-controller --filter @matter/realtime-controller --filter @matter/references-controller --filter @matter/client-data --filter @matter/ui-matter --filter @matter/ui-workspace-hub --filter @matter/ui-agent-channel --filter @matter/agent-channel-controller --filter @matter/mcp build
+      - run: pnpm --filter @matter/llm-controller --filter @matter/ui-llm --filter @matter/ui-appearance --filter @matter/storage-sqlite --filter @matter/project-controller --filter @matter/issue-controller --filter @matter/identity-controller --filter @matter/team-controller --filter @matter/comment-controller --filter @matter/document-controller --filter @matter/realtime-controller --filter @matter/references-controller --filter @matter/client-data --filter @matter/ui-matter --filter @matter/ui-gateway --filter @matter/ui-workspace-hub --filter @matter/ui-agent-channel --filter @matter/agent-channel-controller --filter @matter/mcp build
       - run: pnpm run typecheck:packages
       - run: pnpm run check:docs
       - run: pnpm run doc-sync

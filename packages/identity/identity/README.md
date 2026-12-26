@@ -77,3 +77,5 @@ identity.verifyPersonalToken({ token: pat.token })
 - 本包不处理 Cookie 下发、CSRF 双提交与 DSH 的 Peer 注册：流程路由在 `@matter/auth-host`，本包只提供判定所需的结果与令牌 scope 校验。
 - 成员快照是进程内缓存，多进程部署需要共享失效通道。
 - `resource_grant` 首期接入文档私有可见性，通道 / 团队授权读路径在统一服务内复用；外部身份只支持显式自服务绑定/解绑，管理端跨账号绑定、自动 provisioning 与角色 claims 映射尚未实现，GitHub 同步投射在 P6。
+- 成员快照是进程内缓存，多进程部署需要共享失效通道。
+- `resource_grant` 首期只接入文档私有可见性；通道 / 团队资源的读路径随 agent-channel 合并接入。

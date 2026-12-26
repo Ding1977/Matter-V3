@@ -97,8 +97,6 @@ export function tools(): readonly ToolDefinition[] {
           baseContentRev: { type: "number" },
           updateId: { type: "string" },
           health: { type: "string", enum: ["on-track", "at-risk", "off-track"] },
-          limit: { type: "number" },
-          beforeSeq: { type: "number" },
         },
         required: ["action"],
       },
@@ -146,7 +144,7 @@ export function tools(): readonly ToolDefinition[] {
     },
     {
       name: "matter_doc",
-      description: "Documents: tree, list, read, create, or update content.",
+      description: "Documents: tree, list, read, create, update content or metadata, and manage document relations.",
       inputSchema: {
         type: "object",
         properties: {
@@ -159,16 +157,28 @@ export function tools(): readonly ToolDefinition[] {
           parentId: { type: "string" },
           requestId: { type: "string" },
           baseContentRev: { type: "number" },
+          baseRev: { type: "number" },
+          status: { type: "string", enum: ["proposed", "implemented", "rejected", "archived"] },
+          visibility: { type: "string", enum: ["workspace", "private"] },
+          labels: { type: "array", items: { type: "string" } },
+          targetDocumentId: { type: "string" },
+          relationType: { type: "string" },
+          relationId: { type: "string" },
+          description: { type: "string" },
         },
         required: ["action"],
       },
-      actions: ["tree", "list", "read", "create", "update"],
+      actions: ["tree", "list", "read", "create", "update", "setMeta", "listRelations", "addRelation", "removeRelation"],
       permission: {
         tree: "resource.view",
         list: "resource.view",
         read: "resource.view",
+        listRelations: "resource.view",
         create: "document.write",
         update: "document.write",
+        setMeta: "document.write",
+        addRelation: "document.write",
+        removeRelation: "document.write",
       },
     },
     {
@@ -269,7 +279,7 @@ export function tools(): readonly ToolDefinition[] {
     },
     {
       name: "matter_watch",
-      description: "Event stream: poll new events after a cursor.",
+      description: "Event stream: poll new events after a cursor; returns { events, next, reset }; reset=true means reload and resume from 0.",
       inputSchema: {
         type: "object",
         properties: {

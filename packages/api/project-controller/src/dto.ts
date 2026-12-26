@@ -62,6 +62,8 @@ export interface ProjectActivityItemDto {
   readonly seq: number
   /** Acting principal id as recorded by the source. */
   readonly actorId: string
+  /** Resolved actor display name, when the actor is a workspace account. */
+  readonly actorName?: string
   /** Activity instant in epoch milliseconds. */
   readonly at: number
   /** Serialized detail payload; JSON text keeps event fields across Typert. */
@@ -635,14 +637,15 @@ export function toProjectActivityDto(row: {
   readonly actorId: string
   readonly at: number
   readonly payload?: unknown
-}): ProjectActivityItemDto {
+}, actorName?: string): ProjectActivityItemDto {
   return {
     id: `matter:activity:${String(row.seq)}`,
     source: "matter",
-    kind: "event",
+    kind: row.event === "comment/created" ? "comment" : "event",
     eventType: row.event,
     seq: row.seq,
     actorId: row.actorId,
+    ...(actorName === undefined ? {} : { actorName }),
     at: row.at,
     ...(row.payload === undefined ? {} : { payloadJson: JSON.stringify(row.payload) }),
   }

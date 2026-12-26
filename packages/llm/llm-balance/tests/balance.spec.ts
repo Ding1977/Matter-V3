@@ -5,16 +5,20 @@ import {
   minimaxBalance,
   opencodeBalance,
   opencodeGoBalance,
+  openrouterBalance,
   zaiBalance,
 } from "../src/adapters.ts"
-import { dueProviders, fetchBalance, nextRefreshAt, refreshAllBalances } from "../src/fetch.ts"
-import type { BalanceCredential, BalanceDeps } from "../src/types.ts"
+import { dueProviders, fetchBalance, nextRefreshAt, refreshAllBalances, type BalanceFetchDeps } from "../src/fetch.ts"
+import type { BalanceCredential } from "../src/types.ts"
 
 const credential: BalanceCredential = { resolve: async () => "key" }
 const now = new Date("2026-12-10T12:00:00.000Z")
 
-function deps(fetcher: typeof globalThis.fetch): BalanceDeps {
-  return { fetch: fetcher, credential, now: () => now }
+function deps(
+  fetcher: typeof globalThis.fetch,
+  delay: (milliseconds: number) => Promise<void> = () => Promise.resolve(),
+): BalanceFetchDeps {
+  return { fetch: fetcher, credential, now: () => now, delay }
 }
 
 describe("balance adapters", () => {
@@ -30,6 +34,45 @@ describe("balance adapters", () => {
     expect(() => deepseekBalance().parse({ balance_infos: [{ currency: "CNY" }] })).toThrow(/no usable/)
   })
 
+  it("parses an OpenRouter USD credits window", () => {
+    const adapter = openrouterBalance()
+    expect(adapter).toMatchObject({
+      id: "openrouter-balance",
+      provider: "openrouter",
+      credentialRef: "OPENROUTER_API_KEY",
+      url: "https://openrouter.ai/api/v1/credits",
+    })
+    const windows = adapter.parse({ data: { total_credits: 10, total_usage: 6.564718849 } })
+    expect(windows).toHaveLength(1)
+    expect(windows[0]).toMatchObject({
+      id: "USD",
+      label: "Balance USD",
+      unit: "money",
+      currency: "USD",
+      quotaTotal: 10,
+      quotaUsed: 6.564718849,
+    })
+    expect(windows[0]?.quotaRemaining).toBeCloseTo(3.435281151, 9)
+  })
+
+  it("parses numeric strings and clamps OpenRouter remaining at zero", () => {
+    const windows = openrouterBalance().parse({ data: { total_credits: "10", total_usage: "6.5" } })
+    expect(windows[0]).toMatchObject({ quotaTotal: 10, quotaUsed: 6.5, quotaRemaining: 3.5 })
+    expect(openrouterBalance().parse({ data: { total_credits: 5, total_usage: 8 } })[0]).toMatchObject({
+      quotaTotal: 5,
+      quotaUsed: 8,
+      quotaRemaining: 0,
+    })
+  })
+
+  it("rejects malformed OpenRouter payloads", () => {
+    expect(() => openrouterBalance().parse({})).toThrow(/openrouter balance: missing data/)
+    expect(() => openrouterBalance().parse({ data: {} })).toThrow(/openrouter balance: missing data\.total_credits/)
+    expect(() => openrouterBalance().parse({ data: { total_credits: 10 } })).toThrow(/openrouter balance: missing data\.total_usage/)
+    expect(() => openrouterBalance().parse({ data: { total_credits: "n/a", total_usage: 1 } })).toThrow(/openrouter balance/)
+    expect(() => openrouterBalance().parse({ data: { total_credits: 1, total_usage: Number.POSITIVE_INFINITY } })).toThrow(/openrouter balance/)
+  })
+
   it("parses OpenCode percentage windows", () => {
     const windows = opencodeBalance().parse({
       usage: {
@@ -39,9 +82,28 @@ describe("balance adapters", () => {
       },
     })
     expect(windows.map((window) => window.id)).toEqual(["5h", "week", "month"])
-    expect(windows[0]?.quotaRemaining).toBe(60)
+    expect(windows.map((window) => window.unit)).toEqual(["percent", "percent", "percent"])
+    expect(windows.map((window) => window.quotaTotal)).toEqual([100, 100, 100])
+    expect(windows.map((window) => window.quotaUsed)).toEqual([40, 10, 0])
+    expect(windows.map((window) => window.quotaRemaining)).toEqual([60, 90, 100])
     expect(windows[2]?.resetAt).toBeUndefined()
     expect(opencodeGoBalance().provider).toBe("opencode-go")
+  })
+
+  it("clamps OpenCode percentages and skips windows without a usable percent", () => {
+    const windows = opencodeBalance().parse({
+      usage: {
+        rolling: { percent: 150, resetsAt: "2026-12-10T17:00:00.000Z" },
+        weekly: { percent: -20 },
+        monthly: { status: "ok" },
+      },
+    })
+    expect(windows.map((window) => window.id)).toEqual(["5h", "week"])
+    expect(windows[0]).toMatchObject({ unit: "percent", quotaTotal: 100, quotaUsed: 100, quotaRemaining: 0 })
+    expect(windows[1]).toMatchObject({ unit: "percent", quotaTotal: 100, quotaUsed: 0, quotaRemaining: 100 })
+    expect(() => opencodeBalance().parse({
+      usage: { rolling: { percent: "n/a" }, weekly: {}, monthly: { percent: Number.NaN } },
+    })).toThrow(/no usage window has percent/)
   })
 
   it("parses CommandCode credits and windows", () => {
@@ -85,8 +147,15 @@ describe("balance adapters", () => {
       model_remains: [{ model_name: "general", current_interval_remaining_percent: 80, current_weekly_remaining_percent: 60 }],
     })
     expect(windows.map((window) => window.id)).toEqual(["5h", "week"])
-    expect(windows[0]?.unit).toBe("percent")
-    expect(windows[0]?.quotaRemaining).toBe(80)
+    expect(windows.map((window) => window.unit)).toEqual(["percent", "percent"])
+    expect(windows.map((window) => window.quotaTotal)).toEqual([100, 100])
+    expect(windows.map((window) => window.quotaUsed)).toEqual([20, 40])
+    expect(windows.map((window) => window.quotaRemaining)).toEqual([80, 60])
+    const clamped = minimaxBalance().parse({
+      base_resp: { status_code: 0 },
+      model_remains: [{ model_name: "general", current_interval_remaining_percent: 130, current_weekly_remaining_percent: -10 }],
+    })
+    expect(clamped.map((window) => window.quotaUsed)).toEqual([0, 100])
   })
 
   it("throws on malformed payloads", () => {
@@ -109,6 +178,76 @@ describe("balance fetch", () => {
     expect(quota).toMatchObject({ ok: false, errorKind: "quota" })
     expect(changed).toMatchObject({ ok: false, errorKind: "upstream-changed" })
     expect(network).toMatchObject({ ok: false, errorKind: "network" })
+  })
+
+  it("retries a transient fetch failure and succeeds on the second attempt", async () => {
+    const delays: number[] = []
+    let calls = 0
+    const result = await fetchBalance(deepseekBalance(), deps(async () => {
+      calls += 1
+      if (calls === 1) throw new TypeError("fetch failed")
+      return new Response(JSON.stringify({ balance_infos: [{ currency: "CNY", total_balance: "3" }] }), { status: 200 })
+    }, (milliseconds) => {
+      delays.push(milliseconds)
+      return Promise.resolve()
+    }))
+    expect(result).toMatchObject({ ok: true, provider: "deepseek" })
+    expect(calls).toBe(2)
+    expect(delays).toEqual([250])
+  })
+
+  it("returns a network error after three failed attempts", async () => {
+    const delays: number[] = []
+    let calls = 0
+    const result = await fetchBalance(deepseekBalance(), deps(async () => {
+      calls += 1
+      throw new TypeError("fetch failed")
+    }, (milliseconds) => {
+      delays.push(milliseconds)
+      return Promise.resolve()
+    }))
+    expect(result).toMatchObject({ ok: false, provider: "deepseek", errorKind: "network", message: "fetch failed" })
+    expect(calls).toBe(3)
+    expect(delays).toEqual([250, 600])
+  })
+
+  it("does not retry HTTP 4xx responses or aborted calls", async () => {
+    let calls = 0
+    const unauthorized = await fetchBalance(deepseekBalance(), deps(async () => {
+      calls += 1
+      return new Response("{}", { status: 401 })
+    }))
+    expect(unauthorized).toMatchObject({ ok: false, errorKind: "auth" })
+    expect(calls).toBe(1)
+
+    calls = 0
+    const controller = new AbortController()
+    controller.abort()
+    const aborted = await fetchBalance(deepseekBalance(), {
+      ...deps(async () => {
+        calls += 1
+        throw new TypeError("fetch failed")
+      }),
+      signal: controller.signal,
+    })
+    expect(aborted).toMatchObject({ ok: false, errorKind: "network" })
+    expect(calls).toBe(1)
+  })
+
+  it("retries HTTP 5xx responses and succeeds", async () => {
+    const delays: number[] = []
+    let calls = 0
+    const result = await fetchBalance(deepseekBalance(), deps(async () => {
+      calls += 1
+      if (calls < 3) return new Response("{}", { status: 503 })
+      return new Response(JSON.stringify({ balance_infos: [{ currency: "CNY", total_balance: "3" }] }), { status: 200 })
+    }, (milliseconds) => {
+      delays.push(milliseconds)
+      return Promise.resolve()
+    }))
+    expect(result).toMatchObject({ ok: true, provider: "deepseek" })
+    expect(calls).toBe(3)
+    expect(delays).toEqual([250, 600])
   })
 
   it("returns windows on success and keeps other providers running", async () => {

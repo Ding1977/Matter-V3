@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
+import { createDocument } from "@matter/document"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { ActorContext, MatterDb } from "@matter/storage"
 import { DocumentService } from "../src/index.ts"
@@ -21,18 +22,21 @@ afterEach(() => {
 })
 
 describe("DocumentService", () => {
-  it("creates a tree and renders it", () => {
+  it("creates flat documents and renders them without hierarchy", () => {
     const handle = db()
     const service = new DocumentService(handle)
     const folder = service.create(caller, { requestId: "r1", kind: "folder", source: "matter", title: "规范" })
-    service.create(caller, {
+    const doc = service.create(caller, {
       requestId: "r2", kind: "doc", source: "matter", title: "架构", parentId: folder.id, md: "# 架构",
     })
 
+    expect(doc.status).toBe("proposed")
+    expect(doc.visibility).toBe("workspace")
+    expect(doc.path).toBe(`/${doc.id}`)
     const tree = service.tree(caller)
-    expect(tree).toHaveLength(1)
-    expect(tree[0]?.children).toHaveLength(1)
-    expect(tree[0]?.children[0]?.document.path).toBe(`/${folder.id}/DOC-2`)
+    expect(tree).toHaveLength(2)
+    expect(tree.every(node => node.children.length === 0)).toBe(true)
+    expect(tree.map(node => node.document.id)).toEqual([folder.id, doc.id])
     handle.close()
   })
 
@@ -52,6 +56,33 @@ describe("DocumentService", () => {
     handle.close()
   })
 
+  it("exposes repository modification time separately from the stored write time", () => {
+    const handle = db()
+    const service = new DocumentService(handle)
+    const repo = createDocument(handle, actor, {
+      requestId: "repo-1",
+      kind: "doc",
+      source: "repo",
+      title: "架构",
+      repoId: "matter-v3",
+      repoPath: "docs/architecture.md",
+      contentHash: "sha256-abc",
+      repoModifiedAt: 1_735_000_000_123,
+    }, { now: () => 1_800_000_000_000 })
+    const matter = service.create(caller, { requestId: "matter-1", kind: "doc", source: "matter", title: "自建", md: "正文" })
+
+    expect(service.list(caller).find(entry => entry.id === repo.id)).toMatchObject({
+      source: "repo",
+      repoModifiedAt: 1_735_000_000_123,
+      updatedAt: 1_800_000_000_000,
+    })
+    const detail = service.get(caller, repo.id)
+    expect(detail).toMatchObject({ repoModifiedAt: 1_735_000_000_123, updatedAt: 1_800_000_000_000 })
+    expect(JSON.parse(JSON.stringify(detail))).toHaveProperty("repoModifiedAt", 1_735_000_000_123)
+    expect(service.get(caller, matter.id)).not.toHaveProperty("repoModifiedAt")
+    handle.close()
+  })
+
   it("writes body and metadata through separate revisions", () => {
     const handle = db()
     const service = new DocumentService(handle)
@@ -67,32 +98,84 @@ describe("DocumentService", () => {
     handle.close()
   })
 
-  it("moves a node, rebuilds Markdown, and deletes with a mode", () => {
+  it("rejects non-null parent moves, supports sort-only moves, and deletes only the current document", () => {
     const handle = db()
     const service = new DocumentService(handle)
-    const a = service.create(caller, { requestId: "r1", kind: "folder", source: "matter", title: "a" })
-    const b = service.create(caller, { requestId: "r2", kind: "folder", source: "matter", title: "b" })
-    const doc = service.create(caller, { requestId: "r3", kind: "doc", source: "matter", title: "d", parentId: a.id, md: "正文" })
+    const a = service.create(caller, { requestId: "r1", kind: "doc", source: "matter", title: "a" })
+    const b = service.create(caller, { requestId: "r2", kind: "doc", source: "matter", title: "b" })
+    const doc = service.create(caller, { requestId: "r3", kind: "doc", source: "matter", title: "d", md: "正文" })
 
-    const moved = service.move(caller, { documentId: a.id, baseRev: 1, parentId: b.id })
-    expect(moved.path).toBe(`/${b.id}/${a.id}`)
-    expect(service.get(caller, doc.id).path).toBe(`/${b.id}/${a.id}/${doc.id}`)
+    expect(() => service.move(caller, { documentId: doc.id, baseRev: doc.rev, parentId: a.id }))
+      .toThrowError(expect.objectContaining({ code: "document/tree-removed" }))
+    const sorted = service.move(caller, { documentId: doc.id, baseRev: doc.rev, parentId: null, sortKey: "99999999" })
+    expect(sorted.sortKey).toBe("99999999")
 
     expect(service.rebuildMd(caller, doc.id)).toBe(false)
-    expect(service.delete(caller, { documentId: a.id, mode: "cascade" })).toBe(2)
+    expect(service.delete(caller, { documentId: a.id, mode: "cascade" })).toBe(1)
+    expect(service.get(caller, b.id).title).toBe("b")
+    expect(service.get(caller, doc.id).title).toBe("d")
     handle.close()
   })
 
-  it("refuses a stale revision and an invalid move", () => {
+  it("refuses a stale revision and validates status and visibility", () => {
     const handle = db()
     const service = new DocumentService(handle)
-    const outer = service.create(caller, { requestId: "r1", kind: "folder", source: "matter", title: "o" })
-    const inner = service.create(caller, { requestId: "r2", kind: "folder", source: "matter", title: "i", parentId: outer.id })
+    const outer = service.create(caller, { requestId: "r1", kind: "doc", source: "matter", title: "o" })
 
-    expect(() => service.move(caller, { documentId: outer.id, baseRev: outer.rev, parentId: inner.id }))
-      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     expect(() => service.update(caller, { documentId: outer.id, baseRev: 99, patch: { title: "x" } }))
       .toThrowError(expect.objectContaining({ code: "storage/conflict" }))
+    expect(() => service.update(caller, { documentId: outer.id, baseRev: outer.rev, patch: { status: "bogus" as never } }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    expect(() => service.update(caller, { documentId: outer.id, baseRev: outer.rev, patch: { visibility: "inherit" as never } }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+    handle.close()
+  })
+})
+
+describe("DocumentService relations and activity diffs", () => {
+  it("adds, lists both directions, deduplicates and removes document relations", () => {
+    const handle = db()
+    const service = new DocumentService(handle)
+    const a = service.create(caller, { requestId: "ra", kind: "doc", source: "matter", title: "A" })
+    const b = service.create(caller, { requestId: "rb", kind: "doc", source: "matter", title: "B" })
+    expect(() => service.addRelation(caller, { documentId: a.id, targetDocumentId: a.id }))
+      .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
+
+    const relation = service.addRelation(caller, { documentId: a.id, targetDocumentId: b.id, description: "参见" })
+    expect(relation).toMatchObject({ documentId: a.id, targetDocumentId: b.id, targetTitle: "B", relationType: "related", description: "参见", origin: "manual" })
+    const duplicate = service.addRelation(caller, { documentId: b.id, targetDocumentId: a.id })
+    expect(duplicate.id).toBe(relation.id)
+
+    const fromA = service.listRelations(caller, a.id)
+    expect(fromA.documents.map(item => item.targetDocumentId)).toEqual([b.id])
+    const fromB = service.listRelations(caller, b.id)
+    expect(fromB.documents.map(item => item.targetDocumentId)).toEqual([a.id])
+    expect(service.getActivity(caller, { documentId: b.id }).items.map(item => item.eventType)).toContain("document/linked")
+
+    expect(service.removeRelation(caller, { relationId: relation.id, documentId: b.id })).toBe(true)
+    expect(service.listRelations(caller, a.id).documents).toEqual([])
+    expect(service.getActivity(caller, { documentId: a.id }).items.map(item => item.eventType)).toContain("document/unlinked")
+    handle.close()
+  })
+
+  it("records real field differences and resolves author names", () => {
+    const handle = db()
+    const service = new DocumentService(handle, () => 1000)
+    const doc = service.create(caller, { requestId: "rd", kind: "doc", source: "matter", title: "旧", status: "proposed" })
+    const updated = service.update(caller, {
+      documentId: doc.id,
+      baseRev: doc.rev,
+      patch: { status: "implemented", labels: ["评审"] },
+    })
+    expect(updated.status).toBe("implemented")
+    const activity = service.getActivity(caller, { documentId: doc.id, limit: 5 })
+    const changed = activity.items.find(item => item.eventType === "document/changed")
+    const payload = JSON.parse(changed?.payloadJson ?? "{}") as { fields?: Record<string, unknown> }
+    expect(payload.fields).toMatchObject({
+      status: { from: "proposed", to: "implemented" },
+      labels: { from: [], to: ["评审"] },
+    })
+    expect(payload.fields).not.toHaveProperty("title")
     handle.close()
   })
 })
@@ -145,6 +228,18 @@ describe("DocumentService activity and links", () => {
     expect(service.listLinks(caller, doc.id)).toEqual([
       { documentId: doc.id, issueId: "ISS-9", role: "deliverable", createdAt: 5 },
     ])
+
+    handle.transaction((tx) => {
+      tx.users.insert({ id: "USR-9", email: "alice@example.test", name: "Alice", createdAt: 1 })
+      tx.activity.append({
+        entityKind: "document", entityId: doc.id, event: "comment/created", actorId: "USR-9", at: 600,
+        uid: "comment/created:CMT-1", payload: { commentId: "CMT-1", md: "文档评论" },
+      })
+    })
+    const withComment = service.getActivity(caller, { documentId: doc.id, limit: 10 })
+    const comment = withComment.items.find(item => item.eventType === "comment/created")
+    expect(comment).toMatchObject({ kind: "comment", actorId: "USR-9", actorName: "Alice" })
+    expect(JSON.parse(comment?.payloadJson ?? "{}")).toEqual({ commentId: "CMT-1", md: "文档评论" })
     handle.close()
   })
 })

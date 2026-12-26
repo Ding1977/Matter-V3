@@ -108,7 +108,7 @@ describe("document list visibility", () => {
     db.close()
   })
 
-  it("keeps a visible child of a hidden parent as a root", () => {
+  it("filters flat tree nodes by visibility independent of legacy parents", () => {
     const { db, ctx } = host("viewer")
     const parent = createDocument(db, OWNER, {
       requestId: "p", kind: "folder", source: "matter", title: "私有目录", visibility: "private",
@@ -118,10 +118,26 @@ describe("document list visibility", () => {
     })
     const service = new DocumentService(db, undefined, visibilityFor("viewer"))
     const tree = service.tree({ actor: { kind: "member", actorId: "USR-2", workspaceId: "default" } })
-    // The child is visible on its own, so it must not disappear with its parent.
     expect(tree.map((node) => node.document.title)).toContain("公开子页")
     expect(tree.map((node) => node.document.title)).not.toContain("私有目录")
+    expect(tree.every(node => node.children.length === 0)).toBe(true)
     void ctx
+    db.close()
+  })
+
+  it("omits invisible targets from relations and refuses adding them", () => {
+    const { db } = host("member")
+    const service = new DocumentService(db, undefined, visibilityFor("member"))
+    const visible = createDocument(db, OWNER, { requestId: "v-rel", kind: "doc", source: "matter", title: "公开关联" })
+    const privateDoc = createDocument(db, OWNER, {
+      requestId: "p-rel", kind: "doc", source: "matter", title: "秘密目标", visibility: "private",
+    })
+    const member: ActorContext = { kind: "member", actorId: "USR-2", workspaceId: "default" }
+    expect(() => service.addRelation({ actor: member }, { documentId: visible.id, targetDocumentId: privateDoc.id }))
+      .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    const relation = service.addRelation({ actor: OWNER }, { documentId: visible.id, targetDocumentId: privateDoc.id })
+    expect(service.listRelations({ actor: member }, visible.id).documents).toEqual([])
+    expect(service.listRelations({ actor: OWNER }, visible.id).documents.map(item => item.id)).toEqual([relation.id])
     db.close()
   })
 })
@@ -142,7 +158,7 @@ describe("document write and detail visibility", () => {
     db.close()
   })
 
-  it("rejects writes, moves, deletes and child creation against an invisible document", () => {
+  it("rejects writes, moves, deletes and relation reads/writes against an invisible document", () => {
     const { db } = host("member")
     const service = new DocumentService(db, undefined, visibilityFor("member"))
     const privateDoc = createDocument(db, OWNER, {
@@ -156,14 +172,15 @@ describe("document write and detail visibility", () => {
     expect(() => service.move({ actor: member }, { documentId: privateDoc.id, baseRev: privateDoc.rev, parentId: null }))
       .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
     expect(() => service.move({ actor: member }, { documentId: visible.id, baseRev: visible.rev, parentId: privateDoc.id }))
-      .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+      .toThrowError(expect.objectContaining({ code: "document/tree-removed" }))
     expect(() => service.delete({ actor: member }, { documentId: privateDoc.id, mode: "cascade" }))
       .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
     expect(() => service.rebuildMd({ actor: member }, privateDoc.id))
       .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
-    expect(() => service.create({ actor: member }, {
-      requestId: "c-hidden", kind: "doc", source: "matter", title: "子", parentId: privateDoc.id,
-    })).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.listRelations({ actor: member }, privateDoc.id))
+      .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.addRelation({ actor: member }, { documentId: privateDoc.id, targetDocumentId: visible.id }))
+      .toThrowError(expect.objectContaining({ code: "storage/not-found" }))
     expect(getDocument(db, "default", privateDoc.id).title).toBe("私有写")
     db.close()
   })

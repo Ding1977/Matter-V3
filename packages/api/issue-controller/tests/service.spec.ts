@@ -135,6 +135,24 @@ describe("IssueService", () => {
     handle.close()
   })
 
+  it("maps comment activity rows to kind comment with markdown payload and actor name", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const issue = service.create(caller, { requestId: "r-comment", title: "评论活动", issueType: "task" })
+    handle.transaction((tx) => {
+      tx.users.insert({ id: "USR-9", email: "alice@example.test", name: "Alice", createdAt: 1 })
+      tx.activity.append({
+        entityKind: "issue", entityId: issue.id, event: "comment/created", actorId: "USR-9", at: 500,
+        uid: "comment/created:CMT-1", payload: { commentId: "CMT-1", md: "评论正文" },
+      })
+    })
+    const page = service.getActivity(caller, { issueId: issue.id, limit: 10 })
+    const comment = page.items.find(item => item.eventType === "comment/created")
+    expect(comment).toMatchObject({ kind: "comment", actorId: "USR-9", actorName: "Alice" })
+    expect(JSON.parse(comment?.payloadJson ?? "{}")).toEqual({ commentId: "CMT-1", md: "评论正文" })
+    handle.close()
+  })
+
   it("trashes, restores, and replaces assignees", () => {
     const handle = db()
     const service = new IssueService(handle)

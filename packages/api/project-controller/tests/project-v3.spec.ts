@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from "vitest"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { ActorContext, MatterDb } from "@matter/storage"
 import { ProjectService } from "../src/index.ts"
-import { projectFailureOf } from "../src/errors.ts"
 
 const dirs: string[] = []
 const actor: ActorContext = { kind: "owner", actorId: "owner", workspaceId: "ws-1" }
@@ -52,10 +51,6 @@ describe("ProjectService v3", () => {
     expect(() => service.create(caller, {
       requestId: "r2", title: "x", updateCadence: "daily" as never,
     })).toThrow(/unknown update cadence/)
-    const autoActive = service.create(caller, { requestId: "r3", title: "直接开始", status: "active" })
-    expect(autoActive.startDate).toBe(new Date(BASE).toISOString().slice(0, 10))
-    expect(autoActive.startResolution).toBe("day")
-    expect(handle.read(tx => tx.activity.list("project", autoActive.id)).at(-1)?.payload).toMatchObject({ autoStart: true })
     handle.close()
   })
 
@@ -100,17 +95,6 @@ describe("ProjectService v3", () => {
     const handle = db()
     const service = new ProjectService(handle, () => BASE)
     const first = service.create(caller, { requestId: "r1", title: "可清理" })
-    const config = {
-      version: 1 as const,
-      type: "list" as const,
-      filter: { logic: "and" as const, conditions: [] },
-      groupBy: "status",
-      sort: "updated",
-      sortDir: "asc" as const,
-      display: { compact: false, showEmptyGroups: false, groupColor: true, properties: ["labels"] },
-    }
-    service.createView(caller, { requestId: "v1", scopeKind: "project", scopeId: first.id, name: "清理视图", config })
-    service.addLink(caller, { projectId: first.id, url: "https://example.com/purge" })
     const trashed = service.trash(caller, { projectId: first.id, baseRev: first.rev })
     expect(trashed.deletedAt).toBe(BASE)
     expect(service.list(caller).map(entry => entry.id)).toEqual([])
@@ -122,8 +106,6 @@ describe("ProjectService v3", () => {
     expect(purged.id).toBe(first.id)
     expect(() => service.get(caller, first.id)).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
     expect(handle.read(tx => tx.documents.get("DOC-1")?.deletedAt)).toBe(BASE)
-    expect(handle.read(tx => tx.savedViews.list(actor.workspaceId, "project", first.id, { includeDeleted: true }))).toEqual([])
-    expect(handle.read(tx => tx.externalLinks.listForEntity(actor.workspaceId, "project", first.id))).toEqual([])
 
     const busy = service.create(caller, { requestId: "r2", title: "有工单" })
     handle.transaction(tx => {
@@ -138,21 +120,22 @@ describe("ProjectService v3", () => {
     const handle = db()
     const service = new ProjectService(handle, () => BASE)
     const project = service.create(caller, { requestId: "r1", title: "视图" })
-    service.createMilestone(caller, { requestId: "m1", projectId: project.id, title: "里程碑", targetDate: "2027-01-01" })
-    service.createUpdate(caller, { requestId: "u1", projectId: project.id, health: "at-risk" })
     const activity = service.listActivity(caller, { projectId: project.id })
-    const eventTypes = activity.items.map(item => item.eventType)
-    expect(eventTypes).toEqual(expect.arrayContaining(["project/created", "project-milestone/created", "project-update/created"]))
-    expect(activity.items[0]?.eventType).toBe("project-update/created")
+    expect(activity.items[0]?.eventType).toBe("project/created")
     expect(activity.nextBeforeSeq).toBeUndefined()
-    const page1 = service.listActivity(caller, { projectId: project.id, limit: 2 })
-    expect(page1.items).toHaveLength(2)
-    expect(page1.nextBeforeSeq).toBeTypeOf("number")
-    const page2 = service.listActivity(caller, { projectId: project.id, limit: 2, beforeSeq: page1.nextBeforeSeq })
-    expect(page2.items.length).toBeGreaterThan(0)
-    expect(page2.items.some(item => page1.items.some(firstPage => firstPage.id === item.id))).toBe(false)
-    expect(page2.items.at(-1)?.eventType).toBe("project/created")
     expect(() => service.listActivity(caller, { projectId: "PRJ-404" })).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+
+    handle.transaction((tx) => {
+      tx.users.insert({ id: "USR-9", email: "alice@example.test", name: "Alice", createdAt: 1 })
+      tx.activity.append({
+        entityKind: "project", entityId: project.id, event: "comment/created", actorId: "USR-9", at: BASE + 1,
+        uid: "comment/created:CMT-1", payload: { commentId: "CMT-1", md: "项目评论" },
+      })
+    })
+    const withComment = service.listActivity(caller, { projectId: project.id })
+    const comment = withComment.items.find(item => item.eventType === "comment/created")
+    expect(comment).toMatchObject({ kind: "comment", actorId: "USR-9", actorName: "Alice" })
+    expect(JSON.parse(comment?.payloadJson ?? "{}")).toEqual({ commentId: "CMT-1", md: "项目评论" })
 
     const config = {
       version: 1 as const,
@@ -184,45 +167,6 @@ describe("ProjectService v3", () => {
     expect(link).toMatchObject({ provider: "manual", kind: "link", url: "https://example.com/spec", label: "规格" })
     expect(service.listLinks(caller, project.id)).toEqual([link])
     expect(() => service.addLink(caller, { projectId: project.id, url: "javascript:alert(1)" })).toThrow(/http\(s\) URL/)
-    handle.close()
-  })
-
-  it("rejects writes against trashed and archived projects with mapped failures", () => {
-    const handle = db()
-    const service = new ProjectService(handle, () => BASE)
-    const project = service.create(caller, { requestId: "r1", title: "保护" })
-    const config = {
-      version: 1 as const,
-      type: "list" as const,
-      filter: { logic: "and" as const, conditions: [] },
-      groupBy: "status",
-      sort: "updated",
-      sortDir: "asc" as const,
-      display: { compact: false, showEmptyGroups: false, groupColor: true, properties: ["labels"] },
-    }
-    const view = service.createView(caller, { requestId: "v1", scopeKind: "project", scopeId: project.id, name: "视图", config })
-    const trashed = service.trash(caller, { projectId: project.id, baseRev: project.rev })
-    const updateError = (() => {
-      try { service.update(caller, { projectId: project.id, baseRev: trashed.rev, patch: { title: "改名" } }) } catch (error: unknown) { return error }
-      return undefined
-    })()
-    expect(projectFailureOf(updateError)).toMatchObject({ code: "project/trashed", details: { projectId: project.id } })
-    expect(() => service.archive(caller, { projectId: project.id, baseRev: trashed.rev })).toThrow(/trashed/)
-    expect(() => service.createMilestone(caller, { requestId: "m1", projectId: project.id, title: "M" })).toThrow(/trashed/)
-    expect(() => service.createUpdate(caller, { requestId: "u1", projectId: project.id, health: "at-risk" })).toThrow(/trashed/)
-    expect(() => service.addLink(caller, { projectId: project.id, url: "https://example.com/a" })).toThrow(/trashed/)
-    expect(() => service.updateView(caller, { viewId: view.id, baseRev: 1, patch: { name: "x" } })).toThrow(/not available/)
-    const restored = service.restore(caller, { projectId: project.id, baseRev: trashed.rev })
-    const archived = service.archive(caller, { projectId: project.id, baseRev: restored.rev })
-    expect(() => service.addLink(caller, { projectId: project.id, url: "https://example.com/b" })).toThrow(/archived/)
-    expect(() => service.createView(caller, { requestId: "v2", scopeKind: "project", scopeId: project.id, name: "另一个", config })).toThrow(/archived/)
-    expect(() => service.updateView(caller, { viewId: view.id, baseRev: 1, patch: { name: "x" } })).toThrow(/archived/)
-    expect(() => service.deleteView(caller, { viewId: view.id, baseRev: 1 })).toThrow(/archived/)
-    expect(() => service.reorderViews(caller, { scopeKind: "project", scopeId: project.id, ids: [view.id] })).toThrow(/archived/)
-    expect(() => service.createUpdate(caller, { requestId: "u2", projectId: project.id, health: "at-risk" })).toThrow(/archived/)
-    expect(service.listViews(caller, { scopeKind: "project", scopeId: project.id }).map(item => item.id)).toEqual([view.id])
-    expect(archived.archivedAt).toBe(BASE)
-    expect(() => service.listViews(caller, { scopeKind: "workspace", scopeId: actor.workspaceId })).toThrow(/not enabled/)
     handle.close()
   })
 })

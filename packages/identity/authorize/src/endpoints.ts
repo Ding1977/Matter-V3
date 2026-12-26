@@ -80,6 +80,9 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterDocuments/getForEditor": "resource.view",
   "matterDocuments/getActivity": "resource.view",
   "matterDocuments/listLinks": "resource.view",
+  "matterDocuments/listRelations": "resource.view",
+  "matterDocuments/addRelation": "document.write",
+  "matterDocuments/removeRelation": "document.write",
   "matterDocuments/create": "document.write",
   "matterDocuments/update": "document.write",
   "matterDocuments/updateContent": "document.write",
@@ -148,6 +151,8 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterIdentity/listAgentChannels": "channel.read",
   "matterIdentity/listMemberChannels": "channel.read",
   "matterIdentity/listMembers": "resource.view",
+  "matterIdentity/listMemberDirectory": "resource.view",
+  "matterIdentity/getMemberProfile": "resource.view",
   "matterIdentity/inviteMember": "member.invite",
   "matterIdentity/listInvites": "member.invite",
   "matterIdentity/revokeInvite": "member.invite",
@@ -173,6 +178,11 @@ const ENDPOINT_ACTIONS: Readonly<Record<string, AuthorizationAction>> = {
   "matterIdentity/unlinkOwnExternalIdentity": "identity.manageOwn",
   "matterIdentity/listUserExternalIdentities": "identity.manageAny",
   "matterIdentity/unlinkUserExternalIdentity": "identity.manageAny",
+  // Comments: visibility of the commented entity is enforced by the comment
+  // controller; the endpoint gates only decide who may read or write comments.
+  "matterComments/list": "resource.view",
+  "matterComments/create": "comment.write",
+
   // Teams: team-private visibility and resource-level lead rules are enforced
   // by the team controller; these endpoint gates bound workspace roles and scopes.
   "matterTeams/list": "resource.view",

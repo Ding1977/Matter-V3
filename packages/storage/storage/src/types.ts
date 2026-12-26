@@ -145,6 +145,13 @@ export interface ActivityStore {
     readonly limit?: number
   }): readonly ActivityRow[]
   /**
+   * Newest activity instant for one entity, or undefined when it has none.
+   * @param entityKind - entity family.
+   * @param entityId - entity id inside that family.
+   * @returns maximum `at` across the entity's rows, independent of sequence order.
+   */
+  latestAt(entityKind: string, entityId: string): number | undefined
+  /**
    * Read one workspace's history in ascending order, for projections.
    * @param workspaceId - owning workspace.
    * @param options - cursor and page size; omit `since` to start at the beginning.
@@ -264,6 +271,8 @@ export interface MatterTransaction {
   readonly teamMembers: TeamMemberStore
   /** Documents. */
   readonly documents: DocumentStore
+  /** Explicit entity relations (document-to-document links and future kinds). */
+  readonly entityRelations: EntityRelationStore
   /** Work items. */
   readonly issues: IssueStore
   /** Workspace-defined custom work-item properties and their values. */
@@ -837,6 +846,8 @@ export interface DocumentRecord {
   readonly lifecycle?: string
   /** Content fingerprint of the cached Markdown. */
   readonly contentHash?: string
+  /** Disk modification time of the repository file in epoch milliseconds, for `source = repo`. */
+  readonly repoModifiedAt?: number
   /** Materialized stable-id path, for example `/PRJ-1/DOC-3`. */
   readonly path: string
   /** Sibling ordering key. */
@@ -919,6 +930,8 @@ export interface DocumentInsert {
   readonly lifecycle?: string
   /** Markdown fingerprint. */
   readonly contentHash?: string
+  /** Disk modification time of the repository file in epoch milliseconds, for `source = repo`. */
+  readonly repoModifiedAt?: number
 }
 
 /** Mutable metadata on a document node. */
@@ -945,14 +958,16 @@ export interface DocumentMetaPatch {
   readonly props?: unknown
   /** New Markdown fingerprint. */
   readonly contentHash?: string
+  /** Disk modification time of the repository file; `null` clears it. */
+  readonly repoModifiedAt?: number | null
   /** New repository revision. */
   readonly repoRef?: string
   /** New path inside the repository; moving a repository document keeps its id. */
   readonly repoPath?: string
-  /** New document tier. */
-  readonly docTier?: string
-  /** New note lifecycle. */
-  readonly lifecycle?: string
+  /** New document tier; `null` clears it. */
+  readonly docTier?: string | null
+  /** New note lifecycle; `null` clears it. */
+  readonly lifecycle?: string | null
 }
 
 /** Document tree persistence. */
@@ -1169,6 +1184,72 @@ export interface IssuePatch {
   readonly noDeliverableReason?: string | null
   /** Replacement extension fields. */
   readonly props?: unknown
+}
+
+/**
+ * One explicit relation between two entities in a workspace. The stored row is
+ * directed from source to target; reads treat document relations as undirected.
+ * Relation types stay data-driven strings so new roles need no migration.
+ */
+export interface EntityRelationRecord {
+  /** Relation id, `REL-<n>`. */
+  readonly id: string
+  /** Owning workspace. */
+  readonly workspaceId: string
+  /** Source entity family, for example `document`. */
+  readonly sourceKind: string
+  /** Source entity id. */
+  readonly sourceId: string
+  /** Target entity family. */
+  readonly targetKind: string
+  /** Target entity id. */
+  readonly targetId: string
+  /** Relation type; defaults to `related`. */
+  readonly relationType: string
+  /** Optional reserved role. */
+  readonly role?: string
+  /** Optional short description shown beside the relation. */
+  readonly description?: string
+  /** Origin: `manual`, `legacy_parent` or `sync`. */
+  readonly origin: string
+  /** Creator principal id. */
+  readonly createdBy: string
+  /** Creation instant. */
+  readonly createdAt: number
+  /** Soft-delete instant, when removed. */
+  readonly deletedAt?: number
+}
+
+/** Fields accepted when inserting an entity relation. */
+export interface EntityRelationInsert {
+  readonly id: string
+  readonly workspaceId: string
+  readonly sourceKind: string
+  readonly sourceId: string
+  readonly targetKind: string
+  readonly targetId: string
+  readonly relationType: string
+  readonly role?: string
+  readonly description?: string
+  readonly origin: string
+  readonly createdBy: string
+  readonly createdAt: number
+}
+
+/** Explicit entity relation persistence. */
+export interface EntityRelationStore {
+  /** Insert one relation. */
+  insert(record: EntityRelationInsert): void
+  /** Read one relation, soft-deleted included. */
+  get(id: string): EntityRelationRecord | undefined
+  /** Find a live duplicate edge. */
+  findLive(workspaceId: string, sourceKind: string, sourceId: string, targetKind: string, targetId: string, relationType: string, origin: string): EntityRelationRecord | undefined
+  /** List live relations touching one entity on either side. */
+  listForEntity(workspaceId: string, kind: string, id: string): readonly EntityRelationRecord[]
+  /** List every live relation in a workspace. */
+  list(workspaceId: string): readonly EntityRelationRecord[]
+  /** Soft-delete one relation. */
+  softDelete(id: string, deletedAt: number): boolean
 }
 
 /** One delivery or reference link between a work item and a document. */

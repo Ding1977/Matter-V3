@@ -192,6 +192,8 @@ export interface IssueActivityItemDto {
   readonly seq: number
   /** Acting principal id as recorded by the source. */
   readonly actorId: string
+  /** Resolved actor display name when the source can resolve it. */
+  readonly actorName?: string
   /** Activity instant in epoch milliseconds. */
   readonly at: number
   /** Serialized detail payload; JSON text keeps arbitrary event fields across Typert. */
@@ -216,15 +218,21 @@ export interface IssueActivityPageDto {
   readonly nextBeforeSeq?: number
 }
 
-/** Project one local activity row onto the normalized wire item. */
-export function toIssueActivityDto(row: ActivityRow): IssueActivityItemDto {
+/**
+ * Project one local activity row onto the normalized wire item.
+ * @param row - stored activity row.
+ * @param actorName - resolved actor display name, when known.
+ * @returns wire activity item.
+ */
+export function toIssueActivityDto(row: ActivityRow, actorName?: string): IssueActivityItemDto {
   return {
     id: `matter:activity:${String(row.seq)}`,
     source: "matter",
-    kind: "event",
+    kind: row.event === "comment/created" ? "comment" : "event",
     eventType: row.event,
     seq: row.seq,
     actorId: row.actorId,
+    ...(actorName === undefined ? {} : { actorName }),
     at: row.at,
     ...(row.payload === undefined ? {} : { payloadJson: JSON.stringify(row.payload) }),
   }

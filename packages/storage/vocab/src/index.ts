@@ -121,11 +121,30 @@ export const DOCUMENT_NODE_KINDS = ["folder", "doc"] as const
 /** One document tree node kind. */
 export type DocumentNodeKind = (typeof DOCUMENT_NODE_KINDS)[number]
 
-/** Visibility a document can take; `inherit` follows the nearest ancestor. */
-export const DOCUMENT_VISIBILITIES = ["inherit", "workspace", "private"] as const
+/** Visibility a document can take. Only `private` narrows read access; `workspace` is the default. */
+export const DOCUMENT_VISIBILITIES = ["workspace", "private"] as const
 
 /** One document visibility. */
 export type DocumentVisibility = (typeof DOCUMENT_VISIBILITIES)[number]
+
+/**
+ * Document status lifecycle, aligned with DSH Agent Notes. `proposed` is the
+ * default for new Matter documents; repository documents derive it from their
+ * folder while `.agents/notes/` maps directly and `docs/` maps to `implemented`.
+ */
+export const DOCUMENT_STATUSES = ["proposed", "implemented", "rejected", "archived"] as const
+
+/** One document status. */
+export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number]
+
+/** Where an explicit entity relation came from. */
+export const ENTITY_RELATION_ORIGINS = ["manual", "legacy_parent", "sync"] as const
+
+/** One entity relation origin. */
+export type EntityRelationOrigin = (typeof ENTITY_RELATION_ORIGINS)[number]
+
+/** Default relation type for explicit document-to-document links; relation types stay data-driven. */
+export const DEFAULT_ENTITY_RELATION_TYPE = "related"
 
 /**
  * Lifecycle of a repository-mapped Agent Note, taken from its directory. The
@@ -317,6 +336,8 @@ export const VOCABULARIES = {
   DOCUMENT_SOURCES,
   DOCUMENT_NODE_KINDS,
   DOCUMENT_VISIBILITIES,
+  DOCUMENT_STATUSES,
+  ENTITY_RELATION_ORIGINS,
   REPO_DOCUMENT_LIFECYCLES,
   DOCUMENT_LINK_ROLES,
   REFERENCE_STATES,

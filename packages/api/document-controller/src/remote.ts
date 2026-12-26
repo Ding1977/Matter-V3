@@ -8,15 +8,19 @@ import type { Context } from "@deepseek-ai/cordis"
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
 import { StorageError, type ActorContext } from "@matter/storage"
 import type {
+  AddDocumentRelationRequest,
   CreateDocumentRequest,
   DeleteDocumentRequest,
   DocumentActivityPageDto,
   DocumentDto,
   DocumentEditorDto,
   DocumentLinkSummaryDto,
+  DocumentRelationDto,
+  DocumentRelationsDto,
   DocumentTreeNodeDto,
   GetDocumentActivityRequest,
   MoveDocumentRequest,
+  RemoveDocumentRelationRequest,
   UpdateDocumentContentRequest,
   UpdateDocumentRequest,
 } from "./dto.ts"
@@ -30,6 +34,8 @@ declare module "@deepseek-ai/dsh-typert-protocol" {
     "document/conflict": { readonly documentId: string; readonly rev: number }
     /** No document carries that id in this workspace. */
     "document/not-found": { readonly documentId: string }
+    /** Hierarchy was removed; a non-null move parent is refused. */
+    "document/tree-removed": Record<string, never>
   }
 }
 
@@ -101,6 +107,36 @@ export class DocumentRemoteService extends TypertRemoteService {
   @Remote("listLinks")
   async listLinks(documentId: string): Promise<readonly DocumentLinkSummaryDto[]> {
     return translate(() => this.service.listLinks({ actor: this.resolveCaller(this.ctx.invocation) }, documentId))
+  }
+
+  /**
+   * Read the unified relations of one document.
+   * @param documentId - document id.
+   * @returns document relations, work-item links, project and source summaries.
+   */
+  @Remote("listRelations")
+  async listRelations(documentId: string): Promise<DocumentRelationsDto> {
+    return translate(() => this.service.listRelations({ actor: this.resolveCaller(this.ctx.invocation) }, documentId))
+  }
+
+  /**
+   * Add one explicit document-to-document relation.
+   * @param request - wire request.
+   * @returns the created relation.
+   */
+  @Remote("addRelation")
+  async addRelation(request: AddDocumentRelationRequest): Promise<DocumentRelationDto> {
+    return translate(() => this.service.addRelation({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
+  /**
+   * Remove one explicit relation.
+   * @param request - wire request.
+   * @returns whether a live relation was removed.
+   */
+  @Remote("removeRelation")
+  async removeRelation(request: RemoveDocumentRelationRequest): Promise<boolean> {
+    return translate(() => this.service.removeRelation({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**

@@ -11,6 +11,7 @@ import type { Context } from "@deepseek-ai/cordis"
 import { createMatterHttpClient } from "@matter/matter-http-client"
 import type { ActorContext, MatterDb } from "@matter/storage"
 import { identityOf } from "./caller.ts"
+import { createRepoReader } from "./reader.ts"
 import { ReferencesRemoteService } from "./remote.ts"
 import { ReferencesRemoteBackend } from "./remote-backend.ts"
 import { ReferencesService, type ReferencesBackend } from "./service.ts"
@@ -35,6 +36,8 @@ export interface Config {
   readonly workspaceId?: string
   /** When set, forward to the standalone service instead of opening a local database. */
   readonly remote?: RemoteBackendConfig
+  /** Repository checkouts by `repoId` for reading `source = repo` document bodies. */
+  readonly repoRoots?: Readonly<Record<string, string>>
 }
 
 /**
@@ -54,12 +57,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     mount(new ReferencesRemoteBackend(client))
     return
   }
+  const reader = config.repoRoots === undefined ? undefined : createRepoReader(config.repoRoots)
   const db = ctx.get("matterDb") as MatterDb | undefined
   if (db !== undefined) {
-    mount(new ReferencesService(db))
+    mount(new ReferencesService(db, reader))
     return
   }
   ctx.inject(["matterDb"], (dbCtx) => {
-    mount(new ReferencesService(dbCtx.get("matterDb") as MatterDb))
+    mount(new ReferencesService(dbCtx.get("matterDb") as MatterDb, reader))
   })
 }

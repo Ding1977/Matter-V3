@@ -353,6 +353,24 @@ export function linkDocument(
       documentId: input.documentId,
       role,
     })
+    tx.activity.append({
+      entityKind: "document",
+      entityId: input.documentId,
+      event: "document/linked",
+      actorId: actor.actorId,
+      at: now,
+      uid: `${input.documentId}:linked:issue:${issue.id}:${role}:${String(now)}`,
+      payload: { issueId: issue.id, role, targetKind: "issue" },
+    })
+    tx.outbox.append({
+      type: "document/linked",
+      entityKind: "document",
+      entityId: input.documentId,
+      rev: 0,
+      actorId: actor.actorId,
+      at: now,
+      payload: { issueId: issue.id, role, targetKind: "issue" },
+    })
     return { issueId: issue.id, documentId: input.documentId, role, createdBy: actor.actorId, createdAt: now }
   })
 }
@@ -380,6 +398,24 @@ export function unlinkDocument(
       record(tx, actor, touched, now, "link/removed", `${issue.id}:unlink:${input.documentId}:${input.role}:${String(touched.rev)}`, {
         documentId: input.documentId,
         role: input.role,
+      })
+      tx.activity.append({
+        entityKind: "document",
+        entityId: input.documentId,
+        event: "document/unlinked",
+        actorId: actor.actorId,
+        at: now,
+        uid: `${input.documentId}:unlinked:issue:${issue.id}:${input.role}:${String(now)}`,
+        payload: { issueId: issue.id, role: input.role, targetKind: "issue" },
+      })
+      tx.outbox.append({
+        type: "document/unlinked",
+        entityKind: "document",
+        entityId: input.documentId,
+        rev: 0,
+        actorId: actor.actorId,
+        at: now,
+        payload: { issueId: issue.id, role: input.role, targetKind: "issue" },
       })
     }
     return removed

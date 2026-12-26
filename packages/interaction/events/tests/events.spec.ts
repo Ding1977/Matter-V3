@@ -135,8 +135,12 @@ describe("subscriber cursor", () => {
     expect(db.transaction((tx) => tx.outbox.prune(31))).toBe(3)
 
     const stale = stream.poll({ since: 1 })
-    expect(stale.reset).toBe(true)
-    expect(stale.events).toEqual([])
+    expect(stale).toEqual({ events: [], next: 0, reset: true })
+
+    const recovered = stream.poll({ since: stale.next })
+    expect(recovered.reset).toBe(false)
+    expect(recovered.events.map((event) => event.seq)).toEqual([4, 5])
+    expect(recovered.next).toBe(5)
 
     const contiguous = stream.poll({ since: 3 })
     expect(contiguous.reset).toBe(false)

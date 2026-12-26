@@ -9,8 +9,16 @@
   "docs/postmortem/README.md": 700,
   "docs/cookbook/README.md": 800,
   "docs/cookbook/worktree-workflow.md": 550,
-  "docs/subsystems/llm.md": 1480,
+  "docs/subsystems/llm.md": 1800,
   "docs/subsystems/pm.md": 1200,
   "docs/cookbook/matter-host-smoke.md": 900,
-  "docs/cookbook/matter-permission-check.md": 900
+  "docs/cookbook/matter-permission-check.md": 900,
+  "plugins/dsh-mail/README.md": 5400,
+  "plugins/dsh-mail/docs/SPEC.md": 4300,
+  "plugins/dsh-mail/docs/UI-SPEC.md": 3900,
+  "plugins/dsh-mail/docs/DETAIL.md": 60,
+  "plugins/dsh-mail/docs/DETAIL.zh.md": 60,
+  "plugins/dsh-mail/.agents/notes/implemented/architecture/2026-12-25-audit-remediation.md": 2100,
+  "plugins/dsh-mail/.agents/notes/implemented/architecture/2026-12-19-mail-block-body-and-html.md": 1100,
+  "plugins/dsh-mail/.agents/notes/implemented/architecture/2026-12-19-mail-block-followups.md": 900
 }

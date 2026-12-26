@@ -6,12 +6,20 @@
 
 export {
   toDocumentDto,
+  type AddDocumentRelationRequest,
   type CreateDocumentRequest,
   type DeleteDocumentRequest,
+  type DocumentActivityItemDto,
+  type DocumentActivityPageDto,
   type DocumentDto,
   type DocumentEditorDto,
+  type DocumentLinkSummaryDto,
+  type DocumentRelationDto,
+  type DocumentRelationsDto,
   type DocumentTreeNodeDto,
+  type GetDocumentActivityRequest,
   type MoveDocumentRequest,
+  type RemoveDocumentRelationRequest,
   type UpdateDocumentContentRequest,
   type UpdateDocumentRequest,
 } from "./dto.ts"

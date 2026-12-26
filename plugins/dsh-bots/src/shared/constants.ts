@@ -35,3 +35,5 @@ export const BOTS_WORKERS_SERVICE = 'matterBotsWorkers'
 export const BOTS_WORKTREE_SERVICE = 'matterBotsWorktree'
 /** Host service key for the Automations service (S5b). */
 export const BOTS_AUTOMATIONS_SERVICE = 'matterBotsAutomations'
+/** Host service key for the group chat service (S6). */
+export const BOTS_GROUPS_SERVICE = 'matterBotsGroups'

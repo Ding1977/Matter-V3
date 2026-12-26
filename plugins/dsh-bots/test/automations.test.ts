@@ -659,6 +659,14 @@ test('Automations retention cleanup prunes runs/idempotency/outbox/worker runs/e
       eventId: 'evt_old_terminal', activityId: terminal.activityId, botId: 'bot_1', at: old, kind: 'activity/note',
       actor: { kind: 'system' }, summary: 'old terminal', mail: 'none',
     } as never)
+    await env.domain.table('group_messages').put('gm_old', {
+      messageId: 'gm_old', roomId: 'rm_1', seq: 1, author: { kind: 'owner', id: 'owner' }, text: 'old group message',
+      mentions: [], followUps: 'queue', deliveredTo: [], createdAt: env.clock.value - 200 * day,
+    } as never)
+    await env.domain.table('group_messages').put('gm_new', {
+      messageId: 'gm_new', roomId: 'rm_1', seq: 2, author: { kind: 'owner', id: 'owner' }, text: 'new group message',
+      mentions: [], followUps: 'queue', deliveredTo: [], createdAt: env.clock.value - 10 * day,
+    } as never)
 
     const result = await automations.runCleanup()
     assert.equal(result.automationRowsUpdated, 1)
@@ -667,6 +675,9 @@ test('Automations retention cleanup prunes runs/idempotency/outbox/worker runs/e
     assert.equal(result.outboxDeleted, 2)
     assert.equal(result.workerRunsDeleted, 1)
     assert.equal(result.activityEventsDeleted, 1)
+    assert.equal(result.groupMessagesDeleted, 1)
+    assert.equal(env.domain.table('group_messages').get('gm_old'), undefined)
+    assert.ok(env.domain.table('group_messages').get('gm_new'))
     const kept = env.domain.table('automations').get(automation.automationId)
     assert.ok(kept)
     const keptRuns = kept.recentRuns as Array<{ readonly runId: string }>

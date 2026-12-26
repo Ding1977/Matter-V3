@@ -135,8 +135,13 @@ export interface ExecHostConfig {
 
 /** Group chat guardrails. */
 export interface GroupsConfig {
-  replyMode: 'mentions'
+  replyMode: 'mentions' | 'all'
   maxRequestDepth: number
+  chainBudgets?: {
+    maxTokens?: number
+    maxToolCalls?: number
+    maxCostMicros?: number
+  }
 }
 
 /** Data retention periods in days. */
@@ -284,8 +289,13 @@ export const Config: Schema<Config> = Schema.object({
     aliases: Schema.array(Schema.string()).default([]),
   }),
   groups: Schema.object({
-    replyMode: Schema.const('mentions').default('mentions'),
+    replyMode: Schema.union(['mentions', 'all'] as const).default('mentions'),
     maxRequestDepth: Schema.natural().min(0).default(4),
+    chainBudgets: Schema.object({
+      maxTokens: Schema.natural(),
+      maxToolCalls: Schema.natural(),
+      maxCostMicros: Schema.natural(),
+    }),
   }),
   retention: Schema.object({
     eventsDays: Schema.natural().min(0).default(90),

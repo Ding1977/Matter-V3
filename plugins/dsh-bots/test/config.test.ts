@@ -66,7 +66,7 @@ test('Config resolves the §16.11 defaults', () => {
     lockTtlMs: 300000,
   })
   assert.deepEqual(config.execHost, { enabled: false, aliases: [] })
-  assert.deepEqual(config.groups, { replyMode: 'mentions', maxRequestDepth: 4 })
+  assert.deepEqual(config.groups, { replyMode: 'mentions', maxRequestDepth: 4, chainBudgets: {} })
   assert.deepEqual(config.retention, {
     eventsDays: 90, workerRunsDays: 90, outboxSentDays: 7, outboxDeadDays: 30, idempotencyDays: 7,
   })

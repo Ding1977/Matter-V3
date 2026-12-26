@@ -63,10 +63,22 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
     workerRunId: 'wr_1', activityId: 'act_1', botId: 'bot_1', adapter: 'opencode2', status: 'queued',
     attempt: 0, createdAt: 1, updatedAt: 1,
   },
-  group_rooms: { roomId: 'rm_1', name: 'Planning', createdAt: 1, updatedAt: 1 },
-  group_messages: { messageId: 'gm_1', roomId: 'rm_1', seq: 1, senderId: 'bot_1', createdAt: 1 },
-  group_requests: { requestId: 'gr_1', roomId: 'rm_1', kind: 'handoff', state: 'open', createdAt: 1, updatedAt: 1 },
-  group_matter_links: { linkId: 'gml_1', roomId: 'rm_1', createdAt: 1 },
+  group_rooms: {
+    roomId: 'rm_1', name: 'Planning', memberBotIds: ['bot_1', 'bot_2'],
+    settings: { replyMode: 'mentions', maxRequestDepth: 4 }, createdBy: 'owner', createdAt: 1, updatedAt: 1, rev: 1,
+  },
+  group_messages: {
+    messageId: 'gm_1', roomId: 'rm_1', seq: 1, author: { kind: 'bot', id: 'bot_1' }, text: 'hello',
+    mentions: ['bot_2'], followUps: 'queue', createdAt: 1, deliveredTo: [],
+  },
+  group_requests: {
+    requestId: 'gr_1', roomId: 'rm_1', fromBotId: 'bot_1', toBotId: 'bot_2', kind: 'handoff', state: 'sending',
+    depth: 1, chainId: 'gr_1', retries: 0, createdAt: 1, updatedAt: 1, rev: 1,
+  },
+  group_matter_links: {
+    linkId: 'gml_1', roomId: 'rm_1', direction: 'out', matterChannelId: 'CHN-1',
+    matterMessageId: 'MSG-1', roomMessageId: 'gm_1', createdAt: 1,
+  },
   automations: { automationId: 'auto_1', name: 'Morning triage', enabled: true, createdAt: 1, updatedAt: 1 },
   matter_intents: {
     intentId: 'mi_1', kind: 'promote', state: 'pending', attempts: 0, createdAt: 1, updatedAt: 1,
@@ -110,6 +122,15 @@ test('table schemas round-trip minimal records and reject malformed anchors', ()
   const links = tables.activity_links
   assert.ok(links)
   assert.throws(() => links.valueSchema.parse({ ...SAMPLES.activity_links, kind: 'unknown' }))
+  const groupMessages = tables.group_messages
+  assert.ok(groupMessages)
+  assert.throws(() => groupMessages.valueSchema.parse({ ...SAMPLES.group_messages, text: 'x'.repeat(8193) }))
+  const groupRequests = tables.group_requests
+  assert.ok(groupRequests)
+  assert.throws(() => groupRequests.valueSchema.parse({ ...SAMPLES.group_requests, state: 'open' }))
+  const groupRooms = tables.group_rooms
+  assert.ok(groupRooms)
+  assert.throws(() => groupRooms.valueSchema.parse({ ...SAMPLES.group_rooms, settings: { replyMode: 'bogus', maxRequestDepth: 4 } }))
   // Loose per-record schemas keep later-slice fields intact rather than stripping them.
   assert.deepEqual(bots.valueSchema.parse({ ...SAMPLES.bots, futureField: 'kept' }), {
     ...SAMPLES.bots,

@@ -11,6 +11,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import {
   BOTS_ACTIVITY_SERVICE,
   BOTS_AUTOMATIONS_SERVICE,
+  BOTS_GROUPS_SERVICE,
   BOTS_MATTER_SERVICE,
   BOTS_METRICS_SERVICE,
   BOTS_SCHEDULER_SERVICE,
@@ -25,6 +26,8 @@ import type { Config as BotsConfig } from './config.ts'
 import { BotAutomations, installAutomationWebhookRoute } from './automations.ts'
 import { resolveCredentialRef } from './credentials.ts'
 import { openDshBotsDomain } from './domain.ts'
+import { createGroupTools, installGroupTools } from './group-tools.ts'
+import { BotGroups } from './groups.ts'
 import { MatterChannelAdapter } from './matter-channel-adapter.ts'
 import { OrcaAdapter } from './orca-adapter.ts'
 import { getHostService } from './home-session.ts'
@@ -256,6 +259,34 @@ export type { WorkerToolDeps } from './worker-tools.ts'
 export { BotsMetrics } from './metrics.ts'
 export type { BotsLogger } from './metrics.ts'
 export {
+  BotGroups,
+  GROUP_EXCERPT_AFTER_CHARS,
+  GROUP_EXCERPT_BEFORE_CHARS,
+  GROUP_MESSAGE_MAX_BYTES,
+  GROUP_REQUEST_MAX_DEPTH,
+  GROUP_REQUEST_MAX_RETRIES,
+  GROUP_REQUEST_SEND_TIMEOUT_MS,
+  buildBoundedMentionExcerpt,
+  groupCounterStorageKey,
+  isQuietGroupReply,
+  parseGroupMentions,
+} from './groups.ts'
+export type {
+  BoundedMentionExcerpt,
+  BotGroupsDeps,
+  CreateGroupRoomInput,
+  GroupAmbiguousMention,
+  GroupMatterOutboundResult,
+  GroupMentionMember,
+  IngestInboundInput,
+  ParsedGroupMentions,
+  RequestBotInput,
+  SendGroupMessageInput,
+  UpdateGroupRoomInput,
+} from './groups.ts'
+export { GROUP_TOOL_NAMES, createGroupTools, installGroupTools } from './group-tools.ts'
+export type { GroupToolDeps } from './group-tools.ts'
+export {
   BOT_TO_BOT_HOP_LIMIT,
   LOOP_GUARD_BASELINE,
   QUIET_REPLY_MARKER,
@@ -294,6 +325,7 @@ export {
   BOTS_ACTIVITY_SERVICE,
   BOTS_AUTOMATIONS_SERVICE,
   BOTS_CHANGED_EVENT,
+  BOTS_GROUPS_SERVICE,
   BOTS_MATTER_SERVICE,
   BOTS_METRICS_SERVICE,
   BOTS_PACKAGE_NAME,
@@ -398,6 +430,7 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     resolveWorkerSession: async (sessionId) => await workerRuns?.resolveWorkerSession(sessionId),
   })
   let registry: BotRegistry | undefined
+  let groups: BotGroups | undefined
   const wake = new BotWake(ctx, {
     ready: domain.ready,
     now,
@@ -409,6 +442,19 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
       if (registry === undefined) return undefined
       return await registry.ensureHomeSession(botId)
     },
+    onDelivered: async (openDomain, row, messageId, at) => {
+      if (groups !== undefined) await groups.handleOutboxDelivered(openDomain, row, messageId, at)
+    },
+  })
+  groups = new BotGroups(ctx, {
+    ready: domain.ready,
+    now,
+    config,
+    queue: mutationQueue,
+    activity,
+    wake,
+    metrics,
+    resolveCredential: async ref => await resolveCredentialRef(ctx, ref),
   })
   const matter = new BotMatter(ctx, {
     ready: domain.ready,
@@ -418,6 +464,9 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     activity,
     wake,
     metrics,
+    onChannelEvent: async (frame) => {
+      if (groups !== undefined) await groups.handleMatterChannelFrame(frame)
+    },
   })
   const transition = new BotTransition(activity, execution, matter, {
     hasActiveForActivity: async activityId => await automations.hasActiveForActivity(activityId),
@@ -539,6 +588,8 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
   installActivityTools(ctx, tools)
   const workerTools = createWorkerTools({ activity, workers: workerRuns })
   installWorkerTools(ctx, workerTools)
+  const groupTools = createGroupTools({ activity, groups })
+  installGroupTools(ctx, groupTools)
   wake.start()
   scheduler.start()
   matter.start()
@@ -556,6 +607,7 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
   ctx.provide(BOTS_WORKERS_SERVICE, workerRuns)
   ctx.provide(BOTS_WORKTREE_SERVICE, worktree)
   ctx.provide(BOTS_AUTOMATIONS_SERVICE, automations)
+  ctx.provide(BOTS_GROUPS_SERVICE, groups)
   const service = new BotAdminService(ctx, {
     ready: domain.ready,
     now,
@@ -569,6 +621,7 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     usage,
     wake,
     automations,
+    groups,
   })
   ctx.provide(MATTER_BOT_PROJECTION_SERVICE, createMatterBotProjection(registry))
   void service

@@ -150,6 +150,12 @@ export interface MatterChannelClient {
     readonly since?: number
     readonly limit?: number
   }): Promise<{ readonly messages: readonly MatterChannelMessage[]; readonly nextSeq: number }>
+  postMessage(input: {
+    readonly channelId: string
+    readonly bodyMd: string
+    readonly requestId: string
+    readonly replyToMessageId?: string
+  }): Promise<MatterChannelMessage>
   getChannelDetail(channelId: string): Promise<MatterChannelDetail>
 }
 
@@ -508,6 +514,22 @@ export class HttpMatterChannelClient implements MatterChannelClient {
     const messages = rawMessages.map(normalizeMessage)
     const nextSeq = numberOrUndefined(raw.nextSeq) ?? messages.at(-1)?.seq ?? input.since ?? 0
     return { messages, nextSeq }
+  }
+
+  async postMessage(input: {
+    readonly channelId: string
+    readonly bodyMd: string
+    readonly requestId: string
+    readonly replyToMessageId?: string
+  }): Promise<MatterChannelMessage> {
+    const raw = await this.callTool<Record<string, unknown>>('matter_channel', {
+      action: 'post',
+      channelId: input.channelId,
+      bodyMd: input.bodyMd,
+      requestId: input.requestId,
+      ...(input.replyToMessageId === undefined ? {} : { replyToMessageId: input.replyToMessageId }),
+    })
+    return normalizeMessage(raw)
   }
 
   async getChannelDetail(channelId: string): Promise<MatterChannelDetail> {

@@ -155,6 +155,8 @@ const activityUsageSchema = z.looseObject({
   sessionId: z.string().optional(),
   workerRunId: z.string().optional(),
   turnId: z.string().optional(),
+  chainId: z.string().optional(),
+  roomId: z.string().optional(),
   at: z.number(),
   input: z.number().nonnegative(),
   output: z.number().nonnegative(),
@@ -170,6 +172,92 @@ const counterSchema = z.looseObject({
   name: z.string().optional(),
   value: z.number().int().nonnegative(),
   updatedAt: z.number().optional(),
+})
+
+const groupChainBudgetsSchema = z.looseObject({
+  maxTokens: z.number().nonnegative().optional(),
+  maxToolCalls: z.number().int().nonnegative().optional(),
+  maxCostMicros: z.number().nonnegative().optional(),
+})
+
+const groupRoomSettingsSchema = z.looseObject({
+  replyMode: z.enum(['mentions', 'all']),
+  maxRequestDepth: z.number().int().nonnegative(),
+  chainBudgets: groupChainBudgetsSchema.optional(),
+})
+
+const groupRoomSchema = z.looseObject({
+  roomId: z.string().min(1),
+  name: z.string().min(1),
+  memberBotIds: z.array(z.string()).optional(),
+  channelId: z.string().optional(),
+  settings: groupRoomSettingsSchema.optional(),
+  createdBy: z.string().optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  rev: z.number().int().nonnegative().optional(),
+})
+
+const groupMessageAuthorSchema = z.looseObject({
+  kind: z.enum(['owner', 'bot', 'system']),
+  id: z.string().min(1),
+  name: z.string().optional(),
+})
+
+const groupMessageDeliverySchema = z.looseObject({
+  botId: z.string().min(1),
+  messageId: z.string().optional(),
+})
+
+const groupMessageSchema = z.looseObject({
+  messageId: z.string().min(1),
+  roomId: z.string().min(1),
+  seq: z.number().int().nonnegative(),
+  senderId: z.string().optional(),
+  threadId: z.string().optional(),
+  author: groupMessageAuthorSchema.optional(),
+  text: z.string().refine(
+    value => Buffer.byteLength(value, 'utf8') <= 8192,
+    { message: 'message text must not exceed 8192 UTF-8 bytes' },
+  ).optional(),
+  mentions: z.array(z.string()).optional(),
+  followUps: z.enum(['steer', 'queue']).optional(),
+  effectiveFollowUps: z.enum(['steer', 'queue']).optional(),
+  replyTo: z.string().optional(),
+  requestId: z.string().optional(),
+  chainId: z.string().optional(),
+  depth: z.number().int().nonnegative().optional(),
+  ambiguousMentions: z.array(z.string()).optional(),
+  deliveredTo: z.array(groupMessageDeliverySchema).optional(),
+  createdAt: z.number(),
+})
+
+const groupRequestSchema = z.looseObject({
+  requestId: z.string().min(1),
+  roomId: z.string().min(1),
+  fromBotId: z.string().optional(),
+  toBotId: z.string().optional(),
+  kind: z.enum(['handoff', 'peer']),
+  state: z.enum(['sending', 'sent', 'failed', 'unknown', 'done']),
+  payload: z.string().max(8192).optional(),
+  depth: z.number().int().nonnegative().optional(),
+  chainId: z.string().optional(),
+  retries: z.number().int().nonnegative().optional(),
+  messageId: z.string().optional(),
+  lastError: z.string().max(512).optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  rev: z.number().int().nonnegative().optional(),
+})
+
+const groupMatterLinkSchema = z.looseObject({
+  linkId: z.string().min(1),
+  roomId: z.string().min(1),
+  direction: z.enum(['out', 'in']).optional(),
+  matterChannelId: z.string().optional(),
+  matterMessageId: z.string().optional(),
+  roomMessageId: z.string().optional(),
+  createdAt: z.number(),
 })
 
 const botLaunchSchema = z.looseObject({
@@ -255,7 +343,23 @@ export const dshBotsDomain = defineDomain({
         requiredAction: z.string().max(4096),
         idempotencyKey: z.string(),
         completedSteps: z.array(z.string().max(1024)).optional(),
+        groupContext: z.looseObject({
+          roomId: z.string().min(1),
+          messageId: z.string().optional(),
+          seq: z.number().int().nonnegative().optional(),
+          threadId: z.string().optional(),
+          author: z.string().optional(),
+          mention: z.string().optional(),
+          excerpt: z.string().optional(),
+          excerptBeforeChars: z.number().int().nonnegative().optional(),
+          excerptAfterChars: z.number().int().nonnegative().optional(),
+          chainId: z.string().optional(),
+          depth: z.number().int().nonnegative().optional(),
+          followUps: z.enum(['steer', 'queue']).optional(),
+          replyTo: z.string().optional(),
+        }).optional(),
       }).optional(),
+      followUps: z.enum(['steer', 'queue']).optional(),
       sourceEventId: z.string().optional(),
       state: z.enum(['owed', 'inflight', 'sent', 'dead']),
       attempts: z.number().int().nonnegative(),
@@ -310,32 +414,10 @@ export const dshBotsDomain = defineDomain({
       createdAt: z.number(),
       updatedAt: z.number(),
     }),
-    group_rooms: looseTable({
-      roomId: z.string(),
-      name: z.string(),
-      createdAt: z.number(),
-      updatedAt: z.number(),
-    }),
-    group_messages: looseTable({
-      messageId: z.string(),
-      roomId: z.string(),
-      seq: z.number().int().nonnegative(),
-      senderId: z.string(),
-      createdAt: z.number(),
-    }),
-    group_requests: looseTable({
-      requestId: z.string(),
-      roomId: z.string(),
-      kind: z.string(),
-      state: z.string(),
-      createdAt: z.number(),
-      updatedAt: z.number(),
-    }),
-    group_matter_links: looseTable({
-      linkId: z.string(),
-      roomId: z.string(),
-      createdAt: z.number(),
-    }),
+    group_rooms: domainTable<string, z.infer<typeof groupRoomSchema>>(groupRoomSchema),
+    group_messages: domainTable<string, z.infer<typeof groupMessageSchema>>(groupMessageSchema),
+    group_requests: domainTable<string, z.infer<typeof groupRequestSchema>>(groupRequestSchema),
+    group_matter_links: domainTable<string, z.infer<typeof groupMatterLinkSchema>>(groupMatterLinkSchema),
     automations: looseTable({
       automationId: z.string(),
       botId: z.string().optional(),

@@ -142,6 +142,7 @@ export interface AutomationCleanupResult {
   readonly outboxDeleted: number
   readonly workerRunsDeleted: number
   readonly activityEventsDeleted: number
+  readonly groupMessagesDeleted: number
 }
 
 /** Dependencies of `BotAutomations`. */
@@ -1582,6 +1583,7 @@ export class BotAutomations {
     const outboxSentCutoff = now - Math.max(0, retention.outboxSentDays) * day
     const outboxDeadCutoff = now - Math.max(0, retention.outboxDeadDays) * day
     const workerRunsCutoff = now - Math.max(0, retention.workerRunsDays) * day
+    const groupMessagesCutoff = now - 180 * day
     return await this.deps.queue.run(async () => {
       const domain = await this.deps.activity.openDomainForWrite()
       let automationRowsUpdated = 0
@@ -1637,9 +1639,16 @@ export class BotAutomations {
         activityEventsDeleted += 1
       }
       const global = domain.global.get()
+      let groupMessagesDeleted = 0
+      for (const [key, row] of [...domain.table('group_messages').entries()]) {
+        if (typeof row.createdAt === 'number' && row.createdAt < groupMessagesCutoff) {
+          await domain.table('group_messages').delete(key)
+          groupMessagesDeleted += 1
+        }
+      }
       await domain.global.set({ ...global, lastCleanupAt: now })
       this.log('info', 'cleanup', {
-        count: runsPruned + idempotencyKeysDeleted + outboxDeleted + workerRunsDeleted + activityEventsDeleted,
+        count: runsPruned + idempotencyKeysDeleted + outboxDeleted + workerRunsDeleted + activityEventsDeleted + groupMessagesDeleted,
         code: `automationRows=${automationRowsUpdated}`,
       })
       return {
@@ -1649,6 +1658,7 @@ export class BotAutomations {
         outboxDeleted,
         workerRunsDeleted,
         activityEventsDeleted,
+        groupMessagesDeleted,
       }
     })
   }

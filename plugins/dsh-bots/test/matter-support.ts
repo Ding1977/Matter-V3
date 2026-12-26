@@ -148,6 +148,7 @@ export class FakeMatterServer {
   private channelApprovals: FakeChannelApproval[] = []
   private channelRequestIdempotency = new Map<string, { message: FakeChannelMessage; handoff: FakeChannelHandoff }>()
   private channelRetryIdempotency = new Map<string, { message: FakeChannelMessage; handoff: FakeChannelHandoff }>()
+  private channelPostIdempotency = new Map<string, FakeChannelMessage>()
   private channelMsgSeq = 0
   private channelHandoffSeq = 0
   private channelApprovalSeq = 0
@@ -230,6 +231,27 @@ export class FakeMatterServer {
   /** Ensure one fake Agent Channel exists. */
   ensureChannel(channelId = 'CHN-1'): void {
     this.channelIds.add(channelId)
+  }
+
+  /**
+   * Emulate an inbound Matter Channel message from a human (or another member)
+   * and broadcast its `channel/message` SSE event.
+   */
+  humanChannelMessage(channelId: string, bodyMd: string, senderId = 'USR-human', replyToMessageId?: string): FakeChannelMessage {
+    if (!this.channelIds.has(channelId)) throw new Error(`channel/not-found: no channel ${channelId}`)
+    const message = this.appendChannelMessage(channelId, senderId, replyToMessageId === undefined ? 'message' : 'reply', bodyMd, replyToMessageId)
+    this.recordEvent('channel/message', 'message', message.id, {
+      actorId: senderId,
+      fields: {
+        channelId: { to: channelId },
+        messageId: { to: message.id },
+        seq: { to: message.seq },
+        kind: { to: message.kind },
+        senderId: { to: senderId },
+        ...(replyToMessageId === undefined ? {} : { replyToMessageId: { to: replyToMessageId } }),
+      },
+    })
+    return message
   }
 
   /** Create one issue row directly for linkIssue/adopt tests. */
@@ -924,6 +946,41 @@ export class FakeMatterServer {
           .map(message => ({ ...message }))
         const nextSeq = messages.at(-1)?.seq ?? since
         return { messages, nextSeq, cursor: { channelId, memberId: 'USR-bot', lastReadSeq: nextSeq, lastAckedSeq: 0, updatedAt: Date.now() } }
+      }
+      if (action === 'post') {
+        const channelId = String(args.channelId ?? '')
+        const requestId = String(args.requestId ?? '')
+        if (channelId.length === 0 || !this.channelIds.has(channelId)) throw new Error(`channel/not-found: no channel ${channelId}`)
+        if (requestId.length === 0) throw new Error('channel/invalid-request: requestId is required')
+        const key = `${channelId}:USR-bot:${requestId}`
+        const cached = this.channelPostIdempotency.get(key)
+        if (cached !== undefined) return { ...cached }
+        const bodyMd = String(args.bodyMd ?? '')
+        const replyToMessageId = typeof args.replyToMessageId === 'string' && args.replyToMessageId.length > 0 ? args.replyToMessageId : undefined
+        if (replyToMessageId !== undefined && !this.channelMessageRows.some(message => message.id === replyToMessageId && message.channelId === channelId)) {
+          throw new Error('channel/invalid-request: replyToMessageId must reference a message in the same channel')
+        }
+        const message = this.appendChannelMessage(channelId, 'USR-bot', replyToMessageId === undefined ? 'message' : 'reply', bodyMd, replyToMessageId)
+        this.channelPostIdempotency.set(key, message)
+        // The deployed Matter outbox delivers channel events asynchronously after the post commits.
+        setTimeout(() => {
+          try {
+            this.recordEvent('channel/message', 'message', message.id, {
+              actorId: 'USR-bot',
+              fields: {
+                channelId: { to: channelId },
+                messageId: { to: message.id },
+                seq: { to: message.seq },
+                kind: { to: message.kind },
+                senderId: { to: 'USR-bot' },
+                ...(replyToMessageId === undefined ? {} : { replyToMessageId: { to: replyToMessageId } }),
+              },
+            })
+          } catch {
+            // Server may be closed before the async event fires.
+          }
+        }, 10)
+        return { ...message }
       }
       throw new Error(`unknown action for matter_channel: ${action}`)
     }

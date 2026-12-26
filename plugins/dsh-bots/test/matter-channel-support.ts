@@ -93,6 +93,7 @@ export class FakeMatterChannelServer {
   private readonly approvals: FakeChannelApproval[] = []
   private readonly requestIdempotency = new Map<string, { message: FakeChannelMessage; handoff: FakeChannelHandoff }>()
   private readonly retryIdempotency = new Map<string, { message: FakeChannelMessage; handoff: FakeChannelHandoff }>()
+  private readonly postIdempotency = new Map<string, FakeChannelMessage>()
   private readonly cancelIdempotency = new Map<string, FakeChannelHandoff>()
   private sequence = { handoff: 0, message: 0, approval: 0 }
   private started = false
@@ -446,6 +447,35 @@ export class FakeMatterChannelServer {
         nextSeq: list.at(-1)?.seq ?? since,
         cursor: { channelId, memberId: this.requesterId, lastReadSeq: list.at(-1)?.seq ?? since, lastAckedSeq: 0, updatedAt: Date.now() },
       })
+      return
+    }
+    if (action === 'post') {
+      const channelId = text('channelId')
+      if (channelId !== this.channelId) {
+        this.sendToolResult(res, id, `channel/not-found: no channel ${channelId}`, true)
+        return
+      }
+      const requestId = text('requestId')
+      if (requestId.length === 0) {
+        this.sendToolResult(res, id, 'channel/invalid-request: requestId is required', true)
+        return
+      }
+      const key = `${channelId}:${requestId}`
+      const cached = this.postIdempotency.get(key)
+      if (cached !== undefined) {
+        this.sendToolResult(res, id, cached)
+        return
+      }
+      const replyToMessageId = typeof args.replyToMessageId === 'string' && args.replyToMessageId.length > 0 ? args.replyToMessageId : undefined
+      const message = this.pushMessage({
+        channelId,
+        senderId: this.requesterId,
+        kind: replyToMessageId === undefined ? 'message' : 'reply',
+        bodyMd: text('bodyMd'),
+        ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
+      })
+      this.postIdempotency.set(key, message)
+      this.sendToolResult(res, id, message)
       return
     }
     this.sendToolResult(res, id, `channel/invalid-request: unknown action ${action}`, true)

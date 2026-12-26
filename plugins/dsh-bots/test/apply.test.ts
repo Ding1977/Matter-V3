@@ -102,7 +102,10 @@ test('apply wires worker tools and real scheduler handlers into the Matter tool 
     assert.deepEqual(registered.filter(name => name.startsWith('worker_')), [
       'worker_start', 'worker_status', 'worker_stop', 'worker_send',
     ])
-    assert.equal(registered.length, 14)
+    assert.deepEqual(registered.filter(name => name.startsWith('bot_group_')), [
+      'bot_group_send', 'bot_group_ask', 'bot_group_handoff',
+    ])
+    assert.equal(registered.length, 17)
     const workers = harness.ctx.get('matterBotsWorkers')
     assert.ok(workers)
     const scheduler = harness.ctx.get('matterBotsScheduler') as unknown as {

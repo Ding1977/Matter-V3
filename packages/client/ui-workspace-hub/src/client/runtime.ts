@@ -5,7 +5,7 @@
 
 import type {
   ArchiveActivityView, ArchiveSessionResult, ChangeRequestMap, ChangeRequestStateView, JobViewLike, JobsSnapshotLike,
-  SessionSearchResultView, WorktreeCheckView,
+  SessionSearchArchivedScope, SessionSearchItemView, SessionSearchResultView, WorktreeCheckView,
 } from "./types.ts"
 import { summarizeWorktreeCheck } from "./model.ts"
 
@@ -29,6 +29,21 @@ export interface JobsClientLike {
   }
   watchRows(sessionId: string): () => void
 }
+
+/** Minimal structural frame of DSH 0.4.0-rc.1 `ISessions.searchStream`. */
+interface SessionSearchStreamItemLike {
+  readonly sessionId: string
+  readonly snippet: string
+}
+
+type SessionSearchStreamFrameLike =
+  | { readonly type: "matches"; readonly items: readonly SessionSearchStreamItemLike[] }
+  | {
+    readonly type: "done"
+    readonly hasMore: boolean
+    readonly available: boolean
+    readonly complete: boolean
+  }
 
 interface ChangeRequestFrameLike {
   readonly type: "baseline" | "changed"
@@ -56,7 +71,16 @@ export interface HomeRuntime {
   readonly unarchiveSession: (sessionId: string) => Promise<void>
   readonly getHomePath?: () => string | undefined
   readonly createWorkspace: (path: string) => Promise<{ readonly workspaceId: string }>
-  readonly searchSessions: (query: string, signal: AbortSignal) => Promise<SessionSearchResultView>
+  /**
+   * Host content search. When the Host exposes `sessions.searchStream`
+   * (DSH 0.4.0-rc.1) the streamed frames are accumulated; otherwise the
+   * legacy alpha.1 `sessions.search` unary call is used.
+   */
+  readonly searchSessions: (
+    query: string,
+    signal: AbortSignal,
+    archived?: SessionSearchArchivedScope,
+  ) => Promise<SessionSearchResultView>
   readonly getJobsSnapshot: () => JobsSnapshotLike
   readonly subscribeJobs: (listener: () => void) => () => void
   readonly watchJobRows: (sessionId: string) => () => void
@@ -202,9 +226,40 @@ export function createRuntime(ctx: any): HomeRuntime {
       const workspace = await ctx.workspaces.create({ path }) as { workspaceId: string }
       return { workspaceId: workspace.workspaceId }
     },
-    searchSessions: async (query, signal) => {
-      const result = await ctx.sessions.search(query, signal) as
-        | { ok: true; value: SessionSearchResultView }
+    searchSessions: async (query, signal, archived) => {
+      const sessions = ctx.sessions
+      if (typeof sessions?.searchStream === "function") {
+        // DSH 0.4.0-rc.1: streamed ranked hits (`matches` batches, then one `done`).
+        const frames = sessions.searchStream(
+          archived === undefined ? { query } : { query, archived },
+          signal,
+        ) as AsyncIterable<SessionSearchStreamFrameLike>
+        const items: SessionSearchItemView[] = []
+        let hasMore = false
+        let available: boolean | undefined
+        let complete: boolean | undefined
+        for await (const frame of frames) {
+          if (signal.aborted) break
+          if (frame.type === "matches") {
+            for (const item of frame.items) items.push({ sessionId: item.sessionId, snippet: item.snippet })
+            continue
+          }
+          hasMore = frame.hasMore
+          available = frame.available
+          complete = frame.complete
+          break
+        }
+        return {
+          items,
+          hasMore,
+          ...(available === undefined ? {} : { available }),
+          ...(complete === undefined ? {} : { complete }),
+        }
+      }
+      // DSH 0.4.0-alpha.1 fallback: unary `session/search`.
+      if (typeof sessions?.search !== "function") throw new Error("session search is unavailable")
+      const result = await sessions.search(query, signal) as
+        | { ok: true; value: { readonly items: readonly SessionSearchItemView[]; readonly hasMore: boolean } }
         | { ok: false; error: { message: string } }
       if (!result.ok) throw new Error(result.error.message)
       return {

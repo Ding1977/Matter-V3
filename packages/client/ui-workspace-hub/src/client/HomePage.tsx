@@ -16,7 +16,8 @@ import {
 import type { HomeRuntime } from "./runtime.ts"
 import type {
   ActivitySummaryView, ArchiveActivityView, ArchivedFilter, ChangeRequestStateView, ChangeRequestView, HomeFilter,
-  SessionListStateView, SessionSearchItemView, SessionStatusMap, WorkspaceSnapshotView, WorktreeCheckView,
+  SessionListStateView, SessionSearchArchivedScope, SessionSearchItemView, SessionStatusMap, WorkspaceSnapshotView,
+  WorktreeCheckView,
 } from "./types.ts"
 import css from "./HomePage.module.css"
 
@@ -75,9 +76,18 @@ type RenderFactorySlotLike = (
 
 interface RemoteSearchState {
   readonly query: string
+  readonly archived?: SessionSearchArchivedScope
   readonly status: "idle" | "loading" | "ready" | "error"
   readonly items: readonly SessionSearchItemView[]
   readonly hasMore: boolean
+  /** DSH 0.4.0-rc.1 `done` frame: Host full-text index availability. */
+  readonly available?: boolean
+}
+
+const ARCHIVED_SEARCH: Readonly<Record<ArchivedFilter, SessionSearchArchivedScope>> = {
+  default: "exclude",
+  show: "include",
+  only: "only",
 }
 
 export interface HomePageProps {
@@ -1444,7 +1454,8 @@ export function HomePage(props: HomePageProps) {
     () => searchHomeCandidates(searchEntries, normalizedQuery),
     [searchEntries, normalizedQuery],
   )
-  const currentRemote = remoteSearch.query === normalizedQuery
+  const archivedSearch = ARCHIVED_SEARCH[archivedFilter]
+  const currentRemote = remoteSearch.query === normalizedQuery && remoteSearch.archived === archivedSearch
     ? remoteSearch
     : { query: normalizedQuery, status: normalizedQuery === "" ? "idle" as const : "loading" as const, items: [], hasMore: false }
   const searchResults = useMemo(
@@ -1463,27 +1474,28 @@ export function HomePage(props: HomePageProps) {
 
   useEffect(() => {
     if (normalizedQuery === "") {
-      setRemoteSearch({ query: "", status: "idle", items: [], hasMore: false })
+      setRemoteSearch({ query: "", archived: archivedSearch, status: "idle", items: [], hasMore: false })
       return
     }
     const controller = new AbortController()
-    setRemoteSearch({ query: normalizedQuery, status: "loading", items: [], hasMore: false })
+    setRemoteSearch({ query: normalizedQuery, archived: archivedSearch, status: "loading", items: [], hasMore: false })
     const timer = window.setTimeout(() => {
-      void runtime.searchSessions(normalizedQuery, controller.signal).then((result) => {
+      void runtime.searchSessions(normalizedQuery, controller.signal, archivedSearch).then((result) => {
         if (controller.signal.aborted) return
         setRemoteSearch({
-          query: normalizedQuery, status: "ready", items: result.items, hasMore: result.hasMore,
+          query: normalizedQuery, archived: archivedSearch, status: "ready", items: result.items, hasMore: result.hasMore,
+          ...(result.available === undefined ? {} : { available: result.available }),
         })
       }, () => {
         if (controller.signal.aborted) return
-        setRemoteSearch({ query: normalizedQuery, status: "error", items: [], hasMore: false })
+        setRemoteSearch({ query: normalizedQuery, archived: archivedSearch, status: "error", items: [], hasMore: false })
       })
     }, 250)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [normalizedQuery, runtime])
+  }, [normalizedQuery, archivedSearch, runtime])
 
   useEffect(() => {
     const timer = setInterval(() => { setNow(Date.now()) }, 60_000)

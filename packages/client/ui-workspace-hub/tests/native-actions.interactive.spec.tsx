@@ -477,7 +477,7 @@ describe("HomePage session search", () => {
     expect(container.textContent).toContain("Fix login")
     expect(searchSessions).not.toHaveBeenCalled()
     await act(async () => { await vi.advanceTimersByTimeAsync(250) })
-    expect(searchSessions).toHaveBeenCalledWith("login", expect.any(AbortSignal))
+    expect(searchSessions).toHaveBeenCalledWith("login", expect.any(AbortSignal), "exclude")
     expect(container.textContent).toContain("documentation match")
     const resultButtons = [...container.querySelectorAll<HTMLButtonElement>("button")]
       .filter(button => button.textContent?.includes("Write docs"))

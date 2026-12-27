@@ -51,9 +51,16 @@ export interface SessionSearchItemView {
   readonly snippet: string
 }
 
+/** Archived-Session scope sent to `session/searchStream` (DSH 0.4.0-rc.1). */
+export type SessionSearchArchivedScope = "exclude" | "include" | "only"
+
 export interface SessionSearchResultView {
   readonly items: readonly SessionSearchItemView[]
   readonly hasMore: boolean
+  /** DSH 0.4.0-rc.1 `done` frame: whether the Host has a full-text index. */
+  readonly available?: boolean
+  /** DSH 0.4.0-rc.1 `done` frame: whether stored history was fully indexed. */
+  readonly complete?: boolean
 }
 
 export interface SessionProjectionSnapshot {

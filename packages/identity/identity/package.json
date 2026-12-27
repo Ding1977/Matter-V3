@@ -24,7 +24,7 @@
     "node": ">=24"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": "0.4.0-rc.1",
     "@matter/storage-sqlite": "workspace:*"
   }
 }

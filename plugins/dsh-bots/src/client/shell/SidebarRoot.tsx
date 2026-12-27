@@ -509,8 +509,6 @@ export function SidebarRoot({
   )
 
   const workspaceOwnerProps = {
-    // DSH 0.4.0-rc.1 `SidebarSectionOwnerProps` added `collapsed`; alpha.1 ignores the extra prop.
-    collapsed: collapsed,
     wide: wide,
     expandSidebar: () => { if (collapsed) toggleSidebar() },
   }

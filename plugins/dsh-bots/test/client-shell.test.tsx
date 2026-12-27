@@ -105,7 +105,6 @@ test('wide shell renders Orca top strip, search row, rail, Bots section, and all
   // Workspace, settings, and footer seats.
   const workspaces = h.lastSlot('sidebar.workspaces')
   assert.equal(workspaces?.owner.wide, true)
-  assert.equal(workspaces?.owner.collapsed, false)
   assert.equal(typeof (workspaces?.owner.expandSidebar as () => void), 'function')
   const hookContext = workspaces?.opts?.hookContext as { useSectionScroller: () => { bindScrollerRef: unknown } } | undefined
   assert.equal(typeof hookContext?.useSectionScroller, 'function')

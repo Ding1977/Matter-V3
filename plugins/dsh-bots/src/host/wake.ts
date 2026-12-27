@@ -26,7 +26,7 @@ import type { BotsLogger, BotsMetrics } from './metrics.ts'
 import { SerialQueue } from './queue.ts'
 import { classifyFailure, isSubagentOwnershipError, retryBackoffMs } from './retry.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'dsh-bots-wake': { kind: 'dsh-bots-wake' } & ContextFormed
   }

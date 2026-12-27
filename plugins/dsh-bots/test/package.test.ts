@@ -12,7 +12,7 @@ function readJson(path: string): Record<string, any> {
 test('package manifest declares DSH 0.4 bundle, client, Typert, Remote, and display metadata', () => {
   const pkg = readJson('package.json')
   assert.equal(pkg.name, '@matter/dsh-bots')
-  assert.deepEqual(pkg.engines, { node: '>=24', dsh: '>=0.4.0-alpha.1' })
+  assert.deepEqual(pkg.engines, { node: '>=24', dsh: '>=0.4.0-alpha.1 <0.5.0' })
   assert.equal(pkg.type, 'module')
   assert.equal(pkg.icon, './icon.svg')
   assert.equal(pkg.dsh.manifestVersion, 1)
@@ -82,7 +82,7 @@ test('locale metadata and icon resources are present', () => {
 
 test('Typert 0.4 generator and protocol are aligned in the package manifest', () => {
   const pkg = readJson('package.json')
-  assert.equal(pkg.dependencies['@deepseek-ai/dsh-typert-protocol'], '0.4.0-alpha.1')
-  assert.equal(pkg.devDependencies['@deepseek-ai/dsh-typert-generator'], '0.4.0-alpha.1')
-  assert.equal(pkg.dependencies['@deepseek-ai/dsh-storage-domain'], '0.4.0-alpha.1')
+  assert.equal(pkg.dependencies['@deepseek-ai/dsh-typert-protocol'], '0.4.0-rc.1')
+  assert.equal(pkg.devDependencies['@deepseek-ai/dsh-typert-generator'], '0.4.0-rc.1')
+  assert.equal(pkg.dependencies['@deepseek-ai/dsh-storage-domain'], '0.4.0-rc.1')
 })

@@ -1,8 +1,9 @@
 /**
- * BlockNote schema for the issue-body editor: the A-tier prose block set
- * (paragraph, heading, lists, todo, quote, divider, code, image) with the
- * default marks and inline content. The 28-type @matter/blocks tree remains
- * the persisted truth; this schema only edits the prose subset.
+ * BlockNote schema for the body editor: the editable prose block set
+ * (paragraph, heading, lists, todo, quote, divider, code, image) plus the
+ * plain-text table block, with the default marks and inline content. The
+ * 28-type @matter/blocks tree remains the persisted truth; this schema only
+ * edits the editable subset.
  */
 
 import { BlockNoteSchema, defaultBlockSpecs, defaultStyleSpecs } from "@blocknote/core"
@@ -30,6 +31,7 @@ const aBlockSpecs = {
   divider: defaultBlockSpecs.divider,
   codeBlock: defaultBlockSpecs.codeBlock,
   image: defaultBlockSpecs.image,
+  table: defaultBlockSpecs.table,
 }
 
 /** Prose style specs exposed by the body editor. */

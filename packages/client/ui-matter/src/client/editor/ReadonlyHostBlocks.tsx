@@ -1,11 +1,12 @@
 /**
- * Read-only renderer for host block trees the prose editor cannot round-trip.
+ * Read-only renderer for host block trees the editable editor cannot round-trip.
  *
- * The block editor only owns the editable prose subset (paragraph, heading,
- * lists, todo, quote, divider, code, image). When a document contains other
- * blocks (for example tables parsed from Markdown), the editor boundary degrades
- * to this renderer instead of throwing, so stored content stays visible without
- * opening an edit surface that could silently flatten it.
+ * The block editor only owns the editable subset (paragraph, heading, lists,
+ * todo, quote, divider, code, image, table). When a document contains other
+ * blocks (for example callout or mermaid), the editor boundary degrades to this
+ * renderer instead of throwing, so stored content stays visible without opening
+ * an edit surface that could silently flatten it. Rendering of table blocks
+ * remains available here for callers that show a host tree read-only.
  *
  * @module @matter/ui-matter/client/editor/ReadonlyHostBlocks
  */

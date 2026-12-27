@@ -46,7 +46,6 @@ describe("Matter slash menu commands", () => {
     const editor = bootBodyEditor([])
     const keys = slashItemsFor(editor, "", []).map((item) => item.key)
     expect(keys).not.toContain("file")
-    expect(keys).not.toContain("table")
     expect(keys).not.toContain("emoji")
     expect(keys).not.toContain("toggle_heading")
     expect(keys).toEqual([
@@ -63,8 +62,21 @@ describe("Matter slash menu commands", () => {
       "image",
       "quote",
       "code_block",
+      "table",
       "divider",
     ])
+  })
+
+  it("inserts an editable table from the menu row", () => {
+    installDomShims()
+    const editor = bootBodyEditor([])
+    const table = slashItemsFor(editor, "", []).find((item) => item.key === "table")
+    expect(table?.title).toBeTruthy()
+    expect(table?.group).toBe("block")
+    table!.onItemClick()
+    const inserted = editor.document.find((block) => block.type === "table")
+    expect(inserted).toBeTruthy()
+    expect((inserted as { content?: { rows?: unknown } }).content?.rows).toHaveLength(2)
   })
 
   it("inserts a paragraph from the menu row", () => {

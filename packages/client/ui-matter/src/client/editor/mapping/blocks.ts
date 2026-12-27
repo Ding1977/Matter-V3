@@ -20,6 +20,7 @@
  */
 
 import type { OurABlock, OurRich } from "../contract/types.ts"
+import { isCalloutTone } from "../contract/blocks.ts"
 import { bnInlineToOurRich, ourRichToBnInline } from "./inline.ts"
 import type { BnBlock, BnInline, BnPartialBlock } from "./schema.ts"
 
@@ -71,6 +72,13 @@ export function ourBlockToBn(block: OurABlock): BnPartialBlock[] {
         },
       }]
     }
+    case "callout":
+      return [{
+        id: block.id,
+        type: "callout",
+        props: block.tone === undefined ? {} : { tone: block.tone },
+        content: ourRichToBnInline(block.rich),
+      }]
   }
 }
 
@@ -248,6 +256,12 @@ function bnSingleToOur(block: BnBlock): OurABlock | undefined {
       return undefined // 折叠逻辑在 foldList
     case "table":
       return { id: block.id, type: "table", rows: bnTableRows(block.content) }
+    case "callout": {
+      const tone = propStr(props, "tone")
+      return tone !== undefined && isCalloutTone(tone)
+        ? { id: block.id, type: "callout", rich, tone }
+        : { id: block.id, type: "callout", rich }
+    }
   }
 }
 

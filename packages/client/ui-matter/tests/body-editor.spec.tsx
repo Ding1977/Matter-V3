@@ -123,7 +123,7 @@ describe("IssueBodyEditor", () => {
       getForEditor: () => Promise.resolve({
         id: "ISS-1",
         md: "",
-        blocksJson: JSON.stringify([{ id: "c1", rev: 1, type: "callout", inline: [{ type: "text", text: "a" }] }]),
+        blocksJson: JSON.stringify([{ id: "m1", rev: 1, type: "mermaid", code: "flowchart LR" }]),
         contentRev: 1,
       }),
       updateContent: () => Promise.reject(new Error("unused")),
@@ -185,6 +185,47 @@ describe("IssueBodyEditor", () => {
     const saved = JSON.parse(updates[0]!.blocksJson ?? "[]") as { readonly type: string; readonly rows?: string[][] }[]
     const table = saved.find((block) => block.type === "table")
     expect(table?.rows?.[0]).toEqual(["改列一", "列二"])
+  })
+
+  it("mounts the editable editor for a callout-bearing body and saves the callout tone", async () => {
+    const source = createSampleIssueSource()
+    const updates: { readonly blocksJson?: string; readonly baseContentRev?: number }[] = []
+    source.getForEditor = () => Promise.resolve({
+      id: "ISS-1",
+      md: "",
+      blocksJson: JSON.stringify([
+        { id: "co1", rev: 1, type: "callout", tone: "warn", inline: [{ type: "text", text: "注意" }] },
+        { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+      ]),
+      contentRev: 1,
+    })
+    source.updateContent = (request) => {
+      updates.push({ blocksJson: request.blocksJson, baseContentRev: request.baseContentRev })
+      return Promise.resolve({ ...detail().issue, contentRev: 2 })
+    }
+    await act(async () => {
+      root.render(<IssueBodyEditor source={source} issueId="ISS-1" md="" t={t} onSaved={() => undefined} />)
+    })
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+    expect(container.textContent).not.toContain("暂不支持编辑")
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector("[data-tone]")).toBeTruthy()
+    const toneButtons = Array.from(container.querySelectorAll('[role="group"] button'))
+    const successButton = toneButtons.find((button) => button.getAttribute("aria-label") === "成功")
+    expect(successButton).toBeTruthy()
+    await act(async () => {
+      (successButton as HTMLButtonElement).click()
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    await act(async () => {
+      const section = container.querySelector('[data-matter-body-editor="inline"]') as HTMLElement
+      section.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }))
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    expect(updates.length).toBeGreaterThan(0)
+    const saved = JSON.parse(updates.at(-1)!.blocksJson ?? "[]") as { readonly type: string; readonly tone?: string; readonly inline?: unknown }[]
+    const callout = saved.find((block) => block.type === "callout")
+    expect(callout).toMatchObject({ id: "co1", rev: 2, type: "callout", tone: "success" })
   })
 
   it("renders the BlockNote editor inline in the detail without manual save controls", async () => {

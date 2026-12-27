@@ -49,6 +49,7 @@ describe("ProjectOverviewEditor", () => {
     const blocksJson = JSON.stringify([
       { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },
       { id: "c1", rev: 1, type: "callout", inline: [{ type: "text", text: "提示内容" }], tone: "info" },
+      { id: "m1", rev: 1, type: "mermaid", code: "graph TD" },
       { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
     ])
     const source = {
@@ -63,9 +64,31 @@ describe("ProjectOverviewEditor", () => {
     expect(container.querySelector('[data-matter-readonly-blocks=""]')).toBeTruthy()
     expect(container.querySelector(".bn-editor")).toBeNull()
     expect(container.querySelector("table")).toBeTruthy()
+    expect(container.querySelector('[data-tone="info"]')).toBeTruthy()
+    expect(container.querySelector('[data-readonly-unsupported="mermaid"]')).toBeTruthy()
     expect(container.textContent).toContain("提示内容")
     expect(container.textContent).toContain("说明")
     expect(container.textContent).toContain(t("editorUnsupportedBlocks"))
+  })
+
+  it("mounts the editable editor for a callout-bearing overview", async () => {
+    const blocksJson = JSON.stringify([
+      { id: "c1", rev: 1, type: "callout", tone: "warn", inline: [{ type: "text", text: "提示内容" }] },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+    ])
+    const source = {
+      getDocumentForEditor: (_documentId: string) =>
+        Promise.resolve({ id: "DOC-14", md: "", blocksJson, contentRev: 1 }),
+    } as unknown as MatterIssueSource
+    await act(async () => {
+      root.render(<ProjectOverviewEditor source={source} documentId="DOC-14" t={t} editable />)
+    })
+    await flush()
+    expect(container.querySelector('[data-overview-readonly="true"]')).toBeNull()
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector("[data-tone]")).toBeTruthy()
+    expect(container.textContent).toContain("提示内容")
+    expect(container.textContent).not.toContain(t("editorUnsupportedBlocks"))
   })
 
   it("mounts the editable editor for a table-bearing overview", async () => {

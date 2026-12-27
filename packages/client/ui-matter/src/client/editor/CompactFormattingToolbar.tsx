@@ -29,6 +29,7 @@ import {
   ListOrdered,
   ListTodo,
   MessageSquareQuote,
+  MessageSquareWarning,
   MoreHorizontal,
   Strikethrough,
   Text,
@@ -36,6 +37,7 @@ import {
 } from "lucide-react"
 import type { ReactElement, ReactNode } from "react"
 import { AnnotationButton } from "./annotation.tsx"
+import { calloutLabelsOf } from "./editor-labels.ts"
 import css from "./formatting-toolbar.module.css"
 
 /** Dictionary fields this toolbar reads. */
@@ -309,6 +311,13 @@ function MoreMenu(): ReactElement {
       icon: <MessageSquareQuote size={16} strokeWidth={1.5} aria-hidden="true" />,
       checked: first?.type === "quote",
       run: () => { applyBlock("quote") },
+    },
+    {
+      key: "callout",
+      label: calloutLabelsOf(editor).title,
+      icon: <MessageSquareWarning size={16} strokeWidth={1.5} aria-hidden="true" />,
+      checked: first?.type === "callout",
+      run: () => { applyBlock(first?.type === "callout" ? "paragraph" : "callout") },
     },
     {
       key: "code_block",

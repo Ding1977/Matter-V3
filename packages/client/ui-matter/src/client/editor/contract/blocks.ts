@@ -1,9 +1,10 @@
 /**
- * 可编辑块的名/粒度映射表（ISS-2297 / P3-U2a；table 由 PR-5 纳入）——契约层，只放常量与类型。
+ * 可编辑块的名/粒度映射表（ISS-2297 / P3-U2a；table 由 PR-5、callout 由 PR-6 纳入）——契约层，只放常量与类型。
  *
  * DOC-512 §5.2 的 A 档 9 种与我们侧 @matter/blocks 的 A_BASIC_TYPES 一一对应，
  * 其中 4 种存在**名差或粒度差**，映射必须由显式表表达、不靠同名巧合；另有 table
- * 来自 B 档（`spec.ts` 的 BUSINESS_BLOCK_TYPES），同名映射到 BN 的 `table`：
+ * 与 callout 来自 B 档（`spec.ts` 的 BUSINESS_BLOCK_TYPES），同名映射到 BN 的
+ * `table` / 自定义 `callout`：
  *
  * | 我们侧 type | BlockNote type | 差异 |
  * |---|---|---|
@@ -17,21 +18,37 @@
  * | code        | codeBlock        | **名差**：code 字段→plain content，language prop 直传 |
  * | image       | image            | 同名：url/caption→props |
  * | table       | table            | 同名：rows: string[][] ↔ BN tableContent（cell 只保留纯文本） |
+ * | callout     | callout          | 同名：rich ↔ inline content，tone prop（缺省语气不回写） |
  *
  * @module @matter/client-shared/client/contract/blocks
  */
 
-/** 我们侧可编辑 type（A 档 9 种 + table；A_BASIC_TYPES 与 table 同集合，此处独立列出以免契约层 import 库包）。 */
+/** callout 语气值（宿主 `callout.tone` 枚举；缺省等价于 info）。 */
+export const CALLOUT_TONES = ["info", "warn", "success", "error"] as const
+
+/** callout 语气联合。 */
+export type CalloutTone = (typeof CALLOUT_TONES)[number]
+
+/**
+ * 值是否为合法 callout 语气（运行时收窄）。
+ * @param value - 待判值。
+ * @returns 是合法语气时收窄到 {@link CalloutTone}。
+ */
+export function isCalloutTone(value: unknown): value is CalloutTone {
+  return typeof value === "string" && (CALLOUT_TONES as readonly string[]).includes(value)
+}
+
+/** 我们侧可编辑 type（A 档 9 种 + table + callout；A_BASIC_TYPES 与 table/callout 同集合，此处独立列出以免契约层 import 库包）。 */
 export const OUR_A_TYPES = [
-  "paragraph", "heading", "bulletList", "orderedList", "todo", "quote", "divider", "code", "image", "table",
+  "paragraph", "heading", "bulletList", "orderedList", "todo", "quote", "divider", "code", "image", "table", "callout",
 ] as const
 
 /** 我们侧可编辑 type 的联合。 */
 export type OurAType = (typeof OUR_A_TYPES)[number]
 
-/** BlockNote 侧对应可编辑 type（A 档 9 种 + table）。 */
+/** BlockNote 侧对应可编辑 type（A 档 9 种 + table + callout）。 */
 export const BN_A_TYPES = [
-  "paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "divider", "codeBlock", "image", "table",
+  "paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "divider", "codeBlock", "image", "table", "callout",
 ] as const
 
 /** BlockNote 侧可编辑 type 的联合。 */
@@ -52,6 +69,7 @@ export const OUR_TO_BN_TYPE = {
   code: "codeBlock",
   image: "image",
   table: "table",
+  callout: "callout",
 } as const satisfies Record<OurAType, BnAType>
 
 /**
@@ -69,6 +87,7 @@ export const BN_TO_OUR_TYPE = {
   codeBlock: "code",
   image: "image",
   table: "table",
+  callout: "callout",
 } as const satisfies Record<BnAType, OurAType>
 
 /** 粒度差块：我们侧一块携带 N 个 item，BlockNote 侧展开为 N 个连续块（读回时再折叠）。 */
@@ -98,7 +117,7 @@ export function isBnAType(t: string): t is BnAType {
 
 /**
  * 第一批 B 档 5 种我们侧 type（与 @matter/blocks 的 B_BUSINESS_TYPES 子集对齐）。
- * callout 留 P6，不在第一批（任务书第一批清单钉死）；table 已并入可编辑 A 档（见 OUR_A_TYPES）。
+ * callout 已由 PR-6 并入可编辑 A 档（见 OUR_A_TYPES）；table 已并入可编辑 A 档（见 OUR_A_TYPES）。
  */
 export const OUR_B_FIRST_TYPES = [
   "issueRef", "docRef", "mermaid", "toggle", "view",

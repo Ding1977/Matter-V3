@@ -33,6 +33,7 @@
   ],
   "scripts": {
     "build": "tsc -b && node scripts/build-client.mjs",
+    "generate:vendor": "node scripts/generate-editor-vendor.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "peerDependencies": {

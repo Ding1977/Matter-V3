@@ -14,6 +14,7 @@ import type { Translate } from "../locale.ts"
 import { isEditableHostBlocks } from "../editor/host-bridge.ts"
 import { ReadonlyHostBlocks } from "../editor/ReadonlyHostBlocks.tsx"
 import { BlockBodyEditor } from "../editor/BlockBodyEditor.tsx"
+import { saveErrorOf, type SaveError } from "../editor/save-error.ts"
 import css from "./project-overview.module.css"
 
 /** Props of the project overview editor. */
@@ -68,13 +69,14 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
   const [load, setLoad] = useState<LoadState>({ status: "none" })
   const [reloadKey, setReloadKey] = useState(0)
   const [saveState, setSaveState] = useState<SaveState>("idle")
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<SaveError | null>(null)
   const canSave = editable && documentId !== undefined && source.updateDocumentContent !== undefined
   const stateRef = useRef({
     blocks: [] as readonly Block[],
     contentRev: 0,
     dirty: false,
     saving: false,
+    blocked: false,
     changeSeq: 0,
     timer: null as ReturnType<typeof setTimeout> | null,
   })
@@ -89,6 +91,7 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
     }
     state.dirty = false
     state.saving = false
+    state.blocked = false
     state.changeSeq += 1
     setSaveState("idle")
     setError(null)
@@ -130,7 +133,7 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
       state.timer = null
     }
     const update = source.updateDocumentContent
-    if (!canSave || update === undefined || documentId === undefined || state.saving || !state.dirty) return
+    if (!canSave || update === undefined || documentId === undefined || state.saving || state.blocked || !state.dirty) return
     const seq = state.changeSeq
     const blocks = state.blocks
     state.saving = true
@@ -151,8 +154,10 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
     } catch (caught: unknown) {
       state.saving = false
       state.dirty = true
+      const failure = saveErrorOf(caught, t)
+      if (failure.kind === "conflict") state.blocked = true
       setSaveState("error")
-      setError(`${t("editorSaveFailed")}: ${messageOf(caught)}`)
+      setError(failure)
     }
   }, [canSave, documentId, scheduleSave, source, t])
   saveNowRef.current = saveNow
@@ -165,7 +170,7 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
         state.timer = null
       }
       const update = source.updateDocumentContent
-      if (state.dirty && !state.saving && documentId !== undefined && update !== undefined) {
+      if (state.dirty && !state.saving && !state.blocked && documentId !== undefined && update !== undefined) {
         const blocks = state.blocks
         const contentRev = state.contentRev
         state.dirty = false
@@ -182,6 +187,7 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
     state.changeSeq += 1
     if (load.status !== "ready") return
     setLoad(current => current.status === "ready" ? { ...current, blocks: next } : current)
+    if (state.blocked) return
     setSaveState("saving")
     setError(null)
     scheduleSave()
@@ -225,10 +231,19 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
         ? null
         : (
           <div className={css.errorBox} role="alert">
-            <span>{error}</span>
-            <button type="button" className={css.textBtn} onClick={() => { setError(null); void saveNowRef.current() }}>
-              {t("retry")}
-            </button>
+            <span>{error.message}</span>
+            <span className={css.errorActions}>
+              {error.kind === "conflict"
+                ? null
+                : (
+                  <button type="button" className={css.textBtn} onClick={() => { setError(null); void saveNowRef.current() }}>
+                    {t("retry")}
+                  </button>
+                )}
+              <button type="button" className={css.textBtn} onClick={() => { setError(null); setReloadKey(value => value + 1) }}>
+                {t("editorReload")}
+              </button>
+            </span>
           </div>
         )}
     </div>

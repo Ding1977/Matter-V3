@@ -26,7 +26,7 @@ const NOW = Date.parse("2026-12-19T08:00:00Z")
 function db(): MatterDb {
   const dir = mkdtempSync(join(tmpdir(), "matter-update-"))
   dirs.push(dir)
-  return openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "ws-1" })
+  return openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "ws-1", now: () => NOW })
 }
 
 afterEach(() => {

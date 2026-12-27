@@ -22,6 +22,9 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Heading4,
+  Heading5,
+  Heading6,
   List,
   ListOrdered,
   ListTodo,
@@ -118,7 +121,7 @@ function ToolbarMenu(props: {
   )
 }
 
-/** `Aa` text style dropdown (paragraph + headings). */
+/** `Aa` text style dropdown (paragraph + headings 1–6). */
 function TextStyleMenu(): ReactElement {
   const editor = useBlockNoteEditor()
   const dictionary = editor.dictionary as unknown as ToolbarDictionary
@@ -165,6 +168,27 @@ function TextStyleMenu(): ReactElement {
       icon: <Heading3 size={16} strokeWidth={1.5} aria-hidden="true" />,
       checked: first?.type === "heading" && first.props.level === 3,
       run: () => { apply("heading", { level: 3 }) },
+    },
+    {
+      key: "heading_4",
+      label: slash.heading_4?.title ?? "",
+      icon: <Heading4 size={16} strokeWidth={1.5} aria-hidden="true" />,
+      checked: first?.type === "heading" && first.props.level === 4,
+      run: () => { apply("heading", { level: 4 }) },
+    },
+    {
+      key: "heading_5",
+      label: slash.heading_5?.title ?? "",
+      icon: <Heading5 size={16} strokeWidth={1.5} aria-hidden="true" />,
+      checked: first?.type === "heading" && first.props.level === 5,
+      run: () => { apply("heading", { level: 5 }) },
+    },
+    {
+      key: "heading_6",
+      label: slash.heading_6?.title ?? "",
+      icon: <Heading6 size={16} strokeWidth={1.5} aria-hidden="true" />,
+      checked: first?.type === "heading" && first.props.level === 6,
+      run: () => { apply("heading", { level: 6 }) },
     },
   ]
   return (

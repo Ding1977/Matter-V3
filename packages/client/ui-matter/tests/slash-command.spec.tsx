@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
+import { BlockNoteEditor, BlockNoteSchema, defaultBlockSpecs, defaultStyleSpecs } from "@blocknote/core"
 import { bootBodyEditor } from "../src/client/editor/editor.ts"
-import { slashItemsFor, type MatterSlashCommand } from "../src/client/editor/slash-menu.tsx"
+import { blockNoteSchema } from "../src/client/editor/mapping/schema.ts"
+import { slashItemsFor, slashTargetBlockType, type MatterSlashCommand } from "../src/client/editor/slash-menu.tsx"
 import { installDomShims } from "./dom-env.ts"
 
 describe("Matter slash menu commands", () => {
@@ -26,5 +28,81 @@ describe("Matter slash menu commands", () => {
     expect(byAlias.map((item) => item.key)).toEqual(["link_documents"])
     byAlias[0]?.onItemClick()
     expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it("only surfaces rows whose block type exists in the current schema", () => {
+    installDomShims()
+    const editor = bootBodyEditor([])
+    const specs = Object.keys(editor.schema.blockSpecs)
+    const keys = slashItemsFor(editor, "", []).map((item) => item.key)
+    expect(keys.length).toBeGreaterThan(0)
+    for (const key of keys) {
+      expect(specs).toContain(slashTargetBlockType(key))
+    }
+  })
+
+  it("drops dead rows and exposes the supported blocks in display order", () => {
+    installDomShims()
+    const editor = bootBodyEditor([])
+    const keys = slashItemsFor(editor, "", []).map((item) => item.key)
+    expect(keys).not.toContain("file")
+    expect(keys).not.toContain("table")
+    expect(keys).not.toContain("emoji")
+    expect(keys).not.toContain("toggle_heading")
+    expect(keys).toEqual([
+      "paragraph",
+      "heading",
+      "heading_2",
+      "heading_3",
+      "heading_4",
+      "heading_5",
+      "heading_6",
+      "bullet_list",
+      "numbered_list",
+      "check_list",
+      "image",
+      "quote",
+      "code_block",
+      "divider",
+    ])
+  })
+
+  it("inserts a paragraph from the menu row", () => {
+    installDomShims()
+    const editor = bootBodyEditor([])
+    const paragraph = slashItemsFor(editor, "paragraph", []).find((item) => item.key === "paragraph")
+    expect(paragraph?.title).toBeTruthy()
+    expect(paragraph?.group).toBe("text")
+    editor.updateBlock(editor.document[0]!, { type: "heading", props: { level: 1 }, content: "标题" } as never)
+    paragraph!.onItemClick()
+    expect(editor.document.map((block) => block.type)).toContain("paragraph")
+  })
+
+  it("shows a block row once the schema registers its type", () => {
+    installDomShims()
+    const editor = BlockNoteEditor.create({
+      schema: BlockNoteSchema.create({
+        blockSpecs: {
+          paragraph: defaultBlockSpecs.paragraph,
+          heading: defaultBlockSpecs.heading,
+          table: defaultBlockSpecs.table,
+        },
+        styleSpecs: defaultStyleSpecs,
+      }),
+    })
+    const keys = slashItemsFor(editor, "", []).map((item) => item.key)
+    expect(keys).toContain("table")
+    expect(keys).toContain("paragraph")
+    expect(keys).not.toContain("file")
+  })
+
+  it("matches the body editor schema it ships with", () => {
+    installDomShims()
+    const editor = BlockNoteEditor.create({ schema: blockNoteSchema })
+    const keys = slashItemsFor(editor, "", []).map((item) => item.key)
+    expect(keys).toContain("paragraph")
+    expect(keys).toContain("heading_4")
+    expect(keys).toContain("heading_5")
+    expect(keys).toContain("heading_6")
   })
 })

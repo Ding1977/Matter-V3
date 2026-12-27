@@ -1,0 +1,63 @@
+{
+  "url": "http://127.0.0.1:62941/?token=tRrYtQ06Er8D284YNosBAlBNxSyfJNx_Za9ARq-LgtQ",
+  "result": {
+    "title": "DeepSeek Harness",
+    "readyState": "complete",
+    "slotErrors": 0,
+    "hasBotsRoot": false,
+    "botShell": null,
+    "dataWide": null,
+    "rootText": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\nBots 看板\n更多\n工作区\nalpha\n新会话\nFAKE_RC1_REPLY 验证模型链路\n1分钟\n验证模型链路回复测试\n6分钟\n未命名\n8分钟\n更多\n探索未至之境\n预览版\nalpha\n标准模式\n描述你想要构建的内容, / 调用指令, @ 文件或对话\n工作区内修改\n1214\nDeepSeek-V4.1-Flash\nHigh",
+    "buttons": [
+      "新建会话",
+      "收起侧边栏",
+      "新建会话",
+      "插件",
+      "自动化任务",
+      "从侧边栏取消固定自动化任务",
+      "Bots 看板",
+      "从侧边栏取消固定Bots 看板",
+      "更多",
+      "搜索会话",
+      "视图选项",
+      "添加工作区",
+      "工作区“alpha”的操作",
+      "在“alpha”中新建会话",
+      "会话“FAKE_RC1_REPLY 验证模型链路”的操作",
+      "归档会话",
+      "置顶会话",
+      "会话“验证模型链路回复测试”的操作",
+      "归档会话",
+      "置顶会话",
+      "会话“未命名”的操作",
+      "归档会话",
+      "置顶会话",
+      "账号菜单",
+      "打开右侧边栏",
+      "选择工作区",
+      "标准模式",
+      "添加文件或调用指令",
+      "访问模式，当前：工作区内修改",
+      "选择模型，当前 DeepSeek-V4.1-Flash，推理等级 High",
+      "发送消息",
+      "新标签页",
+      "分栏",
+      "全屏",
+      "收起右侧边栏"
+    ],
+    "inputs": [
+      {
+        "ph": "搜索会话",
+        "aria": null
+      },
+      {
+        "ph": "",
+        "aria": null
+      }
+    ],
+    "hasOfficialSidebar": true
+  },
+  "errors": [],
+  "pageErrors": [],
+  "warnings": []
+}

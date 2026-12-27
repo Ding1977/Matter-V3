@@ -1,0 +1,3 @@
+composer editable 1
+after: D | Bots | A | alpha | 22分钟 | 主聊天 | 22分钟 | 工作区 | alpha | RC1 matter tools probe | 刚刚 | FAKE_RC1_REPLY 验证模型链路 | 3分钟 | 验证模型链路回复测试 | 8分钟 | 未命名 | 10分钟 | 未分组 | 未命名 | 1分钟 | 未命名 | 3分钟 | 更多 | RC1 matter tools probe | 标准模式 | 会话面板 | 对话 | 轨迹 | 环境 | alpha | alpha | /private/tmp/dsh-rc1-upgrade-7609cf74/home/.dsh/bots | rc1 matter tools probe | 10:55 | 已完成 | 已完成，用时 1秒 | FAKE_RC1_REPLY#2 | 用量 7 tok | 10:55 | 发消息或创建任务, / 调用指令, @ 文件或对话 | 工作区内修改 | Fake Model | 1 轮 1 步·2000 tok/s | 7 tok·缓存命中 0% | 0%
+errors []

@@ -1,0 +1,55 @@
+{
+  "log": [
+    {
+      "label": "loaded",
+      "slots": 0,
+      "botsRoot": true,
+      "wide": "true",
+      "text": "D | Bots | 暂无 Bot | 点击 Bots 右侧的加号创建一个 Bot。 | 工作区 | 暂无会话 | 更多 | 探索未至之境 | 预览版 | 选择工作区 | 标准模式 | 选择一个工作区开始",
+      "botsRows": 0
+    },
+    {
+      "label": "dialog-open",
+      "slots": 0,
+      "botsRoot": true,
+      "wide": "true",
+      "text": "D | Bots | 暂无 Bot | 点击 Bots 右侧的加号创建一个 Bot。 | 工作区 | 暂无会话 | 更多 | 新建 Bot | 名称 | 目录名（可选） | 取消 | 创建 | 探索未至之境 | 预览版 | 选择工作区 | 标准模式 | 选择一个工作区开始",
+      "botsRows": 0
+    },
+    {
+      "label": "after-create",
+      "slots": 0,
+      "botsRoot": true,
+      "wide": "true",
+      "text": "D | Bots | A | alpha | 现在 | 主聊天 | 现在 | 工作区 | 暂无会话 | 更多 | 探索未至之境 | 预览版 | 选择工作区 | 标准模式 | 选择一个工作区开始",
+      "botsRows": 1
+    },
+    {
+      "label": "board",
+      "slots": 0,
+      "botsRoot": true,
+      "wide": "true",
+      "text": "Bots 看板 | D | Bots | A | alpha | 现在 | 主聊天 | 现在 | 工作区 | 暂无会话 | 更多 | Bots 看板 | 按状态与阻塞推导的只读看板 | 按 Bot 筛选 | 全部 Bot | alpha | 刷新看板 | 新建 Bot | 暂无活动 | 在 Bot 主聊天里创建任务后，活动会显示在这里。 | 新建 Bot | 共 0 条活动",
+      "botsRows": 1
+    },
+    {
+      "label": "collapsed",
+      "slots": 0,
+      "botsRoot": true,
+      "wide": "false",
+      "text": "D | Bots 看板 | 按状态与阻塞推导的只读看板 | 按 Bot 筛选 | 全部 Bot | alpha | 刷新看板 | 新建 Bot | 暂无活动 | 在 Bot 主聊天里创建任务后，活动会显示在这里。 | 新建 Bot | 共 0 条活动",
+      "botsRows": 0
+    },
+    {
+      "label": "plugins",
+      "slots": 0,
+      "botsRoot": true,
+      "wide": "true",
+      "text": "插件 | D | Bots | A | alpha | 现在 | 主聊天 | 现在 | 工作区 | 暂无会话 | 更多 | 插件 | 刷新 | 添加插件 | 已安装 | Matter Bots | 日历 | 邮件 | 主页 | 内置 | 子智能体 | 网页搜索与获取 | Agent 循环 | 终端 | 自动电脑操作 | 会话标题 | 实验性 | 语音输入 | 语音朗读 | 自定义插件索引 | 自动授权审查 | 变更请求与工作树 | 连接器 | 时间线 | 展开其余 8 项 | 管理和配置你的插件 | 在这里配置官方插件，安装和管理其他插件",
+      "botsRows": 1
+    }
+  ],
+  "errors": [],
+  "pageErrors": [],
+  "warnings": []
+}

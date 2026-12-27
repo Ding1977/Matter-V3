@@ -34,7 +34,7 @@ import {
   type WorkerWaitOptions,
 } from './worker-types.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'dsh-bots-worker': { kind: 'dsh-bots-worker' } & ContextFormed
   }

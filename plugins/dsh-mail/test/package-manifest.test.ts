@@ -47,13 +47,13 @@ test('manifest is portable: no repo-local file/workspace dependencies, host pack
     assert.ok(peer in (manifest.peerDependencies ?? {}), `${peer} is a host-provided peer`)
     assert.equal(peer in (manifest.dependencies ?? {}), false, `${peer} is not a runtime dependency`)
   }
-  assert.equal(manifest.engines.dsh, '^0.4.0-alpha.1')
+  assert.equal(manifest.engines.dsh, '>=0.4.0-alpha.1 <0.5.0')
   assert.match(manifest.engines.node, />=24/)
   assert.equal(manifest.files.includes('docs'), true)
   assert.equal(manifest.files.includes('.npmrc'), true)
   const lockText = readFileSync(join(project, 'package-lock.json'), 'utf8')
   assert.equal(lockText.includes('../../packages'), false, 'lockfile has no repo-local links')
-  assert.match(lockText, /@deepseek-ai\/dsh-tools[\s\S]{0,120}0\.4\.0-alpha\.1/)
+  assert.match(lockText, /@deepseek-ai\/dsh-tools[\s\S]{0,120}0\.4\.0-rc\.1/)
 })
 
 test('locale detail documents are localized single-image guides and the client bundle stays lightweight', () => {

@@ -220,5 +220,40 @@ describe("IssueBodyEditor", () => {
       expect(saved).toEqual([])
       root = createRoot(container)
     })
+
+    /** Blur the editor section so a queued save flushes without waiting for the debounce. */
+    async function blurEditor(): Promise<void> {
+      const section = container.querySelector('[data-matter-body-editor="inline"]') as HTMLElement | null
+      expect(section).toBeTruthy()
+      await act(async () => {
+        section!.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }))
+        await new Promise((resolve) => { setTimeout(resolve, 30) })
+      })
+    }
+
+    it("shows the conflict reload prompt without a retry button when a save conflicts", async () => {
+      await mountReady(() => undefined, () =>
+        Promise.reject(Object.assign(new Error("issue/conflict: stale contentRevision"), { code: "issue/conflict" })))
+      await enterInEditor()
+      await blurEditor()
+      const alert = container.querySelector('[role="alert"]')
+      expect(alert?.textContent).toContain(t("editorConflictReload"))
+      const actions = Array.from(alert?.querySelectorAll("button") ?? []).map(button => button.textContent?.trim() ?? "")
+      expect(actions).not.toContain(t("retry"))
+      expect(actions).toContain(t("editorReload"))
+    })
+
+    it("keeps retry and reload for non-conflict save failures", async () => {
+      await mountReady(() => undefined, () => Promise.reject(new Error("network offline")))
+      await enterInEditor()
+      await blurEditor()
+      const alert = container.querySelector('[role="alert"]')
+      expect(alert?.textContent).toContain(t("editorSaveFailed"))
+      expect(alert?.textContent).toContain("network offline")
+      expect(alert?.textContent).not.toContain(t("editorConflictReload"))
+      const actions = Array.from(alert?.querySelectorAll("button") ?? []).map(button => button.textContent?.trim() ?? "")
+      expect(actions).toContain(t("retry"))
+      expect(actions).toContain(t("editorReload"))
+    })
   })
 })

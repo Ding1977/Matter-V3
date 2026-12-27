@@ -1,13 +1,13 @@
 /**
- * 通用受控正文块编辑器：把 `@matter/blocks` 的 9 种正文块接入 BlockNote。
+ * 通用受控正文块编辑器：把 `@matter/blocks` 的 9 种正文块与 table 接入 BlockNote。
  *
  * 只依赖 `@blocknote/*`、`@matter/blocks`、React 与编辑器本地映射/样式/词典，
  * 不依赖 `@deepseek-ai/*` 私有模块或 ui-matter 的 issue 领域 contract，供
  * `@matter/ui-matter/editor` 子路径直接复用（Matter 详情页与独立插件共用同一套
  * 编辑器内核、块映射与主题桥接）。
  *
- * BlockNote 只拥有可编辑正文子集（段落、标题、列表、待办、引用、分割线、代码、图片）。调用方可用
- * {@link isEditableHostBlocks} 判断；组件入口也会自行判断，遇到表格、callout 等不可编辑块时降级为
+ * BlockNote 只拥有可编辑正文子集（段落、标题、列表、待办、引用、分割线、代码、图片、表格）。调用方可用
+ * {@link isEditableHostBlocks} 判断；组件入口也会自行判断，遇到 callout 等不可编辑块时降级为
  * {@link ReadonlyHostBlocks} 只读呈现，不抛错也不覆盖原文。
  *
  * @module @matter/ui-matter/client/editor/BlockBodyEditor
@@ -29,13 +29,13 @@ import { useDocumentTheme } from "./document-theme.ts"
 import { zh } from "./zh-locale.ts"
 import { en as enDictionary } from "./en-locale.ts"
 import type { OurABlock } from "./contract/types.ts"
-import { ourBlockToBn } from "./mapping/blocks.ts"
+import { canonicalTableRows, ourBlockToBn } from "./mapping/blocks.ts"
 import type { BnEditor, BnPartialBlock } from "./mapping/schema.ts"
 import css from "./body-editor.module.css"
 
 /** Props for {@link BlockBodyEditor}. */
 export interface BlockBodyEditorProps {
-  /** Host block tree (editable prose subset only; see {@link isEditableHostBlocks}). */
+  /** Host block tree (editable block subset only; see {@link isEditableHostBlocks}). */
   readonly blocks: readonly Block[]
   /** Called with the updated host block tree after an edit. */
   readonly onChange: (blocks: readonly Block[]) => void
@@ -106,8 +106,11 @@ function normalizeOurBlock(block: OurABlock): unknown {
       const caption = block.caption === undefined || block.caption === "" ? undefined : block.caption
       return { id: block.id, type: "image", url: block.url, ...(caption === undefined ? {} : { caption }) }
     }
+    case "table":
+      return { id: block.id, type: "table", rows: canonicalTableRows(block.rows) }
   }
 }
+
 
 /** Normalize rich runs: sort marks (order does not change rendering) and drop empties. */
 function normalizeRich(rich: readonly { readonly text: string; readonly marks: readonly unknown[] }[]): unknown {
@@ -138,6 +141,7 @@ function normalizeHostBlock(block: Block): unknown {
   if (Array.isArray(items)) {
     copy.items = (items as readonly (readonly HostInline[])[]).map((item) => normalizeHostInline(item))
   }
+  if (copy.type === "table" && Array.isArray(copy.rows)) copy.rows = canonicalTableRows(copy.rows as readonly (readonly string[])[])
   return copy
 }
 

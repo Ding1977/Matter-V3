@@ -1,5 +1,5 @@
 /**
- * A 档块映射（ISS-2297 / P3-U2a）——`OurABlock` ⇄ BN 块，含 props 映射/裁剪与粒度归一。
+ * 可编辑块映射（ISS-2297 / P3-U2a）——`OurABlock` ⇄ BN 块，含 props 映射/裁剪与粒度归一。
  *
  * 三件事在此完成（DOC-512 §5.2「写一层 props 映射」）：
  *   ① **名映射**：type 经 OUR_TO_BN_TYPE / BN_TO_OUR_TYPE 显式转换（bulletList→bulletListItem 等）；
@@ -8,6 +8,11 @@
  *      isToggleable/showPreview 等）——这些不属于我们的记录，不往回带；
  *   ③ **粒度归一**：我们一块 bulletList/orderedList 携带 N 个 items → BN 展开为 N 个连续列表项块，
  *      读回时把连续同型列表项折叠回一块（start 落在首项）。
+ *
+ * table 只承载宿主 `rows: string[][]` 纯文本：写出时补齐为矩形矩阵并生成 BN `tableContent`
+ * 单元格；读回时把单元格的 inline content 拼成纯文本，合并单元格按占用网格展开为矩形矩阵
+ * （左上格保留文本，被覆盖格为空串）。BN 的 `columnWidths`、单元格颜色/对齐/表头标记与
+ * 额外 props 不回写宿主。
  *
  * Rich 结构差由 `mapping/inline.ts` 处理；本文件只编排块级字段。
  *
@@ -49,7 +54,128 @@ export function ourBlockToBn(block: OurABlock): BnPartialBlock[] {
         props: i === 0 && block.start !== undefined ? { start: block.start } : {},
         content: ourRichToBnInline(item),
       }))
+    case "table": {
+      const rows = canonicalTableRows(block.rows)
+      return [{
+        id: block.id,
+        type: "table",
+        content: {
+          type: "tableContent",
+          headerRows: 1,
+          rows: rows.map((cells) => ({
+            cells: cells.map((text) => ({
+              type: "tableCell" as const,
+              content: text === "" ? [] : [{ type: "text" as const, text, styles: {} }],
+            })),
+          })),
+        },
+      }]
+    }
   }
+}
+
+/**
+ * Normalize host table rows into the rectangular matrix BlockNote accepts: every
+ * row padded to the widest row; an empty table or a row with no cells becomes a
+ * single empty cell so BlockNote can create the block.
+ * @param rows - raw host rows.
+ * @returns rows of equal length (at least one row and one column).
+ */
+export function canonicalTableRows(rows: readonly (readonly string[])[]): string[][] {
+  let width = 0
+  for (const row of rows) width = Math.max(width, row.length)
+  if (width === 0) return [[""]]
+  return rows.map((row) => Array.from({ length: width }, (_unused, index) => row[index] ?? ""))
+}
+
+/** Shape of a BlockNote table cell as it appears in editor.document. */
+interface TableCellShape {
+  readonly props?: { readonly colspan?: unknown; readonly rowspan?: unknown }
+  readonly content?: unknown
+}
+
+/** Positive integer span from a cell prop; missing or invalid values degrade to 1. */
+function cellSpan(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 1) return 1
+  return Math.floor(value)
+}
+
+/** Plain text of one cell's inline content: text nodes concatenate, links contribute their label, hard breaks become newlines. */
+function inlinePlainText(nodes: readonly unknown[]): string {
+  let out = ""
+  for (const raw of nodes) {
+    if (typeof raw !== "object" || raw === null) continue
+    const node = raw as { readonly type?: unknown; readonly text?: unknown; readonly content?: unknown }
+    if (node.type === "text" || node.type === "code") {
+      if (typeof node.text === "string") out += node.text
+    } else if (node.type === "link" && Array.isArray(node.content)) {
+      out += inlinePlainText(node.content as readonly unknown[])
+    } else if (node.type === "hardBreak") {
+      out += "\n"
+    }
+  }
+  return out
+}
+
+/** Plain text of one BlockNote table cell (object form or bare inline content array). */
+function cellPlainText(cell: unknown): string {
+  if (Array.isArray(cell)) return inlinePlainText(cell as readonly unknown[])
+  if (typeof cell === "object" && cell !== null) {
+    const content = (cell as TableCellShape).content
+    if (Array.isArray(content)) return inlinePlainText(content as readonly unknown[])
+  }
+  return ""
+}
+
+/**
+ * Read a BlockNote table block's content back into a rectangular host matrix.
+ * Merged cells (colspan/rowspan) are expanded over an occupancy grid: the
+ * top-left slot keeps the cell text and covered slots become empty strings;
+ * a rowspan beyond the last row is truncated to the table height.
+ * @param content - BlockNote table content.
+ * @returns rectangular rows, or an empty list when the block holds no cells.
+ */
+function bnTableRows(content: unknown): string[][] {
+  if (typeof content !== "object" || content === null) return []
+  const table = content as { readonly type?: unknown; readonly rows?: unknown }
+  if (table.type !== "tableContent" || !Array.isArray(table.rows)) return []
+  const rows = table.rows as readonly { readonly cells?: readonly unknown[] }[]
+  const grid: string[][] = []
+  const occupied: boolean[][] = []
+  const ensureRow = (index: number): { readonly row: string[]; readonly taken: boolean[] } => {
+    const existing = grid[index]
+    const existingTaken = occupied[index]
+    if (existing !== undefined && existingTaken !== undefined) return { row: existing, taken: existingTaken }
+    const row: string[] = []
+    const taken: boolean[] = []
+    grid[index] = row
+    occupied[index] = taken
+    return { row, taken }
+  }
+  let width = 0
+  rows.forEach((row, rowIndex) => {
+    const current = ensureRow(rowIndex)
+    let col = 0
+    for (const cell of row?.cells ?? []) {
+      while (current.taken[col] === true) col += 1
+      const shape = typeof cell === "object" && cell !== null ? (cell as TableCellShape) : undefined
+      const colspan = cellSpan(shape?.props?.colspan)
+      const rowspan = Math.min(cellSpan(shape?.props?.rowspan), rows.length - rowIndex)
+      const text = cellPlainText(cell)
+      for (let dr = 0; dr < rowspan; dr += 1) {
+        const target = ensureRow(rowIndex + dr)
+        for (let dc = 0; dc < colspan; dc += 1) {
+          const targetCol = col + dc
+          target.row[targetCol] = dr === 0 && dc === 0 ? text : ""
+          target.taken[targetCol] = true
+          if (targetCol + 1 > width) width = targetCol + 1
+        }
+      }
+      col += colspan
+    }
+  })
+  if (width === 0) return []
+  return grid.map((row) => Array.from({ length: width }, (_unused, index) => row[index] ?? ""))
 }
 
 /**
@@ -120,6 +246,8 @@ function bnSingleToOur(block: BnBlock): OurABlock | undefined {
     case "bulletListItem":
     case "numberedListItem":
       return undefined // 折叠逻辑在 foldList
+    case "table":
+      return { id: block.id, type: "table", rows: bnTableRows(block.content) }
   }
 }
 

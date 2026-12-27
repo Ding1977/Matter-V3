@@ -102,7 +102,7 @@ describe("BlockBodyEditor", () => {
   it("renders a callout-bearing document read-only when another block is unsupported", async () => {
     const blocks = hostBlocks([
       { id: "co1", rev: 1, type: "callout", inline: [{ type: "text", text: "警告内容" }], tone: "warn" },
-      { id: "tg1", rev: 1, type: "toggle", title: "更多", children: [] },
+      { id: "m1", rev: 1, type: "mermaid", code: "graph TD" },
     ])
     await act(async () => {
       root.render(<BlockBodyEditor blocks={blocks} onChange={() => undefined} />)
@@ -110,6 +110,46 @@ describe("BlockBodyEditor", () => {
     const note = container.querySelector('[data-matter-readonly-blocks=""] [data-tone="warn"]')
     expect(note).toBeTruthy()
     expect(note?.textContent).toContain("警告内容")
+  })
+
+  it("mounts the editable editor for toggle-bearing host blocks including nested children", async () => {
+    const onChange = vi.fn()
+    const blocks = hostBlocks([
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "更多",
+        children: [
+          { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "子段落" }] },
+          { id: "tg2", rev: 1, type: "toggle", title: "内层", children: [] },
+        ],
+      },
+      { id: "p2", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={onChange} />)
+    })
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector('[data-matter-readonly-blocks=""]')).toBeNull()
+    expect(container.textContent).toContain("更多")
+    expect(container.textContent).toContain("子段落")
+    expect(container.textContent).toContain("内层")
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("renders toggle-bearing host blocks read-only when a nested child is unsupported", async () => {
+    const blocks = hostBlocks([
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "更多",
+        children: [{ id: "m1", rev: 1, type: "mermaid", code: "graph TD" }],
+      },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={() => undefined} />)
+    })
+    expect(container.querySelector(".bn-editor")).toBeNull()
+    const containerEl = container.querySelector('[data-readonly-container="toggle"]')
+    expect(containerEl).toBeTruthy()
+    expect(containerEl?.textContent).toContain("更多")
+    expect(container.querySelector('[data-readonly-unsupported="mermaid"]')?.textContent).toContain("graph TD")
   })
 
   it("renders a tone-less callout as info and does not emit a change without edits", async () => {

@@ -24,13 +24,16 @@ export interface OurRich {
 }
 
 /**
- * 可编辑的 A 档块记录（P3 mark 细化后的形态）：9 种散文块 + table + callout。
+ * 可编辑的 A 档块记录（P3 mark 细化后的形态）：9 种散文块 + table + callout + toggle。
  *
  * 9 种散文块与 @matter/blocks 的 A_BASIC_TYPES 同型，`rich`/`items` 的 mark 从 P2 骨架的
  * `string[]` 细化为 {@link OurRich}（结构化 mark，能无损承载 color 的值与 link 的 href）；
  * table 对应宿主 `table.rows: string[][]`，只承载纯文本矩阵，没有 rich/inline 结构；
  * callout 来自 B 档（`spec.ts` 的 `callout { inline, tone? }`），在此与散文块一样用
- * `rich` 承载 `inline`、`tone` 可选（缺省为省略，不写回默认值）。
+ * `rich` 承载 `inline`、`tone` 可选（缺省为省略，不写回默认值）；
+ * toggle 是唯一的递归容器（宿主 `toggle { title: string, children: Block[] }`），`title`
+ * 保持与宿主同型的纯文本字符串，`children` 递归为可编辑块（含嵌套 toggle）。编辑态展开/
+ * 收起（BlockNote 的 toggledState）不属于宿主记录，不写回。
  * 细化只发生在本 client 映射层；传给 @matter/blocks zod 校验时经 {@link toBlockSkeleton}
  * 降级回骨架字符串。
  */
@@ -46,23 +49,28 @@ export type OurABlock =
   | { readonly id: string; readonly type: "image"; readonly url: string; readonly caption?: string }
   | { readonly id: string; readonly type: "table"; readonly rows: readonly (readonly string[])[] }
   | { readonly id: string; readonly type: "callout"; readonly rich: readonly OurRich[]; readonly tone?: CalloutTone }
+  | {
+    readonly id: string
+    readonly type: "toggle"
+    readonly title: string
+    readonly children: readonly OurABlock[]
+  }
 
 /**
- * B 档 5 种尚未接入编辑器的我们侧块（ISS-2298 / P3-U2b），与 @matter/blocks 的 B_BUSINESS_TYPES 子集同型。
- * callout 已由 PR-6 并入 {@link OurABlock}（可编辑）；此处保留 issueRef / docRef / mermaid / toggle / view。
+ * B 档 4 种尚未接入编辑器的我们侧块（ISS-2298 / P3-U2b），与 @matter/blocks 的 B_BUSINESS_TYPES 子集同型。
+ * callout 已由 PR-6 并入 {@link OurABlock}（可编辑）；toggle 已由 PR-7 并入 {@link OurABlock}（可编辑）；
+ * 此处保留 issueRef / docRef / mermaid / view。
  * - issueRef / docRef：引用块，`ref` 指向目标；`preview` 是否渲染静态预览卡；
  * - mermaid：图表源码块，`code` 是图描述（图表引擎不入本单）；
- * - toggle：E-3a 容器，`title` + 递归 `children`（嵌套写入走 zod 校验）；
  * - view：视图块，`ref` 指向视图配置，`kind` 是呈现形态（list/table/board）。
  */
 export type OurBBlock =
   | { readonly id: string; readonly type: "issueRef"; readonly ref: string; readonly preview?: boolean }
   | { readonly id: string; readonly type: "docRef"; readonly ref: string; readonly preview?: boolean }
   | { readonly id: string; readonly type: "mermaid"; readonly code: string; readonly caption?: string }
-  | { readonly id: string; readonly type: "toggle"; readonly title: string; readonly children?: readonly OurBlock[] }
   | { readonly id: string; readonly type: "view"; readonly ref: string; readonly kind?: "list" | "table" | "board" }
 
-/** 我们侧块 = 可编辑 A 档 9 + table + callout（11 种）+ 其余 B 档 5（本单 W6 全量往返的入参类型）。 */
+/** 我们侧块 = 可编辑 A 档 9 + table + callout + toggle（12 种）+ 其余 B 档 4（本单 W6 全量往返的入参类型）。 */
 export type OurBlock = OurABlock | OurBBlock
 
 /**
@@ -78,7 +86,7 @@ function richToSkeleton(rich: OurRich): { text: string; marks: string[] } {
  * 结构化 {@link OurBlock} → @matter/blocks `Block` zod 可解析的骨架对象。
  * 只用于运行时 schema 校验（验收负例：非法 props 被 zod 拒且点名字段），不用于 BN 映射。
  * toggle 的 children 递归降级——容器嵌套校验（叶子塞 children / title 非 string）在 zod 侧发生。
- * @param block - 我们侧块（A 档 9 + table + callout 或其余 B 档 5）。
+ * @param block - 我们侧块（A 档 9 + table + callout + toggle 或其余 B 档 4）。
  * @returns 骨架形态对象（结构合法时可由 @matter/blocks 的 `Block.parse` 解析）。
  */
 export function toBlockSkeleton(block: OurBlock): Record<string, unknown> {
@@ -113,18 +121,25 @@ export function toBlockSkeleton(block: OurBlock): Record<string, unknown> {
       return block.tone === undefined
         ? { id: block.id, type: block.type, inline: block.rich.map(richToSkeleton) }
         : { id: block.id, type: block.type, inline: block.rich.map(richToSkeleton), tone: block.tone }
+    case "toggle":
+      return {
+        id: block.id,
+        type: block.type,
+        title: block.title,
+        children: block.children.map(toBlockSkeleton),
+      }
   }
 }
 
-/** 类型守卫：B 档 5 种（收窄到 OurBBlock）。 */
+/** 类型守卫：B 档 4 种（收窄到 OurBBlock）。 */
 function isBBlock(block: OurBlock): block is OurBBlock {
-  return block.type === "issueRef" || block.type === "docRef" || block.type === "mermaid" || block.type === "toggle" || block.type === "view"
+  return block.type === "issueRef" || block.type === "docRef" || block.type === "mermaid" || block.type === "view"
 }
 
 /**
  * B 档块 → 骨架（从 {@link toBlockSkeleton} 拆出以压低圈复杂度）。
  * @param block - B 档块。
- * @returns 骨架对象（toggle children 递归降级）。
+ * @returns 骨架对象。
  */
 function bBlockToSkeleton(block: OurBBlock): Record<string, unknown> {
   switch (block.type) {
@@ -141,10 +156,6 @@ function bBlockToSkeleton(block: OurBBlock): Record<string, unknown> {
       return block.kind === undefined
         ? { id: block.id, type: block.type, ref: block.ref }
         : { id: block.id, type: block.type, ref: block.ref, kind: block.kind }
-    case "toggle":
-      return block.children === undefined
-        ? { id: block.id, type: block.type, title: block.title }
-        : { id: block.id, type: block.type, title: block.title, children: block.children.map(toBlockSkeleton) }
   }
 }
 

@@ -14,6 +14,12 @@
  * （左上格保留文本，被覆盖格为空串）。BN 的 `columnWidths`、单元格颜色/对齐/表头标记与
  * 额外 props 不回写宿主。
  *
+ * toggle 是唯一的递归容器（宿主 `title: string` + `children: Block[]`）：写出为 BN 内置
+ * `toggleListItem`，标题编码为无 mark 的纯文本 inline，children 逐块递归转换为 BN 子块树；
+ * 读回时首个 inline 的纯文本拼成 `title`（mark/link 丢弃），BN 子块递归转换回宿主
+ * `children`（列表项在子层同样按连续同型折叠）。BlockNote 的展开/收起态属于编辑器视图
+ * 状态，不在宿主 schema 内，不写回。
+ *
  * Rich 结构差由 `mapping/inline.ts` 处理；本文件只编排块级字段。
  *
  * @module @matter/client-shared/client/mapping/blocks
@@ -78,6 +84,13 @@ export function ourBlockToBn(block: OurABlock): BnPartialBlock[] {
         type: "callout",
         props: block.tone === undefined ? {} : { tone: block.tone },
         content: ourRichToBnInline(block.rich),
+      }]
+    case "toggle":
+      return [{
+        id: block.id,
+        type: "toggleListItem",
+        content: block.title === "" ? [] : [{ type: "text", text: block.title, styles: {} }],
+        children: block.children.flatMap(ourBlockToBn),
       }]
   }
 }
@@ -262,6 +275,8 @@ function bnSingleToOur(block: BnBlock): OurABlock | undefined {
         ? { id: block.id, type: "callout", rich, tone }
         : { id: block.id, type: "callout", rich }
     }
+    case "toggleListItem":
+      return { id: block.id, type: "toggle", title: richText(rich), children: bnBlocksToOur(block.children) }
   }
 }
 
@@ -274,9 +289,7 @@ function bnSingleToOur(block: BnBlock): OurABlock | undefined {
  */
 function pushListItemDeep(block: BnBlock, items: (readonly OurRich[])[]): void {
   items.push(bnContentToRich(block))
-  const children = (block as { readonly children?: readonly BnBlock[] }).children
-  if (children === undefined) return
-  for (const child of children) pushListItemDeep(child, items)
+  for (const child of block.children) pushListItemDeep(child, items)
 }
 
 function foldList(blocks: readonly BnBlock[], start: number, kind: "bulletListItem" | "numberedListItem"): { block: OurABlock; next: number } {
@@ -320,6 +333,12 @@ export function bnBlocksToOur(blocks: readonly BnBlock[]): OurABlock[] {
     }
     const one = bnSingleToOur(block)
     if (one !== undefined) out.push(one)
+    // A non-toggle block can still hold BlockNote children (an indented block);
+    // flush them after the parent so content is never dropped. Toggle children
+    // are consumed by bnSingleToOur above and stay nested in the host toggle.
+    if (block.type !== "toggleListItem" && block.children.length > 0) {
+      out.push(...bnBlocksToOur(block.children))
+    }
   }
   return out
 }

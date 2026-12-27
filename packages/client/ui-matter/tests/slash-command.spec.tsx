@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { BlockNoteEditor, BlockNoteSchema, defaultBlockSpecs, defaultStyleSpecs } from "@blocknote/core"
 import { bootBodyEditor } from "../src/client/editor/editor.ts"
+import { zh as zhDictionary } from "../src/client/editor/zh-locale.ts"
 import { blockNoteSchema } from "../src/client/editor/mapping/schema.ts"
 import { slashItemsFor, slashTargetBlockType, type MatterSlashCommand } from "../src/client/editor/slash-menu.tsx"
 import { installDomShims } from "./dom-env.ts"
@@ -38,6 +39,8 @@ describe("Matter slash menu commands", () => {
     expect(keys.length).toBeGreaterThan(0)
     expect(keys).toContain("callout")
     expect(specs).toContain("callout")
+    expect(keys).toContain("toggle_list")
+    expect(specs).toContain("toggleListItem")
     for (const key of keys) {
       expect(specs).toContain(slashTargetBlockType(key))
     }
@@ -74,6 +77,7 @@ describe("Matter slash menu commands", () => {
       "bullet_list",
       "numbered_list",
       "check_list",
+      "toggle_list",
       "image",
       "quote",
       "callout",
@@ -81,6 +85,19 @@ describe("Matter slash menu commands", () => {
       "table",
       "divider",
     ])
+  })
+
+  it("inserts an editable toggle from the menu row with localized copy", () => {
+    installDomShims()
+    const editor = bootBodyEditor([], zhDictionary as unknown as Record<string, unknown>)
+    const toggle = slashItemsFor(editor, "", []).find((item) => item.key === "toggle_list")
+    expect(toggle?.title).toBe("折叠块")
+    expect(toggle?.group).toBe("list")
+    toggle!.onItemClick()
+    const inserted = editor.document.find((block) => block.type === "toggleListItem")
+    expect(inserted).toBeTruthy()
+    expect(inserted?.children).toEqual([])
+    expect(slashItemsFor(editor, "折叠", []).map((item) => item.key)).toContain("toggle_list")
   })
 
   it("inserts an editable table from the menu row", () => {

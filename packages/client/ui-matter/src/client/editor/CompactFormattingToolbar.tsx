@@ -29,6 +29,7 @@ import {
   ListOrdered,
   ListTodo,
   MessageSquareQuote,
+  ListCollapse,
   MessageSquareWarning,
   MoreHorizontal,
   Strikethrough,
@@ -37,7 +38,7 @@ import {
 } from "lucide-react"
 import type { ReactElement, ReactNode } from "react"
 import { AnnotationButton } from "./annotation.tsx"
-import { calloutLabelsOf } from "./editor-labels.ts"
+import { calloutLabelsOf, toggleLabelsOf } from "./editor-labels.ts"
 import css from "./formatting-toolbar.module.css"
 
 /** Dictionary fields this toolbar reads. */
@@ -289,6 +290,29 @@ function MoreMenu(): ReactElement {
       }
     })
   }
+  // Toggle children live in the block tree, which a host paragraph cannot
+  // carry: converting a toggle lifts its children to following siblings in
+  // document order (a plain type update would leave them nested under the
+  // paragraph in the editor even though the host read-back flattens them).
+  // Other block types convert in place.
+  const convertToggle = (): void => {
+    editor.focus()
+    const blocks = editor.getSelection()?.blocks || [editor.getTextCursorPosition().block]
+    editor.transact(() => {
+      for (const block of blocks) {
+        if (block.type === "toggleListItem") {
+          const live = editor.getBlock(block.id)
+          if (live === undefined) continue
+          editor.replaceBlocks([block.id], [
+            { id: live.id, type: "paragraph", content: live.content } as never,
+            ...(live.children as never[]),
+          ])
+        } else {
+          editor.updateBlock(block as never, { type: "toggleListItem" } as never)
+        }
+      }
+    })
+  }
   const slash = dictionary.slash_menu
   const choices: MenuChoice[] = [
     {
@@ -318,6 +342,13 @@ function MoreMenu(): ReactElement {
       icon: <MessageSquareWarning size={16} strokeWidth={1.5} aria-hidden="true" />,
       checked: first?.type === "callout",
       run: () => { applyBlock(first?.type === "callout" ? "paragraph" : "callout") },
+    },
+    {
+      key: "toggle_list",
+      label: toggleLabelsOf(editor).title,
+      icon: <ListCollapse size={16} strokeWidth={1.5} aria-hidden="true" />,
+      checked: first?.type === "toggleListItem",
+      run: () => { convertToggle() },
     },
     {
       key: "code_block",

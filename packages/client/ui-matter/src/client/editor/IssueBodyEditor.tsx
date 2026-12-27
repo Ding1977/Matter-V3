@@ -23,6 +23,7 @@ import { MatterSlashMenuController, type MatterSlashCommand } from "./slash-menu
 import { bootBodyEditor, readBodyEditor } from "./editor.ts"
 import { installEditorStyles } from "./editor-styles.ts"
 import { hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost, parseHostBlocks } from "./host-bridge.ts"
+import { saveErrorOf, type SaveError } from "./save-error.ts"
 import { useDocumentTheme } from "./document-theme.ts"
 import type { OurABlock } from "./contract/types.ts"
 import type { BnEditor } from "./mapping/schema.ts"
@@ -107,7 +108,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
   const [load, setLoad] = useState<EditorLoad>({ status: "loading" })
   const [reloadKey, setReloadKey] = useState(0)
   const [saveState, setSaveState] = useState<SaveState>("idle")
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<SaveError | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
   const closeLinks = useCallback((): void => { setLinksOpen(false) }, [])
   const slashCommands = useMemo<readonly MatterSlashCommand[]>(() => documentMode
@@ -130,6 +131,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     contentRev: 0,
     dirty: false,
     saving: false,
+    blocked: false,
     changeSeq: 0,
     timer: null as ReturnType<typeof setTimeout> | null,
   })
@@ -143,6 +145,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     sessionRef.current += 1
     state.dirty = false
     state.saving = false
+    state.blocked = false
     state.changeSeq += 1
     if (state.timer !== null) {
       clearTimeout(state.timer)
@@ -233,7 +236,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     const updateDocument = source.updateDocumentContent
     const updateIssue = source.updateContent
     const update = documentMode ? updateDocument : updateIssue
-    if (liveEditor === null || update === undefined || state.saving || !state.dirty) return
+    if (liveEditor === null || update === undefined || state.saving || state.blocked || !state.dirty) return
     const session = sessionRef.current
     const seq = state.changeSeq
     state.saving = true
@@ -282,8 +285,10 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       state.saving = false
       state.dirty = true
       if (disposedRef.current) return
+      const failure = saveErrorOf(caught, t)
+      if (failure.kind === "conflict") state.blocked = true
       setSaveState("error")
-      setError(`${t("editorSaveFailed")}: ${messageOf(caught)}`)
+      setError(failure)
     }
   }, [targetId, documentMode, onSaved, onDocumentSaved, scheduleSave, source, t])
   saveNowRef.current = saveNow
@@ -297,6 +302,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       emitDraft()
       return
     }
+    if (state.blocked) return
     setSaveState("saving")
     scheduleSave()
   }, [draftMode, emitDraft, scheduleSave])
@@ -421,15 +427,19 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
               ? null
               : (
                 <div className={css.errorBox} role="alert">
-                  <span>{error}</span>
+                  <span>{error.message}</span>
                   <span className={css.errorActions}>
-                    <button
-                      type="button"
-                      className={css.textBtn}
-                      onClick={() => { setError(null); void saveNowRef.current() }}
-                    >
-                      {t("retry")}
-                    </button>
+                    {error.kind === "conflict"
+                      ? null
+                      : (
+                        <button
+                          type="button"
+                          className={css.textBtn}
+                          onClick={() => { setError(null); void saveNowRef.current() }}
+                        >
+                          {t("retry")}
+                        </button>
+                      )}
                     <button
                       type="button"
                       className={css.textBtn}

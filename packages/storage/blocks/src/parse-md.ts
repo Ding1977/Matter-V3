@@ -2,9 +2,15 @@
  * Markdown → block tree.
  *
  * This is the server-side write path for content written as Markdown by an
- * agent, an editor import, or an external tool. It accepts the prose subset the
- * block model can express and rejects everything else with a typed failure that
- * names the construct, rather than lowering it to a paragraph.
+ * agent, an editor import, or an external tool. It accepts the Markdown subset
+ * {@link exportMarkdown} emits, so an exported document parses back to the same
+ * block types, and rejects the remaining constructs with a typed failure that
+ * names the construct rather than lowering it to a paragraph.
+ *
+ * Container blocks (`toggle`, `syncedBlock`) and block-level `$$` math are
+ * matched on source lines before the remaining prose chunks go through `mdast`:
+ * `<details>` and `<!-- synced from ... -->` carry children by indentation, and
+ * `mdast` reads raw HTML as an opaque node rather than nested Markdown.
  *
  * Kept on the `./parse-md` subpath so a browser bundle that only reads blocks
  * never loads the `mdast` toolchain.
@@ -27,6 +33,26 @@ export interface ParseMarkdownOptions {
 }
 
 const GFM = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }
+
+/** One container indent unit, matching `exportMarkdown`. */
+const INDENT_UNIT = "  "
+
+/** An id comment line. */
+const ID_COMMENT = /^<!--bk:([^:>]+)(?::([A-Za-z]+))?-->$/
+
+/** The synced-block marker emitted by `exportMarkdown`. */
+const SYNCED_COMMENT = /^<!-- synced from matter:\/\/block\/(.+?) -->$/
+
+/** A `<details>` opener line. */
+const DETAILS_OPEN = /^<details(?:\s|>)/
+
+/** GitHub alert kinds mapped onto the callout tone vocabulary. */
+const ALERT_TONES: Readonly<Record<string, "info" | "warn" | "success" | "error">> = {
+  NOTE: "info",
+  TIP: "success",
+  WARNING: "warn",
+  CAUTION: "error",
+}
 
 // Node types are derived from the parser's own return type so this module never
 // imports the types-only `mdast` package directly.
@@ -52,13 +78,21 @@ interface IdComment {
   readonly type?: string
 }
 
+/** A fenced-code delimiter tracked while scanning lines. */
+interface FenceMarker {
+  readonly char: "`" | "~"
+  readonly length: number
+}
+
 /**
  * Parse Markdown into a block tree.
  *
  * The result is normalized: list markers, setext headings, and indented code
  * become their canonical forms, and a loose list splits back into one block per
  * item. Exporting the result reproduces the canonical Markdown, not necessarily
- * the input bytes.
+ * the input bytes. Markdown produced by `exportMarkdown` parses back to the
+ * same block types, including callouts, toggles, math, synced blocks, and
+ * `matter://view|asset|template` references.
  * @param markdown - Markdown text.
  * @param options - id allocator and mention resolver.
  * @returns the parsed blocks.
@@ -66,25 +100,431 @@ interface IdComment {
  */
 export function parseMarkdown(markdown: string, options: ParseMarkdownOptions = {}): Block[] {
   const createBlockId = options.createBlockId ?? (() => crypto.randomUUID())
-  const root = fromMarkdown(markdown, GFM)
+  return parseFlow(markdown.split(/\r?\n/), options, createBlockId, 0)
+}
+
+/**
+ * Parse one nesting level of source lines.
+ * @param lines - source lines, still carrying their container indentation.
+ * @param options - mention resolver.
+ * @param createBlockId - id allocator.
+ * @param depth - current container depth.
+ * @returns blocks at this level.
+ */
+function parseFlow(
+  lines: readonly string[],
+  options: ParseMarkdownOptions,
+  createBlockId: () => string,
+  depth: number,
+): Block[] {
   const blocks: Block[] = []
   let pending: IdComment | undefined
+  let index = 0
+  while (index < lines.length) {
+    const raw = lines[index] ?? ""
+    const line = stripDepth(raw, depth)
+    const trimmed = line.trim()
+    if (trimmed === "") {
+      index += 1
+      continue
+    }
+    const comment = idCommentFromText(trimmed)
+    if (comment !== undefined) {
+      if (pending !== undefined) reject("block-id-comment", "two id comments precede one block")
+      pending = comment
+      index += 1
+      continue
+    }
+    const declared = pending
+    pending = undefined
+    const synced = SYNCED_COMMENT.exec(trimmed)
+    if (synced !== null) {
+      const result = syncedBlockOf(lines, index, synced[1] ?? "", declared, options, createBlockId, depth)
+      blocks.push(result.block)
+      index = result.next
+      continue
+    }
+    if (DETAILS_OPEN.test(trimmed)) {
+      const result = toggleOf(lines, index, declared, options, createBlockId, depth)
+      blocks.push(result.block)
+      index = result.next
+      continue
+    }
+    if (trimmed === "$$") {
+      const result = mathOf(lines, index, declared, createBlockId)
+      blocks.push(result.block)
+      index = result.next
+      continue
+    }
+    const prose = collectProse(lines, index, depth)
+    blocks.push(...parseProse(prose.lines, declared, options, createBlockId))
+    index = prose.next
+  }
+  if (pending !== undefined) reject("block-id-comment", `id comment for ${pending.id} has no block after it`)
+  return blocks
+}
 
-  for (const node of root.children) {
+/**
+ * Collect prose lines up to the next block construct, leaving code fences intact.
+ * @param lines - source lines at this depth.
+ * @param start - first line index.
+ * @param depth - current container depth.
+ * @returns the de-indented prose lines and the next line index.
+ */
+function collectProse(lines: readonly string[], start: number, depth: number): { readonly lines: string[]; readonly next: number } {
+  const collected: string[] = []
+  let fence: FenceMarker | undefined
+  let index = start
+  while (index < lines.length) {
+    const raw = lines[index] ?? ""
+    if (fence === undefined) {
+      const line = stripDepth(raw, depth)
+      if (startsConstruct(line.trim())) break
+      const opening = fenceOpener(line.trim())
+      if (opening !== undefined) fence = opening
+      collected.push(line)
+    } else {
+      collected.push(raw)
+      if (closesFence(raw, fence)) fence = undefined
+    }
+    index += 1
+  }
+  return { lines: collected, next: index }
+}
+
+/**
+ * Whether a trimmed line starts a construct handled before `mdast`.
+ * @param trimmed - trimmed line text.
+ * @returns `true` for id comments, synced markers, `<details>`, and `$$`.
+ */
+function startsConstruct(trimmed: string): boolean {
+  return ID_COMMENT.test(trimmed)
+    || SYNCED_COMMENT.test(trimmed)
+    || DETAILS_OPEN.test(trimmed)
+    || trimmed === "$$"
+}
+
+/**
+ * Parse prose lines through `mdast`, applying a preceding id comment to the first block.
+ * @param textLines - de-indented source lines.
+ * @param declared - id comment that precedes this prose.
+ * @param options - mention resolver.
+ * @param createBlockId - id allocator.
+ * @returns parsed blocks.
+ */
+function parseProse(
+  textLines: readonly string[],
+  declared: IdComment | undefined,
+  options: ParseMarkdownOptions,
+  createBlockId: () => string,
+): Block[] {
+  if (textLines.length === 0) {
+    if (declared !== undefined) reject("block-id-comment", `id comment for ${declared.id} has no block after it`)
+    return []
+  }
+  const root = fromMarkdown(textLines.join("\n"), GFM)
+  return blocksOfNodes(root.children, declared, createBlockId, options)
+}
+
+/**
+ * Convert top-level mdast nodes, applying a preceding id comment to the first block.
+ * @param nodes - mdast top-level nodes.
+ * @param declared - id comment preceding the first node.
+ * @param createBlockId - id allocator.
+ * @param options - mention resolver.
+ * @returns parsed blocks.
+ */
+function blocksOfNodes(
+  nodes: readonly MdNode[],
+  declared: IdComment | undefined,
+  createBlockId: () => string,
+  options: ParseMarkdownOptions,
+): Block[] {
+  const blocks: Block[] = []
+  let pending: IdComment | undefined = declared
+  for (const node of nodes) {
     if (node.type === "html") {
-      const comment = idCommentOf(node)
+      const comment = idCommentFromText(node.value)
       if (comment !== undefined) {
         if (pending !== undefined) reject("block-id-comment", "two id comments precede one block")
         pending = comment
         continue
       }
     }
-    const declared = pending
+    const visible = pending
     pending = undefined
-    for (const block of blockOf(node, declared, createBlockId, options)) blocks.push(block)
+    blocks.push(...blockOf(node, visible, createBlockId, options))
   }
   if (pending !== undefined) reject("block-id-comment", `id comment for ${pending.id} has no block after it`)
   return blocks
+}
+
+/**
+ * Parse a synced-block comment and its indented children.
+ * @param lines - source lines at this depth.
+ * @param start - line index of the synced comment.
+ * @param ref - referenced block id.
+ * @param declared - id comment that precedes the marker.
+ * @param options - mention resolver.
+ * @param createBlockId - id allocator.
+ * @param depth - current container depth.
+ * @returns the block and next line index.
+ */
+function syncedBlockOf(
+  lines: readonly string[],
+  start: number,
+  ref: string,
+  declared: IdComment | undefined,
+  options: ParseMarkdownOptions,
+  createBlockId: () => string,
+  depth: number,
+): { readonly block: Block; readonly next: number } {
+  if (ref === "") reject("syncedBlock", "synced comment carries no block reference")
+  assertDeclared(declared?.type, "syncedBlock", "synced comment")
+  const children = takeIndentedChildren(lines, start + 1, depth)
+  return {
+    block: {
+      id: declared?.id ?? createBlockId(),
+      rev: 1,
+      type: "syncedBlock",
+      ref,
+      children: parseFlow(children.lines, options, createBlockId, depth + 1),
+    },
+    next: children.next,
+  }
+}
+
+/**
+ * Take the indented child lines that follow a synced-block marker.
+ *
+ * Children exported at `depth + 1` begin with one more indent unit. Fence and
+ * math bodies are part of the child even though the exporter leaves them
+ * unindented, so scanning tracks those regions until they close.
+ * @param lines - source lines at this depth.
+ * @param start - first candidate line index.
+ * @param depth - current container depth.
+ * @returns the raw child lines and the next line index.
+ */
+function takeIndentedChildren(
+  lines: readonly string[],
+  start: number,
+  depth: number,
+): { readonly lines: string[]; readonly next: number } {
+  const prefix = INDENT_UNIT.repeat(depth + 1)
+  const collected: string[] = []
+  let fence: FenceMarker | undefined
+  let math = false
+  let index = start
+  while (index < lines.length) {
+    const raw = lines[index] ?? ""
+    const trimmed = raw.trim()
+    if (fence !== undefined) {
+      collected.push(raw)
+      if (closesFence(raw, fence)) fence = undefined
+      index += 1
+      continue
+    }
+    if (math) {
+      collected.push(raw)
+      if (trimmed === "$$") math = false
+      index += 1
+      continue
+    }
+    if (trimmed === "") {
+      if (!nextIsIndented(lines, index + 1, prefix)) break
+      collected.push(raw)
+      index += 1
+      continue
+    }
+    if (!raw.startsWith(prefix)) break
+    const opening = fenceOpener(trimmed)
+    if (opening !== undefined) fence = opening
+    else if (trimmed === "$$") math = true
+    collected.push(raw)
+    index += 1
+  }
+  return { lines: collected, next: index }
+}
+
+/**
+ * Whether the next non-blank line at or after `start` carries the child indent.
+ * @param lines - source lines.
+ * @param start - starting index.
+ * @param prefix - indent prefix expected for children.
+ * @returns `true` when a child line follows the blank run.
+ */
+function nextIsIndented(lines: readonly string[], start: number, prefix: string): boolean {
+  for (let index = start; index < lines.length; index += 1) {
+    const line = lines[index] ?? ""
+    if (line.trim() === "") continue
+    return line.startsWith(prefix)
+  }
+  return false
+}
+
+/**
+ * Parse a `<details>` toggle and its children.
+ * @param lines - source lines at this depth.
+ * @param start - line index of the `<details>` opener.
+ * @param declared - id comment that precedes the opener.
+ * @param options - mention resolver.
+ * @param createBlockId - id allocator.
+ * @param depth - current container depth.
+ * @returns the toggle block and next line index.
+ */
+function toggleOf(
+  lines: readonly string[],
+  start: number,
+  declared: IdComment | undefined,
+  options: ParseMarkdownOptions,
+  createBlockId: () => string,
+  depth: number,
+): { readonly block: Block; readonly next: number } {
+  const opener = stripDepth(lines[start] ?? "", depth)
+  let title = summaryTitle(opener)
+  let index = start + 1
+  if (title === undefined) {
+    while (index < lines.length && (lines[index] ?? "").trim() === "") index += 1
+    const candidate = lines[index]?.trim() ?? ""
+    title = summaryTitle(candidate)
+    if (title === undefined) reject("toggle", "a <details> toggle must start with a <summary> title")
+    index += 1
+  }
+  const inner: string[] = []
+  let nesting = 1
+  let fence: FenceMarker | undefined
+  let math = false
+  let closed = false
+  while (index < lines.length) {
+    const raw = lines[index] ?? ""
+    const trimmed = raw.trim()
+    if (fence !== undefined) {
+      inner.push(raw)
+      if (closesFence(raw, fence)) fence = undefined
+      index += 1
+      continue
+    }
+    if (math) {
+      inner.push(raw)
+      if (trimmed === "$$") math = false
+      index += 1
+      continue
+    }
+    if (DETAILS_OPEN.test(trimmed)) {
+      nesting += 1
+      inner.push(raw)
+      index += 1
+      continue
+    }
+    if (trimmed === "</details>") {
+      nesting -= 1
+      index += 1
+      if (nesting === 0) {
+        closed = true
+        break
+      }
+      inner.push(raw)
+      continue
+    }
+    const opening = fenceOpener(trimmed)
+    if (opening !== undefined) fence = opening
+    else if (trimmed === "$$") math = true
+    inner.push(raw)
+    index += 1
+  }
+  if (!closed) reject("toggle", "a <details> toggle has no closing </details>")
+  assertDeclared(declared?.type, "toggle", "<details>")
+  return {
+    block: {
+      id: declared?.id ?? createBlockId(),
+      rev: 1,
+      type: "toggle",
+      title,
+      children: parseFlow(inner, options, createBlockId, depth + 1),
+    },
+    next: index,
+  }
+}
+
+/**
+ * Read the title out of a `<summary>...</summary>` run.
+ * @param text - line or fragment holding the element.
+ * @returns the title, or `undefined` when absent.
+ */
+function summaryTitle(text: string): string | undefined {
+  const match = /<summary>(.*?)<\/summary>/.exec(text)
+  return match === null ? undefined : (match[1] ?? "")
+}
+
+/**
+ * Parse a block-level `$$` math block.
+ * @param lines - source lines at this depth.
+ * @param start - line index of the opening `$$`.
+ * @param declared - id comment that precedes the block.
+ * @returns the math block and next line index.
+ */
+function mathOf(
+  lines: readonly string[],
+  start: number,
+  declared: IdComment | undefined,
+  createBlockId: () => string,
+): { readonly block: Block; readonly next: number } {
+  const tex: string[] = []
+  let index = start + 1
+  let closed = false
+  while (index < lines.length) {
+    if ((lines[index] ?? "").trim() === "$$") {
+      closed = true
+      index += 1
+      break
+    }
+    tex.push(lines[index] ?? "")
+    index += 1
+  }
+  if (!closed) reject("math", "a $$ math block has no closing $$")
+  assertDeclared(declared?.type, "math", "math")
+  return {
+    block: { id: declared?.id ?? createBlockId(), rev: 1, type: "math", tex: tex.join("\n") },
+    next: index,
+  }
+}
+
+/**
+ * Remove the container indent unit for one depth.
+ * @param line - raw source line.
+ * @param depth - container depth.
+ * @returns the line without its leading indent for this depth.
+ */
+function stripDepth(line: string, depth: number): string {
+  if (depth === 0) return line
+  const prefix = INDENT_UNIT.repeat(depth)
+  return line.startsWith(prefix) ? line.slice(prefix.length) : line
+}
+
+/**
+ * Detect an opening code fence.
+ * @param trimmed - trimmed line text.
+ * @returns the fence marker, or `undefined`.
+ */
+function fenceOpener(trimmed: string): FenceMarker | undefined {
+  const match = /^(`{3,}|~{3,})/.exec(trimmed)
+  if (match === null) return undefined
+  const marker = match[1] ?? ""
+  return { char: marker[0] === "~" ? "~" : "`", length: marker.length }
+}
+
+/**
+ * Whether a line closes the given code fence.
+ * @param line - raw source line.
+ * @param fence - open fence marker.
+ * @returns `true` when the line is a closing delimiter no shorter than the opener.
+ */
+function closesFence(line: string, fence: FenceMarker): boolean {
+  const trimmed = line.trim()
+  if (trimmed === "") return false
+  let count = 0
+  while (trimmed[count] === fence.char) count += 1
+  return count >= fence.length && count === trimmed.length
 }
 
 /**
@@ -150,7 +590,7 @@ function paragraphOf(node: MdParagraph, id: string, type: string | undefined, op
   const [only] = node.children
   if (node.children.length === 1 && only?.type === "image") return imageOf(only, id)
   if (node.children.length === 1 && only?.type === "link") return referenceOf(only, id, type)
-  if (isBlockMath(node)) reject("math", "block-level $$ math has no block form; use the math block through the editor")
+  if (isBlockMath(node)) reject("math", "inline $$ math has no block form; use a fenced $$ math block")
   assertDeclared(type, "paragraph", "paragraph")
   return { id, rev: 1, type: "paragraph", inline: resolvedInline(node.children, options) }
 }
@@ -175,21 +615,30 @@ function imageOf(node: MdImage, id: string): Block {
  * @returns the reference block, or a paragraph carrying the link.
  */
 function referenceOf(node: MdLink, id: string, type: string | undefined): Block {
+  const label = textOf(node)
   if (type !== undefined && type !== "paragraph") {
     const ref = node.url.split("/").pop() ?? ""
     if (type === "issueRef") return { id, rev: 1, type: "issueRef", ref }
     if (type === "docRef") return { id, rev: 1, type: "docRef", ref }
     if (type === "view") return { id, rev: 1, type: "view", ref }
-    if (type === "template") return { id, rev: 1, type: "template", ref, ...(textOf(node) === "" ? {} : { name: textOf(node) }) }
-    if (type === "attachment") return { id, rev: 1, type: "attachment", asset: ref, name: textOf(node) }
-    if (type === "bookmark") return { id, rev: 1, type: "bookmark", url: node.url }
+    if (type === "template") return { id, rev: 1, type: "template", ref, ...(label === "" ? {} : { name: label }) }
+    if (type === "attachment") return { id, rev: 1, type: "attachment", asset: ref, name: label }
+    if (type === "bookmark") return { id, rev: 1, type: "bookmark", url: node.url, ...captionOf(label, node.url) }
     if (type === "embed") return { id, rev: 1, type: "embed", url: node.url }
-    if (type === "video") return { id, rev: 1, type: "video", url: node.url }
-    if (type === "audio") return { id, rev: 1, type: "audio", url: node.url }
+    if (type === "video") return { id, rev: 1, type: "video", url: node.url, ...captionOf(label, "视频") }
+    if (type === "audio") return { id, rev: 1, type: "audio", url: node.url, ...captionOf(label, "音频") }
     if (type === "pdf") return { id, rev: 1, type: "pdf", url: node.url }
   }
   if (node.url.startsWith("matter://issue/")) return { id, rev: 1, type: "issueRef", ref: refOf(node.url) }
   if (node.url.startsWith("matter://doc/")) return { id, rev: 1, type: "docRef", ref: refOf(node.url) }
+  if (node.url.startsWith("matter://view/")) return { id, rev: 1, type: "view", ref: refOf(node.url) }
+  if (node.url.startsWith("matter://asset/")) {
+    return { id, rev: 1, type: "attachment", asset: refOf(node.url), name: label }
+  }
+  if (node.url.startsWith("matter://template/")) {
+    const ref = refOf(node.url)
+    return { id, rev: 1, type: "template", ref, ...(label === "" || label === ref ? {} : { name: label }) }
+  }
   assertDeclared(type, "paragraph", "paragraph")
   return { id, rev: 1, type: "paragraph", inline: [linkOf(node, [], {})] }
 }
@@ -203,6 +652,16 @@ function refOf(url: string): string {
   const ref = url.split("/").pop()
   if (ref === undefined || ref === "") reject("reference", `reference ${url} carries no id`)
   return ref
+}
+
+/**
+ * Build a caption field from a link label, omitting the exporter's default label.
+ * @param label - link text.
+ * @param fallback - label the exporter writes when no caption is stored.
+ * @returns the caption property, or an empty object.
+ */
+function captionOf(label: string, fallback: string): { readonly caption?: string } {
+  return label === "" || label === fallback ? {} : { caption: label }
 }
 
 /**
@@ -307,22 +766,51 @@ function resolveMention(node: InlineNode, options: ParseMarkdownOptions): Inline
 }
 
 /**
- * Parse a blockquote holding exactly one paragraph.
+ * Parse a blockquote holding exactly one paragraph, or a GitHub alert callout.
  * @param node - blockquote node.
  * @param id - block id.
- * @returns quote block.
+ * @param type - declared type from an id comment.
+ * @param options - mention resolver.
+ * @returns quote or callout block.
  */
-function quoteOf(node: MdBlockquote, id: string, type: string | undefined, options: ParseMarkdownOptions): Block {
+function quoteOf(
+  node: MdBlockquote,
+  id: string,
+  type: string | undefined,
+  options: ParseMarkdownOptions,
+): Block {
   const [only, extra] = node.children
   if (only?.type !== "paragraph" || extra !== undefined) {
     reject("quote", "a quote must hold exactly one paragraph; multi-paragraph quotes have no block form")
   }
-  const first = only.children[0]
-  if (first?.type === "text" && first.value.startsWith("[!")) {
-    reject("callout", "GitHub alert syntax has no Markdown form; use the callout block through the editor")
+  const alert = alertOf(only.children)
+  if (alert !== undefined) {
+    assertDeclared(type, "callout", "callout")
+    return { id, rev: 1, type: "callout", tone: alert.tone, inline: resolvedInline(alert.children, options) }
   }
   assertDeclared(type, "quote", "quote")
   return { id, rev: 1, type: "quote", inline: resolvedInline(only.children, options) }
+}
+
+/**
+ * Recognize the leading `[!KIND]` alert marker of a blockquote paragraph.
+ * @param children - phrasing children of the quote paragraph.
+ * @returns the tone and remaining children, or `undefined` for a plain quote.
+ */
+function alertOf(children: readonly MdPhrasing[]): {
+  readonly tone: "info" | "warn" | "success" | "error"
+  readonly children: readonly MdPhrasing[]
+} | undefined {
+  const first = children[0]
+  if (first?.type !== "text" || !first.value.startsWith("[!")) return undefined
+  const match = /^\[!([A-Za-z]+)\](?:[ \t]*\r?\n)?/.exec(first.value)
+  if (match === null) reject("callout", "malformed GitHub alert syntax")
+  const kind = (match[1] ?? "").toUpperCase()
+  const tone = ALERT_TONES[kind]
+  if (tone === undefined) reject("callout", `unknown GitHub alert kind [!${match[1] ?? ""}]`)
+  const rest = first.value.slice(match[0].length)
+  const remainder: MdPhrasing[] = rest === "" ? [] : [{ ...first, value: rest }]
+  return { tone, children: [...remainder, ...children.slice(1)] }
 }
 
 /**
@@ -370,22 +858,22 @@ function htmlOf(node: MdHtml, id: string, type: string | undefined): Block {
     assertDeclared(type, "breadcrumb", "breadcrumb")
     return { id, rev: 1, type: "breadcrumb" }
   }
-  if (text.startsWith("<!-- synced from matter://block/")) {
-    reject("syncedBlock", "a synced block must be created through the editor, not imported from Markdown")
+  if (text.startsWith("<!-- synced from ")) {
+    reject("syncedBlock", "malformed synced block comment")
   }
-  if (text.startsWith("<details")) {
-    reject("toggle", "a <details> toggle has no Markdown form; use the toggle block through the editor")
+  if (DETAILS_OPEN.test(text)) {
+    reject("toggle", "a <details> toggle must start at the beginning of its own line")
   }
   reject("html", `raw HTML ${JSON.stringify(text.slice(0, 24))} has no block form`)
 }
 
 /**
- * Read an id comment's payload.
- * @param node - html node.
+ * Read an id comment payload from raw text.
+ * @param value - comment text.
  * @returns the payload, or `undefined` when this is not an id comment.
  */
-function idCommentOf(node: MdHtml): IdComment | undefined {
-  const match = /^<!--bk:([^:>]+)(?::([A-Za-z]+))?-->$/.exec(node.value.trim())
+function idCommentFromText(value: string): IdComment | undefined {
+  const match = ID_COMMENT.exec(value.trim())
   if (match === null) return undefined
   const id = match[1] ?? ""
   const type = match[2]
@@ -409,7 +897,7 @@ function assertDeclared(declared: string | undefined, actual: string, construct:
 }
 
 /**
- * Detect block-level `$$` math, which parses as a paragraph.
+ * Detect single-line `$$...$$` math, which has no block form.
  * @param node - paragraph node.
  * @returns `true` when the paragraph wraps only math delimiters.
  */

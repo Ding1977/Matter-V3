@@ -39,12 +39,22 @@ function detail(): IssueDetailDto {
   }
 }
 
+/** jsdom lacks layout geometry ProseMirror reads while handling Enter. */
+function installEditorGeometry(): void {
+  const rect = (): DOMRect => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }) as DOMRect
+  Range.prototype.getClientRects = Range.prototype.getClientRects ?? (() => [] as unknown as DOMRectList)
+  Range.prototype.getBoundingClientRect = Range.prototype.getBoundingClientRect ?? rect
+  HTMLElement.prototype.getClientRects = HTMLElement.prototype.getClientRects ?? (() => [] as unknown as DOMRectList)
+  HTMLElement.prototype.getBoundingClientRect = HTMLElement.prototype.getBoundingClientRect ?? rect
+}
+
 let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   installDomShims()
+  installEditorGeometry()
   container = document.createElement("div")
   document.body.append(container)
   root = createRoot(container)
@@ -105,7 +115,7 @@ describe("IssueBodyEditor", () => {
     expect(document.head.querySelectorAll('style[data-plugin]').length).toBe(0)
   })
 
-  it("reports host blocks that are outside the editable prose subset", async () => {
+  it("reports host blocks that are outside the editable subset", async () => {
     const source: MatterIssueSource = {
       list: () => Promise.resolve([detail().issue]),
       get: () => Promise.resolve(detail()),
@@ -113,7 +123,7 @@ describe("IssueBodyEditor", () => {
       getForEditor: () => Promise.resolve({
         id: "ISS-1",
         md: "",
-        blocksJson: JSON.stringify([{ id: "t1", rev: 1, type: "table", rows: [["a"]] }]),
+        blocksJson: JSON.stringify([{ id: "c1", rev: 1, type: "callout", inline: [{ type: "text", text: "a" }] }]),
         contentRev: 1,
       }),
       updateContent: () => Promise.reject(new Error("unused")),
@@ -124,6 +134,57 @@ describe("IssueBodyEditor", () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(container.textContent).toContain("暂不支持编辑")
     expect(container.textContent).toContain("正文")
+  })
+
+  it("mounts the editable editor for a table-bearing body and saves the table", async () => {
+    const source = createSampleIssueSource()
+    const updates: { readonly blocksJson?: string; readonly baseContentRev?: number }[] = []
+    source.getForEditor = () => Promise.resolve({
+      id: "ISS-1",
+      md: "",
+      blocksJson: JSON.stringify([
+        { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },
+        { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+      ]),
+      contentRev: 1,
+    })
+    source.updateContent = (request) => {
+      updates.push({ blocksJson: request.blocksJson, baseContentRev: request.baseContentRev })
+      return Promise.resolve({ ...detail().issue, contentRev: 2 })
+    }
+    await act(async () => {
+      root.render(<IssueBodyEditor source={source} issueId="ISS-1" md="" t={t} onSaved={() => undefined} />)
+    })
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+    expect(container.textContent).not.toContain("暂不支持编辑")
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector("table")).toBeTruthy()
+    type EditorHost = HTMLElement & {
+      editor?: {
+        editorView?: {
+          dispatch: (tr: unknown) => void
+          posAtDOM: (node: Node, offset: number) => number
+          state: { tr: { insertText: (text: string, pos: number) => unknown } }
+        }
+      }
+    }
+    const editable = container.querySelector<EditorHost>(".tiptap.ProseMirror")
+    const view = editable?.editor?.editorView
+    expect(view).toBeTruthy()
+    const cell = container.querySelector("th") as HTMLElement
+    await act(async () => {
+      view!.dispatch(view!.state.tr.insertText("改", view!.posAtDOM(cell, 0) + 1))
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    await act(async () => {
+      const section = container.querySelector('[data-matter-body-editor="inline"]') as HTMLElement
+      section.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }))
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    expect(updates).toHaveLength(1)
+    const saved = JSON.parse(updates[0]!.blocksJson ?? "[]") as { readonly type: string; readonly rows?: string[][] }[]
+    const table = saved.find((block) => block.type === "table")
+    expect(table?.rows?.[0]).toEqual(["改列一", "列二"])
   })
 
   it("renders the BlockNote editor inline in the detail without manual save controls", async () => {
@@ -142,15 +203,6 @@ describe("IssueBodyEditor", () => {
   })
 
   describe("autosave lifecycle", () => {
-    /** jsdom lacks layout geometry ProseMirror reads while handling Enter. */
-    function installEditorGeometry(): void {
-      const rect = (): DOMRect => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }) as DOMRect
-      Range.prototype.getClientRects = Range.prototype.getClientRects ?? (() => [] as unknown as DOMRectList)
-      Range.prototype.getBoundingClientRect = Range.prototype.getBoundingClientRect ?? rect
-      HTMLElement.prototype.getClientRects = HTMLElement.prototype.getClientRects ?? (() => [] as unknown as DOMRectList)
-      HTMLElement.prototype.getBoundingClientRect = HTMLElement.prototype.getBoundingClientRect ?? rect
-    }
-
     /** Flush the real editor view so BlockNote emits an onChange from keyboard input. */
     async function enterInEditor(): Promise<void> {
       const editable = container.querySelector(".tiptap.ProseMirror") as HTMLElement | null

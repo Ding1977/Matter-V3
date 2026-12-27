@@ -80,6 +80,7 @@ describe("BlockBodyEditor", () => {
     const onChange = vi.fn()
     const blocks = hostBlocks([
       { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },
+      { id: "c1", rev: 1, type: "callout", inline: [{ type: "text", text: "提示内容" }], tone: "info" },
       { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
     ])
     await act(async () => {
@@ -90,9 +91,45 @@ describe("BlockBodyEditor", () => {
     expect(fallback?.getAttribute("aria-label")).toBe("正文")
     expect(container.querySelector(".bn-editor")).toBeNull()
     expect(container.querySelector("table")).toBeTruthy()
-    expect(container.textContent).toContain("列一")
+    expect(container.textContent).toContain("提示内容")
     expect(container.textContent).toContain("说明")
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("mounts the editable editor for table-bearing host blocks and saves the table", async () => {
+    const onChange = vi.fn()
+    const blocks = hostBlocks([
+      { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={onChange} />)
+    })
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector("table")).toBeTruthy()
+    expect(container.textContent).toContain("列二")
+    expect(onChange).not.toHaveBeenCalled()
+    type EditorHost = HTMLElement & {
+      editor?: {
+        editorView?: {
+          dispatch: (tr: unknown) => void
+          posAtDOM: (node: Node, offset: number) => number
+          state: { tr: { insertText: (text: string, pos: number) => unknown } }
+        }
+      }
+    }
+    const editable = container.querySelector<EditorHost>(".tiptap.ProseMirror")
+    const view = editable?.editor?.editorView
+    expect(view).toBeTruthy()
+    const cell = container.querySelector("th") as HTMLElement
+    await act(async () => {
+      view!.dispatch(view!.state.tr.insertText("改", view!.posAtDOM(cell, 0) + 1))
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    expect(onChange).toHaveBeenCalled()
+    const emitted = onChange.mock.calls[0]?.[0] as readonly Block[]
+    const table = emitted.find((block) => block.type === "table")
+    expect(table).toMatchObject({ type: "table", rows: [["改列一", "列二"], ["甲", "乙"]] })
   })
 
   it("keeps unknown block types visible with their literal text", async () => {

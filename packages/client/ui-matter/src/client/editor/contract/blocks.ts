@@ -1,8 +1,9 @@
 /**
- * A 档 9 块的名/粒度映射表（ISS-2297 / P3-U2a）——契约层，只放常量与类型。
+ * 可编辑块的名/粒度映射表（ISS-2297 / P3-U2a；table 由 PR-5 纳入）——契约层，只放常量与类型。
  *
  * DOC-512 §5.2 的 A 档 9 种与我们侧 @matter/blocks 的 A_BASIC_TYPES 一一对应，
- * 其中 4 种存在**名差或粒度差**，映射必须由显式表表达、不靠同名巧合：
+ * 其中 4 种存在**名差或粒度差**，映射必须由显式表表达、不靠同名巧合；另有 table
+ * 来自 B 档（`spec.ts` 的 BUSINESS_BLOCK_TYPES），同名映射到 BN 的 `table`：
  *
  * | 我们侧 type | BlockNote type | 差异 |
  * |---|---|---|
@@ -15,24 +16,25 @@
  * | divider     | divider          | 同名 |
  * | code        | codeBlock        | **名差**：code 字段→plain content，language prop 直传 |
  * | image       | image            | 同名：url/caption→props |
+ * | table       | table            | 同名：rows: string[][] ↔ BN tableContent（cell 只保留纯文本） |
  *
  * @module @matter/client-shared/client/contract/blocks
  */
 
-/** 我们侧 A 档 9 种 type（与 @matter/blocks 的 A_BASIC_TYPES 同集合，此处独立列出以免契约层 import 库包）。 */
+/** 我们侧可编辑 type（A 档 9 种 + table；A_BASIC_TYPES 与 table 同集合，此处独立列出以免契约层 import 库包）。 */
 export const OUR_A_TYPES = [
-  "paragraph", "heading", "bulletList", "orderedList", "todo", "quote", "divider", "code", "image",
+  "paragraph", "heading", "bulletList", "orderedList", "todo", "quote", "divider", "code", "image", "table",
 ] as const
 
-/** 我们侧 A 档 type 的联合。 */
+/** 我们侧可编辑 type 的联合。 */
 export type OurAType = (typeof OUR_A_TYPES)[number]
 
-/** BlockNote 侧对应 A 档 9 种 type。 */
+/** BlockNote 侧对应可编辑 type（A 档 9 种 + table）。 */
 export const BN_A_TYPES = [
-  "paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "divider", "codeBlock", "image",
+  "paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "quote", "divider", "codeBlock", "image", "table",
 ] as const
 
-/** BlockNote 侧 A 档 type 的联合。 */
+/** BlockNote 侧可编辑 type 的联合。 */
 export type BnAType = (typeof BN_A_TYPES)[number]
 
 /**
@@ -49,6 +51,7 @@ export const OUR_TO_BN_TYPE = {
   divider: "divider",
   code: "codeBlock",
   image: "image",
+  table: "table",
 } as const satisfies Record<OurAType, BnAType>
 
 /**
@@ -65,24 +68,25 @@ export const BN_TO_OUR_TYPE = {
   divider: "divider",
   codeBlock: "code",
   image: "image",
+  table: "table",
 } as const satisfies Record<BnAType, OurAType>
 
 /** 粒度差块：我们侧一块携带 N 个 item，BlockNote 侧展开为 N 个连续块（读回时再折叠）。 */
 export const GRANULAR_LIST_TYPES: ReadonlySet<OurAType> = new Set(["bulletList", "orderedList"])
 
 /**
- * 我们侧 type 是否属于 A 档 9 种（类型守卫）。
+ * 我们侧 type 是否属于可编辑集合（类型守卫）。
  * @param t - 待判 type 字符串。
- * @returns 是 A 档时收窄到 OurAType。
+ * @returns 是可编辑 type 时收窄到 OurAType。
  */
 export function isOurAType(t: string): t is OurAType {
   return (OUR_A_TYPES as readonly string[]).includes(t)
 }
 
 /**
- * BlockNote type 是否属于 A 档 9 种（类型守卫）。
+ * BlockNote type 是否属于可编辑集合（类型守卫）。
  * @param t - 待判 type 字符串。
- * @returns 是 A 档时收窄到 BnAType。
+ * @returns 是可编辑 type 时收窄到 BnAType。
  */
 export function isBnAType(t: string): t is BnAType {
   return (BN_A_TYPES as readonly string[]).includes(t)
@@ -94,7 +98,7 @@ export function isBnAType(t: string): t is BnAType {
 
 /**
  * 第一批 B 档 5 种我们侧 type（与 @matter/blocks 的 B_BUSINESS_TYPES 子集对齐）。
- * callout / table 留 P6，不在第一批（任务书第一批清单钉死）。
+ * callout 留 P6，不在第一批（任务书第一批清单钉死）；table 已并入可编辑 A 档（见 OUR_A_TYPES）。
  */
 export const OUR_B_FIRST_TYPES = [
   "issueRef", "docRef", "mermaid", "toggle", "view",

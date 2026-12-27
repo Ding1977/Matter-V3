@@ -449,6 +449,34 @@ const ADAPT_16 = `
   }
 }
 `
+/**
+ * 表格：对齐只读表格的官方 token 边框与字号（BN 默认 #ddd 硬边、700 表头）。
+ * 只作用于 `[data-content-type="table"]`，不碰行/列手柄与单元格菜单浮层。
+ */
+const ADAPT_17 = `
+.bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="table"] table,
+.bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="table"] table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="table"] th,
+.bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="table"] th,
+.bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="table"] td,
+.bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="table"] td {
+  border: var(--dsh-hairline-width, 0.5px) solid var(--dsw-alias-border-l2);
+  padding: 5px 10px;
+  font-size: var(--dsw-font-markdown-small-font-size);
+  line-height: var(--dsw-font-markdown-base-line-height);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="table"] th,
+.bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="table"] th {
+  background: var(--dsw-alias-bg-layer-1);
+  font-weight: 500;
+  text-align: left;
+}
+`
 
 /** 元素层适配全串（按说明段顺序拼接）。 */
 export const blockNoteElementAdaptCss: string = [
@@ -469,6 +497,7 @@ export const blockNoteElementAdaptCss: string = [
   ADAPT_14,
   ADAPT_15,
   ADAPT_16,
+  ADAPT_17,
 ].join("\n")
 
 /**

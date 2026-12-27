@@ -1,23 +1,20 @@
 /**
  * Bridge between the persisted @matter/blocks tree and the BlockNote editor's
- * A-tier blocks. The host stores block-level `rev` and structured inline
- * nodes; the editor maps the prose subset (paragraph, heading, lists, todo,
- * quote, divider, code, image) with inline styles and links.
+ * editable blocks. The host stores block-level `rev` and structured inline
+ * nodes; the editor maps the editable subset (paragraph, heading, lists, todo,
+ * quote, divider, code, image, table) with inline styles and links.
  *
  * Unsupported host block types are detected before editing so a save can never
  * silently flatten them. Saving bumps each block's rev and keeps stable ids
- * where the editor preserves them.
+ * where the editor preserves them. Tables keep only plain-text cells; merged
+ * cells are read back as a rectangular matrix.
  */
 
 import type { Block, InlineNode, Mark } from "@matter/blocks"
 import { parseBlockArray } from "@matter/blocks"
 import type { OurABlock, OurRich } from "./contract/types.ts"
+import { isOurAType } from "./contract/blocks.ts"
 import type { OurMark } from "./contract/marks.ts"
-
-/** Host block types the BlockNote editor can round-trip. */
-const EDITABLE_TYPES: ReadonlySet<string> = new Set([
-  "paragraph", "heading", "bulletList", "orderedList", "todo", "quote", "divider", "code", "image",
-])
 
 /**
  * Validate and parse a persisted blocksJson payload.
@@ -30,12 +27,12 @@ export function parseHostBlocks(blocksJson: string): readonly Block[] {
 }
 
 /**
- * Whether every host block belongs to the editable prose subset.
+ * Whether every host block belongs to the editable block subset.
  * @param blocks - host blocks.
  * @returns true when all blocks can be represented by the editor schema.
  */
 export function isEditableHostBlocks(blocks: readonly Block[]): boolean {
-  return blocks.every((block) => EDITABLE_TYPES.has(block.type))
+  return blocks.every((block) => isOurAType(block.type))
 }
 
 /** Convert a host inline mark to our editor mark; null when unrepresentable. */
@@ -187,6 +184,8 @@ function hostBlockToOur(block: Block): OurABlock | undefined {
         items: block.items.map((item) => hostInlineToOur(item)),
         ...(block.start === undefined ? {} : { start: block.start }),
       }
+    case "table":
+      return { id: block.id, type: "table", rows: block.rows.map((row) => [...row]) }
     default:
       return undefined
   }
@@ -264,6 +263,8 @@ export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly
           id, rev, type: "image", url: block.url,
           ...(block.caption === undefined || block.caption === "" ? {} : { caption: block.caption }),
         }
+      case "table":
+        return { id, rev, type: "table", rows: block.rows.map((row) => [...row]) }
     }
   })
 }

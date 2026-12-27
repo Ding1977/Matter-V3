@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { parseBlockArray } from "@matter/blocks"
+import { exportMarkdown, parseBlockArray } from "@matter/blocks"
+import { parseMarkdown } from "@matter/blocks/parse-md"
 import { bootBodyEditor, MATTER_TABLE_SETTINGS, readBodyEditor } from "../src/client/editor/editor.ts"
 import {
   hostBlocksToOur,
@@ -72,10 +73,85 @@ describe("body editor host bridge", () => {
 
   it("refuses host blocks outside the editable subset", () => {
     const blocks = parseHostBlocks(JSON.stringify([
-      { id: "c1", rev: 1, type: "callout", inline: [{ type: "text", text: "提示" }], tone: "info" },
+      { id: "m1", rev: 1, type: "mermaid", code: "flowchart LR\nA --> B" },
     ]))
     expect(isEditableHostBlocks(blocks)).toBe(false)
     expect(() => hostBlocksToOur(blocks)).toThrow(/unsupported block type/)
+  })
+
+  it("round-trips callout host blocks with every tone and inline marks", () => {
+    const cases: readonly {
+      readonly name: string
+      readonly tone?: "info" | "warn" | "success" | "error"
+      readonly inline: readonly Record<string, unknown>[]
+      readonly expectedTone?: string
+    }[] = [
+      { name: "no tone stays omitted", inline: [{ type: "text", text: "提示" }] },
+      { name: "info", tone: "info", inline: [{ type: "text", text: "提示" }], expectedTone: "info" },
+      { name: "warn", tone: "warn", inline: [{ type: "text", text: "小心" }], expectedTone: "warn" },
+      { name: "success", tone: "success", inline: [{ type: "text", text: "好了" }], expectedTone: "success" },
+      { name: "error", tone: "error", inline: [{ type: "text", text: "坏了" }], expectedTone: "error" },
+      {
+        name: "marks and link",
+        tone: "warn",
+        expectedTone: "warn",
+        inline: [
+          { type: "text", text: "粗体", marks: [{ type: "bold" }, { type: "color", value: "#ff0000" }] },
+          { type: "text", text: " 中点 " },
+          { type: "link", href: "https://example.test", children: [{ type: "text", text: "链接" }] },
+          { type: "text", text: " 后缀", marks: [{ type: "italic" }] },
+        ],
+      },
+      {
+        name: "hard break",
+        tone: "info",
+        expectedTone: "info",
+        inline: [
+          { type: "text", text: "第一行" },
+          { type: "hardBreak" },
+          { type: "text", text: "第二行" },
+        ],
+      },
+      { name: "empty inline", tone: "info", inline: [], expectedTone: "info" },
+    ]
+    for (const testCase of cases) {
+      const raw: Record<string, unknown> = { id: "co1", rev: 1, type: "callout", inline: testCase.inline }
+      if (testCase.tone !== undefined) raw.tone = testCase.tone
+      const host = parseHostBlocks(JSON.stringify([raw]))
+      expect(isEditableHostBlocks(host), testCase.name).toBe(true)
+      const editor = bootBodyEditor(hostBlocksToOur(host))
+      const roundTripped = readBodyEditor(editor)
+      expect(roundTripped, testCase.name).toMatchObject([{ id: "co1", type: "callout" }])
+      const callout = roundTripped[0]
+      if (callout?.type === "callout") {
+        expect(callout.tone, testCase.name).toBe(testCase.expectedTone)
+      }
+      const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+      expect(saved[0], testCase.name).toMatchObject({ id: "co1", rev: 2, type: "callout" })
+      if (testCase.expectedTone === undefined) {
+        expect("tone" in (saved[0] as Record<string, unknown>), testCase.name).toBe(false)
+      } else {
+        expect((saved[0] as { tone?: string }).tone, testCase.name).toBe(testCase.expectedTone)
+      }
+      expect(saved[0]?.type === "callout" ? saved[0].inline : undefined, testCase.name).toEqual(testCase.inline)
+    }
+  })
+
+  it("round-trips a mixed callout, table and paragraph document", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      { id: "co1", rev: 1, type: "callout", tone: "warn", inline: [{ type: "text", text: "注意" }] },
+      { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+    ]))
+    expect(isEditableHostBlocks(host)).toBe(true)
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    const roundTripped = readBodyEditor(editor)
+    expect(roundTripped.map((block) => block.type)).toEqual(["callout", "table", "paragraph"])
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+    expect(saved.map((block) => block.type)).toEqual(["callout", "table", "paragraph"])
+    expect(saved[0]).toMatchObject({ id: "co1", rev: 2, type: "callout", tone: "warn", inline: [{ type: "text", text: "注意" }] })
+    expect(saved[1]).toMatchObject({ id: "t1", rev: 2, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] })
+    expect(saved[2]).toMatchObject({ id: "p1", rev: 2, type: "paragraph" })
   })
 
   it("round-trips table host blocks with plain-text cells and rectangular padding", () => {
@@ -145,6 +221,22 @@ describe("body editor host bridge", () => {
       },
     } as never)
     expect(readBodyEditor(editor)).toMatchObject([{ id: "t1", type: "table", rows: [["纵向", "右上"], ["", "右下"]] }])
+  })
+
+  it("keeps callout markdown stable after an editor edit and save", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      { id: "co1", rev: 1, type: "callout", tone: "warn", inline: [{ type: "text", text: "原提示" }] },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+    ]))
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    editor.updateBlock(editor.document[0]!.id, { props: { tone: "error" } } as never)
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(readBodyEditor(editor), host))))
+    expect(saved[0]).toMatchObject({ id: "co1", rev: 2, type: "callout", tone: "error" })
+    const markdown = exportMarkdown(saved)
+    expect(markdown).toContain("> [!CAUTION]")
+    const reparsed = parseMarkdown(markdown, { createBlockId: () => "new-id" })
+    expect(reparsed[0]).toMatchObject({ type: "callout", tone: "error", inline: [{ type: "text", text: "原提示" }] })
+    expect(exportMarkdown(reparsed)).toBe(markdown)
   })
 
   it("keeps table handles available but disables merge, split and cell color features the host cannot store", () => {

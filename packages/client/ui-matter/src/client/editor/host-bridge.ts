@@ -2,12 +2,13 @@
  * Bridge between the persisted @matter/blocks tree and the BlockNote editor's
  * editable blocks. The host stores block-level `rev` and structured inline
  * nodes; the editor maps the editable subset (paragraph, heading, lists, todo,
- * quote, divider, code, image, table) with inline styles and links.
+ * quote, divider, code, image, table, callout) with inline styles and links.
  *
  * Unsupported host block types are detected before editing so a save can never
  * silently flatten them. Saving bumps each block's rev and keeps stable ids
  * where the editor preserves them. Tables keep only plain-text cells; merged
- * cells are read back as a rectangular matrix.
+ * cells are read back as a rectangular matrix. Callout `tone` stays omitted
+ * when the host omitted it.
  */
 
 import type { Block, InlineNode, Mark } from "@matter/blocks"
@@ -186,6 +187,13 @@ function hostBlockToOur(block: Block): OurABlock | undefined {
       }
     case "table":
       return { id: block.id, type: "table", rows: block.rows.map((row) => [...row]) }
+    case "callout":
+      return {
+        id: block.id,
+        type: "callout",
+        rich: hostInlineToOur(block.inline),
+        ...(block.tone === undefined ? {} : { tone: block.tone }),
+      }
     default:
       return undefined
   }
@@ -265,6 +273,12 @@ export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly
         }
       case "table":
         return { id, rev, type: "table", rows: block.rows.map((row) => [...row]) }
+      case "callout":
+        return {
+          id, rev, type: "callout",
+          inline: ourRichToHost(block.rich),
+          ...(block.tone === undefined ? {} : { tone: block.tone }),
+        }
     }
   })
 }

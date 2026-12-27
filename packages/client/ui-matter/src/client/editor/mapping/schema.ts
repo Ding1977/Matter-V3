@@ -1,27 +1,31 @@
 /**
  * BlockNote schema for the body editor: the editable prose block set
  * (paragraph, heading, lists, todo, quote, divider, code, image) plus the
- * plain-text table block, with the default marks and inline content. The
- * 28-type @matter/blocks tree remains the persisted truth; this schema only
- * edits the editable subset.
+ * plain-text table block and the custom callout block (inline body + tone),
+ * with the default marks and inline content. The 28-type @matter/blocks tree
+ * remains the persisted truth; this schema only edits the editable subset.
  */
 
-import { BlockNoteSchema, defaultBlockSpecs, defaultStyleSpecs } from "@blocknote/core"
+import {
+  BlockNoteSchema,
+  defaultBlockSpecs,
+  defaultInlineContentSpecs,
+  defaultStyleSpecs,
+} from "@blocknote/core"
 import type {
   Block,
   BlockNoteEditor,
-  DefaultBlockSchema,
-  DefaultInlineContentSchema,
-  DefaultStyleSchema,
+  BlockSchemaFromSpecs,
   InlineContent,
+  InlineContentSchemaFromSpecs,
   PartialBlock,
+  StyleSchemaFromSpecs,
   StyledText,
 } from "@blocknote/core"
+import { createCalloutBlockSpec } from "../callout-block.tsx"
 
-/** Named default schema type (stable declaration output). */
-type NamedSchema = BlockNoteSchema<DefaultBlockSchema, DefaultInlineContentSchema, DefaultStyleSchema>
-
-const aBlockSpecs = {
+/** Block specs exposed by the body editor (callout is a custom BlockNote spec). */
+const blockSpecs = {
   paragraph: defaultBlockSpecs.paragraph,
   heading: defaultBlockSpecs.heading,
   bulletListItem: defaultBlockSpecs.bulletListItem,
@@ -32,6 +36,7 @@ const aBlockSpecs = {
   codeBlock: defaultBlockSpecs.codeBlock,
   image: defaultBlockSpecs.image,
   table: defaultBlockSpecs.table,
+  callout: createCalloutBlockSpec(),
 }
 
 /** Prose style specs exposed by the body editor. */
@@ -44,19 +49,29 @@ const proseStyleSpecs = {
   textColor: defaultStyleSpecs.textColor,
 }
 
+/** Block schema derived from the specs registered above (includes callout). */
+type BodyBlockSchema = BlockSchemaFromSpecs<typeof blockSpecs>
+/** Inline content schema derived from BlockNote's default text/link specs. */
+type BodyInlineContentSchema = InlineContentSchemaFromSpecs<typeof defaultInlineContentSpecs>
+/** Style schema derived from the prose style specs registered above. */
+type BodyStyleSchema = StyleSchemaFromSpecs<typeof proseStyleSpecs>
+
+/** Named body schema type (stable declaration output). */
+type NamedSchema = BlockNoteSchema<BodyBlockSchema, BodyInlineContentSchema, BodyStyleSchema>
+
 /** Shared BlockNote schema for the body editor (no backgroundColor: the host has no bg mark). */
 export const blockNoteSchema: NamedSchema = BlockNoteSchema.create({
-  blockSpecs: aBlockSpecs,
+  blockSpecs,
   styleSpecs: proseStyleSpecs,
 }) as NamedSchema
 
 /** A BlockNote block in the body schema. */
-export type BnBlock = Block<DefaultBlockSchema, DefaultInlineContentSchema, DefaultStyleSchema>
+export type BnBlock = Block<BodyBlockSchema, BodyInlineContentSchema, BodyStyleSchema>
 /** A partial BlockNote block accepted as initial content. */
-export type BnPartialBlock = PartialBlock<DefaultBlockSchema, DefaultInlineContentSchema, DefaultStyleSchema>
+export type BnPartialBlock = PartialBlock<BodyBlockSchema, BodyInlineContentSchema, BodyStyleSchema>
 /** BlockNote inline content (styled text or link). */
-export type BnInline = InlineContent<DefaultInlineContentSchema, DefaultStyleSchema>
+export type BnInline = InlineContent<BodyInlineContentSchema, BodyStyleSchema>
 /** BlockNote styled text. */
-export type BnStyledText = StyledText<DefaultStyleSchema>
+export type BnStyledText = StyledText<BodyStyleSchema>
 /** BlockNote editor typed to the named schema. */
-export type BnEditor = BlockNoteEditor<DefaultBlockSchema, DefaultInlineContentSchema, DefaultStyleSchema>
+export type BnEditor = BlockNoteEditor<BodyBlockSchema, BodyInlineContentSchema, BodyStyleSchema>

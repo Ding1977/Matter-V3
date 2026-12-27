@@ -17,7 +17,7 @@ import {
   type DefaultReactSuggestionItem,
   type SuggestionMenuProps,
 } from "@blocknote/react"
-import { filterSuggestionItems } from "@blocknote/core/extensions"
+import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions"
 import {
   Code2,
   Heading1,
@@ -31,10 +31,12 @@ import {
   ListOrdered,
   ListTodo,
   MessageSquareQuote,
+  MessageSquareWarning,
   Minus,
   Pilcrow,
   Table,
 } from "lucide-react"
+import { calloutLabelsOf } from "./editor-labels.ts"
 import css from "./slash-menu.module.css"
 
 /** One slash menu row with its stable key and category. */
@@ -74,6 +76,7 @@ const SLASH_ORDER: readonly {
   { key: "check_list", group: "list", hint: "[]" },
   { key: "image", group: "media", hint: "" },
   { key: "quote", group: "block", hint: ">" },
+  { key: "callout", group: "block", hint: "" },
   { key: "code_block", group: "block", hint: "```" },
   { key: "table", group: "block", hint: "|--" },
   { key: "divider", group: "block", hint: "---" },
@@ -100,6 +103,7 @@ const SLASH_BLOCK_TYPES: Readonly<Record<string, string>> = {
   toggle_list: "toggleListItem",
   image: "image",
   quote: "quote",
+  callout: "callout",
   code_block: "codeBlock",
   table: "table",
   divider: "divider",
@@ -119,6 +123,7 @@ const SLASH_ICONS: Readonly<Record<string, ReactElement>> = {
   check_list: <ListTodo size={16} strokeWidth={1.5} aria-hidden="true" />,
   image: <Image size={16} strokeWidth={1.5} aria-hidden="true" />,
   quote: <MessageSquareQuote size={16} strokeWidth={1.5} aria-hidden="true" />,
+  callout: <MessageSquareWarning size={16} strokeWidth={1.5} aria-hidden="true" />,
   code_block: <Code2 size={16} strokeWidth={1.5} aria-hidden="true" />,
   table: <Table size={16} strokeWidth={1.5} aria-hidden="true" />,
   divider: <Minus size={16} strokeWidth={1.5} aria-hidden="true" />,
@@ -151,6 +156,26 @@ function schemaOf(editor: unknown): SlashSchemaLike | undefined {
  */
 export function slashTargetBlockType(key: string): string {
   return SLASH_BLOCK_TYPES[key] ?? key
+}
+
+/**
+ * Build the custom callout row: BlockNote's default row list has no callout
+ * block (it ships no such spec), so the schema-registered callout spec is
+ * surfaced here with the same row shape as the default rows.
+ * @param editor - current BlockNote editor.
+ * @returns the callout suggestion row.
+ */
+function calloutSlashItem(editor: unknown): SlashMenuItem {
+  const labels = calloutLabelsOf(editor)
+  return {
+    key: "callout",
+    title: labels.title,
+    subtext: labels.subtext,
+    aliases: [...labels.aliases],
+    onItemClick: () => {
+      insertOrUpdateBlockForSlashMenu(editor as never, { type: "callout" } as never)
+    },
+  }
 }
 
 /** Heading level a slash row inserts, when the row is a heading. */
@@ -187,6 +212,11 @@ export function slashItemsFor(editor: unknown, query: string, commands: readonly
   const raw = getDefaultReactSlashMenuItems(editor as never) as unknown as SlashMenuItem[]
   const supported = raw.filter((item) => slashKeySupported(schema, item.key))
   const byKey = new Map(supported.map((item) => [item.key, item]))
+  if (!byKey.has("callout") && slashKeySupported(schema, "callout")) {
+    const calloutItem = calloutSlashItem(editor)
+    byKey.set(calloutItem.key, calloutItem)
+    supported.push(calloutItem)
+  }
   const ordered: SlashMenuItem[] = []
   const placed = new Set<string>()
   for (const entry of SLASH_ORDER) {

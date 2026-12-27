@@ -81,6 +81,7 @@ describe("BlockBodyEditor", () => {
     const blocks = hostBlocks([
       { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },
       { id: "c1", rev: 1, type: "callout", inline: [{ type: "text", text: "提示内容" }], tone: "info" },
+      { id: "m1", rev: 1, type: "mermaid", code: "graph TD" },
       { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
     ])
     await act(async () => {
@@ -91,9 +92,67 @@ describe("BlockBodyEditor", () => {
     expect(fallback?.getAttribute("aria-label")).toBe("正文")
     expect(container.querySelector(".bn-editor")).toBeNull()
     expect(container.querySelector("table")).toBeTruthy()
+    expect(container.querySelector('[data-tone="info"]')).toBeTruthy()
+    expect(container.querySelector('[data-readonly-unsupported="mermaid"]')).toBeTruthy()
     expect(container.textContent).toContain("提示内容")
     expect(container.textContent).toContain("说明")
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("renders a callout-bearing document read-only when another block is unsupported", async () => {
+    const blocks = hostBlocks([
+      { id: "co1", rev: 1, type: "callout", inline: [{ type: "text", text: "警告内容" }], tone: "warn" },
+      { id: "tg1", rev: 1, type: "toggle", title: "更多", children: [] },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={() => undefined} />)
+    })
+    const note = container.querySelector('[data-matter-readonly-blocks=""] [data-tone="warn"]')
+    expect(note).toBeTruthy()
+    expect(note?.textContent).toContain("警告内容")
+  })
+
+  it("renders a tone-less callout as info and does not emit a change without edits", async () => {
+    const onChange = vi.fn()
+    const blocks = hostBlocks([
+      { id: "co1", rev: 1, type: "callout", inline: [{ type: "text", text: "无语气" }] },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={onChange} locale="en" />)
+    })
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    const card = container.querySelector("[data-tone]")
+    expect(card?.getAttribute("data-tone")).toBe("info")
+    const pressed = container.querySelector('[role="group"] button[aria-pressed="true"]')
+    expect(pressed?.getAttribute("title")).toBe("Info")
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("mounts the editable editor for callout-bearing host blocks and saves the callout", async () => {
+    const onChange = vi.fn()
+    const blocks = hostBlocks([
+      { id: "co1", rev: 1, type: "callout", inline: [{ type: "text", text: "提示内容" }], tone: "warn" },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={onChange} />)
+    })
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector("[data-tone]")).toBeTruthy()
+    expect(container.textContent).toContain("提示内容")
+    const toneButtons = container.querySelectorAll('[role="group"] button')
+    expect(toneButtons.length).toBeGreaterThanOrEqual(4)
+    const errorButton = Array.from(toneButtons).find((button) => button.getAttribute("aria-label")?.includes("错误") || button.getAttribute("title") === "Error")
+    expect(errorButton).toBeTruthy()
+    await act(async () => {
+      (errorButton as HTMLButtonElement).click()
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    expect(onChange).toHaveBeenCalled()
+    const emitted = onChange.mock.calls.at(-1)?.[0] as readonly Block[]
+    const callout = emitted.find((block) => block.type === "callout")
+    expect(callout).toMatchObject({ id: "co1", type: "callout", tone: "error" })
   })
 
   it("mounts the editable editor for table-bearing host blocks and saves the table", async () => {
@@ -134,14 +193,14 @@ describe("BlockBodyEditor", () => {
 
   it("keeps unknown block types visible with their literal text", async () => {
     const blocks = hostBlocks([
-      { id: "c1", rev: 1, type: "callout", inline: [{ type: "text", text: "提示内容" }], tone: "info" },
+      { id: "m1", rev: 1, type: "mermaid", code: "flowchart LR" },
     ])
     await act(async () => {
       root.render(<BlockBodyEditor blocks={blocks} onChange={() => undefined} />)
     })
-    const note = container.querySelector('[data-readonly-unsupported="callout"]')
+    const note = container.querySelector('[data-readonly-unsupported="mermaid"]')
     expect(note).toBeTruthy()
-    expect(note?.textContent).toContain("提示内容")
+    expect(note?.textContent).toContain("flowchart LR")
   })
 
   it("mounts the BlockNote editor inside a generic shell", async () => {

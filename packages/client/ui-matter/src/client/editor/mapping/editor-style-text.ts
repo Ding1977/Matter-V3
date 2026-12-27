@@ -477,6 +477,36 @@ const ADAPT_17 = `
   text-align: left;
 }
 `
+/**
+ * 提示块：按 tone 左边色条 + 浅底圆角卡，对齐只读 `ProjectedBody` 的 callout 样式。
+ * 只作用于 `[data-content-type="callout"]`，tone 通过块内 `[data-tone]` 属性选择，
+ * 不碰其它块与浮层。
+ */
+const ADAPT_18 = `
+.bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="callout"] > div,
+.bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="callout"] > div {
+  box-sizing: border-box;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--dsw-alias-state-business-primary);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  line-height: var(--dsw-font-markdown-base-line-height);
+}
+.bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="callout"] > div[data-tone="warn"],
+.bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="callout"] > div[data-tone="warn"] {
+  border-left-color: var(--dsw-alias-state-warn-primary);
+}
+.bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="callout"] > div[data-tone="success"],
+.bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="callout"] > div[data-tone="success"] {
+  border-left-color: var(--dsw-alias-state-success-primary);
+}
+.bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="callout"] > div[data-tone="error"],
+.bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="callout"] > div[data-tone="error"] {
+  border-left-color: var(--dsw-alias-state-error-primary);
+}
+`
 
 /** 元素层适配全串（按说明段顺序拼接）。 */
 export const blockNoteElementAdaptCss: string = [

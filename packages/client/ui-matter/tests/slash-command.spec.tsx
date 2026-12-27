@@ -36,9 +36,24 @@ describe("Matter slash menu commands", () => {
     const specs = Object.keys(editor.schema.blockSpecs)
     const keys = slashItemsFor(editor, "", []).map((item) => item.key)
     expect(keys.length).toBeGreaterThan(0)
+    expect(keys).toContain("callout")
+    expect(specs).toContain("callout")
     for (const key of keys) {
       expect(specs).toContain(slashTargetBlockType(key))
     }
+  })
+
+  it("inserts an editable callout from the menu row", () => {
+    installDomShims()
+    const editor = bootBodyEditor([])
+    const callout = slashItemsFor(editor, "", []).find((item) => item.key === "callout")
+    expect(callout?.title).toBeTruthy()
+    expect(callout?.group).toBe("block")
+    callout!.onItemClick()
+    const inserted = editor.document.find((block) => block.type === "callout")
+    expect(inserted).toBeTruthy()
+    expect((inserted as { props?: { tone?: unknown } }).props?.tone).toBeUndefined()
+    expect(slashItemsFor(editor, "提示", []).map((item) => item.key)).toContain("callout")
   })
 
   it("drops dead rows and exposes the supported blocks in display order", () => {
@@ -61,6 +76,7 @@ describe("Matter slash menu commands", () => {
       "check_list",
       "image",
       "quote",
+      "callout",
       "code_block",
       "table",
       "divider",

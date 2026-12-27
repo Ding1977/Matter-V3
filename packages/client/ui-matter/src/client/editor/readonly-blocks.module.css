@@ -54,3 +54,11 @@
   background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-tertiary); font-size: 11px;
 }
 .unsupportedText { min-width: 0; overflow-wrap: anywhere; }
+.callout {
+  margin: 0 0 12px; padding: 8px 12px; border-radius: var(--dsw-radius-sm);
+  border-left: 2px solid var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-bg-layer-1); font-size: 13px; line-height: 1.7;
+}
+.callout[data-tone="warn"] { border-left-color: var(--dsw-alias-state-warn-primary); }
+.callout[data-tone="success"] { border-left-color: var(--dsw-alias-state-success-primary); }
+.callout[data-tone="error"] { border-left-color: var(--dsw-alias-state-error-primary); }

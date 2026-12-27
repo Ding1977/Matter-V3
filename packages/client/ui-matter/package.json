@@ -25,6 +25,7 @@
   "files": [
     "lib",
     "src/client/editor",
+    "src/client/locale.ts",
     "locale/*.json",
     "icon.svg",
     "cordis.patch.yml",

@@ -23,13 +23,16 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Heading4,
+  Heading5,
+  Heading6,
   Image,
   List,
   ListOrdered,
   ListTodo,
   MessageSquareQuote,
   Minus,
-  Paperclip,
+  Pilcrow,
   Table,
 } from "lucide-react"
 import css from "./slash-menu.module.css"
@@ -59,34 +62,118 @@ const SLASH_ORDER: readonly {
   readonly group: string
   readonly hint: string
 }[] = [
+  { key: "paragraph", group: "text", hint: "" },
   { key: "heading", group: "text", hint: "#" },
   { key: "heading_2", group: "text", hint: "##" },
   { key: "heading_3", group: "text", hint: "###" },
+  { key: "heading_4", group: "text", hint: "####" },
+  { key: "heading_5", group: "text", hint: "#####" },
+  { key: "heading_6", group: "text", hint: "######" },
   { key: "bullet_list", group: "list", hint: "-" },
   { key: "numbered_list", group: "list", hint: "1." },
   { key: "check_list", group: "list", hint: "[]" },
   { key: "image", group: "media", hint: "" },
-  { key: "file", group: "media", hint: "" },
   { key: "quote", group: "block", hint: ">" },
   { key: "code_block", group: "block", hint: "```" },
   { key: "table", group: "block", hint: "|--" },
   { key: "divider", group: "block", hint: "---" },
 ]
 
+/**
+ * BlockNote block type each slash key inserts. BlockNote keys whose name
+ * differs from the block type are listed here; a raw key with no entry falls
+ * back to the key itself, so a new schema block whose default row uses its type
+ * name appears as soon as the schema registers it. Non-block actions such as
+ * toggled headings or the emoji picker have no block type and are excluded.
+ */
+const SLASH_BLOCK_TYPES: Readonly<Record<string, string>> = {
+  paragraph: "paragraph",
+  heading: "heading",
+  heading_2: "heading",
+  heading_3: "heading",
+  heading_4: "heading",
+  heading_5: "heading",
+  heading_6: "heading",
+  bullet_list: "bulletListItem",
+  numbered_list: "numberedListItem",
+  check_list: "checkListItem",
+  toggle_list: "toggleListItem",
+  image: "image",
+  quote: "quote",
+  code_block: "codeBlock",
+  table: "table",
+  divider: "divider",
+}
+
 /** Plain 16px line icons; no tile or filled square behind them. */
 const SLASH_ICONS: Readonly<Record<string, ReactElement>> = {
+  paragraph: <Pilcrow size={16} strokeWidth={1.5} aria-hidden="true" />,
   heading: <Heading1 size={16} strokeWidth={1.5} aria-hidden="true" />,
   heading_2: <Heading2 size={16} strokeWidth={1.5} aria-hidden="true" />,
   heading_3: <Heading3 size={16} strokeWidth={1.5} aria-hidden="true" />,
+  heading_4: <Heading4 size={16} strokeWidth={1.5} aria-hidden="true" />,
+  heading_5: <Heading5 size={16} strokeWidth={1.5} aria-hidden="true" />,
+  heading_6: <Heading6 size={16} strokeWidth={1.5} aria-hidden="true" />,
   bullet_list: <List size={16} strokeWidth={1.5} aria-hidden="true" />,
   numbered_list: <ListOrdered size={16} strokeWidth={1.5} aria-hidden="true" />,
   check_list: <ListTodo size={16} strokeWidth={1.5} aria-hidden="true" />,
   image: <Image size={16} strokeWidth={1.5} aria-hidden="true" />,
-  file: <Paperclip size={16} strokeWidth={1.5} aria-hidden="true" />,
   quote: <MessageSquareQuote size={16} strokeWidth={1.5} aria-hidden="true" />,
   code_block: <Code2 size={16} strokeWidth={1.5} aria-hidden="true" />,
   table: <Table size={16} strokeWidth={1.5} aria-hidden="true" />,
   divider: <Minus size={16} strokeWidth={1.5} aria-hidden="true" />,
+}
+
+/** One block spec's level prop, as the schema capability view reads it. */
+interface SlashBlockSpecLike {
+  readonly config?: {
+    readonly propSchema?: Readonly<Record<string, { readonly values?: readonly unknown[] }>>
+  }
+}
+
+/** The slice of the editor schema the slash menu inspects. */
+interface SlashSchemaLike {
+  readonly blockSpecs?: Readonly<Record<string, SlashBlockSpecLike | undefined>>
+}
+
+/** Read the schema capability view from an editor instance. */
+function schemaOf(editor: unknown): SlashSchemaLike | undefined {
+  if (typeof editor !== "object" || editor === null) return undefined
+  const schema = (editor as { readonly schema?: unknown }).schema
+  if (typeof schema !== "object" || schema === null) return undefined
+  return schema as SlashSchemaLike
+}
+
+/**
+ * BlockNote block type one slash row inserts.
+ * @param key - slash row key.
+ * @returns the block type name; keys with no rename map to themselves.
+ */
+export function slashTargetBlockType(key: string): string {
+  return SLASH_BLOCK_TYPES[key] ?? key
+}
+
+/** Heading level a slash row inserts, when the row is a heading. */
+function headingLevelOf(key: string): number | undefined {
+  if (key === "heading") return 1
+  if (key.startsWith("heading_")) {
+    const level = Number(key.slice("heading_".length))
+    if (Number.isInteger(level) && level >= 2 && level <= 6) return level
+  }
+  return undefined
+}
+
+/** Whether the current schema can insert the block a slash row targets. */
+function slashKeySupported(schema: SlashSchemaLike | undefined, key: string): boolean {
+  const specs = schema?.blockSpecs
+  if (specs === undefined) return false
+  const type = slashTargetBlockType(key)
+  const spec = specs[type]
+  if (spec === undefined) return false
+  const level = headingLevelOf(key)
+  if (level === undefined) return true
+  const values = spec.config?.propSchema?.["level"]?.values
+  return values === undefined || values.includes(level)
 }
 
 /**
@@ -96,17 +183,30 @@ const SLASH_ICONS: Readonly<Record<string, ReactElement>> = {
  * @returns filtered rows in display order.
  */
 export function slashItemsFor(editor: unknown, query: string, commands: readonly MatterSlashCommand[]): SlashMenuItem[] {
+  const schema = schemaOf(editor)
   const raw = getDefaultReactSlashMenuItems(editor as never) as unknown as SlashMenuItem[]
-  const byKey = new Map(raw.map((item) => [item.key, item]))
+  const supported = raw.filter((item) => slashKeySupported(schema, item.key))
+  const byKey = new Map(supported.map((item) => [item.key, item]))
   const ordered: SlashMenuItem[] = []
+  const placed = new Set<string>()
   for (const entry of SLASH_ORDER) {
     const item = byKey.get(entry.key)
     if (item === undefined) continue
+    placed.add(entry.key)
     ordered.push({
       ...item,
       icon: SLASH_ICONS[entry.key] ?? item.icon,
       badge: entry.hint === "" ? undefined : entry.hint,
       group: entry.group,
+    })
+  }
+  for (const item of supported) {
+    if (placed.has(item.key)) continue
+    placed.add(item.key)
+    ordered.push({
+      ...item,
+      icon: SLASH_ICONS[item.key] ?? item.icon,
+      group: "block",
     })
   }
   const custom: SlashMenuItem[] = commands.map((command) => ({

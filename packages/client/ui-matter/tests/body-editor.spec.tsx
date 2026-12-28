@@ -291,6 +291,53 @@ describe("IssueBodyEditor", () => {
     expect(saved.find((block) => block.id === "p2")).toMatchObject({ rev: 2 })
   })
 
+  it("mounts the editable editor for a reference-bearing body and saves the edited ref", async () => {
+    const source = createSampleIssueSource()
+    const updates: { readonly blocksJson?: string; readonly baseContentRev?: number }[] = []
+    source.getForEditor = () => Promise.resolve({
+      id: "ISS-1",
+      md: "",
+      blocksJson: JSON.stringify([
+        { id: "ir1", rev: 1, type: "issueRef", ref: "ISS-123" },
+        { id: "dr1", rev: 1, type: "docRef", ref: "DOC-456", preview: true },
+        { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+      ]),
+      contentRev: 1,
+    })
+    source.updateContent = (request) => {
+      updates.push({ blocksJson: request.blocksJson, baseContentRev: request.baseContentRev })
+      return Promise.resolve({ ...detail().issue, contentRev: 2 })
+    }
+    await act(async () => {
+      root.render(<IssueBodyEditor source={source} issueId="ISS-1" md="" t={t} onSaved={() => undefined} />)
+    })
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+    expect(container.textContent).not.toContain("暂不支持编辑")
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector('[data-content-type="issueRef"]')).toBeTruthy()
+    expect(container.querySelector('[data-content-type="docRef"]')).toBeTruthy()
+    const input = container.querySelector<HTMLInputElement>('[data-content-type="issueRef"] input')
+    expect(input?.value).toBe("ISS-123")
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set
+      setter?.call(input, "ISS-124")
+      input?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => {
+      input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    await act(async () => {
+      const section = container.querySelector('[data-matter-body-editor="inline"]') as HTMLElement
+      section.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }))
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    expect(updates.length).toBeGreaterThan(0)
+    const saved = JSON.parse(updates.at(-1)!.blocksJson ?? "[]") as { readonly id?: string; readonly type: string; readonly ref?: string; readonly preview?: boolean; readonly rev?: number }[]
+    expect(saved.find((block) => block.id === "ir1")).toMatchObject({ id: "ir1", rev: 2, type: "issueRef", ref: "ISS-124" })
+    expect(saved.find((block) => block.id === "dr1")).toMatchObject({ id: "dr1", rev: 2, type: "docRef", ref: "DOC-456", preview: true })
+  })
+
   it("still reports unsupported for a toggle containing an unsupported child", async () => {
     const source = createSampleIssueSource()
     source.getForEditor = () => Promise.resolve({

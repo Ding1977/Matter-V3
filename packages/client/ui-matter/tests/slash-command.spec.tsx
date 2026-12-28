@@ -26,8 +26,9 @@ describe("Matter slash menu commands", () => {
     const byTitle = slashItemsFor(editor, "关联", commands)
     expect(byTitle.map((item) => item.key)).toEqual(["link_documents"])
     const byAlias = slashItemsFor(editor, "DOC", commands)
-    expect(byAlias.map((item) => item.key)).toEqual(["link_documents"])
-    byAlias[0]?.onItemClick()
+    expect(byAlias.map((item) => item.key)).toContain("link_documents")
+    expect(byAlias.map((item) => item.key)).toContain("doc_ref")
+    byAlias.find((item) => item.key === "link_documents")?.onItemClick()
     expect(run).toHaveBeenCalledTimes(1)
   })
 
@@ -39,6 +40,10 @@ describe("Matter slash menu commands", () => {
     expect(keys.length).toBeGreaterThan(0)
     expect(keys).toContain("callout")
     expect(specs).toContain("callout")
+    expect(keys).toContain("issue_ref")
+    expect(specs).toContain("issueRef")
+    expect(keys).toContain("doc_ref")
+    expect(specs).toContain("docRef")
     expect(keys).toContain("toggle_list")
     expect(specs).toContain("toggleListItem")
     for (const key of keys) {
@@ -81,6 +86,8 @@ describe("Matter slash menu commands", () => {
       "image",
       "quote",
       "callout",
+      "issue_ref",
+      "doc_ref",
       "code_block",
       "table",
       "divider",
@@ -98,6 +105,30 @@ describe("Matter slash menu commands", () => {
     expect(inserted).toBeTruthy()
     expect(inserted?.children).toEqual([])
     expect(slashItemsFor(editor, "折叠", []).map((item) => item.key)).toContain("toggle_list")
+  })
+
+  it("inserts issueRef and docRef from the menu rows with localized copy", () => {
+    installDomShims()
+    const editor = bootBodyEditor([], zhDictionary as unknown as Record<string, unknown>)
+    const issueRef = slashItemsFor(editor, "", []).find((item) => item.key === "issue_ref")
+    const docRef = slashItemsFor(editor, "", []).find((item) => item.key === "doc_ref")
+    expect(issueRef?.title).toBe("工单引用")
+    expect(issueRef?.group).toBe("block")
+    expect(docRef?.title).toBe("文档引用")
+    expect(docRef?.group).toBe("block")
+    issueRef!.onItemClick()
+    docRef!.onItemClick()
+    const types = editor.document.map((block) => block.type)
+    expect(types).toContain("issueRef")
+    expect(types).toContain("docRef")
+    const insertedIssueRef = editor.document.find((block) => block.type === "issueRef")
+    const insertedDocRef = editor.document.find((block) => block.type === "docRef")
+    expect((insertedIssueRef as { props?: { ref?: unknown } }).props?.ref).toBe("")
+    expect((insertedDocRef as { props?: { ref?: unknown } }).props?.ref).toBe("")
+    expect(slashItemsFor(editor, "工单", []).map((item) => item.key)).toContain("issue_ref")
+    expect(slashItemsFor(editor, "文档", []).map((item) => item.key)).toContain("doc_ref")
+    expect(slashItemsFor(editor, "issueRef", []).map((item) => item.key)).toContain("issue_ref")
+    expect(slashItemsFor(editor, "docRef", []).map((item) => item.key)).toContain("doc_ref")
   })
 
   it("inserts an editable table from the menu row", () => {

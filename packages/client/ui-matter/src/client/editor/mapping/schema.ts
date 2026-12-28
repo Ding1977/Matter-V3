@@ -1,10 +1,12 @@
 /**
  * BlockNote schema for the body editor: the editable prose block set
  * (paragraph, heading, lists, todo, quote, divider, code, image) plus the
- * plain-text table block, the custom callout block (inline body + tone) and
- * BlockNote's built-in toggle list item (inline title + children), with the
- * default marks and inline content. The 28-type @matter/blocks tree remains
- * the persisted truth; this schema only edits the editable subset.
+ * plain-text table block, the custom callout block (inline body + tone),
+ * BlockNote's built-in toggle list item (inline title + children) and the
+ * custom reference blocks `issueRef` / `docRef` (no inline content, ref +
+ * preview props), with the default marks and inline content. The 28-type
+ * @matter/blocks tree remains the persisted truth; this schema only edits the
+ * editable subset.
  */
 
 import {
@@ -24,8 +26,9 @@ import type {
   StyledText,
 } from "@blocknote/core"
 import { createCalloutBlockSpec } from "../callout-block.tsx"
+import { createDocRefBlockSpec, createIssueRefBlockSpec } from "../reference-block.tsx"
 
-/** Block specs exposed by the body editor (callout is a custom BlockNote spec; toggleListItem is built in). */
+/** Block specs exposed by the body editor (callout and the reference blocks are custom BlockNote specs; toggleListItem is built in). */
 const blockSpecs = {
   paragraph: defaultBlockSpecs.paragraph,
   heading: defaultBlockSpecs.heading,
@@ -39,6 +42,8 @@ const blockSpecs = {
   table: defaultBlockSpecs.table,
   callout: createCalloutBlockSpec(),
   toggleListItem: defaultBlockSpecs.toggleListItem,
+  issueRef: createIssueRefBlockSpec(),
+  docRef: createDocRefBlockSpec(),
 }
 
 /** Prose style specs exposed by the body editor. */
@@ -51,7 +56,7 @@ const proseStyleSpecs = {
   textColor: defaultStyleSpecs.textColor,
 }
 
-/** Block schema derived from the specs registered above (includes callout and toggleListItem). */
+/** Block schema derived from the specs registered above (includes callout, toggleListItem, issueRef and docRef). */
 type BodyBlockSchema = BlockSchemaFromSpecs<typeof blockSpecs>
 /** Inline content schema derived from BlockNote's default text/link specs. */
 type BodyInlineContentSchema = InlineContentSchemaFromSpecs<typeof defaultInlineContentSpecs>

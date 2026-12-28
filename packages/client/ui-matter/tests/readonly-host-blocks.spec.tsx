@@ -83,6 +83,23 @@ describe("ReadonlyHostBlocks", () => {
     expect(container.textContent).toContain("说明")
   })
 
+  it("renders issueRef and docRef as reference cards with their ref text", async () => {
+    const blocks = host([
+      { id: "ir1", rev: 1, type: "issueRef", ref: "ISS-123" },
+      { id: "dr1", rev: 1, type: "docRef", ref: "DOC-456", preview: true },
+    ])
+    await act(async () => {
+      root.render(<ReadonlyHostBlocks blocks={blocks} />)
+    })
+    const issue = container.querySelector('[data-reference-kind="issueRef"]')
+    const doc = container.querySelector('[data-reference-kind="docRef"]')
+    expect(issue?.textContent).toContain("issueRef")
+    expect(issue?.textContent).toContain("ISS-123")
+    expect(doc?.textContent).toContain("docRef")
+    expect(doc?.textContent).toContain("DOC-456")
+    expect(container.querySelector('[data-readonly-unsupported]')).toBeNull()
+  })
+
   it("renders a toggle with empty children without throwing", async () => {
     const blocks = host([{ id: "tg1", rev: 1, type: "toggle", title: "空折叠", children: [] }])
     await act(async () => {

@@ -155,6 +155,29 @@ describe("ProjectOverviewEditor", () => {
     expect(container.textContent).not.toContain(t("editorUnsupportedBlocks"))
   })
 
+  it("mounts the editable editor for a reference-bearing overview", async () => {
+    const blocksJson = JSON.stringify([
+      { id: "ir1", rev: 1, type: "issueRef", ref: "ISS-123" },
+      { id: "dr1", rev: 1, type: "docRef", ref: "DOC-456", preview: false },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+    ])
+    const source = {
+      getDocumentForEditor: (_documentId: string) =>
+        Promise.resolve({ id: "DOC-17", md: "", blocksJson, contentRev: 1 }),
+    } as unknown as MatterIssueSource
+    await act(async () => {
+      root.render(<ProjectOverviewEditor source={source} documentId="DOC-17" t={t} editable />)
+    })
+    await flush()
+    expect(container.querySelector('[data-overview-readonly="true"]')).toBeNull()
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector('[data-content-type="issueRef"]')).toBeTruthy()
+    expect(container.querySelector('[data-content-type="docRef"]')).toBeTruthy()
+    expect(container.querySelector<HTMLInputElement>('[data-content-type="issueRef"] input')?.value).toBe("ISS-123")
+    expect(container.querySelector<HTMLInputElement>('[data-content-type="docRef"] input')?.value).toBe("DOC-456")
+    expect(container.textContent).not.toContain(t("editorUnsupportedBlocks"))
+  })
+
   it("still mounts the editable editor for the editable prose subset", async () => {
     const blocksJson = JSON.stringify([
       { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "可编辑概览" }] },

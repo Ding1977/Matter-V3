@@ -1,59 +1,56 @@
 /**
- * `dshBots` Remote service: the thin host facade for Bot and Activity reads.
+ * `dshBots` Remote service: the thin owner-only host facade for Bots.
  *
  * Every method requires the local owner; non-owner principals are refused
- * with `bots/forbidden` in addition to the Gateway access policy. Bot
- * lifecycle logic lives in BotRegistry; this facade only validates ownership
- * and maps service failures to RemoteError.
+ * with `bots/forbidden` in addition to the Gateway access policy. R3 removed
+ * `getBoard`/`getActivity`/`answerBlocker` (board and detail live in Matter
+ * via ui-matter) and added controlled Matter issue writes (`assignIssue`,
+ * `setIssueStatus`, `addIssueComment`) plus `listIssueIntents`. R5 removed the
+ * self-built group message/request/send methods, the four group room CRUD
+ * methods, `listAutomationRuns`, and `ingestAutomationEvent`; the read-only
+ * `listChannelLinks` projects the room↔Agent Channel mapping. Bot lifecycle
+ * logic lives in BotRegistry and this facade only validates and maps failures.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { BOT_ERROR_CODES } from '../shared/error-codes.ts'
+import { BOTS_CHANGED_EVENT } from '../shared/constants.ts'
 import type {
-  AcknowledgeGroupRequestDto,
-  ActivityBoardDto,
-  ActivityDetailDto,
-  AnswerBlockerRequestDto,
   ArchiveBotRequestDto,
   AutomationDto,
   AutomationRunDto,
   BotDetailDto,
+  BotsChangedEvent,
   BotSummaryDto,
   BotsSnapshotDto,
+  ChannelLinkDto,
   CreateAutomationRequestDto,
   CreateBotRequestDto,
-  CreateGroupRoomRequestDto,
   DeleteAutomationRequestDto,
   DeleteAutomationResultDto,
-  GetBoardOptionsDto,
-  GroupMessageDto,
-  GroupRequestDto,
-  GroupRoomDto,
-  GroupSendResultDto,
-  IngestAutomationEventRequestDto,
-  ListAutomationRunsOptionsDto,
   ListAutomationsOptionsDto,
-  ListGroupMessagesOptionsDto,
-  ListGroupRequestsOptionsDto,
   ListWorkerRunsOptionsDto,
   RestoreBotRequestDto,
   RunAutomationRequestDto,
-  SendGroupMessageRequestDto,
   UpdateAutomationRequestDto,
   UpdateBotRequestDto,
-  UpdateGroupRoomRequestDto,
   WakeOutboxDto,
   WorkerRunDto,
+  AssignIssueRequestDto,
+  SetIssueStatusRequestDto,
+  AddIssueCommentRequestDto,
+  IssueWriteResultDto,
+  IssueIntentDto,
+  ListIssueIntentsOptionsDto,
 } from '../shared/remote-types.ts'
-import { BotActivity } from './activity.ts'
+import { BotMatter } from './matter.ts'
 import { BotAutomations } from './automations.ts'
 import type { Config } from './config.ts'
 import type { DshBotsDomain } from './domain.ts'
-import { type ActivityExecutionReader } from './execution.ts'
+import { BotsStore } from './store.ts'
 import { BotGroups } from './groups.ts'
 import { SerialQueue } from './queue.ts'
 import { BotRegistry } from './registry.ts'
-import { BotTransition } from './transition.ts'
 import { BotWake } from './wake.ts'
 import { workerRunDto, type WorkerRunRecord } from './worker.ts'
 import type { OptionalServiceName, OptionalServices } from './services.ts'
@@ -69,16 +66,16 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** Request parameters failed validation. */
     'bots/invalid': { readonly field?: string; readonly reason?: string }
-    /** A Bot, Activity, or WorkerRun does not exist. */
-    'bots/not-found': { readonly botId?: string; readonly activityId?: string; readonly workerRunId?: string; readonly outboxId?: string; readonly issueId?: string; readonly automationId?: string; readonly subscriptionId?: string; readonly roomId?: string; readonly messageId?: string; readonly groupRequestId?: string }
+    /** A Bot, WorkerRun, or Matter issue does not exist. */
+    'bots/not-found': { readonly botId?: string; readonly workerRunId?: string; readonly outboxId?: string; readonly issueId?: string; readonly automationId?: string; readonly subscriptionId?: string; readonly roomId?: string; readonly messageId?: string; readonly groupRequestId?: string }
     /** An optimistic-lock revision or idempotency key conflicted. */
-    'bots/conflict': { readonly rev?: number; readonly requestId?: string; readonly entity?: string; readonly issueId?: string; readonly activityId?: string; readonly automationId?: string; readonly subscriptionId?: string; readonly roomId?: string }
+    'bots/conflict': { readonly rev?: number; readonly requestId?: string; readonly entity?: string; readonly issueId?: string; readonly automationId?: string; readonly subscriptionId?: string; readonly roomId?: string }
     /** The caller is not the local owner or lacks permission. */
     'bots/forbidden': { readonly reason?: string }
     /** A session preset is locked or a state-machine guard refused the change. */
     'bots/locked': { readonly reason?: string }
-    /** The Activity is bound to Matter and must be answered there. */
-    'bots/blocker-in-matter': { readonly activityId?: string }
+    /** A retired predecessor of `answerBlocker`; kept for code compatibility and unused. */
+    'bots/blocker-in-matter': { readonly issueId?: string }
     /** Startup, Home session, or a required service is not ready. */
     'bots/not-ready': { readonly service?: string; readonly reason?: string; readonly credentialRef?: string }
     /** The Home session is missing or archived and could not be repaired. */
@@ -91,6 +88,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'bots/upstream-unavailable': { readonly causeCode?: string; readonly reason?: string }
     /** The delivery or job is waiting in the dead-letter queue. */
     'bots/dead-letter': { readonly reason?: string }
+    /** A retired R1/R3 method has no v1 implementation. */
+    'bots/removed': { readonly method?: string }
   }
 }
 
@@ -106,13 +105,11 @@ export interface BotAdminServiceDeps {
   readonly optionalServices: OptionalServices
   /** Shared BotRegistry when apply also exposes `matterBotProjection`. */
   readonly registry?: BotRegistry
-  /** Shared Activity service; created locally when omitted (direct tests). */
-  readonly activity?: BotActivity
-  /** Shared guarded transition service; created locally when omitted. */
-  readonly transition?: BotTransition
-  /** Shared execution reader; created locally when omitted. */
-  readonly execution?: ActivityExecutionReader
-  /** Shared mutation queue for Bot and Activity serialization. */
+  /** Shared session-layer store; created locally when omitted (direct tests). */
+  readonly store?: BotsStore
+  /** Shared Matter issue-write bridge; created locally when omitted (direct tests). */
+  readonly matter?: BotMatter
+  /** Shared mutation queue for Bot/revision serialization. */
   readonly mutationQueue?: SerialQueue
   /** Optional usage preview provider for Bot summaries. */
   readonly usage?: { previewOf(sessionId: string): { readonly text: string; readonly at: number } | undefined }
@@ -132,11 +129,13 @@ function invalidField(field: string, reason: string): never {
 /** Remote namespace `dshBots` backed by the plugin's durable domain. */
 export class BotAdminService extends TypertRemoteService {
   private readonly registry: BotRegistry
-  private readonly activity: BotActivity
-  private readonly transition: BotTransition
+  private readonly store: BotsStore
+  private readonly matter: BotMatter
   private readonly wake: BotWake
   private readonly automations: BotAutomations
   private readonly groups: BotGroups
+  /** Open `subscribeChanges` streams; fed by the single Host `dshBots/changed` event. */
+  private readonly changeListeners = new Set<(event: BotsChangedEvent) => void>()
 
   /**
    * @param ctx - owning Cordis context.
@@ -144,35 +143,55 @@ export class BotAdminService extends TypertRemoteService {
    */
   constructor(ctx: Context, private readonly deps: BotAdminServiceDeps) {
     super(ctx, 'dshBots')
+    const listenChanged = (ctx as unknown as {
+      on(name: string, listener: (payload: BotsChangedEvent) => void): (() => void) | void
+    }).on(BOTS_CHANGED_EVENT, (payload) => {
+      for (const listener of [...this.changeListeners]) {
+        try {
+          listener(payload)
+        } catch {
+          // A broken subscriber stream must never block the writer or other streams.
+        }
+      }
+    })
+    ctx.effect(() => () => {
+      if (typeof listenChanged === 'function') listenChanged()
+      this.changeListeners.clear()
+    }, 'dsh-bots: change stream listeners')
     const queue = deps.mutationQueue ?? new SerialQueue()
-    this.activity = deps.activity ?? new BotActivity(ctx, {
+    this.store = deps.store ?? new BotsStore(ctx, {
       ready: deps.ready,
       now: deps.now,
       config: deps.config,
       queue,
-      ...(deps.execution === undefined ? {} : { execution: deps.execution }),
     })
-    this.transition = deps.transition ?? new BotTransition(this.activity, deps.execution)
+    this.matter = deps.matter ?? new BotMatter(ctx, {
+      ready: deps.ready,
+      now: deps.now,
+      config: deps.config,
+      queue,
+      store: this.store,
+      wake: deps.wake,
+    })
     this.wake = deps.wake ?? new BotWake(ctx, {
       ready: deps.ready,
       now: deps.now,
       config: deps.config,
       queue,
-      activity: this.activity,
+      store: this.store,
     })
     this.groups = deps.groups ?? new BotGroups(ctx, {
       ready: deps.ready,
       now: deps.now,
       config: deps.config,
       queue,
-      activity: this.activity,
-      wake: this.wake,
+      store: this.store,
     })
     this.registry = deps.registry ?? new BotRegistry(ctx, {
       ready: deps.ready,
       now: deps.now,
       config: deps.config,
-      activity: this.activity,
+      store: this.store,
       mutationQueue: queue,
       ...(deps.usage === undefined ? {} : { usage: deps.usage }),
     })
@@ -182,10 +201,60 @@ export class BotAdminService extends TypertRemoteService {
       now: deps.now,
       config: deps.config,
       queue,
-      activity: this.activity,
+      store: this.store,
       wake: this.wake,
       enableCleanupTimer: false,
     })
+  }
+
+  /**
+   * Stream future Bots changes as the local owner: first the current global
+   * revision baseline, then every `dshBots/changed` notification (bot,
+   * activity, worker, or group scope; ids and scope only, never bodies).
+   * Other packages and UI surfaces subscribe through this strict owner-only
+   * Remote stream; the Host Cordis event stays the single change source.
+   * @param signal - cancellation owned by the Remote stream carrier.
+   * @returns baseline followed by live change notifications.
+   */
+  @Remote({ mode: 'stream' })
+  subscribeChanges(signal: AbortSignal): AsyncIterable<BotsChangedEvent> {
+    this.requireOwner()
+    return this.changeStream(signal)
+  }
+
+  private async *changeStream(signal: AbortSignal): AsyncGenerator<BotsChangedEvent> {
+    const queue: BotsChangedEvent[] = []
+    let wake: (() => void) | undefined
+    let closed = false
+    const listener = (event: BotsChangedEvent): void => {
+      queue.push(event)
+      wake?.()
+      wake = undefined
+    }
+    const onAbort = (): void => {
+      closed = true
+      wake?.()
+      wake = undefined
+    }
+    this.changeListeners.add(listener)
+    signal.addEventListener('abort', onAbort, { once: true })
+    try {
+      const domain = await this.openDomain()
+      if (!closed && !signal.aborted) {
+        yield { revision: domain.global.get().revision, scope: 'bot' }
+      }
+      while (!closed && !signal.aborted) {
+        const next = queue.shift()
+        if (next === undefined) {
+          await new Promise<void>((resolve) => { wake = resolve })
+          continue
+        }
+        yield next
+      }
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+      this.changeListeners.delete(listener)
+    }
   }
 
   /** Read the sidebar and Bots-list snapshot. */
@@ -202,49 +271,91 @@ export class BotAdminService extends TypertRemoteService {
     return await this.registry.getBot(botId)
   }
 
-  /** Read the derived Home board; columns derive from status plus blocker. */
-  @Remote('getBoard')
-  async getBoard(options?: GetBoardOptionsDto): Promise<ActivityBoardDto> {
-    this.requireOwner()
-    return await this.activity.getBoard(options)
-  }
-
-  /** Read one Activity detail including derived execution and recent events. */
-  @Remote('getActivity')
-  async getActivity(activityId: string): Promise<ActivityDetailDto> {
-    this.requireOwner()
-    if (typeof activityId !== 'string' || activityId.length === 0 || activityId.length > 200) {
-      throw new RemoteError(BOT_ERROR_CODES.invalid, 'invalid activityId: invalid', {
-        field: 'activityId',
-        reason: 'invalid',
-      })
-    }
-    return await this.activity.getActivityDetail(activityId)
-  }
-
-  /** Answer an unbound Activity's human blocker as the local owner. */
-  @Remote('answerBlocker')
-  async answerBlocker(request: AnswerBlockerRequestDto): Promise<ActivityDetailDto> {
-    this.requireOwner()
-    return await this.transition.answerBlocker(request)
-  }
-
-  /** List worker runs filtered by Bot or Activity, newest first. */
+  /** List worker runs filtered by Bot, Matter issue, or WorkerRun, newest first. */
   @Remote('listWorkerRuns')
   async listWorkerRuns(options?: ListWorkerRunsOptionsDto): Promise<readonly WorkerRunDto[]> {
     this.requireOwner()
     const domain = await this.openDomain()
     const botId = options?.botId
-    const activityId = options?.activityId
+    const issueId = options?.issueId
+    const workerRunId = options?.workerRunId
     const rows: WorkerRunDto[] = []
     for (const [, row] of domain.table('worker_runs').entries()) {
       const run = row as unknown as WorkerRunRecord
       if (botId !== undefined && run.botId !== botId) continue
-      if (activityId !== undefined && run.activityId !== activityId) continue
+      if (issueId !== undefined && run.issueId !== issueId) continue
+      if (workerRunId !== undefined && run.workerRunId !== workerRunId) continue
       rows.push(workerRunDto(run))
     }
     rows.sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0) || left.workerRunId.localeCompare(right.workerRunId))
-    return rows
+    const limit = options?.limit !== undefined && Number.isInteger(options.limit) && options.limit > 0
+      ? Math.min(200, options.limit)
+      : rows.length
+    return rows.slice(0, limit)
+  }
+
+  /** Map one Bot to a Matter issue assignee (or clear/replace assignees) with optimistic locking. */
+  @Remote('assignIssue')
+  async assignIssue(request: AssignIssueRequestDto): Promise<IssueWriteResultDto> {
+    this.requireOwner()
+    if (typeof request !== 'object' || request === null) invalidField('request', 'must-be-object')
+    const requestId = this.store.validateRequestId(request.requestId)
+    const result = await this.matter.assignIssue({
+      issueId: request.issueId,
+      requestId,
+      ...(request.memberIds === undefined ? {} : { memberIds: request.memberIds }),
+      ...(request.toBotId === undefined ? {} : { toBotId: request.toBotId }),
+      ...(request.clear === undefined ? {} : { clear: request.clear }),
+      ...(request.expectedRev === undefined ? {} : { expectedRev: request.expectedRev }),
+      ...(request.botId === undefined ? {} : { botId: request.botId }),
+    })
+    return issueWriteResultDto(result)
+  }
+
+  /** Change one issue's status through the Bots gate mapping and `baseRev` lock. */
+  @Remote('setIssueStatus')
+  async setIssueStatus(request: SetIssueStatusRequestDto): Promise<IssueWriteResultDto> {
+    this.requireOwner()
+    if (typeof request !== 'object' || request === null) invalidField('request', 'must-be-object')
+    const requestId = this.store.validateRequestId(request.requestId)
+    const result = await this.matter.setIssueStatus({
+      issueId: request.issueId,
+      requestId,
+      status: request.status,
+      baseRev: request.baseRev,
+      ...(request.noDeliverableReason === undefined ? {} : { noDeliverableReason: request.noDeliverableReason }),
+      ...(request.botId === undefined ? {} : { botId: request.botId }),
+      ...(request.force === undefined ? {} : { force: request.force }),
+      ...(request.forceReason === undefined ? {} : { forceReason: request.forceReason }),
+    })
+    return issueWriteResultDto(result)
+  }
+
+  /** Add one issue comment as a controlled Bot write (`requestId` idempotent). */
+  @Remote('addIssueComment')
+  async addIssueComment(request: AddIssueCommentRequestDto): Promise<IssueWriteResultDto> {
+    this.requireOwner()
+    if (typeof request !== 'object' || request === null) invalidField('request', 'must-be-object')
+    const requestId = this.store.validateRequestId(request.requestId)
+    const result = await this.matter.addIssueComment({
+      issueId: request.issueId,
+      requestId,
+      md: request.md,
+      ...(request.botId === undefined ? {} : { botId: request.botId }),
+    })
+    return issueWriteResultDto(result)
+  }
+
+  /** List Matter write intents recorded in `matter_intents`, in creation order. */
+  @Remote('listIssueIntents')
+  async listIssueIntents(options?: ListIssueIntentsOptionsDto): Promise<readonly IssueIntentDto[]> {
+    this.requireOwner()
+    const rows = await this.matter.listIntents({
+      ...(options?.issueId === undefined ? {} : { issueId: options.issueId }),
+      ...(options?.state === undefined ? {} : { state: options.state as never }),
+      ...(options?.kind === undefined ? {} : { kind: options.kind }),
+    })
+    return rows.map(intentDto)
   }
 
   /** Replay one sent/dead wake outbox row as the local owner. */
@@ -302,127 +413,14 @@ export class BotAdminService extends TypertRemoteService {
     return await this.automations.runAutomation(request)
   }
 
-  /** List bounded Automation run history newest-first. */
-  @Remote('listAutomationRuns')
-  async listAutomationRuns(options?: ListAutomationRunsOptionsDto): Promise<readonly AutomationRunDto[]> {
+  /**
+   * List the room↔Agent Channel mapping and room policy for the Bots
+   * `ChannelLinkTab`; group messages/requests live in Matter Agent Channel.
+   */
+  @Remote('listChannelLinks')
+  async listChannelLinks(): Promise<readonly ChannelLinkDto[]> {
     this.requireOwner()
-    return await this.automations.listAutomationRuns(options)
-  }
-
-  /** Ingress one webhook event through the host extension point (owner-only; idempotent on `<subscriptionId>:<eventSeq>`). */
-  @Remote('ingestAutomationEvent')
-  async ingestAutomationEvent(request: IngestAutomationEventRequestDto): Promise<AutomationRunDto> {
-    this.requireOwner()
-    return await this.automations.handleWebhookEvent(request)
-  }
-
-  /** List owner-visible group rooms. */
-  @Remote('listGroupRooms')
-  async listGroupRooms(): Promise<readonly GroupRoomDto[]> {
-    this.requireOwner()
-    return await this.groups.listRooms()
-  }
-
-  /** Read one group room by id. */
-  @Remote('getGroupRoom')
-  async getGroupRoom(roomId: string): Promise<GroupRoomDto> {
-    this.requireOwner()
-    return await this.groups.getRoom(roomId)
-  }
-
-  /** Create one group room; owner-only and `requestId` idempotent. */
-  @Remote('createGroupRoom')
-  async createGroupRoom(request: CreateGroupRoomRequestDto): Promise<GroupRoomDto> {
-    this.requireOwner()
-    if (typeof request !== 'object' || request === null) invalidField('request', 'must-be-object')
-    const requestId = this.activity.validateRequestId(request.requestId)
-    const fingerprint = {
-      name: request.name,
-      memberBotIds: request.memberBotIds,
-      channelId: request.channelId,
-      settings: request.settings,
-    }
-    return await this.activity.runIdempotent('remote:group.createRoom', requestId, fingerprint, async () =>
-      await this.groups.createRoom({
-        name: request.name,
-        memberBotIds: request.memberBotIds,
-        ...(request.channelId === undefined ? {} : { channelId: request.channelId }),
-        ...(request.settings === undefined ? {} : { settings: request.settings }),
-      }))
-  }
-
-  /** Update one group room with optimistic locking and `requestId` idempotency. */
-  @Remote('updateGroupRoom')
-  async updateGroupRoom(request: UpdateGroupRoomRequestDto): Promise<GroupRoomDto> {
-    this.requireOwner()
-    if (typeof request !== 'object' || request === null) invalidField('request', 'must-be-object')
-    const requestId = this.activity.validateRequestId(request.requestId)
-    const fingerprint = { roomId: request.roomId, patch: request.patch, expectedRev: request.expectedRev }
-    return await this.activity.runIdempotent('remote:group.updateRoom', requestId, fingerprint, async () =>
-      await this.groups.updateRoom({
-        roomId: request.roomId,
-        patch: request.patch,
-        ...(request.expectedRev === undefined ? {} : { expectedRev: request.expectedRev }),
-      }))
-  }
-
-  /** List messages in one group room, oldest first. */
-  @Remote('listGroupMessages')
-  async listGroupMessages(options: ListGroupMessagesOptionsDto): Promise<readonly GroupMessageDto[]> {
-    this.requireOwner()
-    if (typeof options !== 'object' || options === null) invalidField('options', 'must-be-object')
-    return await this.groups.listMessages(options)
-  }
-
-  /** Send one owner-authored group message; `requestId` idempotent. */
-  @Remote('sendGroupMessage')
-  async sendGroupMessage(request: SendGroupMessageRequestDto): Promise<GroupSendResultDto> {
-    this.requireOwner()
-    if (typeof request !== 'object' || request === null) invalidField('request', 'must-be-object')
-    const requestId = this.activity.validateRequestId(request.requestId)
-    const fingerprint = {
-      roomId: request.roomId,
-      text: request.text,
-      mentions: request.mentions,
-      followUps: request.followUps,
-      threadId: request.threadId,
-      replyTo: request.replyTo,
-    }
-    return await this.activity.runIdempotent('remote:group.sendMessage', requestId, fingerprint, async () =>
-      await this.groups.sendMessage({
-        roomId: request.roomId,
-        author: { kind: 'owner', id: 'owner', name: 'Owner' },
-        text: request.text,
-        ...(request.mentions === undefined ? {} : { mentions: request.mentions }),
-        ...(request.followUps === undefined ? {} : { followUps: request.followUps }),
-        ...(request.threadId === undefined ? {} : { threadId: request.threadId }),
-        ...(request.replyTo === undefined ? {} : { replyTo: request.replyTo }),
-      }))
-  }
-
-  /** List group requests, newest updated first. */
-  @Remote('listGroupRequests')
-  async listGroupRequests(options?: ListGroupRequestsOptionsDto): Promise<readonly GroupRequestDto[]> {
-    this.requireOwner()
-    if (options !== undefined && (typeof options !== 'object' || options === null)) invalidField('options', 'must-be-object')
-    return await this.groups.listRequests({
-      ...(options?.roomId === undefined ? {} : { roomId: options.roomId }),
-      ...(options?.state === undefined ? {} : { state: options.state }),
-      ...(options?.limit === undefined ? {} : { limit: options.limit }),
-    })
-  }
-
-  /** Acknowledge a group request result as the local owner; `requestId` idempotent. */
-  @Remote('acknowledgeGroupRequest')
-  async acknowledgeGroupRequest(request: AcknowledgeGroupRequestDto): Promise<GroupRequestDto> {
-    this.requireOwner()
-    if (typeof request !== 'object' || request === null) invalidField('request', 'must-be-object')
-    const requestId = this.activity.validateRequestId(request.requestId)
-    const fingerprint = { groupRequestId: request.groupRequestId, result: request.result }
-    return await this.activity.runIdempotent('remote:group.acknowledgeRequest', requestId, fingerprint, async () =>
-      await this.groups.acknowledgeRequest(request.groupRequestId, {
-        ...(request.result === undefined ? {} : { result: request.result }),
-      }))
+    return await this.groups.listChannelLinks()
   }
 
   /** Create one Bot, its home directory, and its Home session when available. */
@@ -487,5 +485,61 @@ export class BotAdminService extends TypertRemoteService {
         service: 'storageDomain',
       })
     }
+  }
+}
+
+/** Project one controlled write result to the wire DTO. */
+function issueWriteResultDto(result: {
+  readonly issue: { readonly id: string; readonly status: string; readonly rev: number; readonly assignees?: readonly string[] }
+  readonly intent: { readonly intentId: string; readonly state: string }
+  readonly duplicate: boolean
+  readonly gate?: { readonly allowed: boolean; readonly code: string; readonly reason: string }
+}): IssueWriteResultDto {
+  return {
+    issue: {
+      issueId: result.issue.id,
+      status: result.issue.status,
+      rev: result.issue.rev,
+      ...(result.issue.assignees === undefined ? {} : { assignees: result.issue.assignees }),
+    },
+    intentId: result.intent.intentId,
+    intentState: result.intent.state,
+    duplicate: result.duplicate,
+    ...(result.gate === undefined ? {} : { gate: { allowed: result.gate.allowed, code: result.gate.code, reason: result.gate.reason } }),
+  }
+}
+
+/** Project one persisted intent row to the wire DTO. */
+function intentDto(row: {
+  readonly intentId: string
+  readonly kind: string
+  readonly state: string
+  readonly attempts: number
+  readonly issueId?: string
+  readonly requestId?: string
+  readonly sourceId?: string
+  readonly baseRev?: number
+  readonly commentId?: string
+  readonly resultSummary?: string
+  readonly errorCode?: string
+  readonly errorSummary?: string
+  readonly createdAt: number
+  readonly updatedAt: number
+}): IssueIntentDto {
+  return {
+    intentId: row.intentId,
+    kind: row.kind,
+    state: row.state as IssueIntentDto['state'],
+    attempts: row.attempts,
+    ...(row.issueId === undefined ? {} : { issueId: row.issueId }),
+    ...(row.requestId === undefined ? {} : { requestId: row.requestId }),
+    ...(row.sourceId === undefined ? {} : { sourceId: row.sourceId }),
+    ...(row.baseRev === undefined ? {} : { baseRev: row.baseRev }),
+    ...(row.commentId === undefined ? {} : { commentId: row.commentId }),
+    ...(row.resultSummary === undefined ? {} : { resultSummary: row.resultSummary }),
+    ...(row.errorCode === undefined ? {} : { errorCode: row.errorCode }),
+    ...(row.errorSummary === undefined ? {} : { errorSummary: row.errorSummary }),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   }
 }

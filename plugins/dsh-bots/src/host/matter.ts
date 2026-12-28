@@ -1,135 +1,115 @@
 /**
- * S4 Matter binding, authoritative writes, intents, and event reconciliation.
+ * BotMatter: Matter client provider, issue-centric intent log, and the event
+ * loop sink for the Bots Host.
  *
- * Bound Activities treat Matter as the authority for main status while the
- * local sidecar caches `status`, `matterRev`, and `statusConfirmedAt`. Every
- * outward write first records a `matter_intents` row and reuses its `requestId`
- * on retry; conflicts mark the intent `stale` and wake the Bot to re-read
- * instead of overwriting. Blocker questions are projected as Matter comments
- * with deterministic request ids, and replies coming back through SSE clear the
- * local blocker after matching the question thread.
+ * R3 removed the Activity binding/transition/promote/adopt machinery: the
+ * Matter ISS is the task authority, so this service only keeps the Things the
+ * session layer still owns:
+ * - resolving the credentialed `MatterClient` (credentials never logged or
+ *   persisted; Bearer is resolved per request through `ctx.credentials`);
+ * - an `matter_intents` retry log keyed by `(kind, requestId)` with
+ *   `issueId`/`baseRev`/`sourceId`, states `pending/confirmed/stale/failed`;
+ * - controlled issue writes (status, assignees, comment) with `baseRev`
+ *   optimistic locking, conflict-does-not-overwrite re-read, and gate checks
+ *   delegated to `evaluateTransitionGate`;
+ * - the Matter SSE/poll consumer sink: channel frames forward to BotGroups,
+ *   other issue frames are informational since issue state is read from
+ *   Matter on demand;
+ * - retrying pending intents for the event loop and the TaskProjection.
  */
-import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { BOT_ERROR_CODES } from '../shared/error-codes.ts'
-import type {
-  ActivityBlockerDto,
-  ActivityDetailDto,
-  ActivityStatus,
-} from '../shared/remote-types.ts'
-import {
-  displayIdOf,
-  truncateSummaryBytes,
-  type ActivityActor,
-  type ActivityEventRecord,
-  type ActivitySidecarRecord,
-  type BotActivity,
-} from './activity.ts'
+import type { BotRecord } from './registry.ts'
+import type { BotWake } from './wake.ts'
 import type { Config } from './config.ts'
 import type { DshBotsDomain } from './domain.ts'
+import { botOwnsIssue, boundIssueForBot, ensureBotIssueLink } from './task-projection.ts'
+import { evaluateTransitionGate, type TransitionGateResult } from './gates.ts'
+import type { BotsStore } from './store.ts'
 import { getHostService } from './home-session.ts'
+import { truncateSummaryBytes } from './text.ts'
 import {
   HttpMatterClient,
   MatterClientError,
   type MatterClient,
-  type MatterCommentView,
   type MatterEventFrame,
   type MatterIssueView,
 } from './matter-client.ts'
 import { MatterEventConsumer, type MatterEventConsumerMode, type MatterEventTimers } from './matter-events.ts'
 import type { BotsLogger, BotsMetrics } from './metrics.ts'
 import { SerialQueue } from './queue.ts'
-import {
-  BLOCKABLE_STATUSES,
-  TERMINAL_STATUSES,
-  buildBlockerInput,
-  isLegalActivityCombination,
-  sameBlocker,
-} from './transition.ts'
-import type { WakeEnqueueInput } from './wake.ts'
-import type { BotWake } from './wake.ts'
 
-/** Outward write intent kinds recorded in `matter_intents`. */
-export type MatterIntentKind = 'promote' | 'set-status' | 'comment'
+/** Outward issue write intent kinds recorded in `matter_intents` (R3). */
+export type MatterIntentKind = 'assign' | 'set-status' | 'comment' | 'timeline-step' | 'timeline-report'
 
-/** Intent state machine per §16.10. */
+/** Intent state machine: pending → confirmed, or stale/failed. */
 export type MatterIntentState = 'pending' | 'confirmed' | 'stale' | 'failed'
 
-/** Persisted `matter_intents` row. */
+/** Persisted `matter_intents` row (R3: issueId-centric, no activityId). */
 export interface MatterIntentRecord {
   readonly intentId: string
-  readonly kind: MatterIntentKind
+  readonly kind: MatterIntentKind | string
   readonly state: MatterIntentState
   readonly attempts: number
-  readonly activityId?: string
   readonly issueId?: string
   readonly requestId?: string
+  readonly sourceId?: string
   readonly baseRev?: number
-  readonly askEventId?: string
   readonly commentId?: string
   readonly payloadSummary?: string
   readonly resultSummary?: string
   readonly errorCode?: string
   readonly errorSummary?: string
+  readonly nextAttemptAt?: number
   readonly createdAt: number
   readonly updatedAt: number
 }
 
-/** Input for a bound main-status/blocker transition. */
-export interface BoundTransitionInput {
-  readonly activityId: string
-  readonly expectedRev: number
-  readonly status: ActivityStatus | undefined
-  readonly blockerProvided: boolean
-  readonly blocker: unknown
-  readonly requestId: string
-  readonly explicitRequestId: boolean
-  readonly fingerprint: unknown
-  readonly actor?: ActivityActor
-}
-
-/** Input for a bound human question projection. */
-export interface BoundAskInput {
-  readonly activityId: string
-  readonly expectedRev: number
-  readonly question: string
-  readonly options?: readonly string[]
-  readonly requestId: string
-  readonly explicitRequestId: boolean
-  readonly fingerprint: unknown
-  readonly actor?: ActivityActor
-}
-
-/** Input for a bound settle. */
-export interface BoundSettleInput {
-  readonly activityId: string
-  readonly expectedRev: number
-  readonly outcome: 'done' | 'canceled' | 'duplicate'
-  readonly evidence?: string
-  readonly requestId: string
-  readonly explicitRequestId: boolean
-  readonly fingerprint: unknown
-  readonly actor?: ActivityActor
-}
-
-/** Input for `activity_promote`. */
-export interface PromoteActivityInput {
-  readonly activityId: string
-  readonly expectedRev: number
-  readonly requestId: string
-  readonly explicitRequestId: boolean
-  readonly actor?: ActivityActor
-}
-
-/** Input for `activity_adopt`. */
-export interface AdoptIssueInput {
+/** Input for one controlled assignee write. */
+export interface AssignIssueInput {
   readonly issueId: string
   readonly requestId: string
-  readonly explicitRequestId: boolean
-  readonly botId: string
-  readonly ownerSessionId: string
-  readonly actor?: ActivityActor
+  /** Explicit member ids; mutually exclusive with `toBotId`/`clear`. */
+  readonly memberIds?: readonly string[]
+  /** Reassign to one Bot's Matter member id (`matterMemberId`). */
+  readonly toBotId?: string
+  /** Clear assignees. */
+  readonly clear?: boolean
+  /** Revision the caller read; stale revisions conflict without overwriting. */
+  readonly expectedRev?: number
+  /** Calling Bot id; when present the issue must be bound to this Bot. */
+  readonly botId?: string
+}
+
+/** Input for one controlled status write. */
+export interface SetIssueStatusInput {
+  readonly issueId: string
+  readonly requestId: string
+  readonly status: string
+  readonly baseRev: number
+  readonly noDeliverableReason?: string
+  /** Calling Bot id; when present the issue must be bound to this Bot. */
+  readonly botId?: string
+  /** Force a guarded close (active worker/automation) with a recorded reason. */
+  readonly force?: boolean
+  readonly forceReason?: string
+}
+
+/** Input for one controlled comment write. */
+export interface AddIssueCommentInput {
+  readonly issueId: string
+  readonly requestId: string
+  readonly md: string
+  readonly botId?: string
+}
+
+/** Result of one controlled issue write. */
+export interface IssueWriteResult {
+  readonly issue: MatterIssueView
+  readonly intent: MatterIntentRecord
+  readonly duplicate: boolean
+  readonly gate?: TransitionGateResult
 }
 
 /** Dependencies of one `BotMatter` service. */
@@ -138,7 +118,7 @@ export interface BotMatterDeps {
   readonly now: () => number
   readonly config: Config
   readonly queue: SerialQueue
-  readonly activity: BotActivity
+  readonly store: BotsStore
   readonly wake?: BotWake
   readonly metrics?: BotsMetrics
   readonly logger?: BotsLogger
@@ -151,37 +131,18 @@ export interface BotMatterDeps {
   readonly reconnectBaseMs?: number
   readonly reconnectMaxMs?: number
   readonly timers?: MatterEventTimers
-  /** S6: forwards `channel/*` frames to the group chat service for channel-bound rooms. */
+  /** Forwards `channel/*` frames to the group chat service for channel-bound rooms. */
   readonly onChannelEvent?: (frame: MatterEventFrame) => Promise<void> | void
+  /** Active automation check for the active-automation gate. */
+  readonly hasActiveAutomation?: (issueId: string) => Promise<boolean> | boolean
 }
 
 interface CredentialsLike {
   resolve?(ref: string): Promise<{ readonly value?: string } | string | undefined> | { readonly value?: string } | string | undefined
 }
 
-interface WakeAfter {
-  readonly botId: string
-  readonly activityId?: string
-  readonly kind: WakeEnqueueInput['kind']
-  readonly idempotencyKey: string
-  readonly digestItem: WakeEnqueueInput['digestItem']
-  readonly sourceEventId?: string
-}
-
-type BoundOutcome =
-  | { readonly ok: true; readonly detail: ActivityDetailDto }
-  | { readonly ok: false; readonly error: RemoteError; readonly wake?: WakeAfter }
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function invalid(field: string, reason: string): never {
-  throw new RemoteError(BOT_ERROR_CODES.invalid, `invalid ${field}: ${reason}`, { field, reason })
-}
-
-function locked(reason: string): never {
-  throw new RemoteError(BOT_ERROR_CODES.locked, `activity guard refused: ${reason}`, { reason })
 }
 
 function notReady(reason: string, credentialRef?: string): RemoteError {
@@ -192,11 +153,21 @@ function notReady(reason: string, credentialRef?: string): RemoteError {
   })
 }
 
-function isTerminal(status: ActivityStatus): boolean {
-  return (TERMINAL_STATUSES as readonly string[]).includes(status)
+/** Active worker states that trigger the active-worker gate. */
+const ACTIVE_WORKER_STATES = new Set(['queued', 'starting', 'running', 'waiting'])
+
+/** Count active WorkerRuns for one Matter issue. */
+export function activeWorkerCount(domain: DshBotsDomain, issueId: string): number {
+  let count = 0
+  for (const [, row] of domain.table('worker_runs').entries()) {
+    if (row.issueId !== issueId) continue
+    const state = String(row.state ?? row.status ?? '')
+    if (ACTIVE_WORKER_STATES.has(state)) count += 1
+  }
+  return count
 }
 
-/** BotMatter coordinates binding, authoritative writes, intents, and event replay. */
+/** BotMatter coordinates issue writes, intents, and the Matter event loop. */
 export class BotMatter {
   private readonly logger?: BotsLogger
   private httpClient: MatterClient | undefined
@@ -204,7 +175,7 @@ export class BotMatter {
 
   /**
    * @param ctx - owning Cordis context for optional credential service access.
-   * @param deps - domain readiness, clock, config, shared queue, Activity, wake and metrics.
+   * @param deps - domain readiness, clock, config, shared queue, store, wake and metrics.
    */
   constructor(private readonly ctx: Context, private readonly deps: BotMatterDeps) {
     this.logger = deps.logger ?? (ctx as unknown as { readonly logger?: BotsLogger }).logger
@@ -230,10 +201,10 @@ export class BotMatter {
       config: this.deps.config,
       queue: this.deps.queue,
       sink: {
-        processFrame: async (client, frame) => { await this.processFrame(client, frame) },
-        resetProjection: async (client) => { await this.resetProjection(client) },
-        recoverBindings: async (client) => { await this.recoverBindings(client) },
-        markBindingsStale: async (stale) => { await this.markBindingsStale(stale) },
+        processFrame: async (_client, frame) => { await this.processFrame(frame) },
+        resetProjection: async () => { void 0 },
+        recoverBindings: async () => { await this.retryPendingIntents() },
+        markBindingsStale: async () => { void 0 },
         retryPendingIntents: async () => await this.retryPendingIntents(),
       },
       getClient: async () => await this.getClient(),
@@ -264,20 +235,27 @@ export class BotMatter {
 
   /** Read one intent row by id (diagnostics and tests). */
   async getIntent(intentId: string): Promise<MatterIntentRecord | undefined> {
-    await this.deps.activity.ensureInitialized()
-    const domain = await this.deps.activity.openDomainForWrite()
+    await this.deps.store.ensureInitialized()
+    const domain = await this.deps.store.openDomainForWrite()
     return domain.table('matter_intents').get(intentId) as unknown as MatterIntentRecord | undefined
   }
 
-  /** List intent rows in creation order. */
-  async listIntents(filter?: { readonly activityId?: string; readonly state?: MatterIntentState }): Promise<readonly MatterIntentRecord[]> {
-    await this.deps.activity.ensureInitialized()
-    const domain = await this.deps.activity.openDomainForWrite()
+  /** List intent rows in creation order, optionally filtered by issue/state/kind. */
+  async listIntents(filter?: {
+    readonly issueId?: string
+    readonly activityId?: string
+    readonly state?: MatterIntentState
+    readonly kind?: string
+  }): Promise<readonly MatterIntentRecord[]> {
+    await this.deps.store.ensureInitialized()
+    const domain = await this.deps.store.openDomainForWrite()
     const rows: MatterIntentRecord[] = []
     for (const [, row] of domain.table('matter_intents').entries()) {
       const record = row as unknown as MatterIntentRecord
-      if (filter?.activityId !== undefined && record.activityId !== filter.activityId) continue
+      if (filter?.issueId !== undefined && record.issueId !== filter.issueId) continue
+      if (filter?.activityId !== undefined) continue
       if (filter?.state !== undefined && record.state !== filter.state) continue
+      if (filter?.kind !== undefined && record.kind !== filter.kind) continue
       rows.push(record)
     }
     rows.sort((left, right) => left.createdAt - right.createdAt || left.intentId.localeCompare(right.intentId))
@@ -323,22 +301,9 @@ export class BotMatter {
     return this.httpClient
   }
 
-  private assertConfigured(): void {
-    if (!this.isConfigured()) throw notReady('matter-not-configured')
-  }
-
-  private async openDomain(): Promise<DshBotsDomain> {
-    try {
-      return await this.deps.activity.openDomainForWrite()
-    } catch (error) {
-      if (error instanceof RemoteError) throw error
-      throw notReady('matter-not-configured')
-    }
-  }
-
   private log(level: 'info' | 'warn' | 'debug', event: string, fields: Record<string, unknown>): void {
     const parts = [`dsh-bots matter ${event}`]
-    for (const key of ['activityId', 'issueId', 'intentId', 'commentId', 'kind', 'state', 'cursor', 'code', 'durationMs']) {
+    for (const key of ['issueId', 'intentId', 'commentId', 'kind', 'state', 'cursor', 'code', 'durationMs']) {
       const value = fields[key]
       if (value !== undefined) parts.push(`${key}=${String(value)}`)
     }
@@ -355,7 +320,7 @@ export class BotMatter {
   }
 
   /** Map a Matter client failure onto the stable `bots/*` error vocabulary. */
-  private mapMatterError(error: unknown, context: { readonly issueId?: string; readonly activityId?: string; readonly requestId?: string } = {}): RemoteError {
+  private mapMatterError(error: unknown, context: { readonly issueId?: string; readonly requestId?: string } = {}): RemoteError {
     if (error instanceof RemoteError) return error
     if (error instanceof MatterClientError) {
       switch (error.code) {
@@ -375,13 +340,9 @@ export class BotMatter {
             ...(context.issueId === undefined ? {} : { issueId: context.issueId }),
           })
         case 'matter/forbidden':
-          return new RemoteError(BOT_ERROR_CODES.forbidden, 'Matter denied this Bot operation', {
-            reason: 'matter-forbidden',
-          })
+          return new RemoteError(BOT_ERROR_CODES.forbidden, 'Matter denied this Bot operation', { reason: 'matter-forbidden' })
         case 'matter/unauthorized':
-          return new RemoteError(BOT_ERROR_CODES.forbidden, 'Matter rejected the Bot credential', {
-            reason: 'matter-unauthorized',
-          })
+          return new RemoteError(BOT_ERROR_CODES.forbidden, 'Matter rejected the Bot credential', { reason: 'matter-unauthorized' })
         case 'matter/not-ready':
           return notReady('credential-missing', this.deps.config.matter.credentialRef)
         case 'matter/invalid':
@@ -394,10 +355,7 @@ export class BotMatter {
             causeCode: error.causeCode ?? 'matter/unsupported',
           })
         case 'matter/tool':
-          return new RemoteError(BOT_ERROR_CODES.invalid, 'Matter tool call failed', {
-            field: 'matter',
-            reason: 'matter-tool-error',
-          })
+          return new RemoteError(BOT_ERROR_CODES.invalid, 'Matter tool call failed', { field: 'matter', reason: 'matter-tool-error' })
         case 'matter/unavailable':
           return new RemoteError(BOT_ERROR_CODES.upstreamUnavailable, 'Matter is temporarily unavailable', {
             causeCode: error.causeCode ?? (error.status === undefined ? 'network' : `http/${error.status}`),
@@ -405,11 +363,6 @@ export class BotMatter {
       }
     }
     return new RemoteError(BOT_ERROR_CODES.upstreamUnavailable, 'Matter operation failed', { causeCode: 'unknown' })
-  }
-
-  /** Whether one Matter failure is safe to retry with the same request id. */
-  private isRetryable(error: unknown): boolean {
-    return error instanceof MatterClientError && error.retryable
   }
 
   private errorCodeOf(error: unknown): string {
@@ -424,1703 +377,476 @@ export class BotMatter {
     return 'matter/unknown'
   }
 
+  private isRetryable(error: unknown): boolean {
+    return error instanceof MatterClientError && error.retryable
+  }
+
   // -------------------------------------------------------------------------
   // Intent persistence helpers (called inside the shared serial queue)
   // -------------------------------------------------------------------------
 
-  private findIntentInDomain(
-    domain: DshBotsDomain,
-    query: { readonly requestId: string; readonly kind: MatterIntentKind; readonly activityId?: string },
-  ): MatterIntentRecord | undefined {
+  private findIntentInDomain(domain: DshBotsDomain, query: { readonly requestId: string; readonly kind: string }): MatterIntentRecord | undefined {
     for (const [, row] of domain.table('matter_intents').entries()) {
       const record = row as unknown as MatterIntentRecord
-      if (record.requestId === query.requestId && record.kind === query.kind
-        && (query.activityId === undefined || record.activityId === query.activityId)) {
-        return record
-      }
+      if (record.requestId === query.requestId && record.kind === query.kind) return record
     }
     return undefined
   }
 
-  private async prepareIntentInDomain(
-    domain: DshBotsDomain,
-    input: {
-      readonly kind: MatterIntentKind
-      readonly activityId?: string
-      readonly issueId?: string
-      readonly requestId: string
-      readonly baseRev?: number
-      readonly askEventId?: string
-      readonly payloadSummary?: string
-    },
-  ): Promise<{ readonly intent: MatterIntentRecord; readonly confirmed: boolean }> {
-    const now = this.now()
-    const existing = this.findIntentInDomain(domain, {
-      requestId: input.requestId,
-      kind: input.kind,
-      ...(input.activityId === undefined ? {} : { activityId: input.activityId }),
-    })
-    if (existing !== undefined) {
-      if (existing.state === 'confirmed') return { intent: existing, confirmed: true }
-      const next: MatterIntentRecord = {
-        ...existing,
+  private async writeIntent(domain: DshBotsDomain, intent: MatterIntentRecord): Promise<void> {
+    await domain.table('matter_intents').put(intent.intentId, {
+      intentId: intent.intentId,
+      kind: intent.kind,
+      state: intent.state,
+      attempts: intent.attempts,
+      ...(intent.issueId === undefined ? {} : { issueId: intent.issueId }),
+      ...(intent.requestId === undefined ? {} : { requestId: intent.requestId }),
+      ...(intent.sourceId === undefined ? {} : { sourceId: intent.sourceId }),
+      ...(intent.baseRev === undefined ? {} : { baseRev: intent.baseRev }),
+      ...(intent.commentId === undefined ? {} : { commentId: intent.commentId }),
+      ...(intent.payloadSummary === undefined ? {} : { payloadSummary: truncateSummaryBytes(intent.payloadSummary, 1024) }),
+      ...(intent.resultSummary === undefined ? {} : { resultSummary: truncateSummaryBytes(intent.resultSummary, 1024) }),
+      ...(intent.errorCode === undefined ? {} : { errorCode: intent.errorCode }),
+      ...(intent.errorSummary === undefined ? {} : { errorSummary: truncateSummaryBytes(intent.errorSummary, 1024) }),
+      ...(intent.nextAttemptAt === undefined ? {} : { nextAttemptAt: intent.nextAttemptAt }),
+      createdAt: intent.createdAt,
+      updatedAt: intent.updatedAt,
+    } as never)
+  }
+
+  private nextIntentId(kind: string, requestId: string): string {
+    return `mi_${kind}_${Buffer.from(requestId, 'utf8').toString('base64url').slice(0, 32)}`
+  }
+
+  /** Retry delay before the next attempt of a pending intent. */
+  private backoffMs(attempts: number): number {
+    return Math.min(300_000, 2_000 * 2 ** Math.max(0, attempts - 1))
+  }
+
+  /** Reject writes aimed at an issue that is not bound to the calling Bot. */
+  private assertOwnership(domain: DshBotsDomain, botId: string | undefined, issueId: string): void {
+    if (botId === undefined) return
+    if (!botOwnsIssue(domain, botId, issueId)) {
+      throw new RemoteError(BOT_ERROR_CODES.forbidden, 'Matter issue is not bound to this Bot', {
+        reason: `issue-not-bound:${issueId}`,
+      })
+    }
+  }
+
+  /** Create or reuse the intent for one write and return it. */
+  private async prepareIntent(input: {
+    readonly kind: MatterIntentKind
+    readonly issueId: string
+    readonly requestId: string
+    readonly baseRev?: number
+    readonly payloadSummary?: string
+  }): Promise<{ readonly intent: MatterIntentRecord; readonly duplicate: boolean }> {
+    return await this.deps.queue.run(async () => {
+      const domain = await this.deps.store.openDomainForWrite()
+      const existing = this.findIntentInDomain(domain, { requestId: input.requestId, kind: input.kind })
+      if (existing !== undefined) {
+        if (existing.issueId !== input.issueId) {
+          throw new RemoteError(BOT_ERROR_CODES.conflict, 'requestId was already used for another issue', {
+            requestId: input.requestId,
+            entity: input.kind,
+            ...(existing.issueId === undefined ? {} : { issueId: existing.issueId }),
+          })
+        }
+        if (existing.state === 'confirmed' || existing.state === 'stale' || existing.state === 'failed') {
+          return { intent: existing, duplicate: true }
+        }
+        const next: MatterIntentRecord = {
+          ...existing,
+          state: 'pending',
+          attempts: existing.attempts + 1,
+          ...(input.baseRev === undefined ? {} : { baseRev: input.baseRev }),
+          ...(input.payloadSummary === undefined ? {} : { payloadSummary: input.payloadSummary }),
+          errorCode: undefined,
+          errorSummary: undefined,
+          nextAttemptAt: undefined,
+          updatedAt: this.now(),
+        }
+        await this.writeIntent(domain, next)
+        return { intent: next, duplicate: false }
+      }
+      const now = this.now()
+      const intent: MatterIntentRecord = {
+        intentId: this.nextIntentId(input.kind, input.requestId),
+        kind: input.kind,
         state: 'pending',
-        attempts: existing.attempts + 1,
-        ...(input.issueId === undefined ? {} : { issueId: input.issueId }),
+        attempts: 1,
+        issueId: input.issueId,
+        requestId: input.requestId,
         ...(input.baseRev === undefined ? {} : { baseRev: input.baseRev }),
-        ...(input.askEventId === undefined ? {} : { askEventId: input.askEventId }),
         ...(input.payloadSummary === undefined ? {} : { payloadSummary: input.payloadSummary }),
-        errorCode: undefined,
-        errorSummary: undefined,
+        createdAt: now,
         updatedAt: now,
       }
-      await domain.table('matter_intents').put(next.intentId, sanitizeIntent(next) as never)
-      return { intent: next, confirmed: false }
-    }
-    const intent: MatterIntentRecord = {
-      intentId: `mi_${randomUUID()}`,
-      kind: input.kind,
-      state: 'pending',
-      attempts: 1,
-      ...(input.activityId === undefined ? {} : { activityId: input.activityId }),
-      ...(input.issueId === undefined ? {} : { issueId: input.issueId }),
-      requestId: input.requestId,
-      ...(input.baseRev === undefined ? {} : { baseRev: input.baseRev }),
-      ...(input.askEventId === undefined ? {} : { askEventId: input.askEventId }),
-      ...(input.payloadSummary === undefined ? {} : { payloadSummary: input.payloadSummary }),
-      createdAt: now,
-      updatedAt: now,
-    }
-    await domain.table('matter_intents').put(intent.intentId, sanitizeIntent(intent) as never)
-    return { intent, confirmed: false }
+      await this.writeIntent(domain, intent)
+      return { intent, duplicate: false }
+    })
   }
 
-  private async updateIntentInDomain(
-    domain: DshBotsDomain,
-    intent: MatterIntentRecord,
-    patch: Partial<Pick<MatterIntentRecord, 'state' | 'issueId' | 'commentId' | 'resultSummary' | 'errorCode' | 'errorSummary'>>,
-  ): Promise<MatterIntentRecord> {
-    const next: MatterIntentRecord = {
-      ...intent,
-      ...patch,
-      updatedAt: this.now(),
-    }
-    await domain.table('matter_intents').put(next.intentId, sanitizeIntent(next) as never)
-    return next
+  private async updateIntent(intent: MatterIntentRecord, patch: Partial<Pick<MatterIntentRecord, 'state' | 'commentId' | 'resultSummary' | 'errorCode' | 'errorSummary' | 'nextAttemptAt' | 'baseRev'>>): Promise<MatterIntentRecord> {
+    return await this.deps.queue.run(async () => {
+      const domain = await this.deps.store.openDomainForWrite()
+      const next: MatterIntentRecord = { ...intent, ...patch, updatedAt: this.now() }
+      await this.writeIntent(domain, next)
+      return next
+    })
   }
 
-  private async recordIntentOutcome(
-    domain: DshBotsDomain,
-    intent: MatterIntentRecord,
-    error: unknown,
-  ): Promise<MatterIntentRecord> {
-    if (this.isRetryable(error)) {
-      this.deps.metrics?.increment('matter_intents_retry')
-      return await this.updateIntentInDomain(domain, intent, {
-        state: 'pending',
-        errorCode: this.errorCodeOf(error),
-        errorSummary: this.errorSummaryOf(error),
-      })
-    }
-    this.deps.metrics?.increment('matter_intents_failed')
-    const isStale = error instanceof MatterClientError && error.code === 'matter/conflict'
-    if (isStale) this.deps.metrics?.increment('matter_intents_stale')
-    return await this.updateIntentInDomain(domain, intent, {
-      state: isStale ? 'stale' : 'failed',
+  private async recordIntentFailure(intent: MatterIntentRecord, error: unknown): Promise<MatterIntentRecord> {
+    const retryable = this.isRetryable(error)
+    const attempts = intent.attempts
+    const exhausted = attempts >= this.deps.config.scheduler.maxAttempts
+    const state: MatterIntentState = retryable
+      ? (exhausted ? 'failed' : 'pending')
+      : (error instanceof MatterClientError && error.code === 'matter/conflict' ? 'stale' : 'failed')
+    if (state === 'stale') this.deps.metrics?.increment('matter_intents_stale')
+    if (state === 'failed') this.deps.metrics?.increment('matter_intents_failed')
+    if (state === 'pending') this.deps.metrics?.increment('matter_intents_retry')
+    return await this.updateIntent(intent, {
+      state,
       errorCode: this.errorCodeOf(error),
       errorSummary: this.errorSummaryOf(error),
+      ...(state === 'pending' ? { nextAttemptAt: this.now() + this.backoffMs(attempts) } : { nextAttemptAt: undefined }),
     })
   }
 
-  private async enqueueWake(wake: WakeAfter): Promise<void> {
-    if (this.deps.wake === undefined) return
+  // -------------------------------------------------------------------------
+  // Controlled issue writes (assign / status / comment)
+  // -------------------------------------------------------------------------
+
+  /** Read the current Matter issue (for conflict re-read and assignee checks). */
+  async readIssue(issueId: string): Promise<MatterIssueView> {
+    const client = await this.getClient()
     try {
-      await this.deps.wake.enqueue(wake)
+      return await client.getIssue(issueId)
     } catch (error) {
-      this.log('warn', 'wake-enqueue-failed', { activityId: wake.activityId, code: this.errorCodeOf(error) })
-      throw error
+      throw this.mapMatterError(error, { issueId })
     }
   }
 
-  private async flushWakes(wakes: readonly WakeAfter[]): Promise<void> {
-    for (const wake of wakes) await this.enqueueWake(wake)
-  }
-
-  private wakeItem(
-    activity: ActivitySidecarRecord | undefined,
-    input: {
-      readonly activityId?: string
-      readonly displayId?: string
-      readonly kind: string
-      readonly fact: string
-      readonly requiredAction: string
-      readonly idempotencyKey: string
-    },
-  ): WakeAfter['digestItem'] {
-    return {
-      ...(input.activityId === undefined ? {} : { activityId: input.activityId }),
-      ...(input.displayId === undefined
-        ? (activity === undefined ? {} : { displayId: displayIdOf(activity) })
-        : { displayId: input.displayId }),
-      kind: input.kind,
-      fact: input.fact,
-      requiredAction: input.requiredAction,
-      idempotencyKey: input.idempotencyKey,
+  /**
+   * Replace or reassign the Matter assignee set for one issue. Uses the calling
+   * Bot's `matterMemberId` or another Bot's member id; a stale `expectedRev`
+   * conflicts without overwriting (caller re-reads).
+   */
+  async assignIssue(input: AssignIssueInput): Promise<IssueWriteResult> {
+    const domain = await this.deps.ready
+    this.assertOwnership(domain, input.botId, input.issueId)
+    let memberIds: readonly string[]
+    if (input.clear === true) {
+      memberIds = []
+    } else if (input.toBotId !== undefined) {
+      const target = domain.table('bots').get(input.toBotId) as unknown as BotRecord | undefined
+      if (target === undefined || target.archivedAt !== undefined) {
+        throw new RemoteError(BOT_ERROR_CODES.notFound, `bot "${input.toBotId}" does not exist`, { botId: input.toBotId })
+      }
+      const memberId = typeof target.matterMemberId === 'string' && target.matterMemberId.length > 0
+        ? target.matterMemberId
+        : undefined
+      if (memberId === undefined) {
+        throw new RemoteError(BOT_ERROR_CODES.locked, 'target Bot has no Matter member id', { reason: 'matter-member-missing' })
+      }
+      memberIds = [memberId]
+    } else if (input.memberIds !== undefined) {
+      memberIds = input.memberIds
+    } else {
+      throw new RemoteError(BOT_ERROR_CODES.invalid, 'invalid assign: nothing-to-change', { field: 'memberIds', reason: 'required' })
     }
-  }
-
-  // -------------------------------------------------------------------------
-  // activity_promote / activity_adopt
-  // -------------------------------------------------------------------------
-
-  /** Bind an existing Activity to a newly created Matter issue. */
-  async promote(input: PromoteActivityInput): Promise<ActivityDetailDto> {
-    this.assertConfigured()
-    const activityId = input.activityId
-    if (typeof activityId !== 'string' || activityId.length === 0 || activityId.length > 200) invalid('activityId', 'invalid')
-    if (typeof input.expectedRev !== 'number' || !Number.isInteger(input.expectedRev) || input.expectedRev < 0) invalid('expectedRev', 'invalid')
-    const operation = async (): Promise<ActivityDetailDto> => {
-      await this.deps.activity.ensureInitialized()
-      return await this.deps.queue.run(async () => {
-        const domain = await this.openDomain()
-        const current = domain.table('activity_sidecar').get(activityId) as unknown as ActivitySidecarRecord | undefined
-        if (current === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.notFound, `activity "${activityId}" does not exist`, { activityId })
-        }
-        if (input.expectedRev !== current.rev) {
-          throw new RemoteError(BOT_ERROR_CODES.conflict, 'Activity revision conflict', { rev: current.rev, entity: 'activity', activityId })
-        }
-        if (current.issueId !== undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.conflict, 'Activity is already bound to a Matter issue', {
-            rev: current.rev,
-            entity: 'activity',
-            activityId,
-            issueId: current.issueId,
-            requestId: input.requestId,
-          })
-        }
-        const matterRequestId = `activity:${activityId}:promote`
-        const existingIntent = this.findIntentInDomain(domain, { requestId: matterRequestId, kind: 'promote', activityId })
-        if (existingIntent?.state === 'confirmed' && existingIntent.issueId !== undefined) {
-          // A previous attempt created the issue but did not persist the local binding.
-          const client = await this.getClient().catch((error: unknown) => { throw this.mapMatterError(error, { activityId }) })
-          let issue: MatterIssueView
-          try {
-            issue = await client.getIssue(existingIntent.issueId)
-          } catch (error) {
-            if (this.isRetryable(error)) {
-              await this.updateIntentInDomain(domain, existingIntent, {
-                state: 'pending',
-                errorCode: this.errorCodeOf(error),
-                errorSummary: this.errorSummaryOf(error),
-              })
-            }
-            throw this.mapMatterError(error, { activityId, issueId: existingIntent.issueId, requestId: input.requestId })
-          }
-          return await this.bindPromotedInDomain(domain, current, existingIntent, issue, input.requestId, input.actor)
-        }
-        const { intent } = await this.prepareIntentInDomain(domain, {
-          kind: 'promote',
-          activityId,
-          requestId: matterRequestId,
-          payloadSummary: truncateSummaryBytes(`create issue title=${current.title} status=${current.status}`, 512),
-        })
-        const client = await this.getClient().catch(async (error: unknown) => {
-          await this.recordIntentOutcome(domain, intent, error)
-          throw this.mapMatterError(error, { activityId, requestId: input.requestId })
-        })
-        const md = renderPromoteMarkdown(current)
-        let issue: MatterIssueView
-        try {
-          issue = await client.createIssue({
-            requestId: matterRequestId,
-            title: current.title,
-            issueType: 'task',
-            status: current.status,
-            md,
-          })
-        } catch (error) {
-          await this.recordIntentOutcome(domain, intent, error)
-          this.log(this.isRetryable(error) ? 'warn' : 'info', 'promote-failed', {
-            activityId, intentId: intent.intentId, code: this.errorCodeOf(error),
-          })
-          throw this.mapMatterError(error, { activityId, requestId: input.requestId })
-        }
-        return await this.bindPromotedInDomain(domain, current, intent, issue, input.requestId, input.actor)
-      })
-    }
-    return await this.deps.activity.runIdempotent('tool:activity_promote', input.requestId, { activityId, expectedRev: input.expectedRev }, operation)
-  }
-
-  private async bindPromotedInDomain(
-    domain: DshBotsDomain,
-    current: ActivitySidecarRecord,
-    intent: MatterIntentRecord,
-    issue: MatterIssueView,
-    toolRequestId: string,
-    actor?: ActivityActor,
-  ): Promise<ActivityDetailDto> {
-    const now = this.now()
-    // A terminal Activity may keep its old issueId for audit; only non-terminal bindings conflict.
-    if (!isTerminal(current.status)) {
-      for (const [, row] of domain.table('activity_sidecar').entries()) {
-        const other = row as unknown as ActivitySidecarRecord
-        if (other.activityId === current.activityId) continue
-        if (other.issueId !== issue.id || other.matterSupersededAt !== undefined) continue
-        if (!isTerminal(other.status)) {
-          throw new RemoteError(BOT_ERROR_CODES.conflict, 'Matter issue is already bound to another active Activity', {
-            rev: other.rev,
-            entity: 'issue',
-            issueId: issue.id,
-            activityId: other.activityId,
-            requestId: toolRequestId,
-          })
-        }
+    const prepared = await this.prepareIntent({
+      kind: 'assign',
+      issueId: input.issueId,
+      requestId: input.requestId,
+      payloadSummary: `assignees=${memberIds.join(',')}${input.toBotId === undefined ? '' : ` bot=${input.toBotId}`}`,
+    })
+    if (prepared.duplicate) {
+      return {
+        issue: await this.readIssue(input.issueId),
+        intent: prepared.intent,
+        duplicate: true,
       }
     }
-    for (const [, row] of domain.table('activity_sidecar').entries()) {
-      const other = row as unknown as ActivitySidecarRecord
-      if (other.activityId === current.activityId) continue
-      if (other.issueId === issue.id && other.matterSupersededAt === undefined && isTerminal(other.status)) {
-        await domain.table('activity_sidecar').put(other.activityId, { ...other, matterSupersededAt: now } as never)
-      }
+    const client = await this.getClient()
+    if (typeof client.setAssignees !== 'function') {
+      const failed = await this.recordIntentFailure(prepared.intent, new MatterClientError('matter/unsupported', 'Matter client does not support setAssignees'))
+      throw new RemoteError(BOT_ERROR_CODES.upstreamUnavailable, 'Matter client does not support setAssignees', { causeCode: 'matter/unsupported' })
+      void failed
     }
-    const nextRev = current.rev + 1
-    const status = isStatus(issue.status) ? issue.status : current.status
-    const next: ActivitySidecarRecord = {
-      ...current,
-      source: 'promote',
-      status,
-      issueId: issue.id,
-      matterRev: issue.rev,
-      statusConfirmedAt: now,
-      matterStale: false,
-      matterBindingState: 'active',
-      matterSupersededAt: undefined,
-      updatedAt: now,
-      rev: nextRev,
-    }
-    await this.deps.activity.putSidecar(domain, next)
-    await this.deps.activity.appendEvent(domain, {
-      activityId: current.activityId,
-      botId: current.botId,
-      at: now,
-      kind: 'activity/promoted',
-      actor: actor ?? { kind: 'bot', id: current.botId },
-      requestId: toolRequestId,
-      baseRev: current.rev,
-      rev: nextRev,
-      summary: `promoted ${displayIdOf(current)} -> ${issue.id} (matter rev ${issue.rev})`,
-      mail: 'none',
-    })
-    await this.updateIntentInDomain(domain, intent, {
-      state: 'confirmed',
-      issueId: issue.id,
-      resultSummary: `issue ${issue.id} status=${status} rev=${issue.rev}`,
-    })
-    await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-    this.log('info', 'promoted', { activityId: current.activityId, issueId: issue.id, intentId: intent.intentId })
-    return this.deps.activity.buildDetail(domain, next)
-  }
-
-  /** Create an Activity bound to an existing Matter issue, without assigning a local `#n`. */
-  async adopt(input: AdoptIssueInput): Promise<ActivityDetailDto> {
-    this.assertConfigured()
-    const issueId = input.issueId
-    if (typeof issueId !== 'string' || issueId.trim().length === 0 || issueId.length > 200) invalid('issueId', 'invalid')
-    const operation = async (): Promise<ActivityDetailDto> => {
-      await this.deps.activity.ensureInitialized()
-      return await this.deps.queue.run(async () => {
-        const domain = await this.openDomain()
-        for (const [, row] of domain.table('activity_sidecar').entries()) {
-          const other = row as unknown as ActivitySidecarRecord
-          if (other.issueId !== issueId || other.matterSupersededAt !== undefined) continue
-          if (!isTerminal(other.status)) {
-            throw new RemoteError(BOT_ERROR_CODES.conflict, 'Matter issue is already bound to an active Activity', {
-              rev: other.rev,
-              entity: 'issue',
-              issueId,
-              activityId: other.activityId,
-              requestId: input.requestId,
-            })
-          }
-        }
-        const client = await this.getClient().catch((error: unknown) => {
-          throw this.mapMatterError(error, { issueId, requestId: input.requestId })
+    if (input.expectedRev !== undefined) {
+      const current = await this.readIssue(input.issueId)
+      if (current.rev !== input.expectedRev) {
+        const stale = await this.updateIntent(prepared.intent, {
+          state: 'stale',
+          baseRev: current.rev,
+          errorCode: 'matter/conflict',
+          errorSummary: `expectedRev ${String(input.expectedRev)} does not match rev ${String(current.rev)}`,
         })
-        let issue: MatterIssueView
-        try {
-          issue = await client.getIssue(issueId)
-        } catch (error) {
-          throw this.mapMatterError(error, { issueId, requestId: input.requestId })
-        }
-        if (!isStatus(issue.status)) {
-          throw new RemoteError(BOT_ERROR_CODES.invalid, 'Matter issue has an unsupported status', { field: 'issueId', reason: 'matter-status' })
-        }
-        const now = this.now()
-        for (const [, row] of domain.table('activity_sidecar').entries()) {
-          const other = row as unknown as ActivitySidecarRecord
-          if (other.issueId !== issue.id || other.matterSupersededAt !== undefined) continue
-          if (!isTerminal(other.status)) {
-            throw new RemoteError(BOT_ERROR_CODES.conflict, 'Matter issue is already bound to an active Activity', {
-              rev: other.rev,
-              entity: 'issue',
-              issueId: issue.id,
-              activityId: other.activityId,
-              requestId: input.requestId,
-            })
-          }
-        }
-        for (const [, row] of domain.table('activity_sidecar').entries()) {
-          const other = row as unknown as ActivitySidecarRecord
-          if (other.issueId === issue.id && other.matterSupersededAt === undefined && isTerminal(other.status)) {
-            await domain.table('activity_sidecar').put(other.activityId, { ...other, matterSupersededAt: now } as never)
-          }
-        }
-        const activityId = `act_${randomUUID()}`
-        const title = truncateSummaryBytes(issue.title.trim() || issue.id, 120)
-        const record: ActivitySidecarRecord = {
-          activityId,
-          ownerSessionId: input.ownerSessionId,
-          botId: input.botId,
-          title,
-          source: 'adopt',
-          status: issue.status,
-          issueId: issue.id,
-          matterRev: issue.rev,
-          statusConfirmedAt: now,
-          matterStale: false,
-          matterBindingState: 'active',
-          blocker: null,
-          createdAt: now,
-          updatedAt: now,
-          rev: 1,
-        }
-        await this.deps.activity.putSidecar(domain, record)
-        await this.deps.activity.appendEvent(domain, {
-          activityId,
-          botId: input.botId,
-          at: now,
-          kind: 'activity/adopted',
-          actor: input.actor ?? { kind: 'bot', id: input.botId },
+        throw new RemoteError(BOT_ERROR_CODES.conflict, 'Matter revision conflict; re-read the issue before deciding', {
+          rev: current.rev,
           requestId: input.requestId,
-          baseRev: 0,
-          rev: 1,
-          summary: `adopted ${issue.id} status=${issue.status} rev=${issue.rev}`,
-          mail: 'none',
+          issueId: input.issueId,
+          entity: 'issue',
         })
-        await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: input.botId, activityId })
-        this.log('info', 'adopted', { activityId, issueId: issue.id })
-        return this.deps.activity.buildDetail(domain, record)
-      })
+        void stale
+      }
     }
-    return await this.deps.activity.runIdempotent('tool:activity_adopt', input.requestId, { issueId }, operation)
+    try {
+      await client.setAssignees({ issueId: input.issueId, memberIds, requestId: input.requestId })
+      const confirmed = await this.updateIntent(prepared.intent, { state: 'confirmed', resultSummary: `assignees=${memberIds.join(',')}` })
+      // Assigning or reassigning to a Bot binds that Bot to the issue and wakes it.
+      if (input.toBotId !== undefined) {
+        await this.deps.queue.run(async () => {
+          const open = await this.deps.store.openDomainForWrite()
+          await ensureBotIssueLink(open, { botId: input.toBotId as string, issueId: input.issueId, at: this.now() })
+        })
+        if (input.toBotId !== input.botId) {
+          await this.wakeIssue(input.toBotId, input.issueId, `assigned to bot ${input.toBotId}`, input.requestId)
+        }
+      }
+      const issue = await this.readIssue(input.issueId)
+      return { issue, intent: confirmed, duplicate: false }
+    } catch (error) {
+      const recorded = await this.recordIntentFailure(prepared.intent, error)
+      if (recorded.state === 'stale') {
+        // Conflict: never overwrite; re-read current issue revision and surface conflict.
+        const current = await this.readIssue(input.issueId).catch(() => undefined)
+        throw new RemoteError(BOT_ERROR_CODES.conflict, 'Matter revision conflict; re-read the issue before deciding', {
+          ...(current === undefined ? {} : { rev: current.rev }),
+          requestId: input.requestId,
+          issueId: input.issueId,
+          entity: 'issue',
+        })
+      }
+      throw this.mapMatterError(error, { issueId: input.issueId, requestId: input.requestId })
+    }
   }
 
-  // -------------------------------------------------------------------------
-  // Outward status writes and intents
-  // -------------------------------------------------------------------------
-
-  private async attemptStatusWriteInDomain(
-    domain: DshBotsDomain,
-    intent: MatterIntentRecord,
-    input: { readonly issueId: string; readonly status: ActivityStatus; readonly baseRev: number; readonly requestId: string; readonly noDeliverableReason?: string },
-    client: MatterClient,
-  ): Promise<{ readonly ok: true; readonly issue: MatterIssueView } | { readonly ok: false; readonly error: unknown }> {
+  /**
+   * Change one issue's status with the Bots gate mapping: evidence/deliverable
+   * is Matter's close gate, plus active-worker and active-automation guards
+   * (force requires forceReason), `baseRev` optimistic lock, and conflict
+   * re-read.
+   */
+  async setIssueStatus(input: SetIssueStatusInput): Promise<IssueWriteResult> {
+    const domain = await this.deps.ready
+    this.assertOwnership(domain, input.botId, input.issueId)
+    if (input.force === true && (input.forceReason === undefined || input.forceReason.trim().length === 0)) {
+      throw new RemoteError(BOT_ERROR_CODES.invalid, 'invalid forceReason: required', { field: 'forceReason', reason: 'required' })
+    }
+    const activeWorkers = activeWorkerCount(domain, input.issueId)
+    let activeAutomation = false
     try {
-      const issue = await client.setStatus({
+      activeAutomation = this.deps.hasActiveAutomation === undefined ? false : await this.deps.hasActiveAutomation(input.issueId)
+    } catch {
+      activeAutomation = false
+    }
+    const gate = evaluateTransitionGate({
+      issueId: input.issueId,
+      targetStatus: input.status,
+      hasDeliverable: false,
+      ...(input.noDeliverableReason === undefined ? {} : { noDeliverableReason: input.noDeliverableReason }),
+      ...(input.force === undefined ? {} : { force: input.force }),
+      ...(input.forceReason === undefined ? {} : { forceReason: input.forceReason }),
+      activeWorkers,
+      activeAutomation,
+      allowDeliverableDefer: true,
+    })
+    if (!gate.allowed) {
+      const intent = await this.prepareIntent({
+        kind: 'set-status',
+        issueId: input.issueId,
+        requestId: input.requestId,
+        baseRev: input.baseRev,
+        payloadSummary: `status=${input.status} gate=${gate.code}`,
+      })
+      const failed = await this.updateIntent(intent.intent, {
+        state: 'failed',
+        errorCode: `bots/gate-${gate.code}`,
+        errorSummary: gate.reason,
+      })
+      void failed
+      throw new RemoteError(BOT_ERROR_CODES.locked, `issue gate refused: ${gate.reason}`, {
+        reason: gate.code,
+        ...(gate.activeWorkers === undefined ? {} : { activeWorkers: gate.activeWorkers }),
+      })
+    }
+    const prepared = await this.prepareIntent({
+      kind: 'set-status',
+      issueId: input.issueId,
+      requestId: input.requestId,
+      baseRev: input.baseRev,
+      payloadSummary: `status=${input.status}`,
+    })
+    if (prepared.duplicate) {
+      return {
+        issue: await this.readIssue(input.issueId),
+        intent: prepared.intent,
+        duplicate: true,
+        gate,
+      }
+    }
+    const client = await this.getClient()
+    try {
+      await client.setStatus({
         issueId: input.issueId,
         status: input.status,
         baseRev: input.baseRev,
         requestId: input.requestId,
         ...(input.noDeliverableReason === undefined ? {} : { noDeliverableReason: input.noDeliverableReason }),
       })
-      return { ok: true, issue }
+      const confirmed = await this.updateIntent(prepared.intent, { state: 'confirmed', resultSummary: `status=${input.status}` })
+      const issue = await this.readIssue(input.issueId)
+      return { issue, intent: confirmed, duplicate: false, gate }
     } catch (error) {
-      if (error instanceof MatterClientError && error.code === 'matter/conflict') {
-        // The write may have committed before a dropped response; re-read once and accept
-        // only the exact target status as confirmation, never blindly overwrite.
-        try {
-          const fresh = await client.getIssue(input.issueId)
-          if (fresh.status === input.status) return { ok: true, issue: fresh }
-        } catch {
-          // Fall through to stale below.
-        }
-      }
-      return { ok: false, error }
-    }
-  }
-
-  private async commitStatusSuccessInDomain(
-    domain: DshBotsDomain,
-    current: ActivitySidecarRecord,
-    issue: MatterIssueView,
-    input: {
-      readonly targetStatus: ActivityStatus
-      readonly nextBlocker: ActivityBlockerDto | null
-      readonly intent: MatterIntentRecord
-      readonly requestId: string
-      readonly actor?: ActivityActor
-      readonly settle?: { readonly outcome: 'done' | 'canceled' | 'duplicate'; readonly evidence?: string }
-    },
-  ): Promise<ActivityDetailDto> {
-    const now = this.now()
-    const nextRev = current.rev + 1
-    const status = isStatus(issue.status) ? issue.status : input.targetStatus
-    const next: ActivitySidecarRecord = {
-      ...current,
-      status,
-      blocker: input.nextBlocker,
-      matterRev: issue.rev,
-      statusConfirmedAt: now,
-      matterStale: false,
-      matterBindingState: 'active',
-      updatedAt: now,
-      rev: nextRev,
-    }
-    await this.deps.activity.putSidecar(domain, next)
-    const eventActor = input.actor ?? { kind: 'bot' as const, id: current.botId }
-    if (input.settle !== undefined) {
-      const evidence = input.settle.evidence
-      await this.deps.activity.appendEvent(domain, {
-        activityId: current.activityId,
-        botId: current.botId,
-        at: now,
-        kind: 'activity/settled',
-        actor: eventActor,
-        requestId: input.requestId,
-        baseRev: current.rev,
-        rev: nextRev,
-        summary: evidence === undefined || evidence.length === 0
-          ? `settled ${input.settle.outcome} via Matter ${issue.id}`
-          : `settled ${input.settle.outcome}: ${evidence}`,
-        mail: input.actor !== undefined && input.actor.kind !== 'bot' ? 'owed' : 'none',
-      })
-    } else {
-      if (status !== current.status) {
-        await this.deps.activity.appendEvent(domain, {
-          activityId: current.activityId,
-          botId: current.botId,
-          at: now,
-          kind: 'activity/transition',
-          actor: eventActor,
+      const recorded = await this.recordIntentFailure(prepared.intent, error)
+      if (recorded.state === 'stale' || (error instanceof MatterClientError && error.code === 'matter/conflict')) {
+        const current = await this.readIssue(input.issueId).catch(() => undefined)
+        throw new RemoteError(BOT_ERROR_CODES.conflict, 'Matter revision conflict; re-read the issue before deciding', {
+          ...(current === undefined ? {} : { rev: current.rev }),
           requestId: input.requestId,
-          baseRev: current.rev,
-          rev: nextRev,
-          summary: `status ${current.status} -> ${status}`,
-          mail: 'none',
+          issueId: input.issueId,
+          entity: 'issue',
         })
       }
-      if (!sameBlocker(current.blocker, input.nextBlocker)) {
-        if (current.blocker !== null && input.nextBlocker === null) {
-          await this.deps.activity.appendEvent(domain, {
-            activityId: current.activityId,
-            botId: current.botId,
-            at: now,
-            kind: 'activity/blocker-cleared',
-            actor: eventActor,
-            requestId: input.requestId,
-            baseRev: current.rev,
-            rev: nextRev,
-            summary: `cleared ${current.blocker.kind} blocker`,
-            mail: 'owed',
-          })
-        }
-        if (input.nextBlocker !== null) {
-          await this.deps.activity.appendEvent(domain, {
-            ...(input.nextBlocker.kind === 'human' && input.nextBlocker.askEventId !== undefined ? { eventId: input.nextBlocker.askEventId } : {}),
-            activityId: current.activityId,
-            botId: current.botId,
-            at: now,
-            kind: 'activity/blocker-set',
-            actor: eventActor,
-            requestId: input.requestId,
-            baseRev: current.rev,
-            rev: nextRev,
-            summary: input.nextBlocker.kind === 'human'
-              ? `human blocker: ${input.nextBlocker.question ?? ''}`.trim()
-              : `external blocker: ${input.nextBlocker.reason ?? ''}`.trim(),
-            mail: input.nextBlocker.kind === 'human' ? 'owed' : 'none',
-          })
-        }
-      }
-    }
-    await this.updateIntentInDomain(domain, input.intent, {
-      state: 'confirmed',
-      issueId: issue.id,
-      resultSummary: `issue ${issue.id} status=${status} rev=${issue.rev}`,
-    })
-    await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-    return this.deps.activity.buildDetail(domain, next)
-  }
-
-  private async markIntentStaleOutcome(
-    domain: DshBotsDomain,
-    current: ActivitySidecarRecord,
-    intent: MatterIntentRecord,
-    error: unknown,
-    requestId: string,
-    issueId: string,
-  ): Promise<BoundOutcome> {
-    const now = this.now()
-    const nextRev = current.rev + 1
-    const next: ActivitySidecarRecord = {
-      ...current,
-      matterStale: true,
-      updatedAt: now,
-      rev: nextRev,
-    }
-    await this.deps.activity.putSidecar(domain, next)
-    const event = await this.deps.activity.appendEvent(domain, {
-      activityId: current.activityId,
-      botId: current.botId,
-      at: now,
-      kind: 'matter/status-observed',
-      actor: { kind: 'external' },
-      requestId,
-      baseRev: current.rev,
-      rev: nextRev,
-      summary: truncateSummaryBytes(`Matter status write stale for ${issueId} (request ${requestId}); re-read and decide`, 1024),
-      mail: 'none',
-    })
-    await this.updateIntentInDomain(domain, intent, {
-      state: 'stale',
-      issueId,
-      errorCode: this.errorCodeOf(error),
-      errorSummary: this.errorSummaryOf(error),
-    })
-    await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-    this.deps.metrics?.increment('matter_intents_stale')
-    this.log('info', 'status-stale', { activityId: current.activityId, issueId, intentId: intent.intentId, code: this.errorCodeOf(error) })
-    const idempotencyKey = `matter:stale:${issueId}:${intent.intentId}`
-    return {
-      ok: false,
-      error: new RemoteError(BOT_ERROR_CODES.conflict, 'Matter revision conflict; re-read the issue before deciding', {
-        ...(error instanceof MatterClientError && error.currentRev !== undefined ? { rev: error.currentRev } : {}),
-        entity: 'issue',
-        issueId,
-        activityId: current.activityId,
-        requestId,
-      }),
-      wake: {
-        botId: current.botId,
-        activityId: current.activityId,
-        kind: 'matter-event',
-        idempotencyKey,
-        sourceEventId: event.eventId,
-        digestItem: this.wakeItem(current, {
-          activityId: current.activityId,
-          kind: 'matter-status-stale',
-          fact: `Matter status write for ${issueId} conflicted (stale baseRev)`,
-          requiredAction: 'Re-read the Matter issue, decide the next status from the authoritative state, and do not overwrite human changes.',
-          idempotencyKey,
-        }),
-      },
+      throw this.mapMatterError(error, { issueId: input.issueId, requestId: input.requestId })
     }
   }
 
-  /** Bound main status/blocker transition with Matter authoritative status writes. */
-  async transitionBound(input: BoundTransitionInput): Promise<ActivityDetailDto | undefined> {
-    await this.deps.activity.ensureInitialized()
-    const initial = await this.deps.activity.getSidecar(input.activityId)
-    if (initial === undefined || initial.issueId === undefined) return undefined
-    this.assertConfigured()
-    const operation = async (): Promise<ActivityDetailDto> => {
-      await this.deps.activity.ensureInitialized()
-      const outcome = await this.deps.queue.run<BoundOutcome>(async () => {
-        const domain = await this.openDomain()
-        const current = domain.table('activity_sidecar').get(input.activityId) as unknown as ActivitySidecarRecord | undefined
-        if (current === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.notFound, `activity "${input.activityId}" does not exist`, { activityId: input.activityId })
-        }
-        if (current.issueId === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.conflict, 'Activity is not bound to Matter', { entity: 'activity', activityId: input.activityId })
-        }
-        if (input.expectedRev !== current.rev) {
-          throw new RemoteError(BOT_ERROR_CODES.conflict, 'Activity revision conflict', { rev: current.rev, entity: 'activity', activityId: input.activityId })
-        }
-        const now = this.now()
-        const nextStatus = input.status ?? current.status
-        let nextBlocker: ActivityBlockerDto | null = current.blocker
-        if (input.blockerProvided) {
-          if (input.blocker === null) nextBlocker = null
-          else nextBlocker = buildBlockerInput(current.blocker, input.blocker, now)
-        }
-        const statusChanged = nextStatus !== current.status
-        const blockerChanged = !sameBlocker(current.blocker, nextBlocker)
-        if (!statusChanged && !blockerChanged) invalid('command', 'nothing-to-change')
-        const execution = this.deps.activity.execution.resolve(current)
-        if (!isLegalActivityCombination(nextStatus, nextBlocker === null ? null : nextBlocker.kind, execution)) {
-          const reason = isTerminal(nextStatus)
-            ? 'terminal-combination-illegal'
-            : nextStatus === 'backlog'
-              ? 'backlog-requires-no-blocker-or-execution'
-              : 'blocker-requires-open-status'
-          locked(reason)
-        }
-        const issueId = current.issueId
-        const issue = current.matterRev === undefined ? undefined : current
-        if (!statusChanged) {
-          // Blocker-only changes stay local (no issue/status event); a human question is
-          // projected as a Matter comment for answer flow.
-          const askEventId = nextBlocker?.kind === 'human' && nextBlocker.askEventId === undefined
-            ? `evt_${randomUUID()}`
-            : nextBlocker?.kind === 'human' ? nextBlocker.askEventId : undefined
-          if (nextBlocker?.kind === 'human' && askEventId !== undefined && nextBlocker.askEventId === undefined) {
-            nextBlocker = { ...nextBlocker, askEventId }
-          }
-          const nextRev = current.rev + 1
-          const next: ActivitySidecarRecord = {
-            ...current,
-            blocker: nextBlocker,
-            updatedAt: now,
-            rev: nextRev,
-          }
-          await this.deps.activity.putSidecar(domain, next)
-          const eventActor = input.actor ?? { kind: 'bot' as const, id: current.botId }
-          if (current.blocker !== null && nextBlocker === null) {
-            await this.deps.activity.appendEvent(domain, {
-              activityId: current.activityId,
-              botId: current.botId,
-              at: now,
-              kind: 'activity/blocker-cleared',
-              actor: eventActor,
-              requestId: input.requestId,
-              baseRev: current.rev,
-              rev: nextRev,
-              summary: `cleared ${current.blocker.kind} blocker`,
-              mail: 'owed',
-            })
-          }
-          if (nextBlocker !== null) {
-            await this.deps.activity.appendEvent(domain, {
-              ...(nextBlocker.kind === 'human' && askEventId !== undefined ? { eventId: askEventId } : {}),
-              activityId: current.activityId,
-              botId: current.botId,
-              at: now,
-              kind: 'activity/blocker-set',
-              actor: eventActor,
-              requestId: input.requestId,
-              baseRev: current.rev,
-              rev: nextRev,
-              summary: nextBlocker.kind === 'human'
-                ? `human blocker: ${nextBlocker.question ?? ''}`.trim()
-                : `external blocker: ${nextBlocker.reason ?? ''}`.trim(),
-              mail: nextBlocker.kind === 'human' ? 'owed' : 'none',
-            })
-          }
-          await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-          if (nextBlocker !== null && nextBlocker.kind === 'human' && blockerChanged && askEventId !== undefined) {
-            const projection = await this.projectQuestionInDomain(domain, next, issueId, askEventId, nextBlocker.question ?? '', nextBlocker.options)
-            if (!projection.ok) return projection.outcome
-            await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-            return { ok: true, detail: this.deps.activity.buildDetail(domain, projection.sidecar) }
-          }
-          return { ok: true, detail: this.deps.activity.buildDetail(domain, next) }
-        }
-        const client = await this.getClient().catch(async (error: unknown) => {
-          throw this.mapMatterError(error, { activityId: current.activityId, issueId, requestId: input.requestId })
-        })
-        const baseRev = issue?.matterRev ?? (await client.getIssue(issueId))?.rev
-        if (baseRev === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.upstreamUnavailable, 'Matter issue revision is unavailable', { causeCode: 'matter/no-base-rev' })
-        }
-        const { intent, confirmed } = await this.prepareIntentInDomain(domain, {
-          kind: 'set-status',
-          activityId: current.activityId,
-          issueId,
-          requestId: input.requestId,
-          baseRev,
-          payloadSummary: truncateSummaryBytes(`status ${current.status}->${nextStatus} issue=${issueId}`, 256),
-        })
-        if (confirmed) {
-          const resolved = await client.getIssue(issueId).catch((error: unknown) => {
-            throw this.mapMatterError(error, { activityId: current.activityId, issueId, requestId: input.requestId })
-          })
-          if (resolved.status === current.status && resolved.rev === current.matterRev && sameBlocker(current.blocker, nextBlocker)) {
-            return { ok: true, detail: this.deps.activity.buildDetail(domain, current) }
-          }
-          return { ok: true, detail: await this.commitStatusSuccessInDomain(domain, current, resolved, {
-            targetStatus: nextStatus,
-            nextBlocker,
-            intent,
-            requestId: input.requestId,
-            ...(input.actor === undefined ? {} : { actor: input.actor }),
-          }) }
-        }
-        const attempt = await this.attemptStatusWriteInDomain(domain, intent, {
-          issueId,
-          status: nextStatus,
-          baseRev,
-          requestId: input.requestId,
-        }, client)
-        if (!attempt.ok) {
-          const error = attempt.error
-          if (error instanceof MatterClientError && error.code === 'matter/conflict') {
-            return await this.markIntentStaleOutcome(domain, current, intent, error, input.requestId, issueId)
-          }
-          await this.recordIntentOutcome(domain, intent, error)
-          this.log(this.isRetryable(error) ? 'warn' : 'info', 'status-write-failed', {
-            activityId: current.activityId, issueId, intentId: intent.intentId, code: this.errorCodeOf(error),
-          })
-          return { ok: false, error: this.mapMatterError(error, { activityId: current.activityId, issueId, requestId: input.requestId }) }
-        }
-        return { ok: true, detail: await this.commitStatusSuccessInDomain(domain, current, attempt.issue, {
-          targetStatus: nextStatus,
-          nextBlocker,
-          intent,
-          requestId: input.requestId,
-          ...(input.actor === undefined ? {} : { actor: input.actor }),
-        }) }
-      })
-      if (outcome.ok) return outcome.detail
-      await this.flushWakes(outcome.wake === undefined ? [] : [outcome.wake])
-      throw outcome.error
+  /** Post one issue comment through Matter (`requestId` idempotent). */
+  async addIssueComment(input: AddIssueCommentInput): Promise<IssueWriteResult> {
+    const domain = await this.deps.ready
+    this.assertOwnership(domain, input.botId, input.issueId)
+    if (typeof input.md !== 'string' || input.md.trim().length === 0 || Buffer.byteLength(input.md, 'utf8') > 8192) {
+      throw new RemoteError(BOT_ERROR_CODES.invalid, 'invalid md: required or too-large', { field: 'md', reason: 'invalid' })
     }
-    return input.explicitRequestId
-      ? await this.deps.activity.runIdempotent('activity:transition', input.requestId, input.fingerprint, operation)
-      : await operation()
-  }
-
-  /** Bound human question projection (`activity_ask`). */
-  async askBound(input: BoundAskInput): Promise<ActivityDetailDto | undefined> {
-    await this.deps.activity.ensureInitialized()
-    const initial = await this.deps.activity.getSidecar(input.activityId)
-    if (initial === undefined || initial.issueId === undefined) return undefined
-    this.assertConfigured()
-    const operation = async (): Promise<ActivityDetailDto> => {
-      await this.deps.activity.ensureInitialized()
-      const outcome = await this.deps.queue.run<BoundOutcome>(async () => {
-        const domain = await this.openDomain()
-        const current = domain.table('activity_sidecar').get(input.activityId) as unknown as ActivitySidecarRecord | undefined
-        if (current === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.notFound, `activity "${input.activityId}" does not exist`, { activityId: input.activityId })
-        }
-        if (current.issueId === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.conflict, 'Activity is not bound to Matter', { entity: 'activity', activityId: input.activityId })
-        }
-        const now = this.now()
-        let resumeEventId: string | undefined
-        if (input.explicitRequestId && current.blocker?.kind === 'human' && current.blocker.askEventId !== undefined) {
-          for (const [, row] of domain.table('activity_events').entries()) {
-            const event = row as unknown as ActivityEventRecord
-            if (event.activityId === current.activityId && event.kind === 'activity/blocker-set'
-              && event.requestId === input.requestId && event.eventId === current.blocker.askEventId) {
-              resumeEventId = event.eventId
-              break
-            }
-          }
-        }
-        let sidecar = current
-        let askEventId = resumeEventId
-        if (resumeEventId === undefined) {
-          if (input.expectedRev !== current.rev) {
-            throw new RemoteError(BOT_ERROR_CODES.conflict, 'Activity revision conflict', { rev: current.rev, entity: 'activity', activityId: input.activityId })
-          }
-          if (!(BLOCKABLE_STATUSES as readonly string[]).includes(current.status)) locked('status-not-blockable')
-          askEventId = `evt_${randomUUID()}`
-          const blocker: ActivityBlockerDto = {
-            kind: 'human',
-            question: input.question,
-            ...(input.options === undefined ? {} : { options: input.options }),
-            askEventId,
-            since: now,
-          }
-          if (!isLegalActivityCombination(current.status, blocker.kind, this.deps.activity.execution.resolve(current))) {
-            locked('blocker-requires-open-status')
-          }
-          const nextRev = current.rev + 1
-          sidecar = { ...current, blocker, updatedAt: now, rev: nextRev }
-          await this.deps.activity.putSidecar(domain, sidecar)
-          await this.deps.activity.appendEvent(domain, {
-            eventId: askEventId,
-            activityId: current.activityId,
-            botId: current.botId,
-            at: now,
-            kind: 'activity/blocker-set',
-            actor: input.actor ?? { kind: 'bot', id: current.botId },
-            requestId: input.requestId,
-            baseRev: current.rev,
-            rev: nextRev,
-            summary: `asked owner: ${input.question}`,
-            mail: 'owed',
-          })
-          await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-        }
-        if (askEventId === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.conflict, 'Activity has no pending question to project', { rev: current.rev, entity: 'activity', activityId: current.activityId })
-        }
-        const projection = await this.projectQuestionInDomain(domain, sidecar, current.issueId, askEventId, input.question, input.options)
-        if (!projection.ok) return projection.outcome
-        await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-        return { ok: true, detail: this.deps.activity.buildDetail(domain, projection.sidecar) }
-      })
-      if (outcome.ok) return outcome.detail
-      await this.flushWakes(outcome.wake === undefined ? [] : [outcome.wake])
-      throw outcome.error
-    }
-    return input.explicitRequestId
-      ? await this.deps.activity.runIdempotent('activity:ask', input.requestId, input.fingerprint, operation)
-      : await operation()
-  }
-
-  private async projectQuestionInDomain(
-    domain: DshBotsDomain,
-    current: ActivitySidecarRecord,
-    issueId: string,
-    askEventId: string,
-    question: string,
-    options?: readonly string[],
-  ): Promise<
-    | { readonly ok: true; readonly sidecar: ActivitySidecarRecord; readonly comment: MatterCommentView }
-    | { readonly ok: false; readonly outcome: BoundOutcome; readonly error: unknown }
-  > {
-    const requestId = `activity:${current.activityId}:ask:${askEventId}`
-    const { intent, confirmed } = await this.prepareIntentInDomain(domain, {
+    const prepared = await this.prepareIntent({
       kind: 'comment',
-      activityId: current.activityId,
-      issueId,
-      requestId,
-      askEventId,
-      payloadSummary: truncateSummaryBytes(`question comment issue=${issueId} ask=${askEventId}`, 256),
+      issueId: input.issueId,
+      requestId: input.requestId,
+      payloadSummary: truncateSummaryBytes(input.md.replace(/\s+/g, ' ').trim(), 200),
     })
-    let comment: MatterCommentView | undefined
-    if (confirmed && intent.commentId !== undefined) {
-      comment = { id: intent.commentId, authorId: current.questionCommentAuthorId ?? '', md: '' }
-    } else {
-      try {
-        const client = await this.getClient()
-        comment = await client.createComment({ issueId, md: renderQuestionComment(current.activityId, askEventId, question, options), requestId })
-      } catch (error) {
-        const outcome: BoundOutcome = {
-          ok: false,
-          error: this.mapMatterError(error, { activityId: current.activityId, issueId, requestId }),
-        }
-        const updatedIntent = await this.recordIntentOutcome(domain, intent, error)
-        this.log(this.isRetryable(error) ? 'warn' : 'info', 'ask-comment-failed', {
-          activityId: current.activityId, issueId, intentId: updatedIntent.intentId, code: this.errorCodeOf(error),
-        })
-        return { ok: false, outcome, error }
+    if (prepared.duplicate) {
+      return {
+        issue: await this.readIssue(input.issueId),
+        intent: prepared.intent,
+        duplicate: true,
       }
     }
-    const next: ActivitySidecarRecord = {
-      ...current,
-      questionCommentId: comment.id,
-      ...(comment.authorId.length > 0 ? { questionCommentAuthorId: comment.authorId } : {}),
-    }
-    await this.deps.activity.putSidecar(domain, next)
-    await this.updateIntentInDomain(domain, intent, {
-      state: 'confirmed',
-      issueId,
-      commentId: comment.id,
-      resultSummary: `comment ${comment.id} requestId=${requestId}`,
-    })
-    return { ok: true, sidecar: next, comment }
-  }
-
-  /** Bound settle with Matter close gate and authoritative status. */
-  async settleBound(input: BoundSettleInput): Promise<ActivityDetailDto | undefined> {
-    await this.deps.activity.ensureInitialized()
-    const initial = await this.deps.activity.getSidecar(input.activityId)
-    if (initial === undefined || initial.issueId === undefined) return undefined
-    this.assertConfigured()
-    const operation = async (): Promise<ActivityDetailDto> => {
-      await this.deps.activity.ensureInitialized()
-      const outcome = await this.deps.queue.run<BoundOutcome>(async () => {
-        const domain = await this.openDomain()
-        const current = domain.table('activity_sidecar').get(input.activityId) as unknown as ActivitySidecarRecord | undefined
-        if (current === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.notFound, `activity "${input.activityId}" does not exist`, { activityId: input.activityId })
-        }
-        if (current.issueId === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.conflict, 'Activity is not bound to Matter', { entity: 'activity', activityId: input.activityId })
-        }
-        if (input.expectedRev !== current.rev) {
-          throw new RemoteError(BOT_ERROR_CODES.conflict, 'Activity revision conflict', { rev: current.rev, entity: 'activity', activityId: input.activityId })
-        }
-        if (current.blocker !== null) locked('blocker-not-cleared')
-        const execution = this.deps.activity.execution.resolve(current)
-        if (!isLegalActivityCombination(input.outcome, null, execution)) {
-          locked(input.outcome === 'done'
-            ? 'done-requires-none-or-done-execution'
-            : 'terminal-requires-idle-execution')
-        }
-        const issueId = current.issueId
-        const client = await this.getClient().catch((error: unknown) => {
-          throw this.mapMatterError(error, { activityId: current.activityId, issueId, requestId: input.requestId })
-        })
-        let baseRev = current.matterRev
-        let noDeliverableReason: string | undefined
-        if (input.outcome === 'done') {
-          let issue: MatterIssueView
-          try {
-            issue = await client.getIssue(issueId)
-          } catch (error) {
-            throw this.mapMatterError(error, { activityId: current.activityId, issueId, requestId: input.requestId })
-          }
-          if (baseRev === undefined) baseRev = issue.rev
-          if (baseRev !== issue.rev) {
-            if (issue.status === current.status) {
-              // Non-status edits (for example linking a deliverable document) also bump Matter's
-              // rev; when the authoritative status still matches, use the fresh rev rather than
-              // falsely reporting a human status conflict.
-              baseRev = issue.rev
-            } else {
-              // The authoritative status changed: mark stale and wake instead of overwriting.
-              const intentProbe = this.findIntentInDomain(domain, { requestId: input.requestId, kind: 'set-status', activityId: current.activityId })
-              const staleIntent = intentProbe ?? (await this.prepareIntentInDomain(domain, {
-                kind: 'set-status',
-                activityId: current.activityId,
-                issueId,
-                requestId: input.requestId,
-                baseRev,
-                payloadSummary: truncateSummaryBytes(`settle ${input.outcome} issue=${issueId}`, 256),
-              })).intent
-              return await this.markIntentStaleOutcome(domain, current, staleIntent, new MatterClientError('matter/conflict', 'Matter revision conflict', { currentRev: issue.rev }), input.requestId, issueId)
-            }
-          }
-          const hasDeliverable = issue.links.some(link => link.role === 'deliverable')
-          const existingReason = issue.noDeliverableReason
-          if (!hasDeliverable && (existingReason === undefined || existingReason.trim().length === 0)) {
-            if (input.evidence === undefined || input.evidence.length === 0) {
-              throw new RemoteError(BOT_ERROR_CODES.locked, 'Matter completion gate requires a deliverable document link or noDeliverableReason', {
-                reason: 'matter-deliverable-required',
-              })
-            }
-            const trimmedEvidence = input.evidence.trim()
-            if (/^(https?:\/\/\S+|matter:\/\/\S+|DOC-\d+)$/i.test(trimmedEvidence)) {
-              throw new RemoteError(
-                BOT_ERROR_CODES.locked,
-                'Matter MCP does not expose linkDocument; link the deliverable document in Matter (UI or matterIssues/linkDocument) or pass a plain noDeliverableReason',
-                { reason: 'matter-deliverable-link-required' },
-              )
-            }
-            noDeliverableReason = trimmedEvidence
-          }
-        } else if (baseRev === undefined) {
-          try {
-            baseRev = (await client.getIssue(issueId)).rev
-          } catch (error) {
-            throw this.mapMatterError(error, { activityId: current.activityId, issueId, requestId: input.requestId })
-          }
-        }
-        const { intent, confirmed } = await this.prepareIntentInDomain(domain, {
-          kind: 'set-status',
-          activityId: current.activityId,
-          issueId,
-          requestId: input.requestId,
-          baseRev,
-          payloadSummary: truncateSummaryBytes(`settle ${input.outcome} issue=${issueId}`, 256),
-        })
-        if (!confirmed) {
-          const attempt = await this.attemptStatusWriteInDomain(domain, intent, {
-            issueId,
-            status: input.outcome,
-            baseRev,
-            requestId: input.requestId,
-            ...(noDeliverableReason === undefined ? {} : { noDeliverableReason }),
-          }, client)
-          if (!attempt.ok) {
-            const error = attempt.error
-            if (error instanceof MatterClientError && error.code === 'matter/conflict') {
-              return await this.markIntentStaleOutcome(domain, current, intent, error, input.requestId, issueId)
-            }
-            await this.recordIntentOutcome(domain, intent, error)
-            this.log(this.isRetryable(error) ? 'warn' : 'info', 'settle-write-failed', {
-              activityId: current.activityId, issueId, intentId: intent.intentId, code: this.errorCodeOf(error),
-            })
-            return { ok: false, error: this.mapMatterError(error, { activityId: current.activityId, issueId, requestId: input.requestId }) }
-          }
-          return { ok: true, detail: await this.commitStatusSuccessInDomain(domain, current, attempt.issue, {
-            targetStatus: input.outcome,
-            nextBlocker: null,
-            intent,
-            requestId: input.requestId,
-            ...(input.actor === undefined ? {} : { actor: input.actor }),
-            settle: { outcome: input.outcome, ...(input.evidence === undefined ? {} : { evidence: input.evidence }) },
-          }) }
-        }
-        const resolved = await client.getIssue(issueId).catch((error: unknown) => {
-          throw this.mapMatterError(error, { activityId: current.activityId, issueId, requestId: input.requestId })
-        })
-        if (resolved.status === current.status && current.blocker === null && resolved.rev === current.matterRev) {
-          return { ok: true, detail: this.deps.activity.buildDetail(domain, current) }
-        }
-        return { ok: true, detail: await this.commitStatusSuccessInDomain(domain, current, resolved, {
-          targetStatus: input.outcome,
-          nextBlocker: null,
-          intent,
-          requestId: input.requestId,
-          ...(input.actor === undefined ? {} : { actor: input.actor }),
-          settle: { outcome: input.outcome, ...(input.evidence === undefined ? {} : { evidence: input.evidence }) },
-        }) }
+    const client = await this.getClient()
+    try {
+      const comment = await client.createComment({ issueId: input.issueId, md: input.md, requestId: input.requestId })
+      const confirmed = await this.updateIntent(prepared.intent, {
+        state: 'confirmed',
+        commentId: comment.id,
+        resultSummary: `comment=${comment.id}`,
       })
-      if (outcome.ok) return outcome.detail
-      await this.flushWakes(outcome.wake === undefined ? [] : [outcome.wake])
-      throw outcome.error
+      const issue = await this.readIssue(input.issueId)
+      return { issue, intent: confirmed, duplicate: false }
+    } catch (error) {
+      await this.recordIntentFailure(prepared.intent, error)
+      throw this.mapMatterError(error, { issueId: input.issueId, requestId: input.requestId })
     }
-    return input.explicitRequestId
-      ? await this.deps.activity.runIdempotent('activity:settle', input.requestId, input.fingerprint, operation)
-      : await operation()
   }
 
-  // -------------------------------------------------------------------------
-  // Event replay handlers
-  // -------------------------------------------------------------------------
-
-  /** Mark every active bound Activity's projection stale flag. */
-  async markBindingsStale(stale: boolean): Promise<void> {
-    await this.deps.activity.ensureInitialized()
-    await this.deps.queue.run(async () => {
-      const domain = await this.openDomain()
-      let changed = false
-      let botId: string | undefined
-      for (const [, row] of domain.table('activity_sidecar').entries()) {
-        const record = row as unknown as ActivitySidecarRecord
-        if (record.issueId === undefined || record.matterSupersededAt !== undefined) continue
-        if ((record.matterStale === true) === stale) continue
-        await domain.table('activity_sidecar').put(record.activityId, { ...record, matterStale: stale } as never)
-        changed = true
-        botId ??= record.botId
-      }
-      if (changed) await this.deps.activity.touchRevision(domain, { scope: 'activity', ...(botId === undefined ? {} : { botId }) })
-    })
+  /** Enqueue a wake digest telling a Bot about one issue event. */
+  private async wakeIssue(botId: string, issueId: string, fact: string, requestId: string): Promise<void> {
+    if (this.deps.wake === undefined) return
+    try {
+      await this.deps.wake.enqueue({
+        botId,
+        issueId,
+        kind: 'wake',
+        idempotencyKey: `issue:${issueId}:assign:${requestId}`,
+        digestItem: {
+          issueId,
+          kind: 'issue/assigned',
+          fact: truncateSummaryBytes(fact, 280),
+          requiredAction: 'Read the Matter issue and its Timeline before deciding the next step.',
+        },
+      })
+    } catch (error) {
+      this.log('warn', 'wake-enqueue-failed', { issueId, code: this.errorCodeOf(error) })
+    }
   }
 
-  /** Retry a pending comment intent for one existing question projection. */
+  /** Retry pending assign/status/comment intents with backoff; stale/failed are left as-is. */
   async retryPendingIntents(): Promise<{ readonly retried: number; readonly confirmed: number; readonly failed: number }> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
+    const domain = await this.deps.store.openDomainForWrite()
+    const now = this.now()
+    const pending: MatterIntentRecord[] = []
+    for (const [, row] of domain.table('matter_intents').entries()) {
+      const record = row as unknown as MatterIntentRecord
+      if (record.state !== 'pending') continue
+      if (record.kind !== 'assign' && record.kind !== 'set-status' && record.kind !== 'comment') continue
+      if ((record.nextAttemptAt ?? 0) > now) continue
+      pending.push(record)
+    }
+    pending.sort((left, right) => left.createdAt - right.createdAt || left.intentId.localeCompare(right.intentId))
     let retried = 0
     let confirmed = 0
     let failed = 0
-    await this.deps.queue.run(async () => {
-      const domain = await this.openDomain()
-      for (const [, row] of domain.table('matter_intents').entries()) {
-        const intent = row as unknown as MatterIntentRecord
-        if (intent.kind !== 'comment' || intent.state !== 'pending' || intent.activityId === undefined
-          || intent.issueId === undefined || intent.askEventId === undefined || intent.requestId === undefined) continue
-        const current = domain.table('activity_sidecar').get(intent.activityId) as unknown as ActivitySidecarRecord | undefined
-        if (current === undefined || current.issueId !== intent.issueId) continue
-        if (current.blocker?.kind !== 'human' || current.blocker.askEventId !== intent.askEventId) continue
-        if (current.questionCommentId !== undefined) {
-          await this.updateIntentInDomain(domain, intent, {
-            state: 'confirmed',
-            commentId: current.questionCommentId,
-            resultSummary: `comment ${current.questionCommentId} restored from sidecar`,
-          })
-          confirmed += 1
-          continue
+    for (const intent of pending) {
+      if (intent.requestId === undefined || intent.issueId === undefined) continue
+      retried += 1
+      const next: MatterIntentRecord = { ...intent, attempts: intent.attempts + 1, updatedAt: now }
+      await this.writeIntent(domain, next)
+      try {
+        const client = await this.getClient()
+        if (intent.kind === 'set-status' && intent.baseRev !== undefined) {
+          const status = /status=([^\s]+)/.exec(intent.payloadSummary ?? '')?.[1]
+          if (status === undefined) throw new MatterClientError('matter/invalid', 'set-status intent is missing its status')
+          await client.setStatus({ issueId: intent.issueId, status, baseRev: intent.baseRev, requestId: intent.requestId })
+        } else if (intent.kind === 'comment') {
+          throw new MatterClientError('matter/invalid', 'comment intent cannot be replayed without its body')
+        } else if (intent.kind === 'assign') {
+          if (typeof client.setAssignees !== 'function') throw new MatterClientError('matter/unsupported', 'Matter client does not support setAssignees')
+          const memberIds = /assignees=([^\s]*)/.exec(intent.payloadSummary ?? '')?.[1]
+          const list = memberIds === undefined || memberIds.length === 0 ? [] : memberIds.split(',')
+          await client.setAssignees({ issueId: intent.issueId, memberIds: list, requestId: intent.requestId })
         }
-        retried += 1
-        const attempted: MatterIntentRecord = {
-          ...intent,
-          state: 'pending',
-          attempts: intent.attempts + 1,
-          updatedAt: this.now(),
-        }
-        await domain.table('matter_intents').put(attempted.intentId, sanitizeIntent(attempted) as never)
-        try {
-          const client = await this.getClient()
-          const comment = await client.createComment({
-            issueId: intent.issueId,
-            md: renderQuestionComment(current.activityId, intent.askEventId, current.blocker.question ?? '', current.blocker.options),
-            requestId: intent.requestId,
-          })
-          await this.deps.activity.putSidecar(domain, {
-            ...current,
-            questionCommentId: comment.id,
-            ...(comment.authorId.length > 0 ? { questionCommentAuthorId: comment.authorId } : {}),
-          } as never)
-          await this.updateIntentInDomain(domain, attempted, {
-            state: 'confirmed',
-            commentId: comment.id,
-            resultSummary: `comment ${comment.id} requestId=${intent.requestId}`,
-          })
-          await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-          confirmed += 1
-        } catch (error) {
-          const updated = await this.recordIntentOutcome(domain, attempted, error)
-          this.log('warn', 'intent-retry-failed', { activityId: current.activityId, issueId: intent.issueId, intentId: updated.intentId, code: this.errorCodeOf(error) })
-          if (updated.state === 'failed') failed += 1
-          // Stop the scan on a transport failure so the next tick retries in order.
-          if (this.isRetryable(error)) break
-        }
+        await this.writeIntent(domain, { ...next, state: 'confirmed', resultSummary: 'retry-confirmed', errorCode: undefined, errorSummary: undefined, nextAttemptAt: undefined, updatedAt: this.now() })
+        confirmed += 1
+      } catch (error) {
+        const updated = await this.recordIntentFailure(next, error)
+        if (updated.state === 'failed' || updated.state === 'stale') failed += 1
       }
-    })
+    }
     return { retried, confirmed, failed }
   }
 
-  /** Handle one filtered Matter event frame; unrelated events return immediately. */
-  async processFrame(client: MatterClient, frame: MatterEventFrame): Promise<void> {
-    switch (frame.type) {
-      case 'issue/status':
-        await this.handleIssueStatus(client, frame)
-        return
-      case 'issue/trashed':
-        await this.handleIssueTrashed(frame)
-        return
-      case 'issue/restored':
-        await this.handleIssueRestored(client, frame)
-        return
-      case 'comment/created':
-        await this.handleCommentCreated(client, frame)
-        return
-      default:
-        if (frame.type.startsWith('channel/') && this.deps.onChannelEvent !== undefined) {
-          await this.deps.onChannelEvent(frame)
-        }
-        return
+  /** Handle one filtered Matter event frame; channel frames forward to groups. */
+  async processFrame(frame: MatterEventFrame): Promise<void> {
+    if (frame.type.startsWith('channel/') && this.deps.onChannelEvent !== undefined) {
+      await this.deps.onChannelEvent(frame)
     }
   }
 
-  private async handleIssueStatus(client: MatterClient, frame: MatterEventFrame): Promise<void> {
-    if (frame.entityKind !== 'issue' || frame.entityId.length === 0) return
-    await this.deps.activity.ensureInitialized()
-    const issue = await (async (): Promise<MatterIssueView | undefined> => {
-      try {
-        return await client.getIssue(frame.entityId)
-      } catch (error) {
-        if (error instanceof MatterClientError && error.code === 'matter/not-found') return undefined
-        throw error
-      }
-    })()
-    if (issue === undefined) {
-      await this.handleIssueTrashed(frame)
-      return
-    }
-    const now = this.now()
-    const wakes: WakeAfter[] = []
-    await this.deps.queue.run(async () => {
-      const domain = await this.openDomain()
-      const targets = boundSidecarsForIssue(domain, frame.entityId)
-      for (const current of targets) {
-        const execution = this.deps.activity.execution.resolve(current)
-        const reasons: string[] = []
-        if (isTerminalStatus(issue.status) && execution !== null) {
-          const dangling = issue.status === 'done'
-            ? execution.rollup !== 'done'
-            : ['active', 'paused', 'blocked'].includes(execution.rollup)
-          if (dangling) reasons.push('execution-unsettled')
-        }
-        if (isTerminalStatus(issue.status) && current.blocker !== null) reasons.push('blocker-unsettled')
-        const changed = current.status !== issue.status || current.matterRev !== issue.rev || current.matterStale === true || current.matterBindingState === 'trashed'
-        let previouslyObservedHuman = false
-        if (!changed && reasons.length === 0) {
-          for (const [, row] of domain.table('activity_events').entries()) {
-            const event = row as unknown as ActivityEventRecord
-            if (event.activityId === current.activityId && event.kind === 'matter/status-observed'
-              && event.requestId === `issue:${issue.id}:rev:${issue.rev}` && event.actor.kind === 'external') {
-              previouslyObservedHuman = true
-              break
-            }
-          }
-          if (!previouslyObservedHuman) continue
-        }
-        let next = current
-        let observedEvent: ActivityEventRecord | undefined
-        if (changed) {
-          const nextRev = current.rev + 1
-          next = {
-            ...current,
-            status: isStatus(issue.status) ? issue.status : current.status,
-            matterRev: issue.rev,
-            statusConfirmedAt: now,
-            matterStale: false,
-            matterBindingState: 'active',
-            updatedAt: now,
-            rev: nextRev,
-          }
-          await this.deps.activity.putSidecar(domain, next)
-          const labels = reasons.map(reason => reason === 'execution-unsettled' ? 'execution-unsettled(执行未收尾)' : 'blocker-unsettled(有 blocker 未清)')
-          const summary = labels.length === 0
-            ? `observed issue ${issue.id} status=${issue.status} rev=${issue.rev}`
-            : `observed issue ${issue.id} status=${issue.status} rev=${issue.rev}; ${labels.join('; ')}`
-          observedEvent = await this.deps.activity.appendEvent(domain, {
-            activityId: current.activityId,
-            botId: current.botId,
-            at: now,
-            kind: 'matter/status-observed',
-            actor: frame.actorId === undefined ? { kind: 'external' } : { kind: 'external', id: frame.actorId },
-            requestId: `issue:${issue.id}:rev:${issue.rev}`,
-            baseRev: current.rev,
-            rev: nextRev,
-            summary,
-            mail: 'none',
-          })
-          await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-        }
-        const humanStatusChanged = changed && current.status !== issue.status
-          || (!changed && previouslyObservedHuman)
-        if (reasons.length > 0 || humanStatusChanged) {
-          const idempotencyKey = `issue:${issue.id}:rev:${issue.rev}`
-          const annotations = reasons.map(reason => reason === 'execution-unsettled' ? '执行未收尾' : '有 blocker 未清')
-          const fact = annotations.length === 0
-            ? `Matter issue ${issue.id} status changed to ${issue.status} (rev ${issue.rev})`
-            : `Matter issue ${issue.id} is ${issue.status} (rev ${issue.rev}); ${annotations.join('; ')}`
-          wakes.push({
-            botId: current.botId,
-            activityId: current.activityId,
-            kind: 'matter-event',
-            idempotencyKey,
-            ...(observedEvent === undefined ? {} : { sourceEventId: observedEvent.eventId }),
-            digestItem: this.wakeItem(next, {
-              activityId: current.activityId,
-              kind: reasons.length > 0 ? 'matter-status-inconsistent' : 'matter-status-observed',
-              fact,
-              requiredAction: reasons.length > 0
-                ? `Human main status is authoritative; do not change it back. Stop workers, wind down the execution plan or clear the blocker (${annotations.join(' / ')}), then settle.`
-                : 'A human changed the main status in Matter. Read the Activity and continue from the authoritative state.',
-              idempotencyKey,
-            }),
-          })
-        }
-      }
-    })
-    await this.flushWakes(wakes)
-    this.deps.metrics?.increment('matter_events_processed')
-  }
-
-  private async handleIssueTrashed(frame: MatterEventFrame): Promise<void> {
-    if (frame.entityKind !== 'issue' || frame.entityId.length === 0) return
-    await this.deps.activity.ensureInitialized()
-    const now = this.now()
-    await this.deps.queue.run(async () => {
-      const domain = await this.openDomain()
-      for (const current of boundSidecarsForIssue(domain, frame.entityId)) {
-        if (current.matterBindingState === 'trashed') continue
-        const nextRev = current.rev + 1
-        const next: ActivitySidecarRecord = {
-          ...current,
-          matterBindingState: 'trashed',
-          updatedAt: now,
-          rev: nextRev,
-        }
-        await this.deps.activity.putSidecar(domain, next)
-        await this.deps.activity.appendEvent(domain, {
-          activityId: current.activityId,
-          botId: current.botId,
-          at: now,
-          kind: 'activity/note',
-          actor: { kind: 'external' },
-          requestId: `issue:${frame.entityId}:trashed`,
-          baseRev: current.rev,
-          rev: nextRev,
-          summary: `Matter issue ${frame.entityId} is trashed; binding marked invalid (not unbound)`,
-          mail: 'none',
-        })
-        await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-      }
-    })
-    this.log('info', 'issue-trashed', { issueId: frame.entityId })
-  }
-
-  private async handleIssueRestored(client: MatterClient, frame: MatterEventFrame): Promise<void> {
-    if (frame.entityKind !== 'issue' || frame.entityId.length === 0) return
-    await this.deps.activity.ensureInitialized()
-    let issue: MatterIssueView | undefined
-    try {
-      issue = await client.getIssue(frame.entityId)
-    } catch (error) {
-      if (!(error instanceof MatterClientError && error.code === 'matter/not-found')) throw error
-    }
-    const now = this.now()
-    await this.deps.queue.run(async () => {
-      const domain = await this.openDomain()
-      for (const current of boundSidecarsForIssue(domain, frame.entityId)) {
-        const changed = current.matterBindingState === 'trashed' || issue === undefined || issue.rev !== current.matterRev || issue.status !== current.status
-        if (!changed) continue
-        const nextRev = current.rev + 1
-        const next: ActivitySidecarRecord = {
-          ...current,
-          matterBindingState: 'active',
-          matterStale: false,
-          ...(issue === undefined ? {} : {
-            status: isStatus(issue.status) ? issue.status : current.status,
-            matterRev: issue.rev,
-            statusConfirmedAt: now,
-          }),
-          updatedAt: now,
-          rev: nextRev,
-        }
-        await this.deps.activity.putSidecar(domain, next)
-        await this.deps.activity.appendEvent(domain, {
-          activityId: current.activityId,
-          botId: current.botId,
-          at: now,
-          kind: 'activity/note',
-          actor: { kind: 'external' },
-          requestId: `issue:${frame.entityId}:restored`,
-          baseRev: current.rev,
-          rev: nextRev,
-          summary: issue === undefined
-            ? `Matter issue ${frame.entityId} restored; binding active again`
-            : `Matter issue ${frame.entityId} restored; binding active again (status=${issue.status} rev=${issue.rev})`,
-          mail: 'none',
-        })
-        await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-      }
-    })
-    this.log('info', 'issue-restored', { issueId: frame.entityId })
-  }
-
-  private async handleCommentCreated(client: MatterClient, frame: MatterEventFrame): Promise<void> {
-    if (frame.entityKind !== 'issue' || frame.entityId.length === 0) return
-    const commentId = extractCommentId(frame)
-    if (commentId === undefined) return
-    await this.deps.activity.ensureInitialized()
-    const issueId = frame.entityId
-    const initial = await this.deps.activity.openDomainForWrite()
-    let candidate: ActivitySidecarRecord | undefined
-    for (const current of boundSidecarsForIssue(initial, issueId)) {
-      if (current.blocker?.kind !== 'human') continue
-      if (current.questionCommentId === undefined) continue
-      if (current.questionCommentId === commentId) continue
-      candidate = current
-      break
-    }
-    if (candidate === undefined) {
-      // Replay after a previous clear may still owe the wake; enqueue is idempotent.
-      await this.replayClearedCommentWake(initial, issueId, commentId)
-      return
-    }
-    let comments: readonly MatterCommentView[]
-    try {
-      comments = await client.listComments({ issueId })
-    } catch (error) {
-      throw error
-    }
-    const comment = comments.find(item => item.id === commentId)
-    if (comment === undefined) return
-    if (comment.id === candidate.questionCommentId) return
-    if (candidate.questionCommentAuthorId !== undefined && comment.authorId === candidate.questionCommentAuthorId) return
-    const blocker = candidate.blocker
-    if (blocker === null || blocker.kind !== 'human' || candidate.questionCommentId === undefined) return
-    const questionCommentId = candidate.questionCommentId
-    const isThreadReply = comment.parentId === questionCommentId
-    const isTopLevelAnswer = comment.parentId === undefined
-      && (comment.createdAt === undefined || comment.createdAt >= blocker.since)
-    if (!isThreadReply && !isTopLevelAnswer) return
-    const excerpt = truncateSummaryBytes(comment.md.replace(/\s+/g, ' ').trim(), 1024)
-    const now = this.now()
-    const wakes: WakeAfter[] = []
-    await this.deps.queue.run(async () => {
-      const domain = await this.openDomain()
-      const current = domain.table('activity_sidecar').get(candidate.activityId) as unknown as ActivitySidecarRecord | undefined
-      if (current === undefined || current.issueId !== issueId) return
-      if (current.blocker === null || current.blocker.kind !== 'human') return
-      if (current.questionCommentId !== questionCommentId) return
-      const nextRev = current.rev + 1
-      const next: ActivitySidecarRecord = {
-        ...current,
-        blocker: null,
-        updatedAt: now,
-        rev: nextRev,
-      }
-      await this.deps.activity.putSidecar(domain, next)
-      const event = await this.deps.activity.appendEvent(domain, {
-        activityId: current.activityId,
-        botId: current.botId,
-        at: now,
-        kind: 'activity/blocker-cleared',
-        actor: { kind: 'external', id: comment.authorId },
-        requestId: `comment:${commentId}`,
-        baseRev: current.rev,
-        rev: nextRev,
-        summary: truncateSummaryBytes(`cleared human blocker by Matter comment ${commentId}: ${excerpt}`, 4096),
-        mail: 'none',
-      })
-      await this.deps.activity.touchRevision(domain, { scope: 'activity', botId: current.botId, activityId: current.activityId })
-      const idempotencyKey = `comment:${commentId}`
-      wakes.push({
-        botId: current.botId,
-        activityId: current.activityId,
-        kind: 'question-answered',
-        idempotencyKey,
-        sourceEventId: event.eventId,
-        digestItem: this.wakeItem(next, {
-          activityId: current.activityId,
-          kind: 'matter-comment-answer',
-          fact: `Matter comment ${commentId} on ${issueId}: ${excerpt}`,
-          requiredAction: 'The blocker was answered in Matter and cleared locally. Read the Activity and continue.',
-          idempotencyKey,
-        }),
-      })
-    })
-    await this.flushWakes(wakes)
-    this.deps.metrics?.increment('matter_comments_answered')
-    this.log('info', 'comment-answer', { activityId: candidate.activityId, issueId, commentId })
-  }
-
-  private async replayClearedCommentWake(domain: DshBotsDomain, issueId: string, commentId: string): Promise<void> {
-    for (const [, row] of domain.table('activity_events').entries()) {
-      const event = row as unknown as ActivityEventRecord
-      if (event.kind !== 'activity/blocker-cleared' || event.requestId !== `comment:${commentId}`) continue
-      if (event.activityId === undefined) continue
-      const activity = domain.table('activity_sidecar').get(event.activityId) as unknown as ActivitySidecarRecord | undefined
-      if (activity?.issueId !== issueId) continue
-      const idempotencyKey = `comment:${commentId}`
-      await this.enqueueWake({
-        botId: activity.botId,
-        activityId: activity.activityId,
-        kind: 'question-answered',
-        idempotencyKey,
-        sourceEventId: event.eventId,
-        digestItem: this.wakeItem(activity, {
-          activityId: activity.activityId,
-          kind: 'matter-comment-answer',
-          fact: `Matter comment ${commentId} on ${issueId} cleared the blocker`,
-          requiredAction: 'The blocker was answered in Matter and cleared locally. Read the Activity and continue.',
-          idempotencyKey,
-        }),
-      })
-      return
-    }
-  }
-
-  /** Full reread of all bound issues; clears stale after success. */
-  async reconcileBoundIssues(client: MatterClient): Promise<void> {
-    await this.deps.activity.ensureInitialized()
-    const domain = await this.openDomain()
-    const bound: ActivitySidecarRecord[] = []
-    for (const [, row] of domain.table('activity_sidecar').entries()) {
-      const record = row as unknown as ActivitySidecarRecord
-      if (record.issueId === undefined || record.matterSupersededAt !== undefined) continue
-      bound.push(record)
-    }
-    const results = new Map<string, MatterIssueView | 'trashed'>()
-    let failed = false
-    for (const record of bound) {
-      const issueId = record.issueId as string
-      if (results.has(issueId)) continue
-      try {
-        results.set(issueId, await client.getIssue(issueId))
-      } catch (error) {
-        if (error instanceof MatterClientError && error.code === 'matter/not-found') {
-          results.set(issueId, 'trashed')
-          continue
-        }
-        failed = true
-        this.log('warn', 'reconcile-failed', { issueId, activityId: record.activityId, code: this.errorCodeOf(error) })
-        break
-      }
-    }
-    if (failed) {
-      await this.markBindingsStale(true)
-      throw new MatterClientError('matter/unavailable', 'Matter full reread failed', { retryable: true })
-    }
-    if (bound.length === 0) {
-      await this.markBindingsStale(false)
-      return
-    }
-    const now = this.now()
-    const wakes: WakeAfter[] = []
-    await this.deps.queue.run(async () => {
-      const open = await this.openDomain()
-      let touched = false
-      for (const row of bound) {
-        const current = open.table('activity_sidecar').get(row.activityId) as unknown as ActivitySidecarRecord | undefined
-        if (current === undefined || current.issueId === undefined) continue
-        const result = results.get(current.issueId)
-        if (result === undefined) continue
-        if (result === 'trashed') {
-          if (current.matterBindingState !== 'trashed' || current.matterStale === true) {
-            await open.table('activity_sidecar').put(current.activityId, {
-              ...current,
-              matterBindingState: 'trashed',
-              matterStale: false,
-            } as never)
-            touched = true
-          }
-          continue
-        }
-        const execution = this.deps.activity.execution.resolve(current)
-        const reasons: string[] = []
-        if (isTerminalStatus(result.status) && execution !== null) {
-          const dangling = result.status === 'done'
-            ? execution.rollup !== 'done'
-            : ['active', 'paused', 'blocked'].includes(execution.rollup)
-          if (dangling) reasons.push('execution-unsettled')
-        }
-        if (isTerminalStatus(result.status) && current.blocker !== null) reasons.push('blocker-unsettled')
-        const changed = current.status !== result.status || current.matterRev !== result.rev
-          || current.matterBindingState === 'trashed'
-        if (!changed) {
-          if (current.matterStale === true) {
-            await open.table('activity_sidecar').put(current.activityId, { ...current, matterStale: false } as never)
-            touched = true
-          }
-          if (reasons.length > 0) {
-            const idempotencyKey = `issue:${result.id}:rev:${result.rev}`
-            const annotations = reasons.map(reason => reason === 'execution-unsettled' ? '执行未收尾' : '有 blocker 未清')
-            wakes.push({
-              botId: current.botId,
-              activityId: current.activityId,
-              kind: 'matter-event',
-              idempotencyKey,
-              digestItem: this.wakeItem(current, {
-                activityId: current.activityId,
-                kind: 'matter-status-inconsistent',
-                fact: `Matter issue ${result.id} is ${result.status} (rev ${result.rev}); ${annotations.join('; ')}`,
-                requiredAction: `Human main status is authoritative; do not change it back. Resolve (${annotations.join(' / ')}) and settle.`,
-                idempotencyKey,
-              }),
-            })
-          }
-          continue
-        }
-        const nextRev = current.rev + 1
-        const next: ActivitySidecarRecord = {
-          ...current,
-          status: isStatus(result.status) ? result.status : current.status,
-          matterRev: result.rev,
-          statusConfirmedAt: now,
-          matterStale: false,
-          matterBindingState: 'active',
-          updatedAt: now,
-          rev: nextRev,
-        }
-        await this.deps.activity.putSidecar(open, next)
-        const labels = reasons.map(reason => reason === 'execution-unsettled' ? 'execution-unsettled(执行未收尾)' : 'blocker-unsettled(有 blocker 未清)')
-        const event = await this.deps.activity.appendEvent(open, {
-          activityId: current.activityId,
-          botId: current.botId,
-          at: now,
-          kind: 'matter/status-observed',
-          actor: { kind: 'system' },
-          requestId: `issue:${result.id}:rev:${result.rev}`,
-          baseRev: current.rev,
-          rev: nextRev,
-          summary: labels.length === 0
-            ? `reconciled issue ${result.id} status=${result.status} rev=${result.rev}`
-            : `reconciled issue ${result.id} status=${result.status} rev=${result.rev}; ${labels.join('; ')}`,
-          mail: 'none',
-        })
-        touched = true
-        const humanChanged = current.status !== result.status
-        if (reasons.length > 0 || humanChanged) {
-          const idempotencyKey = `issue:${result.id}:rev:${result.rev}`
-          const annotations = reasons.map(reason => reason === 'execution-unsettled' ? '执行未收尾' : '有 blocker 未清')
-          wakes.push({
-            botId: current.botId,
-            activityId: current.activityId,
-            kind: 'matter-event',
-            idempotencyKey,
-            sourceEventId: event.eventId,
-            digestItem: this.wakeItem(next, {
-              activityId: current.activityId,
-              kind: reasons.length > 0 ? 'matter-status-inconsistent' : 'matter-status-observed',
-              fact: annotations.length === 0
-                ? `Matter issue ${result.id} status changed to ${result.status} (rev ${result.rev})`
-                : `Matter issue ${result.id} is ${result.status} (rev ${result.rev}); ${annotations.join('; ')}`,
-              requiredAction: reasons.length > 0
-                ? 'Human main status is authoritative; do not change it back. Stop workers, wind down the plan or clear the blocker, then settle.'
-                : 'A human changed the main status in Matter. Read the Activity and continue from the authoritative state.',
-              idempotencyKey,
-            }),
-          })
-        }
-      }
-      if (touched) {
-        const first = bound[0]
-        await this.deps.activity.touchRevision(open, {
-          scope: 'activity',
-          ...(first === undefined ? {} : { botId: first.botId, activityId: first.activityId }),
-        })
-      }
-    })
-    await this.flushWakes(wakes)
-    this.deps.metrics?.increment('matter_events_processed')
-  }
-
-  /** Reset handler for an SSE `reset` frame or poll reset: full reread + cache rebuild. */
-  async resetProjection(client: MatterClient): Promise<void> {
-    await this.markBindingsStale(true)
+  /** Reset hook: retries pending intents after an event-cursor reset. */
+  async resetProjection(): Promise<void> {
     await this.retryPendingIntents()
-    await this.reconcileBoundIssues(client)
   }
 
-  /** Recovery after a transport outage: full reread clears stale flags. */
-  async recoverBindings(client: MatterClient): Promise<void> {
-    await this.reconcileBoundIssues(client)
+  /** Recovery hook after a transport outage. */
+  async recoverBindings(): Promise<void> {
+    await this.retryPendingIntents()
+  }
+
+  /** Bindings are no longer cached locally; stale marking is a no-op. */
+  async markBindingsStale(_stale: boolean): Promise<void> {
+    void _stale
   }
 }
 
-function sanitizeIntent(intent: MatterIntentRecord): Record<string, unknown> {
-  const out: Record<string, unknown> = {
-    intentId: intent.intentId,
-    kind: intent.kind,
-    state: intent.state,
-    attempts: intent.attempts,
-    createdAt: intent.createdAt,
-    updatedAt: intent.updatedAt,
-  }
-  for (const key of ['activityId', 'issueId', 'requestId', 'baseRev', 'askEventId', 'commentId', 'payloadSummary', 'resultSummary', 'errorCode', 'errorSummary'] as const) {
-    const value = intent[key]
-    if (value !== undefined) out[key] = typeof value === 'string' && (key === 'payloadSummary' || key === 'resultSummary' || key === 'errorSummary')
-      ? truncateSummaryBytes(value, 1024)
-      : value
-  }
-  return out
+/** Whether one Bot has a Matter member id mapped (diagnostics). */
+export function botMatterMemberOf(bot: BotRecord): string | undefined {
+  return typeof bot.matterMemberId === 'string' && bot.matterMemberId.length > 0 ? bot.matterMemberId : undefined
 }
 
-function isStatus(value: string): value is ActivityStatus {
-  return ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'canceled', 'duplicate'].includes(value)
-}
-
-function isTerminalStatus(value: string): boolean {
-  return value === 'done' || value === 'canceled' || value === 'duplicate'
-}
-
-function boundSidecarsForIssue(domain: DshBotsDomain, issueId: string): ActivitySidecarRecord[] {
-  const rows: ActivitySidecarRecord[] = []
-  for (const [, row] of domain.table('activity_sidecar').entries()) {
-    const record = row as unknown as ActivitySidecarRecord
-    if (record.issueId !== issueId || record.matterSupersededAt !== undefined) continue
-    rows.push(record)
-  }
-  rows.sort((left, right) => left.createdAt - right.createdAt || left.activityId.localeCompare(right.activityId))
-  return rows
-}
-
-function extractCommentId(frame: MatterEventFrame): string | undefined {
-  const fields = frame.fields
-  if (fields !== undefined) {
-    const entry = fields['commentId']
-    if (entry !== undefined && typeof entry.to === 'string' && entry.to.length > 0) return entry.to
-    if (entry !== undefined && typeof entry.from === 'string' && entry.from.length > 0) return entry.from
-  }
-  return undefined
-}
-
-function renderQuestionComment(activityId: string, askEventId: string, question: string, options?: readonly string[]): string {
-  const lines = [
-    '### Matter Bot question',
-    '',
-    question.trim(),
-  ]
-  if (options !== undefined && options.length > 0) {
-    lines.push('', 'Options:')
-    for (const option of options) lines.push(`- ${option}`)
-  }
-  lines.push('', `Reply in this thread to answer. Activity: \`${activityId}\` · ask: \`${askEventId}\``)
-  return truncateSummaryBytes(lines.join('\n'), 8192)
-}
-
-function renderPromoteMarkdown(activity: ActivitySidecarRecord): string {
-  const lines = [
-    '## Traceability',
-    '',
-    `- Activity: \`${activity.activityId}\``,
-    `- Local id: ${displayIdOf(activity)}`,
-    `- Main status: ${activity.status}`,
-  ]
-  if (activity.blocker !== null) {
-    lines.push(`- Blocker: ${activity.blocker.kind}`)
-    if (activity.blocker.question !== undefined) lines.push(`  - Question: ${truncateSummaryBytes(activity.blocker.question, 512)}`)
-    if (activity.blocker.reason !== undefined) lines.push(`  - Reason: ${truncateSummaryBytes(activity.blocker.reason, 512)}`)
-  }
-  if (activity.description !== undefined && activity.description.length > 0) {
-    lines.push('', '## Description', '', truncateSummaryBytes(activity.description, 2048))
-  }
-  return truncateSummaryBytes(lines.join('\n'), 4096)
+/** Resolve the Matter issue bound to a Bot (latest `bot_links`/`worker_runs`). */
+export async function issueForBot(domain: DshBotsDomain, botId: string): Promise<string | undefined> {
+  return boundIssueForBot(domain, botId)
 }

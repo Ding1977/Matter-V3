@@ -92,10 +92,30 @@ const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
 ])
 
 /** One event may carry at most this many bytes of detail. */
-const MAX_PAYLOAD_BYTES = 16 * 1024
+export const MAX_PAYLOAD_BYTES = 16 * 1024
 
 /** Patch keys the protocol defines. */
 const PATCH_KEYS: ReadonlySet<string> = new Set(["fields", "ids", "invalidate"])
+
+/**
+ * Reject a payload that carries something it may not.
+ *
+ * Exported so every write path that stores a summary payload (event outbox or
+ * activity timeline row) enforces the same forbidden-key and size rules.
+ * @param payload - candidate detail.
+ * @param path - dotted path used in messages.
+ * @throws EventError `event/payload-forbidden-key` or `event/payload-too-large`.
+ */
+export function assertEventPayload(payload: unknown, path = "payload"): void {
+  const bytes = Buffer.byteLength(JSON.stringify(payload) ?? "", "utf8")
+  if (bytes > MAX_PAYLOAD_BYTES) {
+    throw new EventError(
+      "event/payload-too-large",
+      `${path} is ${String(bytes)} bytes; limit is ${String(MAX_PAYLOAD_BYTES)}`,
+    )
+  }
+  assertPayload(payload, path)
+}
 
 /**
  * Reject a payload that carries something it may not.
@@ -148,13 +168,7 @@ function patchOf(payload: unknown): EventPatch | undefined {
  * @throws EventError `event/payload-forbidden-key` or `event/payload-too-large`.
  */
 export function eventOf(row: OutboxRow): MatterEvent {
-  if (row.payload !== undefined) {
-    const bytes = Buffer.byteLength(JSON.stringify(row.payload), "utf8")
-    if (bytes > MAX_PAYLOAD_BYTES) {
-      throw new EventError("event/payload-too-large", `event ${String(row.seq)} payload is ${String(bytes)} bytes; limit is ${String(MAX_PAYLOAD_BYTES)}`)
-    }
-    assertPayload(row.payload, "payload")
-  }
+  if (row.payload !== undefined) assertEventPayload(row.payload)
   const patch = patchOf(row.payload)
   return {
     seq: row.seq,

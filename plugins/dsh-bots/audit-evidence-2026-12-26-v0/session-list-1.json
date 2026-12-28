@@ -1,0 +1,122 @@
+{
+  "items": [
+    {
+      "sessionId": "session-f181e76d-5bbb-4145-8161-dda1ba6c19e3",
+      "updatedAt": 1798273820224,
+      "agentAvailable": true,
+      "formatStatus": "current",
+      "running": false,
+      "blank": true,
+      "cwd": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-probe-6PGFTp/wsB",
+      "projections": {
+        "kind": "sequenced",
+        "asOfSeq": 2,
+        "values": {
+          "userQuestions": {
+            "active": [],
+            "settled": []
+          },
+          "sessionListMetadata": {
+            "blank": true,
+            "lastPromptAt": null
+          },
+          "tokenUsage": {
+            "uncachedInputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0
+          },
+          "title": null,
+          "agentPreset": "standard",
+          "goal": null,
+          "workingDirectory": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-probe-6PGFTp/wsB",
+          "modelSelection": {
+            "lastUsed": null,
+            "next": null
+          },
+          "permissions": {
+            "currentValue": "workspace-write"
+          },
+          "agentPresetSelectable": true,
+          "inbox": {
+            "next-turn": [],
+            "next-step": []
+          },
+          "subagentCatalog": [],
+          "subagentTiming": {
+            "settledMs": 0
+          },
+          "subagent": null,
+          "agentTeam": {
+            "enabled": false,
+            "tasks": []
+          },
+          "plan": {
+            "active": false,
+            "pending": false
+          },
+          "conversationContinuation": null
+        }
+      }
+    },
+    {
+      "sessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616",
+      "updatedAt": 1798273820214,
+      "agentAvailable": true,
+      "formatStatus": "current",
+      "running": false,
+      "blank": true,
+      "cwd": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-probe-6PGFTp/wsA",
+      "projections": {
+        "kind": "sequenced",
+        "asOfSeq": 2,
+        "values": {
+          "userQuestions": {
+            "active": [],
+            "settled": []
+          },
+          "sessionListMetadata": {
+            "blank": true,
+            "lastPromptAt": null
+          },
+          "tokenUsage": {
+            "uncachedInputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0
+          },
+          "title": null,
+          "agentPreset": "probe-bot",
+          "goal": null,
+          "workingDirectory": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-probe-6PGFTp/wsA",
+          "modelSelection": {
+            "lastUsed": null,
+            "next": null
+          },
+          "permissions": {
+            "currentValue": "workspace-write"
+          },
+          "agentPresetSelectable": true,
+          "inbox": {
+            "next-turn": [],
+            "next-step": []
+          },
+          "subagentCatalog": [],
+          "subagentTiming": {
+            "settledMs": 0
+          },
+          "subagent": null,
+          "agentTeam": {
+            "enabled": false,
+            "tasks": []
+          },
+          "plan": {
+            "active": false,
+            "pending": false
+          },
+          "conversationContinuation": null
+        }
+      }
+    }
+  ]
+}

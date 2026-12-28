@@ -11,11 +11,13 @@
  */
 
 import { exportMarkdown, type Block } from "@matter/blocks"
+import { assertEventPayload } from "@matter/events"
 import { parseMarkdown } from "@matter/blocks/parse-md"
 import { clearIssueEdges, refreshIssueEdges } from "@matter/references"
 import { assertTeamAssignable } from "@matter/team"
 import {
   StorageError,
+  type ActivityRow,
   type ActorContext,
   type DocumentLinkRecord,
   type IssuePatch,
@@ -50,6 +52,63 @@ export type Clock = () => number
 export interface IssueOptions {
   /** Clock override, mainly for tests. */
   readonly now?: Clock
+}
+
+/** Stable failure codes the work-item domain raises for wire surfaces. */
+export type IssueErrorCode = "issue/invalid" | "issue/forbidden"
+
+/** Work-item domain failure with a wire-facing code (used when no storage code fits). */
+export class IssueError extends Error {
+  /** Stable machine-routable failure code. */
+  readonly code: IssueErrorCode
+  /** Structured detail fields carried beside the code. */
+  readonly details: Record<string, unknown>
+
+  /**
+   * @param code - stable failure code.
+   * @param message - human-readable detail; never parsed.
+   * @param details - structured detail fields.
+   */
+  constructor(code: IssueErrorCode, message: string, details: Record<string, unknown> = {}) {
+    super(message)
+    this.code = code
+    this.details = details
+    this.name = new.target.name
+  }
+}
+
+/** Source family of one bot timeline projection write. */
+export type BotTimelineSourceKind = "dsh-todo" | "dsh-report"
+
+/** Event names a bot timeline projection may write. */
+export type BotTimelineEvent = "bots/step" | "bots/report"
+
+/** Input for one bot timeline projection write (ISS Timeline authority). */
+export interface AppendBotTimelineInput {
+  /** Client request id; a retry with the same id returns the first result. */
+  readonly requestId: string
+  /** Work-item id the timeline entry belongs to. */
+  readonly issueId: string
+  /** Source family; `dsh-todo` writes steps and `dsh-report` writes reports. */
+  readonly sourceKind: BotTimelineSourceKind
+  /** Source-local idempotency key (step: `{sessionId}:{writeSeq}:{index}`; report: `{workerRunId}:{terminalSeq}`). */
+  readonly sourceId: string
+  /** Activity event name paired with the source kind. */
+  readonly event: BotTimelineEvent
+  /** Acting principal id; defaults to the caller's actor id. */
+  readonly actorId?: string
+  /** Event instant; defaults to the configured clock. */
+  readonly at?: number
+  /** Bounded structured summary payload; forbidden keys and 16 KiB limit follow the event shape rules. */
+  readonly payload: Readonly<Record<string, unknown>>
+}
+
+/** Result of one bot timeline projection write. */
+export interface AppendBotTimelineResult {
+  /** Stored activity row. */
+  readonly row: ActivityRow
+  /** True when an existing uid or cached requestId already carried the entry. */
+  readonly duplicate: boolean
 }
 
 /** Fields accepted when creating a work item. */
@@ -154,6 +213,12 @@ const MAX_TITLE = 300
 
 /** Idempotency scope for work-item creation. */
 const CREATE_SCOPE = "issue.create"
+
+/** Idempotency scope for bot timeline projection writes. */
+const BOT_TIMELINE_SCOPE = "issue.bot-timeline"
+
+/** Maximum length of one bot timeline source id. */
+const MAX_BOT_SOURCE_ID = 400
 
 /** Role a document must carry for the close gate to pass. */
 const DELIVERY_ROLE: DocumentLinkRole = "deliverable"
@@ -955,6 +1020,98 @@ function normalizePatch(patch: IssueFieldsPatch): MutableIssuePatch {
   }
   if (Object.keys(normalized).length === 0 && patch.customFields === undefined) throw invalid("issue update carries no fields")
   return normalized
+}
+
+/**
+ * Append one bot timeline projection row (step or report) to an issue's activity.
+ *
+ * The same write path the domain uses for human activity: one transaction
+ * writes the `activity` row (with a derived dedupe `uid`) and one outbox row so
+ * realtime subscribers refresh. `requestId` and `uid` are both idempotent:
+ * replaying either returns the first row with `duplicate: true` and never
+ * throws a uniqueness failure. Payloads follow the event shape rules (no
+ * forbidden keys, at most 16 KiB JSON).
+ * @param db - database handle.
+ * @param actor - who is writing.
+ * @param input - issue, source identity, event name and bounded payload.
+ * @param options - clock override.
+ * @returns the stored row and whether it was a duplicate replay.
+ */
+export function appendBotTimeline(
+  db: MatterDb,
+  actor: ActorContext,
+  input: AppendBotTimelineInput,
+  options: IssueOptions = {},
+): AppendBotTimelineResult {
+  const bad = (field: string, reason: string): never => {
+    throw new IssueError("issue/invalid", `invalid ${field}: ${reason}`, { field, reason })
+  }
+  if (typeof input.requestId !== "string" || input.requestId.trim() === "") bad("requestId", "blank")
+  if (input.sourceKind !== "dsh-todo" && input.sourceKind !== "dsh-report") bad("sourceKind", "invalid")
+  if (input.event !== "bots/step" && input.event !== "bots/report") bad("event", "invalid")
+  if ((input.sourceKind === "dsh-todo") !== (input.event === "bots/step")) {
+    bad("event", "source-kind-mismatch")
+  }
+  if (typeof input.sourceId !== "string" || input.sourceId.trim() === "" || input.sourceId.length > MAX_BOT_SOURCE_ID) {
+    bad("sourceId", "invalid")
+  }
+  if (input.payload === null || typeof input.payload !== "object" || Array.isArray(input.payload)) {
+    bad("payload", "must-be-object")
+  }
+  try {
+    assertEventPayload(input.payload)
+  } catch (error) {
+    const code = (error as { readonly code?: unknown }).code
+    bad("payload", code === "event/payload-forbidden-key" ? "forbidden-key" : "too-large")
+  }
+  let encoded: string | undefined
+  try {
+    encoded = JSON.stringify(input.payload)
+  } catch {
+    encoded = undefined
+  }
+  if (encoded === undefined) return bad("payload", "not-serializable")
+  const serialized: string = encoded
+  // Round-trip through JSON so the stored payload is exactly what a subscriber sees.
+  const payload = JSON.parse(serialized) as Record<string, unknown>
+  const uid = `${input.event === "bots/step" ? "bots:step" : "bots:report"}:${input.sourceId}`
+  const now = input.at ?? (options.now ?? Date.now)()
+  if (typeof now !== "number" || !Number.isFinite(now)) bad("at", "invalid")
+  const actorId = input.actorId === undefined ? actor.actorId : input.actorId
+  if (typeof actorId !== "string" || actorId.trim() === "") bad("actorId", "blank")
+  return db.transaction((tx) => {
+    const cached = tx.idempotency.get(BOT_TIMELINE_SCOPE, input.requestId)
+    if (cached !== undefined) return { row: JSON.parse(cached) as ActivityRow, duplicate: true }
+    const issue = tx.issues.get(input.issueId)
+    if (issue === undefined || issue.workspaceId !== actor.workspaceId || issue.deletedAt !== undefined) {
+      throw new StorageError("storage/not-found", `no issue ${input.issueId}`, { cause: { issueId: input.issueId } })
+    }
+    const existing = tx.activity.findByUid(uid)
+    if (existing !== undefined) {
+      tx.idempotency.put(BOT_TIMELINE_SCOPE, input.requestId, JSON.stringify(existing), now)
+      return { row: existing, duplicate: true }
+    }
+    const row = tx.activity.append({
+      entityKind: "issue",
+      entityId: issue.id,
+      event: input.event,
+      actorId,
+      at: now,
+      uid,
+      payload,
+    })
+    tx.outbox.append({
+      type: input.event,
+      entityKind: "issue",
+      entityId: issue.id,
+      rev: issue.rev,
+      actorId,
+      at: now,
+      payload,
+    })
+    tx.idempotency.put(BOT_TIMELINE_SCOPE, input.requestId, JSON.stringify(row), now)
+    return { row, duplicate: false }
+  })
 }
 
 /**

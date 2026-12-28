@@ -1,0 +1,125 @@
+{
+  "startedAt": "2026-12-27T04:57:39.359Z",
+  "checks": {
+    "dryRunOnly": true,
+    "applyMigrated": true,
+    "rerunIdempotent": true
+  },
+  "dry": {
+    "mode": "dry-run",
+    "sourceVersion": 1,
+    "targetVersion": 2,
+    "tableCounts": {
+      "bots": 1,
+      "bot_events": 1,
+      "counters": 1,
+      "activity_sidecar": 1,
+      "activity_events": 0,
+      "activity_links": 0,
+      "activity_usage": 0,
+      "mail_outbox": 1,
+      "delivery_slots": 1,
+      "scheduler_jobs": 1,
+      "worker_runs": 0,
+      "group_rooms": 2,
+      "group_messages": 0,
+      "group_requests": 0,
+      "group_matter_links": 0,
+      "automations": 1,
+      "matter_intents": 2,
+      "idempotency_keys": 0,
+      "worktrees": 1,
+      "bot_shares": 0
+    },
+    "unconsumed": {
+      "outbox": 1,
+      "jobs": 1,
+      "intents": 1
+    },
+    "bindings": {
+      "botLinks": 2,
+      "groupRoomsWithChannel": 1,
+      "groupRoomsWithoutChannel": [
+        {
+          "roomId": "room_local",
+          "name": "Local"
+        }
+      ],
+      "automations": 1,
+      "automationTriggers": {
+        "schedule": 1
+      }
+    },
+    "oldWebhookSubscriptions": 1,
+    "oldScheduleTargets": 1,
+    "worktrees": 1,
+    "dryRunDidNotWriteSource": true
+  },
+  "apply": {
+    "mode": "apply",
+    "applyStats": {
+      "written": 8,
+      "skipped": 0,
+      "tables": {
+        "bots": {
+          "written": 1,
+          "skipped": 0
+        },
+        "bot_events": {
+          "written": 1,
+          "skipped": 0
+        },
+        "delivery_slots": {
+          "written": 1,
+          "skipped": 0
+        },
+        "group_rooms": {
+          "written": 1,
+          "skipped": 0
+        },
+        "automations": {
+          "written": 1,
+          "skipped": 0
+        },
+        "matter_intents": {
+          "written": 1,
+          "skipped": 0
+        },
+        "bot_links": {
+          "written": 2,
+          "skipped": 0
+        }
+      },
+      "global": "written"
+    },
+    "backupVersion": 1,
+    "bot": {
+      "version": 2,
+      "agentPreset": "matter-bot",
+      "legacyHomeSessionId": "legacy-home-a",
+      "homeSessionId": "legacy-home-a",
+      "homeSessionState": "pending",
+      "matterMemberId": "USR-9",
+      "hasImportedFrom": false
+    },
+    "slotLeaseCleared": true,
+    "automationRuleOnly": true,
+    "oldTablesKeptOnDisk": true,
+    "botLinksCount": 2,
+    "globalVersion": 2,
+    "lastMigrationAt": true,
+    "frozenExports": [
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "rerun": {
+    "written": 0,
+    "skipped": 8,
+    "botUpdatedAtStable": true
+  },
+  "ok": true,
+  "finishedAt": "2026-12-27T04:57:39.444Z"
+}

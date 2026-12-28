@@ -1,0 +1,3 @@
+{"table":"group_messages","key":"gm_1","record":{"messageId":"gm_1","roomId":"room_1","seq":1,"author":{"kind":"bot","id":"bot_1"},"text":"legacy","mentions":[],"followUps":"queue","deliveredTo":[],"createdAt":1}}
+{"table":"group_requests","key":"gr_1","record":{"requestId":"gr_1","roomId":"room_1","kind":"handoff","state":"done","createdAt":1,"updatedAt":1}}
+{"table":"group_matter_links","key":"gml_1","record":{"linkId":"gml_1","roomId":"room_1","matterChannelId":"CHN-1","createdAt":1}}

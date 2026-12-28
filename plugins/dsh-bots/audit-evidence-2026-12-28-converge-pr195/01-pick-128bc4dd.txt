@@ -1,0 +1,4 @@
+[Ding1977/converge-pr195 2d026c33] feat(ui-workspace-hub): 会话搜索迁移到 DSH 0.4.0-rc.1 searchStream（保留 alpha.1 回退）
+ Author: Dylan <dylan@example.com>
+ Date: Sun Dec 27 10:21:02 2026 +0800
+ 5 files changed, 145 insertions(+), 14 deletions(-)

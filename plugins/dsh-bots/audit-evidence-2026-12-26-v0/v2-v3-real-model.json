@@ -1,0 +1,567 @@
+{
+  "startedAt": "2026-12-26T11:33:35.871Z",
+  "approved": true,
+  "provider": "matter-gateway",
+  "model": "commandcode/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "route": "http://127.0.0.1:4320/v1",
+  "maxInputTokens": 120000,
+  "sessions": {
+    "A": "session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8",
+    "B": "session-a0a010ac-1486-4c26-9fa2-cc74c26d8156"
+  },
+  "createA": {
+    "sessionId": "session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8",
+    "agentPreset": "probe-bot"
+  },
+  "createB": {
+    "sessionId": "session-a0a010ac-1486-4c26-9fa2-cc74c26d8156",
+    "agentPreset": "standard"
+  },
+  "rpcPreflight": {
+    "ok": true,
+    "headerA": {
+      "type": "session",
+      "id": "session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8"
+    },
+    "eventsA": 3
+  },
+  "v2Prompt": {
+    "accepted": true
+  },
+  "v2PromptText": "Call session_send_message once with session_id \"session-a0a010ac-1486-4c26-9fa2-cc74c26d8156\" and message \"V0-V2-1798284816817 Please reply to session session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8 by calling session_send_message with session_id session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8 and message \\\"V0-V3-1798284816817 reply from session B. Final acknowledgement; do not call session_send_message again.\\\" Do not call any other tool.\" Do not read or edit files. After the tool result, reply briefly that you sent it.",
+  "v2WaitA": {
+    "reason": "idle",
+    "state": {
+      "cursor": 20,
+      "active": true,
+      "running": false,
+      "queue": [],
+      "pendingInput": []
+    }
+  },
+  "v2RelaySeqInB": 8,
+  "v2WaitB": {
+    "reason": "idle",
+    "state": {
+      "cursor": 21,
+      "active": true,
+      "running": false,
+      "queue": [],
+      "pendingInput": []
+    }
+  },
+  "bWokenTurnCalledTool": true,
+  "v3FallbackUsed": false,
+  "v3RelaySeqInA": 25,
+  "v3WaitA": {
+    "reason": "idle",
+    "state": {
+      "cursor": 28,
+      "active": true,
+      "running": false,
+      "queue": [],
+      "pendingInput": []
+    }
+  },
+  "hostLogWarnings": [],
+  "logA": {
+    "header": {
+      "type": "session",
+      "version": 4,
+      "id": "session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8",
+      "createdAt": 1798284816800,
+      "cwd": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-v2v3-OvrwVD/wsA",
+      "isSeeded": false,
+      "delegationDepth": 0,
+      "agentPreset": "probe-bot"
+    },
+    "userMessages": [
+      {
+        "seq": 8,
+        "id": "ce918478-5525-464b-98a0-081c74d9a509",
+        "source": {
+          "kind": "user",
+          "rpcId": "v2-prompt-1798284816817"
+        },
+        "texts": [
+          "Call session_send_message once with session_id \"session-a0a010ac-1486-4c26-9fa2-cc74c26d8156\" and message \"V0-V2-1798284816817 Please reply to session session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8 by calling session_send_message with session_id session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8 and message \\\"V0-V3-1798284816817 reply from session B. Final acknowledgement; do not call session_send_message again.\\\" Do not call any other tool.\" Do not read or edit files. After the tool result, reply briefly that you sent it."
+        ]
+      },
+      {
+        "seq": 9,
+        "id": "f07f12f1-25b9-43df-9a7a-12c7144fdfb9",
+        "source": {
+          "kind": "runtime-context",
+          "form": "snapshot",
+          "sections": [
+            {
+              "name": "working-directory:current",
+              "text": "Current working directory: \"/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-v2v3-OvrwVD/wsA\"."
+            }
+          ]
+        },
+        "texts": [
+          "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-v2v3-OvrwVD/wsA\".\n</system-reminder>"
+        ]
+      },
+      {
+        "seq": 25,
+        "id": "e9305b82-f76e-4baa-8d2d-1290ebcddcc7",
+        "source": {
+          "kind": "agent-message",
+          "form": "relay",
+          "senderSessionId": "session-a0a010ac-1486-4c26-9fa2-cc74c26d8156"
+        },
+        "texts": [
+          "Session session-a0a010ac-1486-4c26-9fa2-cc74c26d8156 sent a message: ",
+          "V0-V3-1798284816817 reply from session B. Final acknowledgement; do not call session_send_message again."
+        ]
+      }
+    ],
+    "toolCalls": [
+      {
+        "seq": 14,
+        "callId": "call_req_azp111_01MAS21DV14YQ0WTTXG6WBTSSY_0",
+        "name": "session_send_message",
+        "arguments": "{\"message\":\"V0-V2-1798284816817 Please reply to session session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8 by calling session_send_message with session_id session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8 and message \\\"V0-V3-1798284816817 reply from session B. Final acknowledgement; do not call session_send_message again.\\\"\",\"session_id\":\"session-a0a010ac-1486-4c26-9fa2-cc74c26d8156\"}"
+      }
+    ],
+    "toolResults": [
+      {
+        "seq": 15,
+        "callId": "call_req_azp111_01MAS21DV14YQ0WTTXG6WBTSSY_0",
+        "isError": false,
+        "texts": [
+          "{\"message_id\":\"970f8c35-ed1e-489c-b245-c12d4d7a1181\"}"
+        ]
+      }
+    ],
+    "turns": [
+      {
+        "seq": 4,
+        "type": "turn/start",
+        "turn": 1
+      },
+      {
+        "seq": 20,
+        "type": "turn/end",
+        "turn": 1,
+        "reason": {
+          "kind": "completed"
+        }
+      },
+      {
+        "seq": 22,
+        "type": "turn/start",
+        "turn": 2
+      },
+      {
+        "seq": 28,
+        "type": "turn/end",
+        "turn": 2,
+        "reason": {
+          "kind": "completed"
+        }
+      }
+    ],
+    "assistantMessages": [
+      {
+        "seq": 13,
+        "id": "8ae48a1c-151f-4f50-ba05-7aea92aa5e6f",
+        "texts": [],
+        "toolCalls": [
+          "session_send_message"
+        ],
+        "usage": {
+          "inputTokens": 2009,
+          "outputTokens": 242,
+          "totalTokens": 2251
+        }
+      },
+      {
+        "seq": 18,
+        "id": "b1e3ccc3-29f3-4a1a-bfdc-4d071f2a2fcc",
+        "texts": [
+          "Sent it."
+        ],
+        "toolCalls": [],
+        "usage": {
+          "inputTokens": 2289,
+          "outputTokens": 5,
+          "totalTokens": 2294
+        }
+      },
+      {
+        "seq": 26,
+        "id": "b8b61463-4190-444c-ab7d-43503c0b2ced",
+        "texts": [
+          "Acknowledged. No further messages sent."
+        ],
+        "toolCalls": [],
+        "usage": {
+          "inputTokens": 307,
+          "outputTokens": 21,
+          "totalTokens": 2376,
+          "cacheReadTokens": 2048
+        }
+      }
+    ]
+  },
+  "logB": {
+    "header": {
+      "type": "session",
+      "version": 4,
+      "id": "session-a0a010ac-1486-4c26-9fa2-cc74c26d8156",
+      "createdAt": 1798284816810,
+      "cwd": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-v2v3-OvrwVD/wsB",
+      "isSeeded": false,
+      "delegationDepth": 0,
+      "agentPreset": "standard"
+    },
+    "userMessages": [
+      {
+        "seq": 8,
+        "id": "970f8c35-ed1e-489c-b245-c12d4d7a1181",
+        "source": {
+          "kind": "agent-message",
+          "form": "relay",
+          "senderSessionId": "session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8"
+        },
+        "texts": [
+          "Session session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8 sent a message: ",
+          "V0-V2-1798284816817 Please reply to session session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8 by calling session_send_message with session_id session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8 and message \"V0-V3-1798284816817 reply from session B. Final acknowledgement; do not call session_send_message again.\""
+        ]
+      },
+      {
+        "seq": 9,
+        "id": "c4256bc2-367e-4623-b99e-f20aed0e99e5",
+        "source": {
+          "kind": "runtime-context",
+          "form": "snapshot",
+          "sections": [
+            {
+              "name": "working-directory:current",
+              "text": "Current working directory: \"/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-v2v3-OvrwVD/wsB\"."
+            },
+            {
+              "name": "sandbox:policy",
+              "text": "Current DSH file policy: workspace-write. Any available operation enforced by the DSH file sandbox may modify files under the session workspace: \"/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-v2v3-OvrwVD/wsB\". Some platform temporary areas may also be writable."
+            },
+            {
+              "name": "approval:policy",
+              "text": "Approval prompts are enabled in this session: operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed."
+            },
+            {
+              "name": "subagent:identity",
+              "text": "You are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names."
+            },
+            {
+              "name": "harness:source",
+              "text": "Current DeepSeek Harness implementation checkout: \"/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/\"."
+            },
+            {
+              "name": "app:web-surface",
+              "text": "Current DeepSeek Harness Web GUI URL: \"http://127.0.0.1:57792\"."
+            }
+          ]
+        },
+        "texts": [
+          "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-v2v3-OvrwVD/wsB\".\n\nCurrent DSH file policy: workspace-write. Any available operation enforced by the DSH file sandbox may modify files under the session workspace: \"/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-v2v3-OvrwVD/wsB\". Some platform temporary areas may also be writable.\n\nApproval prompts are enabled in this session: operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n\nCurrent DeepSeek Harness implementation checkout: \"/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/\".\n\nCurrent DeepSeek Harness Web GUI URL: \"http://127.0.0.1:57792\".\n</system-reminder>"
+        ]
+      },
+      {
+        "seq": 10,
+        "id": "5ffcb4b5-7491-4d1f-82c3-bb6d4442290f",
+        "source": {
+          "kind": "skill-catalog",
+          "form": "catalog",
+          "entries": [
+            {
+              "name": "computer-use",
+              "description": "MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua."
+            },
+            {
+              "name": "dsh-doc",
+              "description": "Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile."
+            },
+            {
+              "name": "dsh-upgrade-plugin",
+              "description": "Use when installed DSH plugins stopped loading after a DSH upgrade, or when asked to find, fix, re-enable, upgrade, or check compatibility of profile plugins against the running DSH version."
+            },
+            {
+              "name": "office",
+              "description": "Create, read, edit, and validate Word, PowerPoint, and Excel files; render Office files and PDFs; convert or recalculate. Load first to enable document_render, document_convert, document_recalculate."
+            },
+            {
+              "name": "official-plugins",
+              "description": "Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources; or a task needs Feishu, WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs or Linear. Not a request to develop DSH, even in its repo: load before reading files. Not for other tasks or quoted wishes."
+            },
+            {
+              "name": "personalized-pages",
+              "description": "Plan an optional page or small tool when the user asks for a page, tab, panel, tool or interface in this app (even for one-off use), wants something to keep, revisit or update later, will keep changing data in your answer, or wants a live view of this app’s own data (Sessions, tasks, logs, workspace). Load this before reading any files or source; it says how to submit the proposal. Not for requested files or code, ordinary answers, existing-feature questions, quoted wishes or declined offers."
+            }
+          ]
+        },
+        "texts": [
+          "<system-reminder>\nA skill is a reusable set of task-specific instructions. The following skills are available in this session:\n\n<available_skills>\n- `computer-use`: MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua.\n- `dsh-doc`: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.\n- `dsh-upgrade-plugin`: Use when installed DSH plugins stopped loading after a DSH upgrade, or when asked to find, fix, re-enable, upgrade, or check compatibility of profile plugins against the running DSH version.\n- `office`: Create, read, edit, and validate Word, PowerPoint, and Excel files; render Office files and PDFs; convert or recalculate. Load first to enable document_render, document_convert, document_recalculate.\n- `official-plugins`: Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources; or a task needs Feishu, WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs or Linear. Not a request to develop DSH, even in its repo: load before reading files. Not for other tasks or quoted wishes.\n- `personalized-pages`: Plan an optional page or small tool when the user asks for a page, tab, panel, tool or interface in this app (even for one-off use), wants something to keep, revisit or update later, will keep changing data in your answer, or wants a live view of this app’s own data (Sessions, tasks, logs, workspace). Load this before reading any files or source; it says how to submit the proposal. Not for requested files or code, ordinary answers, existing-feature questions, quoted wishes or declined offers.\n</available_skills>\n\nIf the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.\nA user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.\n</system-reminder>"
+        ]
+      },
+      {
+        "seq": 11,
+        "id": "d7835c38-5c0c-4967-8c69-0d6bcab88ecc",
+        "source": {
+          "kind": "time-context",
+          "form": "snapshot",
+          "sections": [
+            {
+              "name": "time-context",
+              "text": "Time sampled while preparing turn 1, step 1: 2026-12-26T19:33:41+08:00[Asia/Shanghai]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable."
+            }
+          ]
+        },
+        "texts": [
+          "<system-reminder>\nTime sampled while preparing turn 1, step 1: 2026-12-26T19:33:41+08:00[Asia/Shanghai]\nBrowser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.\nElapsed since the preceding model-visible message: unavailable.\n</system-reminder>"
+        ]
+      }
+    ],
+    "toolCalls": [
+      {
+        "seq": 15,
+        "callId": "call_req_azp113_01MAS21J2KB1GW3N27J4F61CM9_0",
+        "name": "session_send_message",
+        "arguments": "{\"message\":\"V0-V3-1798284816817 reply from session B. Final acknowledgement; do not call session_send_message again.\",\"session_id\":\"session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8\"}"
+      }
+    ],
+    "toolResults": [
+      {
+        "seq": 16,
+        "callId": "call_req_azp113_01MAS21J2KB1GW3N27J4F61CM9_0",
+        "isError": false,
+        "texts": [
+          "{\"message_id\":\"e9305b82-f76e-4baa-8d2d-1290ebcddcc7\"}"
+        ]
+      }
+    ],
+    "turns": [
+      {
+        "seq": 4,
+        "type": "turn/start",
+        "turn": 1
+      },
+      {
+        "seq": 21,
+        "type": "turn/end",
+        "turn": 1,
+        "reason": {
+          "kind": "completed"
+        }
+      }
+    ],
+    "assistantMessages": [
+      {
+        "seq": 14,
+        "id": "d4cb1bb8-8b7c-4dd0-be93-3a3a260ee908",
+        "texts": [],
+        "toolCalls": [
+          "session_send_message"
+        ],
+        "usage": {
+          "inputTokens": 6434,
+          "outputTokens": 185,
+          "totalTokens": 14811,
+          "cacheReadTokens": 8192
+        }
+      },
+      {
+        "seq": 19,
+        "id": "20e8650c-08ae-4bc8-8411-4f099d9152c9",
+        "texts": [
+          "Sent the final acknowledgement to session `session-9111fbd3-8d2d-4b7e-b2e1-efea4cfcacb8`; no further messages sent."
+        ],
+        "toolCalls": [],
+        "usage": {
+          "inputTokens": 260,
+          "outputTokens": 46,
+          "totalTokens": 14898,
+          "cacheReadTokens": 14592
+        }
+      }
+    ]
+  },
+  "usageRows": [
+    {
+      "t": 1798284821092,
+      "at": "2026-12-26T11:33:41.092Z",
+      "agent": "dsh",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "status": 200,
+      "code": "ok",
+      "ms": 4208,
+      "inTok": 2009,
+      "outTok": 242,
+      "cost": {
+        "currency": "USD",
+        "amountMicros": 447
+      }
+    },
+    {
+      "t": 1798284823000,
+      "at": "2026-12-26T11:33:43.000Z",
+      "agent": "dsh",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "status": 200,
+      "code": "ok",
+      "ms": 1854,
+      "inTok": 2289,
+      "outTok": 5,
+      "cost": {
+        "currency": "USD",
+        "amountMicros": 346
+      }
+    },
+    {
+      "t": 1798284825642,
+      "at": "2026-12-26T11:33:45.642Z",
+      "agent": "dsh",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "status": 200,
+      "code": "ok",
+      "ms": 4467,
+      "inTok": 14626,
+      "outTok": 185,
+      "cost": {
+        "currency": "USD",
+        "amountMicros": 2305
+      }
+    },
+    {
+      "t": 1798284827190,
+      "at": "2026-12-26T11:33:47.190Z",
+      "agent": "dsh",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "status": 200,
+      "code": "ok",
+      "ms": 1504,
+      "inTok": 2355,
+      "outTok": 21,
+      "cost": {
+        "currency": "USD",
+        "amountMicros": 366
+      }
+    },
+    {
+      "t": 1798284829664,
+      "at": "2026-12-26T11:33:49.664Z",
+      "agent": "dsh",
+      "provider": "commandcode",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "status": 200,
+      "code": "ok",
+      "ms": 3946,
+      "inTok": 14852,
+      "outTok": 46,
+      "cost": {
+        "currency": "USD",
+        "amountMicros": 2255
+      }
+    }
+  ],
+  "usageTotals": {
+    "inputTokens": 36131,
+    "outputTokens": 499,
+    "requests": 5,
+    "failedRequests": 0
+  },
+  "logUsageTotals": {
+    "A": 4605,
+    "B": 6694,
+    "AOutput": 268,
+    "BOutput": 231
+  },
+  "lastAEvents": [
+    {
+      "seq": 4,
+      "type": "turn/start",
+      "turn": 1
+    },
+    {
+      "seq": 20,
+      "type": "turn/end",
+      "turn": 1,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 22,
+      "type": "turn/start",
+      "turn": 2
+    },
+    {
+      "seq": 28,
+      "type": "turn/end",
+      "turn": 2,
+      "reason": {
+        "kind": "completed"
+      }
+    }
+  ],
+  "bWokenTurnTurns": [
+    {
+      "seq": 4,
+      "type": "turn/start",
+      "turn": 1
+    },
+    {
+      "seq": 21,
+      "type": "turn/end",
+      "turn": 1,
+      "reason": {
+        "kind": "completed"
+      }
+    }
+  ],
+  "ok": true,
+  "finishedAt": "2026-12-26T11:33:50.733Z",
+  "markers": {
+    "v2": "V0-V2-1798284816817",
+    "v3": "V0-V3-1798284816817"
+  },
+  "receiptMessageIds": {
+    "AReceiptForB": "970f8c35-ed1e-489c-b245-c12d4d7a1181",
+    "BReceiptForA": "e9305b82-f76e-4baa-8d2d-1290ebcddcc7",
+    "relayedMessageIdInB": "970f8c35-ed1e-489c-b245-c12d4d7a1181",
+    "relayedMessageIdInA": "e9305b82-f76e-4baa-8d2d-1290ebcddcc7"
+  },
+  "checks": {
+    "v2AReceipt": true,
+    "v2BRelayedWithSenderA": true,
+    "v2BStartedTurn": true,
+    "v3BReceipt": true,
+    "v3ARelayedWithSenderB": true,
+    "v3AStartedTurn": true,
+    "v2BRelayMessageIdMatchesReceipt": true,
+    "v3ARelayMessageIdMatchesReceipt": true,
+    "v2BNoDuplicateOrRetry": true,
+    "v3ANoDuplicateOrRetry": true,
+    "oneSendPerTurn": true,
+    "noUnexpectedAgentMessages": true,
+    "withinBudget": true
+  },
+  "evaluation": {
+    "mode": "offline-from-persisted-logs",
+    "reason": "live runner reached all turns and captured the persisted logs, then failed its own check assignment on a stale helper name (fixed in run-v2-v3-real-model.mjs); assertions recomputed offline against the captured v4 logs and gateway usage rows without further model calls",
+    "evaluatedAt": "2026-12-26T11:47:07.096Z",
+    "evaluator": "scripts/evaluate-v2-v3-real-model.mjs"
+  },
+  "priorRunnerError": {
+    "name": "ReferenceError",
+    "message": "turnAfter is not defined",
+    "stack": "ReferenceError: turnAfter is not defined\n    at file:///Users/dylan/orca/workspaces/matter-v3/eelgrass/plugins/dsh-bots/audit-evidence-2026-12-26-v0/scripts/run-v2-v3-real-model.mjs:476:21"
+  }
+}

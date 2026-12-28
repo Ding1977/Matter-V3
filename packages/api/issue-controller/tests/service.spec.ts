@@ -210,3 +210,133 @@ describe("IssueService", () => {
     handle.close()
   })
 })
+describe("IssueService bot timeline projection", () => {
+  const stepPayload = {
+    sourceKind: "dsh-todo",
+    sourceId: "sess-1:1:0",
+    content: "读代码",
+    status: "active",
+    sessionId: "sess-1",
+    seq: 9,
+    index: 0,
+    at: 1_000,
+    progress: { done: 0, total: 2 },
+  } as const
+
+  it("appends step and report rows to getActivity with normalized detail", () => {
+    const handle = db()
+    const service = new IssueService(handle, () => 5_000)
+    const issue = service.create(caller, { requestId: "r1", title: "Timeline", issueType: "task" })
+    const step = service.appendBotTimeline(caller, {
+      requestId: "t1",
+      issueId: issue.id,
+      sourceKind: "dsh-todo",
+      sourceId: "sess-1:1:0",
+      event: "bots/step",
+      actorId: "dsh:sess-1",
+      payload: stepPayload as never,
+    })
+    expect(step.duplicate).toBe(false)
+    expect(step.item).toMatchObject({ source: "matter", kind: "event", eventType: "bots/step", actorId: "dsh:sess-1" })
+    expect(JSON.parse(step.item.payloadJson ?? "{}")).toMatchObject({ content: "读代码", status: "active" })
+
+    const report = service.appendBotTimeline(caller, {
+      requestId: "t2",
+      issueId: issue.id,
+      sourceKind: "dsh-report",
+      sourceId: "wr_1:3",
+      event: "bots/report",
+      at: 1_100,
+      payload: {
+        sourceKind: "dsh-report",
+        sourceId: "wr_1:3",
+        summary: "done",
+        status: "succeeded",
+        workerRunId: "wr_1",
+        at: 1_100,
+        evidence: [{ kind: "file", ref: "a.ts" }],
+      } as never,
+    })
+    expect(report.duplicate).toBe(false)
+    const page = service.getActivity(caller, { issueId: issue.id, limit: 10 })
+    expect(page.items.map(item => item.eventType)).toEqual(["bots/report", "bots/step", "issue/created"])
+    handle.close()
+  })
+
+  it("treats duplicate requestId and duplicate source uid as success without a second row", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const issue = service.create(caller, { requestId: "r1", title: "Timeline", issueType: "task" })
+    const first = service.appendBotTimeline(caller, {
+      requestId: "t1",
+      issueId: issue.id,
+      sourceKind: "dsh-todo",
+      sourceId: "sess-1:1:0",
+      event: "bots/step",
+      payload: stepPayload as never,
+    })
+    const replayRequest = service.appendBotTimeline(caller, {
+      requestId: "t1",
+      issueId: issue.id,
+      sourceKind: "dsh-todo",
+      sourceId: "sess-1:1:0",
+      event: "bots/step",
+      payload: stepPayload as never,
+    })
+    const replayUid = service.appendBotTimeline(caller, {
+      requestId: "t2",
+      issueId: issue.id,
+      sourceKind: "dsh-todo",
+      sourceId: "sess-1:1:0",
+      event: "bots/step",
+      payload: stepPayload as never,
+    })
+    expect(replayRequest.duplicate).toBe(true)
+    expect(replayRequest.item.seq).toBe(first.item.seq)
+    expect(replayUid.duplicate).toBe(true)
+    expect(replayUid.item.seq).toBe(first.item.seq)
+    const page = service.getActivity(caller, { issueId: issue.id, limit: 10 })
+    expect(page.items.filter(item => item.eventType === "bots/step")).toHaveLength(1)
+    handle.close()
+  })
+
+  it("rejects forbidden payload keys, oversized payloads, mismatched kinds and missing issues", () => {
+    const handle = db()
+    const service = new IssueService(handle)
+    const issue = service.create(caller, { requestId: "r1", title: "Timeline", issueType: "task" })
+    const base = {
+      requestId: "t1",
+      issueId: issue.id,
+      sourceKind: "dsh-todo",
+      sourceId: "sess-1:1:0",
+      event: "bots/step",
+    }
+    for (const key of ["transcript", "toolArgs", "md", "blocks"]) {
+      expect(() => service.appendBotTimeline(caller, {
+        ...base,
+        payload: { ...stepPayload, [key]: "leak" } as never,
+      })).toThrowError(expect.objectContaining({ code: "issue/invalid" }))
+    }
+    expect(() => service.appendBotTimeline(caller, {
+      ...base,
+      sourceId: "sess-1:1:1",
+      payload: { ...stepPayload, content: "x".repeat(17 * 1024) } as never,
+    })).toThrowError(expect.objectContaining({ code: "issue/invalid" }))
+    expect(() => service.appendBotTimeline(caller, {
+      ...base,
+      sourceKind: "dsh-report",
+      event: "bots/step",
+      payload: stepPayload as never,
+    })).toThrowError(expect.objectContaining({ code: "issue/invalid" }))
+    expect(() => service.appendBotTimeline(caller, {
+      ...base,
+      issueId: "ISS-404",
+      payload: stepPayload as never,
+    })).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
+    expect(() => service.appendBotTimeline({ ...caller, role: "viewer" }, {
+      ...base,
+      payload: stepPayload as never,
+    })).toThrowError(expect.objectContaining({ code: "issue/forbidden" }))
+    handle.close()
+  })
+})

@@ -1,0 +1,7 @@
+- id: agent-default-model
+  config:
+    provider: v0-fixture
+    model: v0-fixture-model
+- insert:
+    - id: v0-probe
+      name: '@v0/probe'

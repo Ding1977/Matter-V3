@@ -256,6 +256,7 @@ graph LR
   _matter_llm_price_modelsdev --> _matter_llm_pricing
   _matter_llm_price_upstream --> _matter_llm_pricing
   _matter_issue --> _matter_blocks
+  _matter_issue --> _matter_events
   _matter_issue --> _matter_references
   _matter_issue --> _matter_storage
   _matter_issue --> _matter_vocab

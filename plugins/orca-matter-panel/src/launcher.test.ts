@@ -8,7 +8,10 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import activateWorker, {
   createMatterV3Service,
   deactivate,
+  normalizeConfiguredSelector,
   resolveFocusedWorktree,
+  resolveTargetWorktree,
+  selectorFromWorktreeId,
   type CliResult,
   type DshExitInfo,
   type DshProcessHandle,
@@ -77,6 +80,8 @@ interface HarnessOptions {
   syncWarning?: string
   spawnError?: Error
   tokenResolved?: boolean
+  /** Mimic the real CLI rejecting a scoped switch when the tab belongs to another worktree. */
+  rejectScopedSwitch?: boolean
   cliResponder?: (args: string[]) => CliResult
 }
 
@@ -140,6 +145,13 @@ function makeHarness(options: HarnessOptions = {}): Harness {
       return { ok: true, data: { browserPageId: pageId } }
     }
     if (args[0] === 'tab' && args[1] === 'switch') {
+      if (options.rejectScopedSwitch && args.includes('--worktree')) {
+        const pageId = args[args.indexOf('--page') + 1]
+        return {
+          ok: false,
+          error: `browser_tab_not_found: Browser page ${pageId} was not found in this worktree`
+        }
+      }
       switchArgs.push([...args])
       return { ok: true, data: {} }
     }
@@ -270,6 +282,7 @@ test('first open starts one DSH Web, opens a tab, and later opens reuse both', a
     assert.equal(h.switchArgs.length, 1)
     assert.equal(h.switchArgs[0][h.switchArgs[0].indexOf('--page') + 1], 'page-1')
     assert.ok(h.switchArgs[0].includes('--focus'))
+    assert.equal(h.switchArgs[0][h.switchArgs[0].indexOf('--worktree') + 1], 'path:/work')
     assertNoSecrets('second result', second)
 
     const [a, b] = await Promise.all([service.open(), service.open()])
@@ -281,6 +294,76 @@ test('first open starts one DSH Web, opens a tab, and later opens reuse both', a
     const status = await service.status()
     assert.deepEqual(status, { dsh: 'running', tab: 'open', detail: null })
     assert.deepEqual(h.killCalls, [])
+  } finally {
+    await service.dispose()
+    h.cleanup()
+  }
+})
+
+test('focuses an existing Matter tab from another worktree with a global switch fallback', async () => {
+  const h = makeHarness({
+    worktree: {
+      selector: 'folder:fixed',
+      workspaceId: 'folder:fixed',
+      source: 'bot-home',
+      label: 'linmo 工作区（Home Chat 所在文件夹）'
+    },
+    rejectScopedSwitch: true
+  })
+  h.tabs.push({ pageId: 'old-tab', title: 'Matter v3', url: BASE_URL, worktreeId: 'other-worktree' })
+  const service = createMatterV3Service(h.deps)
+  try {
+    const pending = service.open()
+    await h.waitForSpawn()
+    h.spawned[0].emitOutput(TOKEN_URL)
+    const result = await pending
+    assert.equal(result.outcome, 'reused')
+    assert.ok(result.message.includes('已复用'))
+    assert.ok(result.message.includes('不在 linmo 工作区'))
+    assert.equal(h.createArgs.length, 0)
+    assert.equal(h.gotoArgs.length, 1)
+    assert.equal(h.switchArgs.length, 1)
+    assert.equal(h.switchArgs[0].includes('--worktree'), false)
+    assert.equal(h.switchArgs[0][h.switchArgs[0].indexOf('--page') + 1], 'old-tab')
+    assert.ok(h.switchArgs[0].includes('--focus'))
+    const switches = h.cliCalls.filter((args) => args[0] === 'tab' && args[1] === 'switch')
+    assert.equal(switches.length, 2)
+    assert.equal(switches[0][switches[0].indexOf('--worktree') + 1], 'folder:fixed')
+    assert.equal(switches[1].includes('--worktree'), false)
+    assertNoSecrets('reused other-worktree result', result)
+  } finally {
+    await service.dispose()
+    h.cleanup()
+  }
+})
+
+test('surfaces the Chinese fallback notice when the fixed target cannot be located', async () => {
+  const notice =
+    '无法定位 linmo 的固定工作区（Home Chat）：未找到 linmo 的 Home Chat 工作区；已回退到当前聚焦工作区打开 Matter v3。可在环境变量 MATTER_PANEL_WORKTREE 中配置固定工作区选择器。'
+  const h = makeHarness({
+    worktree: {
+      selector: 'path:/focused',
+      workspaceId: 'focused',
+      source: 'focused',
+      label: '当前聚焦工作区',
+      notice
+    }
+  })
+  const service = createMatterV3Service(h.deps)
+  try {
+    const pending = service.open()
+    await h.waitForSpawn()
+    h.spawned[0].emitOutput(TOKEN_URL)
+    const result = await pending
+    assert.equal(result.outcome, 'opened')
+    assert.ok(result.message.includes('当前聚焦工作区'))
+    assert.ok(result.message.includes('已回退到当前聚焦工作区'))
+    assert.ok(result.status.detail?.includes('已回退到当前聚焦工作区'))
+    assert.ok(result.status.detail?.includes('MATTER_PANEL_WORKTREE'))
+    assert.equal(h.createArgs[0][h.createArgs[0].indexOf('--worktree') + 1], 'path:/focused')
+    assertNoSecrets('fallback notice result', result)
+    assertNoSecrets('fallback notice logs', h.logs)
+    assertNoSecrets('fallback notice status bar', h.statusBars)
   } finally {
     await service.dispose()
     h.cleanup()
@@ -706,4 +789,161 @@ test('resolveFocusedWorktree maps focused workspace ids to Orca CLI selectors', 
     )
   )
   assert.equal(fallbackFolder.selector, 'folder:xyz')
+})
+
+test('selector helpers map Orca worktree ids and configured selectors', () => {
+  assert.equal(selectorFromWorktreeId('folder:b80a143d-8774-4512-8d2b-0dd2bba65ccb'), 'folder:b80a143d-8774-4512-8d2b-0dd2bba65ccb')
+  assert.equal(selectorFromWorktreeId('id:repo::/tmp/work'), 'id:repo::/tmp/work')
+  assert.equal(selectorFromWorktreeId('repo::/tmp/work'), 'id:repo::/tmp/work')
+  assert.equal(selectorFromWorktreeId('/tmp/folder'), 'path:/tmp/folder')
+  assert.equal(selectorFromWorktreeId('bare-id'), null)
+  assert.equal(normalizeConfiguredSelector('folder:abc'), 'folder:abc')
+  assert.equal(normalizeConfiguredSelector('/Users/dylan/.orca/bots/linmo'), 'path:/Users/dylan/.orca/bots/linmo')
+  assert.equal(normalizeConfiguredSelector('not-a-selector'), null)
+})
+
+test('resolveTargetWorktree prefers MATTER_PANEL_WORKTREE, then discovers the bot Home Chat, then falls back to focus', async () => {
+  const makeOrca = (readContext: unknown, list: unknown): OrcaWorkerApi =>
+    ({
+      host: {
+        call: async (method: string) => {
+          if (method === 'workspace.readContext') return readContext
+          if (method === 'workspace.list') return list
+          throw new Error(`unexpected method ${method}`)
+        }
+      }
+    }) as unknown as OrcaWorkerApi
+  const focusedOrca = makeOrca(
+    { workspaceId: 'folder:focused' },
+    {
+      workspaces: [
+        { id: 'folder:focused', kind: 'folder', name: 'focused', path: '/tmp/focused', branch: null, hostId: 'local' }
+      ],
+      truncated: false
+    }
+  )
+
+  const configuredCalls: string[][] = []
+  const configured = await resolveTargetWorktree(focusedOrca, {
+    env: { MATTER_PANEL_WORKTREE: 'folder:fixed' },
+    runCli: async (args) => {
+      configuredCalls.push(args)
+      return { ok: true, data: {} }
+    }
+  })
+  assert.equal(configured.selector, 'folder:fixed')
+  assert.equal(configured.source, 'configured')
+  assert.equal(configuredCalls.length, 0)
+  const configuredPath = await resolveTargetWorktree(focusedOrca, {
+    env: { MATTER_PANEL_WORKTREE: '/Users/dylan/.orca/bots/linmo' },
+    runCli: async () => ({ ok: true, data: {} })
+  })
+  assert.equal(configuredPath.selector, 'path:/Users/dylan/.orca/bots/linmo')
+
+  const discoveredCalls: string[][] = []
+  const discovered = await resolveTargetWorktree(focusedOrca, {
+    env: {},
+    runCli: async (args) => {
+      discoveredCalls.push(args)
+      if (args[0] === 'bot' && args[1] === 'chats') {
+        return {
+          ok: true,
+          data: {
+            bot: 'linmo',
+            chats: [
+              { id: 'other-chat', home: false, closed: false },
+              { id: 'home-chat', home: true, homeOf: 'owner', closed: false }
+            ]
+          }
+        }
+      }
+      if (args[0] === 'agent' && args[1] === 'list') {
+        return {
+          ok: true,
+          data: {
+            agents: [
+              { orcaSessionId: 'other-chat', worktreeId: 'folder:other' },
+              { orcaSessionId: 'home-chat', worktreeId: 'folder:folder-b80a' }
+            ]
+          }
+        }
+      }
+      return { ok: false, error: `unexpected ${args.slice(0, 2).join(' ')}` }
+    }
+  })
+  assert.equal(discovered.selector, 'folder:folder-b80a')
+  assert.equal(discovered.workspaceId, 'folder:folder-b80a')
+  assert.equal(discovered.source, 'bot-home')
+  assert.ok(discovered.label?.includes('linmo 工作区'))
+  assert.ok(discovered.label?.includes('Home Chat'))
+  assert.deepEqual(discoveredCalls, [
+    ['bot', 'chats', '--bot', 'linmo', '--json'],
+    ['agent', 'list', '--json']
+  ])
+
+  const botCalls: string[][] = []
+  const vela = await resolveTargetWorktree(focusedOrca, {
+    env: { MATTER_PANEL_BOT: 'vela' },
+    runCli: async (args) => {
+      botCalls.push(args)
+      if (args[0] === 'bot') {
+        return { ok: true, data: { chats: [{ id: 'vela-home', home: true, closed: false }] } }
+      }
+      return {
+        ok: true,
+        data: { agents: [{ orcaSessionId: 'vela-home', worktreeId: 'repo-1::/tmp/vela' }] }
+      }
+    }
+  })
+  assert.equal(vela.selector, 'id:repo-1::/tmp/vela')
+  assert.equal(vela.workspaceId, 'repo-1::/tmp/vela')
+  assert.equal(vela.source, 'bot-home')
+  assert.ok(vela.label?.startsWith('vela 工作区'))
+  assert.deepEqual(botCalls[0], ['bot', 'chats', '--bot', 'vela', '--json'])
+
+  const noHomeCalls: string[][] = []
+  const fallback = await resolveTargetWorktree(focusedOrca, {
+    env: {},
+    runCli: async (args) => {
+      noHomeCalls.push(args)
+      if (args[0] === 'bot') return { ok: true, data: { chats: [] } }
+      return { ok: true, data: { agents: [] } }
+    }
+  })
+  assert.equal(fallback.selector, 'folder:focused')
+  assert.equal(fallback.source, 'focused')
+  assert.equal(fallback.label, '当前聚焦工作区')
+  assert.ok(fallback.notice?.includes('无法定位 linmo 的固定工作区'))
+  assert.ok(fallback.notice?.includes('已回退到当前聚焦工作区'))
+  assert.ok(fallback.notice?.includes('MATTER_PANEL_WORKTREE'))
+  assert.ok(noHomeCalls.some((args) => args.includes('--all')))
+
+  const invalid = await resolveTargetWorktree(focusedOrca, {
+    env: { MATTER_PANEL_WORKTREE: 'bogus-selector' },
+    runCli: async () => {
+      throw new Error('CLI should not be called for an invalid configured selector')
+    }
+  })
+  assert.equal(invalid.selector, 'folder:focused')
+  assert.equal(invalid.source, 'focused')
+  assert.ok(invalid.notice?.includes('不是有效的 Orca 工作区选择器'))
+
+  const none = await resolveTargetWorktree(makeOrca(null, { workspaces: [], truncated: false }), {
+    env: {},
+    runCli: async (args) => {
+      if (args[0] === 'bot') return { ok: true, data: { chats: [] } }
+      return { ok: true, data: { agents: [] } }
+    }
+  })
+  assert.equal(none.selector, null)
+  assert.ok(none.error?.includes('当前没有聚焦的 Orca 工作区'))
+  assert.ok(none.notice?.includes('无法定位 linmo 的固定工作区'))
+
+  const redacted = await resolveTargetWorktree(focusedOrca, {
+    env: {},
+    runCli: async () => ({ ok: false, error: `failed ${TOKEN_URL}` })
+  })
+  assert.ok(redacted.notice?.includes('已回退到当前聚焦工作区'))
+  assert.ok(!redacted.notice?.includes(SECRET))
+  assert.ok(!redacted.notice?.includes('http'))
 })

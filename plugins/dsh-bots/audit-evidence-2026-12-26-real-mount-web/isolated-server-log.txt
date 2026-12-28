@@ -1,0 +1,6 @@
+dsh inspector: devtools://devtools/bundled/devtools_app.html?ws=127.0.0.1:9232/devtools/page/66d5c2bd-bfa1-4807-a71e-c96550c4f3d0&panel=elements&noJavaScriptCompletion=true
+dsh web: http://127.0.0.1:64162/?token=<redacted>
+
+[stderr]
+dsh: skipping profile bundle "dsh-mermaid-pele": Error: dsh: cannot resolve profile bundle "dsh-mermaid-pele" from the dsh installation or /var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/matter-v3-real-web-check-MxFVQO/dsh/profiles/web; run 'dsh plugin --profile web install' if its dependency is not installed
+[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)

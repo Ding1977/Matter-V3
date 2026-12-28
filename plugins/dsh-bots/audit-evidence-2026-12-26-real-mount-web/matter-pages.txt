@@ -1,0 +1,10 @@
+项目: click=clicked slotErrors=0 main=项目 查看与创建项目 全部项目 3 新建项目 名称 状态 测试 规划中 测试新建 规划中 Matter 进度图 / 甘特图视图 已完成
+项目: click=missing slotErrors=0 main=工单 查看和推进工作区里的工单 全部工单 45 待办 6 ISS-2 从会话提炼客户需求并写入 Issue 功能 12/19 12/22 ISS-3 后续架构债收口：tool-issue 拆包、前端原语、client-data 与字段矩阵 功能 12/19 12/21 ISS-34 OpenCode 内置浏览器：内容提取（先技能，后服务端插件） 功能 12/20 12/20 ISS-35 OpenCode 内置浏览器：收藏面板（独立 G
+文档: click=clicked slotErrors=0 main=文档 浏览工作区与仓库文档 全部 88 新建文档 Orca 桥 worker 端到端可靠性与恢复 来自仓库 决策笔记 已生效 2026-12-23 Orca 客户端接入 Matter v3 来自仓库 决策笔记 已生效 2026-12-23 Orca 与 Matter 关联与回写契约 来自仓库 决策笔记 已生效 2026-12-23 Orca 反向创建与追踪 来自仓库 决策笔记 已生效 2026-12-23 Repo 文档接入 matte
+成员: click=clicked slotErrors=0 main=成员 一起在这里工作的人、Bot 和 Agent Matter 暂未填写组织描述 编辑 全部 3 成员 2 Agent 1 添加成员 ▾ D Dylan 所有者 · 你 所有者 · 管理组织与所有成员 #协作频道 · 所有者 #生产验收-2026-12-23 桥 worker 端到端 · 所有者 ⋯ A Air OC Viewer 访客 访客 · 只读查看 ⋯ L A linmo Agent 成员 在 #协作频道 执行任务 · runt
+团队: click=clicked slotErrors=0 main=团队 管理工作区里的团队与成员名册 团队 0 刷新团队 新建团队 还没有可见的团队 新建团队后可在这里管理成员名册与可见性
+模型网关: click=clicked slotErrors=0 main=模型网关 管理本地模型网关的供应商、模型目录、虚拟 Key 与用量费用 刷新 概览 / 供应商 模型目录 虚拟 Key 用量与费用 正在读取模型网关…
+代码评审: click=clicked slotErrors=0 main=代码评审 待我评审 0 没有变更请求 我创建的 与我有关 未找到 glab 命令。请先安装 GitLab CLI 并登录。 前往配置
+邮件: click=clicked slotErrors=0 main=邮件 写邮件 还没有邮箱账户，到「插件管理 → 邮件」设置区添加。
+日历: click=clicked slotErrors=0 main=给今天，留出空间 日历 日历 自动化任务 2026年12月 0 条日程 月 周 日 年 今天 一 二 三 四 五 六 日 30 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 1 2 3 4 5 6 7 8 9 10 新建日程 单次日程 · DSH 本机存储 · 周一为一周开始 所选日期 接下来 议程 日历 今天 20
+工单(rail): slotErrors=0 main=工单 查看和推进工作区里的工单 全部工单 45 待办 6 ISS-2 从会话提炼客户需求并写入 Issue 功能 12/19 12/22 ISS-3 后续架构债收口：tool-issue 拆包、前端原语、client-data 与字段矩阵 功能 12/19 12/21 ISS-34 OpenCode 内置浏览器：内容提

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Code Explainer",
+    "description": "Plain-language Chinese code explainer for non-programmers: a file card with one-liner, analogy and expanded detail; clickable block/function cards with line-range evidence and jump; glossary annotations and selected-text explanation; plus a structure map, a guided tour and a glossary. Read-only, never modifies code."
+  }
+}

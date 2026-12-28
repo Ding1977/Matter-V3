@@ -1,0 +1,4 @@
+mode=dry-run
+sourceVersion=1 targetVersion=2
+bots=1 unconsumed(outbox=1,jobs=1,intents=1) botLinks=2 groupRoomsWithChannel=1 groupRoomsWithoutChannel=1 automations=1 oldWebhookSubscriptions=1 oldScheduleTargets=1 worktrees=1
+dryRunDidNotWriteSource=true

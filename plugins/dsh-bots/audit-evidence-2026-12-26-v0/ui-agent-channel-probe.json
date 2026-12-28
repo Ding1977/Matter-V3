@@ -1,0 +1,20 @@
+{
+  "probe": "isolated ui-agent-channel mount",
+  "profileBundles": [
+    "@deepseek-ai/dsh-base",
+    "@deepseek-ai/dsh-web-app",
+    "@matter/ui-agent-channel (link to real worktree built lib, read-only)"
+  ],
+  "manifestEnginesDsh": ">=0.3.0-rc.3 <0.4.0",
+  "runtimeVersion": "0.4.0-alpha.1",
+  "semverSatisfiesIncludePrerelease": true,
+  "stderrLines": 0,
+  "inventoryEntry": {
+    "entryId": "include:ui-agent-channel",
+    "moduleName": "@matter/ui-agent-channel",
+    "enabled": true,
+    "fiberPhase": "active"
+  },
+  "allEntriesCount": 244,
+  "note": "@matter/ui-agent-channel advertises engines.dsh >=0.3.0-rc.3 <0.4.0; DSH compatibility preflight uses includePrerelease so 0.4.0-alpha.1 satisfies it and the row stays active. Support for 0.4 should still be re-declared in package.json before release."
+}

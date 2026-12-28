@@ -14,6 +14,8 @@
 
 export {
   EventError,
+  MAX_PAYLOAD_BYTES,
+  assertEventPayload,
   eventOf,
   type EventErrorCode,
   type EventPatch,

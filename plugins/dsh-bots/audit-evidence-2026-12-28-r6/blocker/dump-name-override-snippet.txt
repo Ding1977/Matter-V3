@@ -1,0 +1,12 @@
+1:dsh: [/tmp/r6-probe/home/profiles/probe/cordis.patch.yml] patch: name mismatch for "ui-sidebar" (expected "@deepseek-ai/dsh-client-ui-sidebar", got "@matter/ui-sidebar-two-column"), skipping
+2-# == @deepseek-ai/dsh-base
+3-- id: tool-plugin-manager
+--
+608:- id: ui-sidebar
+609:  name: '@deepseek-ai/dsh-client-ui-sidebar'
+610:- id: ui-sidebar-right
+611:  name: '@deepseek-ai/dsh-client-ui-sidebar-right'
+612-- id: office-kit
+613-  name: '@deepseek-ai/dsh-office-kit'
+--
+630:- id: ui-sidebar-documentpreview

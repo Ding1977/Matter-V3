@@ -1,0 +1,5 @@
+{"table":"group_rooms","key":"room_1","record":{"roomId":"room_1","name":"Team","channelId":"CHN-1","memberBotIds":["bot_1"],"settings":{"replyMode":"mentions","maxRequestDepth":4},"createdAt":1,"updatedAt":1,"rev":1}}
+{"table":"group_rooms","key":"room_local","record":{"roomId":"room_local","name":"Local","memberBotIds":["bot_1"],"createdAt":1,"updatedAt":1,"rev":1}}
+{"table":"group_messages","key":"gm_1","record":{"messageId":"gm_1","roomId":"room_1","seq":1,"author":{"kind":"owner","id":"owner"},"text":"legacy group message","mentions":[],"followUps":"queue","deliveredTo":[],"createdAt":1}}
+{"table":"group_requests","key":"gr_1","record":{"requestId":"gr_1","roomId":"room_1","fromBotId":"bot_1","toBotId":"bot_2","kind":"handoff","state":"sending","depth":1,"chainId":"gr_1","retries":0,"createdAt":1,"updatedAt":1,"rev":1}}
+{"table":"group_matter_links","key":"gml_1","record":{"linkId":"gml_1","roomId":"room_1","direction":"out","matterChannelId":"CHN-1","matterMessageId":"MSG-1","roomMessageId":"gm_1","createdAt":1}}

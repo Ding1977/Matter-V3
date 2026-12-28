@@ -1,0 +1,6 @@
+# profile-local same-name package shadow probe (p5)
+shadow-host-loaded.txt exists? ls: /tmp/r6-probe5/shadow-host-loaded.txt: No such file or directory
+boot log:
+dsh web: http://127.0.0.1:60280/?token=VWUlIPjitDnn2fvr7E2s8SyYYGFhK9Ss_WTGf7PT9SI
+(node:32512) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)

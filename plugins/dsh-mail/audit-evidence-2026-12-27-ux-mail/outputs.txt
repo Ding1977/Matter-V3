@@ -1,0 +1,68 @@
+# 2026-12-27 dsh-mail UX audit — outputs.txt (evidence index)
+
+All runs used a disposable HOME/DSH_HOME/profile, loopback TLS mock IMAP+SMTP
+(UIDVALIDITY=42), fake credentials (owner@example.test / fake-mock-pass), and
+headless Chrome. The real ~/.dsh, real mailboxes and real models were never touched.
+
+## DSH CLI / profile facts
+- `/tmp/dsh-bots-rc1-cli/node_modules/.bin/dsh --version` -> `0.4.0-rc.1`
+- `/Users/dylan/AItools/apps/DeepSeek Harness.app/.../runtime/cli/bin/dsh --version` -> `0.4.0-alpha.1`
+- rc.1: `dsh plugin --profile web add link:<worktree>/plugins/dsh-mail` succeeded in a temp
+  DSH_HOME (linked into profile, profile dump lists `- id: mail / name: '@local/dsh-mail'`,
+  web booted, `/api/mail/status` = 200 with owner cookie, `__DSH_BOOT__` loads
+  `@local/dsh-mail/client.js`). No engines/peer compatibility error surfaced with rc.1.
+- alpha.1 installed app: temp profile with same bundles also booted and rendered the same UI.
+- dsh-mail `npm ci && npm run check` exit 0; 206/206 tests passed (log: mailux-check.log, not kept).
+
+## Main browser runs (scripts/run-ux.mjs)
+- run-rc1-zh-light.json   : rc.1, zh-CN, light, 1440x900 (49 checks) -> shots-zh/
+- run-rc1-en-light.json    : rc.1, en-US, light (49 checks) -> shots-en/
+- run-rc1-zh-dark.json     : rc.1, zh-CN, dark  (49 checks) -> shots-dark/
+- run-alpha-zh-light.json  : alpha.1 CLI, zh-CN, light (49 checks) -> shots-alpha/
+- Failed checks common to all four (4 checks, see report for analysis):
+  mail.emptyStateHasActionableLink, add.formDoesNotConnect, compose.hasEditableBodyOnOpen,
+  compose.blockTypesNine, compose.attachmentEntry  (5 in zh runs; en adds ai/review wording checks)
+- console errors captured: only the intentionally provoked 503 (bad SMTP auth test),
+  400 (blocked remote image proxy refusal), 501 (AI action unavailable) HTTP responses.
+  No pageerror; no CJK in English steps except the Chinese annotation body the test itself typed.
+- three-pane geometry at 1440: folders x=280 w=232, list x=512 w=360, reading x=872 w=568.
+- narrow 390: scrollWidth==390==innerWidth; single-pane switch works.
+
+## Targeted probes (scripts/probe-*.mjs, run via UX_PROBE=...)
+- probe-body.json      : 写邮件 empty editor, "加段落" no-op, heading workaround, reply quote row typing lost
+                         shots: probes/probe-b1..b10
+- probe-compose.json    : new compose open (0 rows), add-paragraph no-op, other add-* work,
+                         AI check without saved draft -> "草稿尚未保存成功..." + "请求内容无效。"
+                         shots: probes/probe-c1..c6
+- probe-trap.json      : new message with recipient empty -> first create succeeds (to:[]), second edit's
+                         drafts/update returns 400 invalid_request -> 保存失败 + 请求内容无效; close blocked;
+                         提交审核 says 请填写收件人; after filling recipient save recovers.
+                         shots: probes/probe-t1..t4
+- probe-queue.json     : partial per-recipient evidence, unknown manual reconciliation, manual record,
+                         account remove blocked by unknown (428), partial-only account removable.
+                         shots: probes/probe-q1..q7 ; unknown-ui.txt
+- probe-review-agent.json: assistant-request label + owner confirm enabled + confirmed (P1 fix verified)
+                         shots: probes/probe-r1..r2
+- probe-ai.json        : AI check with saved draft -> 501 capability_unavailable; UI shows generic
+                         "当前环境不支持此能力。" while ai/action server message says "The AI provider is
+                         not configured. Check DSH model settings."; AI disabled panel state.
+                         shots: probes/probe-ai1..ai2
+
+## Agent-perspective harness
+- agent-harness-report.json : 16 tools, no-grant/hidden-account/typicals/boundaries; 31+ succeeded calls
+  with rendered byte sizes; no confirm/send/delete tool exists.
+- agent-edge-report.json   : reply body-only update drops quote; legacy blocks update keeps quote; no-grant list_drafts [] vs list_annotations forbidden; fetch=true hydrate failure silent; tool allows to:[] then update fails; no send/confirm/delivery-query tool.
+- bot-home-probe.json       : matter-bot preset session sees all 16 mail_* tools; standard session too;
+  root (unscoped) also lists 16 mail_* + 4 team_* tools. bot-home-dump-config.yml, host.log.
+
+## Mock logs / delivered mail
+- mock-run4.log, mock-state-run4.json, mock-err-run4.log (empty), dsh-web-run4.log
+- delivered-message-run4.eml (2326 B; body contains only quoted original — typed text lost)
+- downloaded-report-run4.pdf (16 B; output of a download click)
+- unknown-ui.txt (review dialog text for unknown delivery)
+
+## Scripts
+- scripts/mock-servers.mjs, scripts/run-ux.mjs, scripts/scenario.mjs, scripts/scenario-full.mjs
+- scripts/probe-shell.mjs, probe-compose.mjs, probe-body.mjs, probe-trap.mjs, probe-queue.mjs,
+  probe-review-agent.mjs, probe-ai.mjs, probe-drafts.mjs, seed-agent-request.mts, agent-harness.mts,
+  agent-edge.mts, probe-bot-home.mjs, run-bot-probe.mjs

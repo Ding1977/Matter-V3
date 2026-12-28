@@ -1,0 +1,83 @@
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-code-explainer@0.1.0 check
+> npm run build && npm run typecheck && npm run typecheck:test && npm test
+
+npm warn Unknown env config "package-import-method". This will stop working in the next major version of npm.
+npm warn Unknown env config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-code-explainer@0.1.0 build
+> node scripts/build.mjs
+
+generate-typert: wrote 5 artifact(s) for @matter/dsh-code-explainer
+build: host + Typert artifacts + client (102 KiB)
+npm warn Unknown env config "package-import-method". This will stop working in the next major version of npm.
+npm warn Unknown env config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-code-explainer@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.json
+
+npm warn Unknown env config "package-import-method". This will stop working in the next major version of npm.
+npm warn Unknown env config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-code-explainer@0.1.0 typecheck:test
+> tsc --noEmit -p tsconfig.test.json
+
+npm warn Unknown env config "package-import-method". This will stop working in the next major version of npm.
+npm warn Unknown env config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-code-explainer@0.1.0 test
+> node --import tsx --test test/*.test.ts test/*.test.tsx
+
+✔ analyzer extracts imports, declarations, methods, comments with 1-based ranges (9.333292ms)
+✔ glossary hits report first occurrence line and full count (0.480584ms)
+✔ entry, config, test, style, doc and data classification (1.0895ms)
+✔ python source extracts defs/classes with indentation ranges (0.889334ms)
+✔ locateSelection maps selected text to the tightest block and tolerates whitespace (1.075291ms)
+✔ resolveLocalImport resolves relative specifiers and ignores packages (0.281459ms)
+✔ FileCardView shows one-liner by default and expands analogy/detail only when chosen (27.462792ms)
+✔ BlockList hover tooltip, click card, evidence jump and close (8.217333ms)
+✔ GlossaryHits jump and GlossaryBook filters (7.275542ms)
+✔ StructureTree collapses folders and opens files and sections with line numbers (4.338584ms)
+✔ SourceLines highlights a line range with data attributes (3.027917ms)
+✔ DocumentBody renders file card, official viewer slot, blocks and selected-text card (37.08725ms)
+✔ DocumentBody degrades to plain source when Remote is unavailable and falls back viewer (14.084875ms)
+✔ PanelView: structure map → file explanation with source highlight → tour → glossary (87.849542ms)
+✔ PanelView shows unavailable state cleanly and validates file paths (3.908333ms)
+✔ file address helpers round-trip encoded paths and resolve session cwd (2.3685ms)
+✔ copy dictionary translates, interpolates and falls back to zh (0.302459ms)
+✔ runtime mounts an API, refreshes status, calls methods and reports failures (27.187875ms)
+✔ fallback (modelMode off): plain Chinese summary, evidence blocks, no model badge, disk cache (14.260291ms)
+✔ DSH LLM route: JSON answer merged into existing blocks only, cache avoids a second call (3.151584ms)
+✔ invalid model JSON degrades to rule fallback with explicit reason (1.704708ms)
+✔ local OpenAI-compatible gateway route works and is selected when DSH LLM is off (18.771292ms)
+✔ gateway without env key is not called and degrades cleanly (1.393125ms)
+✔ selected-text explanation maps to tightest block with line evidence (2.292833ms)
+✔ file source reader truncates safely, rejects directories/relative paths, and size limit maps to too-large (1.801125ms)
+✔ workspace map and tour validate roots and report status (2.029792ms)
+✔ model prompt redaction and JSON parser validation (0.424708ms)
+✔ package manifest exposes host, client, Typert and locale entrypoints that exist on disk (0.586917ms)
+✔ host build exports the plugin contract and the Typert artifacts name the Remote namespace (24.426ms)
+✔ client bundle registers a lazy ModuleLoader factory with scoped token-only stylesheet (2.579791ms)
+✔ real Matter repository files: dsh-bots host entry, remote, structure map and tour (514.635167ms)
+✔ structure map gives every layer a Chinese role, badges, parts and evidence (17.203833ms)
+✔ structure map truncates at maxFiles and skips build/dependency folders (3.6015ms)
+✔ guided tour builds 5-10 evidence-backed steps starting at the entry file (5.233125ms)
+✔ guided tour explains honestly when no entry file or code exists (2.414ms)
+ℹ tests 35
+ℹ suites 0
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 663.450459

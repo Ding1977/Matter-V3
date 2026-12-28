@@ -1,0 +1,1 @@
+{"key":"auto_1","record":{"automationId":"auto_1","botId":"bot_1","name":"Triage","enabled":true,"trigger":{"kind":"webhook"},"webhookSubscriptionId":"SUB-1","webhookSecretHash":"<redacted>","recentRuns":[{"runId":"r1"}],"createdAt":1,"updatedAt":1,"rev":2}}

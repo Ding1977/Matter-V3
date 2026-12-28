@@ -1,0 +1,290 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1720" height="1272" viewBox="0 0 1720 1272">
+<defs>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%">
+    <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#1E293B" flood-opacity="0.07"/>
+  </filter>
+  <filter id="cardshadow" x="-20%" y="-20%" width="140%" height="170%">
+    <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#1E293B" flood-opacity="0.06"/>
+  </filter>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#F8FAFD"/>
+    <stop offset="1" stop-color="#EEF3F9"/>
+  </linearGradient>
+</defs>
+<style>
+  text { font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  .eyebrow { font-size: 11.5px; font-weight: 700; letter-spacing: 1.6px; }
+  .cardtitle { font-size: 20px; font-weight: 700; fill: #0F172A; letter-spacing: -0.2px; }
+  .item { font-size: 14.5px; fill: #334155; }
+  .scope { font-size: 12px; fill: #64748B; letter-spacing: 0.3px; }
+</style>
+<rect width="1720" height="1272" fill="url(#bg)"/>
+<rect x="30" y="28" width="1660" height="1216" rx="30" fill="#FFFFFF" stroke="#D7E0EC" stroke-width="1.5" filter="url(#shadow)"/>
+<text x="62" y="76" font-size="34" font-weight="800" fill="#0B1220" letter-spacing="0.2">BOTS</text>
+<text x="168" y="75" font-size="27" font-weight="600" fill="#1E293B">架构 · 仅显示组成</text>
+<text x="62" y="106" font-size="14" fill="#64748B">Orca 的 Bot / Home / Item / Worker / Group / Automation 结构为参照 · DSH + Matter 版本</text>
+<rect x="1394" y="46" width="260" height="34" rx="17" fill="#F1F5F9" stroke="#DCE5F0"/>
+<circle cx="1416" cy="63" r="4" fill="#3B82F6"/>
+<text x="1429" y="67" font-size="12.5" font-weight="600" fill="#475569" letter-spacing="0.5">SCOPE · BOTS LAYER ONLY</text>
+<g>
+<rect x="58.0" y="132.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="76.0" y="148.0" width="4" height="47" rx="2" fill="#3B82F6"/>
+<text class="eyebrow" x="90.0" y="162.0" fill="#3B82F6">01 · BOT</text>
+<text class="cardtitle" x="90.0" y="189.0">Bot 身份与生命周期</text>
+<line x1="76.0" y1="208.0" x2="426.5" y2="208.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="87.0" cy="231.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="98.0" y="236.0">BotRecord：id · name · host · folder</text>
+<circle cx="87.0" cy="259.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="98.0" y="264.5">Agent preset · model · options</text>
+<circle cx="87.0" cy="288.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="98.0" y="293.0">permissionMode · paused · archive</text>
+<circle cx="87.0" cy="316.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="98.0" y="321.5">notifications · sidebarOrder · rev</text>
+<circle cx="87.0" cy="345.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="98.0" y="350.0">Bot ↔ Matter member / channel 映射</text>
+<circle cx="87.0" cy="373.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="98.0" y="378.5">Home session state / 生命周期</text>
+</g>
+<g>
+<rect x="462.5" y="132.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="480.5" y="148.0" width="4" height="47" rx="2" fill="#3B82F6"/>
+<text class="eyebrow" x="494.5" y="162.0" fill="#3B82F6">02 · HOME</text>
+<text class="cardtitle" x="494.5" y="189.0">Bot Home 与上下文</text>
+<line x1="480.5" y1="208.0" x2="831.0" y2="208.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="491.5" cy="231.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="502.5" y="236.0">Home Chat：长期顶层会话</text>
+<circle cx="491.5" cy="259.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="502.5" y="264.5">家目录：~/.dsh/bots/&lt;folder&gt;</text>
+<circle cx="491.5" cy="288.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="502.5" y="293.0">SOUL.md · MEMORY.md · memory/</text>
+<circle cx="491.5" cy="316.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="502.5" y="321.5">Bot skills/ + 原生 skill catalog</text>
+<circle cx="491.5" cy="345.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="502.5" y="350.0">per-agent prompt · instructions · MCP</text>
+<circle cx="491.5" cy="373.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="502.5" y="378.5">Look around · Memory tidy-up</text>
+<circle cx="491.5" cy="402.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="502.5" y="407.0">权限 / 模型 / 工具面绑定</text>
+</g>
+<g>
+<rect x="867.0" y="132.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="885.0" y="148.0" width="4" height="47" rx="2" fill="#3B82F6"/>
+<text class="eyebrow" x="899.0" y="162.0" fill="#3B82F6">03 · CONVERSATION</text>
+<text class="cardtitle" x="899.0" y="189.0">会话与聊天</text>
+<line x1="885.0" y1="208.0" x2="1235.5" y2="208.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="896.0" cy="231.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="907.0" y="236.0">Home Chat（持续会话）</text>
+<circle cx="896.0" cy="259.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="907.0" y="264.5">任务 / 线程会话（task / thread）</text>
+<circle cx="896.0" cy="288.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="907.0" y="293.0">Worker 会话（独立顶层）</text>
+<circle cx="896.0" cy="316.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="907.0" y="321.5">外部通道 / 连接器会话</text>
+<circle cx="896.0" cy="345.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="907.0" y="350.0">自动化运行会话</text>
+<circle cx="896.0" cy="373.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="907.0" y="378.5">群成员会话 / seat turns</text>
+<circle cx="896.0" cy="402.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="907.0" y="407.0">session log · summary · reference</text>
+</g>
+<g>
+<rect x="1271.5" y="132.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="1289.5" y="148.0" width="4" height="47" rx="2" fill="#3B82F6"/>
+<text class="eyebrow" x="1303.5" y="162.0" fill="#3B82F6">04 · ACCESS</text>
+<text class="cardtitle" x="1303.5" y="189.0">访问、权限与治理</text>
+<line x1="1289.5" y1="208.0" x2="1640.0" y2="208.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="1300.5" cy="231.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="1311.5" y="236.0">owner · members · whoCanAsk</text>
+<circle cx="1300.5" cy="259.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="1311.5" y="264.5">shares / access request / grant</text>
+<circle cx="1300.5" cy="288.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="1311.5" y="293.0">runtime approvals · questions</text>
+<circle cx="1300.5" cy="316.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="1311.5" y="321.5">permissionMode · credential refs</text>
+<circle cx="1300.5" cy="345.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="1311.5" y="350.0">pause / archive / cleanup</text>
+<circle cx="1300.5" cy="373.5" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="1311.5" y="378.5">owner-only Remote 管理面</text>
+<circle cx="1300.5" cy="402.0" r="2.7" fill="#3B82F6" opacity="0.9"/>
+<text class="item" x="1311.5" y="407.0">Bot 使用 / 费用额度</text>
+</g>
+<g>
+<rect x="58.0" y="484.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="76.0" y="500.0" width="4" height="47" rx="2" fill="#D97706"/>
+<text class="eyebrow" x="90.0" y="514.0" fill="#D97706">05 · WORK ITEM</text>
+<text class="cardtitle" x="90.0" y="541.0">Item / Activity（工作项）</text>
+<line x1="76.0" y1="560.0" x2="426.5" y2="560.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="87.0" cy="583.0" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="98.0" y="588.0">状态：planned / working / waiting</text>
+<circle cx="87.0" cy="611.5" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="98.0" y="616.5">needs_you / done / canceled</text>
+<circle cx="87.0" cy="640.0" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="98.0" y="645.0">阻塞：human / external · question / wait</text>
+<circle cx="87.0" cy="668.5" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="98.0" y="673.5">assignee：owner / bot · reassign</text>
+<circle cx="87.0" cy="697.0" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="98.0" y="702.0">doneMeans · evidence · 关闭门禁</text>
+<circle cx="87.0" cy="725.5" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="98.0" y="730.5">links：dispatch / pr / url / file</text>
+<circle cx="87.0" cy="754.0" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="98.0" y="759.0">links：automation · item_events · rev</text>
+<circle cx="87.0" cy="782.5" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="98.0" y="787.5">Matter 映射：ISS / PRJ</text>
+</g>
+<g>
+<rect x="462.5" y="484.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="480.5" y="500.0" width="4" height="47" rx="2" fill="#D97706"/>
+<text class="eyebrow" x="494.5" y="514.0" fill="#D97706">06 · WORKER</text>
+<text class="cardtitle" x="494.5" y="541.0">Worker / Dispatch（执行）</text>
+<line x1="480.5" y1="560.0" x2="831.0" y2="560.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="491.5" cy="583.0" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="502.5" y="588.0">WorkerRun / dispatch / attempt</text>
+<circle cx="491.5" cy="611.5" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="502.5" y="616.5">独立顶层 Worker 会话</text>
+<circle cx="491.5" cy="640.0" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="502.5" y="645.0">worktree · cwd · host</text>
+<circle cx="491.5" cy="668.5" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="502.5" y="673.5">preset / model / permission snapshot</text>
+<circle cx="491.5" cy="697.0" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="502.5" y="702.0">lease · heartbeat · retry · timeout</text>
+<circle cx="491.5" cy="725.5" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="502.5" y="730.5">result · evidence · usage</text>
+<circle cx="491.5" cy="754.0" r="2.7" fill="#D97706" opacity="0.9"/>
+<text class="item" x="502.5" y="759.0">worker link → Item / Matter</text>
+</g>
+<g>
+<rect x="867.0" y="484.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="885.0" y="500.0" width="4" height="47" rx="2" fill="#059669"/>
+<text class="eyebrow" x="899.0" y="514.0" fill="#059669">07 · GROUP</text>
+<text class="cardtitle" x="899.0" y="541.0">Group / Room（多 Bot 协作）</text>
+<line x1="885.0" y1="560.0" x2="1235.5" y2="560.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="896.0" cy="583.0" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="907.0" y="588.0">room · members（local / paired）</text>
+<circle cx="896.0" cy="611.5" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="907.0" y="616.5">messages · threads · mentions</text>
+<circle cx="896.0" cy="640.0" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="907.0" y="645.0">turns · replies · quiet（NO_REPLY）</text>
+<circle cx="896.0" cy="668.5" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="907.0" y="673.5">peer ask / handoff / remote ask</text>
+<circle cx="896.0" cy="697.0" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="907.0" y="702.0">reply order · chain depth · budget</text>
+<circle cx="896.0" cy="725.5" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="907.0" y="730.5">channel binding（CHN）</text>
+<circle cx="896.0" cy="754.0" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="907.0" y="759.0">group-origin Items / Automations</text>
+</g>
+<g>
+<rect x="1271.5" y="484.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="1289.5" y="500.0" width="4" height="47" rx="2" fill="#059669"/>
+<text class="eyebrow" x="1303.5" y="514.0" fill="#059669">08 · CHANNEL</text>
+<text class="cardtitle" x="1303.5" y="541.0">通道与连接器接入</text>
+<line x1="1289.5" y1="560.0" x2="1640.0" y2="560.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="1300.5" cy="583.0" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="1311.5" y="588.0">Matter Agent Channel · participant</text>
+<circle cx="1300.5" cy="611.5" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="1311.5" y="616.5">Slack / GitHub / Linear / …</text>
+<circle cx="1300.5" cy="640.0" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="1311.5" y="645.0">inbound request → Bot wake</text>
+<circle cx="1300.5" cy="668.5" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="1311.5" y="673.5">external chat → conversation</text>
+<circle cx="1300.5" cy="697.0" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="1311.5" y="702.0">webhook / SSE / event stream</text>
+<circle cx="1300.5" cy="725.5" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="1311.5" y="730.5">whoCanAsk / connector identity</text>
+<circle cx="1300.5" cy="754.0" r="2.7" fill="#059669" opacity="0.9"/>
+<text class="item" x="1311.5" y="759.0">native Channel panel / UI</text>
+</g>
+<g>
+<rect x="58.0" y="836.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="76.0" y="852.0" width="4" height="47" rx="2" fill="#7C3AED"/>
+<text class="eyebrow" x="90.0" y="866.0" fill="#7C3AED">09 · AUTOMATION</text>
+<text class="cardtitle" x="90.0" y="893.0">Automations &amp; Upkeep</text>
+<line x1="76.0" y1="912.0" x2="426.5" y2="912.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="87.0" cy="935.0" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="98.0" y="940.0">schedule：at / every / daily / weekly</text>
+<circle cx="87.0" cy="963.5" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="98.0" y="968.5">cron / rrule · timezone</text>
+<circle cx="87.0" cy="992.0" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="98.0" y="997.0">event trigger：channel / webhook / connector</text>
+<circle cx="87.0" cy="1020.5" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="98.0" y="1025.5">prompt · target：Home / Group / Item</text>
+<circle cx="87.0" cy="1049.0" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="98.0" y="1054.0">enabled / pause / run history</text>
+<circle cx="87.0" cy="1077.5" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="98.0" y="1082.5">automation ↔ Item link / 门禁</text>
+<circle cx="87.0" cy="1106.0" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="98.0" y="1111.0">Look around（定期只读巡检）</text>
+<circle cx="87.0" cy="1134.5" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="98.0" y="1139.5">Memory tidy-up（记忆整理）</text>
+</g>
+<g>
+<rect x="462.5" y="836.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="480.5" y="852.0" width="4" height="47" rx="2" fill="#7C3AED"/>
+<text class="eyebrow" x="494.5" y="866.0" fill="#7C3AED">10 · MAIL / WAKE</text>
+<text class="cardtitle" x="494.5" y="893.0">Mail / Wake / Scheduling</text>
+<line x1="480.5" y1="912.0" x2="831.0" y2="912.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="491.5" cy="935.0" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="502.5" y="940.0">mail_outbox：owed / inflight / sent / dead</text>
+<circle cx="491.5" cy="963.5" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="502.5" y="968.5">digest：fact · requiredAction · key</text>
+<circle cx="491.5" cy="992.0" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="502.5" y="997.0">delivery slot：Per-Bot 单飞</text>
+<circle cx="491.5" cy="1020.5" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="502.5" y="1025.5">job queue：queued / leased / running</text>
+<circle cx="491.5" cy="1049.0" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="502.5" y="1054.0">waiting / done / dead</text>
+<circle cx="491.5" cy="1077.5" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="502.5" y="1082.5">concurrency · priority · retry · budget</text>
+<circle cx="491.5" cy="1106.0" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="502.5" y="1111.0">idempotency keys / event dedupe</text>
+<circle cx="491.5" cy="1134.5" r="2.7" fill="#7C3AED" opacity="0.9"/>
+<text class="item" x="502.5" y="1139.5">wake → Home / Group member / Worker</text>
+</g>
+<g>
+<rect x="867.0" y="836.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="885.0" y="852.0" width="4" height="47" rx="2" fill="#0D9488"/>
+<text class="eyebrow" x="899.0" y="866.0" fill="#0D9488">11 · OBSERVE</text>
+<text class="cardtitle" x="899.0" y="893.0">Usage / Audit / Retention</text>
+<line x1="885.0" y1="912.0" x2="1235.5" y2="912.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="896.0" cy="935.0" r="2.7" fill="#0D9488" opacity="0.9"/>
+<text class="item" x="907.0" y="940.0">item_events / bot_events / activity_events</text>
+<circle cx="896.0" cy="963.5" r="2.7" fill="#0D9488" opacity="0.9"/>
+<text class="item" x="907.0" y="968.5">usage：tokens · costMicros · toolCalls</text>
+<circle cx="896.0" cy="992.0" r="2.7" fill="#0D9488" opacity="0.9"/>
+<text class="item" x="907.0" y="997.0">按 Item / WorkerRun / chain 归属</text>
+<circle cx="896.0" cy="1020.5" r="2.7" fill="#0D9488" opacity="0.9"/>
+<text class="item" x="907.0" y="1025.5">needsYou / runningWorkers 计数</text>
+<circle cx="896.0" cy="1049.0" r="2.7" fill="#0D9488" opacity="0.9"/>
+<text class="item" x="907.0" y="1054.0">metrics / logs（仅 ids）</text>
+<circle cx="896.0" cy="1077.5" r="2.7" fill="#0D9488" opacity="0.9"/>
+<text class="item" x="907.0" y="1082.5">retention / cleanup / archive</text>
+<circle cx="896.0" cy="1106.0" r="2.7" fill="#0D9488" opacity="0.9"/>
+<text class="item" x="907.0" y="1111.0">Matter 写回意图与审计</text>
+</g>
+<g>
+<rect x="1271.5" y="836.0" width="386.5" height="332" rx="17" fill="#FFFFFF" stroke="#DCE4EF" filter="url(#cardshadow)"/>
+<rect x="1289.5" y="852.0" width="4" height="47" rx="2" fill="#DB2777"/>
+<text class="eyebrow" x="1303.5" y="866.0" fill="#DB2777">12 · UI</text>
+<text class="cardtitle" x="1303.5" y="893.0">Bots UI（界面）</text>
+<line x1="1289.5" y1="912.0" x2="1640.0" y2="912.0" stroke="#EEF2F7" stroke-width="1"/>
+<circle cx="1300.5" cy="935.0" r="2.7" fill="#DB2777" opacity="0.9"/>
+<text class="item" x="1311.5" y="940.0">Sidebar：Bots · folders · groups</text>
+<circle cx="1300.5" cy="963.5" r="2.7" fill="#DB2777" opacity="0.9"/>
+<text class="item" x="1311.5" y="968.5">Bot Home：Chat + Home 面板</text>
+<circle cx="1300.5" cy="992.0" r="2.7" fill="#DB2777" opacity="0.9"/>
+<text class="item" x="1311.5" y="997.0">Items：Planned · Working · Waiting</text>
+<circle cx="1300.5" cy="1020.5" r="2.7" fill="#DB2777" opacity="0.9"/>
+<text class="item" x="1311.5" y="1025.5">Needs you / Done / Closed</text>
+<circle cx="1300.5" cy="1049.0" r="2.7" fill="#DB2777" opacity="0.9"/>
+<text class="item" x="1311.5" y="1054.0">聊天 / 任务 / 群聊房间</text>
+<circle cx="1300.5" cy="1077.5" r="2.7" fill="#DB2777" opacity="0.9"/>
+<text class="item" x="1311.5" y="1082.5">Worker 子行 · Automations 面板</text>
+<circle cx="1300.5" cy="1106.0" r="2.7" fill="#DB2777" opacity="0.9"/>
+<text class="item" x="1311.5" y="1111.0">Settings：记忆 / 技能 / 权限 / 接入</text>
+<circle cx="1300.5" cy="1134.5" r="2.7" fill="#DB2777" opacity="0.9"/>
+<text class="item" x="1311.5" y="1139.5">Bots / Activity 看板</text>
+</g>
+<line x1="62" y1="1192" x2="1658" y2="1192" stroke="#E7EDF5" stroke-width="1"/>
+<text class="scope" x="62" y="1219">组成视图：只画 Bots 自身组件；下层 DSH 会话/Agent Loop、Matter Agent Channel 服务端、Matter ISS·PRJ 存储均不展开。</text>
+<text class="scope" x="1658" y="1219" text-anchor="end">Orca-inspired · 2026-12-26</text>
+</svg>

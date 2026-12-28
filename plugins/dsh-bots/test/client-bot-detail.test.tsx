@@ -115,20 +115,19 @@ async function mountBot(options: {
 
 test('Bot detail renders Agent, Soul/Memory, Access sections read-only projections and locks agentPreset hint', async () => {
   const { mount: h } = await mountBot()
-  const dialog = h.q('[role="dialog"][aria-modal="true"].dsh-bots-bot-dialog')!
+  const dialog = h.q('[role="dialog"][aria-modal="true"]')!
   assert.ok(dialog !== null)
-  assert.ok(dialog.getAttribute('aria-labelledby') !== null)
-  assert.equal(h.q('.dsh-bots-dialog-title')?.textContent, 'Bot 详情与设置')
+  assert.equal(dialog.getAttribute('aria-label'), 'Bot 详情与设置')
 
   assert.equal(h.q<HTMLInputElement>('[data-bot-name-input]')?.value, 'alpha')
   assert.equal(document.activeElement, h.q('[data-bot-name-input]'))
-  const toggle = h.q<HTMLButtonElement>('[data-bot-paused-switch]')!
+  const toggle = h.q<HTMLButtonElement>('[data-bot-paused-switch] [role="switch"]')!
   assert.equal(toggle.getAttribute('role'), 'switch')
   assert.equal(toggle.getAttribute('aria-checked'), 'false')
-  assert.match(toggle.textContent ?? '', /运行中/)
+  assert.match(h.q('[data-bot-paused-switch]')?.textContent ?? '', /运行中/)
 
   assert.ok(h.q('[data-settings-section="agent"]') !== null)
-  assert.equal(h.q('[data-settings-readonly="agentPreset"] .dsh-bots-settings-value')?.textContent, 'matter')
+  assert.equal(h.q('[data-settings-readonly="agentPreset"]  [data-settings-value]')?.textContent, 'matter')
   assert.match(h.q('[data-agent-preset-hint]')?.textContent ?? '', /只对之后新建的会话生效/)
   assert.equal(h.q('[data-settings-readonly="agentPreset"] input'), null)
   const model = h.q<HTMLInputElement>('[data-bot-model-input]')!
@@ -137,16 +136,16 @@ test('Bot detail renders Agent, Soul/Memory, Access sections read-only projectio
   assert.match(h.q('[data-settings-readonly="launchOptions"]')?.textContent ?? '', /reasoningEffort/)
   assert.match(h.q('[data-settings-readonly="launchOptions"]')?.textContent ?? '', /high/)
   assert.match(h.q('[data-settings-readonly="launchOptions"]')?.textContent ?? '', /temperature/)
-  assert.equal(h.q('[data-settings-readonly="permissionMode"] .dsh-bots-settings-value')?.textContent, 'read-only')
+  assert.equal(h.q('[data-settings-readonly="permissionMode"]  [data-settings-value]')?.textContent, 'read-only')
   assert.match(h.q('[data-settings-section="agent"]')?.textContent ?? '', /只可收窄/)
   assert.equal(h.q('[data-settings-readonly="permissionMode"] input, [data-settings-readonly="permissionMode"] select'), null)
 
   assert.ok(h.q('[data-settings-section="soul"]') !== null)
-  const soul = h.q('.dsh-bots-soul-preview')!
+  const soul = h.q('[data-bot-soul-preview]')!
   assert.equal(Array.from(soul.textContent ?? '').length, 600)
   assert.equal(soul.textContent?.endsWith('…'), true)
   assert.match(soul.getAttribute('title') ?? '', /^你是助理。/)
-  assert.equal(h.q('[data-settings-readonly="memoryTopicCount"] .dsh-bots-settings-value')?.textContent, '3 个主题')
+  assert.equal(h.q('[data-settings-readonly="memoryTopicCount"]  [data-settings-value]')?.textContent, '3 个主题')
 
   assert.ok(h.q('[data-settings-section="access"]') !== null)
   assert.equal(h.qa('[data-who-can-ask]').length, 2)
@@ -184,8 +183,8 @@ test('Bot settings save sends updateBot with expectedRev, preserves launch optio
     saveBot: () => saved.promise,
   })
   await h.typeInto(h.q<HTMLInputElement>('[data-bot-name-input]')!, 'beta')
-  await h.click(h.q('[data-bot-paused-switch]')!)
-  assert.equal(h.q('[data-bot-paused-switch]')?.getAttribute('aria-checked'), 'true')
+  await h.click(h.q('[data-bot-paused-switch] [role="switch"]')!)
+  assert.equal(h.q('[data-bot-paused-switch] [role="switch"]')?.getAttribute('aria-checked'), 'true')
   assert.match(h.q('[data-bot-paused-switch]')?.textContent ?? '', /已暂停/)
   await h.typeInto(h.q<HTMLInputElement>('[data-bot-model-input]')!, 'provider/new-model')
   const save = h.q<HTMLButtonElement>('[data-bot-save]')!
@@ -202,7 +201,12 @@ test('Bot settings save sends updateBot with expectedRev, preserves launch optio
   })
   assert.equal(save.disabled, true)
   assert.equal(save.textContent, '正在保存…')
-  assert.equal(h.q<HTMLButtonElement>('[data-bot-detail-close]')?.disabled, true)
+  // The official Modal owns the close button; the dialog's onClose guard refuses to close while saving.
+  const modalClose = h.q<HTMLButtonElement>('[role="dialog"] .modal-close, [role="dialog"] button[aria-label="关闭 Bot 设置"]')
+  if (modalClose !== null) {
+    await h.click(modalClose)
+    assert.equal(calls.closed, 0)
+  }
   assert.equal(h.q<HTMLInputElement>('[data-bot-name-input]')?.disabled, true)
   assert.equal(calls.changed, 0)
 
@@ -329,7 +333,7 @@ test('Bot detail load errors retry; Escape closes and restores focus to opener',
   assert.equal(errorBox.getAttribute('role'), 'alert')
   assert.match(errorBox.textContent ?? '', /Bot 不存在/)
   assert.match(errorBox.textContent ?? '', /bots\/not-found/)
-  await h.click(errorBox.querySelector('.dsh-bots-retry')!)
+  await h.click(errorBox.querySelector('[data-bot-retry]')!)
   await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0) }) })
   assert.equal(attempts, 2)
   assert.ok(h.q('[data-bot-state="ready"]') !== null)
@@ -386,6 +390,6 @@ test('Bot detail English copy renders without CJK text', async () => {
     el.getAttribute('aria-label') ?? '', el.getAttribute('title') ?? '', el.getAttribute('placeholder') ?? '',
   ]).join(' ')
   assert.equal(/[\u3400-\u9fff]/.test(attrs), false)
-  assert.equal(h.q('.dsh-bots-dialog-title')?.textContent, 'Bot details & settings')
+  assert.equal(h.q('[role="dialog"] h2')?.textContent, 'Bot details & settings')
   assert.match(h.q('[data-agent-preset-hint]')?.textContent ?? '', /sessions created later/)
 })

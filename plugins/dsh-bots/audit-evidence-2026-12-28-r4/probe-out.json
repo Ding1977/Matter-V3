@@ -1,0 +1,300 @@
+{
+  "startedAt": "2026-12-27T23:24:00.754Z",
+  "checks": {
+    "worktreesServiceAvailable": true,
+    "projectAndIssueCreated": true,
+    "assignViaBridge": true,
+    "dispatchWorkerSingleEntry": true,
+    "dispatchToolWorks": true,
+    "dispatchIdempotent": true,
+    "workerSucceeded": true,
+    "workerRunsFields": true,
+    "workerIndependentTopLevel": true,
+    "nativeWorktreeUsed": true,
+    "workerProjectionRegistered": true,
+    "timelineStepProjected": true,
+    "timelineStepProgress": true,
+    "timelineReportProjected": true,
+    "reportLinksCarried": true,
+    "listWorkerRunsFields": true,
+    "budgetExceeded": true,
+    "cancelSettled": true,
+    "capacityQueuesSecond": true,
+    "capacitySecondRuns": true,
+    "restartReconciled": true,
+    "fallbackAdapterUsed": true,
+    "runningWorkerVisible": true,
+    "noTranscriptKeys": true,
+    "ok": true
+  },
+  "steps": {
+    "env": {
+      "worktreesService": true,
+      "sessionProjectionsService": true,
+      "repo": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r4-PuTNbL/repo"
+    },
+    "bot": {
+      "id": "bot_753cb5ef-e256-4913-8d79-63de6c7d1a11",
+      "name": "R4 Probe Bot e4609736",
+      "matterMemberId": "USR-2",
+      "homeSessionId": "session-e3edf594-3a21-40ff-bc3a-abbe1d4d20ac",
+      "permissionMode": "workspace-write"
+    },
+    "assign": {
+      "issue": {
+        "issueId": "ISS-1",
+        "status": "todo",
+        "rev": 2,
+        "assignees": [
+          "USR-2"
+        ]
+      },
+      "intentState": "confirmed",
+      "duplicate": false
+    },
+    "toolSurface": {
+      "homeTools": [
+        "dispatch_worker",
+        "bot_group_send",
+        "bot_group_ask",
+        "bot_group_handoff"
+      ],
+      "presetTools": []
+    },
+    "dispatched": {
+      "workerRunId": "wr_76d548a6-9924-40c3-a723-8433031a010a",
+      "status": "queued",
+      "issueId": "ISS-1"
+    },
+    "workerSettled": {
+      "workerRunId": "wr_76d548a6-9924-40c3-a723-8433031a010a",
+      "state": "succeeded",
+      "status": "succeeded",
+      "attempt": 1,
+      "maxAttempts": 6,
+      "sessionId": "session-46fb87be-c221-48d8-85ba-7970c7e3350a",
+      "worktree": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r4-PuTNbL/repo/.agents/worktrees/worker-76d548a6",
+      "worktreeAdapter": "dsh-worktrees",
+      "summary": "R4 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+      "evidence": [],
+      "links": [
+        "pr"
+      ],
+      "prUrl": "https://example.invalid/pr/42",
+      "startedAt": 1798413841030,
+      "finishedAt": 1798413841386,
+      "rev": 5
+    },
+    "workerSession": {
+      "sessionId": "session-46fb87be-c221-48d8-85ba-7970c7e3350a",
+      "headerAgentPreset": "matter-worker",
+      "headerCwd": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r4-PuTNbL/repo",
+      "headerOrigin": null,
+      "live": true
+    },
+    "nativeWorktree": {
+      "path": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r4-PuTNbL/repo/.agents/worktrees/worker-76d548a6",
+      "adapter": "dsh-worktrees",
+      "expectedPool": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r4-PuTNbL/repo/.agents/worktrees/",
+      "exists": true
+    },
+    "workerProjection": {
+      "meta": {
+        "meta": {
+          "dsh-bots-worker": {
+            "seq": 27,
+            "stateVersion": 1,
+            "registered": true,
+            "error": false
+          }
+        },
+        "values": {},
+        "asOfSeq": 27
+      },
+      "entry": {
+        "seq": 27,
+        "stateVersion": 1,
+        "registered": true,
+        "error": false
+      }
+    },
+    "timeline": {
+      "eventTypes": [
+        "bots/report",
+        "bots/step",
+        "bots/step",
+        "issue/assigned",
+        "issue/created"
+      ],
+      "totalItems": 5,
+      "steps": [
+        {
+          "content": "Implement the fix",
+          "status": "active",
+          "progress": {
+            "done": 1,
+            "total": 2
+          },
+          "sourceId": "session-46fb87be-c221-48d8-85ba-7970c7e3350a:21:1",
+          "sessionId": "session-46fb87be-c221-48d8-85ba-7970c7e3350a",
+          "workerRunId": "wr_76d548a6-9924-40c3-a723-8433031a010a",
+          "index": 1
+        },
+        {
+          "content": "Read the issue and plan",
+          "status": "done",
+          "progress": {
+            "done": 1,
+            "total": 2
+          },
+          "sourceId": "session-46fb87be-c221-48d8-85ba-7970c7e3350a:21:0",
+          "sessionId": "session-46fb87be-c221-48d8-85ba-7970c7e3350a",
+          "workerRunId": "wr_76d548a6-9924-40c3-a723-8433031a010a",
+          "index": 0
+        }
+      ],
+      "reports": [
+        {
+          "summary": "R4 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+          "status": "succeeded",
+          "workerRunId": "wr_76d548a6-9924-40c3-a723-8433031a010a",
+          "sourceId": "wr_76d548a6-9924-40c3-a723-8433031a010a:1",
+          "evidence": [],
+          "links": [
+            {
+              "kind": "pr",
+              "value": "https://example.invalid/pr/42"
+            }
+          ]
+        }
+      ]
+    },
+    "listWorkerRuns": {
+      "workerRunId": "wr_76d548a6-9924-40c3-a723-8433031a010a",
+      "issueId": "ISS-1",
+      "botId": "bot_753cb5ef-e256-4913-8d79-63de6c7d1a11",
+      "hostId": "local",
+      "adapter": "dsh-session",
+      "status": "succeeded",
+      "sessionId": "session-46fb87be-c221-48d8-85ba-7970c7e3350a",
+      "worktree": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r4-PuTNbL/repo/.agents/worktrees/worker-76d548a6",
+      "worktreeAdapter": "dsh-worktrees",
+      "prUrl": "https://example.invalid/pr/42",
+      "attempt": 1,
+      "maxAttempts": 6,
+      "startedAt": 1798413841030,
+      "finishedAt": 1798413841386,
+      "summary": "R4 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+      "links": [
+        {
+          "kind": "pr",
+          "value": "https://example.invalid/pr/42"
+        }
+      ],
+      "updatedAt": 1798413841386
+    },
+    "budget": {
+      "workerRunId": "wr_9172b88b-e014-4560-9b7a-98e18d31bf1f",
+      "state": "dead",
+      "errorCode": "budget-exceeded",
+      "errorMessage": "budget exceeded tokens=5120 maxTokens=100 costMicros=0"
+    },
+    "cancel": {
+      "workerRunId": "wr_56b74eae-9e29-4dff-b3ca-34cb882e6b99",
+      "returnedState": "running",
+      "state": "canceled",
+      "errorCode": "canceled"
+    },
+    "capacity": {
+      "first": "running",
+      "second": "queued"
+    },
+    "restart": {
+      "beforeState": "running",
+      "afterState": "succeeded",
+      "afterStatus": "succeeded",
+      "afterErrorCode": null,
+      "activityItemsAfter": 10
+    },
+    "fallback": {
+      "workerRunId": "wr_05d1fada-404e-4a6a-8c63-1d2aa8baf451",
+      "state": "succeeded",
+      "worktree": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r4-PuTNbL/worktrees/repo/worker-05d1fada",
+      "worktreeAdapter": "worktree-adapter"
+    },
+    "runningWorker": {
+      "workerRunId": "wr_93c02575-30c4-44ee-beab-3646a8cb0c6a"
+    },
+    "workerLog": [
+      {
+        "sessionId": "session-46fb87be-c221-48d8-85ba-7970c7e3350a",
+        "call": 1,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      },
+      {
+        "sessionId": "session-46fb87be-c221-48d8-85ba-7970c7e3350a",
+        "call": 2,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      },
+      {
+        "sessionId": "session-6dc649e9-fe9f-45e9-8f87-6d730275a518",
+        "call": 1,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "budget"
+      },
+      {
+        "sessionId": "session-b74e505e-ae3c-4b91-ba1f-fff9454c4651",
+        "call": 1,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "hold"
+      },
+      {
+        "sessionId": "session-ed9bfa1c-0cdc-47c1-a94a-970ec48efdc4",
+        "call": 1,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "hold"
+      },
+      {
+        "sessionId": "session-b72aa930-8a7e-4eb8-aaa8-bc14bae9b8b1",
+        "call": 1,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      },
+      {
+        "sessionId": "session-b72aa930-8a7e-4eb8-aaa8-bc14bae9b8b1",
+        "call": 2,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      },
+      {
+        "sessionId": "session-ab91344d-40c2-49e8-b578-a36dcad1762e",
+        "call": 1,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      },
+      {
+        "sessionId": "session-ab91344d-40c2-49e8-b578-a36dcad1762e",
+        "call": 2,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      }
+    ]
+  },
+  "issueId": "ISS-1",
+  "issueTitle": "R4 Worker 闭环工单 e4609736",
+  "projectId": "PRJ-1",
+  "emptyIssueId": "ISS-2",
+  "emptyIssueTitle": "R4 空态工单 e4609736",
+  "finishedAt": "2026-12-27T23:24:03.865Z"
+}

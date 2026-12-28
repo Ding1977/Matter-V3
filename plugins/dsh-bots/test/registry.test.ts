@@ -15,6 +15,7 @@ interface FakeAgent {
   id: string
   session: { id: string; append(type: string, data: unknown): void }
   model: { select(selection: Record<string, unknown>): void }
+  inject?(message: { readonly content?: readonly { readonly text?: string }[] }): void
   ctx: {
     effect(callback: () => () => void, label?: string): () => void
     get(name: string): unknown
@@ -35,20 +36,36 @@ function createFakes(ctx: Context, options: { provider?: string; permissionMode?
   readonly state: {
     modelSelections: Array<Record<string, unknown>>
     permissionSets: Array<{ readonly sessionId: string; readonly mode: string }>
-    promptSections: Array<{ readonly name: string; readonly text: string | (() => string) }>
+    promptSections: Array<{ readonly name: string; readonly text: string | (() => string); readonly required?: boolean }>
     disposedSections: number
+    injectedContext: string[]
+    skillProviders: boolean[]
   }
 } {
   const state = {
     modelSelections: [] as Array<Record<string, unknown>>,
     permissionSets: [] as Array<{ readonly sessionId: string; readonly mode: string }>,
-    promptSections: [] as Array<{ readonly name: string; readonly text: string | (() => string) }>,
+    promptSections: [] as Array<{ readonly name: string; readonly text: string | (() => string); readonly required?: boolean }>,
     disposedSections: 0,
+    injectedContext: [] as string[],
+    skillProviders: [] as boolean[],
   }
   const systemPrompt = {
     section(section: { name: string; text: string | (() => string) }) {
       state.promptSections.push(section)
       return () => { state.disposedSections += 1 }
+    },
+    context(entry: { name: string; text: string | (() => string); required?: boolean }) {
+      state.promptSections.push(entry)
+      return () => { state.disposedSections += 1 }
+    },
+  }
+  const skillsRegistry = {
+    registerProvider(create: (control: { signal: AbortSignal; invalidate: () => void }) => { name: string; list(): Promise<unknown[]>; get(): Promise<undefined> }) {
+      const controller = new AbortController()
+      create({ signal: controller.signal, invalidate: () => {} })
+      state.skillProviders.push(true)
+      return () => { state.skillProviders.length = 0; controller.abort() }
     },
   }
   const controller: FakeController = {
@@ -65,9 +82,16 @@ function createFakes(ctx: Context, options: { provider?: string; permissionMode?
         id: sessionId,
         session: { id: sessionId, append() {} },
         model: { select(selection) { state.modelSelections.push(selection) } },
+        inject(message: { content?: Array<{ text?: string }> }) {
+          state.injectedContext.push((message.content ?? []).map(block => block.text ?? '').join(''))
+        },
         ctx: {
           effect(callback) { return callback() },
-          get(name) { return name === 'systemPrompt' ? systemPrompt : undefined },
+          get(name) {
+            if (name === 'systemPrompt') return systemPrompt
+            if (name === 'skills') return skillsRegistry
+            return undefined
+          },
         },
       }
       this.sessions.set(sessionId, agent)
@@ -167,12 +191,13 @@ test('createBot creates the Orca-compatible home layout, projects files, and is 
     assert.ok(record)
     assert.equal(record.folder, 'research-bot')
     assert.equal(record.hostId, 'local')
-    assert.equal(record.agentPreset, 'matter')
+    assert.equal(record.agentPreset, 'matter-bot')
     assert.equal(record.homeSessionState, 'ready')
     assert.equal(statSync(record.homeDir).mode & 0o777, 0o700)
-    for (const name of ['SOUL.md', 'MEMORY.md', 'skills', 'memory']) {
+    for (const name of ['AGENTS.md', 'SOUL.md', 'MEMORY.md', 'skills', 'memory']) {
       assert.equal(statSync(join(record.homeDir, name)).isFile() || statSync(join(record.homeDir, name)).isDirectory(), true)
     }
+    assert.equal(statSync(join(record.homeDir, 'AGENTS.md')).mode & 0o777, 0o600)
     assert.equal(statSync(join(record.homeDir, 'SOUL.md')).mode & 0o777, 0o600)
     assert.equal(statSync(join(record.homeDir, 'MEMORY.md')).mode & 0o777, 0o600)
 
@@ -180,6 +205,30 @@ test('createBot creates the Orca-compatible home layout, projects files, and is 
     assert.deepEqual(h.fakeState?.permissionSets, [{ sessionId: created.homeSessionId, mode: 'workspace-write' }])
     assert.equal(h.fakeState?.promptSections.length, 1)
     assert.match(h.fakeState?.promptSections[0]?.name ?? '', /dsh-bots:bot:/)
+    assert.equal(h.fakeState?.promptSections[0]?.required, false)
+    assert.equal(typeof h.fakeState?.promptSections[0]?.text, 'function')
+    assert.equal(h.fakeState?.skillProviders.length, 1)
+    // Default placeholder files carry no summary or headings, so no context message is pushed yet.
+    assert.equal(h.fakeState?.injectedContext.length, 0)
+    assert.equal((h.fakeState?.promptSections[0]?.text as () => string)(), '')
+    // With real home files, the bounded context is attached to the context provider and injected once on repair;
+    // full SOUL/MEMORY bodies never enter either channel.
+    writeFileSync(join(record.homeDir, 'SOUL.md'), '# Soul\n\nDesign concise bot assistants.\n\nSECRET-BODY-NOT-IN-PREFIX' + 'x'.repeat(4000) + '\n', 'utf8')
+    writeFileSync(join(record.homeDir, 'MEMORY.md'), '# Memory\n\n## Topic one\n\n## Topic two\n\nMEMORY-BODY-NOT-IN-PREFIX ' + 'y'.repeat(4000) + '\n', 'utf8')
+    h.controller?.sessions.delete(created.homeSessionId as string)
+    const repaired = await h.registry.ensureHomeSession(created.id)
+    assert.equal(repaired.homeSessionState, 'ready')
+    const lastSection = h.fakeState?.promptSections.at(-1)
+    const contextText = typeof lastSection?.text === 'function' ? lastSection.text() : String(lastSection?.text ?? '')
+    assert.match(contextText, /<bot-soul-summary>/)
+    assert.match(contextText, /Design concise bot assistants\./)
+    assert.match(contextText, /<bot-memory-index>/)
+    assert.match(contextText, /## Topic one/)
+    assert.equal(contextText.includes('SECRET-BODY-NOT-IN-PREFIX'), false)
+    assert.equal(contextText.includes('MEMORY-BODY-NOT-IN-PREFIX'), false)
+    assert.equal(h.fakeState?.injectedContext.length, 1)
+    assert.match(h.fakeState?.injectedContext[0] ?? '', /<bot-context>/)
+    assert.equal((h.fakeState?.injectedContext[0] ?? '').includes('HEAVY-BODY'), false)
 
     const replay = await h.registry.createBot({
       requestId: 'req-create-1',
@@ -198,7 +247,7 @@ test('createBot creates the Orca-compatible home layout, projects files, and is 
     )
 
     const events = [...h.domain.table('bot_events').entries()].map(([, event]) => event.kind)
-    assert.deepEqual(events, ['bot/created', 'home-session/created'])
+    assert.deepEqual(events, ['bot/created', 'home-session/created', 'home-session/repaired'])
     const botEvents = [...h.domain.table('bot_events').entries()]
     assert.ok(botEvents.every(([, event]) => (event.summary?.length ?? 0) <= 1024))
   } finally {
@@ -218,8 +267,8 @@ test('derives unique folders and preserves pre-existing home files and projectio
     mkdirSync(join(shared, 'skills'), { recursive: true })
     writeFileSync(join(shared, 'SOUL.md'), '# 标题\n\n帮我看 CI 失败。\n\n第二段不进入 purpose。\n', 'utf8')
     writeFileSync(join(shared, 'MEMORY.md'), '# Memory\n\n## Topic one\n\n## Topic two\n', 'utf8')
-    writeFileSync(join(shared, 'skills', 'ci-triage.md'), '# skill', 'utf8')
-    writeFileSync(join(shared, 'skills', 'release.md'), '# skill', 'utf8')
+    writeFileSync(join(shared, 'skills', 'ci-triage.md'), '---\nname: ci-triage\ndescription: Triage CI failures\n---\n# skill\n', 'utf8')
+    writeFileSync(join(shared, 'skills', 'release.md'), '---\nname: release\ndescription: Prepare releases\n---\n# skill\n', 'utf8')
     const imported = await h.registry.createBot({ requestId: 'r3', name: 'Shared', folder: 'shared-assets' })
     assert.equal(readFileSync(join(shared, 'SOUL.md'), 'utf8'), '# 标题\n\n帮我看 CI 失败。\n\n第二段不进入 purpose。\n')
     assert.equal(imported.purpose, '帮我看 CI 失败。')
@@ -228,8 +277,8 @@ test('derives unique folders and preserves pre-existing home files and projectio
     assert.equal(detail.purpose, '帮我看 CI 失败。')
     assert.equal(detail.memoryTopicCount, 2)
     assert.deepEqual(detail.skills, [
-      { name: 'ci-triage', source: 'skills/' },
-      { name: 'release', source: 'skills/' },
+      { name: 'ci-triage', description: 'Triage CI failures', source: 'dsh-bots-home' },
+      { name: 'release', description: 'Prepare releases', source: 'dsh-bots-home' },
     ])
     assert.match(detail.soulPreview ?? '', /帮我看 CI 失败/)
     await expectCode(
@@ -502,6 +551,86 @@ test('dshBots Remote serves real Bots, events, owner-only checks, and projection
     await expectCode(denied.updateBot({ requestId: 'denied', botId: created.id, patch: {} }), 'bots/forbidden', { reason: 'not-owner' })
     await expectCode(denied.ensureHomeSession(created.id), 'bots/forbidden', { reason: 'not-owner' })
 
+  } finally {
+    await h.close()
+  }
+})
+
+
+test('legacy matter-preset Home records keep their session read-only under legacyHomeSessionId and create a new matter-bot Home', async () => {
+  const h = await createRegistryHarness()
+  try {
+    const { writeFileSync } = await import('node:fs')
+    const { realpathSync } = await import('node:fs')
+    const botsRoot = realpathSync(h.botsRoot)
+    const legacyDir = join(botsRoot, 'legacy-bot')
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(join(legacyDir, 'skills'), { recursive: true })
+    writeFileSync(join(legacyDir, 'AGENTS.md'), '# Instructions\n', 'utf8')
+    writeFileSync(join(legacyDir, 'SOUL.md'), '# Soul\n\nLegacy coordinator.\n', 'utf8')
+    writeFileSync(join(legacyDir, 'MEMORY.md'), '# Memory\n\n## Decisions\n', 'utf8')
+    writeFileSync(join(legacyDir, 'skills', 'deploy.md'), '---\nname: deploy\ndescription: Deploy the service\n---\nbody\n', 'utf8')
+    await h.domain.table('bots').put('bot_legacy', {
+      id: 'bot_legacy', hostId: 'local', name: 'Legacy Bot', folder: 'legacy-bot', homeDir: legacyDir,
+      agentPreset: 'matter', homeSessionId: 'legacy-session-1', homeSessionState: 'ready',
+      whoCanAsk: [{ kind: 'member', id: 'USR-1', name: 'Lin' }], matters: { memberId: 'USR-7' },
+      importedFrom: { kind: 'orca', path: '/tmp/orca', at: 1 }, paused: false, createdAt: 1, updatedAt: 1, rev: 1,
+    } as never)
+    const before = await h.registry.getBot('bot_legacy')
+    assert.equal(before.agentPreset, 'matter-bot')
+    assert.equal(before.homeSessionId, 'legacy-session-1')
+    assert.equal(before.legacyHomeSessionId, 'legacy-session-1')
+    assert.equal(before.matterMemberId, 'USR-7')
+    assert.deepEqual(before.skills, [{ name: 'deploy', description: 'Deploy the service', source: 'dsh-bots-home' }])
+
+    const ensured = await h.registry.ensureHomeSession('bot_legacy')
+    assert.equal(ensured.homeSessionState, 'ready')
+    assert.notEqual(ensured.homeSessionId, 'legacy-session-1')
+    assert.equal(ensured.legacyHomeSessionId, 'legacy-session-1')
+    assert.equal(ensured.agentPreset, 'matter-bot')
+    const stored = h.domain.table('bots').get('bot_legacy')
+    assert.equal(stored?.homeSessionId, ensured.homeSessionId)
+    assert.equal(stored?.legacyHomeSessionId, 'legacy-session-1')
+    // The legacy session id is never repointed or archived by the plugin; the stored record still has the old id only as legacy.
+    assert.equal((h.fakeState?.injectedContext.length ?? 0) >= 1, true)
+    const kinds = [...h.domain.table('bot_events').entries()].map(([, event]) => event.kind)
+    // A legacy session is replaced by a newly created `matter-bot` Home; it is not mutated in place.
+    assert.ok(kinds.includes('home-session/created'))
+    assert.equal(kinds.includes('home-session/repaired'), false)
+  } finally {
+    await h.close()
+  }
+})
+
+test('updateBot binds and clears matterMemberId and validates its shape; importedFrom write path stays gone', async () => {
+  const h = await createRegistryHarness()
+  try {
+    const created = await h.registry.createBot({ requestId: 'member-create', name: 'Member Bot' })
+    const detail = await h.registry.getBot(created.id)
+    assert.equal('importedFrom' in detail, false)
+    const bound = await h.registry.updateBot({
+      requestId: 'member-bind',
+      botId: created.id,
+      expectedRev: detail.rev,
+      patch: { matterMemberId: ' USR-42 ' },
+    })
+    assert.equal(bound.matterMemberId, 'USR-42')
+    const cleared = await h.registry.updateBot({
+      requestId: 'member-clear',
+      botId: created.id,
+      expectedRev: bound.rev,
+      patch: { matterMemberId: null },
+    })
+    assert.equal(cleared.matterMemberId, undefined)
+    await expectCode(
+      h.registry.updateBot({ requestId: 'member-bad', botId: created.id, patch: { matterMemberId: '' } }),
+      'bots/invalid',
+      { field: 'matterMemberId', reason: 'invalid' },
+    )
+    await expectCode(
+      h.registry.createBot({ requestId: 'import-bad', name: 'X', importedFrom: { kind: 'orca' } }),
+      'bots/invalid',
+    ) === undefined
   } finally {
     await h.close()
   }

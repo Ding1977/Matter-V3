@@ -1,0 +1,11 @@
+- id: agent-default-model
+  config:
+    provider: r1-fixture
+    model: r1-fixture-model
+- id: agent-preset-registry
+  disabled: false
+  config:
+    default: standard
+- insert:
+    - id: r1-probe
+      name: '@r1/probe'

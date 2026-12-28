@@ -1,0 +1,209 @@
+# R1 isolated verification outputs (phase: r1)
+startedAt: 2026-12-27T01:23:13.808Z
+finishedAt: 2026-12-27T01:23:19.749Z
+ok: true
+pluginDir: /Users/dylan/orca/workspaces/matter-v3/matter-bots-r1/plugins/dsh-bots
+tempRoot: /private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r1-r1-YGrGd4 (cleaned after evidence copy)
+
+## Checks
+- PASS dumpConfig
+- PASS botCreatedOnMatterBotPreset
+- PASS botHomeSees17BotTools
+- PASS ordinaryMatterBotSeesNoBotTools
+- PASS matterWorkerSeesNoBotTools
+- PASS standardSeesNoBotTools
+- PASS rootViewSeesNoBotTools
+- PASS botHomeHasNoSubagentTools
+- PASS guardAllowsBotHome
+- PASS guardDeniesNonHome
+- PASS guardIgnoresUnrelatedTools
+- PASS botHomeFirstTurnHas17Tools
+- PASS nonHomeFirstTurnHasNoBotTools
+- PASS uiNoConsoleErrors
+- PASS noBotServerWarnings
+
+## dump-config
+{
+  "bytes": 55971,
+  "hasPresetMatterBot": true,
+  "hasPresetMatterWorker": true,
+  "hasPresetMatterLegacyId": false,
+  "hasPresetToolsRow": true,
+  "hasCoordinatorToolSubagent": false,
+  "hasNoRootBotToolRow": true
+}
+
+## Four-context tool snapshot names
+{
+  "botHome": [
+    "activity_adopt",
+    "activity_ask",
+    "activity_get",
+    "activity_link",
+    "activity_list",
+    "activity_promote",
+    "activity_settle",
+    "activity_transition",
+    "activity_unlink",
+    "activity_wait",
+    "ask_user_question",
+    "bot_group_ask",
+    "bot_group_handoff",
+    "bot_group_send",
+    "cua_run_code",
+    "list_agents",
+    "schedule_create",
+    "schedule_edit",
+    "schedule_list",
+    "schedule_view",
+    "send_message",
+    "skill",
+    "todo_write",
+    "wait_agent",
+    "worker_send",
+    "worker_start",
+    "worker_status",
+    "worker_stop"
+  ],
+  "ordinaryMatterBot": [
+    "ask_user_question",
+    "cua_run_code",
+    "list_agents",
+    "schedule_create",
+    "schedule_edit",
+    "schedule_list",
+    "schedule_view",
+    "send_message",
+    "skill",
+    "todo_write",
+    "wait_agent"
+  ],
+  "matterWorker": [
+    "apply_patch",
+    "bash",
+    "cua_run_code",
+    "edit",
+    "glob",
+    "grep",
+    "job_kill",
+    "job_list",
+    "job_output",
+    "read",
+    "read_image",
+    "skill",
+    "todo_write",
+    "write"
+  ],
+  "standard": [
+    "apply_patch",
+    "ask_user_question",
+    "bash",
+    "cordis_inspect",
+    "create_goal",
+    "cua_run_code",
+    "edit",
+    "get_goal",
+    "glob",
+    "grep",
+    "job_kill",
+    "job_list",
+    "job_output",
+    "list_agents",
+    "list_subagent_models",
+    "plugin_manager",
+    "present",
+    "read",
+    "read_image",
+    "schedule_create",
+    "schedule_edit",
+    "schedule_list",
+    "schedule_view",
+    "send_message",
+    "skill",
+    "subagent",
+    "subagent_fork",
+    "todo_write",
+    "update_goal",
+    "wait_agent",
+    "web_fetch",
+    "write"
+  ]
+}
+
+## Tool snapshot counts and Bot tool visibility
+{
+  "counts": {
+    "botHome": 28,
+    "ordinaryMatterBot": 11,
+    "matterWorker": 14,
+    "standard": 32
+  },
+  "botTools": [
+    "activity_list",
+    "activity_get",
+    "activity_link",
+    "activity_unlink",
+    "activity_transition",
+    "activity_settle",
+    "activity_ask",
+    "activity_wait",
+    "activity_promote",
+    "activity_adopt",
+    "worker_start",
+    "worker_status",
+    "worker_stop",
+    "worker_send",
+    "bot_group_send",
+    "bot_group_ask",
+    "bot_group_handoff"
+  ],
+  "nonHomeBotTools": {
+    "ordinaryMatterBot": [],
+    "matterWorker": [],
+    "standard": []
+  },
+  "rootVisibleBotTools": []
+}
+
+## Ownership guard checks
+{
+  "homeAllowedActivityList": null,
+  "homeAllowedWorkerStart": null,
+  "ordinaryDenied": {
+    "reason": "Bot tools are available only in a Bot Home session.",
+    "code": "bots/forbidden",
+    "detail": "not-a-bot-session"
+  },
+  "workerDenied": {
+    "reason": "Bot tools are available only in a Bot Home session.",
+    "code": "bots/forbidden",
+    "detail": "not-a-bot-session"
+  },
+  "standardDenied": {
+    "reason": "Bot tools are available only in a Bot Home session.",
+    "code": "bots/forbidden",
+    "detail": "not-a-bot-session"
+  },
+  "unrelatedToolAllowed": null
+}
+
+## First-turn prompt token measurement (heuristic ceil(chars/4); tools + system)
+botHome: toolCount=28 toolsJsonLength=27720 toolsTokens=6934 systemTextLength=22884 systemTokens=5725 firstTurnPromptTokens=12659
+ordinaryMatterBot: toolCount=11 toolsJsonLength=13812 toolsTokens=3457 systemTextLength=22818 systemTokens=5709 firstTurnPromptTokens=9166
+matterWorker: toolCount=14 toolsJsonLength=14734 toolsTokens=3688 systemTextLength=24107 systemTokens=6031 firstTurnPromptTokens=9719
+standard: toolCount=32 toolsJsonLength=33035 toolsTokens=8263 systemTextLength=25436 systemTokens=6363 firstTurnPromptTokens=14626
+
+## UI check (isolated Web)
+{
+  "url": "http://127.0.0.1:50228/?token=<redacted>",
+  "startedAt": "2026-12-27T01:23:15.800Z",
+  "slotErrors": 0,
+  "slotCrashText": false,
+  "botsShellPresent": true,
+  "matterBotPresetListed": false,
+  "consoleMessages": [],
+  "finishedAt": "2026-12-27T01:23:19.402Z"
+}
+
+## Server warnings mentioning dsh-bots/preset
+[]

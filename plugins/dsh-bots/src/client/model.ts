@@ -6,12 +6,6 @@
  * business state, and deterministic formatting for tests.
  */
 import type {
-  ActivityBoardColumnDto,
-  ActivityBoardDto,
-  ActivityBlockerDto,
-  ActivityExecutionDto,
-  ActivityStatus,
-  ActivitySummaryDto,
   BotSummaryDto,
   BotsSnapshotDto,
   WorkerRunDto,
@@ -29,8 +23,8 @@ export const PREVIEW_MAX_CHARS = 200
 /** A worker row joined from `listWorkerRuns` and board activity titles. */
 export interface WorkerRow {
   readonly workerRunId: string
-  readonly activityId: string
-  readonly displayId?: string
+  /** Matter issue this run executes, when bound. */
+  readonly issueId?: string
   readonly title: string
   readonly status: WorkerRunDto['status']
   readonly sessionId?: string
@@ -42,7 +36,6 @@ export interface WorkerRow {
 export interface BotsView {
   readonly bots: readonly BotSummaryDto[]
   readonly workersByBot: ReadonlyMap<string, readonly WorkerRow[]>
-  readonly activityTitles: ReadonlyMap<string, { readonly title: string; readonly displayId: string }>
 }
 
 /** Collapse whitespace and clamp to at most `limit` characters including the ellipsis. */
@@ -128,25 +121,16 @@ export function botChatTime(bot: BotSummaryDto): number | undefined {
   return undefined
 }
 
-/** Join board activities and worker runs into per-Bot worker rows. */
+/** Join worker runs into per-Bot worker rows. */
 export function buildWorkersByBot(
   bots: readonly BotSummaryDto[],
   runs: readonly WorkerRunDto[],
-  activities: readonly ActivitySummaryDto[],
 ): ReadonlyMap<string, readonly WorkerRow[]> {
-  const titles = new Map<string, { title: string; displayId: string }>()
-  for (const activity of activities) {
-    titles.set(activity.activityId, { title: activity.title, displayId: activity.displayId })
-  }
   const knownBots = new Set(bots.map(bot => bot.id))
   const grouped = new Map<string, WorkerRow[]>()
   for (const run of runs) {
     if (!knownBots.has(run.botId)) continue
-    const activity = titles.get(run.activityId)
-    const title = truncateText(activity?.title, 1_000)
-      ?? truncateText(run.summary, 400)
-      ?? run.activityId
-      ?? run.workerRunId
+    const title = truncateText(run.summary, 400) ?? run.issueId ?? run.workerRunId
     const timeAt = validTimestamp(run.finishedAt)
       ? run.finishedAt
       : validTimestamp(run.startedAt)
@@ -156,8 +140,7 @@ export function buildWorkersByBot(
           : undefined
     const row: WorkerRow = {
       workerRunId: run.workerRunId,
-      activityId: run.activityId,
-      ...(activity === undefined ? {} : { displayId: activity.displayId }),
+      ...(run.issueId === undefined ? {} : { issueId: run.issueId }),
       title,
       status: run.status,
       adapter: run.adapter,
@@ -180,23 +163,15 @@ export function buildWorkersByBot(
   return grouped
 }
 
-/** Build the view model from the three Host read models. */
+/** Build the view model from the Host snapshot and worker runs. */
 export function buildBotsView(
   snapshot: BotsSnapshotDto | undefined,
-  board: ActivityBoardDto | undefined,
   runs: readonly WorkerRunDto[] | undefined,
 ): BotsView {
   const bots = snapshot?.bots ?? []
-  const activities: ActivitySummaryDto[] = []
-  for (const column of board?.columns ?? []) activities.push(...column.activities)
-  const activityTitles = new Map<string, { title: string; displayId: string }>()
-  for (const activity of activities) {
-    activityTitles.set(activity.activityId, { title: activity.title, displayId: activity.displayId })
-  }
   return {
     bots,
-    workersByBot: buildWorkersByBot(bots, runs ?? [], activities),
-    activityTitles,
+    workersByBot: buildWorkersByBot(bots, runs ?? []),
   }
 }
 
@@ -226,7 +201,7 @@ export function filterBots(view: BotsView, query: string): readonly BotSummaryDt
     if (preview !== undefined) haystack.push(preview)
     for (const row of view.workersByBot.get(bot.id) ?? []) {
       haystack.push(row.title)
-      if (row.displayId !== undefined) haystack.push(row.displayId)
+      if (row.issueId !== undefined) haystack.push(row.issueId)
     }
     return haystack.some(value => value.toLowerCase().includes(needle))
   })
@@ -237,162 +212,9 @@ export function botKey(bot: BotSummaryDto, index: number): string {
   return bot.id !== '' ? bot.id : `bot-${index}`
 }
 
-/** Canonical board column keys in §8.4 display order. */
-export const BOARD_COLUMN_KEYS = [
-  'planned',
-  'in_progress',
-  'waiting',
-  'needs_you',
-  'in_review',
-  'done',
-  'archived',
-] as const
-
-/** One derived board column key. */
-export type BoardColumnKey = (typeof BOARD_COLUMN_KEYS)[number]
-
-/** One canonical board column with its display order and status/blocker descriptor. */
-export interface BoardColumnDescriptor {
-  readonly key: BoardColumnKey
-  readonly status: ActivityStatus
-  readonly blocker?: 'human' | 'external'
-  readonly labelKey: string
-}
-
-/** Canonical descriptors for the seven §8.4 columns. */
-export const BOARD_COLUMNS: readonly BoardColumnDescriptor[] = [
-  { key: 'planned', status: 'todo', labelKey: 'board.column.planned' },
-  { key: 'in_progress', status: 'in_progress', labelKey: 'board.column.in_progress' },
-  { key: 'waiting', status: 'in_progress', blocker: 'external', labelKey: 'board.column.waiting' },
-  { key: 'needs_you', status: 'in_progress', blocker: 'human', labelKey: 'board.column.needs_you' },
-  { key: 'in_review', status: 'in_review', labelKey: 'board.column.in_review' },
-  { key: 'done', status: 'done', labelKey: 'board.column.done' },
-  { key: 'archived', status: 'canceled', labelKey: 'board.column.archived' },
-]
-
-/**
- * Derive the §8.4 board column from main status plus blocker; never persisted.
- * @param status - Activity main status.
- * @param blocker - blocker sub-state or null.
- * @returns canonical board column key.
- */
-export function boardColumnOf(status: ActivityStatus, blocker: ActivityBlockerDto | null): BoardColumnKey {
-  if (blocker?.kind === 'external') return 'waiting'
-  if (blocker?.kind === 'human') return 'needs_you'
-  switch (status) {
-    case 'backlog':
-    case 'todo':
-      return 'planned'
-    case 'in_progress':
-      return 'in_progress'
-    case 'in_review':
-      return 'in_review'
-    case 'done':
-      return 'done'
-    case 'canceled':
-    case 'duplicate':
-      return 'archived'
-  }
-}
-
-/** One normalized board column consumed by the presentation layer. */
-export interface BoardColumnView {
-  readonly key: BoardColumnKey
-  readonly status: ActivityStatus
-  readonly blocker?: 'human' | 'external'
-  readonly labelKey: string
-  readonly activities: readonly ActivitySummaryDto[]
-}
-
-/** Count and flatten all activities across normalized columns. */
-export function boardActivityCount(columns: readonly BoardColumnView[]): number {
-  let count = 0
-  for (const column of columns) count += column.activities.length
-  return count
-}
-
-/**
- * Normalize a board DTO into the canonical seven-column order. Activities are
- * bucketed from their own status + blocker so a stale or malformed column key
- * cannot move an Activity into the wrong lane.
- * @param columns - raw `ActivityBoardDto.columns`.
- * @returns seven columns in §8.4 order, each with derived activities.
- */
-export function normalizeBoardColumns(
-  columns: readonly ActivityBoardColumnDto[] | undefined,
-): readonly BoardColumnView[] {
-  const buckets = new Map<BoardColumnKey, ActivitySummaryDto[]>()
-  for (const key of BOARD_COLUMN_KEYS) buckets.set(key, [])
-  const seen = new Set<string>()
-  for (const column of columns ?? []) {
-    for (const activity of column.activities ?? []) {
-      const dedupeKey = activity.activityId !== '' ? activity.activityId : `${activity.botId}:${activity.displayId}:${activity.title}`
-      if (seen.has(dedupeKey)) continue
-      seen.add(dedupeKey)
-      const key = boardColumnOf(activity.status, activity.blocker)
-      buckets.get(key)?.push(activity)
-    }
-  }
-  return BOARD_COLUMNS.map(descriptor => ({
-    key: descriptor.key,
-    status: descriptor.status,
-    ...(descriptor.blocker === undefined ? {} : { blocker: descriptor.blocker }),
-    labelKey: descriptor.labelKey,
-    activities: buckets.get(descriptor.key) ?? [],
-  }))
-}
-
-/**
- * Append a later board page into normalized columns; existing order is kept.
- * @param previous - columns accumulated so far.
- * @param next - columns from the next page.
- * @returns columns with both pages' unique activities in order.
- */
-export function appendBoardColumns(
-  previous: readonly BoardColumnView[],
-  next: readonly BoardColumnView[],
-): readonly BoardColumnView[] {
-  const seen = new Set<string>()
-  for (const column of previous) for (const activity of column.activities) seen.add(activity.activityId)
-  return BOARD_COLUMNS.map(descriptor => {
-    const left = previous.find(column => column.key === descriptor.key)?.activities ?? []
-    const right = (next.find(column => column.key === descriptor.key)?.activities ?? [])
-      .filter(activity => !seen.has(activity.activityId))
-    return {
-      key: descriptor.key,
-      status: descriptor.status,
-      ...(descriptor.blocker === undefined ? {} : { blocker: descriptor.blocker }),
-      labelKey: descriptor.labelKey,
-      activities: [...left, ...right],
-    }
-  })
-}
-
-/** Clamp execution progress (0..1) and return an integer percentage, or undefined when absent. */
-export function progressPercent(progress: number | undefined): number | undefined {
-  if (typeof progress !== 'number' || !Number.isFinite(progress)) return undefined
-  return Math.round(Math.min(1, Math.max(0, progress)) * 100)
-}
-
-/** Localization key for an execution rollup. */
-export function executionRollupKey(execution: ActivityExecutionDto | null): string | undefined {
-  return execution === null ? undefined : `board.rollup.${execution.rollup}`
-}
-
-/** Localization key for a human-readable main status. */
-export function activityStatusLabelKey(status: ActivityStatus): string {
-  return `activity.status.${status}`
-}
-
 /** Localization key for a worker run status. */
 export function workerStatusLabelKey(status: WorkerRunDto['status']): string {
   return `worker.status.${status}`
-}
-
-/** Localization key for a blocker kind badge. */
-export function blockerBadgeLabelKey(blocker: ActivityBlockerDto | null): string | undefined {
-  if (blocker === null || blocker === undefined) return undefined
-  return blocker.kind === 'human' ? 'board.blockerHuman' : 'board.blockerExternal'
 }
 
 /** Total needs-you count across the Bot snapshot. */
@@ -416,20 +238,20 @@ export function botDisplayName(map: ReadonlyMap<string, string>, botId: string):
   return name !== undefined && name !== '' ? name : botId
 }
 
-/** Worker runs belonging to one Activity, newest first. */
-export function workerRunsForActivity(
+/** Worker runs belonging to one Matter issue, newest first. */
+export function workerRunsForIssue(
   runs: readonly WorkerRunDto[] | undefined,
-  activityId: string,
+  issueId: string,
 ): readonly WorkerRunDto[] {
-  return (runs ?? []).filter(run => run.activityId === activityId)
+  return (runs ?? []).filter(run => run.issueId === issueId)
 }
 
-/** Latest worker run status for one Activity, when any run exists. */
+/** Latest worker run status for one Matter issue, when any run exists. */
 export function latestWorkerRun(
   runs: readonly WorkerRunDto[] | undefined,
-  activityId: string,
+  issueId: string,
 ): WorkerRunDto | undefined {
-  const matching = workerRunsForActivity(runs, activityId)
+  const matching = workerRunsForIssue(runs, issueId)
   if (matching.length === 0) return undefined
   return matching.reduce((latest, run) => {
     const left = latest.updatedAt ?? latest.finishedAt ?? latest.startedAt ?? Number.NEGATIVE_INFINITY

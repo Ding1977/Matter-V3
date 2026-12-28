@@ -1,0 +1,19 @@
+PASS domain opens over legacy table dirs (v5, no bump) :: revision=9
+PASS declared bots table reads v5 record
+PASS domain table set = 13 v5 live tables incl. bot_shares :: automations,bot_events,bot_links,bot_shares,bots,delivery_slots,event_cursors,group_rooms,idempotency_keys,mail_outbox,matter_intents,scheduler_jobs,worker_runs
+PASS removed table 'group_messages' has no domain handle
+PASS removed table 'group_requests' has no domain handle
+PASS removed table 'group_matter_links' has no domain handle
+PASS removed table 'counters' has no domain handle
+PASS removed table 'worktrees' has no domain handle
+PASS removed table 'activity_sidecar' has no domain handle
+PASS legacy dir 'group_messages' document unchanged after open+write+close :: sha256=3af2908796dd
+PASS legacy dir 'group_requests' document unchanged after open+write+close :: sha256=97ddd9567f0e
+PASS legacy dir 'group_matter_links' document unchanged after open+write+close :: sha256=e380a069a099
+PASS legacy dir 'counters' document unchanged after open+write+close :: sha256=f3875a9a5e20
+PASS legacy dir 'worktrees' document unchanged after open+write+close :: sha256=5869b4ee3f43
+PASS legacy dir 'activity_sidecar' document unchanged after open+write+close :: sha256=cc41702f90c3
+PASS migrate-v1 dry-run reads legacy tables from disk :: {"g":1,"w":1,"c":1}
+PASS groups-export.jsonl includes legacy group_messages row
+PASS worktrees-export.json includes legacy worktrees row
+PASS activity-export.jsonl includes legacy activity_sidecar row

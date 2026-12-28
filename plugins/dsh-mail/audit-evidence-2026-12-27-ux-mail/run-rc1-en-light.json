@@ -1,0 +1,1164 @@
+{
+ "mode": "rc1",
+ "tag": "rc1-en-light",
+ "locale": "en-US",
+ "theme": "light",
+ "root": "/private/tmp/mailux-en",
+ "startedAt": "2026-12-27T21:16:05.291Z",
+ "steps": [
+  {
+   "step": "mock",
+   "detail": {
+    "imapPort": 59140,
+    "smtpPort": 59141,
+    "uidValidity": "42"
+   }
+  },
+  {
+   "step": "dsh-version",
+   "detail": {
+    "bin": "/tmp/dsh-bots-rc1-cli/node_modules/.bin/dsh",
+    "version": "0.4.0-rc.1",
+    "mode": "rc1"
+   }
+  },
+  {
+   "step": "web-started",
+   "detail": {
+    "base": "http://127.0.0.1:59145",
+    "pid": 73002
+   }
+  },
+  {
+   "step": "landing",
+   "detail": {
+    "title": "DeepSeek Harness",
+    "firstLines": [
+     "New Session",
+     "⌥",
+     "⌘",
+     "N",
+     "Plugins",
+     "Automation tasks",
+     "Mail",
+     "More",
+     "Workspaces",
+     "No sessions yet",
+     "More",
+     "Into the Unknown"
+    ]
+   }
+  },
+  {
+   "step": "mail-empty",
+   "detail": {
+    "text": [
+     "New Session",
+     "⌥",
+     "⌘",
+     "N",
+     "Plugins",
+     "Automation tasks",
+     "Mail",
+     "More",
+     "Workspaces",
+     "No sessions yet",
+     "More",
+     "Mail",
+     "Compose",
+     "No mail accounts yet. Add one under Plugin management → Mail."
+    ]
+   }
+  },
+  {
+   "step": "settings-initial",
+   "detail": {
+    "snippet": "New Session\n⌥\n⌘\nN\nPlugins\nAutomation tasks\nMail\nMore\nWorkspaces\nNo sessions yet\nMore\nMail\nCompose\nNo mail accounts yet. Add one under Plugin management → Mail.\nMail settings\n\nYou manage accounts and access. The assistant can only touch cached mail and drafts within the permissions you grant.\n\nRefresh\nAdd mail account\n\nNo mail accounts yet. Add one to create drafts and review sending.\n\nLocal cache settings\nRemote images\nAlways block\nAllow via local proxy\nAdjust here or from the settings dialog on the mail page; the message body has no unblock button. Block: neither display nor request. Allow: fetched through the local in-memory proxy only, never cached.\nAI assistance\nEnable mail AI assistance\nOnly calls the DSH default model when you click an AI button; when disabled, mail AI requests are refused. It never auto-analyses, stores AI results or sends attachment bytes to the model.\nDays to keep cached mail\n0 keeps no history; accounts and saved drafts are never deleted. Pruning runs on plugin activation, mail sync and settings save.\nPer-attachment limit (KB)\nAdjusts the local cache and attachment limit. Requests are also bounded by the host config maxRequestBytes.\n\nThe host keeps at mos"
+   }
+  },
+  {
+   "step": "add-form-defaults",
+   "detail": {
+    "inputs": [
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "you@example.com",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "Your name",
+      "id": ""
+     },
+     {
+      "type": "password",
+      "value": "",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "993",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "465",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "Leave empty to use the email address",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "Leave empty to use the email address",
+      "id": ""
+     },
+     {
+      "type": "password",
+      "value": "",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "password",
+      "value": "",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "checkbox",
+      "value": "on",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "checkbox",
+      "value": "on",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "number",
+      "value": "30",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "number",
+      "value": "32768",
+      "placeholder": "",
+      "id": ""
+     }
+    ],
+    "text": "Mail settings\n\nYou manage accounts and access. The assistant can only touch cached mail and drafts within the permissions you grant.\n\nRefresh\nHide add form\nAdd mail account\n\nAdding an account does not connect to any server. A real connection only happens after you click Test live connection. Passwords stay in this form's memory and are cleared after submit.\n\nFill servers from a preset:\n163 Mail\n126 Mail\nQQ Mail\nGmail\niCloud\nEmail address\nDisplay name\nPassword or app password\nMost providers require a client app password, not the login password.\n\nPick a provider above to fill in its servers.\n\nAdvanced settings (usually unchanged)\nSave account\nCancel\n\nNo mail accounts yet. Add one to create drafts and review sending.\n\nLocal cache settings\nRemote images\nAlways block\nAllow via local proxy\nAdjust here or from the settings dialog on the mail page; the message body has no unblock button. Block: neither display nor request. Allow: fetched through the local in-memory proxy only, never cached.\nAI assistance\nEnable mail AI assistance\nOnly calls the DSH default model when you click an AI button; when disabled, mail AI requests are refused. It never auto-analyses, stores AI results or sends attachment bytes to the model.\nDays to keep cached mail\n0 keeps no history; accounts and saved drafts are never deleted. Pruning runs on plugin activation, mail sync and settings save.\nPer-attachment limit (KB)\nAdjusts the local cache and attachment limit. Requests are also bounded by the host config ma"
+   }
+  },
+  {
+   "step": "add-form-password-fields-before-advanced",
+   "detail": {
+    "count": 3
+   }
+  },
+  {
+   "step": "advanced-default-open",
+   "detail": {
+    "open": false
+   }
+  },
+  {
+   "step": "advanced-inputs",
+   "detail": [
+    {
+     "type": "text",
+     "value": "owner@example.test",
+     "placeholder": "you@example.com",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "Owner Tester",
+     "placeholder": "Your name",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "password",
+     "value": "fake-mock-pass",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "993",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "465",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "",
+     "placeholder": "Leave empty to use the email address",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "",
+     "placeholder": "Leave empty to use the email address",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "password",
+     "value": "fake-mock-pass",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "password",
+     "value": "fake-mock-pass",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "checkbox",
+     "value": "on",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "checkbox",
+     "value": "on",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "number",
+     "value": "30",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "number",
+     "value": "32768",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    }
+   ]
+  },
+  {
+   "step": "dialog-labels",
+   "detail": [
+    {
+     "text": "Email address",
+     "n": 1
+    },
+    {
+     "text": "Display name",
+     "n": 1
+    },
+    {
+     "text": "Password or app password",
+     "n": 1
+    },
+    {
+     "text": "IMAP server",
+     "n": 1
+    },
+    {
+     "text": "IMAP port",
+     "n": 1
+    },
+    {
+     "text": "SMTP server",
+     "n": 1
+    },
+    {
+     "text": "SMTP port",
+     "n": 1
+    },
+    {
+     "text": "IMAP username",
+     "n": 1
+    },
+    {
+     "text": "SMTP username",
+     "n": 1
+    },
+    {
+     "text": "IMAP password",
+     "n": 1
+    },
+    {
+     "text": "SMTP password",
+     "n": 1
+    },
+    {
+     "text": "IMAP encrypted connection",
+     "n": 1
+    },
+    {
+     "text": "SMTP encrypted connection",
+     "n": 1
+    },
+    {
+     "text": "Remote images",
+     "n": 0
+    },
+    {
+     "text": "Enable mail AI assistance",
+     "n": 0
+    },
+    {
+     "text": "Days to keep cached mail",
+     "n": 1
+    },
+    {
+     "text": "Per-attachment limit (KB)",
+     "n": 1
+    }
+   ]
+  },
+  {
+   "step": "test-confirm-dialog",
+   "detail": {
+    "dialogs": 2,
+    "snippet": "New Session\n⌥\n⌘\nN\nPlugins\nAutomation tasks\nMail\nMore\nWorkspaces\nNo sessions yet\nMore\nMail\nCompose\nMailbox\nowner@example.test\nInbox\n1\nDrafts\nSent\nJunk\nTrash\nArchive\nProjects\nInbox\n2 message(s)\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report"
+   }
+  },
+  {
+   "step": "grants-defaults",
+   "detail": [
+    {
+     "label": "Read cached mail and attachments",
+     "checked": "false"
+    },
+    {
+     "label": "Create and edit drafts",
+     "checked": "false"
+    },
+    {
+     "label": "Organize: flags and moves",
+     "checked": "false"
+    },
+    {
+     "label": "Move to Trash",
+     "checked": "false"
+    }
+   ]
+  },
+  {
+   "step": "settings-controls",
+   "detail": {
+    "selects": [
+     {
+      "value": "block",
+      "options": [
+       "Always block",
+       "Allow via local proxy"
+      ]
+     }
+    ],
+    "switches": [
+     {
+      "label": "Read cached mail and attachments",
+      "checked": "true"
+     },
+     {
+      "label": "Create and edit drafts",
+      "checked": "false"
+     },
+     {
+      "label": "Organize: flags and moves",
+      "checked": "true"
+     },
+     {
+      "label": "Move to Trash",
+      "checked": "false"
+     },
+     {
+      "label": "Enable mail AI assistance",
+      "checked": "true"
+     }
+    ],
+    "text": "Mail settings\nAssistant permissions saved.\n\nYou manage accounts and access. The assistant can only touch cached mail and drafts within the permissions you grant.\n\nRefresh\nAdd mail account\nOwner Tester\nAccount 47c8ecd1\nOwner Tester <owner@example.test>\nReload from host\nReceive\n127.0.0.1:59140 · encrypted\nSend\n127.0.0.1:59141 · encrypted\nAssistant permissions\n\nDisabled permissions block the assistant from those actions; grant them explicitly here.\n\nRead cached mail and attachments\nCreate and edit drafts\nOrganize: flags and moves\nMove to Trash\nSave permissions\nEdit settings\nTest live connection\nClear local cache\nRemove account\nLocal cache settings\nRemote images\nAlways block\nAllow via local proxy\nAdjust here or from the settings dialog on the mail page; the message body has no unblock button. Block: neither display nor request. Allow: fetched through the local in-memory proxy only, never cached.\nAI assistance\nEnable mail AI assistance\nOnly calls the DSH default model when you click an AI button; when disabled, mail AI requests are refused. It never auto-analyses, stores AI results or sends attachment bytes to the model.\nDays to keep cached mail\n0 keeps no history; accounts and saved drafts are never deleted. Pruning runs on plugin activation, mail sync and settings save.\nPer-attachment limit (KB)\nAdjusts the local cache and attachment limit. Requests are also bounded by the host config maxRequestBytes.\n\nThe host keeps at most 2000000 body characters.\n\nCurrent request size limit: 50331648 bytes (configure via plugin config maxRequestBytes).\n\nSave local settings\nReload settings\nActivity log\nExpand\n\nRecords local account, draft and send operations. Collapsed by default; expand to view recent entries. Nothing here triggers mail operations."
+   }
+  },
+  {
+   "step": "after-settings-close",
+   "detail": {
+    "snippet": "New Session\n⌥\n⌘\nN\nPlugins\nAutomation tasks\nMail\nMore\nWorkspaces\nNo sessions yet\nMore\nMail\nCompose\nSettings\nMailbox\nowner@example.test\nInbox\n1\nDrafts\nSent\nJunk\nTrash\nArchive\nProjects\nInbox\n2 message(s)\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\nUnread\nRead\nAI\nSelect a message from the list."
+   }
+  },
+  {
+   "step": "three-pane-geometry",
+   "detail": [
+    {
+     "pane": "folders",
+     "rect": {
+      "x": 280,
+      "w": 232,
+      "h": 844
+     }
+    },
+    {
+     "pane": "list",
+     "rect": {
+      "x": 512,
+      "w": 360,
+      "h": 844
+     }
+    },
+    {
+     "pane": "reading",
+     "rect": {
+      "x": 872,
+      "w": 568,
+      "h": 844
+     }
+    }
+   ]
+  },
+  {
+   "step": "list-rows",
+   "detail": [
+    {
+     "text": "Alice <alice@example.net>\n12-17\nWelcome to the mock mailbox",
+     "ariaCurrent": null,
+     "cls": "CachedMail_rowItem"
+    },
+    {
+     "text": "Bob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\nUnread",
+     "ariaCurrent": null,
+     "cls": "CachedMail_rowItem CachedMail_unread"
+    }
+   ]
+  },
+  {
+   "step": "reading-pane",
+   "detail": {
+    "snippet": "Read\nBob <bob@example.net>\nAI\nRe: Quarterly report and invoice\nB\nBob <bob@example.net>\nTo: Owner Tester <owner@example.test>　Cc:\n2026-12-16 00:00:00\nBlocked 1 remote image(s); external resources are not loaded automatically.\nSettings\n\n\n\nHello Dylan,\n\nPlease review the quarterly report.\n\nThanks,\nBob\n\nAttachments (3)\npixel.pngimage/png · 1 KB\nImage\nDownload\nnotes.txttext/plain · 1 KB\nPreview\nDownload\nreport.pdfapplication/pdf · 1 KB\nDownload\nAnnotations\n\nAnnotations are local and never written back to the message.\n\nNo annotations on this message yet.\nAnnotation type\nSummary\nTo-do\nQuestion\nNote\nAnnotation text\nAdd annotation"
+   }
+  },
+  {
+   "step": "reading-html",
+   "detail": {
+    "hasInline": true,
+    "blockedRemote": 1,
+    "notice": "Blocked 1 remote image(s); external resources are not loaded automatically.\nSettings",
+    "attachments": [
+     "pixel.pngimage/png · 1 KB\nImage\nDownload",
+     "notes.txttext/plain · 1 KB\nPreview\nDownload",
+     "report.pdfapplication/pdf · 1 KB\nDownload"
+    ]
+   }
+  },
+  {
+   "step": "attachment-buttons",
+   "detail": [
+    "AI",
+    "Settings",
+    "Image",
+    "Download",
+    "Preview",
+    "Download",
+    "Download",
+    "Add annotation"
+   ]
+  },
+  {
+   "step": "download",
+   "detail": {
+    "name": "pixel.png",
+    "bytes": 68
+   }
+  },
+  {
+   "step": "remote-notice-settings-button",
+   "detail": {
+    "count": 1
+   }
+  },
+  {
+   "step": "remote-policy-options",
+   "detail": [
+    {
+     "v": "block",
+     "t": "Always block"
+    },
+    {
+     "v": "allow",
+     "t": "Allow via local proxy"
+    }
+   ]
+  },
+  {
+   "step": "after-allow-reading",
+   "detail": {
+    "snippet": "Read\nBob <bob@example.net>\nAI\nRe: Quarterly report and invoice\nB\nBob <bob@example.net>\nTo: Owner Tester <owner@example.test>　Cc:\n2026-12-16 00:00:00\n1 remote image(s) still could not be loaded.\nYou can switch back to Always block in settings\n\n\n\nHello Dylan,\n\nPlease review the quarterly report.\n\nThanks,\nBob\n\nAttachments (3)\npixel.pngimage/png · 1 KB\nImage\nDownload\nnotes.txttext/plain · 1 KB\nPreview\nDownload\nreport.pdfapplication/pdf · 1 KB\nDownload\nImage preview: pixel.png\nClose\nAnnotations\n\nAnno"
+   }
+  },
+  {
+   "step": "ai-panel",
+   "detail": {
+    "lines": null
+   }
+  },
+  {
+   "step": "compose-initial",
+   "detail": {
+    "snippet": "New Session\n⌥\n⌘\nN\nPlugins\nAutomation tasks\nMail\nMore\nWorkspaces\nNo sessions yet\nMore\nMail\nCompose\n1 remote image(s) could not be loaded.\nMailbox\nowner@example.test\nInbox\n1\nDrafts\nSent\nJunk\nTrash\nArchive\nProjects\nInbox\n2 message(s)\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\nUnread\nRead\nBob <bob@example.net>\nAI\nReply\nRe: Quarterly report and invoice\nB\nBob <bob@example.net>\nTo: Owner Tester <owner@example.test>　Cc:\n2026-12-16 00:00:00\nBlocked 1 remote image(s); external resources are not loaded automatically.\nSettings\n\n\n\nHello Dylan,\n\nPlease review the quarterly report.\n\nThanks,\nBob\n\nAttachments (3)\npixel.pngimage/png · 1 KB\nImage\nDownload\nnotes.txttext/plain · 1 KB\nPreview\nDownload\nreport.pdfapplication/pdf · 1 KB\nDownload\nImage preview: pixel.png\nClose\nAnnotations\n\nAnnotations are local and never written back to the message.\n\nNote\nOpen\n季度报告已核对（UI 测试批注）\nMark resolved\nAnnotation type\nSummary\nTo-do\nQuestion\nNote\nAnnotation text\nAdd annotation\nReply\nTo\nCc/Bcc\nSubject\n\nInline formatting: **bold**, *italic*, __underline__, ~~strike~~, `code`, [label](https://link). Line breaks are preserved.\n\nAdd paragraph\nAdd heading\nAdd list\nAdd quote\nAdd code\nAdd image\nRequest review\nAI check"
+   }
+  },
+  {
+   "step": "compose-prefill",
+   "detail": {
+    "toValue": "Bob <bob@example.net>",
+    "subjectValue": "Re: Re: Quarterly report and invoice"
+   }
+  },
+  {
+   "step": "compose-initial-editor",
+   "detail": {
+    "textareas": 0,
+    "blockRows": 0,
+    "addButtons": [
+     "Add paragraph",
+     "Add heading",
+     "Add list",
+     "Add quote",
+     "Add code",
+     "Add image"
+    ],
+    "hint": "Inline formatting: **bold**, *italic*, __underline__, ~~strike~~, `code`, [label](https://link). Line breaks are preserved.",
+    "bodyHasQuote": false
+   }
+  },
+  {
+   "step": "compose-block-types",
+   "detail": []
+  },
+  {
+   "step": "compose-status-saving",
+   "detail": {}
+  },
+  {
+   "step": "autosave-status",
+   "detail": {
+    "saveStatus": []
+   }
+  },
+  {
+   "step": "compose-after-autosave-rows",
+   "detail": {
+    "blockRowsAfter": [
+     {
+      "type": "paragraph",
+      "text": "On 2026-12-16, Bob <bob@example.net> wrote:\n> Hello Dylan,\n> \n> Please review th"
+     }
+    ],
+    "hasQuote": false
+   }
+  },
+  {
+   "step": "compose-ai-check",
+   "detail": {
+    "snippet": [
+     "AI",
+     "AI check",
+     "AI check"
+    ]
+   }
+  },
+  {
+   "step": "review-dialog",
+   "detail": {
+    "snippet": "New Session\n⌥\n⌘\nN\nPlugins\nAutomation tasks\nMail\nMore\nWorkspaces\nNo sessions yet\nMore\nMail\nCompose\n1 remote image(s) could not be loaded.\nMailbox\nowner@example.test\nInbox\n1\nDrafts\n1\nSent\nJunk\nTrash\nArchive\nProjects\nInbox\n2 message(s)\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\nUnread\nRead\nBob <bob@example.net>\nAI\nRe: Quarterly report and invoice\nB\nBob <bob@example.net>\nTo: Owner Tester <owner@example.test>　Cc:\n2026-12-16 00:00:00\nBlocked 1 remote image(s); external resources are not loaded automatically.\nSettings\n\n\n\nHello Dylan,\n\nPlease review the quarterly report.\n\nThanks,\nBob\n\nAttachments (3)\npixel.pngimage/png · 1 KB\nImage\nDownload\nnotes.txttext/plain · 1 KB\nPreview\nDownload\nreport.pdfapplication/pdf · 1 KB\nDownload\nImage preview: pixel.png\nClose\nAnnotations\n\nAnnotations are local and never written back to the message.\n\nNote\nOpen\n季度报告已核对（UI 测试批注）\nMark resolved\nAnnotation type\nSummary\nTo-do\nQuestion\nNote\nAnnotation text\nAdd annotation\nSend review\n\nReview applies to the frozen snapshot returned by the host. Confirming is not sending; live delivery must be started separately.\n\nRefresh\nQueued delivery\n\nReal network · may contact a live SMTP server\n\nOnly explicitly confirmed requests enter the queue. Nothing runs automatically; the queue may process existing retry jobs.\n\nMax jobs this run\nDeliver queued mail now\nSend requests\nRe: Re: Quarterly report and invoice\nBob <bob@example.net>\nPending review\nYour request · v2 · 2026-12-27 21:17:00\nRe: Re: Quarterly report and invoice\n\nRequest 4f0bfa2e989b73fc01"
+   }
+  },
+  {
+   "step": "delivery-evidence",
+   "detail": {
+    "snippet": [
+     "Real network · may contact a live SMTP server",
+     "Accepted by SMTP (DATA 2xx)",
+     "This result comes from SMTP evidence recorded by the host."
+    ],
+    "smtpMessages": 1
+   }
+  },
+  {
+   "step": "delivered-message",
+   "detail": {
+    "from": "owner@example.test",
+    "rcpt": [
+     "bob@example.net"
+    ],
+    "hasMultipartAlt": true,
+    "bytes": 2248
+   }
+  },
+  {
+   "step": "drafts-list",
+   "detail": {
+    "snippet": "Drafts\n0 draft(s)\n\nNo drafts yet. Create one with Compose."
+   }
+  },
+  {
+   "step": "mock-after-ops",
+   "detail": {
+    "stores": [
+     {
+      "folder": "INBOX",
+      "op": "+FLAGS",
+      "flags": [
+       "\\Flagged"
+      ],
+      "uids": [
+       1
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "from": "INBOX",
+      "to": "Trash",
+      "moved": [
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "step": "remove-dialog",
+   "detail": {
+    "text": "Remove account\n\nRemove account owner@example.test? Its stored credentials will also be deleted by the host. This cannot be undone.\n\nCancel\nRemove account"
+   }
+  },
+  {
+   "step": "account-card-actions",
+   "detail": [
+    "Reload from host",
+    "Edit settings",
+    "Test live connection",
+    "Clear local cache",
+    "Remove account"
+   ]
+  },
+  {
+   "step": "narrow-390",
+   "detail": {
+    "scrollW": 390,
+    "innerW": 390,
+    "visiblePanes": [
+     {
+      "pane": "folders",
+      "display": "none",
+      "w": 0
+     },
+     {
+      "pane": "list",
+      "display": "flex",
+      "w": 390
+     },
+     {
+      "pane": "reading",
+      "display": "none",
+      "w": 0
+     }
+    ]
+   }
+  },
+  {
+   "step": "plugins-page",
+   "detail": {
+    "snippet": "New Session\n⌥\n⌘\nN\nPlugins\nAutomation tasks\nMail\nMore\nWorkspaces\nNo sessions yet\nMore\nPlugins\nRefresh\nAdd plugin\nInstalled\nMail\nBuilt-in\nSubagent\nWeb search and fetch\nAgent loop\nShell\nComputer use\nSession titles\nExperimental\nVoice input\nRead aloud\nCustom plugin indexes\nAuto authorization review\nChange requests & worktrees\nConnectors\nShow 9 more\nManage and configure your plugins\n\nConfigure official plugins; install and manage other plugins here."
+   }
+  },
+  {
+   "step": "plugins-after-click",
+   "detail": {
+    "snippet": "New Session\n⌥\n⌘\nN\nPlugins\nAutomation tasks\nMail\nMore\nWorkspaces\nNo sessions yet\nMore\nMail\nCompose\nMailbox\nowner@example.test\nInbox\n1\nDrafts\nSent\nJunk\nTrash\nArchive\nProjects\nInbox\n1 message(s)\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\nUnread\nRead\nAI\nSelect a message from the list."
+   }
+  },
+  {
+   "step": "plugin-mail-detail",
+   "detail": {
+    "snippet": "New Session\n⌥\n⌘\nN\nPlugins\nAutomation tasks\nMail\nMore\nWorkspaces\nNo sessions yet\nMore\nMail\nCompose\nMailbox\nowner@example.test\nInbox\n1\nDrafts\nSent\nJunk\nTrash\nArchive\nProjects\nInbox\n1 message(s)\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\nUnread\nRead\nAI\nSelect a message from the list."
+   }
+  }
+ ],
+ "checks": {
+  "shell.mailEntry": {
+   "ok": true,
+   "detail": {
+    "mailEntryVisible": 1
+   }
+  },
+  "mail.emptyStateText": {
+   "ok": true,
+   "detail": {
+    "snippet": "New Session\n⌥\n⌘\nN\nPlugins\nAutomation tasks\nMail\nMore\nWorkspaces\nNo sessions yet\nMore\nMail\nCompose\nNo mail accounts yet. Add one under Plugin management → Mail."
+   }
+  },
+  "mail.composeDisabledWithoutAccount": {
+   "ok": true,
+   "detail": {
+    "composeDisabled": true
+   }
+  },
+  "mail.emptyStateHasActionableLink": {
+   "ok": false,
+   "detail": {
+    "emptyLinkClickable": 0
+   }
+  },
+  "settings.dialogOpenedFromMailToolbar": {
+   "ok": true
+  },
+  "addForm.visible": {
+   "ok": true
+  },
+  "addForm.emptySubmitShowsError": {
+   "ok": true,
+   "detail": {
+    "hasFillAll": true
+   }
+  },
+  "addForm.badPortMessage": {
+   "ok": true,
+   "detail": {
+    "hasPortError": true
+   }
+  },
+  "add.formDoesNotConnect": {
+   "ok": false,
+   "detail": {
+    "before": {
+     "imap": 0,
+     "smtp": 0
+    },
+    "after": {
+     "imap": 2,
+     "smtp": 0
+    },
+    "note": "imap increase comes from the mail page background sync triggered by accounts/list refresh"
+   }
+  },
+  "add.accountAddedNotice": {
+   "ok": true,
+   "detail": {
+    "snippet": "New Session\n⌥\n⌘\nN\nPlugins\nAutomation tasks\nMail\nMore\nWorkspaces\nNo sessions yet\nMore\nMail\nCompose\nMailbox\nowner@example.test\nInbox\n1\nDrafts\nSent\nJunk\nTrash\nArchive\nProjects\nInbox\n2 message(s)\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report"
+   }
+  },
+  "test.failureMessageReadable": {
+   "ok": true,
+   "detail": {}
+  },
+  "test.successMessage": {
+   "ok": true,
+   "detail": {}
+  },
+  "test.realLoopbackConnections": {
+   "ok": true,
+   "detail": {
+    "before": {
+     "imap": 2,
+     "smtp": 0
+    },
+    "after": {
+     "imap": 4,
+     "smtp": 2
+    }
+   }
+  },
+  "grants.defaultAllOff": {
+   "ok": true,
+   "detail": [
+    {
+     "label": "Read cached mail and attachments",
+     "checked": "false"
+    },
+    {
+     "label": "Create and edit drafts",
+     "checked": "false"
+    },
+    {
+     "label": "Organize: flags and moves",
+     "checked": "false"
+    },
+    {
+     "label": "Move to Trash",
+     "checked": "false"
+    }
+   ]
+  },
+  "grants.savedNotice": {
+   "ok": true,
+   "detail": {}
+  },
+  "settings.remoteAiRetentionPresent": {
+   "ok": true,
+   "detail": {
+    "selects": 1,
+    "switches": 5
+   }
+  },
+  "settings.operationsExpanded": {
+   "ok": true,
+   "detail": {
+    "snippet": [
+     "You manage accounts and access. The assistant can only touch cached mail and drafts within the permissions you grant.",
+     "Add mail account",
+     "Remove account"
+    ]
+   }
+  },
+  "settings.escapeClosesDialog": {
+   "ok": true,
+   "detail": {
+    "dialogAfterEsc": 0
+   }
+  },
+  "sync.autoSelectedInbox": {
+   "ok": true,
+   "detail": {
+    "listHead": "Inbox\n2 message(s)\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\nUnread"
+   }
+  },
+  "list.rowsRendered": {
+   "ok": true,
+   "detail": {
+    "count": 2
+   }
+  },
+  "list.unreadVisual": {
+   "ok": true,
+   "detail": {
+    "unreadRow": "CachedMail_rowItem CachedMail_unread"
+   }
+  },
+  "reading.inlineCidResolved": {
+   "ok": true,
+   "detail": {
+    "hasInline": true,
+    "blockedRemote": 1,
+    "notice": "Blocked 1 remote image(s); external resources are not loaded automatically.\nSettings",
+    "attachments": [
+     "pixel.pngimage/png · 1 KB\nImage\nDownload",
+     "notes.txttext/plain · 1 KB\nPreview\nDownload",
+     "report.pdfapplication/pdf · 1 KB\nDownload"
+    ]
+   }
+  },
+  "reading.remoteImageBlockedWithNotice": {
+   "ok": true,
+   "detail": {
+    "hasInline": true,
+    "blockedRemote": 1,
+    "notice": "Blocked 1 remote image(s); external resources are not loaded automatically.\nSettings",
+    "attachments": [
+     "pixel.pngimage/png · 1 KB\nImage\nDownload",
+     "notes.txttext/plain · 1 KB\nPreview\nDownload",
+     "report.pdfapplication/pdf · 1 KB\nDownload"
+    ]
+   }
+  },
+  "attachment.textPreview": {
+   "ok": true,
+   "detail": {
+    "hasBudget": true
+   }
+  },
+  "attachment.downloadWorks": {
+   "ok": true,
+   "detail": {
+    "name": "pixel.png",
+    "bytes": 68
+   }
+  },
+  "annotation.added": {
+   "ok": true,
+   "detail": {
+    "snippet": "Annotations\n\nAnnotations are local and never written back to the message.\n\nNote\nOpen\n季度报告已核对（UI 测试批注）\nMark resolved\nAnnotation type\nSummary\nTo-do\nQuestion\nNote\nAnnotation text\nAdd annotation"
+   }
+  },
+  "annotation.resolveVisible": {
+   "ok": true,
+   "detail": {
+    "hasResolved": true
+   }
+  },
+  "annotation.reopenVisible": {
+   "ok": true,
+   "detail": {
+    "snippet": "the quarterly report.\n\nThanks,\nBob\n\nAttachments (3)\npixel.pngimage/png · 1 KB\nImage\nDownload\nnotes.txttext/plain · 1 KB\nPreview\nDownload\nreport.pdfapplication/pdf · 1 KB\nDownload\nImage preview: pixel.png\nClose\nAnnotations\n\nAnnotations are local and never written back to the message.\n\nNote\nOpen\n季度报告已核对（UI 测试批注）\nMark resolved\nAnnotation type\nSummary\nTo-do\nQuestion\nNote\nAnnotation text\nAdd annotation"
+   }
+  },
+  "remote.noticeOpensSettings": {
+   "ok": true,
+   "detail": {
+    "dialogs": 1
+   }
+  },
+  "ai.panelStatusShown": {
+   "ok": false,
+   "detail": {
+    "lines": null
+   }
+  },
+  "compose.openedWithBlockEditor": {
+   "ok": true,
+   "detail": {
+    "composeVisible": true
+   }
+  },
+  "compose.hasEditableBodyOnOpen": {
+   "ok": false,
+   "detail": {
+    "textareas": 0,
+    "blockRows": 0,
+    "addButtons": [
+     "Add paragraph",
+     "Add heading",
+     "Add list",
+     "Add quote",
+     "Add code",
+     "Add image"
+    ],
+    "hint": "Inline formatting: **bold**, *italic*, __underline__, ~~strike~~, `code`, [label](https://link). Line breaks are preserved.",
+    "bodyHasQuote": false,
+    "note": "reply compose opens with zero editable blocks for an empty seed (quote arrives after first save)"
+   }
+  },
+  "compose.blockTypesNine": {
+   "ok": false,
+   "detail": {
+    "types": [],
+    "note": "add-paragraph produced no row on an empty editor; block type select appears only after adding a non-paragraph block"
+   }
+  },
+  "compose.autosaveShowsSaved": {
+   "ok": false,
+   "detail": {
+    "saveStatus": []
+   }
+  },
+  "compose.replyQuoteMergedAfterSave": {
+   "ok": true,
+   "detail": {
+    "blockRowsAfter": [
+     {
+      "type": "paragraph",
+      "text": "On 2026-12-16, Bob <bob@example.net> wrote:\n> Hello Dylan,\n> \n> Please review th"
+     }
+    ]
+   }
+  },
+  "compose.attachmentEntry": {
+   "ok": false,
+   "detail": {
+    "composeAttach": 0,
+    "composeAttachBtn": 0
+   }
+  },
+  "review.autoOpenedAfterSubmit": {
+   "ok": true,
+   "detail": {
+    "reviewDialog": 1
+   }
+  },
+  "review.snapshotFieldsVisible": {
+   "ok": false,
+   "detail": {
+    "dialogHead": "Send review\n\nReview applies to the frozen snapshot returned by the host. Confirming is not sending; live delivery must be started separately.\n\nRefresh\nQueued delivery\n\nReal network · may contact a live SMTP server\n\nOnly explicitly confirmed requests enter the queue. Nothing runs automatically; the queue may process existing retry jobs.\n\nMax jobs this run\nDeliver queued mail now\nSend requests\nRe: R"
+   }
+  },
+  "review.confirmButtonEnabled": {
+   "ok": true
+  },
+  "review.confirmNotice": {
+   "ok": true,
+   "detail": {}
+  },
+  "review.confirmDoesNotConnectSmtp": {
+   "ok": true,
+   "detail": {
+    "before": 2,
+    "after": 2
+   }
+  },
+  "review.queueHasSecondConfirm": {
+   "ok": true,
+   "detail": {
+    "qDialog": "Connect and deliver\n\nThis immediately connects to the real SMTP server to deliver confirmed queued mail; the host may also retry some failed jobs. Unconfirmed drafts are not sent. Continue?\n\nCancel\nDe"
+   }
+  },
+  "delivery.smtpReceivedMessage": {
+   "ok": true,
+   "detail": {
+    "count": 1
+   }
+  },
+  "review.userRequestSourceLabel": {
+   "ok": true,
+   "detail": {}
+  },
+  "message.flagToggle": {
+   "ok": true,
+   "detail": {
+    "flagNow": 1
+   }
+  },
+  "message.trashRemovesFromList": {
+   "ok": true,
+   "detail": {
+    "listSnippet": "Inbox\n1 message(s)\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\nUnread"
+   }
+  },
+  "account.removeHasConfirmDialog": {
+   "ok": true,
+   "detail": {
+    "removeDialog": "Remove account\n\nRemove account owner@example.test? Its stored credentials will also be deleted by the host. This cannot be undone.\n\nCancel\nRemove account"
+   }
+  },
+  "narrow.noHorizontalOverflow": {
+   "ok": true,
+   "detail": {
+    "scrollW": 390,
+    "innerW": 390,
+    "visiblePanes": [
+     {
+      "pane": "folders",
+      "display": "none",
+      "w": 0
+     },
+     {
+      "pane": "list",
+      "display": "flex",
+      "w": 390
+     },
+     {
+      "pane": "reading",
+      "display": "none",
+      "w": 0
+     }
+    ]
+   }
+  },
+  "pluginManager.mailConfigSlotRendered": {
+   "ok": false,
+   "detail": {
+    "hasSettings": false
+   }
+  }
+ },
+ "screenshots": [
+  "en-00-shell-landing.png",
+  "en-01-mail-empty.png",
+  "en-02-settings-dialog.png",
+  "en-03-add-account-empty.png",
+  "en-04-add-account-filled-bad-port.png",
+  "en-05-add-account-port-error.png",
+  "en-06-add-account-filled-good.png",
+  "en-07-account-added.png",
+  "en-08-test-connection-failure.png",
+  "en-09-test-connection-success.png",
+  "en-10-account-grants-expanded.png",
+  "en-11-grants-saved.png",
+  "en-12-settings-local.png",
+  "en-13-operations-expanded.png",
+  "en-14-three-pane-inbox.png",
+  "en-15-reading-message.png",
+  "en-16-reading-inline-and-remote.png",
+  "en-17-attachment-text-preview.png",
+  "en-18-attachment-image-preview.png",
+  "en-19-annotations.png",
+  "en-19b-annotations-reopened.png",
+  "en-20-remote-settings-from-notice.png",
+  "en-21-remote-policy-allow-saved.png",
+  "en-22-remote-allow-result.png",
+  "en-23-ai-panel.png",
+  "en-24-compose-reply.png",
+  "en-25-compose-typed-autosaved.png",
+  "en-26-compose-ai-check.png",
+  "en-27-review-dialog-auto-opened.png",
+  "en-28-review-confirmed-queued.png",
+  "en-29-review-delivered.png",
+  "en-30-review-list.png",
+  "en-31-drafts-list.png",
+  "en-33-after-flag-trash.png",
+  "en-34-remove-account-confirm.png",
+  "en-35-mobile-390-list.png",
+  "en-36-mobile-390-folders.png",
+  "en-37-plugins-page.png",
+  "en-38-plugin-mail-detail.png",
+  "en-38-plugin-mail-detail.png"
+ ],
+ "dshVersion": "0.4.0-rc.1",
+ "console": [
+  "error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+  "error: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+  "error: Failed to load resource: the server responded with a status of 501 (Not Implemented)"
+ ],
+ "netFailures": [
+  "http 503 /api/mail/accounts/test",
+  "http 400 /api/mail/messages/remote-image",
+  "http 501 /api/mail/ai/action"
+ ],
+ "finishedAt": "2026-12-27T21:17:28.077Z"
+}

@@ -199,6 +199,63 @@ describe("Home plugin registration", () => {
     await expect(runtime.searchSessions("login", controller.signal)).rejects.toThrow("search unavailable")
   })
 
+  it("prefers DSH 0.4.0-rc.1 streamed session search and accumulates matches frames", async () => {
+    const requests: unknown[] = []
+    const ctx: any = {
+      sessions: {
+        searchResultLimit: 20,
+        searchStream: async function* (request: unknown, signal: AbortSignal) {
+          requests.push([request, signal instanceof AbortSignal])
+          yield { type: "matches", items: [{ sessionId: "s1", snippet: "first" }] }
+          yield { type: "matches", items: [{ sessionId: "s2", snippet: "second" }] }
+          yield { type: "done", hasMore: true, available: true, complete: true }
+          yield { type: "done", hasMore: false, available: true, complete: true }
+        },
+        refreshProjections: async () => {},
+        refresh: async () => {},
+      },
+      remote: {},
+    }
+    const runtime = createRuntime(ctx)
+    const controller = new AbortController()
+    await expect(runtime.searchSessions("login", controller.signal, "include")).resolves.toEqual({
+      items: [{ sessionId: "s1", snippet: "first" }, { sessionId: "s2", snippet: "second" }],
+      hasMore: true,
+      available: true,
+      complete: true,
+    })
+    expect(requests).toEqual([[{ query: "login", archived: "include" }, true]])
+  })
+
+  it("reports the rc.1 done frame availability and propagates stream failures", async () => {
+    const ctx: any = {
+      sessions: {
+        searchResultLimit: 20,
+        searchStream: async function* () {
+          yield { type: "done", hasMore: false, available: false, complete: false }
+        },
+        refreshProjections: async () => {},
+        refresh: async () => {},
+      },
+      remote: {},
+    }
+    const runtime = createRuntime(ctx)
+    await expect(runtime.searchSessions("login", new AbortController().signal)).resolves.toEqual({
+      items: [], hasMore: false, available: false, complete: false,
+    })
+    const failing: any = {
+      sessions: {
+        searchResultLimit: 20,
+        searchStream: async function* () { throw new Error("stream offline") },
+        refreshProjections: async () => {},
+        refresh: async () => {},
+      },
+      remote: {},
+    }
+    await expect(createRuntime(failing).searchSessions("login", new AbortController().signal))
+      .rejects.toThrow("stream offline")
+  })
+
   it("releases the worktree check Session retain once after the follow stream ends", async () => {
     const release = vi.fn()
     const retain = vi.fn(() => ({

@@ -1,0 +1,137 @@
+{
+ "startedAt": "2026-12-27T22:45:17.609Z",
+ "cases": {
+  "toolSurface": {
+   "toolCount": 16,
+   "tools": [
+    "mail_list_accounts",
+    "mail_list_folders",
+    "mail_search_messages",
+    "mail_get_message",
+    "mail_get_thread",
+    "mail_read_attachment",
+    "mail_list_annotations",
+    "mail_add_annotation",
+    "mail_create_draft",
+    "mail_update_draft",
+    "mail_get_draft",
+    "mail_list_drafts",
+    "mail_copy_draft",
+    "mail_request_send",
+    "mail_update_messages",
+    "mail_trash_messages"
+   ],
+   "confirmOrSendTool": [],
+   "deliveryQueryTool": []
+  },
+  "replyBodyOnlyQuoteLoss": {
+   "before": {
+    "blocks": [
+     "plain-1",
+     "plain-2"
+    ],
+    "blockTypes": [
+     "paragraph",
+     "paragraph"
+    ],
+    "body": "agent body\n\n\nOn 2026-12-20, A <a@example.test> wrote:\n> Original body line"
+   },
+   "after": {
+    "blocks": [
+     "plain-1"
+    ],
+    "blockTypes": [
+     "paragraph"
+    ],
+    "body": "agent body v2"
+   },
+   "after2": {
+    "blocks": [
+     "plain-1"
+    ],
+    "blockTypes": [
+     "paragraph"
+    ],
+    "body": "agent body v3"
+   },
+   "afterBlocksUpdate": {
+    "blocks": [
+     "x1"
+    ],
+    "blockTypes": [
+     "paragraph"
+    ],
+    "body": "blocks after body-only"
+   }
+  },
+  "legacyReplyBlocksUpdate": {
+   "before": {
+    "blocks": [
+     "plain-1",
+     "plain-2"
+    ],
+    "blockTypes": [
+     "paragraph",
+     "paragraph"
+    ],
+    "body": "legacy body\n\n\nOn 2026-12-20, A <a@example.test> wrote:\n> Original body line"
+   },
+   "after": {
+    "blocks": [
+     "p1",
+     "quote-1"
+    ],
+    "blockTypes": [
+     "paragraph",
+     "paragraph"
+    ],
+    "body": "blocks edit\n\nOn 2026-12-20, A <a@example.test> wrote:  \n> Original body line"
+   }
+  },
+  "noGrantLists": {
+   "ownerAnnotationCount": 1,
+   "agentAnnotationCount": 0,
+   "listDrafts": {
+    "ok": true,
+    "items": 0
+   },
+   "listDraftsWithAccount": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "The assistant does not have draft permission for this account."
+   },
+   "listAnnotations": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "The assistant does not have read permission for this account."
+   },
+   "listFolders": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "The assistant does not have read permission for this account."
+   }
+  },
+  "fetchTrueHydrateFailure": {
+   "ok": true,
+   "bodyState": "summary",
+   "bodyText": null,
+   "bodyHtmlOmitted": false,
+   "hydrateCalls": 1
+  },
+  "fetchTrueHydrateOk": {
+   "ok": true,
+   "bodyState": "hydrated",
+   "bodyTextLen": 18,
+   "hydrateCalls": 1
+  },
+  "toolAllowsEmptyTo": {
+   "createOk": true,
+   "to": [],
+   "updateOk": false
+  },
+  "httpDraftRules": {
+   "createNoTo": 200,
+   "note": "update schema requires to>=1 when to is present"
+  }
+ }
+}

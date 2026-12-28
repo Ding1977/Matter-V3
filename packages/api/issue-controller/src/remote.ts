@@ -8,6 +8,8 @@ import type { Context } from "@deepseek-ai/cordis"
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
 import { StorageError, type ActorContext } from "@matter/storage"
 import type {
+  AppendBotTimelineRequest,
+  AppendBotTimelineResultDto,
   CreateIssuePropertyRequest,
   CreateIssueRequest,
   CreateLabelRequest,
@@ -43,6 +45,10 @@ declare module "@deepseek-ai/dsh-typert-protocol" {
     "issue/not-found": { readonly issueId: string }
     /** Closing a work item needs a deliverable link or a no-deliverable reason. */
     "issue/deliverable-required": { readonly issueId: string }
+    /** A bot timeline write carried malformed fields, a forbidden payload key or an oversized payload. */
+    "issue/invalid": { readonly field?: string; readonly reason?: string }
+    /** The caller's role may not write bot timeline entries. */
+    "issue/forbidden": { readonly role?: string }
   }
 }
 
@@ -98,6 +104,17 @@ export class IssueRemoteService extends TypertRemoteService {
   @Remote("getSessions")
   async getSessions(issueId: string): Promise<readonly IssueSessionLinkDto[]> {
     return translate(() => this.service.getSessions({ actor: this.resolveCaller(this.ctx.invocation) }, issueId))
+  }
+
+  /**
+   * Append one bot timeline projection entry (DSH todo step or worker report)
+   * as an `activity` row; `requestId` and uid are idempotent.
+   * @param request - issue, source identity, event name and bounded payload.
+   * @returns the stored normalized item and whether it was a duplicate replay.
+   */
+  @Remote("appendBotTimeline")
+  async appendBotTimeline(request: AppendBotTimelineRequest): Promise<AppendBotTimelineResultDto> {
+    return translate(() => this.service.appendBotTimeline({ actor: this.resolveCaller(this.ctx.invocation) }, request))
   }
 
   /**

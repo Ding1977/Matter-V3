@@ -4,25 +4,22 @@
  *
  * A WorkerRun creates a Matter Channel request (`matter_channel/request`) with
  * a stable attempt-scoped `requestId`, optionally links the bound Matter issue
- * (`ISS-n`), records a `dsp` Activity link, and polls the Handoff until a
+ * (`ISS-n`), and polls the Handoff until a
  * terminal state. `completed` reads the result message and maps it to a bounded
  * `WorkerResult` plus `ChannelUsageRecord` usage rows; `failed`/`dead` map to
  * WorkerRun failure classification/retry/dead-letter; `canceled` maps to the
  * canceled state. Runtime approvals (`APR-n`) stay in the Matter channel panel
- * and are never written into the Activity blocker.
+ * and are never copied into Bots state.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { BotActivity } from './activity.ts'
 import type { BotsLogger } from './metrics.ts'
 import { resolveCredentialRef } from './credentials.ts'
 import {
   HttpMatterChannelClient,
   type MatterChannelClient,
-  type MatterChannelDetailView,
   type MatterChannelMessageView,
   type MatterHandoffView,
   type MatterRequestHandoffResult,
-  type MatterChannelUsageView,
 } from './matter-channel-client.ts'
 import { MatterClientError, normalizeMatterBaseUrl } from './matter-client.ts'
 import { classifyFailure } from './retry.ts'
@@ -62,7 +59,6 @@ export interface MatterChannelAdapterDeps {
   readonly resolveCredential?: (ref: string) => Promise<string | undefined> | string | undefined
   readonly fetch?: typeof globalThis.fetch
   readonly client?: MatterChannelClient
-  readonly activity?: Pick<BotActivity, 'link' | 'getSidecar' | 'appendUsage' | 'listUsage'>
   readonly now?: () => number
   readonly logger?: BotsLogger
 }
@@ -143,22 +139,21 @@ export function workerResultFromHandoff(
 export class MatterChannelAdapter implements WorkerAdapter {
   readonly kind: WorkerAdapterKind
   private client: MatterChannelClient | undefined
-  private readonly now: () => number
   private readonly logger?: BotsLogger
 
   /**
-   * @param deps - channel options, credential resolver, optional client/activity injection.
+   * @param deps - channel options, credential resolver, optional client injection.
    */
   constructor(private readonly deps: MatterChannelAdapterDeps) {
     this.kind = deps.kind ?? 'matter-channel'
     this.client = deps.client
-    this.now = deps.now ?? (() => Date.now())
+    void deps.now
     this.logger = deps.logger
   }
 
-  private log(event: string, fields: { readonly workerRunId?: string; readonly activityId?: string; readonly handoffId?: string; readonly code?: string }): void {
+  private log(event: string, fields: { readonly workerRunId?: string; readonly issueId?: string; readonly handoffId?: string; readonly code?: string }): void {
     const parts = [`dsh-bots ${this.kind} ${event}`]
-    for (const key of ['workerRunId', 'activityId', 'handoffId', 'code'] as const) {
+    for (const key of ['workerRunId', 'issueId', 'handoffId', 'code'] as const) {
       const value = fields[key]
       if (value !== undefined) parts.push(`${key}=${value}`)
     }
@@ -200,7 +195,7 @@ export class MatterChannelAdapter implements WorkerAdapter {
     return this.client
   }
 
-  private mapError(error: unknown, context: { readonly workerRunId?: string; readonly activityId?: string; readonly handoffId?: string } = {}): WorkerFailure {
+  private mapError(error: unknown, context: { readonly workerRunId?: string; readonly issueId?: string; readonly handoffId?: string } = {}): WorkerFailure {
     if (error instanceof WorkerFailure) return error
     if (error instanceof MatterClientError) {
       const mapped: WorkerFailure = (() => {
@@ -268,7 +263,7 @@ export class MatterChannelAdapter implements WorkerAdapter {
 
   private handleFor(
     handoff: MatterHandoffView,
-    owner: { readonly workerRunId?: string; readonly activityId?: string; readonly botId?: string; readonly externalId?: string },
+    owner: { readonly workerRunId?: string; readonly issueId?: string; readonly botId?: string; readonly externalId?: string },
   ): WorkerHandle {
     return {
       externalId: owner.externalId ?? handoff.id,
@@ -276,50 +271,22 @@ export class MatterChannelAdapter implements WorkerAdapter {
       channelId: handoff.channelId,
       requestMessageId: handoff.requestMessageId,
       ...(owner.workerRunId === undefined ? {} : { workerRunId: owner.workerRunId }),
-      ...(owner.activityId === undefined ? {} : { activityId: owner.activityId }),
+      ...(owner.issueId === undefined ? {} : { issueId: owner.issueId }),
       ...(owner.botId === undefined ? {} : { botId: owner.botId }),
     }
   }
 
-  private async issueIdFor(activityId: string): Promise<string | undefined> {
-    const activity = this.deps.activity
-    if (activity === undefined || activity.getSidecar === undefined) return undefined
-    try {
-      const sidecar = await activity.getSidecar(activityId)
-      return typeof sidecar?.issueId === 'string' && sidecar.issueId.length > 0 ? sidecar.issueId : undefined
-    } catch {
-      return undefined
-    }
-  }
-
-  private async linkActivity(activityId: string, botId: string, handoff: MatterHandoffView): Promise<void> {
-    const activity = this.deps.activity
-    if (activity === undefined || activity.link === undefined) return
-    try {
-      await activity.link({
-        activityId,
-        kind: 'dsp',
-        value: handoff.id,
-        label: `matter channel ${handoff.channelId}`,
-        createdBy: botId,
-      })
-    } catch (error) {
-      this.log('link-failed', { activityId, handoffId: handoff.id, code: error instanceof MatterClientError ? error.code : 'link-failed' })
-    }
-  }
-
-  private async linkIssueBestEffort(client: MatterChannelClient, handoff: MatterHandoffView, activityId: string, workerRunId: string): Promise<MatterHandoffView> {
+  private async linkIssueBestEffort(client: MatterChannelClient, handoff: MatterHandoffView, issueId: string | undefined, workerRunId: string): Promise<MatterHandoffView> {
     if (handoff.linkedIssueId !== undefined) return handoff
-    const issueId = await this.issueIdFor(activityId)
     if (issueId === undefined) return handoff
     try {
       const linked = await client.linkIssue(handoff.id, issueId)
-      this.log('issue-linked', { workerRunId, activityId, handoffId: handoff.id })
+      this.log('issue-linked', { workerRunId, issueId, handoffId: handoff.id })
       return linked
     } catch (error) {
-      const failure = this.mapError(error, { workerRunId, activityId, handoffId: handoff.id })
+      const failure = this.mapError(error, { workerRunId, issueId, handoffId: handoff.id })
       // A failed issue link never loses the created handoff; it is recorded and left for audit.
-      this.log('issue-link-failed', { workerRunId, activityId, handoffId: handoff.id, code: failure.code })
+      this.log('issue-link-failed', { workerRunId, issueId, handoffId: handoff.id, code: failure.code })
       return handoff
     }
   }
@@ -359,7 +326,7 @@ export class MatterChannelAdapter implements WorkerAdapter {
         } else if (error instanceof MatterClientError && error.code === 'matter/conflict') {
           handoff = undefined
         } else {
-          throw this.mapError(error, { workerRunId, activityId: spec.activityId, handoffId: prev.handoffId })
+          throw this.mapError(error, { workerRunId, ...(spec.issueId === undefined ? {} : { issueId: spec.issueId }), handoffId: prev.handoffId })
         }
       }
     }
@@ -373,15 +340,14 @@ export class MatterChannelAdapter implements WorkerAdapter {
         })
         handoff = created.handoff
       } catch (error) {
-        throw this.mapError(error, { workerRunId, activityId: spec.activityId })
+        throw this.mapError(error, { workerRunId, ...(spec.issueId === undefined ? {} : { issueId: spec.issueId }) })
       }
     }
-    handoff = await this.linkIssueBestEffort(client, handoff, spec.activityId, workerRunId)
-    await this.linkActivity(spec.activityId, ctx.botId, handoff)
-    this.log('started', { workerRunId, activityId: spec.activityId, handoffId: handoff.id })
+    handoff = await this.linkIssueBestEffort(client, handoff, spec.issueId, workerRunId)
+    this.log('started', { workerRunId, ...(spec.issueId === undefined ? {} : { issueId: spec.issueId }), handoffId: handoff.id })
     return this.handleFor(handoff, {
       workerRunId,
-      activityId: spec.activityId,
+      ...(spec.issueId === undefined ? {} : { issueId: spec.issueId }),
       botId: ctx.botId,
     })
   }
@@ -398,67 +364,18 @@ export class MatterChannelAdapter implements WorkerAdapter {
     return undefined
   }
 
-  private async recordUsageBestEffort(client: MatterChannelClient, handoff: MatterHandoffView, handle: WorkerHandle): Promise<void> {
-    const activity = this.deps.activity
-    if (activity === undefined || activity.appendUsage === undefined || activity.listUsage === undefined) return
-    if (handle.workerRunId === undefined || handle.activityId === undefined || handle.botId === undefined) return
-    let detail: MatterChannelDetailView
-    try {
-      detail = await client.getChannelDetail(handoff.channelId)
-    } catch (error) {
-      const code = error instanceof MatterClientError ? error.code : 'usage-read-failed'
-      this.log('usage-read-failed', { workerRunId: handle.workerRunId, activityId: handle.activityId, handoffId: handoff.id, code })
-      return
-    }
-    const rows = detail.usage.filter(row => row.handoffId === handoff.id)
-    if (rows.length === 0) return
-    const sorted = [...rows].sort((left, right) => left.attemptCount - right.attemptCount || (left.recordedAt ?? 0) - (right.recordedAt ?? 0))
-    const usage: MatterChannelUsageView | undefined = sorted.find(row => row.attemptCount === handoff.attemptCount) ?? sorted[sorted.length - 1]
-    if (usage === undefined) return
-    if (usage.tokenUnits === undefined && usage.toolCalls === undefined && usage.costMicros === undefined) return
-    const turnId = `matter:${handoff.id}:${usage.attemptCount}`
-    try {
-      const existing = await activity.listUsage({ activityId: handle.activityId })
-      if (existing.some(row => row.workerRunId === handle.workerRunId && row.turnId === turnId)) return
-      await activity.appendUsage({
-        activityId: handle.activityId,
-        botId: handle.botId,
-        workerRunId: handle.workerRunId,
-        turnId,
-        at: this.now(),
-        // Matter exposes one total tokenUnits bucket with no input/output split;
-        // it maps to `input` and the remaining split columns stay zero because
-        // the local usage row requires numeric values.
-        input: usage.tokenUnits ?? 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        toolCalls: usage.toolCalls ?? 0,
-        ...(usage.costMicros === undefined ? {} : { costMicros: usage.costMicros, currency: 'USD' }),
-      })
-    } catch (error) {
-      this.log('usage-write-failed', {
-        workerRunId: handle.workerRunId,
-        activityId: handle.activityId,
-        handoffId: handoff.id,
-        code: error instanceof MatterClientError ? error.code : 'usage-write-failed',
-      })
-    }
-  }
-
   private async completedStatus(client: MatterChannelClient, handoff: MatterHandoffView, handle: WorkerHandle): Promise<WorkerStatus> {
     let message: MatterChannelMessageView | undefined
     if (handoff.resultMessageId !== undefined) {
       try {
         message = await this.findMessageById(client, handoff.channelId, handoff.resultMessageId)
       } catch (error) {
-        const failure = this.mapError(error, { workerRunId: handle.workerRunId, activityId: handle.activityId, handoffId: handoff.id })
+        const failure = this.mapError(error, { workerRunId: handle.workerRunId, ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }), handoffId: handoff.id })
         // A completed handoff still settles; a missing result read falls back to a bounded summary.
-        this.log('result-read-failed', { workerRunId: handle.workerRunId, activityId: handle.activityId, handoffId: handoff.id, code: failure.code })
+        this.log('result-read-failed', { workerRunId: handle.workerRunId, ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }), handoffId: handoff.id, code: failure.code })
       }
     }
     const result = workerResultFromHandoff(handoff, message)
-    await this.recordUsageBestEffort(client, handoff, handle)
     return { state: 'succeeded', result }
   }
 
@@ -503,7 +420,7 @@ export class MatterChannelAdapter implements WorkerAdapter {
     try {
       handoff = await client.getHandoff(handle.handoffId)
     } catch (error) {
-      throw this.mapError(error, { workerRunId: handle.workerRunId, activityId: handle.activityId, handoffId: handle.handoffId })
+      throw this.mapError(error, { workerRunId: handle.workerRunId, ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }), handoffId: handle.handoffId })
     }
     if (handoff.status === 'completed') return await this.completedStatus(client, handoff, handle)
     return this.handoffStatus(handoff)
@@ -563,11 +480,11 @@ export class MatterChannelAdapter implements WorkerAdapter {
         handoffId: handle.handoffId,
         requestId: `worker:${handle.workerRunId ?? 'unknown'}:${handle.handoffId}:cancel`,
       })
-      this.log('canceled', { workerRunId: handle.workerRunId, activityId: handle.activityId, handoffId: handle.handoffId })
+      this.log('canceled', { workerRunId: handle.workerRunId, ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }), handoffId: handle.handoffId })
     } catch (error) {
       if (error instanceof MatterClientError && (error.code === 'matter/conflict' || error.code === 'matter/not-found')) return
-      const failure = this.mapError(error, { workerRunId: handle.workerRunId, activityId: handle.activityId, handoffId: handle.handoffId })
-      this.log('cancel-failed', { workerRunId: handle.workerRunId, activityId: handle.activityId, handoffId: handle.handoffId, code: failure.code })
+      const failure = this.mapError(error, { workerRunId: handle.workerRunId, ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }), handoffId: handle.handoffId })
+      this.log('cancel-failed', { workerRunId: handle.workerRunId, ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }), handoffId: handle.handoffId, code: failure.code })
       throw failure
     }
     void reason

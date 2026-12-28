@@ -2,15 +2,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { BotActivity, type ActivitySidecarRecord, type RegisterTimelineActivityInput } from '../src/host/activity.ts'
+import { BotsStore } from '../src/host/store.ts'
 import { Config } from '../src/host/config.ts'
 import type { Config as BotsConfig } from '../src/host/config.ts'
 import { dshBotsDomain, type DshBotsDomain } from '../src/host/domain.ts'
-import { TimelineExecutionReader } from '../src/host/execution.ts'
 import { BotsMetrics } from '../src/host/metrics.ts'
 import { SerialQueue } from '../src/host/queue.ts'
 import { BotScheduler } from '../src/host/scheduler.ts'
-import { BotTransition } from '../src/host/transition.ts'
 import { BotWake, type WakeOutboxRecord } from '../src/host/wake.ts'
 import { createStorageHarness, provide, type StorageHarness } from './support.ts'
 
@@ -44,8 +42,7 @@ export interface WakeEnv {
   readonly botsRoot: string
   readonly queue: SerialQueue
   readonly config: BotsConfig
-  readonly activity: BotActivity
-  readonly transition: BotTransition
+  readonly store: BotsStore
   readonly wake: BotWake
   readonly scheduler: BotScheduler
   readonly metrics: BotsMetrics
@@ -65,7 +62,6 @@ export interface WakeEnv {
   ensureHomeSession: (botId: string) => Promise<{ readonly homeSessionId?: string } | undefined>
   seedBot(id?: string, overrides?: Record<string, unknown>): Promise<string>
   addAgent(sessionId: string, overrides?: { readonly origin?: string }): FakeAgent
-  registerActivity(overrides?: Partial<RegisterTimelineActivityInput>, botId?: string): Promise<ActivitySidecarRecord>
   outbox(): readonly WakeOutboxRecord[]
   dispose(): Promise<void>
 }
@@ -90,16 +86,13 @@ export async function createWakeEnv(options: WakeEnvOptions = {}): Promise<WakeE
     debug(message: string) { logs.push(message) },
   }
   const metrics = new BotsMetrics()
-  const execution = new TimelineExecutionReader(ctx)
-  const activity = new BotActivity(ctx, {
+  const store = new BotsStore(ctx, {
     ready: Promise.resolve(domain),
     now: () => clock.value,
     config,
     queue,
-    execution,
   })
-  const transition = new BotTransition(activity, execution)
-  await activity.ensureInitialized()
+  await store.ensureInitialized()
 
   const agents = new Map<string, FakeAgent>()
   const resolveOverrides = new Map<string, unknown>()
@@ -117,8 +110,7 @@ export async function createWakeEnv(options: WakeEnvOptions = {}): Promise<WakeE
     botsRoot,
     queue,
     config,
-    activity,
-    transition,
+    store,
     metrics,
     logs,
     rngValue,
@@ -201,7 +193,7 @@ export async function createWakeEnv(options: WakeEnvOptions = {}): Promise<WakeE
     now: () => clock.value,
     config,
     queue,
-    activity,
+    store,
     metrics,
     logger,
     rng: () => rngValue.value,
@@ -217,14 +209,13 @@ export async function createWakeEnv(options: WakeEnvOptions = {}): Promise<WakeE
     now: () => clock.value,
     config,
     queue,
-    activity,
+    store,
     wake,
     metrics,
     logger,
     rng: () => rngValue.value,
     instanceId: 'sched_test_1',
   })
-  let regCounter = 0
   fullEnv = {
     ...env,
     wake,
@@ -250,19 +241,6 @@ export async function createWakeEnv(options: WakeEnvOptions = {}): Promise<WakeE
       } as never)
       if (overrides.homeSessionId !== null) addAgent(sessionId)
       return sessionId
-    },
-    async registerActivity(overrides: Partial<RegisterTimelineActivityInput> = {}, botId = 'bot_1'): Promise<ActivitySidecarRecord> {
-      regCounter += 1
-      const result = await activity.registerFromTimeline({
-        ownerSessionId: `session-home-${botId}`,
-        botId,
-        treeId: 'tree-1',
-        rootTaskId: `root-${regCounter}`,
-        title: `Activity ${regCounter}`,
-        description: `Description ${regCounter}`,
-        ...overrides,
-      })
-      return result.activity
     },
     outbox(): readonly WakeOutboxRecord[] {
       return [...domain.table('mail_outbox').entries()].map(([, row]) => row as unknown as WakeOutboxRecord)

@@ -1,0 +1,30 @@
+{
+  "healthz": {
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  "unauthenticatedChannels": {
+    "status": 401,
+    "body": {
+      "ok": false,
+      "error": {
+        "code": "unauthorized",
+        "message": "a valid personal access token or Matter session cookie is required"
+      }
+    }
+  },
+  "mcpUnauthenticated": {
+    "status": 401,
+    "body": {
+      "ok": false,
+      "error": {
+        "code": "unauthorized",
+        "message": "a valid personal access token or Matter session cookie is required"
+      }
+    }
+  },
+  "note": "Read-only health and unauthenticated rejection probe; no token was read or sent, no channel/message/handoff was written.",
+  "probedAt": "2026-12-26T08:30:33.552Z"
+}

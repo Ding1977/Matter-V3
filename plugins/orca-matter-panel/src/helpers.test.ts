@@ -385,6 +385,62 @@ test('syncWebProfile syncs only allowlisted desktop bundles into an isolated web
   })
 })
 
+test('syncWebProfile carries the allowlisted dsh-bots link bundle, dependency and node_modules link into web', () => {
+  withTempDir('matter-v3-sync-bots-', (root) => {
+    const desktop = join(root, 'desktop')
+    const web = join(root, 'web')
+    mkdirSync(desktop, { recursive: true })
+    mkdirSync(web, { recursive: true })
+    writeJson(join(desktop, 'package.json'), {
+      name: 'dsh-profile-desktop',
+      private: true,
+      dependencies: {
+        '@matter/dsh-calendar': 'link:/tmp/dsh-calendar',
+        '@matter/dsh-bots': 'link:/tmp/dsh-bots'
+      },
+      dsh: {
+        profile: {
+          bundles: [
+            '@deepseek-ai/dsh-base',
+            '@deepseek-ai/dsh-web-app',
+            '@matter/dsh-calendar',
+            '@matter/dsh-bots'
+          ]
+        }
+      }
+    })
+    const botsTarget = join(root, 'bots-package')
+    mkdirSync(join(botsTarget, 'lib'), { recursive: true })
+    writeFileSync(join(botsTarget, 'package.json'), '{"name":"@matter/dsh-bots"}\n')
+    writeFileSync(join(botsTarget, 'lib', 'index.js'), 'export default 1\n')
+    mkdirSync(join(desktop, 'node_modules/@matter'), { recursive: true })
+    symlinkSync(botsTarget, join(desktop, 'node_modules/@matter/dsh-bots'), 'dir')
+
+    const result = syncWebProfile({ dshHome: root, desktopDir: desktop, webDir: web })
+    assert.equal(result.bundles, 4)
+    assert.equal(result.dependencies, 2)
+
+    const pkg = JSON.parse(readFileSync(join(web, 'package.json'), 'utf8')) as {
+      dsh: { profile: { bundles: string[] } }
+      dependencies: Record<string, string>
+    }
+    assert.deepEqual(pkg.dsh.profile.bundles, [
+      '@deepseek-ai/dsh-base',
+      '@deepseek-ai/dsh-web-app',
+      '@matter/dsh-calendar',
+      '@matter/dsh-bots'
+    ])
+    assert.deepEqual(pkg.dependencies, {
+      '@matter/dsh-calendar': 'link:/tmp/dsh-calendar',
+      '@matter/dsh-bots': 'link:/tmp/dsh-bots'
+    })
+    const linked = join(web, 'node_modules/@matter/dsh-bots')
+    assert.equal(lstatSync(linked).isSymbolicLink(), true)
+    assert.equal(readlinkSync(linked), botsTarget)
+    assert.equal(readFileSync(join(linked, 'lib', 'index.js'), 'utf8'), 'export default 1\n')
+  })
+})
+
 test('syncWebProfile carries the Matter Web bundle and host/client links into the web profile', () => {
   withTempDir('matter-v3-sync-matter-', (root) => {
     const desktop = join(root, 'desktop')

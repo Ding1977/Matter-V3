@@ -1,0 +1,52 @@
+[Ding1977/converge-pr195 8aa84fff] docs(dsh-bots): 新增 DSH 0.4.0-rc.1 隔离验收证据与报告（不覆盖旧 alpha.1 证据）
+ Author: Dylan <dylan@example.com>
+ Date: Sun Dec 27 11:01:34 2026 +0800
+ 48 files changed, 2682 insertions(+)
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/00-s0-baseline.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/01-rc1-dump-config.yml
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/01-rc1-wide.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/02-official-fallback.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/03-wide-load-probe.json
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/04-shell-interactions.json
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/05-full-profile-probe.json
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/06-full-tour.json
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/07-official-fallback-probe.json
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/08-official-search-stream.out
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/09-home-search-stream-wire.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/10-home-search-output.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/11-llm-fake-endpoint-send.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/12-fake-openai-requests.jsonl
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/13-matter-preset-home.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/14-api-probe-script.mjs
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/16-chat-open-probe.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/17-tool-surface-per-request.json
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/18-webhook-and-remotes.out
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/19-check-all-gates.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/20-packages-gates.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/25-dsh-home-integrity.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/26-dsh-home-diff.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/full-01-loaded.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/i-01-loaded.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/i-02-create-dialog.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/i-03-after-create.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/i-04-board.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/i-05-collapsed.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/i-06-plugins.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/llm-06-after-send.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/llm2-06-after-send.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/matter-home-probe.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/official-search.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/outputs.txt
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/report-dsh-0.4.0-rc.1-verification.md
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/search-after-msg.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/tour-01-loaded.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/tour-02-bots-search-alpha.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/tour-03-home.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/tour-06-calendar.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/tour-07-mail.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/tour-08-board.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/tour-10-home-search-alpha.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/tour-11-home-search-content.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/wire-01-home-search-alpha.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/wire-02-home-search-content.png
+ create mode 100644 plugins/dsh-bots/audit-evidence-2026-12-27-dsh-0.4.0-rc.1/ws-01-menu.png

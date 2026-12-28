@@ -1,32 +1,34 @@
-# Matter Bots S7a bundle layer: select the Matter sidebar shell by default and
-# disable the official ui-sidebar occupant so this plugin's Client face can own
-# the `sidebar` single slot and declare the official child seats (brand mark/
-# name, toggle badge, panellist actions, workspaces, settings, footer action,
-# session action) without a duplicate declaration conflict.
-#
-# Fallback to the official shell: run with DSH_BOTS_SIDEBAR_SHELL=official
-# (this row stays enabled and Config.ui.sidebarShell defaults to 'official'),
-# or in the profile cordis.patch.yml override this row with `disabled: false`
-# together with `- id: dsh-bots` + `config: { ui: { sidebarShell: official } }`.
-# This bundle must be listed after the web-app/desktop bundle in the profile
-# bundles so the row exists before this override is applied.
+# Matter Bots R6 bundle layer (decision A): the two-column sidebar fork is the
+# default shell. `ui-sidebar` is a single-occupant slot, so the official row is
+# point-disabled by default and the local fork row (new id, new package name,
+# new ModuleLoader id) fills it; `DSH_BOTS_SIDEBAR_SHELL=official` restores the
+# official one-column row and disables the fork. Config.ui.sidebarShell mirrors
+# the same env var and defaults to 'two-column'.
 - id: ui-sidebar
   name: '@deepseek-ai/dsh-client-ui-sidebar'
   disabled: !!js "process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'"
 
-# Matter Bots S0 bundle layer: the host skeleton plus two static agent presets.
-# `matter` and `matter-worker` publish names, so they appear in the Custom group
-# and never change the deployment default preset.
+# Matter Bots bundle layer: the host skeleton plus two static agent presets.
+# `matter-bot` (renamed from `matter` in v1 R1) and `matter-worker` publish
+# names, so they appear in the Custom group and never change the deployment
+# default preset. Bot tools are no longer registered at the plugin root or
+# masked per preset name: the `preset-tools` row inside `matter-bot` registers
+# Bot Home tools on each qualifying agent's `agent.ctx` (see docs/README tool
+# surface section). The coordinator preset keeps no session subagent tools.
 - insert:
+    - id: ui-sidebar-two-column
+      name: './fork/ui-sidebar/lib/index.js'
+      disabled: !!js "process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'"
+
     - id: dsh-bots
       name: '@matter/dsh-bots'
       config: {}
 
-    - id: preset-matter
+    - id: preset-matter-bot
       name: '@deepseek-ai/dsh-agent-preset'
       config:
-        id: matter
-        name: Matter 模式
+        id: matter-bot
+        name: Matter Bot 模式
         description: Matter Bots 协调者模式：委派任务、调度活动、跟踪状态并在需要主人拍板时提问。
         order: 20
         plugins:
@@ -37,6 +39,8 @@
                 You are a Matter Bot coordinator powered by the {{model}} model.
                 You plan work, delegate execution to worker agents, track Activity
                 state, and ask the user only for decisions that require their authority.
+          - id: preset-tools
+            name: '@matter/dsh-bots/preset-tools'
           - id: progress-updates
             name: '@deepseek-ai/dsh-progress-updates'
           - id: agent-instructions
@@ -49,21 +53,6 @@
             name: '@deepseek-ai/dsh-tool-subagent-control'
             config:
               interrupt: false
-          - id: tool-subagent
-            name: '@deepseek-ai/dsh-tool-subagent'
-            config:
-              provider: spawn
-              toolName: subagent
-              modelSelection: true
-              modelDiscovery: true
-              agentPreset: matter-worker
-              allowedAgentPresets:
-                - matter-worker
-          - id: tool-subagent-fork
-            name: '@deepseek-ai/dsh-tool-subagent'
-            config:
-              provider: fork
-              toolName: subagent_fork
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
           - id: tool-schedule
@@ -167,7 +156,7 @@
                   headChars: 4096
                   tailChars: 1024
 
-# §6.2 loop guard baseline pinned on the installed base row so `matter` and
+# §6.2 loop guard baseline pinned on the installed base row so `matter-bot` and
 # `matter-worker` inherit the repeat-tool-reminder thresholds/exclusions even
 # if the base bundle defaults drift. A second per-preset detector would
 # duplicate reminders, so the global row is configured once here.

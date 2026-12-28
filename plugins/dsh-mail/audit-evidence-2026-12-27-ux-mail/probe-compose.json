@@ -1,0 +1,237 @@
+{
+ "mode": "rc1",
+ "tag": "probe-compose",
+ "locale": "zh-CN",
+ "theme": "light",
+ "root": "/private/tmp/mailux-probe2",
+ "startedAt": "2026-12-27T21:50:23.795Z",
+ "steps": [
+  {
+   "step": "mock",
+   "detail": {
+    "imapPort": 61916,
+    "smtpPort": 61917,
+    "uidValidity": "42"
+   }
+  },
+  {
+   "step": "dsh-version",
+   "detail": {
+    "bin": "/tmp/dsh-bots-rc1-cli/node_modules/.bin/dsh",
+    "version": "0.4.0-rc.1",
+    "mode": "rc1"
+   }
+  },
+  {
+   "step": "web-started",
+   "detail": {
+    "base": "http://127.0.0.1:61918",
+    "pid": 79037
+   }
+  },
+  {
+   "step": "seed-account",
+   "detail": {
+    "status": 200
+   }
+  },
+  {
+   "step": "compose-new-open",
+   "detail": {
+    "editorPresent": true,
+    "rows": 0,
+    "textareas": 0,
+    "contentEditable": 0,
+    "inputs": [
+     {
+      "id": "mail-compose-to",
+      "type": "text",
+      "value": ""
+     },
+     {
+      "id": "mail-compose-subject",
+      "type": "text",
+      "value": ""
+     }
+    ],
+    "text": "阅读\nAI\n从列表选择一封邮件。"
+   }
+  },
+  {
+   "step": "compose-after-add-paragraph",
+   "detail": {
+    "rows": 0,
+    "textareas": 0
+   }
+  },
+  {
+   "step": "compose-add",
+   "detail": {
+    "key": "compose.addHeading",
+    "rowsAfter": 1
+   }
+  },
+  {
+   "step": "compose-add",
+   "detail": {
+    "key": "compose.addBulletList",
+    "rowsAfter": 2
+   }
+  },
+  {
+   "step": "compose-add",
+   "detail": {
+    "key": "compose.addQuote",
+    "rowsAfter": 3
+   }
+  },
+  {
+   "step": "compose-add",
+   "detail": {
+    "key": "compose.addCode",
+    "rowsAfter": 4
+   }
+  },
+  {
+   "step": "compose-add",
+   "detail": {
+    "key": "compose.addImage",
+    "rowsAfter": 5
+   }
+  },
+  {
+   "step": "compose-typing",
+   "detail": {
+    "typed": true,
+    "facts2": {
+     "rows": 6,
+     "rowTexts": [
+      "测试正文",
+      "",
+      "",
+      "",
+      ""
+     ]
+    }
+   }
+  },
+  {
+   "step": "ai-check-detail",
+   "detail": {
+    "panelTail": "新邮件\n收件人\n抄送/密送\n主题\n\n行内格式：**粗体**、*斜体*、__下划线__、~~删除线~~、`代码`、[文字](https://链接)。换行会保留。\n\n段落\n标题\n无序列表\n有序列表\n待办\n引用\n代码块\n图片\n分隔线\nH1\nH2\nH3\nH4\nH5\nH6\n段落\n标题\n无序列表\n有序列表\n待办\n引用\n代码块\n图片\n分隔线\n段落\n标题\n无序列表\n有序列表\n待办\n引用\n代码块\n图片\n分隔线\n段落\n标题\n无序列表\n有序列表\n待办\n引用\n代码块\n图片\n分隔线\n段落\n标题\n无序列表\n有序列表\n待办\n引用\n代码块\n图片\n分隔线\n段落\n标题\n无序列表\n有序列表\n待办\n引用\n代码块\n图片\n分隔线\n加段落\n加标题\n加列表\n加引用\n加代码\n加图片\nAI 检查\n清除\n\n草稿尚未保存成功，请先处理保存问题再检查。\n\n请求内容无效。\n\n提交审核\nAI 检查\n保存失败",
+    "aiStatus": {
+     "status": 200,
+     "body": "{\"ok\":true,\"data\":{\"enabled\":true,\"available\":true,\"provider\":\"deepseek-official\",\"model\":\"deepseek-flash\"}}"
+    }
+   }
+  },
+  {
+   "step": "flag-after",
+   "detail": {
+    "snippet": [
+     "取消旗标"
+    ]
+   }
+  },
+  {
+   "step": "mock-state",
+   "detail": {
+    "stores": [
+     {
+      "folder": "INBOX",
+      "op": "+FLAGS",
+      "flags": [
+       "\\Flagged"
+      ],
+      "uids": [
+       1
+      ]
+     }
+    ],
+    "moves": []
+   }
+  }
+ ],
+ "checks": {
+  "compose.new.openHasEditableSurface": {
+   "ok": false,
+   "detail": {
+    "editorPresent": true,
+    "rows": 0,
+    "textareas": 0,
+    "contentEditable": 0,
+    "inputs": [
+     {
+      "id": "mail-compose-to",
+      "type": "text",
+      "value": ""
+     },
+     {
+      "id": "mail-compose-subject",
+      "type": "text",
+      "value": ""
+     }
+    ],
+    "text": "阅读\nAI\n从列表选择一封邮件。"
+   }
+  },
+  "compose.new.addParagraphCreatesBlock": {
+   "ok": false,
+   "detail": {
+    "rows": 0,
+    "textareas": 0
+   }
+  },
+  "compose.new.canTypeBody": {
+   "ok": true,
+   "detail": {
+    "rows": 6,
+    "rowTexts": [
+     "测试正文",
+     "",
+     "",
+     "",
+     ""
+    ]
+   }
+  },
+  "flag.storeWorked": {
+   "ok": true,
+   "detail": {
+    "stores": [
+     {
+      "folder": "INBOX",
+      "op": "+FLAGS",
+      "flags": [
+       "\\Flagged"
+      ],
+      "uids": [
+       1
+      ]
+     }
+    ],
+    "moves": []
+   }
+  }
+ },
+ "screenshots": [
+  "probe-c1-new-mail-open.png",
+  "probe-c2-after-add-paragraph.png",
+  "probe-c3-after-add-many.png",
+  "probe-c4-typed.png",
+  "probe-c6-ai-check-result.png",
+  "probe-c5-flag.png"
+ ],
+ "dshVersion": "0.4.0-rc.1",
+ "console": [
+  "error: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+  "error: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+  "error: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+ ],
+ "netFailures": [
+  "http 400 /api/mail/drafts/create",
+  "http 400 /api/mail/drafts/create",
+  "http 400 /api/mail/drafts/create"
+ ],
+ "finishedAt": "2026-12-27T21:51:10.924Z"
+}

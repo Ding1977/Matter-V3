@@ -1,0 +1,65 @@
+
+> deepseek-harness-workspace@ check:docs /Users/dylan/orca/workspaces/matter-v3/bots-186-closeout
+> tsx scripts/run-gates.ts doc-quick
+
+run-gates: > markdown-wrap (markdown wrap)
+run-gates: > markdown-links (markdown links)
+run-gates: > doc-budgets (documentation budgets)
+run-gates: > doc-refs (documentation references)
+run-gates: > concrete-terms (concrete terms)
+run-gates: > doc-reachability (documentation reachability)
+run-gates: > subsystem-pages (subsystem pages)
+run-gates: > archived-agent-notes (archived Agent Notes)
+run-gates: ✓ doc-budgets (280ms)
+run-gates: > agent-note-format (Agent Note format)
+verify-archived-agent-notes: no archived Agent Notes found; archived note lane skipped
+run-gates: - archived-agent-notes (402ms)
+run-gates: > agent-note-classification (Agent Note classification)
+run-gates: ✓ subsystem-pages (420ms)
+run-gates: > skill-invocation-metadata (Skill invocation metadata)
+run-gates: ✓ concrete-terms (496ms)
+run-gates: doc-refs failed (documentation references)
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference .agents/skills/checkin/SKILL.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/agent-team.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/approval.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/client-modules.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/compaction.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/conversation.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/exec-host.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/goal.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/im.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/permission-presets.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/persistence.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/plan.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/sandbox.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/schedule.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/session-projection.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/session-query.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/session.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/settings.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/sidebar-right.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/skills.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/slots.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/ssh.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/storage.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/subagent.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/system-prompt.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/todo.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/tools.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/typert.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/web-client.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/web-server.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/webhook.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/subsystems/worktrees.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/tool-catalog.md
+verify-doc-refs: .agents/specs/2026-12-26-matter-bots-native-redesign.md: broken documentation reference docs/user/session-control.md
+verify-doc-refs: 34 violation(s)
+run-gates: ✗ doc-refs (507ms)
+run-gates: ✓ agent-note-format (334ms)
+run-gates: ✓ agent-note-classification (232ms)
+run-gates: ✓ skill-invocation-metadata (245ms)
+run-gates: ✓ doc-reachability (1152ms)
+run-gates: ✓ markdown-wrap (1206ms)
+run-gates: ✓ markdown-links (1538ms)
+ ELIFECYCLE  Command failed with exit code 1.
+EXIT=1

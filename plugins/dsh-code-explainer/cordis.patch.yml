@@ -1,0 +1,5 @@
+# Code Explainer bundle layer: insert the host + client plugin row.
+- insert:
+    - id: dsh-code-explainer
+      name: '@matter/dsh-code-explainer'
+      config: {}

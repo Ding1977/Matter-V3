@@ -1,0 +1,59 @@
+
+> deepseek-harness-workspace@ catalogs /Users/dylan/orca/workspaces/matter-v3/eagleray
+> tsx scripts/run-gates.ts catalogs
+
+run-gates: > dependency-catalog (dependency catalog)
+run-gates: > module-graph (module graph)
+run-gates: > tool-catalog (tool catalog)
+run-gates: > config-catalog (config catalog)
+run-gates: > session-format-catalog (session format catalog)
+run-gates: > persistence-catalog (persistence catalog)
+run-gates: > cordis-catalog (Cordis catalog)
+run-gates: > cli-help (CLI help)
+verify-config-catalog: runtime/catalogs/ absent; catalog lane skipped
+run-gates: - config-catalog (743ms)
+run-gates: > v3-event-vocabulary (v3 event vocabulary)
+verify-persistence-catalog: runtime/catalogs/ absent; catalog lane skipped
+run-gates: - persistence-catalog (768ms)
+run-gates: > workflow-guest (workflow guest)
+verify-cordis-catalog: runtime/catalogs/ absent; catalog lane skipped
+run-gates: - cordis-catalog (770ms)
+run-gates: > cordis-api (Cordis API reference)
+verify-cli-help: runtime/catalogs/ absent; CLI help lane skipped
+run-gates: - cli-help (776ms)
+run-gates: > cordis-inspect-catalog (Cordis inspect catalog)
+verify-session-format-catalog: runtime/catalogs/ absent; catalog lane skipped
+run-gates: - session-format-catalog (786ms)
+run-gates: > client-catalog (client component catalog)
+run-gates: ✓ dependency-catalog (802ms)
+run-gates: > plugin-packages (plugin package list)
+verify-tool-catalog: runtime/catalogs/ absent; catalog lane skipped
+run-gates: - tool-catalog (855ms)
+run-gates: > cordis-surface (Cordis surface catalog)
+run-gates: ✓ module-graph (990ms)
+run-gates: > doc-graphs (documentation graph)
+verify-v3-event-vocabulary: runtime/catalogs/ absent; v3 event lane skipped
+run-gates: - v3-event-vocabulary (768ms)
+run-gates: > config-values (config enum values)
+verify-cordis-api: runtime/catalogs/ absent; Cordis API lane skipped
+run-gates: - cordis-api (755ms)
+run-gates: > official-bundle-catalog (official bundle catalog)
+verify-workflow-guest: runtime/catalogs/ absent; workflow guest lane skipped
+run-gates: - workflow-guest (772ms)
+run-gates: > doc-site-fragments (documentation site fragments)
+verify-cordis-surface: runtime/catalogs/ absent; Cordis surface lane skipped
+run-gates: - cordis-surface (730ms)
+verify-client-catalog: runtime/catalogs/ absent; client catalog lane skipped
+run-gates: - client-catalog (800ms)
+verify-cordis-inspect-catalog: runtime/catalogs/ absent; inspect catalog lane skipped
+run-gates: - cordis-inspect-catalog (818ms)
+verify-plugin-packages: runtime/catalogs/ absent; plugin package lane skipped
+run-gates: - plugin-packages (837ms)
+verify-doc-graphs: runtime/catalogs/ absent; doc graph lane skipped
+run-gates: - doc-graphs (673ms)
+verify-doc-site-fragments: runtime/catalogs/ absent; doc-site lane skipped
+run-gates: - doc-site-fragments (466ms)
+verify-official-bundle-catalog: runtime/catalogs/ absent; official bundle lane skipped
+run-gates: - official-bundle-catalog (484ms)
+verify-config-values: runtime/catalogs/ absent; config values lane skipped
+run-gates: - config-values (549ms)

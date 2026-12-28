@@ -1,0 +1,41 @@
+
+> deepseek-harness-workspace@ typecheck:llm /Users/dylan/orca/workspaces/matter-v3/undine
+> node scripts/typecheck-llm.mjs
+
+typecheck-llm: packages/api/agent-channel-controller/tsconfig.test.json
+typecheck-llm: packages/api/comment-controller/tsconfig.test.json
+typecheck-llm: packages/api/document-controller/tsconfig.test.json
+typecheck-llm: packages/api/identity-controller/tsconfig.test.json
+typecheck-llm: packages/api/issue-controller/tsconfig.test.json
+typecheck-llm: packages/api/llm-accounting-controller/tsconfig.test.json
+typecheck-llm: packages/api/llm-controller/tsconfig.test.json
+typecheck-llm: packages/api/matter-http-client/tsconfig.test.json
+typecheck-llm: packages/api/matter-server/tsconfig.test.json
+typecheck-llm: packages/api/project-controller/tsconfig.test.json
+typecheck-llm: packages/api/realtime-controller/tsconfig.test.json
+typecheck-llm: packages/api/references-controller/tsconfig.test.json
+typecheck-llm: packages/api/team-controller/tsconfig.test.json
+typecheck-llm: packages/client/client-data/tsconfig.test.json
+typecheck-llm: packages/client/ui-agent-channel/tsconfig.test.json
+typecheck-llm: packages/client/ui-appearance/tsconfig.test.json
+typecheck-llm: packages/client/ui-gateway/tsconfig.test.json
+typecheck-llm: packages/client/ui-llm/tsconfig.test.json
+typecheck-llm: packages/client/ui-matter/tsconfig.test.json
+typecheck-llm: packages/client/ui-right-rail/tsconfig.test.json
+typecheck-llm: packages/client/ui-workspace-hub/tsconfig.test.json
+typecheck-llm: packages/llm/llm-accounting/tsconfig.test.json
+typecheck-llm: packages/llm/llm-agent-host/tsconfig.test.json
+typecheck-llm: packages/llm/llm-agent-qoder/tsconfig.test.json
+typecheck-llm: packages/llm/llm-agent-trae/tsconfig.test.json
+typecheck-llm: packages/llm/llm-agent-workbuddy/tsconfig.test.json
+typecheck-llm: packages/llm/llm-agent/tsconfig.test.json
+typecheck-llm: packages/llm/llm-balance/tsconfig.test.json
+typecheck-llm: packages/llm/llm-catalog-kit/tsconfig.test.json
+typecheck-llm: packages/llm/llm-catalog/tsconfig.test.json
+typecheck-llm: packages/llm/llm-gateway/tsconfig.test.json
+typecheck-llm: packages/llm/llm-ledger/tsconfig.test.json
+typecheck-llm: packages/llm/llm-price-modelsdev/tsconfig.test.json
+typecheck-llm: packages/llm/llm-price-upstream/tsconfig.test.json
+typecheck-llm: packages/llm/llm-pricing/tsconfig.test.json
+typecheck-llm: packages/llm/llm-serving/tsconfig.test.json
+typecheck-llm: packages/test-support/llm-e2e/tsconfig.test.json

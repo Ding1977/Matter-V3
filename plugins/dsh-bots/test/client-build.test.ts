@@ -1,60 +1,70 @@
-/** Static checks for the sidebar stylesheet constraints and built Client module bundle. */
+/** Static checks for the CSS Modules constraints, built Client bundle, and bundled sidebar fork. */
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import vm from 'node:vm'
 
 const root = join(import.meta.dirname, '..')
 
-test('sidebar CSS stays scoped, token-only, and covers desktop/reduced-motion/coarse-pointer rules', () => {
-  const css = readFileSync(join(root, 'src/client/sidebar.css'), 'utf8')
+test('client CSS Modules stay scoped, token-only, and cover reduced-motion/coarse-pointer rules', () => {
+  const css = readFileSync(join(root, 'src/client/workspace/BotsWorkspace.module.css'), 'utf8')
   const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '')
   assert.equal(/(?:^|\})\s*(?:html|body|:root|:host)\b/m.test(withoutComments), false)
   assert.equal(/(?:^|[;{\s])(?:color|background(?:-color)?|border(?:-color)?|fill|stroke|box-shadow)\s*:[^;{}]*(?:#[0-9a-f]{3,8}\b|rgba?\(|hsla?\()/i.test(withoutComments), false)
   assert.equal(/<\/style>/.test(css), false)
   for (const needle of [
     '--dsw-alias-label-primary',
+    '--dsw-alias-label-secondary',
     '--dsw-alias-label-tertiary',
     '--dsw-alias-interactive-bg-hover',
     '--dsw-alias-interactive-bg-active',
     '--dsw-alias-border-l2',
-    '--dsw-alias-tooltip-bg',
-    '--dsh-sidebar-inline-padding: 8px',
-    '--dsh-sidebar-row-padding: 12px',
-    '--dsh-sidebar-label-gap: 6px',
-    '--dsh-sidebar-paint-inset: 3px',
-    '--dsh-scrollbar-thumb: transparent',
-    "[data-platform='darwin'] .dsh-bots-root",
-    "[data-platform='darwin'] .dsh-bots-top",
-    '[data-platform=\'darwin\'] .dsh-bots-brand',
-    '[data-windows-titlebar] .dsh-bots-root .dsh-bots-toggle',
-    '--dsh-windows-menu-start: 84px',
-    '[data-fullscreen] .dsh-bots-top',
+    '--dsw-alias-bg-layer-1',
+    '--dsw-alias-bg-layer-2',
+    '--dsw-alias-state-warn-tertiary',
+    '--dsw-alias-state-error-primary',
+    '--dsw-alias-button-primary-fill',
+    '--dsw-alias-toast-bg',
     '@media (prefers-reduced-motion: reduce)',
     '@media (pointer: coarse)',
-    '.dsh-bots-root.is-fading > *',
-    '.dsh-bots-rail-toggle .dsh-bots-toggle-glyph',
-    '.dsh-bots-traffic-red',
-    '@media (hover: hover)',
+    '@media (max-width: 760px)',
+    '.railList',
+    '.panelTabs',
+    '.panelTabActive',
+    '.linkTab',
+    '.linkTable',
+    '.workersBlock',
+    '.workersRow',
+    '.trailing',
+    '.visuallyHidden',
   ]) {
-    assert.ok(css.includes(needle), `sidebar.css is missing ${needle}`)
+    assert.ok(css.includes(needle), `BotsWorkspace.module.css is missing ${needle}`)
   }
+  // Only *.module.css files exist under src/client (no global stylesheet remains).
+  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
+    entry.isDirectory() ? walk(join(dir, entry.name)) : entry.name.endsWith('.css') ? [join(dir, entry.name)] : [])
+  const cssFiles = walk(join(root, 'src/client')).map(file => file.slice(root.length + 1))
+  assert.deepEqual(cssFiles, ['src/client/workspace/BotsWorkspace.module.css'])
 })
 
-test('built client bundle registers a lazy ModuleLoader factory with sidebar stylesheet metadata', () => {
+test('built client bundle registers a lazy ModuleLoader factory with scoped stylesheet metadata and only official primitives external', () => {
   const bundlePath = join(root, 'lib/client.js')
   assert.equal(existsSync(bundlePath), true, 'run npm run build before tests (npm run check does)')
   const source = readFileSync(bundlePath, 'utf8')
-  const css = readFileSync(join(root, 'src/client/sidebar.css'), 'utf8')
   assert.ok(source.startsWith('window.__ModuleLoader__.load({id:"@matter/dsh-bots",factory:require=>{'))
   assert.equal(/sourceMappingURL/.test(source), false)
   assert.equal(/\bimport\s*\(/.test(source), false)
-  assert.equal(source.includes('@deepseek-ai/dsh-client-'), false)
+  // Only the allowed official primitives subpath may appear as an external import.
+  const externalSpecifiers = [...source.matchAll(/@deepseek-ai\/[a-z0-9/_-]+/g)].map(match => match[0])
+  const allowed = new Set(['@deepseek-ai/dsh-client-ui-primitives/client', '@deepseek-ai/dsh-typert-protocol/remote-info'])
+  for (const specifier of externalSpecifiers) {
+    assert.ok(allowed.has(specifier), `unexpected official import ${specifier}`)
+  }
 
   const requires = [...source.matchAll(/require\("([^"]+)"\)/g)].map(match => match[1])
   const unique = [...new Set(requires)].sort()
-  assert.deepEqual(unique, ['react', 'react-dom', 'react/jsx-runtime', 'zod'])
+  assert.deepEqual(unique, ['@deepseek-ai/dsh-client-ui-primitives/client', 'react', 'react/jsx-runtime', 'zod'])
 
   const captured: Array<{ id: string; factory: unknown; meta?: () => { stylesheets?: Record<string, { text: (context?: unknown) => string }> } }> = []
   const sandboxWindow = { __ModuleLoader__: { load(registration: (typeof captured)[number]) { captured.push(registration) } } }
@@ -66,10 +76,47 @@ test('built client bundle registers a lazy ModuleLoader factory with sidebar sty
   assert.equal(typeof registration.meta, 'function')
   const stylesheets = registration.meta!().stylesheets
   assert.ok(stylesheets !== undefined)
-  const resource = stylesheets['src/client/sidebar.css']
+  const resource = stylesheets['src/client/workspace/BotsWorkspace.module.css']
   assert.ok(resource !== undefined)
   const text = resource.text({ asset: (ref: string) => ref })
-  assert.equal(text, css)
-  assert.ok(text.includes('.dsh-bots-root'))
+  assert.ok(text.includes('_railList'))
   assert.ok(text.includes('--dsw-alias-bg-layer-1'))
+  // Scoped class names never leak an unscoped local selector.
+  assert.equal(/\.\s*railList\b/.test(text), false)
+})
+
+test('bundled sidebar fork registers @matter/ui-sidebar-two-column with its own ModuleLoader id and two-column markers', () => {
+  const forkPath = join(root, 'fork/ui-sidebar/lib/client.js')
+  assert.equal(existsSync(forkPath), true, 'run npm run build before tests (npm run check does)')
+  const source = readFileSync(forkPath, 'utf8')
+  assert.ok(source.startsWith('window.__ModuleLoader__.load({id:"@matter/ui-sidebar-two-column",factory:require=>{'))
+  assert.equal(/sourceMappingURL/.test(source), false)
+  assert.equal(/\bimport\s*\(/.test(source), false)
+  const externalSpecifiers = [...source.matchAll(/@deepseek-ai\/[a-z0-9/_-]+/g)].map(match => match[0])
+  const allowed = new Set(['@deepseek-ai/dsh-client-ui-primitives/client'])
+  for (const specifier of externalSpecifiers) {
+    assert.ok(allowed.has(specifier), `unexpected official import ${specifier}`)
+  }
+  const requires = [...source.matchAll(/require\("([^"]+)"\)/g)].map(match => match[1])
+  const unique = [...new Set(requires)].sort()
+  assert.deepEqual(unique, ['@deepseek-ai/dsh-client-ui-primitives/client', 'react', 'react/jsx-runtime'])
+
+  const captured: Array<{ id: string; meta?: () => { stylesheets?: Record<string, { text: () => string }> } }> = []
+  const sandboxWindow = { __ModuleLoader__: { load(registration: (typeof captured)[number]) { captured.push(registration) } } }
+  vm.runInNewContext(source, { window: sandboxWindow })
+  assert.equal(captured.length, 1)
+  assert.equal(captured[0]!.id, '@matter/ui-sidebar-two-column')
+  const stylesheets = captured[0]!.meta!().stylesheets ?? {}
+  const text = Object.values(stylesheets).map(resource => resource.text()).join('\n')
+  assert.ok(text.includes('--dsh-rail-width: 56px'))
+  assert.ok(text.includes('var(--dsw-alias-interactive-bg-active)'))
+  assert.ok(source.includes('data-two-column-root'))
+  assert.ok(source.includes('data-two-column-rail'))
+  assert.ok(source.includes('sidebar.rail.list'))
+  assert.ok(source.includes('sidebar.workspaces'))
+  // The fork never uses the official package name so the two rows stay distinguishable.
+  assert.equal(source.includes('id:"@deepseek-ai/dsh-client-ui-sidebar"'), false)
+  const forkPkg = JSON.parse(readFileSync(join(root, 'fork/ui-sidebar/package.json'), 'utf8')) as { name: string; dsh: { client: { platform: string } } }
+  assert.equal(forkPkg.name, '@matter/ui-sidebar-two-column')
+  assert.equal(forkPkg.dsh.client.platform, 'web')
 })

@@ -1,0 +1,1110 @@
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-bots@0.1.0 check
+> npm run build && npm run typecheck && npm test
+
+npm warn Unknown env config "package-import-method". This will stop working in the next major version of npm.
+npm warn Unknown env config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-bots@0.1.0 build
+> node scripts/build.mjs
+
+generate-typert: wrote 5 artifact(s) for @matter/dsh-bots
+build: host + Typert artifacts + client shell (480 KiB)
+npm warn Unknown env config "package-import-method". This will stop working in the next major version of npm.
+npm warn Unknown env config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-bots@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.test.json
+
+npm warn Unknown env config "package-import-method". This will stop working in the next major version of npm.
+npm warn Unknown env config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-bots@0.1.0 test
+> node --import tsx --test test/*.test.ts test/*.test.tsx
+
+✔ evaluateAsk allows the owner and room-member Bots, and refuses unauthorized external askers (0.633625ms)
+✔ botMatterMemberId prefers explicit matterMemberId and falls back to legacy matters.memberId (0.073458ms)
+✔ parseSkillFrontmatter accepts native DSH skill frontmatter fences and skips malformed (0.20625ms)
+✔ renderMemoryIndex and renderBotContextText bound MEMORY.md and SOUL.md bodies (0.474541ms)
+✔ apply opens dsh_bots, exposes dshBots, and closes the domain on unload (49.583208ms)
+✔ disabled config skips domain open and service registration (2.835625ms)
+✔ optional services degrade without blocking activation and bind when mounted (10.083583ms)
+✔ apply wires worker tools and real scheduler handlers into the Matter tool surface (111.868791ms)
+✔ Automations schedule lifecycle: create registers ctx.schedule, idempotency, rev lock, runs, sync and delete (420.083625ms)
+✔ Automations degrade cleanly when ctx.schedule is unavailable or the Home session is missing (103.810125ms)
+✔ Automations webhook lifecycle: WHK subscription, issue link, HTTP auth/filter, idempotent ingress and run-now (326.897ms)
+✔ Automations webhook route degrades when the webhook credential is missing (64.988917ms)
+✔ Automations active-for-issue guard reports enabled linked automations per Matter issue (115.722542ms)
+✔ Automations retention cleanup prunes runs/idempotency/outbox/worker runs and group messages (231.049208ms)
+✔ Automations Remote methods are owner-only (3.773458ms)
+✔ Bot detail renders Agent, Soul/Memory, Access sections read-only projections and locks agentPreset hint (124.8805ms)
+✔ Bot detail hides absent sections and reports unchanged forms without calling updateBot (16.76125ms)
+✔ Bot settings save sends updateBot with expectedRev, preserves launch options, disables while saving, and refreshes (65.2165ms)
+✔ Bot conflict re-reads latest detail, keeps draft, and retries on the new revision (43.346583ms)
+✔ Bot save failures map stable codes, keep the draft, and reuse requestId on same-payload retry (47.978458ms)
+✔ Bot settings validate name and model locally without calling updateBot (56.416083ms)
+✔ Bot detail load errors retry; Escape closes and restores focus to opener (35.349417ms)
+✔ Bot detail English copy renders without CJK text (8.570541ms)
+✔ Bots group renders avatars, relative times, truncated previews, main chat, worker rows, and show-more (190.935541ms)
+An update to BotRow inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to BotRow inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to BotRow inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+✔ current main-view session highlights the matching Bot chat row and worker subrow (39.27175ms)
+✔ clicking main chat and worker rows invokes injected navigation and shows error toasts (85.158792ms)
+✔ Bots rows support keyboard expand/collapse and arrow/Home/End navigation with aria state (74.049375ms)
+✔ Bots states: loading, error with retry, stale refresh error, unavailable, and degraded supplements (94.110667ms)
+✔ custom shell Bots group omits shell search controls and keeps explicit empty state (38.016709ms)
+✔ sidebar CSS stays scoped, token-only, and covers desktop/reduced-motion/coarse-pointer rules (1.241125ms)
+✔ built client bundle registers a lazy ModuleLoader factory with sidebar stylesheet metadata (7.594959ms)
+✔ sidebarShellOf defaults to official and only selects the custom shell on explicit dsh-bots (0.409583ms)
+✔ apply registers the sidebar shell, factories, and shell.leading with the official slot contract and cleans up (1.4635ms)
+✔ official default config and an already occupied sidebar both keep the official shell untouched (0.245833ms)
+✔ Remote mount attaches dshBots, refreshes snapshot/workers, forwards changed events, and detaches on unload (49.003ms)
+✔ Remote mount failures and missing forwarded events degrade to unavailable without throwing (21.206375ms)
+✔ injected navigation, creation, and pin callbacks delegate to the DSH services and Remote (34.910209ms)
+✔ Bots main panel, trailing badge, and sidebar entry register with Remote-backed callbacks in both shell modes (13.958833ms)
+✔ Groups main panel and sidebar entry register with Remote-backed room callbacks in both shell modes (18.985334ms)
+✔ S7c navigation callbacks fall back to startSession and search errors map to stable codes (10.535958ms)
+✔ subscribeChanges stream refreshes stores on change frames and aborts on unload (8.42125ms)
+✔ W5 rc.1 searchStream accumulates matches frames and reads done state (archived scope forwarded) (4.271041ms)
+✔ W5 rc.1 searchStream reports unavailable/complete/progress done states without throwing (5.394375ms)
+✔ W5 rc.1 searchStream maps transport failures and aborts to stable error codes (7.89875ms)
+✔ W5 alpha.1 fallback uses the legacy unary sessions.search when searchStream is absent (4.43325ms)
+✔ member views join the snapshot and fall back to ids; room previews and activity prefer the newest message (0.832833ms)
+✔ mention segments highlight only resolved mentions by member name or id with Host boundaries (0.854917ms)
+✔ mention query, picker insertion/record, trigger, and present-mention filtering work on UTF-8 text (0.242166ms)
+✔ draft validators match Host limits and the 8 KiB UTF-8 guardrail (0.216584ms)
+✔ message merge orders by room seq without duplicates and request helpers map states (0.156709ms)
+✔ group panel renders room list and selected room tabs, switches chat/requests/settings, and wires selection/refresh/create (240.937ms)
+✔ group panel handles unavailable, room-list loading/error/empty, pick-room state, room loading/error/stale, and narrow back controls (99.5615ms)
+✔ GroupStore loads rooms, previews, stale errors, and degrades to unavailable without group methods (7.487041ms)
+✔ GroupStore selection loads room detail, merges messages/requests, and keeps prior data on errors (10.025666ms)
+✔ GroupStore writes rooms/messages/requests through the Remote and merges returned DTOs (3.095333ms)
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+✔ sidebar Groups section lists rooms with avatars, channel mark, member count, time, preview, selection, and search (189.6765ms)
+✔ sidebar Groups section renders loading, error/retry, empty, stale, and hides when unavailable (98.283417ms)
+✔ sidebar create dialog validates fields, posts the owner Remote payload, reuses requestId on retry, and closes on Esc (111.475709ms)
+✔ create dialog generates a new requestId when payload changes, surfaces unavailable errors, and supports Esc/advanced fields (164.797916ms)
+✔ relative time uses compact Orca-style units and omits missing timestamps (0.470375ms)
+✔ preview text collapses whitespace and clamps at 200 characters including the ellipsis (0.788291ms)
+✔ avatar helpers accept only web/data image sources and safe CSS colors (0.692583ms)
+✔ bot row/chat timestamps prefer the last message time and fall back to last active time (0.181792ms)
+✔ worker rows sort newest first and degrade to summaries or worker ids (12.139ms)
+✔ visibleWorkers caps the default list at three and reports the hidden remainder (0.161917ms)
+✔ buildBotsView and filterBots match names, previews, and worker titles without reordering (0.251583ms)
+✔ locale banks cover the same keys and interpolate parameters (0.185916ms)
+✔ ui-store holds raw panel inputs and derives visible bots with a pure function (1.854708ms)
+✔ BotsList renders rows with needs-you/paused badges, searches locally, and exposes row actions (50.550417ms)
+✔ BotsList explicit states: loading, error with retry, stale banner, empty, unavailable, and English copy (26.400917ms)
+✔ BotsPanel selects a Bot inline, opens Home/legacy Home, repairs Home, archives and restores with conflict/errors (108.079ms)
+✔ BotsPanel can open a Home chat from the list and report missing-session toast; create dialog validates and forwards folder (30.03225ms)
+✔ CreateBotDialog validates name/folder, disables while submitting, and closes on Escape (23.644916ms)
+✔ NotificationsTrailing renders needs-you count for ready snapshots, 99+ cap, and nothing otherwise (9.235417ms)
+✔ BotDetail inline Home actions report errors with code mapping and keep the draft form (26.90425ms)
+✔ room chat renders authors, mention highlights, reply/thread refs, delivery state, quiet/system, Matter, and states (81.015709ms)
+✔ composer sends with @ picker, Enter/Shift+Enter/IME safety, mentioned ids, failure retry requestId, and byte limits (175.893084ms)
+✔ composer steer fallback/quiet feedback, double-submit protection, and editing creates a new requestId (40.56ms)
+✔ chat follows new messages at the bottom and never steals scroll when the reader scrolled up (19.49875ms)
+✔ request tab renders all states, unknown/timeout copy, payload summaries, progress, and owner acknowledgement (35.826625ms)
+✔ room settings displays/updates members, reply mode, channel binding, local mode, guardrails, conflict, and validation (324.888792ms)
+✔ BotsStore derives blocking notifications on needs-you increases and exposes idempotent Remote methods (3.815ms)
+✔ Sidebar shows needs-you badge, toast notification, board entry, Bot settings, worker detail, and folder-aware create dialog (361.68025ms)
+✔ locales keep zh/en key parity and new English copy has no CJK (0.427583ms)
+✔ projects and conversations groups render from official snapshots and route clicks (301.750416ms)
+✔ empty states: projects and conversations explain how content appears (14.9215ms)
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+✔ conversations show loading while the session list is pending and then render rows (26.792708ms)
+✔ R2 custom shell fallback exposes no unified search entry or results panel (55.703417ms)
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+✔ history back/forward buttons track panel and session navigation and keyboard shortcuts (203.947834ms)
+✔ R2 custom shell fallback has no account menu or setting trigger (official settings owned by official shell) (9.411917ms)
+✔ rail policy prioritises Matter entries, moves overflow to More, and hides owner-only entries by role (65.257625ms)
+✔ English locale covers the custom fallback groups without search or account chrome (14.310667ms)
+✔ dispatchShortcutKeys dispatches the catalog chord by DOM code and reports handled state (0.6275ms)
+✔ wide shell renders Orca top strip, search row, rail, Bots section, and all child slots (70.703459ms)
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+✔ rail selects panels, tracks analytics, unpins, and drives the More menu slot (109.676792ms)
+✔ custom shell fallback has no unified search or account menu; rail and panel entries stay (32.745666ms)
+✔ create Bot dialog validates, calls dshBots create entry, shows feedback, and closes with Escape (72.423375ms)
+✔ drawer mode is a modal layer with initial focus, Tab trap, Escape close, and focus restoration (24.634458ms)
+✔ collapse keeps wide content during the 150ms fade, then renders the rail and transfers focus (373.376708ms)
+✔ quiet scrollbar bars follow pointer geometry over the root box (22.444583ms)
+✔ macOS hiddenInset chrome uses drag top strip without fake lights; Windows caption hosts controls (21.521625ms)
+✔ shell.leading renders web opener and desktop New Session with shortcut metadata and access gating (535.659084ms)
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to SidebarRoot inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+✔ shortcut catalog updates refresh aria-keyshortcuts and tooltip keycaps (541.878417ms)
+✔ local build version badge follows version/commit/dirty metadata and copies on click (10.291333ms)
+✔ English locale drives visible copy through the locale service (5.271ms)
+✔ workspace basename/title helpers normalize POSIX and Windows paths (0.391417ms)
+✔ project rows reflect workspace membership, archived/blank counts, active project, and query filter (0.498834ms)
+✔ conversation view filters completed/active sessions, excludes blanks and subagents, and sorts by recency (0.269042ms)
+✔ rail plan keeps core Matter entries first, caps other pinned entries, and keeps role/query filters (0.254625ms)
+✔ navigation history dedupes adjacent locations, drops forward entries on new moves, and bounds length (0.154875ms)
+✔ unified search groups Chinese results across panels, Bots, rooms, projects, conversations, and history (0.800083ms)
+✔ unified search caps each group at five rows (0.093917ms)
+✔ BotsStore starts idle, attaches loading, joins snapshot and worker runs, and detaches unavailable (4.406584ms)
+✔ empty snapshot is ready with zero Bots; worker run failures degrade independently (1.24825ms)
+✔ snapshot failure reports an error code, keeps no fake data, and retry clears it (1.32ms)
+✔ thrown snapshot failures become load-failed; stale errors keep existing data (0.8725ms)
+✔ superseded refreshes never overwrite the latest response (2.036917ms)
+✔ createBot sends an idempotency requestId and refreshes; missing Remote reports remote-unavailable (1.120584ms)
+✔ ensureHomeSession forwards detail and failures without mutating snapshot (1.832042ms)
+✔ startRefreshLoop refreshes on focus, online, and visibility only — no timer polling (138.182209ms)
+✔ BotsStore archiveBot/restoreBot forward owner-only requests and refresh on success (0.5735ms)
+✔ BotsWorkersBlock renders ready run rows with bot name, status, attempt, summary cap, evidence and open-session (37.561833ms)
+✔ BotsWorkersBlock shows loading, empty, error+retry states and caps long summaries at 1024 chars (27.0445ms)
+✔ registerBotsDetailBlocks registers the dsh-bots/workers issue block through matterDetailBlocks with cleanup (0.574167ms)
+✔ registerBotsDetailBlocks degrades silently when matterDetailBlocks is absent (0.116041ms)
+✔ Config resolves the §16.11 defaults (1.29825ms)
+✔ sidebarShellDefault defaults to the official shell and honours the custom-shell env opt-in (0.057417ms)
+✔ partial Config overrides merge with nested defaults (0.197792ms)
+✔ dsh_bots v3 declaration freezes domain metadata, compatible versions, and table skeletons (1.166417ms)
+✔ table schemas round-trip minimal records and reject malformed anchors (14.33675ms)
+✔ domain opens, persists through per-record storage, and closes cleanly (39.738125ms)
+✔ unknown-state helper recognizes the backend quarantine code only (0.104542ms)
+✔ v1 per-record documents remain readable under the compatible v3 domain and keep legacy fields (8.488583ms)
+✔ host identity helpers validate hostIds and produce host-qualified keys (0.772542ms)
+✔ remote Bot creation rejects disabled, invalid, unregistered, unreachable hosts explicitly without local fallback (41.453417ms)
+✔ createBot on ssh host prepares remote home, places Home session on that host, and isolates host identities (1072.515875ms)
+✔ WorktreeManager creates, preflights, and removes remote worktrees through exec-host with host-qualified identity (3122.802958ms)
+✔ remote DshAdapter Worker session selects the execution host and never falls back to local (2.453292ms)
+✔ remote Worker uses remote worktree and keeps worker_runs/outbox state on the origin host (2003.354125ms)
+✔ remote Worker rejects unsupported external adapters and disabled execHost at startRun (137.991208ms)
+✔ group tool surface is exactly the three group tools with strict parameters and outputs (1.910625ms)
+✔ group tools enforce Bot Home ownership, room membership, 8 KiB limit, mention handling, and output schemas (772.3895ms)
+✔ group tools are visible only to Bot Home agents; the ownership guard denies non-Home sessions (1.427834ms)
+✔ group mention parser, bounded excerpt, and quiet marker follow §16.9 guardrails (1.561709ms)
+✔ rooms validate members/settings/channel, default to mentions/max depth 4, and update with optimistic rev (203.805917ms)
+✔ room seq is monotonic per room via counters, independent between rooms, and text over 8 KiB is rejected (711.83ms)
+✔ mention resolution triggers only addressed members; replyMode all triggers everyone; ambiguous names never trigger (1480.782209ms)
+✔ group messages enter member sessions through the outbox digest with bounded excerpt, deliveredTo, and steer only when requested and running (1818.355375ms)
+✔ request state machine: sent/done/idempotency, timeout->unknown without auto retry, bounded retries and failure traces (1835.160125ms)
+✔ request depth increments along a chain and exceeding maxRequestDepth is rejected with an audit trace (856.193292ms)
+✔ chain budgets reject by chainId across tokens/tool calls/cost and record usage rows (1101.374209ms)
+✔ Matter Channel outbound uses stable room requestId, records direction=out links idempotently, and quiet replies never post (294.796666ms)
+✔ local rooms work normally when Config.matter.baseUrl is empty even with a channel id (282.081125ms)
+✔ Matter SSE channel/message feeds room messages via read, dedupes links, keeps Matter and room seq independent, and skips own loopback (551.362709ms)
+✔ whoCanAsk refuses unauthorized external Matter askers without waking the Bot, while listed members wake (681.723458ms)
+✔ dshBots group Remote methods are owner-only, idempotent, and read back room state (272.805375ms)
+✔ cordis.patch.yml pins the §6.2 repeat-tool-reminder baseline on the installed base row (21.048375ms)
+✔ presets keep interrupt_agent off, schedule tools only on the coordinator, and never pre-register worker/group tools (5.335458ms)
+✔ ownership guard rejects non-Home agents and cross-Bot resources without inspecting preset ids (2.799375ms)
+✔ quiet reply marker, hop limit placeholder, and repeat-tool-reminder behavior match §6.2 (6.127084ms)
+✔ assignIssue maps a Bot to its Matter member id, records a confirmed intent, and wakes a reassigned Bot (532.745458ms)
+✔ assignIssue rejects cross-Bot ownership, stale expectedRev conflicts without overwrite, and retries transient failures (407.455166ms)
+✔ setIssueStatus maps close gates: evidence defer to Matter, active worker guard, force+reason, and conflict re-read (526.404083ms)
+✔ addIssueComment writes one bounded comment with requestId idempotency and ownership (158.52175ms)
+✔ matter intents and logs never carry credentials and old pending intents are untouched by retry (228.134167ms)
+✔ MatterAdapter detect reports unavailable configuration or credentials without throwing (1.140125ms)
+✔ MatterAdapter start links issue + dsp, settles completed result, maps usage, and keeps approvals out of blockers (721.2195ms)
+✔ MatterAdapter maps failed and dead handoffs to WorkerRun failed/dead states and preserves error codes (1343.606375ms)
+✔ MatterAdapter stop cancels a queued handoff and WorkerRun settles canceled idempotently (833.538583ms)
+✔ MatterAdapter wait reports timeout, attach resolves handoff, send is omitted, summary is bounded, and HTTP errors classify (79.407125ms)
+✔ SSE parser handles ids, data, heartbeats, CRLF, fieldsJson, and reset frames (0.760167ms)
+✔ reconnect backoff follows 1s→30s with jitter and cap (0.287625ms)
+✔ HttpMatterClient speaks real MCP tool names/args for get/create/status/comment/poll and classifies conflicts/gates (35.172709ms)
+✔ HttpMatterClient SSE uses Bearer PAT without cookies, yields frames, supports abort, and reports unsupported fallbacks (19.892833ms)
+✔ SSE issue and comment frames advance the persisted cursor without writing local Activity state (225.925583ms)
+✔ SSE unrelated events advance the persisted cursor without creating outbox rows (150.315417ms)
+✔ SSE reset frame resets the cursor to zero and resumes from the new head (168.148542ms)
+✔ unreachable SSE reconnects and recovery rereads without losing the cursor (89.32225ms)
+✔ SSE unsupported falls back to matter_watch/poll; poll unavailable falls back to timed reread (216.103375ms)
+✔ event consumer stops SSE cleanly, uses Bearer without cookies, and disables itself on missing credentials (186.39825ms)
+{
+  "schemaVersion": 1,
+  "generatedAt": 1000,
+  "mode": "dry-run",
+  "sourceDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-L7THeR",
+  "targetDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-L7THeR",
+  "domain": "dsh_bots",
+  "sourceVersion": 1,
+  "targetVersion": 2,
+  "tableCounts": {
+    "bots": 2,
+    "bot_events": 1,
+    "counters": 1,
+    "activity_sidecar": 1,
+    "activity_events": 0,
+    "activity_links": 1,
+    "activity_usage": 0,
+    "mail_outbox": 2,
+    "delivery_slots": 2,
+    "scheduler_jobs": 1,
+    "worker_runs": 0,
+    "group_rooms": 2,
+    "group_messages": 0,
+    "group_requests": 0,
+    "group_matter_links": 0,
+    "automations": 1,
+    "matter_intents": 2,
+    "idempotency_keys": 0,
+    "worktrees": 1,
+    "bot_shares": 0
+  },
+  "parseErrors": [],
+  "bots": [
+    {
+      "id": "bot_1",
+      "name": "Planner",
+      "folder": "planner",
+      "oldAgentPreset": "matter",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "legacy-home-1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "archived": false,
+      "matterMemberId": "USR-9",
+      "needsNewHome": true
+    },
+    {
+      "id": "bot_2",
+      "name": "Modern",
+      "folder": "modern",
+      "oldAgentPreset": "matter-bot",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "home-2",
+      "legacyHomeSessionId": null,
+      "archived": false,
+      "matterMemberId": null,
+      "needsNewHome": false
+    }
+  ],
+  "legacyHomeSessions": [
+    {
+      "botId": "bot_1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "reason": "preset-locked-read-only"
+    }
+  ],
+  "unconsumed": {
+    "mail_outbox": [
+      {
+        "outboxId": "mo_1",
+        "botId": "bot_1",
+        "state": "owed"
+      }
+    ],
+    "scheduler_jobs": [
+      {
+        "jobId": "sj_1",
+        "botId": "bot_1",
+        "state": "queued"
+      }
+    ],
+    "matter_intents": [
+      {
+        "intentId": "mi_pending",
+        "kind": "promote",
+        "state": "pending"
+      }
+    ],
+    "note": "frozen export only; never replayed or imported"
+  },
+  "bindings": {
+    "botLinks": 3,
+    "groupRoomsWithChannel": 1,
+    "groupRoomsWithoutChannel": [
+      {
+        "roomId": "room_local",
+        "name": "Local"
+      }
+    ],
+    "automations": 1,
+    "automationTriggers": {
+      "schedule": 1
+    }
+  },
+  "oldWebhookSubscriptions": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "webhookSubscriptionId": "SUB-1"
+    }
+  ],
+  "oldWebhookUrls": [
+    "/api/dsh-bots/automations/events"
+  ],
+  "oldScheduleTargets": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "scheduleId": "sched_1",
+      "targetSessionId": "legacy-home-1",
+      "pointsToLegacyHome": true
+    }
+  ],
+  "worktrees": [
+    {
+      "worktreeId": "wt_1",
+      "repoId": "repo",
+      "path": "/tmp/wt",
+      "state": "active"
+    }
+  ],
+  "createHomeSessions": false,
+  "backups": null,
+  "frozenExports": [
+    "activity-export.jsonl",
+    "groups-export.jsonl",
+    "outbox-export.jsonl",
+    "worktrees-export.json",
+    "migration-report.json"
+  ]
+}
+{
+  "schemaVersion": 1,
+  "generatedAt": 2000,
+  "mode": "apply",
+  "sourceDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-Gc9v81",
+  "targetDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-Gc9v81",
+  "domain": "dsh_bots",
+  "sourceVersion": 1,
+  "targetVersion": 2,
+  "tableCounts": {
+    "bots": 2,
+    "bot_events": 1,
+    "counters": 1,
+    "activity_sidecar": 1,
+    "activity_events": 0,
+    "activity_links": 1,
+    "activity_usage": 0,
+    "mail_outbox": 2,
+    "delivery_slots": 2,
+    "scheduler_jobs": 1,
+    "worker_runs": 0,
+    "group_rooms": 2,
+    "group_messages": 0,
+    "group_requests": 0,
+    "group_matter_links": 0,
+    "automations": 1,
+    "matter_intents": 2,
+    "idempotency_keys": 0,
+    "worktrees": 1,
+    "bot_shares": 0
+  },
+  "parseErrors": [],
+  "bots": [
+    {
+      "id": "bot_1",
+      "name": "Planner",
+      "folder": "planner",
+      "oldAgentPreset": "matter",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "legacy-home-1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "archived": false,
+      "matterMemberId": "USR-9",
+      "needsNewHome": true
+    },
+    {
+      "id": "bot_2",
+      "name": "Modern",
+      "folder": "modern",
+      "oldAgentPreset": "matter-bot",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "home-2",
+      "legacyHomeSessionId": null,
+      "archived": false,
+      "matterMemberId": null,
+      "needsNewHome": false
+    }
+  ],
+  "legacyHomeSessions": [
+    {
+      "botId": "bot_1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "reason": "preset-locked-read-only"
+    }
+  ],
+  "unconsumed": {
+    "mail_outbox": [
+      {
+        "outboxId": "mo_1",
+        "botId": "bot_1",
+        "state": "owed"
+      }
+    ],
+    "scheduler_jobs": [
+      {
+        "jobId": "sj_1",
+        "botId": "bot_1",
+        "state": "queued"
+      }
+    ],
+    "matter_intents": [
+      {
+        "intentId": "mi_pending",
+        "kind": "promote",
+        "state": "pending"
+      }
+    ],
+    "note": "frozen export only; never replayed or imported"
+  },
+  "bindings": {
+    "botLinks": 3,
+    "groupRoomsWithChannel": 1,
+    "groupRoomsWithoutChannel": [
+      {
+        "roomId": "room_local",
+        "name": "Local"
+      }
+    ],
+    "automations": 1,
+    "automationTriggers": {
+      "schedule": 1
+    }
+  },
+  "oldWebhookSubscriptions": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "webhookSubscriptionId": "SUB-1"
+    }
+  ],
+  "oldWebhookUrls": [
+    "/api/dsh-bots/automations/events"
+  ],
+  "oldScheduleTargets": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "scheduleId": "sched_1",
+      "targetSessionId": "legacy-home-1",
+      "pointsToLegacyHome": true
+    }
+  ],
+  "worktrees": [
+    {
+      "worktreeId": "wt_1",
+      "repoId": "repo",
+      "path": "/tmp/wt",
+      "state": "active"
+    }
+  ],
+  "createHomeSessions": false,
+  "backups": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-apply-edc6AE/backup",
+  "frozenExports": [
+    "activity-export.jsonl",
+    "groups-export.jsonl",
+    "outbox-export.jsonl",
+    "worktrees-export.json",
+    "migration-report.json"
+  ],
+  "applyStats": {
+    "written": 10,
+    "skipped": 0,
+    "tables": {
+      "bots": {
+        "written": 2,
+        "skipped": 0
+      },
+      "bot_events": {
+        "written": 1,
+        "skipped": 0
+      },
+      "delivery_slots": {
+        "written": 1,
+        "skipped": 0
+      },
+      "group_rooms": {
+        "written": 1,
+        "skipped": 0
+      },
+      "automations": {
+        "written": 1,
+        "skipped": 0
+      },
+      "matter_intents": {
+        "written": 1,
+        "skipped": 0
+      },
+      "bot_links": {
+        "written": 3,
+        "skipped": 0
+      }
+    },
+    "global": "written"
+  }
+}
+{
+  "schemaVersion": 1,
+  "generatedAt": 3000,
+  "mode": "apply",
+  "sourceDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-Gc9v81",
+  "targetDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-Gc9v81",
+  "domain": "dsh_bots",
+  "sourceVersion": 2,
+  "targetVersion": 2,
+  "tableCounts": {
+    "bots": 2,
+    "bot_events": 1,
+    "counters": 1,
+    "activity_sidecar": 1,
+    "activity_events": 0,
+    "activity_links": 1,
+    "activity_usage": 0,
+    "mail_outbox": 2,
+    "delivery_slots": 2,
+    "scheduler_jobs": 1,
+    "worker_runs": 0,
+    "group_rooms": 2,
+    "group_messages": 0,
+    "group_requests": 0,
+    "group_matter_links": 0,
+    "automations": 1,
+    "matter_intents": 2,
+    "idempotency_keys": 0,
+    "worktrees": 1,
+    "bot_shares": 0
+  },
+  "parseErrors": [],
+  "bots": [
+    {
+      "id": "bot_1",
+      "name": "Planner",
+      "folder": "planner",
+      "oldAgentPreset": "matter-bot",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "legacy-home-1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "archived": false,
+      "matterMemberId": "USR-9",
+      "needsNewHome": true
+    },
+    {
+      "id": "bot_2",
+      "name": "Modern",
+      "folder": "modern",
+      "oldAgentPreset": "matter-bot",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "home-2",
+      "legacyHomeSessionId": null,
+      "archived": false,
+      "matterMemberId": null,
+      "needsNewHome": false
+    }
+  ],
+  "legacyHomeSessions": [
+    {
+      "botId": "bot_1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "reason": "preset-locked-read-only"
+    }
+  ],
+  "unconsumed": {
+    "mail_outbox": [
+      {
+        "outboxId": "mo_1",
+        "botId": "bot_1",
+        "state": "owed"
+      }
+    ],
+    "scheduler_jobs": [
+      {
+        "jobId": "sj_1",
+        "botId": "bot_1",
+        "state": "queued"
+      }
+    ],
+    "matter_intents": [
+      {
+        "intentId": "mi_pending",
+        "kind": "promote",
+        "state": "pending"
+      }
+    ],
+    "note": "frozen export only; never replayed or imported"
+  },
+  "bindings": {
+    "botLinks": 3,
+    "groupRoomsWithChannel": 1,
+    "groupRoomsWithoutChannel": [
+      {
+        "roomId": "room_local",
+        "name": "Local"
+      }
+    ],
+    "automations": 1,
+    "automationTriggers": {
+      "schedule": 1
+    }
+  },
+  "oldWebhookSubscriptions": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "webhookSubscriptionId": "SUB-1"
+    }
+  ],
+  "oldWebhookUrls": [
+    "/api/dsh-bots/automations/events"
+  ],
+  "oldScheduleTargets": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "scheduleId": "sched_1",
+      "targetSessionId": "legacy-home-1",
+      "pointsToLegacyHome": true
+    }
+  ],
+  "worktrees": [
+    {
+      "worktreeId": "wt_1",
+      "repoId": "repo",
+      "path": "/tmp/wt",
+      "state": "active"
+    }
+  ],
+  "createHomeSessions": false,
+  "backups": null,
+  "frozenExports": [
+    "activity-export.jsonl",
+    "groups-export.jsonl",
+    "outbox-export.jsonl",
+    "worktrees-export.json",
+    "migration-report.json"
+  ],
+  "applyStats": {
+    "written": 0,
+    "skipped": 10,
+    "tables": {
+      "bots": {
+        "written": 0,
+        "skipped": 2
+      },
+      "bot_events": {
+        "written": 0,
+        "skipped": 1
+      },
+      "delivery_slots": {
+        "written": 0,
+        "skipped": 1
+      },
+      "group_rooms": {
+        "written": 0,
+        "skipped": 1
+      },
+      "automations": {
+        "written": 0,
+        "skipped": 1
+      },
+      "matter_intents": {
+        "written": 0,
+        "skipped": 1
+      },
+      "bot_links": {
+        "written": 0,
+        "skipped": 3
+      }
+    },
+    "global": "written"
+  }
+}
+# dsh_bots v1 → v2 migration (apply)
+
+- source: `/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-0ygP24`
+- target: `/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-target-uAmpOL`
+- sourceVersion: 1 → targetVersion: 2
+- parseErrors: 0
+
+## Tables
+
+- bots: 2
+- bot_events: 1
+- counters: 1
+- activity_sidecar: 1
+- activity_events: 0
+- activity_links: 1
+- activity_usage: 0
+- mail_outbox: 2
+- delivery_slots: 2
+- scheduler_jobs: 1
+- worker_runs: 0
+- group_rooms: 2
+- group_messages: 0
+- group_requests: 0
+- group_matter_links: 0
+- automations: 1
+- matter_intents: 2
+- idempotency_keys: 0
+- worktrees: 1
+- bot_shares: 0
+
+## Bots
+
+- bot_1 (Planner, folder planner): matter → matter-bot; needsNewHome=true; legacy=legacy-home-1
+- bot_2 (Modern, folder modern): matter-bot → matter-bot; needsNewHome=false; legacy=-
+
+## Unconsumed (frozen export, not replayed)
+
+- mail_outbox owed/inflight: 1
+- scheduler_jobs queued/leased/running/waiting: 1
+- matter_intents pending: 1
+
+## Bindings
+
+- bot_links generated: 3
+- group_rooms with channelId: 1
+- group_rooms without channelId: 1
+- automations rules: 1 ({"schedule":1})
+- old webhook subscriptions: 1
+- old schedule targets: 1
+- worktrees: 1
+
+applyStats: {"written":10,"skipped":0,"tables":{"bots":{"written":2,"skipped":0},"bot_events":{"written":1,"skipped":0},"delivery_slots":{"written":1,"skipped":0},"group_rooms":{"written":1,"skipped":0},"automations":{"written":1,"skipped":0},"matter_intents":{"written":1,"skipped":0},"bot_links":{"written":3,"skipped":0}},"global":"written"}
+✔ migrate-v1 dry-run reports tables, legacy Home, unconsumed items, bindings and exports without writing (356.049ms)
+✔ migrate-v1 --apply backs up, migrates in place idempotently, preserves old dirs, and never replays pending rows (668.645709ms)
+✔ migrate-v1 --apply writes to a separate target without touching the source tree (310.990584ms)
+✔ migrate-v1 CLI usage errors and date-stamped backup directory work (304.050792ms)
+✔ OrcaAdapter disabled mode reports unavailable without starting anything (2.049208ms)
+✔ OrcaAdapter matter-handoff mode dispatches through Matter Channel to the orca bridge worker (24.999542ms)
+✔ OrcaAdapter orcad mode starts, tracks, reads, stops, and attaches via the local RPC transport (10.20225ms)
+✔ OrcaAdapter orcad detect reports auth and reachability failures cleanly (1.754792ms)
+✔ Orcad transports follow the NDJSON WebSocket and HTTP bridge contracts and helpers bound output (5.108375ms)
+✔ HttpOrcadTransport rejects bad config and HTTP auth/5xx responses with typed errors (23.344959ms)
+✔ package manifest declares DSH 0.4 bundle, client, Typert, Remote, and display metadata (0.611667ms)
+✔ published files cover runtime, Typert, client, locales, and icon (0.12125ms)
+✔ locale metadata and icon resources are present (0.989167ms)
+✔ Typert 0.4 generator and protocol are aligned in the package manifest (0.102167ms)
+✔ preset-tools registers the 7 retained Bot tools only on Bot Home agents and releases both ways (10.363292ms)
+✔ four-context final visible tool snapshot through real preset scopes and tools registry (4.541417ms)
+✔ ownership guard checks Bot Home identity, owned WorkerRun/issue/room, and ignores unrelated tools (2.60075ms)
+✔ cordis.patch.yml inserts the host row and two static presets (8.589417ms)
+✔ matter-bot preset mounts the preset-tools row and has no session subagent tools (2.530541ms)
+✔ matter-worker preset declares execution tools without delegation (2.795166ms)
+✔ apply exposes matterBotProjection with ui-matter-compatible fields and emits dshBots/changed (573.647667ms)
+✔ createBot creates the Orca-compatible home layout, projects files, and is idempotent (515.285292ms)
+✔ derives unique folders and preserves pre-existing home files and projections (946.591625ms)
+✔ validates names, folders, avatars, and symlink escape (27.303667ms)
+✔ updateBot enforces expectedRev, supports pause/resume, and replays requestId results (794.888ms)
+✔ updateBot replay with same parameters returns the first result even after later edits (854.719291ms)
+✔ Home session binding degrades to missing without services and repairs shared concurrent tasks (665.28775ms)
+✔ archived Bots are hidden from snapshots but recoverable and revisioned (1028.498125ms)
+✔ records and audit events survive closing and reopening the domain (337.838791ms)
+✔ dshBots Remote serves real Bots, events, owner-only checks, and projection reads (647.429125ms)
+✔ legacy matter-preset Home records keep their session read-only under legacyHomeSessionId and create a new matter-bot Home (222.180542ms)
+✔ updateBot binds and clears matterMemberId and validates its shape; importedFrom write path stays gone (593.175417ms)
+✔ subscribeChanges streams the current revision baseline then bot/worker/group/link events (60.501708ms)
+✔ subscribeChanges is owner-only and refuses non-owner principals with bots/forbidden (0.858333ms)
+✔ subscribeChanges surfaces missing storage as bots/not-ready on the baseline frame (6.998125ms)
+✔ GroupStore loads rooms, previews, stale errors, and degrades to unavailable without group methods (2.644375ms)
+✔ GroupStore selection loads room detail, merges messages/requests, and keeps prior data on errors (4.061583ms)
+✔ GroupStore writes rooms/messages/requests through the Remote and merges returned DTOs (1.985625ms)
+✔ submitJob dedupes idempotencyKey and validates kind, payload size, and dependencies (132.814208ms)
+✔ scheduler claims by priority and createdAt within host and per-Bot worker capacity (1941.61075ms)
+✔ scheduler defers jobs until all dependsOn jobs are done (599.126459ms)
+✔ job success transitions running -> done with lease heartbeat, worker revision change, metrics, and log redaction (333.517417ms)
+✔ retryable job failure requeues with backoff/jitter then dead-letter wakes the Bot; permanent and missing handlers dead immediately (1329.1875ms)
+✔ restart recovery requeues expired leased/running jobs preserving attempts and dead-letters over maxAttempts (641.278ms)
+✔ archive hook cancels queued jobs and tick cancels jobs of an archived Bot without touching running ones (593.023958ms)
+✔ start() polls at scheduler.pollMs with unref and ctx.effect cleanup (14.497542ms)
+✔ observeTodoWrite projects todo snapshots into Matter as bots/step rows with progress and last-wins batches (659.953ms)
+✔ observeTodoWrite skips unbound Bots and unknown sessions without touching Matter (65.681917ms)
+✔ observeWorkerTerminal writes a bounded bots/report row with evidence and links (784.537167ms)
+✔ TaskProjection retries a transiently failed timeline write with the stored payload and the same requestId (461.730875ms)
+✔ dsh-bots-usage fold returns the same state reference for unrelated events and folds turns, tools, tokens, and last text (1.488583ms)
+✔ usage collector caches previews on durable turn/end and tool/result triggers without writing a usage ledger (82.517958ms)
+✔ apply registers the host-only dsh-bots-usage unit and subscribes projection changes without wire exposure (80.494416ms)
+✔ Config defaults remain resolved for usage-independent host tests (0.28175ms)
+✔ wake digest template is bounded, merges items, and never serializes extra transcript/toolargs/body fields (1.281916ms)
+✔ retry backoff sequence and failure classification follow §16.14 (0.226041ms)
+✔ wake outbox dedupes idempotencyKey, delivers one native followup, flushes, and bumps revision (392.030833ms)
+✔ retryable failure backs off with jitter, retries from owed, and succeeds; exhausted attempts dead-letter (1310.534708ms)
+✔ permanent wake failures dead-letter immediately (archived session, missing home session, subagent target) (1501.096167ms)
+✔ optional service degradation repairs a missing Home session and never throws uncaught without sessionController (709.242916ms)
+✔ delivery_slots single-flight lease blocks delivery until expiry and recovers crashed inflight rows (624.206916ms)
+✔ retryOutbox replays sent/dead rows with the same id and idempotencyKey, and Remote stays owner-only (853.336083ms)
+✔ paused Bots defer wakes, archived Bots and archive hook dead-letter or cancel pending rows (547.701ms)
+✔ scheduleDeferredReminder uses ctx.schedule instead of mail_outbox and degrades cleanly (132.348667ms)
+✔ buildCliArgv keeps argv shell-free and never emits implicit permission bypass flags (0.770166ms)
+✔ detect probes executable availability and version; missing commands report unavailable (353.864416ms)
+✔ opencode2 spawns argv with minimal env and cwd, parses JSON result, and supports --session continuation (438.5795ms)
+✔ claude and codex adapters parse structured results and keep strict permission flags (772.175333ms)
+✔ external CLI timeout escalates SIGTERM and stop cancels a running process (1595.602292ms)
+✔ external CLI output is bounded and failures classify per §16.14 (728.9945ms)
+✔ claude-acp and codex-acp prefer DSH subagent providers when registered (15.79725ms)
+✔ external CLI attach tracks live pid handles and reports lost processes (196.6915ms)
+✔ DshAdapter detect checks Host services and workerPreset availability (3.496667ms)
+✔ DshAdapter creates a top-level worker session with bounded task delivery and clamped permissions (2.164875ms)
+✔ DshAdapter settles on durable turn/end with bounded summary, evidence, links, and failure classification (1.375375ms)
+✔ DshAdapter send steers running workers, follow-ups idle ones, and stop cancels with reason mapping (0.956083ms)
+✔ DshAdapter attach and status reconcile restarted sessions by sessionId with agents.resume fallback (0.622833ms)
+✔ startRun validates request bounds, Bot/issue ownership, and adapter availability (589.388583ms)
+✔ worker_start runs the fake adapter end-to-end and settles idempotently with outbox wake (1054.276208ms)
+✔ startRun creates a managed worktree before adapter start and passes it as the worker cwd (1890.381792ms)
+✔ retryable failures back off and retry via the scheduler, then dead-letter on exhaustion; nonretryable fail immediately (2548.662125ms)
+✔ WorkerSpec token cap is enforced against the DSH usage projection when a worker session has usage (312.429625ms)
+✔ stopRun cancels active and queued workers; sendRun steers active sessions and enforces ownership/state (735.048583ms)
+✔ reconcile attaches running workers by session id, settles terminal results, and requeues lost or interrupted runs (449.776167ms)
+✔ scheduler capacity gates concurrent worker jobs and archive cancels queued runs (330.584583ms)
+✔ usage collector resolves worker session attribution to the owning Bot, issue, and WorkerRun (69.860375ms)
+✔ dshBots listWorkerRuns reads real worker_runs rows with Bot and issue filters (171.753334ms)
+✔ worker tool surface is exactly the four coordinator worker tools with strict parameters and outputs (2.306167ms)
+✔ worker tools enforce Bot ownership, state, idempotency, and output schemas (1415.34525ms)
+✔ worker tools are visible only to Bot Home agents; the ownership guard denies non-Home sessions (3.039167ms)
+✔ parseWorktreePorcelain handles main, linked, locked, prunable, and detached entries (0.627833ms)
+✔ WorktreeManager creates linked worktrees with metadata, branch, base, and owner bot (1445.328541ms)
+✔ WorktreeManager avoids active collisions, preserves retired names, and guards branches (2588.741ms)
+✔ WorktreeManager preflight rejects dirty worktrees and reports local-only at-risk files (1458.445334ms)
+✔ WorktreeManager rejects unmerged branch deletion, guards unpushed commits, and allows merged deletion (1683.264916ms)
+✔ WorktreeManager preserves detached HEAD as a ref before removal (401.120208ms)
+✔ WorktreeManager serializes concurrent creates and reclaims expired lock markers (406.964375ms)
+✔ WorktreeManager errors carry stable WorktreeError codes (191.133125ms)
+ℹ tests 278
+ℹ suites 0
+ℹ pass 278
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14529.6425

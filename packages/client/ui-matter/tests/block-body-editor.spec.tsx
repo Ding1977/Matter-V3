@@ -12,6 +12,61 @@ import { installDomShims } from "./dom-env.ts"
 
 const STYLE_REGISTRY = Symbol.for("@matter/ui-matter/editor-styles")
 
+/** Minimal ProseMirror node shape the editor probes walk. */
+interface ProbeNode {
+  readonly isText?: boolean
+  readonly text?: string
+  readonly type: { readonly name: string }
+  readonly childCount: number
+  readonly marks?: readonly { readonly type: { readonly name: string } }[]
+}
+
+/** Minimal ProseMirror state shape the editor probes read. */
+interface ProbeState {
+  readonly doc: {
+    readonly descendants: (fn: (node: ProbeNode, pos: number) => void) => void
+    readonly resolve: (pos: number) => unknown
+  }
+  readonly tr: { readonly setSelection: (selection: unknown) => unknown }
+  readonly selection: { readonly constructor: { near: (pos: unknown) => unknown } }
+}
+
+/** Minimal BlockNote/ProseMirror editor shape the editor probes drive. */
+interface ProbeEditor {
+  readonly view: {
+    readonly state: ProbeState
+    readonly dispatch: (tr: unknown) => void
+  }
+}
+
+/** Read the BlockNote editor attached to the rendered ProseMirror host element. */
+function probeEditorOf(container: HTMLElement): ProbeEditor {
+  const editable = container.querySelector<HTMLElement & { editor?: ProbeEditor }>(".tiptap.ProseMirror")
+  const editor = editable?.editor
+  expect(editor).toBeTruthy()
+  return editor!
+}
+
+/** Place the ProseMirror selection on the text node equal to `text` (near its start). */
+function selectProbeText(editor: ProbeEditor, text: string): void {
+  let pos = -1
+  editor.view.state.doc.descendants((node, p) => {
+    if (node.isText === true && node.text === text) pos = p
+  })
+  expect(pos).toBeGreaterThanOrEqual(0)
+  const selection = editor.view.state.selection.constructor.near(editor.view.state.doc.resolve(pos + 1))
+  editor.view.dispatch(editor.view.state.tr.setSelection(selection))
+}
+
+/** JSON mark names on the text node equal to `text`. */
+function marksOfProbeText(editor: ProbeEditor, text: string): string {
+  let out = ""
+  editor.view.state.doc.descendants((node) => {
+    if (node.isText === true && node.text === text) out = JSON.stringify((node.marks ?? []).map((mark) => mark.type.name))
+  })
+  return out
+}
+
 /** Drop the shared style ownership registry between isolated tests. */
 function clearStyleRegistry(): void {
   delete (globalThis as unknown as Record<symbol, unknown>)[STYLE_REGISTRY]
@@ -436,14 +491,9 @@ describe("BlockBodyEditor", () => {
       root.render(<BlockBodyEditor blocks={blocks} onChange={() => undefined} />)
     })
     expect(container.querySelector(".bn-toggle-frame")?.getAttribute("data-toggle-open")).toBe("true")
-    const editable = container.querySelector(".tiptap.ProseMirror") as (HTMLElement & {
-      editor?: { view: { state: { doc: { descendants: (fn: (node: { isText?: boolean; text?: string; type: { name: string }; childCount: number }, pos: number) => void) => void; resolve: (pos: number) => unknown; tr: { setSelection: (sel: unknown) => unknown }; selection: { constructor: { near: (pos: unknown) => unknown } } }; dispatch: (tr: unknown) => void } } }
-    })
-    const pm = editable.editor!
-    let tp = -1
-    pm.view.state.doc.descendants((node, pos) => { if (node.isText === true && node.text === "标题") tp = pos })
-    const Sel = pm.view.state.selection.constructor
-    pm.view.dispatch(pm.view.state.tr.setSelection(Sel.near(pm.view.state.doc.resolve(tp + 1))))
+    const editable = container.querySelector(".tiptap.ProseMirror") as HTMLElement
+    const pm = probeEditorOf(container)
+    selectProbeText(pm, "标题")
     editable.focus()
     await act(async () => {
       editable.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }))
@@ -468,28 +518,11 @@ describe("BlockBodyEditor", () => {
     await act(async () => {
       root.render(<BlockBodyEditor blocks={blocks} onChange={() => undefined} />)
     })
-    const editable = container.querySelector(".tiptap.ProseMirror") as (HTMLElement & {
-      editor?: { state?: { doc: { descendants: (fn: (node: { isText?: boolean; text?: string }, pos: number) => void) => void } } }
-    })
-    const pm = editable.editor
-    expect(pm).toBeTruthy()
-    const selectText = (text: string): void => {
-      const state = (pm as unknown as { view: { state: { doc: { descendants: (fn: (node: { isText?: boolean; text?: string }, pos: number) => void) => void }; resolve: (pos: number) => unknown; tr: { setSelection: (sel: unknown) => unknown }; selection: { constructor: new (doc: unknown, from: number, to: number) => unknown } } } }).view.state
-      let pos = -1
-      state.doc.descendants((node, p) => { if (node.isText === true && node.text === text) pos = p })
-      const selection = (state.selection.constructor as unknown as { near: (pos: unknown) => unknown }).near(state.doc.resolve(pos + 1))
-      ;(pm as unknown as { view: { dispatch: (tr: unknown) => void } }).view.dispatch(state.tr.setSelection(selection))
-    }
-    const marksOf = (text: string): string => {
-      let out = ""
-      const state = (pm as unknown as { view: { state: { doc: { descendants: (fn: (node: { isText?: boolean; text?: string; marks?: readonly { type: { name: string } }[] }, pos: number) => void) => void } } } }).view.state
-      state.doc.descendants((node) => {
-        if (node.isText === true && node.text === text) out = JSON.stringify((node.marks ?? []).map((mark) => mark.type.name))
-      })
-      return out
-    }
+    const editable = container.querySelector(".tiptap.ProseMirror") as HTMLElement
+    const pm = probeEditorOf(container)
+    const marksOf = (text: string): string => marksOfProbeText(pm, text)
     const pressBold = async (text: string): Promise<KeyboardEvent> => {
-      selectText(text)
+      selectProbeText(pm, text)
       editable.focus()
       const event = new KeyboardEvent("keydown", { key: "b", code: "KeyB", keyCode: 66, ctrlKey: true, metaKey: true, bubbles: true, cancelable: true })
       await act(async () => {

@@ -64,6 +64,7 @@ import { TimelineView } from "./TimelineView.tsx"
 import { issueMilestoneMarkers, issueTimelineGroups, issueTimelineUnscheduled } from "./issue-timeline.tsx"
 import { dateRange } from "../timeline-model.ts"
 import { IssueCreateDialog } from "./IssueCreateDialog.tsx"
+import { emitIssueViewsChange, subscribeIssueViewsChange } from "./rail-sync.ts"
 import { BoardView, type BoardColumnModel } from "./BoardView.tsx"
 import { ProjectsSection } from "./ProjectsSection.tsx"
 import { DocumentsSection } from "./DocumentsSection.tsx"
@@ -661,7 +662,15 @@ export function WorkspaceView(props: WorkspaceViewProps): ReactNode {
 
   useEffect(() => {
     saveViewState(viewState)
+    // Keep a mounted right-column rail list on the same saved-view state.
+    emitIssueViewsChange({ source: "main", state: viewState })
   }, [viewState])
+
+  useEffect(() => subscribeIssueViewsChange((change) => {
+    // A rail view switch persists the state itself; echo only main-originated changes.
+    if (change.source !== "rail") return
+    setViewState(current => JSON.stringify(current) === JSON.stringify(change.state) ? current : change.state)
+  }), [])
 
   useEffect(() => {
     if (!showsIssues) return

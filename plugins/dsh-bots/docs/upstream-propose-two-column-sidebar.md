@@ -7,7 +7,7 @@
 ## 建议的最小上游接口
 
 1. `SlotMap` 增加可选子槽 `sidebar.rail.list`（`kind: 'keyed'`, `scope: 'root'`，key 为 panel id）：由 `sidebar` 占据者声明，feature 插件用 `key: <panelId>` 注册右列内容；官方包保留 `sidebar.panellist` 的 `id`/`order`/`label`/图标注册不变。
-2. `ui-sidebar` 提供 `two-column` 布局（可选配置或内置默认）：`56px` rail（`SIDEBAR_COLLAPSED`）+ 右列（总宽 − 56，默认 224；拖拽 264–420 → 208–364），选中态的 `sidebar.panellist` 项决定右列内容；「对话」项继续渲染同一 `sidebar.workspaces` 实例（不卸载），其他项渲染 `sidebar.rail.list` 的 keyed 条目，缺省回退到面板行列表。
+2. `ui-sidebar` 提供 `two-column` 布局（可选配置或内置默认）：`56px` rail（`SIDEBAR_COLLAPSED`）+ 右列（总宽 − 56，默认 224；拖拽 264–420 → 208–364），选中态的 `sidebar.panellist` 项决定右列内容；「对话」项继续渲染同一 `sidebar.workspaces` 实例（不卸载），其他项渲染 `sidebar.rail.list` 的 keyed 条目（**fork 专属槽位**：官方现在没有，合入后 `sidebar.rail.list` 迁移为官方子槽，语义与 keyed 条目不变），缺省回退为**中性空态**（「暂无列表」`role="status"`，不再列全局面板行）；rail = 固定一级入口 + 用户 pin 的面板，More 只列未 pin 的面板。
 3. 其余 `sidebar.*` 子槽位（`brand.mark`/`brand.name`、`toggle.badge`、`panellist.actions`、`settings`、`footer.action`、`session.action`）与折叠/抽屉/桌面平台行为保持不变。
 
 参考实现：`plugins/dsh-bots/fork/ui-sidebar/src/client/SidebarRoot.tsx`（约 40 KiB 的 client bundle；`SidebarRoot.module.css` 仅消费 `--dsw-alias-*` / `--dsw-specific-sidebar-fill` / `--dsh-sidebar-*` 变量）。

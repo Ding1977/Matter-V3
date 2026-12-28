@@ -91,6 +91,22 @@ describe("ui-matter client apply", () => {
     expect(mains.every((slot) => (slot.component as { prototype?: unknown }).prototype !== undefined)).toBe(true)
   })
 
+  it("registers keyed sidebar.rail.list entries for issues and projects with the shared source and panel ids", () => {
+    const client = createClient()
+    apply(client.ctx)
+
+    const railLists = client.slots.filter((slot) => slot.name === "sidebar.rail.list")
+    expect(railLists.map((slot) => slot.key)).toEqual([MATTER_ISSUES_PANEL_ID, MATTER_PROJECTS_PANEL_ID])
+    expect(railLists.every((slot) => slot.locale === "matter.panel")).toBe(true)
+    for (const slot of railLists) {
+      const injected = slot.inject?.() as { source?: { list?: unknown }; selectPanel?: (id: string) => void; panelId?: string } | undefined
+      expect(typeof injected?.source?.list).toBe("function")
+      expect(injected?.panelId).toBe(slot.key)
+      injected?.selectPanel?.(slot.key!)
+      expect(client.selected.at(-1)).toBe(slot.key)
+    }
+  })
+
   it("registers five system sidebar entries with matching ids and labels", () => {
     const client = createClient()
     apply(client.ctx)
@@ -149,6 +165,8 @@ describe("ui-matter client apply", () => {
     expect(client.effects).toEqual([
       "ui-matter: locale dictionaries",
       "ui-matter: annotation session bridge",
+      "ui-matter: issues rail list",
+      "ui-matter: projects rail list",
       "ui-matter: issues main panel",
       "ui-matter: issues sidebar entry",
       "ui-matter: projects main panel",

@@ -6,8 +6,11 @@
  * column; drag range 264–420 → list column 208–364). The Conversation rail entry
  * shows the official `sidebar.workspaces` browser in the same mounted instance;
  * a feature entry may fill the list column through the fork-only keyed slot
- * `sidebar.rail.list` (Bots registers its Bot list keyed `dsh-bots`); every other
- * entry shows a panel-row list. Collapsed, only the 56px rail remains; in the
+ * `sidebar.rail.list` (Bots registers its Bot list keyed `dsh-bots`); an entry
+ * without a keyed registration shows a neutral empty state. The rail lists the
+ * fixed lead entries followed by user-pinned panels (persisted by `panel-pins.ts`
+ * in the fork storage key); user-pinned rail rows carry an unpin action and More
+ * lists only unpinned panels. Collapsed, only the 56px rail remains; in the
  * narrow drawer the same two columns fit inside the drawer. `main` keyed panels,
  * `usePanelInfo`/`selectPanel`, official collapse/toggle commands, and the
  * `official` fallback are unchanged.
@@ -17,13 +20,14 @@ import type { ReactNode } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import {
   FishLogo, IconEllipsisOutlineRegular, IconLayersOutlineRegular, IconNewChatOutlineMedium,
-  IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, Menu, ShortcutKeys, Toast, Tooltip,
+  IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconPinFillRegular, Menu, ShortcutKeys, Toast, Tooltip,
   focusWithoutRing, isBehindModal, isDarwinDesktop, useModalLayer, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  PanelActionEntry, PanelMetadata, RenderFactorySlot, RenderSlot, SectionScroller, SelectorHook, ShortcutRow,
+  PanelActionEntry, PanelMetadata, RenderSlot, SectionScroller, SelectorHook, ShortcutRow,
   SidebarRootProps,
 } from './types.ts'
+import { FIXED_PANEL_ID } from './panel-pins.ts'
 import { createScrollHandoff } from './scroll-handoff.ts'
 import css from './SidebarRoot.module.css'
 
@@ -68,15 +72,19 @@ type RailButtonProps = {
   readonly trailing?: ReactNode
   readonly onSelect: (id: string) => void
   readonly trackEntryClick: SidebarRootProps['trackEntryClick']
+  /** Present only on user-pinned rows: removes the panel from the rail. */
+  readonly unpinLabel?: string
+  readonly onUnpin?: () => void
 }
 
-/** One 36×36 rail icon button with `aria-current` and optional corner trailing content. */
-function RailButton({ id, label, active, wide, icon, trailing, onSelect, trackEntryClick }: RailButtonProps) {
+/** One 36×36 rail icon button with `aria-current`, optional corner trailing content and unpin action. */
+function RailButton({ id, label, active, wide, icon, trailing, onSelect, trackEntryClick, unpinLabel, onUnpin }: RailButtonProps) {
   return (
     <div
-      className={[css.railItem, active ? css.railItemActive : ''].filter(Boolean).join(' ')}
+      className={[css.railItem, active ? css.railItemActive : '', onUnpin === undefined ? '' : css.railItemUnpinnable].filter(Boolean).join(' ')}
       data-rail-entry={id}
       data-active={active ? 'true' : undefined}
+      data-rail-pinned={onUnpin === undefined ? undefined : 'true'}
     >
       <Tooltip label={label} delayMs={500} disabled={wide}>
         <button
@@ -95,39 +103,19 @@ function RailButton({ id, label, active, wide, icon, trailing, onSelect, trackEn
         </button>
       </Tooltip>
       {trailing !== undefined && <span className={css.railTrailing}>{trailing}</span>}
-    </div>
-  )
-}
-
-type PanelRowProps = {
-  readonly id: string
-  readonly label: string
-  readonly active: boolean
-  readonly renderFactorySlot: RenderFactorySlot
-  readonly onSelect: (id: string) => void
-}
-
-/** One panel row inside the list column (icon + label + trailing). */
-function PanelRow({ id, label, active, renderFactorySlot, onSelect }: PanelRowProps) {
-  return (
-    <div
-      className={[css.panelEntry, css.panelEntryWide, active ? css.panelEntryActive : ''].filter(Boolean).join(' ')}
-      data-panel-row={id}
-    >
-      <button
-        type="button"
-        className={css.panelRow}
-        aria-label={label}
-        aria-current={active ? 'page' : undefined}
-        data-panel-id={id}
-        onClick={() => { onSelect(id) }}
-      >
-        <span className={css.panelGlyph} aria-hidden="true">
-          {renderFactorySlot('sidebar.panel.icon', { id, size: 16, active })}
-        </span>
-        <span className={`${css.panelTitle} ${css.wide}`}>{label}</span>
-        <span className={css.panelTrailing}>{renderFactorySlot('sidebar.panel.trailing', { id, wide: true, active })}</span>
-      </button>
+      {onUnpin !== undefined && unpinLabel !== undefined && (
+        <Tooltip label={unpinLabel} side="bottom" align="end" delayMs={500} portal>
+          <button
+            type="button"
+            className={css.railUnpin}
+            aria-label={unpinLabel}
+            data-rail-panel-unpin={id}
+            onClick={onUnpin}
+          >
+            <IconPinFillRegular size={12} />
+          </button>
+        </Tooltip>
+      )}
     </div>
   )
 }
@@ -201,6 +189,7 @@ export function SidebarRoot({
   renderFactorySlot,
 }: SidebarRootProps) {
   const panels = usePanels((snapshot: readonly PanelMetadata[]) => snapshot)
+  const pinnedIds = useEntryPins((ids: readonly string[]) => ids)
   const activePanelId = usePanelInfo(info => info.activePanelId)
   const _hasEntryActions = useEntryActions((registered: boolean) => registered)
   // The More launcher shows while any `sidebar.panellist.actions` row is registered (official rule).
@@ -272,28 +261,36 @@ export function SidebarRoot({
     () => [...panels].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id)),
     [panels],
   )
-  // Rail entries: registered lead entries in RAIL_ENTRY_IDS order, then remaining panels stay in More.
-  const railEntries: readonly PanelMetadata[] = useMemo(
-    () => sortedPanels.filter(({ id }) => railRankOf(id) !== Number.POSITIVE_INFINITY)
-      .sort((left, right) => railRankOf(left.id) - railRankOf(right.id)),
-    [sortedPanels],
-  )
-  // More menu rows: rail lead entries stay pinned outside the menu (`pinned: true`, so the
-  // official menu rows skip them); every other registered panel — including Plugins — is listed
-  // in More (`pinned: false`) so no official entry disappears from the two-column shell.
+  // Rail entries: registered fixed lead entries in RAIL_ENTRY_IDS order, then registered
+  // user-pinned panels in pin order (a panel that unregisters leaves the rail automatically).
+  const railEntries: readonly PanelMetadata[] = useMemo(() => {
+    const fixed = sortedPanels.filter(({ id }) => railRankOf(id) !== Number.POSITIVE_INFINITY)
+      .sort((left, right) => railRankOf(left.id) - railRankOf(right.id))
+    const fixedIds = new Set(fixed.map(({ id }) => id))
+    const userPinned: PanelMetadata[] = []
+    for (const id of pinnedIds) {
+      if (fixedIds.has(id) || id === FIXED_PANEL_ID) continue
+      const panel = sortedPanels.find(candidate => candidate.id === id)
+      if (panel === undefined) continue
+      fixedIds.add(id)
+      userPinned.push(panel)
+    }
+    return [...fixed, ...userPinned]
+  }, [sortedPanels, pinnedIds])
+  const pinnedSet = useMemo(() => new Set(railEntries.map(({ id }) => id)), [railEntries])
+  // More menu rows: panels shown in the rail carry `pinned: true` so the official menu rows
+  // skip them; every other registered panel — including Plugins — stays in More (`pinned: false`).
   const moreEntries: readonly PanelActionEntry[] = useMemo(
     () => sortedPanels.map(({ id, label }) => ({
       id,
       label,
-      pinned: railRankOf(id) !== Number.POSITIVE_INFINITY,
+      pinned: pinnedSet.has(id),
       active: id === activePanelId,
     })),
-    [sortedPanels, activePanelId],
+    [sortedPanels, pinnedSet, activePanelId],
   )
   const activeIsConversation = activePanelId === null
   const activePanel = activePanelId === null ? undefined : sortedPanels.find(({ id }) => id === activePanelId)
-  // Every registered panel row, ordered by official order, for the generic list-column fallback.
-  const allPanelRows = sortedPanels
 
   const toggle = (
     <Tooltip
@@ -364,19 +361,25 @@ export function SidebarRoot({
   const railButtons = (
     <>
       {conversationButton}
-      {railEntries.map(({ id, label }) => (
-        <RailButton
-          key={id}
-          id={id}
-          label={label}
-          active={activePanelId === id}
-          wide={wide}
-          icon={renderFactorySlot('sidebar.panel.icon', { id, size: 18, active: activePanelId === id })}
-          trailing={renderFactorySlot('sidebar.panel.trailing', { id, wide: false, active: activePanelId === id })}
-          onSelect={(panelId) => { selectPanel(panelId) }}
-          trackEntryClick={trackEntryClick}
-        />
-      ))}
+      {railEntries.map(({ id, label }) => {
+        const userPinned = railRankOf(id) === Number.POSITIVE_INFINITY
+        return (
+          <RailButton
+            key={id}
+            id={id}
+            label={label}
+            active={activePanelId === id}
+            wide={wide}
+            icon={renderFactorySlot('sidebar.panel.icon', { id, size: 18, active: activePanelId === id })}
+            trailing={renderFactorySlot('sidebar.panel.trailing', { id, wide: false, active: activePanelId === id })}
+            onSelect={(panelId) => { selectPanel(panelId) }}
+            trackEntryClick={trackEntryClick}
+            {...(userPinned
+              ? { unpinLabel: t('panels.unpin', { name: label }), onUnpin: () => { setPinned(id, false) } }
+              : {})}
+          />
+        )
+      })}
     </>
   )
   const moreMenu = hasEntryActions ? (
@@ -496,17 +499,9 @@ export function SidebarRoot({
                     {renderSlot('sidebar.rail.list', { wide, collapsed }, {
                       entryKey: activePanelId ?? undefined,
                       fallback: (
-                        <div className={css.panelList} data-panel-list="">
-                          {allPanelRows.map(({ id, label }) => (
-                            <PanelRow
-                              key={id}
-                              id={id}
-                              label={label}
-                              active={activePanelId === id}
-                              renderFactorySlot={renderFactorySlot}
-                              onSelect={openPanel}
-                            />
-                          ))}
+                        <div className={css.railEmpty} data-panel-list-empty="" role="status">
+                          <span className={css.railEmptyTitle}>{t('rail.emptyTitle')}</span>
+                          <span className={css.railEmptyHint}>{t('rail.emptyHint')}</span>
                         </div>
                       ),
                     })}

@@ -303,6 +303,50 @@
   align-items: center;
 }
 
+/* User-pinned rail row: an unpin action shows on hover or keyboard focus (always on touch). */
+.railItemUnpinnable {
+  position: relative;
+}
+
+.railUnpin {
+  position: absolute;
+  right: -8px;
+  bottom: -4px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dsw-specific-sidebar-fill);
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.railUnpin:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .railUnpin {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .railUnpin:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+  .railItemUnpinnable:hover .railUnpin,
+  .railItemUnpinnable:has(:focus-visible) .railUnpin {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .moreAnchor {
   display: flex;
   flex-direction: column;
@@ -458,6 +502,29 @@
   flex-direction: column;
   gap: 2px;
   padding: 0 0 8px;
+}
+
+/* List-column fallback: a neutral empty state for entries without a keyed rail list. */
+.railEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px var(--dsh-sidebar-row-padding);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.railEmptyTitle {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.railEmptyHint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .panelEntry {

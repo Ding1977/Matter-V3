@@ -71,6 +71,15 @@ interface ClientContext {
   effect(fn: () => (() => void) | void, label?: string): void
 }
 
+/** Resolve the browser storage backing the fork pin list; unavailable storage yields undefined. */
+function panelPinStorage(): Pick<Storage, 'getItem' | 'setItem'> | undefined {
+  try {
+    return typeof globalThis.localStorage === 'undefined' ? undefined : globalThis.localStorage
+  } catch {
+    return undefined
+  }
+}
+
 function createObservable<T>(initial: T): Observable<T> & { set(next: T): void } {
   let value = initial
   const listeners = new Set<() => void>()
@@ -118,7 +127,7 @@ export function apply(ctx: ClientContext): void {
   }
   ctx.effect(() => ctx.slots.subscribe('sidebar.panellist', syncPanels), 'ui-sidebar-two-column: panel entries')
   ctx.effect(() => ctx.locale.subscribe(syncPanels), 'ui-sidebar-two-column: panel labels')
-  const panelPins = createPanelPins()
+  const panelPins = createPanelPins(panelPinStorage())
   const entryActions: Observable<boolean> = {
     getSnapshot: () => ctx.slots.entriesOfSlot('sidebar.panellist.actions').length > 0,
     subscribe: (listener) => ctx.slots.subscribe('sidebar.panellist.actions', listener),
@@ -133,7 +142,7 @@ export function apply(ctx: ClientContext): void {
     setPinned: panelPins.setPinned,
     // Optional service: read through `ctx.get` like the official shell (not declared in `inject`).
     trackEntryClick: (attributes: unknown) => { (ctx as unknown as { get?: (name: string) => { track?(event: string, attributes: unknown): void } | undefined }).get?.('productAnalytics')?.track?.('sidebar_menu_click', attributes) },
-    hooks: { panels, shortcuts, entryPins: panelPins.unpinned, entryActions },
+    hooks: { panels, shortcuts, entryPins: panelPins.pinned, entryActions },
   })
   ctx.slots.inject('sidebar', function* () {
     // A live occupant (the official ui-sidebar or another fork) already owns the

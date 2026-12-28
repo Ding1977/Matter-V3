@@ -102,7 +102,7 @@ plugins/dsh-bots/
 - Bots 客户端只注册公开槽位：`sidebar.panellist`（`dsh-bots`，order 12）、`sidebar.panellist.trailing`（同 id，needs-you）、`main[key=dsh-bots]`（Bots 面板：列表/内联详情/新建/频道映射 tab）、`sidebar.rail.list[key=dsh-bots]`（右列 Bots 列表）、locale 与 ui-matter 的 `matterDetailBlocks` 只读块 `dsh-bots/workers`。看板复用 `matter-issues`/`matter-projects` 面板，群聊复用 `agent-channels` 面板。
 - **官方回退**：`DSH_BOTS_SIDEBAR_SHELL=official` 恢复官方一列侧栏（fork 行停用）；回退不恢复自绘壳（R6 已删除 `shell/*`、`primitives/*`、`sidebar.css`、`sidebar-model.ts` 与旧 `ui-sidebar disabled` patch）。隔离验证见 [R6 报告](audit-2026-12-28-r6-report.md)。
 - **Bots 面板行为**：`main[key=dsh-bots]` 含 `bots`/`channelLinks` 两个 tab（列表 + 内联详情 + 新建对话框 + 频道映射只读表与 `agent-channels` 跳转）；空/加载/错误/陈旧态用 `role="status"`/`role="alert"`；对话框用官方 `Modal`（`data-modal-autofocus`/Esc/焦点回焦）；打开看板走 `selectPanel('matter-issues')`；ISS 详情只读块 `dsh-bots/workers` 经 `matterDetailBlocks` 注册（`listWorkerRuns({issueId})`：状态、attempt、summary ≤1024 字符、证据链接、打开 Worker 会话，五态）。
-- **与官方壳的差异**：左列 rail 项由 fork 渲染（「对话」→ 同一 `sidebar.workspaces` 实例；`dsh-bots` → `sidebar.rail.list`；其余 → 面板行列表；More 菜单收 `sidebar.panellist.actions`），`main` keyed 面板与官方 `usePanelInfo`/`selectPanel` 语义不变。
+- **与官方壳的差异**：左列 rail 固定 5 项（「对话」→ 同一 `sidebar.workspaces` 实例；`dsh-bots`/`matter-issues`/`matter-projects`/`agent-channels` 为固定一级入口，另加用户 pin 的面板，按 pin 顺序；More 菜单收 `sidebar.panellist.actions`，只列未 pin 的面板），右列只做当前入口的二级列表：`sidebar.rail.list` 的 keyed 条目（`dsh-bots` 为 Bots 列表；`matter-issues`/`matter-projects` 由 `@matter/ui-matter` 注册）优先，未注册的入口（如 `agent-channels`、More 里的面板）显示中性空态（`data-panel-list-empty`，不再列全局 11 面板名）；用 pin 的面板行带 unpin 按钮（`panels.unpin`），pin 状态存 fork 自己的 `matter.ui-sidebar-two-column.pinnedPanels.v1`（JSON 字符串数组、按 pin 顺序，不读写官方旧 pin key），`main` keyed 面板与官方 `usePanelInfo`/`selectPanel` 语义不变。
 - **升级风险**：fork 复制自 DSH `0.4.0-rc.1` `ui-sidebar`（`SidebarRoot.tsx`、`SidebarRoot.module.css`、`HeaderLeadingControls`、`PanelIcon`、`scroll-handoff`、`panel-pins`、`locales`）；DSH 升级时需重对 `fork/ui-sidebar/src/client/` diff（`sidebar.*` 子槽、`SidebarSectionOwnerProps`、`ui-layout` 宽度常量）。上游提案见 [upstream-propose-two-column-sidebar.md](docs/upstream-propose-two-column-sidebar.md)；合入后删除 fork 与两行 patch。样式为 CSS Modules + `--dsw-*`/`--dsh-*` token，官方组件来自 `@deepseek-ai/dsh-client-ui-primitives/client`（`scripts/build.mjs` 仅放行该官方 client 包）。
 - **已知限制**：真实桌面壳（macOS hiddenInset / Windows caption）只做静态代码对齐，隔离验收为 Web 模式；`sidebar.rail.list` 是 fork 专属槽位，官方一列回退下 Bots 右列列表不出现（Bots 面板/入口仍在）。
 
@@ -134,7 +134,7 @@ npm run typecheck                         # tsc --noEmit -p tsconfig.test.json�
 npm test                                  # node --import tsx --import ./test/client-hooks.mjs --test test/*.test.ts test/*.test.tsx
 ```
 
-- 测试文件位于 `test/`（当前 225 个 `node:test` 用例：host 服务、Worker/Dispatch、Matter 桥与 Timeline 投影、Automation/清理、迁移脚本、domain 兼容、客户端 store/model/jsdom 组件/两列槽位/构建产物）。
+- 测试文件位于 `test/`（当前 231 个 `node:test` 用例：host 服务、Worker/Dispatch、Matter 桥与 Timeline 投影、Automation/清理、迁移脚本、domain 兼容、客户端 store/model/jsdom 组件/两列槽位/pin 持久化/构建产物）。
 - UI 门禁：`PACKAGES_ROOT=plugins pnpm exec tsx scripts/verify-client-ui-i18n.ts`、`scripts/verify-css-selectors.ts`、`scripts/verify-theme-attributes.ts`（对 `plugins/dsh-bots` 保持零违规）。
 - 文档门禁：`pnpm run check:docs`（`verify-md-wrap`/`verify-md-links`/`verify-doc-budgets`/`verify-doc-refs` 等）；`git diff --check`。
 - 隔离真实环境验收（隔离 `HOME`/`DSH_HOME`/profile/loopback fake + headless Chrome）的复现入口在各证据目录 `audit-evidence-*/scripts/`；#186 的 domain 旧目录与迁移 dry-run 复现见 `audit-evidence-2026-12-28-186/scripts/verify-domain-legacy-dirs.mjs`。

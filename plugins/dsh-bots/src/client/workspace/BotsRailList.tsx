@@ -36,8 +36,7 @@ export function BotsRailList({
   return (
     <div className={css.railList} data-dsh-bots-rail-list="" data-state={state.status}>
       <header className={css.listHead}>
-        <div className={css.listHeadRow}>
-          <span className={css.title} data-rail-list-title="">{t('bots.title')}</span>
+        <div className={`${css.listHeadRow} ${css.railHeadRow}`}>
           <button
             type="button"
             className={`${css.button} ${css.buttonPrimary}`}

@@ -46,6 +46,7 @@ const expose: Record<string, unknown> = {
     unobserve(): void {}
     disconnect(): void {}
   },
+  MutationObserver: win.MutationObserver,
 }
 for (const [key, value] of Object.entries(expose)) {
   if (!(key in globalThis) || key === 'window' || key === 'document' || key === 'navigator') {

@@ -14,6 +14,8 @@ export const zh = {
   'version.copied': '版本号复制成功',
   'rail.conversation': '对话',
   'rail.label': '全局导航',
+  'rail.emptyTitle': '暂无列表',
+  'rail.emptyHint': '这个入口没有二级列表；从左侧图标进入主面板。',
 } satisfies Record<string, string>
 
 /** The sidebar namespace key union. */
@@ -33,6 +35,8 @@ export const en = {
   'version.copied': 'Version copied',
   'rail.conversation': 'Conversation',
   'rail.label': 'Global navigation',
+  'rail.emptyTitle': 'No list here',
+  'rail.emptyHint': 'This entry has no secondary list; open the panel from the rail icon.',
 } satisfies Record<SidebarKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -50,6 +54,8 @@ export const ja = {
   'version.copied': 'バージョンをコピーしました',
   'rail.conversation': '会話',
   'rail.label': 'グローバルナビゲーション',
+  'rail.emptyTitle': 'リストはありません',
+  'rail.emptyHint': 'この入口にサブリストはありません。レールのアイコンからパネルを開きます。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish copy, checked against the English keys. */
@@ -67,6 +73,8 @@ export const es = {
   'version.copied': 'Versión copiada',
   'rail.conversation': 'Conversación',
   'rail.label': 'Navegación global',
+  'rail.emptyTitle': 'Sin lista',
+  'rail.emptyHint': 'Esta entrada no tiene una lista secundaria; abre el panel desde el icono de la barra.',
 } satisfies Record<keyof typeof en, string>
 
 /** French copy, checked against the English keys. */
@@ -84,6 +92,8 @@ export const fr = {
   'version.copied': 'Version copiée',
   'rail.conversation': 'Conversation',
   'rail.label': 'Navigation globale',
+  'rail.emptyTitle': 'Aucune liste',
+  'rail.emptyHint': "Cette entrée n'a pas de liste secondaire ; ouvrez le panneau depuis l'icône de la barre.",
 } satisfies Record<keyof typeof en, string>
 
 /** German copy, checked against the English keys. */
@@ -101,6 +111,8 @@ export const de = {
   'version.copied': 'Version kopiert',
   'rail.conversation': 'Unterhaltung',
   'rail.label': 'Globale Navigation',
+  'rail.emptyTitle': 'Keine Liste',
+  'rail.emptyHint': 'Dieser Eintrag hat keine Unterliste; öffnen Sie den Bereich über das Symbol in der Leiste.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian copy, checked against the English keys. */
@@ -118,6 +130,8 @@ export const ru = {
   'version.copied': 'Версия скопирована',
   'rail.conversation': 'Диалог',
   'rail.label': 'Глобальная навигация',
+  'rail.emptyTitle': 'Списка нет',
+  'rail.emptyHint': 'У этого пункта нет вложенного списка; откройте панель по значку на панели навигации.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese copy, checked against the English keys. */
@@ -135,6 +149,8 @@ export const pt = {
   'version.copied': 'Versão copiada',
   'rail.conversation': 'Conversa',
   'rail.label': 'Navegação global',
+  'rail.emptyTitle': 'Sem lista',
+  'rail.emptyHint': 'Esta entrada não tem lista secundária; abra o painel pelo ícone da barra.',
 } satisfies Record<keyof typeof en, string>
 
 /** Build a simple test translator over one bank with `{name}` interpolation. */

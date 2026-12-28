@@ -56,7 +56,7 @@ DSH 明确区分“共享产品数据”和“不共享可执行包 / 插件激�
 3. **配置层**：桌面 `cordis.patch.yml` 写入 Web profile，修改前在 `cordis.patch.yml.bak-oc-dsh-web` 留一份备份；`cordis.yml` 不存在时写入 `[]`，`pnpm-workspace.yaml` 不存在时写入 `packages:\n  - .\n`。
 4. **隔离的 `node_modules`**：整棵复制桌面 profile 的 `node_modules` 到 Web profile（保留 symlink 指向），而不是让两个 profile 共享同一个目录，避免插件管理器互相改写。桌面 `package.json` 或 `cordis.patch.yml` 发生变化后，下次启动同步会重新刷新。
 
-当前白名单位于 `scripts/sync-web-profile.mjs` 的 `WEB_BUNDLE_ALLOWLIST`，包含 DSH 官方 Web 兼容 bundle、`@deepseek-ai/dsh-linear`、`dshmarket`、`dsh-mermaid-pele`、`@matter/dsh-calendar`、`@local/dsh-mail`、`@matter/ui-workspace-hub`。DSH 桌面端新增 bundle 时，需要把它核实并加入白名单后才会同步到 Web。
+当前白名单位于 `scripts/sync-web-profile.mjs` 的 `WEB_BUNDLE_ALLOWLIST`，包含 DSH 官方 Web 兼容 bundle、`@deepseek-ai/dsh-linear`、`dshmarket`、`dsh-mermaid-pele`、`@matter/dsh-calendar`、`@local/dsh-mail`、`@matter/ui-workspace-hub`、`@matter/ui-matter`、`@matter/ui-gateway`。Matter 的 Host/Client 包（`@matter/client-data`、`@matter/ui-appearance`、各 `@matter/*-controller`）由 `MATTER_WEB_PACKAGES` 补齐：桌面 profile 里没有声明为依赖、但 `node_modules/@matter/*` 已链接的包会以 `link:<realpath>` 写入 Web 依赖并随 `node_modules` 复制过去；`@matter/ui-matter` 只要在桌面 profile 已安装就自动进入 Web 的 `dsh.profile.bundles`。DSH 桌面端新增 bundle 时，需要把它核实并加入白名单后才会同步到 Web。
 
 > 同步后的 `cordis.patch.yml` 会包含桌面端所有配置段。桌面壳专用配置（如 `ui-cua`）在 Web 端可能不激活或退化，但不会阻止启动；如果 DSH 升级后某个桌面配置只适用于桌面壳，应把对应段从同步脚本里剔除，而不是整体复制。
 

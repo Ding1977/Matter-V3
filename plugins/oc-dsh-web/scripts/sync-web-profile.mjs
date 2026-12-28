@@ -41,9 +41,39 @@ const WEB_BUNDLE_ALLOWLIST = new Set([
   "@matter/dsh-calendar",
   "@local/dsh-mail",
   "@matter/ui-workspace-hub",
+  "@matter/ui-matter",
+  "@matter/ui-gateway",
 ])
 
+/** Matter bundles the Web surface always enables when they are installed in the Desktop profile. */
+const MATTER_WEB_BUNDLES = ["@matter/ui-matter"]
+
+/**
+ * Matter host/client packages the Web surface must resolve besides bundles: the
+ * controllers mounted by the profile patch, the shared client cache service and
+ * the appearance/gateway plugins.
+ */
+const MATTER_WEB_PACKAGES = [
+  "@matter/client-data",
+  "@matter/ui-appearance",
+  "@matter/ui-gateway",
+  "@matter/project-controller",
+  "@matter/issue-controller",
+  "@matter/document-controller",
+  "@matter/identity-controller",
+  "@matter/team-controller",
+  "@matter/comment-controller",
+  "@matter/realtime-controller",
+  "@matter/references-controller",
+]
+
 const BASE_BUNDLES = ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"]
+
+/** Resolve an installed package directory under the profile's node_modules, following symlinks. */
+function installedPackageDir(profileDir, name) {
+  const dir = path.join(profileDir, "node_modules", ...name.split("/"))
+  return fs.existsSync(path.join(dir, "package.json")) ? fs.realpathSync(dir) : undefined
+}
 const DSH_HOME = process.env.DSH_HOME && process.env.DSH_HOME.trim() !== "" ? process.env.DSH_HOME.trim() : path.join(os.homedir(), ".dsh")
 
 function flagOf(name, fallback) {
@@ -88,17 +118,30 @@ function main() {
     existingPkg.dependencies !== null && typeof existingPkg.dependencies === "object" ? existingPkg.dependencies : {}
 
   const allowedDesktopBundles = desktopBundles.filter(bundle => typeof bundle === "string" && WEB_BUNDLE_ALLOWLIST.has(bundle))
-  const webOnlyExisting = existingBundles.filter(bundle => typeof bundle === "string" && !BASE_BUNDLES.includes(bundle) && !allowedDesktopBundles.includes(bundle) && !desktopBundles.includes(bundle))
-  const bundles = [...new Set([...BASE_BUNDLES, ...allowedDesktopBundles, ...webOnlyExisting])]
-
-  // Keep only top-level dependencies backing Web-allowlisted bundles or
-  // existing Web bundles; Desktop-only packages stay out of the Web profile.
-  const allowedNames = new Set(bundles)
-  const desktopDependencies = Object.fromEntries(
-    Object.entries(rawDesktopDependencies).filter(
-      ([name, spec]) => allowedNames.has(name) && typeof spec === "string",
-    ),
+  // Matter packages are mounted by the Desktop profile as patch inserts and
+  // ad-hoc node_modules links rather than bundle entries, so enable the
+  // allowlisted Matter bundles whenever the Desktop profile has the package.
+  const matterBundles = MATTER_WEB_BUNDLES.filter(
+    name => WEB_BUNDLE_ALLOWLIST.has(name) && (typeof rawDesktopDependencies[name] === "string" || installedPackageDir(desktopDir, name) !== undefined),
   )
+  const webOnlyExisting = existingBundles.filter(bundle => typeof bundle === "string" && !BASE_BUNDLES.includes(bundle) && !allowedDesktopBundles.includes(bundle) && !matterBundles.includes(bundle) && !desktopBundles.includes(bundle))
+  const bundles = [...new Set([...BASE_BUNDLES, ...allowedDesktopBundles, ...matterBundles, ...webOnlyExisting])]
+
+  // Keep top-level dependencies backing Web-allowlisted bundles, existing Web
+  // bundles, and the Matter host/client packages; Desktop-only packages stay out.
+  const allowedNames = new Set([...bundles, ...MATTER_WEB_PACKAGES])
+  const matterNeeded = new Set([...MATTER_WEB_BUNDLES, ...MATTER_WEB_PACKAGES])
+  const desktopDependencies = {}
+  for (const name of allowedNames) {
+    const spec = rawDesktopDependencies[name]
+    if (typeof spec === "string") {
+      desktopDependencies[name] = spec
+      continue
+    }
+    if (!matterNeeded.has(name)) continue
+    const installed = installedPackageDir(desktopDir, name)
+    if (installed !== undefined) desktopDependencies[name] = `link:${installed}`
+  }
 
   const webPkg = {
     name: typeof existingPkg.name === "string" ? existingPkg.name : "dsh-profile-web",

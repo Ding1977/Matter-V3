@@ -27,6 +27,7 @@ declare module 'node:fs' {
   export function lstatSync(path: string): Stats
   export function symlinkSync(target: string, path: string, type?: 'dir' | 'file'): void
   export function readlinkSync(path: string): string
+  export function realpathSync(path: string): string
   export function unlinkSync(path: string): void
 }
 

@@ -14,6 +14,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -327,10 +328,40 @@ export const WEB_BUNDLE_ALLOWLIST = new Set([
   'dsh-mermaid-pele',
   '@matter/dsh-calendar',
   '@local/dsh-mail',
-  '@matter/ui-workspace-hub'
+  '@matter/ui-workspace-hub',
+  '@matter/ui-matter',
+  '@matter/ui-gateway'
 ])
 
+/** Matter bundles the Web surface always enables when they are installed in the Desktop profile. */
+export const MATTER_WEB_BUNDLES: readonly string[] = ['@matter/ui-matter']
+
+/**
+ * Matter host/client packages the Web surface must resolve besides bundles: the
+ * controllers mounted by the profile patch, the shared client cache service and
+ * the appearance/gateway plugins.
+ */
+export const MATTER_WEB_PACKAGES: readonly string[] = [
+  '@matter/client-data',
+  '@matter/ui-appearance',
+  '@matter/ui-gateway',
+  '@matter/project-controller',
+  '@matter/issue-controller',
+  '@matter/document-controller',
+  '@matter/identity-controller',
+  '@matter/team-controller',
+  '@matter/comment-controller',
+  '@matter/realtime-controller',
+  '@matter/references-controller'
+]
+
 const BASE_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
+
+/** Resolve an installed package directory under a profile's node_modules, following symlinks. */
+function installedPackageDir(profileDir: string, name: string): string | undefined {
+  const dir = join(profileDir, 'node_modules', ...name.split('/'))
+  return existsSync(join(dir, 'package.json')) ? realpathSync(dir) : undefined
+}
 
 export interface SyncProfileOptions {
   dshHome: string
@@ -404,20 +435,38 @@ export function syncWebProfile(options: SyncProfileOptions): SyncProfileResult {
   const existingDependencies = isRecord(existingPkg.dependencies) ? existingPkg.dependencies : {}
 
   const allowedDesktopBundles = desktopBundles.filter((bundle) => WEB_BUNDLE_ALLOWLIST.has(bundle))
+  // Matter packages are mounted by the Desktop profile as patch inserts and
+  // node_modules links rather than bundle entries, so enable the allowlisted
+  // Matter bundles whenever the Desktop profile has the package installed.
+  const matterBundles = MATTER_WEB_BUNDLES.filter(
+    (name) =>
+      WEB_BUNDLE_ALLOWLIST.has(name) &&
+      (typeof rawDesktopDependencies[name] === 'string' || installedPackageDir(desktopDir, name) !== undefined)
+  )
   const webOnlyExisting = existingBundles.filter(
     (bundle) =>
       !BASE_BUNDLES.includes(bundle) &&
       !allowedDesktopBundles.includes(bundle) &&
+      !matterBundles.includes(bundle) &&
       !desktopBundles.includes(bundle)
   )
-  const bundles = [...new Set([...BASE_BUNDLES, ...allowedDesktopBundles, ...webOnlyExisting])]
+  const bundles = [...new Set([...BASE_BUNDLES, ...allowedDesktopBundles, ...matterBundles, ...webOnlyExisting])]
 
-  const allowedNames = new Set(bundles)
-  const desktopDependencies = Object.fromEntries(
-    Object.entries(rawDesktopDependencies).filter(
-      ([name, spec]) => allowedNames.has(name) && typeof spec === 'string'
-    )
-  )
+  // Keep top-level dependencies backing Web-allowlisted bundles, existing Web
+  // bundles, and the Matter host/client packages; Desktop-only packages stay out.
+  const allowedNames = new Set([...bundles, ...MATTER_WEB_PACKAGES])
+  const matterNeeded = new Set([...MATTER_WEB_BUNDLES, ...MATTER_WEB_PACKAGES])
+  const desktopDependencies: Record<string, string> = {}
+  for (const name of allowedNames) {
+    const spec = rawDesktopDependencies[name]
+    if (typeof spec === 'string') {
+      desktopDependencies[name] = spec
+      continue
+    }
+    if (!matterNeeded.has(name)) continue
+    const installed = installedPackageDir(desktopDir, name)
+    if (installed !== undefined) desktopDependencies[name] = `link:${installed}`
+  }
 
   const webPkg = {
     name: typeof existingPkg.name === 'string' ? existingPkg.name : 'dsh-profile-web',

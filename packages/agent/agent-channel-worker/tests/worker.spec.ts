@@ -12,21 +12,32 @@ const OWNER: ChannelMember = { memberId: "USR-A", role: "member" }
 const WORKER: ChannelMember = { memberId: "USR-B", role: "member" }
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
-function setup(leaseMs = 50): { db: MatterDb; channel: AgentChannelService } {
+/**
+ * Lease expiry is evaluated against the channel service clock (`now()`), while the worker
+ * schedules heartbeats on real Node timers. With both on the real wall clock, these 50ms
+ * test leases race CI scheduler stalls: a delayed timer can fire after `leaseExpiresAt`
+ * and turn a healthy heartbeat into `channel/lease-invalid`. Inject one manual clock into
+ * both the DB (idempotency expiry) and the channel service; virtual time advances only
+ * when a test calls `advance(ms)` (or through the heartbeat wrapper below), so lease
+ * expiry is deterministic and independent of host load. Do not revert to `Date.now`.
+ */
+function setup(leaseMs = 50): { db: MatterDb; channel: AgentChannelService; advance(ms: number): void } {
   const dir = mkdtempSync(join(tmpdir(), "matter-channel-worker-"))
   dirs.push(dir)
-  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1" })
+  let clock = 1_000
+  const now = (): number => clock
+  const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "WS-1", now })
   db.transaction((tx) => {
     for (const [id, email, name] of [["USR-A", "alice@example.com", "Alice"], ["USR-B", "bob@example.com", "Bob"]] as const) {
       tx.users.insert({ id, email, name, status: "active", kind: "agent", createdAt: 1 })
       tx.workspaces.upsertMember({ workspaceId: "WS-1", userId: id, role: "member", at: 1 })
     }
   })
-  const channel = createAgentChannelService(db, { workspaceId: "WS-1" })
+  const channel = createAgentChannelService(db, { workspaceId: "WS-1", now })
   const created = channel.createChannel(OWNER, { requestId: "ch", name: "pair", policy: { leaseMs, maxAttempts: 2, retryBaseMs: 10 } })
   channel.addParticipant(OWNER, created.id, WORKER.memberId, "worker")
   channel.requestHandoff(OWNER, { requestId: "req", channelId: created.id, assigneeId: WORKER.memberId, bodyMd: "run this" })
-  return { db, channel }
+  return { db, channel, advance(ms) { clock += ms } }
 }
 
 const silent = { warn() {} }
@@ -70,20 +81,37 @@ describe("ChannelWorker", () => {
   })
 
   it("renews at least twice per accepted lease window even when configured cadence is longer", async () => {
-    const { channel } = setup() // leaseMs=50, maxAttempts=2
+    const { channel, advance } = setup() // leaseMs=50, maxAttempts=2
     let heartbeatCalls = 0
+    let autoRenewals = 0
+    // Configured cadence is far longer than the 50ms channel lease. The worker must derive
+    // its timer from the accepted lease expiry (25ms = leaseMs/2) instead of using 1000ms.
+    // Virtual time moves 25ms per successful heartbeat, so the 50ms lease stays live across
+    // renewals; a worker on the configured 1000ms cadence produces no renewal during the
+    // bounded real-time wait below, leaving the clock frozen at accept time. The manual
+    // heartbeat then renews to the same leaseExpiresAt as the accepted lease and the strict
+    // `>` assertion fails, preserving the "renew at least twice per window" regression.
+    const client = wrapClient(channel, {
+      heartbeat: async (member, handoffId, leaseVersion) => {
+        const renewed = await channel.heartbeat(member, handoffId, leaseVersion)
+        autoRenewals += 1
+        advance(25)
+        return renewed
+      },
+    })
     const runtime: ChannelWorkerRuntime = {
       async execute(task) {
-        await new Promise(resolve => setTimeout(resolve, 130))
+        const started = Date.now()
+        while (autoRenewals < 4 && Date.now() - started < 900) {
+          await new Promise(resolve => setTimeout(resolve, 5))
+        }
         heartbeatCalls += 1
         const renewed = await task.heartbeat()
         expect(renewed.leaseExpiresAt).toBeGreaterThan(task.handoff.leaseExpiresAt ?? 0)
         return "kept alive across lease windows"
       },
     }
-    // Configured cadence is far longer than the 50ms channel lease. The worker
-    // must derive its timer from the accepted lease expiry instead of expiring.
-    const worker = new ChannelWorker({ member: WORKER, client: channel, runtime, heartbeatMs: 1_000, pollMs: 5, onError: silent.warn })
+    const worker = new ChannelWorker({ member: WORKER, client, runtime, heartbeatMs: 1_000, pollMs: 5, onError: silent.warn })
     expect(await worker.runOnce(new AbortController().signal)).toBe(true)
     expect(heartbeatCalls).toBe(1)
     expect(channel.getHandoff(OWNER, "DSP-1")).toMatchObject({ status: "completed", attemptCount: 1, leaseVersion: 1, resultMessageId: "MSG-2" })
@@ -91,7 +119,7 @@ describe("ChannelWorker", () => {
   })
 
   it("settles classified retryable failures, then lets a later attempt succeed", async () => {
-    const { channel } = setup()
+    const { channel, advance } = setup()
     let calls = 0
     const runtime: ChannelWorkerRuntime = {
       async execute() {
@@ -104,7 +132,8 @@ describe("ChannelWorker", () => {
     expect(await worker.runOnce(new AbortController().signal)).toBe(true)
     let handoff = channel.getHandoff(OWNER, "DSP-1")
     expect(handoff).toMatchObject({ status: "retry_wait", attemptCount: 1, errorCode: "TEMP_TOOL", errorMessage: "try later" })
-    channel.releaseDue(Date.now() + 1_000)
+    advance(1_000)
+    channel.releaseDue()
     expect(await worker.runOnce(new AbortController().signal)).toBe(true)
     handoff = channel.getHandoff(OWNER, "DSP-1")
     expect(handoff).toMatchObject({ status: "completed", attemptCount: 2 })

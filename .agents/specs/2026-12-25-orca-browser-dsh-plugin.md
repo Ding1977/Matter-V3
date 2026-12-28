@@ -2,7 +2,7 @@
 
 > 状态：待评审，2026-12-25。本文定义把 Orca 内置浏览器 fork 后适配为 DSH Desktop 浏览器插件「做成什么、不做什么、怎样算完成」；**本单据只新增本 spec，不改任何代码、package、locale、样式或 `docs/**`**，实现按第 9 节分期另立单据。
 > 定位（2026-12-29）：本功能仅在 DSH 开发版（Harness Dev.app + 本地 BrowserHost 补丁）启用与验收；生产版保持官方浏览器，新功能先上 dev，见 [决策](../notes/implemented/process/2026-12-29-dev-first-feature-channel.md)。
-> 关联权威文档：Matter 与 Orca 的边界见 [orca-interop.md](../../docs/subsystems/orca-interop.md)，独立数据服务与远程模式见 [standalone-server.md](../../docs/subsystems/standalone-server.md)，身份与授权模型见 [identity.md](../../docs/subsystems/identity.md)；Orca 启动器与当前 L2 边界见 [Orca 客户端接入 Matter v3](../../.agents/notes/implemented/architecture/2026-12-23-orca-client-integration.md)；之前的 DSH 浏览器调研（`2026-12-15-dsh-builtin-browser-experience.md` 与 `default-workspace/dsh-browser-plugin-p0.md`）在 `archive/dsh-2cfba32b-3b78-20261220` 分支，不在本树。本文只记录本插件自身的架构与范围决策，不重复这些层的细节。
+> 关联权威文档：Matter 与 Orca 的边界见 [orca-interop.md](../../docs/subsystems/orca-interop.md)，独立数据服务与远程模式见 [standalone-server.md](../../docs/subsystems/standalone-server.md)，身份与授权模型见 [identity.md](../../docs/subsystems/identity.md)；Orca 启动器与当前 L2 边界见 [Orca 客户端接入 Matter v3](../../.agents/notes/implemented/architecture/2026-12-23-orca-client-integration.md)；之前的 DSH 浏览器调研（`2026-12-15-dsh-builtin-browser-experience.md` 与 `default-workspace/dsh-browser-plugin-p0.md`）在 `archive/dsh-2cfba3…-3b78-20261220` 分支，不在本树。本文只记录本插件自身的架构与范围决策，不重复这些层的细节。
 
 ## 1. 一句话
 
@@ -32,7 +32,7 @@
 
 ## 4. 调研基线与盘点结论
 
-盘点基线：本机安装的 Orca `1.4.319` CLI + `/Users/dylan/projects/orca` 源码（`1.4.214`，commit `43ee99a97`）；DSH 官方浏览器与架构事实以本机 DeepSeek Harness 应用内 `app.asar` 的 **`0.4.0-alpha.1`** 包为准（`@deepseek-ai/dsh-client-ui-sidebar-browser`、`dsh-client-ui-sidebar-right`、`dsh-client-connection`、`dsh-client-shortcuts`、`dsh-desktop-host`、`dsh-tools`、`dsh-user-approval`、`dsh-client-modules`、`dsh-host-webserver`、`dsh-package-manifest`）；`/Users/dylan/projects/dsh/forge` 的 `0.2.3-alpha.4` 源码只作旧参考，不作现行契约。
+盘点基线：本机安装的 Orca `1.4.319` CLI + `/Users/dylan/projects/orca` 源码（`1.4.214`，固定提交 `43ee99…`）；DSH 官方浏览器与架构事实以本机 DeepSeek Harness 应用内 `app.asar` 的 **`0.4.0-alpha.1`** 包为准（`@deepseek-ai/dsh-client-ui-sidebar-browser`、`dsh-client-ui-sidebar-right`、`dsh-client-connection`、`dsh-client-shortcuts`、`dsh-desktop-host`、`dsh-tools`、`dsh-user-approval`、`dsh-client-modules`、`dsh-host-webserver`、`dsh-package-manifest`）；`/Users/dylan/projects/dsh/forge` 的 `0.2.3-alpha.4` 源码只作旧参考，不作现行契约。
 
 | 维度 | 盘点结果 |
 |---|---|
@@ -62,7 +62,7 @@ plugins/dsh-browser/
 ├─ cordis.patch.yml        - insert: [{ id: matter-browser, name: '@matter/dsh-browser', config }]
 ├─ icon.svg  README.md  plugins/dsh-browser/docs/DETAIL.md  locale/{zh,en}.json
 ├─ scripts/build.mjs       esbuild：lib/index.js（host）、lib/client.js（ModuleLoader 包装，React 外部化）
-├─ upstream/orca.json      fork 来源仓库、固定提交 43ee99a97、许可 MIT、文件白名单与版权声明路径
+├─ upstream/orca.json      fork 来源仓库、固定提交 `43ee99…`、许可 MIT、文件白名单与版权声明路径
 ├─ src/
 │  ├─ shared/              DSH 内共享契约 + fork 的 Orca 纯性能模块（URL 规则、快照/动作效果、标注 schema、站点显示、导入类型、错误码）
 │  ├─ host/                BrowserService、connection.rpc 通道、工具注册、授权/审批、作用域解析、配置、错误归一、持久化
@@ -368,7 +368,7 @@ DSH 插件配置（Schemastery，`Config`）— bundle/patch 级：
 - **DSH 版本基线**：本 spec 按 DSH `0.4.0-alpha.1` 的包契约（`app.asar` 内实际安装）编写；`engines.dsh` 在 DSH 是声明式、当前加载器不强制校验，落地时仍需用已装版本的契约测试兜底；`dsh-mail` 等现有插件构建/注入清单作模板并按其当前版本校准（如 cordis 4.2.x、client modules 的 ModuleLoader 格式）。
 - **全能力成本**：扩展、密码库、Cookie/密码导入、证书、Passkey、上下文菜单、原生弹窗与代理设置是 Orca 主进程中最重的一组；若首期要提前，需按 P2 拆分并接受阶段拉长；不建议把它们伪装成“支持”的降级实现。
 - **Electron/站点兼容**：UA 身份（原生/清理）、Google 登录特例、部分站点拒绝 Electron/Adblock 不拦截等沿用 Orca 已知限制，需在插件 README 的 Known Limitations 如实写明；macOS 无 Touch ID Passkey 仅 USB FIDO/Windows Hello，跨平台差异在验证中覆盖。
-- **fork 漂移**：上游固定 commit `43ee99a97`（1.4.214）；Orca 后续版本（本机已 1.4.319）可能含未移植修复/能力。升级按单独单据同步并跑全能力矩阵；禁止直接合并上游而绕过白名单与门禁。
+- **fork 漂移**：上游固定提交 `43ee99…`（1.4.214）；Orca 后续版本（本机已 1.4.319）可能含未移植修复/能力。升级按单独单据同步并跑全能力矩阵；禁止直接合并上游而绕过白名单与门禁。
 - **会话标注交付**：使用公开 `ctx.agents` 的 `agent.followup` + `createUserMessage`（与官方 `dsh-timeline` 同路径）；需处理会话未激活（`sessionController.resolveAgent`）、持久化/权限错误与发送失败回滚（保留未发送批注），并验证 `agent.followup` 只入队不保证模型立即响应；不依赖私有会话写入。
 - **权限与隐私默认**：不自动导入系统/Orca Cookie；设置页导入必须显式触发；`passwordManagerEnabled`、`extensionsEnabled`、`webStoreEnabled`、`agentTools` 默认关闭；默认档案是否跨 DSH 工作区共享 Cookie 与浏览器身份默认 `native` 需在 P1 真机验收中确认后再固定为默认值（本 spec 暂按跨工作区按档案共享）。
 

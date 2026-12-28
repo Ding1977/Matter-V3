@@ -290,7 +290,7 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
   if (!load.editable) {
     return (
       <div className={css.root} data-project-overview-editor="" data-overview-readonly="true">
-        <ReadonlyHostBlocks blocks={load.blocks} ariaLabel={t("projectOverview")} />
+        <ReadonlyHostBlocks blocks={load.blocks} ariaLabel={t("projectOverview")} locale={t("editorLocale") === "en" ? "en" : "zh"} />
         <p className={css.unsupportedNotice} role="status">{t("editorUnsupportedBlocks")}</p>
       </div>
     )

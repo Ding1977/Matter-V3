@@ -23,8 +23,16 @@ export interface ReferenceLabels {
   readonly refLabel: string
   /** Placeholder shown while the ref input is empty. */
   readonly placeholder: string
-  /** Visible/accessible label of the preview toggle. */
+  /** Visible/accessible label of the preview toggle when preview is off (offers to show it). */
   readonly previewLabel: string
+  /** Visible/accessible label of the preview toggle when preview is on (offers to hide it). */
+  readonly previewHideLabel: string
+  /** Chip placeholder shown while the ref is empty. */
+  readonly emptyText: string
+  /** Chip hover tooltip prefix ("工单" / "Work item"); the ref is appended by the renderer. */
+  readonly tooltip: string
+  /** Suffix appended to the hover tooltip while preview is explicitly off. */
+  readonly previewOffSuffix: string
   /** Card hint shown while the ref input is empty (the draft will not be saved). */
   readonly emptyHint: string
 }
@@ -37,6 +45,10 @@ export interface ToggleLabels {
   readonly subtext: string
   /** Extra search terms split on whitespace. */
   readonly aliases: readonly string[]
+  /** Accessible label of the toggle arrow when expanded (offers to collapse). */
+  readonly collapseLabel: string
+  /** Accessible label of the toggle arrow when collapsed (offers to expand). */
+  readonly expandLabel: string
 }
 
 /** Callout copy read by the editor surface. */
@@ -51,6 +63,8 @@ export interface CalloutLabels {
   readonly toneLabel: string
   /** Visible/accessible label per tone. */
   readonly tones: Readonly<Record<CalloutTone, string>>
+  /** Accessible name of the hover tone trigger (shows the current tone). */
+  readonly toneTriggerLabel: string
 }
 
 /** Read one copy key from a Matter locale dictionary. */
@@ -85,6 +99,7 @@ export function calloutLabelsOf(editor: unknown): CalloutLabels {
     subtext: pick(source, "calloutSubtext"),
     aliases: splitAliases(pick(source, "calloutAliases")),
     toneLabel: pick(source, "calloutToneLabel"),
+    toneTriggerLabel: pick(source, "calloutToneLabel"),
     tones: {
       info: pick(source, "calloutToneInfo"),
       warn: pick(source, "calloutToneWarn"),
@@ -105,7 +120,18 @@ export function toggleLabelsOf(editor: unknown): ToggleLabels {
     title: pick(source, "toggleTitle"),
     subtext: pick(source, "toggleSubtext"),
     aliases: splitAliases(pick(source, "toggleAliases")),
+    collapseLabel: pick(source, "toggleCollapse"),
+    expandLabel: pick(source, "toggleExpand"),
   }
+}
+
+/**
+ * Resolve the plain-text-only notice for an editor's dictionary locale.
+ * @param editor - BlockNote editor instance (or any object carrying `dictionary`).
+ * @returns localized hint shown when inline marks are disabled inside table cells / toggle titles.
+ */
+export function plainTextHintOf(editor: unknown): string {
+  return pick(sourceOf(editor), "plainTextOnlyHint")
 }
 
 /**
@@ -124,6 +150,10 @@ export function referenceLabelsOf(editor: unknown, kind: ReferenceKind): Referen
     refLabel: pick(source, `${prefix}RefLabel`),
     placeholder: pick(source, `${prefix}Placeholder`),
     previewLabel: pick(source, "referencePreviewLabel"),
+    previewHideLabel: pick(source, "referencePreviewHideLabel"),
+    emptyText: pick(source, kind === "issueRef" ? "referenceIssueEmpty" : "referenceDocEmpty"),
+    tooltip: pick(source, kind === "issueRef" ? "referenceIssueTooltip" : "referenceDocTooltip"),
+    previewOffSuffix: pick(source, "referencePreviewOffSuffix"),
     emptyHint: pick(source, "referenceEmptyHint"),
   }
 }

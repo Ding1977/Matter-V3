@@ -173,8 +173,8 @@ describe("ProjectOverviewEditor", () => {
     expect(container.querySelector(".bn-editor")).toBeTruthy()
     expect(container.querySelector('[data-content-type="issueRef"]')).toBeTruthy()
     expect(container.querySelector('[data-content-type="docRef"]')).toBeTruthy()
-    expect(container.querySelector<HTMLInputElement>('[data-content-type="issueRef"] input')?.value).toBe("ISS-123")
-    expect(container.querySelector<HTMLInputElement>('[data-content-type="docRef"] input')?.value).toBe("DOC-456")
+    expect(container.querySelector('[data-content-type="issueRef"] [data-reference-chip]')?.textContent).toContain("ISS-123")
+    expect(container.querySelector('[data-content-type="docRef"] [data-reference-chip]')?.textContent).toContain("DOC-456")
     expect(container.textContent).not.toContain(t("editorUnsupportedBlocks"))
   })
 

@@ -375,7 +375,13 @@ describe("IssueBodyEditor", () => {
     expect(container.textContent).not.toContain("暂不支持编辑")
     expect(container.querySelector(".bn-editor")).toBeTruthy()
     expect(container.querySelector("[data-tone]")).toBeTruthy()
-    const toneButtons = Array.from(container.querySelectorAll('[role="group"] button'))
+    const toneTrigger = container.querySelector<HTMLButtonElement>("[data-callout-tone-trigger]")
+    expect(toneTrigger).toBeTruthy()
+    await act(async () => {
+      toneTrigger!.click()
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
+    })
+    const toneButtons = Array.from(container.querySelectorAll('[data-callout-tone-menu] button'))
     const successButton = toneButtons.find((button) => button.getAttribute("aria-label") === "成功")
     expect(successButton).toBeTruthy()
     await act(async () => {
@@ -481,7 +487,15 @@ describe("IssueBodyEditor", () => {
     expect(container.querySelector(".bn-editor")).toBeTruthy()
     expect(container.querySelector('[data-content-type="issueRef"]')).toBeTruthy()
     expect(container.querySelector('[data-content-type="docRef"]')).toBeTruthy()
-    const input = container.querySelector<HTMLInputElement>('[data-content-type="issueRef"] input')
+    // The chip shows the ref; the input lives in the popover opened by clicking it.
+    const chip = container.querySelector<HTMLButtonElement>('[data-content-type="issueRef"] [data-reference-chip]')
+    expect(chip?.textContent).toContain("ISS-123")
+    expect(container.querySelector('[data-content-type="issueRef"] input')).toBeNull()
+    await act(async () => {
+      chip!.click()
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
+    })
+    const input = container.querySelector<HTMLInputElement>('[data-content-type="issueRef"] [data-reference-popover] input')
     expect(input?.value).toBe("ISS-123")
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set
@@ -614,7 +628,14 @@ describe("IssueBodyEditor", () => {
       })
       const card = container.querySelector('[data-content-type="issueRef"] [data-empty="true"]')
       expect(card).toBeTruthy()
-      const input = card?.querySelector<HTMLInputElement>("input")
+      const chip = card?.querySelector<HTMLButtonElement>("[data-reference-chip]")
+      expect(chip?.getAttribute("aria-invalid")).toBe("true")
+      expect(chip?.textContent).toContain("引用工单")
+      await act(async () => {
+        chip!.click()
+        await new Promise((resolve) => { setTimeout(resolve, 20) })
+      })
+      const input = card?.querySelector<HTMLInputElement>("[data-reference-popover] input")
       expect(input?.getAttribute("aria-invalid")).toBe("true")
       expect(card?.querySelector("[data-reference-empty-hint]")?.textContent).toBe(t("referenceEmptyHint"))
       expect(card?.textContent).toContain("未填写编号，不会保存")
@@ -652,22 +673,26 @@ describe("IssueBodyEditor", () => {
       await blurSection()
       expect(container.querySelector('[data-editor-empty-refs]')?.textContent).toContain("2 个引用块未填写编号，未保存")
 
-      // Fill both refs through the card inputs (commit on Enter).
-      const issueInput = container.querySelector<HTMLInputElement>('[data-content-type="issueRef"] input')
-      const docInput = container.querySelector<HTMLInputElement>('[data-content-type="docRef"] input')
-      expect(issueInput).toBeTruthy()
-      expect(docInput).toBeTruthy()
-      const fillRef = async (input: HTMLInputElement, value: string): Promise<void> => {
+      // Fill both refs through the popover inputs (open one chip at a time, commit on Enter).
+      const fillRef = async (kind: "issueRef" | "docRef", value: string): Promise<void> => {
+        const chip = container.querySelector<HTMLButtonElement>(`[data-content-type="${kind}"] [data-reference-chip]`)
+        expect(chip).toBeTruthy()
+        await act(async () => {
+          chip!.click()
+          await new Promise((resolve) => { setTimeout(resolve, 20) })
+        })
+        const input = container.querySelector<HTMLInputElement>(`[data-content-type="${kind}"] [data-reference-popover] input`)
+        expect(input).toBeTruthy()
         await act(async () => {
           const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set
           setter?.call(input, value)
-          input.dispatchEvent(new Event("input", { bubbles: true }))
-          input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+          input!.dispatchEvent(new Event("input", { bubbles: true }))
+          input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
           await new Promise((resolve) => { setTimeout(resolve, 30) })
         })
       }
-      await fillRef(issueInput!, "ISS-123")
-      await fillRef(docInput!, "DOC-456")
+      await fillRef("issueRef", "ISS-123")
+      await fillRef("docRef", "DOC-456")
       await blurSection()
       const saved = JSON.parse(updates.at(-1) ?? "[]") as { readonly type: string; readonly ref?: string }[]
       expect(saved.find((block) => block.type === "issueRef")?.ref).toBe("ISS-123")
@@ -688,6 +713,11 @@ describe("IssueBodyEditor", () => {
         await new Promise((resolve) => { setTimeout(resolve, 30) })
       })
       const card = container.querySelector('[data-content-type="issueRef"] [data-empty="true"]')
+      expect(card?.querySelector("[data-reference-chip]")?.textContent).toContain("Reference work item")
+      await act(async () => {
+        card?.querySelector<HTMLButtonElement>("[data-reference-chip]")!.click()
+        await new Promise((resolve) => { setTimeout(resolve, 20) })
+      })
       expect(card?.querySelector("[data-reference-empty-hint]")?.textContent).toBe("No id — won’t be saved")
       await blurSection()
       expect(container.querySelector('[data-editor-empty-refs]')?.textContent).toContain("1 reference block(s) have no id and were not saved")

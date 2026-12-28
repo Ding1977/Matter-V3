@@ -83,7 +83,7 @@ describe("ReadonlyHostBlocks", () => {
     expect(container.textContent).toContain("说明")
   })
 
-  it("renders issueRef and docRef as reference cards with their ref text", async () => {
+  it("renders issueRef and docRef as localized reference chips with icons and ref text", async () => {
     const blocks = host([
       { id: "ir1", rev: 1, type: "issueRef", ref: "ISS-123" },
       { id: "dr1", rev: 1, type: "docRef", ref: "DOC-456", preview: true },
@@ -93,11 +93,50 @@ describe("ReadonlyHostBlocks", () => {
     })
     const issue = container.querySelector('[data-reference-kind="issueRef"]')
     const doc = container.querySelector('[data-reference-kind="docRef"]')
-    expect(issue?.textContent).toContain("issueRef")
+    expect(issue?.textContent).toContain("工单引用")
     expect(issue?.textContent).toContain("ISS-123")
-    expect(doc?.textContent).toContain("docRef")
+    expect(issue?.textContent).not.toContain("issueRef")
+    expect(issue?.querySelector("svg")).toBeTruthy()
+    expect(doc?.textContent).toContain("文档引用")
     expect(doc?.textContent).toContain("DOC-456")
+    expect(doc?.textContent).not.toContain("docRef")
+    expect(doc?.querySelector("svg")).toBeTruthy()
     expect(container.querySelector('[data-readonly-unsupported]')).toBeNull()
+  })
+
+  it("localizes read-only reference badges in English when locale is en", async () => {
+    const blocks = host([
+      { id: "ir1", rev: 1, type: "issueRef", ref: "ISS-123" },
+      { id: "dr1", rev: 1, type: "docRef", ref: "DOC-456" },
+    ])
+    await act(async () => {
+      root.render(<ReadonlyHostBlocks blocks={blocks} locale="en" />)
+    })
+    const issue = container.querySelector('[data-reference-kind="issueRef"]')
+    const doc = container.querySelector('[data-reference-kind="docRef"]')
+    expect(issue?.textContent).toContain("Work item reference")
+    expect(doc?.textContent).toContain("Document reference")
+    expect(issue?.textContent).not.toContain("issueRef")
+    expect(doc?.textContent).not.toContain("docRef")
+  })
+
+  it("renders a tone icon inside read-only callouts and a child count on read-only toggles", async () => {
+    const blocks = host([
+      { id: "co1", rev: 1, type: "callout", tone: "warn", inline: [{ type: "text", text: "警告" }] },
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "折叠标题",
+        children: [
+          { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "子一" }] },
+          { id: "p2", rev: 1, type: "paragraph", inline: [{ type: "text", text: "子二" }] },
+        ],
+      },
+    ])
+    await act(async () => {
+      root.render(<ReadonlyHostBlocks blocks={blocks} />)
+    })
+    const callout = container.querySelector('[data-tone="warn"]')
+    expect(callout?.querySelector("svg")).toBeTruthy()
+    expect(container.querySelector('[data-readonly-toggle-count="2"]')?.textContent).toBe("2 项")
   })
 
   it("renders a toggle with empty children without throwing", async () => {
